@@ -22,7 +22,7 @@ export type ProjectKit<T extends Scan> = (scan: T, project: string, plannedDirs?
 	disabledExtensions?: unknown;
 	items: Item[];
 };
-export interface Request extends Raw, DenyRequest { path?: string; name?: string; kind?: string; destination?: string; fields?: Raw; projects?: string[] }
+export interface Request extends Raw, DenyRequest { path?: string; name?: string; kind?: string; destination?: string; fields?: Raw; expected?: Raw; projects?: string[] }
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
 
@@ -337,6 +337,11 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					validField(item.kind, key, field);
 					const keys = item.kind === "mcp" ? ["mcpServers", item.name, key] : [key];
 					const before = get(doc.data, keys), after = field === null ? absent : value(field);
+					if (request.expected && Object.hasOwn(request.expected, key)) {
+						const expected = request.expected[key];
+						if (!compare(before, expected === null ? absent : value(expected)))
+							refuse(`The field ${key} changed in ${item.path}. Open Edit fields again.`);
+					}
 					if (!compare(before, after)) edits.push({ keys, before, after });
 				}
 				let next = { ...item, name };

@@ -1,0 +1,325 @@
+--!nonstrict
+local Edit = require("./textedit")
+local Model = require("./kit_model")
+local Write = {}
+local labels = { move = "Move to…", ["file-in"] = "File in…", remove = "Remove", delete = "Delete", replace = "Replace",
+	edit = "Edit fields", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
+Write.labels = labels
+
+local function buffer(value)
+	local buf = { text = "", cursor = 0 }
+	Edit.set(buf, value or "")
+	return buf
+end
+
+function Write.item(st, key)
+	return key and st.model.items[st.model.by_key[key]]
+end
+
+function Write.can_item(item)
+	return item.path:sub(1, 1) == "/" and (item.kind == "skill" or item.kind == "rule" or item.kind == "mcp"
+		or item.kind == "agent" or item.kind == "command")
+end
+
+function Write.can_move(item)
+	local kind = item.group.kind
+	return Write.can_item(item) and (kind == "shelf" or kind == "sphere" or kind == "global" or kind == "learned")
+end
+
+function Write.can_deny(item)
+	return Write.can_item(item) and item.group.kind ~= "shelf"
+end
+
+local function item_request(item, op)
+	return { op = op, kind = item.kind, path = item.path, name = item.name }
+end
+
+local function fields_sheet(kind, item)
+	return { kind = kind, item = item and item.key, buffers = {}, order = {}, original = {}, values = {}, spheres = {}, conditions = {}, condition_id = 0 }
+end
+
+local function add_field(sheet, name, text)
+	sheet.buffers[name] = buffer(text)
+	sheet.original[name] = text or ""
+	table.insert(sheet.order, name)
+end
+
+local function add_condition(sheet, text)
+	sheet.condition_id += 1
+	local key = "regex-" .. sheet.condition_id
+	sheet.buffers[key] = buffer(text)
+	table.insert(sheet.conditions, key)
+end
+
+local function patterns(sheet)
+	local values = {}
+	for _, key in sheet.conditions do
+		local text = sheet.buffers[key].text
+		if text ~= "" then table.insert(values, text) end
+	end
+	return values
+end
+
+local function request(st, cmd, args, input, done)
+	if st.write_busy then return end
+	st.write_busy, st.write_error = true, nil
+	st.write_cli(cmd, args, input, function(raw, why)
+		st.write_busy = nil
+		st.write_error = why
+		done(raw, why)
+		if st.active then st.callbacks.render() end
+	end)
+end
+
+local function plan(st, draft)
+	st.manual_edit = nil
+	st.draft_request, st.draft, st.write_sheet, st.write_focus = draft, nil, nil, nil
+	st.callbacks.focus("main.app")
+	request(st, "plan", { "-" }, draft, function(raw)
+		if raw and raw.phase == "planned" then st.draft = raw end
+		if raw and raw.manualEdit then st.manual_edit = raw.manualEdit end
+	end)
+end
+
+local function change(st, cmd, id, choice)
+	local args = { id }
+	if choice then table.insert(args, choice) end
+	table.insert(args, "--yes")
+	local function perform()
+		st.visit += 1
+		st.recover_id = id
+		st.recover_op = if cmd == "recover" then st.recover_op else cmd
+		request(st, cmd, args, nil, function(raw, why)
+			if not why and raw then
+				if raw.phase == "done" and (cmd == "apply" or cmd == "recover" and st.recover_op == "apply" and not raw.parent and choice ~= "put-back") then
+					st.undo = { id = id, op = raw.op }
+				elseif cmd == "undo" or cmd == "recover" and (st.recover_op == "undo" or raw.parent) then st.undo = nil end
+				st.draft, st.draft_request, st.recovery, st.recover_id, st.picked = nil, nil, nil, nil, nil
+				st.recover_op = nil
+			else st.recover_id = raw and type(raw.id) == "string" and raw.id or id end
+			st.write_scan()
+		end)
+	end
+	if not st.callbacks.check_write then perform(); return end
+	st.write_busy = true
+	st.callbacks.check_write(function(status)
+		st.write_busy = nil
+		if not st.active then return end
+		if status == "ready" then perform()
+		else st.write_error = status; st.callbacks.render() end
+	end)
+end
+
+function Write.act(st, act, value, row_item)
+	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
+	if not act:match("^kit%-w%-") then return false end
+	if st.write_busy then return true end
+	local sheet = st.write_sheet
+	local item = row_item or Write.item(st, st.selected) or Write.item(st, st.picked)
+	if act == "kit-w-clear" then
+		st.write_sheet, st.write_focus, st.picked, st.draft, st.draft_request, st.write_error, st.manual_edit = nil, nil, nil, nil, nil, nil, nil
+		st.callbacks.focus("main.app")
+	elseif act == "kit-w-close" then
+		st.write_sheet, st.write_focus, st.write_error = nil, nil, nil
+		st.callbacks.focus("main.app")
+	elseif act == "kit-w-pick" and row_item then
+		st.picked = if st.picked == row_item.key then nil else row_item.key
+	elseif act == "kit-w-move" and item and Write.can_move(item) then
+		st.write_sheet = fields_sheet(if item.group.kind == "learned" then "file-in" else "move", item)
+	elseif act == "kit-w-target" and sheet then
+		local source = Write.item(st, sheet.item)
+		local bundle
+		for _, b in st.model.bundles do if b.path == value then bundle = b; break end end
+		if source and bundle and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf") and bundle.path ~= source.group.path then
+			local draft = item_request(source, if bundle.kind == "shelf" then "remove" else sheet.kind)
+			if bundle.kind ~= "shelf" then draft.destination = bundle.path end
+			plan(st, draft)
+		end
+	elseif act == "kit-w-replace" and st.draft_request and st.write_error and st.write_error:find("use Replace", 1, true) then
+		local draft = table.clone(st.draft_request)
+		draft.op = "replace"
+		plan(st, draft)
+	elseif (act == "kit-w-remove" or act == "kit-w-delete") and item and Write.can_move(item) then
+		plan(st, item_request(item, if act == "kit-w-delete" then "delete" else "remove"))
+	elseif act == "kit-w-edit" and item and Write.can_move(item) then
+		st.selected, st.cursor_key = item.key, item.key
+		st.write_sheet = fields_sheet("edit", item)
+		request(st, "fields", { "-" }, item_request(item, "edit"), function(raw)
+			if not raw or not raw.fields then return end
+			local edit = st.write_sheet
+			for _, field in raw.fields do
+				edit.values[field.key] = field.value
+				if field.key == "condition" then
+					edit.rule = true
+					if type(field.value) == "table" then
+						for _, text in field.value do if type(text) == "string" then add_condition(edit, text) end end
+					elseif type(field.value) == "string" then add_condition(edit, field.value) end
+				else
+					local text = if type(field.value) == "table" then st.api.json.encode(field.value)
+						elseif type(field.value) == "number" then tostring(field.value) elseif type(field.value) == "string" then field.value else nil
+					add_field(edit, field.key, text)
+				end
+			end
+			if edit.rule then add_field(edit, "try", "") end
+		end)
+	elseif act == "kit-w-add-regex" and sheet and sheet.rule then add_condition(sheet, "")
+	elseif act == "kit-w-drop-regex" and sheet and sheet.buffers[value] and value:match("^regex%-") then
+		local i = table.find(sheet.conditions, value)
+		if i then table.remove(sheet.conditions, i); sheet.buffers[value] = nil end
+		st.write_focus, sheet.test, st.write_error = nil, nil, nil
+		st.callbacks.focus("main.app")
+	elseif act == "kit-w-try" and sheet and sheet.rule then
+		local condition = patterns(sheet)
+		if #condition == 0 then st.write_error = "Add a regular expression first"; return true end
+		request(st, "regex", { "-" }, { condition = condition, text = sheet.buffers.try.text }, function(raw, why)
+			sheet.test = if why then nil else if raw.match then "Matches" else "Does not match"
+		end)
+	elseif act == "kit-w-new-bundle" then
+		st.write_sheet = fields_sheet("new-bundle")
+		add_field(st.write_sheet, "name", "")
+		add_field(st.write_sheet, "path", "")
+	elseif act == "kit-w-cell" and item and Write.can_deny(item) then
+		local col = st.model.columns[tonumber(value) or 0]
+		if not col then return true end
+		st.write_sheet = fields_sheet("cell", item)
+		st.write_sheet.column = col.name
+		st.write_sheet.list = Model.cell(item, col).list
+	elseif (act == "kit-w-deny" or act == "kit-w-lift") and sheet then
+		local source = Write.item(st, sheet.item)
+		if not source then return true end
+		local draft = item_request(source, if act == "kit-w-lift" then "lift" else "deny")
+		draft.spheres = { sheet.column }
+		if act == "kit-w-lift" then draft.list = sheet.list end
+		plan(st, draft)
+	elseif act == "kit-w-other-list" and sheet then
+		local source = Write.item(st, sheet.item)
+		if not source then return true end
+		local draft = item_request(source, "other-list")
+		draft.list, draft.spheres = value, { sheet.column }
+		plan(st, draft)
+	elseif act == "kit-w-new-list" and sheet then
+		sheet.kind = "new-list"
+		add_field(sheet, "name", "")
+	elseif act == "kit-w-restricted" and sheet then sheet.restricted = not sheet.restricted
+	elseif act == "kit-w-sphere" and sheet then sheet.spheres[value] = not sheet.spheres[value] or nil
+	elseif act == "kit-w-consent" then
+		local target = if item and Write.can_move(item) then item.group.path else nil
+		if type(value) == "string" and value ~= "" then
+			for _, bundle in st.model.bundles do if bundle.path == value then target = value; break end end
+		end
+		if not target then return true end
+		st.write_sheet = fields_sheet("consent")
+		st.write_sheet.target = target
+		if st.write_error and st.write_error:find("No local consent", 1, true) then st.write_sheet.retry = st.draft_request end
+	elseif act == "kit-w-review" and sheet then
+		local b = sheet.buffers
+		if sheet.kind == "new-bundle" then
+			local draft = { op = "new-bundle" }
+			if b.path.text ~= "" then draft.destination = b.path.text else draft.name = b.name.text end
+			for _, col in st.model.columns do
+				if sheet.spheres[col.name] then draft.spheres = draft.spheres or {}; table.insert(draft.spheres, col.name) end
+			end
+			plan(st, draft)
+		elseif sheet.kind == "new-list" then
+			local source = Write.item(st, sheet.item)
+			if not source then return true end
+			local draft = item_request(source, "new-list")
+			draft.list, draft.spheres, draft.restricted = b.name.text, { sheet.column }, sheet.restricted
+			plan(st, draft)
+		elseif sheet.kind == "edit" then
+			local source = Write.item(st, sheet.item)
+			if not source then return true end
+			local draft = item_request(source, "edit")
+			draft.fields, draft.expected = {}, {}
+			for _, key in sheet.order do
+				local buf = b[key]
+				if key == "try" or buf.text == sheet.original[key] then continue end
+				local text = buf.text
+				draft.expected[key] = sheet.values[key] or st.api.json.null
+				if key == "name" and text == "" then st.write_error = "Enter an item name"; return true end
+				if text == "" then draft.fields[key] = st.api.json.null
+				elseif key == "timeout" then draft.fields[key] = tonumber(text) or text
+				elseif key == "args" or key == "globs" or key == "scope" then
+					local ok, parsed = pcall(st.api.json.decode, text)
+					if not ok or type(parsed) ~= "table" then st.write_error = "Enter a JSON list for " .. key; return true end
+					draft.fields[key] = parsed
+				else draft.fields[key] = text end
+			end
+			if sheet.rule then
+				local next_patterns = patterns(sheet)
+				local before = sheet.values.condition
+				local original = if type(before) == "table" then before elseif type(before) == "string" then { before } else {}
+				local same = #original == #next_patterns
+				if same then for i, pattern in original do if next_patterns[i] ~= pattern then same = false; break end end end
+				if not same then
+					draft.expected.condition = before or st.api.json.null
+					draft.fields.condition = if #next_patterns > 0 then next_patterns else st.api.json.null
+				end
+			end
+			if next(draft.fields) == nil then st.write_error = "Change a field first"; return true end
+			plan(st, draft)
+		end
+	elseif act == "kit-w-grant" and sheet and sheet.kind == "consent" then
+		request(st, "consent", { "grant", "-", "--yes" }, { kind = "plain", target = sheet.target }, function(_, why)
+			if why then return end
+			st.write_sheet = nil
+			st.write_scan()
+			if sheet.retry then plan(st, sheet.retry) end
+		end)
+	elseif act == "kit-w-apply" and st.draft then change(st, "apply", st.draft.id)
+	elseif act == "kit-w-undo" and st.undo then change(st, "undo", st.undo.id)
+	elseif act == "kit-w-done" then st.undo, st.write_error, st.recovery, st.recover_id = nil, nil, nil, nil
+	elseif act == "kit-w-recover" and st.recover_id then
+		request(st, "recover", { st.recover_id }, nil, function(raw)
+			if raw and raw.actions and #raw.actions > 0 then st.recovery = raw
+			elseif raw and raw.phase == "done" and st.recover_op == "undo" and raw.id == (st.undo and st.undo.id) and type(raw.undo) ~= "string" then
+				st.recover_id, st.recover_op = nil, nil
+				st.write_error = "Undo did not start. Review the error before you try again."
+			elseif raw and raw.phase == "done" then
+				if type(raw.undo) == "string" and st.recover_op == "undo" then
+					st.recover_id = raw.undo
+					Write.act(st, "kit-w-recover")
+				else change(st, "recover", raw.id, "finish") end
+			elseif raw and raw.phase then st.recover_id, st.recover_op = nil, nil; st.write_error = "There is no unfinished change to recover" end
+		end)
+	elseif act == "kit-w-recover-choice" and st.recovery then change(st, "recover", st.recovery.id, if value == "finish Undo" then "finish" else value)
+	elseif act == "kit-w-copy-edit" and st.manual_edit then st.callbacks.copy(st.api.json.encode(st.manual_edit))
+	end
+	return true
+end
+
+function Write.event(st, ev)
+	local sheet = st.write_sheet
+	if not sheet or not ev.id then return false end
+	local name = ev.id:match("%.kit%-write%.field%-(.-)%.editor$")
+	local buf = name and sheet.buffers[name]
+	if not buf then return false end
+	if ev.ev == "focus" then st.write_focus = name; return true end
+	if ev.ev ~= "edit" then return false end
+	if Edit.native(buf, ev, true) == "changed" then sheet.test, st.write_error = nil, nil end
+	return true
+end
+
+function Write.key(st, key, item)
+	local plain = not key.alt and not key.meta and not key.ctrl
+	if plain and key.name == "escape" then
+		if st.write_sheet then return Write.act(st, "kit-w-close") end
+		if st.draft_request or st.picked then return Write.act(st, "kit-w-clear") end
+	end
+	if st.write_sheet then
+		local buf = st.write_focus and st.write_sheet.buffers[st.write_focus]
+		if buf and key.name ~= "enter" and #(key.text or "") <= 2048 then
+			if Edit.key(buf, key) == "changed" then st.write_sheet.test, st.write_error = nil, nil end
+		end
+		return plain
+	end
+	if not plain then return false end
+	if key.name == "space" and item and Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
+	if st.draft and key.name == "enter" then return Write.act(st, "kit-w-apply") end
+	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo") end
+	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end
+	if item and key.name == "x" then return Write.act(st, "kit-w-remove", nil, item) end
+	return false
+end
+
+return Write

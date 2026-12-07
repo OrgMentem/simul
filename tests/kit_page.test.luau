@@ -115,3 +115,46 @@ check("the download does not start before confirmation", #requests == 0)
 Kit.act(state, "kit-download-ok")
 local argv = requests[1].argv
 check("the download uses the version from the approval", argv[#argv - 1] == "--omp-version" and argv[#argv] == "19.4.8")
+
+Kit.leave(state)
+table.clear(requests)
+local pane, timers = {}, {}
+api.timer = function(delay, callback)
+	table.insert(timers, { delay = delay, callback = callback })
+end
+api.json.encode = function(value)
+	inputs.request = value
+	return "request"
+end
+local writer = Kit.init(pane, api, nil, { render = function() end, focus = function() end })
+local firstScan = scan(7)
+firstScan.fingerprint = "before"
+Kit.open(writer)
+finish(firstScan)
+Kit.act(writer, "kit-w-pick", writer.stamp .. ":1")
+Kit.act(writer, "kit-w-row-move", writer.stamp .. ":1")
+Kit.act(writer, "kit-w-target", "/home/beta/.agents")
+check("Move plans the selected source and destination before it can apply",
+	requests[1].argv[6] == "plan" and inputs.request.path == firstScan.items[1].path and inputs.request.destination == "/home/beta/.agents")
+Kit.act(writer, "kit-w-apply")
+check("Apply cannot run before the plan returns", #requests == 1)
+finish({ version = 1, id = "move-plan", phase = "planned" })
+table.remove(timers, 1).callback()
+check("the open page timer runs only the lightweight scan", requests[1].argv[6] == "scan" and requests[1].argv[7] == "--refresh")
+Kit.act(writer, "kit-w-apply")
+check("Apply takes the CLI plan ID", requests[2].argv[#requests[2].argv - 1] == "move-plan")
+local stale = scan(8)
+stale.fingerprint = "stale"
+finish(stale)
+check("a timer result from before Apply cannot replace the matrix", writer.fingerprint == "before")
+finish({ version = 1, id = "move-plan", op = "move", phase = "done" })
+check("Apply exposes Undo and schedules a fresh scan", writer.undo.id == "move-plan"
+	and requests[1].argv[6] == "scan" and requests[1].argv[7] == "--reach")
+finish(scan(9))
+Kit.act(writer, "kit-w-undo")
+check("Undo uses the applied plan's ID", requests[1].argv[6] == "undo"
+	and requests[1].argv[#requests[1].argv - 1] == "move-plan")
+Kit.leave(writer)
+finish({ version = 1, id = "inverse", op = "move", phase = "done" })
+table.remove(timers, 1).callback()
+check("leaving Kit stops ten-second scans", #requests == 0 and #timers == 0)

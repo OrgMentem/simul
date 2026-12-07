@@ -110,6 +110,7 @@ function Model.load(raw)
 	end)
 	for i, col in model.columns do
 		col.index, col.count, col.tokens, col.mcp = i, 0, 0, 0
+		col.checked = col.checked or col.estimated
 		col.bundles_by_path, col.summary, col.deny_lists = {}, {}, {}
 		for _, path in col.bundles or {} do col.bundles_by_path[Model.short(path, raw.home)] = true end
 		local own = col.project and (col.project:gsub("/+$", "") .. "/.agents")

@@ -3,6 +3,7 @@ local Model = require("./kit_model")
 local Edit = require("./textedit")
 local Kv = require("./kv")
 local Move = require("./folder_move")
+local Write = require("./kit_write")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
 local SEEN = "kit_reviewed_v1"
@@ -23,7 +24,7 @@ local function argv(api, args)
 	return Move.bun_args(dir .. "/src/kit/read-cli.ts", args)
 end
 
-local function cli(st, args, timeout, done)
+local function cli(st, args, timeout, done, stdin)
 	local api = st.api
 	local home = api.getenv("SIMUL_KIT_FIXTURE_HOME")
 	local config = api.getenv("TERN_CONFIG_DIR")
@@ -31,7 +32,7 @@ local function cli(st, args, timeout, done)
 		HOME = home, XDG_CONFIG_HOME = home .. "/cfg", XDG_STATE_HOME = home .. "/state", PI_CODING_AGENT_DIR = home .. "/agent",
 		XDG_CACHE_HOME = home .. "/cache", XDG_DATA_HOME = home .. "/data",
 	} else nil
-	local ok = pcall(api.process.run, argv(api, args), { timeout_ms = timeout, env = env }, done)
+	local ok = pcall(api.process.run, argv(api, args), { timeout_ms = timeout, env = env, stdin = stdin }, done)
 	if not ok then done({ status = 1, stderr = "Kit cannot start Bun on this host" }) end
 end
 
@@ -59,6 +60,16 @@ function Kit.init(ui, api, saved, callbacks)
 		hide_shelf = saved.hide_shelf == true, restoring = saved.item, cursor_key = saved.cursor, selected = nil, page = 1,
 		review = saved.review == true, seen = {}, stamp = 0, visit = 0, dirty = true, review_count = 0 }
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
+	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
+	st.write_cli = function(cmd, args, input, done)
+		local argv = { cmd, "--json", "--view" }
+		for _, arg in args do table.insert(argv, arg) end
+		cli(st, argv, if cmd == "regex" then 2000 else 30000, function(res)
+			local ok, raw = pcall(st.api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
+			if ok and type(raw) == "table" and raw.version == 1 then done(raw, raw.refused)
+			else local _, why = result(st, res); done(nil, why or "Update the Simul CLI on this host") end
+		end, if input then st.api.json.encode(input) else nil)
+	end
 	states[ui] = st
 	return st
 end
@@ -67,20 +78,23 @@ function Kit.save(st)
 	if not st then return nil end
 	local col = st.model and st.model.columns[st.column]
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
-		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text }
+		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
+		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op }
 end
 
 local function receive(st, data)
 	st.model = Model.load(data)
+	st.fingerprint, st.lists = data.fingerprint, data.lists or {}
 	st.stamp += 1
 	st.error = nil
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
 	st.column = math.clamp(st.column, 1, math.max(1, #st.model.columns))
 	local key = st.selected or st.restoring
 	st.selected = if key and st.model.by_key[key] then key else nil
+	local restoring = st.restoring
 	st.restoring = nil
 	local current = st.model.columns[st.column]
-	if st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
+	if restoring and st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
 	mark(st)
 end
 
@@ -92,23 +106,47 @@ local function select_sphere(st, sphere)
 	mark(st)
 end
 
-local function scan(st)
-	if st.pending or st.installing or not st.active then return end
+local function scan(st, light)
+	if not st.active or st.installing or st.write_busy then return end
+	if st.pending then
+		if not light then st.rescan = true end
+		return
+	end
 	local visit = st.visit
 	st.pending = true
-	cli(st, { "scan", "--reach", "--json" }, 30000, function(res)
+	local args = { "scan", if light then "--refresh" else "--reach", "--json" }
+	if light and st.fingerprint then table.insert(args, st.fingerprint) end
+	cli(st, args, 30000, function(res)
 		st.pending = nil
 		if not st.active then return end
-		if visit ~= st.visit then scan(st); return end
+		if visit ~= st.visit or st.rescan then st.rescan = nil; scan(st); return end
 		local data, why = result(st, res)
+		if light and data and data.unchanged then return end
 		if data and type(data.columns) == "table" and type(data.items) == "table" and type(data.bundles) == "table"
-			and type(data.notices) == "table" and type(data.sdk) == "table" then
-			receive(st, data)
+			and type(data.notices) == "table" and (light or type(data.sdk) == "table") then
+			if not light or (st.model and data.fingerprint ~= st.fingerprint) then
+				data.sdk = data.sdk or st.model.sdk
+				receive(st, data)
+			end
 		else
 			st.error = why or "Update the Simul CLI on this host"
 		end
 		st.callbacks.render()
 	end)
+end
+
+local watching = setmetatable({}, { __mode = "k" })
+local function watch(api)
+	if watching[api] or not api.timer then return end
+	watching[api] = true
+	local function tick()
+		local active = false
+		for _, st in states do
+			if st.active and st.api == api then active = true; scan(st, true) end
+		end
+		if active then api.timer(10000, tick) else watching[api] = nil end
+	end
+	api.timer(10000, tick)
 end
 
 function Kit.open(st, sphere)
@@ -118,6 +156,11 @@ function Kit.open(st, sphere)
 	local ok, records = pcall(st.api.kv.get, SEEN)
 	st.seen = if ok and type(records) == "table" then records else {}
 	st.visit += 1
+	st.write_scan = function()
+		st.visit += 1
+		scan(st)
+	end
+	watch(st.api)
 	scan(st)
 end
 
@@ -125,6 +168,7 @@ function Kit.leave(st)
 	if not st or not st.active then return end
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.download = nil, nil, nil, nil
+	if not st.write_busy then st.write_sheet, st.write_focus = nil, nil end
 end
 
 function Kit.folded(st, source)
@@ -281,6 +325,23 @@ function Kit.act(st, act, value)
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
 	if st.download and act ~= "kit-download-ok" and act ~= "kit-download-cancel" then return true end
+	if st.model and act:match("^kit%-w%-") then
+		if st.project_focus then st.project_focus = nil; st.callbacks.focus("main.app") end
+		if act == "kit-w-cell-row" then
+			local id, column = (value or ""):match("^(%d+:%d+):(%d+)$")
+			local item = id and item_value(st, id)
+			if item then return Write.act(st, "kit-w-cell", column, item) end
+			return true
+		end
+		local directed = act == "kit-w-pick" or act == "kit-w-row-move" or act == "kit-w-row-edit" or act == "kit-w-row-remove"
+		if directed then
+			local item = item_value(st, value)
+			if not item then return true end
+			return Write.act(st, act:gsub("%-row%-", "-"), nil, item)
+		end
+		return Write.act(st, act, value)
+	end
+	if st.write_sheet then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" then return true end
 	if act ~= "kit-info" and act ~= "kit-notices" then st.tip = nil end
@@ -382,6 +443,7 @@ function Kit.event(st, ev)
 	if ev.ev == "focus" and ev.id == FIND then return Kit.act(st, "kit-find") end
 	if ev.ev == "focus" and ev.id == "main.app.row.kit-find.x.keep-kit-find-clear.editor" then return Kit.act(st, "kit-find-clear") end
 	if type(ev.id) ~= "string" then return false end
+	if Write.event(st, ev) then return true end
 	local project = ev.id:match("%.kit%-item%.project$") ~= nil or ev.id:match("%.kit%-item%.body%.project$") ~= nil
 	if project and ev.ev == "focus" then st.project_focus = true; return true end
 	if ev.ev ~= "edit" or (not project and ev.id ~= FIND) then return false end
@@ -394,6 +456,10 @@ function Kit.key(st, key, bound)
 	if not st or not st.active or type(key) ~= "table" then return false end
 	local name = key.name
 	local plain = not key.alt and not key.meta and not key.ctrl
+	if st.model and (st.write_sheet or not (st.find or st.project_focus or st.download or st.display or st.tip)) then
+		local item = Write.item(st, st.selected or st.picked or st.cursor_key)
+		if Write.key(st, key, item) then return true end
+	end
 	if plain and name == "escape" then
 		if st.download then st.download = nil
 		elseif st.selected then Kit.act(st, "kit-close")

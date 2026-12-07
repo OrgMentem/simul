@@ -1,9 +1,12 @@
 import * as fs from "node:fs";
+import { createHash } from "node:crypto";
 import { canonicalPath } from "../anchors.ts";
 import { Usage } from "../cli-args.ts";
 import { discoverKit, type KitDiscovery } from "./discover.ts";
 import { installKitSdk, KIT_SDK_DOWNLOAD_MB, kitSdkState, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
-import { scanKit, type KitScan } from "./scan.ts";
+import { projectKit, scanKit, type KitScan } from "./scan.ts";
+import { summarize } from "./engine/plan.ts";
+import { kitWriteCli } from "./engine/cli.ts";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
@@ -12,7 +15,7 @@ interface SourceFacts { bytes?: number; mtime?: number }
 type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "loadedAs" | "loadedFrom" | "tokens">;
 const ITEM_DIRS: Record<string, true> = { skills: true, rules: true, agents: true, commands: true, "mcp.json": true, "mcp.jsonc": true };
 
-const key = (item: KitItem) => JSON.stringify([item.kind, canonicalPath(item.path), item.name]);
+const key = (item: Pick<KitItem, "kind" | "path" | "name">) => JSON.stringify([item.kind, canonicalPath(item.path), item.name]);
 
 function sourceFacts(file: string): SourceFacts {
 	if (!file.startsWith("/")) return {};
@@ -45,7 +48,7 @@ function bundleFacts(bundle: KitScan["bundles"][number]) {
 	return { ...bundle, exists, other };
 }
 
-async function reach(scan: KitScan, sdk: KitSdkState) {
+async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 	const { policy, home, bundles, notices } = scan;
 	const items: (KitItem & SourceFacts)[] = [];
 	const identities = new Map<string, number>();
@@ -63,10 +66,21 @@ async function reach(scan: KitScan, sdk: KitSdkState) {
 	}
 	for (const item of scan.items) add(item);
 	const spheres = policy.present ? policy.spheres : [];
+	const bundleInfo = bundles.map(bundleFacts);
+	const projects = new Set(spheres.flatMap(({ projects_folder: folder }) => {
+		try { return folder && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() ? [folder] : []; }
+		catch { return []; }
+	}));
+	const fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
+		items.map(({ owner: _owner, ...item }) => item), scan.disabledExtensions,
+		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
+		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
+	if (since === fingerprint) return { version: KIT_VERSION, unchanged: true };
+	const previewProject = sdk ? projectKit : (scan: KitScan, folder: string) => projectKit(scan, folder, undefined, []);
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
 	for (let i = 0; i < spheres.length; i += 2) {
-		const results: (KitDiscovery | null)[] = await Promise.all(spheres.slice(i, i + 2).map(sphere => sdk.status === "ready"
+		const results: (KitDiscovery | null)[] = await Promise.all(spheres.slice(i, i + 2).map(sphere => sdk?.status === "ready"
 			? discoverKit(sphere.name, {}, scan).catch(() => null) : null));
 		for (const [offset, result] of results.entries()) {
 			const sphere = spheres[i + offset];
@@ -75,21 +89,37 @@ async function reach(scan: KitScan, sdk: KitSdkState) {
 				const index = add(item);
 				if (index !== undefined) cells[index + 1] = { state, list, reason, loadedAs, loadedFrom, tokens: item.tokens };
 			}
-			const checked = result?.status === "checked" && result.ompVersion === sdk.installedVersion;
-			const reason = checked ? undefined : result?.status === "unchecked" ? result.notices.at(-1)?.message
-				: sdk.status === "ready" ? "The check did not complete for this sphere"
+			const checked = result?.status === "checked" && result.ompVersion === sdk?.installedVersion;
+			const folder = sphere.projects_folder;
+			const estimate = !checked && folder && projects.has(folder)
+				? summarize(scan, [folder], previewProject).projects[0] : undefined;
+			if (estimate) for (const cell of estimate.cells) {
+				const index = identities.get(key(cell));
+				if (index === undefined) continue;
+				cells[index + 1] = { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
+					reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.list ? cell.reason : "Reach estimate from the files",
+					tokens: cell.tokens ?? undefined };
+			}
+			const reason = checked ? undefined : estimate ? "Reach estimate from the files; omp has not checked it" :
+				!sdk ? "Varies by project; choose an existing project folder" :
+				result?.status === "unchecked" ? result.notices.at(-1)?.message : sdk.status === "ready" ? "The check did not complete for this sphere"
 				: sdk.status === "omp_unavailable" ? "Kit cannot read the installed omp version"
 				: `Kit does not have the check for omp ${sdk.installedVersion}`;
-			columns.push({ name: sphere.name, project: result?.project ?? sphere.projects_folder, checked, reason,
-				bundles: result?.bundles, cells: checked ? cells : {} });
+			columns.push({ name: sphere.name, project: result?.project ?? sphere.projects_folder, checked,
+				estimated: !!estimate, reason, bundles: result?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
-	return { version: KIT_VERSION, home, bundles: bundles.map(bundleFacts), items, notices, sdk: { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
+	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint,
+		lists: policy.present ? Object.keys(policy.lists) : [],
+		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
 }
 
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
+	if (["--version", "--help", "plan", "apply", "undo", "recover", "consent", "rule-support", "fields", "regex"].includes(op)) {
+		return kitWriteCli(args, scanKit, projectKit);
+	}
 	if (op === "install-sdk") {
 		if (!options.length) return installKitSdk() ? 0 : 1;
 		if (options.length === 1 && options[0] === "--after-upgrade") return updateKitSdkAfterUpgrade() ? 0 : 1;
@@ -100,12 +130,17 @@ export async function kitReadCli(args: string[]): Promise<number> {
 	const flags = options.filter(option => option !== "--json");
 	let result: unknown;
 	if (op === "scan") {
-		if (flags.length && (flags.length !== 1 || flags[0] !== "--reach")) throw new Usage("Use kit scan [--reach] --json");
-		const scan = scanKit(), sdk = kitSdkState(scan.home);
-		const { policy, home: _home, disabledExtensions: _disabled, ...base } = scan;
-		result = flags.length ? await reach(scan, sdk) : { ...base, sdk,
-			policy: policy.present ? { present: true, owner: policy.owner,
-				spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
+		if (flags[0] === "--refresh") {
+			if (flags.length > 2 || flags[1] && !/^[a-f0-9]{64}$/.test(flags[1])) throw new Usage("Use kit scan --refresh [fingerprint] --json");
+			result = await reach(scanKit({ chezmoi: false }), undefined, flags[1]);
+		} else {
+			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
+			const scan = scanKit(), sdk = kitSdkState(scan.home);
+			const { policy, home: _home, disabledExtensions: _disabled, ...base } = scan;
+			result = flags.length ? await reach(scan, sdk) : { ...base, sdk,
+				policy: policy.present ? { present: true, owner: policy.owner,
+					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
+		}
 	} else if (op === "discover") {
 		let sphere: string | undefined, project: string | undefined;
 		const trust: string[] = [];

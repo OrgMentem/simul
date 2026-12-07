@@ -11,15 +11,24 @@ import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, localState, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
-import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, real, refuse, stat, sync, under } from "./disk";
+import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
 import { buildPlan, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { located, runStep, stepPaths, StepBuilder, type Step } from "./steps";
+import { document, editableFields, get, ruleRegex } from "./fields";
 
 export const KIT_PROTOCOL = 1;
 
+function viewResult(result: unknown): unknown {
+	if (!isMap(result)) return result;
+	const compact = (part: unknown) => isMap(part) && Array.isArray(part.projects) ? {
+		projects: part.projects.map(({ cells: _cells, ...totals }) => totals),
+	} : undefined;
+	return { ...result, before: compact(result.before), after: compact(result.after) };
+}
+
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach } = journal.plan;
-	return { version: KIT_PROTOCOL, id, op, phase: journal.phase, before, after, warnings, reach, undo: journal.undo ?? null,
+	return { version: KIT_PROTOCOL, id, op, phase: journal.phase, before, after, warnings, reach, undo: journal.undo ?? null, parent: journal.parent,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...ownerCommand(step) })) };
 }
@@ -198,8 +207,31 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 	let active: string | undefined;
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
-		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes");
+		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view");
 		const [arg, choice] = rest, yes = flags.includes("--yes");
+		if (command === "regex") {
+			const { condition, text } = readArgument(arg);
+			const patterns = Array.isArray(condition) ? condition : [condition];
+			if (typeof text !== "string") refuse("Give the text to check");
+			const compiled = patterns.map(pattern => {
+				if (typeof pattern !== "string") refuse("Give a regular expression");
+				return ruleRegex(pattern);
+			});
+			print({ version: KIT_PROTOCOL, match: compiled.some(regex => regex.test(text)) });
+			return 0;
+		}
+		if (command === "fields") {
+			const { path: file, name, kind } = readArgument(arg);
+			const item = scanKit({ chezmoi: false }).items.find(item => item.path === file && item.name === name && item.kind === kind);
+			if (!item) refuse("Kit cannot find this item");
+			const keys = editableFields(item.kind);
+			if (!keys.length) refuse("Open this item in an editor");
+			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : "markdown").data;
+			const fields = keys.map(key => ({ key, value: get(data, mcp ? ["mcpServers", item.name, key] : [key]).value }));
+			if (mcp && typeof name === "string") fields.unshift({ key: "name", value: name });
+			print({ version: KIT_PROTOCOL, fields });
+			return 0;
+		}
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
@@ -231,11 +263,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		const result = withJournal(ctx, fd => {
 			if (command === "consent") {
 				if (!yes || !["grant", "revoke"].includes(arg)) refuse("Confirm the exact host and path with consent grant|revoke … --yes");
-				return changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save);
+				return { version: KIT_PROTOCOL, ...changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save) };
 			}
 			if (command === "plan") {
 				const raw = readArgument(arg);
-				if (typeof raw.op !== "string" || (raw.fields !== undefined && !isMap(raw.fields)) ||
+				if (typeof raw.op !== "string" || [raw.fields, raw.expected].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");
 				const plan = buildPlan(ctx, raw as Request, scanKit({ chezmoi: false }), scanKit, project);
 				const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [] };
@@ -311,7 +343,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			return execute(ctx, j, fd);
 		});
-		print(result);
+		print(flags.includes("--view") ? viewResult(result) : result);
 		return 0;
 	} catch (error) {
 		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),

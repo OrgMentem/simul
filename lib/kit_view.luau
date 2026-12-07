@@ -296,6 +296,11 @@ function V.body(st, status, cx)
 				if st.installing or st.pending then U.wait_spinner("Get the omp check") else nil
 			), "sdk"))
 		end
+		if model.reach_stale then
+			table.insert(children, U.div("kit-status", {
+				tag("Reach may have changed", "kit-muted", "label"), button("refresh", "Check reach", if not st.pending then "kit-refresh" else nil),
+			}, "reach-status"))
+		end
 		local pages = {}
 		local start = math.floor((st.column - 1) / Kit.COLUMNS) * Kit.COLUMNS + 1
 		for i = start, math.min(#model.columns, start + Kit.COLUMNS - 1) do table.insert(cols, model.columns[i]) end
@@ -348,7 +353,8 @@ function V.body(st, status, cx)
 		table.insert(children, tools(st))
 	end
 	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true) else sphere_inspector(st)) else nil
-	local box = U.div("kit-root" .. (if st.by_kind then " is-by-kind" else " is-by-bundle") .. (if st.review then " is-review" else ""),
+	local box = U.div("kit-root" .. (if st.by_kind then " is-by-kind" else " is-by-bundle") .. (if st.review then " is-review" else "")
+		.. (if st.write_sheet then " is-editing" else ""),
 		nodes(U.div("kit-matrix", children, "matrix"), panel), "kit")
 	if st.display or st.tip then box.p.actions = { click = "kit-outside" } end
 	return box

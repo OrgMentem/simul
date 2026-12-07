@@ -24,7 +24,7 @@ export type ProjectKit<T extends Scan> = (scan: T, project: string, plannedDirs?
 };
 type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
-	destination?: string; fields?: Raw; expected?: Raw; projects?: string[]; items?: ItemRef[];
+	destination?: string; fields?: Raw; expected?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
 }
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
@@ -385,7 +385,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					const dest = op === "remove" ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination);
 					if (dest.path === from.path) refuse("Select a different bundle");
 					const conflict = p.preview.find(other => other.bundle === dest.path && other.kind === item.kind && other.name === item.name);
-					if ((op === "replace") !== Boolean(conflict)) refuse(conflict
+					const replace = op === "replace" || op === "file-in" && request.replace === true;
+					if (replace !== Boolean(conflict)) refuse(conflict
 						? `This bundle already has ${item.name}; ${request.items ? "move this item separately to use Replace" : "use Replace"}`
 						: `The bundle has no ${item.name} to replace`);
 					const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);

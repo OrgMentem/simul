@@ -5,6 +5,58 @@ import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 
 const exists = fs.existsSync;
 
+test("Apply refuses an old move preview after another sphere attaches the destination", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const file = skill(f.a, "reach"), target = path.join(f.b, "skills/reach/SKILL.md");
+		const request = { op: "move", path: file, destination: f.b };
+		const approved = f.plan(request);
+		const changed = JSON.parse(read(f.policy));
+		changed.spheres[0].bundles.push(f.b);
+		json(f.policy, changed);
+		f.refuse(["apply", approved.id, "--yes"], /Reach changed since this draft/);
+		expect(exists(file)).toBe(true);
+		expect(exists(target)).toBe(false);
+		f.apply(f.plan(request));
+		expect(exists(target)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("Undo consent cannot remove a later grant and restores the grant it replaced", () => {
+	const f = fixture();
+	try {
+		const grant = () => f.ok(["consent", "grant", "-", "--yes"], { target: f.a }) as unknown as { receipt: string };
+		const first = grant(), next = grant();
+		f.refuse(["consent", "undo", first.receipt, "--yes"], /grant changed/);
+		f.ok(["consent", "undo", next.receipt, "--yes"]);
+		const consent = f.rel("state/simul/kit-consent.json");
+		expect(JSON.parse(read(consent)).grants[0].receipt).toBe(first.receipt);
+		f.ok(["consent", "undo", first.receipt, "--yes"]);
+		expect(JSON.parse(read(consent)).grants).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("Learned replacement keeps File in reach and Undo restores both sources", () => {
+	const f = fixture();
+	try {
+		f.grant(f.b);
+		const file = write(f.rel("omp/managed-skills/recent/SKILL.md"), "---\nname: recent\ndescription: Learned source\n---\n"),
+			target = skill(f.b, "recent", "Previous source");
+		const request = { op: "file-in", path: file, destination: f.b };
+		f.refuse(["plan", "-"], /use Replace/, request);
+		const draft = f.plan({ ...request, replace: true });
+		expect(draft.warnings.join(" ")).toContain("leaves Learned");
+		expect(draft.warnings.join(" ")).toContain("Shelf");
+		f.apply(draft);
+		expect(read(target)).toContain("Learned source");
+		expect(exists(file)).toBe(false);
+		f.undo(draft);
+		expect(read(file)).toContain("Learned source");
+		expect(read(target)).toContain("Previous source");
+	} finally { f.close(); }
+});
+
 test("one approved plan moves two picked items and one Undo restores both", () => {
 	const f = fixture();
 	try {

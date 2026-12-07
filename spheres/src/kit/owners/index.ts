@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import * as os from "node:os";
 import * as fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import { files } from "../../paths";
 import { absolute, equal, exists, plainPath, readText, real, refuse, stat, under } from "../engine/disk";
 import { gitOwner } from "./git";
@@ -16,7 +17,8 @@ export type Owner = { kind: "kit" | "shelf" | "learned" | "policy" | "plain"; ba
 	| { kind: "stow"; base: string; physical: string; enrollment: Enrollment & { kind: "stow" } };
 export interface LocalState { config: string; policy: string; kit: string; shelf: string; learned: string; global: string; dir: string; consent: string; host: string }
 interface Anchor { path: string; dev: string; ino: string }
-interface Grant { enrollment: Enrollment; anchors: Anchor[] }
+interface Grant { enrollment: Enrollment; anchors: Anchor[]; receipt?: string }
+interface ConsentReceipt { target: string; before?: Grant }
 interface Consent { version: 1; host: string; grants: Grant[] }
 
 export function localState(profile: string): LocalState {
@@ -56,9 +58,22 @@ function unmanaged(config: ChezmoiConfig, file: string) {
 		refuse(`chezmoi owns an entry at ${file}`, "Enroll the chezmoi adapter", "Open source");
 }
 
+export function undoConsent(ctx: LocalState, receipt: string, save: (file: string, value: unknown) => void) {
+	if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(receipt)) refuse("Expected a consent receipt from this host");
+	const state = consent(ctx);
+	const index = state.grants.findIndex(grant => grant.receipt === receipt);
+	if (index < 0) refuse("This consent grant changed. Kit did not remove the current grant.");
+	const { target, before } = JSON.parse(readText(path.join(ctx.dir, `consent-${receipt}.json`))) as ConsentReceipt;
+	if (state.grants[index].enrollment.target !== target) refuse("This consent receipt does not match its grant");
+	state.grants.splice(index, 1, ...(before ? [before] : []));
+	save(ctx.consent, state);
+	return { target, undone: true };
+}
+
 export function changeConsent(ctx: LocalState, value: Record<string, unknown>, revoke: boolean, save: (file: string, value: unknown) => void) {
 	const target = absolute(value.target);
 	const state = consent(ctx);
+	const before = state.grants.find(g => g.enrollment.target === target);
 	state.grants = state.grants.filter(g => g.enrollment.target !== target);
 	if (revoke) { save(ctx.consent, state); return { target, revoked: true }; }
 	if (target === "/" || target === real(os.homedir()) || under(ctx.dir, target) || under(target, ctx.dir)) refuse(`Enroll the exact item folder, not ${target}`);
@@ -95,9 +110,11 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 		anchors.push(anchor(root));
 		enrollment = { kind, target, source, exact, root };
 	} else refuse(`Unknown owner adapter: ${String(kind)}`);
-	state.grants.push({ enrollment, anchors });
+	const receipt = randomUUID();
+	save(path.join(ctx.dir, `consent-${receipt}.json`), { target, before } satisfies ConsentReceipt);
+	state.grants.push({ enrollment, anchors, receipt });
 	save(ctx.consent, state);
-	return { target, source, kind, exact };
+	return { target, source, kind, exact, receipt };
 }
 
 export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" = "item"): Owner {

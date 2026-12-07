@@ -36,6 +36,12 @@ function Write.pick_set(items)
 		shelf == count, learned == 0 and shelf == 0
 end
 
+function Write.pick_token(st, items)
+	local indexes = {}
+	for i, item in items do indexes[i] = tostring(item.index) end
+	return st.stamp .. ":" .. table.concat(indexes, ",")
+end
+
 function Write.can_item(item)
 	return item.path:sub(1, 1) == "/" and (item.kind == "skill" or item.kind == "rule" or item.kind == "mcp"
 		or item.kind == "agent" or item.kind == "command")
@@ -119,6 +125,32 @@ local function request(st, cmd, args, input, done)
 	end)
 end
 
+local function persist(st)
+	return not st.callbacks.save or st.callbacks.save()
+end
+
+function Write.restore(st)
+	if not st.recover_id or st.write_busy then return false end
+	request(st, "recover", { st.recover_id }, nil, function(raw, why)
+		if not why and raw then
+			if raw.phase == "pending" then st.recovery = raw
+			elseif st.recover_op == "undo" and raw.phase == "done" and type(raw.undo) == "string" and not raw.parent then
+				st.recover_id = raw.undo
+				persist(st)
+				Write.restore(st)
+				return
+			else
+				if raw.phase == "done" and st.recover_op == "apply" and not raw.parent then st.undo = { id = raw.id, op = raw.op }
+				elseif raw.phase == "undone" or raw.parent and raw.phase == "done" then st.undo = nil end
+				st.recover_id, st.recover_op = nil, nil
+				persist(st)
+			end
+		end
+		st.write_scan()
+	end)
+	return true
+end
+
 local function plan(st, draft)
 	st.manual_edit = nil
 	local edit = if draft.op == "edit" then st.write_sheet else nil
@@ -142,6 +174,12 @@ local function change(st, cmd, id, choice)
 		st.visit += 1
 		st.recover_id = id
 		st.recover_op = if cmd == "recover" then st.recover_op else cmd
+		if not persist(st) then
+			st.recover_id, st.recover_op = nil, nil
+			st.write_error = "Kit cannot save the journal reference"
+			st.callbacks.render()
+			return
+		end
 		request(st, cmd, args, nil, function(raw, why)
 			if not why and raw then
 				if raw.phase == "done" and (cmd == "apply" or cmd == "recover" and st.recover_op == "apply" and not raw.parent and choice ~= "put-back") then
@@ -149,7 +187,13 @@ local function change(st, cmd, id, choice)
 				elseif cmd == "undo" or cmd == "recover" and (st.recover_op == "undo" or raw.parent) then st.undo = nil end
 				st.draft, st.draft_request, st.recovery, st.recover_id, st.picked = nil, nil, nil, nil, nil
 				st.recover_op = nil
+			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review new reach") and st.draft_request then
+				st.recover_id, st.recover_op = nil, nil
+				persist(st)
+				plan(st, st.draft_request)
+				return
 			else st.recover_id = raw and type(raw.id) == "string" and raw.id or id end
+			persist(st)
 			st.write_scan()
 		end)
 	end
@@ -170,11 +214,22 @@ local function change(st, cmd, id, choice)
 	end)
 end
 
+local form_actions = {
+	edit = { ["kit-w-add-regex"] = true, ["kit-w-drop-regex"] = true, ["kit-w-try"] = true, ["kit-w-review"] = true },
+	move = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
+	["file-in"] = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
+	cell = { ["kit-w-deny"] = true, ["kit-w-lift"] = true, ["kit-w-edit-limits"] = true, ["kit-w-new-list"] = true, ["kit-w-other-list"] = true },
+	["new-list"] = { ["kit-w-restricted"] = true, ["kit-w-review"] = true },
+	["new-bundle"] = { ["kit-w-sphere"] = true, ["kit-w-review"] = true },
+	consent = { ["kit-w-grant"] = true },
+}
+
 function Write.act(st, act, value, row_item)
 	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then return true end
 	local sheet = st.write_sheet
+	if sheet and act ~= "kit-w-close" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
 	if act == "kit-w-clear" then
 		st.write_sheet, st.write_focus, st.picked, st.draft, st.draft_request, st.write_error, st.manual_edit = nil, nil, nil, nil, nil, nil, nil
@@ -197,7 +252,7 @@ function Write.act(st, act, value, row_item)
 		if act == "kit-w-picks-move" and op then
 			st.write_sheet = fields_sheet(op)
 			st.write_sheet.items = table.clone(st.picked)
-		elseif act == "kit-w-picks-delete" and delete then plan(st, picks_request(items, "delete"))
+		elseif act == "kit-w-picks-delete" and delete and value == Write.pick_token(st, items) then plan(st, picks_request(items, "delete"))
 		elseif act == "kit-w-picks-remove" and remove then plan(st, picks_request(items, "remove")) end
 	elseif act == "kit-w-move" and item and Write.can_move(item) then
 		st.write_sheet = fields_sheet(if item.group.kind == "learned" then "file-in" else "move", item)
@@ -223,10 +278,12 @@ function Write.act(st, act, value, row_item)
 		end
 	elseif act == "kit-w-replace" and st.draft_request and st.write_error and st.write_error:find("use Replace", 1, true) then
 		local draft = table.clone(st.draft_request)
-		draft.op = "replace"
+		if draft.op == "file-in" then draft.replace = true else draft.op = "replace" end
 		plan(st, draft)
-	elseif (act == "kit-w-remove" or act == "kit-w-delete") and item and Write.can_move(item) then
-		plan(st, item_request(item, if act == "kit-w-delete" then "delete" else "remove"))
+	elseif act == "kit-w-delete" and row_item and row_item.group.kind == "shelf" then
+		plan(st, item_request(row_item, "delete"))
+	elseif act == "kit-w-remove" and item and Write.can_move(item) then
+		plan(st, item_request(item, "remove"))
 	elseif act == "kit-w-edit" and item and Write.can_move(item) then
 		st.selected, st.cursor_key = item.key, item.key
 		st.write_sheet = fields_sheet("edit", item)
@@ -275,14 +332,19 @@ function Write.act(st, act, value, row_item)
 		if not col then return true end
 		st.write_sheet = fields_sheet("cell", item)
 		st.write_sheet.column = col.name
-		st.write_sheet.list = Model.cell(item, col).list
+		local cell = Model.cell(item, col)
+		st.write_sheet.list = cell.list
+		st.write_sheet.restricted = if cell.tone == "restricted" then cell.reason else nil
 	elseif (act == "kit-w-deny" or act == "kit-w-lift") and sheet then
 		local source = Write.item(st, sheet.item)
 		if not source then return true end
+		if sheet.restricted then return true end
 		local draft = item_request(source, if act == "kit-w-lift" then "lift" else "deny")
 		draft.spheres = { sheet.column }
 		if act == "kit-w-lift" then draft.list = sheet.list end
 		plan(st, draft)
+	elseif act == "kit-w-edit-limits" and sheet and sheet.restricted and st.model.policy_path then
+		st.callbacks.open(st.model.policy_path)
 	elseif act == "kit-w-other-list" and sheet then
 		local source = Write.item(st, sheet.item)
 		if not source then return true end
@@ -352,22 +414,23 @@ function Write.act(st, act, value, row_item)
 			if next(draft.fields) == nil then st.write_error = "Change a field first"; return true end
 			plan(st, draft)
 		end
-	elseif act == "kit-w-grant" and sheet and sheet.kind == "consent" then
-		request(st, "consent", { "grant", "-", "--yes" }, { kind = "plain", target = sheet.target }, function(_, why)
-			if why then return end
+	elseif act == "kit-w-grant" and sheet and value == sheet.target then
+		request(st, "consent", { "grant", "-", "--yes" }, { kind = "plain", target = sheet.target }, function(raw, why)
+			if why or not raw or not raw.receipt then return end
 			st.write_sheet = nil
-			st.undo = { target = sheet.target, op = "consent" }
+			st.undo = { target = sheet.target, op = "consent", receipt = raw.receipt }
+			persist(st)
 			st.write_scan()
 			if sheet.retry then plan(st, sheet.retry) end
 		end)
-	elseif act == "kit-w-apply" and st.draft then change(st, "apply", st.draft.id)
-	elseif act == "kit-w-undo" and st.undo then
-		if st.undo.target then
-			request(st, "consent", { "revoke", st.undo.target, "--yes" }, nil, function(_, why)
-				if not why then st.undo = nil; st.write_scan() end
+	elseif act == "kit-w-apply" and st.draft and value == st.draft.id then change(st, "apply", value)
+	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
+		if st.undo.receipt then
+			request(st, "consent", { "undo", st.undo.receipt, "--yes" }, nil, function(_, why)
+				if not why then st.undo = nil; persist(st); st.write_scan() end
 			end)
 		else change(st, "undo", st.undo.id) end
-	elseif act == "kit-w-done" then st.undo, st.write_error, st.recovery, st.recover_id = nil, nil, nil, nil
+	elseif act == "kit-w-done" then st.undo, st.write_error, st.recovery, st.recover_id = nil, nil, nil, nil; persist(st)
 	elseif act == "kit-w-recover" and st.recover_id then
 		request(st, "recover", { st.recover_id }, nil, function(raw)
 			if raw and raw.actions and #raw.actions > 0 then st.recovery = raw
@@ -380,6 +443,7 @@ function Write.act(st, act, value, row_item)
 					Write.act(st, "kit-w-recover")
 				else st.recovery = { id = raw.id, actions = { "finish" } } end
 			elseif raw and raw.phase then st.recover_id, st.recover_op = nil, nil; st.write_error = "There is no unfinished change to recover" end
+			persist(st)
 		end)
 	elseif act == "kit-w-recover-choice" and st.recovery then change(st, "recover", st.recovery.id, if value == "finish Undo" then "finish" else value)
 	elseif act == "kit-w-copy-edit" and st.manual_edit then st.callbacks.copy(st.api.json.encode(st.manual_edit))
@@ -420,8 +484,7 @@ function Write.key(st, key, item)
 	end
 	if not plain then return false end
 	if key.name == "space" and item and Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
-	if st.draft and key.name == "enter" then return Write.act(st, "kit-w-apply") end
-	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo") end
+	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo", st.undo.receipt or st.undo.id) end
 	if st.picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
 	if st.picked and key.name == "x" then return Write.act(st, "kit-w-picks-remove") end
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end

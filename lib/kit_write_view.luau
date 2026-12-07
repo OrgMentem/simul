@@ -50,7 +50,7 @@ function V.verbs(st, item, button, row, review)
 	local source = item.group.kind
 	table.insert(out, button("move", if source == "learned" then label["file-in"] else label.move, prefix .. "move" .. suffix))
 	if source == "shelf" then
-		if not row then table.insert(out, button("delete", label.delete, "kit-w-delete")) end
+		if not row then table.insert(out, button("delete", label.delete, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index)) end
 	elseif source ~= "learned" then
 		table.insert(out, button("remove", label.remove, prefix .. "remove" .. suffix))
 		if item.kind ~= "command" and (not row or review and item.notice) then
@@ -118,12 +118,16 @@ function V.bar(st, button, detail)
 		for _, step in draft.steps do
 			if step.command then line(table.concat(step.command, " ")) end
 		end
-		if not st.recover_id then table.insert(controls, button("apply", "Apply", if action then "kit-w-apply" else nil, "is-primary")) end
+		if not st.recover_id then table.insert(controls, button("apply", "Apply", if action then "kit-w-apply=" .. draft.id else nil, "is-primary")) end
 	elseif #items > 0 then
 		line(tostring(#items) .. " picked" .. (if #items == 1 then " · " .. items[1].name else ""))
 		local op, delete, remove = Write.pick_set(items)
 		if op then table.insert(controls, button("move", label[op], "kit-w-picks-move")) end
-		if delete then table.insert(controls, button("delete", "Delete", "kit-w-picks-delete")) end
+		if delete then
+			local act = if #items == 1 then "kit-w-row-delete=" .. st.stamp .. ":" .. items[1].index
+				else "kit-w-picks-delete=" .. Write.pick_token(st, items)
+			table.insert(controls, button("delete", "Delete", act))
+		end
 		if remove then table.insert(controls, button("remove", "Remove", "kit-w-picks-remove")) end
 		if not op then line("File Learned items separately.") end
 	end
@@ -143,7 +147,8 @@ function V.bar(st, button, detail)
 	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
 	if st.undo and not st.recover_id and not draft then
 		line(if st.undo.target then "Consent in place · " .. Model.short(st.undo.target, st.model.home) else label[st.undo.op] or st.undo.op)
-		table.insert(controls, button("undo", "Undo", if action then "kit-w-undo" else nil, "kit-undo"))
+		local undo_id = st.undo.receipt or st.undo.id
+		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
 		if not req then table.insert(controls, button("done", "Done", if action then "kit-w-done" else nil)) end -- c11-ok: ends Undo.
 	end
 	if #lines > 0 then table.insert(kids, U.div("kit-draft", lines, "draft")) end
@@ -187,7 +192,12 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		choice("new", label["new-bundle"], "kit-w-new-bundle", "plus")
 	elseif kind == "cell" and item then
 		add(item.name .. " · " .. sheet.column, "item", "kit-strong")
-		choice("deny", if sheet.list then "Lift deny" else "Deny", if sheet.list then "kit-w-lift" else "kit-w-deny", "lock")
+		if sheet.restricted then
+			add(sheet.restricted, "restriction")
+			choice("limits", "Edit restriction in spheres…", st.model.policy_path and "kit-w-edit-limits", "pen")
+		else
+			choice("deny", if sheet.list then "Lift deny" else "Deny", if sheet.list then "kit-w-lift" else "kit-w-deny", "lock")
+		end
 		for i, list in st.lists do
 			choice("list" .. i, list, "kit-w-other-list=" .. list, "list", "Other list…")
 		end
@@ -195,7 +205,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	elseif kind == "consent" then
 		add("Allow Kit on this host to change files in this folder.", "consent")
 		add(sheet.target, "path", "kit-path")
-		table.insert(foot, button("grant", "Grant consent", if not st.write_busy then "kit-w-grant" else nil, "is-primary"))
+		table.insert(foot, button("grant", "Grant consent", if not st.write_busy then "kit-w-grant=" .. sheet.target else nil, "is-primary"))
 	else
 		for _, name in sheet.order do
 			if name ~= "try" then

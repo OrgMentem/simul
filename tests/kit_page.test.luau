@@ -126,7 +126,9 @@ api.json.encode = function(value)
 	inputs.request = value
 	return "request"
 end
-local writer = Kit.init(pane, api, nil, { render = function() end, focus = function() end })
+local saved
+local writer = Kit.init(pane, api, nil, { render = function() end, focus = function() end,
+	save = function() saved = Kit.save(Kit.get(pane)); return true end })
 local firstScan = scan(7)
 firstScan.fingerprint = "before"
 Kit.open(writer)
@@ -139,10 +141,14 @@ check("Move plans the selected source and destination before it can apply",
 Kit.act(writer, "kit-w-apply")
 check("Apply cannot run before the plan returns", #requests == 1)
 finish({ version = 1, id = "move-plan", phase = "planned" })
+Kit.key(writer, { name = "enter" }, { act = "kit-cursor-open" })
+Kit.act(writer, "kit-w-apply", "stale-plan")
+check("Return and a delayed click do not approve the displayed draft", #requests == 0)
 table.remove(timers, 1).callback()
 check("the open page timer runs only the lightweight scan", requests[1].argv[6] == "scan" and requests[1].argv[7] == "--refresh")
-Kit.act(writer, "kit-w-apply")
-check("Apply takes the CLI plan ID", requests[2].argv[#requests[2].argv - 1] == "move-plan")
+Kit.act(writer, "kit-w-apply", "move-plan")
+check("Apply saves the exact journal ID before it starts",
+	requests[2].argv[#requests[2].argv - 1] == "move-plan" and saved.recover_id == "move-plan")
 local stale = scan(8)
 stale.fingerprint = "stale"
 finish(stale)
@@ -150,11 +156,60 @@ check("a timer result from before Apply cannot replace the matrix", writer.finge
 finish({ version = 1, id = "move-plan", op = "move", phase = "done" })
 check("Apply exposes Undo and schedules a fresh scan", writer.undo.id == "move-plan"
 	and requests[1].argv[6] == "scan" and requests[1].argv[7] == "--reach")
+check("the process callback saves Undo without another click", saved.undo.id == "move-plan" and not saved.recover_id)
 finish(scan(9))
-Kit.act(writer, "kit-w-undo")
+Kit.act(writer, "kit-w-undo", "move-plan")
 check("Undo uses the applied plan's ID", requests[1].argv[6] == "undo"
 	and requests[1].argv[#requests[1].argv - 1] == "move-plan")
 Kit.leave(writer)
 finish({ version = 1, id = "inverse", op = "move", phase = "done" })
 table.remove(timers, 1).callback()
 check("leaving Kit stops ten-second scans", #requests == 0 and #timers == 0)
+
+local reloadedPane = {}
+local reloaded = Kit.init(reloadedPane, api, { recover_id = "saved-plan", recover_op = "apply" },
+	{ render = function() end, focus = function() end })
+Kit.open(reloaded)
+reloaded.wide = true
+check("reopening asks the journal about an in-flight Apply", requests[1].argv[6] == "recover")
+finish({ version = 1, id = "saved-plan", op = "move", phase = "done" })
+check("reopening after a completed Apply restores its Undo", reloaded.undo.id == "saved-plan" and not reloaded.recover_id)
+local before = scan(10)
+before.fingerprint, before.policyFile = "new", "/home/spheres.json"
+before.items[5].discovered = true
+finish(before)
+Kit.act(reloaded, "kit-w-row-edit", reloaded.stamp .. ":1")
+finish({ version = 1, fields = { { key = "description", value = "before" } } })
+local edit = reloaded.write_sheet
+edit.buffers.description.text = "new text"
+Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
+check("a matrix click cannot discard an open inline edit", reloaded.write_sheet == edit and edit.buffers.description.text == "new text")
+Kit.act(reloaded, "kit-w-close")
+Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
+Kit.act(reloaded, "kit-w-lift")
+check("a restricted glob does not plan an exact lift", reloaded.write_sheet.restricted ~= nil and #requests == 0)
+Kit.act(reloaded, "kit-w-close")
+table.remove(timers, 1).callback()
+local light = scan(11)
+light.sdk, light.fingerprint = nil, "changed"
+light.items[5] = nil
+light.columns[1].cells["5"] = nil
+light.columns[1].cells["1"] = { state = "open" }
+light.columns[1].estimated = true
+finish(light)
+check("the timer preserves measured reach and discovery-only rows",
+	reloaded.model.reach_stale and not reloaded.model.columns[1].estimated and #reloaded.model.items == 5
+	and Model.cell(reloaded.model.items[1], reloaded.model.columns[1]).tone == "restricted")
+
+local shelfScan = scan(12)
+table.insert(shelfScan.bundles, { kind = "shelf", path = "/shelf" })
+table.insert(shelfScan.items, { kind = "skill", name = "one", path = "/shelf/skills/one/SKILL.md", bundle = "/shelf" })
+table.insert(shelfScan.items, { kind = "skill", name = "two", path = "/shelf/skills/two/SKILL.md", bundle = "/shelf" })
+Kit.act(reloaded, "kit-refresh")
+finish(shelfScan)
+Kit.act(reloaded, "kit-row", reloaded.stamp .. ":6")
+Kit.act(reloaded, "kit-w-pick", reloaded.stamp .. ":7")
+Kit.act(reloaded, "kit-w-row-delete", (reloaded.stamp - 1) .. ":7")
+check("a stale Delete cannot plan for the open item", #requests == 0)
+Kit.act(reloaded, "kit-w-row-delete", reloaded.stamp .. ":7")
+check("Delete plans for the stamped Shelf item, not the open item", inputs.request.path == shelfScan.items[7].path)

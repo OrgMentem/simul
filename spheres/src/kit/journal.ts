@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
 import { errno, readText, refuse, stat, sync } from "./engine/disk";
 import type { Plan, Step } from "./engine/steps";
+import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
-export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string }
+export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
 export function withJournal<T>(ctx: LocalState, work: (fd: number) => T): T {
 	fs.mkdirSync(ctx.dir, { recursive: true, mode: 0o700 });

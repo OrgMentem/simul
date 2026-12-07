@@ -82,6 +82,52 @@ function Kit.save(st)
 		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op }
 end
 
+local function merge_refresh(st, data)
+	local old = st.model
+	local measured = {}
+	for _, col in old.columns do
+		if col.checked and not col.estimated then measured[col.name] = col end
+	end
+	local function owner(current, previous)
+		if previous and current and (current.kind == "unknown" or current.kind == "unmanaged")
+			and (previous.kind == "chezmoi" or previous.kind == "stow" or previous.kind == "git") then return previous end
+		return current
+	end
+	local index, keep = {}, {}
+	for i, item in data.items do
+		local key = Model.key(item)
+		index[key] = i
+		local previous = old.items[old.by_key[key]]
+		if previous and item.mtime == previous.mtime and item.bytes == previous.bytes then keep[key] = true end
+		item.owner = owner(item.owner, previous and previous.owner)
+	end
+	local bundles = {}
+	for _, bundle in old.bundles do bundles[bundle.path] = bundle end
+	for _, bundle in data.bundles do
+		bundle.owner = owner(bundle.owner, bundles[bundle.path] and bundles[bundle.path].owner)
+	end
+	if not next(measured) then return end
+	for _, item in old.items do
+		if #data.items >= 3000 then break end
+		if item.discovered and not index[item.key] then
+			table.insert(data.items, table.clone(item))
+			index[item.key], keep[item.key] = #data.items, true
+		end
+	end
+	for _, col in data.columns do
+		local previous = measured[col.name]
+		if not previous then continue end
+		col.checked, col.estimated, col.stale = true, nil, true
+		col.bundles, col.cells = previous.bundles, {}
+		col.reason = "Reach may have changed. Check with omp."
+		data.reachStale = true
+		for id, raw_cell in previous.raw_cells do
+			local item = old.items[tonumber(id)]
+			if item and keep[item.key] then col.cells[tostring(index[item.key])] = raw_cell end
+		end
+	end
+end
+
 local function receive(st, data)
 	st.model = Model.load(data)
 	st.fingerprint, st.lists = data.fingerprint, data.lists or {}
@@ -126,6 +172,7 @@ local function scan(st, light)
 			and type(data.notices) == "table" and (light or type(data.sdk) == "table") then
 			if not light or (st.model and data.fingerprint ~= st.fingerprint) then
 				data.sdk = data.sdk or st.model.sdk
+				if light then merge_refresh(st, data) end
 				receive(st, data)
 			end
 		else
@@ -161,7 +208,7 @@ function Kit.open(st, sphere)
 		scan(st)
 	end
 	watch(st.api)
-	scan(st)
+	if not Write.restore(st) then scan(st) end
 end
 
 function Kit.leave(st)
@@ -333,7 +380,7 @@ function Kit.act(st, act, value)
 			if item then return Write.act(st, "kit-w-cell", column, item) end
 			return true
 		end
-		local directed = act == "kit-w-pick" or act == "kit-w-row-move" or act == "kit-w-row-edit" or act == "kit-w-row-remove"
+		local directed = act == "kit-w-pick" or act:match("^kit%-w%-row%-")
 		if directed then
 			local item = item_value(st, value)
 			if not item then return true end

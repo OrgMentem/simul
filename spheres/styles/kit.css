@@ -300,3 +300,4 @@
 .kit-draft-mark { background: var(--kit-on); color: var(--sf-c-accent); }
 .kit-draft-mark .sf-icon { width: 12px; height: 12px; }
 .kit-write-choice:not(.sf-act) { opacity: .58; }
+.kit-root.is-editing > .kit-matrix { pointer-events: none; }

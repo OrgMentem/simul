@@ -54,14 +54,14 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 	const identities = new Map<string, number>();
 	const facts = new Map<string, SourceFacts>();
 	let capped = false;
-	function add(item: KitItem) {
+	function add(item: KitItem, discovered = false) {
 		const id = key(item), old = identities.get(id);
 		if (old !== undefined) return old;
 		if (items.length >= ITEM_LIMIT) { capped = true; return; }
 		const index = items.length;
 		identities.set(id, index);
 		if (!facts.has(item.path)) facts.set(item.path, sourceFacts(item.path));
-		items.push({ ...item, ...facts.get(item.path) });
+		items.push({ ...item, ...facts.get(item.path), ...(discovered && { discovered }) });
 		return index;
 	}
 	for (const item of scan.items) add(item);
@@ -86,7 +86,7 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 			const sphere = spheres[i + offset];
 			const cells: Record<number, CellFacts> = {};
 			for (const { state, list, reason, loadedAs, loadedFrom, ...item } of result?.cells ?? []) {
-				const index = add(item);
+				const index = add(item, true);
 				if (index !== undefined) cells[index + 1] = { state, list, reason, loadedAs, loadedFrom, tokens: item.tokens };
 			}
 			const checked = result?.status === "checked" && result.ompVersion === sdk?.installedVersion;
@@ -111,6 +111,7 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
 	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint,
+		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
 }

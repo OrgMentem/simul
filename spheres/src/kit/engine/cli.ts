@@ -8,7 +8,7 @@ import { isMap, readSpheresFile } from "../../spheres-file";
 import { checkpoint, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
-import { authorize, changeConsent, localState, type LocalState } from "../owners/index";
+import { authorize, changeConsent, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
@@ -50,7 +50,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	};
 	check();
 	const policy = journal.plan.access.find(access => access.use === "policy");
-	if (!policy) { fn(); return; }
+	if (!policy && !journal.request) { fn(); return; }
 	const lock = `${real(ctx.policy)}.lock`;
 	withLock(lock, () => withPolicyLease(lock, policyFd => {
 		const verify = () => {
@@ -70,9 +70,10 @@ function cleanup(j: Journal) {
 		if (stat(step.stage)?.isDirectory() && fs.readdirSync(step.stage).length === 0) fs.rmdirSync(step.stage);
 	}
 }
-function execute(ctx: LocalState, j: Journal, fd: number) {
+function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	checked(ctx, j, (policyFd, verify) => {
+		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
@@ -272,7 +273,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		const result = withJournal(ctx, fd => {
 			if (command === "consent") {
-				if (!yes || !["grant", "revoke"].includes(arg)) refuse("Confirm the exact host and path with consent grant|revoke … --yes");
+				if (!yes || !["grant", "revoke", "undo"].includes(arg)) refuse("Confirm consent grant|revoke|undo with --yes");
+				if (arg === "undo") return { version: KIT_PROTOCOL, ...undoConsent(ctx, choice, save) };
 				return { version: KIT_PROTOCOL, ...changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save) };
 			}
 			if (command === "plan") {
@@ -284,7 +286,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
 					refuse("Pick two to twenty-four items for a batch move, filing, removal or deletion");
 				const plan = buildPlan(ctx, raw as Request, scanKit({ chezmoi: false }), scanKit, project);
-				const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [] };
+				const request = ["move", "file-in", "replace", "remove"].includes(raw.op) ? raw as Request : undefined;
+				const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [], request };
 				save(journalPath(ctx, plan.id), journal);
 				return show(journal);
 			}
@@ -301,7 +304,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (command === "apply") {
 				if (j.phase === "done" || j.phase === "undone") return show(j);
 				if (j.phase !== "planned") refuse(`Operation ${arg} is ${j.phase}; use kit recover`);
-				return execute(ctx, j, fd);
+				return execute(ctx, j, fd, () => {
+					if (!j.request) return;
+					const fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project);
+					if (!equal(fresh.before, j.plan.before) || !equal(fresh.after, j.plan.after))
+						refuse("Reach changed since this draft. Review the new reach before applying.", "Review new reach");
+				});
 			}
 			if (command === "undo") {
 				if (j.phase === "undone") return show(j);

@@ -26,6 +26,9 @@ function Model.cell(item, column)
 		return { label = if column.reason and column.reason:find("Varies by project", 1, true) then "Varies by project" else "Unknown",
 			reason = column.reason, tone = "unknown" }
 	end
+	if column.stale and not column.cells[tostring(item.index)] then
+		return { label = "Unknown", reason = "Check reach after the source changed", tone = "unknown" }
+	end
 	return column.cells[tostring(item.index)] or CLOSED
 end
 
@@ -71,6 +74,7 @@ end
 function Model.load(raw)
 	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = raw.notices, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {} }
+	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
 	local by_path = {}
 	for _, notice in raw.notices do
 		if notice.path then model.notices_by_path[notice.path] = notice.message end
@@ -116,7 +120,8 @@ function Model.load(raw)
 		local own = col.project and (col.project:gsub("/+$", "") .. "/.agents")
 		col.own = own and by_path[own]
 		if col.own and col.own.exists == false then col.own = nil end
-		for index, raw_cell in col.cells do
+		col.raw_cells, col.cells = col.cells, {}
+		for index, raw_cell in col.raw_cells do
 			local item = model.items[tonumber(index)]
 			local cell = display(item, raw_cell)
 			col.cells[index] = cell

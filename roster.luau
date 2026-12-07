@@ -7714,6 +7714,9 @@ tern.block.define("roster", {
 			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
+		if fixture.enabled and tern.getenv("SIMUL_PROTO") == "spheres-route" then
+			view.dock = require("./prototype/spheres-route/simul-roster").dock(roster, view.dock)
+		end
 		if roster.view_state.pending then
 			local sheet = ui.sheet
 			local focus = if sheet ~= nil then Sheets.field_path(sheet)
@@ -7969,6 +7972,10 @@ tern.block.define("roster", {
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
 		roster.cx = cx
+		if fixture.enabled and tern.getenv("SIMUL_PROTO") == "spheres-route"
+			and require("./prototype/spheres-route/simul-roster").event(roster, ev, cx) then
+			return
+		end
 		-- The home window stored this roster's list or acks: look now. Not
 		-- input: no double tap, scroll restore or settle changes.
 		if ev.ev == "action" and ev.act == C.WAKE_ACT then

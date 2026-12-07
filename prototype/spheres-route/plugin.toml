@@ -1,0 +1,12 @@
+schema = 1
+id = "spheres"
+name = "Spheres route probe"
+version = "0.1.0"
+description = "Fixture-only route probe"
+host = "host.luau"
+window = "window.luau"
+
+[[blocks]]
+id = "page"
+title = "Spheres"
+palette = false

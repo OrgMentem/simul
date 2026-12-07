@@ -62,6 +62,9 @@ local simul = require("./lib/simul")
 local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FIXTURE") == "1"
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
+if fixture.enabled and tern.getenv("SIMUL_PROTO") == "spheres-route" then
+	require("./prototype/spheres-route/simul-window")()
+end
 local Contracts = require("./lib/contracts")
 local WModel = require("./lib/wmodel")
 local Model = require("./lib/model")

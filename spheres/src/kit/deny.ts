@@ -1,4 +1,4 @@
-import type { ItemDecision } from "../plan.ts";
+import { itemDecision, type ItemDecision } from "../plan.ts";
 import { isMap, listName, splitItem, type ItemKind, type Raw, type SpheresFile } from "../spheres-file.ts";
 import { RULE_ITEMS, ruleProfileSupport, selectRulePolicy, type RuleSupport } from "./deny-policy.ts";
 import { KitRefusal, refuse } from "./engine/disk.ts";
@@ -18,6 +18,7 @@ export interface ListReach {
 	item: string;
 	copies: string[];
 	attachments?: string[];
+	policyChanges: { sphere: string | null; member: string; before: ItemDecision; after: ItemDecision }[];
 	spheres: { sphere: string | null; before?: ListImpact; after?: ListImpact }[];
 	projects?: { path: string; cells: { path: string; before: boolean; after: boolean }[] }[];
 }
@@ -117,5 +118,24 @@ export function listReach(before: SpheresFile, after: SpheresFile, draft: ListCh
 		if (restricted) names.add(null);
 		for (const s of policy.spheres) if (restricted || s.deny.includes(list) || s.allow.includes(list)) names.add(s.name);
 	}
-	return { list, item: `${draft.kind}:${draft.id}`, copies, spheres: [...names].map(sphere => ({ sphere })) };
+	const policyChanges: ListReach["policyChanges"] = [];
+	const members = new Set([before, after].flatMap(policy => policy.present ? policy.lists[list]?.items ?? [] : []));
+	for (const sphere of names) {
+		const prior = before.present ? before.spheres.find(s => s.name === sphere) : undefined;
+		const next = after.present ? after.spheres.find(s => s.name === sphere) : undefined;
+		for (const member of members) {
+			const [kind, id] = splitItem(member)!;
+			if (sphere !== null && ["skill", "rule", "mcp", "command", "agent", "extension"].includes(kind)) continue;
+			const was = itemDecision(before, prior?.allow ?? [], prior?.deny ?? [], { kind, id });
+			const now = itemDecision(after, next?.allow ?? [], next?.deny ?? [], { kind, id });
+			if (was.open !== now.open || was.reason !== now.reason || was.list !== now.list)
+				policyChanges.push({ sphere, member, before: was, after: now });
+		}
+	}
+	const attachments = draft.edits.flatMap(edit => {
+		const sphere = edit.keys[1];
+		return edit.keys[0] === "spheres" && typeof sphere === "object" && "sphere" in sphere && edit.keys[2] === "deny" && edit.after.value === true
+			? [sphere.sphere] : [];
+	});
+	return { list, item: `${draft.kind}:${draft.id}`, copies, attachments, policyChanges, spheres: [...names].map(sphere => ({ sphere })) };
 }

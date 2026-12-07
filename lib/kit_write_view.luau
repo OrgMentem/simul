@@ -111,7 +111,11 @@ function V.bar(st, button, detail)
 	end
 	if draft then
 		local attachments = draft.reach and draft.reach.attachments
-		if attachments then line("Attach list " .. draft.reach.list .. " to " .. table.concat(attachments, ", ")) end
+		if attachments and #attachments > 0 then line("Attach list " .. draft.reach.list .. " to " .. table.concat(attachments, ", ")) end
+		for _, change in draft.reach and draft.reach.policyChanges or {} do
+			local scope = if type(change.sphere) == "string" then change.sphere else "Outside spheres"
+			line(scope .. ": policy " .. (if change.after.open then "allows " else "denies ") .. change.member .. " · Effective reach unchecked", "kit-strong")
+		end
 		for _, change in draft.changes or {} do
 			local names = {}
 			for i = 1, math.min(#change.items, 4) do names[i] = change.items[i].name end

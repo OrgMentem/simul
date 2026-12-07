@@ -366,26 +366,24 @@ test("Deny previews matching names; lifting with another deny warns and Undo pre
 	} finally { f.close(); }
 });
 
-test("interruption at every Move and Undo journal step recovers the same inode and restores the name", () => {
-	const points = ["pending", "done", ...[0, 1].flatMap(i => ["intent", "effect", "receipt"].map(point => `${point}:${i}`)), "prepared:0"];
-	for (const point of points) {
-		const f = fixture();
-		try {
-			f.grant(f.a); f.grant(f.b);
-			const file = skill(f.a, "item"), identity = fs.statSync(path.dirname(file)).ino;
-			const p = f.plan({ op: "move", path: file, destination: f.b });
-			expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
-			expect(f.ok(["recover", p.id, "finish", "--yes"]).phase).toBe("done");
-			const target = path.join(f.b, "skills/item");
-			expect(fs.statSync(target).ino).toBe(identity);
-			const undoPoint = point === "prepared:0" ? "effect:0" : point;
-			expect(f.cli(["undo", p.id, "--yes"], undefined, undoPoint).crash).toBe("SIGKILL");
-			const undo = f.ok(["recover", p.id]).undo!;
-			f.ok(["recover", undo, "finish", "--yes"]);
-			expect(fs.statSync(path.dirname(file)).ino).toBe(identity);
-			expect(exists(target)).toBe(false);
-		} finally { f.close(); }
-	}
+const crashPoints = ["pending", "done", ...[0, 1].flatMap(i => ["intent", "effect", "receipt"].map(point => `${point}:${i}`)), "prepared:0"];
+test.each(crashPoints)("Move and Undo recover the same inode and restore the name after %s", (point) => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const file = skill(f.a, "item"), identity = fs.statSync(path.dirname(file)).ino;
+		const p = f.plan({ op: "move", path: file, destination: f.b });
+		expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
+		expect(f.ok(["recover", p.id, "finish", "--yes"]).phase).toBe("done");
+		const target = path.join(f.b, "skills/item");
+		expect(fs.statSync(target).ino).toBe(identity);
+		const undoPoint = point === "prepared:0" ? "effect:0" : point;
+		expect(f.cli(["undo", p.id, "--yes"], undefined, undoPoint).crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", p.id]).undo!;
+		f.ok(["recover", undo, "finish", "--yes"]);
+		expect(fs.statSync(path.dirname(file)).ino).toBe(identity);
+		expect(exists(target)).toBe(false);
+	} finally { f.close(); }
 });
 
 test("Replacing from the Shelf swaps two items with the same name", () => {

@@ -12,17 +12,23 @@ const discoveryEntries = ["skills", "rules", "agents", "commands", "mcp.json", "
 /** Materialize the planned files in a private mirror. Never run an owner adapter for a preview. */
 export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles | string | undefined {
 	const roots = new Set<string>();
+	const bundles = [...change.scan.bundles, ...scan.bundles].sort((a, b) => b.path.length - a.path.length);
 	for (const access of change.access) {
 		if (access.use === "policy") continue;
 		if (access.owner.kind === "chezmoi" || access.owner.kind === "stow") return "The planned owner adapter cannot run in discovery";
-		const bundle = [...change.scan.bundles, ...scan.bundles].filter(bundle => under(access.path, bundle.path))
-			.sort((a, b) => b.path.length - a.path.length)[0];
+		const bundle = bundles.find(bundle => under(access.path, bundle.path));
 		const root = bundle?.path ?? (access.use === "create" ? access.path : undefined);
 		if (!root || root === scan.agentDir || bundle?.kind === "external" || bundle?.kind === "package")
 			return "The planned change touches a source that discovery cannot mirror";
 		roots.add(root);
 	}
 	if (!roots.size) return;
+	const changedRoots = [...roots];
+	for (const bundle of bundles) if (changedRoots.some(root => under(root, bundle.path))) roots.add(bundle.path);
+	const mirroredRoots = [...roots];
+	for (const bundle of bundles) if (mirroredRoots.some(root => under(bundle.path, root))) roots.add(bundle.path);
+	if (roots.has(scan.agentDir) || bundles.some(bundle => roots.has(bundle.path) && (bundle.kind === "external" || bundle.kind === "package")))
+		return "The planned change touches a source that discovery cannot mirror";
 	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kit-preview-")));
 	try {
 		const aliases: PreviewFiles["aliases"] = [];
@@ -39,17 +45,24 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			} else if (info.isFile()) fs.copyFileSync(source, dest);
 			else throw new Error("A bundle contains a special file");
 		}
-		for (const original of roots) {
-			const preview = path.join(root, String(aliases.length), path.basename(original));
-			fs.mkdirSync(path.dirname(preview), { recursive: true, mode: 0o700 });
+		for (const original of [...roots].sort((a, b) => a.length - b.length)) {
+			const info = fs.lstatSync(original, { throwIfNoEntry: false });
+			if (info && fs.realpathSync(original) !== original) throw new Error("A bundle root crosses a symbolic link; its moved target is unchecked");
+			const parent = aliases.find(([base]) => under(original, base));
+			const preview = parent ? path.join(parent[1], path.relative(parent[0], original))
+				: path.join(root, String(aliases.length), path.basename(original));
 			if (["package.json", "plugin.json"].some(name => fs.existsSync(path.join(original, name))))
 				throw new Error("The bundle declares a package layout that Kit cannot mirror");
-			fs.mkdirSync(preview, { mode: 0o700 });
-			for (const entry of discoveryEntries) clone(path.join(original, entry), path.join(preview, entry));
+			fs.mkdirSync(preview, { recursive: true, mode: 0o700 });
+			for (const entry of discoveryEntries) {
+				const dest = path.join(preview, entry);
+				if (!fs.existsSync(dest)) clone(path.join(original, entry), dest);
+			}
 			aliases.push([original, preview]);
 		}
+		aliases.sort((a, b) => b[0].length - a[0].length);
 		const locate = (file: string) => {
-			const alias = aliases.filter(([base]) => under(file, base)).sort((a, b) => b[0].length - a[0].length)[0];
+			const alias = aliases.find(([base]) => under(file, base));
 			if (!alias) return;
 			const dest = path.join(alias[1], path.relative(alias[0], file));
 			for (let p = dest; under(p, alias[1]); p = path.dirname(p))

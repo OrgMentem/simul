@@ -368,7 +368,8 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		const issue = ruleOverlayProblem(candidate, draft.list);
 		if (issue) refuse(issue);
-		const policy = draftPolicy(candidate, p.scan.home), reach = listReach(p.scan.policy, policy, draft, copies);
+		const policy = selectRulePolicy(candidate, p.scan.home, () => ruleProfileSupport(p.scan.home, p.scan.agentDir)).policy;
+		const reach = listReach(p.scan.policy, policy, draft, copies);
 		const changed = scanKit({ policy, items: scan.items, chezmoi: false });
 		const folders = targets(policy, req.projects);
 		projectListReach(reach, changed.policy, summarize(scan, folders, project).projects, summarize(changed, folders, project).projects);
@@ -381,13 +382,6 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
 	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
 	p.listLift = !draft.adding;
-	for (const edit of draft.edits) {
-		const sphere = edit.keys[1];
-		if (edit.keys[0] === "spheres" && typeof sphere === "object" && "sphere" in sphere && edit.keys[2] === "deny" && edit.after.value === true) {
-			p.reach.attachments ??= [];
-			p.reach.attachments.push(sphere.sphere);
-		}
-	}
 }
 
 export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,

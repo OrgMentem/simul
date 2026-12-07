@@ -49,8 +49,9 @@ if (mode === "provider") {
 } else if (mode === "declarative") {
 	const [home] = args;
 	const { policy: rawPolicy, remotes, aliases = [] } = JSON.parse(await Bun.stdin.text());
+	const mappings = (aliases as [string, string][]).sort((a, b) => b[0].length - a[0].length);
 	function relocate(file: string, reverse = false) {
-		for (const pair of aliases as [string, string][]) {
+		for (const pair of mappings) {
 			const [from, to] = reverse ? [pair[1], pair[0]] : pair;
 			if (file === from || file.startsWith(from + path.sep)) return to + file.slice(from.length);
 		}

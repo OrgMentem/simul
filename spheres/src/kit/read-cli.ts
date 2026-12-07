@@ -163,8 +163,15 @@ function effectiveProjection() {
 		const remote = scan.policy.present && scan.policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 		const policy = scan.policy.present ? scan.policy.raw : null;
 		const jobs = folders.flatMap(folder => {
-			if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
-				map.set(folder, "This projects folder is not available");
+			try {
+				fs.accessSync(folder, fs.constants.R_OK | fs.constants.X_OK);
+				if (!fs.statSync(folder).isDirectory()) {
+					map.set(folder, "This projects folder is not a directory");
+					return [];
+				}
+			} catch (error) {
+				if (!["EACCES", "EPERM", "ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+				map.set(folder, "This projects folder is not accessible");
 				return [];
 			}
 			if (mirror?.aliases.some(([original]) =>

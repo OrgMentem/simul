@@ -4,7 +4,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
 import { discoverKit } from "../src/kit/discover.ts";
-import { isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { discoveryEnv, isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { readActivePolicy } from "../src/kit/deny-policy.ts";
+import type { WorkerResult } from "../src/kit/discovery-worker.ts";
+import type { ListReach } from "../src/kit/deny.ts";
 import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../src/kit/discover-sdk.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
@@ -418,3 +421,145 @@ test.if(hasSdk)("a Move preview counts the loaded profile rule and names the sha
 	expect(fs.existsSync(incoming)).toBe(true);
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 }, 15000);
+
+const smokeModes = [0, 1, 2, 7, 8, 13];
+const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeModes.length);
+test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
+	const seed = Number(process.env.SIMUL_KIT_FUZZ_SEED ?? 741893);
+	const first = Number(process.env.SIMUL_KIT_FUZZ_START ?? 0);
+	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? 2);
+	const cli = path.join(repo, "bin", "simul");
+	let next = first, checked = 0, unchecked = 0, done = 0, failed = false;
+	const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
+		while (!failed && next < first + fuzzCases) {
+			const index = next++;
+			let state = (seed ^ Math.imul(index + 1, 0x9e3779b9)) >>> 0;
+			const bit = () => {
+				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+				return Boolean(state & 1);
+			};
+			const mode = smokeModes[index] ?? state % 14;
+			const home = path.join(canonicalPath(root), `fuzz-${index}`), p = (...parts: string[]) => path.join(home, ...parts);
+			const agentDir = p("agent"), cfg = p("cfg"), stateDir = p("state");
+			const parent = p("cfg/simul/kit/bundles/parent");
+			const child = path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
+			const a = p("project"), b = bit() ? path.join(a, "overlap") : p("second"), outside = p("outside");
+			const inaccessible = mode === 7 && process.getuid?.() !== 0 ? p("sealed/project") : undefined;
+			const symlink = mode === 8;
+			const sdk = p("state", "simul", "kit-sdk", version!);
+			const policyFile = p("cfg/simul/spheres.json");
+			const clicked = skill(parent, "clicked", "Selected skill.");
+			skill(child, bit() ? "clicked" : "nested", "Second skill.");
+			skill(child, "private-note", "Restricted skill.");
+			const moved = rule(parent, "moving", "A rule to move.");
+			const untouched = path.join(parent, "untouched");
+			rule(untouched, "unmoved", "Rule in an untouched nested bundle.");
+			const nestedRule = rule(child, "different", "Different rule.");
+			if (mode === 12) rule(child, "moving", "Rule to replace.");
+			if (bit()) rule(agentDir, "moving", "Duplicate rule.");
+			skill(agentDir, "global-note", "Global skill.");
+			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
+			const ruleSupport = bit();
+			if (ruleSupport) put(path.join(agentDir, "extensions/simul-spheres.ts"), "// simul-spheres policy capability: rule-lists-v1\n");
+			if (symlink) {
+				const linked = skill(p("linked"), "symlinked", "Linked skill.");
+				fs.symlinkSync(linked, path.join(parent, "skills", "linked.md"));
+			}
+			for (const dir of [a, b, outside, ...(inaccessible ? [inaccessible] : []), path.dirname(sdk)]) fs.mkdirSync(dir, { recursive: true });
+			fs.symlinkSync(sdkDir, sdk);
+			const restricted = { restricted: true, items: ["skill:private-*"] };
+			const raw = {
+				version: 2, owner: "tools",
+				spheres: [
+					{ name: "alpha", projects_folder: a, bundles: bit() ? [parent, child, untouched] : [child, parent, untouched], allow: bit() ? ["Private"] : [] },
+					{ name: "beta", projects_folder: b, bundles: [child], allow: bit() ? ["Private"] : [] },
+					...(inaccessible ? [{ name: "sealed", projects_folder: inaccessible }] : []),
+				],
+				lists: { Private: restricted, Mixed: { items: ["tool:write", "mcp:sample", "skill:private-note", "rule:different"] } },
+			};
+			put(policyFile, JSON.stringify(raw));
+			if (inaccessible) fs.chmodSync(path.dirname(inaccessible), 0);
+			const env = { HOME: home, XDG_CONFIG_HOME: cfg, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
+			const oracleEnv = { ...discoveryEnv(home, agentDir), ...env };
+			const oracle = isolatedCommand([process.execPath, "--no-env-file", path.join(repo, "spheres/src/kit/discovery-worker.ts"), "declarative", sdkDir, agentDir, home])!;
+			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown) {
+				const child = Bun.spawn(cmd, { env: environment, cwd, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe" });
+				const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
+				if (code !== 0) throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
+				return JSON.parse(out) as T;
+			}
+			type Cell = Pick<WorkerResult["active"][number], "kind" | "path" | "name"> & { open: boolean; tokens: number | null; loadedAs?: string };
+			type Summary = { projects: { path: string; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach };
+			const invoke = (args: string[], input?: unknown) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input);
+			const folders = [a, b, outside, ...(inaccessible ? [inaccessible] : [])];
+			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
+			const discover = () => {
+				const activePolicy = readActivePolicy(policyFile, home, () => agentDir).policy;
+				const policy = activePolicy.present ? activePolicy.raw : null;
+				return Promise.all(folders.map(async cwd => {
+					if (cwd === inaccessible) {
+						expect(() => fs.accessSync(cwd, fs.constants.R_OK | fs.constants.X_OK)).toThrow();
+						return null;
+					}
+					return await run<WorkerResult>(oracle, oracleEnv, cwd, { policy, remotes: [] });
+				}));
+			};
+			const operation = mode === 1 ? { op: "other-list", path: clicked, list: "Mixed", spheres: ["alpha"] }
+				: mode === 2 ? { op: "new-list", path: p("agent/skills/global-note/SKILL.md"), list: "New", spheres: ["alpha"], restricted: true }
+				: mode === 3 ? { op: "edit", path: moved, fields: { description: "Updated" } }
+				: mode === 4 ? { op: "remove", path: clicked }
+				: mode === 5 ? { op: "new-list", path: clicked, list: "New", spheres: ["beta"] }
+				: mode === 9 ? { op: "new-bundle", name: "created", spheres: ["beta"] }
+				: mode === 10 ? { op: "edit", path: clicked, fields: { name: "renamed" } }
+				: mode === 13 ? { op: "edit", path: nestedRule, fields: { description: "Updated nested rule" } }
+				: mode === 11 ? { op: "deny", path: clicked, spheres: ["alpha"] }
+				: mode === 12 ? { op: "replace", path: moved, destination: path.normalize(child) }
+				: { op: "move", path: moved, destination: path.normalize(child) };
+			const ids = (rows: { kind: string; name: string; path: string }[]) =>
+				rows.map(row => `${row.kind}:${row.name}:${row.path}`).sort();
+			function compare(side: Summary, actual: (WorkerResult | null)[], projected: boolean) {
+				for (const [i, dir] of folders.entries()) {
+					const row = side.projects.find(project => project.path === dir)!;
+					expect(row).toBeDefined();
+					if (!actual[i] || symlink && projected) {
+						expect(row.checked).not.toBe(true);
+						expect(row.unchecked).toMatch(!actual[i] ? /not accessible/ : /symbolic link/);
+						unchecked++;
+						continue;
+					}
+					expect(row.unchecked).toBe(ruleSupport ? "Executable providers are not checked" : undefined);
+					expect(row.checked).toBe(true);
+					const active = actual[i]!.active;
+					expect(ids(row.cells.filter(cell => cell.open).map(cell => ({ ...cell, name: cell.loadedAs ?? cell.name })))).toEqual(ids(active));
+					expect({ count: row.count, tokens: row.tokens }).toEqual({
+						count: active.length, tokens: active.reduce((sum, item) => sum + (item.tokens ?? 0), 0),
+					});
+					checked++;
+				}
+			}
+			try {
+				const before = await discover();
+				const draft = await invoke(["plan", "-"], { ...operation, projects: folders });
+				compare(draft.before, before, false);
+				if (mode === 1) expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member: "tool:write", after: expect.objectContaining({ open: false }) }));
+				if (mode === 2) expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: null, member: "skill:global-note", after: expect.objectContaining({ open: false }) }));
+				await invoke(["apply", draft.id, draft.effect, "--yes"]);
+				compare(draft.after, await discover(), true);
+				await invoke(["undo", draft.id, "--yes"]);
+				const restored = await discover();
+				expect(restored.map(value => value?.active.map(row => JSON.stringify(row)).sort())).toEqual(
+					before.map(value => value?.active.map(row => JSON.stringify(row)).sort()));
+				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
+			} catch (error) {
+				failed = true;
+				throw new Error(`seed=${seed} case=${index} op=${JSON.stringify(operation)}`, { cause: error });
+			} finally {
+				if (inaccessible) fs.chmodSync(path.dirname(inaccessible), 0o700);
+				fs.rmSync(home, { recursive: true, force: true });
+			}
+		}
+	}));
+	for (const result of results) if (result.status === "rejected") throw result.reason;
+	console.log(`Kit fuzz: ${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, seed ${seed}`);
+}, fuzzCases > smokeModes.length ? 14_400_000 : 59_000);

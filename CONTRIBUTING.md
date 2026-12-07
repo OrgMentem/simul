@@ -22,8 +22,8 @@ rules and settings, omp's user pages (`omp://magic-keywords.md`).
   not show it, such as setup outside Simul.
 - **Give exact rules.** For decision logic, give the real thresholds and
   inputs as a list of rules, with examples that match and do not match.
-- **No history.** Simul versions, "since", "before" and "changed in" notes
-  go in `CHANGELOG.md`. A page describes the current release.
+- **No history.** Version and change notes for both plugins go in
+  `CHANGELOG.md`. A page describes the current release.
 - **No source names.** No `.luau` files, functions, `tern.kv` keys, action
   ids, CSS classes or repository paths.
   A file format that people's own programs read or write (layer providers,
@@ -69,6 +69,23 @@ or misstates which commands have a key on Linux and Windows or exist on the iPho
 `tests/terms.test.sh` fails when a page or Simul's own text uses a word that
 `CONTEXT.md` avoids for one of its terms, and when a glossary entry avoids a
 word that the test has no rule or reason for. Add one of the two with the entry.
+
+## Release notes
+
+Simul and Spheres share one version and one `CHANGELOG.md`. Add one
+`## Changes in VERSION` heading per release. Start notes that concern the
+Spheres plugin with `Spheres:` in the title.
+
+For a public release, put `<!-- public-release -->` on the line after the
+version heading. End the public notes with `<!-- end-public-release -->`.
+The publisher exports only notes between these markers. Keep private notes
+outside them.
+
+Run `tools/publish-release --bump VERSION --dry-run` to preview a version
+bump. Omit `--dry-run` to change both manifests without publishing. Commit
+both manifests and the release notes together. Run
+`tools/publish-release --preflight REV` on that commit. For local Tern
+releases, pass the same commit to `tern-release` for each plugin.
 
 ## Tests
 

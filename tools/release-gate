@@ -13,6 +13,10 @@ fail() {
 	exit 1
 }
 
+# Reject a mismatched pair before running any tests or reading the omp profile.
+release_dir=${TERN_RELEASE_DIR:-$(dirname "$0")/..}
+python3 "$release_dir/spheres/tools/release-version.py" "$release_dir" >/dev/null
+
 for tool in bun luau omp; do
 	command -v "$tool" >/dev/null || fail "$tool is not on PATH"
 done
@@ -23,7 +27,7 @@ state=${SIMUL_RELEASE_GATE_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul/re
 # under test may be a bare copy).
 . "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/omp-agent-dir.sh"
 
-CDPATH= cd -- "${TERN_RELEASE_DIR:-$(dirname "$0")/..}"
+CDPATH= cd -- "$release_dir"
 dir=$PWD
 previous=${TERN_RELEASE_PREVIOUS:-}
 cli=$dir/bin/simul

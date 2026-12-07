@@ -1,28 +1,68 @@
-# Simul changelog
+# Simul and Spheres changelog
 
-## Changes in 0.338.2
+## Changes in 0.356.1
+
+- **A subagent's report no longer replaces your prompt in the card.** When
+  a subagent reports to an idle omp, the card now keeps your prompt at the
+  top and shows the reply as part of your turn. Before, the subagent's
+  report took the place of your prompt. A message from another omp still
+  shows its sender and text over the reply.
+
+## Changes in 0.356.0
+
+- **Spheres: Use Edit spheres with or without Simul.** Install Spheres from
+  the same release to keep Edit spheres in Projects. Spheres also opens its
+  own project board from the palette. Simul still groups projects by sphere
+  without Spheres.
+- **Projects follows a sphere edit from the phone with the Mac window closed.**
+  After you save in Edit spheres on the iPhone, Projects shows the new grouping
+  at once. Before, it kept the old group until a Mac window opened.
+
+## Changes in 0.339.1
+
+- **The Project and Layer labels sit in the centre.** On a phone, the lit
+  half of the projects toggle now centres its word.
+
+## Changes in 0.339.0
 
 - **Simul tells you when a new version exists.** Once a day, Simul asks
-  GitHub for the newest version. It sends no data about you or your
-  agents; GitHub sees your network address, as for any download. When a new
-  version exists, a dot shows on the settings icon. Choose the icon.
-  **Settings › Alerts › Updates** shows the release notes and an
-  **Update** button. Simul never updates without your choice.
+  GitHub for the newest version. When one exists, a dot shows on the
+  settings icon. Choose it to open **Settings › Alerts › Updates**, then
+  choose **Update**. Simul never updates without your choice, unless you
+  turn on **Install patches automatically**.
+- **Run docs leaves a running docs server alone.** If the docs address
+  already answers, **Run docs** opens it and starts nothing. A run shows
+  its address and **Open** only when its page loads.
+- **See what changed before you update.** **Settings › Alerts › Updates**
+  shows when Simul last checked and lists up to three changes. Choose
+  **Release notes** for more. **Skip** hides the dot for that version
+  without hiding **Update**. Copies that need a manual update show
+  the command with **Copy**.
   See [Update or remove Simul](https://github.com/OrgMentem/simul/blob/main/docs/install.md#update-or-remove-simul).
-- **Update installs the new version.** It pulls your release folder,
-  checks the plugin ID and installs the new copy. The row shows each step
-  and any error. If the omp feed changed, the row names the omp sessions
-  to restart.
-  Update checks first that your release folder sits on a published
-  release: a folder with commits of its own fails before any download,
-  and the download never names your own commits to GitHub.
-- **You can turn the check off.** Turn off **Check for updates** in
-  **Settings › Alerts**.
+- **Keep your place through an update.** Simul keeps your view, open card,
+  open settings and unsent drafts. Your agents keep running. If the omp
+  feed changed, **Restart them** opens a review for the live omp sessions.
+- **Install patches automatically.** Turn on this setting under
+  **Settings › Alerts** to install patches while update checks are on.
+  Simul waits while you write or have a sheet open. It does not retry a
+  failed automatic install. Feature releases still need your approval.
+- **Retry a failed update.** **Try again** checks again before it installs.
+  **Install guide** helps when you need to update the release folder by hand.
+  Simul checks that the folder sits on a published release before it
+  downloads. It does not send your own commits to GitHub. If the new
+  version does not start, Simul puts the old version back and shows why.
+- **Update the Mac's copy from your iPhone.** Choose **Update** in
+  Simul on the iPhone when you view the Mac's copy. The Mac does the work.
+- **Choose whether to check for updates.** Turn off **Check for updates**
+  under **Settings › Alerts** to stop the daily check. Simul asks GitHub
+  for the public changelog only when it finds a new version. GitHub sees
+  the version, your network address and the time of the request. Simul
+  sends no credentials or data about you or your agents.
 - **Answer a swipe deck with the arrow keys.** On an open card that shows
-  omp's deck, `→` says yes, `←` says no and `↑` skips the card on top,
+  omp's deck, `→` says yes, `←` says no and `↑` skips the card on top.
   `⌫` undoes the last card, and `⏎` at the tally sends the answers. As
   with every other dialog, the arrows answer the deck only after `⇥` gives
-  the card the dialog keys; `esc` gives the keys back. `↓` still moves to
+  the card the dialog keys. `esc` gives the keys back. `↓` still moves to
   the next card.
 - **The bottom row stays put when Find opens.** Once you have learned the
   lane, card and `?` keys, the hints line under the row is gone. Before,

@@ -31,7 +31,11 @@ CDPATH= cd -- "$release_dir"
 dir=$PWD
 previous=${TERN_RELEASE_PREVIOUS:-}
 cli=$dir/bin/simul
-python3 tools/spheres-copy --check
+copy_check=(--check)
+if [[ -f .tern-release.json ]]; then
+	copy_check+=(--staged-css-strip "$HOME/@dev/tern-plugins/tools/css-strip")
+fi
+python3 tools/spheres-copy "${copy_check[@]}"
 
 digest=$(find spheres tests/fixtures/spheres bin/simul -type f -print0 |
 	LC_ALL=C sort -z |

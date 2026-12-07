@@ -2417,14 +2417,24 @@ local function run_past(now: number)
 	if #dirs == 0 then
 		return
 	end
+	-- One look per session folder; the directories that share one (omp gives
+	-- `/a-b` and `/a/b` one folder) split its sessions by header (Past.assign).
 	local folders: { string } = {}
-	local cwd_of: { [string]: string } = {}
+	local dirs_of: { [string]: { string } } = {}
 	for _, cwd in dirs do
 		local folder = folder_of(cwd)
-		if folder ~= nil and cwd_of[folder] == nil then
-			cwd_of[folder] = cwd
-			table.insert(folders, folder)
+		if folder ~= nil then
+			if dirs_of[folder] == nil then
+				dirs_of[folder] = {}
+				table.insert(folders, folder)
+			end
+			table.insert(dirs_of[folder], cwd)
 		end
+	end
+	-- Directories that share a folder share its look: each still gets LIMIT.past.
+	local keep = Contracts.LIMIT.past
+	for _, shared in dirs_of do
+		keep = math.max(keep, Contracts.LIMIT.past * #shared)
 	end
 	local live: { string } = {}
 	for pane, path in exact do
@@ -2439,8 +2449,8 @@ local function run_past(now: number)
 	end
 	table.sort(live)
 	require("./lib/archive").live(live)
-	-- The directories too: when a slug's first directory changes (a project
-	-- now comes before a sphere folder of the same slug), look again.
+	-- The directories too: which directories share a session folder decides
+	-- whose its sessions are.
 	local key = table.concat(dirs, "\n") .. "\n\n" .. table.concat(folders, "\n") .. "\n\n" .. table.concat(live, "\n")
 	if key == past_seen and now - past_at < Contracts.TIME.past_s then
 		return
@@ -2453,20 +2463,15 @@ local function run_past(now: number)
 	end
 	past_busy = true
 	local started, err = pcall(function()
-		tern.process.run(Past.argv(folders, tern.runtime.os), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		tern.process.run(Past.argv(folders, tern.runtime.os, keep), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			past_busy = false
 			if result.status ~= 0 then
 				warn_once("past", "listing past sessions failed", result.status, result.stderr)
 				return
 			end
 			local ok, failure = pcall(function()
-				local by_dir: { [string]: { Contracts.PastSession } } = {}
-				for folder, sessions in Past.parse(result.stdout, tern.json.decode) do
-					local cwd = cwd_of[folder]
-					if cwd ~= nil and #sessions > 0 then
-						by_dir[cwd] = sessions
-					end
-				end
+				local found, cwds = Past.parse(result.stdout, tern.json.decode, keep)
+				local by_dir = Past.assign(found, cwds, dirs_of, Probe.canon, HOME)
 				publish_past(by_dir)
 				Past.cover(dirs)
 				-- A session being resumed that this look left out as running is

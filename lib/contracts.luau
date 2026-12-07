@@ -1804,7 +1804,7 @@ export type Ui = {
 -- a, settings p"): its button text, what it sends, the states a card shows it
 -- in (lib/quick.luau), and how it goes to a working agent: `nil` now (a
 -- steer), `after` its turn (omp's follow-up queue).
-export type When = "asks" | "choice" | "open" | "offers" | "done" | "failed" | "blocked" | "long" | "context" | "working" | "turn"
+export type When = "asks" | "choice" | "open" | "offers" | "done" | "failed" | "blocked" | "long" | "context" | "working" | "turn" | "undone"
 export type QuickAction = { label: string, prompt: string, when: { When }, mode: ("after")? }
 
 export type Settings = {
@@ -2098,7 +2098,7 @@ Contracts.ACTIONS = {
 	{ label = "status", prompt = "/btw say in a few words what you are doing now and what is left.", when = { "working" } },
 	{ label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop. Close with a short recap that stands on its own: what you found, what you did, and what is next.", when = { "working" } },
 	{ label = "test", prompt = "When you finish, run the tests and fix what fails before you report.", when = { "working" }, mode = "after" },
-	{ label = "continue", prompt = ".", when = { "turn" } },
+	{ label = "go", prompt = ".", when = { "undone" } },
 	{ label = "recap", prompt = "/btw give a short recap that stands on its own: what you found, what you did, and what is next.", when = { "turn" } },
 } :: { QuickAction }
 
@@ -2116,6 +2116,7 @@ Contracts.WHEN = {
 	{ key = "context", short = "context 60%+", long = "context is at least 60% full" },
 	{ key = "working", short = "working", long = "the agent is working" },
 	{ key = "turn", short = "any turn", long = "a turn ends" },
+	{ key = "undone", short = "not done", long = "a turn ends without a report" },
 } :: { { key: When, short: string, long: string } }
 
 local KNOWN_WHEN: { [string]: boolean } = {}

@@ -1277,7 +1277,8 @@ function want_layers(roster: Roster)
 		end
 	end
 	-- The new-agent form also lists each sphere's projects folder, ranked by
-	-- the sessions started there: their history is read too.
+	-- the sessions started there: their history is read too (not their
+	-- layers), after the projects' (Past.want).
 	local extra: { string } = {}
 	local key = require("./lib/spheres").place_key
 	local polled: { [string]: boolean } = {}

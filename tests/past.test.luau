@@ -77,13 +77,62 @@ do
 	check("parse: a session with no title and no message is left out", a ~= nil and #a == 2)
 	check("parse: a folder with no past session has an empty list", found["/s/-@dev-empty"] ~= nil and #found["/s/-@dev-empty"] == 0)
 	check("parse: the next folder's sessions are its own", found["/s/-@dev-b"] ~= nil and #found["/s/-@dev-b"] == 1 and found["/s/-@dev-b"][1].title == "Only one")
-	check("parse: no output, no folders", next(Past.parse("", decode)) == nil)
+	local none = Past.parse("", decode)
+	check("parse: no output, no folders", next(none) == nil)
 	local many = { "@@@ dir /d" }
 	for i = 1, C.LIMIT.past + 3 do
 		table.insert(many, string.format("@@@ file %d /d/%d.jsonl", 2000 - i, i))
 		table.insert(many, slot("s" .. i))
 	end
 	check("parse: at most LIMIT.past per folder", #Past.parse(table.concat(many, "\n"), decode)["/d"] == C.LIMIT.past)
+
+	-- omp gives `/u/a-b` and `/u/a/b` one session folder: each session goes
+	-- to the directory its header names.
+	local function sess(cwd: string?): string
+		return '{"type":"session","version":3,"id":"x"' .. (if cwd ~= nil then ',"cwd":' .. q(cwd) else "") .. "}"
+	end
+	local shared = table.concat({
+		"@@@ dir /s/-a-b",
+		"@@@ file 300 /s/-a-b/3.jsonl", slot("dash"), sess("/u/a-b"),
+		"@@@ file 200 /s/-a-b/2.jsonl", slot("slash"), sess("/u/a/b"),
+		"@@@ file 100 /s/-a-b/1.jsonl", slot("old, no folder"), sess(nil),
+		"@@@ dir /s/--private-tmp-t--",
+		"@@@ file 50 /s/--private-tmp-t--/t.jsonl", slot("tmp"), sess("/private/tmp/t"),
+		"@@@ dir /s/-c",
+		"@@@ file 40 /s/-c/c.jsonl", slot("case"), sess("/u/C"),
+		"",
+	}, "\n")
+	local found2, cwds = Past.parse(shared, decode)
+	check("parse: the folder each header names, by file", cwds["/s/-a-b/3.jsonl"] == "/u/a-b" and cwds["/s/-a-b/1.jsonl"] == nil)
+	local function titles(list: { C.PastSession }?): string
+		local out = {}
+		for _, s in list or {} do table.insert(out, s.title) end
+		return table.concat(out, ",")
+	end
+	local canon = require("../lib/probe").canon
+	local both = Past.assign(found2, cwds, { ["/s/-a-b"] = { "/u/a/b", "/u/a-b" }, ["/s/--private-tmp-t--"] = { "/tmp/t" }, ["/s/-c"] = { "/u/c" } }, canon, "/u")
+	check("assign: each directory gets the sessions its header names; one naming none stays with the first (a project)",
+		titles(both["/u/a-b"]) == "dash" and titles(both["/u/a/b"]) == "slash,old, no folder", titles(both["/u/a-b"]) .. " | " .. titles(both["/u/a/b"]))
+	check("assign: /tmp is /private/tmp, and case does not count", titles(both["/tmp/t"]) == "tmp" and titles(both["/u/c"]) == "case")
+	local alone = Past.assign(found2, cwds, { ["/s/-a-b"] = { "/u/a-b" } }, canon, "/u")
+	check("assign: a session of another directory in the same folder is nobody's here", titles(alone["/u/a-b"]) == "dash,old, no folder" and alone["/u/a/b"] == nil and alone["/tmp/t"] == nil)
+	-- omp files a session started through a link by the real path, and its
+	-- header names the link: it stays with the directory of the folder.
+	local linked, lcwds = Past.parse(table.concat({ "@@@ dir /s/-repo", "@@@ file 9 /s/-repo/l.jsonl", slot("via link"), sess("/u/repo-link"), "" }, "\n"), decode)
+	check("assign: a header naming a link keeps its session with the folder's directory", titles(Past.assign(linked, lcwds, { ["/s/-repo"] = { "/u/repo" } }, canon, "/u")["/u/repo"]) == "via link")
+	local crowd = { "@@@ dir /s/-x-y" }
+	for i = 1, C.LIMIT.past + 2 do
+		table.insert(crowd, string.format("@@@ file %d /s/-x-y/d%d.jsonl", 900 - i, i))
+		table.insert(crowd, slot("d" .. i))
+		table.insert(crowd, sess("/u/x-y"))
+	end
+	table.insert(crowd, "@@@ file 1 /s/-x-y/s.jsonl"); table.insert(crowd, slot("s")); table.insert(crowd, sess("/u/x/y")); table.insert(crowd, "")
+	local keep = C.LIMIT.past * 2
+	local cf, cc = Past.parse(table.concat(crowd, "\n"), decode, keep)
+	local split = Past.assign(cf, cc, { ["/s/-x-y"] = { "/u/x-y", "/u/x/y" } }, canon, "/u")
+	check("assign: directories sharing a folder each keep up to LIMIT.past", #split["/u/x-y"] == C.LIMIT.past and titles(split["/u/x/y"]) == "s")
+	local starved = Past.assign(cf, cc, { ["/s/-x-y"] = { "/u/x-y", "/u/x/y", "/u/x:y" } }, canon, "/u")
+	check("assign: a directory sharing the folder with no session here keeps an empty list for the index to fill", starved["/u/x:y"] ~= nil and #starved["/u/x:y"] == 0)
 end
 
 -- The command line and stdin ------------------------------------------------------

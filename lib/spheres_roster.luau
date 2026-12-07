@@ -8,7 +8,10 @@ local V = require("./v_spheres_edit")
 local Source = {}
 local project_facts = setmetatable({}, { __mode = "k" })
 
-Source.home, Source.view = Editor.home, Editor.view
+Source.home = Editor.home
+function Source.view(ctx)
+	return Editor.view(ctx)
+end
 function Source.projects(ctx)
 	local list = ctx.raw_list or ctx.list
 	local repos = ctx.raw_repo_projects or ctx.repo_projects

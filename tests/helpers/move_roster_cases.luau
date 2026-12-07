@@ -18,8 +18,17 @@ function Cases.run(R)
 	local from, to = "/work/ledger-app", "/acme/ledger-app"
 	local alternate = "/other/ledger-mirror"
 	local process = H.tern.process.run
+	local block_id = string.sub(require("../../lib/spheres_view_kind"), #"spheres." + 1)
+	local decode = H.tern.json.decode
+	H.tern.json.decode = function(text)
+		if text ~= "daemon plugin list" then return decode(text) end
+		return { plugins = { { id = "spheres", status = "ready", host = true, blocks = { { id = block_id } } } } }
+	end
 	local real, delayed = {}, {}
 	H.tern.process.run = function(argv, opts, cb)
+		if argv[2] == "plugin" and argv[3] == "list" and argv[4] == "--json" then
+			return cb({ status = 0, stdout = "daemon plugin list" })
+		end
 		if argv[#argv] ~= "--folders" then return process(argv, opts, cb) end
 		local out = {}
 		local hold

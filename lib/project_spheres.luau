@@ -26,12 +26,11 @@ end
 function ProjectSpheres.refresh(roster: any, view: Store.View, now: number): boolean
 	local list: C.List? = roster.list
 	local old = roster.project_spheres
-	if list == nil or view.text == list.focus_spheres_file then
+	-- A missing, unreadable, or disabled source cannot replace a window snapshot.
+	if list == nil or view.text == nil or view.text == list.focus_spheres_file then
 		roster.project_spheres = nil
 		return old ~= nil
 	end
-	-- The writer may target a symlink. A failed read is not a deletion.
-	if view.exists and view.text == nil then return false end
 	local repos = roster.raw_repo_projects
 	local same = old ~= nil and old.list == list and old.text == view.text and old.repos == repos
 	if same and now < old.next_at then return false end

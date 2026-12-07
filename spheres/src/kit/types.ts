@@ -1,0 +1,42 @@
+export const KIT_VERSION = 1;
+
+export type KitKind = "skill" | "command" | "agent" | "rule" | "mcp" | "extension";
+export type KitOwner = {
+	kind: "kit" | "consented" | "chezmoi" | "stow" | "git" | "package" | "unmanaged" | "unknown";
+	root: string;
+	/** Whether this owner has a write route. The write engine still checks local enrollment and identity. */
+	writable: boolean;
+	reason?: string;
+	source?: string;
+};
+
+export interface KitItem {
+	kind: KitKind;
+	/** The name in the source, before omp namespaces a collision. */
+	name: string;
+	path: string;
+	bundle: string | null;
+	description?: string;
+	tokens?: number;
+	/** Explicitly disabled in the source file. */
+	disabled?: boolean;
+	owner?: KitOwner;
+}
+
+export interface KitBundle {
+	path: string;
+	kind: "sphere" | "global" | "learned" | "external" | "package" | "shelf";
+	spheres: string[];
+	owner: KitOwner;
+}
+
+export type KitCell = KitItem & {
+	state: "open" | "closed" | "unknown";
+	loadedAs?: string;
+	reason?: string;
+	list?: string;
+	/** The path at which omp saw a symlinked item. */
+	loadedFrom?: string;
+};
+
+export interface KitNotice { path?: string; message: string }

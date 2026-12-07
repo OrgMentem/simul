@@ -135,7 +135,8 @@ local function tools(st)
 		table.insert(scope, button("prev", "Previous sphere", if st.column > 1 then "kit-column-step=-1" else nil, "kit-prev-col", "chev-r"))
 		table.insert(scope, tag(col.name, "kit-sphere-name", "sphere"))
 		table.insert(scope, button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-next-col", "chev-r"))
-		table.insert(scope, tag(Writes.project(st, col) or count(col), "kit-sphere-text kit-muted", "counts"))
+		local draft = Writes.project(st, col)
+		table.insert(scope, tag(draft or count(col), "kit-sphere-text kit-muted" .. (if draft then " is-draft" else ""), "counts"))
 	end
 	table.insert(scope, pop_tip(st, true))
 	return U.div("kit-tools kit-phone", nodes(

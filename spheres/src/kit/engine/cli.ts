@@ -306,7 +306,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.phase !== "planned") refuse(`Operation ${arg} is ${j.phase}; use kit recover`);
 				return execute(ctx, j, fd, () => {
 					if (!j.request) return;
-					const fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project);
+					let fresh;
+					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project); }
+					catch (error) {
+						if (!(error instanceof KitRefusal)) throw error;
+						refuse(`The disk does not match the approved draft: ${error.message}`, "Review new reach");
+					}
 					if (!equal(fresh.before, j.plan.before) || !equal(fresh.after, j.plan.after))
 						refuse("Reach changed since this draft. Review the new reach before applying.", "Review new reach");
 				});

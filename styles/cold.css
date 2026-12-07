@@ -45,7 +45,6 @@
 		display: flex; flex: auto; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 40px; padding: 0 8px;
 		border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--t2); font-size: 12px; white-space: nowrap; cursor: pointer;
 	}
-	& button.ar-cold-tab.is-on { background: color-mix(in srgb, var(--t1) 16%, transparent); color: var(--t1); }
 }
 .ar-cold-tab-l, .ar-cold-tab-s { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ar-cold-tab-l { font-weight: 600; line-height: 15px; }
@@ -66,8 +65,6 @@
 }
 .ar-cold-opt > .sf-icon { color: var(--t2); }
 .ar-cold-pop .ar-cold-opt > .sf-icon { width: 16px; height: 16px; }
-.ar-cold-opt-b { display: flex; flex: auto; min-width: 0; flex-direction: column; gap: 2px; }
-.ar-cold-opt-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ar-cold-opt-l { font-size: 13px; font-weight: 600; color: var(--t1); white-space: nowrap; }
 .ar-cold-opt-s { font-size: 11px; line-height: 15px; color: var(--t3); }
 .ar-cold-opt-r { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 1px; }

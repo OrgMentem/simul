@@ -159,9 +159,7 @@
 
 	&:hover { color: var(--t1); }
 }
-.ar-qa-prev-h .sf-icon { width: 12px; height: 12px; }
 .ar-qa-prev-rows { display: flex; flex-direction: column; gap: 3px; }
-.ar-qa-prev-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--t2); }
 .ar-qa-minis { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 /* The buttons and, under them, how your sends went while the state held

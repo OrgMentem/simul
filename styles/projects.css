@@ -556,9 +556,6 @@
 	font-size: 11.5px;
 }
 .ar-hwidget { display: flex; max-width: 100%; align-items: center; gap: 5px; }
-/* base.css draws every roster svg.ico at 14px: a 12px box alone left the
-   glyph 14px wide from its top-left, low and right of the facts' line. */
-.sf-region .ar-hwidget .ar-picon :is(.sf-icon, svg.ico) { width: 12px; height: 12px; }
 .ar-hwidget .ar-lbits { flex: auto; gap: 5px; }
 /* A widget's facts in pairs of like length, one over the other (lib/
    v_projects.luau stacked_bits); a solo fact (the branch) and an odd one
@@ -617,7 +614,6 @@
    icons with the number. */
 .ar-lb.is-dirty.is-warn { color: var(--t1); }
 .ar-lb:is(.is-dirty, .is-push) { display: inline-flex; align-items: center; gap: 3px; }
-.sf-region .ar-lb:is(.is-dirty, .is-push) :is(.sf-icon, svg.ico) { width: 12px; height: 12px; }
 .ar-lb.is-bad { color: var(--sf-c-error); font-weight: 600; }
 .ar-tt.is-bad { color: var(--sf-c-error); }
 .ar-lbits {
@@ -640,7 +636,6 @@
 .ar-lbits.is-go:hover, .ar-pname.is-go:hover, .ar-lb.is-link:hover { background: var(--sf-shade); }
 /* A layer's line or row with no act of its own does nothing: no hover. */
 .ar-app .ar-prow.ar-prow.is-still:hover { background: none; }
-.ar-lquiet { color: var(--t3); font-size: 11.5px; }
 .ar-lquiet-names { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-phead.is-static:hover { background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--well), var(--well)); }
 .ar-pbox.is-other { order: 9999; }

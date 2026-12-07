@@ -52,10 +52,7 @@
 .ar-vm-sortlist { max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .ar-app .ar-vm-so.ar-vm-so { display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; height: 38px; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--t2); font: 400 14px/1 var(--sans); text-align: left; }
 .ar-vm-so > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
-.ar-app .ar-vm-so.is-on { background: rgb(from var(--accent) r g b / 14%); color: var(--t1); }
 .ar-vm-dir { display: flex; flex: none; align-items: center; gap: 4px; color: var(--sf-c-accent); font: 500 12px/1 var(--sans); }
-.ar-vm-dir .sf-icon { width: 13px; height: 13px; }
-.ar-vm-sl { flex: none; color: var(--t3); font-size: 12.5px; }
 /* A card by layer names its lines' order in a chip at the head's end; it
    opens the card's own sort, the same popover as the project sort. While
    it is open the card stops clipping and rises over the cards after it. */
@@ -64,8 +61,15 @@
 .ar-vm-lorder-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ar-app {
 	& .ar-vm-lorder.ar-vm-lorder:hover { color: var(--t1); }
-	& .ar-vm-lorder.is-open.is-open { background: var(--_j); color: var(--t1); }
 	& .ar-vm-lorder.is-fresh.is-fresh { animation: ar-bf 900ms ease-out; }
+}
+
+.ar-key-row.is-now,
+.ar-cold-pop button.ar-cold-tab.is-on,
+.ar-app .ar-vm-so.is-on,
+.ar-app .ar-vm-lorder.is-open.is-open {
+	background: var(--_j);
+	color: var(--t1);
 }
 .ar-pbox:has(.ar-vm-sortpop) { z-index: 30; overflow: visible; }
 .ar-phead:has(.ar-vm-sortpop) { z-index: 31; }

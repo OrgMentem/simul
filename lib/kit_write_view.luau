@@ -5,7 +5,7 @@ local Write = require("./kit_write")
 local V = {}
 local label = Write.labels
 local field_labels = { description = "Description", name = "Name", path = "Path (optional)", globs = "Globs (JSON list)",
-	scope = "Scope (JSON list)", question = "Question", interruptMode = "Interrupt mode",
+	scope = "Scope", question = "Question", interruptMode = "Interrupt mode",
 	command = "Command", args = "Arguments (JSON list)", url = "URL", type = "Type", timeout = "Timeout", try = "Try on text" }
 
 function V.pick(st, item)
@@ -207,6 +207,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		add(sheet.target, "path", "kit-path")
 		table.insert(foot, button("grant", "Grant consent", if not st.write_busy then "kit-w-grant=" .. sheet.target else nil, "is-primary"))
 	else
+		if kind == "edit" and not item then add("Kit cannot find this item. Copy your text before you cancel.", "missing", "kit-write-error") end
 		for _, name in sheet.order do
 			if name ~= "try" then
 				table.insert(kids, U.div("kit-write-field", {
@@ -217,11 +218,13 @@ function V.sheet(st, cx, button, overlay, field, inline)
 				add("Condition", "condition", "kit-muted")
 				for _, key in sheet.conditions do
 					local bad = sheet.bad_regex and sheet.bad_regex[key]
+					local path_filter = sheet.path_filters and sheet.path_filters[key]
 					table.insert(kids, U.div("kit-write-regex" .. (if bad then " is-bad" else ""), {
-						field(sheet.buffers[key], "editor", "Regular expression"),
+						field(sheet.buffers[key], "editor", if path_filter then "Path filter" else "Regular expression"),
 						button("drop", "Remove regular expression", "kit-w-drop-regex=" .. key, nil, "x"),
 					}, "field-" .. key))
 					if bad then add("This regular expression does not compile.", "bad-" .. key, "kit-write-error") end
+					if path_filter then add("Path filter for edits and writes", "path-filter-" .. key) end
 				end
 				table.insert(kids, button("add-regex", "Add a regex", "kit-w-add-regex"))
 				table.insert(kids, button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil))
@@ -237,7 +240,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		elseif kind == "new-list" then
 			table.insert(kids, button("restricted", "Restricted", "kit-w-restricted", nil, nil, sheet.restricted == true))
 		end
-		table.insert(foot, button("review", "Review change", if not st.write_busy and #sheet.order > 0
+		table.insert(foot, button("review", "Review change", if not st.write_busy and #sheet.order > 0 and (kind ~= "edit" or item)
 			and not (sheet.bad_regex and next(sheet.bad_regex)) then "kit-w-review" else nil, "is-primary"))
 	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end

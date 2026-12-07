@@ -23,6 +23,74 @@ test("Apply refuses an old move preview after another sphere attaches the destin
 	} finally { f.close(); }
 });
 
+test("a late deny for the new skill name invalidates the approved rename", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "old"), target = path.join(f.a, "skills/new/SKILL.md");
+		const request = { op: "edit", path: file, name: "old", kind: "skill", fields: { name: "new" } };
+		const approved = f.plan(request);
+		const changed = JSON.parse(read(f.policy));
+		changed.lists = { quiet: { items: ["skill:new"] } };
+		changed.spheres[0].deny = ["quiet"];
+		json(f.policy, changed);
+		f.refuse(["apply", approved.id, "--yes"], /Reach changed since this draft/);
+		expect(exists(file)).toBe(true);
+		expect(exists(target)).toBe(false);
+		const updated = f.plan(request);
+		f.apply(updated);
+		expect(exists(target)).toBe(true);
+		f.undo(updated);
+		expect(exists(file)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("rule scope accepts a string and Undo restores its prior list", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "rules/rule.md"), '---\nscope: ["text"]\n---\nBody\n');
+		const draft = f.plan({ op: "edit", path: file, name: "rule", kind: "rule", fields: { scope: "text, thinking" } });
+		f.apply(draft);
+		expect(read(file)).toContain('scope: "text, thinking"');
+		f.undo(draft);
+		expect(read(file)).toContain('scope: ["text"]');
+	} finally { f.close(); }
+});
+
+test("a rule path filter does not block an unrelated edit or match the text input", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "rules/rule.md"), '---\ncondition: "*.ts"\ndescription: Before\n---\nBody\n');
+		expect(f.ok(["regex", "-"], { condition: ["*.ts", "["], validate: true })).toMatchObject({ filters: [1], invalid: [2] });
+		expect(f.ok(["regex", "-"], { condition: ["*.ts"], text: "main.ts" })).toMatchObject({ pathFilters: true, match: false });
+		f.apply(f.plan({ op: "edit", path: file, name: "rule", kind: "rule", fields: { description: "After" } }));
+		expect(read(file)).toContain('condition: "*.ts"');
+		const draft = f.plan({ op: "edit", path: file, name: "rule", kind: "rule", fields: { condition: "src/**/*.ts" } });
+		f.apply(draft);
+		f.undo(draft);
+		expect(read(file)).toContain('condition: "*.ts"');
+	} finally { f.close(); }
+});
+
+test("field reads and edits distinguish an explicit null from an absent description", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "skills/nullable/SKILL.md"), '---\nname: nullable\ndescription: null\n---\nBody\n');
+		const item = { path: file, name: "nullable", kind: "skill" };
+		expect(f.ok(["fields", "-"], item)).toMatchObject({ fields: [{ key: "name", present: true }, { key: "description", present: true, value: null }] });
+		const request = { op: "edit", ...item, fields: { description: "Added" }, expected: { description: null } };
+		f.refuse(["plan", "-"], /description changed/, { ...request, expectedPresent: { description: false } });
+		const draft = f.plan({ ...request, expectedPresent: { description: true } });
+		f.apply(draft);
+		expect(read(file)).toContain('description: "Added"');
+		f.undo(draft);
+		expect(read(file)).toContain("description: null");
+	} finally { f.close(); }
+});
+
 test("Undo consent cannot remove a later grant and restores the grant it replaced", () => {
 	const f = fixture();
 	try {

@@ -137,6 +137,7 @@ export default async function (pi) {
 		expect(alpha.spheres).toEqual(["alpha"]);
 		expect(beta.spheres).toEqual(["beta", "alpha"]);
 		expect(alpha.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "closed", list: "restricted" });
+		expect(alpha.cells.find(c => c.name === "publish-no")).toMatchObject({ list: "restricted", restriction: { member: "skill:publish-*" } });
 		expect(beta.cells.find(c => c.name === "publish-ok")?.state).toBe("open");
 		expect(beta.cells.filter(c => c.name === "double").map(c => c.state)).toEqual(["closed", "closed"]);
 		expect(beta.cells.find(c => c.name === "kit-linked")?.loadedFrom).toBeDefined();
@@ -188,6 +189,20 @@ test("scan and draft projection keep Shelf out of project reach", () => {
 	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), kitFolder: path.dirname(shelf), chezmoi: false });
 	expect(kit.items.find(i => i.path === file)?.owner?.kind).toBe("kit");
 	expect(projectKit(kit, f.projects).items.some(i => i.name === "kit-on-shelf")).toBe(false);
+});
+
+test("the lightweight estimate carries the member that restricts a skill", () => {
+	const f = fixture("estimate-restriction");
+	const cli = path.join(repo, "bin", "simul");
+	const result = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--json", "--refresh"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"), PATH: "/usr/bin:/bin",
+	} });
+	expect(result.exitCode).toBe(0);
+	const view = JSON.parse(result.stdout.toString());
+	const alpha = view.columns.find(c => c.name === "alpha");
+	const index = view.items.findIndex(i => i.name === "publish-no");
+	expect(alpha).toMatchObject({ checked: false, estimated: true });
+	expect(alpha.cells[index + 1]).toMatchObject({ state: "closed", list: "restricted", restriction: { member: "skill:publish-*" } });
 });
 
 test.if(Boolean(version))("a mismatched SDK returns unchecked cells, without fetching", async () => {

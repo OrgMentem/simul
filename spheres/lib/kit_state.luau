@@ -135,7 +135,8 @@ local function receive(st, data)
 	st.error = nil
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
 	st.column = math.clamp(st.column, 1, math.max(1, #st.model.columns))
-	local key = st.selected or st.restoring
+	local edit = st.write_sheet
+	local key = if edit and edit.kind == "edit" then edit.item else st.selected or st.restoring
 	st.selected = if key and st.model.by_key[key] then key else nil
 	local restoring = st.restoring
 	st.restoring = nil
@@ -208,6 +209,7 @@ function Kit.open(st, sphere)
 		scan(st)
 	end
 	watch(st.api)
+	Write.resume_edit(st)
 	if not Write.restore(st) then scan(st) end
 end
 
@@ -215,7 +217,8 @@ function Kit.leave(st)
 	if not st or not st.active then return end
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.download = nil, nil, nil, nil
-	if not st.write_busy then st.write_sheet, st.write_focus = nil, nil end
+	st.write_focus = nil
+	if not st.write_busy and st.write_sheet and st.write_sheet.kind ~= "edit" then st.write_sheet = nil end
 end
 
 function Kit.folded(st, source)

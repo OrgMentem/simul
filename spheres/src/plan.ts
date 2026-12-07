@@ -528,7 +528,7 @@ export function modelAllowed(model: ModelName, rule: ModelRule): boolean {
 export const ruleOf = (p: ModelRule): ModelRule => ({ disabledProviders: p.disabledProviders, restricted: p.restricted, allowed: p.allowed, denied: p.denied });
 
 export interface Item { kind: ItemKind; id: string; routed?: string }
-export interface ItemDecision { open: boolean; reason: "deny" | "allow" | "restricted" | "unlisted"; list: string | null }
+export interface ItemDecision { open: boolean; reason: "deny" | "allow" | "restricted" | "unlisted"; list: string | null; member?: string }
 export function itemMatches(text: string, item: Item): boolean {
 	const parsed = splitItem(text);
 	if (!parsed) return false;
@@ -550,15 +550,19 @@ export function itemMatches(text: string, item: Item): boolean {
 	return pat === item.id;
 }
 
-export function itemDecision(file: SpheresFile, allow: readonly string[], deny: readonly string[], item: Item): ItemDecision {
+export function itemDecision(file: SpheresFile, allow: readonly string[], deny: readonly string[], item: Item, includeMember = false): ItemDecision {
 	if (file.present) {
 		const takes = (name: string) => file.lists[name]?.items.some(text => itemMatches(text, item));
 		const denied = deny.find(takes);
 		if (denied !== undefined) return { open: false, reason: "deny", list: denied };
 		const allowed = allow.find(takes);
 		if (allowed !== undefined) return { open: true, reason: "allow", list: allowed };
-		for (const [name, list] of Object.entries(file.lists))
-			if (list.restricted && takes(name)) return { open: false, reason: "restricted", list: name };
+		for (const [name, list] of Object.entries(file.lists)) {
+			if (!list.restricted) continue;
+			const member = list.items.find(text => itemMatches(text, item));
+			if (member !== undefined) return includeMember ? { open: false, reason: "restricted", list: name, member }
+				: { open: false, reason: "restricted", list: name };
+		}
 	}
 	return { open: true, reason: "unlisted", list: null };
 }

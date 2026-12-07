@@ -12,7 +12,7 @@ import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
 interface SourceFacts { bytes?: number; mtime?: number }
-type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "loadedAs" | "loadedFrom" | "tokens">;
+type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "restriction" | "loadedAs" | "loadedFrom" | "tokens">;
 const ITEM_DIRS: Record<string, true> = { skills: true, rules: true, agents: true, commands: true, "mcp.json": true, "mcp.jsonc": true };
 
 const key = (item: Pick<KitItem, "kind" | "path" | "name">) => JSON.stringify([item.kind, canonicalPath(item.path), item.name]);
@@ -85,9 +85,9 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		for (const [offset, result] of results.entries()) {
 			const sphere = spheres[i + offset];
 			const cells: Record<number, CellFacts> = {};
-			for (const { state, list, reason, loadedAs, loadedFrom, ...item } of result?.cells ?? []) {
+			for (const { state, list, reason, restriction, loadedAs, loadedFrom, ...item } of result?.cells ?? []) {
 				const index = add(item, true);
-				if (index !== undefined) cells[index + 1] = { state, list, reason, loadedAs, loadedFrom, tokens: item.tokens };
+				if (index !== undefined) cells[index + 1] = { state, list, reason, restriction, loadedAs, loadedFrom, tokens: item.tokens };
 			}
 			const checked = result?.status === "checked" && result.ompVersion === sdk?.installedVersion;
 			const folder = sphere.projects_folder;
@@ -98,6 +98,7 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 				if (index === undefined) continue;
 				cells[index + 1] = { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
 					reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.list ? cell.reason : "Reach estimate from the files",
+					restriction: cell.member ? { member: cell.member } : undefined,
 					tokens: cell.tokens ?? undefined };
 			}
 			const reason = checked ? undefined : estimate ? "Reach estimate from the files; omp has not checked it" :

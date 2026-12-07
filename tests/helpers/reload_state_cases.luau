@@ -2,6 +2,9 @@
 -- Run with: bash tests/reload_state.test.sh
 local H = require("./focus_runtime")
 local Reply = require("../../lib/reply")
+local Kit = require("../../lib/kit_state")
+local Arena = require("../../lib/kit_arena")
+local Write = require("../../lib/kit_write")
 local Sheets = require("../../lib/v_sheets")
 local Update = require("../../lib/update")
 local sample = require("../samples/model")
@@ -77,5 +80,22 @@ return { run = function(R)
 	table.insert(other.outbox, start)
 	R.absorb(other, start.id, { status = "done", gen = start.gen, at = now })
 	T.check("a prompt that started an agent does not come back", open_other().ui.sheet == nil)
+
+	-- The Apply callback can arrive after Projects replaces Kit.
+	roster = open_roster()
+	roster.ui.view, roster.ui.arena_kit = "projects", true
+	local kit = Kit.init(roster.ui, H.api, nil, { render = function() end,
+		save = function() roster.cx:save(); return true end })
+	local complete
+	kit.active, kit.recover_id, kit.recover_op = true, "applied-off-page", "apply"
+	kit.write_cli = function(_, _, _, done) complete = done end
+	kit.write_scan = function() end
+	assert(Write.restore(kit))
+	Arena.leave(roster.ui, false)
+	complete({ phase = "done", id = "applied-off-page", op = "move" })
+	roster = open_roster()
+	local hidden, record = roster.ui.arena_kit, roster.restored_kit_view
+	T.check("reload in Projects keeps the Undo from a write that finished off-page",
+		not hidden and record and record.undo and record.undo.id == "applied-off-page" and not record.recover_id)
 	T.done()
 end }

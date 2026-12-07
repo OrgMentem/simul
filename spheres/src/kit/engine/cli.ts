@@ -14,7 +14,7 @@ import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
 import { buildPlan, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { located, runStep, stepPaths, StepBuilder, type Step } from "./steps";
-import { document, editableFields, get, ruleRegex } from "./fields";
+import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
 
 export const KIT_PROTOCOL = 1;
 
@@ -214,20 +214,23 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			const { condition, text, validate } = readArgument(arg);
 			const patterns = Array.isArray(condition) ? condition : [condition];
 			if (validate === true) {
-				const invalid: number[] = [];
+				const invalid: number[] = [], filters: number[] = [];
 				for (const [index, pattern] of patterns.entries()) {
-					try { if (typeof pattern !== "string") invalid.push(index + 1); else if (pattern) ruleRegex(pattern); }
-					catch { invalid.push(index + 1); }
+					try {
+						if (typeof pattern !== "string") invalid.push(index + 1);
+						else if (isRulePathFilter(pattern)) filters.push(index + 1);
+						else if (pattern) ruleRegex(pattern);
+					} catch { invalid.push(index + 1); }
 				}
-				print({ version: KIT_PROTOCOL, invalid });
+				print({ version: KIT_PROTOCOL, invalid, filters });
 				return 0;
 			}
 			if (typeof text !== "string") refuse("Give the text to check");
 			const compiled = patterns.map(pattern => {
 				if (typeof pattern !== "string") refuse("Give a regular expression");
-				return ruleRegex(pattern);
+				return isRulePathFilter(pattern) ? null : ruleRegex(pattern);
 			});
-			print({ version: KIT_PROTOCOL, match: compiled.some(regex => regex.test(text)) });
+			print({ version: KIT_PROTOCOL, match: compiled.some(regex => regex?.test(text)), pathFilters: compiled.some(regex => regex === null) });
 			return 0;
 		}
 		if (command === "fields") {
@@ -237,9 +240,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			const keys = editableFields(item.kind);
 			if (!keys.length) refuse("Open this item in an editor");
 			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : "markdown").data;
-			const fields = keys.map(key => ({ key, value: get(data, mcp ? ["mcpServers", item.name, key] : [key]).value,
+			const fields = keys.map(key => ({ key, ...get(data, mcp ? ["mcpServers", item.name, key] : [key]),
 				display: key === "name" ? item.name : undefined }));
-			if (mcp) fields.unshift({ key: "name", value: undefined, display: item.name });
+			if (mcp) fields.unshift({ key: "name", present: false, value: undefined, display: item.name });
 			print({ version: KIT_PROTOCOL, fields });
 			return 0;
 		}
@@ -279,14 +282,15 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (command === "plan") {
 				const raw = readArgument(arg);
-				if (typeof raw.op !== "string" || [raw.fields, raw.expected].some(value => value !== undefined && !isMap(value)) ||
+				if (typeof raw.op !== "string" || [raw.fields, raw.expected, raw.expectedPresent].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");
 				if (raw.items !== undefined && (!Array.isArray(raw.items) || raw.items.length < 2 || raw.items.length > 24 ||
 					!["move", "remove", "file-in", "delete"].includes(raw.op) ||
 					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
 					refuse("Pick two to twenty-four items for a batch move, filing, removal or deletion");
 				const plan = buildPlan(ctx, raw as Request, scanKit({ chezmoi: false }), scanKit, project);
-				const request = ["move", "file-in", "replace", "remove"].includes(raw.op) ? raw as Request : undefined;
+				const rename = raw.op === "edit" && isMap(raw.fields) && Object.hasOwn(raw.fields, "name") && raw.fields.name !== raw.name;
+				const request = rename || ["move", "file-in", "replace", "remove"].includes(raw.op) ? raw as Request : undefined;
 				const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [], request };
 				save(journalPath(ctx, plan.id), journal);
 				return show(journal);

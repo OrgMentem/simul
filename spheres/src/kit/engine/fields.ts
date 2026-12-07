@@ -122,14 +122,21 @@ export function ruleRegex(condition: string) {
 	catch { return refuse("The rule condition is not a valid regular expression"); }
 }
 
+// Match omp's file-glob shorthand before compiling a stream expression.
+export function isRulePathFilter(condition: string): boolean {
+	const token = condition.trim();
+	return !/[\\^$+|()]/.test(token) && /[?*[\]{}]/.test(token) &&
+		(token.includes("/") || /^\*\.[^\s/]+$/.test(token));
+}
+
 export function validField(kind: string, key: string, field: unknown) {
 	const allowed = editableFields(kind);
 	if (!allowed.includes(key)) refuse(`Kit cannot edit ${kind}.${key}`, "Open in editor");
 	if (field === null) { if (key === "name") refuse("An item name is required"); return; }
-	if (["args", "globs", "scope", "condition"].includes(key) && !(key === "condition" && typeof field === "string")) {
+	if (["args", "globs", "scope", "condition"].includes(key) && !(["scope", "condition"].includes(key) && typeof field === "string")) {
 		if (!Array.isArray(field) || field.some(v => typeof v !== "string")) refuse(`${key} must be a list of text values`);
 	} else if (key === "timeout") {
 		if (typeof field !== "number" || !Number.isFinite(field) || field <= 0) refuse("timeout must be a positive number");
 	} else if (typeof field !== "string") refuse(`${key} must be text`);
-	if (key === "condition") for (const condition of Array.isArray(field) ? field : [field]) ruleRegex(condition);
+	if (key === "condition") for (const condition of Array.isArray(field) ? field : [field]) if (!isRulePathFilter(condition)) ruleRegex(condition);
 }

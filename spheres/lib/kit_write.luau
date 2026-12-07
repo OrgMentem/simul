@@ -68,7 +68,7 @@ local function picks_request(items, op)
 end
 
 local function fields_sheet(kind, item)
-	return { kind = kind, item = item and item.key, buffers = {}, order = {}, original = {}, values = {}, spheres = {}, conditions = {}, condition_id = 0 }
+	return { kind = kind, item = item and item.key, buffers = {}, order = {}, original = {}, values = {}, presence = {}, spheres = {}, conditions = {}, condition_id = 0 }
 end
 
 local function add_field(sheet, name, text)
@@ -108,10 +108,17 @@ local function validate_regex(st, sheet)
 			if not current() or not raw or not raw.invalid then return end
 			sheet.bad_regex = {}
 			for _, i in raw.invalid do sheet.bad_regex[sheet.conditions[i]] = true end
+			sheet.path_filters = {}
+			for _, i in raw.filters or {} do sheet.path_filters[sheet.conditions[i]] = true end
 			st.callbacks.render()
 		end)
 	end
 	if st.api.timer then st.api.timer(250, check) else check() end
+end
+
+function Write.resume_edit(st)
+	local sheet = st.write_sheet
+	if sheet and sheet.rule then validate_regex(st, sheet) end
 end
 
 local function request(st, cmd, args, input, done)
@@ -141,7 +148,7 @@ function Write.restore(st)
 				return
 			else
 				if raw.phase == "done" and st.recover_op == "apply" and not raw.parent then st.undo = { id = raw.id, op = raw.op }
-				elseif raw.phase == "undone" or raw.parent and raw.phase == "done" then st.undo = nil end
+				elseif st.undo and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id) then st.undo = nil end
 				st.recover_id, st.recover_op = nil, nil
 				persist(st)
 			end
@@ -184,7 +191,7 @@ local function change(st, cmd, id, choice)
 			if not why and raw then
 				if raw.phase == "done" and (cmd == "apply" or cmd == "recover" and st.recover_op == "apply" and not raw.parent and choice ~= "put-back") then
 					st.undo = { id = id, op = raw.op }
-				elseif cmd == "undo" or cmd == "recover" and (st.recover_op == "undo" or raw.parent) then st.undo = nil end
+				elseif st.undo and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id) then st.undo = nil end
 				st.draft, st.draft_request, st.recovery, st.recover_id, st.picked = nil, nil, nil, nil, nil
 				st.recover_op = nil
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review new reach") and st.draft_request then
@@ -292,6 +299,7 @@ function Write.act(st, act, value, row_item)
 			local edit = st.write_sheet
 			for _, field in raw.fields do
 				edit.values[field.key] = field.value
+				edit.presence[field.key] = field.present == true
 				if field.key == "condition" then
 					edit.rule = true
 					if type(field.value) == "table" then
@@ -320,7 +328,8 @@ function Write.act(st, act, value, row_item)
 		local text, generation = sheet.buffers.try.text, sheet.regex_generation
 		request(st, "regex", { "-" }, { condition = condition, text = text }, function(raw, why)
 			if sheet.buffers.try.text == text and sheet.regex_generation == generation then
-				sheet.test = if why then nil else if raw.match then "Matches" else "Does not match"
+				sheet.test = if why then nil elseif raw.match then "Matches"
+					elseif raw.pathFilters then "Path filters apply to files from edits and writes, not this text." else "Does not match"
 			end
 		end)
 	elseif act == "kit-w-new-bundle" then
@@ -385,16 +394,17 @@ function Write.act(st, act, value, row_item)
 			local source = Write.item(st, sheet.item)
 			if not source then return true end
 			local draft = item_request(source, "edit")
-			draft.fields, draft.expected = {}, {}
+			draft.fields, draft.expected, draft.expectedPresent = {}, {}, {}
 			for _, key in sheet.order do
 				local buf = b[key]
 				if key == "try" or buf.text == sheet.original[key] then continue end
 				local text = buf.text
-				draft.expected[key] = sheet.values[key] or st.api.json.null
+				draft.expected[key] = sheet.values[key]
+				draft.expectedPresent[key] = sheet.presence[key]
 				if key == "name" and text == "" then st.write_error = "Enter an item name"; return true end
 				if text == "" then draft.fields[key] = st.api.json.null
 				elseif key == "timeout" then draft.fields[key] = tonumber(text) or text
-				elseif key == "args" or key == "globs" or key == "scope" then
+				elseif key == "args" or key == "globs" or key == "scope" and text:match("^%s*%[") then
 					local ok, parsed = pcall(st.api.json.decode, text)
 					if not ok or type(parsed) ~= "table" then st.write_error = "Enter a JSON list for " .. key; return true end
 					draft.fields[key] = parsed
@@ -407,7 +417,8 @@ function Write.act(st, act, value, row_item)
 				local same = #original == #next_patterns
 				if same then for i, pattern in original do if next_patterns[i] ~= pattern then same = false; break end end end
 				if not same then
-					draft.expected.condition = before or st.api.json.null
+					draft.expected.condition = before
+					draft.expectedPresent.condition = sheet.presence.condition
 					draft.fields.condition = if #next_patterns > 0 then next_patterns else st.api.json.null
 				end
 			end

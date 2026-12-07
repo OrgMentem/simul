@@ -27,7 +27,7 @@ local function scan(mtime, status)
 		},
 		columns = {
 			{ name = "alpha", project = "/home/alpha", checked = status == nil, cells = {
-				["1"] = { state = "closed", list = "Publishing", reason = "publish-* closes this skill; a restricted glob needs an allow of the same glob" },
+				["1"] = { state = "closed", list = "Publishing", restriction = { member = "skill:publish-*" } },
 				["2"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
 				["3"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
 				["4"] = { state = "open", tokens = 77 },
@@ -63,7 +63,7 @@ check("an old result cannot put a download action on a new visit", state.model =
 finish(scan(2))
 local model = state.model
 local first = model.columns[1]
-check("a restricted glob explains the exact glob match", Model.reach(model.items[1], first):find("Only an allow of the same glob opens it.", 1, true) ~= nil)
+check("a restricted glob explains the exact glob match", Model.reach(model.items[1], first):find("Only an allow of the same pattern opens it.", 1, true) ~= nil)
 check("a deny also names another matching source", Model.reach(model.items[2], first):find("/home/beta/.agents/rules/review.md", 1, true) ~= nil)
 check("an unrun provider is unknown and retains its reason", Model.cell(model.items[5], first).label == "Unknown" and Model.reach(model.items[5], first) == "Executable provider did not run")
 check("a missing projects folder does not read as a deny", Model.cell(model.items[1], model.columns[2]).label == "Varies by project")
@@ -158,6 +158,12 @@ check("Apply exposes Undo and schedules a fresh scan", writer.undo.id == "move-p
 	and requests[1].argv[6] == "scan" and requests[1].argv[7] == "--reach")
 check("the process callback saves Undo without another click", saved.undo.id == "move-plan" and not saved.recover_id)
 finish(scan(9))
+writer.recover_id, writer.recover_op = "newer-batch", "apply"
+writer.recovery = { id = "newer-batch", phase = "pending" }
+Kit.act(writer, "kit-w-recover-choice", "put-back")
+finish({ version = 1, id = "inverse-of-batch", parent = "newer-batch", phase = "done" })
+check("putting back a newer batch keeps the earlier Undo", writer.undo.id == "move-plan")
+finish(scan(9))
 Kit.act(writer, "kit-w-undo", "move-plan")
 check("Undo uses the applied plan's ID", requests[1].argv[6] == "undo"
 	and requests[1].argv[#requests[1].argv - 1] == "move-plan")
@@ -172,18 +178,30 @@ local reloaded = Kit.init(reloadedPane, api, { recover_id = "saved-plan", recove
 Kit.open(reloaded)
 reloaded.wide = true
 check("reopening asks the journal about an in-flight Apply", requests[1].argv[6] == "recover")
+Kit.leave(reloaded)
 finish({ version = 1, id = "saved-plan", op = "move", phase = "done" })
 check("reopening after a completed Apply restores its Undo", reloaded.undo.id == "saved-plan" and not reloaded.recover_id)
 local before = scan(10)
 before.fingerprint, before.policyFile = "new", "/home/spheres.json"
 before.items[5].discovered = true
+local ledger = Kit.save(reloaded)
+check("a hidden Kit restores the journal result without another action", ledger.undo.id == "saved-plan" and not ledger.recover_id)
+Kit.open(reloaded)
 finish(before)
 Kit.act(reloaded, "kit-w-row-edit", reloaded.stamp .. ":1")
-finish({ version = 1, fields = { { key = "description", value = "before" } } })
+finish({ version = 1, fields = { { key = "description", value = "before", present = true } } })
 local edit = reloaded.write_sheet
 edit.buffers.description.text = "new text"
 Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
 check("a matrix click cannot discard an open inline edit", reloaded.write_sheet == edit and edit.buffers.description.text == "new text")
+Kit.leave(reloaded)
+Kit.open(reloaded)
+local returnScan = scan(10)
+returnScan.fingerprint, returnScan.policyFile = "new", "/home/spheres.json"
+returnScan.items[5].discovered = true
+finish(returnScan)
+check("returning to Kit restores the edited item and its unsaved text",
+	reloaded.selected == edit.item and reloaded.write_sheet == edit and edit.buffers.description.text == "new text")
 Kit.act(reloaded, "kit-w-close")
 Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
 Kit.act(reloaded, "kit-w-lift")

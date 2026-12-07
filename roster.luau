@@ -7256,7 +7256,7 @@ local function dump(roster: Roster): any
 		btw_dismissed = dismissed,
 		focus = Search.Focus.dump(roster, tern.json.array),
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, Sheets.layout()),
-		kit_view = if (ui :: any).arena_kit then require("./lib/kit_arena").save(ui) or (roster :: any).restored_kit_view else nil,
+		kit_view = require("./lib/kit_arena").save(ui) or (roster :: any).restored_kit_view,
 	}
 end
 
@@ -7577,7 +7577,7 @@ tern.block.define("roster", {
 			require("./lib/health_layers").close(old.ui)
 		end
 		rosters[pane] = roster
-		if (roster.ui :: any).arena_kit and type(saved) == "table" then (roster :: any).restored_kit_view = saved.kit_view end
+		if type(saved) == "table" then (roster :: any).restored_kit_view = saved.kit_view end
 		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit == true then
 			require("./lib/kit_arena").select(roster, (roster :: any).restored_kit_view, queue_frame,
 				function(brief: string) open_sheet(roster, "new", nil, brief) end)

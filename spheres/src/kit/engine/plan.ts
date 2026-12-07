@@ -24,7 +24,7 @@ export type ProjectKit<T extends Scan> = (scan: T, project: string, plannedDirs?
 };
 type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
-	destination?: string; fields?: Raw; expected?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
+	destination?: string; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
 }
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
@@ -84,11 +84,12 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 		const { plan, items, disabledExtensions } = project(scan, dir, plannedDirs);
 		const cells = items.map(({ path, name, kind, tokens, disabled }) => {
 			const key = splitItem(`${kind}:${name}`);
-			const decision = key && itemDecision(scan.policy, plan.allow, plan.deny, { kind: key[0], id: name });
+			const decision = key && itemDecision(scan.policy, plan.allow, plan.deny, { kind: key[0], id: name }, true);
 			const setting = kind === "extension" ? `extension-module:${name}` : `${kind}:${name}`;
 			const disabledBySetting = decision?.open !== false && Array.isArray(disabledExtensions) && disabledExtensions.includes(setting);
 			return { path, name, kind, tokens: tokens ?? null, open: !disabled && !disabledBySetting && (decision?.open ?? true),
-				reason: disabled ? "disabled in file" : disabledBySetting ? "disabled in settings" : decision?.reason ?? "unlisted", list: disabled ? null : decision?.list ?? null };
+				reason: disabled ? "disabled in file" : disabledBySetting ? "disabled in settings" : decision?.reason ?? "unlisted",
+				list: disabled ? null : decision?.list ?? null, member: disabled ? undefined : decision?.member };
 		}).sort((a, b) => a.path.localeCompare(b.path) || a.name.localeCompare(b.name));
 		return { path: dir, spheres: plan.spheres ?? [], bundles: plan.bundles.map(bundle => spellings.get(bundle) ?? bundle), cells, count: cells.filter(cell => cell.open).length,
 			tokens: cells.reduce((n, cell) => n + (cell.open ? cell.tokens ?? 0 : 0), 0) };
@@ -341,9 +342,10 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 						validField(item.kind, key, field);
 						const keys = item.kind === "mcp" ? ["mcpServers", item.name, key] : [key];
 						const before = get(doc.data, keys), after = field === null ? absent : value(field);
-						if (request.expected && Object.hasOwn(request.expected, key)) {
-							const expected = request.expected[key];
-							if (!compare(before, expected === null ? absent : value(expected)))
+						if ((request.expected && Object.hasOwn(request.expected, key)) || (request.expectedPresent && Object.hasOwn(request.expectedPresent, key))) {
+							const expected = request.expected?.[key];
+							const present = request.expectedPresent?.[key] ?? (expected !== null);
+							if (!compare(before, present ? value(expected ?? null) : absent))
 								refuse(`The field ${key} changed in ${item.path}. Open Edit fields again.`);
 						}
 						if (!compare(before, after)) edits.push({ keys, before, after });

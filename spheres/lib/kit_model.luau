@@ -41,12 +41,10 @@ local function display(item, raw)
 			tone = if namespaced then "namespace" else "open", tokens = raw.tokens, received = true, fault = namespaced }
 	end
 	if raw.list then
-		local glob = reason and reason:match("^(.-) closes this skill; a restricted glob needs an allow of the same glob$")
-		if glob then
-			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. glob .. ". Only an allow of the same glob opens it.", tone = "restricted", list = raw.list }
-		end
-		if reason == "Restricted list " .. raw.list then
-			return { label = "Not allowed", reason = reason .. " closes this item. The sphere needs an allow.", tone = "restricted", list = raw.list }
+		if raw.restriction then
+			local member = raw.restriction.member
+			local scope = if member ~= item.kind .. ":" .. item.name then " Only an allow of the same pattern opens it." else " The sphere needs an allow."
+			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. member .. "." .. scope, tone = "restricted", list = raw.list }
 		end
 		return { label = "Denied", reason = "List " .. raw.list .. " denies every attached item of this kind with the name " .. item.name .. ".", tone = "deny", list = raw.list }
 	end

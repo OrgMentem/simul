@@ -54,11 +54,9 @@ function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerRe
 		const parsed = splitItem(remove.id);
 		if (parsed?.[0] !== item.kind) continue;
 		if (remove.setting === "skills.ignoredSkills" ? new Bun.Glob(remove.value).match(item.name) : parsed[1] === item.name) {
-			const reason = remove.sphere ? `Closed by list ${remove.list}`
-				: remove.setting === "skills.ignoredSkills"
-					? `${remove.value} closes this skill; a restricted glob needs an allow of the same glob`
-					: `Restricted list ${remove.list}`;
-			return { ...item, state: "closed", list: remove.list, reason };
+			return { ...item, state: "closed", list: remove.list,
+				reason: remove.sphere ? `Closed by list ${remove.list}` : `Restricted list ${remove.list} closes ${remove.id}`,
+				restriction: remove.sphere ? undefined : { member: remove.id } };
 		}
 	}
 	if (item.disabled) return { ...item, state: "closed", reason: "Off in its source file" };

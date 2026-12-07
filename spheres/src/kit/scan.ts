@@ -8,7 +8,7 @@ import { files, isUnder } from "../paths.ts";
 import { planStartup, type PlanInput } from "../plan.ts";
 import { array, isMap, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
-import { ruleRegex } from "./engine/fields.ts";
+import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
 
@@ -90,7 +90,7 @@ function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNoti
 		try {
 			for (const pattern of patterns) {
 				if (typeof pattern !== "string") throw new Error("Expected text");
-				ruleRegex(pattern);
+				if (!isRulePathFilter(pattern)) ruleRegex(pattern);
 			}
 		} catch {
 			notices.push({ path: file, message: "The rule has an invalid regular expression" });

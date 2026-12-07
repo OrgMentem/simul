@@ -7,7 +7,7 @@ import { under } from "./engine/disk";
 
 export interface PreviewFiles { root: string; aliases: [original: string, preview: string][] }
 
-const discoveryEntries = ["skills", "rules", "agents", "commands", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"];
+export const discoveryEntries = ["skills", "rules", "agents", "commands", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"];
 
 /** Materialize the planned files in a private mirror. Never run an owner adapter for a preview. */
 export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles | string | undefined {

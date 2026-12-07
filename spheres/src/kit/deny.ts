@@ -18,7 +18,7 @@ export interface ListReach {
 	item: string;
 	copies: string[];
 	attachments?: string[];
-	policyChanges: { sphere: string | null; member: string; before: ItemDecision; after: ItemDecision }[];
+	policyChanges: { sphere: string | null; member: string; before?: ItemDecision; after: ItemDecision; pattern?: true }[];
 	spheres: { sphere: string | null; before?: ListImpact; after?: ListImpact }[];
 	projects?: { path: string; cells: { path: string; before: boolean; after: boolean }[] }[];
 }
@@ -125,6 +125,11 @@ export function listReach(before: SpheresFile, after: SpheresFile, draft: ListCh
 		const next = after.present ? after.spheres.find(s => s.name === sphere) : undefined;
 		for (const member of members) {
 			const [kind, id] = splitItem(member)!;
+			if (sphere !== null && id.includes("*") && next?.deny.includes(list) && !prior?.deny.includes(list)
+				&& after.present && after.lists[list]?.items.includes(member)) {
+				policyChanges.push({ sphere, member, after: { open: false, reason: "deny", list }, pattern: true });
+				continue;
+			}
 			if (sphere !== null && ["skill", "rule", "mcp", "command", "agent", "extension"].includes(kind)) continue;
 			const was = itemDecision(before, prior?.allow ?? [], prior?.deny ?? [], { kind, id });
 			const now = itemDecision(after, next?.allow ?? [], next?.deny ?? [], { kind, id });

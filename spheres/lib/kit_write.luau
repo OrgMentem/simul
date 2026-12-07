@@ -159,6 +159,8 @@ local function persist(st)
 end
 
 function Write.restore(st)
+	if st.consent_pending and not st.write_busy then Write.restore_consent(st); return true end
+	if st.write.consent_retry and not st.write_busy then Write.resume_consent_draft(st); return true end
 	if not st.recover_id or st.write_busy then return false end
 	request(st, "recover", { st.recover_id }, nil, function(raw, why)
 		if not why and raw then
@@ -191,6 +193,7 @@ local function plan(st, draft)
 	persist(st)
 	st.callbacks.focus("main.app")
 	request(st, "plan", { "-" }, draft, function(raw, why)
+		if raw and write.consent_retry == draft then write.consent_retry = nil end
 		if raw and raw.phase == "planned" then write.plan = raw
 		elseif write.pending and why and not (raw and raw.consentTarget) then
 			write.form, write.pending, write.request = write.pending, nil, nil
@@ -199,6 +202,47 @@ local function plan(st, draft)
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
 		if write.plan and not st.wide then st.selected = nil end
 	end)
+end
+
+function Write.resume_consent_draft(st)
+	st.write_scan()
+	plan(st, st.write.consent_retry)
+end
+
+function Write.restore_consent(st)
+	local pending = st.consent_pending
+	if not pending then return end
+	local grant = pending.action == "grant"
+	local args = if grant then { "grant", "-", "--yes" } else { "undo", pending.receipt, "--yes" }
+	local input = if grant then { kind = "plain", target = pending.target, operation = pending.operation } else nil
+	request(st, "consent", args, input, function(raw, why)
+		if not raw then st.write_scan(); return end
+		st.consent_pending = nil
+		if grant then
+			if why or not raw.receipt then
+				st.write.form, st.write.pending, st.write.request = st.write.pending, nil, nil
+				Write.resume_edit(st)
+			else
+				st.write.form = nil
+				st.undo = { target = pending.target, op = "consent", receipt = raw.receipt }
+				st.write.consent_retry = pending.retry
+				persist(st)
+				if pending.retry and st.active then Write.resume_consent_draft(st); return end
+			end
+		elseif not why and st.undo and st.undo.receipt == pending.receipt then st.undo = nil end
+		persist(st)
+		st.write_scan()
+	end)
+end
+
+local function consent_change(st, pending)
+	st.consent_pending = pending
+	if persist(st) then Write.restore_consent(st)
+	else
+		st.consent_pending = nil
+		st.write.error = "Kit cannot save the consent reference"
+		st.callbacks.render()
+	end
 end
 
 local function change(st, cmd, id, choice)
@@ -268,6 +312,10 @@ function Write.act(st, act, value, row_item)
 	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then return true end
+	if st.consent_pending then
+		if act == "kit-w-recover-consent" then Write.restore_consent(st) end
+		return true
+	end
 	local sheet = st.write.form
 	local write = st.write
 	if not sheet and write.pending and write.request and act ~= "kit-w-clear" and act ~= "kit-w-apply"
@@ -333,7 +381,7 @@ function Write.act(st, act, value, row_item)
 			if bundle.kind ~= "shelf" then draft.destination = bundle.path end
 			plan(st, draft)
 		end
-	elseif act == "kit-w-replace" and st.write.request and st.write.error and st.write.error:find("use Replace", 1, true) then
+	elseif act == "kit-w-replace" and st.write.request and st.write.request.destination and st.write.error and st.write.error:find("use Replace", 1, true) then
 		local draft = table.clone(st.write.request)
 		if draft.op == "file-in" then draft.replace = true else draft.op = "replace" end
 		plan(st, draft)
@@ -479,24 +527,16 @@ function Write.act(st, act, value, row_item)
 			plan(st, draft)
 		end
 	elseif act == "kit-w-grant" and sheet and value == sheet.target then
-		request(st, "consent", { "grant", "-", "--yes" }, { kind = "plain", target = sheet.target }, function(raw, why)
-			if why or not raw or not raw.receipt then
-				st.write.form, st.write.pending, st.write.request = write.pending, nil, nil
-				Write.resume_edit(st)
-				return
-			end
-			st.write.form = nil
-			st.undo = { target = sheet.target, op = "consent", receipt = raw.receipt }
-			if sheet.retry then plan(st, sheet.retry) else st.write_scan() end
+		request(st, "consent", { "prepare" }, nil, function(raw, why)
+			if why or not raw or type(raw.operation) ~= "string" then return end
+			consent_change(st, { action = "grant", operation = raw.operation, target = sheet.target, retry = sheet.retry })
 		end)
 	elseif act == "kit-w-apply" and write.plan and type(write.plan.effect) == "string"
 		and value == write.plan.id .. ":" .. write.plan.effect then change(st, "apply", write.plan.id, write.plan.effect)
 	elseif act == "kit-w-review-stale" and write.request then plan(st, write.request)
 	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
 		if st.undo.receipt then
-			request(st, "consent", { "undo", st.undo.receipt, "--yes" }, nil, function(_, why)
-				if not why then st.undo = nil; persist(st); st.write_scan() end
-			end)
+			consent_change(st, { action = "undo", receipt = st.undo.receipt })
 		else change(st, "undo", st.undo.id) end
 	elseif act == "kit-w-done" then st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil; persist(st)
 	elseif act == "kit-w-recover" and st.recover_id then

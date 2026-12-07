@@ -256,12 +256,12 @@ test("Rename moves the skill folder and restores its file and its original name"
 	const f = fixture();
 	try {
 		f.grant(f.a);
-		const file = skill(f.a, "old");
+		const file = skill(f.a, "old"), original = read(file);
 		const p = f.plan({ op: "rename", path: file, fields: { name: "new" } });
 		f.apply(p);
 		expect(read(file.replace("/old/", "/new/"))).toContain('name: "new"');
 		f.undo(p);
-		expect(read(file)).toContain('name: "old"');
+		expect(read(file)).toBe(original);
 		expect(exists(file.replace("/old/", "/new/"))).toBe(false);
 	} finally { f.close(); }
 });
@@ -491,5 +491,47 @@ test("attaching Other list shows every member it would close before Apply", () =
 		f.ok(["apply", draft.id, draft.effect, "--yes"]);
 		expect(JSON.parse(read(f.policy)).spheres[0].deny).toEqual(["Quiet"]);
 		f.undo(draft);
+	} finally { f.close(); }
+});
+
+test("Remove names the occupied Shelf item without offering Replace", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "busy"), shelf = skill(f.shelf, "busy");
+		const result = f.cli(["plan", "-"], { op: "remove", path: first });
+		expect(result.reply?.refused).toContain(`The Shelf already has busy at ${shelf}`);
+		expect(result.reply?.refused).not.toContain("use Replace");
+		expect(exists(first) && exists(shelf)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("retrying consent Grant and Undo after lost replies does not replay their effects", () => {
+	const f = fixture();
+	try {
+		const { operation } = f.ok(["consent", "prepare"]) as { operation?: string };
+		expect(operation).toBeTruthy();
+		const input = { kind: "plain", target: f.a, operation };
+		const first = f.ok(["consent", "grant", "-", "--yes"], input);
+		expect(f.ok(["consent", "grant", "-", "--yes"], input)).toEqual(first);
+		expect(f.cli(["consent", "grant", "-", "--yes"], { ...input, target: f.b }).reply?.refused).toMatch(/different request/);
+		const undo = f.ok(["consent", "undo", operation!, "--yes"]);
+		expect(f.ok(["consent", "undo", operation!, "--yes"])).toEqual(undo);
+		const file = skill(f.a, "busy");
+		expect(f.cli(["plan", "-"], { op: "edit", path: file, fields: { description: "New text" } }).reply?.refused).toMatch(/No local consent/);
+	} finally { f.close(); }
+});
+
+test("Undo restores exact skill front matter after a rename (seed 741893, case 21)", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "private-note"), original = read(file);
+		const draft = f.plan({ op: "edit", path: file, fields: { name: "public-note" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		expect(exists(file)).toBe(false);
+		f.undo(draft);
+		expect(read(file)).toBe(original);
 	} finally { f.close(); }
 });

@@ -38,6 +38,7 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 	});
 	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined]);
 }
+interface PatchText { digest: string; text: string }
 export type Step =
 	| ({ type: "move" } & Move)
 	| ({ type: "copy"; stage: string } & Move)
@@ -45,7 +46,7 @@ export type Step =
 	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence } & Move)
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
 	| { type: "rmdir"; path: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; restoreDigest?: string; staged?: NodeEvidence }
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
@@ -163,6 +164,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
 				if (side === "after" && !resumed) changed(step.path);
 				let nextDigest = step.nextDigest;
+				let reverseText = step.reverseText;
 				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);
 				if (side === "before") {
 					if (step.restoreDigest && hash(baseline!) !== step.restoreDigest) changed(step.path);
@@ -175,7 +177,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (readText(step.path) !== baseline) continue;
 						fs.unlinkSync(step.path); sync(path.dirname(step.path));
 					} else {
-						const candidate = doc.render();
+						const candidate = step.exact && baseline !== undefined && step.exact.digest === hash(baseline)
+							? step.exact.text : doc.render();
+						reverseText = baseline === undefined ? undefined : { digest: hash(candidate), text: baseline };
 						if (step.format === "policy") {
 							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());
 							if (!result.present || result.problems.length) refuse(`The policy edit is invalid: ${step.path}`);
@@ -186,14 +190,14 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						}
 						if (resumed) clearStage(temp, step.staged);
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
-							if (step.deploy) nextDigest = hash(candidate);
-							prepare({ ...step, nextDigest, staged: evidence(stagedFile)! });
+							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
+							prepare({ ...step, nextDigest, reverseText, staged: evidence(stagedFile)! });
 							staged();
 						})) continue;
 					}
 				}
 				const edits = step.edits.map(e => ({ ...e, before: e.after, after: e.before }));
-				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined,
+				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, exact: reverseText, reverseText: undefined,
 					policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
 					deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
 			}

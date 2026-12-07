@@ -61,6 +61,7 @@ function Kit.init(ui, api, saved, callbacks)
 		review = saved.review == true, seen = {}, stamp = 0, visit = 0, dirty = true, review_count = 0 }
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
+	st.consent_pending = saved.consent_pending
 	st.write = if type(saved.write) == "table" then saved.write else {}
 	if st.write.plan then st.write.stale = true end
 	st.write_cli = function(cmd, args, input, done)
@@ -82,7 +83,7 @@ function Kit.save(st)
 	local col = st.model and st.model.columns[st.column]
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
-		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op, write = st.write }
+		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, write = st.write }
 end
 
 local function merge_refresh(st, data)

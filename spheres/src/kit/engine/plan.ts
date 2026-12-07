@@ -495,6 +495,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					destinationLabel = op === "remove" ? "Shelf" : dest.path;
 					if (dest.path === from.path) refuse("Select a different bundle");
 					const conflict = p.preview.find(other => other.bundle === dest.path && other.kind === item.kind && other.name === item.name);
+					if (conflict && op === "remove") refuse(`The Shelf already has ${item.name} at ${conflict.path}. Move or delete that copy first.`);
 					const replace = op === "replace" || op === "file-in" && request.replace === true;
 					if (replace !== Boolean(conflict)) refuse(conflict
 						? `This bundle already has ${item.name}; ${request.items ? "move this item separately to use Replace" : "use Replace"}`

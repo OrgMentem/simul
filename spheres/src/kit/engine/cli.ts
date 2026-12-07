@@ -257,7 +257,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
-					"rule-support", "consent grant REQUEST.json|- --yes", "consent revoke PATH --yes"],
+					"rule-support", "consent prepare", "consent grant REQUEST.json|- --yes", "consent revoke PATH --yes", "consent undo RECEIPT --yes"],
 				requests: {
 					"move|file-in|replace": ["path", "destination", "name (for a file with multiple items)"],
 					"remove|delete": ["path", "name (for a file with multiple items)"],
@@ -304,6 +304,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return savePlan(plan, request, createdAt);
 			};
 			if (command === "consent") {
+				if (arg === "prepare" && choice === undefined) return { version: KIT_PROTOCOL, operation: randomUUID() };
 				if (!yes || !["grant", "revoke", "undo"].includes(arg)) refuse("Confirm consent grant|revoke|undo with --yes");
 				if (arg === "undo") return { version: KIT_PROTOCOL, ...undoConsent(ctx, choice, save) };
 				return { version: KIT_PROTOCOL, ...changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save) };

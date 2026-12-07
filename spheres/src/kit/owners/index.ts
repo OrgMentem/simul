@@ -24,7 +24,11 @@ export class ConsentRequired extends KitRefusal {
 interface Anchor { path: string; dev: string; ino: string }
 interface Grant { enrollment: Enrollment; anchors: Anchor[]; receipt?: string }
 interface ConsentReceipt { target: string; before?: Grant }
-interface Consent { version: 1; host: string; grants: Grant[] }
+interface ConsentOutcome extends ConsentReceipt {
+	request: Record<string, unknown>;
+	result: { target: string; source: string; kind: Enrollment["kind"]; exact: boolean; receipt: string };
+}
+interface Consent { version: 1; host: string; grants: Grant[]; receipts?: Record<string, ConsentOutcome>; undone?: Record<string, string> }
 
 export function localState(profile: string): LocalState {
 	const f = files(), config = real(path.dirname(f.spheresFile)), base = real(path.dirname(f.focus));
@@ -66,11 +70,15 @@ function unmanaged(config: ChezmoiConfig, file: string) {
 export function undoConsent(ctx: LocalState, receipt: string, save: (file: string, value: unknown) => void) {
 	if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(receipt)) refuse("Expected a consent receipt from this host");
 	const state = consent(ctx);
+	const restored = state.undone?.[receipt];
+	if (restored) return { target: restored, undone: true };
 	const index = state.grants.findIndex(grant => grant.receipt === receipt);
 	if (index < 0) refuse("This consent grant changed. Kit did not remove the current grant.");
-	const { target, before } = JSON.parse(readText(path.join(ctx.dir, `consent-${receipt}.json`))) as ConsentReceipt;
+	const { target, before } = state.receipts?.[receipt] ?? JSON.parse(readText(path.join(ctx.dir, `consent-${receipt}.json`))) as ConsentReceipt;
 	if (state.grants[index].enrollment.target !== target) refuse("This consent receipt does not match its grant");
 	state.grants.splice(index, 1, ...(before ? [before] : []));
+	const undone = state.undone ??= {};
+	undone[receipt] = target;
 	save(ctx.consent, state);
 	return { target, undone: true };
 }
@@ -78,6 +86,16 @@ export function undoConsent(ctx: LocalState, receipt: string, save: (file: strin
 export function changeConsent(ctx: LocalState, value: Record<string, unknown>, revoke: boolean, save: (file: string, value: unknown) => void) {
 	const target = absolute(value.target);
 	const state = consent(ctx);
+	const operation = value.operation;
+	if (operation !== undefined) {
+		if (typeof operation !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(operation) || revoke)
+			refuse("Expected a consent operation ID");
+		const recorded = state.receipts?.[operation];
+		if (recorded) {
+			if (!equal(recorded.request, value)) refuse("The consent operation ID has a different request");
+			return recorded.result;
+		}
+	}
 	const before = state.grants.find(g => g.enrollment.target === target);
 	state.grants = state.grants.filter(g => g.enrollment.target !== target);
 	if (revoke) { save(ctx.consent, state); return { target, revoked: true }; }
@@ -115,11 +133,13 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 		anchors.push(anchor(root));
 		enrollment = { kind, target, source, exact, root };
 	} else refuse(`Unknown owner adapter: ${String(kind)}`);
-	const receipt = randomUUID();
-	save(path.join(ctx.dir, `consent-${receipt}.json`), { target, before } satisfies ConsentReceipt);
+	const receipt = operation ?? randomUUID();
+	const result = { target, source, kind: enrollment.kind, exact, receipt };
+	if (operation) (state.receipts ??= {})[receipt] = { target, before, request: value, result };
+	else save(path.join(ctx.dir, `consent-${receipt}.json`), { target, before } satisfies ConsentReceipt);
 	state.grants.push({ enrollment, anchors, receipt });
 	save(ctx.consent, state);
-	return { target, source, kind, exact, receipt };
+	return result;
 }
 
 export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" = "item"): Owner {

@@ -211,7 +211,9 @@ Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
 Kit.act(reloaded, "kit-w-lift")
 check("a restricted glob does not plan an exact lift", reloaded.write.form.limits ~= nil and #requests == 0)
 Kit.act(reloaded, "kit-w-close")
-table.remove(timers, 1).callback()
+for i, timer in timers do
+	if timer.delay == 10000 then table.remove(timers, i).callback(); break end
+end
 local light = scan(11)
 light.sdk, light.fingerprint = nil, "changed"
 light.items[5] = nil
@@ -327,3 +329,32 @@ finish(pattern_scan())
 Kit.act(returned, "kit-w-apply", "old:old-hash")
 check("Apply shows but does not approve the CLI replacement draft",
 	returned.write.plan.id == "new" and #requests == 0 and not returned.recover_id)
+
+local callbacks = { render = function() end, focus = function() end }
+local consent = Kit.init({}, api, { write = { form = { kind = "consent", target = "/home/alpha/.agents" } } }, callbacks)
+Kit.open(consent)
+finish(pattern_scan())
+Kit.act(consent, "kit-w-grant", "/home/alpha/.agents")
+local receipt = "00000000-0000-0000-0000-000000000001"
+finish({ version = 1, operation = receipt })
+check("Grant saves the operation before sending the exact request",
+	Kit.save(consent).consent_pending.operation == receipt and inputs.request.operation == receipt)
+local interrupted_grant = Kit.save(consent)
+Kit.leave(consent)
+table.clear(requests)
+local after_grant = Kit.init({}, api, interrupted_grant, callbacks)
+Kit.open(after_grant)
+check("a reload sends the original Grant operation", #requests == 1 and inputs.request.operation == receipt)
+finish({ version = 1, receipt = receipt })
+finish(pattern_scan())
+check("a recovered Grant keeps the original Undo receipt", Kit.save(after_grant).undo.receipt == receipt)
+Kit.act(after_grant, "kit-w-undo", receipt)
+local interrupted_undo = Kit.save(after_grant)
+check("Undo saves the receipt before calling the CLI", interrupted_undo.consent_pending.receipt == receipt)
+Kit.leave(after_grant)
+table.clear(requests)
+local after_undo = Kit.init({}, api, interrupted_undo, callbacks)
+Kit.open(after_undo)
+finish({ version = 1, undone = true })
+finish(pattern_scan())
+check("a recovered consent Undo clears the old receipt", Kit.save(after_undo).undo == nil and Kit.save(after_undo).consent_pending == nil)

@@ -114,7 +114,8 @@ function V.bar(st, button, detail)
 		if attachments and #attachments > 0 then line("Attach list " .. draft.reach.list .. " to " .. table.concat(attachments, ", ")) end
 		for _, change in draft.reach and draft.reach.policyChanges or {} do
 			local scope = if type(change.sphere) == "string" then change.sphere else "Outside spheres"
-			line(scope .. ": policy " .. (if change.after.open then "allows " else "denies ") .. change.member .. " · Effective reach unchecked", "kit-strong")
+			local action_text = if change.pattern then "adds deny pattern " elseif change.after.open then "policy allows " else "policy denies "
+			line(scope .. ": " .. action_text .. change.member .. " · Effective reach unchecked", "kit-strong")
 		end
 		for _, change in draft.changes or {} do
 			local names = {}
@@ -173,7 +174,7 @@ function V.bar(st, button, detail)
 	end
 	if st.write.error then
 		if not changed then line(st.write.error, "kit-write-error") end
-		if req and not req.items and st.write.error:find("use Replace", 1, true) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
+		if req and req.destination and not req.items and st.write.error:find("use Replace", 1, true) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
 		if req and st.write.consentTarget then
 			table.insert(controls, button("consent", "Consent in place…", "kit-w-consent=" .. st.write.consentTarget))
@@ -185,7 +186,9 @@ function V.bar(st, button, detail)
 		local choices = { finish = "Finish", ["finish Undo"] = "Finish Undo", keep = "Keep disk as it is", ["put-back"] = "Put back" }
 		for _, choice in st.recovery.actions do table.insert(controls, button("recover-" .. choice, choices[choice], "kit-w-recover-choice=" .. choice)) end
 	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
-	if st.undo and not st.recover_id and not draft then
+	if st.consent_pending and not st.write_busy then
+		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
+	elseif st.undo and not st.recover_id and not draft then
 		line(if st.undo.target then "Consent in place · " .. Model.short(st.undo.target, st.model.home) else label[st.undo.op] or st.undo.op)
 		local undo_id = st.undo.receipt or st.undo.id
 		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
@@ -246,7 +249,9 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	elseif kind == "consent" then
 		add("Allow Kit on this host to change files in this folder.", "consent")
 		add(sheet.target, "path", "kit-path kit-consent-path")
-		table.insert(foot, button("grant", "Grant consent", if not st.write_busy then "kit-w-grant=" .. sheet.target else nil, "is-primary"))
+		if st.consent_pending then
+			table.insert(foot, button("recover-consent", "Recover consent", if not st.write_busy then "kit-w-recover-consent" else nil, "is-primary"))
+		else table.insert(foot, button("grant", "Grant consent", if not st.write_busy then "kit-w-grant=" .. sheet.target else nil, "is-primary")) end
 	else
 		local missing = (kind == "edit" or kind == "new-list") and not item
 		if missing then add("Kit cannot find this item. Copy your text before you cancel.", "missing", "kit-write-error") end

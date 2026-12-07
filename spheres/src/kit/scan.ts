@@ -254,9 +254,14 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices, baseline };
 }
 
-export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>) {
+export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>,
+	previewMarker?: (file: string, root: string) => boolean | undefined) {
 	const facts = projectFacts(project, undefined, remotes === undefined && policy.present && policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote")));
 	if (remotes) facts.remotes = remotes;
+	if (previewMarker) {
+		const live = facts.markerExists, root = facts.project_keys[0];
+		facts.markerExists = relative => previewMarker(path.resolve(root, relative), root) ?? live?.(relative) ?? false;
+	}
 	return planStartup({
 		spheresFile: policy, home, anchors: facts.anchors, project: facts,
 		isDir: p => {

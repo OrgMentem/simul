@@ -1,9 +1,12 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalSpheresFile } from "../anchors.ts";
 import { kitPlan } from "./scan.ts";
 import { spheresFileFrom } from "../spheres-file.ts";
 import { readMcpCosts } from "./mcp-cost.ts";
 import type { KitKind } from "./types.ts";
+import { under } from "./engine/disk.ts";
+import { discoveryEntries } from "./preview-files.ts";
 
 export interface WorkerRow {
 	kind: KitKind;
@@ -80,7 +83,20 @@ if (mode === "provider") {
 				try { config.lookup(id).assertWritable(value); return null; }
 				catch { return "omp rejected this setting"; }
 			},
-		}, remotes, new Set(aliases.map((pair: [string, string]) => pair[0])));
+		}, remotes, new Set(mappings.map(([original]) => original)), (file, root) => {
+			const draft = relocate(file);
+			if (draft === file) return undefined;
+			if (!under(file, root)) return false;
+			const base = mappings.find(([original]) => under(file, original))![0];
+			const entry = path.relative(base, file).split(path.sep, 1)[0];
+			if (entry && !discoveryEntries.includes(entry) && !mappings.some(([original]) => under(original, file)))
+				throw new Error("The marker is outside the mirrored inventory");
+			try { return under(relocate(fs.realpathSync(draft), true), root); }
+			catch (error) {
+				if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+				throw error;
+			}
+		});
 		for (const write of plan.writes) override(write.id, write.value);
 		for (const id of ["extensions", "skills.customDirectories"]) {
 			const entries = get(id);

@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { digest, type Plan } from "../src/move/common.ts";
-import { changesFixture, fixture, manualFixture, put, type Fixture } from "./move-fixture.ts";
+import { changesFixture, fixture, manualFixture, moveClock, put, type Fixture } from "./move-fixture.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -159,9 +159,9 @@ test("search skips a missing optional root and reports a subprocess timeout", ()
 	expect(pMissing.searched.complete).toBe(true);
 	expect(pMissing.searched.roots).not.toContain(missing);
 	expect(pMissing).toMatchObject({ changes_complete: true, refuse: null });
-	put(path.join(f.bin, "rg"), "#!/bin/sh\nexec sleep 5\n", 0o755);
-	const start = performance.now(), p = f.plan();
-	expect(performance.now() - start).toBeLessThan(3400);
+	put(path.join(f.bin, "rg"), "#!/bin/sh\nexec sleep 30\n", 0o755);
+	// A child that never returns a result exercises the real subprocess timeout.
+	const p = f.plan([], { SIMUL_MOVE_TEST_SEARCH_MS: "400" });
 	expect(p.searched.complete).toBe(false);
 	expect(p.searched.incomplete).toContain(f.from);
 	expect(p.searched.timed_out).toContain(f.from);
@@ -246,14 +246,17 @@ test("search lists settings files inside the folder and only counts its other fi
 test("a slow root cannot use up the search, and the folder itself comes last", () => {
 	f = fixture();
 	const slow = path.join(f.root, "slow"), fast = path.join(f.root, "fast");
+	const trace = path.join(f.root, "search-order");
 	put(path.join(slow, "big.txt"), f.from);
 	put(path.join(fast, "hit.conf"), f.from);
 	put(path.join(f.bin, "rg"), `#!/bin/sh
 if [ "$PWD" = '${fast}' ]; then printf 'hit.conf\\000%s\\n' 1; exit 0; fi
-exec sleep 5
+exit 1
 `, 0o755);
-	const p = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([slow, fast]), SIMUL_MOVE_TEST_SEARCH_MS: "600" });
+	const p = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([slow, fast]), SIMUL_MOVE_TEST_SEARCH_MS: "600",
+		...moveClock({ [slow]: 900, [fast]: 100, [f.from]: 900 }, trace) });
 	expect(p.found).toEqual([{ file: path.join(fast, "hit.conf"), lines: 1 }]);
+	expect(fs.readFileSync(trace, "utf8").trimEnd().split("\n")).toEqual([slow, fast, f.from]);
 	expect(p.searched.timed_out).toEqual([f.from, slow].sort());
 });
 

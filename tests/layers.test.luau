@@ -850,12 +850,23 @@ do
 		{ kind = "draft", label = "Old", prompt = "a" .. spaces .. "b" .. spaces, key = " fix" },
 		{ kind = "draft", label = "New", prompt = "c", key = "fix" },
 	} } }
-	local t0 = os.clock()
+	-- Watch the bytes passed to whitespace matching, not the machine's speed.
+	local env = getfenv(Layers.provider_take)
+	local work = 0
+	local scan = table.clone(string)
+	for _, name in { "find", "match", "gsub" } do
+		scan[name] = function(s, ...)
+			work += #s
+			return string[name](s, ...)
+		end
+	end
+	env.string = scan
 	Layers.provider_take("rumen", odd, true)
-	local spent = os.clock() - t0
+	env.string = nil
 	local cell_odd = (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"]
 	local acts_odd = ((cell_odd.items or {})[1] or {} :: any).actions or {}
-	check("v2: a prompt with a long run of spaces is cut, then trimmed, fast", spent < 0.5 and acts_odd[1] ~= nil and acts_odd[1].prompt == "a…", tostring(spent))
+	check("v2: a prompt with a long run of spaces is cut, then trimmed", work < #spaces
+		and acts_odd[1] ~= nil and acts_odd[1].prompt == "a…", tostring(work) .. " bytes scanned")
 	check("v2: keys that differ only in spaces stay two actions", #acts_odd == 2 and acts_odd[1].key == " fix" and acts_odd[2].key == "fix")
 	check("v2: a stacked col whose part is below 0 shows no part and no total", (cell_odd.vals or {}).own == nil and (cell_odd.vals or {}).above == nil and (cell_odd.vals or {}).total == nil)
 	check("v2: a mark too large for the bars' scale is dropped", ((Layers.provider("rumen") :: C.LayerProvider).view :: C.LayerView).mark == nil)

@@ -321,13 +321,20 @@ run gone -- "$(req "$w/app" "$w/gone")"
 echo "ok   failures name the folder and exit 1: configured but missing, other not-found, exit 7 (ready, list), malformed, not JSON, version, incomplete list, exit 3"
 
 # --- One deadline for the whole request: a slow call stops the run.
-start=$(date +%s)
-run slow KATA_LAYER_DEADLINE_S=2 -- "$(req "$w/app" "$w/slow")"
-took=$(($(date +%s) - start))
+ln -s "$PWD/tests/helpers/deadline-sleep.sh" "$tmp/bin/sleep"
+run slow KATA_LAYER_DEADLINE_S=2 TEST_DEADLINE_S=2 DEADLINE_READY="$tmp/kata-hang" -- "$(req "$w/app" "$w/slow")"
+rm "$tmp/bin/sleep"
 refused slow "within 2 seconds" "kata did not answer"
-[ "$took" -le 4 ] || fail "the deadline took $took seconds"
-sleep 0.2
-! ps -ax -o command | grep -F -- "--workspace $w/slow" | grep -v grep >/dev/null || fail "a kata call outlived the deadline"
+[ -s "$tmp/kata-hang" ] || fail "the deadline fired before kata started"
+kata_pid=$(cat "$tmp/kata-hang")
+for _ in $(seq 1 100); do
+	case "$(ps -p "$kata_pid" -o state= | tr -d ' ')" in '' | Z*) break ;; esac
+	sleep 0.02
+done
+case "$(ps -p "$kata_pid" -o state= | tr -d ' ')" in
+	'' | Z*) ;;
+	*) fail "a kata call outlived the deadline" ;;
+esac
 echo "ok   a slow kata call: exit 1 at the deadline; its call is stopped"
 
 # --- An answer over 1 MiB is refused, not cut.

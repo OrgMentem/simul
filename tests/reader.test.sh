@@ -3,7 +3,7 @@
 # in a temporary folder: the candidate filter, the byte offset that never passes
 # the last newline, a restart after a shrink or a new file identity, the first
 # read cap, the line cap and the output cap (small caps, so the files stay
-# small), and, with the contract's caps, a 5 MiB file in under 2 seconds.
+# small), and bounded candidate work at the contract's caps on a 5 MiB file.
 # Exits non-zero when a check fails. Synthetic lines only.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -27,7 +27,13 @@ check() {
 # reader PATH OFFSET ID FIRST LINE_CAP OUT_CAP: sets size, id, next, restart
 # and gap from the header, and leaves the candidate lines in $tmp/body.
 reader() {
-	sh -c "$script" sh "$@" > "$tmp/out"
+	if [ -n "${READ_WORK:-}" ]; then
+		: > "$READ_WORK"
+		READ_SCOPE="$1" READ_WORK="$READ_WORK" /bin/sh -c '. ./tests/helpers/byte-reads.sh
+'"$script" sh "$@" > "$tmp/out"
+	else
+		/bin/sh -c "$script" sh "$@" > "$tmp/out"
+	fi
 	set -- $(head -n 1 "$tmp/out")
 	size=${2:-} id=${3:-} next=${4:-} restart=${5:-} gap=${6:-}
 	tail -n +2 "$tmp/out" > "$tmp/body"
@@ -158,19 +164,19 @@ check "no line boundary in a jumped read: nothing printed, offset -1" 'body_empt
 filler='{"type":"message","id":"f","timestamp":"2026-10-29T10:05:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"echo '$(head -c 900 /dev/zero | tr '\0' x)'"}}],"stopReason":"toolUse"}}'
 { printf '%s\n' "$T"; yes "$filler" | head -n 5000; } > "$f"
 check "5 MiB file: the file is over the first-read cap" '[ "$(bytes "$f")" -gt 4194304 ]'
-started=$SECONDS
+READ_WORK="$tmp/reader-work"
 reader "$f" -1 - 4194304 65536 262144
-elapsed=$((SECONDS - started))
-check "5 MiB file: done within the 2 s the host allows" '[ "$elapsed" -lt 2 ]'
+check "5 MiB file: the reader takes at most the last 4 MiB plus a boundary byte" '[ -s "$READ_WORK" ] && [ "$(awk "{n+=\$1} END {print n}" "$READ_WORK")" -le 4194305 ]'
 check "5 MiB file: the to-do result before the window is not printed" '! grep -q "\"toolName\":\"todo\"" "$tmp/body"'
 check "5 MiB file: a gap and a restart, output within the output cap" '[ "$gap" = 1 ] && [ "$restart" = 1 ] && [ "$(bytes "$tmp/body")" -le 262144 ]'
 
 # The to-do result inside the window but older than the newest 256 KiB is kept.
-{ yes "$filler" | head -n 2000; printf '%s\n' "$T"; yes "$filler" | head -n 2000; } > "$f"
-started=$SECONDS
+{ yes "$filler" | head -n 1800; printf '%s\n' "$T"; yes "$filler" | head -n 1800; printf '%s\n' "$A"; } > "$f"
+check "cut read: the fixture fits within the read window" '[ "$(bytes "$f")" -le 4194304 ]'
 reader "$f" -1 - 4194304 65536 262144
-elapsed=$((SECONDS - started))
-check "cut read: the last to-do result is kept in front of the newest lines" '[ "$(head -n 1 "$tmp/body")" = "$T" ] && [ "$gap" = 1 ] && [ "$elapsed" -lt 2 ]'
+check "cut read: the last to-do result is kept in front of the newest lines" '[ "$(head -n 1 "$tmp/body")" = "$T" ] && [ "$(tail -n 1 "$tmp/body")" = "$A" ] && [ "$gap" = 1 ]'
+check "cut read: the input is read once and fits the read window" '[ -s "$READ_WORK" ] && [ "$(awk "{n+=\$1} END {print n}" "$READ_WORK")" -le 4194305 ]'
+unset READ_WORK
 check "cut read: the rest is within the output cap" '[ "$(bytes "$tmp/body")" -le $((262144 + ${#T} + 1)) ]'
 
 

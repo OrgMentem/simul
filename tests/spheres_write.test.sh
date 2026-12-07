@@ -69,13 +69,12 @@ sleep 30 &
 live=$!
 mkdir "$lock" && echo "$live" >"$lock/pid"
 t=$(newtmp '{"v":5}')
-start=$(date +%s)
-out=$(sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg")
+out=$(PERL5LIB="$PWD/tests/helpers" PERL5OPT=-MSimulTestLock SIMUL_TEST_SLEEP_LOG="$tmp/sleep-ms" \
+	sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg")
 rc=$?
-took=$(($(date +%s) - start))
 check "a live lock: exit 3" $([ $rc = 3 ] && echo 0 || echo 1)
 check "a live lock: the holder's pid is printed" $([ "$out" = "$live" ] && echo 0 || echo 1)
-check "a live lock: it tried for about 2 s ($took s)" $([ "$took" -ge 1 ] && [ "$took" -le 5 ] && echo 0 || echo 1)
+check "a live lock: it tried for 2 s on the logical clock" $([ "$(cat "$tmp/sleep-ms")" = 2000 ] && echo 0 || echo 1)
 check "a live lock: still there, untouched" $([ "$(cat "$lock/pid")" = "$live" ] && echo 0 || echo 1)
 check "a live lock: the file is unchanged" $(cmp -s "$reg" "$tmp/seen-by-other" && echo 0 || echo 1)
 kill "$live" 2>/dev/null

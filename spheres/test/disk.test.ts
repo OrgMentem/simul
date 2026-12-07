@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -30,14 +30,19 @@ describe("lock", () => {
 		const lock = path.join(dir, "spheres.json.lock");
 		fs.mkdirSync(lock);
 		fs.writeFileSync(path.join(lock, "pid"), `${process.ppid}\n`);
-		const t0 = Date.now();
+		const log = path.join(dir, "sleep-ms");
+		const spawn = Bun.spawnSync;
+		const hook = spyOn(Bun, "spawnSync").mockImplementation((argv: string[]) => spawn(argv, { env: {
+			...process.env, PERL5OPT: "-MSimulTestLock", PERL5LIB: path.resolve(import.meta.dir, "../../tests/helpers"),
+			SIMUL_TEST_SLEEP_LOG: log,
+		} }));
 		let err: unknown;
-		try { withLock(lock, () => 1); } catch (e) { err = e; }
-		const took = Date.now() - t0;
+		try { withLock(lock, () => 1); }
+		catch (e) { err = e; }
+		finally { hook.mockRestore(); }
 		expect(err).toBeInstanceOf(Refused);
 		expect((err as Refused).code).toBe("lock-busy");
-		expect(took).toBeGreaterThanOrEqual(1950);
-		expect(took).toBeLessThan(3000);
+		expect(Number(fs.readFileSync(log, "utf8"))).toBe(2000);
 		expect(fs.readFileSync(path.join(lock, "pid"), "utf8").trim()).toBe(String(process.ppid));
 	});
 	test("a lock whose pid is dead is taken, and removed afterwards", () => {

@@ -98,12 +98,25 @@ do
 		check("shell_sends(" .. string.format("%q", case.command) .. ")", found[#found] == case.want, show(found))
 	end
 	check("shell sends: fan-out keeps both targets", table.concat(Transcript.shell_sends("tern send 8 text first; tern send 9 text second"), ",") == "8,9")
-	-- A pasted blob is one long word: reading it takes linear time.
-	local blob = string.rep("a", 20000) .. "; tern run 55 x"
-	local began = os.clock()
-	local found = Transcript.shell_sends(blob)
-	local took = os.clock() - began
-	check("shell sends: a 20 KB word stays linear", found[1] == 55 and took < 0.02, string.format("%.1f ms", took * 1000))
+	-- A pasted blob is one long word. Compare the same scan at two sizes:
+	-- quadrupling the bytes takes about four times the work, not sixteen.
+	local function scan(bytes: number): (number, boolean)
+		local blob = string.rep("a", bytes) .. "; tern run 55 x"
+		local best = math.huge
+		local correct = true
+		for _ = 1, 7 do
+			local began = os.clock()
+			for _ = 1, 8 do
+				local found = Transcript.shell_sends(blob)
+				correct = correct and #found == 1 and found[1] == 55
+			end
+			best = math.min(best, os.clock() - began)
+		end
+		return best, correct
+	end
+	local small, small_ok = scan(20000)
+	local big, big_ok = scan(80000)
+	check("shell sends: a 20 KB word stays linear", small_ok and big_ok and big < 8 * small, string.format("%.2fx", big / small))
 	check("prefix: NAME", Transcript.prefix("[PLAN session] do it") == "PLAN")
 	check("prefix: leading spaces", Transcript.prefix("  [OPS session] x") == "OPS")
 	check("prefix: nothing after the bracket", Transcript.prefix("[PLAN session]") == "PLAN")
@@ -369,8 +382,10 @@ do
 
 	-- The reader keeps the last to-do result of a cut read in front: the gap
 	-- comes first, so the kept result still counts.
-	local kept = Transcript.parse(43, decode({ '{"gap":"read"}', todo_line, filler }), nil, 1002)
-	check("4 MiB: a todo result kept in front of a cut read counts", kept.progress ~= nil and kept.progress.unavailable == nil and kept.progress.total == 4, show(kept.progress))
+	local kept_lines = Transcript.advance(header .. todo_line .. "\n" .. printed, #blob, Transcript.start("/tmp/big.jsonl"))
+	local kept = Transcript.parse(43, decode(kept_lines), nil, 1002)
+	check("4 MiB: a todo result kept in front of a cut read counts", kept.progress ~= nil and kept.progress.unavailable == nil
+		and kept.progress.total == 4 and kept.progress.done == 0, show(kept.progress))
 end
 
 -- parse: messages ---------------------------------------------------------------

@@ -1127,18 +1127,30 @@ try {
 	console.log("ok   spawn: a tab or split runs omp with its lineage and a message envelope, checks its arguments, and records a hand");
 	// Each spawn runs Tern under the OS lock of the pane's Tern daemon.
 	assert.ok(locks.length >= 2 && locks.every(lock => lock.at(-1) === spawnLock), "every spawn locks the daemon's spawn.lock");
-	// Two spawns at once run their commands one after the other under the
-	// real lock utility. This needs real processes and a real overlap window:
-	// the command fails when another holder is inside, so a lock that does
-	// not hold fails the spawn, and a lock that holds can never fail it.
-	const inside = path.join(root, "inside");
-	const script = ["/bin/sh", "-c", 'mkdir "$1" || exit 9; sleep 0.3; rmdir "$1"', "sh", inside];
-	underRealLock = script;
-	await Promise.all([
-		spawnTool.execute("s6", { prompt: "One", reports_to: "me" }, undefined, undefined, spawnCtx),
-		spawnTool.execute("s7", { prompt: "Two", reports_to: "me", place: "down" }, undefined, undefined, spawnCtx),
-	]);
-	underRealLock = undefined;
+	// Hold the first Tern call while a nonblocking probe contends for the lock.
+	// Release it by signal, not by guessing how long a process needs to start.
+	const inside = path.join(root, "inside"), release = path.join(root, "spawn-release");
+	const entered = Promise.withResolvers<void>();
+	const watcher = fs.watch(root, (_, name) => { if (name === "inside" && fs.existsSync(inside)) entered.resolve(); });
+	underRealLock = ["/bin/sh", "-c", 'mkdir "$1" || exit 9; until [ -e "$2" ]; do sleep 0.02; done; rmdir "$1"', "sh", inside, release];
+	const firstSpawn = spawnTool.execute("s6", { prompt: "One", reports_to: "me" }, undefined, undefined, spawnCtx);
+	const calls = [firstSpawn];
+	try {
+		await Promise.race([entered.promise, firstSpawn.then(() => { throw new Error("the first spawn did not enter its gate"); })]);
+		const probe = process.platform === "linux" ? ["flock", "-n", "-E", "75", "9"] : ["lockf", "-s", "-t", "0", "9"];
+		const { status } = spawnSync("/bin/sh", ["-c", 'exec 9>>"$1"; shift; exec "$@"', "sh", spawnLock, ...probe]);
+		assert.equal(status, 75, "the kernel lock is held while the Tern call runs");
+		calls.push(spawnTool.execute("s7", { prompt: "Two", reports_to: "me", place: "down" }, undefined, undefined, spawnCtx));
+	} finally {
+		watcher.close();
+		fs.writeFileSync(release, "");
+		const results = await Promise.allSettled(calls);
+		underRealLock = undefined;
+		for (const result of results) {
+			assert.ok(result.status === "fulfilled", "both spawns returned from the lock");
+			assert.equal(record(record(result.value).details).delivered, true);
+		}
+	}
 	assert.ok(fs.existsSync(spawnLock), "the lock file stays for the next spawn");
 	assert.ok(!fs.existsSync(inside));
 	if (spawnSocket === undefined) delete process.env.TERN_PANE_SOCKET;

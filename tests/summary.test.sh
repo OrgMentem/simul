@@ -6,8 +6,8 @@
 # assistant text found from the file's end past a large trailing entry, the
 # last message's time (not a later custom entry's), the model, the user
 # messages, the files of edit and write calls (each once, omp URLs left out),
-# the scan cap, the tail cap (only the file's last bytes are read backwards,
-# so a 40 MB session takes no longer than a small one), an empty session and
+# the scan cap, the tail cap (only the file's last bytes are read backwards
+# even for a 40 MB session), an empty session and
 # a missing file. Exits non-zero when a check fails. Synthetic lines only.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -63,13 +63,17 @@ run() {
 	shift 2
 	[ $# -gt 0 ] && shift
 	[ $# -gt 0 ] || set -- "$one" "$two" "$empty" "$d/missing.jsonl"
-	sh -c "$script" sh "$textb" "$scan" "$tailb" 40 "$os" "$@" > "$tmp/out"
+	local prefix=''
+	if [ -n "${READ_WORK:-}" ]; then
+		export READ_WORK READ_SCOPE
+		prefix='. ./tests/helpers/byte-reads.sh
+'
+	fi
+	sh -c "$prefix$script" sh "$textb" "$scan" "$tailb" 40 "$os" "$@" > "$tmp/out"
 }
 facts() { awk -v f="$1" '/^@@@ sum /{on = ($3 == f)} on' "$tmp/out"; }
 
-start=$(date +%s)
 run 16384 134217728
-took=$(( $(date +%s) - start ))
 check "a marker per file, in the order given" '[ "$(grep -c "^@@@ sum " "$tmp/out")" = 4 ]'
 check "the first user message, not a string that names the role" 'facts "$one" | grep -q "^A \"text\":\"Split the"'
 check "the last message's time, not the later custom entry's" 'facts "$one" | grep -qx "E \"timestamp\":\"2026-11-05T03:34:17.496Z\""'
@@ -79,7 +83,6 @@ check "two user messages" 'facts "$one" | grep -qx "T 2"'
 check "each file once, first named first" '[ "$(facts "$one" | grep "^F " | tr "\n" "|")" = "F jobs/import.py|F /w/ledger/jobs/queue.py|F local://notes.md|F tests/test_import.py|" ]'
 check "the empty session has no prompt and no reply" '[ -z "$(facts "$empty" | grep "^[AO] " | cut -c3-)" ]'
 check "a missing file prints its marker alone" '[ "$(facts "$d/missing.jsonl" | wc -l | tr -d " ")" = 1 ]'
-check "three sessions in under 2 seconds" '[ "$took" -lt 2 ]'
 cp "$tmp/out" "$tmp/full.out"
 
 run 100 134217728
@@ -100,12 +103,10 @@ big="$d/2026-11-02T10-00-00-000Z_0004.jsonl"
 	yes '{"type":"custom","customType":"pad","data":{"text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}' | head -c 40000000
 	printf '\n%s\n' '{"type":"message","id":"a1","timestamp":"2026-11-02T11:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Big done"}],"model":"gpt-6"}}'
 } > "$big"
-start=$(date +%s)
-run 16384 1000 262144 "$two" "$big" "$empty"
-took=$(( $(date +%s) - start ))
+READ_SCOPE="$big" READ_WORK="$tmp/read-work" run 16384 1000 262144 "$two" "$big" "$empty"
 check "a 40 MB session: its last reply and time from the tail" 'facts "$big" | grep -q "^O \"type\":\"text\",\"text\":\"Big done\"" && facts "$big" | grep -qx "E \"timestamp\":\"2026-11-02T11:00:00.000Z\""'
 check "a 40 MB session leaves the small ones theirs" 'facts "$two" | grep -q "^O \"type\":\"text\",\"text\":\"Short"'
-check "a 40 MB session and two small ones in under 2 seconds" '[ "$took" -lt 2 ]'
+check "a 40 MB session: reads for the last reply and time fit two bounded tail windows" 'awk "{ bytes += \$1 } END { exit !(bytes > 0 && bytes <= 4 * 262144 + 2) }" "$tmp/read-work"'
 rm -f "$big"
 
 # A tail that starts exactly at a line start keeps that line; one that splits a line drops it.

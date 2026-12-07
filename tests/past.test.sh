@@ -68,14 +68,14 @@ run "2026-10-01T00-00-00-000Z_s1.jsonl
 2026-10-04T00-00-00-000Z_s4.jsonl" 10 4096
 check "several live files, one per line on stdin" '[ "$(files | sed "s|.*_||" | tr "\n" " ")" = "s3.jsonl s5.jsonl " ]'
 
-# A folder of 400 sessions answers fast: keep bounds the work.
+# A folder of 400 sessions reads only the ten selected headers.
 many="$tmp/sessions/-@dev-many"
 mkdir -p "$many"
 for i in $(seq 1 400); do title "s$i" > "$many/2026-10-01T00-00-00-000Z_m$i.jsonl"; done
-start=$(date +%s)
-printf '' | sh -c "$script" sh 10 4096 "$os" "$many" > "$tmp/out"
-took=$(( $(date +%s) - start ))
-check "400 sessions: 10 listed, in under 2 seconds" '[ "$(grep -c "^@@@ file " "$tmp/out")" = 10 ] && [ "$took" -lt 2 ]'
+printf '' | READ_SCOPE="$many/" READ_WORK="$tmp/read-work" /bin/sh -c '. ./tests/helpers/byte-reads.sh
+'"$script" sh 10 4096 "$os" "$many" > "$tmp/out"
+check "400 sessions: 10 listed" '[ "$(grep -c "^@@@ file " "$tmp/out")" = 10 ]'
+check "400 sessions: only the 10 selected headers are read" 'awk "{ n++; bytes += \$1 } END { exit !(n == 10 && bytes <= 10 * 4096) }" "$tmp/read-work"'
 
 if [ "$failures" -gt 0 ]; then
 	echo "$failures failed"

@@ -91,6 +91,7 @@ case "$case_name" in
 *) dir=$KATA_STUB_CASES/$case_name ;;
 esac
 [ -d "$dir" ] || { echo "stub kata: no case $dir" >&2; exit 1; }
+if [ "$case_name" = slow ] && [ -n "${DEADLINE_READY:-}" ]; then printf '%s\n' "$$" >"$DEADLINE_READY"; fi
 [ -f "$dir/$cmd.sleep" ] && sleep "$(cat "$dir/$cmd.sleep")"
 if [ -f "$dir/$cmd.exit" ]; then
 	[ -f "$dir/$cmd.err" ] && cat "$dir/$cmd.err" >&2

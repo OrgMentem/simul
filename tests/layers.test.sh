@@ -922,7 +922,10 @@ absent) printf '{"data":{}}\n' ;;
 partial) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":null}},"errors":[{"type":"INTERNAL","path":["r0","issues"]}]}\n'; exit 1 ;;
 mixed) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":5}},"r1":null,"r2":null},"errors":[{"type":"NOT_FOUND","path":["r1"]},{"type":"FORBIDDEN","path":["r2"]}]}\n'; exit 1 ;;
 errors) printf '{"errors":[{"message":"Bad credentials"}]}\n' ;;
-hang) exec sleep 30 ;;
+hang)
+	printf '%s\n' "$$" >"$DEADLINE_READY"
+	exec /usr/bin/perl -e 'sleep 30; open my $f, ">", $ARGV[0] or die $!' "$DEADLINE_READY.finished"
+	;;
 esac
 SH
 cat >"$tmp/stubs/curl" <<'SH'
@@ -1011,9 +1014,11 @@ out=$(GH_MODE=forbidden forge_run "$back")
 forge_is 'a folder with a backslash whose own repo errored is named failed verbatim' '.forge == {} and .forge_failed == [$back]' --arg back "$back"
 out=$(GH_MODE=data forge_run "$back")
 forge_is 'an answered folder with a backslash in its name is keyed verbatim' '.forge[$back].pr == 3 and .forge_failed == []' --arg back "$back"
-start=$SECONDS
-out=$(GH_MODE=hang LAYERS_CALL_S=1 forge_run "$gh_repo")
-[ $((SECONDS - start)) -lt 10 ] || { echo "FAIL a hanging gh holds the run for $((SECONDS - start)) s"; exit 1; }
+ln -s "$PWD/tests/helpers/deadline-sleep.sh" "$tmp/stubs/sleep"
+out=$(GH_MODE=hang LAYERS_CALL_S=1 TEST_DEADLINE_S=1 DEADLINE_READY="$tmp/gh-hang" forge_run "$gh_repo")
+rm "$tmp/stubs/sleep"
+[ -s "$tmp/gh-hang" ] && [ ! -e "$tmp/gh-hang.finished" ] && ! kill -0 "$(cat "$tmp/gh-hang")" 2>/dev/null ||
+	{ echo "FAIL the deadline did not stop the hanging gh"; exit 1; }
 forge_is 'a hanging gh is stopped after its own limit and counts as failed' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
 
 for case_ in "200:{\"open_pr_counter\":2,\"open_issues_count\":4}:0" "404:{}:0" "401:{}:0" "403:{}:0" "429:{}:0" "503:{}:0" "000::6"; do
@@ -1087,7 +1092,7 @@ git init -q "$filtered" && echo base >"$filtered/a.txt" && git -C "$filtered" ad
 git -C "$filtered" -c user.email=test@example.invalid -c user.name=Test commit -q -m file
 git -C "$filtered" config filter.x.clean "sh -c 'touch $tmp/CLEAN_RAN; cat'"
 echo 'a.txt filter=x' >"$filtered/.git/info/attributes"
-sleep 1; touch "$filtered/a.txt"
+touch -t 203001010000 "$filtered/a.txt"
 out=$(sh tools/layers.sh 1 0 <<<"$filtered")
 [ ! -e "$tmp/CLEAN_RAN" ] || { echo "FAIL a repo's own filter driver was run"; exit 1; }
 forge_is "a repo whose own config defines a filter driver gets no git facts, its command not run" ".git == {}"

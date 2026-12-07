@@ -172,7 +172,7 @@ def until_drop($left; $ttl):
   (($line_min + ($line_max - $line_min) * ($left / $ttl)) | round) as $h
   | if $h <= $line_min then $left
     else $left - ($h - 0.5 - $line_min) * $ttl / ($line_max - $line_min) end;
-(now | floor) as $now
+($clock // (now | floor)) as $now
 | if (type != "object") or .schema != 3
   then "invalid"
   elif (.live | type) != "boolean"
@@ -289,7 +289,7 @@ elif [[ -r "$FILE" ]]; then
         --argjson line_min "$LINE_MIN" --argjson line_max "$LINE_MAX" \
         --argjson lines_max "$LINES_MAX" --argjson cold_max "$COLD_MAX" \
         --argjson name_max "$NAME_MAX" --argjson stale_after "$STALE_AFTER" \
-        --argjson tern_front "$tern_front" \
+        --argjson tern_front "$tern_front" --argjson clock "${SIMUL_TEST_NOW:-null}" \
         "$PROGRAM" "$FILE" 2>&1); then
         case "${out%%$'\n'*}" in
         on | off) diagnose ok ;;

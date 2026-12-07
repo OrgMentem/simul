@@ -26,8 +26,7 @@
 #   * renders are serialised, so an older render that read the file first
 #     cannot publish after a newer one, and a lock held past SIMUL_LOCK_WAIT
 #     makes a render skip.
-# sketchybar and lsappinfo are stubs, and the fixtures use deadlines relative
-# to the real clock, which the script reads itself.
+# sketchybar and lsappinfo are stubs. The fixtures and the renderer share a clock.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -48,6 +47,14 @@ ok() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2" >&2; failures=$((failures + 1)); }
 check() { # check <name> <expected> <actual>
     if [[ "$2" == "$3" ]]; then ok "$1"; else fail "$1" "expected '$2', got '$3'"; fi
+}
+wait_file() {
+    for _ in $(seq 1 500); do
+        [[ ! -e "$1" ]] || return 0
+        kill -0 "$2" 2>/dev/null || return 1
+        /bin/sleep 0.02
+    done
+    return 1
 }
 
 AMBER=0xfff5a524 RED=0xfff3727f GREY=0xff7b8496 DOT=0xff4a4f5a
@@ -134,12 +141,11 @@ new_case() {
     rm -f "$BAR_STATE"
 }
 
-NOW=0
-tick() { NOW=$(date +%s); }
+NOW=1700000000
+export SIMUL_TEST_NOW="$NOW"
 # put_state <queue-json> [active] [at-offset]: a live schema-3 file whose `at`
 # is $NOW + offset (default now).
 put_state() {
-    tick
     local at=$(( NOW + ${3:-0} ))
     printf '{"schema":3,"live":true,"at":%s,"active":%s,"queue":%s}\n' \
         "$at" "${2:-null}" "$1" >"$SIMUL_STATE/attention.json"
@@ -166,17 +172,6 @@ prop() {
 }
 logged() { grep -Fxc -- "$1" "$SKETCHYBAR_LOG" || true; }
 flag() { if [[ -e "$FLAG" ]]; then cat "$FLAG"; else printf 'NONE'; fi; }
-# wake_near <name> <expected-wake> <actual> <elapsed>: the fixture was written
-# `elapsed` seconds before the script read its clock, so every seconds-until
-# value is up to that much smaller than computed from the fixture; one more
-# second covers the ceil.
-wake_near() {
-    if [[ "$3" =~ ^[0-9]+$ ]] && (( $3 >= $2 - $4 - 1 && $3 <= $2 + 1 )); then
-        ok "$1"
-    else
-        fail "$1" "expected $2 (down to $(( $2 - $4 - 1 )) after ${4}s), got '$3'"
-    fi
-}
 
 # ── hidden: no file, no calls, no flag ──────────────────────────────
 new_case
@@ -195,12 +190,10 @@ expect_hidden() { # expect_hidden <name>
 invalid_case() { # invalid_case <name> <json-line>
     new_case
     printf 'x|1|0|false' >"$FLAG"
-    tick
     printf '%s\n' "$2" >"$SIMUL_STATE/attention.json"
     run_simul
     expect_hidden "$1"
 }
-tick
 A="$(agent 1 alpha 500)"
 invalid_case "a foreign schema" "{\"schema\":1,\"live\":true,\"at\":$NOW,\"queue\":[$A]}"
 invalid_case "live false" "{\"schema\":3,\"live\":false,\"at\":$NOW,\"queue\":[$A]}"
@@ -214,7 +207,6 @@ invalid_case "malformed JSON" "{not json"
 # deadline), then the cold dots (plain, seen). 600 s of a 1000 s ttl is a 60 %
 # line (3 + 15 * 0.6 = 12); 200 s is inside the last quarter and draws 6.
 new_case
-tick
 put_state "$(join \
     "$(agent 1 amber 600)" \
     "$(agent 2 amberseen 600 '"seen":true')" \
@@ -247,7 +239,6 @@ check "an unchanged shape is still drawn" "on" "$(prop simul drawing)"
 
 # ── overflow: LINES_MAX lines, COLD_MAX dots, "+n" for the rest ─────
 new_case
-tick
 queue=()
 for pane in 1 2 3 4 5 6 7 8; do queue+=("$(agent "$pane" warm$pane 600)"); done
 for pane in 11 12 13 14; do queue+=("$(agent "$pane" cold$pane -5)"); done
@@ -262,7 +253,6 @@ check "the shape counts the markers and the overflow" "warm1|9|3|false" "$(flag)
 
 # ── name: the agent you are on in Tern, else the head ───────────────
 new_case
-tick
 put_state "$(join "$(agent 1 head 600)" "$(agent 2 onme 200)")" 2
 FRONT_APP=Tern run_simul front_app_switched Tern
 check "in Tern the pill is named for the active agent" "onme" "$(prop simul icon)"
@@ -304,13 +294,11 @@ FRONT_APP_SEQ="$TMP_DIR/front.seq" run_simul front_app_switched Tern
 check "a lsappinfo still catching up to INFO is waited for" "onme" "$(prop simul icon)"
 
 new_case
-tick
 put_state "$(join "$(agent 1 head 600)" "$(agent 2 onme 600)")"
 FRONT_APP=Tern run_simul front_app_switched Tern
 check "in Tern with no active agent the pill is named for the head" "head" "$(prop simul icon)"
 
 new_case
-tick
 put_state "$(join "$(agent 9 gone -5)" "$(agent 1 warm 600)")" 9
 FRONT_APP=Tern run_simul front_app_switched Tern
 check "a cold active agent names the pill" "gone" "$(prop simul icon)"
@@ -318,29 +306,24 @@ check "a cold name is grey" "$GREY" "$(prop simul icon.color)"
 
 # A title replaces the project only when another warm agent shares it.
 new_case
-tick
 put_state "$(join "$(agent 1 shared 600 '"title":"first"')" "$(agent 2 shared 600 '"title":"second"')")"
 run_simul
 check "agents sharing a project are told apart by title" "first" "$(prop simul icon)"
 new_case
-tick
 put_state "$(join "$(agent 1 shared 600 '"title":"first"')" "$(agent 2 shared -5 '"title":"second"')")"
 run_simul
 check "a cold agent in the same project does not force the title" "shared" "$(prop simul icon)"
 
 # Names are cut at 16 characters; private-use glyphs are dropped.
 new_case
-tick
 put_state "$(join "$(agent 1 abcdefghijklmnopqrstuvwxyz 600)")"
 run_simul
 check "a long name is cut with an ellipsis" "abcdefghijklmnop…" "$(prop simul icon)"
 new_case
-tick
 put_state "$(join "$(agent 1 '\ue000\uf8ffalpha' 600)")"
 run_simul
 check "private-use glyphs are dropped from the name" "alpha" "$(prop simul icon)"
 new_case
-tick
 put_state "$(join "$(agent 1 '' 600)")"
 run_simul
 check "an empty project is named agent" "agent" "$(prop simul icon)"
@@ -350,12 +333,11 @@ wake_case() { # wake_case <name> <expected> <active> <at-offset> <agent>...
     local name="$1" want="$2" active="$3" at_offset="$4"
     shift 4
     new_case
-    tick
     local queue=() spec
     for spec in "$@"; do queue+=("$(eval "agent $spec")"); done
     put_state "$(join "${queue[@]}")" "$active" "$at_offset"
     run_simul front_app_switched Safari
-    wake_near "$name" "$want" "$(prop simul update_freq)" "$(( $(date +%s) - NOW ))"
+    check "$name" "$want" "$(prop simul update_freq)"
 }
 # at = now - 100, no deadline: only the file going stale (at + 181 - now) wakes.
 wake_case "the timer wakes for the file going stale" 81 null -100 "1 stale none"
@@ -367,14 +349,13 @@ wake_case "the timer wakes for the cache turning cold" 40 null 0 "1 cold 40 '\"t
 # 230 s left, named agent red: its minutes tick down at left - (ceil(left/60)-1)*60
 # = 50 s, before the line loses a point (63 s).
 wake_case "the timer wakes for the named agent's minutes" 50 1 0 "1 minutes 230"
-# A full line loses its first point after (left - 966.7) of a 1000 s ttl: 33 s.
-wake_case "the timer wakes for a line losing a point" 33 null 0 "1 drain 1000"
+# A full line loses its first point after 33.3 s; wake rounds up to 34.
+wake_case "the timer wakes for a line losing a point" 34 null 0 "1 drain 1000"
 wake_case "a pill with only cold agents still wakes for the file going stale" 181 null 0 "1 cold -5"
 
 # ── the shown flag is the retry latch for a failed hide ─────────────
 new_case
 printf 'x|1|0|false' >"$FLAG"
-tick
 printf '{"schema":3,"live":false,"at":%s,"queue":[]}\n' "$NOW" >"$SIMUL_STATE/attention.json"
 rc=0
 FAIL_ON=update_freq=0 run_simul || rc=$?
@@ -394,7 +375,6 @@ check "a hidden pill with no flag sends no call" "0" "$(grep -c . "$SKETCHYBAR_L
 # the query, keeps the flag, and the next event retries.
 new_case
 printf 'x|1|0|false' >"$FLAG"
-tick
 printf '{"schema":3,"live":false,"at":%s,"queue":[]}\n' "$NOW" >"$SIMUL_STATE/attention.json"
 rc=0
 NOOP_APPLY=1 run_simul || rc=$?
@@ -416,7 +396,6 @@ check "a confirmed hide sends the layout trigger" "1" "$(logged showy_quota_layo
 # and it publishes after R1. A lock around the publish alone would draw the
 # queue R2 read before it waited.
 new_case
-tick
 put_state "$(join "$(agent 1 oldproject 600)")"
 HOLD_READY="$TMP_DIR/hold.ready"
 HOLD_GATE="$TMP_DIR/hold.gate"
@@ -424,16 +403,20 @@ rm -f "$HOLD_READY" "$HOLD_GATE"
 export HOLD_READY HOLD_GATE
 SENDER=simul_changed /bin/bash "$SOURCE" >/dev/null 2>&1 &
 first_render=$!
-for _ in $(seq 1 500); do [[ -e "$HOLD_READY" ]] && break; /bin/sleep 0.02; done
+wait_file "$HOLD_READY" "$first_render" || fail "the first render reached its publish gate" "no"
 put_state "$(join "$(agent 1 newproject 600)")"
-SENDER=simul_changed /bin/bash "$SOURCE" >/dev/null 2>&1 &
+waiting="$TMP_DIR/render.wait"
+PERL5LIB="$ROOT/tests/helpers" PERL5OPT=-MSimulTestLock SIMUL_TEST_LOCK_WAITING="$waiting" \
+    SENDER=simul_changed /bin/bash "$SOURCE" >/dev/null 2>&1 &
 second_render=$!
-# R2 waits on the lock while R1 is held: still running after a pause in which
-# an unserialised R2 would have finished.
-/bin/sleep 0.5
-check "the second render waits on the first one's lock" "yes" "$(kill -0 "$second_render" 2>/dev/null && echo yes || echo no)"
+if wait_file "$waiting" "$second_render"; then
+    ok "the second render waits on the first one's lock"
+else
+    fail "the second render waits on the first one's lock" "no contention observed"
+fi
 put_state "$(join "$(agent 1 newestproject 600)")"
 : >"$HOLD_GATE"
+: >"$waiting.go"
 wait "$first_render" "$second_render" || true
 unset HOLD_READY HOLD_GATE
 check "the waiting render reads the file only once it holds the lock" "newestproject" "$(prop simul icon)"
@@ -442,13 +425,14 @@ check "the newest shape is the one recorded" "newestproject|1|0|false" "$(flag)"
 
 # ── a lock held past SIMUL_LOCK_WAIT makes a render skip ─────────────
 new_case
-tick
 put_state "$(join "$(agent 1 alpha 600)")"
 # The holder takes the lock as the script does, then becomes a long sleep that
 # keeps the descriptor (and so the lock).
-/bin/bash -c 'exec 9>>"$1" && /usr/bin/perl -MFcntl=:flock -e "open(my \$f, \">&=\", 9) or exit 2; flock(\$f, LOCK_EX | LOCK_NB) or exit 3" && exec /bin/sleep 300' _ "$STATE_DIR/simul.render-lock" &
+holder_ready="$TMP_DIR/holder.ready"
+/bin/bash -c 'exec 9>>"$1" && /usr/bin/perl -MFcntl=:flock -e "open(my \$f, \">&=\", 9) or exit 2; flock(\$f, LOCK_EX | LOCK_NB) or exit 3" && : >"$2" && exec /bin/sleep 300' \
+    _ "$STATE_DIR/simul.render-lock" "$holder_ready" &
 holder_pid=$!
-/bin/sleep 0.3
+wait_file "$holder_ready" "$holder_pid" || fail "the holder took the render lock" "no"
 rc=0
 SIMUL_LOCK_WAIT=1 /bin/bash "$SOURCE" >"$TMP_DIR/simul.out" 2>"$TMP_DIR/simul.err" || rc=$?
 check "a held lock is a successful skip" "0" "$rc"

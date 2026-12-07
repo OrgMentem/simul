@@ -60,7 +60,7 @@ file="$T/session.jsonl"
 # creates that file and waits for that file's `.go`; STUB_FAIL names a command that fails;
 # `close` ends omp with STUB_KILL (as closing a pane does); with STUB_INSIDE,
 # `keep-open` to `close` is a critical section that logs OVERLAP when another
-# one is in it; every call is logged.
+# one is in it. STUB_CLOSE_GATE holds that section open until the test probes it.
 cat > "$T/tern" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$STUB_LOG"
@@ -74,7 +74,11 @@ case $1 in
     [ -z "${STUB_SPLIT_SLOW:-}" ] || { : > "$STUB_SPLIT_SLOW"; until [ -e "$STUB_SPLIT_SLOW.go" ] || [ ! -e "$STUB_SPLIT_SLOW" ]; do sleep 0.05; done; }
     echo 77 ;;
   close) [ "${STUB_FAIL:-}" != close ] || exit 1; [ -z "${STUB_KILL:-}" ] || kill -TERM "$STUB_PID"
-    [ -z "${STUB_INSIDE:-}" ] || { sleep 0.2; rmdir "$STUB_INSIDE"; } ;;
+    if [ -n "${STUB_CLOSE_GATE:-}" ]; then
+      : > "$STUB_CLOSE_GATE"
+      until [ -e "$STUB_CLOSE_GATE.go" ] || [ ! -e "$STUB_CLOSE_GATE" ]; do sleep 0.05; done
+    fi
+    [ -z "${STUB_INSIDE:-}" ] || rmdir "$STUB_INSIDE" ;;
   *) [ "${STUB_FAIL:-}" != "$1" ] || exit 1 ;;
 esac
 exit 0
@@ -85,15 +89,17 @@ export STUB_LOG="$T/log"
 lock_free() { /usr/bin/perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or exit 2; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)' "$lockfile"; }
 # omp as a stub: stops on SIGTERM, or (`stubborn`) ignores it.
 start_omp() {
+	local ready="$T/omp-ready"
+	rm -f "$ready"
 	if [ "$1" = stubborn ]; then
-		/bin/sh -c 'trap "" TERM; while :; do sleep 0.1; done' &
+		/bin/sh -c 'trap "" TERM; : >"$1"; exec /bin/sleep 300' sh "$ready" &
 	else
-		/bin/sh -c 'trap "exit 0" TERM; while :; do sleep 0.1; done' &
+		/bin/sh -c 'trap "exit 0" TERM; : >"$1"; exec /bin/sleep 300' sh "$ready" &
 	fi
 	STUB_PID=$!
 	pids+=("$STUB_PID")
 	export STUB_PID
-	sleep 0.2
+	appears "$ready" || { echo "FAIL omp did not install its signal handler"; exit 1; }
 }
 alive() { kill -0 "$1" 2>/dev/null; }
 # appears FILE: waits up to 10 s for FILE.
@@ -197,10 +203,14 @@ first=$STUB_PID
 start_omp normal
 second=$STUB_PID
 : > "$STUB_LOG"
-STUB_PID=$first STUB_INSIDE="$T/inside" /bin/sh -c "$own" sh "$T/tern" 5 "$first" "$file" "$T" omp >/dev/null 2>&1 &
+STUB_PID=$first STUB_INSIDE="$T/inside" STUB_CLOSE_GATE="$T/closing" \
+	/bin/sh -c "$own" sh "$T/tern" 5 "$first" "$file" "$T" omp >/dev/null 2>&1 &
 one=$!
+appears "$T/closing" || { echo "FAIL the first restart never reached close"; exit 1; }
+check "own restart: closing the first pane still holds the lock" "$(! lock_free && echo ok || echo bad)"
 STUB_PID=$second STUB_INSIDE="$T/inside" /bin/sh -c "$own" sh "$T/tern" 6 "$second" "$file" "$T" omp >/dev/null 2>&1 &
 two=$!
+: > "$T/closing.go"
 wait "$one"; rc1=$?
 wait "$two"; rc2=$?
 check "own restart: two at once both finish, one after the other" "$([ "$rc1" = 0 ] && [ "$rc2" = 0 ] && [ "$(grep -c '^close' "$STUB_LOG")" = 2 ] && ! grep -q OVERLAP "$STUB_LOG" && lock_free && echo ok || echo bad)" "$rc1 $rc2 $(cat "$STUB_LOG")"

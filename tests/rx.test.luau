@@ -27,15 +27,29 @@ for _, bad in { "a{2}", "(a", "a)", "*a", "a**", "\\1", "(?=a)", "[a", "[z-a]", 
 	check("refused: " .. bad, m == nil and type(why) == "string", why)
 end
 
+-- Count state/stack insertions. The limit stops a runaway mutant rather than
+-- making the rest of the suite wait for exponential work.
+local function bounded(limit: number, run: () -> boolean): (boolean, string)
+	local env = getfenv(Rx.compile)
+	local count = 0
+	env.table = setmetatable({ insert = function(t, ...)
+		count += 1
+		assert(count <= limit, "regex work exceeded its limit")
+		table.insert(t, ...)
+	end }, { __index = table })
+	local ok, result = pcall(run)
+	env.table = nil
+	return ok and result == true, tostring(count) .. " insertions: " .. tostring(result)
+end
+
 -- A backtracker takes 2^n steps on a nested repeat that cannot match; the NFA
 -- takes about n times the pattern's size.
 do
 	local m = Rx.compile("~/(\\w+)*/src") :: (string) -> boolean
-	local start = os.clock()
-	local hit = m("/" .. string.rep("a", 30))
-	local long = m("~/" .. string.rep("a", 2000))
-	local took = os.clock() - start
-	check("a nested repeat over 30 and 2000 characters fails at once", hit == false and long == false and took < 0.5, string.format("%.3f s", took))
+	local ok, detail = bounded(20000, function()
+		return not m("~/" .. string.rep("a", 30)) and not m("~/" .. string.rep("a", 2000))
+	end)
+	check("a nested repeat over 30 and 2000 characters fails in bounded work", ok, detail)
 	check("the same pattern still matches its path", m("~/abc/src") and m("~/abc_9/src") and not m("~/abc/srcx"))
 end
 
@@ -181,12 +195,12 @@ end
 do
 	local pattern = "/|" .. string.rep("(a?", 30) .. string.rep(")?", 30)
 	local before = gcinfo()
-	local start = os.clock()
-	local m = Rx.compile(pattern) :: (string) -> boolean
-	local hit = m("/") and m("aaa") and m("") and not m("b") and not m(string.rep("a", 31) .. "b")
-	local took = os.clock() - start
+	local ok, detail = bounded(20000, function()
+		local m = Rx.compile(pattern) :: (string) -> boolean
+		return m("/") and m("aaa") and m("") and not m("b") and not m(string.rep("a", 31) .. "b")
+	end)
 	local grew = gcinfo() - before
-	check("30 nested optional groups compile and match at once", hit and took < 0.05, string.format("%.3f s", took))
+	check("30 nested optional groups compile and match in bounded work", ok, detail)
 	check("30 nested optional groups take little memory", grew < 512, string.format("%.0f KiB", grew))
 	local plus = Rx.compile("/|" .. string.rep("(a", 30) .. string.rep(")+", 30)) :: (string) -> boolean
 	check("30 nested repeats compile", plus("/") and plus(string.rep("a", 30)) and not plus("aaa"))

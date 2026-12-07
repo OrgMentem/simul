@@ -5,7 +5,7 @@ import { renderMcp } from "./jsonc";
 
 export type Key = string | { sphere: string };
 export interface Value { present: boolean; value?: unknown }
-export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; position?: number; omitEmpty?: boolean }
+export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; position?: number; omitEmpty?: boolean; parents?: number[] }
 export type Format = "policy" | "mcp" | "markdown";
 
 export function document(text: string, format: Format) {
@@ -43,30 +43,45 @@ export function document(text: string, format: Format) {
 	} };
 }
 
-function location(data: Raw, keys: Key[]): [Raw, string] {
+function location(data: Raw, keys: Key[], make?: number[]): [Raw | undefined, string] {
 	let current: unknown = data;
-	for (const key of keys.slice(0, -1)) {
-		if (typeof key === "string") {
-			if (!isMap(current) || !Object.hasOwn(current, key)) refuse(`The field container is missing: ${key}`);
-			current = current[key];
+	const key = keys.at(-1);
+	if (typeof key !== "string") refuse("The field location is invalid");
+	for (const [depth, part] of keys.slice(0, -1).entries()) {
+		if (typeof part === "string") {
+			if (!isMap(current)) refuse(`The field container is invalid: ${part}`);
+			if (!Object.hasOwn(current, part)) {
+				if (!make?.includes(depth)) return [undefined, key];
+				Object.defineProperty(current, part, { value: Object.create(null), configurable: true, enumerable: true, writable: true });
+			}
+			current = current[part];
 		} else {
-			const hits: unknown[] = Array.isArray(current) ? current.filter(entry => isMap(entry) && entry.name === key.sphere) : [];
-			if (hits.length !== 1) refuse(`The sphere is not unique: ${key.sphere}`);
+			const hits: unknown[] = Array.isArray(current) ? current.filter(entry => isMap(entry) && entry.name === part.sphere) : [];
+			if (hits.length !== 1) refuse(`The sphere is not unique: ${part.sphere}`);
 			current = hits[0];
 		}
 	}
-	const key = keys.at(-1);
-	if (!isMap(current) || typeof key !== "string") refuse("The field location is invalid");
+	if (!isMap(current)) refuse("The field location is invalid");
 	return [current, key];
 }
 export function get(data: Raw, keys: Key[]): Value {
 	const [container, key] = location(data, keys);
-	return Object.hasOwn(container, key) ? { present: true, value: container[key] } : { present: false };
+	return container && Object.hasOwn(container, key) ? { present: true, value: container[key] } : { present: false };
 }
-export function set(data: Raw, keys: Key[], next: Value) {
-	const [container, key] = location(data, keys);
+export function set(data: Raw, keys: Key[], next: Value, parents?: number[]) {
+	const [container, key] = location(data, keys, next.present ? parents : undefined);
+	if (!container) {
+		if (next.present) refuse(`The field container is missing: ${showKey(keys)}`);
+		return;
+	}
 	if (next.present) Object.defineProperty(container, key, { value: next.value, configurable: true, enumerable: true, writable: true });
-	else delete container[key];
+	else {
+		delete container[key];
+		for (const depth of (parents ?? []).toReversed()) {
+			const [parent, name] = location(data, keys.slice(0, depth + 1));
+			if (parent && isMap(parent[name]) && !Object.keys(parent[name] as Raw).length) delete parent[name];
+		}
+	}
 }
 export const value = (v: unknown): Value => ({ present: true, value: v });
 export function compare(a: Value, b: Value) {
@@ -86,11 +101,11 @@ export function patch(data: Raw, edits: Edit[], file: string): "before" | "after
 	if (before && after) refuse(`Only some approved fields match in ${file}`, "Keep the disk as it is", "Open in editor");
 	if (after) return "after";
 	for (const edit of edits) {
-		if (edit.member === undefined) { set(data, edit.keys, edit.after); continue; }
+		if (edit.member === undefined) { set(data, edit.keys, edit.after, edit.parents); continue; }
 		const field = get(data, edit.keys), list = Array.isArray(field.value) ? field.value.slice() : [];
 		if (edit.after.value) list.splice(edit.position ?? list.length, 0, edit.member);
 		else for (let i = list.length - 1; i >= 0; i--) if (list[i] === edit.member) list.splice(i, 1);
-		set(data, edit.keys, list.length || !edit.omitEmpty ? value(list) : { present: false });
+		set(data, edit.keys, list.length || !edit.omitEmpty ? value(list) : { present: false }, edit.parents);
 	}
 	return "before";
 }

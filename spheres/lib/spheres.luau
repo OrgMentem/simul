@@ -200,8 +200,8 @@ function Spheres.auto_add_value(kind: string, value: any, home: string): string?
 	return nil
 end
 
-local item_kinds = { model = true, provider = true, tool = true, mcp = true, skill = true, agent = true, extension = true }
-local exact_kinds = { mcp = true, agent = true, extension = true }
+local item_kinds = { model = true, provider = true, tool = true, mcp = true, skill = true, rule = true, agent = true, extension = true }
+local exact_kinds = { mcp = true, rule = true, agent = true, extension = true }
 
 local function absent(home: string, why: string?, code: string?, at: string?): SpheresFile
 	return {

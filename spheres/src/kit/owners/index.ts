@@ -8,7 +8,8 @@ import { managed, plainEntry, sourceDestination, type ChezmoiConfig } from "./ch
 import { stowBinding, type StowConfig } from "./stow";
 
 export interface Scope { target: string; source: string; exact: boolean }
-export type Enrollment = Scope & ({ kind: "plain"; config?: ChezmoiConfig } | { kind: "chezmoi"; config: ChezmoiConfig } | { kind: "stow"; config: StowConfig });
+export type Enrollment = Scope & ({ kind: "plain"; config?: ChezmoiConfig } | { kind: "chezmoi"; config: ChezmoiConfig }
+	| { kind: "stow"; config: StowConfig } | { kind: "git"; root: string });
 export type Owner = { kind: "kit" | "shelf" | "learned" | "policy" | "plain"; base: string; physical: string; checkConfig?: ChezmoiConfig }
 	| { kind: "git"; base: string; physical: string; git: string; checkConfig?: ChezmoiConfig }
 	| { kind: "chezmoi"; base: string; physical: string; enrollment: Enrollment & { kind: "chezmoi" } }
@@ -22,7 +23,7 @@ export function localState(profile: string): LocalState {
 	const f = files(), config = real(path.dirname(f.spheresFile)), base = real(path.dirname(f.focus));
 	const kit = path.join(config, "kit");
 	const host = os.hostname();
-	return { config, policy: path.join(config, "spheres.json"), kit, shelf: exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
+	return { config, policy: path.resolve(f.spheresFile), kit, shelf: exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
 		learned: path.join(real(profile), "managed-skills"), global: real(profile), dir: path.join(base, "kit-journal"), consent: path.join(base, "kit-consent.json"), host };
 }
 function anchor(file: string): Anchor {
@@ -83,9 +84,16 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 		const input = value.config as Partial<StowConfig> | undefined;
 		if (typeof input?.package !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(input.package)) refuse("Choose the Stow package");
 		const config: StowConfig = { binary: absolute(input.binary ?? Bun.which("stow")), directory: absolute(input.directory), target: absolute(input.target), package: input.package };
-		if (stowBinding(config, target).physical !== source) refuse("The enrollment does not match the Stow package");
+		if (stowBinding(config, target).physical !== source || (target === ctx.policy && (real(target) !== source || !stat(source)?.isFile())))
+			refuse("The enrollment does not match the deployed Stow file");
 		anchors.push(anchor(path.join(config.directory, config.package)), anchor(config.target));
 		enrollment = { kind, target, source, exact, config };
+	} else if (kind === "git") {
+		const root = gitOwner(plainPath(source));
+		if (target !== ctx.policy || !exact || !root || !stat(source)?.isFile() || source === target || real(target) !== source)
+			refuse("Enroll the policy link and its exact source in the other Git repository", "Open in editor");
+		anchors.push(anchor(root));
+		enrollment = { kind, target, source, exact, root };
 	} else refuse(`Unknown owner adapter: ${String(kind)}`);
 	state.grants.push({ enrollment, anchors });
 	save(ctx.consent, state);
@@ -101,18 +109,25 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 		.sort((a, b) => Number(b.enrollment.exact) - Number(a.enrollment.exact) || b.enrollment.target.length - a.enrollment.target.length);
 	const grant = matching[0], enrolled = grant?.enrollment;
 	if (grant && !grant.anchors.every(a => exists(a.path) && equal(anchor(a.path), a))) refuse(`An enrolled path changed identity: ${enrolled!.target}`, "Enroll the owner again");
+	if (enrolled?.kind === "git") {
+		const { source, root } = enrolled;
+		if (use !== "policy" || !enrolled.exact || real(file) !== source || !stat(source)?.isFile() || gitOwner(plainPath(source)) !== root)
+			refuse(`The enrolled Git policy link changed: ${file}`, "Enroll the owner again", "Open source");
+		return { kind: "git", git: root, base: root, physical: source };
+	}
 	if (enrolled?.kind === "chezmoi" || enrolled?.kind === "stow") {
 		if (use === "policy" && !enrolled.exact) refuse(`Deploying ${file} needs exact source and target enrollment`, "Enroll the owner", "Open in editor");
 		const physical = enrolled.kind === "stow" ? stowBinding(enrolled.config, file).physical
 			: enrolled.exact ? enrolled.source : sourceDestination(enrolled.config, file);
-		if (enrolled.exact ? physical !== enrolled.source : !under(physical, enrolled.source)) refuse(`The owner source changed: ${file}`);
+		if (enrolled.exact ? physical !== enrolled.source || (use === "policy" && enrolled.kind === "stow" && real(file) !== physical) : !under(physical, enrolled.source))
+			refuse(`The owner source changed: ${file}`);
 		return enrolled.kind === "chezmoi" ? { kind: enrolled.kind, enrollment: enrolled, base: enrolled.target, physical }
 			: { kind: enrolled.kind, enrollment: enrolled, base: enrolled.target, physical };
 	}
 	if (use === "policy") {
 		const physical = real(file);
 		const raw = exists(physical) ? JSON.parse(readText(physical)) : null;
-		if (raw?.owner !== "tools" || (physical !== file && physical !== path.join(real(ctx.kit), "spheres.json")))
+		if (raw?.owner !== "tools" || (physical !== path.join(ctx.config, "spheres.json") && physical !== path.join(real(ctx.kit), "spheres.json")))
 			refuse(`The spheres file needs exact owner enrollment: ${file}`, "Open in editor", "Enroll source, target and adapter");
 		return { kind: "policy", base: ctx.config, physical };
 	}

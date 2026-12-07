@@ -91,6 +91,7 @@ Write each item as `kind:pattern`. Readers report and skip invalid items.
 | `provider:` | Provider ID, with case. This item also matches models from that provider. | `*` matches any text. Use `\*` for a literal star and `\\` for a literal backslash. |
 | `tool:` | The name omp gives the call, such as `bash` or `mcp__notion_search`, with case. | `*` matches any text. Use `\*` for a literal star and `\\` for a literal backslash. |
 | `skill:` | Skill name. | `*`, `?` and `[...]` match shell-style patterns. |
+| `rule:` | The rule's file name without its extension, with case. This item matches every copy with that name. | Any `*` makes the item invalid. |
 | `mcp:`, `agent:`, `extension:` | Exact name. | Any `*` makes the item invalid. |
 
 A deny wins over an allow. An item in any restricted list needs a match
@@ -98,6 +99,23 @@ in an allowed list, even if no sphere names the restricted list.
 Other items stay open unless a deny matches.
 At startup, a restricted skill glob stays closed unless an allowed
 list names the exact same glob text. A deny still wins.
+
+### Rule lists across hosts
+
+Kit puts `rule:` items in `editors.simul.rule_items`. This object maps each
+list name to an array of rule items. The root `lists` object keeps the list
+definitions, restrictions and items of other kinds.
+
+When the omp profiles on a host pass the support check, Spheres adds these
+rule items to the matching lists at startup. If a list no longer exists,
+Spheres reports it and ignores its rule items. If a profile fails the
+check, the host uses the compatible root policy.
+
+Earlier extensions ignore `editors.simul.rule_items` and still apply the
+root policy. Do not put raw `rule:` items in root lists on a host that
+can run an earlier extension. That extension skips the items. Use
+[`simul kit plan` and `apply`](../guide/spheres-in-omp.md#kit-list-commands)
+to write rule items for files that you share or can roll back.
 
 ### Discovery
 
@@ -165,6 +183,8 @@ Use [the focus file](focus-file.md#the-focus-file) to report a Focus name or sel
 
 Use your own editor for `owner: "hand"`. Programs write to files with
 `owner: "tools"` and can create missing files with that owner.
+Kit can write through an enrolled owner without changing `owner: "hand"`.
+See [Kit list commands](../guide/spheres-in-omp.md#kit-list-commands).
 
 1. Follow symbolic links to select the real file and its lock path.
 2. Create the lock folder with an atomic `mkdir`. If it exists, retry for up to two seconds.

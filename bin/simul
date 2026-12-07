@@ -19,6 +19,10 @@
 //   simul kit scan --json
 //   simul kit discover --sphere NAME [--project DIR] [--trust-provider FILE] --json
 //   simul kit install-sdk [--after-upgrade]
+//   simul kit plan REQUEST.json|-
+//   simul kit apply|undo PLAN_ID --yes
+//   simul kit rule-support
+//   simul kit --help
 //   simul kit --version
 //
 // why: start your own omp in DIR (default: this folder) over RPC, print its /why report, stop it. A new start,
@@ -302,7 +306,7 @@ async function cmdKit(args: string[]): Promise<number> {
 		return (afterUpgrade ? updateKitSdkAfterUpgrade() : installKitSdk()) ? 0 : 1;
 	}
 	const { scanKit, projectKit } = await import("../spheres/src/kit/scan.ts");
-	if (sub === "plan" || sub === "apply" || sub === "undo" || sub === "recover" || sub === "consent") {
+	if (sub === "--help" || sub === "plan" || sub === "apply" || sub === "undo" || sub === "recover" || sub === "consent" || sub === "rule-support") {
 		const engine = path.join(import.meta.dir, "../spheres/src/kit/engine/cli.ts");
 		if (!fs.existsSync(engine)) throw new Usage("Kit write engine is not installed");
 		const { kitWriteCli } = await import(engine);
@@ -314,7 +318,7 @@ async function cmdKit(args: string[]): Promise<number> {
 	if (sub === "scan") {
 		noMore(args);
 		const { kitSdkState } = await import("../spheres/src/kit/discover-sdk.ts");
-		const { policy, home: _home, ...scan } = scanKit();
+		const { policy, home: _home, disabledExtensions: _disabled, ...scan } = scanKit();
 		result = { ...scan, sdk: kitSdkState(HOME), policy: policy.present ? { present: true, owner: policy.owner, spheres: policy.spheres.map(({ settings: _settings, ...s }) => s), lists: policy.lists, placements: policy.placements } : policy };
 	} else if (sub === "discover") {
 		const sphere = takeOpt(args, "--sphere");
@@ -325,7 +329,7 @@ async function cmdKit(args: string[]): Promise<number> {
 		noMore(args);
 		const { discoverKit } = await import("../spheres/src/kit/discover.ts");
 		result = await discoverKit(sphere, { project, trust });
-	} else throw new Usage("kit scan|discover|plan|apply|undo|recover|consent");
+	} else throw new Usage("kit scan|discover|plan|apply|undo|recover|consent|rule-support");
 	const text = JSON.stringify(result);
 	if (Buffer.byteLength(text) > 4 * 1024 * 1024) throw new Error("Kit output exceeds the limit");
 	console.log(text);

@@ -529,8 +529,10 @@ export const ruleOf = (p: ModelRule): ModelRule => ({ disabledProviders: p.disab
 
 export interface Item { kind: ItemKind; id: string; routed?: string }
 export interface ItemDecision { open: boolean; reason: "deny" | "allow" | "restricted" | "unlisted"; list: string | null }
-function itemMatches(text: string, item: Item): boolean {
-	const [kind, pat] = splitItem(text)!;
+export function itemMatches(text: string, item: Item): boolean {
+	const parsed = splitItem(text);
+	if (!parsed) return false;
+	const [kind, pat] = parsed;
 	if (item.kind === "model" && kind === "provider") return patternMatches(text, { plain: item.id, routed: item.routed ?? item.id });
 	if (kind !== item.kind) return false;
 	if (kind === "model") return patternMatches(text, { plain: item.id, routed: item.routed ?? item.id });

@@ -65,12 +65,13 @@ A touch is a path check that can change restrictions during a tool call.
 | `tool:` | Hides closed tools and refuses their calls at startup and on a touch. |
 | `mcp:` | Disables closed MCP servers. |
 | `skill:` | Disables closed skills and ignores skills that match closed patterns. |
+| `rule:` | Disables every rule with the matching file name, without its extension. Keeps the existing `disabledExtensions` entries. |
 | `agent:` | Disables closed agents. |
 | `extension:` | Disables closed extension modules it has not loaded. |
 
-Changes to `mcp:`, `skill:`, `agent:` and `extension:` on a touch need a restart.
+Changes to `mcp:`, `skill:`, `rule:`, `agent:` and `extension:` on a touch need a restart.
 
-For MCP servers, skills, agents and extension modules, any matching allowed
+For MCP servers, skills, rules, agents and extension modules, any matching allowed
 list can open an exact item. A restricted skill pattern
 [needs an exact pattern match at startup](../reference/spheres-file.md#lists-and-items).
 
@@ -132,6 +133,30 @@ to right.
 | `simul doctor` | Check the extension under a separate omp configuration with its own spheres file. It makes no model calls. |
 
 Use `--json` with `which`, `list` or `why` for JSON output.
+
+### Kit list commands
+
+These commands print JSON. Run `simul kit --help` for the request fields.
+
+| Command | What it does |
+| --- | --- |
+| `simul kit rule-support` | Checks the installed omp profiles without starting omp. Lists the profiles that need an update and reports when the host keeps the compatible policy. |
+| `simul kit plan REQUEST.json` | Previews the list change, the affected spheres and the item paths. Use `-` to read the request from standard input. |
+| `simul kit apply PLAN_ID --yes` | Applies the preview after it checks the file, the owner and rule support again. |
+| `simul kit undo PLAN_ID --yes` | Reverses the list edit without replacing unrelated changes. |
+
+Set `op` to `deny`, `lift`, `other-list` or `new-list`. Give the item
+file's absolute `path`. Add `name` if the file holds more than one item.
+For a cell, give one sphere in `spheres` and omit `list`. Kit uses
+`Off in NAME`. For another list, give its name in `list`.
+
+If the spheres file has `owner: "hand"`, Kit needs local permission to
+write through the owner. Use `simul kit consent grant REQUEST.json --yes`
+to enrol the exact source, target and adapter. For a template or a file
+with no deployment tool, use the **Copy edit** details in the plan.
+
+Use the Kit commands to share rule denies. An earlier extension skips
+raw `rule:` items in the root lists of a file that you replace by hand.
 
 ### Folder move commands
 

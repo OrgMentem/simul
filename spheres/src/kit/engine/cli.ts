@@ -1,10 +1,13 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
-import { isMap } from "../../spheres-file";
+import { isMap, readSpheresFile } from "../../spheres-file";
 import { checkpoint, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
+import { CopyListEdit, requireRuleSupport } from "../deny";
+import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, localState, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
@@ -15,8 +18,8 @@ import { located, runStep, stepPaths, StepBuilder, type Step } from "./steps";
 export const KIT_PROTOCOL = 1;
 
 function show(journal: Journal) {
-	const { id, op, steps, before, after, warnings } = journal.plan;
-	return { version: KIT_PROTOCOL, id, op, phase: journal.phase, before, after, warnings, undo: journal.undo ?? null,
+	const { id, op, steps, before, after, warnings, reach } = journal.plan;
+	return { version: KIT_PROTOCOL, id, op, phase: journal.phase, before, after, warnings, reach, undo: journal.undo ?? null,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...ownerCommand(step) })) };
 }
@@ -28,7 +31,7 @@ function ownerCommand(step: Step) {
 	if (step.type === "link" && step.stow) return { command: stowArgs(step.stow) };
 	return {};
 }
-function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number) => void) {
+function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void) {
 	const check = () => {
 		for (const entry of journal.plan.access) {
 			const current = authorize(ctx, entry.path, entry.use);
@@ -40,7 +43,15 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number) => v
 	const policy = journal.plan.access.find(access => access.use === "policy");
 	if (!policy) { fn(); return; }
 	const lock = `${real(ctx.policy)}.lock`;
-	withLock(lock, () => withPolicyLease(lock, policyFd => { check(); if (`${real(ctx.policy)}.lock` !== lock) refuse("The policy link changed"); fn(policyFd); }));
+	withLock(lock, () => withPolicyLease(lock, policyFd => {
+		const verify = () => {
+			check();
+			if (`${real(ctx.policy)}.lock` !== lock) refuse("The policy link changed");
+			if (journal.plan.reach?.item.startsWith("rule:")) requireRuleSupport(os.homedir(), ompProfile());
+		};
+		verify();
+		fn(policyFd, verify);
+	}));
 }
 
 function cleanup(j: Journal) {
@@ -52,7 +63,7 @@ function cleanup(j: Journal) {
 }
 function execute(ctx: LocalState, j: Journal, fd: number) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
-	checked(ctx, j, policyFd => {
+	checked(ctx, j, (policyFd, verify) => {
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
@@ -106,6 +117,7 @@ function execute(ctx: LocalState, j: Journal, fd: number) {
 			persist();
 			checkpoint(`receipt:${i}`);
 		}
+		verify?.();
 		j.phase = "done";
 		persist();
 		checkpoint("done");
@@ -142,7 +154,8 @@ function inverse(ctx: LocalState, j: Journal) {
 		else b.steps.push(step);
 	}
 	const id = randomUUID();
-	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, steps: b.steps, refreshRename: undefined }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };
+	const reach = j.plan.reach && { ...j.plan.reach, spheres: j.plan.reach.spheres.map(row => ({ ...row, before: row.after, after: row.before })) };
+	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, reach, steps: b.steps, refreshRename: undefined }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };
 	return undo;
 }
 function checkBeforeUndo(j: Journal) {
@@ -190,21 +203,31 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
-					"consent grant REQUEST.json|- --yes", "consent revoke PATH --yes"],
+					"rule-support", "consent grant REQUEST.json|- --yes", "consent revoke PATH --yes"],
 				requests: {
 					"move|file-in|replace": ["path", "destination", "name (for a file with multiple items)"],
 					"remove|delete": ["path", "name (for a file with multiple items)"],
 					"edit|rename": ["path", "name (current item)", "fields (new values)"],
-					"deny|lift|other-list|new-list": ["path", "name (current item)", "list", "spheres"],
+					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere)", "spheres"],
+					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
+					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
 				},
 				consent: { plain: ["target", "config (optional trusted chezmoi read check)"],
 					chezmoi: ["target", "source", "exact (required for policy)", "config: binary, source, destination, config, state, cache"],
-					stow: ["target", "source", "exact (required for policy)", "config: binary, directory, target, package"] },
+					stow: ["target", "source", "exact (required for policy)", "config: binary, directory, target, package"],
+					git: ["target", "source", "exact (required for policy)"] },
 			});
 			return 0;
 		}
-		const ctx = localState(ompProfile());
+		const profile = ompProfile(), ctx = localState(profile);
+		if (command === "rule-support") {
+			if (rest.length) refuse("Use kit rule-support");
+			const home = os.homedir(), support = ruleProfileSupport(home, profile);
+			const { warnings } = selectRulePolicy(readSpheresFile(ctx.policy, home), home, () => support);
+			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
+			return support.supported ? 0 : 1;
+		}
 		const result = withJournal(ctx, fd => {
 			if (command === "consent") {
 				if (!yes || !["grant", "revoke"].includes(arg)) refuse("Confirm the exact host and path with consent grant|revoke … --yes");
@@ -291,7 +314,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		print(result);
 		return 0;
 	} catch (error) {
-		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error), actions: error instanceof KitRefusal ? error.actions : [] });
+		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),
+			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined });
 		return 1;
 	}
 }

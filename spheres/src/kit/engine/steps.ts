@@ -3,6 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spheresFileFrom, type Raw } from "../../spheres-file";
+import { itemMatches, type Item } from "../../plan";
+import { draftPolicy, type ListReach } from "../deny";
+import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
@@ -10,21 +13,28 @@ import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText
 import { document, patch, type Edit, type Format } from "./fields";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
-export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown;
+export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
 	refreshRename?: { after: number; through: number } }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
-export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string }
+export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean }
 
-export function policyFootprint(data: Raw, kind: PolicyGuard["kind"], key: string) {
-	const parsed = spheresFileFrom(JSON.parse(JSON.stringify(data)), os.homedir());
+export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "after">) {
+	const { kind, key, item, touchesReferences } = guard;
+	const home = os.homedir(), parsed = draftPolicy(spheresFileFrom(JSON.parse(JSON.stringify(data)), home), home);
 	if (!parsed.present) refuse("The policy is not a version 2 spheres file");
 	if (kind === "bundle") return JSON.stringify(parsed.spheres.filter(sphere => sphere.bundles.includes(key)).map(sphere => sphere.name).sort());
 	const list = parsed.lists[key];
-	const refs = parsed.spheres.flatMap(sphere => {
-		const { name, allow, deny } = sphere;
-		return list?.restricted || allow.includes(key) || deny.includes(key) ? [[name, allow.includes(key), deny.includes(key)]] : [];
+	const relevant = new Set([key]);
+	if (item) for (const [name, list] of Object.entries(parsed.lists))
+		if (list.items.some(text => itemMatches(text, item))) relevant.add(name);
+	const listState = [...relevant].sort().map(name => [name, parsed.lists[name]?.restricted ?? null]);
+	const global = listState.some(([, restricted]) => restricted === true);
+	const refs = parsed.spheres.flatMap(({ name, allow, deny, settings }) => {
+		const allowed = allow.filter(n => relevant.has(n)), denied = deny.filter(n => relevant.has(n));
+		return global || allowed.length || denied.length ? [[name, allowed, denied, item?.kind === "rule" &&
+			Array.isArray(settings.disabledExtensions) && settings.disabledExtensions.includes(`rule:${item.id}`)]] : [];
 	});
-	return JSON.stringify([list?.restricted ?? null, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined]);
 }
 export type Step =
 	| ({ type: "move" } & Move)
@@ -145,7 +155,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				const baseline = info ? readText(step.path) : undefined;
 				const doc = document(baseline ?? '{"mcpServers":{}}', step.format);
 				const guard = step.policyGuard;
-				const footprint = guard && policyFootprint(doc.data, guard.kind, guard.key);
+				const footprint = guard && policyFootprint(doc.data, guard);
 				const side = patch(doc.data, step.edits, step.path);
 				if (guard && footprint !== (side === "before" ? guard.before : guard.after))
 					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
@@ -167,6 +177,10 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (step.format === "policy") {
 							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());
 							if (!result.present || result.problems.length) refuse(`The policy edit is invalid: ${step.path}`);
+							if (guard?.kind === "list") {
+								const issue = ruleOverlayProblem(result, guard.key);
+								if (issue) refuse(issue);
+							}
 						}
 						if (resumed) clearStage(temp, step.staged);
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {

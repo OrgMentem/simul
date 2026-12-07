@@ -222,6 +222,26 @@ sub git_marker {
 	return !-l "$dir/.git" && (-d "$dir/.git" || -f "$dir/.git");
 }
 
+# A session in a linked worktree (omp's ~/.omp/wt) counts for its main
+# checkout: the card an agent in that worktree is on (simul.repo). Its
+# `.git` is a file `gitdir: <repo>/.git/worktrees/<name>`, absolute or
+# relative to the worktree. Any other `.git` keeps `$dir`.
+sub main_checkout {
+	my ($dir) = @_;
+	return $dir if -l "$dir/.git" || !-f _;
+	open my $fh, '<:raw', "$dir/.git" or return $dir;
+	my $text = '';
+	read($fh, $text, 4096);
+	close $fh;
+	my ($link) = $text =~ /\Agitdir:[ \t]*([^\r\n]+?)[ \t]*\r?\n?\z/ or return $dir;
+	utf8::decode($link) or return $dir;
+	$link = "$dir/$link" unless $link =~ m{^/};
+	my $admin = resolve_dir($link) // return $dir;
+	my ($main) = $admin =~ m{\A(.+)/\.git/worktrees/[^/]+\z} or return $dir;
+	my $real = project_folder($main);
+	return defined($real) && git_marker($real) ? $real : $dir;
+}
+
 sub last_commit {
 	my ($dir) = @_;
 	my $pid = open my $git, '-|';
@@ -331,7 +351,7 @@ sub session_project {
 	my $dir = project_folder($entry->{cwd});
 	for (1..32) {
 		last unless defined $dir && $dir ne $home_root && $dir ne '/';
-		return ($dir, $stat[9]) if git_marker($dir);
+		return (main_checkout($dir), $stat[9]) if git_marker($dir);
 		$dir =~ s{/[^/]+$}{};
 	}
 	return;

@@ -139,6 +139,32 @@ jq -e --arg quiet "$quiet" '.scan.more and any(.repos[]; .c == $quiet and .sessi
 	|| { echo "FAIL a new walk dropped a card that only its session holds: $order_out"; exit 1; }
 echo 'ok   Discovery walks the sphere folders before the session index and reads the record behind a title slot'
 
+# A session in a linked worktree (omp's ~/.omp/wt) counts for its main
+# checkout, the card an agent there is on: no card for the worktree folder,
+# whether its `.git` names the repo by an absolute or a relative path.
+wt_main="$tmp/wt main"
+git init -q "$wt_main"
+GIT_COMMITTER_DATE=2000-01-01T00:00:00 git -C "$wt_main" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+wt_abs="$tmp/omp wt/absolute"
+wt_rel="$tmp/omp wt/relative"
+git -C "$wt_main" worktree add -q --detach "$wt_abs"
+git -C "$wt_main" worktree add -q --detach "$wt_rel"
+printf 'gitdir: ../../wt main/.git/worktrees/relative\n' >"$wt_rel/.git"
+mkdir -p "$wt_abs/sub"
+wt_sessions="$tmp/wt sessions"
+mkdir -p "$wt_sessions/-abs" "$wt_sessions/-rel"
+omp_session "$wt_abs/sub" "WTABS: fixture" >"$wt_sessions/-abs/abs.jsonl"
+omp_session "$wt_rel" "WTREL: fixture" >"$wt_sessions/-rel/rel.jsonl"
+wt_request=$(jq -nc --argjson at "$stamp" --arg home "$HOME" '{at:$at,input:[7,[],[],[],$home]}')
+wt_out=$(sh tools/layers.sh repos "$wt_sessions" <<<"$wt_request")
+for pass in {1..4}; do
+	jq -e '.scan.more' <<<"$wt_out" >/dev/null || break
+	wt_out=$(sh tools/layers.sh repos "$wt_sessions" <<<"$(jq -c --argjson request "$wt_request" '$request + {scan:.scan}' <<<"$wt_out")")
+done
+jq -e --arg main "$wt_main" '(.repos | map(.c)) == [$main] and .repos[0].session_at > 0 and (.repos_partial | not)' <<<"$wt_out" >/dev/null \
+	|| { echo "FAIL a worktree session did not count for its main checkout: $wt_out"; exit 1; }
+echo 'ok   Discovery counts a worktree session for its main checkout'
+
 # A parent of home is not permission to enter home. Both a direct exclusion
 # and an exclusion through a symlink must protect the same real repository.
 parent="$tmp/explicit"

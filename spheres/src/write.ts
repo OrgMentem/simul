@@ -60,7 +60,7 @@ export function pidAlive(pid: number): boolean {
 	}
 }
 
-const lockHelper = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
+const lockHelper = path.resolve(import.meta.dir, "../tools/spheres-write.sh");
 
 /** CONTRACT §5 lock. Use the same atomic owner publication and reaping as the shell writer. */
 export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number } = {}): T {

@@ -81,17 +81,22 @@ function Host.read(api, ctx, reg, home, text)
 	if not state then state = {}; states[ui] = state end
 	state.wake = ctx.inventory_wake
 	local spec_changed = state.text ~= text or state.home ~= home or state.roots_env ~= ctx.roots_env or state.seed ~= ctx.settings.project_root
+	spec_changed = spec_changed or state.selected ~= ctx.inventory_selected
 	if spec_changed or not state.key then
 		local fixed, roots = Inventory.request(reg, home)
+		if ctx.inventory_selected then
+			table.insert(fixed, { path = ctx.inventory_selected, explicit = true })
+		end
 		-- A policy edit or a new page invalidates the old request. A callback
 		-- never installs rows into a view; the next read must match its key.
 		state.key = api.json.encode({ home, text or false, fixed, roots, state.deep or false })
 		state.text, state.home, state.roots_env, state.seed = text, home, ctx.roots_env, ctx.settings.project_root
+		state.selected = ctx.inventory_selected
 		state.reg, state.fixed, state.roots = reg, fixed, roots
 	end
 	local key = state.key
 	local cache = cached[key]
-	if not pending and (state.force or not cache or now >= cache.next) then
+	if not ctx.inventory_fenced and not pending and (state.force or not cache or now >= cache.next) then
 		state.force = nil
 		local panes, gaps = Inventory.panes(api)
 		Window.merge(api, panes, if state.deep then 16 else 5)

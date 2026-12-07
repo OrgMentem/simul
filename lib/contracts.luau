@@ -122,13 +122,7 @@ end
 
 -- kv keys --------------------------------------------------------------------
 
--- The window's name in keys and notes: "main" for the empty main-window key.
-function Contracts.window_name(key: string?): string
-	if key == nil or key == "" then
-		return "main"
-	end
-	return key
-end
+Contracts.window_name = require("./move_panes").window_name
 
 -- The agent list a roster block shows. Writer: the roster's home window (the
 -- window whose sessions hold the roster pane).

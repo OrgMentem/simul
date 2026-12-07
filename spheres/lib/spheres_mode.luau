@@ -807,12 +807,17 @@ end
 -- Recompute access for every CAS attempt, including after an approval.
 local function apply(st, job, confirmed)
 	if st.reason then err(st, job.control, st.reason); return end
+	local guard = st.source.write_guard
+	local held = guard and guard()
+	if held then err(st, job.control, held); return end
 	st.busy, st.error = job.control, nil
 	local prepared, inverse, ask, request
 	local deadline = st.io.now() + PREFLIGHT_MS
 	local attempt
 	local function change(tree)
 		inverse, ask, request = nil, nil, nil
+		local held_now = guard and guard()
+		if held_now then return held_now end
 		if st.current then Mode.sync(st, st.current()) end
 		local bytes = J.encode(tree)
 		local before = Spheres.read(bytes, st.home)

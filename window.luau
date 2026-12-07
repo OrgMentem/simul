@@ -4413,6 +4413,12 @@ end
 tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
 	Perf.call(perf, "link", Cross.act_now, cx, roster)
 end))
+tern.route.link(function(link, cx)
+	if string.sub(link.url, 1, #"tern-simul-move://") == "tern-simul-move://" then
+		return require("./lib/v_move").simul_route(link, cx)
+	end
+	return nil
+end)
 
 -- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
 -- snoozed goes back into the queue), "alert" (a snoozed agent's own wake

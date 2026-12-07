@@ -3,6 +3,7 @@ local Editor = require("./v_spheres_edit")
 local Spheres = require("./spheres")
 local U = require("./view_ui")
 local Mode = Editor.mode
+local Move = require("./v_move")
 local Projects = {}
 
 local function chip(key, label, act, on, title)
@@ -69,6 +70,45 @@ local function project_card(st, ctx, card)
 				{ title = "Open pane " .. pane.pane .. " in its Tern window" }))
 		end
 		if #panes > 0 then table.insert(kids, U.div("sph-tools", panes, "panes")) end
+		local moving = ctx.move.active
+		local offer = Move.eligible(st.snap.reg, card.root)
+		if offer and not moving then
+			table.insert(kids, U.div("sph-tools", {
+				U.button("folder-move", "Move folder", if ctx.move_check or ctx.move_pending then nil else "sph:move", {
+					title = "Move this checkout to " .. Move.short(offer.to, st.home),
+				}),
+			}, "move"))
+		end
+		local checks = Move.checks(st.snap.reg, card.root, card.project)
+		for _, check in checks do
+			if check.id == "folder" and not moving then continue end
+			local controls = {
+				U.text("sph-kit-label", check.text, "name"),
+				if check.sub then U.text("ar-mv-command", check.sub, "detail") else nil,
+			}
+			for i, fix in check.fixes do
+				if fix.kind == "cancel" then
+					table.insert(controls, U.button("fix-" .. i, fix.label, fix.action))
+				elseif fix.kind ~= "open" and check.id ~= "folder" then
+					local value = fix.action and fix.action:match("^page%-mv%-fix=(.+)$")
+					if value then
+						table.insert(controls, U.button("fix-" .. i,
+							if fix.kind == "move-agent" then "Copy repair steps" else fix.label, "sph:move-fix=" .. value))
+					end
+				end
+			end
+			table.insert(kids, U.div("sph-tools sph-move-check", controls, check.id))
+		end
+		for _, r in ctx.move.records do
+			if r.phase == "finished" and r.disk and r.disk.outcome == "success" and Spheres.place_key(r.to) == Spheres.place_key(card.root) then
+				table.insert(kids, U.div("sph-tools sph-move-check", {
+					U.text("sph-kit-label", "Folder moved", "label"),
+					U.text("ar-mv-command", Move.short(r.from, st.home) .. " → " .. Move.short(r.to, st.home), "paths"),
+					if r.shells and #r.shells > 0 and not moving then U.button("move-shell", "Open shell here", "sph:move-shell=" .. r.id) else nil,
+				}, "moved-path"))
+				break
+			end
+		end
 		if ctx.pane_error then table.insert(kids, U.text("sph-project-path", ctx.pane_error, "pane-error")) end
 	end
 	return U.div("ar-pbox sph-project", kids, card.id)

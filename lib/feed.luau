@@ -203,10 +203,7 @@ function Feed.cycle(value: any): { string }?
 	return out
 end
 
-function Feed.session_id(path: string): string?
-	local id = string.match(path, "_([^_/]+)%.jsonl$")
-	return if id and string.match(id, "^[A-Za-z0-9._%-]+$") then id else nil
-end
+Feed.session_id = require("./move_panes").session_id
 
 -- The open ask's form file (FEED.md §4.10): at most this many bytes.
 Feed.ASK_BYTES = 262144

@@ -78,3 +78,20 @@
 	.sph-standalone .ar-sheet-f .ar-btn { min-height: 44px; }
 	.sph-standalone .sph-bar.is-live .sph-create { display: none; }
 }
+.sf-layer[data-surface^='plugin.spheres.page'] .is-move-folder {
+	position: absolute; inset: 0;
+	--_4: 8px;
+	--_f: 999px;
+	& .ar-mv-body { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+	& .ar-mv-body > * { flex: none; }
+	& .ar-sheet-f { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+	&.is-mv-drawer .ar-sheet-f .ar-btn { min-height: 44px; }
+	& .ar-sheet-f .is-primary { background: var(--accent-fill); color: var(--on-accent, white); }
+	& .ar-btn.is-off { opacity: .55; }
+	& .ar-lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--t3); }
+	& .ar-lamp.is-needs { background: var(--warn); }
+	& .ar-info { position: relative; display: inline-flex; }
+	& .ar-info-pop { position: absolute; z-index: 8; width: 245px; padding: 8px; background: var(--pop-bg); color: var(--t1); }
+}
+.sph-standalone .sph-move-check { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.sph-standalone .sph-move-check .ar-mv-command { user-select: text; }

@@ -5642,6 +5642,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end)
 		return
 	end
+	if act == "move-checkout" and value ~= nil then
+		require("./lib/v_move").open_from_link(roster, ctx_of(roster), value)
+		return
+	end
 	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run"
 		or act == "move-search-longer" or act == "move-fold" then
 		local move = require("./lib/v_move")
@@ -7455,7 +7459,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	require("./lib/pop").prune_huds(ui)
 	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
 	-- The first-run tour's scrim, ring and card (lib/tour.luau).
-	require("./lib/tour").decorate(app, ui, ctx.settings.key_hints)
+	if not (ctx :: any).move_open then require("./lib/tour").decorate(app, ui, ctx.settings.key_hints) end
 	return U.node("col", nil, { app })
 end
 
@@ -7503,6 +7507,11 @@ tern.block.define("roster", {
 	init = function(cx: BlockCx, _args: { string }, saved: any): Roster
 		local roster = new_roster(cx, saved)
 		local pane = cx.pane
+		if _args and _args[1] == "move-checkout" and _args[2] then
+			tern.timer(0, function()
+				if rosters[pane] == roster then require("./lib/v_move").open_from_link(roster, ctx_of(roster), _args[2]) end
+			end)
+		end
 		-- What lib/model_pick.luau needs of this file (the classifier model row).
 		;(roster :: any).mp_api = {
 			set = function(v: string) toggle_setting(roster, "classify_model", v) end,
@@ -7573,7 +7582,9 @@ tern.block.define("roster", {
 		require("./lib/slow_render").start()
 		-- The tour's step places the roster before anything reads it, and the
 		-- card it opens comes to its lane's top (lib/tour.luau).
-		local tour_card = require("./lib/tour").prepare(roster)
+		local move = require("./lib/v_move")
+		local move_open = move.owned_sheet(move.owner(roster)) ~= nil
+		local tour_card = if move_open then nil else require("./lib/tour").prepare(roster)
 		require("./lib/slow_render").mark("tour")
 		local ctx = ctx_of(roster)
 		require("./lib/slow_render").mark("ctx rest")
@@ -7582,6 +7593,7 @@ tern.block.define("roster", {
 		end
 		local scroll_box: { pane: number?, suffix: string? } = {}
 		local extra: any = ctx
+		extra.move_open = move_open
 		extra.card_scroll_box = scroll_box
 		extra.card_scroll_flash = roster.scroll_flash
 		-- Where the open card's drawer draws its rows and fields (lib/v_drawer.luau).
@@ -7713,8 +7725,8 @@ tern.block.define("roster", {
 		-- up; one that no longer draws (its card closed, its turn ended) goes,
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
-		local move = require("./lib/v_move")
-		local layer = move.sheet(ctx, require("./lib/spheres_editor").home, move.owner(roster)) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
+		local layer = (if move_open then move.sheet(ctx, require("./lib/spheres_editor").home, move.owner(roster)) else nil)
+			or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then

@@ -26,7 +26,16 @@ export function matchingSdk(home: string, version: string, sdkDir?: string): str
 	} catch { /* Offline or not installed. Do not substitute a different version. */ }
 }
 
-export function kitSdkState(home: string) {
+export interface KitSdkState {
+	status: "omp_unavailable" | "ready" | "mismatch" | "missing";
+	installedVersion: string | null;
+	cachedVersions: string[];
+}
+
+// The 19.4.8 cold dependency tree is 116 MB with gzip, before local cache reuse.
+export const KIT_SDK_DOWNLOAD_MB = 120;
+
+export function kitSdkState(home: string): KitSdkState {
 	const installedVersion = installedOmpVersion(home) ?? null;
 	let versions: string[];
 	try { versions = fs.readdirSync(sdkRoot(home)); }
@@ -38,9 +47,13 @@ export function kitSdkState(home: string) {
 }
 
 /** Manual installs can retry after a failed automatic attempt. */
-export function installKitSdk(home = os.homedir()): boolean {
+export function installKitSdk(home = os.homedir(), expectedVersion?: string): boolean {
 	const version = installedOmpVersion(home);
 	if (!version) { console.error("Kit: cannot read the installed omp version"); return false; }
+	if (expectedVersion !== undefined && version !== expectedVersion) {
+		console.error(`Kit: omp changed from ${expectedVersion} to ${version}; open Kit again to check the new version`);
+		return false;
+	}
 	return cacheSdkVersion(home, version);
 }
 

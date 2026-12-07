@@ -105,6 +105,7 @@ export type Outcome = { act: C.ActKind, pane: number?, identity: C.Identity?, pa
 -- The state routing needs, taken from the view context.
 export type State = {
 	view: C.View,
+	kit: boolean?,
 	return_sends: boolean?,
 	sheet: C.SheetKind?,
 	cancel: boolean, -- the open confirmation is on Cancel
@@ -381,6 +382,7 @@ function Route.state(ctx: C.ViewCtx): State
 	local answer_line = replying and edited ~= nil and Model.answer_field(ui, edited)
 	local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 	return {
+		kit = projects and (ui :: any).arena_kit == true and ui.page == nil,
 		view = ui.view,
 		return_sends = ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ui)),
 		sheet = if sheet ~= nil then sheet.kind else nil,
@@ -612,6 +614,8 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 		elseif state.page then
 			-- An open page takes the view's place, including while a page field owns the keys.
 			include = scope == "page"
+		elseif state.kit then
+			include = scope == "kit" or scope == "views" and row.act ~= "search"
 		elseif Route.holds(state, "focus-panel") then
 			include = scope == "focus"
 		elseif state.editing then
@@ -954,6 +958,8 @@ local function view_key(state: State, key: any): Command?
 		act = "view-agents"
 	elseif k == "2" then
 		act = "view-projects"
+	elseif k == "3" then
+		act = "view-kit"
 	elseif k == "/" then
 		act = "search"
 	elseif k == "," then
@@ -1039,6 +1045,13 @@ function Route.key(state: State, key: any): Command?
 	end
 	if state.page then
 		return page_key(state, key)
+	end
+	if state.kit then
+		if not plain(key) then return nil end
+		local acts: { [string]: string } = { ["1"] = "view-agents", ["2"] = "view-projects", ["3"] = "view-kit",
+			[","] = "sheet-settings", ["?"] = "sheet-keys", n = "sheet-new" }
+		local act = acts[char(key) or ""]
+		return if act then { act = act } else nil
 	end
 	-- The panel owns every key before search, including chords that would
 	-- otherwise scroll, answer or send to a card.

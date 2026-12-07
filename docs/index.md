@@ -25,7 +25,7 @@ by prompt cache state: expiring, warm, unknown, then cold.
 
 - **Organise your agents**
 
-    [Projects](guide/projects-view.md) · [Shown spheres and Focus](guide/spheres-and-focus.md)
+    [Arena](guide/projects-view.md) · [Kit](guide/kit.md) · [Shown spheres and Focus](guide/spheres-and-focus.md)
 
 - **The queue**
 

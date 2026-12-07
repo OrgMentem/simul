@@ -88,7 +88,8 @@ nav:
   - Guide:
       - The Agents view: guide/agents-view.md
       - Crews: guide/crews.md
-      - Projects: guide/projects-view.md
+      - Arena: guide/projects-view.md
+      - Kit: guide/kit.md
       - The project page: guide/project-page.md
       - Project layers: guide/project-layers.md
       - Run commands: guide/run-commands.md

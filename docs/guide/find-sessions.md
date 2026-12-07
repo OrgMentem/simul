@@ -78,7 +78,7 @@ model, **First prompt**, **Last reply** and **Files** the agent changed. On a
 narrow screen the summary replaces the list; **Sessions** returns to it.
 
 On a project card, the dock shows the title and age of the current session
-line. See the [project shortcuts](../reference/keys.md#projects-view) and the
+line. See the [project shortcuts](../reference/keys.md#arena-projects) and the
 [explorer shortcuts](../reference/keys.md#session-explorer).
 
 ![A project's older sessions in the explorer](../assets/screenshots/projects-older.png)

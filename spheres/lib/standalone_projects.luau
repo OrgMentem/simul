@@ -157,35 +157,4 @@ function Projects.history(st)
 	return U.div("sph-page", children, "history-page")
 end
 
-function Projects.kit(st, ctx)
-	local selected = ctx.active and st.snap.by_id[ctx.active]
-	local holding
-	if selected then
-		holding = {}
-		for _, name in selected.which.spheres do holding[name] = true end
-	end
-	local children = {
-		U.el("h1", { key = "heading", class = "sph-page-title", text = "Kit" }),
-		U.text("sph-project-path", if selected then Spheres.short(selected.path, st.home) else "Bundles and Lists by sphere", "scope"),
-	}
-	local function item(rows, key, label, value)
-		table.insert(rows, U.div("sph-past-row", { U.text("sph-kit-label", label, "label"), U.text("sph-project-path", value, "value") }, key))
-	end
-	for _, sphere in st.snap.reg.spheres do
-		if holding and not holding[sphere.name] then continue end
-		local rows = { U.text("ar-pgname", sphere.name, "name") }
-		local dir = Spheres.projects_folder(sphere, st.home)
-		if dir then item(rows, "own", "Bundle", Spheres.short(dir .. "/.agents", st.home)) end
-		for i, bundle in sphere.bundles do item(rows, "bundle-" .. i, "Bundle", Spheres.short(bundle, st.home)) end
-		for i, other in sphere.also_use do item(rows, "also-" .. i, "Also use", other) end
-		for _, kind in { "allow", "deny" } do
-			for i, list in sphere[kind] do item(rows, kind .. i, if kind == "allow" then "Allow" else "Deny", list) end
-		end
-		if #rows == 1 then item(rows, "empty", "Bundle", "None") end
-		table.insert(children, U.div("sph-project-group", rows, "kit-" .. Mode.segment(sphere.name)))
-	end
-	if #children == 2 then table.insert(children, U.text("sph-empty", "No matching spheres. Use Edit spheres to set up a bundle.", "empty")) end
-	return U.div("sph-page", children, "kit-page")
-end
-
 return Projects

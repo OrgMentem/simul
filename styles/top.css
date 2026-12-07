@@ -456,3 +456,19 @@
 	.ar-app .ar-row .ar-un-t { display: none; }
 }
 
+/* Arena shows both page names at wide sizes. A short row keeps the active
+   name and the other page's icon. */
+.ar-row .ar-arena-icon { display: none; }
+@media (max-width: 900px) {
+	.ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
+	.ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+}
+/* pane copy (tools/pane_css.py) */
+:where(.pw-900) .ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
+:where(.pw-900) .ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+/* end pane copy */
+
+@media (max-height: 500px) {
+	.ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
+	.ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+}

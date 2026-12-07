@@ -1,0 +1,101 @@
+--!nonstrict
+local Kit = require("../lib/kit_state")
+local Model = require("../lib/kit_model")
+local View = require("../lib/kit_view")
+local Keys = require("../lib/kit_keys")
+
+local function check(label, ok)
+	assert(ok, label)
+	print("ok " .. label)
+end
+
+local function scan(mtime, status)
+	return {
+		version = 1, home = "/home", notices = {},
+		sdk = { status = status or "ready", installedVersion = "19.4.8", downloadMB = 120 },
+		bundles = {
+			{ kind = "sphere", path = "/home/alpha/.agents", owner = { kind = "git" } },
+			{ kind = "sphere", path = "/home/beta/.agents", owner = { kind = "consented" } },
+			{ kind = "learned", path = "/learned", owner = { kind = "unmanaged", reason = "omp owns Learned" } },
+		},
+		items = {
+			{ name = "publish-manual", kind = "skill", path = "/home/alpha/.agents/skills/publish-manual/SKILL.md", bundle = "/home/alpha/.agents" },
+			{ name = "review", kind = "rule", path = "/home/alpha/.agents/rules/review.md", bundle = "/home/alpha/.agents" },
+			{ name = "review", kind = "rule", path = "/home/beta/.agents/rules/review.md", bundle = "/home/beta/.agents" },
+			{ name = "annotation", kind = "skill", path = "/learned/annotation/SKILL.md", bundle = "/learned", mtime = mtime },
+			{ name = "custom", kind = "extension", path = "/custom.ts", bundle = "/home/alpha/.agents" },
+		},
+		columns = {
+			{ name = "alpha", project = "/home/alpha", checked = status == nil, cells = {
+				["1"] = { state = "closed", list = "Publishing", reason = "publish-* closes this skill; a restricted glob needs an allow of the same glob" },
+				["2"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
+				["3"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
+				["4"] = { state = "open", tokens = 77 },
+				["5"] = { state = "unknown", reason = "Executable provider did not run" },
+			} },
+			{ name = "beta", reason = "Varies by project; choose an existing project folder", cells = {} },
+		},
+	}
+end
+
+local requests, kv, inputs = {}, {}, {}
+local api = {
+	plugin = { id = "spheres", dir = "/spheres" }, getenv = function() return nil end,
+	kv = { get = function(k) return kv[k] end, set = function(k, v) kv[k] = v end },
+	json = { decode = function(k) return inputs[k] end },
+	process = { run = function(argv, _, done) table.insert(requests, { argv = argv, done = done }) end },
+}
+local function finish(raw)
+	inputs.reply = raw
+	table.remove(requests, 1).done({ status = 0, stdout = "reply" })
+end
+local revealed
+local state = Kit.init({}, api, nil, {
+	render = function() end, focus = function() end, open = function() end, copy = function() end,
+	reveal = function(path) revealed = path end,
+})
+Kit.open(state)
+Kit.leave(state)
+Kit.open(state)
+check("a second visit waits for the first scan to end", #requests == 1)
+finish(scan(1, "mismatch"))
+check("an old result cannot put a download action on a new visit", state.model == nil and #requests == 1)
+finish(scan(2))
+local model = state.model
+local first = model.columns[1]
+check("a restricted glob explains the exact glob match", Model.reach(model.items[1], first):find("Only an allow of the same glob opens it.", 1, true) ~= nil)
+check("a deny also names another matching source", Model.reach(model.items[2], first):find("/home/beta/.agents/rules/review.md", 1, true) ~= nil)
+check("an unrun provider is unknown and retains its reason", Model.cell(model.items[5], first).label == "Unknown" and Model.reach(model.items[5], first) == "Executable provider did not run")
+check("a missing projects folder does not read as a deny", Model.cell(model.items[1], model.columns[2]).label == "Varies by project")
+local function verify_children(node)
+	local n = 0
+	for k, child in node.c or {} do
+		n += 1
+		assert(k == n, "Kit made a sparse node list")
+		verify_children(child)
+	end
+end
+verify_children(View.body(state))
+Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
+check("the cursor reveals the selected row", revealed == "main.app.body.kit.grid.r1")
+Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
+verify_children(View.sheet(state, { cols = 140, rows = 45 }))
+Kit.act(state, "kit-close")
+Kit.act(state, "kit-review")
+Kit.act(state, "kit-row", state.stamp .. ":4")
+Kit.act(state, "kit-seen", state.stamp .. ":4")
+check("Leave as it is hides the same source and modification time", Model.review(model, state.seen) == 0)
+Kit.act(state, "kit-refresh")
+finish(scan(3))
+check("an update to the learned source returns it to review", Model.review(state.model, state.seen) == 1)
+Kit.act(state, "kit-row", "1:4")
+check("an action from an old scan cannot open a new row", state.selected == nil)
+Kit.act(state, "kit-refresh")
+finish(scan(3, "mismatch"))
+verify_children(View.body(state))
+Kit.act(state, "kit-download")
+verify_children(View.sheet(state, { cols = 45, rows = 45 }))
+check("the download does not start before confirmation", #requests == 0)
+Kit.act(state, "kit-download-ok")
+local argv = requests[1].argv
+check("the download uses the version from the approval", argv[#argv - 1] == "--omp-version" and argv[#argv] == "19.4.8")

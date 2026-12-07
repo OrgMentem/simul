@@ -61,7 +61,8 @@ local KEYS: { Key } = {
 
 	-- Both views.
 	{ scope = "views", keys = { "1" }, label = "Agents", act = "view-agents", when = "always" },
-	{ scope = "views", keys = { "2" }, label = "Projects", act = "view-projects", when = "always" },
+	{ scope = "views", keys = { "2" }, label = "Arena: Projects", act = "view-projects", when = "always" },
+	{ scope = "views", keys = { "3" }, label = "Arena: Kit", act = "view-kit", when = "always" },
 	{ scope = "views", keys = { "/" }, label = "Find", act = "search", when = "always" },
 	{ scope = "views", keys = { "," }, label = "Settings", act = "sheet-settings", when = "always" },
 	{ scope = "views", keys = { "?" }, label = "Keys", act = "sheet-keys", when = "always" },
@@ -194,5 +195,7 @@ local KEYS: { Key } = {
 	{ scope = "session explorer", keys = { "⏎" }, label = "Resume it", act = "sheet-change", when = "sheet:sessions" },
 	{ scope = "session explorer", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:sessions" },
 }
+
+for _, row in require("./kit_keys").rows do table.insert(KEYS, row) end
 
 return KEYS

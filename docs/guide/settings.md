@@ -48,7 +48,7 @@ The two banner settings control announcements while Simul is the focused pane of
 
 With **Fallback**, you can get a Tern banner in these cases:
 
-- You are looking at another lane or the **Projects** view.
+- You are looking at another lane or at **Arena**.
 - You have the reply field, **Find**, a sheet or a project page open.
 - You turn off **Simul arrival banner**.
 - Simul is in an unfocused pane of a split.

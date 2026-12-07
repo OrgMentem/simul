@@ -41,8 +41,8 @@ folder from the same release as Simul:
 tern plugin install "$release_dir/spheres"
 ```
 
-Use **Edit spheres** in Tern's palette for a board that shows only projects.
-With both plugins, use **Edit spheres** in Simul's Projects view as before.
+Use **Spheres: Projects** in Tern's palette to open Spheres. Select **Kit** or **Edit spheres** at the bottom.
+With both plugins, open [**Kit**](guide/kit.md) or **Edit spheres** in Simul's Arena.
 Without Spheres, Simul still groups projects by sphere. If Simul shows
 **Update Spheres**, install Spheres from the same Simul release.
 

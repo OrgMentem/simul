@@ -2,6 +2,7 @@ import * as path from "node:path";
 import { canonicalSpheresFile } from "../anchors.ts";
 import { kitPlan } from "./scan.ts";
 import { spheresFileFrom } from "../spheres-file.ts";
+import { readMcpCosts } from "./mcp-cost.ts";
 import type { KitKind } from "./types.ts";
 
 export interface WorkerRow {
@@ -20,7 +21,7 @@ export interface WorkerResult {
 	spheres: string[];
 	bundles: string[];
 	warnings: number;
-	removals: { id: string; value: string; list: string; setting: string }[];
+	removals: { sphere?: string; id: string; value: string; list: string; setting: string }[];
 	disabled: string[];
 	ignoredSkills: string[];
 	disabledAgents: string[];
@@ -94,7 +95,7 @@ if (mode === "provider") {
 			]);
 			const active: WorkerRow[] = [], candidates: WorkerRow[] = [];
 			function row(kind: KitKind, name: string, file: string, description?: string, provider?: string, tokens?: number): WorkerRow {
-				return { kind, name, path: file, ...(description && { description: description.slice(0, 1024) }), ...(provider && { provider }), ...(tokens && { tokens }) };
+				return { kind, name, path: file, ...(description && { description: description.slice(0, 1024) }), ...(provider && { provider }), ...(tokens !== undefined && { tokens }) };
 			}
 			for (const skill of skills.skills) active.push(row("skill", skill.name, skill.filePath, skill.description, skill._source?.provider,
 				skill.hide ? undefined : Math.ceil((skill.name.length + skill.description.length) / 4)));
@@ -119,9 +120,27 @@ if (mode === "provider") {
 				const item = row("mcp", server.name, server._source.path, undefined, server._source.provider);
 				candidates.push(server.enabled === false ? { ...item, disabled: true } : item);
 			}
-			for (const [name, source] of Object.entries(activeMcp.sources) as [string, {path: string; provider: string}][]) {
-				if (path.isAbsolute(source.path) && !disabled.includes(`mcp:${name}`)) active.push(row("mcp", name, source.path, undefined, source.provider));
-			}
+			// Opening the MCP host or resolving auth may start a process. Only use
+			// identities that the already-loaded config can prove without either.
+			const cacheApi = Object.keys(activeMcp.sources).length
+				? await Promise.all([sdk("daemon/paths"), sdk("mcp/client"), sdk("mcp/host/contract")]).catch(() => undefined) : undefined;
+			const costs = cacheApi && readMcpCosts(cacheApi[0].moduleStateDir(cacheApi[2].MCP_MODULE_KIND));
+			try {
+				for (const [name, source] of Object.entries(activeMcp.sources) as [string, {path: string; provider: string}][]) {
+					if (!path.isAbsolute(source.path) || disabled.includes(`mcp:${name}`)) continue;
+					let tokens: number | undefined;
+					const server = activeMcp.configs[name];
+					if (costs && cacheApi && (server?.type === "http" || server?.type === "sse" || server?.type === "stdio" || server?.command)) {
+						const [, { buildServerSpec }, { mcpIdentity, mcpPublicIdentity }] = cacheApi;
+						const spec = buildServerSpec(server, cwd);
+						if (spec.transport !== "stdio") {
+							if (!server.auth && !Object.keys(spec.headers).length) tokens = costs.get(mcpIdentity(spec));
+							tokens ??= costs.get(mcpPublicIdentity(spec));
+						} else if (!server.auth && !Object.keys(spec.env).length) tokens = costs.get(mcpIdentity(spec));
+					}
+					active.push(row("mcp", name, source.path, undefined, source.provider, tokens));
+				}
+			} finally { costs?.close(); }
 			return { active, candidates, spheres: plan.spheres, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
 				removals: rem, disabled: [...new Set([...baseline, ...disabled])], ignoredSkills, disabledAgents } satisfies WorkerResult;
 		}));

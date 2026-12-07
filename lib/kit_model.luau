@@ -1,0 +1,176 @@
+--!nonstrict
+local Model = {}
+Model.KINDS = { skill = "Skills", rule = "Rules", mcp = "MCP servers", agent = "Subagents", command = "Commands", extension = "Providers" }
+local ORDER = { "skill", "rule", "mcp", "agent", "command", "extension" }
+local OUTSIDE = "Project and package sources"
+local CLOSED = { label = "Not attached", reason = "omp did not load this item for the sphere's projects folder", tone = "absent" }
+local SHELF = { label = "On the Shelf", reason = "omp does not load items from the Shelf", tone = "off" }
+
+function Model.short(path, home)
+	local path_key = path:gsub("^/private/tmp/", "/tmp/")
+	local home_key = home and home:gsub("^/private/tmp/", "/tmp/")
+	if home_key and path_key:sub(1, #home_key + 1) == home_key .. "/" then return "~" .. path_key:sub(#home_key + 1) end
+	return path
+end
+
+function Model.owner(owner)
+	if not owner or owner.kind == "kit" or owner.kind == "consented" then return nil end
+	return owner.reason or ({ chezmoi = "chezmoi source", stow = "Stow package", git = "Another Git repository", package = "Installed omp package" })[owner.kind]
+		or "Kit cannot verify the owner"
+end
+
+function Model.cell(item, column)
+	if item.group.kind == "shelf" then return SHELF end
+	if not column then return { label = "Unknown", reason = "No sphere selected", tone = "unknown" } end
+	if not column.checked then
+		return { label = if column.reason and column.reason:find("Varies by project", 1, true) then "Varies by project" else "Unknown",
+			reason = column.reason, tone = "unknown" }
+	end
+	return column.cells[tostring(item.index)] or CLOSED
+end
+
+local function display(item, raw)
+	local reason = raw.reason
+	if raw.state == "unknown" then return { label = "Unknown", reason = reason, tone = "unknown", received = true } end
+	if raw.state == "open" then
+		local namespaced = raw.loadedAs and raw.loadedAs ~= item.name
+		return { label = if namespaced then "Namespace" else "Available", reason = if namespaced then "omp loads this item as " .. raw.loadedAs else "omp loads this item",
+			tone = if namespaced then "namespace" else "open", tokens = raw.tokens, received = true, fault = namespaced }
+	end
+	if raw.list then
+		local glob = reason and reason:match("^(.-) closes this skill; a restricted glob needs an allow of the same glob$")
+		if glob then
+			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. glob .. ". Only an allow of the same glob opens it.", tone = "restricted" }
+		end
+		if reason == "Restricted list " .. raw.list then
+			return { label = "Not allowed", reason = reason .. " closes this item. The sphere needs an allow.", tone = "restricted" }
+		end
+		return { label = "Denied", reason = "List " .. raw.list .. " denies every attached item of this kind with the name " .. item.name .. ".", tone = "deny", list = raw.list }
+	end
+	if item.disabled or reason == "Off in its source file" then
+		return { label = "Off in file", reason = "The source file turns this item off", tone = "off", fault = true }
+	end
+	if reason and reason:sub(1, 12) == "Shadowed by " then
+		return { label = "Lost", reason = reason, tone = "lost", fault = true }
+	end
+	return { label = "Not loaded", reason = reason, tone = "off" }
+end
+
+local function name(bundle, home)
+	if bundle.kind == "global" then return "Global" end
+	if bundle.kind == "learned" then return "Learned" end
+	if bundle.kind == "shelf" then return "Shelf" end
+	if bundle.kind == "external" then return Model.short(bundle.path, home) end
+	return bundle.path:match("/([^/]+)/%.agents$") or bundle.path:match("/([^/]+)$") or bundle.path
+end
+
+function Model.key(item)
+	return item.kind .. "\0" .. item.path .. "\0" .. item.name
+end
+
+function Model.load(raw)
+	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = raw.notices, items = raw.items,
+		bundles = {}, kinds = {}, by_key = {}, by_name = {} }
+	local by_path = {}
+	for _, bundle in raw.bundles do
+		bundle.label, bundle.rows = name(bundle, raw.home), {}
+		by_path[bundle.path] = bundle
+		table.insert(model.bundles, bundle)
+	end
+	local outside = { path = OUTSIDE, label = OUTSIDE, kind = "outside", rows = {}, owner = { reason = "omp finds these sources for a project" } }
+	for _, kind in ORDER do model.kinds[kind] = { path = kind, label = Model.KINDS[kind], rows = {} } end
+	for i, item in model.items do
+		item.index, item.key = i, Model.key(item)
+		item.group = by_path[item.bundle] or outside
+		item.find = string.lower(item.name .. " " .. (item.description or "") .. " " .. item.group.label)
+		model.by_key[item.key] = i
+		local k = item.kind .. "\0" .. item.name
+		local same = model.by_name[k]
+		if not same then same = {}; model.by_name[k] = same end
+		table.insert(same, item)
+		item.same_name = same
+		table.insert(item.group.rows, item)
+		if model.kinds[item.kind] then table.insert(model.kinds[item.kind].rows, item) end
+	end
+	if #outside.rows > 0 then table.insert(model.bundles, outside) end
+	local rank = { sphere = 1, global = 2, external = 3, package = 4, outside = 4, learned = 5, shelf = 6 }
+	table.sort(model.bundles, function(a, b)
+		if rank[a.kind] ~= rank[b.kind] then return rank[a.kind] < rank[b.kind] end
+		if a.label ~= b.label then return a.label < b.label end
+		return a.path < b.path
+	end)
+	for i, col in model.columns do
+		col.index, col.count, col.tokens, col.mcp = i, 0, 0, 0
+		for index, raw_cell in col.cells do
+			local item = model.items[tonumber(index)]
+			local cell = display(item, raw_cell)
+			col.cells[index] = cell
+			if cell.fault and not item.fault then item.fault = cell.reason end
+			if cell.received and cell.tone ~= "unknown" then
+				col.count += 1
+				col.tokens += cell.tokens or 0
+				if item.kind == "mcp" and not cell.tokens then col.mcp += 1 end
+			end
+		end
+	end
+	return model
+end
+
+function Model.reach(item, column)
+	local cell = Model.cell(item, column)
+	if not cell.list then return cell.reason end
+	local others = {}
+	for _, twin in item.same_name do
+		if twin ~= item and Model.cell(twin, column).list == cell.list then
+			table.insert(others, Model.short(twin.path))
+		end
+	end
+	return cell.reason .. (if #others > 0 then " It also closes: " .. table.concat(others, ", ") .. "." else "")
+end
+
+function Model.project_cell(model, item, result)
+	for _, raw in result.cells do
+		if Model.key(raw) == item.key then return display(item, raw) end
+	end
+	if result.status == "checked" then return CLOSED end
+	local notice = result.notices[#result.notices]
+	return { label = "Unknown", reason = notice and notice.message, tone = "unknown" }
+end
+
+function Model.review(model, seen)
+	local new, faults = 0, #model.notices
+	for _, item in model.items do
+		if item.group.kind == "learned" and item.mtime and seen[item.path] ~= item.mtime then new += 1 end
+		if item.fault or item.disabled and not item.fault then faults += 1 end
+	end
+	return new, faults
+end
+
+function Model.groups(st)
+	local model = st.model
+	local sources = model.bundles
+	if st.by_kind then
+		sources = {}
+		for _, kind in ORDER do table.insert(sources, model.kinds[kind]) end
+	end
+	local groups, rest = {}, {}
+	local col = st.only and model.columns[st.column]
+	local query = string.lower(st.query.text)
+	for _, source in sources do
+		if st.hide_shelf and source.kind == "shelf" then continue end
+		local rows = {}
+		for _, item in source.rows do
+			if st.hide_shelf and item.group.kind == "shelf" then continue end
+			if query ~= "" and not item.find:find(query, 1, true) then continue end
+			if st.review and not (item.fault or item.disabled or item.group.kind == "learned" and item.mtime and st.seen[item.path] ~= item.mtime) then continue end
+			if col and col.checked and Model.cell(item, col) == CLOSED then table.insert(rest, item) else table.insert(rows, item) end
+		end
+		if #rows > 0 or (not st.by_kind and not st.review and query == "" and (#source.rows == 0 or source.kind == "shelf")) then
+			table.insert(groups, { source = source, rows = rows })
+		end
+	end
+	if #rest > 0 then table.insert(groups, { source = { path = "@rest", label = col.name .. " does not get", kind = "rest" }, rows = rest }) end
+	return groups
+end
+
+return Model

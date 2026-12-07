@@ -52,9 +52,8 @@ this window.
 
 ## Cards by project or by layer
 
-The bottom toggle and **Group by:** in the layers menu set how Projects
-groups facts. On a narrow phone, the [toggle](phone.md#use-the-bottom-bar)
-can show **Project** and **Layer**. Layer cards follow the layers' order.
+Use **Group by:** in the layers menu to change how Projects groups facts.
+Layer cards follow the layers' order.
 When Projects groups by [sphere](spheres-and-focus.md), layer cards also
 group their projects by sphere.
 
@@ -87,7 +86,7 @@ last in either direction.
 - **Project order** follows the project cards, including their sort and pins.
 - A new numeric sort starts high to low.
 
-The [Projects keys](../reference/keys.md#projects-view) skip the quiet line
+The [Projects keys](../reference/keys.md#arena-projects) skip the quiet line
 when you move through projects.
 
 ### Show quiet projects

@@ -4,13 +4,23 @@ local Info = require("./lib/info")
 local Inventory = require("./lib/inventory_host")
 local Kind = require("./lib/spheres_view_kind")
 local Kv = require("./lib/kv")
+local MoveView = require("./lib/v_move")
+local Presence = require("./lib/spheres_presence")
 local Projects = require("./lib/standalone_projects")
 local Store = require("./lib/spheres_file")
+local canon = require("./lib/spheres").place_key
 local U = require("./lib/view_ui")
 local Mode = Editor.mode
 local Source = { standalone = true }
 local EMPTY = {}
 local pages = setmetatable({}, { __mode = "k" })
+local move_guard = require("./lib/standalone_move_host").install(tern, function()
+	for ctx in pages do
+		local st = Mode.get(ctx.ui)
+		if st and st.busy then return true end
+	end
+	return false
+end)
 
 local function tick()
 	tern.timer(1500, tick)
@@ -19,7 +29,11 @@ local function tick()
 end
 tern.timer(1500, tick)
 
-function Source.projects(ctx, reg, home, text) return Inventory.read(tern, ctx, reg, home, text) end
+function Source.projects(ctx, reg, home, text)
+	ctx.inventory_fenced = MoveView.run.active_fence() ~= nil
+	return Inventory.read(tern, ctx, reg, home, text)
+end
+Source.write_guard = move_guard
 function Source.rescan(ui) Inventory.invalidate(ui, true) end
 function Source.home() return Store.home(tern.getenv) end
 function Source.view(_, io, home) return Store.view(io, EMPTY, home) end
@@ -50,6 +64,80 @@ local function switch(ctx, st, page)
 	ctx.focus = "main.app"
 end
 
+local function start_move(ctx, st)
+	local card = ctx.active and st.snap.by_id[ctx.active]
+	if not card or st.busy or ctx.move_check or ctx.move_pending then return end
+	local id, root = card.id, card.root
+	local request = {}
+	ctx.move_check, ctx.pane_error = request, nil
+	Presence.controller(tern, function(controller, why)
+		if ctx.move_check ~= request then return end
+		ctx.move_check = nil
+		if ctx.page ~= "projects" or ctx.active ~= id then return ctx.rerender() end
+		local current = Mode.get(ctx.ui)
+		local selected = current.snap.by_id[id]
+		if not selected or selected.root ~= root then return ctx.rerender() end
+		if controller == "Simul" then
+			ctx.pane_error = "Simul controls this move. Open the checkout in Simul if the preview does not open."
+			ctx.cx:open(MoveView.simul_link(root))
+		elseif controller == "Spheres" then
+			local opened, err = MoveView.open_at(ctx, current.snap.reg, root, MoveView.owner(ctx.cx), selected.project.name, current.snap.cards)
+			if opened then ctx.move_pending = { id = id, until_ms = tern.now() + 8000 } end
+			ctx.pane_error = err
+		else
+			ctx.pane_error = why
+		end
+		ctx.rerender()
+	end)
+end
+
+local function move_status(ctx, st)
+	local state = MoveView.run.state()
+	local owner = MoveView.owner(ctx.cx)
+	local pending = ctx.move_pending
+	if pending then
+		if state.sheet and state.sheet.owner == owner then ctx.move_pending = nil
+		elseif tern.now() >= pending.until_ms then
+			ctx.move_pending = nil
+			if ctx.active == pending.id then ctx.pane_error = "Open a Tern desktop window to review the move. Spheres has not stopped any panes." end
+		end
+	end
+	if state.sheet and state.sheet.owner == owner or state.active and state.active.owner == owner and state.active.phase == "waiting" then
+		local projects, rows = {}, {}
+		for _, card in st.snap.cards do
+			table.insert(projects, card.root)
+			table.insert(rows, { cwd = card.root, name = card.project.name, fixed = true })
+		end
+		MoveView.run.publish_projects(owner, projects, rows)
+	end
+	ctx.seen_moves = ctx.seen_moves or {}
+	for _, r in state.records do
+		if r.phase ~= "finished" or not r.disk or r.disk.outcome ~= "success" or ctx.seen_moves[r.id] then continue end
+		ctx.seen_moves[r.id] = true
+		local card = ctx.active and st.snap.by_id[ctx.active]
+		if r.owner == owner or (card and canon(card.root) == canon(r.from)) then
+			ctx.moved_to = canon(r.to)
+			ctx.inventory_selected = ctx.moved_to
+			pcall(function() ctx.cx:save() end)
+		end
+		Inventory.invalidate(ctx.ui, true)
+		Mode.after_folder_move(ctx.ui)
+	end
+	if ctx.moved_to then
+		for _, card in st.snap.cards do
+			local index = table.find(card.inventory.folders, ctx.moved_to)
+			if index then
+				ctx.active = card.id
+				Mode.choose_checkout(st, card.id .. "|" .. index)
+				ctx.moved_to = nil
+				pcall(function() ctx.cx:save() end)
+				break
+			end
+		end
+	end
+	return state
+end
+
 local block = {
 	title = function() return "Spheres" end,
 	features = { "edit", "undo" },
@@ -58,7 +146,8 @@ local block = {
 		saved = if type(saved) == "table" then saved else EMPTY
 		local page = saved.page or (args and args[1])
 		local ctx = { ui = {}, settings = {}, cx = cx, page = if PAGES[page] then page else "projects",
-			active = saved.active, scope = saved.scope }
+			active = saved.active, scope = saved.scope, moved_to = saved.moved_to, seen_moves = saved.seen_moves,
+			inventory_selected = saved.inventory_selected }
 		ctx.rerender = function() pcall(function() ctx.cx:render() end) end
 		ctx.inventory_wake = ctx.rerender
 		pages[ctx] = true
@@ -71,7 +160,8 @@ local block = {
 		return ctx
 	end,
 	save = function(ctx)
-		return { page = ctx.page, active = ctx.active, scope = ctx.scope, checkouts = Mode.get(ctx.ui).checkouts }
+		return { page = ctx.page, active = ctx.active, scope = ctx.scope, checkouts = Mode.get(ctx.ui).checkouts,
+			moved_to = ctx.moved_to, seen_moves = ctx.seen_moves, inventory_selected = ctx.inventory_selected }
 	end,
 	view = function(ctx, cx)
 		ctx.cx = cx
@@ -79,6 +169,7 @@ local block = {
 		ctx.ui.settings_cols, ctx.ui.settings_rows = cx.cols, cx.rows
 		local st = Mode.get(ctx.ui)
 		Mode.sync(st, ctx)
+		ctx.move = move_status(ctx, st)
 		local content, bar
 		local nav = Projects.nav(ctx)
 		if ctx.page == "edit" then
@@ -105,7 +196,8 @@ local block = {
 			if ctx.focus then table.insert(ops, { "focus", ctx.focus }); ctx.focus = nil end
 			cx:frame(ops)
 		end
-		return { main = U.node("col", nil, { app }), layer = if ctx.page == "edit" then Editor.layer(st, ctx) else nil }
+		local layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx)) or (if ctx.page == "edit" then Editor.layer(st, ctx) else nil)
+		return { main = U.node("col", nil, { app }), layer = layer }
 	end,
 	event = function(ctx, ev, cx)
 		ctx.cx = cx
@@ -113,7 +205,30 @@ local block = {
 		if ctx.page == "edit" and Mode.event(st, ev) then cx:render(); return end
 		if ev.ev ~= "action" or type(ev.act) ~= "string" then return end
 		local act, value = ev.act, ev.value
-		if act == "sph:page" then switch(ctx, st, value)
+		local owner = MoveView.owner(cx)
+		local sheet = MoveView.owned_sheet(owner)
+		if sheet and Info.act(ctx.ui, act, value) then cx:render(); return end
+		if act:sub(1, 5) == "move-" then
+			MoveView.act(ctx, act, value, owner)
+		elseif sheet then return
+		elseif act == "sph:move" then start_move(ctx, st)
+		elseif act == "sph:move-fix" then
+			local card = ctx.active and st.snap.by_id[ctx.active]
+			if card then
+				local copied = MoveView.page_act(ctx, st.snap.reg, card.root, card.project,
+					"page-mv-fix", value, function(_, text) cx:copy(text) end, owner)
+				if copied then cx:copy(copied) end
+			end
+		elseif act == "sph:move-shell" and ctx.active then
+			local card = st.snap.by_id[ctx.active]
+			for _, r in MoveView.run.state().records do
+				if card and r.id == value and r.phase == "finished" and r.disk and r.disk.outcome == "success"
+					and canon(r.to) == canon(card.root) and not MoveView.run.fenced(r.to) then
+					cx:open(MoveView.shell_link(r.to))
+					break
+				end
+			end
+		elseif act == "sph:page" then switch(ctx, st, value)
 		elseif act == "sph:period" then Inventory.set_discovery(tern, value)
 		elseif act == "sph:scope" then ctx.scope_open = not ctx.scope_open
 		elseif act == "sph:scope-all" then ctx.scope = nil
@@ -122,6 +237,9 @@ local block = {
 			ctx.scope[value] = not ctx.scope[value] or nil
 		elseif act == "sph:project" and st.snap.by_id[value] then
 			ctx.active, ctx.pane_error = if ctx.active == value then nil else value, nil
+			if ctx.inventory_selected and (not ctx.active or not table.find(st.snap.by_id[value].inventory.folders, ctx.inventory_selected)) then
+				ctx.inventory_selected, ctx.moved_to = nil, nil
+			end
 		elseif act == "sph:pane" and ctx.active then
 			local card = st.snap.by_id[ctx.active]
 			for _, pane in if card then card.inventory.panes else {} do
@@ -144,6 +262,11 @@ local block = {
 	key = function(ctx, key, cx)
 		ctx.cx = cx
 		local st = Mode.get(ctx.ui)
+		local sheet = MoveView.owned_sheet(MoveView.owner(cx))
+		if sheet then
+			if type(key) == "table" and key.name == "escape" then MoveView.run.cancel(sheet.generation); cx:render() end
+			return true
+		end
 		if Mode.key_act(key) == "sph:escape" and ctx.page ~= "projects" and not (st.sheet or st.find or st.draft or #st.picks > 0 or st.tour_drawn) then
 			switch(ctx, st, "projects"); return true
 		end

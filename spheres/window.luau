@@ -1,5 +1,6 @@
 --!strict
 require("./lib/inventory_window").install(tern)
+require("./lib/folder_move_window").install()
 local function open(cx: any, page: string?)
 	for _, pane in cx.session:panes() do
 		if pane.block == "spheres.page" then
@@ -18,6 +19,9 @@ tern.command({ id = "kit", title = "Spheres: Kit", icon = "box", run = function(
 tern.command({ id = "edit", title = "Edit spheres", icon = "pen", run = function(cx) open(cx, "edit") end })
 
 tern.route.link(function(link, cx)
+	if link.url:sub(1, #"tern-spheres-move-shell://") == "tern-spheres-move-shell://" then
+		return require("./lib/v_move").shell_route(link, cx)
+	end
 	local id = tonumber(string.match(link.url, "^tern%-spheres%-pane://(%d+)$"))
 	if not id then return nil end
 	local pane = cx.session:pane(id)

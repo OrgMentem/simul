@@ -1,5 +1,5 @@
 /* The title and foot stay put as checks fill in. */
-.sf-layer[data-surface='plugin.simul.roster'] .is-move-folder {
+:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-move-folder {
 	& .sf-ov-card { width: 540px; height: 406px; max-height: 100%; }
 	& .sf-ov-head { padding-bottom: 10px; }
 	&.ar-sheet-layer.ar-sheet-layer .sf-ov-meta { font-family: var(--mono); }
@@ -53,14 +53,14 @@
 	& .ar-sheet-f .is-primary.is-off { background: none; pointer-events: none; }
 }
 
-.sf-layer[data-surface='plugin.simul.roster'] .is-move-folder.is-mv-drawer {
+:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-move-folder.is-mv-drawer {
 	& .ar-mv-chips { flex-wrap: nowrap; overflow-x: auto; }
 	& .ar-mv-chip { min-height: 30px; }
 	& .ar-mv-fold, & .ar-btn { min-height: 34px; }
 }
 
 @media (max-width: 520px) {
-	.sf-layer[data-surface='plugin.simul.roster'] .is-move-folder .sf-ov-card { height: 456px; }
+	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-move-folder .sf-ov-card { height: 456px; }
 }
 
 .ar-mv-check .ar-btn { white-space: normal; overflow-wrap: anywhere; }

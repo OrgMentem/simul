@@ -6,6 +6,30 @@ local UNAVAILABLE = "Spheres is unavailable on this host"
 local Ready = {}
 local pending = {}
 
+local function plugins(api, done)
+	local found, cli = pcall(require("./inspect").cli, api)
+	if not found then return done(nil) end
+	local ok = pcall(api.process.run, { cli or "tern", "plugin", "list", "--json" }, { timeout_ms = 2000 }, function(res)
+		if res.status ~= 0 then return done(nil) end
+		local parsed, list = pcall(api.json.decode, res.stdout)
+		done(if parsed and type(list) == "table" and type(list.plugins) == "table" then list.plugins else nil)
+	end)
+	if not ok then done(nil) end
+end
+
+function Ready.controller(api, done)
+	plugins(api, function(list)
+		if not list then return done(nil, "Cannot check which plugin is installed on this host") end
+		for _, item in list do
+			if type(item) == "table" and item.id == "simul" then
+				if item.status ~= "ready" or item.host ~= true then return done(nil, "Simul is unavailable on this host") end
+				return done("Simul")
+			end
+		end
+		done("Spheres")
+	end)
+end
+
 function Ready.check(api, pane, done)
 	local request = {}
 	pending[pane] = request
@@ -14,15 +38,10 @@ function Ready.check(api, pane, done)
 		pending[pane] = nil
 		done(status)
 	end
-	local found, cli = pcall(require("./inspect").cli, api)
-	if not found then finish(UNAVAILABLE); return end
-	local program = cli or "tern"
-	local ok = pcall(api.process.run, { program, "plugin", "list", "--json" }, { timeout_ms = 2000 }, function(res)
+	plugins(api, function(list)
 		if pending[pane] ~= request then return end
-		if res.status ~= 0 then finish(UNAVAILABLE); return end
-		local parsed, list = pcall(api.json.decode, res.stdout)
-		if not parsed or type(list) ~= "table" or type(list.plugins) ~= "table" then finish(UNAVAILABLE); return end
-		for _, item in list.plugins do
+		if not list then return finish(UNAVAILABLE) end
+		for _, item in list do
 			if type(item) == "table" and item.id == "spheres" then
 				if item.status ~= "ready" or item.host ~= true or type(item.blocks) ~= "table" then
 					finish(UNAVAILABLE)
@@ -37,7 +56,6 @@ function Ready.check(api, pane, done)
 		end
 		finish("Install Spheres")
 	end)
-	if not ok then finish(UNAVAILABLE) end
 end
 
 return Ready

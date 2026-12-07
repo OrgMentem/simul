@@ -1,15 +1,10 @@
 -- Window adapter for folder moves. The coordinator never borrows a window's
 -- context: each owner reads, checks and acts on its own panes.
 local Move = require("./folder_move")
-local Keys = require("./move_keys")
+local Keys = require("./move_paths")
 local Inspect = require("./inspect")
-local Simul = require("./simul")
-local C = require("./contracts")
-local Feed = require("./feed")
+local Pane = require("./move_panes")
 local Kv = require("./kv")
-local Restart = require("./restart")
-local Runs = require("./runs")
-local Code = require("./code")
 local Spheres = require("./spheres")
 local SphereStore = require("./spheres_file")
 
@@ -17,6 +12,9 @@ local Window = { FENCE = "folder_move_host_fence_v1" }
 local INVENTORY, COMMAND, LEADER = "folder_move_inventory_v1", "folder_move_command_v1", "folder_move_leader_v1"
 local second, sent, owner_busy, coordinator, window_name = -math.huge, nil, nil, nil, nil
 local pane_store
+local standalone = false
+local simul
+local function controller() return if standalone then "Spheres" else "Simul" end
 -- An async dispatch can fail after the initial call has returned.
 function Window.protect_job(done, callback)
 	return function(...)
@@ -69,11 +67,12 @@ end
 local function json(result, done, cx)
 	local decoded, data = pcall(tern.json.decode, result.stdout)
 	if decoded and type(data) == "table" then done(data, nil, cx)
-	else done(nil, if result.timed_out then "The move check took too long" else Simul.clip(result.stderr or "", 300), cx) end
+	else done(nil, if result.timed_out then "The move check took too long" else Pane.clip(result.stderr or "", 300), cx) end
 end
 
 local function move_job(op, args, stdin, ms, done)
-	local argv = Move.bun_args(tern.plugin.dir .. "/bin/simul", { "move", op })
+	local argv = if standalone then Move.bun_args(tern.plugin.dir .. "/tools/folder-move.ts", { op })
+		else Move.bun_args(tern.plugin.dir .. "/bin/simul", { "move", op })
 	for _, arg in args do table.insert(argv, arg) end
 	table.insert(argv, "--json")
 	process(argv, ms, stdin, function(result, cx)
@@ -120,15 +119,24 @@ local function directories(paths, done)
 end
 
 local function rows(cx, source)
-	local panes, all, parked, shells, agents = {}, {}, {}, {}, {}
-	for _, pane in cx.session:panes() do panes[pane.pane] = pane end
-	local owner = C.window_name(cx:window_key())
+	local panes, all, parked, shells, agents, runs = {}, {}, {}, {}, {}, {}
+	local local_panes
+	if standalone then
+		local_panes = {}
+		for _, host in cx.hosts:list() do
+			if host.kind == "local" then for _, id in host.panes do local_panes[id] = true end end
+		end
+	end
+	for _, pane in cx.session:panes() do
+		if not local_panes or local_panes[pane.pane] then panes[pane.pane] = pane end
+	end
+	local owner = Pane.window_name(cx:window_key())
 	for _, a in cx.agents:list() do
 		local p = panes[a.pane]
 		if p then
-			all[a.pane] = true
+			if not standalone then all[a.pane] = true end
 			local raw = a.command or (p.running and p.running.line) or p.program
-			local program = if type(raw) == "string" then Simul.program(raw) else nil
+			local program = if type(raw) == "string" then Pane.program(raw) else nil
 			if a.state == "exited" or p.exited ~= nil then continue end
 			local cwd = if a.cwd and a.cwd ~= "" then a.cwd else p.cwd
 			if p.parked then
@@ -136,17 +144,27 @@ local function rows(cx, source)
 				continue
 			end
 			if source and not under(cwd, source) and not under(p.cwd, source) then continue end
-			if not Simul.is_agent(a.model, a.last_message, program) and program ~= "omp" then continue end
+			if not Pane.is_agent(a.model, a.last_message, program) and program ~= "omp" then continue end
+			all[a.pane] = true
 			table.insert(agents, { pane = a.pane, owner = owner, cwd = cwd, state = a.state,
-				title = Simul.name(p.title, raw, "", a.pane) })
+				title = Pane.name(p.title, raw, "", a.pane) })
 		end
 	end
 	for pane, p in panes do
-		if (not source or under(p.cwd, source)) and p.exited == nil and not all[pane] and p.kind == "terminal" and Code.shell(p.program) then
+		if (not source or under(p.cwd, source)) and p.exited == nil and not all[pane]
+			and (p.kind == "terminal" or (standalone and p.kind == "agent")) then
+			if standalone and source and not p.parked and not p.at_prompt
+				and (p.running or p.busy or not Pane.shell(p.program)) then
+				local running = p.running and p.running.line or p.program
+				table.insert(runs, { pane = pane, owner = owner, cwd = p.cwd, id = tostring(pane),
+					label = (p.title or p.program or "Run") .. " (pane " .. tostring(pane) .. ")", cmd = running })
+				continue
+			end
+			if not Pane.shell(p.program) and not (standalone and p.at_prompt) then continue end
 			table.insert(shells, { pane = pane, owner = owner, cwd = p.cwd, program = p.program })
 		end
 	end
-	return agents, shells, parked
+	return agents, shells, parked, runs
 end
 
 -- The inspect file is Tern's exact omp link; never use a newest-file match.
@@ -196,7 +214,7 @@ local function procs(cx, root, done)
 	local ok, task = pcall(function() return cx.procs:list({ cwd = canon(root), limit = 5000 }) end)
 	if not ok then return done(nil, tostring(task), cx) end
 	task:next(Window.protect_job(done, function(list, err, fresh)
-		if not list or list.more ~= 0 or not list["local"] then return done(nil, err or "Simul cannot verify the local processes", fresh) end
+		if not list or list.more ~= 0 or not list["local"] then return done(nil, err or controller() .. " cannot verify the local processes", fresh) end
 		local found = {}
 		for _, p in list.processes do if under(p.cwd, root) then found[p.pid] = p end end
 		done(found, nil, fresh)
@@ -205,7 +223,7 @@ end
 
 local function process_looks_omp(p)
 	local exe = (p.executable or p.name or ""):match("[^/]+$") or ""
-	return exe == "omp" or Simul.build_name(exe) ~= nil or Simul.build_name(p.name) ~= nil
+	return exe == "omp" or Pane.build_name(exe) ~= nil or Pane.build_name(p.name) ~= nil
 end
 
 -- Match the actual registered carrier in the local process sample. A shared
@@ -235,7 +253,7 @@ function Window.project_processes(found, known, before, after, script)
 			if carriers[parent.pid] then verified = true; break end
 			current = parent
 		end
-		if not verified then return "Simul found an omp process it cannot map to a pane", running end
+		if not verified then return controller() .. " found an omp process it cannot map to a pane", running end
 	end
 	return nil, running
 end
@@ -243,16 +261,17 @@ end
 local function enrich(a, pane, proc, sampled, r)
 	local file = pane and pane.omp_session_file
 	if type(file) ~= "string" or not tern.fs.exists(file) then return end
-	local launch = Simul.launch(proc, file)
+	local launch = Pane.launch(proc, file)
 	if not launch then return end
 	local p = sampled[launch.pid]
 	if not p or not process_looks_omp(p) or not under(p.cwd, r.from) or canon(launch.cwd) ~= canon(p.cwd) then return end
 	for key, value in launch do a[key] = value end
 	a.cwd = Keys.path(canon(p.cwd), canon(r.from), r.from)
 	a.subfolder = a.cwd:sub(#r.from + 1)
-	a.session = Feed.session_id(file)
+	a.session = Pane.session_id(file)
 	a.profile = file:match("^(.*)/sessions/[^/]+/[^/]+%.jsonl$")
 	a.started = p.started
+	if standalone then a.user = p.user end
 	a.executable = p.executable
 	a.kind = if launch.shell then "shell" else "direct"
 end
@@ -266,15 +285,16 @@ local function window_inventory(cx, r, done)
 		procs(fresh, r.from, Window.protect_job(done, function(sampled, err, latest)
 			if not sampled or not latest then return done(nil, err or PLACEHOLDER) end
 			local exact = inspect_rows(info)
-			local fresh_agents, shells, fresh_parked = rows(latest, r.from)
+			local fresh_agents, shells, fresh_parked, native_runs = rows(latest, r.from)
 			for _, a in fresh_agents do enrich(a, exact[a.pane], by_pane[a.pane], sampled, r) end
 			local parked_pids = {}
 			for _, pane in fresh_parked do
+				if standalone then continue end
 				local proc = by_pane[pane]
 				if proc and proc.foreground then table.insert(parked_pids, proc.foreground.pid) end
 			end
-			local owner = C.window_name(latest:window_key())
-			local runs = Runs.move_snapshot(latest, r.from)
+			local owner = Pane.window_name(latest:window_key())
+			local runs = if standalone then native_runs else simul.runs.move_snapshot(latest, r.from)
 			local run_panes = {}
 			for _, run in runs do run.owner = owner; run_panes[run.pane] = true end
 			for i = #shells, 1, -1 do if run_panes[shells[i].pane] then table.remove(shells, i) end end
@@ -355,11 +375,13 @@ local function stop_agent(cx, cmd, save, done)
 		verify_agent(now, r, entry, function(current, why, fresh)
 			if not live_cmd(cmd) then return done("refused", "The stop expired") end
 			if not current then return done("refused", why) end
+			if standalone and (not current.user or current.user ~= entry.user or current.executable ~= entry.executable
+				or not Kv.equal(current.argv, entry.argv)) then return done("refused", "The process owner or launch changed") end
 			if clock() - current.snap_at > 3000 then
 				tern.timer(0, signal)
 				return
 			end
-			local ok, reason = Restart.stop(fresh, entry, current, clock())
+			local ok, reason = Pane.stop(fresh, entry, current, clock())
 			if not ok then return done("refused", reason) end
 			save("signaled")
 			wait_exit(fresh, entry, clock(), done)
@@ -394,7 +416,7 @@ session_file = function(entry, cwd, moved, done)
 		for line in result.stdout:gmatch("[^\n]+") do
 			if line:sub(1, 3) == "@@ " then
 				file = line:sub(4)
-				if Feed.session_id(file) ~= entry.session or (not moved and file ~= entry.file) then file = nil end
+				if Pane.session_id(file) ~= entry.session or (not moved and file ~= entry.file) then file = nil end
 			elseif file then
 				local ok, data = pcall(tern.json.decode, line)
 				if ok and type(data) == "table" and data.type == "session" then
@@ -412,7 +434,7 @@ end
 
 function Window.resumed_pane(info, attached, file, cwd)
 	local candidate
-	for _, row in Simul.background_panes(info) do
+	for _, row in Pane.background_panes(info) do
 		if row.file ~= file then continue end
 		local pane = attached(row.pane)
 		if pane and pane.exited ~= nil then continue end
@@ -439,7 +461,7 @@ local function resume_agent(cx, cmd, prior, done)
 			local candidate, conflict = Window.resumed_pane(info, function(pane) return fresh.session:pane(pane) end, file, cwd)
 			if conflict then return done(false, conflict) end
 			if candidate then
-				Restart.record_move(entry.pane, candidate, entry.session)
+				if not standalone then simul.restart.record_move(entry.pane, candidate, entry.session) end
 				if moved then
 					local notes = Move.notes()
 					notes[entry.session] = { id = r.id, from = r.from, to = r.to }
@@ -467,7 +489,7 @@ local function resume_agent(cx, cmd, prior, done)
 						return done(false, "Simul cannot verify the original subfolder at " .. cwd)
 					end
 					local pane_info = latest.session:pane(entry.pane)
-					local ok, pane, err = pcall(Restart.resume, latest, entry, file, cwd, pane_info, identity[cwd].path, cmd.omp_env)
+					local ok, pane, err = pcall(Pane.resume, latest, entry, file, cwd, pane_info, identity[cwd].path, cmd.omp_env)
 					if not ok or not pane then return done(false, tostring(err or pane)) end
 					tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
 				end)
@@ -524,16 +546,16 @@ local function owner_tick(cx, cmd, name, places)
 	owner_busy = cmd
 	Window.protect_job(finish, function()
 		if cmd.op == "scan" then window_inventory(cx, cmd.move, finish)
-		elseif cmd.op == "places" then places(cx, Keys.places(tern, name, cmd.move.from, cmd.move.to)); finish(true)
+		elseif cmd.op == "places" and not standalone then places(cx, simul.keys.places(tern, name, cmd.move.from, cmd.move.to)); finish(true)
 		elseif stopping then
 			if receipt and receipt.phase == "done" then finish(receipt.value, receipt.why)
 			elseif receipt and receipt.phase == "signaled" then wait_exit(cx, cmd.entry, clock(), finish)
 			elseif receipt or cmd.op == "recover_agent" then finish("uncertain", "Simul cannot verify whether it stopped this pane")
 			else save("intent"); stop_agent(cx, cmd, save, finish) end
 		elseif cmd.op == "resume_agent" then save("intent"); resume_agent(cx, cmd, prior, finish)
-		elseif cmd.op == "manual_run" then
+		elseif cmd.op == "manual_run" and not standalone then
 			-- The person's explicit Stop action uses the run's ordinary control.
-			finish(Runs.act(cx, { op = "stop", run = cmd.entry.id }))
+			finish(simul.runs.act(cx, { op = "stop", run = cmd.entry.id }))
 		end
 	end)()
 end
@@ -543,10 +565,10 @@ local function windows(done)
 	if not cli then return done(nil, "The Tern CLI is missing") end
 	process({ cli, "inspect", "--json" }, 5000, nil, Window.protect_job(done, function(result, fresh)
 		json(result, function(info, err)
-			local open = info and Simul.open_windows(info)
-			if not open or next(open) == nil then return done(nil, err or "Simul cannot list every window", fresh) end
+			local open = info and Pane.open_windows(info)
+			if not open or next(open) == nil then return done(nil, err or controller() .. " cannot list every window", fresh) end
 			local owners = {}
-			for owner in open do owners[C.window_name(owner)] = true end
+			for owner in open do owners[Pane.window_name(owner)] = true end
 			done(owners, nil, fresh)
 		end, fresh)
 	end))
@@ -580,7 +602,7 @@ end
 local function scan(r, done)
 	local lease = coordinator
 	windows(Window.protect_job(done, function(owners, why)
-		if lease ~= coordinator or not owns() then return done(nil, "The Simul window that runs this move changed") end
+		if lease ~= coordinator or not owns() then return done(nil, "The window that runs this move changed") end
 		if not owners then return done(nil, why) end
 		command("scan", r, owners, nil, nil, nil, 9000, Window.protect_job(done, function(answers, err, cx)
 			if not answers then return done(nil, err) end
@@ -592,6 +614,13 @@ local function scan(r, done)
 				end
 				for _, pid in result.value.parked do known[pid] = true end
 			end
+			local seen
+			if standalone then
+				seen = {}
+				for _, field in { "agents", "runs", "shells" } do
+					for _, pane in inv[field] do seen[pane.pane] = true end
+				end
+			end
 			for _, a in inv.agents do if a.pid then known[a.pid] = true end end
 			-- Also cover a just-opened window, a kept window, and unowned omp
 			-- processes. A missing native inventory is not an empty inventory.
@@ -601,13 +630,19 @@ local function scan(r, done)
 					if not found then return done(nil, problem) end
 					local after = tern.kv.get(Move.PROBE_JOBS) or {}
 					inv.blocker, inv.probe = Window.project_processes(found, known, before, after, tern.plugin.dir .. "/tools/probe.sh")
+					inv.blocker = inv.blocker or inv.pane_blocker
 					-- A probe can vanish just as its job record is cleared.
 					-- Check again before showing a blocker that would stay on the sheet.
 					if inv.blocker and retry and fresh then return sample(fresh, false) end
 					done(inv)
 				end))
 			end
-			sample(cx, true)
+			if not standalone then return sample(cx, true) end
+			pane_store("inventory", nil, function(ok, reason, observed, _, _, fresh)
+				if not ok or not fresh then return done(nil, reason or "Spheres cannot verify the host's panes") end
+				inv.pane_blocker = Window.unverified_panes(observed, seen, r.from, r.to, r.aliases)
+				sample(fresh, true)
+			end)
 		end))
 	end))
 end
@@ -697,10 +732,10 @@ pane_store = function(op, record, done)
 	Kv.shared(tern, request_key, request)
 	local deadline = clock() + 12000
 	local poll
-	poll = Window.protect_job(done, function()
-		if not stop and not owns() then return done(false, "The Simul window that runs this move changed") end
+	poll = Window.protect_job(done, function(cx)
+		if not stop and not owns() then return done(false, "The window that runs this move changed") end
 		local reply = tern.kv.get(reply_key)
-		if reply and reply.token == request.token then return done(reply.ok, reply.why, reply.record, reply.stale, reply.revision) end
+		if reply and reply.token == request.token then return done(reply.ok, reply.why, reply.record, reply.stale, reply.revision, cx) end
 		if clock() > deadline then return done(false, "Simul did not get the move record from the host") end
 		tern.timer(200, poll)
 	end)
@@ -741,17 +776,18 @@ local io = {
 			context.projects = (live_projects and live_projects.projects) or r.projects
 			context.project_rows = (live_projects and live_projects.rows) or r.project_rows
 			context.costs = if live_projects then live_projects.costs or {} else r.costs
-			context.key_image = Keys.capture(tern, context)
+			if not standalone then context.key_image = simul.keys.capture(tern, context) end
 			return done(context)
 		end))
 	end,
 	destination = current_destination,
 	runs_changed = function(r)
+		if standalone then return false end
 		local owners = {}
 		for _, run in r.runs do
 			local owner = owners[run.owner]
 			if not owner then
-				local value = tern.kv.get(C.runs_key(run.owner))
+				local value = tern.kv.get(simul.contracts.runs_key(run.owner))
 				owner = {}
 				for _, row in value and value.runs or {} do
 					if row.status == "running" or row.status == "starting" then owner[row.id] = true end
@@ -861,7 +897,7 @@ local io = {
 		end)
 	end,
 	keys = function(r, done)
-		local issues = Keys.apply(tern, r)
+		local issues = simul.keys.apply(tern, r)
 		local lease = coordinator
 		windows(Window.protect_job(done, function(owners, why)
 			if lease ~= coordinator or not owns() then return done(issues) end
@@ -879,7 +915,7 @@ local io = {
 			end)
 		end))
 	end,
-	finished = function(r) Keys.request_probes(tern, r) end,
+	finished = function(r) if not standalone then simul.keys.request_probes(tern, r) end end,
 	release = function(r)
 		for _, entry in r.agents do Kv.shared(tern, Window.stop_key(r.id, entry), nil) end
 	end,
@@ -892,7 +928,11 @@ function Window.tick(cx, places)
 		Kv.fence(tern, COMMAND, owns)
 		Kv.fence(tern, Move.PANES_REQUEST, owns)
 	end
-	local name = C.window_name(cx:window_key())
+	if not standalone and not simul then
+		simul = { keys = require("./move_keys"), runs = require("./runs"),
+			restart = require("./restart"), contracts = require("./contracts") }
+	end
+	local name = Pane.window_name(cx:window_key())
 	window_name = name
 	if clock() - second >= 5000 then
 		second = clock()
@@ -906,6 +946,7 @@ function Window.tick(cx, places)
 		if not coordinator then
 			if tern.kv.get(COMMAND) then Kv.shared(tern, COMMAND, nil) end
 			local owned = table.clone(io)
+			if standalone then owned.controller, owned.keys = "Spheres", nil end
 			local instance
 			owned.owns = function() return coordinator == instance and owns() end
 			instance = Move.new(owned)
@@ -916,6 +957,51 @@ function Window.tick(cx, places)
 		coordinator = nil
 	end
 	owner_tick(cx, tern.kv.get(COMMAND), name, places)
+end
+
+-- Daemon inventory catches kept, parked and just-opened panes that no
+-- participating window could identify. Report them instead of guessing.
+function Window.unverified_panes(observed, seen, from, to, aliases)
+	if type(observed) ~= "table" then return "Spheres cannot verify the host's panes" end
+	local missing = {}
+	for _, pane in observed do
+		if pane.state == "exited" or seen[pane.pane] then continue end
+		if pane.kind and pane.kind ~= "terminal" and pane.kind ~= "agent" then continue end
+		local relevant = not pane.cwd or pane.cwd == "" or under(pane.cwd, from) or under(pane.cwd, to)
+		if not relevant then
+			for alias in aliases or {} do if under(pane.cwd, alias) then relevant = true; break end end
+		end
+		if relevant then
+			table.insert(missing, tostring(pane.pane))
+		end
+	end
+	if #missing == 0 then return nil end
+	table.sort(missing)
+	return "Spheres cannot stop unverified Tern panes: " .. table.concat(missing, ", ")
+end
+
+function Window.install()
+	if tern.runtime.os == "ios" or tern.runtime.os == "windows" then return end
+	standalone = true
+	local generation = 0
+	local function start()
+		generation += 1
+		local entered = generation
+		local function tick(cx)
+			if generation ~= entered then return end
+			tern.timer(200, tick)
+			if not cx then return end
+			Kv.check(tern)
+			local req, view, fence = tern.kv.get(Move.REQUEST), tern.kv.get(Move.KEY) or {}, tern.kv.get(Window.FENCE)
+			if view.sheet or view.active or view.retry or (req and req.token ~= view.received)
+				or (fence and fence.controller == "Spheres") then
+				Window.tick(cx)
+			end
+		end
+		tern.timer(200, tick)
+	end
+	tern.on("budget", function(event) if event.state == "resumed" and event.hook == "timer" then start() end end)
+	start()
 end
 
 function Window.fenced_pane(cx, pane)

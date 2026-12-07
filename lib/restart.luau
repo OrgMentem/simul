@@ -141,66 +141,8 @@ function Restart.normal(cx, targets, opts)
 	finish(if pending == 0 then cx else nil)
 end
 
--- Tern does not expose its exact session link in the synchronous API. The
--- owner's recent inspect snapshot supplies it. A /new between that snapshot
--- and the signal can resume the previous session; both session files remain.
-function Restart.stop(cx, entry, current, now)
-	local pane = cx.session:pane(entry.pane)
-	if not current or not pane or not pane.at_prompt or pane.exited ~= nil
-		or pane.cwd ~= current.snap_cwd or pane.title ~= current.snap_title
-		or not current.snap_at or now - current.snap_at > 3000 then
-		return false, "The pane changed since Simul checked its omp session"
-	end
-	if not current or current.state ~= "idle" or current.file ~= entry.file or current.session ~= entry.session
-		or current.pid ~= entry.pid or current.started ~= entry.started or current.cwd ~= entry.cwd then
-		return false, "The agent is no longer idle in the same session"
-	end
-	local ok, signal = pcall(function() return cx.procs:signal(entry.pid, "terminate") end)
-	return ok and signal.signaled == true, if ok then nil else tostring(signal)
-end
-
-function Restart.resume(cx, entry, file, cwd, info, physical, profile_env)
-	local launch = Kv.shallow(entry)
-	launch.file, launch.cwd = file, cwd
-	if entry.kind == "shell" then
-		-- A prompt says nothing about unsubmitted input. Leave that shell
-		-- alone and start the same session in its replacement pane.
-		if not info or not info.at_prompt or info.running or info.busy or info.exited then return nil, "The agent's shell is not at its prompt" end
-	elseif not info or info.exited == nil then
-		return nil, "The original agent pane is no longer available"
-	end
-	local argv = Simul.restart_command(launch, entry.executable or entry.argv[1], true)
-	if not argv then return nil, "The resume command cannot run" end
-	local quote = Simul.shell_quote
-	local words = {}
-	if physical then
-		local guard = [=[
-set -eu
-where=$1; expected=$2; shift 2
-[ "$(pwd -P)" = "$where" ] || exit 72
-case $(uname -s) in
-  Darwin) actual=$(/usr/bin/stat -f '%d:%i' .) ;;
-  *) actual=$(stat -c '%d:%i' .) ;;
-esac
-[ "$actual" = "$expected" ] || exit 72
-exec "$@"
-]=]
-		words = { "/bin/sh", "-c", quote(guard), "sh", quote(physical), quote(entry.cwd_id) }
-	end
-	for _, arg in { "/usr/bin/env", "-u", "OMP_PROFILE", "-u", "PI_PROFILE" } do
-		table.insert(words, quote(arg))
-	end
-	if profile_env then
-		for _, key in { "HOME", "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_DATA_HOME", "OMP_PROFILE" } do
-			local value = profile_env[key]
-			if key ~= "OMP_PROFILE" or value ~= "" then table.insert(words, quote(key .. "=" .. value)) end
-		end
-	else
-		table.insert(words, quote("PI_CODING_AGENT_DIR=" .. entry.profile))
-	end
-	for _, arg in argv do table.insert(words, quote(arg)) end
-	return cx.layout:split(entry.pane, "right", { cwd = cwd, command = table.concat(words, " ") }, { focus = false })
-end
+Restart.stop = require("./move_panes").stop
+Restart.resume = require("./move_panes").resume
 
 -- One restart, in the pane's shell. Arguments: the Tern CLI, the id
 -- of the pane, omp's pid, its session file and the line to type. It checks that

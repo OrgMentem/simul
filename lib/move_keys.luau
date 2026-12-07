@@ -5,25 +5,7 @@ local C = require("./contracts")
 local Model = require("./model")
 local Simul = require("./simul")
 local Places = require("./places")
-local Keys = {}
-function Keys.canon(path)
-	if type(path) ~= "string" then return path end
-	if path == "/private/tmp" or path == "/private/var" or path:sub(1, 13) == "/private/tmp/" or path:sub(1, 13) == "/private/var/" then
-		return path:sub(9)
-	end
-	return path
-end
-
-function Keys.under(path, root)
-	path, root = Keys.canon(path), Keys.canon(root)
-	return type(path) == "string" and type(root) == "string" and string.sub(root, 1, 1) == "/"
-		and (path == root or string.sub(path, 1, #root + 1) == root .. "/")
-end
-
-function Keys.path(path, from, to)
-	if type(to) ~= "string" or string.sub(to, 1, 1) ~= "/" or not Keys.under(path, from) then return nil end
-	return to .. string.sub(Keys.canon(path), #Keys.canon(from) + 1)
-end
+local Keys = table.clone(require("./move_paths"))
 
 local function conflict(issues, key, dest)
 	table.insert(issues, { id = key .. ":" .. dest, file = dest, kind = "state", why = "The destination already has " .. key })

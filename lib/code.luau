@@ -51,13 +51,7 @@ function Code.folder(cwd: string?): boolean
 	return cwd ~= nil and string.sub(cwd, 1, 1) == "/" and string.find(cwd, "[%c\\]") == nil
 end
 
--- The shells a run types into, by the pane's program (Tern's
--- PaneInfo.program: `zsh`, maybe a path or a login `-zsh`); nil for another.
-local SHELLS = { zsh = "zsh", bash = "bash", fish = "fish" }
-function Code.shell(program: string?): string?
-	local name = if program ~= nil then string.match(program, "([^/]+)$") else nil
-	return if name ~= nil then SHELLS[(string.gsub(name, "^%-", ""))] else nil
-end
+Code.shell = require("./move_panes").shell
 
 -- What a run types into a new shell (`kind` from `Code.shell`), then Enter:
 -- the folder entered with the shell's own `cd` (a startup file may have left

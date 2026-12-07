@@ -1,10 +1,8 @@
 --!nonstrict
-local U = require("./ui")
+local U = require("./view_ui")
 local S = require("./spheres")
-local Model = require("./model")
 local Store = require("./spheres_file")
-local canon = require("./probe").canon
-local Cold = require("./cold")
+local canon = S.place_key
 local Info = require("./info")
 local R = require("./folder_move")
 local V = { run = R }
@@ -286,6 +284,8 @@ function V.offer(reg, cwd, project)
 end
 
 local function known_projects(ctx, reg)
+	if not (ctx.raw_list or ctx.list) then return {}, {} end
+	local Model = require("./model")
 	local out, rows, seen = {}, {}, {}
 	for _, project in Model.projects(ctx.raw_list or ctx.list, ctx.now, ctx.raw_repo_projects or ctx.repo_projects) do
 		local cwd = V.project_root(reg, project, project.cwd)
@@ -309,6 +309,8 @@ end
 
 function V.costs(ctx)
 	local list = ctx.raw_list or ctx.list
+	if not list then R.set_costs({}); return {} end
+	local Cold = require("./cold")
 	local agents = if list then list.agents else {}
 	local costs, catalog = {}, tern.kv.get(Cold.CATALOG_KEY)
 	for _, a in agents do
@@ -732,7 +734,7 @@ end
 
 local function grouped_changes(r, short, folds, out)
 	local plan = r.plan
-	table.insert(out, heading("changes", "Simul changes"))
+	table.insert(out, heading("changes", (r.controller or "Simul") .. " changes"))
 	if not plan then
 		local steps = r.steps or {}
 		local providers = steps.providers
@@ -820,7 +822,7 @@ local function grouped_followups(r, short, folds, out, warnings)
 		local cwd, from = canon(m.file), canon(r.from)
 		local path = if cwd and S.under(cwd, from) then r.to .. string.sub(cwd, #from + 1) else r.to
 		table.insert(out, grouped_row("stop-run-" .. i, m.todo,
-			U.button("stop", "Stop", "move-stop-run=" .. r.generation .. ":" .. m.run, { title = m.todo }),
+			if r.controller ~= "Spheres" then U.button("stop", "Stop", "move-stop-run=" .. r.generation .. ":" .. m.run, { title = m.todo }) else nil,
 			"Start it again in " .. short(path)))
 	end
 	local shells = #(r.shells or {})
@@ -855,13 +857,24 @@ function V.sheet(ctx, home, owner)
 	local r = V.owned_sheet(owner)
 	if not r then return nil end
 	local short = shortener(home())
-	local Sheets = require("./v_sheets")
+	local standalone = r.controller == "Spheres"
 	local body, problems = {}, {}
 	local plan, list = r.plan, r.agents or {}
 	local _, working, asking = agents(list)
 	local wait = #working > 0 and #asking == 0
 	local toggles = move_folds[ctx.ui]
 	local folds = toggles and toggles.generation == r.generation and toggles or nil
+	table.insert(body, grouped_row("controller", "Controller: " .. (r.controller or "Simul")))
+	if standalone then
+		table.insert(body, grouped_row("from", path_phrase("From ", short(r.from))))
+		table.insert(body, grouped_row("to", path_phrase("To ", short(r.to))))
+		table.insert(body, grouped_row("limits", "Shells stay open. Spheres cannot stop runs or omp outside Tern.", nil,
+			"Stop work it cannot control before moving.", "ar-mv-sub"))
+		if r.maintenance then
+			table.insert(body, grouped_row("maintenance", "Maintenance move", nil,
+				"Stop the listed work. Do not start work in either folder until the move ends. Check again before you move."))
+		end
+	end
 	for i, sync in plan and plan.sync or {} do
 		table.insert(body, grouped_row("sync-" .. i, path_phrase(sync.service .. " syncs ", short(sync.root)), nil,
 			sync_consequence(sync), "ar-mv-sync"))
@@ -870,20 +883,24 @@ function V.sheet(ctx, home, owner)
 		local chips = {}
 		for i, a in list do
 			local clean = (a.title or "Agent"):gsub("^[^%w]+", "")
-			local tag = clean:match("^(%u[%u%d_%-]*):") or U.clip(clean, 22)
+			local tag = clean:match("^(%u[%u%d_%-]*):")
+			if not tag then tag = if (utf8.len(clean) or #clean) <= 22 then clean else clean:sub(1, (utf8.offset(clean, 22) or 22) - 1) .. "…" end
 			local cost = if type(a.cost) == "table" then a.cost.text else a.cost
 			local why = if type(a.cost) == "table" then a.cost.why else a.why
 			local state = if a.state == "working" then "Working" elseif a.state == "waiting_input" then "Needs an answer" else nil
 			local tail = if state and cost then state .. " · " .. cost else state or cost
 			chips[i] = U.el("div", { class = "ar-mv-chip", key = "a-" .. i, title = if why then clean .. " — " .. why else clean }, {
-				U.lamp(if a.state == "waiting_input" then "needs" else a.state), U.text("", tag, "tag"),
+				if a.state == "working" then U.node("spinner", { style = "starburst", tone = "accent" })
+					else U.el("span", { class = "ar-lamp is-" .. (if a.state == "waiting_input" then "needs" else a.state) }),
+				U.text("", tag, "tag"),
 				if tail then U.text("ar-mv-sub", tail, "tail") else nil,
 			})
 		end
 		table.insert(body, U.div("ar-mv-agents", {
 			U.div("ar-mv-chips", chips, "chips"),
 			Info.mark(ctx.ui, "move-agents", "What happens to these agents", {
-				"Each resumes in its pane and learns the new path at your next prompt; its jobs stop.",
+				if standalone then "Spheres resumes the same sessions at the new path without sending a prompt."
+					else "Each resumes in its pane and learns the new path at your next prompt; its jobs stop.",
 			}),
 		}, "agents"))
 	end
@@ -912,19 +929,25 @@ function V.sheet(ctx, home, owner)
 	local cancel = "move-cancel=" .. r.generation
 	local go = if plan and r.digest and not r.longer and not r.error and not refusal and #asking == 0 and stop_runs == 0
 		then "move-" .. (if wait then "wait" else "confirm") .. "=" .. r.generation .. ":" .. r.digest else nil
-	local foot = Sheets.foot({
-		U.button("cancel", "Cancel", cancel),
-		U.button("go", if wait then "Wait and move" elseif #list > 0 then "Stop " .. #list .. " and move" else "Move", go,
-			{ class = "is-primary" .. (if go then "" else " is-off") }),
-	}, nil)
+	local controls = { U.button("cancel", "Cancel", cancel) }
+	if standalone and (r.error or stop_runs > 0) and (not refusal or refusal == "provider") then
+		table.insert(controls, U.button("maintenance", if r.maintenance then "Check again" else "Maintenance move",
+			"move-maintenance=" .. r.generation, { class = "ar-mv-maintenance" }))
+	end
+	local label = if wait then "Wait and move" elseif r.maintenance then "Move in maintenance" elseif #list > 0 then "Stop " .. #list .. " and move" else "Move"
+	table.insert(controls, U.button("go", label, go, { class = "is-primary" .. (if go then "" else " is-off") }))
+	local foot = U.div("ar-sheet-f", controls, "foot")
 	if #problems > 0 then foot = U.div("ar-mv-footer", { U.div("ar-mv-problems", problems, "problems"), foot }, "foot") end
 	local name = if r.project and r.project ~= "" then r.project else r.from:match("[^/]+$") or short(r.from)
 	local from_parent, to_parent = parent(r.from), parent(r.to)
 	local route = short(if from_parent and from_parent ~= "" then from_parent else "/")
 		.. " → " .. short(if to_parent and to_parent ~= "" then to_parent else "/")
-	local panel = Sheets.panel(ctx, "move-folder", "folder-open", "Move " .. name, route,
-		U.div("ar-sheet-b ar-mv-body", body, "body"), foot)
-	panel.p.actions.outside = cancel
+	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
+	local panel = U.node("overlay", {
+		key = "sheet", role = "ar.move-folder", head = "Move " .. name, meta = route, icon = "folder-open",
+		modal = true, actions = { outside = cancel }, anchor = if bottom then nil else "center",
+		side = if bottom then "bottom" else nil, size = "sm", foot = "layer.scrim.sheet.foot",
+	}, { U.div("ar-sheet-b ar-mv-body", body, "body"), foot })
 	local class = "ar-sheet-layer is-move-folder" .. (if panel.p.side == "bottom" then " is-mv-drawer" else "")
 	return U.node("col", nil, { U.div(class, { panel }, "scrim") })
 end
@@ -939,6 +962,8 @@ function V.act(ctx: any, act: string, value: string?, owner: string)
 		end
 	elseif act == "move-search-longer" then
 		if sheet and sheet.owner == owner and sheet.generation == value then R.search_longer(value) end
+	elseif act == "move-maintenance" then
+		if sheet and sheet.owner == owner and sheet.generation == value then R.maintenance(value) end
 	elseif act == "move-fold" then
 		local generation, id = string.match(value or "", "^([^:]+):([%a]+)$")
 		if sheet and sheet.owner == owner and generation == sheet.generation and id then
@@ -963,6 +988,97 @@ function V.act(ctx: any, act: string, value: string?, owner: string)
 			if act == "move-confirm" then R.confirm(digest, generation) else R.wait(digest, generation) end
 		end
 	end
+end
+
+-- A launch from the standalone card still uses the current roster's project
+-- facts when Simul is present. The coordinator checks the placement again.
+function V.open_at(ctx, reg, root, owner, project, inventory)
+	local state = R.state()
+	if state.active or state.sheet then return false, "Finish or cancel the current folder move first." end
+	local offer = V.eligible(reg, root)
+	if not offer then return false, "This checkout no longer offers a folder move." end
+	offer.owner = owner
+	offer.project = project or root:match("[^/]+$")
+	if inventory then
+		offer.controller, offer.projects, offer.project_rows, offer.aliases = "Spheres", {}, {}, {}
+		for _, card in inventory do
+			local folder = card.root
+			for spelling, checkout in card.inventory.aliases or {} do
+				if canon(checkout) == canon(root) and canon(spelling) ~= canon(root) then offer.aliases[spelling] = true end
+			end
+			table.insert(offer.projects, folder)
+			table.insert(offer.project_rows, { cwd = folder, name = card.project.name, fixed = true })
+		end
+	else
+		offer.projects, offer.project_rows = known_projects(ctx, reg)
+	end
+	V.costs(ctx)
+	R.open(R.offer(offer))
+	return true
+end
+
+function V.open_from_link(roster, ctx, root)
+	local reg = require("./spheres_editor").view(ctx).reg
+	local batch, seen = {}, {}
+	local function add(path)
+		if path and not seen[path] then seen[path] = true; table.insert(batch, path) end
+	end
+	add(root)
+	for path in reg.placements do add(path) end
+	for _, sphere in reg.spheres do add(S.projects_folder(sphere, reg.home)) end
+	Store.refresh_paths(Store.io(), paths, batch, false, nil, nil, function()
+		local _, rows = known_projects(ctx, reg)
+		local name
+		for _, row in rows do if canon(row.cwd) == canon(root) then name = row.name; break end end
+		local ok, why = V.open_at(ctx, reg, root, V.owner(roster), name)
+		if not ok then roster.cx:toast("error", why) end
+		roster.cx:render()
+	end)
+end
+
+local ROUTE = "tern-simul-move://"
+local SHELL_ROUTE = "tern-spheres-move-shell://"
+local function folder_link(scheme, path)
+	return scheme .. (path:gsub("[^%w%-._~/]", function(c) return string.format("%%%02X", c:byte()) end))
+end
+
+local function link_path(url, scheme)
+	local path = url:sub(#scheme + 1):gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+	return if path:sub(1, 1) == "/" and not path:find("%c") then path else nil
+end
+
+function V.shell_link(path) return folder_link(SHELL_ROUTE, path) end
+
+function V.shell_route(link, cx)
+	if link.url:sub(1, #SHELL_ROUTE) ~= SHELL_ROUTE then return nil end
+	local path = link_path(link.url, SHELL_ROUTE)
+	for _, r in R.state().records do
+		if path and r.to == path and r.phase == "finished" and r.disk and r.disk.outcome == "success"
+			and not R.fenced(path) and tern.fs.exists(path .. "/.") then
+			if not cx.layout:new_tab({ cwd = path }, { focus = true }) then cx:toast("error", "Could not open a shell in this folder") end
+			return { handled = true }
+		end
+	end
+	cx:toast("error", "The new folder is unavailable or moving")
+	return { handled = true }
+end
+
+function V.simul_link(root)
+	return folder_link(ROUTE, root)
+end
+
+function V.simul_route(link, cx)
+	if link.url:sub(1, #ROUTE) ~= ROUTE then return nil end
+	local path = link_path(link.url, ROUTE)
+	if not path then return { handled = true } end
+	for _, pane in cx.session:panes() do
+		if pane.block ~= "simul.roster" then continue end
+		cx.layout:focus(pane.pane)
+		cx.session:event(pane.pane, { ev = "action", id = "main.app", act = "move-checkout", value = path })
+		return { handled = true }
+	end
+	if not cx:new_block("simul.roster", { "move-checkout", path }, "tab") then cx:toast("error", "Open the folder move in Simul") end
+	return { handled = true }
 end
 
 return V

@@ -208,7 +208,7 @@
 	.sph-bar .sph-undo .ar-btn-l, .sph-bar.is-live :is(.sph-undo,.sph-done,.sph-find-label), .sph-bar:not(.is-live) .sph-strip { display: none; }
 	.sph-done .sf-icon { display: block; }
 	.sph-strip.is-many > .sph-target:not(.sph-target-sheet,.is-on) { display: none; }
-	.sf-region .sph-strip.is-many > .sph-target-sheet { display: flex; }
+	.sf-region :where(.sph-view) .sph-strip.is-many > .sph-target-sheet { display: flex; }
 	/* A drag needs the inline drop targets; the tour points at the strip. */
 	.sph-app:has(.sph-card.sf-lifted) .sph-bar > :not(.sph-strip) { display: none; }
 	.sph-app:has(.sph-card.sf-lifted) .sph-bar .sph-strip,
@@ -232,7 +232,7 @@
 	.sph-bar .sph-undo .ar-btn-l, .sph-bar.is-live :is(.sph-undo,.sph-done,.sph-find-label), .sph-bar:not(.is-live) .sph-strip { display: none; }
 	.sph-done .sf-icon { display: block; }
 	.sph-strip.is-many > .sph-target:not(.sph-target-sheet,.is-on) { display: none; }
-	.sf-region .sph-strip.is-many > .sph-target-sheet { display: flex; }
+	.sf-region :where(.sph-view) .sph-strip.is-many > .sph-target-sheet { display: flex; }
 	/* A drag needs the inline drop targets; the tour points at the strip. */
 	.sph-app:has(.sph-card.sf-lifted) .sph-bar > :not(.sph-strip) { display: none; }
 	.sph-app:has(.sph-card.sf-lifted) .sph-bar .sph-strip,

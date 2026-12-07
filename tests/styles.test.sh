@@ -15,12 +15,19 @@ fi
 if ! python3 tools/carousel-css.py --check; then
 	fail=1
 fi
+styles=()
+for manifest in plugin.toml spheres/plugin.toml; do
+	root=${manifest%plugin.toml}
+	while IFS= read -r path; do styles+=("$root$path"); done < <(
+		sed -n 's/^styles = \[\(.*\)\]$/\1/p' "$manifest" | tr -d '" ' | tr ',' '\n'
+	)
+done
 # Each 1100 and 900 px width block is followed by its pane copy (tools/pane_css.py).
-if ! python3 -B tools/pane_css.py --check $(sed -n 's/^styles = \[\(.*\)\]$/\1/p' plugin.toml | tr -d '" ' | tr ',' ' '); then
+if ! python3 -B tools/pane_css.py --check "${styles[@]}"; then
 	fail=1
 fi
 # Each marked phone width block has its short copy (tools/short_css.py).
-if ! python3 -B tools/short_css.py --check $(sed -n 's/^styles = \[\(.*\)\]$/\1/p' plugin.toml | tr -d '" ' | tr ',' ' '); then
+if ! python3 -B tools/short_css.py --check "${styles[@]}"; then
 	fail=1
 fi
 strip=${CSS_STRIP-$HOME/@dev/tern-plugins/tools/css-strip}
@@ -32,16 +39,19 @@ if [ ! -f "$strip" ] || [ ! -x "$strip" ]; then
 	echo "FAIL CSS_STRIP must name an executable file: $strip"
 	exit 1
 fi
-if ! sizes=$("$strip" --size .); then
-	echo "FAIL css-strip could not read the styles plugin.toml lists"
-	exit 1
-fi
-total=$(echo "$sizes" | sed -n 's/^total //p')
-limit=$((256 * 1024))
-if [ "$total" -gt "$limit" ]; then
-	echo "FAIL the styles total $total bytes as loaded, over Tern's limit of $limit"
-	fail=1
-else
-	echo "ok   the styles total $total bytes as loaded (Tern limit: $limit)"
-fi
+for package in . spheres; do
+	if ! sizes=$("$strip" --size "$package"); then
+		echo "FAIL css-strip could not read the styles in $package/plugin.toml"
+		fail=1
+		continue
+	fi
+	total=$(echo "$sizes" | sed -n 's/^total //p')
+	limit=$((256 * 1024))
+	if [ "$total" -gt "$limit" ]; then
+		echo "FAIL $package styles total $total bytes as loaded, over Tern's limit of $limit"
+		fail=1
+	else
+		echo "ok   $package styles total $total bytes as loaded (Tern limit: $limit)"
+	fi
+done
 exit $fail

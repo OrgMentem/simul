@@ -1029,8 +1029,9 @@ do
 	check("project selection remains independent", Route.selected(ctx).pane == 106)
 end
 
+local sphere_key = require("../lib/spheres_mode").key_act
 check("Edit spheres distinguishes slash from the typed question mark",
-	Route.spheres_key({ name = "/", text = "?", shift = true }) == "sph:keys"
-		and Route.spheres_key({ name = "/", text = "/" }) == "sph:find")
+	sphere_key({ name = "/", text = "?", shift = true }) == "sph:keys"
+		and sphere_key({ name = "/", text = "/" }) == "sph:find")
 
 T.done()

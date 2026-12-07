@@ -471,6 +471,7 @@ local function read_agent(v: any): C.Agent?
 		project = project,
 		home = str(t.home),
 		spheres = read_spheres(t.spheres),
+		sphere_local = if t.sphere_local == true then true else nil,
 		sphere_policy = C.read_sphere_policy(t.sphere_policy),
 		cwd = cwd,
 		session = num(t.session),

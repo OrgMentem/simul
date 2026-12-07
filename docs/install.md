@@ -32,6 +32,20 @@ Windows, with `git` and `tern` on `PATH`.
 **Show Simul** in Tern's palette opens Simul. See
 [Jump to an agent](guide/basics.md#jump-to-an-agent).
 
+### Install Spheres
+
+Install Spheres on the host where you edit its policy. Use the `spheres`
+folder from the same release as Simul:
+
+```sh
+tern plugin install "$release_dir/spheres"
+```
+
+Use **Edit spheres** in Tern's palette for a board that shows only projects.
+With both plugins, use **Edit spheres** in Simul's Projects view as before.
+Without Spheres, Simul still groups projects by sphere. If Simul shows
+**Update Spheres**, install Spheres from the same Simul release.
+
 ### Install on the iPhone
 
 Simul on the iPhone needs a Tern window open on the Mac. Put the release

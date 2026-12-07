@@ -1,0 +1,174 @@
+--!strict
+-- Wire-shape builders shared by the Simul and Spheres views.
+
+local U = {}
+
+local builders: any = nil
+
+-- Tests pass a fake with the same `el`, `node` and `md` functions.
+function U.use(fake: any)
+	builders = fake
+end
+
+function U.builders(): any
+	return builders or (tern :: any).ui
+end
+
+-- Elements and nodes are built in Tern's wire shape (`{ k, p, c }`; an `el`
+-- takes its tag in `p.tag`), the shape `tern.ui.el` and `tern.ui.node`
+-- return, without those builders: a builder checks the whole subtree it is
+-- given, so every level of the tree checked all of its nodes again, and on a
+-- busy roster that was about half of each render. Tern still reads the view
+-- the block returns. Tests' fake builders (`U.use`) keep building.
+
+-- A generic element: `props` takes `class`, `key`, `text`, `title`, `attrs`
+-- and `actions = { click = "<act>" }` (an act of the form "name=value" arrives
+-- in the block's event as `act` and `value`).
+function U.el(tag: string, props: { [string]: any }?, children: { any }?): any
+	if builders ~= nil then return builders.el(tag, props, children) end
+	local p: { [string]: any } = if props ~= nil then table.clone(props) else {}
+	p.tag = tag
+	return { k = "el", p = p, c = children }
+end
+
+-- A Tern node (`icon`, `kbd`, `editor`, …).
+function U.node(kind: string, props: { [string]: any }?, children: { any }?): any
+	if builders ~= nil then return builders.node(kind, props, children) end
+	return { k = kind, p = props or {}, c = children }
+end
+
+function U.div(class: string, children: { any }?, key: string?): any
+	return U.el("div", { class = class, key = key }, children)
+end
+
+function U.text(class: string, value: string, key: string?): any
+	return U.el("span", { class = class, key = key, text = value })
+end
+
+-- Machine errors can also follow a colon; keep their stored spelling and only
+-- capitalise a standalone display. Never use this for paths or user text.
+function U.sentence(value: string): string
+	if string.match(value, "^omp[%s:’']") ~= nil or string.match(value, "^[a-z]") == nil then
+		return value
+	end
+	return string.upper(string.sub(value, 1, 1)) .. string.sub(value, 2)
+end
+
+function U.plural_word(n: number, one: string, many: string): string
+	return if n == 1 then one else many
+end
+
+function U.plural(n: number, one: string, many: string): string
+	return tostring(n) .. " " .. U.plural_word(n, one, many)
+end
+
+function U.icon(name: string): any
+	return U.node("icon", { name = name })
+end
+
+-- The caps of one KEYS row: one cap per key; a shift+letter row keeps its one
+-- capital cap (role key-upper, C9).
+function U.keycap(row: { keys: { string }, upper: boolean? }): any
+	return U.node("kbd", { keys = row.keys, role = if row.upper then "key-upper" else nil })
+end
+
+export type ButtonOpts = { class: string?, caps: { keys: { string }, upper: boolean? }?, title: string? }
+
+-- A text button. `act` nil leaves it inert (it keeps its place). `opts.class`
+-- adds `is-primary`, `is-danger` or `is-off`; `opts.caps` shows the KEYS row
+-- that also triggers it.
+function U.button(key: string, label: string, act: string?, opts: ButtonOpts?): any
+	local o: ButtonOpts = opts or {}
+	local children = { U.text("ar-btn-l", label) }
+	local caps = o.caps
+	if caps ~= nil then
+		table.insert(children, U.keycap(caps))
+	end
+	local extra = o.class
+	return U.el("button", {
+		key = key,
+		class = if extra ~= nil then "ar-btn " .. extra else "ar-btn",
+		title = o.title,
+		actions = if act then { click = act } else nil,
+	}, children)
+end
+
+-- An icon-only button; `label` is its title and accessible name.
+function U.ibutton(key: string, icon: string, label: string, act: string?, class: string?): any
+	return U.el("button", {
+		key = key,
+		class = "ar-ibtn" .. (if class then " " .. class else ""),
+		title = label,
+		attrs = { ["aria-label"] = label },
+		actions = if act then { click = act } else nil,
+	}, { U.icon(icon) })
+end
+
+function U.wait_spinner(label: string, key: string?): any
+	return U.el("span", { key = key or "wait", class = "ar-wait-spinner", title = label, attrs = { ["aria-label"] = label } }, {
+		U.node("spinner", { style = "starburst", tone = "accent" }),
+	})
+end
+
+-- The failed glyph beside a failure line; `shake` while the failure is new.
+function U.fail_glyph(shake: boolean, stamp: number?): any
+	-- Keyed by the failure's stamp: a new failure is a new node, so its shake plays.
+	return U.el("span", { key = "fail" .. (if stamp ~= nil then tostring(math.floor(stamp)) else ""), class = if shake then "ar-fail is-shake" else "ar-fail" }, { U.icon("x-circle") })
+end
+
+-- An empty editor over a tap target. Both keys belong to focus routes, so
+-- callers keep their existing wrapper key and the editor stays `editor`.
+function U.tap_field(class: string, key: string): any
+	return U.div(class, { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, key)
+end
+
+-- Encode the action in one focus-path segment, including any folder punctuation.
+function U.action_field(class: string, act: string): any
+	local key = string.gsub(act, "[^%w%-_=|:]", function(ch) return string.format("%%%02X", string.byte(ch)) end)
+	return U.tap_field(class, "keep-" .. key)
+end
+
+-- A field owns a keep-typing tap. The focus handler dispatches its action;
+-- there is deliberately no click action, which would also fire on the Mac.
+function U.keep_tap(node: any, act: string): any
+	node.p.class = (node.p.class or "") .. " ar-keep-control"
+	if node.p.actions ~= nil then node.p.actions.click = nil end
+	node.c = node.c or {}
+	table.insert(node.c, U.action_field("ar-keep-tap", act))
+	return node
+end
+
+-- One field behind the content catches drags from text and gaps. Existing
+-- children keep their keys; callers include the permanent `inner` in paths.
+function U.keep_scroll(class: string, children: { any }, key: string, active: boolean?): any
+	local inner = {}
+	for _, child in children do table.insert(inner, child) end
+	table.insert(inner, U.tap_field("ar-keep-back", "keep-stay"))
+	return U.div(class .. (if active then " ar-keep-active" else ""), { U.div("ar-keep-inner", inner, "inner") }, key)
+end
+
+function U.initial(label: string): string
+	local start = string.find(label, "[%w\128-\255]") or 1
+	return string.sub(label, start, (utf8.offset(label, 2, start) or (#label + 1)) - 1)
+end
+
+-- A step's copy (see `Step`), also the Edit spheres tour's. An icon before
+-- a stop or comma sits close to it (tour.css `.ar-tour-ic.is-tight`).
+function U.tour_body(parts: { any }, key: string?): any
+	local kids: { any } = {}
+	for i, part in parts do
+		if type(part) == "string" then
+			table.insert(kids, U.text("", part, "w" .. i))
+		elseif part.icon ~= nil then
+			local after = parts[i + 1]
+			local tight = type(after) == "string" and string.match(after, "^[%.,;:]") ~= nil
+			table.insert(kids, U.el("span", { key = "i" .. i, class = "ar-tour-ic" .. (if tight then " is-tight" else "") }, { U.icon(part.icon) }))
+		else
+			table.insert(kids, U.node("kbd", { key = "k" .. i, keys = part }))
+		end
+	end
+	return U.div("ar-tour-b", kids, key or "body")
+end
+
+return U
+

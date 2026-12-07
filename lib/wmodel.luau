@@ -42,6 +42,7 @@ export type Input = {
 	-- in their roster order; the list carries at most LIMIT.background.
 	background: { C.Background }?,
 	spheres: { [number]: { string } }?,
+	sphere_locals: { [number]: boolean }?,
 	focus: C.Focus?,
 	focus_spheres_file: string?,
 	focus_home: string?,
@@ -491,7 +492,10 @@ function WModel.build(input: Input): C.List
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
-		if input.spheres ~= nil then row.spheres = input.spheres[agent.pane] or {} end
+		if input.spheres ~= nil then
+			row.spheres = input.spheres[agent.pane] or {}
+			if input.sphere_locals == nil or input.sphere_locals[agent.pane] == true then row.sphere_local = true end
+		end
 		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
 		-- The final message's whole length, from the feed (quick actions' `long`).
 		local feed_last = if facts ~= nil and type(facts.feed) == "table" and type(facts.feed.turn) == "table" then facts.feed.turn.last else nil
@@ -677,6 +681,7 @@ function WModel.key(list: C.List): string
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
 		end
 		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
+		if agent.sphere_local then table.insert(parts, "sphere-local") end
 		local policy = agent.sphere_policy
 		if policy ~= nil then table.insert(parts, "sphere-policy:" .. policy.state .. ":" .. (policy.reason or "")) end
 		local reason = agent.reason

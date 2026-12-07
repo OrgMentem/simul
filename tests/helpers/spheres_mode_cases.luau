@@ -34,8 +34,19 @@ function Cases.run(R)
 	local broken_config, path_aliases = false, {}
 	local delay, deferred = {}, {}
 	local remote_config, kata_names = {}, {}
+	local block_id = string.sub(require("../../lib/spheres_view_kind"), #"spheres." + 1)
+	local compatible = { id = "spheres", status = "ready", host = true, blocks = { { id = "page" }, { id = block_id } } }
+	local mismatched = { id = "spheres", status = "ready", host = true, blocks = { { id = "page" } } }
+	local failed = { id = "spheres", status = "failed", host = true, blocks = compatible.blocks }
+	local installed = { compatible }
+	H.tern.json.decode = function(text)
+		assert(text == "daemon plugin list")
+		return { plugins = installed }
+	end
 	H.tern.process.run = function(argv, opts, done)
-		if argv[3] == "--folders" or argv[3] == "--markers" then
+		if argv[2] == "plugin" and argv[3] == "list" and argv[4] == "--json" then
+			done({ status = 0, stdout = "daemon plugin list" })
+		elseif argv[3] == "--folders" or argv[3] == "--markers" then
 			local parts = {}
 			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do
 				local alias = path_aliases[path]
@@ -137,12 +148,26 @@ function Cases.run(R)
 	end
 
 	roster.ui.view = "projects"
+	installed = {}
+	act("sph:open")
+	check("an absent Spheres leaves Projects open and shows Install Spheres in place",
+		Mode.get(roster.ui) == nil and Fake.text(draw()):find("Install Spheres", 1, true) ~= nil)
+	installed = { failed }
+	act("sph:open")
+	check("a failed Spheres host shows unavailable despite its matching manifest block",
+		Mode.get(roster.ui) == nil and Fake.text(draw()):find("Spheres is unavailable on this host", 1, true) ~= nil)
+	installed = { mismatched }
+	act("sph:open")
+	check("an incompatible Spheres leaves Projects open and shows Update Spheres in place",
+		Mode.get(roster.ui) == nil and Fake.text(draw()):find("Update Spheres", 1, true) ~= nil)
+	installed = { compatible }
 	local before = draw()
-	local main = send_click(before, "Edit spheres")
+	local main = send_click(before, "Update Spheres")
 	flush_probes()
 	main = draw()
 	local st = Mode.get(roster.ui)
 	check("entry replaces the foot row and offers empty spheres", Fake.by_class(main, "sph-bar")[1] and Fake.by_key(main, "g-notes"))
+	check("the host opens the editor without asking a window to route a link", #H.opened == 0)
 	check("native drag source ids match the drawn roster paths", Fake.duplicate_key(main) == nil and next(st.draw.cards) ~= nil)
 	main = send_click(main, "Pick one")
 	key("/", "/")
@@ -343,8 +368,13 @@ function Cases.run(R)
 	flush_probes()
 	local chosen = st.snap.by_id[st.picks[1]]
 	check("the menu picks the named checkout even when another checkout has more agents",
-		chosen and chosen.root == active and chosen.primary == primary)
+		chosen and chosen.root == active and chosen.primary == primary and chosen.root ~= chosen.primary)
 	check("Auto is available for the active worktree's placement", Fake.by_key(draw(), "to:~") ~= nil)
+	installed = { mismatched }
+	act("sph:to", "destination")
+	check("an incompatible Spheres at Apply keeps the pick and never starts a write",
+		pending == nil and st.error and st.error.text == "Update Spheres" and #st.picks == 1 and read().placements[active] == "plain")
+	installed = { compatible }
 	act("sph:to", "destination")
 	persist()
 	check("Move updates the active worktree's existing placement", read().placements[active] == "destination" and read().placements[primary] == nil)
@@ -610,6 +640,41 @@ function Cases.run(R)
 	J.del(many, "~/place-link")
 	placements = J.get(J.decode(H.files[FILE]), "placements")
 	check("Auto clears its alias and leaves all 599 other placements intact", J.encode(placements) == J.encode(many))
+
+	-- The window has stopped publishing but its last list still serves the phone.
+	-- The host must derive the display groups without rematching a remote pane.
+	leave()
+	local snapshot = table.clone(list)
+	snapshot.focus_spheres_file = [[{"version":2,"owner":"tools","spheres":[{"name":"old"}],"placements":{"~/linked":"old","~/orphan":"old"},"editors":{"simul":{"seeded":1}}}]]
+	snapshot.focus_home = "/test"
+	snapshot.places = { { name = "orphan", cwd = "/test/orphan" } }
+	snapshot.folder_spheres = { ["/test/orphan"] = { "old" } }
+	local local_agent, remote_agent = table.clone(agents[3]), table.clone(agents[3])
+	local_agent.project, local_agent.spheres, local_agent.sphere_local = "linked", { "old" }, true
+	remote_agent.project, remote_agent.pane, remote_agent.spheres, remote_agent.sphere_local = "remote", 320, {}, nil
+	snapshot.agents = { local_agent, remote_agent }
+	H.files[FILE] = snapshot.focus_spheres_file
+	Store.forget()
+	R.adopt(roster, snapshot, now)
+	act("sph:open")
+	local mode = Mode.get(roster.ui)
+	act("sph:edit", "old")
+	local edit = View.layer(mode, R.ctx(roster))
+	local field = Fake.by_key(edit, "field")
+	H.block.event(roster, { ev = "edit", id = Fake.event_id(edit, field, "layer"), from = 0, to = 3, text = "renamed", cursor = 7 }, H.cx)
+	act("sph:save")
+	persist()
+	act("sph:done")
+	R.look(roster)
+	local ctx = R.ctx(roster)
+	local Projects = require("../../lib/v_projects")
+	local Model = require("../../lib/model")
+	local groups = {}
+	for _, project in Model.projects(ctx.list, now) do groups[project.name] = Projects.sphere_for(ctx, project) end
+	check("with no window poll, Save regroups a local worktree and a project without agents",
+		groups.linked == "renamed" and groups.orphan == "renamed")
+	check("the host never applies its policy to a remote pane with the same path", groups.remote == nil)
+	check("regrouping does not rewrite the last window snapshot", roster.list == snapshot and local_agent.spheres[1] == "old")
 end
 
 return Cases

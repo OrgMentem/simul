@@ -97,12 +97,7 @@ function B.home(): string
 	if api == nil then
 		return io and io.getenv("HOME") or ""
 	end
-	local fake = api.getenv("SIMUL_SPHERES_HOME")
-	if fake ~= nil and api.getenv("SIMUL_FIXTURE") ~= nil
-		and (string.match(fake, "^/tmp/.") ~= nil or string.match(fake, "^/private/tmp/.") ~= nil) then
-		return fake
-	end
-	return api.getenv("HOME") or ""
+	return Store.home(api.getenv)
 end
 
 local function get_io(): any
@@ -138,31 +133,8 @@ local function projects_folder_of(d: Spheres.Sphere): string?
 	return d.projects_folder
 end
 
--- A folder as a projects folder takes it: `~/…` or a full path, not `~` or `/` itself,
--- no `.` or `..`. Returns it as written (trailing slashes gone), or nil and why.
 function B.valid_path(text: string): (string?, string?)
-	local typed = trim(text)
-	if typed == "" then
-		return nil, "empty"
-	end
-	if string.find(typed, "%c") ~= nil then
-		return nil, "one line, no control characters"
-	end
-	if not (typed == "~" or string.sub(typed, 1, 2) == "~/" or string.sub(typed, 1, 1) == "/") then
-		return nil, "a folder is ~/… or a full path from /"
-	end
-	local p = string.gsub(typed, "/+$", "")
-	if string.find(p .. "/", "/%.%.?/") ~= nil then
-		return nil, "no . or .. in a folder"
-	end
-	local n = norm(p)
-	if p == "" or n == "/" then
-		return nil, "not the top folder /"
-	end
-	if p == "~" or n == B.home() then
-		return nil, "not the home folder itself: every folder in it would join this sphere"
-	end
-	return short(n :: string), nil
+	return Store.valid_folder(text, B.home())
 end
 
 -- Known projects ------------------------------------------------------------------------

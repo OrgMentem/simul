@@ -18,5 +18,7 @@ done
 cat >> "$copy/roster.luau" <<'LUA'
 return {init=new_roster,adopt=adopt,look=look,tick=tick,ctx=ctx_of,refilter=refilter,perform=perform,orders=lane_orders,flush=flush_outbox,frame=queue_frame,focus=on_focus,resumes=advance_resumes,select=select_pane,card=card_path,send=do_send,stopped=send_stopped,answer=send_answer,submit=form_submit,sync=sync_settings,commit_map=commit_map,absorb=absorb,full=ensure_full,detail=build_detail,render=render_main,adopt_outbox=adopt_outbox}
 LUA
-printf 'require("./tests/helpers/%s").run(require("./roster"))\n' "$cases" > "$copy/run.luau"
+cat > "$copy/run.luau" <<LUA
+require("./tests/helpers/$cases").run(require("./roster"))
+LUA
 (cd "$copy" && luau run.luau)

@@ -9,7 +9,8 @@
 # as it was before (or still absent).
 set -u
 cd "$(dirname "$0")/.."
-SCRIPT=$PWD/tools/spheres-write.sh
+package=${1:-$PWD}
+SCRIPT=$package/tools/spheres-write.sh
 fail=0
 check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
@@ -123,7 +124,7 @@ check "two writers on the same read: one writes, the other is told the file chan
 # Prepare requests through the production Luau writer, then execute its real
 # lock/compare/rename script. The CLI has no filesystem API, so only IO is fake.
 mkdir -p "$tmp/lib"
-cp lib/spheres.luau lib/spheres_file.luau lib/ojson.luau "$tmp/lib/"
+cp "$package/lib/spheres.luau" "$package/lib/spheres_file.luau" "$package/lib/ojson.luau" "$tmp/lib/"
 cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
 local Spheres = require("./lib/spheres")
@@ -153,6 +154,7 @@ local io = {
 	plugin_dir = ".",
 	run = function(argv, opts, done)
 		runs += 1
+	assert(argv[2] == "./tools/spheres-write.sh", "writer must resolve from the package's own root")
 		local request = J.obj()
 		J.set(request, "before", opts.stdin)
 		J.set(request, "after", files[argv[5]])

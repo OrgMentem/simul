@@ -905,6 +905,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		dialogs = dialogs,
 		background = background,
 		spheres = if Cross.Focus.current ~= nil then Cross.Focus.current.spheres else nil,
+		sphere_locals = if Cross.Focus.current ~= nil then Cross.Focus.current.local_panes else nil,
 		focus = if Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
 		focus_spheres_file = if Cross.Focus.current ~= nil then Cross.Focus.current.spheres_file else nil,
 		focus_home = if Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,

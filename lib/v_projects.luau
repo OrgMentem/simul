@@ -99,8 +99,10 @@ type Group = { name: string, boxes: { Box }, other: { C.ClosedSession }? }
 -- Reuse the poll's spheres file from the roster cache when it is available.
 local spheres_file_text: string? = nil
 local spheres_file: Spheres.SpheresFile? = nil
-export type SphereCtx = { list: C.List?, focus_spheres_file: any?, focus_folders: { [string]: { string } }? }
+export type SphereCtx = { list: C.List?, focus_spheres_file: any?, focus_folders: { [string]: { string } }?,
+	project_spheres: C.ProjectSpheres? }
 local function group_spheres_file(ctx: SphereCtx): Spheres.SpheresFile
+	if ctx.project_spheres ~= nil then return ctx.project_spheres.reg end
 	if ctx.focus_spheres_file ~= nil then return ctx.focus_spheres_file end
 	local text = if ctx.list ~= nil then ctx.list.focus_spheres_file else nil
 	if spheres_file == nil or spheres_file_text ~= text then
@@ -126,6 +128,17 @@ local function folder_spheres(ctx: SphereCtx): { [string]: { string } }?
 end
 
 local function project_group(ctx: SphereCtx, reg: Spheres.SpheresFile, project: Model.Project): string
+	local local_view, cwd = ctx.project_spheres, project.cwd
+	if local_view ~= nil and cwd ~= nil then
+		for _, agent in project.agents do
+			if (agent.home or agent.cwd) == cwd then
+				local names = if agent.sphere_local then local_view.agents[agent.pane] else agent.spheres
+				return known_group(reg, if names ~= nil then names[1] else nil)
+			end
+		end
+		local names = local_view.folders[cwd]
+		return known_group(reg, if names ~= nil then names[1] else nil)
+	end
 	return known_group(reg, Model.project_sphere(project, folder_spheres(ctx)))
 end
 
@@ -1207,12 +1220,12 @@ end
 -- Normal cards and Edit spheres share the grid header.
 local function project_head(ctx: C.ViewCtx, spheres: any?): any
 	local head = require("./project_sort").grid_head(ctx) or U.div("ar-grid-sort", {}, "grid-sort")
-	table.insert(head.c, 1, SphereView.toggle(ctx, spheres))
+	table.insert(head.c, 1, require("./spheres_roster").toggle(ctx, spheres))
 	return head
 end
 
 local function project_view(ctx: C.ViewCtx, class: string, children: { any }): any
-	if ctx.list ~= nil then table.insert(children, 1, project_head(ctx)) end
+	if ctx.list ~= nil or (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
 	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true)
 end
 
@@ -1366,7 +1379,7 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 	local list = ctx.list
 	if list == nil then
 		if drawn then LayerCards.clear(ctx.ui_root or ctx.ui) end
-		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true), NO_LAYER_STOPS
+		return project_view(ctx, "ar-projects", { empty_state(list) }), NO_LAYER_STOPS
 	end
 	local rows: { LayerCards.Row } = {}
 	local shown: { [string]: boolean } = {}
@@ -1403,8 +1416,9 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 	if not drawn then return nil, order end
 	if children == nil then
 		local text = if #cols == 0 then "No layer is on" elseif #boxes == 0 and Search.active(ctx.ui) then "No matching projects" else "No layer has facts about these projects"
-		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true), order
+		children = { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }
 	end
+	if (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
 	local class = "ar-projects is-layers" .. (if columns == LayerCards.NARROW_COLUMNS then " is-l2" else "")
 	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true), order
 end

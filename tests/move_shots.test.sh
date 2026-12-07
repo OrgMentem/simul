@@ -62,6 +62,10 @@ stop|log|key|size) ;;
 esac
 BASH
 chmod +x "$driver"
+printf '#!/bin/sh\n[ -f "$1/plugin.toml" ]\n' >"$HOME/@dev/tern-plugins/tools/css-strip"
+mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\n[ "$1 $2" = "plugin link" ] && [ -f "$3/plugin.toml" ]\n' >"$HOME/.local/bin/tern"
+chmod +x "$HOME/@dev/tern-plugins/tools/css-strip" "$HOME/.local/bin/tern"
 bash tools/shots.sh moves >"$scratch/driver.log" 2>&1 || { cat "$scratch/driver.log"; exit 1; }
 for state in check loading preview waiting after; do
     test -f "$SIMUL_MOVE_SHOTS/wide-dark-$state.png"

@@ -1097,6 +1097,7 @@ export type Agent = {
 	cwd: string,
 	home: string?, -- `cwd` in the main checkout when the agent runs in a linked worktree (omp's `worktree.onStart`)
 	spheres: { string }?, -- the display sphere, or empty for Other
+	sphere_local: boolean?, -- the window matched this pane against this host's spheres file
 	sphere_policy: SpherePolicy?,
 	session: number?,
 	program: string?, -- the pane's program; only omp expands its reply shortcuts
@@ -2585,12 +2586,15 @@ export type CarouselView = {
 -- `images`: image blob ids (and a PNG's size) by file path, for the images
 -- the text fields hold (lib/images.luau), made by the roster (BlockCx:blob).
 -- `layers`: the layer chips' facts (lib/layers.luau `Layers.view`).
+export type ProjectSpheres = { reg: any, agents: { [number]: { string } }, folders: { [string]: { string } } }
+
 export type ViewCtx = {
 	list: List?,
 	raw_list: List?, -- correctness work and spheres file editing never use the focus projection
 	visible: List?, -- one derived list for filtered lanes and their counts
 	focus_folders: { [string]: { string } }?,
 	focus_spheres_file: any?, -- the roster's cached spheres Reg; avoids a contracts/spheres cycle
+	project_spheres: ProjectSpheres?,
 	update: any?, -- lib/update.luau View: the update check's state
 	focus_view: RosterFocus?, -- resolved before projection; never written onto the raw list
 	focus_ended: { override: any, mode: string? }?, -- a Focus change ended All or Choose (lib/focus_view.luau)

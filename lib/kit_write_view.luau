@@ -76,7 +76,10 @@ function V.project(st, col)
 	for i, project in draft.after.projects do
 		if project.path == col.project then
 			local before = draft.before.projects[i]
-			if before.count ~= project.count or before.tokens ~= project.tokens then return change_count(before, project) end
+			if before.count ~= project.count or before.tokens ~= project.tokens then
+				local estimated = before.unchecked and not before.checked or project.unchecked and not project.checked
+				return (if estimated then "Estimate · " else "") .. change_count(before, project)
+			end
 			break
 		end
 	end
@@ -107,11 +110,37 @@ function V.bar(st, button, detail)
 			.. (if target then " → " .. Model.short(target, st.model.home) else ""), "kit-strong")
 	end
 	if draft then
-		for _, warning in draft.warnings do line(warning) end
+		local attachments = draft.reach and draft.reach.attachments
+		if attachments then line("Attach list " .. draft.reach.list .. " to " .. table.concat(attachments, ", ")) end
+		for _, change in draft.changes or {} do
+			local names = {}
+			for i = 1, math.min(#change.items, 4) do names[i] = change.items[i].name end
+			if #change.items > #names then table.insert(names, "+" .. (#change.items - #names) .. " more") end
+			line(Model.short(change.project, st.model.home) .. " · " .. table.concat(names, ", "), "kit-strong")
+		end
+		for i, project in draft.after.projects do
+			if project.unchecked or draft.before.projects[i].unchecked then line("Some reach is unchecked. See details below."); break end
+		end
 		for i, project in draft.after.projects do
 			local before = draft.before.projects[i]
+			local folder = Model.short(project.path, st.model.home)
+			if before.unchecked and before.unchecked == project.unchecked then
+				line(folder .. " · Reach unchecked: " .. before.unchecked)
+			else
+				if before.unchecked then line(folder .. " · Before unchecked: " .. before.unchecked) end
+				if project.unchecked then line(folder .. " · After unchecked: " .. project.unchecked) end
+			end
 			if before.count ~= project.count or before.tokens ~= project.tokens then
-				line(Model.short(project.path, st.model.home) .. ": " .. change_count(before, project))
+				line(folder .. ": " .. (if (before.unchecked and not before.checked) or (project.unchecked and not project.checked) then "Estimate · " else "") .. change_count(before, project))
+			end
+		end
+		if #draft.after.projects == 0 then line("Kit has no projects folder to check for this draft.") end
+		for _, warning in draft.warnings do line(warning) end
+		for _, change in draft.changes or {} do
+			line(Model.short(change.project, st.model.home), "kit-strong")
+			for _, item in change.items do
+				line(item.name .. " · " .. Model.short(item.path, st.model.home) .. ": " .. item.before .. " → " .. item.after
+					.. (if item.shadowedBy then " by " .. Model.short(item.shadowedBy, st.model.home) else ""))
 			end
 		end
 		if draft.reach then

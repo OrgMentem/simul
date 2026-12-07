@@ -270,8 +270,8 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 }
 
 /** A draft may supply changed policy and item overlays without writing either. */
-export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[], resolved?: ItemSettings) {
-	const baseline = resolved ?? itemSettings(profileConfig(path.join(project, ".omp"), []), kit.baseline);
+export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[]) {
+	const baseline = itemSettings(profileConfig(path.join(project, ".omp"), []), kit.baseline);
 	const plan = kitPlan(kit.policy, kit.home, project, {
 		read: id => id === "extensions" || id === "skills.customDirectories" ? { kind: "array", value: [] }
 			: Object.hasOwn(baseline, id) ? { kind: "array", value: baseline[id as keyof ItemSettings] } : undefined,

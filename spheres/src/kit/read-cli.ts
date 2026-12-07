@@ -1,14 +1,16 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
-import { canonicalPath } from "../anchors.ts";
+import { canonicalPath, projectFacts } from "../anchors.ts";
 import { Usage } from "../cli-args.ts";
 import { discoverKit, type KitDiscovery } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
-import { projectKit, scanKit, type ItemSettings, type KitScan } from "./scan.ts";
+import { projectKit, scanKit, type KitScan } from "./scan.ts";
 import { discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
-import { refuse } from "./engine/disk.ts";
+import { previewFiles } from "./preview-files.ts";
+import type { WorkerResult } from "./discovery-worker.ts";
+import { under } from "./engine/disk.ts";
 import { kitWriteCli } from "./engine/cli.ts";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 
@@ -123,32 +125,73 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
 }
 
-function effectiveProjection(): ProjectKit<KitScan> {
-	let resolve: ((folder: string) => ItemSettings | undefined) | undefined;
-	const settings = new Map<string, ItemSettings | undefined>();
-	return (scan, folder, plannedDirs) => {
-		if (!resolve) {
+function effectiveProjection() {
+	let worker: string[] | null | undefined, env: Record<string, string>;
+	const snapshots = new WeakMap<KitScan, Map<string, WorkerResult | string>>();
+	const temporary = new Set<string>();
+	const project: ProjectKit<KitScan> = (scan, folder, plannedDirs) => {
+		const result = snapshots.get(scan)?.get(folder);
+		if (!result || typeof result === "string") return { ...projectKit(scan, folder, plannedDirs),
+			unchecked: result ?? "The isolated omp discovery check did not complete" };
+		const bundles = new Set(result.bundles);
+		const visible = new Set(scan.bundles.filter(bundle => bundle.kind !== "shelf" && bundle.kind !== "sphere").map(bundle => bundle.path));
+		return { plan: { spheres: result.spheres, bundles: result.bundles, sources: { bundles: [], remove: result.removals, settings: [] } },
+			items: scan.items.filter(item => !item.bundle || visible.has(item.bundle) || bundles.has(canonicalPath(item.bundle))),
+			filters: { disabled: result.disabled, ignoredSkills: result.ignoredSkills, disabledAgents: result.disabledAgents }, discovery: result };
+	};
+	project.prepare = (scan, folders, files) => {
+		if (worker === undefined) {
 			const version = installedOmpVersion(scan.home);
 			const sdk = version && matchingSdk(scan.home, version);
-			const worker = sdk && isolatedCommand([process.execPath, "--no-env-file", path.join(import.meta.dir, "discovery-worker.ts"), "settings", sdk, scan.agentDir]);
-			const env = discoveryEnv(scan.home, scan.agentDir);
+			const source = path.join(import.meta.dir, "discovery-worker.ts");
+			worker = sdk ? isolatedCommand([process.execPath, "--no-env-file", source, "declarative", sdk, scan.agentDir, scan.home]) : null;
+			env = discoveryEnv(scan.home, scan.agentDir);
 			if (process.env.PI_CONFIG_FILES) env.PI_CONFIG_FILES = process.env.PI_CONFIG_FILES;
-			resolve = folder => {
-				if (!worker) return undefined;
-				const result = Bun.spawnSync([...worker, folder], { env, stdout: "pipe", stderr: "ignore", timeout: 6000, maxBuffer: OUTPUT_LIMIT });
-				if (!result.success) refuse(`Kit cannot read the effective omp settings for ${folder}`);
-				return JSON.parse(result.stdout.toString()) as ItemSettings;
-			};
 		}
-		if (!settings.has(folder)) settings.set(folder, resolve(folder));
-		return projectKit(scan, folder, plannedDirs, undefined, settings.get(folder));
+		const map = new Map<string, WorkerResult | string>();
+		snapshots.set(scan, map);
+		if (!worker) {
+			for (const folder of folders) map.set(folder, "The matching omp SDK or read-only sandbox is unavailable");
+			return;
+		}
+		const mirror = files && previewFiles(scan, files);
+		if (typeof mirror === "string") {
+			for (const folder of folders) map.set(folder, mirror);
+			return;
+		}
+		if (mirror) temporary.add(mirror.root);
+		const remote = scan.policy.present && scan.policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
+		const policy = scan.policy.present ? scan.policy.raw : null;
+		const jobs = folders.flatMap(folder => {
+			if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+				map.set(folder, "This projects folder is not available");
+				return [];
+			}
+			if (mirror?.aliases.some(([original]) =>
+				[".agents", ".agent", ".omp", ".claude", ".cursor", ".codex"].includes(path.basename(original)) && under(folder, path.dirname(original)))) {
+				map.set(folder, "The planned change touches a native project source");
+				return [];
+			}
+			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases }) }];
+		});
+		if (!jobs.length) return;
+		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
+			env, stdin: Buffer.from(JSON.stringify({ worker, jobs })), stdout: "pipe", stderr: "ignore", timeout: 24_000, maxBuffer: 16 * 1024 * 1024,
+		});
+		if (!run.success) return;
+		try {
+			const results = JSON.parse(run.stdout.toString()) as (WorkerResult | null)[];
+			for (const [i, result] of results.entries()) if (result) map.set(jobs[i].folder, result);
+		} catch { /* Do not treat missing results as checked. */ }
 	};
+	return { project, cleanup: () => { for (const root of temporary) fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
 	if (["--version", "--help", "plan", "apply", "undo", "recover", "consent", "rule-support", "fields", "regex"].includes(op)) {
-		return kitWriteCli(args, scanKit, effectiveProjection());
+		const { project, cleanup } = effectiveProjection();
+		try { return kitWriteCli(args, scanKit, project); } finally { cleanup(); }
 	}
 	if (op === "install-sdk") {
 		if (!options.length) return installKitSdk() ? 0 : 1;

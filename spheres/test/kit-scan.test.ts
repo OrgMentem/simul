@@ -351,3 +351,70 @@ test.if(hasSdk && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere wor
 	console.log(`seven sphere discovery workers: ${(performance.now() - start).toFixed(0)} ms`);
 	expect(results.map(r => r.status)).toEqual(Array(7).fill("checked"));
 }, 16_000);
+
+test("planning without discovery labels the projects that it cannot check", () => {
+	const f = fixture("unchecked-plan");
+	const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "plan", "-", "--view", "--json"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin",
+	}, stdin: Buffer.from(JSON.stringify({ op: "new-list", path: path.join(f.alpha, "skills/publish-no/SKILL.md"), list: "Draft", spheres: ["alpha"] })) });
+	expect(result.exitCode).toBe(0);
+	const draft = JSON.parse(result.stdout.toString());
+	for (const side of [draft.before, draft.after])
+		expect(side.projects.find(p => p.path === f.projects)).toMatchObject({ unchecked: "The matching omp SDK or read-only sandbox is unavailable" });
+});
+
+test.if(hasSdk)("an approved deny rejects a newly discovered native rule and names its path", () => {
+	const f = fixture("draft-native-rule");
+	const a = rule(f.alpha, "edited-rule", "Bundle rule.");
+	const native = path.join(f.overlap, ".omp/rules/edited-rule.md");
+	const sdk = f.p("state", "simul", "kit-sdk", version!);
+	fs.mkdirSync(path.dirname(sdk), { recursive: true });
+	fs.symlinkSync(sdkDir, sdk);
+	const raw = {
+		...f.raw, spheres: f.raw.spheres.map(sphere => sphere.name !== "extra" ? { ...sphere, deny: ["Shared"] } : sphere),
+		lists: { ...f.raw.lists, Shared: { items: [] } },
+	};
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify(raw));
+	const cli = (args: string[], request?: unknown) => {
+		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH,
+		}, stdin: request ? Buffer.from(JSON.stringify(request)) : "ignore" });
+		return { code: result.exitCode, reply: JSON.parse(result.stdout.toString()) };
+	};
+	const prior = cli(["plan", "-"], { op: "other-list", path: a, list: "Shared", action: "add" });
+	expect(prior.code).toBe(0);
+	expect(prior.reply.reach.copies).not.toContain(native);
+	put(native, "---\nalwaysApply: true\n---\nNew project copy.\n");
+	const stale = cli(["apply", prior.reply.id, prior.reply.effect, "--yes"]);
+	expect(stale.code).toBe(1);
+	expect(stale.reply).toMatchObject({ refused: "The draft changed: review it again", draft: {
+		reach: { copies: expect.arrayContaining([native]) },
+		changes: expect.arrayContaining([expect.objectContaining({ project: f.overlap,
+			items: expect.arrayContaining([expect.objectContaining({ path: native, before: "on", after: "deny" })]) })]),
+	} });
+}, 15000);
+
+test.if(hasSdk)("a Move preview counts the loaded profile rule and names the shadowed Shelf copy", () => {
+	const f = fixture("draft-shadowed-rule");
+	const active = rule(f.agentDir, "already-loaded", "Profile rule.");
+	const shelf = f.p("cfg", "simul", "shelf");
+	const incoming = rule(shelf, "already-loaded", "Shelf rule.");
+	const dest = f.p("cfg", "simul", "kit", "bundles", "draft");
+	fs.mkdirSync(dest, { recursive: true });
+	const spheres = f.raw.spheres.map(sphere => sphere.name === "alpha" ? { ...sphere, bundles: [...(sphere.bundles ?? []), dest] } : sphere);
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres }));
+	const sdk = f.p("state", "simul", "kit-sdk", version!);
+	fs.mkdirSync(path.dirname(sdk), { recursive: true });
+	fs.symlinkSync(sdkDir, sdk);
+	const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "plan", "-", "--json"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH,
+	}, stdin: Buffer.from(JSON.stringify({ op: "move", path: incoming, destination: dest })) });
+	expect(result.exitCode).toBe(0);
+	const draft = JSON.parse(result.stdout.toString()), prior = draft.before.projects.find(p => p.path === f.projects), after = draft.after.projects.find(p => p.path === f.projects);
+	expect(prior.checked).toBe(true);
+	expect(after.checked).toBe(true);
+	expect(after.count).toBe(prior.count);
+	expect(after.cells).toContainEqual(expect.objectContaining({ path: path.join(dest, "rules", "already-loaded.md"), open: false, shadowedBy: active }));
+	expect(fs.existsSync(incoming)).toBe(true);
+	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
+}, 15000);

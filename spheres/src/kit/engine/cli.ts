@@ -13,7 +13,7 @@ import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
 import { buildPlan, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
-import { located, runStep, stepPaths, StepBuilder, type Step } from "./steps";
+import { located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
 
 export const KIT_PROTOCOL = 1;
@@ -27,8 +27,8 @@ function viewResult(result: unknown): unknown {
 }
 
 function show(journal: Journal) {
-	const { id, op, steps, before, after, warnings, reach, selection, destination } = journal.plan;
-	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, undo: journal.undo ?? null, parent: journal.parent,
+	const { id, op, steps, before, after, warnings, reach, selection, destination, changes } = journal.plan;
+	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, undo: journal.undo ?? null, parent: journal.parent,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...ownerCommand(step) })) };
 }
@@ -283,7 +283,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return support.supported ? 0 : 1;
 		}
 		const result = withJournal(ctx, fd => {
-			const record = (request: Request, id = randomUUID(), createdAt = Date.now()) => {
+			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
+				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
+					phase: "planned", cursor: 0, inverse: [], request };
+				save(journalPath(ctx, plan.id), journal);
+				return journal;
+			};
+			const record = (request: Request) => {
+				const id = randomUUID(), createdAt = Date.now();
 				const scan = scanKit({ chezmoi: false });
 				let plan;
 				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
@@ -294,10 +301,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					const folder = roots[0]?.path ?? path.dirname(error.file);
 					throw new ConsentRequired(error.file, stat(folder)?.isDirectory() ? folder : undefined);
 				}
-				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt,
-					phase: "planned", cursor: 0, inverse: [], request };
-				save(journalPath(ctx, plan.id), journal);
-				return journal;
+				return savePlan(plan, request, createdAt);
 			};
 			if (command === "consent") {
 				if (!yes || !["grant", "revoke", "undo"].includes(arg)) refuse("Confirm consent grant|revoke|undo with --yes");
@@ -333,12 +337,17 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return execute(ctx, j, fd, () => {
 					if (!j.request) throw new ChangedDraft();
 					let fresh;
-					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, j.plan.id, j.createdAt); }
+					const reservation = j.reservation ?? j.plan.id;
+					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, reservation, j.createdAt); }
 					catch (error) {
 						if (!(error instanceof KitRefusal)) throw error;
 						throw new ChangedDraft(undefined, error.message);
 					}
-					if (hash(JSON.stringify(fresh)) !== j.effect) throw new ChangedDraft(record(j.request));
+					fresh.id = j.plan.id;
+					if (hash(JSON.stringify(fresh)) !== j.effect) {
+						fresh.id = randomUUID();
+						throw new ChangedDraft(savePlan(fresh, j.request, j.createdAt, reservation));
+					}
 				});
 			}
 			if (command === "undo") {

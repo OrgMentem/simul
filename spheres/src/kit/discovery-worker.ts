@@ -30,12 +30,7 @@ export interface WorkerResult {
 const [mode, dir, agentDir, ...args] = process.argv.slice(2);
 const sdk = (name = "") => import(Bun.resolveSync(`@oh-my-pi/pi-coding-agent${name && `/${name}`}`, dir));
 
-if (mode === "settings") {
-	const [{ Settings }, { lookup }] = await Promise.all([sdk("config/settings"), sdk("config/registry")]);
-	const settings = await Settings.loadReadOnly({ cwd: args[0], agentDir });
-	const ids = ["disabledExtensions", "skills.ignoredSkills", "task.disabledAgents"];
-	process.stdout.write(JSON.stringify(Object.fromEntries(ids.map(id => [id, lookup(id)?.get(settings) ?? []]))));
-} else if (mode === "provider") {
+if (mode === "provider") {
 	const [file, project] = args;
 	const { bindPreparedExtensions } = await sdk("extensibility/extensions/loader");
 	// The regular loader rewrites extension imports into a persistent cache; this worker has no writes.
@@ -53,7 +48,14 @@ if (mode === "settings") {
 	process.stdout.write(JSON.stringify(commands));
 } else if (mode === "declarative") {
 	const [home] = args;
-	const { policy: rawPolicy, remotes } = JSON.parse(await Bun.stdin.text());
+	const { policy: rawPolicy, remotes, aliases = [] } = JSON.parse(await Bun.stdin.text());
+	function relocate(file: string, reverse = false) {
+		for (const pair of aliases as [string, string][]) {
+			const [from, to] = reverse ? [pair[1], pair[0]] : pair;
+			if (file === from || file.startsWith(from + path.sep)) return to + file.slice(from.length);
+		}
+		return file;
+	}
 	const cwd = process.cwd();
 	const [core, config, settingsApi, discovery, roots, ext, task, mcp, mcpSettings, buckets, ttsr, ttsrSettings] = await Promise.all([
 		sdk(), sdk("config/registry"), sdk("config/settings"), sdk("discovery"), sdk("discovery/omp-extension-roots"),
@@ -77,14 +79,19 @@ if (mode === "settings") {
 				try { config.lookup(id).assertWritable(value); return null; }
 				catch { return "omp rejected this setting"; }
 			},
-		}, remotes);
+		}, remotes, new Set(aliases.map((pair: [string, string]) => pair[0])));
 		for (const write of plan.writes) override(write.id, write.value);
+		for (const id of ["extensions", "skills.customDirectories"]) {
+			const entries = get(id);
+			if (aliases.length && Array.isArray(entries))
+				override(id, entries.map(value => typeof value === "string" ? relocate(value) : value));
+		}
 		const disabled: string[] = get("disabledExtensions") ?? [];
 		const disabledAgents: string[] = get("task.disabledAgents") ?? [];
 		const ignoredSkills: string[] = get("skills.ignoredSkills") ?? [];
 		const rem = plan.sources.remove;
 		const rootPaths = get("extensions") ?? [];
-		const result = await settingsApi.withActiveSettings(settings, () => roots.withOmpExtensionRootScope(plan.bundles, "merge", async () => {
+		const result = await settingsApi.withActiveSettings(settings, () => roots.withOmpExtensionRootScope(plan.bundles.map(bundle => relocate(bundle)), "merge", async () => {
 			roots.setInvocationConfiguredExtensions(rootPaths);
 			const skillOptions = ext.cfgSkills.get(settings);
 			const loadCapability = discovery.loadCapability;
@@ -100,10 +107,14 @@ if (mode === "settings") {
 			]);
 			const active: WorkerRow[] = [], candidates: WorkerRow[] = [];
 			function row(kind: KitKind, name: string, file: string, description?: string, provider?: string, tokens?: number): WorkerRow {
-				return { kind, name, path: file, ...(description && { description: description.slice(0, 1024) }), ...(provider && { provider }), ...(tokens !== undefined && { tokens }) };
+				return { kind, name, path: relocate(file, true), ...(description && { description: description.slice(0, 1024) }), ...(provider && { provider }), ...(tokens !== undefined && { tokens }) };
 			}
 			for (const skill of skills.skills) active.push(row("skill", skill.name, skill.filePath, skill.description, skill._source?.provider,
 				skill.hide ? undefined : Math.ceil((skill.name.length + skill.description.length) / 4)));
+			if (disabled.some(id => id.startsWith("skill:")) || ignoredSkills.length) {
+				const unfiltered = await core.discoverSkills(cwd, agentDir, { ...skillOptions, disabledExtensions: [], ignoredSkills: [] });
+				for (const skill of unfiltered.skills) candidates.push(row("skill", skill.name, skill.filePath, skill.description, skill._source?.provider));
+			}
 			for (const agent of agents.agents) if (agent.filePath) {
 				const item = row("agent", agent.name, agent.filePath, agent.description, undefined, Math.ceil((agent.name.length + agent.description.length) / 4));
 				candidates.push(item);

@@ -13,15 +13,22 @@ import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
+import type { WorkerResult, WorkerRow } from "../discovery-worker";
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
 export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: false }
-export type ProjectKit<T extends Scan> = (scan: T, project: string, plannedDirs?: ReadonlySet<string>) => {
-	plan: Pick<StartupPlan, "bundles" | "spheres" | "sources">;
-	filters: { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
-	items: Item[];
-};
+export interface FileProjection { scan: Scan; access: Access[]; steps: Step[] }
+export interface ProjectKit<T extends Scan> {
+	(scan: T, project: string, plannedDirs?: ReadonlySet<string>, files?: FileProjection): {
+		plan: Pick<StartupPlan, "bundles" | "spheres" | "sources">;
+		filters: { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
+		items: Item[];
+		discovery?: WorkerResult;
+		unchecked?: string;
+	};
+	prepare?(scan: T, folders: string[], files?: FileProjection): void;
+}
 type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
 	destination?: string; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
@@ -70,7 +77,8 @@ function renameTarget(item: Item, name: string) {
 	const root = itemRoot(item);
 	return path.join(path.dirname(root), name + (root === item.path ? path.extname(root) : ""));
 }
-export function summarize<T extends Scan>(scan: T, projects: string[], project: ProjectKit<T>, plannedDirs?: ReadonlySet<string>) {
+export function summarize<T extends Scan>(scan: T, projects: string[], project: ProjectKit<T>, plannedDirs?: ReadonlySet<string>, files?: FileProjection) {
+	project.prepare?.(scan, projects, files);
 	const count = new Map(scan.bundles.map(bundle => [bundle.path, { items: 0, tokens: 0, unknown: 0 }]));
 	const spellings = new Map(scan.bundles.map(bundle => [canonicalPath(bundle.path), bundle.path]));
 	for (const item of scan.items) {
@@ -81,19 +89,47 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 		else row.tokens += item.tokens;
 	}
 	return { bundles: Object.fromEntries(count), projects: projects.map(dir => {
-		const { plan, items, filters } = project(scan, dir, plannedDirs);
-		const disabledItems = new Set(filters.disabled), disabledAgents = new Set(filters.disabledAgents);
-		const cells = items.map(({ path, name, kind, tokens, disabled }) => {
-			const removal = disabled ? undefined : plan.sources.remove.find(entry => startupRemovalApplies(entry, kind, name));
+		const { plan, items, filters, discovery, unchecked } = project(scan, dir, plannedDirs, files);
+		const remove = discovery?.removals ?? plan.sources.remove;
+		const disabledItems = new Set(discovery?.disabled ?? filters.disabled), disabledAgents = new Set(discovery?.disabledAgents ?? filters.disabledAgents);
+		const ignored = discovery?.ignoredSkills ?? filters.ignoredSkills;
+		const paths = new Map<string, string>();
+		const index = ({ path, kind, name }: Pick<Item, "path" | "kind" | "name">) => {
+			let canonical = paths.get(path);
+			if (canonical === undefined) { canonical = canonicalPath(path); paths.set(path, canonical); }
+			return `${kind}\0${canonical}\0${kind === "mcp" || kind === "command" ? name : ""}`;
+		};
+		const known = new Map<string, Pick<Item, "path" | "kind" | "name" | "tokens" | "disabled">>();
+		const loaded = new Map<string, WorkerRow>();
+		const winner = new Map<string, string>();
+		for (const item of items) known.set(index(item), item);
+		if (discovery) {
+			for (const item of discovery.candidates) {
+				const id = index(item);
+				if (!known.has(id)) known.set(id, item);
+			}
+			for (const item of discovery.active) {
+				const id = index(item);
+				if (!known.has(id)) known.set(id, item);
+				loaded.set(id, item);
+				winner.set(`${item.kind}:${item.name}`, item.path);
+			}
+		}
+		const cells = [...known].map(([id, { path, name, kind, tokens, disabled }]) => {
+			const live = loaded.get(id);
+			const removal = disabled || live ? undefined : remove.find(entry => startupRemovalApplies(entry, kind, name));
 			const setting = kind === "extension" ? `extension-module:${name}` : `${kind}:${name}`;
 			const disabledBySetting = !disabled && !removal && (disabledItems.has(setting) || kind === "agent" && disabledAgents.has(name)
-				|| kind === "skill" && filters.ignoredSkills.some(glob => skillMatches(glob, name)));
-			const reason = disabled ? "disabled in file" : removal ? removal.sphere ? "deny" : "restricted"
-				: disabledBySetting ? "disabled in settings" : "unlisted";
-			return { path, name, kind, tokens: tokens ?? null, open: reason === "unlisted",
-				reason, list: removal?.list ?? null, member: removal?.id };
-		}).sort((a, b) => a.path.localeCompare(b.path) || a.name.localeCompare(b.name));
-		return { path: dir, spheres: plan.spheres ?? [], bundles: plan.bundles.map(bundle => spellings.get(bundle) ?? bundle), cells, count: cells.filter(cell => cell.open).length,
+				|| kind === "skill" && ignored.some(glob => skillMatches(glob, name)));
+			const shadowedBy = discovery && !live && !disabled && !removal && !disabledBySetting ? winner.get(setting) : undefined;
+			const reason = live ? "unlisted" : disabled ? "disabled in file" : removal ? removal.sphere ? "deny" : "restricted"
+				: disabledBySetting ? "disabled in settings" : shadowedBy ? "shadowed" : discovery ? "not loaded" : "unlisted";
+			return { path, name, kind, tokens: (discovery ? live?.tokens : tokens) ?? null, open: reason === "unlisted",
+				reason, list: removal?.list ?? null, member: removal?.id, ...(shadowedBy && { shadowedBy }), ...(live?.name !== undefined && live.name !== name && { loadedAs: live.name }) };
+		}).sort((a, b) => a.path.localeCompare(b.path) || a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind));
+		return { path: dir, spheres: discovery?.spheres ?? plan.spheres ?? [], bundles: (discovery?.bundles ?? plan.bundles).map(bundle => spellings.get(bundle) ?? bundle),
+			cells, count: cells.filter(cell => cell.open).length, ...(unchecked && { unchecked }),
+			...(discovery && { checked: true, ...(items.some(item => item.kind === "extension") && { unchecked: "Executable providers are not checked" }) }),
 			tokens: cells.reduce((n, cell) => n + (cell.open ? cell.tokens ?? 0 : 0), 0) };
 	}) };
 }
@@ -260,11 +296,33 @@ function trash(item: Item, suffix: string, timestamp: Date) {
 
 interface ProjectCell {
 	path: string; name: string; kind: Item["kind"]; open: boolean; reason: string; list: string | null;
+	tokens?: number | null; loadedAs?: string; shadowedBy?: string;
 }
-interface ProjectReach { path: string; cells: ProjectCell[] }
+interface ProjectReach { path: string; cells: ProjectCell[]; unchecked?: string }
+
+function projectChanges(before: ProjectReach[], after: ProjectReach[]) {
+	const key = (cell: ProjectCell) => `${cell.kind}\0${cell.path}\0${cell.name}`;
+	return before.flatMap((prior, i) => {
+		const next = after[i];
+		const old = new Map(prior.cells.map(cell => [key(cell), cell]));
+		const current = new Map(next.cells.map(cell => [key(cell), cell]));
+		const items = [...new Set([...old.keys(), ...current.keys()])].flatMap(id => {
+			const was = old.get(id), now = current.get(id);
+			if (was && now && was.open === now.open && was.reason === now.reason && was.list === now.list
+				&& was.shadowedBy === now.shadowedBy && was.loadedAs === now.loadedAs && was.tokens === now.tokens) return [];
+			const { kind, name, path } = (now ?? was)!;
+			return [{ kind, name, path, before: was?.open ? "on" : was?.reason ?? (prior.unchecked ? "unchecked" : "not present"),
+				after: now?.open ? "on" : now?.reason ?? (next.unchecked ? "unchecked" : "not present"), shadowedBy: now?.shadowedBy }];
+		});
+		return items.length ? [{ project: prior.path, items }] : [];
+	});
+}
 
 function projectListReach(reach: ListReach, policy: SpheresFile, before: ProjectReach[], after: ProjectReach[]) {
 	const copies = new Set(reach.copies);
+	for (const project of [...before, ...after]) for (const cell of project.cells)
+		if (`${cell.kind}:${cell.name}` === reach.item) copies.add(cell.path);
+	reach.copies = [...copies].sort();
 	const impact = (cells: ProjectCell[]): ListImpact | undefined => {
 		if (!cells.length) return undefined;
 		if (cells.some(cell => cell.open)) return { open: true, reason: "unlisted", list: null };
@@ -322,8 +380,14 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	const draft = listEdits(source.data, policy, req, item);
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
 	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
-	p.warnings.add(`List ${draft.list} matches ${p.reach.item} in ${copies.length} ${copies.length === 1 ? "file" : "files"}`);
 	p.listLift = !draft.adding;
+	for (const edit of draft.edits) {
+		const sphere = edit.keys[1];
+		if (edit.keys[0] === "spheres" && typeof sphere === "object" && "sphere" in sphere && edit.keys[2] === "deny" && edit.after.value === true) {
+			p.reach.attachments ??= [];
+			p.reach.attachments.push(sphere.sphere);
+		}
+	}
 }
 
 export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,
@@ -497,9 +561,13 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	if (!p.builder.steps.length) refuse("There is no change to apply");
 	const after = scanKit({ policy: p.policy, items: p.preview, chezmoi: false });
 	const paths = targets(p.policy, request.projects);
-	const before = summarize(scan, paths, project), projected = summarize(after, paths, project, p.builder.made);
+	const before = summarize(scan, paths, project);
+	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
+	const changes = projectChanges(before.projects, projected.projects);
 	if (p.reach) {
 		projectListReach(p.reach, p.policy, before.projects, projected.projects);
+		const count = p.reach.copies.length;
+		p.warnings.add(`List ${p.reach.list} matches ${p.reach.item} in ${count} ${count === 1 ? "file" : "files"}`);
 		for (const { sphere, before: prior, after: next } of p.reach.spheres) {
 			if (!next || !prior) continue;
 			const name = sphere ?? "Outside spheres";
@@ -510,5 +578,5 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		}
 	}
 	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
-		selection, destination: destinationLabel, before, after: projected };
+		selection, destination: destinationLabel, before, after: projected, changes };
 }

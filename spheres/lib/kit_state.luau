@@ -66,7 +66,8 @@ function Kit.init(ui, api, saved, callbacks)
 	st.write_cli = function(cmd, args, input, done)
 		local argv = { cmd, "--json", "--view" }
 		for _, arg in args do table.insert(argv, arg) end
-		cli(st, argv, if cmd == "regex" then 2000 else 30000, function(res)
+		local timeout = if cmd == "regex" then 2000 elseif cmd == "plan" or cmd == "apply" then 60000 else 30000
+		cli(st, argv, timeout, function(res)
 			local ok, raw = pcall(st.api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
 			if ok and type(raw) == "table" and raw.version == 1 then done(raw, raw.refused)
 			else local _, why = result(st, res); done(nil, why or "Update the Simul CLI on this host") end

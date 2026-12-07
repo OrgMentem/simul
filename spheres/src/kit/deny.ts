@@ -17,6 +17,7 @@ export interface ListReach {
 	list: string;
 	item: string;
 	copies: string[];
+	attachments?: string[];
 	spheres: { sphere: string | null; before?: ListImpact; after?: ListImpact }[];
 	projects?: { path: string; cells: { path: string; before: boolean; after: boolean }[] }[];
 }

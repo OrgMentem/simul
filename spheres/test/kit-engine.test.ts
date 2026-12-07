@@ -353,7 +353,7 @@ test("Deny previews matching names; lifting with another deny warns and Undo pre
 	try {
 		const file = skill(f.a, "same"), second = skill(f.b, "same");
 		const p = f.plan({ op: "new-list", list: "one", path: file, spheres: ["a"] });
-		expect(p.warnings.join(" ")).toContain(second);
+		expect(p).toMatchObject({ reach: { copies: [file, second] } });
 		f.apply(p);
 		f.apply(f.plan({ op: "new-list", list: "two", path: file, spheres: ["a"] }));
 		const lift = f.plan({ op: "lift", list: "one", path: file });
@@ -474,6 +474,24 @@ test("lifting an exact deny keeps the item off in the effective project settings
 		} });
 		expect(draft.warnings).toContain("a: skill:publish-docs stays off in omp settings");
 		f.apply(draft);
+		f.undo(draft);
+	} finally { f.close(); }
+});
+
+test("attaching Other list shows every member it would close before Apply", () => {
+	const f = fixture();
+	try {
+		const clicked = skill(f.a, "clicked"), existing = skill(f.a, "existing");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres, lists: { Quiet: { items: ["skill:existing"] } } });
+		const draft = f.ok(["plan", "-", "--view"], { op: "other-list", path: clicked, list: "Quiet", spheres: ["a"] });
+		expect(draft).toMatchObject({ reach: { list: "Quiet", attachments: ["a"] } });
+		expect(draft).toMatchObject({ changes: [{ project: f.aProject, items: [
+			{ name: "clicked", path: clicked, before: "on", after: "deny" },
+			{ name: "existing", path: existing, before: "on", after: "deny" },
+		] }] });
+		expect(JSON.parse(read(f.policy)).spheres[0].deny).toBeUndefined();
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(JSON.parse(read(f.policy)).spheres[0].deny).toEqual(["Quiet"]);
 		f.undo(draft);
 	} finally { f.close(); }
 });

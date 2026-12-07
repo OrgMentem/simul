@@ -7,6 +7,12 @@ local F = require("./fixtures/spheres/fixtures")
 local T = require("./helpers/check")
 local check = T.check
 
+do
+	local policy = Spheres.read('{"version":2,"spheres":[],"lists":{"one":{"items":["rule:exact","rule:glob*"]}}}')
+	check("the spheres file reads exact rule stems", policy.lists.one.items[1] == "rule:exact")
+	check("the spheres file reports a wildcard rule stem", #policy.problems == 1 and policy.problems[1].code == "exact_item_wildcard")
+end
+
 local function plain(v: any): any
 	if type(v) ~= "table" or v == J.null then
 		return if v == J.null then "null" else v

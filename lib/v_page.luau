@@ -400,7 +400,7 @@ local function look_card(ctx: C.ViewCtx, page: C.PageUi): any
 	local name = page.name
 	local pinned = ctx.settings.pins ~= nil and ctx.settings.pins[name] == true
 	return block("look", "In Simul", {
-		setting("pin", "Pin to the top", "A pinned project's card comes first in the projects view", { U.node("switch", { key = "sw", on = pinned, aria = "Pin" }) }, "page-pin"),
+		setting("pin", "Pin to the top", "A pinned project's card comes first in Arena's Projects page", { U.node("switch", { key = "sw", on = pinned, aria = "Pin" }) }, "page-pin"),
 	})
 end
 

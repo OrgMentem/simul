@@ -3180,6 +3180,7 @@ local function set_view(roster: Roster, view: C.View)
 		notice(roster, "Save or cancel the project appearance first.")
 		return
 	end
+	if view == "agents" and (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, true) end
 	leave_editor(roster)
 	ui.page = nil
 	local pane = Route.selected_pane(ui)
@@ -5441,10 +5442,31 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
 	if require("./lib/info").act(ui, act, value) then return end
+	if act == "view-kit" or act == "sph:kit" then
+		if ui.page and ui.page.edit or ui.sheet then return end
+		local spheres = SphereView.mode.get(ui)
+		if spheres then
+			if act ~= "sph:kit" then return end
+			value = SphereView.mode.kit_link(spheres)
+			if not value then return end
+			SphereView.mode.act(spheres, "sph:cancel", nil, nil)
+			SphereView.mode.act(spheres, "sph:done", nil, nil)
+		end
+		if ui.search_open then close_search(roster, false) end
+		set_view(roster, "projects")
+		ui.page, ui.ask_pop, roster.pivot_hold = nil, nil, nil
+		require("./lib/pop").close_all(ui)
+		require("./lib/kit_arena").select(roster, (roster :: any).restored_kit_view, queue_frame, function(brief: string)
+			open_sheet(roster, "new", nil, brief)
+		end, value)
+		;(roster :: any).restored_kit_view = nil
+		return
+	end
 	if act == "sph:open" or act == "sph:pick-open" then
 		if ui.sheet and ui.sheet.kind ~= "settings" then return end
 		close_sheet(roster)
 		if ui.search_open then close_search(roster, true) end
+		if (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, false) end
 		ui.view, ui.page, ui.open, ui.open_in_projects, ui.editing, ui.ask_pop = "projects", nil, nil, nil, nil, nil
 		ui.vm_sort_open, ui.layers_open, roster.pivot_hold = nil, nil, nil
 		require("./lib/pop").close_all(ui)
@@ -5862,6 +5884,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "view-agents" then
 		set_view(roster, "agents")
 	elseif act == "view-projects" then
+		if (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, false) end
 		set_view(roster, "projects")
 	elseif act == "sheet-settings" then
 		open_sheet(roster, "settings", nil)
@@ -7224,6 +7247,7 @@ local function dump(roster: Roster): any
 		btw_dismissed = dismissed,
 		focus = Search.Focus.dump(roster, tern.json.array),
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, Sheets.layout()),
+		kit_view = if (ui :: any).arena_kit then require("./lib/kit_arena").save(ui) or (roster :: any).restored_kit_view else nil,
 	}
 end
 
@@ -7400,6 +7424,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	end
 	-- An open project page takes the body's place (lib/v_page.luau).
 	local page = require("./lib/v_page").render(ctx)
+	local kit = page == nil and ui.view == "projects" and (ui :: any).arena_kit == true
 	-- A pivot tap's own render keeps the cards it last drew (the `pivot` act).
 	local hold = roster.pivot_hold
 	if hold ~= nil and (page ~= nil or ui.view ~= "projects") then
@@ -7413,16 +7438,24 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- after the form leaves draws it anew.
 	local new_form = NewView.has_form(ui)
 	local covered = if page == nil and hold == nil and (ctx :: any).covered == true then roster.body else nil
-	local body = page or covered or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
-	require("./lib/slow_render").mark((if page ~= nil then "page" elseif covered ~= nil then "kept" else ui.view) .. " body")
-	roster.body = body
+	local body = page or (if kit then require("./lib/kit_arena").body(ui) else nil) or covered
+		or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
+	require("./lib/slow_render").mark((if kit then "kit" elseif page ~= nil then "page" elseif covered ~= nil then "kept" else ui.view) .. " body")
+	if not kit then roster.body = body end
 	-- What the body drew from: a new list or new layer facts draw it again
 	-- even under the form, so a card that left its lane and came back while
 	-- the form was open gets new nodes (a fresh scroller), as with no form.
 	if covered == nil then
 		(roster :: any).body_list, (roster :: any).body_layers = roster.list, Layers.rev()
 	end
-	table.insert(children, U.div("ar-body", { body }, "body"))
+	local bodies = { body }
+	if kit and roster.body ~= nil and roster.body.p and roster.body.p.key == "main" then
+		local parked = table.clone(roster.body)
+		parked.p = table.clone(parked.p)
+		parked.p.hidden = true
+		table.insert(bodies, parked)
+	end
+	table.insert(children, U.div("ar-body", bodies, "body"))
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
 		require("./lib/slow_render").mark("form")
@@ -7443,6 +7476,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- phone top bar (base.css); the banner settings give the classes of
 	-- Arrival.root_class.
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.active_card_phone == "spot" then " is-spot-ph" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
+	if kit then class ..= " is-kit" end
 	class = Lanes.root_class(ctx, class)
 	-- A layer whose sheet opened or changed: its card scrolls into view in
 	-- cards by layer, once this render has given it its place.
@@ -7534,6 +7568,12 @@ tern.block.define("roster", {
 			require("./lib/health_layers").close(old.ui)
 		end
 		rosters[pane] = roster
+		if (roster.ui :: any).arena_kit and type(saved) == "table" then (roster :: any).restored_kit_view = saved.kit_view end
+		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit == true then
+			require("./lib/kit_arena").select(roster, (roster :: any).restored_kit_view, queue_frame,
+				function(brief: string) open_sheet(roster, "new", nil, brief) end)
+			;(roster :: any).restored_kit_view = nil
+		end
 		-- Long pasted texts go to files in this user's own folder: learn its path now.
 		pcall(function()
 			require("./lib/pastes").start(tern.process.run, tern.plugin.dir .. "/tools/private-dir.sh")
@@ -7729,6 +7769,7 @@ tern.block.define("roster", {
 			or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
+		if layer == nil and ui.view == "projects" and (ui :: any).arena_kit == true then layer = require("./lib/kit_arena").layer(ui, cx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 			if layer == nil then
@@ -7914,6 +7955,9 @@ tern.block.define("roster", {
 			require("./lib/slow_render").drop_key()
 			return false
 		end
+		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit and require("./lib/kit_arena").key(roster.ui, key) then
+			cx:render(); cx:save(); return true
+		end
 		if paste_into(roster, key) then
 			return true
 		end
@@ -7990,6 +8034,7 @@ tern.block.define("roster", {
 		end
 		perform(roster, command.act, command.value, command.n, command.key)
 		require("./lib/drawer").after(roster)
+		if command.act == "view-kit" or command.act == "view-projects" or command.act == "view-agents" then cx:save() end
 		return true
 	end,
 
@@ -8019,6 +8064,10 @@ tern.block.define("roster", {
 		if spheres and SphereView.mode.event(spheres, ev) then
 			cx:render()
 			return
+		end
+		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit
+			and not require("./lib/v_move").owned_sheet(require("./lib/v_move").owner(roster)) and require("./lib/kit_arena").event(roster, ev) then
+			cx:render(); cx:save(); return
 		end
 		-- The idle lane's fold line of closed sessions (lib/v_recent_closed.luau).
 		if ev.ev == "action" and ev.act == "rc-fold" then

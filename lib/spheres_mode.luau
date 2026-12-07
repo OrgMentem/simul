@@ -986,6 +986,18 @@ local function list_modes(sphere)
 	return modes
 end
 
+function Mode.kit_link(st)
+	local sheet = st.sheet
+	if not sheet or sheet.kind ~= "edit" or st.busy or st.draft or #st.picks > 0 then return nil end
+	local base = sheet.base
+	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (base.projects_folder or "")
+		or sheet.discover ~= (base.discover or "default") or #sheet.also ~= #base.also_use then return nil end
+	for i, name in base.also_use do if sheet.also[i] ~= name then return nil end end
+	local modes = list_modes(base)
+	for name, mode in sheet.modes do if mode ~= (modes[name] or "off") then return nil end end
+	return sheet.name
+end
+
 local function save(st, sheet)
 	local old, name = sheet.name, sheet.field.text
 	local sphere = st.snap.names[old]

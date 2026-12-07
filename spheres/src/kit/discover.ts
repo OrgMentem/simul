@@ -48,14 +48,17 @@ async function runWorker<T>(cmd: string[], cwd: string, env: Record<string, stri
 }
 
 function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerResult): KitCell {
-	if (row) return { ...item, state: "open", loadedAs: row.name, loadedFrom: row.path, ...(row.tokens !== undefined && { tokens: row.tokens }) };
+	if (row) return { ...item, state: "open", loadedAs: row.name, loadedFrom: row.path, tokens: row.tokens };
 	if (item.kind === "extension") return { ...item, state: "unknown", reason: "Executable provider did not run" };
 	for (const remove of result.removals) {
 		const parsed = splitItem(remove.id);
 		if (parsed?.[0] !== item.kind) continue;
 		if (remove.setting === "skills.ignoredSkills" ? new Bun.Glob(remove.value).match(item.name) : parsed[1] === item.name) {
-			return { ...item, state: "closed", list: remove.list, reason: remove.setting === "skills.ignoredSkills"
-				? `${remove.value} closes this skill; a restricted glob needs an allow of the same glob` : `Closed by list ${remove.list}` };
+			const reason = remove.sphere ? `Closed by list ${remove.list}`
+				: remove.setting === "skills.ignoredSkills"
+					? `${remove.value} closes this skill; a restricted glob needs an allow of the same glob`
+					: `Restricted list ${remove.list}`;
+			return { ...item, state: "closed", list: remove.list, reason };
 		}
 	}
 	if (item.disabled) return { ...item, state: "closed", reason: "Off in its source file" };

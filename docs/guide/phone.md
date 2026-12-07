@@ -15,10 +15,10 @@ the iPhone shows placeholders until the Mac supplies the list.
 
 ## Use the bottom bar
 
-- The projects toggle returns to [Projects](projects-view.md). In Projects,
-  it switches between cards by project and cards by layer.
+- The Arena toggle returns to the last page you used in [Arena](projects-view.md).
+  In Arena, it switches between **Projects** and [**Kit**](kit.md).
 - The lane toggle switches between **Needs** and **Working**. From **Idle**
-  it returns to **Needs**, and from Projects it returns to Agents. The
+  it returns to **Needs**, and from Arena it returns to Agents. The
   numbers count cards. **Working** can also count agents from crews in
   **Needs you**. See [Read the Working count](crews.md#read-the-working-count).
 - **＋** opens the project picker for a [new agent](#new-agent).
@@ -30,7 +30,7 @@ when it has agents to review.
 
 ![The lane menu with recent agents and Idle choices](../assets/screenshots/phone-hold-lanes.png)
 
-A dot on the projects toggle means an agent in another window needs you.
+A dot on the Arena toggle means an agent in another window needs you.
 Hold the toggle to see which windows need you. An open window's entry shows
 its count but does not switch windows. For a closed window, see
 [Troubleshooting](../reference/troubleshooting.md#an-agent-is-in-a-closed-window).
@@ -41,7 +41,7 @@ menus. Use [Simul keys](../reference/keys.md) there.
 
 ### Find a card
 
-Find filters Agents or Projects as you type. The back arrow or `⏎` closes
+Find filters Agents or the current Arena page as you type. The back arrow or `⏎` closes
 Find and puts the keyboard away, but keeps the query. If the first match is
 an agent, its card opens in its lane or project. The funnel means a query
 is still active; **×** clears it. The history icon shows matching closed
@@ -52,7 +52,7 @@ closed, the slashed eye counts agents out of view that need you.
 
 ### Open the layers menu
 
-In Projects, the [layers menu](project-layers.md#layers) sits beside Find.
+In **Arena › Projects**, the [layers menu](project-layers.md#layers) sits beside Find.
 If a query hides the button, open Find or clear the query. The layer's pen
 opens its sheet. See [Change the order of layers](project-layers.md#change-the-order-of-layers)
 for the drag grip.

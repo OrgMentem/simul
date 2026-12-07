@@ -524,7 +524,8 @@ local function edit_body(st, sheet, body)
 		row("name", "", nil, U.div("sph-choices", picks, "choices")),
 		U.text("sph-item-text is-prose", note, "note"),
 	}, "discover"))
-	table.insert(body, heading("bundles", "Bundle", "box"))
+	local kit = Mode.kit_link(st)
+	table.insert(body, heading("bundles", "Bundle", "box", if kit then U.button("kit", "View in Kit", "sph:kit", { class = "sph-kit-link" }) else nil))
 	local proposed = Spheres.norm(sheet.folder.text, st.home)
 	if proposed then table.insert(body, row("own", Spheres.short(proposed .. "/.agents", st.home), nil, nil, " is-path")) end
 	for i, path in s.bundles do table.insert(body, row("bundle-" .. i, Spheres.short(path, st.home), nil, nil, " is-path")) end

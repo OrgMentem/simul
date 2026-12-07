@@ -28,5 +28,6 @@ left. If you jumped from Simul, it returns you to Simul.
 ## What to do next
 
 - [The Agents view](agents-view.md)
+- [Arena](projects-view.md) and [Kit](kit.md)
 - [The queue](../decides/queue.md)
 - [Palette commands](../reference/palette.md)

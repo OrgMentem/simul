@@ -1,10 +1,10 @@
-# Projects
+# Arena
 
-**Projects** `2` groups agents on one card per project in
-[**By project**](project-layers.md#cards-by-project-or-by-layer). A card
-combines agent status with facts from [project layers](project-layers.md).
-See the [project page](project-page.md) for project settings and
-[Phone](phone.md#use-the-bottom-bar) for the Projects toggle.
+Arena has two pages: **Projects** and [**Kit**](kit.md). Press `2` to open Projects.
+Projects groups agents on one card per project in [**By project**](project-layers.md#cards-by-project-or-by-layer).
+A card combines agent status with facts from [project layers](project-layers.md).
+See the [project page](project-page.md) for project settings.
+See [Phone](phone.md#use-the-bottom-bar) for the Arena toggle.
 
 ![Project cards with a dot for each agent under the name](../assets/screenshots/projects-dots-wide-dark.png)
 
@@ -59,7 +59,7 @@ project-name order for the next reload.
 
 `j` and `k` move through visible lines. If a fold hides the current line,
 the cursor moves to the next visible line or, if none, to the previous one.
-With neither, the cursor clears. See [Simul keys](../reference/keys.md#projects-view).
+With neither, the cursor clears. See [Simul keys](../reference/keys.md#arena-projects).
 
 ## Sort project cards
 

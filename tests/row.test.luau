@@ -173,23 +173,21 @@ do
 	check("before the pane had a Mac size, the current size", (C.desk({ settings_cols = 47, settings_rows = 44 } :: any)) == 47)
 end
 
--- The row itself: the projects toggle opens Projects as left, then toggles
--- the pivot from either half; ＋ is the field of the new-agent form's
--- search; the search open in the row is ‹ and the field.
+-- Arena's toggle remembers the last page; the form's plus and Find keep
+-- their own fields.
 do
 	local ctx = ctx_of({ recent = { 105, 108 } })
 	local row = Row.render(ctx)
 	check("the row is keyed row", row.p.key == "row")
-	check("from the agents the projects toggle opens Projects as left, nothing lit", Fake.act(Fake.by_key(row, "views")) == "pivot=project" and #Fake.by_class(Fake.by_key(row, "views") :: Fake.Node, "is-on") == 0)
-	-- The lit half carries its long word and the phone's short one (top.css shows one).
-	local function words(toggle: Fake.Node): string
-		local half = Fake.by_class(toggle, "is-on")[1]
-		return Fake.text(Fake.by_class(half, "ar-row-wl")[1]) .. "|" .. Fake.text(Fake.by_class(half, "ar-pv-s")[1])
-	end
-	local by_project = Fake.by_key(Row.render(ctx_of({ view = "projects" })), "views") :: Fake.Node
-	check("in Projects it lights the pivot shown, with its words, and switches to the other", Fake.act(by_project) == "pivot=layer" and words(by_project) == "By project|Project")
-	local by_layer = Fake.by_key(Row.render(ctx_of({ view = "projects", pivot = "layer" })), "views") :: Fake.Node
-	check("by layer it switches back", Fake.act(by_layer) == "pivot=project" and words(by_layer) == "By layer|Layer")
+	check("from Agents the phone toggle opens Projects with neither side lit", Fake.act(Fake.by_key(row, "views")) == "view-projects" and #Fake.by_class(Fake.by_key(row, "views") :: Fake.Node, "is-on") == 0)
+	local projects = ctx_of({ view = "projects", pivot = "layer" })
+	local toggle = Fake.by_key(Row.render(projects), "views") :: Fake.Node
+	check("cards by layer still belong to Projects; the toggle opens Kit", Fake.act(toggle) == "view-kit" and Fake.text(Fake.by_class(toggle, "is-on")[1]) == "Projects")
+	local remembered = ctx_of()
+	;(remembered.ui :: any).arena_kit = true
+	check("the phone toggle returns to Kit from Agents", Fake.act(Fake.by_key(Row.render(remembered), "views")) == "view-kit")
+	remembered.ui.view = "projects"
+	check("Kit switches back to Projects", Fake.act(Fake.by_key(Row.render(remembered), "views")) == "view-projects")
 	check("from Projects the lane toggle goes back to the agents", Fake.act(Fake.by_key(Row.render(ctx_of({ view = "projects" })), "lane")) == "view-agents")
 	local new = Fake.by_key(row, "new")
 	-- Its tap must land on the field to raise the phone's keyboard; a click of

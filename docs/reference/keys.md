@@ -40,7 +40,8 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | Keys | Does |
 | --- | --- |
 | `1` | Agents |
-| `2` | Projects |
+| `2` | Arena: Projects |
+| `3` | Arena: Kit |
 | `/` | Find |
 | `,` | Settings |
 | `?` | Keys |
@@ -77,7 +78,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⏎` | Jump to the agent |
 | `n` | New agent |
 
-## Projects view
+## Arena: Projects
 
 | Keys | Does |
 | --- | --- |
@@ -214,6 +215,19 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `j` `k` | Session (also ↑ ↓) |
 | `⏎` | Resume it |
 | `esc` | Close |
+
+## Kit
+
+| Keys | Does |
+| --- | --- |
+| `j` `↓` | Next item |
+| `k` `↑` | Previous item |
+| `h` `←` | Previous sphere |
+| `l` `→` | Next sphere |
+| `g` | Group by bundle or kind |
+| `⏎` | Open item details |
+| `/` | Find items |
+| `esc` | Close the sheet or clear the filter |
 
 <!-- keys:end -->
 

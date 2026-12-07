@@ -79,6 +79,7 @@ RULES = [
     dict(covers=[("Suggestion", "recommendation"), ("Suggestion", "proposal")],
          pattern=r"\bauto-add (?:recommendations?|proposals?)\b"),
     dict(covers=[("Kit", "bundle editor"), ("Kit", "kit out")], pattern=r"\b(?:bundle editors?|kit out)\b"),
+    dict(covers=[("Arena", "projects view")], pattern=r"\bprojects view\b"),
     dict(covers=[("Weight", "rank"), ("Weight", "score")], pattern=r"\b(?:rank(?:s|ed|ing)?|scores?)\b"),
 ]
 
@@ -136,7 +137,6 @@ CONTEXT_ONLY = {
     ("Shelf", "archive"): "a common word",
     ("Shelf", "disabled"): "an MCP entry's enabled: false and omp's disabled settings",
     ("Learned", "managed"): "omp's word, its folder `managed-skills` and managed settings",
-    ("Arena", "projects view"): "the docs still name the view Projects until the production build renames it",
     ("Arena", "kit view"): "a common phrase until Kit ships",
     ("Kit folder", "store"): "a common word, and omp's stores",
     ("Kit folder", "repo"): "a Git repository, which the Kit folder may be",

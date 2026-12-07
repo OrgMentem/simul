@@ -6,9 +6,9 @@ card can also show the work as it happens. Acting on a card does not always
 mean acting on its pane: you can dismiss an agent without closing it.
 
 On the phone, use the [lane toggle](phone.md#use-the-bottom-bar). The
-[first-run tour](#the-first-run-tour) takes plain keys. After you finish or
-skip it, `1` opens **Agents**, `2` opens [**Projects**](projects-view.md), and
-`/` opens [**Find**](find-sessions.md).
+[first-run tour](#the-first-run-tour) takes plain keys. After it ends,
+`1` opens **Agents** and `2` opens [**Arena › Projects**](projects-view.md).
+Press `3` for [**Kit**](kit.md) or `/` for [**Find**](find-sessions.md).
 
 ## Read the lanes
 
@@ -63,7 +63,7 @@ bubble hides passwords. **Timed out** means omp submitted preset answers;
 
 Each layout shows its tour once. **Show the tour** replays it from the
 [desktop keys sheet](settings.md#keys) `?` or the
-[phone's Projects toggle menu](phone.md#use-the-bottom-bar).
+[phone's Arena toggle menu](phone.md#use-the-bottom-bar).
 On desktop, `→` or `⏎` goes forward, `←` goes back and `esc` ends the tour.
 
 ## Step through a lane

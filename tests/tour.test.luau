@@ -109,7 +109,7 @@ local function fresh(touch: boolean)
 	return { view = "agents", lane = "needs", cursor = {}, return_touch = touch }
 end
 local MAC = "Three lanes, Open card, Cache line, Find, New agent, Key hints"
-local PHONE = "Three lanes, Open card, Cache line, Find, New agent, Projects and settings"
+local PHONE = "Three lanes, Open card, Cache line, Find, New agent, Arena and settings"
 
 -- The Mac first, then the phone takes the same pane: the phone's three steps.
 table.clear(store)
@@ -117,7 +117,7 @@ local ui = fresh(false)
 check("Mac first: the whole Mac tour", run(ui) == MAC and store.tour_seen == 1 and store.tour_seen_touch == nil)
 ui.return_touch = true
 local seen, dots = run(ui)
-check("then the phone: its taps and holds only", seen == "Three lanes, Open card, Projects and settings" and dots == 3, seen)
+check("then the phone: its taps and holds only", seen == "Three lanes, Open card, Arena and settings" and dots == 3, seen)
 check("then the phone: seen", store.tour_seen_touch == 1)
 ui.return_touch = false
 check("back on the Mac: no tour", run(ui) == "")
@@ -170,7 +170,7 @@ Tour.decorate(root, ui, nil)
 ui.return_touch = true
 tap(root, ui, "skip")
 seen = run(ui)
-check("a late Skip tour from the Mac's card ends the Mac's tour", store.tour_seen == 1 and seen == "Three lanes, Open card, Projects and settings", seen)
+check("a late Skip tour from the Mac's card ends the Mac's tour", store.tour_seen == 1 and seen == "Three lanes, Open card, Arena and settings", seen)
 ui.return_touch = false
 check("a late Skip tour: no Mac tour after", run(ui) == "")
 
@@ -184,6 +184,6 @@ Tour.decorate(app(), ui, nil)
 store.tour_seen = 1
 ui.view = "agents"
 seen = run(ui)
-check("the steps follow kv when the first card shows", seen == "Three lanes, Open card, Projects and settings", seen)
+check("the steps follow kv when the first card shows", seen == "Three lanes, Open card, Arena and settings", seen)
 
 T.done()

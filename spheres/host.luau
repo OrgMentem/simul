@@ -3,6 +3,9 @@ local Editor = require("./lib/v_spheres_edit")
 local Info = require("./lib/info")
 local Inventory = require("./lib/inventory_host")
 local Kind = require("./lib/spheres_view_kind")
+local Kit = require("./lib/kit_state")
+local KitKeys = require("./lib/kit_keys")
+local KitView = require("./lib/kit_view")
 local Kv = require("./lib/kv")
 local MoveView = require("./lib/v_move")
 local Presence = require("./lib/spheres_presence")
@@ -60,8 +63,10 @@ end
 
 local function switch(ctx, st, page)
 	if not PAGES[page] or st.sheet or st.busy then return end
+	if page ~= "kit" then Kit.leave(Kit.get(ctx.ui)) end
 	ctx.page, ctx.pane_error, st.tour_drawn = page, nil, false
 	ctx.focus = "main.app"
+	if page == "kit" then Kit.open(Kit.get(ctx.ui)) end
 end
 
 local function start_move(ctx, st)
@@ -151,6 +156,17 @@ local block = {
 		ctx.rerender = function() pcall(function() ctx.cx:render() end) end
 		ctx.inventory_wake = ctx.rerender
 		pages[ctx] = true
+		local function frame(op)
+			ctx.kit_frame = op
+		end
+		local kit = Kit.init(ctx.ui, tern, saved.kit, {
+			render = ctx.rerender,
+			focus = function(path) frame({ "focus", path }) end,
+			reveal = function(path, edge) frame({ "reveal", path, edge or "nearest" }) end,
+			open = function(path) ctx.cx:open(path) end,
+			copy = function(text) ctx.cx:copy(text) end,
+		})
+		if ctx.page == "kit" then Kit.open(kit) end
 		local st = Mode.open(refresh(ctx), Source, ctx.rerender, function(path) ctx.focus = path end, nil, nil, function()
 			return refresh(ctx)
 		end)
@@ -161,7 +177,7 @@ local block = {
 	end,
 	save = function(ctx)
 		return { page = ctx.page, active = ctx.active, scope = ctx.scope, checkouts = Mode.get(ctx.ui).checkouts,
-			moved_to = ctx.moved_to, seen_moves = ctx.seen_moves, inventory_selected = ctx.inventory_selected }
+			moved_to = ctx.moved_to, seen_moves = ctx.seen_moves, inventory_selected = ctx.inventory_selected, kit = Kit.save(Kit.get(ctx.ui)) }
 	end,
 	view = function(ctx, cx)
 		ctx.cx = cx
@@ -185,25 +201,42 @@ local block = {
 				table.insert(bar.c, 1, U.div("sph-nav", { nav[1], nav[2] }, "pages"))
 			end
 		else
-			content = if ctx.page == "kit" then Projects.kit(st, ctx) elseif ctx.page == "history" then Projects.history(st) else Projects.board(st, ctx)
+			local kit = Kit.get(ctx.ui)
+			content = if ctx.page == "kit" then KitView.body(kit) elseif ctx.page == "history" then Projects.history(st) else Projects.board(st, ctx)
+			if ctx.page == "kit" then table.insert(nav, KitView.find(kit, nil)) end
 			bar = U.div("ar-row sph-nav", nav, "row")
 		end
-		local app = U.div("ar-app sph-app sph-view sph-standalone", { U.div("ar-body", { content }, "body"), bar }, "app")
+		local app = U.div("ar-app sph-app sph-view sph-standalone" .. (if ctx.page == "kit" then " is-kit" else ""), { U.div("ar-body", { content }, "body"), bar }, "app")
 		local reveal = if ctx.page == "edit" then Editor.tour(st, app) else nil
-		if reveal or ctx.focus then
+		if reveal or ctx.focus or ctx.kit_frame then
 			local ops = {}
 			if reveal then table.insert(ops, { "reveal", reveal, "start" }) end
 			if ctx.focus then table.insert(ops, { "focus", ctx.focus }); ctx.focus = nil end
+			if ctx.kit_frame then table.insert(ops, ctx.kit_frame); ctx.kit_frame = nil end
 			cx:frame(ops)
 		end
-		local layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx)) or (if ctx.page == "edit" then Editor.layer(st, ctx) else nil)
+		local layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx))
+			or (if ctx.page == "edit" then Editor.layer(st, ctx) elseif ctx.page == "kit" then KitView.sheet(Kit.get(ctx.ui), cx) else nil)
 		return { main = U.node("col", nil, { app }), layer = layer }
 	end,
 	event = function(ctx, ev, cx)
 		ctx.cx = cx
 		local st = Mode.get(ctx.ui)
 		if ctx.page == "edit" and Mode.event(st, ev) then cx:render(); return end
+		if ctx.page == "kit" and not MoveView.owned_sheet(MoveView.owner(cx)) and Kit.event(Kit.get(ctx.ui), ev) then
+			cx:render(); cx:save(); return
+		end
 		if ev.ev ~= "action" or type(ev.act) ~= "string" then return end
+		if ctx.page == "edit" and ev.act == "sph:kit" and not MoveView.owned_sheet(MoveView.owner(cx)) then
+			local sphere = Mode.kit_link(st)
+			if sphere then
+				Mode.act(st, "sph:cancel")
+				switch(ctx, st, "kit")
+				Kit.open(Kit.get(ctx.ui), sphere)
+				cx:render(); cx:save()
+			end
+			return
+		end
 		local act, value = ev.act, ev.value
 		local owner = MoveView.owner(cx)
 		local sheet = MoveView.owned_sheet(owner)
@@ -267,8 +300,15 @@ local block = {
 			if type(key) == "table" and key.name == "escape" then MoveView.run.cancel(sheet.generation); cx:render() end
 			return true
 		end
+		if ctx.page == "kit" and Kit.key(Kit.get(ctx.ui), key, KitKeys.command(key)) then
+			cx:render(); cx:save(); return true
+		end
+		if type(key) == "table" and not (st.sheet or st.find or st.draft or #st.picks > 0 or st.tour_drawn) and not key.ctrl and not key.alt and not key.meta then
+			if key.name == "2" then switch(ctx, st, "projects"); cx:render(); cx:save(); return true end
+			if key.name == "3" then switch(ctx, st, "kit"); cx:render(); cx:save(); return true end
+		end
 		if Mode.key_act(key) == "sph:escape" and ctx.page ~= "projects" and not (st.sheet or st.find or st.draft or #st.picks > 0 or st.tour_drawn) then
-			switch(ctx, st, "projects"); return true
+			switch(ctx, st, "projects"); cx:render(); cx:save(); return true
 		end
 		return ctx.page == "edit" and Mode.key(st, key)
 	end,

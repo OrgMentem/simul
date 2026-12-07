@@ -22,18 +22,23 @@ edit_uri: edit/main/docs/
 theme:
   name: material
   custom_dir: overrides
+  # The brand mark: overrides/partials/logo.html shows it in the scheme's
+  # inks; "custom" takes the brand colours (Carbon) from
+  # docs/stylesheets/extra.css.
+  logo: assets/logo/mark.svg
+  favicon: assets/logo/favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode

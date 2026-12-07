@@ -1938,6 +1938,22 @@ try {
 		assert.equal(active.prompt, "Prior user prompt");
 		assert.deepEqual(record(active.last).after, ["irc:incoming"]);
 	});
+	await regression("a wake from this omp's own subagent goes on with the turn that started it", async () => {
+		emit("agent_start");
+		emit("turn_start", { turnIndex: 0 });
+		message("user", "Ask a subagent");
+		message("assistant", "Started KitPage3.", { stopReason: "stop" });
+		emit("agent_end");
+		emit("agent_start");
+		emit("turn_start", { turnIndex: 0 });
+		irc("sub:wake", "KitPage3", "Footer fix: c373c2e.");
+		message("assistant", "KitPage3 is done.", { stopReason: "stop" });
+		const active = turnOf();
+		assert.equal(active.start_irc, undefined);
+		assert.equal(active.prompt, "Ask a subagent");
+		assert.deepEqual(record(active.last).after, ["irc:incoming"]);
+		emit("agent_end");
+	});
 	await regression("a Simul message taken during an IRC turn gets a started receipt", async () => {
 		emit("agent_start");
 		irc("wake:aside", "412", "First work.");

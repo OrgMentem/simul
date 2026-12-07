@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
 import { isMap, readSpheresFile } from "../../spheres-file";
-import { checkpoint, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
+import { checkpoint, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
@@ -409,6 +409,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		return 0;
 	} catch (error) {
 		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),
+			retryable: error instanceof JournalBusy || undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
 			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });

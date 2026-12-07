@@ -205,7 +205,8 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	if not sheet then return nil end
 	local kind = sheet.kind
 	local item = Write.item(st, sheet.item)
-	local kids, foot = {}, { button("cancel", "Cancel", "kit-w-close") }
+	local close_text = if st.consent_pending then "Close" else "Cancel"
+	local kids, foot = {}, { button("cancel", close_text, "kit-w-close") }
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
 	local function choice(key, text, act, icon, hint)
 		table.insert(kids, U.el("button", { key = key, title = text, class = "kit-choice kit-write-choice", actions = act and { click = act } or nil },

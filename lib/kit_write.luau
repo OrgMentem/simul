@@ -216,7 +216,7 @@ function Write.restore_consent(st)
 	local args = if grant then { "grant", "-", "--yes" } else { "undo", pending.receipt, "--yes" }
 	local input = if grant then { kind = "plain", target = pending.target, operation = pending.operation } else nil
 	request(st, "consent", args, input, function(raw, why)
-		if not raw then st.write_scan(); return end
+		if not raw or raw.retryable then st.write_scan(); return end
 		st.consent_pending = nil
 		if grant then
 			if why or not raw.receipt then
@@ -313,7 +313,11 @@ function Write.act(st, act, value, row_item)
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then return true end
 	if st.consent_pending then
-		if act == "kit-w-recover-consent" then Write.restore_consent(st) end
+		if act == "kit-w-recover-consent" then Write.restore_consent(st)
+		elseif act == "kit-w-close" then
+			st.write.form, st.write_focus = nil, nil
+			persist(st)
+		end
 		return true
 	end
 	local sheet = st.write.form

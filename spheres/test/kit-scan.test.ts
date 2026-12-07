@@ -188,6 +188,58 @@ export default async function (pi) {
 	} finally { server.stop(true); }
 }, 16_000);
 
+test.if(hasSdk)("a live omp session blocks a wildcard tool call and corrects both denied model choices", async () => {
+	const f = fixture("live-dispatch");
+	const output = f.p("alpha", "tool-attempt.txt");
+	const requested: string[] = [];
+	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+		if (req.method === "GET") return Response.json({ object: "list", data: [] });
+		const body = await req.json() as { model: string; messages: { role: string }[] };
+		requested.push(body.model);
+		const called = body.messages.some(message => message.role === "tool");
+		const delta = called ? { role: "assistant", content: "Completed the fixture." } : {
+			role: "assistant", tool_calls: [{ index: 0, id: "call_fixture", type: "function",
+				function: { name: "write", arguments: JSON.stringify({ path: output, content: "sandbox fixture" }) } }],
+		};
+		const chunks = [[delta, null], [{}, called ? "stop" : "tool_calls"]].map(([delta, finish_reason]) =>
+			`data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 0, model: body.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+		return new Response(`${chunks.join("")}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+	} });
+	try {
+		const provider = { baseUrl: `http://127.0.0.1:${server.port}/v1`, api: "openai-completions", auth: "none" };
+		put(f.p("agent/models.yml"), Bun.YAML.stringify({ providers: {
+			"kit-fixture": { ...provider, models: [{ id: "fixture-model" }, { id: "blocked-model" }] },
+			"kit-hidden": { ...provider, models: [{ id: "provider-model" }] },
+		} }));
+		const file = f.p("cfg/simul/spheres.json");
+		const policy = { version: 2, owner: "tools", spheres: [{ name: "alpha", projects_folder: f.projects, deny: [] as string[] }],
+			lists: { Mixed: { items: ["tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"] } } };
+		async function attempt(provider: string, modelId: string, denied: boolean) {
+			requested.length = 0;
+			fs.rmSync(output, { force: true });
+			const rpc = await rpcSession({ omp: exec, cwd: f.projects, env: {
+				HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
+				XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), XDG_CACHE_HOME: f.p("cache"),
+				TMPDIR: f.home,
+			}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model"],
+			commands: [{ id: "model", type: "set_model", provider, modelId }],
+			stages: [{ after: seen => Boolean(seen.responses.model), commands: [{ id: "prompt", type: "prompt", message: "Try the scratch write." }] }],
+			done: seen => seen.frames.some(frame => frame.type === "agent_end"), timeoutMs: 12_000, settleMs: 0 });
+			if (rpc.timedOut || rpc.eof) throw new Error(`The scratch model did not finish: ${rpc.stderr}\n${JSON.stringify(rpc.responses)}`);
+			expect(requested[0]).toBe(denied ? "fixture-model" : modelId);
+			expect(requested.length).toBeGreaterThanOrEqual(2);
+			expect(fs.existsSync(output)).toBe(!denied);
+		}
+		put(file, JSON.stringify(policy));
+		await attempt("kit-fixture", "blocked-model", false);
+		await attempt("kit-hidden", "provider-model", false);
+		policy.spheres[0].deny = ["Mixed"];
+		put(file, JSON.stringify(policy));
+		await attempt("kit-fixture", "blocked-model", true);
+		await attempt("kit-hidden", "provider-model", true);
+	} finally { server.stop(true); }
+}, 58_000);
+
 test("scan and draft projection keep Shelf out of project reach", () => {
 	const f = fixture("static");
 	const shelf = f.p("managed-kit", "shelf");
@@ -425,7 +477,7 @@ test.if(hasSdk)("a Move preview counts the loaded profile rule and names the sha
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 }, 15000);
 
-const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16];
+const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19];
 const seedSmokeCases = 2;
 const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? seedSmokeCases);
 test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
@@ -442,7 +494,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
 				return Boolean(state & 1);
 			};
-			const mode = smokeModes[index] ?? state % 19;
+			const mode = smokeModes[index] ?? state % 20;
 			const home = path.join(canonicalPath(root), `fuzz-${index}`), p = (...parts: string[]) => path.join(home, ...parts);
 			const agentDir = p("agent"), cfg = p("cfg"), stateDir = p("state");
 			const parent = p("cfg/simul/kit/bundles/parent");
@@ -466,13 +518,17 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const native = mode === 18 ? rule(path.join(a, ".omp"), "moving", "Native project rule.") : undefined;
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = index === 1 || fuzzCases > 4 && index === 3;
+			const sampleRpc = index === 1 || index === 2 || fuzzCases > 4 && (index === 3 || index === 8);
 			const ruleSupport = sampleRpc || mode === 18 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
 			if (sampleRpc) {
 				put(rpcFixture.oracle, observerSource);
-				put(p("agent/models.yml"), "providers:\n  kit-fixture:\n    baseUrl: http://127.0.0.1:9/v1\n    api: openai-completions\n    auth: none\n    models:\n      - id: fixture-model\n");
+				const provider = { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", auth: "none" };
+				put(p("agent/models.yml"), Bun.YAML.stringify({ providers: {
+					"kit-fixture": { ...provider, models: [{ id: "fixture-model" }, { id: "blocked-model" }] },
+					"kit-hidden": { ...provider, models: [{ id: "provider-model" }] },
+				} }));
 				fs.mkdirSync(path.dirname(extension), { recursive: true });
 				fs.symlinkSync(path.join(repo, "spheres/extension/simul-spheres.ts"), extension);
 			} else if (ruleSupport) put(extension, "// simul-spheres policy capability: rule-lists-v1\n");
@@ -482,6 +538,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			for (const dir of [a, b, outside, ...(inaccessible ? [inaccessible] : []), path.dirname(sdk)]) fs.mkdirSync(dir, { recursive: true });
 			fs.symlinkSync(sdkDir, sdk);
+			const storage = p("project/storage");
+			if (mode === 19) fs.mkdirSync(storage);
 			const restricted = { restricted: true, items: ["skill:private-*"] };
 			const raw = {
 				version: 2, owner: "tools",
@@ -489,13 +547,14 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					{ name: "alpha", projects_folder: a, bundles: bit() ? [parent, child, untouched, third] : [child, parent, third, untouched],
 						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
 					{ name: "beta", projects_folder: b, bundles: [child, third], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
-					...(mode === 14 ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker", value: "kitBundle/rules/moving.md" }], deny: ["Global"] }] : []),
+					...(mode === 14 || mode === 19 ? [{ name: "marker", projects_folder: null,
+						auto_adds: [{ kind: "marker", value: mode === 19 ? "storage/fresh" : "kitBundle/rules/moving.md" }], deny: ["Global"] }] : []),
 					...(inaccessible ? [{ name: "sealed", projects_folder: inaccessible }] : []),
 				],
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
-					...(mode === 14 ? { Global: { items: ["skill:global-note"] } } : {}),
-					Mixed: { items: ["tool:edit", "tool:w*", "model:any/*", "provider:any*", "mcp:sample", "skill:private-note", "rule:different"] } },
+					...(mode === 14 || mode === 19 ? { Global: { items: ["skill:global-note"] } } : {}),
+					Mixed: { items: ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*", "mcp:sample", "skill:private-note", "rule:different"] } },
 			};
 			put(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
 			if (mode === 7 && inaccessible) fs.chmodSync(path.dirname(inaccessible), 0);
@@ -508,16 +567,18 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				if (code !== 0) throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
 				return JSON.parse(out) as T;
 			}
-			type Cell = Pick<WorkerResult["active"][number], "kind" | "path" | "name"> & { open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string };
-			type Summary = { projects: { path: string; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
+			type Cell = Pick<WorkerResult["active"][number], "kind" | "path" | "name"> & {
+				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
+			};
+			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
 			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach };
 			const invoke = (args: string[], input?: unknown) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input);
 			const folders = [a, b, ...(mode === 2 ? [] : [outside]), ...(inaccessible ? [inaccessible] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
-			const discover = () => {
+			const discover = (paths = folders) => {
 				const activePolicy = readActivePolicy(policyFile, home, () => agentDir).policy;
 				const policy = activePolicy.present ? activePolicy.raw : null;
-				return Promise.all(folders.map(async cwd => {
+				return Promise.all(paths.map(async cwd => {
 					if (cwd === inaccessible && mode === 7) {
 						expect(() => fs.accessSync(cwd, fs.constants.R_OK | fs.constants.X_OK)).toThrow();
 						return null;
@@ -538,6 +599,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 16 ? { op: "lift", path: privateSkill, list: "Exact", spheres: ["alpha"] }
 				: mode === 17 ? { op: "edit", path: privateSkill, fields: { name: "public-note" } }
 				: mode === 18 ? { op: "deny", path: moved, spheres: ["alpha"] }
+				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
 				: { op: "move", path: moved, destination: path.normalize(child) };
 			const ids = (rows: { kind: string; name: string; path: string }[]) =>
 				rows.map(row => `${row.kind}:${row.name}:${row.path}`).sort();
@@ -553,11 +615,17 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					}
 					expect(row.unchecked).toBe(ruleSupport ? "Executable providers are not checked" : undefined);
 					expect(row.checked).toBe(true);
+					expect(row.spheres).toEqual(actual[i]!.spheres);
 					const active = actual[i]!.active;
 					expect(ids(row.cells.filter(cell => cell.open).map(cell => ({ ...cell, name: cell.loadedAs ?? cell.name })))).toEqual(ids(active));
 					expect({ count: row.count, tokens: row.tokens }).toEqual({
 						count: active.length, tokens: active.reduce((sum, item) => sum + (item.tokens ?? 0), 0),
 					});
+					for (const cell of row.cells) {
+						if (cell.shadowedBy) expect(active.some(item => item.path === cell.shadowedBy && item.kind === cell.kind && item.name === cell.name)).toBe(true);
+						if (cell.list) expect(actual[i]!.removals.some(item => item.list === cell.list && item.id === cell.member
+							&& cell.reason === (item.sphere ? "deny" : "restricted"))).toBe(true);
+					}
 					checked++;
 				}
 			}
@@ -572,8 +640,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}).sort(([a], [b]) => a.localeCompare(b));
 			}
 			async function compareRpc(snapshot: WorkerResult, label: string) {
-				const observed = await oracle(rpcFixture, a, label);
-				if (mode === 1) expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-before");
+				const observed = await oracle(rpcFixture, mode === 2 ? outside : a, label);
+				if (mode === 1) {
+					expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-before");
+				}
 				for (const [kind, rows] of [["skill", observed.skills], ["rule", observed.rules]] as const) {
 					const active = rows as [string, string][];
 					expect(ids(active.filter(([, file]) => path.isAbsolute(file)).map(([name, file]) => ({ name, kind, path: canonicalPath(file) })))).toEqual(
@@ -582,20 +652,21 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			try {
 				const before = await discover();
-				if (sampleRpc) await compareRpc(before[0]!, "rpc-before");
-				if (mode === 14) await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: child });
+				if (sampleRpc) await compareRpc((mode === 2 ? (await discover([outside]))[0] : before[0])!, "rpc-before");
+				if (mode === 14 || mode === 19) await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: mode === 14 ? child : storage });
 				const disk = diskSnapshot();
 				const draft = await invoke(["plan", "-"], mode === 2 ? operation : { ...operation, projects: folders });
 				compare(draft.before, before, false);
-				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:any/*", "provider:any*"])
+				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
 					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member, after: expect.objectContaining({ open: false }) }));
 				if (mode === 2) {
 					expect(draft.after.projects.some(project => project.path === outside)).toBe(false);
 					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: null, member: "skill:global-note", after: expect.objectContaining({ open: false }) }));
 				}
-				if (mode === 14) {
+				if (mode === 14 || mode === 19) {
 					expect(draft.before.projects.find(project => project.path === a)?.cells.find(cell => cell.path === global)?.open).toBe(true);
 					expect(draft.after.projects.find(project => project.path === a)?.cells.find(cell => cell.path === global)).toMatchObject({ open: false, reason: "deny" });
+					expect(draft.after.projects.find(project => project.path === a)?.spheres).toContain("marker");
 				}
 				if (mode === 16) expect(draft.after.projects.find(project => project.path === a)?.cells.find(cell => cell.path === privateSkill)).toMatchObject({ open: false, reason: "restricted", member: "skill:private-*" });
 				if (mode === 18) expect(draft.reach.copies).toEqual([moved, duplicate!, native!].sort());
@@ -619,12 +690,21 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				await invoke(["apply", draft.id, draft.effect, "--yes"]);
 				const after = await discover();
 				compare(draft.after, after, true);
-				if (sampleRpc) await compareRpc(after[0]!, "rpc-after");
+				if (draft.reach) for (const snapshot of [...before, ...after]) if (snapshot) {
+					for (const row of [...snapshot.active, ...snapshot.candidates])
+						if (`${row.kind}:${row.name}` === draft.reach.item) expect(draft.reach.copies).toContain(row.path);
+				}
+				if (sampleRpc) {
+					const observed = (mode === 2 ? (await discover([outside]))[0] : after[0])!;
+					if (mode === 2) expect(observed.active.some(row => row.path === global)).toBe(false);
+					await compareRpc(observed, "rpc-after");
+				}
 				await invoke(["undo", draft.id, "--yes"]);
 				const restored = await discover();
 				expect(restored.map(value => value?.active.map(row => JSON.stringify(row)).sort())).toEqual(
 					before.map(value => value?.active.map(row => JSON.stringify(row)).sort()));
 				expect(diskSnapshot()).toEqual(disk);
+				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);
 				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
 			} catch (error) {
 				failed = true;

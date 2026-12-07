@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+import { withJournal } from "../src/kit/journal";
 
 const exists = fs.existsSync;
 
@@ -176,7 +177,8 @@ test("the rule editor detects bad regexes and keeps concurrent field changes", (
 	const f = fixture();
 	try {
 		f.grant(f.a);
-		const file = write(path.join(f.a, "rules", "rule.md"), "---\ndescription: before\ncondition: ['^a', '[']\n---\nBody\n");
+		const original = "---\ndescription: before\ncondition: ['^a', '[']\n---\nBody\n";
+		const file = write(path.join(f.a, "rules", "rule.md"), original);
 		const item = { path: file, name: "rule", kind: "rule" };
 		const stale = { op: "edit", ...item, fields: { description: "mine" }, expected: { description: "older" } };
 		f.refuse(["plan", "-"], /description changed/, stale);
@@ -187,7 +189,7 @@ test("the rule editor detects bad regexes and keeps concurrent field changes", (
 		f.apply(draft);
 		expect(read(file)).toContain('condition: ["(?i)^a"]');
 		f.undo(draft);
-		expect(read(file)).toContain('condition: ["^a","["]');
+		expect(read(file)).toBe(original);
 	} finally { f.close(); }
 });
 
@@ -513,9 +515,14 @@ test("retrying consent Grant and Undo after lost replies does not replay their e
 		expect(operation).toBeTruthy();
 		const input = { kind: "plain", target: f.a, operation };
 		const first = f.ok(["consent", "grant", "-", "--yes"], input);
+		const journal = { dir: f.rel("state", "simul", "kit-journal") };
+		const blocked = withJournal(journal, () => f.cli(["consent", "grant", "-", "--yes"], input));
+		expect(blocked).toMatchObject({ status: 1, reply: { retryable: true } });
 		expect(f.ok(["consent", "grant", "-", "--yes"], input)).toEqual(first);
 		expect(f.cli(["consent", "grant", "-", "--yes"], { ...input, target: f.b }).reply?.refused).toMatch(/different request/);
 		const undo = f.ok(["consent", "undo", operation!, "--yes"]);
+		const blockedUndo = withJournal(journal, () => f.cli(["consent", "undo", operation!, "--yes"]));
+		expect(blockedUndo).toMatchObject({ status: 1, reply: { retryable: true } });
 		expect(f.ok(["consent", "undo", operation!, "--yes"])).toEqual(undo);
 		const file = skill(f.a, "busy");
 		expect(f.cli(["plan", "-"], { op: "edit", path: file, fields: { description: "New text" } }).reply?.refused).toMatch(/No local consent/);

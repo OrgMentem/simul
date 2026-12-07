@@ -51,7 +51,7 @@ if (mode === "provider") {
 	process.stdout.write(JSON.stringify(commands));
 } else if (mode === "declarative") {
 	const [home] = args;
-	const { policy: rawPolicy, remotes, aliases = [] } = JSON.parse(await Bun.stdin.text());
+	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [] } = JSON.parse(await Bun.stdin.text());
 	const mappings = (aliases as [string, string][]).sort((a, b) => b[0].length - a[0].length);
 	function relocate(file: string, reverse = false) {
 		for (const pair of mappings) {
@@ -73,6 +73,7 @@ if (mode === "provider") {
 		const get = (id: string) => config.lookup(id)?.get(settings);
 		const baseline: string[] = get("disabledExtensions") ?? [];
 		const policy = canonicalSpheresFile(spheresFileFrom(rawPolicy, home));
+		const created = new Set<string>(plannedDirs);
 		const plan = kitPlan(policy, home, cwd, {
 			read: id => {
 				const setting = config.lookup(id);
@@ -83,10 +84,11 @@ if (mode === "provider") {
 				try { config.lookup(id).assertWritable(value); return null; }
 				catch { return "omp rejected this setting"; }
 			},
-		}, remotes, new Set(mappings.map(([original]) => original)), (file, root) => {
+		}, remotes, new Set([...created, ...mappings.map(([original]) => original)]), (file, root) => {
+			if (!under(file, root)) return false;
+			if (created.has(file)) return true;
 			const draft = relocate(file);
 			if (draft === file) return undefined;
-			if (!under(file, root)) return false;
 			const base = mappings.find(([original]) => under(file, original))![0];
 			const entry = path.relative(base, file).split(path.sep, 1)[0];
 			if (entry && !discoveryEntries.includes(entry) && !mappings.some(([original]) => under(original, file)))

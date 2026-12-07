@@ -160,6 +160,7 @@ function effectiveProjection() {
 			return;
 		}
 		if (mirror) temporary.add(mirror.root);
+		const plannedDirs = files?.steps.flatMap(step => step.type === "mkdir" ? [step.path] : []);
 		const remote = scan.policy.present && scan.policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 		const policy = scan.policy.present ? scan.policy.raw : null;
 		const jobs = folders.flatMap(folder => {
@@ -179,7 +180,7 @@ function effectiveProjection() {
 				map.set(folder, "The planned change touches a native project source");
 				return [];
 			}
-			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases }) }];
+			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs }) }];
 		});
 		if (!jobs.length) return;
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {

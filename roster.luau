@@ -5451,8 +5451,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if n and rest then cwd, name = string.sub(rest, 1, tonumber(n)), string.sub(rest, tonumber(n) + 1) end
 		end
 		local ready = require("./lib/spheres_presence")
-		local function check(done: (string) -> (), window: string?)
-			ready.check(tern, roster.cx, window, done)
+		local function check(done: (string) -> ())
+			ready.check(tern, roster.cx.pane, done)
 		end
 		check(function(result: string)
 			if ui.view ~= "projects" or ui.sheet ~= nil or ui.page ~= nil then return end
@@ -5467,7 +5467,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				st.authorize = check
 			end
 			roster.cx:render()
-		end, if key then key.window else nil)
+		end)
 		return
 	elseif act == "sph:repos-grid" then
 		(ui :: any).sph_repos_grid = not (ui :: any).sph_repos_grid
@@ -7982,9 +7982,6 @@ tern.block.define("roster", {
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
 		roster.cx = cx
-		if ev.ev == "action" and ev.act == "spheres-ready" and require("./lib/spheres_presence").event(tern, cx, ev) then
-			return
-		end
 		-- The home window stored this roster's list or acks: look now. Not
 		-- input: no double tap, scroll restore or settle changes.
 		if ev.ev == "action" and ev.act == C.WAKE_ACT then

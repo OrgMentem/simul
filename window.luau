@@ -31,8 +31,6 @@
 -- state, "Jump back" (cmd+alt+shift+j) returns to the pane shown before the
 -- last jump, and "Simul settings" opens the settings.
 
-require("./lib/spheres_presence").route(tern)
-
 -- The phone reads the host's shared roster. It must never start desktop
 -- polling, inspect the phone's HOME, or launch a process (including sleep).
 -- It registers the jump route too (lib/jump.luau), for a phone that Tern hands

@@ -34,8 +34,19 @@ function Cases.run(R)
 	local broken_config, path_aliases = false, {}
 	local delay, deferred = {}, {}
 	local remote_config, kata_names = {}, {}
+	local block_id = string.sub(require("../../lib/spheres_view_kind"), #"spheres." + 1)
+	local compatible = { id = "spheres", status = "ready", host = true, blocks = { { id = "page" }, { id = block_id } } }
+	local mismatched = { id = "spheres", status = "ready", host = true, blocks = { { id = "page" } } }
+	local failed = { id = "spheres", status = "failed", host = true, blocks = compatible.blocks }
+	local installed = { compatible }
+	H.tern.json.decode = function(text)
+		assert(text == "daemon plugin list")
+		return { plugins = installed }
+	end
 	H.tern.process.run = function(argv, opts, done)
-		if argv[3] == "--folders" or argv[3] == "--markers" then
+		if argv[2] == "plugin" and argv[3] == "list" and argv[4] == "--json" then
+			done({ status = 0, stdout = "daemon plugin list" })
+		elseif argv[3] == "--folders" or argv[3] == "--markers" then
 			local parts = {}
 			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do
 				local alias = path_aliases[path]
@@ -137,17 +148,26 @@ function Cases.run(R)
 	end
 
 	roster.ui.view = "projects"
-	H.sphere_types = { { kind = "spheres.page" } }
+	installed = {}
+	act("sph:open")
+	check("an absent Spheres leaves Projects open and shows Install Spheres in place",
+		Mode.get(roster.ui) == nil and Fake.text(draw()):find("Install Spheres", 1, true) ~= nil)
+	installed = { failed }
+	act("sph:open")
+	check("a failed Spheres host shows unavailable despite its matching manifest block",
+		Mode.get(roster.ui) == nil and Fake.text(draw()):find("Spheres is unavailable on this host", 1, true) ~= nil)
+	installed = { mismatched }
 	act("sph:open")
 	check("an incompatible Spheres leaves Projects open and shows Update Spheres in place",
 		Mode.get(roster.ui) == nil and Fake.text(draw()):find("Update Spheres", 1, true) ~= nil)
-	H.sphere_types = nil
+	installed = { compatible }
 	local before = draw()
 	local main = send_click(before, "Update Spheres")
 	flush_probes()
 	main = draw()
 	local st = Mode.get(roster.ui)
 	check("entry replaces the foot row and offers empty spheres", Fake.by_class(main, "sph-bar")[1] and Fake.by_key(main, "g-notes"))
+	check("the host opens the editor without asking a window to route a link", #H.opened == 0)
 	check("native drag source ids match the drawn roster paths", Fake.duplicate_key(main) == nil and next(st.draw.cards) ~= nil)
 	main = send_click(main, "Pick one")
 	key("/", "/")
@@ -350,11 +370,11 @@ function Cases.run(R)
 	check("the menu picks the named checkout even when another checkout has more agents",
 		chosen and chosen.root == active and chosen.primary == primary and chosen.root ~= chosen.primary)
 	check("Auto is available for the active worktree's placement", Fake.by_key(draw(), "to:~") ~= nil)
-	H.sphere_types = { { kind = "spheres.page" } }
+	installed = { mismatched }
 	act("sph:to", "destination")
 	check("an incompatible Spheres at Apply keeps the pick and never starts a write",
 		pending == nil and st.error and st.error.text == "Update Spheres" and #st.picks == 1 and read().placements[active] == "plain")
-	H.sphere_types = nil
+	installed = { compatible }
 	act("sph:to", "destination")
 	persist()
 	check("Move updates the active worktree's existing placement", read().placements[active] == "destination" and read().placements[primary] == nil)

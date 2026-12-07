@@ -918,7 +918,7 @@ local function write(st, job, confirmed)
 			err(st, job.control, if status == "ready" then st.reason else status)
 			st.render()
 		end
-	end, st.action_window)
+	end)
 end
 
 local function form(st, sheet, field)
@@ -1134,7 +1134,6 @@ function Mode.act(st, act, value, ev)
 	if st.busy then return end
 	if st.tour_drawn and act ~= "sph:tour-end" and act ~= "sph:tour-back" and act ~= "sph:tour-next" then return end
 	if sheet and act ~= "sph:cancel" and not SHEET_ACTS[sheet.kind][act] then return end
-	st.action_window = if ev then ev.window else nil
 	st.error = nil
 	if act == "sph:done" and not st.source.standalone then
 		states[st.ui] = nil

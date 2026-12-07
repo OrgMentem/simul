@@ -1,0 +1,129 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { createHash } from "node:crypto";
+import { dlopen } from "bun:ffi";
+import { linkTarget } from "../../write";
+
+export class KitRefusal extends Error {
+	constructor(message: string, readonly actions: string[] = []) { super(message); }
+}
+
+export function refuse(message: string, ...actions: string[]): never { throw new KitRefusal(message, actions); }
+export const errno = (error: unknown) => (error as NodeJS.ErrnoException).code;
+export function stat(file: string) {
+	try { return fs.lstatSync(file, { bigint: true }); }
+	catch (error) { if (errno(error) === "ENOENT") return null; throw error; }
+}
+export const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+export const mode = (info: fs.BigIntStats) => Number(info.mode & 0o777n);
+export const equal = (a: unknown, b: unknown) => Bun.deepEquals(a, b);
+export const exists = (file: string) => stat(file) !== null;
+export const under = (file: string, root: string) => file === root || file.startsWith(root === "/" ? root : `${root}/`);
+export function absolute(value: unknown): string {
+	if (typeof value !== "string" || !path.isAbsolute(value) || value.includes("\0")) refuse("An absolute path is required");
+	return path.resolve(value);
+}
+export function real(file: string): string {
+	let dir = file;
+	const tail: string[] = [];
+	while (!exists(dir)) { tail.unshift(path.basename(dir)); dir = path.dirname(dir); }
+	try { return path.join(fs.realpathSync(dir), ...tail); }
+	catch (error) { if (errno(error) === "ENOENT") return path.join(linkTarget(dir), ...tail); throw error; }
+}
+export function plainPath(file: string): string {
+	if (real(file) !== file) refuse(`A symbolic link changes the write path: ${file}`, "Open source");
+	return file;
+}
+
+export interface NodeEvidence { dev: string; ino: string; birth: string; digest: string; type: "file" | "dir" }
+interface Entry { name: string; type: "file" | "dir"; mode: number; digest?: string }
+export function tree(file: string): Entry[] {
+	const entries: Entry[] = [];
+	const visit = (name: string) => {
+		const target = path.join(file, name), before = stat(target);
+		if (!before || (!before.isFile() && !before.isDirectory()) || (before.isFile() && before.nlink !== 1n))
+			refuse(`Not a plain item: ${target}`, "Open source");
+		if (before.isDirectory()) {
+			entries.push({ name, type: "dir", mode: mode(before) });
+			for (const entry of fs.readdirSync(target).sort()) {
+				if (entry === ".git") refuse(`A Git checkout is inside ${target}`, "Open source");
+				visit(path.join(name, entry));
+			}
+		} else entries.push({ name, type: "file", mode: mode(before), digest: hash(readBytes(target)) });
+		const after = stat(target);
+		if (!after || after.ino !== before.ino || after.dev !== before.dev || after.ctimeNs !== before.ctimeNs)
+			refuse(`The item changed while reading it: ${target}`);
+	};
+	visit("");
+	return entries;
+}
+export function evidence(file: string): NodeEvidence | null {
+	const info = stat(file);
+	if (!info) return null;
+	const entries = tree(file);
+	const after = stat(file);
+	if (!after || after.ino !== info.ino || after.dev !== info.dev || after.ctimeNs !== info.ctimeNs) refuse(`The item changed: ${file}`);
+	return { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs), digest: hash(JSON.stringify(entries)), type: entries[0].type };
+}
+export function matches(actual: NodeEvidence | null, expected: NodeEvidence, byContent = false) {
+	return Boolean(actual && actual.digest === expected.digest && (byContent || (actual.dev === expected.dev && actual.ino === expected.ino && actual.birth === expected.birth)));
+}
+export function readBytes(file: string): Buffer {
+	const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+	try {
+		const info = fs.fstatSync(fd);
+		if (!info.isFile() || info.nlink !== 1) refuse(`Not a plain file: ${file}`, "Open source");
+		return fs.readFileSync(fd);
+	} finally { fs.closeSync(fd); }
+}
+export function readText(file: string): string { return new TextDecoder("utf-8", { fatal: true }).decode(readBytes(file)); }
+export function sync(file: string) {
+	const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+	try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
+const mac = process.platform === "darwin";
+const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" } })
+	: dlopen("libc.so.6", { renameat2: { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" } });
+export function renameNew(from: string, to: string) {
+	const a = Buffer.from(`${from}\0`), b = Buffer.from(`${to}\0`);
+	const result = "renamex_np" in libc.symbols ? libc.symbols.renamex_np(a, b, 4) : libc.symbols.renameat2(-100, a, -100, b, 1);
+	if (result !== 0) refuse(`Could not move ${from} to ${to}${exists(to) ? ": the target already exists" : ""}`);
+	sync(path.dirname(to));
+	if (path.dirname(to) !== path.dirname(from)) sync(path.dirname(from));
+}
+export function publishText(file: string, temp: string, text: string, expected: string | undefined, perms: number, staged?: (path: string) => void) {
+	const fd = fs.openSync(temp, "wx", perms);
+	try { fs.fchmodSync(fd, perms); fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+	try {
+		staged?.(temp);
+		if (expected === undefined) renameNew(temp, file);
+		else {
+			if (readText(file) !== expected) return false;
+			fs.renameSync(temp, file);
+			sync(path.dirname(file));
+		}
+		return true;
+	} finally { fs.rmSync(temp, { force: true }); }
+}
+export function copyTree(from: string, to: string) {
+	const entries = tree(from);
+	for (const entry of entries) {
+		const a = path.join(from, entry.name), b = path.join(to, entry.name);
+		if (entry.type === "dir") { fs.mkdirSync(b, { mode: entry.mode | 0o700 }); continue; }
+		fs.copyFileSync(a, b, fs.constants.COPYFILE_EXCL);
+		fs.chmodSync(b, entry.mode);
+		sync(b);
+	}
+	for (const entry of entries.reverse()) if (entry.type === "dir") {
+		const dir = path.join(to, entry.name);
+		fs.chmodSync(dir, entry.mode);
+		sync(dir);
+	}
+	sync(path.dirname(to));
+}
+
+export function command(argv: string[], env = process.env, cwd?: string, fds: number[] = [], includeStderr = false) {
+	const result = Bun.spawnSync(argv, { env, cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 10_000, ...(fds.length ? { stdio: ["ignore", "pipe", "pipe", ...fds] } : {}) });
+	if (!result.success) refuse(`${argv[0]} failed (${result.exitCode ?? result.signalCode ?? "no result"}): ${result.stderr.toString().trim().slice(0, 500)}`);
+	return result.stdout.toString() + (includeStderr ? result.stderr.toString() : "");
+}

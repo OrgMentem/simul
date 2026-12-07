@@ -102,6 +102,7 @@
 .sf-region.sf-region .kit-review:hover { background: var(--sf-shade); }
 .sf-region.sf-region .kit-review.is-on { background: var(--kit-on); }
 .kit-review .sf-icon { width: 14px; height: 14px; }
+.kit-tools > .kit-review-bar { align-self: flex-start; justify-content: flex-start; }
 .kit-review-item { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px 29px; }
 .kit-review-item > .kit-muted { flex: 1 1 auto; }
 .kit-page-row, .kit-pages { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; }

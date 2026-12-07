@@ -8,6 +8,7 @@ local KitKeys = require("./lib/kit_keys")
 local KitView = require("./lib/kit_view")
 local Kv = require("./lib/kv")
 local MoveView = require("./lib/v_move")
+local Nav = require("./lib/navrow")
 local Presence = require("./lib/spheres_presence")
 local Projects = require("./lib/standalone_projects")
 local Store = require("./lib/spheres_file")
@@ -69,6 +70,7 @@ local function switch(ctx, st, page)
 	if page == "kit" then Kit.open(Kit.get(ctx.ui)) end
 end
 
+local function page_action(page) return "sph:page=" .. page end
 local function start_move(ctx, st)
 	local card = ctx.active and st.snap.by_id[ctx.active]
 	if not card or st.busy or ctx.move_check or ctx.move_pending then return end
@@ -202,11 +204,21 @@ local block = {
 			end
 		else
 			local kit = Kit.get(ctx.ui)
-			content = if ctx.page == "kit" then KitView.body(kit) elseif ctx.page == "history" then Projects.history(st) else Projects.board(st, ctx)
-			if ctx.page == "kit" then table.insert(nav, KitView.find(kit, nil)) end
-			bar = U.div("ar-row sph-nav", nav, "row")
+			local is_kit = ctx.page == "kit"
+			content = if is_kit then KitView.body(kit, nil, cx) elseif ctx.page == "history" then Projects.history(st) else Projects.board(st, ctx)
+			local open = is_kit and kit.find == true
+			local current = if is_kit then "kit" else "projects"
+			local controls = {}
+			if open then table.insert(controls, Nav.back("kit-find-close")) end
+			table.insert(controls, Nav.arena_button(current, true, true, page_action))
+			if is_kit then table.insert(controls, KitView.find(kit, nil)) end
+			table.insert(controls, U.div("ar-layers", { Nav.arena_button(current, true, false, page_action) }, "layers"))
+			table.insert(controls, U.div("ar-fill ar-row-fill", if is_kit then { KitView.hints(kit) } else {}, "fill"))
+			table.insert(controls, U.ibutton("edit", "globe", "Edit spheres", "sph:page=edit", "ar-row-btn sph-nav-edit"))
+			if is_kit and kit.display then table.insert(controls, KitView.display(kit, true)) end
+			bar = Nav.render(open, is_kit and kit.query.text ~= "", controls)
 		end
-		local app = U.div("ar-app sph-app sph-view sph-standalone" .. (if ctx.page == "kit" then " is-kit" else ""), { U.div("ar-body", { content }, "body"), bar }, "app")
+		local app = U.div("ar-app sph-app sph-view sph-standalone" .. (if ctx.page == "kit" then " is-kit is-barless" else ""), { U.div("ar-body", { content }, "body"), bar }, "app")
 		local reveal = if ctx.page == "edit" then Editor.tour(st, app) else nil
 		if reveal or ctx.focus or ctx.kit_frame then
 			local ops = {}

@@ -6,6 +6,7 @@
 
 local C = require("./contracts")
 local Facts = require("./facts")
+local Nav = require("./navrow")
 local U = require("./ui")
 
 local Top = {}
@@ -118,32 +119,15 @@ function Top.pivot_toggle(ctx: C.ViewCtx, lit: boolean, half: string, pill: stri
 	return kids, act, title
 end
 
-function Top.arena_toggle(ctx: C.ViewCtx, lit: boolean, half: string, pill: string): ({ any }, string, string)
-	local current = if (ctx.ui :: any).arena_kit then "kit" else "projects"
-	local target = if not lit then current elseif current == "kit" then "projects" else "kit"
-	local kids = {}
-	for _, page in { { id = "projects", label = "Projects", icon = "folder" }, { id = "kit", label = "Kit", icon = "box" } } do
-		local on = lit and current == page.id
-		local words: { any } = { U.text("ar-row-l ar-arena-label", page.label, "l"), U.div("ar-arena-icon", { U.icon(page.icon) }, "icon") }
-		if current == page.id then table.insert(words, 1, U.pill(pill, not lit)) end
-		table.insert(kids, U.div(half .. " ar-arena-half" .. (if on then " is-on" else ""), words, page.id))
-	end
-	return kids, "view-" .. target, if target == "kit" then "Kit" else "Projects"
+function Top.arena_act(page: string): string
+	return "view-" .. page
 end
 
 function Top.layers(ctx: C.ViewCtx): any
-	local kids, act, title = Top.arena_toggle(ctx, true, "ar-row-half ar-row-tab", "arena")
-	local toggle = U.el("button", U.slide({
-		-- Upper case: no provider id can take this key (Layers.valid_id).
-		key = "Pivot",
-		class = "ar-row-lane ar-row-tabs ar-row-pivot ar-arena-toggle",
-		title = title,
-		attrs = { ["aria-label"] = title },
-		actions = { click = act },
-	}), kids)
+	local toggle = Nav.arena_button(if (ctx.ui :: any).arena_kit then "kit" else "projects", true, false, Top.arena_act)
 	-- The layers themselves live in the view menu behind find's layers
 	-- button (lib/view_menu.luau), which has this toggle too.
-	return U.div("ar-layers", { if ctx.ui.search_open then U.keep_tap(toggle, act) else toggle }, "layers")
+	return U.div("ar-layers", { if ctx.ui.search_open then U.keep_tap(toggle, toggle.p.actions.click) else toggle }, "layers")
 end
 
 local function need_words(needs: number): string

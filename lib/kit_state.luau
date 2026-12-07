@@ -127,6 +127,12 @@ function Kit.leave(st)
 	st.selected, st.project_result, st.project_pending, st.download = nil, nil, nil, nil
 end
 
+function Kit.folded(st, source)
+	if st.query.text ~= "" then return false end
+	local fold = st.folds[source.path]
+	return fold == 0 or (fold == nil and source.kind == "rest")
+end
+
 function Kit.progress(st)
 	if not st.model or not st.dirty then return end
 	st.dirty = false
@@ -137,13 +143,31 @@ function Kit.progress(st)
 	local flattened = {}
 	for gi, group in st.groups do
 		local fold = st.folds[group.source.path]
-		local limit = if fold == 0 or (fold == nil and group.source.kind == "rest") then 0
-			elseif fold == true then #group.rows else math.min(#group.rows, WINDOW)
-		if #group.rows == 0 then
+		local collapse = Kit.folded(st, group.source)
+		local split_skills = group.source.kind ~= nil and group.source.kind ~= "rest" and group.source.kind ~= "review" and st.query.text == ""
+		local limit = if st.query.text ~= "" then math.huge else WINDOW
+		local shown, skills, hidden, more_at = 0, 0, 0, nil
+		for _, item in group.rows do
+			if item.kind == "skill" then skills += 1 end
+			if collapse then
+				hidden = #group.rows
+				break
+			elseif not fold and (if split_skills then item.kind == "skill" and skills > 5 else shown >= limit) then
+				hidden += 1
+				more_at = more_at or #flattened + 1
+			else
+				table.insert(flattened, { group = gi, item = item })
+				shown += 1
+			end
+		end
+		if shown == 0 and hidden == 0 then table.insert(flattened, { group = gi }) end
+		-- A whole-group fold uses its heading; a partial fold sits between kinds.
+		if hidden > 0 and not collapse then
+			table.insert(flattened, more_at, { group = gi, more = hidden })
+		elseif fold == true and group.source.kind ~= "rest" then
+			table.insert(flattened, { group = gi, more = 0, full = true })
+		elseif collapse then
 			table.insert(flattened, { group = gi })
-		else
-			for n = 1, limit do table.insert(flattened, { group = gi, item = group.rows[n] }) end
-			if limit < #group.rows or fold then table.insert(flattened, { group = gi, more = #group.rows - limit, full = fold == true }) end
 		end
 	end
 	st.page_count = math.max(1, math.ceil(#flattened / Kit.PAGE_ROWS))
@@ -161,6 +185,10 @@ function Kit.progress(st)
 		if row.item then table.insert(st.visible, row.item) end
 	end
 	st.restore_cursor = nil
+	if st.cursor_key then
+		for _, item in st.visible do if item.key == st.cursor_key then return end end
+		st.cursor_key = nil
+	end
 end
 
 local function save_seen(st, item)
@@ -227,6 +255,7 @@ local function change_column(st, i, only)
 	local col = st.model.columns[i]
 	if not col then return end
 	st.column, st.column_name, st.only = i, col.name, only
+	st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
 	mark(st)
 end
 
@@ -242,37 +271,43 @@ local function cursor(st, dir)
 		i = if dir == 1 then 0 else #st.visible + 1
 	end
 	local item = st.visible[if i == 0 then 1 else math.clamp(i + dir, 1, math.max(1, #st.visible))]
-	if item then st.cursor_key = item.key; st.callbacks.reveal("main.app.body.kit.grid.r" .. item.index) end
+	if item then st.cursor_key = item.key; st.callbacks.reveal("main.app.body.kit.matrix.grid.r" .. item.index) end
 end
 
 function Kit.act(st, act, value)
-	if not st.active then return false end
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" then
 		st.display = nil
-		if act:sub(1, 4) == "kit-" then return true end
+		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") then return true end
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
 	if st.download and act ~= "kit-download-ok" and act ~= "kit-download-cancel" then return true end
-	if st.selected and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
+	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" then return true end
 	if act ~= "kit-info" and act ~= "kit-notices" then st.tip = nil end
 	if act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then st.find = true; st.display = nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")
 	elseif act == "kit-find-clear" then Edit.set(st.query, ""); st.page, st.cursor_key = 1, nil; mark(st); st.callbacks.focus(if st.find then FIND else "main.app")
-	elseif act == "kit-display" then st.display = not st.display or nil
+	elseif act == "kit-display" then
+		if st.find then st.find = nil; st.callbacks.focus("main.app") end
+		st.display = not st.display or nil
 	elseif act == "kit-info" or act == "kit-notices" then st.tip = if st.tip == act then nil else act
 	elseif act == "kit-download-cancel" then st.download = nil
 	elseif act == "kit-download-ok" then download(st)
 	elseif not st.model then return true
 	elseif act == "kit-download" and not st.installing then st.download = st.model.sdk.installedVersion
-	elseif act == "kit-group" then st.by_kind = not st.by_kind; mark(st)
-	elseif act == "kit-shelf" then st.hide_shelf = not st.hide_shelf; mark(st)
+	elseif act == "kit-group" or act == "kit-shelf" then
+		if act == "kit-group" then st.by_kind = not st.by_kind else st.hide_shelf = not st.hide_shelf end
+		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+		mark(st)
 	elseif act == "kit-other" then
 		for _, bundle in st.model.bundles do
 			if bundle.path == value and bundle.other then st.callbacks.open(bundle.path); break end
 		end
-	elseif act == "kit-review" then st.review, st.page, st.cursor_key = not st.review, 1, nil; mark(st)
+	elseif act == "kit-review" then
+		st.review, st.page, st.cursor_key, st.selected = not st.review, 1, nil, nil
+		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+		mark(st)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
 	elseif act == "kit-close" then st.selected, st.project_focus, st.project_pending = nil, nil, nil; st.callbacks.focus("main.app")
 	elseif act == "kit-seen" then
@@ -301,6 +336,7 @@ function Kit.act(st, act, value)
 		local col = st.model.columns[st.column]
 		if item and col and st.model.sdk.status == "ready" then project_check(st, item, col) end
 	elseif act == "kit-column" then
+		st.selected, st.project_focus, st.project_pending = nil, nil, nil
 		local i = tonumber(value)
 		if i then change_column(st, i, not (st.only and st.column == i)) end
 	elseif act == "kit-column-step" then
@@ -309,7 +345,7 @@ function Kit.act(st, act, value)
 	elseif act == "kit-column-all" then st.only = false; mark(st)
 	elseif act == "kit-next" or act == "kit-prev" then
 		st.page += if act == "kit-next" then 1 else -1; st.cursor_key, st.restore_cursor = nil, false; mark(st)
-		st.callbacks.reveal("main.app.body.kit.grid.top", "start")
+		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
 	elseif act == "kit-fold" then
 		Kit.progress(st)
 		local g = st.groups[tonumber(value) or 0]
@@ -317,6 +353,15 @@ function Kit.act(st, act, value)
 			local id = g.source.path
 			st.folds[id] = if st.folds[id] == true then nil else true
 			if g.source.kind == "rest" and st.folds[id] == nil then st.folds[id] = 0 end
+			mark(st)
+		end
+	elseif act == "kit-fold-group" then
+		Kit.progress(st)
+		local g = st.groups[tonumber(value) or 0]
+		if g then
+			local id = g.source.path
+			local collapsed = st.folds[id] == 0 or (st.folds[id] == nil and g.source.kind == "rest")
+			st.folds[id] = if collapsed then (if g.source.kind == "rest" then true else nil) else 0
 			mark(st)
 		end
 	elseif act == "kit-cursor-down" or act == "kit-cursor-up" then cursor(st, if act == "kit-cursor-down" then 1 else -1)
@@ -335,8 +380,9 @@ function Kit.event(st, ev)
 		return Kit.act(st, ev.act, ev.value)
 	end
 	if ev.ev == "focus" and ev.id == FIND then return Kit.act(st, "kit-find") end
+	if ev.ev == "focus" and ev.id == "main.app.row.kit-find.x.keep-kit-find-clear.editor" then return Kit.act(st, "kit-find-clear") end
 	if type(ev.id) ~= "string" then return false end
-	local project = ev.id:match("%.kit%-item%.project$") ~= nil
+	local project = ev.id:match("%.kit%-item%.project$") ~= nil or ev.id:match("%.kit%-item%.body%.project$") ~= nil
 	if project and ev.ev == "focus" then st.project_focus = true; return true end
 	if ev.ev ~= "edit" or (not project and ev.id ~= FIND) then return false end
 	local buf = if project then st.project else st.query
@@ -357,6 +403,7 @@ function Kit.key(st, key, bound)
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review")
 		elseif st.only then Kit.act(st, "kit-column-all")
+		elseif st.cursor_key then st.cursor_key = nil
 		else return false end
 		return true
 	end
@@ -370,7 +417,7 @@ function Kit.key(st, key, bound)
 		end
 		return true
 	end
-	if st.selected then return plain end
+	if st.selected and not st.wide then return plain end
 	if bound then return Kit.act(st, bound.act, bound.value) end
 	return false
 end

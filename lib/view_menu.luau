@@ -97,14 +97,7 @@ end
 function M.layers_button(ctx: any): any?
 	local ui = ctx.ui
 	if ui.view ~= "projects" then return nil end
-	local open = M.up(ui)
-	return U.el("button", {
-		key = "layers-menu",
-		class = "ar-fc-scope ar-vm-eye is-layers" .. (if open then " is-on" else ""),
-		title = "What you see: layers",
-		attrs = { ["aria-label"] = "What you see: layers", ["aria-expanded"] = tostring(open), ["aria-haspopup"] = "dialog" },
-		actions = { click = "layers=menu" },
-	}, { U.div("ar-fc-eye", { U.icon("layers") }, "badge"), U.icon(if open then "chev-up" else "chev") })
+	return require("./navrow").display("layers-menu", "What you see: layers", "layers=menu", M.up(ui))
 end
 
 -- The menu's own values of `layers=`; true when it took one.

@@ -50,6 +50,7 @@ local C = require("./contracts")
 local Model = require("./model")
 local Card = require("./v_card")
 local NewFolder = require("./new_folder")
+local Nav = require("./navrow")
 local Route = require("./route")
 local Search = require("./search")
 local Snooze = require("./snooze")
@@ -305,26 +306,12 @@ end
 -- same control switches Projects and Kit.
 -- A hold opens the view menu.
 local function projects_toggle(ctx: C.ViewCtx): any
-	local projects = ctx.ui.view == "projects"
-	local kids, act, title = Top.arena_toggle(ctx, projects, "ar-row-half is-pivot", "views")
-	return U.el("button", U.slide({
-		key = "views",
-		class = "ar-row-lane ar-row-lt ar-row-pt ar-arena-toggle" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil or Row.update_notice(ctx) ~= nil then " has-dot" else ""),
-		title = title .. " · Touch and hold for Settings, control placement, and the tour",
-		attrs = { ["aria-label"] = title },
-		actions = { click = act, hold = Row.view_rows(ctx) },
-	}), kids)
+	return Nav.arena_button(if (ctx.ui :: any).arena_kit then "kit" else "projects", ctx.ui.view == "projects", true,
+		Top.arena_act, Row.view_rows(ctx), Top.note(ctx) ~= nil or Row.update_notice(ctx) ~= nil)
 end
 
 -- Find ---------------------------------------------------------------------------------
 
--- A field of the row: closed, it lies over its control, so the tap lands on
--- the field and raises the keyboard (phone.md); open, it is the field.
-local function field(text: string, cursor: number, placeholder: string, closed: boolean): any
-	return U.div("ar-row-field" .. (if closed then " is-closed" else ""), {
-		U.node("input", { key = "editor", text = text, cursor = cursor, placeholder = placeholder }),
-	}, "field")
-end
 
 -- Find's closed sessions (0.134.0; design C of prototype/closed-find, the user,
 -- 2026-11-16): a chip in the open field, before ×, while closed sessions
@@ -363,35 +350,19 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local ui = ctx.ui
 	local buf = Search.buffer(ui)
 	local active = Search.active(ui)
-	local kids: { any } = {}
-	local layers = ViewMenu.layers_button(ctx)
-	if layers ~= nil then table.insert(kids, layers) end
-	local scope = ViewMenu.eye(ctx, open)
-	if scope ~= nil then table.insert(kids, scope) end
-	if not open then
-		local look: { any } = { U.icon(if active then "funnel" else "search") }
-		-- With closed sessions shown, a history mark after the funnel.
-		if active and ctx.closed ~= nil and ctx.closed.on then
-			table.insert(look, U.div("ar-row-hist", { U.icon("history") }, "hist"))
-		end
-		table.insert(look, U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "Find", "t"))
-		table.insert(kids, U.div("ar-row-look", look, "look"))
-	end
-	-- The Mac's closed pill shows its key (CSS hides it on a narrow screen).
-	local cap = if not open and not active then Card.key("search", "views") else nil
-	if cap ~= nil then
-		table.insert(kids, U.div("ar-row-wk", { U.keycap(cap) }, "wk"))
-	end
-	table.insert(kids, field(buf.text, TextEdit.cursor16(buf), if open then "Find" else "", not open))
-	local chip = if open and active then closed_chip(ctx) else nil
-	if chip ~= nil then table.insert(kids, chip) end
+	local clear
 	if open and buf.text ~= "" then
-		table.insert(kids, U.keep_tap(U.ibutton("x", "x", "Clear the text", "row-clear", "ar-row-x"), "row-clear"))
+		clear = U.keep_tap(U.ibutton("x", "x", "Clear the text", "row-clear", "ar-row-x"), "row-clear")
 	elseif not open and active then
-		table.insert(kids, U.ibutton("x", "x", "Clear Find (esc)", "search-clear", "ar-row-x"))
+		clear = U.ibutton("x", "x", "Clear Find (esc)", "search-clear", "ar-row-x")
 	end
-	table.insert(kids, ViewMenu.inline(ctx))
-	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else "") .. (if scope ~= nil or layers ~= nil then " has-focus" else ""), kids, "find")
+	return Nav.find({
+		text = buf.text, cursor = TextEdit.cursor16(buf), open = open, active = active,
+		first = ViewMenu.layers_button(ctx), scope = ViewMenu.eye(ctx, open), panel = ViewMenu.inline(ctx),
+		cap = if not open and not active then Card.key("search", "views") else nil,
+		mark = if active and ctx.closed ~= nil and ctx.closed.on then U.div("ar-row-hist", { U.icon("history") }, "hist") else nil,
+		chip = if open and active then closed_chip(ctx) else nil, clear = clear,
+	})
 end
 
 -- New ----------------------------------------------------------------------------------
@@ -405,7 +376,7 @@ local function plus(): any
 	if cap ~= nil then
 		table.insert(kids, U.div("ar-row-wk", { U.keycap(cap) }, "wk"))
 	end
-	table.insert(kids, field("", 0, "", true))
+	table.insert(kids, Nav.field("", 0, "", true))
 	return U.el("button", {
 		key = "new",
 		class = "ar-row-btn ar-row-new",
@@ -479,7 +450,7 @@ local function new_row(sheet: C.Sheet): { any }
 			actions = { click = if naming then "new-name-off" else "sheet-cancel" },
 		}, { U.icon("arrow-left") }),
 	}
-	local inner: { any } = { field(buf.text, TextEdit.cursor16(buf), if naming then (require("./spheres_editor").placeholder(sheet) or "Name the new project") else "Find a project", false) }
+	local inner: { any } = { Nav.field(buf.text, TextEdit.cursor16(buf), if naming then (require("./spheres_editor").placeholder(sheet) or "Name the new project") else "Find a project", false) }
 	if not naming and buf.text ~= "" then
 		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "Clear the text", "new-filter-clear", "ar-row-x"), "new-filter-clear"))
 	end
@@ -541,27 +512,22 @@ function Row.render(ctx: C.ViewCtx): any
 	if sheet ~= nil and sheet.kind == "new" and Route.extra(sheet).row == true and (Route.extra(sheet).step or 1) == 1 then
 		return U.div("ar-row is-open", new_row(sheet), "row")
 	end
-	local open = ui.search_open == true
+	local kit = if ui.view == "projects" and (ui :: any).arena_kit and ui.page == nil then require("./kit_state").get(ui) else nil
+	local open = if kit then kit.find == true else ui.search_open == true
 	local kids: { any } = {}
 	if open then
-		table.insert(kids, U.el("button", {
-			key = "back",
-			class = "ar-row-btn ar-row-back",
-			title = "Done: close the keyboard, keep the text in Find (⏎)",
-			attrs = { ["aria-label"] = "Done" },
-			actions = { click = "row-back" },
-		}, { U.icon("arrow-left") }))
+		table.insert(kids, Nav.back(if kit then "kit-find-close" else "row-back"))
 	end
 	table.insert(kids, projects_toggle(ctx))
 	table.insert(kids, view_tabs(ctx))
-	local kit = if ui.view == "projects" and (ui :: any).arena_kit and ui.page == nil then require("./kit_state").get(ui) else nil
 	table.insert(kids, if kit then require("./kit_view").find(kit, Card.key("kit-find", "kit")) else find_pill(ctx, open))
 	if ui.view == "projects" then
 		table.insert(kids, Top.layers(ctx))
 	end
-	-- The free middle: the dock's hints while the views' own are quiet
-	-- (lib/v_dock.luau `Dock.row`), so a focus never moves the row.
-	table.insert(kids, U.div("ar-fill ar-row-fill", { require("./v_dock").row(ctx) }, "fill"))
+	-- The free middle: Kit's terse hints, or the dock's while the views are quiet.
+	table.insert(kids, U.div("ar-fill ar-row-fill", {
+		if kit then require("./kit_view").hints(kit, ctx.settings.key_hints) else require("./v_dock").row(ctx),
+	}, "fill"))
 	table.insert(kids, plus_box(ctx))
 	table.insert(kids, lane_toggle(ctx))
 	-- An update notice puts a dot on the settings icon, whose tap then opens
@@ -569,8 +535,8 @@ function Row.render(ctx: C.ViewCtx): any
 	local update = Row.update_notice(ctx)
 	table.insert(kids, U.ibutton("cfg", "sliders", if update ~= nil then "Settings (,) · " .. update.label else "Settings (,)",
 		if update ~= nil then update.id else "sheet-settings", "ar-row-btn ar-row-cfg" .. (if update ~= nil then " has-dot" else "")))
-	local idle = not open and not Search.active(ui)
-	return U.div("ar-row" .. (if open then " is-open" else "") .. (if idle then " is-find-idle" else ""), kids, "row")
+	if kit and kit.display then table.insert(kids, require("./kit_view").display(kit, true)) end
+	return Nav.render(open, if kit then kit.query.text ~= "" else Search.active(ui), kids)
 end
 
 return Row

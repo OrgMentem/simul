@@ -18,12 +18,14 @@ OWNER = (
     "lib/inventory_window.luau",
     "lib/spheres_presence.luau",
     "lib/kit_keys.luau", "lib/kit_model.luau", "lib/kit_state.luau", "lib/kit_view.luau",
+    "lib/navrow.luau",
     "lib/v_move.luau", "lib/folder_move.luau", "lib/folder_move_window.luau",
     "lib/move_keys.luau", "lib/move_notes.luau", "lib/move_search.luau",
     "lib/move_paths.luau", "lib/move_panes.luau", "styles/move.css",
     "tools/spheres-write.sh", "tools/sphere-signals.sh",
 )
-SUPPORT = ("lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit.luau", "lib/inspect.luau", "lib/primary.luau")
+SUPPORT = ("lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit.luau", "lib/inspect.luau", "lib/primary.luau",
+           "styles/top.css")
 
 
 def stripped_css(tool, path, data):
@@ -50,8 +52,13 @@ def main():
     digest = sha256()
     for paths, source, target in ((OWNER, spheres, ROOT), (SUPPORT, ROOT, spheres)):
         for path in paths:
-            data = (source / path).read_bytes()
-            payload[target / path] = data
+            src, dst = source / path, target / path
+            # The staged Simul package strips its own CSS but not the nested
+            # Spheres package. Use that raw copy for the compatibility hash.
+            if args.staged_css_strip is not None and target == spheres and src.suffix == ".css" and dst.exists():
+                src, dst = dst, src
+            data = src.read_bytes()
+            payload[dst] = data
             digest.update(path.encode() + b"\0" + sha256(data).digest())
     for path in ("styles/standalone.css", "styles/spheres-edit.css", "styles/kit.css"):
         digest.update(sha256((spheres / path).read_bytes()).digest())

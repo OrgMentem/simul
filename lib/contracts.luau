@@ -362,6 +362,16 @@ end
 Contracts.REVIVE_KEY = "revive_v1"
 export type Revive = { at: number, list_at: number, tries: number }
 
+-- The idle lane's closed sessions and every listed omp pane's session
+-- (lib/recent_closed.luau `value`): `{ schema, rev, seq, rows, live }`.
+-- Writer: the primary host VM.
+Contracts.RECENT_CLOSED_KEY = "recent_closed_v1"
+-- What you did with that line in any Simul pane (RecentClosed.mark): the
+-- highest row id an open fold drew, and the highest one Clear took away; each
+-- only grows. Writers: the rosters (`Kv.shared`); the host prunes by cleared.
+Contracts.RECENT_CLOSED_SEEN_KEY = "recent_closed_seen_v1"
+Contracts.RECENT_CLOSED_CLEARED_KEY = "recent_closed_cleared_v1"
+
 -- A window half's paused hooks, as Tern's `budget` events told it (a block
 -- hears no such event): `{ schema, gen, hook, paused_until, at }`, the hook
 -- of the longest pause and when (`os.time()`) that pause ends. The roster
@@ -1660,6 +1670,8 @@ export type AskUi = { key: string, folded: boolean?, auto: boolean?, quote: numb
 export type Ui = {
 	return_touch: boolean?,
 	closed_fold: boolean?, -- the idle lane's fold line of closed sessions is open (lib/v_recent_closed.luau)
+	closed_all: boolean?, -- the open fold shows every closed session, not the first five
+	closed_drawn: number?, -- the newest row id the open fold drew (lib/v_recent_closed.luau); the look marks it seen
 	-- When the pane took the phone's size it has (tern.now() ms; nil while
 	-- the size is not a phone's): Contracts.note_size. Never saved.
 	touch_since: number?,
@@ -2640,9 +2652,10 @@ export type ViewCtx = {
 	-- (lib/v_row.luau); `gen` keys its draining parts, `count` the closes.
 	held: { [number]: { title: string, gen: number } }?,
 	undo: { pane: number, title: string, gen: number, count: number }?,
-	-- The idle lane's closed sessions (lib/recent_closed.luau, newest first)
-	-- and whether their fold line is open (lib/v_recent_closed.luau).
-	recent_closed: { rows: { any }, open: boolean }?,
+	-- The idle lane's closed sessions (lib/recent_closed.luau, newest first),
+	-- whether one came after the last open fold, whether their fold line is
+	-- open and whether it shows them all (lib/v_recent_closed.luau).
+	recent_closed: { rows: { any }, new: boolean, open: boolean, all: boolean }?,
 	-- Rows a copy came from a moment ago (a check pops on each) and the agents
 	-- the new-agent form started a moment ago (their card drops in), by node
 	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>"; panes.

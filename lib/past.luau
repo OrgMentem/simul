@@ -86,9 +86,10 @@ done
 ]==]
 
 -- The script's command line for `folders` on operating system `os`
--- (`tern.runtime.os`).
-function Past.argv(folders: { string }, os: string): { string }
-	local args: { string } = { "/bin/sh", "-c", Past.SCRIPT, "sh", tostring(C.LIMIT.past), tostring(C.LIMIT.past_head), os }
+-- (`tern.runtime.os`); `keep` sessions per folder (LIMIT.past unless several
+-- directories share a folder, `Past.assign`).
+function Past.argv(folders: { string }, os: string, keep: number?): { string }
+	local args: { string } = { "/bin/sh", "-c", Past.SCRIPT, "sh", tostring(keep or C.LIMIT.past), tostring(C.LIMIT.past_head), os }
 	for _, folder in folders do
 		table.insert(args, folder)
 	end
@@ -175,10 +176,29 @@ function Past.title(lines: { string }, decode: (string) -> any): string?
 	return (if has_slot then nil else header) or first_user
 end
 
--- The script's output: the past sessions of each folder, newest first. A
--- folder that was listed but holds none has an empty list.
-function Past.parse(out: string, decode: (string) -> any): { [string]: { C.PastSession } }
+-- The folder a session's header names (`"cwd"`), from the lines at its
+-- start; nil when no header in them names one.
+local function header_cwd(lines: { string }, decode: (string) -> any): string?
+	for i, line in lines do
+		if i > 4 then break end
+		if string.find(line, '"session"', 1, true) ~= nil then
+			local ok, entry = pcall(decode, line)
+			if ok and type(entry) == "table" and entry.type == "session" then
+				return if type(entry.cwd) == "string" and entry.cwd ~= "" then entry.cwd else nil
+			end
+		end
+	end
+	return nil
+end
+
+-- The script's output: the past sessions of each folder, newest first, at
+-- most `keep` each (LIMIT.past). A folder that was listed but holds none has
+-- an empty list. The second result: the folder each session's header names,
+-- by file (`Past.assign`).
+function Past.parse(out: string, decode: (string) -> any, keep: number?): ({ [string]: { C.PastSession } }, { [string]: string })
+	local cap = keep or C.LIMIT.past
 	local result: { [string]: { C.PastSession } } = {}
+	local cwds: { [string]: string } = {}
 	local folder: string? = nil
 	local file: string? = nil
 	local at = 0
@@ -187,8 +207,10 @@ function Past.parse(out: string, decode: (string) -> any): { [string]: { C.PastS
 		if folder ~= nil and file ~= nil then
 			local title = Past.title(lines, decode)
 			local list = result[folder]
-			if title ~= nil and list ~= nil and #list < C.LIMIT.past then
+			if title ~= nil and list ~= nil and #list < cap then
 				table.insert(list, { file = file, title = title, at = at })
+				local cwd = header_cwd(lines, decode)
+				if cwd ~= nil then cwds[file] = cwd end
 			end
 		end
 		file, lines = nil, {}
@@ -212,7 +234,58 @@ function Past.parse(out: string, decode: (string) -> any): { [string]: { C.PastS
 		end
 	end
 	flush()
-	return result
+	return result, cwds
+end
+
+-- The sessions of each directory, at most LIMIT.past each. omp gives `/a-b`,
+-- `/a/b` and `/a:b` one session folder, so a session belongs to the wanted
+-- directory its header names (by `canon`: `/tmp` is `/private/tmp`; in any
+-- case, as macOS's usual volumes find a folder in any case). A header that
+-- names another directory of this same folder (its `Cache.slugs` give the
+-- folder's name, `home` the home folder) is that directory's: nobody's here.
+-- A header that names no directory, or one whose sessions omp keeps in
+-- another folder (a link to the directory: omp files a session by the real
+-- path), stays with the folder's first directory. `dirs_of`: the wanted
+-- directories by session folder, projects first (`Past.wanted`).
+function Past.assign(found: { [string]: { C.PastSession } }, cwds: { [string]: string }, dirs_of: { [string]: { string } }, canon: (string) -> string, home: string?): { [string]: { C.PastSession } }
+	local out: { [string]: { C.PastSession } } = {}
+	for folder, sessions in found do
+		local dirs = dirs_of[folder]
+		local slug = string.match(folder, "([^/]+)$")
+		if dirs ~= nil and #dirs > 0 then
+			for _, session in sessions do
+				local named = cwds[session.file]
+				local dir: string? = dirs[1]
+				if named ~= nil then
+					local want = string.lower(canon(named))
+					local match: string? = nil
+					for _, d in dirs do
+						if string.lower(canon(d)) == want then match = d; break end
+					end
+					if match ~= nil then
+						dir = match
+					elseif slug ~= nil and table.find(Cache.slugs(named, home), slug) ~= nil then
+						dir = nil
+					end
+				end
+				if dir ~= nil then
+					local list = out[dir]
+					if list == nil then
+						list = {}
+						out[dir] = list
+					end
+					if #list < C.LIMIT.past then table.insert(list, session) end
+				end
+			end
+			-- A directory that shares the folder keeps a list, empty too: the
+			-- session index (lib/archive.luau, by header) adds older sessions to it
+			-- when the folder's newest belong to the other directory.
+			if #dirs > 1 then
+				for _, d in dirs do out[d] = out[d] or {} end
+			end
+		end
+	end
+	return out
 end
 
 -- Summaries ------------------------------------------------------------------
@@ -615,8 +688,8 @@ end
 -- The project directories roster `owner` shows; nil forgets the roster, and
 -- what its explorer asked for. `extra`: more directories (the new-agent
 -- form's sphere folders) that come after every roster's projects, so a
--- project keeps its sessions when both name one session folder (omp's
--- folder name for `~/a-b` and `~/a/b` is the same; the host keeps the first).
+-- session whose header names no directory stays with a project when both
+-- share one session folder (`Past.assign`).
 function Past.want(owner: number, dirs: { string }?, extra: { string }?)
 	wants[owner] = dirs
 	extras[owner] = if dirs ~= nil then extra else nil

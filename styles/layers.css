@@ -4,6 +4,27 @@
 	flex-flow: row wrap;
 	& > .ar-pcol { align-self: flex-start; }
 }
+/* Two columns stay columns (`is-l2`: a Mac pane of 1100 px or less). While a phone in landscape holds the
+   pane, the cards come twice: the Mac's columns (`ar-lmac`) and the phone's two (`ar-lphone`); each client
+   shows its own. `html.tn-touch` marks the phone client at any width (base.css). */
+.ar-lmac { display: contents; }
+.ar-lphone { display: none; flex: none; flex-flow: row wrap; align-items: flex-start; gap: inherit; width: 100%; min-width: 0; }
+:where(html.tn-touch) {
+	& .ar-lmac { display: none; }
+	& .ar-lphone { display: flex; }
+}
+@media (max-width: 1100px) {
+	:is(.is-l2, .ar-lphone) .ar-pcol { display: flex; }
+	:is(.is-l2, .ar-lphone) .ar-pbox { flex: none; width: 100%; }
+}
+/* pane copy (tools/pane_css.py) */
+:where(.pw-1100) :is(.is-l2, .ar-lphone) .ar-pcol { display: flex; }
+:where(.pw-1100) :is(.is-l2, .ar-lphone) .ar-pbox { flex: none; width: 100%; }
+/* end pane copy */
+
+@media (max-width: 640px) {
+	:is(.is-l2, .ar-lphone) .ar-pcol { display: contents; }
+}
 
 /* Totals and the table. */
 .ar-lstats {

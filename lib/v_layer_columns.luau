@@ -190,4 +190,12 @@ function Columns.body(spec: Spec, name: any, col: Facts.Column, cell: Facts.Cell
 	return U.div("ar-lc-body", { name, row(spec, col, cell, bit_nodes) }, "body")
 end
 
+-- Whether the card's lines put the row under the name in a body `room` px
+-- wide (the line after its tile): the least the name needs beside the row
+-- (Columns.body), the gap and the row's flex basis do not fit. The cards'
+-- placement adds the second line to a card's height estimate.
+function Columns.wraps(spec: Spec, room: number): boolean
+	return math.min(spec.name_w, NAME_FIT) * 4 + GAP + spec.min * 8 > room
+end
+
 return Columns

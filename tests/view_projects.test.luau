@@ -1409,6 +1409,37 @@ do
 	check("Find matches no project", Fake.text(Fake.by_key(tree(ctx), "empty")) == "No matching projects")
 end
 
+-- Cards by layer follow the Mac's size: three columns, two in a pane of
+-- 1100 px or less, where they stay columns. A phone in landscape that holds
+-- the pane while the Mac has three gets its own two, and j/k follow them.
+do
+	local ctx = ctx_of(list_of({ agent(101, "idle", "alpha") }))
+	ctx.ui.pivot = "layer"
+	ctx.ui.layers = { git = true }
+	ctx.ui.layers_off = { agents = true }
+	ctx.ui.layer_views = { git = { shape = "list" } }
+	ctx.layers = { git = { ["/work/alpha"] = { b = "topic", def = false, d = 1, a = 0, t = NOW } }, forge = {}, repos = {}, providers = {}, have = {} } :: any
+	local function scroller(): Fake.Node
+		return assert(Fake.by_key(tree(ctx), "projects"))
+	end
+	C.note_size(ctx.ui, 200, 50)
+	local wide = scroller()
+	check("layers: a wide Mac pane has three columns and no phone copy",
+		#Fake.by_class(wide, "ar-pcol") == 3 and not Fake.has_class(wide, "is-l2") and Fake.by_key(wide, "ph") == nil)
+	C.note_size(ctx.ui, 120, 50)
+	local narrow = scroller()
+	check("layers: a Mac pane of 1100 px or less keeps two columns", #Fake.by_class(narrow, "ar-pcol") == 2 and Fake.has_class(narrow, "is-l2"))
+	C.note_size(ctx.ui, 200, 50)
+	C.note_size(ctx.ui, 85, 21, NOW)
+	local held = scroller()
+	check("layers: a phone in landscape gets its own two columns beside the Mac's three",
+		#Fake.by_class(assert(Fake.by_key(held, "mac")), "ar-pcol") == 3 and #Fake.by_class(assert(Fake.by_key(held, "ph")), "ar-pcol") == 2)
+	local first = Projects.order(ctx)[1]
+	check("layers: j/k follow the phone's columns", first ~= nil and string.find(first.path, ".inner.ph.c1.l-git.", 1, true) ~= nil)
+	C.note_size(ctx.ui, 45, 80, NOW)
+	check("layers: a phone held upright gets no copy", Fake.by_key(scroller(), "ph") == nil)
+end
+
 do
 	local function layer_ctx(name: string): C.ViewCtx
 		local ctx = ctx_of(list_of({ agent(101, "idle", name) }))

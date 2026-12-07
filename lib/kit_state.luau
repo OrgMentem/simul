@@ -218,7 +218,7 @@ function Kit.leave(st)
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.download = nil, nil, nil, nil
 	st.write_focus = nil
-	if not st.write_busy and st.write_sheet and st.write_sheet.kind ~= "edit" then st.write_sheet = nil end
+	if not st.write_busy and not Write.has_input(st.write_sheet) then st.write_sheet = nil end
 end
 
 function Kit.folded(st, source)

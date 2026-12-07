@@ -12,7 +12,7 @@ import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
 interface SourceFacts { bytes?: number; mtime?: number }
-type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "restriction" | "loadedAs" | "loadedFrom" | "tokens">;
+type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "policyClose" | "loadedAs" | "loadedFrom" | "tokens">;
 const ITEM_DIRS: Record<string, true> = { skills: true, rules: true, agents: true, commands: true, "mcp.json": true, "mcp.jsonc": true };
 
 const key = (item: Pick<KitItem, "kind" | "path" | "name">) => JSON.stringify([item.kind, canonicalPath(item.path), item.name]);
@@ -72,7 +72,7 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		catch { return []; }
 	}));
 	const fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
-		items.map(({ owner: _owner, ...item }) => item), scan.disabledExtensions,
+		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
 		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
 		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
 	if (since === fingerprint) return { version: KIT_VERSION, unchanged: true };
@@ -85,9 +85,9 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		for (const [offset, result] of results.entries()) {
 			const sphere = spheres[i + offset];
 			const cells: Record<number, CellFacts> = {};
-			for (const { state, list, reason, restriction, loadedAs, loadedFrom, ...item } of result?.cells ?? []) {
+			for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of result?.cells ?? []) {
 				const index = add(item, true);
-				if (index !== undefined) cells[index + 1] = { state, list, reason, restriction, loadedAs, loadedFrom, tokens: item.tokens };
+				if (index !== undefined) cells[index + 1] = { state, list, reason, policyClose, loadedAs, loadedFrom, tokens: item.tokens };
 			}
 			const checked = result?.status === "checked" && result.ompVersion === sdk?.installedVersion;
 			const folder = sphere.projects_folder;
@@ -97,8 +97,9 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 				const index = identities.get(key(cell));
 				if (index === undefined) continue;
 				cells[index + 1] = { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
-					reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.list ? cell.reason : "Reach estimate from the files",
-					restriction: cell.member ? { member: cell.member } : undefined,
+					reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.reason === "disabled in settings" ? "Disabled in omp settings"
+						: cell.list ? cell.reason : "Reach estimate from the files",
+					policyClose: cell.member ? { reason: cell.reason === "restricted" ? "restricted" : "deny", member: cell.member } : undefined,
 					tokens: cell.tokens ?? undefined };
 			}
 			const reason = checked ? undefined : estimate ? "Reach estimate from the files; omp has not checked it" :
@@ -138,7 +139,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), sdk = kitSdkState(scan.home);
-			const { policy, home: _home, disabledExtensions: _disabled, ...base } = scan;
+			const { policy, home: _home, baseline: _baseline, ...base } = scan;
 			result = flags.length ? await reach(scan, sdk) : { ...base, sdk,
 				policy: policy.present ? { present: true, owner: policy.owner,
 					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };

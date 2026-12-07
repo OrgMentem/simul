@@ -41,12 +41,16 @@ local function display(item, raw)
 			tone = if namespaced then "namespace" else "open", tokens = raw.tokens, received = true, fault = namespaced }
 	end
 	if raw.list then
-		if raw.restriction then
-			local member = raw.restriction.member
-			local scope = if member ~= item.kind .. ":" .. item.name then " Only an allow of the same pattern opens it." else " The sphere needs an allow."
-			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. member .. "." .. scope, tone = "restricted", list = raw.list }
+		local close = raw.policyClose
+		local member = close and close.member
+		local pattern = member and member ~= item.kind .. ":" .. item.name
+		if close and close.reason == "restricted" then
+			local scope = if pattern then " Only an allow of the same pattern opens it." else " The sphere needs an allow."
+			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. member .. "." .. scope, tone = "restricted", list = raw.list, manual = true }
 		end
-		return { label = "Denied", reason = "List " .. raw.list .. " denies every attached item of this kind with the name " .. item.name .. ".", tone = "deny", list = raw.list }
+		local detail = if pattern then "List " .. raw.list .. " denies every skill that matches " .. member .. "."
+			else "List " .. raw.list .. " denies every attached item of this kind with the name " .. item.name .. "."
+		return { label = "Denied", reason = detail, tone = "deny", list = raw.list, manual = pattern }
 	end
 	if item.disabled or reason == "Off in its source file" then
 		return { label = "Off in file", reason = "The source file turns this item off", tone = "off", fault = true }

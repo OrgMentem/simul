@@ -68,7 +68,8 @@ local function picks_request(items, op)
 end
 
 local function fields_sheet(kind, item)
-	return { kind = kind, item = item and item.key, buffers = {}, order = {}, original = {}, values = {}, presence = {}, spheres = {}, conditions = {}, condition_id = 0 }
+	return { kind = kind, item = item and item.key, buffers = {}, order = {}, original = {}, values = {}, presence = {},
+		spheres = {}, conditions = {}, original_conditions = {}, condition_id = 0 }
 end
 
 local function add_field(sheet, name, text)
@@ -77,20 +78,40 @@ local function add_field(sheet, name, text)
 	table.insert(sheet.order, name)
 end
 
-local function add_condition(sheet, text)
+local function add_condition(sheet, text, from_file)
 	sheet.condition_id += 1
 	local key = "regex-" .. sheet.condition_id
 	sheet.buffers[key] = buffer(text)
 	table.insert(sheet.conditions, key)
+	if from_file then sheet.original_conditions[key] = text end
 end
 
-local function patterns(sheet)
+local function patterns(sheet, keep_original_empty)
 	local values = {}
 	for _, key in sheet.conditions do
 		local text = sheet.buffers[key].text
-		if text ~= "" then table.insert(values, text) end
+		if text ~= "" or keep_original_empty and sheet.original_conditions[key] == "" then table.insert(values, text) end
 	end
 	return values
+end
+
+function Write.conditions_changed(sheet)
+	for key, text in sheet.original_conditions do
+		local field = sheet.buffers[key]
+		if not field or field.text ~= text then return true end
+	end
+	for _, key in sheet.conditions do
+		if sheet.original_conditions[key] == nil and sheet.buffers[key].text ~= "" then return true end
+	end
+	return false
+end
+
+function Write.has_input(sheet)
+	if not sheet then return false end
+	for _, key in sheet.order do
+		if sheet.buffers[key].text ~= sheet.original[key] then return true end
+	end
+	return sheet.restricted == true or next(sheet.spheres) ~= nil or Write.conditions_changed(sheet)
 end
 
 local function validate_regex(st, sheet)
@@ -160,13 +181,13 @@ end
 
 local function plan(st, draft)
 	st.manual_edit = nil
-	local edit = if draft.op == "edit" then st.write_sheet else nil
+	local form = if Write.has_input(st.write_sheet) then st.write_sheet else nil
 	st.draft_request, st.draft, st.write_sheet, st.write_focus = draft, nil, nil, nil
 	st.callbacks.focus("main.app")
 	request(st, "plan", { "-" }, draft, function(raw, why)
 		if raw and raw.phase == "planned" then st.draft = raw
-		elseif edit and why and not why:find("No local consent", 1, true) then
-			st.write_sheet, st.draft_request = edit, nil
+		elseif form and why and not why:find("No local consent", 1, true) then
+			st.write_sheet, st.draft_request = form, nil
 		end
 		if raw and raw.manualEdit then st.manual_edit = raw.manualEdit end
 		if st.draft and not st.wide then st.selected = nil end
@@ -303,8 +324,8 @@ function Write.act(st, act, value, row_item)
 				if field.key == "condition" then
 					edit.rule = true
 					if type(field.value) == "table" then
-						for _, text in field.value do if type(text) == "string" then add_condition(edit, text) end end
-					elseif type(field.value) == "string" then add_condition(edit, field.value) end
+						for _, text in field.value do if type(text) == "string" then add_condition(edit, text, true) end end
+					elseif type(field.value) == "string" then add_condition(edit, field.value, true) end
 					add_field(edit, "try", "")
 				else
 					local text = if type(field.value) == "table" then st.api.json.encode(field.value)
@@ -343,19 +364,23 @@ function Write.act(st, act, value, row_item)
 		st.write_sheet.column = col.name
 		local cell = Model.cell(item, col)
 		st.write_sheet.list = cell.list
-		st.write_sheet.restricted = if cell.tone == "restricted" then cell.reason else nil
+		st.write_sheet.limits = if cell.manual then cell.reason else nil
 	elseif (act == "kit-w-deny" or act == "kit-w-lift") and sheet then
 		local source = Write.item(st, sheet.item)
 		if not source then return true end
-		if sheet.restricted then return true end
+		if sheet.limits then return true end
 		local draft = item_request(source, if act == "kit-w-lift" then "lift" else "deny")
 		draft.spheres = { sheet.column }
 		if act == "kit-w-lift" then draft.list = sheet.list end
 		plan(st, draft)
-	elseif act == "kit-w-edit-limits" and sheet and sheet.restricted and st.model.policy_path then
+	elseif act == "kit-w-edit-limits" and sheet and sheet.limits and st.model.policy_path then
 		st.callbacks.open(st.model.policy_path)
 	elseif act == "kit-w-other-list" and sheet then
 		local source = Write.item(st, sheet.item)
+		if sheet.limits and value == sheet.list then
+			if st.model.policy_path then st.callbacks.open(st.model.policy_path) end
+			return true
+		end
 		if not source then return true end
 		local draft = item_request(source, "other-list")
 		draft.list, draft.spheres = value, { sheet.column }
@@ -380,9 +405,11 @@ function Write.act(st, act, value, row_item)
 			local draft = { op = "new-bundle" }
 			if b.path.text ~= "" then draft.destination = b.path.text else draft.name = b.name.text end
 			if draft.destination and draft.destination:sub(1, 2) == "~/" then draft.destination = st.model.home .. draft.destination:sub(2) end
-			for _, col in st.model.columns do
-				if sheet.spheres[col.name] then draft.spheres = draft.spheres or {}; table.insert(draft.spheres, col.name) end
+			for sphere in sheet.spheres do
+				draft.spheres = draft.spheres or {}
+				table.insert(draft.spheres, sphere)
 			end
+			if draft.spheres then table.sort(draft.spheres) end
 			plan(st, draft)
 		elseif sheet.kind == "new-list" then
 			local source = Write.item(st, sheet.item)
@@ -410,17 +437,12 @@ function Write.act(st, act, value, row_item)
 					draft.fields[key] = parsed
 				else draft.fields[key] = text end
 			end
-			if sheet.rule then
-				local next_patterns = patterns(sheet)
-				local before = sheet.values.condition
-				local original = if type(before) == "table" then before elseif type(before) == "string" then { before } else {}
-				local same = #original == #next_patterns
-				if same then for i, pattern in original do if next_patterns[i] ~= pattern then same = false; break end end end
-				if not same then
-					draft.expected.condition = before
-					draft.expectedPresent.condition = sheet.presence.condition
-					draft.fields.condition = if #next_patterns > 0 then next_patterns else st.api.json.null
-				end
+			if sheet.rule and Write.conditions_changed(sheet) then
+				local next_patterns, before = patterns(sheet, true), sheet.values.condition
+				draft.expected.condition = before
+				draft.expectedPresent.condition = sheet.presence.condition
+				draft.fields.condition = if #next_patterns == 0 then st.api.json.null
+					elseif #next_patterns == 1 and type(before) == "string" then next_patterns[1] else next_patterns
 			end
 			if next(draft.fields) == nil then st.write_error = "Change a field first"; return true end
 			plan(st, draft)

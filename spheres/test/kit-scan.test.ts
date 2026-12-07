@@ -137,7 +137,7 @@ export default async function (pi) {
 		expect(alpha.spheres).toEqual(["alpha"]);
 		expect(beta.spheres).toEqual(["beta", "alpha"]);
 		expect(alpha.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "closed", list: "restricted" });
-		expect(alpha.cells.find(c => c.name === "publish-no")).toMatchObject({ list: "restricted", restriction: { member: "skill:publish-*" } });
+		expect(alpha.cells.find(c => c.name === "publish-no")).toMatchObject({ list: "restricted", policyClose: { reason: "restricted", member: "skill:publish-*" } });
 		expect(beta.cells.find(c => c.name === "publish-ok")?.state).toBe("open");
 		expect(beta.cells.filter(c => c.name === "double").map(c => c.state)).toEqual(["closed", "closed"]);
 		expect(beta.cells.find(c => c.name === "kit-linked")?.loadedFrom).toBeDefined();
@@ -202,7 +202,22 @@ test("the lightweight estimate carries the member that restricts a skill", () =>
 	const alpha = view.columns.find(c => c.name === "alpha");
 	const index = view.items.findIndex(i => i.name === "publish-no");
 	expect(alpha).toMatchObject({ checked: false, estimated: true });
-	expect(alpha.cells[index + 1]).toMatchObject({ state: "closed", list: "restricted", restriction: { member: "skill:publish-*" } });
+	expect(alpha.cells[index + 1]).toMatchObject({ state: "closed", list: "restricted", policyClose: { reason: "restricted", member: "skill:publish-*" } });
+});
+
+test("the lightweight estimate marks a regular deny pattern and an exact deny separately", () => {
+	const f = fixture("estimate-deny-pattern");
+	const spheres = f.raw.spheres.map(sphere => sphere.name === "alpha" ? { ...sphere, deny: ["quiet"] } : sphere);
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres, lists: { quiet: { items: ["skill:publish-*", "skill:kit-clash"] } } }));
+	const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "scan", "--json", "--refresh"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"), PATH: "/usr/bin:/bin",
+	} });
+	expect(result.exitCode).toBe(0);
+	const view = JSON.parse(result.stdout.toString());
+	const alpha = view.columns.find(c => c.name === "alpha");
+	const cells = view.items.map((item, i) => [item.name, alpha.cells[i + 1]]);
+	expect(cells.find(([name]) => name === "publish-no")?.[1]).toMatchObject({ list: "quiet", policyClose: { reason: "deny", member: "skill:publish-*" } });
+	expect(cells.filter(([name, cell]) => name === "kit-clash" && cell?.policyClose?.member === "skill:kit-clash")).not.toHaveLength(0);
 });
 
 test.if(Boolean(version))("a mismatched SDK returns unchecked cells, without fetching", async () => {

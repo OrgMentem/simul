@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
 import { rpcSession } from "../src/rpc.ts";
-import { fixture, json, read, write } from "./kit-engine-fixture.ts";
+import { fixture, json, read, skill, write } from "./kit-engine-fixture.ts";
 
 type Fixture = ReturnType<typeof fixture>;
 const extension = path.resolve(import.meta.dir, "../extension/simul-spheres.ts");
@@ -64,6 +64,26 @@ test("a cell denies by stem; other-list and lift report the remaining deny", () 
 		expect(readPolicy(f).editors.simul.rule_items["Off in a"]).toEqual(["rule:same"]);
 		f.apply(f.plan({ op: "other-list", path: a, list: "Shared", action: "remove" }));
 		expect(readPolicy(f).editors.simul.rule_items.Shared).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("lifting an exact deny still reports a restriction from an unmatched allow glob", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const raw = readPolicy(f);
+		raw.spheres[0].allow = ["Allow exact"];
+		raw.spheres[0].deny = ["Deny exact"];
+		raw.lists = { "Allow exact": { restricted: true, items: ["skill:publish-docs"] }, "Deny exact": { items: ["skill:publish-docs"] },
+			"Restricted glob": { restricted: true, items: ["skill:publish-*"] } };
+		json(f.policy, raw);
+		const lift = f.plan({ op: "lift", path: file, spheres: ["a"], list: "Deny exact" });
+		expect(lift.reach.spheres).toContainEqual({ sphere: "a", before: { open: false, reason: "deny", list: "Deny exact" },
+			after: { open: false, reason: "restricted", list: "Restricted glob" } });
+		f.apply(lift);
+		expect(readPolicy(f).lists["Deny exact"].items).toEqual([]);
+		f.undo(lift);
+		expect(readPolicy(f).lists["Deny exact"].items).toEqual(["skill:publish-docs"]);
 	} finally { f.close(); }
 });
 

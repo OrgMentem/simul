@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
 import { parseSpheresFile, NAME_RE, splitItem, sphereFolders, type SpheresFile, type Raw } from "../../spheres-file";
-import { itemDecision } from "../../plan";
+import { skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
 import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListReach } from "../deny";
 import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
@@ -18,8 +18,8 @@ export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
 export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: false }
 export type ProjectKit<T extends Scan> = (scan: T, project: string, plannedDirs?: ReadonlySet<string>) => {
-	plan: { allow: readonly string[]; deny: readonly string[]; bundles: readonly string[]; spheres?: string[] };
-	disabledExtensions?: unknown;
+	plan: Pick<StartupPlan, "bundles" | "spheres" | "sources">;
+	filters: { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
 	items: Item[];
 };
 type ItemRef = { path?: string; name?: string; kind?: string };
@@ -81,15 +81,17 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 		else row.tokens += item.tokens;
 	}
 	return { bundles: Object.fromEntries(count), projects: projects.map(dir => {
-		const { plan, items, disabledExtensions } = project(scan, dir, plannedDirs);
+		const { plan, items, filters } = project(scan, dir, plannedDirs);
+		const disabledItems = new Set(filters.disabled), disabledAgents = new Set(filters.disabledAgents);
 		const cells = items.map(({ path, name, kind, tokens, disabled }) => {
-			const key = splitItem(`${kind}:${name}`);
-			const decision = key && itemDecision(scan.policy, plan.allow, plan.deny, { kind: key[0], id: name }, true);
+			const removal = disabled ? undefined : plan.sources.remove.find(entry => startupRemovalApplies(entry, kind, name));
 			const setting = kind === "extension" ? `extension-module:${name}` : `${kind}:${name}`;
-			const disabledBySetting = decision?.open !== false && Array.isArray(disabledExtensions) && disabledExtensions.includes(setting);
-			return { path, name, kind, tokens: tokens ?? null, open: !disabled && !disabledBySetting && (decision?.open ?? true),
-				reason: disabled ? "disabled in file" : disabledBySetting ? "disabled in settings" : decision?.reason ?? "unlisted",
-				list: disabled ? null : decision?.list ?? null, member: disabled ? undefined : decision?.member };
+			const disabledBySetting = !disabled && !removal && (disabledItems.has(setting) || kind === "agent" && disabledAgents.has(name)
+				|| kind === "skill" && filters.ignoredSkills.some(glob => skillMatches(glob, name)));
+			const reason = disabled ? "disabled in file" : removal ? removal.sphere ? "deny" : "restricted"
+				: disabledBySetting ? "disabled in settings" : "unlisted";
+			return { path, name, kind, tokens: tokens ?? null, open: reason === "unlisted",
+				reason, list: removal?.list ?? null, member: removal?.id };
 		}).sort((a, b) => a.path.localeCompare(b.path) || a.name.localeCompare(b.name));
 		return { path: dir, spheres: plan.spheres ?? [], bundles: plan.bundles.map(bundle => spellings.get(bundle) ?? bundle), cells, count: cells.filter(cell => cell.open).length,
 			tokens: cells.reduce((n, cell) => n + (cell.open ? cell.tokens ?? 0 : 0), 0) };

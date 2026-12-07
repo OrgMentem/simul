@@ -27,7 +27,7 @@ local function scan(mtime, status)
 		},
 		columns = {
 			{ name = "alpha", project = "/home/alpha", checked = status == nil, cells = {
-				["1"] = { state = "closed", list = "Publishing", restriction = { member = "skill:publish-*" } },
+				["1"] = { state = "closed", list = "Publishing", policyClose = { reason = "restricted", member = "skill:publish-*" } },
 				["2"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
 				["3"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
 				["4"] = { state = "open", tokens = 77 },
@@ -205,7 +205,7 @@ check("returning to Kit restores the edited item and its unsaved text",
 Kit.act(reloaded, "kit-w-close")
 Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
 Kit.act(reloaded, "kit-w-lift")
-check("a restricted glob does not plan an exact lift", reloaded.write_sheet.restricted ~= nil and #requests == 0)
+check("a restricted glob does not plan an exact lift", reloaded.write_sheet.limits ~= nil and #requests == 0)
 Kit.act(reloaded, "kit-w-close")
 table.remove(timers, 1).callback()
 local light = scan(11)
@@ -231,3 +231,53 @@ Kit.act(reloaded, "kit-w-row-delete", (reloaded.stamp - 1) .. ":7")
 check("a stale Delete cannot plan for the open item", #requests == 0)
 Kit.act(reloaded, "kit-w-row-delete", reloaded.stamp .. ":7")
 check("Delete plans for the stamped Shelf item, not the open item", inputs.request.path == shelfScan.items[7].path)
+finish({ version = 1, id = "delete-shelf", phase = "planned" })
+Kit.act(reloaded, "kit-w-clear")
+local function pattern_scan()
+	local data = scan(13)
+	data.policyFile = "/home/spheres.json"
+	data.columns[1].cells["1"] = { state = "closed", list = "Publishing", policyClose = { reason = "deny", member = "skill:publish-*" } }
+	return data
+end
+local policy_editor
+reloaded.callbacks.open = function(file) policy_editor = file end
+Kit.act(reloaded, "kit-refresh")
+finish(pattern_scan())
+Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
+Kit.act(reloaded, "kit-w-lift")
+Kit.act(reloaded, "kit-w-edit-limits")
+check("a deny glob opens the policy file instead of planning an exact lift",
+	policy_editor == "/home/spheres.json" and #requests == 0 and reloaded.write_sheet.limits:find("every skill that matches", 1, true))
+Kit.act(reloaded, "kit-w-new-list")
+reloaded.write_sheet.buffers.name.text = "Publish later"
+Kit.act(reloaded, "kit-w-restricted")
+Kit.leave(reloaded)
+Kit.open(reloaded)
+finish(pattern_scan())
+Kit.act(reloaded, "kit-w-review")
+check("New list keeps its name, restriction, and target on return",
+	inputs.request.op == "new-list" and inputs.request.list == "Publish later" and inputs.request.restricted
+		and inputs.request.spheres[1] == "alpha" and inputs.request.name == "publish-manual")
+finish({ version = 1, id = "new-list", phase = "planned" })
+Kit.act(reloaded, "kit-w-clear")
+Kit.act(reloaded, "kit-w-new-bundle")
+reloaded.write_sheet.buffers.name.text = "Demos"
+reloaded.write_sheet.buffers.path.text = "~/demos"
+Kit.act(reloaded, "kit-w-sphere", "alpha")
+Kit.leave(reloaded)
+Kit.open(reloaded)
+finish(pattern_scan())
+check("New bundle keeps its name, path, and sphere on return",
+	reloaded.write_sheet.buffers.name.text == "Demos" and reloaded.write_sheet.buffers.path.text == "~/demos"
+		and reloaded.write_sheet.spheres.alpha)
+Kit.act(reloaded, "kit-w-close")
+Kit.act(reloaded, "kit-w-row-edit", reloaded.stamp .. ":2")
+finish({ version = 1, fields = {
+	{ key = "description", value = "Before", present = true },
+	{ key = "condition", value = { "^start", "" }, present = true },
+} })
+reloaded.write_sheet.buffers.description.text = "After"
+Kit.act(reloaded, "kit-w-review")
+check("a description-only plan does not drop an untouched empty condition",
+	inputs.request.fields.description == "After" and inputs.request.fields.condition == nil
+		and inputs.request.expectedPresent.condition == nil)

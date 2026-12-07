@@ -1,4 +1,4 @@
-import { itemDecision, type ItemDecision } from "../plan.ts";
+import { itemDecision, startOnlyItems, startupRemoval, startupRemovalApplies, type ItemDecision } from "../plan.ts";
 import { isMap, listName, splitItem, type ItemKind, type Raw, type SpheresFile } from "../spheres-file.ts";
 import { RULE_ITEMS, ruleProfileSupport, selectRulePolicy, type RuleSupport } from "./deny-policy.ts";
 import { KitRefusal, refuse } from "./engine/disk.ts";
@@ -113,9 +113,16 @@ export function listReach(before: SpheresFile, after: SpheresFile, draft: ListCh
 		if (restricted) names.add(null);
 		for (const s of policy.spheres) if (restricted || s.deny.includes(list) || s.allow.includes(list)) names.add(s.name);
 	}
-	const decision = (policy: SpheresFile, name: string | null) => {
+	const decision = (policy: SpheresFile, name: string | null): ItemDecision => {
 		const sphere = name !== null && policy.present ? policy.spheres.find(s => s.name === name) : undefined;
-		return itemDecision(policy, sphere?.allow ?? [], sphere?.deny ?? [], item);
+		const allow = sphere?.allow ?? [], deny = sphere?.deny ?? [];
+		for (const [member, { list }] of startOnlyItems(policy, allow, deny)) {
+			const [kind, id] = splitItem(member)!;
+			if (startupRemovalApplies(startupRemoval(member, kind, id), item.kind, item.id))
+				return { open: false, reason: deny.includes(list) ? "deny" : "restricted", list };
+		}
+		const named = itemDecision(policy, allow, deny, item);
+		return named.open ? named : { open: true, reason: "unlisted", list: null };
 	};
 	return { list, item: `${draft.kind}:${draft.id}`, copies, spheres: [...names].map(sphere => ({ sphere, before: decision(before, sphere), after: decision(after, sphere) })) };
 }

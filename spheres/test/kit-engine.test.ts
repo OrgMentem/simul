@@ -23,6 +23,31 @@ test("Apply refuses an old move preview after another sphere attaches the destin
 	} finally { f.close(); }
 });
 
+test("an exact allow cannot hide a late restricted glob in a Move draft", () => {
+	const f = fixture();
+	try {
+		f.grant(f.b);
+		const file = skill(f.shelf, "publish-docs"), target = path.join(f.b, "skills/publish-docs/SKILL.md");
+		const policy = JSON.parse(read(f.policy));
+		policy.spheres[1].allow = ["exact"];
+		policy.lists.exact = { restricted: true, items: ["skill:publish-docs"] };
+		json(f.policy, policy);
+		const request = { op: "move", path: file, destination: f.b };
+		const approved = f.plan(request);
+		expect(approved.after.projects.find(p => p.path === f.bProject)?.cells).toContainEqual(expect.objectContaining({ path: target, open: true }));
+		policy.lists.publishing = { restricted: true, items: ["skill:publish-*"] };
+		json(f.policy, policy);
+		f.refuse(["apply", approved.id, "--yes"], /Reach changed since this draft/);
+		expect(exists(file)).toBe(true);
+		expect(exists(target)).toBe(false);
+		const revised = f.plan(request);
+		expect(revised.after.projects.find(p => p.path === f.bProject)?.cells).toContainEqual(expect.objectContaining({ path: target, open: false, member: "skill:publish-*" }));
+		f.apply(revised);
+		f.undo(revised);
+		expect(exists(file)).toBe(true);
+	} finally { f.close(); }
+});
+
 test("a late deny for the new skill name invalidates the approved rename", () => {
 	const f = fixture();
 	try {

@@ -192,13 +192,14 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		choice("new", label["new-bundle"], "kit-w-new-bundle", "plus")
 	elseif kind == "cell" and item then
 		add(item.name .. " · " .. sheet.column, "item", "kit-strong")
-		if sheet.restricted then
-			add(sheet.restricted, "restriction")
+		if sheet.limits then
+			add(sheet.limits, "restriction")
 			choice("limits", "Edit restriction in spheres…", st.model.policy_path and "kit-w-edit-limits", "pen")
 		else
 			choice("deny", if sheet.list then "Lift deny" else "Deny", if sheet.list then "kit-w-lift" else "kit-w-deny", "lock")
 		end
 		for i, list in st.lists do
+			if sheet.limits and list == sheet.list then continue end
 			choice("list" .. i, list, "kit-w-other-list=" .. list, "list", "Other list…")
 		end
 		choice("new-list", "New list…", "kit-w-new-list", "plus")
@@ -207,7 +208,8 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		add(sheet.target, "path", "kit-path")
 		table.insert(foot, button("grant", "Grant consent", if not st.write_busy then "kit-w-grant=" .. sheet.target else nil, "is-primary"))
 	else
-		if kind == "edit" and not item then add("Kit cannot find this item. Copy your text before you cancel.", "missing", "kit-write-error") end
+		local missing = (kind == "edit" or kind == "new-list") and not item
+		if missing then add("Kit cannot find this item. Copy your text before you cancel.", "missing", "kit-write-error") end
 		for _, name in sheet.order do
 			if name ~= "try" then
 				table.insert(kids, U.div("kit-write-field", {
@@ -240,8 +242,8 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		elseif kind == "new-list" then
 			table.insert(kids, button("restricted", "Restricted", "kit-w-restricted", nil, nil, sheet.restricted == true))
 		end
-		table.insert(foot, button("review", "Review change", if not st.write_busy and #sheet.order > 0 and (kind ~= "edit" or item)
-			and not (sheet.bad_regex and next(sheet.bad_regex)) then "kit-w-review" else nil, "is-primary"))
+		table.insert(foot, button("review", "Review change", if not st.write_busy and #sheet.order > 0 and not missing
+			and not (sheet.bad_regex and next(sheet.bad_regex) and Write.conditions_changed(sheet)) then "kit-w-review" else nil, "is-primary"))
 	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if st.write_error then add(st.write_error, "error", "kit-write-error") end

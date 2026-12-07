@@ -35,7 +35,7 @@ export type KitCell = KitItem & {
 	loadedAs?: string;
 	reason?: string;
 	list?: string;
-	restriction?: { member: string };
+	policyClose?: { reason: "deny" | "restricted"; member: string };
 	/** The path at which omp saw a symlinked item. */
 	loadedFrom?: string;
 };

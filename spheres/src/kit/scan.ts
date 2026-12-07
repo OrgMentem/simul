@@ -34,7 +34,7 @@ export interface KitScan {
 	policyFile: string;
 	policy: SpheresFile;
 	bundles: KitBundle[];
-	disabledExtensions: string[];
+	baseline: { disabledExtensions: string[]; "skills.ignoredSkills": string[]; "task.disabledAgents": string[] };
 	items: KitItem[];
 	notices: KitNotice[];
 }
@@ -233,8 +233,13 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		});
 	}
 	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
-	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices,
-		disabledExtensions: array(config?.disabledExtensions).filter((entry): entry is string => typeof entry === "string") };
+	const strings = (value: unknown) => array(value).filter((entry): entry is string => typeof entry === "string");
+	const baseline = {
+		disabledExtensions: strings(config?.disabledExtensions),
+		"skills.ignoredSkills": strings(isMap(config?.skills) ? config.skills.ignoredSkills : undefined),
+		"task.disabledAgents": strings(isMap(config?.task) ? config.task.disabledAgents : undefined),
+	};
+	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices, baseline };
 }
 
 export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>) {
@@ -255,13 +260,14 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 /** A draft may supply changed policy and item overlays without writing either. */
 export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[]) {
 	const plan = kitPlan(kit.policy, kit.home, project, {
-		read: id => ["extensions", "disabledExtensions", "skills.ignoredSkills", "task.disabledAgents", "skills.customDirectories"].includes(id)
-			? { kind: "array", value: id === "disabledExtensions" ? kit.disabledExtensions : [] } : undefined,
+		read: id => id === "extensions" || id === "skills.customDirectories" ? { kind: "array", value: [] }
+			: Object.hasOwn(kit.baseline, id) ? { kind: "array", value: kit.baseline[id as keyof KitScan["baseline"]] } : undefined,
 		refuse: () => null,
 	}, remotes, plannedDirs);
 	const bundles = new Set(plan.bundles);
 	const visible = new Set(kit.bundles.filter(b => b.kind !== "shelf" && b.kind !== "sphere").map(b => b.path));
-	return { plan, disabledExtensions: plan.writes.find(w => w.id === "disabledExtensions")?.value ?? kit.disabledExtensions,
+	const setting = (id: keyof KitScan["baseline"]) => (plan.writes.find(w => w.id === id)?.value as string[] | undefined) ?? kit.baseline[id];
+	return { plan, filters: { disabled: setting("disabledExtensions"), ignoredSkills: setting("skills.ignoredSkills"), disabledAgents: setting("task.disabledAgents") },
 		items: kit.items.filter(item => !item.bundle || visible.has(item.bundle) || bundles.has(canonicalPath(item.bundle))) };
 }
 

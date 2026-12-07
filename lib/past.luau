@@ -470,6 +470,7 @@ local claims: { [string]: number } = {}
 -- directory with no sessions, so only this tells "none" from "not looked yet".
 local covered: { [string]: boolean } = {}
 local wants: { [number]: { string } } = {}
+local extras: { [number]: { string } } = {}
 local asks: { [number]: { C.PastSession } } = {}
 -- The summaries read, by file, and the modification time each was read at.
 local sums: { [string]: C.PastSummary | false } = {}
@@ -612,27 +613,36 @@ function Past.view(now: number): { [string]: { C.PastSession } }
 end
 
 -- The project directories roster `owner` shows; nil forgets the roster, and
--- what its explorer asked for.
-function Past.want(owner: number, dirs: { string }?)
+-- what its explorer asked for. `extra`: more directories (the new-agent
+-- form's sphere folders) that come after every roster's projects, so a
+-- project keeps its sessions when both name one session folder (omp's
+-- folder name for `~/a-b` and `~/a/b` is the same; the host keeps the first).
+function Past.want(owner: number, dirs: { string }?, extra: { string }?)
 	wants[owner] = dirs
+	extras[owner] = if dirs ~= nil then extra else nil
 	if dirs == nil then
 		asks[owner] = nil
 	end
 end
 
--- Every directory some roster shows, sorted, each once.
+-- Every directory some roster shows, sorted, each once; the extras after.
 function Past.wanted(): { string }
 	local seen: { [string]: boolean } = {}
-	local out: { string } = {}
-	for _, dirs in wants do
-		for _, dir in dirs do
-			if dir ~= "" and not seen[dir] then
-				seen[dir] = true
-				table.insert(out, dir)
+	local function collect(from: { [number]: { string } }): { string }
+		local out: { string } = {}
+		for _, dirs in from do
+			for _, dir in dirs do
+				if dir ~= "" and not seen[dir] then
+					seen[dir] = true
+					table.insert(out, dir)
+				end
 			end
 		end
+		table.sort(out)
+		return out
 	end
-	table.sort(out)
+	local out = collect(wants)
+	for _, dir in collect(extras) do table.insert(out, dir) end
 	return out
 end
 
@@ -767,7 +777,7 @@ end
 
 -- Forgets the store, the claims, the coverage, the wants and the summaries (tests).
 function Past.reset()
-	store, store_sig, revision, claims, covered, wants = {}, "", 0, {}, {}, {}
+	store, store_sig, revision, claims, covered, wants, extras = {}, "", 0, {}, {}, {}, {}
 	asks, sums, sum_at, reading = {}, {}, {}, false
 	Past.wake = nil
 end

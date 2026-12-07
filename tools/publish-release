@@ -392,9 +392,11 @@ PY
 		echo "${1##*/} styles total $bytes bytes, over Tern's 256 KiB" >&2
 		exit 1
 	fi
+	printf '%s\n' "$bytes"
 }
-check_style_size "$pkg"
-check_style_size "$pkg/spheres"
+simul_style_bytes=$(check_style_size "$pkg")
+spheres_style_bytes=$(check_style_size "$pkg/spheres")
+style_bytes=$((simul_style_bytes + spheres_style_bytes))
 
 g() { git --no-replace-objects --git-dir="$public_git" "$@"; }
 init_bare() { git init --quiet --bare --template= -b main -- "$public_git"; }
@@ -667,7 +669,7 @@ files=$(GIT_INDEX_FILE="$tmp/release.index" g ls-files | wc -l | tr -d ' ')
 main=$(g commit-tree "$source_tree" ${main_parent:+-p "$main_parent"} -m "Simul $version")
 release=$(g commit-tree "$tree" ${release_parent:+-p "$release_parent"} \
 	-m "Simul $version" \
-	-m "Stripped package of Simul $version ($files files, styles $bytes bytes).")
+	-m "Stripped package of Simul $version ($files files, styles $style_bytes bytes).")
 g cat-file commit "$main" >"$tmp/main.commit"
 g cat-file commit "$release" >"$tmp/release.commit"
 python3 "$tmp/policy.py" "$patterns" commits "$tmp/main.commit" "$tmp/release.commit"
@@ -735,4 +737,4 @@ local_tags=$(g for-each-ref --format='%(refname)' 'refs/tags/v*')
 		fi
 	done <<<"$local_tags"
 } | g update-ref --no-deref --stdin
-echo "published: $tag ($files files, styles $bytes bytes)"
+echo "published: $tag ($files files, styles $style_bytes bytes)"

@@ -65,6 +65,25 @@ end
 function U.icon(name: string): any
 	return U.node("icon", { name = name })
 end
+-- A toggle's lit pill (base.css `.ar-pill`): the lit segment's first child.
+-- Its motionKey stays the same whichever segment is lit, so the toggle's
+-- layout transition (`U.slide`) glides it from the old segment's box to
+-- the new one's. `toggle` names the toggle, so two toggles under one
+-- transition never share a key. `off`: a toggle with nothing lit (the
+-- phone's lane toggle in Projects, its projects toggle in Agents) keeps
+-- its pill, see-through (`is-off`), so the pill fades out and back in by
+-- CSS: as a node that came and went, Tern drew it at once on the phone.
+function U.pill(toggle: string, off: boolean?): any
+	return U.el("div", { key = "pill", class = "ar-pill" .. (if off then " is-off" else ""), motionKey = "pill:" .. toggle })
+end
+
+-- Turns a toggle's props into a layout transition that glides its pill, in
+-- the lanes' 220 ms (v_lanes.luau GLIDE_MS). Tern skips the glide under
+-- reduced motion and on a first render.
+function U.slide(props: { [string]: any }): { [string]: any }
+	props.transition, props.transitionMs = "layout", 220
+	return props
+end
 
 -- The caps of one KEYS row: one cap per key; a shift+letter row keeps its one
 -- capital cap (role key-upper, C9).

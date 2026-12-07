@@ -190,6 +190,8 @@ do
 	check("want: every roster's directories, sorted, each once, no empty one", table.concat(wanted, ",") == "/w/a,/w/b,/w/c")
 	Past.want(1, nil)
 	check("want: a closed roster's directories go", table.concat(Past.wanted(), ",") == "/w/a,/w/c")
+	Past.want(3, { "/w/d" }, { "/w-a", "/w/c" })
+	check("want: extras come after every project, and a project's folder only once", table.concat(Past.wanted(), ",") == "/w/a,/w/c,/w/d,/w-a")
 	Past.reset()
 end
 

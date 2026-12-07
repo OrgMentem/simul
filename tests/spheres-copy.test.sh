@@ -19,15 +19,16 @@ python3 "$strip" "$pkg"
 
 expect_stale() {
 	local out
-	if out=$(python3 "$pkg/tools/spheres-copy" --check "$@" 2>&1); then
-		echo 'FAIL: accepted a stale copy of styles/move.css' >&2
+	if out=$(python3 "$pkg/tools/spheres-copy" --check "${@:2}" 2>&1); then
+		echo "FAIL: accepted stale CSS: $1" >&2
 		return 1
 	fi
-	grep -Fx 'Run tools/spheres-copy; stale: styles/move.css' <<<"$out"
+	grep -Fx "Run tools/spheres-copy; stale: $1" <<<"$out"
 }
 
-expect_stale
+expect_stale 'styles/move.css, spheres/styles/top.css, lib/spheres_view_kind.luau, spheres/lib/spheres_view_kind.luau, spheres/plugin.toml'
 python3 "$pkg/tools/spheres-copy" --check --staged-css-strip "$strip"
 printf '\n.copy-check-test { color: red; }\n' >> "$pkg/styles/move.css"
+printf '\n.copy-check-test { color: red; }\n' >> "$pkg/styles/top.css"
 python3 "$strip" "$pkg"
-expect_stale --staged-css-strip "$strip"
+expect_stale 'styles/move.css, styles/top.css' --staged-css-strip "$strip"

@@ -34,7 +34,66 @@ do
 	local label = NewAgent.rows(named, "place")
 	check("a plain search still selects the named project", #label == 1 and label[1].cwd == "/work/alpha")
 end
-check("matching path suppresses custom row", #NewAgent.rows(ctx, "/work") == 3 and not NewAgent.rows(ctx, "/work")[1].custom)
+do
+	local rows = NewAgent.rows(ctx, "/work")
+	check("a typed folder over projects keeps them first and offers itself last", #rows == 4 and not rows[1].custom and rows[4].custom and rows[4].cwd == "/work")
+	local half = NewAgent.rows(ctx, "/")
+	check("a lone / is no folder: no card for it", #half == 3 and not half[3].custom)
+end
+do
+	-- Each sphere's projects folder is a project in the form, ranked like one.
+	local spheres = '{"version":2,"spheres":[{"name":"dev","projects_folder":"~/work"},{"name":"pim","projects_folder":"~/personal"},{"name":"oss","projects_folder":"~/work"}]}'
+	local list = { agents = {}, places = {
+		{ name = "alpha", cwd = "/home/me/work/alpha" },
+		{ name = "personal", cwd = "/home/me/personal" },
+	}, focus_spheres_file = spheres, focus_home = "/home/me" }
+	local roots = { list = list, now = 1000, past = {
+		["/home/me/work"] = { { file = "/sessions/w", title = "sphere chores", at = 990 } },
+	} }
+	local rows = NewAgent.rows(roots, "")
+	check("a sphere folder with sessions ranks by them, once though two spheres share it",
+		#rows == 3 and rows[1].cwd == "/home/me/work" and rows[1].name == "work" and rows[1].past[1].file == "/sessions/w")
+	check("a sphere folder a project already holds is not listed twice", rows[2].name == "alpha" and rows[3].name == "personal")
+	check("a typed ~ path picks the sphere folder first", NewAgent.rows(roots, "~/work")[1].cwd == "/home/me/work" and not NewAgent.rows(roots, "~/work")[1].custom)
+	local full = NewAgent.rows(roots, "/home/me/work/")
+	check("its full path too, with no extra card", #full == 2 and full[1].cwd == "/home/me/work" and not full[2].custom)
+	roots.past = {}
+	check("with no sessions it ranks last", NewAgent.rows(roots, "")[3].cwd == "/home/me/work")
+	local focused = table.clone(roots)
+	focused.raw_list = list
+	focused.list = { agents = {}, places = { { name = "personal", cwd = "/home/me/personal" } } }
+	focused.focus_view = { kind = "follow", spheres = { "pim" } }
+	local shown = NewAgent.rows(focused, "")
+	check("a Focus hides the folder of a sphere it hides", #shown == 1 and shown[1].name == "personal")
+	local found = NewAgent.rows(focused, "wor")
+	check("a search finds it anyway", #found == 1 and found[1].cwd == "/home/me/work")
+	check("a message never names a sphere folder", NewAgent.named(roots, "tidy the work queue") == nil)
+	local home = NewAgent.rows(roots, "~")
+	check("~ offers the home folder first", home[1].custom and home[1].cwd == "~")
+	local alias = table.clone(roots)
+	alias.list = table.clone(list)
+	alias.list.places = { { name = "w", cwd = "/tmp/w" } }
+	alias.list.focus_spheres_file = '{"version":2,"spheres":[{"name":"t","projects_folder":"/private/tmp/w"}]}'
+	check("/private/tmp and /tmp are one folder: one card", #NewAgent.rows(alias, "") == 1)
+	local slash = table.clone(roots)
+	slash.list = { agents = {}, places = {}, focus_spheres_file = '{"version":2,"spheres":[{"name":"all","projects_folder":"/"}]}' }
+	local top = NewAgent.rows(slash, "/")
+	check("a sphere whose folder is / lists it", #top == 1 and top[1].cwd == "/" and not top[1].custom)
+	-- A hidden project in a sphere's folder stays that project, not a bare card.
+	local held = table.clone(focused)
+	held.raw_list = { agents = {}, places = { { name = "work", cwd = "/home/me/work" }, { name = "personal", cwd = "/home/me/personal" } },
+		focus_spheres_file = spheres, focus_home = "/home/me" }
+	held.list = { agents = {}, places = { { name = "personal", cwd = "/home/me/personal" } }, focus_spheres_file = spheres, focus_home = "/home/me" }
+	held.focus_folders = { ["/home/me/work"] = { "dev" } }
+	local listed = NewAgent.rows(held, "")
+	check("a Focus that hides the project in a sphere folder adds no bare card", #listed == 1 and listed[1].name == "personal")
+	local sought = NewAgent.rows(held, "work")
+	check("a search finds the real project there", #sought == 1 and not sought[1].sphere_folder)
+	local repo = table.clone(focused)
+	repo.raw_repo_projects = { { n = "work", c = "/home/me/work" } }
+	local function shows_work(rows) for _, p in rows do if p.cwd == "/home/me/work" then return true end end return false end
+	check("a hidden chosen repository keeps its folder: no bare card, also in a search", not shows_work(NewAgent.rows(repo, "")) and not shows_work(NewAgent.rows(repo, "wor")))
+end
 check("empty project has no context", NewAgent.project(ctx, "") == nil)
 check("custom directory has context", NewAgent.project(ctx, "~/new-place").name == "new-place")
 check("known project has real context", NewAgent.project(ctx, "/work/beta").past[1].file == "/sessions/b")
@@ -156,7 +215,7 @@ do
 	} }, now = 1000 }
 	local found = NewAgent.rows(search, "plug")
 	check("a search orders by how well the name matches", #found == 3 and found[1].name == "plugkit" and found[2].name == "tern-plugins" and found[3].name == "replugged")
-	check("a word with no slash does not match folders", NewAgent.carrying(search, "work") and #NewAgent.rows(search, "/work") == 3)
+	check("a word with no slash does not match folders", NewAgent.carrying(search, "work") and #NewAgent.rows(search, "/work") == 4)
 end
 do
 	-- The pick each start records (lib/new_picks.luau): how the list was used and where the card sat.

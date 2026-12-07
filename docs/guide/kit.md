@@ -12,7 +12,7 @@ On the phone, the Arena toggle returns to the page you last used. In Kit, use th
 
 ## Read what a sphere gets
 
-The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get.
+The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
 
 Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item.
 
@@ -23,24 +23,24 @@ Use **Find** to look for an item by name, description or bundle. Use the display
 
 | State | What it means |
 | --- | --- |
-| Dot or **Available** | omp loads this item in the sphere's projects folder. |
+| Dot or **On** | omp loads this item in the sphere's projects folder. |
 | **Denied** | A list closes every attached item of the same kind and name. The item sheet names the list and any other copies it closes. |
 | **Not allowed** | A restricted list closes the item. Only an allow of the same glob opens a restricted glob. |
 | **Off in file** | The source file turns this item off. |
 | **Namespace** | omp gives the skill a different name. The item sheet shows the name. |
 | **Lost** | Another item with the same name wins. The item sheet shows its path. |
 | **Unknown** | Kit cannot check the item. The item sheet gives the reason. Kit does not run executable providers in the background. |
-| **Varies by project** | Kit needs a project folder to check what omp loads. |
+| **Varies** | Kit needs a project folder to check what omp loads. |
 
 To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
 
-If Kit lacks the check for the host's omp version, select **Get the omp … check**. Kit names the version and shows the approximate size before you confirm the download.
+If Kit lacks the check for the host's omp version, select **Get omp check**. Kit names the version and shows the approximate size before you confirm the download.
 
 ## Inspect an item
 
-An item sheet shows its source, its state in each sphere and any estimate of startup tokens. The file size is separate. An MCP server without cached tools has no estimate.
+Select an item to see its source, reach and startup context. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
 
-**Managed elsewhere** shows why a bundle is outside Kit's control. Open its source or use the owner's tool. Kit does not change the source files or the spheres file. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
+**Source owner** shows why a bundle is outside Kit's control. Open its source or use the owner's tool. Kit does not change the source files or the spheres file. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
 The review control shows learned skills and faults. Select **Leave as it is** on a learned skill to clear its review entry. It returns to the review when its source file changes.
 

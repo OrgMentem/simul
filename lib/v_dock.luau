@@ -172,7 +172,8 @@ end
 function Dock.render(ctx: C.ViewCtx): any
 	local state = Route.state(ctx)
 	local list, quiet = entries(ctx, state)
-	local hints, high = nodes(state, if quiet then {} else list)
+	local kit = (ctx.ui :: any).arena_kit == true and ctx.ui.view == "projects" and ctx.ui.page == nil and ctx.ui.sheet == nil
+	local hints, high = nodes(state, if quiet or kit then {} else list)
 	local notice = live_notice(ctx)
 	local children: { any } = {}
 	if notice ~= nil then

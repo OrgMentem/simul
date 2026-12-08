@@ -131,6 +131,14 @@ local function norm(path: string): string?
 	return Spheres.norm(path, B.home())
 end
 
+-- A resolver failure in words. The pointer stays so the person can go to it.
+local function link_text(issue: string): string
+	local code, at = string.match(issue, "^(%a[%w_]*) at (.+)$")
+	if code == "based_on_cycle" then return "Sphere links form a cycle at " .. at end
+	if code == "invalid_based_on" then return "A sphere link is not valid at " .. at end
+	return U.sentence(issue)
+end
+
 local function projects_folder_of(d: Spheres.Sphere): string?
 	return d.projects_folder
 end
@@ -484,7 +492,7 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	local text = trim(extra.filter.text)
-	if view.link_issue then return { why = view.link_issue } end
+	if view.link_issue then return { why = link_text(view.link_issue) } end
 	if S.setup then return { why = "Choose a projects folder" } end
 	if NewFolder.is_path(text) then
 		local cwd, name = NewFolder.resolve(text, "~")
@@ -596,7 +604,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	if view.link_issue then
 		return U.div("ar-naf-making ar-bx-making", {
 			U.text("ar-naf-making-h", "New project", "h"),
-			U.text("ar-set-h", view.link_issue, "why"),
+			U.text("ar-set-h", link_text(view.link_issue), "why"),
 		}, "making")
 	end
 	if S.setup then return Setup.body(S.setup, true) end

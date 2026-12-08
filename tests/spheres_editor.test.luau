@@ -300,6 +300,12 @@ do
 			ready({ status = 1, stdout = "Cannot resolve the sphere links" })
 			check("a failed linked read blocks creation and shows its error", B.on(s) and B.finish(s, draft) == "nudge"
 				and string.find(Fake.text(B.making(s, draft)), "Cannot resolve", 1, true) ~= nil)
+		elseif case == 2 then
+			ready({ status = 1, stdout = "based_on_cycle at /editors/simul/based_on/pim" })
+			local text = Fake.text(B.making(s, draft))
+			check("a cycle names its state and its pointer, not the resolver code",
+				B.on(s) and B.finish(s, draft) == "nudge" and string.find(text, "Sphere links form a cycle at /editors/simul/based_on/pim", 1, true) ~= nil
+					and string.find(text, "based_on_cycle", 1, true) == nil)
 		else
 			ready({ status = 0, stdout = linked })
 			local how, path = B.finish(s, draft)

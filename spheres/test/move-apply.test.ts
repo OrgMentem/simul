@@ -266,6 +266,31 @@ test("Moving a linked Kit clone repairs the policy link and preserves local cons
 	expect(kit(["consent", "undo", grant.receipt, "--yes"])).toMatchObject({ target: root, undone: true });
 }, 8000);
 
+test.each(["shell", "TypeScript"])("%s cannot recreate a moving clone through the dangling policy link", writer => {
+	f = fixture();
+	const kit = kitCommand(f), root = f.from, portable = path.join(f.config, "simul/kit");
+	fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+	for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(root, dir));
+	const policy = { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portable } } };
+	put(path.join(root, "spheres.json"), policy);
+	kit(["init", "--existing", root, "--yes"]);
+	kit(["consent", "grant", "-", "--yes"], { target: root });
+	const p = f.plan(), id = "no-ghost-source";
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", id], p, { SIMUL_MOVE_TEST_CRASH: "after-side-effect:omp" }).signal).toBe("SIGKILL");
+	const tmp = path.join(f.home, "edit.json");
+	put(tmp, { ...policy, overwritten: true });
+	fs.mkdirSync(path.join(f.home, ".bun/bin"), { recursive: true });
+	fs.symlinkSync(process.execPath, path.join(f.home, ".bun/bin/bun"));
+	const cmd = writer === "shell" ? ["/bin/sh", path.join(import.meta.dir, "../tools/spheres-write.sh"), f.spheres, `${f.spheres}.lock`, tmp, "present"]
+		: [process.execPath, "-e", `import {updateSpheresFile} from ${JSON.stringify(path.join(import.meta.dir, "../src/write.ts"))};
+			updateSpheresFile(process.argv[1], raw => ({...raw, overwritten:true}));`, f.spheres];
+	const r = Bun.spawnSync(cmd, { env: f.env, stdin: Buffer.from(JSON.stringify(policy)) });
+	expect(r.success).toBe(false);
+	expect(r.stdout.toString() + r.stderr.toString()).toContain(`Finish the folder move ${id}`);
+	expect(fs.existsSync(f.from)).toBe(false);
+	expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+});
+
 test.each(["after-side-effect:omp", "after:omp", "published:kit-policy"])("Startup keeps the moving clone's live deny at %s", point => {
 	f = fixture();
 	const kit = kitCommand(f), root = path.join(f.from, "kit"), portable = path.join(f.config, "simul/linked-kit");

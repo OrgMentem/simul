@@ -232,26 +232,7 @@ if [ "$1" = --folders ] || [ "$1" = --markers ]; then
 	' -- "$1"
 fi
 
-trap release EXIT
-trap 'exit 1' HUP INT TERM
-
-tmp=$3
-mode=$4
-[ -f "$tmp" ] || fail 1 "no temp file $tmp"
-reg=$(resolve_path "$1") || fail 1 "could not follow $1"
-mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
-lock=$reg.lock
-acquire
-[ "$(resolve_path "$1")" = "$reg" ] || fail 4 ""
-fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
-if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
-	local $/;
-	my $raw = eval { decode_json(<>) };
-	exit(!(ref($raw) eq "HASH" && ref($raw->{editors}) eq "HASH"
-		&& ref($raw->{editors}{simul}) eq "HASH" && exists($raw->{editors}{simul}{kit_folder})));
-' -- "$reg"; }; then
-	# The resolved file names a Kit folder: a clone may need its own host grant,
-	# through a linked leaf or a linked parent folder. Check under the write's lock.
+check_kit_policy() {
 	bun=$(command -v bun) || bun=
 	for candidate in "$HOME/.bun/bin/bun" "$HOME/.local/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do
 		[ -n "$bun" ] && break
@@ -262,6 +243,32 @@ if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
 	check=$package/src/kit/owners/index.ts
 	[ -f "$check" ] || check=$package/spheres/src/kit/owners/index.ts
 	message=$("$bun" "$check" "$reg" "$reg" 2>&1) || fail 1 "$message"
+}
+
+trap release EXIT
+trap 'exit 1' HUP INT TERM
+
+tmp=$3
+mode=$4
+[ -f "$tmp" ] || fail 1 "no temp file $tmp"
+reg=$(resolve_path "$1") || fail 1 "could not follow $1"
+fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
+if [ ! -d "${reg%/*}" ]; then
+	[ ! -e "$fence" ] || check_kit_policy
+	mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
+fi
+lock=$reg.lock
+acquire
+[ "$(resolve_path "$1")" = "$reg" ] || fail 4 ""
+if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
+	local $/;
+	my $raw = eval { decode_json(<>) };
+	exit(!(ref($raw) eq "HASH" && ref($raw->{editors}) eq "HASH"
+		&& ref($raw->{editors}{simul}) eq "HASH" && exists($raw->{editors}{simul}{kit_folder})));
+' -- "$reg"; }; then
+	# The resolved file names a Kit folder: a clone may need its own host grant,
+	# through a linked leaf or a linked parent folder. Check under the write's lock.
+	check_kit_policy
 fi
 if [ "$mode" = absent ]; then
 	[ -e "$reg" ] && fail 4 ""

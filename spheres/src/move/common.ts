@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
 import type { OpenAdoption } from "../kit/journal";
+import type { KitRelocation } from "../kit/relocate";
 
 export interface Identity { dev: string; ino: string }
 export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider" | "kit_adoption";
@@ -23,12 +24,13 @@ export interface WorktreeChange extends Operand<WorktreeFile[], string[]> {
 export interface RemoteChange extends Operand<{ file: string; parent: Identity; key: string }, string[]> {
 	id: string; kind: "remote"; repo: string; name: string; dir: "fetch" | "push"; old: string; new: string;
 }
-export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown }>;
+export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown; bundles?: unknown }>;
 	/** Each adopted bundle's source, before and after, keyed by bundle name. */
-	adopted?: Record<string, { source?: unknown }> }
+	adopted?: Record<string, { source?: unknown }>; kit_folder?: string }
 export interface SpheresChange extends Operand<{ path: string; parent: Identity }, SphereOperands> {
 	id: "spheres"; kind: "spheres_file"; file: string; conflict?: string;
 	drops: { path: string; sphere: string }[];
+	kit?: KitRelocation;
 }
 export interface ProviderEdit { key: string; from: string; to: string }
 export interface ProviderChange {

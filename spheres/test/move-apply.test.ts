@@ -154,7 +154,7 @@ test("moving a sphere's projects folder keeps its adopted bundle attached", () =
 	expect(fs.realpathSync(path.join(source, "skills"))).toBe(store);
 });
 
-function beginAdoption(f: Fixture, point?: string) {
+function kitCommand(f: Fixture) {
 	const kit = (op: string[], input?: unknown, crash?: string) => {
 		const run = Bun.spawnSync([process.execPath, cli, "kit", ...op, "--json"], { timeout: 20000,
 			env: { ...f.env, SIMUL_KIT_TEST_CRASH: crash }, stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)) });
@@ -162,6 +162,11 @@ function beginAdoption(f: Fixture, point?: string) {
 		if (!run.success) throw new Error(run.stdout.toString() || run.stderr.toString());
 		return JSON.parse(run.stdout.toString());
 	};
+	return kit;
+}
+
+function beginAdoption(f: Fixture, point?: string) {
+	const kit = kitCommand(f);
 	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
 	const source = path.join(f.from, ".agents"), file = skill(source, "move-adopted"), bytes = fs.readFileSync(file);
 	const setup = kit(["plan", "-"], { op: "setup-folder" });
@@ -189,6 +194,90 @@ test.each([undefined, "receipt:1"])("A folder move waits for adoption Undo (%s)"
 	expect(f.apply(next, "after-Undo")).toMatchObject({ outcome: "success", failed: [] });
 	expect(fs.readFileSync(path.join(f.to, path.relative(f.from, file)))).toEqual(bytes);
 });
+
+test.each(["after:omp", "before:spheres", "allocated:kit-policy", "prepared:kit-policy", "published:kit-policy",
+	"prepared:kit-receipt", "written:kit-receipt", "after:spheres"])("Move a Kit folder and keep older Undo across %s", point => {
+	f = fixture();
+	const kit = kitCommand(f);
+	const source = path.join(f.from, ".agents"), root = path.join(f.from, "kit");
+	const items = ["first", "second"].map(name => skill(source, name));
+	const bytes = items.map(file => fs.readFileSync(file));
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] };
+	put(f.spheres, JSON.stringify(policy, null, 2) + "\n");
+	const before = fs.readFileSync(f.spheres);
+	kit(["consent", "grant", "-", "--yes"], { target: f.from });
+	const setup = kit(["plan", "-"], { op: "setup-folder", destination: root });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const removed = items.map(file => {
+		const draft = kit(["plan", "-"], { op: "remove", path: file });
+		kit(["apply", draft.id, draft.effect, "--yes"]);
+		return draft.id;
+	});
+	const plan = f.plan();
+	expect(plan.refuse).toBeNull();
+	const projected = plan.changes.find(row => row.kind === "spheres_file")!;
+	expect(projected.desired.kit_folder).toBe(path.join(f.to, "kit"));
+	const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", "kit-forward"], plan, { SIMUL_MOVE_TEST_CRASH: point });
+	expect(stopped.signal).toBe("SIGKILL");
+	const pending = Bun.spawnSync([process.execPath, cli, "kit", "undo", removed[0], "--yes", "--json"], { env: f.env });
+	expect(pending.success).toBe(false);
+	expect(pending.stdout.toString() + pending.stderr.toString()).toContain("Finish the folder move kit-forward");
+	expect(f.json(["recover", "--exec-id", "kit-forward"])).toMatchObject({ outcome: "success", failed: [], done: ["omp", "spheres"] });
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).editors.simul.kit_folder).toBe(path.join(f.to, "kit"));
+	const receipt = path.join(f.env.XDG_STATE_HOME, "simul", "kit-journal", `${setup.id}.json`);
+	expect(JSON.parse(fs.readFileSync(receipt, "utf8")).plan.kitFolder.path).toBe(path.join(f.to, "kit"));
+	kit(["undo", removed[1], "--yes"]);
+	expect(fs.readFileSync(path.join(f.to, path.relative(f.from, items[1])))).toEqual(bytes[1]);
+	const back = f.json<Plan>(["plan", "--from", f.to, "--to", f.from]);
+	expect(f.apply(back, "kit-back")).toMatchObject({ outcome: "success", failed: [] });
+	expect(f.callsCount()).toBe(2);
+	expect(JSON.parse(fs.readFileSync(receipt, "utf8")).plan.kitFolder.path).toBe(root);
+	kit(["undo", removed[0], "--yes"]);
+	expect(fs.readFileSync(items[0])).toEqual(bytes[0]);
+	expect(fs.readFileSync(items[1])).toEqual(bytes[1]);
+	kit(["undo", setup.id, "--yes"]);
+	expect(fs.readFileSync(f.spheres)).toEqual(before);
+	expect(fs.existsSync(root)).toBe(false);
+}, 8000);
+
+test("Moving a linked Kit clone repairs the policy link and preserves local consent", () => {
+	f = fixture();
+	const kit = kitCommand(f);
+	const root = path.join(f.from, "kit"), clone = path.join(f.to, "kit"), portable = path.join(f.config, "simul/linked-kit");
+	fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+	for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }],
+		editors: { simul: { kit_folder: portable } } };
+	put(path.join(root, "spheres.json"), JSON.stringify(policy, null, 2) + "\n");
+	kit(["init", "--existing", root, "--yes"]);
+	const grant = kit(["consent", "grant", "-", "--yes"], { target: root });
+	expect(fs.realpathSync(f.spheres)).toBe(path.join(root, "spheres.json"));
+	const plan = f.plan();
+	expect(plan.refuse).toBeNull();
+	expect(f.apply(plan, "move-clone")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.realpathSync(portable)).toBe(clone);
+	expect(fs.realpathSync(f.spheres)).toBe(path.join(clone, "spheres.json"));
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).spheres[0].projects_folder).toBe(f.to);
+	expect(fs.existsSync(`${f.spheres}.lock`)).toBe(false);
+	const returned = f.json<Plan>(["plan", "--from", f.to, "--to", f.from]);
+	expect(f.apply(returned, "return-clone")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.realpathSync(f.spheres)).toBe(path.join(root, "spheres.json"));
+	expect(fs.readFileSync(f.spheres, "utf8")).toBe(JSON.stringify(policy, null, 2) + "\n");
+	expect(kit(["consent", "undo", grant.receipt, "--yes"])).toMatchObject({ target: root, undone: true });
+}, 8000);
+
+test("Moving Kit preserves Undo for a setup that made the first spheres file", () => {
+	f = fixture();
+	const kit = kitCommand(f), folder = path.join(f.from, "kit");
+	kit(["consent", "grant", "-", "--yes"], { target: f.from });
+	const setup = kit(["plan", "-"], { op: "setup-folder", destination: folder });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const move = f.plan();
+	expect(f.apply(move, "kit-first-policy")).toMatchObject({ outcome: "success", failed: [] });
+	kit(["undo", setup.id, "--yes"]);
+	expect(fs.existsSync(f.spheres)).toBe(false);
+	expect(fs.existsSync(path.join(f.to, "kit"))).toBe(false);
+}, 8000);
 
 const ompVersion = installedOmpVersion(import.meta.dir);
 const sdk = ompVersion && matchingSdk(import.meta.dir, ompVersion,

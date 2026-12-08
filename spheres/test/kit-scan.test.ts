@@ -724,7 +724,7 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];
 // Case 48 once lost a test-runner notification after a completed setup plan.
-const pinnedAdoptions = new Set([48]);
+const pinnedAdoptions = new Set([48, 50]);
 const smokeIndices = [2, 6, 7, 12, ...pinnedAdoptions];
 const adoptionRun = process.env.SIMUL_KIT_FUZZ_ADOPTION === "1";
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
@@ -841,7 +841,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = adoptionRun ? index % 20 === 0 || index % 20 === 11 : !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
+			const sampleRpc = index === 50 || (adoptionRun ? index % 20 === 0 || index % 20 === 11 : !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index)));
 			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
@@ -992,7 +992,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			function diskSnapshot(dir = home): [string, string][] {
 				return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
 					const file = path.join(dir, entry.name), relative = path.relative(home, file);
-					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", "rpc-before.json.module", "rpc-after.json.module", ".omp", ".local"].includes(relative)
+					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", "rpc-before.json.module", "rpc-after.json.module",
+						"rpc-moved.json", "rpc-moved.json.module", ".omp", ".local"].includes(relative)
 						|| relative === "agent/codex-client-version.json" || relative === "agent/cache" || entry.name.endsWith(".lock") || /^agent\/[^/]+\.db(?:-.*)?$/.test(relative)) return [];
 					if (entry.isDirectory()) return diskSnapshot(file);
 					if (entry.isSymbolicLink()) return [[relative, `link:${fs.readlinkSync(file)}`]];
@@ -1190,7 +1191,36 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					if (mode === 2) expect(observed.active.some(row => row.path === global)).toBe(false);
 					await compareRpc(observed, "rpc-after");
 				}
-				if (scenario === 7) {
+				if (scenario === 12) {
+					await invoke(["done", draft.id, "--yes"]);
+					const adoptedDisk = diskSnapshot();
+					const remove = await invoke(["plan", "-"], { op: "remove", path: clicked, projects: folders });
+					if (timedOut(remove)) throw new DiscoveryTimeout();
+					await invoke(["apply", remove.id, remove.effect, "--yes"]);
+					const shelved = await discover();
+					compare(remove.after, shelved, true);
+					const source = p("cfg/simul/kit"), target = p("relocated/deeper/kit"), original = fs.readFileSync(policyFile);
+					fs.mkdirSync(path.dirname(target), { recursive: true });
+					const moveEnv = { ...env, XDG_DATA_HOME: p("data"), SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([given]) };
+					async function moveKit(from: string, to: string, id: string) {
+						const args = [process.execPath, cli, "move"], plan = await run<{ refuse: string | null }>(
+							[...args, "plan", "--from", from, "--to", to, "--projects", "-", "--json"], moveEnv, home, folders);
+						expect(plan.refuse).toBeNull();
+						expect(await run([...args, "apply", "--plan", "-", "--exec-id", id, "--json"], moveEnv, home, plan))
+							.toMatchObject({ outcome: "success", failed: [] });
+					}
+					await moveKit(source, target, "kit-forward");
+					const actual = await discover();
+					const labels = (row: WorkerResult | null, root: string) => row?.active.map(item =>
+						`${item.kind}:${item.name}:${item.path.startsWith(`${root}/`) ? item.path.slice(root.length) : item.path}`).sort();
+					for (const [i, row] of actual.entries()) expect(labels(row, target)).toEqual(labels(shelved[i], source));
+					if (sampleRpc) await compareRpc(actual[rpcProject]!, "rpc-moved");
+					await invoke(["undo", remove.id, "--yes"]);
+					for (const [i, row] of (await discover()).entries()) expect(labels(row, target)).toEqual(labels(after[i], source));
+					await moveKit(target, source, "kit-back");
+					expect(fs.readFileSync(policyFile)).toEqual(original);
+					expect(diskSnapshot()).toEqual(adoptedDisk);
+				} else if (scenario === 7) {
 					const fd = fs.openSync(givenSkill!, "a");
 					try {
 						const stopped = await transport.run({ cmd: [process.execPath, cli, "kit", "undo", draft.id, "--yes", "--json"],
@@ -1205,10 +1235,12 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						fs.rmSync(path.dirname(result.kept[0]), { recursive: true });
 					} finally { fs.closeSync(fd); }
 				} else await invoke(["undo", draft.id, "--yes"]);
-				const restored = await discover();
-				expect(restored.map(value => value?.active.map(row => JSON.stringify(row)).sort())).toEqual(
-					before.map(value => value?.active.map(row => JSON.stringify(row)).sort()));
-				expect(diskSnapshot()).toEqual(disk);
+				if (scenario !== 12) {
+					const restored = await discover();
+					expect(restored.map(value => value?.active.map(row => JSON.stringify(row)).sort())).toEqual(
+						before.map(value => value?.active.map(row => JSON.stringify(row)).sort()));
+					expect(diskSnapshot()).toEqual(disk);
+				}
 				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);
 				retry = undefined;
 				checked += checkedHere;

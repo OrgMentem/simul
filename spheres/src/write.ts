@@ -44,7 +44,7 @@ export function pidAlive(pid: number): boolean {
 const lockHelper = path.resolve(import.meta.dir, "../tools/spheres-write.sh");
 
 /** CONTRACT §5 lock. Use the same atomic owner publication and reaping as the shell writer. */
-export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number } = {}): T {
+export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number; movedTo?: string } = {}): T {
 	const timeout = Math.max(0, opts.timeoutMs ?? 2000);
 	fs.mkdirSync(path.dirname(lockDir), { recursive: true });
 	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), String(timeout)]);
@@ -54,12 +54,18 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: nu
 			: /^\d+$/.test(message) ? `The spheres file is locked by process ${message} (${lockDir})` : message);
 	}
 	if (acquired.exitCode !== 0) throw new Error(acquired.stderr.toString().trim() || `Could not lock ${lockDir}`);
+	const identity = opts.movedTo && fs.lstatSync(lockDir, { bigint: true });
 	try {
 		const out = fn();
 		if (out instanceof Promise) throw new TypeError("withLock takes a synchronous function");
 		return out;
 	} finally {
-		fs.rmSync(lockDir, { recursive: true, force: true });
+		for (const file of opts.movedTo ? [lockDir, opts.movedTo] : [lockDir]) {
+			const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+			if (!current || (identity && (current.dev !== identity.dev || current.ino !== identity.ino || current.birthtimeNs !== identity.birthtimeNs))) continue;
+			fs.rmSync(file, { recursive: true, force: true });
+			break;
+		}
 	}
 }
 

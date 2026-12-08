@@ -4,14 +4,17 @@ import { randomUUID } from "node:crypto";
 import { dlopen, ptr } from "bun:ffi";
 import { canonicalPath } from "../anchors.ts";
 import { files, isUnder, linkTarget } from "../paths.ts";
-import { type Change, type Identity, type LinkChange, type Plan, digest, dirIdentity, endpoints, envPath, equal, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
+import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { applySpheres, sphereContextMatches } from "./spheres.ts";
-import { Refused, withLock } from "../write.ts";
+import { readForWrite, Refused, withLock } from "../write.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
-import { adoptionInMove, JournalBusy, withJournal, type OpenAdoption } from "../kit/journal";
-import { localState } from "../kit/owners/index";
+import { adoptionInMove, save as saveKitState, withJournal, type OpenAdoption } from "../kit/journal";
+import { localState, type LocalState } from "../kit/owners/index";
+import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
+import { sameInode } from "../kit/engine/folder-steps";
+import { kitMoveReceipts, rebaseKitReceipts } from "../kit/relocate";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
@@ -24,6 +27,8 @@ export interface Journal extends Result {
 	pid: number; started: number; omp_profile: string; steps: string[];
 	intent?: { source: Identity; parent: Identity; profile: string; started: number };
 	provider_calls?: ProviderCall[];
+	kit_receipts?: Record<string, string>;
+	kit_policy?: { scratch: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth">; published?: NodeEvidence };
 }
 
 export const stateDir = () => canonicalPath(envPath(process.env.SIMUL_MOVES_DIR || path.join(path.dirname(files().focus), "moves")));
@@ -206,7 +211,27 @@ function effect(id: string, fn: () => void) {
 }
 const why = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSphereFile: string, fds: number[]) {
+function kitRoute(plan: Plan, change: SpheresChange) {
+	return { from: plan.from, to: plan.to, home: home(), policy: change.target.path, drops: change.drops,
+		links: plan.changes.filter((row): row is LinkChange => row.kind === "link") };
+}
+
+function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target: string) {
+	const kit = change.kit!;
+	if (change.conflict) throw new KitRefusal(change.conflict);
+	if (change.target.path !== target || !sameInode(kit.root, kit.identity) || !matches(evidence(target), kit.policy))
+		throw new KitRefusal("The Kit folder or spheres file changed since the move plan");
+	readForWrite(target);
+	const route = kitRoute(plan, change);
+	for (const row of route.links) if (kit.links.includes(row.id)) {
+		requireParent(row.path, row.target.parent);
+		if (!lstat(row.path)?.isSymbolicLink() || fs.readlinkSync(row.path) !== row.expected)
+			throw new KitRefusal(`The Kit link changed since the move plan: ${row.path}`);
+	}
+	if (!equal(kitMoveReceipts(ctx, route), kit.receipts)) throw new KitRefusal("The Kit receipts changed since the move plan");
+}
+
+function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSphereFile: string, fds: number[], ctx: LocalState, kit?: SpheresChange) {
 	const { from, to, source, parent } = plan;
 	if (!source || !parent) throw new Error("The plan has no folder identities");
 	const current = endpoints(from, to);
@@ -232,6 +257,11 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 		journal.refused = "stale_destination";
 	} else {
 		hook("before:omp");
+		if (kit) {
+			proveKitMove(plan, kit, ctx, lockedSphereFile);
+			saveKitState(path.join(ctx.dir, ".folder-move"), { file });
+			hook("fence:kit");
+		}
 		journal.intent = { source, parent, profile: plan.omp_profile, started: Date.now() };
 		save(file, journal);
 		hook("before-launch:omp");
@@ -264,7 +294,8 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 	try {
 		const target = linkTarget(files().spheresFile);
-		if (isUnder(target, plan.from) || isUnder(target, plan.to)) {
+		const kit = plan.changes.find((c): c is SpheresChange => c.kind === "spheres_file" && Boolean(c.kit));
+		if ((isUnder(target, plan.from) && !kit) || isUnder(target, plan.to)) {
 			journal.outcome = "refused";
 			journal.refused = "The spheres file lock must stay outside the move";
 			save(file, journal);
@@ -291,12 +322,12 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 				const lease = fs.openSync(lockDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
 				try {
 					if (kernel.symbols.flock(lease, LOCK_EX | LOCK_NB) !== 0) throw new Error("Could not lease the spheres file lock");
-					launchLockedOmp(plan, journal, file, target, [lock, lease, kitLease]);
+					launchLockedOmp(plan, journal, file, target, [lock, lease, kitLease], ctx, kit);
 				} finally { fs.closeSync(lease); }
-			});
+			}, isUnder(lockDir, plan.from) ? { movedTo: rebase(lockDir, plan.from, plan.to) } : {});
 		});
 	} catch (error) {
-		if (!(error instanceof JournalBusy || error instanceof Refused && error.code === "lock-busy") || journal.intent) throw error;
+		if (!(error instanceof KitRefusal || error instanceof Refused && (error.code === "lock-busy" || error.code === "consent")) || journal.intent) throw error;
 		const marker = markerFor(plan);
 		if (marker) {
 			journal.outcome = "unknown";
@@ -355,6 +386,54 @@ function confirmMoved(plan: Plan) {
 		throw new Error("The destination no longer proves this move");
 }
 
+function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journal, at: (p: string) => string) {
+	const kit = change.kit!, ctx = localState(plan.omp_profile), route = kitRoute(plan, change);
+	withJournal(ctx, () => {
+		if (!sameInode(at(kit.root), kit.identity)) throw new Error("The destination no longer proves the Kit folder");
+		for (const row of route.links) if (kit.links.includes(row.id)) {
+			if (!j.done.includes(row.id) || !lstat(at(row.path))?.isSymbolicLink() || fs.readlinkSync(at(row.path)) !== row.desired)
+				throw new Error(`Repair the Kit link first: ${at(row.path)}`);
+		}
+		applySpheres(change, plan.from, plan.to, at, {
+			publish(target, raw) {
+				const old = j.kit_policy;
+				if (old && lstat(old.scratch)) {
+					if (!sameInode(old.scratch, old.identity)) throw new Error(`The policy scratch file changed: ${old.scratch}`);
+					fs.unlinkSync(old.scratch);
+				}
+				hook("before:kit-policy");
+				const scratch = path.join(path.dirname(target), `.move-policy-${randomUUID()}.tmp`);
+				const base = readText(target);
+				const ok = publishText(target, scratch, JSON.stringify(raw, null, 2) + "\n", base, mode(lstat(target)!), temp => {
+					j.kit_policy!.published = evidence(temp)!;
+					save(file, j);
+					hook("prepared:kit-policy");
+				}, fd => {
+					const info = fs.fstatSync(fd, { bigint: true });
+					j.kit_policy = { scratch, identity: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } };
+					save(file, j);
+					hook("allocated:kit-policy");
+				});
+				if (!ok) throw new Error(`The spheres file changed: ${target}`);
+				hook("published:kit-policy");
+			},
+			finish(target) {
+				const current = evidence(target);
+				if (!current || !matches(current, j.kit_policy?.published ?? kit.policy)) throw new Error(`The spheres file changed: ${target}`);
+				const receipts = j.kit_receipts ??= {};
+				rebaseKitReceipts(ctx, route, kit, current, receipts, (key, hash) => {
+					receipts[key] = hash;
+					save(file, j);
+					hook("prepared:kit-receipt");
+				}, () => hook("written:kit-receipt"));
+			},
+		});
+		hook("after:spheres");
+		j.done.push(change.id);
+		save(file, j);
+	}, file);
+}
+
 function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>) {
 	const { from, to } = plan, done = new Set(j.done);
 	const failed = new Set(j.failed.map(row => row.id));
@@ -363,6 +442,12 @@ function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>)
 		if (change.kind === "omp_mv" || change.kind === "provider" || done.has(change.id) || (only.size ? !only.has(change.id) : failed.has(change.id))) continue;
 		j.failed = j.failed.filter(row => row.id !== change.id);
 		try {
+			if (change.kind === "spheres_file" && change.kit) {
+				hook("before:spheres");
+				confirmMoved(plan);
+				repairKitMove(plan, change, file, j, at);
+				continue;
+			}
 			effect(change.id, () => {
 				confirmMoved(plan);
 				if (change.kind === "worktree") applyWorktree(change, at, effect);

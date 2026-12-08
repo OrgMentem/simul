@@ -2,10 +2,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { files, isUnder, linkTarget, normalize } from "../paths.ts";
-import { array, isMap, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
+import { array, isMap, kitAttachmentPath, kitFolderOf, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
 import { readForWrite, withLock, writeJsonAtomic } from "../write.ts";
-import { type Budget, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
+import { type Budget, type LinkChange, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
+import { linkChange } from "./search.ts";
+import { parseWriterJson } from "../json-text.ts";
+import { evidence, matches } from "../kit/engine/disk";
+import { kitMoveReceipts, kitReceiptPaths, relocatedPath } from "../kit/relocate";
+import type { LocalState } from "../kit/owners/index";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
 	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
@@ -19,6 +24,7 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 		const part = folders[sphere.name] = {};
 		if (Object.hasOwn(sphere, "projects_folder")) part.projects_folder = sphere.projects_folder;
 		if (Object.hasOwn(sphere, "auto_adds")) part.auto_adds = sphere.auto_adds;
+		if (Object.hasOwn(sphere, "bundles")) part.bundles = sphere.bundles;
 	}
 	// An adopted bundle records its source. A move of the sphere's projects
 	// folder changes that source, and the link from the old place must go with
@@ -31,7 +37,8 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 		if (!local || !(isUnder(local, from) || isUnder(local, to))) continue;
 		adopted[name] = { source: record.source };
 	}
-	return { placements, folders, ...(Object.keys(adopted).length && { adopted }) };
+	const kit_folder = editor?.kit_folder;
+	return { placements, folders, ...(Object.keys(adopted).length && { adopted }), ...(typeof kit_folder === "string" && { kit_folder }) };
 }
 
 export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
@@ -45,7 +52,7 @@ export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
 	} catch { return false; }
 }
 
-export function sphereChange(from: string, to: string, budget: Budget): SpheresChange | null {
+export function sphereChange(from: string, to: string, budget: Budget, ctx: LocalState, links: Map<string, LinkChange>): SpheresChange | null {
 	const h = home(), file = files().spheresFile;
 	const folder = path.dirname(file);
 	try {
@@ -54,6 +61,26 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 		if (!parent || !st.isFile() || st.size > 2_000_000n || !budget.left) { budget.mark(folder); return null; }
 		const raw = JSON.parse(fs.readFileSync(target, "utf8"));
 		if (!isMap(raw) || raw.version !== 2 || !Array.isArray(raw.spheres)) { budget.mark(folder); return null; }
+		const declared = kitFolderOf(spheresFileFrom(raw, h), h), kitRoot = declared && canonicalPath(declared.path);
+		const kitMoving = kitRoot !== undefined && isUnder(kitRoot, from);
+		const kitLinks: string[] = [];
+		if (kitMoving && declared) {
+			const candidates = [file, declared.path];
+			for (const [name, bundle] of Object.entries(declared.bundles)) {
+				candidates.push(kitAttachmentPath(kitRoot, name, bundle.source));
+				for (const entry of bundle.entries) candidates.push(path.join(bundle.source, entry));
+			}
+			const visited = new Set<string>();
+			for (const candidate of candidates) {
+				for (let p = candidate; path.dirname(p) !== p && !visited.has(p); p = path.dirname(p)) {
+					visited.add(p);
+					const linkPath = path.join(canonicalPath(path.dirname(p)), path.basename(p));
+					if (!lstat(linkPath)?.isSymbolicLink()) continue;
+					const change = links.get(linkPath) ?? linkChange(linkPath, from, to);
+					if (change) { links.set(linkPath, change); kitLinks.push(change.id); }
+				}
+			}
+		}
 		const placements = isMap(raw.placements) ? raw.placements : {}, nextPlacements = { ...placements };
 		const nextSpheres: unknown[] = [], movedKeys = new Map<string, string>(), names = new Set<string>();
 		let conflict: string | undefined;
@@ -74,8 +101,11 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 				const value = shifted(add.value);
 				return value === add.value ? add : { ...add, value };
 			}) : sphere.auto_adds;
-			if (projects_folder === sphere.projects_folder && equal(auto_adds, sphere.auto_adds)) nextSpheres.push(sphere);
-			else { names.add(sphere.name); nextSpheres.push({ ...sphere, projects_folder, auto_adds }); }
+			const bundles = kitMoving && Array.isArray(sphere.bundles)
+				? sphere.bundles.map(value => typeof value === "string" ? relocatedPath(value, from, to, h) : value)
+				: sphere.bundles;
+			if (projects_folder === sphere.projects_folder && equal(auto_adds, sphere.auto_adds) && equal(bundles, sphere.bundles)) nextSpheres.push(sphere);
+			else { names.add(sphere.name); nextSpheres.push({ ...sphere, projects_folder, auto_adds, ...(Object.hasOwn(sphere, "bundles") && { bundles }) }); }
 		}
 		const normalizedKeys = new Set(Object.keys(placements).map(key => {
 			const p = normalize(key, h);
@@ -99,12 +129,12 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 			for (const [name, record] of Object.entries(raw.editors.simul.adopted_bundles)) {
 				if (!budget.left) { budget.mark(folder); return null; }
 				if (!isMap(record)) { nextRecords[name] = record; continue; }
-				const source = shifted(record.source);
+				const source = kitMoving && typeof record.source === "string" ? relocatedPath(record.source, from, to, h) : shifted(record.source);
 				if (source === record.source) { nextRecords[name] = record; continue; }
 				recordsMoved = true;
 				nextRecords[name] = { ...record, source };
 			}
-		if (!movedKeys.size && !names.size && !recordsMoved) return null;
+		if (!movedKeys.size && !names.size && !recordsMoved && !kitMoving) return null;
 		const parsed = canonicalSpheresFile(spheresFileFrom({ ...raw, spheres: nextSpheres, placements: {} }, h));
 		const drops: SpheresChange["drops"] = [];
 		for (const nextKey of movedKeys.values()) {
@@ -117,15 +147,32 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 		}
 		const known = new Set([...movedKeys.keys(), ...movedKeys.values()]);
 		const nextRaw = { ...raw, spheres: nextSpheres, placements: nextPlacements };
-		if (recordsMoved) nextRaw.editors = { ...raw.editors, simul: { ...raw.editors.simul, adopted_bundles: nextRecords } };
+		if (recordsMoved || kitMoving) {
+			const editors = isMap(raw.editors) ? raw.editors : {};
+			const editor = isMap(editors.simul) ? editors.simul : {};
+			nextRaw.editors = { ...editors, simul: {
+				...editor,
+				...(recordsMoved && { adopted_bundles: nextRecords }),
+				...(kitMoving && typeof editor.kit_folder === "string" && { kit_folder: relocatedPath(editor.kit_folder, from, to, h) }),
+			} };
+		}
 		const expected = operands(raw, from, to, known, names);
 		const desired = operands(nextRaw, from, to, known, names);
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
-		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops, ...(conflict ? { conflict } : {}) };
+		const policy = kitMoving ? evidence(target) : null;
+		const kitStat = kitMoving ? lstat(kitRoot) : null;
+		if (kitMoving && (!policy || !kitStat?.isDirectory())) throw new Error(`The Kit folder changed: ${kitRoot}`);
+		const receipts = kitMoving ? kitMoveReceipts(ctx, { from, to, home: h, policy: target, links: [...links.values()], drops }) : [];
+		const kit = kitMoving && policy && kitStat ? { root: kitRoot,
+			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) }, policy,
+			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort() } : undefined;
+		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
+			...(kit && { kit }), ...(conflict && { conflict }) };
 	} catch { budget.mark(folder); return null; }
 }
 
-export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string) {
+export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string,
+	kit?: { publish(file: string, raw: Raw): void; finish(file: string): void }) {
 	if (change.conflict) throw new Error(change.conflict);
 	const file = at(change.target.path);
 	const knownPlacements = new Set([...Object.keys(change.expected.placements), ...Object.keys(change.desired.placements)]);
@@ -135,11 +182,13 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		requireParent(file, change.target.parent);
 		requireRegular(file);
 		if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
-		const raw = readForWrite(file);
-		if (!raw) throw new Error(`${file} is missing`);
+		const currentText = kit ? text(file) : null;
+		const raw = kit ? currentText && parseWriterJson(currentText) : readForWrite(file);
+		if (!isMap(raw) || raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);
 		const actual = operands(raw, from, to, knownPlacements, names);
-		if (equal(actual, change.desired)) return;
+		if (equal(actual, change.desired)) { kit?.finish(file); return; }
 		if (!equal(actual, change.expected)) throw new Error(`${file} has different placement or folder rules`);
+		if (change.kit && !matches(evidence(file), change.kit.policy)) throw new Error(`${file} changed since the Kit move plan`);
 		if (Object.keys(actual.placements).length || Object.keys(change.desired.placements).length) {
 			const next = { ...(isMap(raw.placements) ? raw.placements : {}) };
 			for (const key of Object.keys(actual.placements)) delete next[key];
@@ -148,7 +197,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		for (const sphere of array(raw.spheres)) {
 			if (!isMap(sphere) || typeof sphere.name !== "string" || !names.has(sphere.name)) continue;
 			const next = change.desired.folders[sphere.name];
-			for (const field of ["projects_folder", "auto_adds"] as const) {
+			for (const field of ["projects_folder", "auto_adds", "bundles"] as const) {
 				if (Object.hasOwn(next, field)) sphere[field] = next[field];
 				else delete sphere[field];
 			}
@@ -170,6 +219,8 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 				if (record.source !== undefined) current.source = record.source;
 			}
 		}
+		if (change.kit && isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul.kit_folder = change.desired.kit_folder;
+		if (kit) { kit.publish(file, raw); kit.finish(file); return; }
 		writeJsonAtomic(file, raw);
 		syncFile(file);
 		syncFile(path.dirname(file));

@@ -91,6 +91,9 @@ provider that **did not answer** does not block the move; check its files.
 [layer providers](../reference/layer-providers.md) update. It also shows
 provider holds on runs and the paths behind link, worktree and remote counts.
 
+If the moved folder contains the Kit folder, Simul updates its policy and Undo paths.
+A second move back restores the paths. Kit keeps its earlier Undo entries.
+
 **You change after** gives the work that remains and why. The list includes
 settings and manifests inside the folder. Files that name the old path have
 a line count. If more than five files name it, the list starts folded

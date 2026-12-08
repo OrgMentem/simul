@@ -17,13 +17,26 @@ export class JournalBusy extends KitRefusal {
 		super("Another Kit command is writing on this host; try again");
 	}
 }
-export function withJournal<T>(ctx: Pick<LocalState, "dir">, work: (fd: number) => T): T {
+export function withJournal<T>(ctx: Pick<LocalState, "dir">, work: (fd: number) => T, move?: string): T {
 	fs.mkdirSync(ctx.dir, { recursive: true, mode: 0o700 });
 	const info = stat(ctx.dir);
 	if (!info?.isDirectory() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) refuse(`Kit needs a private journal directory: ${ctx.dir}`);
 	const fd = fs.openSync(path.join(ctx.dir, ".lock"), fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_RDWR, 0o600);
 	try {
 		if (kernel.symbols.flock(fd, 2 | 4) !== 0) throw new JournalBusy();
+		const fence = path.join(ctx.dir, ".folder-move");
+		if (stat(fence)) {
+			const { file } = JSON.parse(readText(fence)) as { file: string };
+			if (file !== move) {
+				const j = JSON.parse(readText(file));
+				const untouched = j.intent && j.from && stat(j.from);
+				if (j.intent && j.outcome !== "refused" && !j.done.includes("spheres") &&
+					(!untouched?.isDirectory() || String(untouched.dev) !== j.intent.source.dev || String(untouched.ino) !== j.intent.source.ino || stat(j.to)
+						|| (j.marker && stat(j.marker)))) refuse(`Finish the folder move ${j.exec_id} before changing Kit`, "Recover move");
+				fs.unlinkSync(fence);
+				sync(ctx.dir);
+			}
+		}
 		return work(fd);
 	} finally { fs.closeSync(fd); }
 }

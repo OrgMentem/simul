@@ -7,7 +7,7 @@ import type { DisposalEntry } from "./disposal";
 interface Transfer { from: string; to: string; item: NodeEvidence }
 export type FolderStep =
 	| ({ type: "stage-tree"; stage: string; staged?: NodeEvidence } & Transfer)
-	| { type: "drop-copy"; path: string; stage: string; item: NodeEvidence }
+	| { type: "drop-copy"; path: string; stage: string; item: NodeEvidence; disposalEntries?: DisposalEntry[] }
 	| { type: "publish-bundle"; from: string; to: string; staged?: NodeEvidence }
 	| ({ type: "hold-original"; copy: string; link?: string } & Transfer)
 	| ({ type: "restore-original"; copy: string; stage: string; link?: string; staged?: NodeEvidence; disposalStarted?: true; disposalEntries?: DisposalEntry[] } & Transfer)

@@ -265,6 +265,24 @@ test("Recovering Undo keeps an edit saved through an open handle to a discarded 
 	} finally { f.close(); }
 });
 
+test("Undo checks a discarded file after deleting its sibling", () => {
+	const f = layout();
+	try {
+		const last = skill(f.own, "z-last"), original = read(last), draft = adopt(f);
+		f.applyPlan(draft);
+		const fd = fs.openSync(last, "a");
+		try {
+			const stop = f.cli(["undo", draft.id, "--yes"], undefined, "discarded:skills/item/SKILL.md");
+			expect(stop.crash).toBe("SIGKILL");
+			fs.writeSync(fd, "saved after sibling removal\n");
+			const undo = f.ok(["recover", draft.id]).undo!;
+			const result = f.ok(["recover", undo, "finish", "--yes"]);
+			expect(result.kept?.map(read)).toEqual([original + "saved after sibling removal\n"]);
+			expect(read(last)).toBe(original);
+		} finally { fs.closeSync(fd); }
+	} finally { f.close(); }
+});
+
 test("A refused adoption leaves the source and policy as they were", () => {
 	const f = layout();
 	try {

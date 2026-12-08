@@ -26,7 +26,7 @@ export function originalManifest(root: string, expected: NodeEvidence): Disposal
 
 /** Resume from the journal's manifest, not from a fresh list containing an editor's later saves. */
 export function disposeEntries(entries: DisposalEntry[], root: string, slotFor: (i: number) => string, changed: Changed,
-	opened: (name: string) => void, removed: () => void) {
+	opened: (name: string) => void, removed: (name: string) => void) {
 	const children = new Map<string, { entry: DisposalEntry; slot: string }[]>();
 	for (const [i, entry] of entries.entries()) {
 		if (!entry.name) continue;
@@ -77,7 +77,7 @@ export function disposeEntries(entries: DisposalEntry[], root: string, slotFor: 
 		}
 		sync(path.dirname(slot));
 		if (source !== slot && stat(source)) changed(source);
-		removed();
+		removed(entry.name);
 	}
 	dispose(entries[0], root, root);
 }

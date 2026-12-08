@@ -88,7 +88,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	else write();
 }
 
-function cleanup(j: Journal) {
+function cleanup(j: Journal, persist: () => void) {
 	const kept: string[] = [];
 	for (const step of j.plan.steps) {
 		if (step.type !== "retire") continue;
@@ -100,8 +100,18 @@ function cleanup(j: Journal) {
 		if (step.type === "restore-original" && exists(`${step.from}-dispose`)) kept.push(`${step.from}-dispose`);
 		const scratch = path.join(step.stage, "discard");
 		if (step.type === "drop-copy" && exists(scratch)) {
-			if (matches(evidence(scratch), step.item)) { fs.rmSync(scratch, { recursive: true }); sync(step.stage); }
-			else kept.push(scratch);
+			if (!step.disposalEntries) {
+				const entries = originalManifest(scratch, step.item);
+				if (!entries) { kept.push(scratch); continue; }
+				step.disposalEntries = entries;
+				persist();
+			}
+			const changed = {};
+			try {
+				disposeEntries(step.disposalEntries, scratch, i => path.join(scratch, `.kit-${j.plan.id}-${i}`),
+					file => { kept.push(file); throw changed; }, () => {},
+					name => checkpoint(`discarded:${path.join(path.basename(step.path), name)}`));
+			} catch (error) { if (error !== changed) throw error; }
 		}
 		if (stat(step.stage)?.isDirectory() && !fs.readdirSync(step.stage).length) { fs.rmdirSync(step.stage); sync(path.dirname(step.stage)); }
 	}
@@ -211,7 +221,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		j.phase = "done";
 		persist();
 		checkpoint("done");
-		kept = cleanup(j);
+		kept = cleanup(j, persist);
 	});
 	if (j.parent) {
 		const parent = load(ctx, j.parent);
@@ -641,7 +651,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (![undefined, "finish", "put-back", "keep"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
 			if (j.phase === "done") {
 				let kept: string[] = [];
-				checked(ctx, j, () => { kept = cleanup(j); });
+				checked(ctx, j, () => { kept = cleanup(j, () => save(journalPath(ctx, arg), j)); });
 				if (j.parent) { const parent = load(ctx, j.parent); parent.phase = "undone"; parent.undo = j.plan.id; save(journalPath(ctx, j.parent), parent); }
 				return { ...show(j), kept };
 			}

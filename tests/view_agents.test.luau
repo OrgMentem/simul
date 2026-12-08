@@ -717,7 +717,7 @@ do
 	end
 	local quick, acts, labels = buttons(ctx_of({ open = 101 }))
 	check("an idle card that asks shows yes, no and the any-turn actions, in list order", labels == "yes|no|go|recap", labels)
-	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:17,quick=101:18", acts)
+	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:16,quick=101:17", acts)
 	check("the row goes while the card's field has the keys", buttons(ctx_of({ open = 101, editing = 101 })) == nil)
 	local caps = Fake.all(quick, function(n)
 		return n.k == "kbd"

@@ -3645,7 +3645,7 @@ local function commit_quick(roster: Roster): boolean
 			local removed = list[n]
 			table.remove(list, n)
 			if not save_actions(roster, list) then return false end
-			extra.removed = { a = removed, n = n }
+			extra.removed, extra.reset = { a = removed, n = n }, nil
 		end
 		close()
 		return true
@@ -3744,20 +3744,30 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 		if n == nil or list[n] == nil then
 			return
 		end
-		extra.removed = { a = list[n], n = n }
+		extra.removed, extra.reset = { a = list[n], n = n }, nil
 		table.remove(list, n)
 		save_actions(roster, list)
 	elseif act == "qa-undo" then
-		local removed = extra.removed
+		-- Undo puts back the removed action, or the list "Restore defaults"
+		-- replaced while the list is still the defaults.
+		local removed, reset = extra.removed, extra.reset
+		extra.removed, extra.reset = nil, nil
+		if reset ~= nil and C.is_default_actions(list) then
+			save_actions(roster, reset)
+			return
+		end
 		if removed == nil or #list >= C.LIMIT.actions then
 			return
 		end
 		table.insert(list, math.min(removed.n, #list + 1), removed.a)
-		extra.removed = nil
 		save_actions(roster, list)
 	elseif act == "qa-defaults" then
-		extra.removed = nil
-		save_actions(roster, C.default_actions())
+		if C.is_default_actions(list) then
+			return
+		end
+		if save_actions(roster, C.default_actions()) then
+			extra.removed, extra.reset = nil, list
+		end
 	elseif act == "qa-edit" then
 		if n ~= nil then begin_quick(roster, n, nil, roster.ui.return_touch) end
 	end

@@ -888,7 +888,7 @@ do
 		return table.concat(parts, "|")
 	end
 	local defaults = C.read_actions(nil)
-	check("actions: no settings give the defaults", shown(defaults) == shown(C.ACTIONS) and #defaults == 18)
+	check("actions: no settings give the defaults", shown(defaults) == shown(C.ACTIONS) and #defaults == 17)
 	defaults[1].label = "changed"
 	check("actions: every read gives fresh tables", C.read_actions(nil)[1].label == "yes" and C.ACTIONS[1].label == "yes")
 	local list = C.read_actions({ actions = {

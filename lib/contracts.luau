@@ -2100,7 +2100,6 @@ Contracts.ACTIONS = {
 	{ label = "advise", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
 	{ label = "retry", prompt = "/retry", when = { "failed" } },
 	{ label = "unblock", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "failed", "blocked" } },
-	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
 	{ label = "review", prompt = "Have a task subagent review the change against the base. Fix real findings, then re-review. Report when it is clean.", when = { "done" } },
 	{ label = "show", prompt = "Show me the change where I can see it: a sandbox, a preview, or screenshots in this chat. Tell me what to check.", when = { "done" } },
 	{ label = "ship", prompt = "Ship it: commit this work and release it the way this project does.", when = { "offers", "done" } },
@@ -2197,6 +2196,23 @@ end
 -- A copy of the default actions, for "defaults" in the settings.
 function Contracts.default_actions(): { QuickAction }
 	return Contracts.copy_actions(Contracts.ACTIONS)
+end
+
+-- Whether two action lists hold the same actions in the same order.
+function Contracts.same_actions(a: { QuickAction }, b: { QuickAction }): boolean
+	if #a ~= #b then return false end
+	for i, x in a do
+		local y = b[i]
+		if x.label ~= y.label or x.prompt ~= y.prompt or x.mode ~= y.mode or table.concat(x.when, ",") ~= table.concat(y.when, ",") then
+			return false
+		end
+	end
+	return true
+end
+
+-- Whether `list` is the built-in list ("Restore defaults" has nothing to do).
+function Contracts.is_default_actions(list: { QuickAction }): boolean
+	return Contracts.same_actions(list, Contracts.ACTIONS)
 end
 
 local function project_key(name: any): boolean

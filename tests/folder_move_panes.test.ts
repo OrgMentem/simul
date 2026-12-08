@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const tool = fileURLToPath(new URL("../tools/folder-move-panes.ts", import.meta.url));
+const command = fileURLToPath(new URL("./helpers/move_resume_command.luau", import.meta.url));
 
 test("the host can discover a pending pane record, and stale writes cannot replace or reopen it", () => {
 	const root = fs.mkdtempSync("/tmp/simul-move-panes-");
@@ -62,20 +63,53 @@ test("the host can discover a pending pane record, and stale writes cannot repla
 			from: "/old", to: "/new", dispatched: true, disk: { outcome: "success" },
 			agents: [{ ...proof, stop: "stopped", resume: "checking" }] };
 		run(["checkpoint", "receipt", "3"], checking);
-		expect(run(["claim-resume", "receipt"], { ...proof, revision: 2 })).toEqual({ stale: true });
+		const claim = (revision: number, token: string) => run(["claim-resume", "receipt"], { ...proof, revision, resume_token: token });
+		expect(claim(2, "old")).toEqual({ stale: true });
 		// A new hold or a changed outcome between the window's check and the native claim cannot start a pane.
 		const journal = path.join(dir, "receipt.json");
 		const moved = { version: 1, exec_id: "receipt", id: "plan", from: "/old", to: "/new", outcome: "success", steps: [], done: ["omp"], failed: [] };
 		for (const changed of [{ ...moved, steps: ["release:watcher"] }, { ...moved, to: "/elsewhere" }]) {
 			fs.writeFileSync(journal, JSON.stringify(changed));
-			expect(run(["claim-resume", "receipt"], { ...proof, revision: 3 })).toEqual({ stale: true });
+			expect(claim(3, "old")).toEqual({ stale: true });
 			expect(run(["discover"]).record.agents[0].resume).toBe("checking");
 		}
 		fs.writeFileSync(journal, JSON.stringify(moved));
-		expect(run(["claim-resume", "receipt"], { ...proof, revision: 3 })).toEqual({ revision: 4 });
-		expect(run(["claim-resume", "receipt"], { ...proof, revision: 4 })).toEqual({ stale: true });
-		expect(run(["verified-resume", "receipt"], { ...proof, revision: 3, resume: "failed", why: "old owner" })).toEqual({ stale: true });
-		expect(run(["verified-resume", "receipt"], { ...proof, revision: 4, resume: "done" })).toEqual({ revision: 5 });
-		expect(run(["discover"]).record.agents[0].resume).toBe("done");
+		// The first window dies before its claim reply. A successor can replace
+		// the unspent claim, but no delayed first split can then start the agent.
+		const firstGate = claim(3, "first-owner").record.gate;
+		const next = claim(4, "next-owner");
+		expect(next.revision).toBe(5);
+		const file = path.join(root, "calls"), agent = path.join(root, "fixture omp");
+		fs.writeFileSync(agent, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${file}'\n`, { mode: 0o700 });
+		const info = fs.statSync(root);
+		const pane = (gate: string[]) => {
+			const gen = Bun.spawnSync(["luau", command, "-a", fs.realpathSync(root), `${info.dev}:${info.ino}`, agent, proof.file, ...gate]);
+			expect(gen.exitCode).toBe(0);
+			return gen.stdout.toString().trim();
+		};
+		// Tern starts the command in the pane, not in the host's environment.
+		const split = (text: string) => Bun.spawnSync(["/bin/sh", "-c", text], {
+			cwd: root, env: { HOME: root, PATH: "/usr/bin:/bin", TERN_PANE: "33" },
+		}).exitCode;
+		const launch = pane(next.record.gate);
+		expect(split(pane(firstGate))).not.toBe(0);
+		fs.writeFileSync(journal, JSON.stringify({ ...moved, steps: ["release:watcher"] }));
+		expect(split(launch)).not.toBe(0);
+		expect(fs.existsSync(file)).toBe(false);
+		fs.writeFileSync(journal, JSON.stringify(moved));
+		expect(split(launch)).toBe(0);
+		expect(split(launch)).not.toBe(0);
+		expect(fs.readFileSync(file, "utf8")).toBe(`--resume ${proof.file}\n`);
+		expect(run(["discover"]).record.agents[0]).toMatchObject({ resume: "launched", replacement: 33 });
+		expect(claim(6, "late")).toEqual({ stale: true });
+		expect(run(["verified-resume", "receipt"], { ...proof, revision: 5, resume_token: "first-owner", resume: "failed", why: "old owner" })).toEqual({ stale: true });
+		expect(run(["verified-resume", "receipt"], { ...proof, revision: 5, resume_token: "next-owner", resume: "done" })).toEqual({ revision: 7 });
+		const complete = run(["discover"]).record;
+		run(["checkpoint", "receipt", "8"], { ...complete, revision: 8, checkpoint_token: "finished", finishing: true });
+		run(["retire", "receipt", "8"]);
+		expect(split(launch)).not.toBe(0);
+		for (const reopen of ["--restore", "--resume", "--fork"]) expect(split(`${launch} ${reopen} '${proof.file}'`)).toBe(0);
+		expect(split(`${launch} --debug extra`)).not.toBe(0);
+		expect(fs.readFileSync(file, "utf8").trim().split("\n")).toHaveLength(4);
 	} finally { fs.rmSync(root, { force: true, recursive: true }); }
 });

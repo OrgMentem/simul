@@ -381,7 +381,7 @@ function Pane.stop(cx, entry, current, now)
 	return ok and signal.signaled == true, if ok then nil else tostring(signal)
 end
 
-function Pane.resume(cx, entry, file, cwd, info, physical, profile_env)
+function Pane.resume(cx, entry, file, cwd, info, physical, profile_env, gate)
 	local launch = Kv.shallow(entry)
 	launch.file, launch.cwd = file, cwd
 	if entry.kind == "shell" then
@@ -395,20 +395,6 @@ function Pane.resume(cx, entry, file, cwd, info, physical, profile_env)
 	if not argv then return nil, "The resume command cannot run" end
 	local quote = Pane.shell_quote
 	local words = {}
-	if physical then
-		local guard = [=[
-set -eu
-where=$1; expected=$2; shift 2
-[ "$(pwd -P)" = "$where" ] || exit 72
-case $(uname -s) in
-  Darwin) actual=$(/usr/bin/stat -f '%d:%i' .) ;;
-  *) actual=$(stat -c '%d:%i' .) ;;
-esac
-[ "$actual" = "$expected" ] || exit 72
-exec "$@"
-]=]
-		words = { "/bin/sh", "-c", quote(guard), "sh", quote(physical), quote(entry.cwd_id) }
-	end
 	for _, arg in { "/usr/bin/env", "-u", "OMP_PROFILE", "-u", "PI_PROFILE" } do
 		table.insert(words, quote(arg))
 	end
@@ -421,7 +407,35 @@ exec "$@"
 		table.insert(words, quote("PI_CODING_AGENT_DIR=" .. entry.profile))
 	end
 	for _, arg in argv do table.insert(words, quote(arg)) end
-	return cx.layout:split(entry.pane, "right", { cwd = cwd, command = table.concat(words, " ") }, { focus = false })
+	local command = table.concat(words, " ")
+	if physical then
+		local guard = [=[
+set -eu
+where=$1; expected=$2; shift 2
+[ "$(pwd -P)" = "$where" ] || exit 72
+case $(uname -s) in
+  Darwin) actual=$(/usr/bin/stat -f '%d:%i' .) ;;
+  *) actual=$(stat -c '%d:%i' .) ;;
+esac
+[ "$actual" = "$expected" ] || exit 72
+]=]
+		if gate then
+			local args = {}
+			for _, arg in gate do table.insert(args, quote(arg)) end
+			-- Tern reuses the pane command for restore and fork. Only its initial
+			-- launch consumes the move claim; a later reopen has its own session flag.
+			guard ..= string.format([=[
+if [ "$#" -eq %d ]; then
+  %s >/dev/null
+else
+  reopen() { shift %d; [ "$#" -eq 2 ] && [ -n "$2" ] || return 1; case "$1" in --resume|--restore|--fork) return 0;; *) return 1;; esac; }
+  reopen "$@" || exit 72
+fi
+]=], #words, table.concat(args, " "), #words)
+		end
+		command = "/bin/sh -c " .. quote(guard .. 'exec "$@"') .. " sh " .. quote(physical) .. " " .. quote(entry.cwd_id) .. " " .. command
+	end
+	return cx.layout:split(entry.pane, "right", { cwd = cwd, command = command }, { focus = false })
 end
 
 function Pane.session_id(path: string): string?

@@ -580,7 +580,7 @@ function B.next_title(sheet: any): string
 	if not setup then return "Next: the message (⏎)" end
 	if setup.phase == "folder" then return "Choose the projects folder (⏎)" end
 	if setup.recovery then return "Recover sphere creation (⏎)" end
-	return "Create sphere (⏎)"
+	return if setup.plan then "Create sphere (⏎)" else "Review sphere (⏎)"
 end
 
 local function chip(key: string, label: string, act: string, class: string, title: string): any

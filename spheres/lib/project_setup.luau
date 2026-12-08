@@ -123,7 +123,7 @@ local function recovery_result(s, raw)
 		s.finish(s.folder, s.name, raw.id)
 	else
 		durable(s, nil)
-		s.error = if raw.phase == "kept" then "Kept the file as it is" else "Review the result and continue"
+		s.error = if raw.phase == "kept" then nil else "Review the result and continue"
 	end
 end
 

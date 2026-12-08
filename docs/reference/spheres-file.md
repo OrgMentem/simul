@@ -109,6 +109,17 @@ spheres in one file replacement. Tools refuse cycles. Each link stores the
 template's name and `template_id`. Readers follow it only when both match one
 sphere with a unique ID. A missing ID, a duplicate ID, or a replacement sphere
 keeps the child's last published policy. A name-only link needs **Use** too.
+If one `simul edit` save deletes a template and changes its child, the child
+keeps the explicit edits. Unchanged fields keep their last effective values.
+
+In project setup, **Adjust** changes only the entries you edit. Other entries
+still follow the template. If a new draft opens access, review **Now allowed**
+before you choose **Create**. For a linked sphere, pass the plan ID you saw
+as `adjustFrom` with the `adjusted` row in a `new-sphere` request.
+
+If creation stops, choose **Keep as is** to leave the file unchanged when the
+journal offers that choice. You can then review a new draft without finishing
+the interrupted change.
 
 Use **Break link** in Kit to keep the current policy and bundle paths without
 future changes from the template. The child's own **Also use** links still work.

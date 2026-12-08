@@ -773,7 +773,7 @@ local io = {
 	checkpoint = function(record, done) pane_store("checkpoint", record, done) end,
 	retire = function(record, done) pane_store("retire", record, done) end,
 	owns = owns,
-	receive = function(received) return Requests.receive(tern, received) end,
+	request_api = tern,
 	cancelled = function(generation)
 		return tern.kv.get(Move.CANCEL .. generation) == true
 	end,
@@ -1038,7 +1038,7 @@ function Window.install()
 			if not cx then return end
 			Kv.check(tern)
 			local view, fence = tern.kv.get(Move.KEY) or {}, tern.kv.get(Window.FENCE)
-			if view.sheet or view.active or view.retry or (fence and fence.controller == "Spheres") or Requests.waiting(tern) then
+			if view.sheet or view.active or (fence and fence.controller == "Spheres") or Requests.waiting(tern) then
 				Window.tick(cx)
 			end
 		end

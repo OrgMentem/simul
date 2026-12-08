@@ -98,7 +98,7 @@ function V.poll(roster, on_move, context)
 	end
 	local visible = ui.page ~= nil or (state.sheet and state.sheet.owner == owner)
 	local active = state.active
-	local signature = if visible then tern.json.encode(state)
+	local signature = if visible or (state.rejected and #state.rejected > 0) then tern.json.encode(state)
 		elseif parked_target(active) then tern.json.encode({ id = active.id, revision = active.revision, phase = active.phase,
 			failed = active.failed, resume = active.disk.resume, queued = active.queued, offline = active.offline })
 		else nil
@@ -675,9 +675,21 @@ local function parked_fix(kind)
 end
 
 function V.parked_card(controller, shown, home, state)
-	local r = (state or R.state()).active
+	state = state or R.state()
+	local r, notices = state.active, {}
+	for _, req in state.rejected or {} do
+		local name = req.project or req.id
+		local label = if req.change then req.change elseif req.op == "rollback-retry" then "Restore folder links" else "Folder move" 
+		table.insert(notices, U.div("ar-mv-check", {
+			U.div("ar-mv-parked-body", { U.text("ar-mv-parked-label", name .. " · " .. label, "name"),
+				U.text("ar-mv-parked-detail", req.reason, "reason") }, "body"),
+			U.button("dismiss", "Dismiss", "move-dismiss=" .. req.token),
+		}, req.token))
+	end
 	local cwd = parked_target(r)
-	if not cwd or (r.controller or "Simul") ~= controller or (shown and canon(shown) == canon(cwd)) then return nil end
+	if not cwd or (r.controller or "Simul") ~= controller or (shown and canon(shown) == canon(cwd)) then
+		return if #notices > 0 then U.div("ar-mv-parked", notices, "parked-move") else nil
+	end
 	local name = r.project or string.match(cwd, "[^/]+$") or cwd
 	local path = V.short(cwd, home or (tern and Store.home(tern.getenv)) or "")
 	local kids = { U.div("ar-mv-parked-head", {
@@ -699,6 +711,7 @@ function V.parked_card(controller, shown, home, state)
 			}, check.id))
 		end
 	end
+	for _, notice in notices do table.insert(kids, notice) end
 	return U.div("ar-mv-parked", kids, "parked-move")
 end
 
@@ -1009,8 +1022,10 @@ function V.sheet(ctx, home, owner)
 			table.insert(body, U.text("ar-mv-sub", "Repair the link, then retry.", "repair"))
 		end
 		if r.error then table.insert(body, U.text("ar-mv-problem", r.error, "error")) end
+		local pending = r.queued and r.queued["rollback-retry"]
+		if pending then table.insert(body, U.text("ar-mv-sub", if r.offline then "Finishes when a desktop window opens" else "Queued", "pending")) end
 		local foot = U.div("ar-sheet-f", { U.button("cancel", "Close", cancel),
-			U.button("go", "Retry", "move-confirm=" .. r.generation .. ":" .. r.id, { class = "is-primary" }) }, "foot")
+			U.button("go", "Retry", if pending then nil else "move-confirm=" .. r.generation .. ":" .. r.id, { class = "is-primary" }) }, "foot")
 		return move_panel(ctx, "Restore folder links", "Still at " .. short(r.from), cancel, body, foot, "is-mv-recover")
 	end
 	if r.recovery then return recovery_sheet(ctx, r, short) end
@@ -1115,7 +1130,9 @@ end
 function V.act(ctx: any, act: string, value: string?, owner: string)
 	local state = R.state()
 	local sheet = state.sheet
-	if act == "move-parked-fix" then
+	if act == "move-dismiss" and value then
+		R.dismiss_request(value)
+	elseif act == "move-parked-fix" then
 		local r = state.active
 		local cwd = parked_target(r)
 		if cwd and type(value) == "string" and string.match(value, "^([^:]+):") == r.id then

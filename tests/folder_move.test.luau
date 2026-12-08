@@ -43,18 +43,25 @@ do
 	end
 	local one = a.put(api, { op = "open", ctx = { project = "one" } })
 	local two = b.put(api, { op = "retry", id = "two", change = "release:library" })
-	assert(one ~= two and a.receive(api, "unrelated").token == two)
+	assert(one ~= two and a.receive(api).token == two)
 	finish()
-	api.kv.set("folder_move_request_v1", { op = "recover-open", id = "old", token = "old:tap" })
-	assert(b.receive(api, two).token == "old:tap" and not a.pending(api).two)
-	assert(a.receive(api).id == "old" and a.pending(api).old["recover-open"] == "old:tap")
-	assert(b.receive(api, "old:tap").token == one and not b.pending(api).old)
-	assert(not a.receive(api, one) and not b.waiting(api))
+	local second = b.get(api, two)
+	assert(second.state == "queued" and second.id == "two")
+	b.update(api, second, "running")
+	assert(a.get(api, two).state == "running" and a.pending(api).two["release:library"] == two)
+	b.update(api, second, "rejected", "The provider changed")
+	assert(a.get(api, two).reason == "The provider changed" and not a.pending(api).two)
+	local first = b.receive(api)
+	assert(first.token == one and first.ctx.project == "one")
+	b.update(api, first, "running"); b.update(api, first, "done")
+	assert(a.get(api, one).state == "done" and not b.waiting(api))
 end
 
 local function harness(controller)
 	local h = { time = 0, serial = 0, agents = { agent(3) }, calls = {}, plan_id = "disk-sha", expect = "success" }
 	if controller == "Spheres" then h.agents[1].user = "fixture" end
+	h.inbox, h.queue_api = require("../spheres/lib/move_requests"), fake_kv()
+	h.queue_api.now = function() return h.time end
 	h.cancel_api = fake_kv()
 	h.cancel_api.fs = { exists = function() return false end }
 	local function log(name, ...)
@@ -73,15 +80,10 @@ local function harness(controller)
 	local io = {
 		controller = controller,
 		load = function() return copy(h.view, h.protected and protected) end,
-		save = function(view) h.view = copy(view) end,
-		receive = function(received)
-			if h.inbox then return h.inbox.receive(h.queue_api, received) end
-			local req = h.req
-			h.req = nil
-			return if h.protected then copy(req, protected) else req
-		end,
+		save = function(view) h.view = copy(view); h.queue_api.kv.set(Move.KEY, h.view) end,
+		request_api = h.queue_api,
 		cancelled = function(gen)
-			return h.cancel_api.kv.get(Move.CANCEL .. gen) == true or (h.req and h.req.op == "cancel" and h.req.generation == gen)
+			return h.cancel_api.kv.get(Move.CANCEL .. gen) == true
 		end,
 		ack_cancel = function(gen) h.cancel_api.kv.set(Move.CANCEL .. gen, nil) end,
 		now = function() return h.time end,
@@ -185,6 +187,7 @@ local function harness(controller)
 		status = function(r, done)
 			log("status")
 			if h.hold_retry_status and r.change then return end
+			if h.hold_rollback and r.op == "rollback-retry" then return end
 			local journal = if h.journals then h.journals[r.id] else h.journal
 			local resume = if journal then journal.resume else allowed
 			done({ live = h.live, launch = copy(h.launch), journal = copy(journal), resume = copy(resume) })
@@ -200,9 +203,12 @@ local function harness(controller)
 		recover = function(r, confirmation, done)
 			log("recover", r.id, confirmation)
 			if h.recovery_busy then done({ exec_id = r.id, busy = true }); return end
-			if h.recover_decide then return done(copy(h.recover_decide(copy(h.journal), confirmation))) end
-			if h.recover_journal then h.journal = h.recover_journal(h.journal) end
-			done(copy(h.journal))
+			local disk = if h.journals then h.journals[r.id] else h.journal
+			if h.recover_decide then return done(copy(h.recover_decide(copy(disk), confirmation))) end
+			if h.recover_journal then disk = h.recover_journal(disk) end
+			h.journal = disk
+			if h.journals then h.journals[r.id] = disk end
+			done(copy(disk))
 		end,
 		keys = function(_, done)
 			log("keys")
@@ -274,8 +280,9 @@ local function harness(controller)
 	end
 	function h.ask(op, payload)
 		local req = copy(payload or {})
-		req.op, req.token = op, id()
-		h.req = req
+		req.op = op
+		if op == "cancel" then Move.cancel(req.generation, h.cancel_api)
+		else h.last_token = h.inbox.put(h.queue_api, req) end
 		h.tick()
 	end
 	function h.open()
@@ -522,6 +529,33 @@ for _, controller in { "Simul", "Spheres" } do
 		end
 		assert(h.count("apply") == 1 and h.count("keys") == 0)
 	end
+	-- A shutdown after claiming a rollback cannot consume it. Its own disk
+	-- journal is enough to finish or explain the refusal without a cached card.
+	for _, repaired in { true, false } do
+		local h, link = harness(controller), "link:" .. FROM .. "/rules"
+		h.expect, h.agents = "refused", {}
+		h.journal_extra = { kit_bridge = { relayBlocked = link }, failed = {{ id = link, why = "Changed link" }} }
+		h.open(); h.confirm(); h.tick(12)
+		local id, generation = h.panes.id, h.view.recovery.generation
+		h.hold_rollback = true
+		h.ask("rollback-retry", { generation = generation, id = id })
+		local token = h.last_token
+		assert(h.inbox.get(h.queue_api, token).state == "running")
+		local before = h.count("recover")
+		h.hold_rollback, h.panes, h.view = nil, nil, {}
+		h.queue_api.kv.set(Move.KEY, nil)
+		if repaired then h.recover_journal = function(d) d.kit_bridge.done, d.failed = true, {}; return d end end
+		h.reload(); h.tick(10)
+		local request = h.inbox.get(h.queue_api, token)
+		assert(h.count("recover") == before + 1 and h.count("apply") == 1)
+		assert(request.state == (if repaired then "done" else "rejected") and request.id == id)
+		if not repaired then
+			local state = Move.state(h.queue_api)
+			assert(request.reason == "Changed link" and state.rejected[1].token == token)
+			local card = require("../lib/v_move").parked_card(controller, nil, nil, state)
+			assert(require("./helpers/fake_ui").text(card):find(request.reason, 1, true))
+		end
+	end
 	-- No local row can turn a missing verdict or an independent fence into permission.
 	for _, state in { "missing", "blocked" } do
 		local h = harness(if controller == "Spheres" then controller else nil)
@@ -543,9 +577,8 @@ for _, controller in { "Simul", "Spheres" } do
 	h.open(); h.confirm(); h.tick(12)
 	local id = h.panes.id
 	h.view = {}
-	local api = fake_kv()
-	api.now = function() return h.time end
-	h.inbox, h.queue_api = require("../spheres/lib/move_requests"), api
+	local api = h.queue_api
+	api.kv.set(Move.KEY, nil)
 	local runner = if controller == "Spheres" then require("../spheres/lib/folder_move") else Move
 	runner.host_fence(h.panes, nil, api, controller)
 	local saved = runner.state(api)
@@ -585,13 +618,13 @@ for _, controller in { "Simul", "Spheres" } do
 	assert(h.count("retry") == 0 and h.count("resume") == 0)
 	h.hold_retry_status = true
 	h.reload(); h.tick(3)
-	assert(h.view.received == first.token and h.view.retry.id == id and h.view.retry.change == change and h.count("retry") == 0)
-	local remaining = h.inbox.pending(api, h.view.received)[id]
-	assert(remaining[other] and not remaining[change] and h.count("resume") == 0)
+	assert(h.inbox.get(api, first.token).state == "running" and h.count("retry") == 0)
+	local remaining = h.inbox.pending(api)[id]
+	assert(remaining[other] and remaining[change] and h.count("resume") == 0)
 	h.hold_retry_status = nil
 	h.reload(); h.tick(30)
 	assert(h.count("retry") == 2 and h.count("apply") == 1 and h.count("resume") == 1 and h.panes == nil, controller)
-	assert(not h.inbox.receive(api, h.view.received))
+	assert(not h.inbox.waiting(api) and h.inbox.get(api, first.token).state == "done")
 	runner.host_fence(nil, id, api, controller)
 	assert(runner.state(api).active == nil)
 end
@@ -891,10 +924,10 @@ do
 	h.ask("retry", { id = h.view.records[1].id, change = "link:x" })
 	h.live = true
 	h.reload(); h.tick(4)
-	assert(h.view.retry and h.count("retry") == 1)
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "running" and h.count("retry") == 1)
 	h.live = false
 	h.tick()
-	assert(not h.view.retry and #h.view.records[1].failed == 0 and h.count("apply") == 1)
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "done" and #h.view.records[1].failed == 0 and h.count("apply") == 1)
 end
 
 -- R9: a preparation has no child to wait for. A launched removal must
@@ -1405,7 +1438,7 @@ do
 	local before = h.count("recover")
 	h.recovery_busy = true
 	h.reload(); h.tick(3)
-	assert(h.count("recover") > before and h.view.retry.change == provider_id and #h.view.records[1].failed == 1)
+	assert(h.count("recover") > before and h.inbox.get(h.queue_api, h.last_token).state == "running" and #h.view.records[1].failed == 1)
 	h.recovery_busy = false
 	h.recover_journal = function(disk)
 		assert(disk.provider_calls[2].files[1] == provider_file and disk.provider_calls[2].result == nil)
@@ -1415,7 +1448,7 @@ do
 		return disk
 	end
 	h.tick(2)
-	assert(h.view.retry == nil and #h.view.records[1].failed == 0 and h.count("retry") == 1)
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "done" and #h.view.records[1].failed == 0 and h.count("retry") == 1)
 end
 
 local undo_hold = "Enable the paused project in Rumen."
@@ -1508,7 +1541,7 @@ do
 	end
 	h.ask("retry", { id = unknown.id, change = release_id })
 	h.reload(); h.tick(8)
-	assert(h.view.retry == nil and h.view.active.failed[1].id == release_id and h.count("retry") == 1)
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "rejected" and h.view.active.failed[1].id == release_id and h.count("retry") == 1)
 	assert(h.view.active.disk.provider_calls[2].pending and h.view.active.disk.provider_calls[2].program_changed)
 	assert(h.count("recover") == 0)
 	h.interrupt_retry = nil
@@ -1522,7 +1555,7 @@ do
 	h.ask("retry", { id = unknown.id, change = release_id })
 	h.tick(3)
 	local active = h.view.active
-	assert(active.phase == "unknown" and #active.failed == 1 and h.view.retry == nil)
+	assert(active.phase == "unknown" and #active.failed == 1 and h.inbox.get(h.queue_api, h.last_token).reason == active.failed[1].why)
 	assert(active.failed[1].unconfirmed and active.failed[1].program_changed)
 	assert(active.failed[1].why == "Rumen changed while Simul ran it")
 	assert(active.failed[1].undo == undo_hold)
@@ -1546,6 +1579,15 @@ do
 	h.open(); h.confirm(); h.tick(8)
 	local second = h.view.records[1].id
 	assert(first ~= second and h.view.records[2].id == first and h.view.records[2].failed[1].id == release_id)
+	h.agents, h.retry_change = { agent(5, "working") }, release_id
+	h.open(); h.confirm("wait")
+	assert(h.view.active.phase == "waiting")
+	h.ask("retry", { id = first, change = release_id })
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "done" and h.view.active.phase == "waiting")
+	assert(#h.view.records[2].failed == 0 and h.view.records[1].failed[1].id == release_id)
+	h.ask("cancel", { generation = h.view.active.generation })
+	-- For the next independent tap, the provider reports a new hold for A.
+	h.journals[first].done, h.journals[first].failed = {}, copy(h.journals[second].failed)
 	h.agents, h.expect, h.disk_fail = { agent(3) }, "unknown", {}
 	h.journal_extra = { steps = { release_id } }
 	h.open(); h.confirm(); h.tick(8)
@@ -1556,11 +1598,11 @@ do
 	h.reload(); h.tick(8)
 	assert(h.view.active.id == third and h.view.active.failed[1].id == release_id)
 	assert(h.view.records[1].id == second and h.view.records[1].failed[1].id == release_id)
-	assert(h.view.records[2].id == first and #h.view.records[2].failed == 0 and h.count("retry") == 1)
+	assert(h.view.records[2].id == first and #h.view.records[2].failed == 0 and h.count("retry") == 2)
 	h.lose_retry = nil
 	h.ask("retry", { id = second, change = release_id })
 	h.tick(3)
-	assert(#h.view.records[1].failed == 0 and h.view.active.failed[1].id == release_id and h.count("retry") == 2)
+	assert(#h.view.records[1].failed == 0 and h.view.active.failed[1].id == release_id and h.count("retry") == 3)
 end
 
 -- A prepare that never acquired a hold uses the normal seal, not recovery.

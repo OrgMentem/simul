@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { Usage } from "../cli-args.ts";
+import { isMap } from "../spheres-file.ts";
 import { discoverKit, discoveryFailure } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
@@ -16,15 +17,14 @@ import { ompProfile } from "../move/common";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 import { entries, load, type Journal } from "./journal";
 import { localState } from "./owners/index";
-import { isMap } from "../spheres-file";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
-interface SourceFacts { bytes?: number; mtime?: number }
+interface SourceFacts { bytes?: number; mtime?: number; resolvedPath?: string }
 type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "policyClose" | "loadedAs" | "loadedFrom" | "tokens">;
 const ITEM_DIRS: Record<string, true> = { skills: true, rules: true, agents: true, commands: true, "mcp.json": true, "mcp.jsonc": true };
 
-const key = (item: Pick<KitItem, "kind" | "path" | "name">) => JSON.stringify([item.kind, canonicalPath(item.path), item.name]);
+const key = (item: Pick<KitItem, "kind" | "path" | "name">, resolved = canonicalPath(item.path)) => JSON.stringify([item.kind, resolved, item.name]);
 
 function sourceFacts(file: string): SourceFacts {
 	if (!file.startsWith("/")) return {};
@@ -72,7 +72,20 @@ function adoptionSnapshot(profile: string): AdoptionSnapshot {
 	return { ids, closed, kept };
 }
 
-async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkState, since?: string) {
+function ownerSourceStamps(paths: Iterable<string>, stamps: Record<string, string> = {}) {
+	for (const file of paths) {
+		if (Object.hasOwn(stamps, file)) continue;
+		stamps[file] = "";
+		try {
+			const stat = fs.statSync(file, { throwIfNoEntry: false });
+			if (stat) stamps[file] = stat.isDirectory() ? `${stat.dev}:${stat.ino}`
+				: `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+		} catch { /* Include missing and inaccessible sources in the result. */ }
+	}
+	return stamps;
+}
+
+async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkState, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
 	notices.push(...adoptions.kept);
 	const items: (KitItem & SourceFacts)[] = [];
@@ -80,13 +93,13 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 	const facts = new Map<string, SourceFacts>();
 	let capped = false;
 	function add(item: KitItem, discovered = false) {
-		const id = key(item), old = identities.get(id);
+		const resolved = canonicalPath(item.path), id = key(item, resolved), old = identities.get(id);
 		if (old !== undefined) return old;
 		if (items.length >= ITEM_LIMIT) { capped = true; return; }
 		const index = items.length;
 		identities.set(id, index);
 		if (!facts.has(item.path)) facts.set(item.path, sourceFacts(item.path));
-		items.push({ ...item, ...facts.get(item.path), ...(discovered && { discovered }) });
+		items.push({ ...item, ...facts.get(item.path), ...(resolved !== item.path && { resolvedPath: resolved }), ...(discovered && { discovered }) });
 		return index;
 	}
 	for (const item of scan.items) add(item);
@@ -101,7 +114,9 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 		[...adoptions.closed], adoptions.kept,
 		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
 		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
-	if (since === fingerprint) return { version: KIT_VERSION, unchanged: true };
+	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
+	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))
+		return { version: KIT_VERSION, unchanged: true };
 	const remoteDependent = policy.present && policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
@@ -150,7 +165,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 			for (const id of cleanup.closed) adoptions.closed.add(id);
 		}
 	}
-	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, closedAdoptions: [...adoptions.closed],
+	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
+	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
@@ -303,8 +319,13 @@ export async function kitReadCli(args: string[]): Promise<number> {
 	if (op === "scan") {
 		const adoptions = adoptionSnapshot(ompProfile());
 		if (flags[0] === "--refresh") {
+			const watchOwners = flags.at(-1) === "--owner-sources";
+			if (watchOwners) flags.pop();
 			if (flags.length > 2 || flags[1] && !/^[a-f0-9]{64}$/.test(flags[1])) throw new Usage("Use kit scan --refresh [fingerprint] --json");
-			result = await reach(scanKit({ chezmoi: false }), adoptions, undefined, flags[1]);
+			const watched: unknown = watchOwners ? await Bun.stdin.json() : undefined;
+			if (watchOwners && (!isMap(watched) || Object.entries(watched).some(([file, stamp]) => !path.isAbsolute(file) || typeof stamp !== "string")))
+				throw new Usage("Expected owner source stamps keyed by absolute path");
+			result = await reach(scanKit({ chezmoi: false }), adoptions, undefined, flags[1], watched as Record<string, string> | undefined);
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), sdk = kitSdkState(scan.home);

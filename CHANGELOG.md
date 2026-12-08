@@ -1,5 +1,54 @@
 # Simul and Spheres changelog
 
+## Changes in 0.361.2
+
+- Kit keeps a checked source and its warning when it refreshes; a changed
+  source offers **Check source**.
+
+## Changes in 0.361.0
+
+- **Spawned agents name themselves.** An agent that another agent starts
+  now gets a card title from its own task, with an icon and a short code,
+  like a session you start. Before, it got no title, or a copy of its
+  lead's title. Its first message no longer carries the lead's title.
+
+## Changes in 0.360.3
+
+- **The reply field stays above the phone's keyboard.** When the iPhone
+  came back from another app or its lock screen while you typed a reply,
+  the open card could sit under the card above it, with its field under the
+  keyboard and no way to scroll. The card now fills the lane while you type,
+  wherever the lane is scrolled.
+
+## Changes in 0.360.2
+
+- **The open card's foot is sharp on the Mac.** The lanes still fade into
+  the nav row, but the cards stop above the fade. The open card's bottom
+  edge and the next card's header no longer blur.
+
+## Changes in 0.360.1
+
+- **Hyper+A reaches Simul again.** Its chord moved to `⌃⌥⌘i`, because the
+  Meetings hotkey also used `⌃⌥⌘o`. Reload Hammerspoon after you update.
+
+## Changes in 0.360.0
+
+- **Hyper+A opens Simul at the agent that needs you most.** The first card
+  of **Needs you** opens, from any app and any pane. Read it, answer it or
+  dismiss it, or press `⏎` to go to the agent's pane. The bar item's click,
+  the layer's `j` and the widget's click do the same. `⌃⌥⌘j` and the
+  layer's `p` still go straight to the pane.
+- **Dismiss works in Simul too.** In an agent's pane, `⌃⌥⌘n` (the layer's
+  `n`) dismisses the agent and then opens Simul at the next card. In Simul
+  it dismisses the open card that needs you.
+- Reload Hammerspoon after you update, so Hyper+A sends the new chord.
+
+## Changes in 0.359.2
+
+- **Closed sessions look like the other Idle rows.** Each row shows the
+  project's mark, dimmed, then the title. The rewind icon shows only while
+  the pointer is over a row, and the row tints. The fold line has no icon.
+
 ## Changes in 0.359.1
 
 - **Kit can change your bundles.** Move, file in, remove, delete, replace,

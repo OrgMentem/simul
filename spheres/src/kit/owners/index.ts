@@ -194,19 +194,18 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 		return { kind: "policy", base: ctx.config, physical };
 	}
 	plainPath(file);
-	// A reviewed directory creation grants no permission to edit its files.
-	// Existing owner enrollment still governs this path.
-	if (use === "projects-folder" && !enrolled) return { kind: "plain", base: file, physical: file };
 	if (use === "learned") return { kind: "learned", base: ctx.learned, physical: file };
 	if (under(file, ctx.shelf)) return { kind: "shelf", base: ctx.shelf, physical: file };
 	if (under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()) return { kind: "kit", base: ctx.kit, physical: file };
-	if (enrolled?.kind !== "plain") throw new ConsentRequired(file);
+	// A directory effect grants no consent to edit that directory's files.
+	if (enrolled?.kind !== "plain" && use !== "projects-folder") throw new ConsentRequired(file);
 	// An installed but unenrolled source can contain executable ignore rules. Do not query it implicitly.
 	const home = real(os.homedir()), data = process.env.XDG_DATA_HOME || path.join(home, ".local", "share");
-	if (enrolled.config) unmanaged(enrolled.config, file);
+	const checkConfig = enrolled?.config;
+	if (checkConfig) unmanaged(checkConfig, file);
 	else if (under(file, home) && exists(path.join(data, "chezmoi")))
 		refuse(`An unenrolled chezmoi source may own ${file}`, "Grant plain consent with the trusted chezmoi config for an ownership check", "Enroll the chezmoi adapter");
 	const git = gitOwner(file);
-	const base = enrolled.target, checkConfig = enrolled.config;
+	const base = enrolled?.target ?? file;
 	return git ? { kind: "git", git, base, physical: file, checkConfig } : { kind: "plain", base, physical: file, checkConfig };
 }

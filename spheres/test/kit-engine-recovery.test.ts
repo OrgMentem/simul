@@ -95,6 +95,54 @@ test("Put back and Undo both check newly occupied folders before changing the po
 	}
 });
 
+test("a refused Put back still lets Finish publish a sphere around the populated folder", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients"), bytes = read(f.policy);
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const content = path.join(destination, "later");
+		write(content, "User file");
+		f.refuse(["recover", plan.id, "put-back", "--yes"], /new folder is not empty or changed/);
+		expect(read(f.policy)).toBe(bytes);
+		expect(f.ok(["recover", plan.id]).actions).toContain("finish");
+		expect(f.ok(["recover", plan.id, "finish", "--yes"]).phase).toBe("done");
+		expect(read(content)).toBe("User file");
+	} finally { f.close(); }
+});
+
+test("forward recovery recognizes its published directory before receipt even after a user adds files", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		const content = path.join(destination, "later");
+		write(content, "User file");
+		expect(f.ok(["recover", plan.id, "finish", "--yes"]).phase).toBe("done");
+		const bytes = read(f.policy);
+		f.refuse(["undo", plan.id, "--yes"], /new folder is not empty or changed/);
+		expect(read(content)).toBe("User file");
+		expect(read(f.policy)).toBe(bytes);
+	} finally { f.close(); }
+});
+
+test("Undo preserves a new folder that another sphere uses as a startup source", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		const doc = JSON.parse(read(f.policy));
+		doc.spheres[0].settings = { "skills.customDirectories": [destination] };
+		json(f.policy, doc);
+		const bytes = read(f.policy);
+		f.refuse(["undo", plan.id, "--yes"], /a still uses a folder/);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.existsSync(destination)).toBe(true);
+	} finally { f.close(); }
+});
+
 test("Undo refuses to remove a parent projects folder that a later sphere uses", () => {
 	const f = fixture();
 	try {
@@ -110,20 +158,22 @@ test("Undo refuses to remove a parent projects folder that a later sphere uses",
 });
 
 test("the policy lock does not claim the shared parent in the standalone setup journal", () => {
-	const f = fixture();
-	try {
-		const parent = f.rel("parent"), folder = path.join(parent, "projects");
-		f.env.XDG_CONFIG_HOME = path.join(parent, "config");
-		const policy = path.join(f.env.XDG_CONFIG_HOME, "simul/spheres.json");
-		const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
-		expect(fs.existsSync(parent)).toBe(false);
-		f.ok(["apply", plan.id, plan.effect, "--yes"]);
-		expect(fs.statSync(folder).isDirectory()).toBe(true);
-		f.undo(plan);
-		expect(fs.existsSync(folder)).toBe(false);
-		expect(fs.existsSync(policy)).toBe(false);
-		expect(fs.statSync(path.dirname(policy)).isDirectory()).toBe(true);
-	} finally { f.close(); }
+	for (const same of [false, true]) {
+		const f = fixture();
+		try {
+			const parent = f.rel("parent"), folder = same ? parent : path.join(parent, "projects");
+			f.env.XDG_CONFIG_HOME = path.join(parent, "config");
+			const policy = path.join(f.env.XDG_CONFIG_HOME, "simul/spheres.json");
+			const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+			expect(fs.existsSync(parent)).toBe(false);
+			f.ok(["apply", plan.id, plan.effect, "--yes"]);
+			expect(fs.statSync(folder).isDirectory()).toBe(true);
+			f.undo(plan);
+			expect(fs.existsSync(folder)).toBe(same);
+			expect(fs.existsSync(policy)).toBe(false);
+			expect(fs.statSync(path.dirname(policy)).isDirectory()).toBe(true);
+		} finally { f.close(); }
+	}
 });
 
 for (const op of ["new-sphere", "break-link", "relink"]) {

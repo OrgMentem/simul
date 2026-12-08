@@ -1110,8 +1110,12 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);
 				if (mode === 25 && !smoke && (index === 14 || index % 3 === 0)) {
 					const original = fs.readFileSync(policyFile, "utf8"), destination = p("new-parent/standalone-projects");
+					fs.mkdirSync(path.dirname(destination));
 					const doc = JSON.parse(original), parent = doc.spheres.find(row => row.name === "alpha");
 					parent.settings.disabledExtensions = ["skill:source-order"];
+					const overlap = { name: "future-overlap", auto_adds: [{ kind: "folder", value: path.dirname(destination) }],
+						settings: { disabledExtensions: ["skill:global-note"] } };
+					doc.spheres.push(overlap);
 					put(policyFile, JSON.stringify(prepareBasedOn(null, doc, "published")));
 					const setup = await invoke(["plan", "-"], { op: "new-sphere", destination, name: "standalone", template, createFolder: true });
 					expect(setup.proposal?.summary).toMatchObject({ project: destination, unknown: true, unchecked: "New folder unchecked" });
@@ -1119,15 +1123,18 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					expect(fs.existsSync(destination)).toBe(false);
 					unchecked++;
 					delete parent.settings.disabledExtensions;
+					overlap.settings.disabledExtensions = [];
 					put(policyFile, JSON.stringify(prepareBasedOn(null, doc, "published")));
 					const saved = diskSnapshot();
 					const replacement = (await invoke(["apply", setup.id, setup.effect, "--yes"], undefined, 1)).draft!;
 					expect(replacement.proposal?.gains).toContain("skill:source-order");
+					expect(replacement.proposal?.gains).toContain("skill:global-note");
 					expect(fs.existsSync(destination)).toBe(false);
 					await invoke(["apply", replacement.id, replacement.effect, "--yes"]);
 					const startup = (await discover([destination]))[0]!;
 					expect(startup.spheres).toContain("standalone");
 					expect(startup.active.some(item => item.name === "source-order" && item.path === inheritedWinner)).toBe(true);
+					expect(startup.active.some(item => item.path === global)).toBe(true);
 					await invoke(["undo", replacement.id, "--yes"]);
 					expect(fs.existsSync(destination)).toBe(false);
 					expect(diskSnapshot()).toEqual(saved);

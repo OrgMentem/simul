@@ -147,9 +147,9 @@ function gitRemotes(common: string): string[] {
 	return git.stdout.toString().split("\0").filter(Boolean).map(entry => entry.slice(entry.indexOf("\n") + 1));
 }
 
-export function projectFacts(p: string, cache?: FactsCache, git = true): ProjectFacts & { worktree: Anchors["worktree"] } {
+export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo = false): ProjectFacts & { worktree: Anchors["worktree"] } {
 	const real = canonicalPath(p);
-	const { anchors, repo, worktree } = anchorsOfCanonical(real);
+	const { anchors, repo, worktree } = newRepo ? { anchors: [real], repo: null, worktree: null } : anchorsOfCanonical(real);
 	let root = repo?.top ?? real;
 	if (!repo) {
 		try {

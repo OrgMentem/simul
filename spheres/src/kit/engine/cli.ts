@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
 import { isMap, readSpheresFile, sphereFolders } from "../../spheres-file";
+import { normalize } from "../../paths";
 import { checkpoint, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
@@ -80,8 +81,8 @@ function cleanup(j: Journal) {
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	checked(ctx, j, (policyFd, verify) => {
-		if (j.phase === "planned") recheck?.();
 		if (j.plan.op === "undo-new-sphere") checkCreatedFolders(ctx, j);
+		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
@@ -195,9 +196,10 @@ function checkCreatedFolders(ctx: LocalState, j: Journal) {
 	const policy = j.plan.steps.find(step => step.type === "patch" && step.format === "policy");
 	const removed = new Set(policy?.type === "patch" ? policy.edits.flatMap(edit =>
 		edit.sphere && edit.before.present && !edit.after.present ? [edit.sphere] : []) : []);
-	for (const file of new Set(policy?.type === "patch" ? [ctx.policy, policy.path] : [ctx.policy])) {
-		if (!exists(real(file))) continue;
-		const live = readSpheresFile(file, os.homedir());
+	const home = os.homedir();
+	for (const file of new Set([real(ctx.policy), ...(policy?.type === "patch" ? [policy.path] : [])])) {
+		if (!exists(file)) continue;
+		const live = readSpheresFile(file, home);
 		if (!live.present || live.problems.length) refuse(`Cannot check the current sphere folders: ${file}`);
 		const below = (folder: string) => {
 			const actual = real(folder);
@@ -205,7 +207,16 @@ function checkCreatedFolders(ctx: LocalState, j: Journal) {
 			return false;
 		};
 		for (const sphere of live.spheres) {
-			if (!removed.has(sphere.name) && [...sphereFolders(sphere), ...sphere.bundles].some(below))
+			if (removed.has(sphere.name)) continue;
+			const settingUsesFolder = ["skills.customDirectories", "extensions"].some(id => {
+				const entries = sphere.settings[id];
+				return Array.isArray(entries) && entries.some(raw => {
+					const absolute = normalize(raw, home);
+					const folder = absolute ?? (typeof raw === "string" && sphere.projects_folder ? path.resolve(sphere.projects_folder, raw) : null);
+					return folder && below(folder);
+				});
+			});
+			if (settingUsesFolder || sphereFolders(sphere).some(below) || sphere.bundles.some(below))
 				refuse(`${sphere.name} still uses a folder this change would remove`, "Keep the disk as it is");
 		}
 		for (const folder of Object.keys(live.placements)) if (below(folder))
@@ -364,6 +375,15 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			const j = load(ctx, arg);
 			operation = j;
 			active = arg;
+			const beginInverse = () => {
+				const undo = inverse(ctx, j);
+				return execute(ctx, undo, fd, () => {
+					save(journalPath(ctx, undo.plan.id), undo);
+					j.undo = undo.plan.id;
+					save(journalPath(ctx, j.plan.id), j);
+					active = undo.plan.id;
+				});
+			};
 			if (command === "recover" && !yes) {
 				const undo = j.phase === "pending" && j.undo ? load(ctx, j.undo) : undefined;
 				const actions = j.phase !== "pending" ? [] : !undo ? ["finish", "keep"] : undo.phase === "done" ? ["finish Undo"]
@@ -407,12 +427,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (previous.phase === "planned") return execute(ctx, previous, fd);
 				}
 				checkBeforeUndo(j);
-				const undo = inverse(ctx, j);
-				save(journalPath(ctx, undo.plan.id), undo);
-				j.undo = undo.plan.id;
-				save(journalPath(ctx, j.plan.id), j);
-				active = undo.plan.id;
-				return execute(ctx, undo, fd);
+				return beginInverse();
 			}
 			if (![undefined, "finish", "put-back", "keep"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
 			if (j.phase === "done") {
@@ -449,12 +464,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				}
 				if (j.plan.steps.slice(0, j.cursor).some((step, i) => step.type === "copy" || step.type === "publish" ? j.plan.steps[i + (step.type === "copy" ? 2 : 1)]?.type !== "retire" || j.cursor <= i + (step.type === "copy" ? 2 : 1) : false))
 					refuse("Finish the cross-volume move before putting it back", "Finish", "Keep the disk as it is");
-				const undo = inverse(ctx, j);
-				save(journalPath(ctx, undo.plan.id), undo);
-				j.undo = undo.plan.id;
-				save(journalPath(ctx, j.plan.id), j);
-				active = undo.plan.id;
-				return execute(ctx, undo, fd);
+				return beginInverse();
 			}
 			return execute(ctx, j, fd);
 		});

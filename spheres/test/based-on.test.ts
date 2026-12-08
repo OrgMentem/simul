@@ -10,6 +10,24 @@ import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { patch } from "../src/kit/engine/fields";
 
+test("an overlapping folder's startup block stays in the replacement review for a missing project", () => {
+	const f = fixture();
+	try {
+		const region = f.rel("region"), root = path.join(region, "client"), project = path.join(root, "future");
+		json(f.rel("omp", "mcp.json"), { mcpServers: { host: { url: "http://127.0.0.1:9/" } } });
+		const overlay = { name: "overlay", auto_adds: [{ kind: "folder", value: region }], settings: { disabledExtensions: ["mcp:host"] } };
+		const doc = { version: 2, owner: "tools", spheres: [f.spheres[0], overlay] };
+		json(f.policy, doc);
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination: root, projectFolder: project, template: "a" });
+		overlay.settings.disabledExtensions = [];
+		json(f.policy, doc);
+		const result = f.cli(["apply", plan.id, plan.effect, "--yes"]);
+		expect(result.reply?.draft?.proposal?.gains).toContain("mcp:host");
+		expect(result.reply?.draft?.proposal?.summary).toMatchObject({ unknown: true });
+		expect(fs.existsSync(project)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("a missing launch folder shows the kit estimate and gains from a changed template", () => {
 	const f = fixture();
 	try {

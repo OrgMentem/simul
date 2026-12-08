@@ -25,7 +25,7 @@ export interface Scan { home: string; agentDir: string; policy: SpheresFile; bun
 export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: false }
 export interface FileProjection { scan: Scan; access: Access[]; steps: Step[] }
 export interface ProjectKit<T extends Scan> {
-	(scan: T, project: string, plannedDirs?: ReadonlySet<string>, files?: FileProjection, onlySphere?: string): {
+	(scan: T, project: string, plannedDirs?: ReadonlySet<string>, files?: FileProjection, forecast?: "folder" | "init"): {
 		plan: Pick<StartupPlan, "bundles" | "spheres" | "allow" | "deny" | "sources">;
 		filters: StartupFilters;
 		items: Item[];
@@ -177,6 +177,7 @@ class Planner {
 	reach?: ListReach;
 	listLift?: boolean;
 	seeded?: { name: string; projects_folder: string }[];
+	folderFromLock = false;
 	policy: SpheresFile;
 	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string) {
 		this.preview = scan.items.slice();
@@ -366,11 +367,13 @@ class Planner {
 				if (request.projectFolder !== undefined) refuse("Create the project folder when you send the message");
 				const target = fs.statSync(folder, { throwIfNoEntry: false });
 				if (target && !target.isDirectory()) refuse(`Not a directory: ${folder}`);
-				if (!target) {
+				const lockParent = path.dirname(real(this.ctx.policy));
+				this.folderFromLock = !present && under(lockParent, folder);
+				if (!target || this.folderFromLock) {
 					const folderOwner = this.owner(folder, "projects-folder");
 					if (folderOwner.kind === "chezmoi" || folderOwner.kind === "stow")
 						refuse(`Create this projects folder through ${folderOwner.kind}: ${folder}`, "Open source");
-					this.builder.mkdir(folderOwner.physical, path.dirname(real(this.ctx.policy)));
+					this.builder.mkdir(folderOwner.physical, lockParent);
 				}
 			}
 		}
@@ -871,9 +874,10 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const launch = op === "new-sphere" && request.projectFolder !== undefined ? absolute(request.projectFolder) : undefined;
 	if (launch && path.dirname(launch) !== absolute(request.destination)) refuse("Choose a project directly inside the projects folder");
 	const sampleFolder = launch ?? request.destination;
-	const uncertain = launch ? { folder: launch, reason: prospectiveGit(launch, p.policy) }
+	const lockForecast = p.folderFromLock && sampleFolder ? { folder: sampleFolder, reason: "Kit after setup is unchecked" } : undefined;
+	const uncertain = lockForecast ?? (launch ? { folder: launch, reason: prospectiveGit(launch, p.policy) }
 		: op === "new-sphere" && sampleFolder && p.builder.made.has(sampleFolder)
-			? { folder: sampleFolder, reason: "New folder unchecked" } : undefined;
+			? { folder: sampleFolder, reason: "New folder unchecked" } : undefined);
 	const unchecked = uncertain?.reason;
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
@@ -884,7 +888,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const scopes = op === "relink" ? new Map<string, { scope: RuntimeScope; checked: boolean }>() : undefined;
 	const before = summarize(scan, paths, project, undefined, undefined,
-		scopes ? (dir, scope, checked) => { scopes.set(dir, { scope, checked }); } : undefined);
+		scopes ? (dir, scope, checked) => { scopes.set(dir, { scope, checked }); } : undefined, lockForecast);
 	let setupScope: RuntimeScope | undefined;
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps },
 		op === "new-sphere" ? (dir, scope) => { if (dir === sampleFolder) setupScope = scope; } :
@@ -951,7 +955,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	// Keep those exact decisions for replacement reviews without claiming a checked launch.
 	let estimate: NonNullable<Plan["proposal"]>["estimate"];
 	if (unchecked && sphere && after.policy.present) {
-		const { plan, items, filters } = project(after, sampleFolder!, p.builder.made, undefined, request.name);
+		const { plan, items, filters } = project(after, sampleFolder!, p.builder.made, undefined, launch ? "init" : "folder");
 		setupScope = { allow: plan.allow, deny: plan.deny, lists: after.policy.lists, startup: filters };
 		estimate = setupEstimate(items, plan.bundles, filters);
 	}

@@ -252,9 +252,11 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			return inverseMove(step, copied);
 		}
 		case "mkdir": {
-			if (resumed && step.created && matches(evidence(step.path), step.created))
+			const info = stat(step.path);
+			if (resumed && step.created && info?.isDirectory() && String(info.dev) === step.created.dev
+				&& String(info.ino) === step.created.ino && String(info.birthtimeNs) === step.created.birth)
 				return { type: "rmdir", path: step.path, created: step.created };
-			if (exists(step.path)) changed(step.path);
+			if (info) changed(step.path);
 			if (!exists(step.stage)) fs.mkdirSync(step.stage, { mode: 0o700 });
 			else if (!resumed || !stat(step.stage)?.isDirectory() || fs.readdirSync(step.stage).length) changed(step.stage);
 			const created = evidence(step.stage)!;

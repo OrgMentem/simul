@@ -10,7 +10,7 @@ export type Reply = { id: string; effect: string; phase: string; refused?: strin
 	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; steps: { type: string; paths: string[] }[] };
 const scanner = process.env.SIMUL_KIT_TEST_SCANNER ?? path.join(import.meta.dir, "../src/kit/scan.ts");
 const engine = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
-const code = `import {kitWriteCli} from ${JSON.stringify(engine)}; import {scanKit,projectKit} from ${JSON.stringify(scanner)}; process.exit(kitWriteCli(process.argv.slice(1), scanKit, (scan,dir,planned,files,only)=>projectKit(scan,dir,planned,undefined,only)));`;
+const code = `import {kitWriteCli} from ${JSON.stringify(engine)}; import {scanKit,projectKit} from ${JSON.stringify(scanner)}; process.exit(kitWriteCli(process.argv.slice(1), scanKit, (scan,dir,planned,files,forecast)=>projectKit(scan,dir,planned,undefined,forecast==="init")));`;
 const planModule = path.join(import.meta.dir, "../src/kit/engine/plan.ts");
 const compareCode = `import {summarize} from ${JSON.stringify(planModule)}; import {scanKit,projectKit} from ${JSON.stringify(scanner)}; console.log(JSON.stringify(summarize(scanKit({chezmoi:false}), JSON.parse(process.argv[1]), projectKit)));`;
 export function write(file: string, bytes: string) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes); return file; }

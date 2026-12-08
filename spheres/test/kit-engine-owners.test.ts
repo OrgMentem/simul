@@ -5,6 +5,17 @@ import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 
 const chez = Bun.which("chezmoi"), stow = Bun.which("stow") ?? process.env.SIMUL_KIT_TEST_STOW;
 
+test("a standalone project does not bypass the ownership check for an unenrolled chezmoi source", () => {
+	const f = fixture();
+	try {
+		fs.mkdirSync(f.rel("data", "chezmoi", "exact_owned"), { recursive: true });
+		const destination = f.rel("owned", "clients"), bytes = read(f.policy);
+		f.refuse(["plan", "-"], /unenrolled chezmoi source may own/, { op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(fs.existsSync(destination)).toBe(false);
+		expect(read(f.policy)).toBe(bytes);
+	} finally { f.close(); }
+});
+
 test.skipIf(!chez)("standalone setup honors the enrolled chezmoi owner of an exact parent", () => {
 	const f = fixture();
 	try {

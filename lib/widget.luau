@@ -14,7 +14,8 @@
 --          warmed, 0 cold or unknown.
 --   tone   error while a turn in the queue failed, warn while anything else
 --          needs you, muted when clear. widget.css fills the ring by tone.
---   click  the head agent (`attention-head`), or Simul when clear.
+--   click  Simul with the head's card open (`queue-head`), or Simul when
+--          clear.
 --
 -- The window half keeps its state here (window.luau sits at Luau's 200-local
 -- limit): `Cross.Widget`, loaded once. `init` registers the widget at load;
@@ -198,7 +199,7 @@ function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow 
 		text = card_text(string.format("%d working · %d idle", counts.working, counts.idle), 38),
 		tone = "muted",
 	})
-	table.insert(rows, { text = "Click to go to the head", tone = "muted" })
+	table.insert(rows, { text = "Click to open the head's card", tone = "muted" })
 	return rows
 end
 
@@ -249,7 +250,7 @@ function W.view(queue: { simul.Agent }, counts: Counts, now: number, commands: C
 		table.insert(lines, string.format("More: %d", n - W.TOOLTIP_ROWS))
 	end
 	table.insert(lines, also)
-	table.insert(lines, string.format("Click: go to %s", name))
+	table.insert(lines, string.format("Click: open %s in Simul", name))
 	-- The head's reason already says when its own turn failed; failed turns
 	-- behind it are counted, so the error tone always says why.
 	local behind = failures - (if failed(head) then 1 else 0)

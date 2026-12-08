@@ -6,7 +6,7 @@ import { canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize } from "../../paths";
 import { starPattern } from "../../which";
-import { basedOn, breakBasedOn, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
+import { basedOn, breakBasedOn, isInheritedField, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
@@ -302,8 +302,7 @@ class Planner {
 		}
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
 		const graph = linked ? policyMembershipEdits(original, next, edits, candidate.links) : { writes: edits, derived: undefined };
-		const step = this.patch(this.ctx.policy, owner, "policy", graph.writes, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
-		if (graph.derived?.length) step.derived = graph.derived;
+		this.patch(this.ctx.policy, owner, "policy", graph.writes, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
 	}
 	updateBasedOn(request: Request) {
 		const owner = this.owner(this.ctx.policy, "policy");
@@ -349,7 +348,9 @@ class Planner {
 		}
 		const next = prepareBasedOn(before, draft, "stored", { home: this.scan.home, createLink: request.op === "new-sphere" && request.template ? name : undefined });
 		this.setPolicy(next);
-		const edits = changesToGraph(before, next);
+		const links = this.policy.present ? this.policy.links : {};
+		const edits = changesToGraph(before, next).filter(({ keys: [, row, field] }) =>
+			typeof row !== "object" || row.sphere === name || links[row.sphere]?.state !== "linked" || typeof field !== "string" || !isInheritedField(field));
 		const step = this.patch(this.ctx.policy, owner, "policy", edits, !present);
 		if (present) step.templateDigest = hash(bytes);
 	}

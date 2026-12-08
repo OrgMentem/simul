@@ -10,6 +10,23 @@ import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { patch } from "../src/kit/engine/fields";
 
+test("Undo of an unrelated sphere leaves an effective stored deny if its template later disappears", () => {
+	const f = fixture();
+	try {
+		const before = JSON.parse(read(f.policy)), cp = f.rel("client");
+		const file = prepareBasedOn(null, stageBasedOn(before, { name: "client", projects_folder: cp }, "a"));
+		(file.spheres as Raw[])[0].deny = ["Closed"];
+		file.lists = { Closed: { items: ["tool:write"] } };
+		json(f.policy, file);
+		const op = f.plan({ op: "new-sphere", name: "independent", destination: f.rel("independent") });
+		f.apply(op); f.undo(op);
+		const restored = JSON.parse(read(f.policy));
+		restored.spheres = restored.spheres.filter(row => row.name !== "a");
+		json(f.policy, restored);
+		expect(which(projectFacts(cp), readSpheresFile(f.policy, f.root), f.root).deny).toEqual(["Closed"]);
+	} finally { f.close(); }
+});
+
 test("Use discloses the access opened by a nested sphere's existing Allow", () => {
 	const f = fixture();
 	try {
@@ -206,7 +223,7 @@ test.each([undefined, "old-invalid-id"])("Undo keeps unrelated sphere edits, lin
 	} finally { f.close(); }
 });
 
-test("Undo restores stored fields but publishes a later template change", () => {
+test("Undo publishes the current inherited deny and the later template change", () => {
 	const f = fixture();
 	try {
 		const id = "98825183-0cbd-4da4-91c1-a1bef1037449", existing = { name: "existing", projects_folder: f.rel("existing"), template_id: "6c794ea4-21f0-4198-a10b-7b20a8865d91" };
@@ -224,7 +241,7 @@ test("Undo restores stored fields but publishes a later template change", () => 
 		json(f.policy, after);
 		f.undo(draft);
 		const undone = JSON.parse(read(f.policy));
-		expect(undone.spheres[1]).toEqual({ ...existing, discover: "folders" });
+		expect(undone.spheres[1]).toMatchObject({ ...existing, deny: ["Closed"], discover: "folders" });
 		expect(undone.editors.simul.based_on).toEqual({ ...base.editors.simul.based_on, unrelated: { sphere: "b" } });
 		expect((resolveBasedOn(undone).raw.spheres as Raw[])[1]).toMatchObject({ deny: ["Closed"], discover: "folders" });
 	} finally { f.close(); }

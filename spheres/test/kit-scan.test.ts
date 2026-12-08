@@ -672,7 +672,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			const adjusted = linked && (index === 14 || index % 2 === 0)
 				? { ...basis, bundles: keepBundles, allow: [], deny: ["Mixed"] } : undefined;
-			let starting = mode === 26 ? resolved : raw;
+			let starting = mode === 26 ? resolved : linked ? prepareBasedOn(null, raw, "published") : raw;
 			if (missing) {
 				fs.mkdirSync(leaf);
 				const graph = prepareBasedOn(null, stageBasedOn(resolved, { name: "leaf", projects_folder: leaf }, "clients"));
@@ -842,7 +842,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const externallyChanged = JSON.parse(fs.readFileSync(policyFile, "utf8"));
 					externallyChanged.spheres[0].allow = ["Later"];
 					externallyChanged.spheres[0].bundles.push(path.join(replacement, ".agents"));
-					put(policyFile, JSON.stringify(externallyChanged));
+					put(policyFile, JSON.stringify(prepareBasedOn(null, externallyChanged, "published")));
 					disk = diskSnapshot();
 					const stale = await invoke(["apply", draft.id, draft.effect, "--yes"], undefined, 1);
 					expect(stale.refused).toBe("The draft changed: review it again");

@@ -11,14 +11,17 @@ local function remove(api, file) if api.fs.exists(file) then api.fs.remove(file)
 
 local function read(api, file, size)
 	if not api.fs.exists(file) then return nil end
-	local ok, raw = pcall(api.fs.read, file, size or 2147483647)
+	-- A revision adds a CLI result to the original action. Tern checks file size
+	-- before allocation and does not follow a final symlink on a bounded read.
+	local original = tonumber(slot(file:match("([^/]+)$"))) or 0
+	local ok, raw = pcall(api.fs.read, file, size or original + 16 * 1024 * 1024)
 	if not ok then
 		if not api.fs.exists(file) then return nil end
 		error(raw, 0)
 	end
 	if not size then
-		local n, text = raw:match("^(%d+)\n(.*)$")
-		if not text or #text ~= tonumber(n) then return nil end
+		local length, text = raw:match("^(%d+)\n(.*)$")
+		if not text or #text ~= tonumber(length) then return nil end
 		raw = text
 	elseif #raw ~= size then return nil end
 	return api.json.decode(raw)
@@ -41,6 +44,7 @@ local function capture(api, r)
 		for _, row in view.records or {} do if row.id == r.id then matched = row; break end end
 	end
 	if matched and matched.plan then
+		for _, row in matched.failed or {} do if row.id == r.change then r.label = row.label; break end end
 		r.target = { plan = matched.plan.id, from = matched.from, to = matched.to, project = matched.project,
 			outcome = matched.disk and matched.disk.outcome }
 		if view.recovery and view.recovery.generation == r.generation and (not view.recovery.id or view.recovery.id == r.id) then
@@ -100,8 +104,11 @@ function Requests.update(api, r, state, reason)
 	local root, name = dir(api), key(api, r.token)
 	local prior = lookup(api, root, name)
 	if not prior or prior.state == "rejected" or prior.state == "done" then return prior end
+	if prior.state == "queued" and state ~= "running" then Requests.update(api, r, "running") end
 	r.state, r.reason = state, reason
-	local text = api.json.encode(r)
+	local text = api.json.encode(if state == "running" then r else {
+		token = r.token, id = r.id, op = r.op, change = r.change, state = state, reason = reason, project = r.project, label = r.label,
+	})
 	if state == "running" and prior.state == "running" then
 		-- Tern has no rename. Restore any complete redo image before reusing its slot.
 		local redo = read(api, root .. "/writing/" .. name)
@@ -161,6 +168,7 @@ function Requests.rejections(api)
 		local r = lookup(api, root, name)
 		if r and r.state == "rejected" and not r.dismissed then table.insert(out, r) end
 	end
+	table.sort(out, function(a, b) return a.token < b.token end)
 	return out
 end
 

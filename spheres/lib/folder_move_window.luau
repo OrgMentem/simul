@@ -51,7 +51,12 @@ function Window.elect(inventory, now, incumbent)
 end
 
 function Window.online(api)
-	return Window.elect(api.kv.get(INVENTORY) or {}, api.now(), api.kv.get(LEADER)) ~= nil
+	-- The host and the app start their monotonic clocks at different times.
+	local now = os.time()
+	for _, row in api.kv.get(INVENTORY) or {} do
+		if row.seen_s and now >= row.seen_s and now - row.seen_s < 12 then return true end
+	end
+	return false
 end
 
 local function owns()
@@ -978,7 +983,7 @@ function Window.tick(cx, places)
 		second = clock()
 		local inventory = tern.kv.get(INVENTORY) or {}
 		local agents, shells = rows(cx)
-		inventory[name] = { at = clock(), agents = agents, shells = shells }
+		inventory[name] = { at = clock(), seen_s = os.time(), agents = agents, shells = shells }
 		Kv.shared(tern, INVENTORY, inventory)
 	end
 	if owns() then

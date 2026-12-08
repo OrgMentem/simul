@@ -77,6 +77,13 @@ function V.page_path(page, path)
 	return path
 end
 
+-- A stopped move must stay reachable when the inventory fence hides its project.
+local function parked_target(r)
+	if r and (r.phase == "rollback-blocked" or r.phase == "resume-blocked") and r.disk then
+		return if r.disk.outcome == "success" then r.to else r.from
+	end
+end
+
 function V.poll(roster, on_move, context)
 	local ui = roster.ui
 	local data = views[ui]
@@ -90,7 +97,11 @@ function V.poll(roster, on_move, context)
 		V.publish(ctx, owner, reg)
 	end
 	local visible = ui.page ~= nil or (state.sheet and state.sheet.owner == owner)
-	local signature = if visible then tern.json.encode(state) else nil
+	local active = state.active
+	local signature = if visible then tern.json.encode(state)
+		elseif parked_target(active) then tern.json.encode({ id = active.id, revision = active.revision, phase = active.phase,
+			failed = active.failed, resume = active.disk.resume, queued = active.queued, offline = active.offline })
+		else nil
 	local changed = signature ~= data.signature or path_revision ~= data.path_revision
 	data.signature, data.path_revision = signature, path_revision
 	for i = #state.records, 1, -1 do
@@ -657,13 +668,6 @@ function V.checks(reg, cwd, project, ui, records)
 	table.insert(out, { id = "folder", text = "Its folder is outside the projects folder of " .. offer.sphere, sub = sub,
 		fixes = { loss("open", label, if enabled then "page-mv-open=" .. offer.to else nil), agent } })
 	return out, info
-end
-
--- A stopped move must stay reachable when the inventory fence hides its project.
-local function parked_target(r)
-	if r and (r.phase == "rollback-blocked" or r.phase == "resume-blocked") and r.disk then
-		return if r.disk.outcome == "success" then r.to else r.from
-	end
 end
 
 local function parked_fix(kind)

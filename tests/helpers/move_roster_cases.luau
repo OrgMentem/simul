@@ -85,15 +85,19 @@ function Cases.run(R)
 		assert(first and first[change] and not first[other], "Only the tapped release is queued")
 		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
 		-- A heartbeat is not an acknowledgement. Neither it nor the second tap can replace the first token.
-		H.values.folder_move_inventory_v1 = { desktop = { at = H.clock } }
+		Move.poll(cold, function() end)
+		H.values.folder_move_inventory_v1 = { desktop = { at = H.clock + 360000, seen_s = os.time() } }
+		assert(Move.poll(cold, function() end), "A new desktop heartbeat must update the open Projects board without another tap")
+		assert(not Move.poll(cold, function() end), "The same pending receipt must not repaint the board")
 		local next_value = id .. ":failed:" .. other .. ":1"
 		local second_row = Fake.by_key(board(), id .. ":failed:" .. other)
 		assert(Fake.act(Fake.by_key(second_row, "f1")) == "move-parked-fix=" .. next_value)
 		R.perform(cold, "move-parked-fix", next_value, nil, nil)
 		local pending = runner.state().active.queued
 		assert(pending[change] and pending[other] and Fake.text(board()):find("Queued", 1, true))
-		H.values.folder_move_inventory_v1 = nil
+		H.values.folder_move_inventory_v1 = { desktop = { at = H.clock, seen_s = os.time() - 20 } }
 		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
+		H.values.folder_move_inventory_v1 = nil
 		runner.host_fence(nil, id, H.tern, "Simul")
 		assert(not Fake.by_key(board(), "parked-move"))
 		restore_fs()

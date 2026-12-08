@@ -35,13 +35,12 @@ end
 -- The final request from an older installation goes first. New writers never
 -- use its single KV slot. Retire it under the same acknowledgement rule.
 function Requests.receive(api, received)
-	local old = api.kv.get(LEGACY)
-	if old then
-		if old.token ~= received then return old end
+	local next_request = api.kv.get(LEGACY)
+	if next_request and next_request.token == received then
+		next_request = nil
 		require("./kv").shared(api, LEGACY, nil)
 	end
 	local root = dir(api)
-	local next_request
 	for _, token in entries(api, root) do
 		if token == received then api.fs.remove(root .. "/" .. token)
 		elseif not next_request then next_request = read(api, root, token) end

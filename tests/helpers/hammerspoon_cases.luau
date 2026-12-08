@@ -191,7 +191,7 @@ return function(source: string)
 	check("go: a fresh queue activates Tern", M.go("test") == true and S.activated == 1)
 	S.front = S.tern_app
 	tick(#S.timers)
-	check("go: then posts the queue chord", S.keys[1] == "ctrl+alt+cmd+o", tostring(S.keys[1]))
+	check("go: then posts the queue chord", S.keys[1] == "ctrl+alt+cmd+i", tostring(S.keys[1]))
 
 	reset()
 	S.files[STATE] = state(10, true, 0)
@@ -239,7 +239,7 @@ return function(source: string)
 	reset()
 	S.front = S.tern_app
 	S.files[STATE] = state(10, true, 0)
-	check("go: inside Tern posts the queue chord", M.go("test") == true and S.keys[1] == "ctrl+alt+cmd+o" and S.activated == 0, tostring(S.keys[1]))
+	check("go: inside Tern posts the queue chord", M.go("test") == true and S.keys[1] == "ctrl+alt+cmd+i" and S.activated == 0, tostring(S.keys[1]))
 
 	-- The kanata listener check.
 	local PORT = M.config.kanata_port

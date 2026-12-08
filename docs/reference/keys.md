@@ -27,7 +27,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | Keys | Does |
 | --- | --- |
 | `⌥⌘j` | Next agent that needs you |
-| `⌃⌥⌘o` | Simul at the agent that needs you most |
+| `⌃⌥⌘i` | Simul at the agent that needs you most |
 | `⌃⌥⌘j` | Agent that needs you most |
 | `⌃⌥⌘k` | Previous agent in the queue |
 | `⌃⌥⌘h` | Recently focused agent |

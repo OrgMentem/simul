@@ -70,10 +70,10 @@ Hyper+A (`⌃⌥⌘A`) and a click on the item (via `hammerspoon://simul`) open
 Simul with the first card of **Needs you** open. Read the card, then answer
 it, dismiss it or press `⏎` to go to the agent's pane.
 
-- Outside Tern, they bring Tern forward and run `⌃⌥⌘o`. They do nothing if
+- Outside Tern, they bring Tern forward and run `⌃⌥⌘i`. They do nothing if
   a fresh attention file has an empty queue or `live: false`. If the file is
   stale or missing, Tern comes forward and checks its own queue.
-- Inside Tern, they run `⌃⌥⌘o` at once, also from Simul. When nothing needs
+- Inside Tern, they run `⌃⌥⌘i` at once, also from Simul. When nothing needs
   you, Tern says **All agents clear** and you stay where you are.
 
 When Simul cannot show the card, for example while **Edit spheres** is open

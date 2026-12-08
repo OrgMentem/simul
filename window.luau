@@ -3265,7 +3265,7 @@ tern.command({
 	id = "queue-head",
 	title = "Open Simul at the agent that needs you most",
 	icon = "bell",
-	keys = if tern.runtime.os == "macos" then { "ctrl+cmd+alt+o" } else {},
+	keys = if tern.runtime.os == "macos" then { "ctrl+cmd+alt+i" } else {},
 	run = Cross.queue_head,
 })
 

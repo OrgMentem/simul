@@ -37,7 +37,7 @@ M.config = {
   hotkey = { mods = hyper, key = "a" },
   -- The plugin's own binds (window.luau's `queue-head` command and the
   -- agent-layer chords).
-  queue = { mods = hyper, key = "o" },
+  queue = { mods = hyper, key = "i" },
   -- kanata push-msg -> plugin chord. "agent:next" is Hyper+A's own action.
   messages = {
     ["agent:prev"] = { mods = hyper, key = "k" },

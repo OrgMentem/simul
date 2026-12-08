@@ -1047,6 +1047,13 @@ export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, p
 -- `Other: …`, "" when left empty, a password masked).
 export type Answer = { question: string, answer: string }
 
+-- An `ask` you cancelled at the end of a finished turn (Transcript.cancelled_ask):
+-- what the agent showed with it (`said`, its text and `out://` posts since the
+-- last answer), its form with sections (lib/form.luau Spec from `parse_parts`;
+-- nil without html), the first question of an ask without html, and when you
+-- cancelled it (epoch s).
+export type CancelledAsk = { said: string?, form: any?, dialog: Dialog?, at: number? }
+
 -- One of omp's background jobs (its async job manager, through the feed):
 -- id (`bg_3`), kind (omp's job type: "bash", "task", …), label, command,
 -- status "running" | "completed" | "failed" | "cancelled", caption (omp's
@@ -2427,6 +2434,7 @@ export type Detail = {
 	work: Work?, -- the turn's calls counted (the stream's line for the items it left out)
 	stream: Stream?, -- the turn as a stream (working cards)
 	jobs: { Job }?, -- omp's background jobs, running first, then recent ones
+	cancelled: CancelledAsk?, -- the ask you cancelled, when it ended the turn (idle only)
 }
 
 -- The current turn's calls, folded as Tern folds them ("Read ×2 · Bash ×3 ·

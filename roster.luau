@@ -1770,13 +1770,22 @@ end
 -- read can trail the pane: a call written
 -- well before this waiting began is an earlier one whose answer it has not
 -- read yet, so it does not count (TIME.ask_text_s). Nil sends the card to the
--- window's read.
+-- window's read. A turn you ended by cancelling its ask has no final
+-- message: what the ask showed stands in ("" for nothing), as the card shows
+-- the question under it (Transcript.cancelled_ask).
 local function local_text(pane: number, asking: C.Agent?): string?
 	if fixture.enabled then
 		return fixture.final_text(pane)
 	end
 	if Transcript.finished(pane) then
-		return Transcript.full_final_text(pane)
+		local text = Transcript.full_final_text(pane)
+		if text == nil then
+			local cancelled = Transcript.cancelled_ask(pane)
+			if cancelled ~= nil then
+				return cancelled.said or ""
+			end
+		end
+		return text
 	end
 	if asking == nil then
 		return nil
@@ -2349,6 +2358,12 @@ local function build_detail(roster: Roster): C.Detail?
 			unavailable = true
 		end
 	end
+	-- A turn you ended by cancelling its ask: the question shows under what
+	-- it said (lib/v_cancelled.luau).
+	local cancelled: C.CancelledAsk? = nil
+	if agent.state == "idle" then
+		cancelled = if fixture.enabled then fixture.cancelled(pane) else Transcript.cancelled_ask(pane)
+	end
 	local cut = false
 	if text ~= nil then
 		text, cut = cut_text(text)
@@ -2373,6 +2388,7 @@ local function build_detail(roster: Roster): C.Detail?
 		work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane),
 		stream = if fixture.enabled then fixture.stream(pane) else Transcript.stream(pane),
 		jobs = if fixture.enabled then fixture.jobs(pane) else Transcript.jobs(pane),
+		cancelled = cancelled,
 	}
 end
 
@@ -6328,6 +6344,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local shortened = false
 			if agent.state == "idle" then
 				text = local_text(agent.pane)
+				if text == "" then text = nil end
 				if text == nil and ui.full ~= nil and ui.full.pane == agent.pane then
 					text = ui.full.text
 				end
@@ -7702,6 +7719,8 @@ tern.block.define("roster", {
 
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
+		-- PROTOTYPE (cancelled ask): the bar's design for lib/v_cancelled.luau.
+		if fixture.enabled then require("./prototype/cancelled/proto").apply() end
 		local ui = roster.ui
 		require("./lib/pop").prepare(ui, SphereView.mode.get(ui) ~= nil)
 		C.note_size(roster.ui, cx.cols, cx.rows, tern.now())
@@ -7874,6 +7893,8 @@ tern.block.define("roster", {
 			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
+		-- PROTOTYPE (cancelled ask): the prototype bar, under the dock.
+		if fixture.enabled then view.dock = require("./prototype/cancelled/proto").dock(view.dock, function() pcall(function() cx:render() end) end) end
 		if roster.view_state.pending then
 			local sheet = ui.sheet
 			local focus = if sheet ~= nil then Sheets.field_path(sheet)
@@ -7921,6 +7942,8 @@ tern.block.define("roster", {
 	-- would come after the focus a tap on a field sends.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
+		-- PROTOTYPE (cancelled ask): the prototype bar's readout.
+		if fixture.enabled then require("./prototype/cancelled/proto").resized(function() pcall(function() cx:render() end) end) end
 		roster.view_state.prompt_shown = nil
 		C.note_size(roster.ui, cols, rows, tern.now())
 		-- The new-agent form's search sits in the one row on a narrow pane.
@@ -7980,6 +8003,11 @@ tern.block.define("roster", {
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
+		-- PROTOTYPE (cancelled ask): the bar's keys.
+		if fixture.enabled and roster.ui.editing == nil and not roster.ui.search_open and roster.ui.sheet == nil
+			and require("./prototype/cancelled/proto").key(key, function() cx:render() end) then
+			return true
+		end
 		-- A tap on the open card's text left its field; what the phone's
 		-- keyboard still types goes back into it, and esc only ends the wait
 		-- (lib/text_leave.luau).
@@ -8154,6 +8182,10 @@ tern.block.define("roster", {
 			else
 				pcall(Q.consume)
 			end
+			return
+		end
+		-- PROTOTYPE (cancelled ask): the bar's acts.
+		if fixture.enabled and require("./prototype/cancelled/proto").event(ev, function() cx:render() end) then
 			return
 		end
 		roster.input_rev += 1

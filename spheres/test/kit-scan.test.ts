@@ -5,6 +5,8 @@ import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
 import { discoverKit } from "../src/kit/discover.ts";
 import { boundedOutput, DISCOVERY_TIMEOUT, discoveryEnv, DiscoveryTimeout, isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { awaitProcessSignals } from "../src/procs.ts";
+import { KitOracleTransport } from "./kit-oracle-transport.ts";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
 import type { WorkerResult } from "../src/kit/discovery-worker.ts";
 import type { ListReach } from "../src/kit/deny.ts";
@@ -621,10 +623,15 @@ test("A worker deadline is distinct from a worker error", async () => {
 	const options = { cwd: root, env: discoveryEnv(root), bytes: 128 };
 	await expect(boundedOutput(["/bin/sh", "-c", "exec /bin/sleep 5"], { ...options, ms: 50 })).rejects.toBeInstanceOf(DiscoveryTimeout);
 	await expect(boundedOutput(["/bin/sh", "-c", "exit 3"], { ...options, ms: 5000 })).rejects.not.toBeInstanceOf(DiscoveryTimeout);
+	const missing = Promise.withResolvers<string>();
+	await expect(awaitProcessSignals("fixture --mode rpc", { exit: Promise.resolve(0), stderr: missing.promise }, 20))
+		.rejects.toThrow("fixture --mode rpc did not report stderr before the deadline");
 });
 
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];
-const smokeIndices = [2, 6, 7, 12];
+// Case 48 once lost a test-runner notification after a completed setup plan.
+const pinnedAdoptions = new Set([48]);
+const smokeIndices = [2, 6, 7, 12, ...pinnedAdoptions];
 const adoptionRun = process.env.SIMUL_KIT_FUZZ_ADOPTION === "1";
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
 const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
@@ -634,7 +641,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? 2);
 	const cli = path.join(repo, "bin", "simul");
 	let next = 0, checked = 0, unchecked = 0, done = 0, timeouts = 0, failed = false;
-	const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
+	const transports = Array.from({ length: workers }, () => new KitOracleTransport());
+	const results = await Promise.allSettled(transports.map(async transport => {
 		let retry: number | undefined;
 		while (!failed && (retry !== undefined || next < fuzzCases)) {
 			const position = retry ?? next++;
@@ -645,7 +653,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
 				return Boolean(state & 1);
 			};
-			const mode = adoptionRun ? 25 + (index % 2) : smokeModes[index] ?? state % 27;
+			const pinnedAdoption = pinnedAdoptions.has(index);
+			const mode = adoptionRun || pinnedAdoption ? 25 + (index % 2) : smokeModes[index] ?? state % 27;
 			const adopting = mode === 25 || mode === 26;
 			const scenario = adopting ? index % 19 : -1;
 			const markerMove = mode === 14 || mode === 20 || mode === 24;
@@ -751,21 +760,24 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
 			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach };
 			type Reply = Draft & { draft?: Draft; refused?: string; phase?: string };
-			const timedOut = (draft: Draft | undefined) => draft && [draft.before, draft.after].some(side => side.projects.some(item => item.unchecked === DISCOVERY_TIMEOUT));
+			const timedOut = (draft: Draft | undefined) => draft && [draft.before, draft.after].some(side => side.projects.some(item => item.unchecked?.startsWith(DISCOVERY_TIMEOUT)));
 			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown) {
-				const child = Bun.spawn(cmd, { env: environment, cwd, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe" });
-				const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
+				const operation = input && typeof input === "object" && "op" in input ? ` (${input.op})` : "";
+				const command = `${cmd.slice(-5).join(" ")}${operation}`;
+				const { code, signal, stdout, stderr } = await transport.run({ cmd, cwd, env: environment,
+					input: input === undefined ? undefined : JSON.stringify(input) }, command);
 				if (code !== 0) {
-					if (cmd.includes("apply") && out) {
-						const result: Reply = JSON.parse(out);
+					if (cmd.includes("apply") && stdout) {
+						const result: Reply = JSON.parse(stdout);
 						if (result.phase === "planned" && timedOut(result.draft)) throw new DiscoveryTimeout();
 					}
-					throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
+					throw new Error(`${command}: ${code}${signal ? ` (${signal})` : ""}: ${stdout} ${stderr}`);
 				}
-				return JSON.parse(out) as T;
+				return JSON.parse(stdout) as T;
 			}
 			const invoke = (args: string[], input?: unknown) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input);
-			const folders = [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
+			const folders = [a, b, ...((smoke && !pinnedAdoption) || mode === 2 || mode === 22 ? [] : [outside]),
+				...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
 			const discover = async (paths = folders) => {
 				const activePolicy = readActivePolicy(policyFile, home, () => agentDir).policy;
@@ -868,10 +880,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 							const setup = await invoke(["plan", "-"], { op: "setup-folder", destination: path.join(otherDisk, "kit") }) as Draft & { steps: { type: string }[] };
 							const hold = setup.steps.findIndex(step => step.type === "hold-original");
 							expect(hold).toBeGreaterThan(0);
-							const child = Bun.spawn([process.execPath, cli, "kit", "apply", setup.id, setup.effect, "--yes", "--json"],
-								{ env: { ...env, SIMUL_KIT_TEST_CRASH: `receipt:${hold}` }, cwd: home, stdout: "ignore", stderr: "ignore" });
-							await child.exited;
-							expect(child.signalCode).toBe("SIGKILL");
+							const stopped = await transport.run({ cmd: [process.execPath, cli, "kit", "apply", setup.id, setup.effect, "--yes", "--json"],
+								env: { ...env, SIMUL_KIT_TEST_CRASH: `receipt:${hold}` }, cwd: home }, "Apply Shelf setup to a different disk");
+							expect(stopped.signal).toBe("SIGKILL");
 							fs.writeSync(fd, "\nHeld Shelf save.\n");
 							await expect(invoke(["recover", setup.id, "finish", "--yes"])).rejects.toThrow("The Shelf changed");
 							await invoke(["recover", setup.id, "put-back", "--yes"]);
@@ -997,10 +1008,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				if (scenario === 7) {
 					const fd = fs.openSync(givenSkill!, "a");
 					try {
-						const child = Bun.spawn([process.execPath, cli, "kit", "undo", draft.id, "--yes", "--json"],
-							{ env: { ...env, SIMUL_KIT_TEST_CRASH: "done" }, cwd: home, stdout: "ignore", stderr: "ignore" });
-						await child.exited;
-						expect(child.signalCode).toBe("SIGKILL");
+						const stopped = await transport.run({ cmd: [process.execPath, cli, "kit", "undo", draft.id, "--yes", "--json"],
+							env: { ...env, SIMUL_KIT_TEST_CRASH: "done" }, cwd: home }, "Undo adoption with an open handle");
+						expect(stopped.signal).toBe("SIGKILL");
 						const marker = "\nSave after Undo.\n";
 						fs.writeSync(fd, marker);
 						const parent = JSON.parse(fs.readFileSync(p("state/simul/kit-journal", `${draft.id}.json`), "utf8"));
@@ -1038,6 +1048,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 		}
 	}));
+	for (const transport of transports) transport.close();
+	console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, ${timeouts} discovery deadlines, seed ${seed}`);
 	for (const result of results) if (result.status === "rejected") throw result.reason;
-	console.log(`Kit fuzz: ${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, ${timeouts} discovery deadlines, seed ${seed}`);
 }, fuzzCases > smokeIndices.length ? 14_400_000 : 59_000);

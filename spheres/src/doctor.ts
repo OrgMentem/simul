@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { refresh, stop, track } from "./procs.ts";
+import { awaitProcessSignals, refresh, stop, track } from "./procs.ts";
 import { rpcSession } from "./rpc.ts";
 import { scratchEnv } from "./scratch-env.ts";
 import { launchEnv } from "./why-cli.ts";
@@ -117,7 +117,7 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 		} finally {
 			await stop(proc.pid);
 		}
-		await proc.exited;
+		await awaitProcessSignals(`script ${o.omp}`, { exit: proc.exited }, 5000);
 		launches.push(launch);
 		o.log(`launch ${i}: skill ${launch.skill ? "yes" : "no"}, rule ${launch.rule ? "yes" : "no"}, mcp ${launch.mcp ? "yes" : "no"}, module ${launch.module ? "yes" : "no"} (${launch.seconds.toFixed(1)} s)`);
 	}

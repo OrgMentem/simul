@@ -105,8 +105,7 @@ local function merge_scan(st, data, light)
 		end
 		item.owner = previous.owner
 		local stamp = source and st.owner_sources and st.owner_sources[source]
-		if not light and stamp and data.ownerSources and data.ownerSources[source] == nil then data.ownerSources[source] = stamp end
-		item.owner_stale = previous.owner_stale or (stamp and data.ownerSources and stamp ~= data.ownerSources[source])
+		item.owner_stale = not light or previous.owner_stale or (stamp and data.ownerSources and stamp ~= data.ownerSources[source])
 	end
 	local index, keep = {}, {}
 	for i, item in data.items do
@@ -153,7 +152,15 @@ end
 local function receive(st, data)
 	st.model = Model.load(data)
 	st.fingerprint, st.lists = data.fingerprint, data.lists or {}
-	st.owner_sources = data.ownerSources
+	st.owner_sources = {}
+	if data.ownerSources then
+		for _, rows in { data.items, data.bundles } do
+			for _, row in rows do
+				local source = row.owner and row.owner.source
+				if source then st.owner_sources[source] = data.ownerSources[source] end
+			end
+		end
+	end
 	st.stamp += 1
 	st.error = nil
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end

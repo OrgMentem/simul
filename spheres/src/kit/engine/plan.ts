@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
 import { parseSpheresFile, NAME_RE, splitItem, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
-import { skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
+import { planStartup, skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
 import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
 import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
@@ -322,6 +322,21 @@ function sameAdoptionReach(prior: ReturnType<typeof summarize>["projects"], next
 	return prior.length > 0 && prior.every((row, i) => comparable(row) && next[i] && comparable(next[i]) && facts(row) === facts(next[i]));
 }
 
+/** Placements can hide a different order in a nested project. Compare the
+ * declared roots for each sphere alone, including folders absent on this host. */
+function sameAttachmentOrder(before: SpheresFile, after: SpheresFile, home: string, source: string, dest: string) {
+	if (!before.present || !after.present) return false;
+	const roots = (spheresFile: SpheresFile, name: string) => {
+		const plan = planStartup({ spheresFile, home, anchors: [], envSpheres: `none,+${name}`,
+			isDir: () => true, pathKey: canonicalPath, read: () => undefined, refuse: () => null });
+		return [...new Set(plan.bundles.map(root => root === dest ? source : root))];
+	};
+	return before.spheres.every(({ name }) => {
+		const a = roots(before, name), b = roots(after, name);
+		return a.length === b.length && a.every((entry, i) => entry === b[i]);
+	});
+}
+
 function projectChanges(before: ProjectReach[], after: ProjectReach[], adoption?: { source: string; dest: string }) {
 	const priorPath = (file: string) => adoption && under(file, adoption.dest) ? adoption.source + file.slice(adoption.dest.length) : file;
 	const key = (cell: ProjectCell, file: string) => `${cell.kind}\0${file}\0${cell.name}`;
@@ -596,14 +611,14 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		const canCheckAll = p.policy.present && p.policy.spheres.every(s => [...sphereFolders(s)].some(dir => paths.includes(dir)))
 			&& before.projects.every(comparable) && projected.projects.every(comparable);
 		if (request.alsoUse) {
-			if (!canCheckAll || !sameAdoptionReach(before.projects, projected.projects, source, dest))
+			if (!canCheckAll || !sameAttachmentOrder(scan.policy, p.policy, scan.home, source, dest) || !sameAdoptionReach(before.projects, projected.projects, source, dest))
 				refuse("The reach check cannot prove the same items and attachment order with Also use", "Keep the paths");
 			kitFolder.convert = true;
 		} else if (canCheckAll && p.policy.present) {
 			const doc = document(JSON.stringify(p.policy.raw), "policy");
 			patch(doc.data, converts, ctx.policy);
 			const converted = parseSpheresFile(doc.render(), scan.home);
-			if (converted.present && !converted.problems.length) {
+			if (converted.present && !converted.problems.length && sameAttachmentOrder(scan.policy, converted, scan.home, source, dest)) {
 				const other = scanKit({ policy: converted, items: p.preview, chezmoi: false });
 				const candidate = summarize(other, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
 				kitFolder.convert = sameAdoptionReach(before.projects, candidate.projects, source, dest);

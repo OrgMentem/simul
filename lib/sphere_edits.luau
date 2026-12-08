@@ -244,6 +244,7 @@ function Edits.published_undo(draft: any, published: any, ordinary: Op): Op
 			local a, b = J.get(old, name), J.get(new, name)
 			if same(a, b) then continue end
 			local override = J.is_obj(a) and J.is_obj(b) and J.get(a, "sphere") == J.get(b, "sphere")
+				and J.get(a, "template_id") == J.get(b, "template_id")
 				and J.get(a, "detached") == J.get(b, "detached")
 			changes[name] = { before = J.copy(a), after = J.copy(b), override = override, lists = {} }
 			if override then
@@ -267,6 +268,7 @@ function Edits.published_undo(draft: any, published: any, ordinary: Op): Op
 				local current = J.get(links, name)
 				if pair.override then
 					if not J.is_obj(current) or J.get(current, "sphere") ~= J.get(expected, "sphere")
+						or J.get(current, "template_id") ~= J.get(expected, "template_id")
 						or J.get(current, "detached") ~= J.get(expected, "detached") then return nil, changed end
 					for list in pair.lists do
 						if list_exception(current, list) ~= list_exception(expected, list) then return nil, list_conflict(name, list) end

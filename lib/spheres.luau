@@ -847,9 +847,11 @@ local function rename_editor_references(tree: any, old: string, new: string?)
 	if not J.is_obj(links) then return end
 	local link = J.get(links, old)
 	if link then J.del(links, old); J.set(links, new, link) end
+	local template_id = J.get(Spheres.find(tree, old), "template_id")
 	for _, name in links.keys do
 		local child = J.get(links, name)
-		if J.get(child, "sphere") == old and J.get(child, "detached") ~= true then J.set(child, "sphere", new) end
+		if type(template_id) == "string" and J.get(child, "sphere") == old and J.get(child, "template_id") == template_id
+			and J.get(child, "detached") ~= true then J.set(child, "sphere", new) end
 		local also = J.get(J.get(child, "overrides"), "also_use")
 		for _, verb in { "add", "remove", "order" } do
 			local refs = items(J.get(also, verb))

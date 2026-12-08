@@ -64,6 +64,7 @@ Use these keys for each sphere:
 | Key | Meaning |
 | --- | --- |
 | `name` | One to 32 characters: `a-z`, `0-9`, `-`, `_`. Start with a letter or digit. Readers skip invalid names and keep the first sphere of each name. |
+| `template_id` | A UUID that identifies this sphere when another sphere uses it as a template. Kit assigns it on the first link. Keep it when renaming the sphere. Omit it on a new sphere. |
 | `projects_folder` | Where new projects go. Projects below it join the sphere. Its `.agents` folder supplies the sphere's own bundle if present. Omit or use `null` for no projects folder. |
 | `auto_adds` | Array of `kind` and `value` objects. Readers report and skip unknown kinds or invalid values. See [match order](#3-which-spheres-hold-a-folder). |
 | `modes` | Focus names that show the sphere. Readers match names exactly and keep each nonempty string once. |
@@ -87,6 +88,7 @@ keep them unless you edit the whole file.
 {
   "clients": {
     "sphere": "dev",
+    "template_id": "710c2349-7573-4a7a-ba7a-d8e23ce5a774",
     "overrides": { "deny": { "add": ["client data"] } }
   }
 }
@@ -103,16 +105,16 @@ To set `discover` to the default, use `null` as its exception.
 
 Simul, the CLI and omp use the same resolver. A manual change to the template
 also changes its dependants. Tools publish the effective fields for all linked
-spheres in one file replacement. Tools refuse cycles. If the template disappears,
-Kit shows **Template missing** and uses the last published policy. The writer
-sets `detached` when it removes a template. This prevents a different sphere
-with the same name from taking its place.
+spheres in one file replacement. Tools refuse cycles. Each link stores the
+template's name and `template_id`. Readers follow it only when both match one
+sphere with a unique ID. A missing ID, a duplicate ID, or a replacement sphere
+keeps the child's last published policy. A name-only link needs **Use** too.
 
 Use **Break link** in Kit to keep the current policy and bundle paths without
 future changes from the template. The child's own **Also use** links still work.
 
 A new sphere that takes a missing template's name does not reconnect its old
-children. Their links stay `detached`, and they keep the last published policy.
+children. They keep the last published policy even after a direct file edit.
 When Kit shows **Previous template**, choose **Use** beside its name to review
 the link. To choose another template, use `kit plan` with the `relink` operation.
 The plan names the affected spheres and shows what changes in their projects.

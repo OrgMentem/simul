@@ -195,6 +195,7 @@ class Planner {
 			this.builder.steps.push(step);
 			if (owner.kind === "stow" && !exists(file) && real(file) === file) this.stowLink(owner, file);
 		}
+		return step;
 	}
 	stowLink(owner: Owner & { kind: "stow" }, file: string) {
 		const { config } = owner.enrollment;
@@ -297,7 +298,8 @@ class Planner {
 	updateBasedOn(request: Request) {
 		const owner = this.owner(this.ctx.policy, "policy");
 		const present = exists(owner.physical);
-		const doc = document(present ? readText(owner.physical) : EMPTY_SPHERES_FILE, "policy");
+		const bytes = present ? readText(owner.physical) : EMPTY_SPHERES_FILE;
+		const doc = document(bytes, "policy");
 		const name = request.name;
 		if (typeof name !== "string" || !NAME_RE.test(name)) refuse("Use 1 to 32 lowercase letters, numbers, hyphens or underscores");
 		const before = doc.data;
@@ -306,7 +308,7 @@ class Planner {
 		else if (request.op === "relink") {
 			// Reattaching a detached child is the person's choice, never a side effect.
 			if (typeof request.template !== "string") refuse("Choose the sphere to link to");
-			draft = relinkBasedOn(before, name, request.template);
+			draft = relinkBasedOn(before, name, request.template, this.id);
 		} else {
 			const folder = absolute(request.destination);
 			if (folder === "/" || canonicalPath(folder) === canonicalPath(this.scan.home) || /[\x00-\x1f\x7f]/.test(folder))
@@ -320,11 +322,12 @@ class Planner {
 			const baseline = parseSpheresFile(doc.render(), this.scan.home);
 			if (baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder)))
 				refuse(`A sphere already uses ${folder}`);
-			draft = stageBasedOn(before, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined, request.adjustmentBase as Raw | undefined);
+			draft = stageBasedOn(before, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined,
+				request.adjustmentBase as Raw | undefined, this.id);
 		}
-		const next = prepareBasedOn(before, draft, "stored", { reattach: request.op === "relink" ? [name] : [] });
+		const next = prepareBasedOn(before, draft);
 		this.setPolicy(next);
-		if (present) this.patch(this.ctx.policy, owner, "policy", changesToGraph(before, next));
+		if (present) this.patch(this.ctx.policy, owner, "policy", changesToGraph(before, next)).templateDigest = hash(bytes);
 		else {
 			this.builder.steps.push({ type: "file", path: owner.physical, text: JSON.stringify(next, null, 2) + "\n", create: true });
 		}

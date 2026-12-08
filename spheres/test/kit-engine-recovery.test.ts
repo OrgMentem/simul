@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+import { readSpheresFile } from "../src/spheres-file";
 
 for (const op of ["edit", "rename", "remove", "delete", "replace", "file-in", "mcp-move", "new-bundle", "new-list", "deny", "lift", "other-list"]) {
 	test(`${op} recovers at each effect boundary`, () => {
@@ -49,11 +50,12 @@ for (const op of ["new-sphere", "break-link", "relink"]) {
 				const dest = f.rel("client");
 				fs.mkdirSync(dest);
 				const doc = { version: 2, owner: "tools", lists: { one: { items: ["skill:private"] } },
-					spheres: [{ ...f.spheres[0], deny: ["one"] }, f.spheres[1]],
+					spheres: [{ ...f.spheres[0], template_id: "6a6beae6-a029-42a3-96f7-447ee7ffcfcc", deny: ["one"] }, f.spheres[1]],
 					editors: { simul: { seeded: 1, based_on: {} } } };
 				if (op !== "new-sphere") {
 					doc.spheres.push({ name: "client", projects_folder: dest, bundles: [], deny: [] });
-					Object.assign(doc.editors.simul.based_on, { client: op === "relink" ? { sphere: "a", detached: true } : { sphere: "a" } });
+					Object.assign(doc.editors.simul.based_on, { client: { sphere: "a", template_id: doc.spheres[0].template_id,
+						...(op === "relink" && { detached: true }) } });
 				}
 				write(f.policy, JSON.stringify(doc) + "\n");
 				skill(f.a, "private");
@@ -72,6 +74,39 @@ for (const op of ["new-sphere", "break-link", "relink"]) {
 		}
 	}, 15_000);
 }
+
+test("A hand edit at each link publication boundary cannot inherit an unapproved replacement", () => {
+	for (const point of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0", "receipt:0", "done"]) {
+		const f = fixture();
+		try {
+			const id = "b6316fc5-e501-414e-9012-495c4d30887c";
+			const child = f.rel("clients");
+			fs.mkdirSync(child);
+			const base = { version: 2, owner: "tools", lists: { Closed: { items: ["skill:global"] } },
+				spheres: [f.spheres[0], { name: "clients", projects_folder: child, deny: ["Closed"] }],
+				editors: { simul: { based_on: { clients: { sphere: "a", template_id: id } } } } };
+			json(f.policy, base);
+			const original = read(f.policy), use = f.plan({ op: "relink", name: "clients", template: "a" });
+			expect(f.cli(["apply", use.id, use.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
+			const interrupted = read(f.policy), hand = JSON.parse(interrupted);
+			const published = ["effect:0", "receipt:0", "done"].includes(point);
+			hand.spheres[0] = { ...f.spheres[0], deny: ["Closed"], settings: { replacement: true } };
+			json(f.policy, hand);
+			const bytes = read(f.policy), frozen = readSpheresFile(f.policy, f.root);
+			if (!frozen.present) throw new Error("Missing policy");
+			expect(frozen.links.clients.state).toBe("missing");
+			expect(frozen.spheres.find(s => s.name === "clients")!.deny).toEqual(published ? [] : ["Closed"]);
+			if (!published) f.refuse(["recover", use.id, "finish", "--yes"], /changed before publication/);
+			else if (point === "effect:0") f.refuse(["recover", use.id, "finish", "--yes"], /Only some approved fields match/);
+			else expect(f.ok(["recover", use.id, "finish", "--yes"]).phase).toBe("done");
+			expect(read(f.policy)).toBe(bytes);
+			write(f.policy, interrupted);
+			expect(f.ok(["recover", use.id, "finish", "--yes"]).phase).toBe("done");
+			f.undo(use);
+			expect(read(f.policy)).toBe(original);
+		} finally { f.close(); }
+	}
+}, 15_000);
 
 test("The first sphere can recover before publication and Undo removes the new file", () => {
 	const f = fixture();

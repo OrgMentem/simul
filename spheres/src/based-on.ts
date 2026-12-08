@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Problem, Raw } from "./spheres-file.ts";
 
@@ -14,6 +15,34 @@ function entries(raw: Raw) {
 		}
 	}
 	return byName;
+}
+
+const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
+function templateOwners(rows: ReadonlyMap<string, Raw & { name: string }>) {
+	const owners = new Map<string, string | null>();
+	for (const { name, template_id: id } of rows.values()) if (isId(id)) owners.set(id, owners.has(id) ? null : name);
+	return owners;
+}
+function sameTemplate(link: Raw, owners: ReadonlyMap<string, string | null>) {
+	return typeof link.sphere === "string" && isId(link.template_id) && owners.get(link.template_id) === link.sphere;
+}
+
+// Only New sphere and Use issue identities, as part of their approved policy
+// replacement. Rebuilding the same Kit plan must use the same reservation.
+function bindTemplate(raw: Raw, child: string, link: Raw & { sphere: string }, reservation?: string) {
+	const rows = entries(raw), parent = rows.get(link.sphere);
+	if (!parent) throw new Error(`${link.sphere} is no longer a sphere`);
+	const owners = templateOwners(rows);
+	if (isId(parent.template_id)) {
+		if (owners.get(parent.template_id) !== parent.name) throw new Error(`Fix the duplicate template ID for ${parent.name} first`);
+		link.template_id = parent.template_id;
+	} else {
+		const id = reservation ?? randomUUID();
+		if (owners.has(id)) throw new Error("The template ID is in use; make a new plan");
+		link.template_id = id;
+		raw = { ...raw, spheres: (raw.spheres as Raw[]).map(row => row === parent ? { ...row, template_id: id } : row) };
+	}
+	return withLinks(raw, { ...basedOn(raw), [child]: link });
 }
 
 export function basedOn(raw: Raw): Raw | undefined {
@@ -120,6 +149,7 @@ export function resolveBasedOn(raw: Raw) {
 	const bases = new Map<string, Raw>();
 	if (!links || !Object.keys(links).length || !Array.isArray(raw.spheres)) return { raw, states, problems, bases };
 	const source = entries(raw), current = new Map<string, Raw>();
+	const owners = templateOwners(source);
 	const visiting = new Set<string>();
 	const at = (name: string) => `/editors/simul/based_on/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 	function bundles(row: Raw) {
@@ -147,13 +177,14 @@ export function resolveBasedOn(raw: Raw) {
 			return child;
 		}
 		visiting.add(name);
-		const base = link.detached === true ? undefined : visit(parent);
+		const connected = link.detached !== true && sameTemplate(link, owners);
+		const base = connected ? visit(parent) : undefined;
 		const paths = base ? [...new Set([...bundles(base), ...strings(base.also_use).flatMap(other => {
 			const row = visit(other);
 			return row ? bundles(row) : [];
 		})])] : [];
 		visiting.delete(name);
-		const state = link.detached !== true && (states[name]?.state === "cycle" || states[parent]?.state === "cycle")
+		const state = connected && (states[name]?.state === "cycle" || states[parent]?.state === "cycle")
 			? "cycle" : base ? "linked" : "missing";
 		states[name] = { sphere: parent, state, changes: Object.keys(overrides).length };
 		const result = { ...child };
@@ -173,8 +204,6 @@ export function resolveBasedOn(raw: Raw) {
 }
 
 export interface PrepareOptions {
-	/** Spheres the person reattached on purpose; the missing-template rule does not apply to them. */
-	reattach?: readonly string[];
 	/** The identity carried by one Edit spheres save, including when its projects folder changes. */
 	rename?: readonly [from: string, to: string];
 }
@@ -183,10 +212,13 @@ export interface PrepareOptions {
 export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored", options: PrepareOptions = {}): Raw {
 	const priorLinks = before && basedOn(before), links = basedOn(raw);
 	if ((!links && !priorLinks) || !Array.isArray(raw.spheres)) return raw;
-	const previous = before && resolveBasedOn(before);
-	const priorRows = previous && entries(previous.raw), stored = before && entries(before);
+	// Journal entries already carry the approved materialized fields. Replaying
+	// an inverse must not freeze the policy it is undoing over those fields.
+	const previous = before && input !== "published" ? resolveBasedOn(before) : null;
+	const priorRows = previous && entries(previous.raw), stored = previous && before && entries(before);
 	const nextLinks = Object.assign(Object.create(null), links);
 	const chosen = entries(raw), replacements = new Map<Raw, Raw>();
+	const owners = templateOwners(chosen);
 	const [from, to] = options.rename ?? [];
 	for (const [name, row] of chosen) {
 		let was = name === to && from !== undefined ? from : name;
@@ -212,18 +244,19 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 			for (const field of fields) if (input === "effective" || isDeepStrictEqual(row[field], old[field])) setField(frozen, field, baseline[field]);
 			replacements.set(row, frozen);
 		} else if (map(link) && typeof link.sphere === "string" && link.sphere === prior.sphere) {
-			const state = previous?.states[was]?.state, present = chosen.has(link.sphere);
-			const deleted = state === "linked" && !present;
-			const reused = state === "missing" && present && !options.reattach?.includes(name)
-				&& link.detached !== true && prior.detached !== true;
-			if (deleted || reused) {
-				// A different sphere cannot take over a missing template's links.
-				const frozen = { ...row };
-				for (const field of fields) setField(frozen, field, baseline[field]);
-				setField(frozen, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
-				replacements.set(row, frozen);
+			const previousState = previous?.states[was]?.state;
+			const materialize = !sameTemplate(link, owners) && (previousState === "linked" ||
+				previousState === "missing" && chosen.has(link.sphere) && prior.detached !== true && link.detached !== true);
+			if (materialize) {
+				if (previousState === "linked") {
+					const frozen = { ...row };
+					for (const field of fields) setField(frozen, field, baseline[field]);
+					setField(frozen, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
+					replacements.set(row, frozen);
+				}
 				nextLinks[name] = { ...link, detached: true };
-			} else if (input !== "published" && link.detached !== true && prior.detached !== true && isDeepStrictEqual(link.overrides, prior.overrides)) {
+			} else if (input !== "published" && link.template_id === prior.template_id && link.detached !== true &&
+				prior.detached !== true && isDeepStrictEqual(link.overrides, prior.overrides)) {
 				// Do not turn stale fields from a stored row into local exceptions.
 				const basis = previous!.bases.get(was);
 				if (!basis) continue;
@@ -241,7 +274,7 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 }
 
 /** Stage a new sphere or replace the proposed exceptions without writing the real file. */
-export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: string | null, adjusted?: Raw, adjustmentBase?: Raw): Raw {
+export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: string | null, adjusted?: Raw, adjustmentBase?: Raw, reservation?: string): Raw {
 	const resolved = resolveBasedOn(raw);
 	if (resolved.problems.length) throw new Error("Fix the based on links in the spheres file first");
 	const parents = entries(resolved.raw);
@@ -253,9 +286,8 @@ export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: s
 		if (adjusted) for (const field of fields) setField(node, field, adjusted[field]);
 		return draft;
 	}
-	const link: Raw = { sphere: parent };
-	const links = { ...basedOn(raw), [sphere.name]: link };
-	const candidate = withLinks(draft, links);
+	const link: Raw & { sphere: string } = { sphere: parent };
+	const candidate = bindTemplate(draft, sphere.name, link, reservation);
 	if (!adjusted) return candidate;
 	// Replan from the snapshot shown in Adjust, not from a newer template.
 	const reviewed = adjustmentBase ?? resolveBasedOn(candidate).bases.get(sphere.name) ?? {};
@@ -276,17 +308,16 @@ export function breakBasedOn(raw: Raw, name: string): Raw {
  * Reattach a detached link on purpose. The child adopts the template's policy;
  * its effect on every sphere based on the child is the plan's to show.
  */
-export function relinkBasedOn(raw: Raw, name: string, template: string): Raw {
+export function relinkBasedOn(raw: Raw, name: string, template: string, reservation?: string): Raw {
 	const links = basedOn(raw);
 	const link = links && Object.hasOwn(links, name) ? links[name] : undefined;
 	if (!map(link)) throw new Error(`${name} has no based on link`);
 	const spheres = entries(raw);
-	if (link.detached !== true && typeof link.sphere === "string" && spheres.has(link.sphere))
+	if (link.detached !== true && sameTemplate(link, templateOwners(spheres)))
 		throw new Error(`${name} already has a live template`);
-	if (!spheres.has(template)) throw new Error(`${template} is not a sphere`);
-	const next = { ...links, [name]: { ...link, sphere: template } };
-	delete (next[name] as Raw).detached;
-	return withLinks(raw, next);
+	const next = { ...link, sphere: template };
+	delete (next as Raw).detached;
+	return bindTemplate(raw, name, next, reservation);
 }
 
 export function renameBasedOn(raw: Raw, from: string, to: string) {
@@ -296,9 +327,10 @@ export function renameBasedOn(raw: Raw, from: string, to: string) {
 		links[to] = links[from];
 		delete links[from];
 	}
+	const id = entries(raw).get(to)?.template_id;
 	for (const link of Object.values(links)) {
 		if (!map(link)) continue;
-		if (link.sphere === from && link.detached !== true) link.sphere = to;
+		if (link.sphere === from && isId(id) && link.template_id === id && link.detached !== true) link.sphere = to;
 		const delta = map(link.overrides) && link.overrides.also_use;
 		if (map(delta)) for (const key of ["add", "remove", "order"]) {
 			const refs = delta[key];

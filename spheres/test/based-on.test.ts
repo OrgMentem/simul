@@ -51,8 +51,12 @@ test("An outside deny reaches linked spheres in template order and keeps the loc
 });
 
 test("The same resolver rejects a cycle in the edit check and at publication", () => {
-	const raw: Raw = { version: 2, owner: "tools", spheres: [{ name: "a" }, { name: "b" }, { name: "c" }],
-		editors: { simul: { based_on: { a: { sphere: "c" }, b: { sphere: "a" }, c: { sphere: "b" } } } } };
+	const rows = ["a", "b", "c"].map((name, i) => ({ name, template_id: `00000000-0000-4000-8000-00000000000${i}` }));
+	const raw: Raw = { version: 2, owner: "tools", spheres: rows, editors: { simul: { based_on:
+		Object.fromEntries(rows.map(({ name }, i) => {
+			const parent = rows[(i + 2) % 3];
+			return [name, { sphere: parent.name, template_id: parent.template_id }];
+		})) } } };
 	expect(() => prepareBasedOn(null, raw)).toThrow("based_on_cycle");
 	expect(checkSpheresText(JSON.stringify(raw), "/home/user").refusals).toContain("based_on_cycle at /editors/simul/based_on/a");
 });
@@ -124,24 +128,40 @@ test("Undo keeps unrelated sphere edits, link entries, and list membership", () 
 		f.apply(broken);
 		const other = JSON.parse(read(f.policy));
 		other.spheres.push({ name: "extra" });
-		other.editors.simul.based_on.extra = { sphere: "a" };
+		const template = { sphere: "a", template_id: other.spheres[0].template_id };
+		expect(typeof template.template_id).toBe("string");
+		other.editors.simul.based_on.extra = template;
 		json(f.policy, other);
 		f.undo(broken);
 		const relinked = JSON.parse(read(f.policy));
-		expect(relinked.editors.simul.based_on).toEqual({ clients: { sphere: "a" }, extra: { sphere: "a" } });
+		expect(relinked.editors.simul.based_on).toEqual({ clients: template, extra: template });
 		f.undo(draft);
 		const final = JSON.parse(read(f.policy));
 		expect(final.spheres.map(row => [row.name, row.modes])).toEqual([["a", undefined], ["b", ["Work"]], ["extra", undefined]]);
-		expect(final.editors.simul.based_on).toEqual({ extra: { sphere: "a" } });
+		expect(final.editors.simul.based_on).toEqual({ extra: template });
+		expect(final.spheres[0].template_id).toBe(template.template_id);
+		expect(resolveBasedOn(final).states.extra.state).toBe("linked");
 		expect(final.lists).toEqual(restored.lists);
 	} finally { f.close(); }
 });
 
 test("The resolver uses the first duplicate sphere, like the policy readers", () => {
-	const raw = { version: 2, spheres: [{ name: "a", bundles: ["/first"] }, { name: "a", bundles: ["/duplicate"] },
-		{ name: "child" }], editors: { simul: { based_on: { child: { sphere: "a" } } } } };
+	const id = "f31993bb-d9fb-4954-915c-c005ff93746f";
+	const raw = { version: 2, spheres: [{ name: "a", template_id: id, bundles: ["/first"] }, { name: "a", bundles: ["/duplicate"] },
+		{ name: "child" }], editors: { simul: { based_on: { child: { sphere: "a", template_id: id } } } } };
 	const effective = resolveBasedOn(raw).raw.spheres as Raw[];
 	expect(effective[2].bundles).toEqual(["/first"]);
+});
+
+test("A name-only link, a foreign ID and an ambiguous ID all keep the last published policy", () => {
+	const id = "f31993bb-d9fb-4954-915c-c005ff93746f", other = "59e95341-3a07-438b-ad26-298744da8d84";
+	for (const [parent, link, sibling] of [[undefined, undefined, undefined], [id, undefined, undefined], [other, id, undefined], [id, id, id]]) {
+		const raw = { version: 2, spheres: [{ name: "a", template_id: parent }, { name: "b", template_id: sibling },
+			{ name: "child", deny: ["Global"] }], editors: { simul: { based_on: { child: { sphere: "a", template_id: link } } } } };
+		const result = resolveBasedOn(raw);
+		expect(result.states.child.state).toBe("missing");
+		expect((result.raw.spheres as Raw[])[2].deny).toEqual(["Global"]);
+	}
 });
 
 test("A replan keeps the reviewed Adjust exception and asks for approval again", () => {
@@ -307,6 +327,27 @@ test("A new sphere that reuses a missing template's name stays detached", () => 
 		// A new, unrelated sphere takes the name.
 		const reused = JSON.parse(read(f.policy));
 		reused.spheres.push({ name: "a", projects_folder: f.rel("other") });
+		// No supported writer observes this replacement. Even a fresh reader
+		// must keep the last deny until Use approves this new identity.
+		json(f.policy, reused);
+		const handBytes = read(f.policy);
+		const frozen = readSpheresFile(f.policy, f.root);
+		if (!frozen.present) throw new Error("Missing policy");
+		expect(frozen.links.clients.state).toBe("missing");
+		expect(which(projectFacts(cp), frozen, f.root).deny).toEqual(["Global"]);
+		const sheet = Bun.spawnSync([process.execPath, path.resolve(import.meta.dir, "../src/based-on-write.ts"), "--resolve"],
+			{ stdin: Buffer.from(handBytes) });
+		expect(JSON.parse(sheet.stdout.toString()).editors.simul.based_on.clients.detached).toBe(true);
+		const use = f.plan({ op: "relink", name: "clients", template: "a", projects: [cp] });
+		expect(read(f.policy)).toBe(handBytes);
+		f.apply(use);
+		const approved = JSON.parse(read(f.policy));
+		expect(approved.editors.simul.based_on.clients.template_id).not.toBe(applied.editors.simul.based_on.clients.template_id);
+		expect(approved.editors.simul.based_on.clients.template_id).toBe(approved.spheres.find(s => s.name === "a").template_id);
+		expect(which(projectFacts(cp), readSpheresFile(f.policy, f.root), f.root).deny).toEqual([]);
+		f.undo(use);
+		expect(read(f.policy)).toBe(handBytes);
+		write(f.policy, missing);
 		const before = read(f.policy), shadow = json(f.rel("shadow.json"), reused);
 		const script = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
 		const resolver = path.resolve(import.meta.dir, "../src/based-on-write.ts");
@@ -340,9 +381,9 @@ test("Reattaching on purpose takes the new template's policy", () => {
 		gone.spheres.push({ name: "dev", projects_folder: f.rel("dev"), bundles: [f.b] });
 		const placed = f.rel("known-project"), matched = f.rel("auto-folder"), explicit = f.rel("requested");
 		gone.spheres.push({ name: "leaf" }, { name: "via-folder", auto_adds: [{ kind: "folder", value: matched }] }, { name: "unmatched" });
-		gone.editors.simul.based_on.leaf = { sphere: "clients" };
-		gone.editors.simul.based_on["via-folder"] = { sphere: "clients" };
-		gone.editors.simul.based_on.unmatched = { sphere: "clients" };
+		const id = "0ec54676-f58e-4b59-b662-cac007d9dc88";
+		gone.spheres.find(row => row.name === "clients").template_id = id;
+		for (const name of ["leaf", "via-folder", "unmatched"]) gone.editors.simul.based_on[name] = { sphere: "clients", template_id: id };
 		gone.placements = { [placed]: "leaf" };
 		json(f.policy, gone);
 		const draft = f.plan({ op: "relink", name: "clients", template: "dev", projects: [explicit] });
@@ -353,7 +394,7 @@ test("Reattaching on purpose takes the new template's policy", () => {
 			items: expect.arrayContaining([expect.objectContaining({ name: "global-note", path: path.join(f.b, "skills/global-note/SKILL.md"), after: "on" })]) }));
 		f.apply(draft);
 		const saved = JSON.parse(read(f.policy));
-		expect(saved.editors.simul.based_on.clients).toEqual({ sphere: "dev" });
+		expect(saved.editors.simul.based_on.clients).toEqual({ sphere: "dev", template_id: saved.spheres.find(s => s.name === "dev").template_id });
 		const file = readSpheresFile(f.policy, f.root);
 		if (!file.present) throw new Error("Missing policy");
 		expect(which(projectFacts(cp), file, f.root).deny).toEqual([]);

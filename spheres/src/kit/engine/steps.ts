@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { spheresFileFrom, type Raw } from "../../spheres-file";
+import { isMap, spheresFileFrom, type Raw } from "../../spheres-file";
 import { basedOn, prepareBasedOn, type BasedOnState } from "../../based-on";
 import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
@@ -11,7 +11,7 @@ import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, t
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
 import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
-import { document, patch, type Edit, type Format } from "./fields";
+import { document, get, patch, type Edit, type Format } from "./fields";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
@@ -49,7 +49,7 @@ export type Step =
 	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence } & Move)
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
 	| { type: "rmdir"; path: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText }
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
@@ -86,6 +86,25 @@ function clearStage(temp: string, staged: NodeEvidence | undefined) {
 	if (!exists(temp)) return;
 	if (!staged || !matches(evidence(temp), staged)) changed(temp);
 	fs.unlinkSync(temp);
+}
+
+// A second child can start using an ID after the first child created it.
+// Undo keeps that ID while restoring the first child's entry. Recovery must
+// check the same set of entries before and after publication.
+function ownedTemplateEdits(data: Raw, edits: Edit[]) {
+	if (!edits.some(e => !e.after.present && e.keys[2] === "template_id")) return edits;
+	const links = { ...basedOn(data) };
+	for (const e of edits) {
+		const [editors, simul, field, name] = e.keys;
+		if (editors !== "editors" || simul !== "simul" || field !== "based_on" || typeof name !== "string") continue;
+		if (e.after.present) links[name] = e.after.value;
+		else delete links[name];
+	}
+	return edits.filter(e => {
+		const [root, row, key] = e.keys;
+		return root !== "spheres" || typeof row !== "object" || key !== "template_id" || e.after.present || get(data, e.keys).value !== e.before.value ||
+			!Object.values(links).some(link => isMap(link) && link.sphere === row.sphere && link.template_id === e.before.value);
+	});
 }
 
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void, staged: () => void): Step | null {
@@ -163,7 +182,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				const guard = step.policyGuard;
 				const footprint = guard && policyFootprint(doc.data, guard);
 				const original = step.format === "policy" && basedOn(doc.data) ? document(baseline!, "policy").data : undefined;
-				const side = patch(doc.data, step.edits, step.path);
+				const owned = step.format === "policy" ? ownedTemplateEdits(doc.data, step.edits) : step.edits;
+				const side = patch(doc.data, owned, step.path);
 				if (guard && footprint !== (side === "before" ? guard.before : guard.after))
 					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
 				if (side === "after" && !resumed) changed(step.path);
@@ -171,6 +191,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				let reverseText = step.reverseText;
 				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);
 				if (side === "before") {
+					if (step.templateDigest && hash(baseline!) !== step.templateDigest)
+						refuse(`The spheres file changed before publication: ${step.path}`, "Keep the disk as it is", "Make a new plan");
 					if (step.restoreDigest && hash(baseline!) !== step.restoreDigest) changed(step.path);
 					if (step.deploy) {
 						if (plainEntry(step.deploy.config, step.deploy.target).source !== step.path) changed(step.path, step.deploy.target);
@@ -202,8 +224,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						})) continue;
 					}
 				}
-				const edits = step.edits.map(e => ({ ...e, before: e.after, after: e.before }));
-				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, exact: reverseText, reverseText: undefined,
+				const edits = owned.map(e => ({ ...e, before: e.after, after: e.before }));
+				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, templateDigest: undefined, exact: reverseText, reverseText: undefined,
 					policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
 					deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
 			}

@@ -11,7 +11,7 @@ import type { ListReach } from "../src/kit/deny.ts";
 import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../src/kit/discover-sdk.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
-import { spheresFileFrom } from "../src/spheres-file.ts";
+import { spheresFileFrom, type Raw } from "../src/spheres-file.ts";
 import { prepareBasedOn, stageBasedOn } from "../src/based-on.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-scan-"));
@@ -498,8 +498,8 @@ test.if(hasSdk)("a Move preview counts the loaded profile rule and names the sha
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 }, 15000);
 
-const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28];
-const smokeIndices = [2, 6, 7, 12, 14, 15, 16];
+const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
+const smokeIndices = [2, 6, 7, 12, 14, 15, 17, 18];
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
 const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
 test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
@@ -517,7 +517,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
 				return Boolean(state & 1);
 			};
-			const mode = smokeModes[index] ?? state % 29;
+			const mode = smokeModes[index] ?? state % 30;
 			const markerMove = mode === 14 || mode === 20 || mode === 24;
 			const markerRemove = mode === 21 || mode === 23;
 			const marker = markerMove || mode === 19 || markerRemove;
@@ -527,7 +527,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const child = mode === 23 ? p("project/real/kitBundle") : mode === 24 ? p("project/real/nested/kitBundle")
 				: markerMove || markerRemove ? p("project/kitBundle") : path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
 			const a = p("project"), b = bit() ? path.join(a, "overlap") : p("second"), outside = p("outside");
-			const newProject = p("clients"), linked = mode >= 25, missing = mode === 27 || mode === 28;
+			const newProject = p("clients"), linked = mode >= 25, missing = mode >= 27;
+			const layerId = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 			const leaf = p("leaf");
 			const stowPolicy = linked && index % 5 === 0;
 			const cfgAlias = stowPolicy ? p("cfg-alias") : cfg;
@@ -561,7 +562,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const native = mode === 18 || mode === 22 ? rule(path.join(mode === 22 ? checkedProject : a, ".omp"), "moving", "Native project rule.") : undefined;
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = linked && (index === 14 || index === 15 || !smoke && index === 17)
+			const sampleRpc = linked && (index === 14 || index === 15 || !smoke && index === 18)
 				|| !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
 			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
@@ -600,6 +601,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				version: 2, owner: "tools",
 				spheres: [
 					{ name: "alpha", projects_folder: a, bundles: bit() ? [parent, child, untouched, third] : [child, parent, third, untouched],
+						...(linked && index % 3 > 0 && { template_id: layerId(0) }),
 						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
 					{ name: "beta", projects_folder: b, bundles: [child, third], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
 					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
@@ -609,11 +611,11 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					...(linked ? Array.from({ length: index % 3 }, (_, i) => {
 						const folder = p(`layer-${i}`);
 						skill(path.join(folder, ".agents"), `from-layer-${i}`, "Skill from another template.");
-						return { name: `layer-${i}`, projects_folder: folder };
+						return { name: `layer-${i}`, template_id: layerId(i + 1), projects_folder: folder };
 					}) : []),
 				],
 				...(linked && index % 3 > 0 ? { editors: { simul: { based_on: Object.fromEntries(Array.from({ length: index % 3 }, (_, i) =>
-					[`layer-${i}`, { sphere: i === 0 ? "alpha" : `layer-${i - 1}` }])) } } } : {}),
+					[`layer-${i}`, { sphere: i === 0 ? "alpha" : `layer-${i - 1}`, template_id: layerId(i) }])) } } } : {}),
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
 					...(marker ? { Global: { items: ["skill:global-note"] } } : {}),
@@ -641,7 +643,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			if (missing) {
 				fs.mkdirSync(leaf);
 				const graph = prepareBasedOn(null, stageBasedOn(resolved, { name: "leaf", projects_folder: leaf }, "clients"));
-				starting = { ...graph, spheres: (graph.spheres as { name: string }[]).filter(row => row.name !== template) };
+				const remaining = (graph.spheres as Raw[]).filter(row => row.name !== template);
+				if (mode === 29) remaining.push({ name: template, projects_folder: replacement, ...(bit() && { template_id: layerId(8) }) });
+				starting = { ...graph, spheres: remaining };
 			}
 			put(policyFile, `${JSON.stringify(starting, null, 2)}\n`);
 			const stowSource = p("stow", "project-policy", "simul", "spheres.json");
@@ -704,6 +708,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 26 ? { op: "break-link", name: "clients" }
 				: mode === 27 ? { op: "new-sphere", name: template, destination: replacement, template: null }
 				: mode === 28 ? { op: "relink", name: "clients", template: "beta" }
+				: mode === 29 ? { op: "relink", name: "clients", template }
 				: markerRemove ? { op: "remove", path: moved }
 				: { op: "move", path: moved, destination: path.normalize(child) };
 			const ids = (rows: { kind: string; name: string; path: string }[]) =>
@@ -783,6 +788,18 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					draft = stale.draft!;
 					compare(draft.before, before, false);
 				}
+				if (mode === 29) {
+					// The hand editor replaces the proposed template again before Apply.
+					const hand = JSON.parse(fs.readFileSync(policyFile, "utf8"));
+					hand.spheres.find(row => row.name === template).template_id = layerId(9);
+					put(policyFile, JSON.stringify(hand));
+					disk = diskSnapshot();
+					const stale = await invoke(["apply", draft.id, draft.effect, "--yes"], undefined, 1);
+					expect(stale.refused).toBe("The draft changed: review it again");
+					draft = stale.draft!;
+					compare(draft.before, before, false);
+					expect((await discover())[0]!.active.some(item => item.path === global)).toBe(false);
+				}
 				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
 					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member, after: expect.objectContaining({ open: false }) }));
 				if (mode === 2) {
@@ -829,12 +846,33 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				compare(draft.after, after, true);
 				if (missing) {
 					const saved = JSON.parse(fs.readFileSync(policyFile, "utf8"));
-					expect(saved.editors.simul.based_on.clients).toEqual(mode === 27 ? { sphere: template, detached: true } : { sphere: "beta" });
+					const parentName = mode === 28 ? "beta" : template;
+					const parent = saved.spheres.find(row => row.name === parentName);
+					const link = saved.editors.simul.based_on.clients;
+					expect(link.sphere).toBe(parentName);
+					if (mode === 27) {
+						expect(link.detached).toBe(true);
+						expect(link.template_id).not.toBe(parent.template_id);
+					} else {
+						expect(link.template_id).toBe(parent.template_id);
+						expect(typeof link.template_id).toBe("string");
+					}
 					for (let i = 0; i < 2; i++) {
 						expect(before[i]!.active.some(item => item.path === global)).toBe(false);
-						expect(after[i]!.active.some(item => item.path === global)).toBe(mode === 28);
+						expect(after[i]!.active.some(item => item.path === global)).toBe(mode !== 27);
 						if (mode === 27) expect(ids(after[i]!.active)).toEqual(ids(before[i]!.active));
 						else expect(draft.warnings).toContain(`Affected sphere: ${i === 0 ? "clients" : "leaf"}`);
+					}
+					if (mode === 29) {
+						const bytes = fs.readFileSync(policyFile);
+						try {
+							// Immediately after publication, replace the new template by
+							// name alone. A missing link now keeps its last *open* state.
+							delete parent.template_id;
+							parent.deny = ["Quiet"];
+							put(policyFile, JSON.stringify(saved));
+							expect((await discover()).map(row => row!.active.some(item => item.path === global))).toEqual([true, true]);
+						} finally { fs.writeFileSync(policyFile, bytes); }
 					}
 				} else if (linked) {
 					const policy = JSON.parse(fs.readFileSync(policyFile, "utf8"));
@@ -873,19 +911,34 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					if (mode === 2) expect(observed.active.some(row => row.path === global)).toBe(false);
 					await compareRpc(observed, "rpc-after");
 				}
-				const unrelated = linked && index % 7 === 0;
+				let undo: string | undefined;
+				if (mode === 29) {
+					const saved = fs.readFileSync(policyFile);
+					const hand = JSON.parse(saved.toString());
+					hand.editors.simul.based_on.clients.template_id = layerId(10);
+					const changed = JSON.stringify(hand);
+					put(policyFile, changed);
+					const conflict = await invoke(["undo", draft.id, "--yes"], undefined, 1);
+					expect(conflict.refused).toContain("editors / simul / based_on / clients");
+					expect(fs.readFileSync(policyFile, "utf8")).toBe(changed);
+					undo = conflict.id;
+					fs.writeFileSync(policyFile, saved);
+				}
+				const unrelated = linked && (mode === 29 || index % 7 === 0);
 				if (unrelated) {
 					const policy = JSON.parse(fs.readFileSync(policyFile, "utf8"));
 					policy.lists.Unrelated = { items: ["tool:not-part-of-this-plan"] };
 					put(policyFile, JSON.stringify(policy));
 				}
-				await invoke(["undo", draft.id, "--yes"]);
+				await invoke(undo ? ["recover", undo, "finish", "--yes"] : ["undo", draft.id, "--yes"]);
 				const restored = await discover();
 				expect(restored.map(value => value?.active.map(row => JSON.stringify(row)).sort())).toEqual(
 					before.map(value => value?.active.map(row => JSON.stringify(row)).sort()));
 				if (unrelated) {
-					expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).lists.Unrelated).toEqual({ items: ["tool:not-part-of-this-plan"] });
 					const key = path.relative(home, stowPolicy ? stowSource : policyFile);
+					const prior = JSON.parse(Buffer.from(disk.find(([name]) => name === key)![1], "base64").toString());
+					prior.lists.Unrelated = { items: ["tool:not-part-of-this-plan"] };
+					expect(JSON.parse(fs.readFileSync(policyFile, "utf8"))).toEqual(prior);
 					expect(diskSnapshot().filter(([name]) => name !== key)).toEqual(disk.filter(([name]) => name !== key));
 				} else expect(diskSnapshot()).toEqual(disk);
 				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);

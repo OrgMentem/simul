@@ -8,7 +8,7 @@ import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
 export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true;
-	retained?: { path: string; message: string }[] }
+	reachChecked?: true; retained?: { path: string; message: string }[] }
 
 export interface OpenAdoption { id: string; source: string; phase: "pending" | "done" | "undoing"; undo?: string }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
@@ -94,7 +94,7 @@ export function* entries(ctx: LocalState) {
 export function adoptionInMove(ctx: LocalState, from: string, to: string): OpenAdoption | undefined {
 	for (const j of entries(ctx)) {
 		const source = j.plan.kitFolder?.source;
-		if (!source || j.plan.op !== "adopt-bundle" || j.closed || (j.phase !== "pending" && j.phase !== "done")) continue;
+		if (!source || j.plan.op !== "adopt-bundle" || j.closed || (j.reachChecked && !j.undo) || (j.phase !== "pending" && j.phase !== "done")) continue;
 		if ([source, ...j.plan.steps.flatMap(stepPaths)].some(file => under(file, from) || under(file, to) || under(from, file) || under(to, file))) {
 			return { id: j.plan.id, source, phase: j.undo ? "undoing" : j.phase, undo: j.undo };
 		}

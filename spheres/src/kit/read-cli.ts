@@ -64,10 +64,9 @@ function adoptionSnapshot(profile: string): AdoptionSnapshot {
 	const kept: AdoptionSnapshot["kept"] = [];
 	for (const j of entries(localState(profile))) {
 		if (j.plan.op !== "adopt-bundle" || j.phase !== "done" || j.undo) continue;
-		if (j.closed) {
-			closed.add(j.plan.id);
-			for (const notice of j.retained ?? []) if (fs.existsSync(notice.path)) kept.push(notice);
-		} else ids.add(j.plan.id);
+		if (j.closed) closed.add(j.plan.id);
+		else if (!j.reachChecked) ids.add(j.plan.id);
+		for (const notice of j.retained ?? []) if (fs.existsSync(notice.path)) kept.push(notice);
 	}
 	return { ids, closed, kept };
 }

@@ -462,7 +462,7 @@ Kit.open(adopted)
 local adoption_scan = scan(10)
 adoption_scan.closedAdoptions = { "adopted" }
 finish(adoption_scan)
-check("a successful reach scan closes the adoption's Undo", Kit.save(adopted).undo == nil)
+check("Done on another page closes the matching adoption's Undo", Kit.save(adopted).undo == nil)
 Kit.leave(adopted)
 
 local tick, opened

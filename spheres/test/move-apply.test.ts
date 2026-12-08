@@ -528,7 +528,7 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "scan"])
 		]) });
 		expect(fs.readFileSync(remainder, "utf8")).toContain("Saved to the original");
 	} else {
-		expect(kit(["scan", "--reach"]).closedAdoptions).toContain(draft.id);
+		expect(kit(["scan", "--reach"]).closedAdoptions).not.toContain(draft.id);
 		for (const step of holds) expect(fs.existsSync(step.paths[1])).toBe(false);
 	}
 	const next = f.plan();
@@ -537,6 +537,11 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "scan"])
 	const moved = path.join(f.to, path.relative(f.from, file));
 	expect(fs.readFileSync(moved)).toEqual(bytes);
 	expect(fs.realpathSync(moved)).toBe(path.join(f.config, "simul/kit/bundles/work/skills/move-adopted/SKILL.md"));
+	if (op === "scan") {
+		expect(kit(["undo", draft.id, "--yes"])).toMatchObject({ phase: "done" });
+		expect(fs.realpathSync(moved)).toBe(moved);
+		expect(fs.readFileSync(moved)).toEqual(bytes);
+	}
 }, 15_000);
 
 test("edit discovery visits every folder and uses Git records for all three worktree layouts", () => {

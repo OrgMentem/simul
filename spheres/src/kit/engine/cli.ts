@@ -347,10 +347,11 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 						} catch (error) { if (error !== changed) throw error; }
 					}
 					if (checkedAdoptions && j.plan.op === "adopt-bundle") {
-						j.closed = true;
+						j.reachChecked = true;
+						if (only) j.closed = true;
 						j.retained = notices.slice(firstNotice);
 						save(journalPath(ctx, j.plan.id), j);
-						closed.push(j.plan.id);
+						if (j.closed) closed.push(j.plan.id);
 					}
 				});
 			}
@@ -568,7 +569,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
 			if (command === "done") {
 				if (j.phase !== "done" || j.undo || j.parent) refuse(`Operation ${arg} is not ready for Done`);
-				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check reach before closing this adoption", "Check reach");
+				if (j.plan.op === "adopt-bundle" && !j.reachChecked && !j.closed) refuse("Check reach before closing this adoption", "Check reach");
 				j.closed = true;
 				save(journalPath(ctx, arg), j);
 				return show(j);

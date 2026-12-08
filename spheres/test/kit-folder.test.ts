@@ -756,6 +756,30 @@ test.each([false, true])("A preview reads the mirror through an attachment (link
 	} finally { f.close(); }
 });
 
+test("adoption Undo follows the own bundle source after Edit spheres renames its sphere", () => {
+	const f = layout();
+	try {
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[1].also_use = ["a"];
+		raw.placements = { [f.aProject]: "a" };
+		json(f.policy, raw);
+		const draft = adopt(f), original = read(f.file), before = JSON.parse(read(f.policy));
+		f.applyPlan(draft);
+		const rename = (doc: typeof raw) => {
+			doc.spheres[0].name = "renamed";
+			doc.spheres[1].also_use = ["renamed"];
+			doc.placements[f.aProject] = "renamed";
+			if (doc.editors.simul.adopted_bundles) doc.editors.simul.adopted_bundles.a.sphere = "renamed";
+			return doc;
+		};
+		json(f.policy, rename(JSON.parse(read(f.policy))));
+		f.undo(draft);
+		expect(JSON.parse(read(f.policy))).toEqual(rename(before));
+		expect(fs.realpathSync(f.file)).toBe(f.file);
+		expect(read(f.file)).toBe(original);
+	} finally { f.close(); }
+});
+
 test("A second host links an own bundle after its sphere's old name is reused", () => {
 	const f = layout();
 	try {

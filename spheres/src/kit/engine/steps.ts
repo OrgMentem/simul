@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { spheresFileFrom, type Raw } from "../../spheres-file";
+import { isMap, spheresFileFrom, type Raw } from "../../spheres-file";
 import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
@@ -41,6 +41,45 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 			Array.isArray(settings.disabledExtensions) && settings.disabledExtensions.includes(`rule:${item.id}`)]] : [];
 	});
 	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined]);
+}
+
+/** The adoption key stays fixed. Edit spheres renames references, not the bundle source. */
+function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) {
+	const guard = step.policyGuard;
+	if (guard?.kind !== "kit") return step;
+	const record = step.edits.find(e => e.keys[2] === "adopted_bundles" && !e.after.present)?.before.value;
+	if (!isMap(record) || typeof record.sphere !== "string") return step;
+	const parsed = spheresFileFrom(data, os.homedir());
+	if (!parsed.present) return step;
+	const own = parsed.spheres.filter(s => s.projects_folder && real(path.join(s.projects_folder, ".agents")) === guard.key);
+	if (own.length !== 1 || own[0].name === record.sphere) return step;
+	const old = record.sphere, name = own[0].name;
+	const rename = (value: unknown) => value === old ? name : value;
+	const footprint = (image: string) => {
+		const parts = JSON.parse(image), [spheres, placements, , , editors] = parts;
+		for (const sphere of spheres) {
+			if (sphere.name === old) { sphere.name = name; delete sphere.from; }
+			if (Array.isArray(sphere.also_use)) sphere.also_use = sphere.also_use.map(rename);
+		}
+		if (isMap(placements)) for (const key of Object.keys(placements)) placements[key] = rename(placements[key]);
+		const editor = editors?.simul;
+		if (editor) {
+			for (const bundle of Object.values(editor.adopted_bundles ?? {})) if (isMap(bundle) && bundle.sphere === old) bundle.sphere = name;
+			const kept = `pattern-kept:${old}`;
+			if (Object.hasOwn(editor, kept)) { editor[`pattern-kept:${name}`] = editor[kept]; delete editor[kept]; }
+		}
+		return JSON.stringify(parts);
+	};
+	const edits = step.edits.map(edit => {
+		const keys = edit.keys.map(key => typeof key !== "string" && key.sphere === old ? { sphere: name } : key);
+		const side = (v: typeof edit.before) => {
+			if (v.value === record) return { ...v, value: { ...record, sphere: name } };
+			if (keys.at(-1) === "also_use" && Array.isArray(v.value)) return { ...v, value: v.value.map(rename) };
+			return v;
+		};
+		return { ...edit, keys, before: side(edit.before), after: side(edit.after) };
+	});
+	return { ...step, edits, policyGuard: { ...guard, before: footprint(guard.before), after: footprint(guard.after) } };
 }
 interface PatchText { digest: string; text: string }
 type Scratch = Pick<NodeEvidence, "dev" | "ino" | "birth">;
@@ -170,12 +209,15 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			return null;
 		}
 		case "patch": {
+			const original = step;
 			for (let attempt = 0; attempt < 3; attempt++) {
+				let step = original;
 				const info = stat(step.path);
 				if (!info && step.remove && resumed) return null;
 				if (!info && !step.create) changed(step.path);
 				const baseline = info ? readText(step.path) : undefined;
 				const doc = document(baseline ?? '{"mcpServers":{}}', step.format);
+				step = renamedAdoptionUndo(step, doc.data);
 				const guard = step.policyGuard;
 				const footprint = guard && policyFootprint(doc.data, guard);
 				const side = patch(doc.data, step.edits, step.path);

@@ -466,12 +466,14 @@ local function attempt(io: Io, job: any, tries: number)
 	end
 	local reg = Spheres.read(text, job.home)
 	if text and Spheres.based_on(reg.tree) then
-		local stale = graph and graph.transient and not graph.waiters and io.now() - graph.at >= Store.RETRY_MS
-		if not graph or graph.text ~= text or graph.waiters or stale then
+		local retry = graph and graph.text == text and graph.transient and not job.retried_graph
+		if retry then job.retried_graph = true end
+		if not graph or graph.text ~= text or graph.waiters or retry then
 			read_graph(io, text, function(resolved_text, err)
-				if resolved_text and not err then attempt_safe(io, job, tries)
+				if (resolved_text and not err) or (graph and graph.text == text and graph.transient and not job.retried_graph) then
+					attempt_safe(io, job, tries)
 				else finish(false, err) end
-			end, stale == true)
+			end, retry == true)
 			return
 		end
 		if graph.error or not graph.effective then finish(false, graph.error); return end

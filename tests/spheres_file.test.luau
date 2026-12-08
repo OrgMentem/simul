@@ -549,11 +549,12 @@ do
 		"editors":{"simul":{"based_on":{"client":{"sphere":"a"}}}}}]]
 	w.files[REG] = input
 	local resolves, writes = 0, 0
+	local first
 	local disk_run = w.io.run
 	w.io.run = function(argv, opts, done)
 		if argv[6] == "--resolve" then
 			resolves += 1
-			if resolves == 1 then done({ status = 1, timed_out = true, stdout = "", stderr = "" }) return end
+			if resolves == 1 then first = done; return end
 			-- Answer with the policy the bytes encode, as the real resolver does.
 			done({ status = 0, stdout = J.encode(J.decode(opts.stdin)) })
 			return
@@ -565,14 +566,10 @@ do
 	Store.view(w.io, {}, HOME)
 	Store.change(w.io, {}, HOME, function(tree) return (select(2, Spheres.add(tree, "~/source", HOME))) end,
 		function(ok, why) result_ok, result_why = ok, why end)
-	if not result_ok then
-		-- The writer retried by itself: no second Store.change needed.
-		w.clock = w.clock + Store.RETRY_MS
-		Store.forget()
-		result_ok = write(w, {}, function(tree) return (select(2, Spheres.add(tree, "~/source", HOME))) end)
-	end
-	check("a write does not fail on one transient resolver failure", result_ok and writes == 1
-		and Spheres.find(J.decode(w.files[REG]), "client") ~= nil, tostring(result_why))
+	check("the queued write waits for the active view read", result_ok == nil and writes == 0)
+	first({ status = 1, timed_out = true, stdout = "", stderr = "" })
+	check("the first queued write survives the timeout on identical bytes", result_ok and resolves == 2 and writes == 1
+		and Spheres.find(J.decode(w.files[REG]), "source") ~= nil, tostring(result_why))
 	Store.reset()
 end
 

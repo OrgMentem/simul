@@ -1225,9 +1225,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						const apply = [...args, "apply", "--plan", "-", "--exec-id", id, "--json"];
 						const stages = ["fence:kit", "after:kit-bridge-stage", "after:kit-bridge-link", "worker-before-receipt:omp",
 							"after-side-effect:omp", "after:kit-bridge-switch", "after:kit-bridge-final-link", "before:kit-bridge-disposal",
-							"started:kit-bridge-disposal", "after:kit-bridge-disposal", "after:kit-bridge-copy-switch"];
+							"started:kit-bridge-disposal", "after:kit-bridge-disposal", "after:kit-bridge-copy-switch", "before-launch:omp"];
 						const slot = (Math.floor(index / 19) + (id === "kit-back" ? 5 : 0) + 2) % stages.length, point = stages[slot];
-						const beforeNative = slot < 3 || slot === 10, lostReceipt = slot === 3;
+						const beforeNative = slot < 3 || slot >= 10, lostReceipt = slot === 3;
 						const sessions = path.join(agentDir, "sessions"), serial = `${String(index).padStart(11, "0")}${id === "kit-back" ? "2" : "1"}`;
 						const sessionId = `00000000-0000-4000-a000-${serial}`, sessionName = `2026-01-01T00-00-00.000Z_${sessionId}.jsonl`;
 						const tail = JSON.stringify({ type: "custom", id: "probe", data: "Trace the complete session." }) + "\n";
@@ -1276,7 +1276,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 							expect(restored).toMatchObject({ outcome: "refused", moved: false });
 							expect(await run([...args, "apply", "--plan", "-", "--exec-id", `${id}-resume`, "--json"], moveEnv, home, plan))
 								.toMatchObject({ outcome: "success", failed: [] });
-						} else expect(restored).toMatchObject({ outcome: "success", failed: [] });
+						} else {
+							expect(restored.outcome, JSON.stringify(restored.recovery)).toBe("success");
+							expect(restored.failed).toEqual([]);
+						}
 						if (lostReceipt) {
 							const matches = fs.readdirSync(sessions, { recursive: true, encoding: "utf8" }).filter(file => path.basename(file) === sessionName);
 							expect(matches).toHaveLength(1);

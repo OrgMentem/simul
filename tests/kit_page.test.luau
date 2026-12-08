@@ -436,10 +436,16 @@ Kit.act(older, "kit-w-review-journal")
 Kit.act(older, "kit-w-old-done")
 check("the older Done sends done for that entry", requests[1].argv[6] == "done"
 	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
+finish({ version = 1, phase = "done", id = "old-plan", closed = false, remaining = 3, refused = "3 projects left to check" })
+check("an unfinished Done keeps the older journal and its Undo", older.write.form.entry.remaining == 3 and Kit.save(older).undo.id == "old-plan")
+Kit.act(older, "kit-w-old-done")
 finish({ version = 1, phase = "done", id = "old-plan", kept = { "/kept-original" } })
 check("a finished older Done clears the block and names the original",
 	Kit.save(older).undo == nil and older.model.notices[#older.model.notices].path == "/kept-original")
 older.undo = { id = "current-adoption", op = "adopt-bundle" }
+Kit.act(older, "kit-w-done")
+finish({ version = 1, phase = "done", id = "current-adoption", closed = false, remaining = 2, refused = "2 projects left to check" })
+check("a partial Done keeps Undo available after a reload", Kit.save(older).undo.remaining == 2)
 Kit.act(older, "kit-w-done")
 finish({ version = 1, phase = "done", id = "current-adoption", kept = { "/kept-current" } })
 check("Done shows the saved path of a kept original",

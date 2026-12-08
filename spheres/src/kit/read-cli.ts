@@ -2,20 +2,20 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
-import { Usage } from "../cli-args.ts";
+import { takeOpt, Usage } from "../cli-args.ts";
 import { isMap } from "../spheres-file.ts";
-import { discoverKit, discoveryFailure } from "./discover.ts";
+import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
 import { discoveryEnv, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
 import { previewFiles } from "./preview-files.ts";
 import type { WorkerResult } from "./discovery-worker.ts";
-import { KitRefusal, stat, under } from "./engine/disk.ts";
+import { KitRefusal, under } from "./engine/disk.ts";
 import { checkRetained, kitWriteCli } from "./engine/cli.ts";
 import { ompProfile } from "../move/common";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
-import { entries, load, type Journal } from "./journal";
+import { checkpoint, entries, journalPath, load, save, withJournal, type Journal } from "./journal";
 import { localState } from "./owners/index";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
@@ -270,50 +270,88 @@ function effectiveProjection() {
 	return { project, cleanup: () => { for (const root of temporary) fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
-async function finishAdoption(profile: string, j: Journal) {
-	const scan = scanKit(), bundle = j.plan.kitFolder!.path;
+async function finishAdoption(profile: string, j: Journal, preferred?: string) {
+	// Both sheets allow 30 seconds. Leave time to close the journal after the final worker.
+	const deadline = performance.now() + 22_000;
+	const scan = scanKit({ chezmoi: false }), bundle = j.plan.kitFolder!.path;
 	const sphere = scan.policy.present ? scan.policy.spheres[0] : undefined;
-	const projects = new Set<string>(j.checkedProject ? [j.checkedProject] : []);
+	const projects = new Set<string>(preferred ? [preferred] : []);
+	if (j.checkedProject) projects.add(j.checkedProject);
 	if (isMap(j.plan.after) && Array.isArray(j.plan.after.projects))
 		for (const row of j.plan.after.projects) if (isMap(row) && typeof row.path === "string") projects.add(row.path);
 	if (scan.policy.present)
 		for (const row of scan.policy.spheres) if (row.projects_folder) projects.add(row.projects_folder);
 	const sdk = kitSdkState(scan.home);
-	const refused = (message: string) => {
-		console.log(JSON.stringify({ version: KIT_VERSION, id: j.plan.id, op: j.plan.op, phase: j.phase, refused: message }));
+	const reply = { version: KIT_VERSION, id: j.plan.id, op: j.plan.op, phase: j.phase };
+	const refused = (message: string, extra?: object) => {
+		console.log(JSON.stringify({ ...reply, closed: false, refused: message, ...extra }));
 		return 1;
 	};
-	if (!sphere || sdk.status !== "ready") return refused("Kit needs a matching omp check before Done");
-	const dirs = [...projects].filter(dir => stat(dir)?.isDirectory());
-	// A marker or remote can attach a bundle only in a nested project.
-	let failure: string | undefined;
-	for (let i = 0; i < dirs.length; i += 2) {
-		const results = await Promise.all(dirs.slice(i, i + 2).map(project => discoverKit(sphere.name, { project }, scan)));
-		for (const result of results) {
-			if (result.status !== "checked") { failure ??= result.notices.at(-1)?.message; continue; }
-			const bundles = new Set(result.bundles);
-			if (result.ompVersion !== sdk.installedVersion || !bundles.has(bundle)) continue;
-			const cleanup = checkRetained(profile, bundles, new Set([j.plan.id]), j.plan.id);
-			if (!cleanup.closed.includes(j.plan.id)) return refused(cleanup.notices[0]?.message ?? "Kit could not close the adoption. Check again.");
-			console.log(JSON.stringify({ version: KIT_VERSION, id: j.plan.id, op: j.plan.op, phase: "done",
-				closed: true, kept: cleanup.notices.flatMap(notice => notice.path ? [notice.path] : []) }));
-			return 0;
+	if (!scan.policy.present || !sphere || sdk.status !== "ready") return refused("Kit needs a matching omp check before Done");
+	const ctx = localState(profile), dirs = [...projects];
+	const key = createHash("sha256").update(JSON.stringify([sdk.installedVersion, bundle, dirs, scan.policy.raw])).digest("hex");
+	const previous = j.reachProgress?.key === key ? j.reachProgress : undefined;
+	const unchecked = previous?.unchecked ?? [];
+	let next = previous ? dirs.length - previous.remaining : 0;
+	// Only negative attempts cross calls. Closing always needs a fresh, positive omp result.
+	const record = () => withJournal(ctx, () => {
+		const live = load(ctx, j.plan.id);
+		if (live.closed || live.undo || live.phase !== "done") throw new KitRefusal("The adoption changed. Check it again.");
+		const remaining = dirs.length - next;
+		if (remaining) {
+			if (live.reachProgress?.key === key && live.reachProgress.remaining <= remaining) return;
+			live.reachProgress = { key, remaining, unchecked };
+		} else {
+			if (!live.reachProgress) return;
+			delete live.reachProgress;
 		}
+		save(journalPath(ctx, j.plan.id), live);
+		checkpoint("reach-progress");
+	});
+	try {
+		while (next < dirs.length) {
+			if (performance.now() + DISCOVERY_WORKER_MS > deadline) {
+				record();
+				const remaining = dirs.length - next;
+				return refused(`${remaining} ${remaining === 1 ? "project" : "projects"} left to check`, { remaining, unchecked });
+			}
+			const batch = dirs.slice(next, next + (next === 0 && preferred ? 1 : 2));
+			const results = await Promise.all(batch.map(project => discoverKit(sphere.name, { project }, scan)));
+			for (const [i, result] of results.entries()) {
+				if (result.status !== "checked" || result.ompVersion !== sdk.installedVersion) {
+					unchecked.push({ path: batch[i], message: result.notices.at(-1)?.message ?? "omp could not check this project" });
+					continue;
+				}
+				if (!result.bundles.includes(bundle)) continue;
+				const cleanup = checkRetained(profile, new Set(result.bundles), new Set([j.plan.id]), j.plan.id, batch[i]);
+				if (!cleanup.closed.includes(j.plan.id)) return refused(cleanup.notices[0]?.message ?? "Kit could not close the adoption. Check again.");
+				console.log(JSON.stringify({ ...reply, closed: true, project: batch[i], kept: cleanup.notices.flatMap(notice => notice.path ? [notice.path] : []) }));
+				return 0;
+			}
+			next += batch.length;
+			record();
+		}
+	} catch (error) {
+		if (error instanceof KitRefusal) return refused(error.message);
+		throw error;
 	}
-	return refused(failure ?? "No checked project gets this bundle. Check another project or use Undo.");
+	return refused(unchecked[0]?.message ?? "No checked project gets this bundle. Check another project or use Undo.", { unchecked });
 }
 
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
 	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init"].includes(op)) {
 		if (op === "done" && options.includes("--yes")) {
-			const args = options.filter(flag => flag !== "--yes" && flag !== "--json" && flag !== "--view");
-			if (args.length === 1) {
+			const preferred = takeOpt(options, "--project");
+			if (preferred !== undefined && !path.isAbsolute(preferred)) throw new Usage("--project needs an absolute folder path");
+			args = [op, ...options];
+			const operands = options.filter(flag => flag !== "--yes" && flag !== "--json" && flag !== "--view");
+			if (operands.length === 1) {
 				const profile = ompProfile();
 				let j: Journal | undefined;
-				try { j = load(localState(profile), args[0]); }
+				try { j = load(localState(profile), operands[0]); }
 				catch (error) { if (!(error instanceof KitRefusal)) throw error; }
-				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j);
+				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j, preferred);
 			}
 		}
 		const { project, cleanup } = effectiveProjection();

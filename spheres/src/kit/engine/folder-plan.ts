@@ -51,7 +51,7 @@ function checkedKitFolder(policy: SpheresFile, home: string) {
 }
 
 export class OpenFolderUndo extends KitRefusal {
-	constructor(readonly entry: { id: string; op: string }, root: string) {
+	constructor(readonly entry: { id: string; op: string; remaining?: number }, root: string) {
 		super(`Open Undo entry ${entry.id} touches ${root}`, ["Review journal"]);
 	}
 }
@@ -62,7 +62,7 @@ function busy(p: FolderPlanner, roots: string[], movingShelf = false) {
 		const files = j.plan.steps.flatMap(stepPaths);
 		if (!files.some(file => roots.some(root => overlap(file, root)))) continue;
 		if (j.phase === "pending") refuse(`Open recovery entry ${j.plan.id} touches ${roots[0]}`, "Review journal");
-		throw new OpenFolderUndo({ id: j.plan.id, op: j.plan.op }, roots[0]);
+		throw new OpenFolderUndo({ id: j.plan.id, op: j.plan.op, remaining: j.reachProgress?.remaining }, roots[0]);
 	}
 }
 function space(target: string, files: string[]) {

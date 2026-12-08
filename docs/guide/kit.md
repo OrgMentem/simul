@@ -76,7 +76,10 @@ After a successful reach check, Kit removes an original only if its contents sti
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
 
 While **Give to Simul** has an open Undo entry, **Move folder** waits before moving the source.
-Select **Done** to check reach and close the entry, or **Undo** to put the bundle back. Review the move again.
+Select **Done** to check the moving project first. If Kit needs more time, select **Continue checks**.
+Kit closes the entry when omp confirms that a project gets the bundle. **Undo** stays available until then.
+Review the move again after **Done** or **Undo**.
+At a terminal, use `simul kit done ID --project PATH --yes` to start with a particular project. Repeat the command to continue.
 The Kit folder and the configured spheres file must stay outside the move.
 
 ## Use the Kit folder on another host

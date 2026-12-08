@@ -622,6 +622,10 @@ function Write.act(st, act, value, row_item)
 		change(st, "undo", sheet.entry.id)
 	elseif act == "kit-w-old-done" and sheet and sheet.kind == "journal" then
 		request(st, "done", { sheet.entry.id, "--yes" }, nil, function(raw, why)
+			if raw then
+				sheet.entry.remaining = raw.remaining
+				if st.undo and st.undo.id == sheet.entry.id then st.undo.remaining = raw.remaining end
+			end
 			if why then return end
 			if st.undo and st.undo.id == sheet.entry.id then st.undo = nil end
 			write.form, write.openUndo = nil, nil
@@ -636,6 +640,7 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-done" then
 		if st.undo and st.undo.id then
 			request(st, "done", { st.undo.id, "--yes" }, nil, function(raw, why)
+				if raw and st.undo then st.undo.remaining = raw.remaining end
 				if not why then
 					st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil
 					kept_notice(st, raw)

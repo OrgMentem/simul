@@ -1004,7 +1004,7 @@ function V.sheet(ctx, home, owner)
 	local adoption = plan and plan.adoption
 	if adoption then
 		local value = r.generation .. ":" .. adoption.id
-		table.insert(controls, U.button("kit-done", if adoption.phase == "undoing" then "Finish Undo" else "Done",
+		table.insert(controls, U.button("kit-done", if adoption.phase == "undoing" then "Finish Undo" elseif adoption.remaining then "Continue checks" else "Done",
 			if r.adoption_busy then nil else "move-kit-done=" .. value))
 		if adoption.phase ~= "undoing" then
 			table.insert(controls, U.button("kit-undo", "Undo", if r.adoption_busy then nil else "move-kit-undo=" .. value))

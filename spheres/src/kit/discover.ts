@@ -31,6 +31,7 @@ export interface KitDiscovery {
 	notices: KitNotice[];
 }
 
+export const DISCOVERY_WORKER_MS = 6_000;
 let workers = 0;
 const waiting: Array<() => void> = [];
 async function runWorker<T>(cmd: string[], cwd: string, env: Record<string, string>, input?: string): Promise<T> {
@@ -39,7 +40,7 @@ async function runWorker<T>(cmd: string[], cwd: string, env: Record<string, stri
 		waiting.push(resolve);
 		await promise;
 	} else workers++;
-	try { return JSON.parse(await boundedOutput(cmd, { cwd, env, ms: discoveryLimit(6_000), bytes: MAX_OUTPUT, input })) as T; }
+	try { return JSON.parse(await boundedOutput(cmd, { cwd, env, ms: discoveryLimit(DISCOVERY_WORKER_MS), bytes: MAX_OUTPUT, input })) as T; }
 	finally {
 		const next = waiting.shift();
 		if (next) next();

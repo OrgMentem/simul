@@ -558,6 +558,61 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done rechecks a neste
 	expect(d.plan().refuse).toBeNull();
 }, 25_000);
 
+test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done starts at the moving project and resumes slow reach checks across CLI processes", () => {
+	const d = f = fixture(), kit = kitCommand(d), source = path.join(d.from, "shared");
+	const cached = path.join(d.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);
+	fs.mkdirSync(path.dirname(cached), { recursive: true });
+	fs.symlinkSync(sdk!, cached);
+	const folders = Array.from({ length: 11 }, (_, i) => path.join(d.root, `project-${String(i).padStart(2, "0")}`));
+	for (const folder of folders) fs.mkdirSync(folder);
+	const witness = folders.at(-1)!;
+	skill(source, "last-project");
+	put(d.spheres, { version: 2, owner: "tools", spheres: folders.map((folder, i) => ({
+		name: `sphere-${i}`, projects_folder: folder, ...(folder === witness && { bundles: [source] }),
+	})) });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	kit(["consent", "grant", "-", "--yes"], { target: source });
+	const draft = kit(["plan", "-"], { op: "adopt-bundle", path: source });
+	kit(["apply", draft.id, draft.effect, "--yes"]);
+	const trace = path.join(d.root, "checked"), clock = path.join(d.root, "clock.ts");
+	// Real workers and policy; only their charge against the command deadline changes.
+	put(clock, `import { appendFileSync } from "node:fs";
+		const spawn = Bun.spawn.bind(Bun), now = performance.now.bind(performance); let spent = 0;
+		performance.now = () => now() + spent;
+		Bun.spawn = (cmd, opts) => {
+			const child = spawn(cmd, opts);
+			if (cmd.some(arg => arg.endsWith("/discovery-worker.ts"))) {
+				appendFileSync(${JSON.stringify(trace)}, opts.cwd + "\\n");
+				child.exited.then(() => { spent += 6000; });
+			}
+			return child;
+		};`);
+	const done = (crash?: string) => {
+		const run = Bun.spawnSync([process.execPath, "--preload", clock, cli, "kit", "done", draft.id, "--yes", "--project", d.from, "--json"],
+			{ env: { ...d.env, SIMUL_KIT_TEST_CRASH: crash } });
+		if (crash) { expect(run.signalCode).toBe("SIGKILL"); return; }
+		return JSON.parse(run.stdout.toString());
+	};
+	done("reach-progress");
+	expect(kit(["recover", draft.id]).remaining).toBeGreaterThan(0);
+	let reply = done();
+	expect(reply.remaining).toBeGreaterThan(0);
+	expect(reply.closed).toBe(false);
+	expect(fs.readFileSync(trace, "utf8").split("\n")[0]).toBe(d.from);
+	while (!reply.closed) {
+		const before = reply.remaining;
+		expect(d.plan()).toMatchObject({ refuse: "kit_adoption", adoption: { id: draft.id, remaining: before } });
+		reply = done();
+		if (!reply.closed) expect(reply.remaining).toBeLessThan(before);
+	}
+	const visited = fs.readFileSync(trace, "utf8").trim().split("\n");
+	expect(new Set(visited).size).toBe(visited.length);
+	expect(visited).toContain(witness);
+	expect(kit(["recover", draft.id]).closed).toBe(true);
+	expect(d.plan().refuse).toBeNull();
+}, 50_000);
+
 test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "undo"])("A reach scan keeps the move blocked until %s", op => {
 	f = fixture();
 	const cached = path.join(f.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);

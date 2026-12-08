@@ -861,14 +861,14 @@ local io = {
 			done(...)
 		end)
 	end,
-	kit_adoption = function(entry, choice, done)
+	kit_adoption = function(entry, choice, project, done)
 		local function complete(value, why)
 			if not value then return done(false, why) end
 			if value.phase ~= "done" and value.phase ~= "undone" then return done(false, "Finish Give to Simul first") end
 			done(true, if #(value.kept or {}) > 0 then "Kept originals at " .. table.concat(value.kept, ", ") else nil)
 		end
 		local function close()
-			kit_job({ "done", entry.id, "--yes", "--json" }, complete)
+			kit_job({ "done", entry.id, "--yes", "--json", "--project", project }, complete)
 		end
 		if entry.phase == "undoing" then
 			kit_job({ "recover", entry.undo, "finish", "--yes", "--json" }, function(value, why)

@@ -891,7 +891,7 @@ function Move.new(io)
 					r.generation = io.id()
 					save()
 					scan_preview(r, "open")
-				end, r.plan.adoption, req.choice)
+				end, r.plan.adoption, req.choice, r.from)
 				return
 			elseif req.op == "longer" and view.active == nil and r and r.phase == "planned" and r.generation == req.generation
 				and r.plan and not r.longer and (r.search_ms or 0) < LONGER_SEARCH_MS then

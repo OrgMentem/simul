@@ -89,8 +89,13 @@ local function harness(controller)
 			for k, value in h.plan_extra or {} do result[k] = copy(value) end
 			done(result, nil, nil, "test wire")
 		end,
-		kit_adoption = function(adoption, choice, done)
-			log("kit_adoption", adoption.id, choice)
+		kit_adoption = function(adoption, choice, project, done)
+			log("kit_adoption", adoption.id, choice, project)
+			h.adoption_project = project
+			h.pause_checks = function(left)
+				h.plan_extra.adoption.remaining = left
+				done(false, tostring(left) .. " projects left to check")
+			end
 			h.finish_adoption = function()
 				h.plan_id, h.plan_extra = "after-kit", nil
 				done(true)
@@ -1389,6 +1394,19 @@ do
 	h.confirm()
 	h.tick(10)
 	assert(h.count("apply") == 1)
+end
+
+for _, host in { "Simul", "Spheres" } do
+	local h = harness(host)
+	h.plan_extra = { refuse = "kit_adoption", adoption = { id = "split", phase = "done" } }
+	local blocked = h.open()
+	h.ask("kit-adoption", { generation = blocked.generation, id = "split", choice = "done" })
+	assert(h.adoption_project == FROM)
+	h.pause_checks(4)
+	assert(h.view.sheet.plan.adoption.remaining == 4 and h.count("apply") == 0)
+	h.ask("kit-adoption", { generation = h.view.sheet.generation, id = "split", choice = "done" })
+	h.finish_adoption()
+	assert(h.view.sheet.plan.id == "after-kit" and h.count("apply") == 0)
 end
 
 -- Maintenance does not bypass a Tern run. Retry the scan and take fresh

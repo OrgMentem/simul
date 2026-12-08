@@ -34,7 +34,7 @@ function viewResult(result: unknown): unknown {
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
-		closed: journal.closed, kept: journal.retained?.map(notice => notice.path),
+		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...(step.type === "link" && { target: path.resolve(path.dirname(step.path), step.target) }),
 			...(step.type === "hold-original" && step.link !== undefined && { target: step.copy }), ...ownerCommand(step) })) };
@@ -366,6 +366,7 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 						if (project) j.checkedProject = project;
 						if (only) {
 							j.closed = true;
+							delete j.reachProgress;
 							closed.push(j.plan.id);
 							notices.push(...(j.retained ?? []).filter(notice => exists(notice.path)));
 						}
@@ -409,7 +410,7 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 					if (checkedAdoptions && j.plan.op === "adopt-bundle") {
 						j.reachChecked = true;
 						if (project) j.checkedProject = project;
-						if (only) j.closed = true;
+						if (only) { j.closed = true; delete j.reachProgress; }
 						j.retained = notices.slice(firstNotice);
 						save(journalPath(ctx, j.plan.id), j);
 						if (j.closed) closed.push(j.plan.id);

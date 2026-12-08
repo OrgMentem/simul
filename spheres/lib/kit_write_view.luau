@@ -268,7 +268,7 @@ function V.bar(st, button, detail)
 		line(if st.undo.target then "Consent in place · " .. Model.short(st.undo.target, st.model.home) else label[st.undo.op] or st.undo.op)
 		local undo_id = st.undo.receipt or st.undo.id
 		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
-		if not req then table.insert(controls, button("done", "Done", if action then "kit-w-done" else nil)) end -- c11-ok: ends Undo.
+		if not req then table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Done", if action then "kit-w-done" else nil)) end -- c11-ok: ends Undo.
 	end
 	if #lines > 0 then table.insert(kids, U.div("kit-draft", lines, "draft")) end
 	if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
@@ -340,7 +340,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		add(label[sheet.entry.op] or sheet.entry.op, "op", "kit-strong")
 		add(sheet.entry.id, "id", "kit-folder-path")
 		table.insert(foot, button("undo", "Undo", if not st.write_busy then "kit-w-old-undo" else nil))
-		table.insert(foot, button("done", "Done", if not st.write_busy then "kit-w-old-done" else nil, "is-primary")) -- c11-ok: ends Undo.
+		table.insert(foot, button("done", if sheet.entry.remaining then "Continue checks" else "Done", if not st.write_busy then "kit-w-old-done" else nil, "is-primary")) -- c11-ok: ends Undo.
 	elseif kind == "consent" then
 		add("Allow Kit on this host to change files in this folder.", "consent")
 		add(sheet.target, "path", "kit-path kit-consent-path")

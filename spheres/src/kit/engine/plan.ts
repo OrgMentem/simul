@@ -804,14 +804,32 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const paths = !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
 		: request.projects ?? (request.destination ? [request.destination] : []);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
-	const before = summarize(scan, paths, project);
+	const scopes = op === "relink" ? new Map<string, { scope: RuntimeScope; checked: boolean }>() : undefined;
+	const before = summarize(scan, paths, project, undefined, undefined,
+		scopes ? (dir, scope, checked) => { scopes.set(dir, { scope, checked }); } : undefined);
 	let setupScope: RuntimeScope | undefined;
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps },
-		op === "new-sphere" ? (dir, scope) => { if (dir === request.destination) setupScope = scope; } : undefined);
+		op === "new-sphere" ? (dir, scope) => { if (dir === request.destination) setupScope = scope; } :
+			scopes ? (dir, scope, checked) => {
+				const old = scopes.get(dir);
+				if (!old) return;
+				const delta = scopeChanges(dir, old.scope, scope);
+				const note = checked && old.checked ? "" : " · Reach unchecked";
+				for (const change of delta.policyChanges) p.warnings.add(`${dir}: ${change.after.open ? "allows" : "denies"} ${change.member}${note}`);
+				for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · Reach unchecked`);
+			} : undefined);
 	if (op === "relink" && p.policy.present) {
 		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
-		for (const sphere of relinkDependants(p.policy, request.name as string))
+		for (const sphere of relinkDependants(p.policy, request.name as string)) {
 			p.warnings.add(checked.has(sphere) ? `Affected sphere: ${sphere}` : `${sphere}: no project checked`);
+			const old = scan.policy.present && scan.policy.spheres.find(row => row.name === sphere);
+			const next = p.policy.spheres.find(row => row.name === sphere);
+			for (const side of ["allow", "deny"] as const) {
+				const a = old ? old[side] : [], b = next?.[side] ?? [];
+				for (const list of new Set([...a, ...b])) if (a.includes(list) !== b.includes(list))
+					p.warnings.add(`${sphere}: ${b.includes(list) ? "add" : "remove"} ${side} ${list} · Other projects unchecked`);
+			}
+		}
 	}
 	const changes = projectChanges(before.projects, projected.projects);
 	if (p.reach) {

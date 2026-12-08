@@ -10,6 +10,21 @@ import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { patch } from "../src/kit/engine/fields";
 
+test("Use discloses the access opened by a nested sphere's existing Allow", () => {
+	const f = fixture();
+	try {
+		const client = f.rel("clients"), nested = path.join(client, "local");
+		fs.mkdirSync(nested, { recursive: true });
+		const file = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Tools"] }, f.spheres[1],
+			{ name: "nested", projects_folder: nested, allow: ["Tools"] }], lists: { Tools: { restricted: true, items: ["tool:write"] } } };
+		const graph = prepareBasedOn(null, stageBasedOn(file, { name: "clients", projects_folder: client }, "a"));
+		json(f.policy, { ...graph, spheres: (graph.spheres as Raw[]).filter(s => s.name !== "a") });
+		const result = f.plan({ op: "relink", name: "clients", template: "b", projects: [nested] });
+		expect(result.warnings).toContain(`${nested}: allows tool:write · Reach unchecked`);
+		expect(result.warnings).toContain("clients: remove deny Tools · Other projects unchecked");
+	} finally { f.close(); }
+});
+
 test("restoring an excluded inherited bundle at the end preserves the selected source order", () => {
 	const f = fixture();
 	try {

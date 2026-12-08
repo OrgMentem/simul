@@ -41,7 +41,7 @@ for (const op of ["edit", "rename", "remove", "delete", "replace", "file-in", "m
 	});
 }
 
-for (const op of ["new-sphere", "break-link"]) {
+for (const op of ["new-sphere", "break-link", "relink"]) {
 	test(`${op} recovers through each policy replacement boundary and Undo restores exact bytes`, () => {
 		for (const boundary of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0"]) {
 			const f = fixture();
@@ -51,9 +51,9 @@ for (const op of ["new-sphere", "break-link"]) {
 				const doc = { version: 2, owner: "tools", lists: { one: { items: ["skill:private"] } },
 					spheres: [{ ...f.spheres[0], deny: ["one"] }, f.spheres[1]],
 					editors: { simul: { seeded: 1, based_on: {} } } };
-				if (op === "break-link") {
+				if (op !== "new-sphere") {
 					doc.spheres.push({ name: "client", projects_folder: dest, bundles: [], deny: [] });
-					Object.assign(doc.editors.simul.based_on, { client: { sphere: "a" } });
+					Object.assign(doc.editors.simul.based_on, { client: op === "relink" ? { sphere: "a", detached: true } : { sphere: "a" } });
 				}
 				write(f.policy, JSON.stringify(doc) + "\n");
 				skill(f.a, "private");

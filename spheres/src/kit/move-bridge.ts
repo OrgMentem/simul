@@ -2,8 +2,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
-import { isUnder } from "../paths";
-import { rebase, requireParent, type LinkChange } from "../move/common";
+import { files, isUnder } from "../paths";
+import type { Journal } from "../move/apply";
+import { type Budget, type LinkChange, type Plan, digest, dirIdentity, envPath, equal, rebase, requireParent, sameIdentity, text } from "../move/common";
+import { linkChange, linkTargetAfterMove } from "../move/search";
 import { hash, matches, mode, readBytes, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
 import { isLink, sameInode } from "./engine/folder-steps";
 
@@ -135,6 +137,66 @@ export function planKitBridge(dir: string, root: string, from: string, to: strin
 	return { workspace, from: root, to: rebase(root, from, to), source, links: rows, copyRoot, policyLock };
 }
 
+/** Prefer the exact old text from the latest completed inverse move. */
+export function restoreKitLinkText(profile: string, root: string, from: string, to: string, links: Map<string, LinkChange>, budget: Budget) {
+	const dir = canonicalPath(envPath(process.env.SIMUL_MOVES_DIR || path.join(path.dirname(files().focus), "moves")));
+	let names: string[];
+	try { names = fs.readdirSync(dir); }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+		throw error;
+	}
+	let latest: Journal | undefined;
+	for (const name of names) {
+		if (!name.endsWith(".json")) continue;
+		if (!budget.left) { budget.expire(dir); break; }
+		const raw = text(path.join(dir, name));
+		if (!raw) continue;
+		try {
+			const j: Journal = JSON.parse(raw);
+			if (j.from !== to || j.to !== from || j.omp_profile !== profile || j.outcome !== "success"
+				|| !j.moved || !j.done?.includes("omp") || !j.kit_bridge?.done || j.kit_bridge.to !== root
+				|| name !== `${j.exec_id}.json` || latest && latest.started >= j.started) continue;
+			latest = j;
+		} catch { continue; }
+	}
+	if (!latest) return [];
+	const j = latest, bridge = j.kit_bridge!;
+	let plan: Plan | undefined;
+	try {
+		const raw = text(path.join(dir, `${j.exec_id}.plan`));
+		if (raw) {
+			const candidate: Plan = JSON.parse(raw);
+			if (candidate.id === j.id && digest(candidate) === candidate.id && candidate.from === to
+				&& candidate.to === from && candidate.omp_profile === profile) plan = candidate;
+		}
+	} catch { /* Use normal link text when a receipt cannot be verified. */ }
+	const policy = plan?.changes.find(row => row.kind === "spheres_file");
+	const kit = policy?.kind === "spheres_file" ? policy.kit : undefined;
+	const proved = plan && kit && sameIdentity(dirIdentity(from), plan.source) && sameInode(root, kit.identity)
+		&& sameInode(path.dirname(to), kit.parents.before) && sameInode(path.dirname(from), kit.parents.after);
+	const checked: string[] = [];
+	for (const { change: prior, movedPath, movedTarget } of bridge.links) {
+		if (movedPath !== rebase(prior.path, to, from) || !stat(movedPath)?.isSymbolicLink()) continue;
+		const normal = links.get(movedPath) ?? linkChange(movedPath, from, to);
+		const current = fs.readlinkSync(movedPath), parent = dirIdentity(path.dirname(movedPath));
+		const target = canonicalPath(movedPath);
+		if (!isUnder(target, root)) continue;
+		if (proved && parent && sameIdentity(parent, prior.target.parent) && current === prior.desired && current !== prior.expected
+			&& target === movedTarget && plan.changes.some(row => row.id === prior.id && equal(row, prior))
+			&& j.done.includes(prior.id) && linkTargetAfterMove(movedPath, prior.expected, from, to) === rebase(target, from, to)) {
+			const id = `link:${movedPath}`;
+			links.set(movedPath, { id, kind: "link", path: movedPath, old: current, new: prior.expected,
+				target: { path: movedPath, parent }, expected: current, desired: prior.expected });
+			checked.push(id);
+		} else if (normal) {
+			links.set(movedPath, { ...normal, notice: "Use normal link text because the previous move no longer matches." });
+			checked.push(normal.id);
+		}
+	}
+	return checked;
+}
+
 function replaceLink(file: string, old: string, next: string, scratch: string, checkParent: () => void, ops: BridgeOps, point: string) {
 	checkParent();
 	if (isLink(file, next)) {
@@ -160,7 +222,7 @@ function checkWorkspace(b: MoveBridge) {
 }
 
 export function stageKitBridge(b: MoveBridge, ops: BridgeOps) {
-	const { root, copy } = items(b);
+	const { root, copy, switchLink } = items(b);
 	ops.hook("before:kit-bridge-stage");
 	fs.mkdirSync(b.workspace, { mode: 0o700 });
 	sync(path.dirname(b.workspace));
@@ -170,7 +232,7 @@ export function stageKitBridge(b: MoveBridge, ops: BridgeOps) {
 	if (b.copyRoot) {
 		b.copy = stageCopy(b, copy);
 		ops.save();
-		fs.symlinkSync(copy, root);
+		fs.symlinkSync(b.from, root);
 		sync(b.workspace);
 		ops.publishRoot(root);
 	}
@@ -178,6 +240,10 @@ export function stageKitBridge(b: MoveBridge, ops: BridgeOps) {
 	for (const { change, temporary, scratch } of b.links) {
 		replaceLink(change.path, change.expected, temporary, path.join(path.dirname(change.path), scratch),
 			() => requireParent(change.path, change.target.parent), ops, "kit-bridge-link");
+	}
+	if (b.copyRoot) {
+		if (!b.copy || !matches(copyEvidence(copy), b.copy)) changed(copy);
+		replaceLink(root, b.from, copy, switchLink, () => checkWorkspace(b), ops, "kit-bridge-copy-switch");
 	}
 }
 
@@ -197,6 +263,10 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 	}
 	if (workspace) checkWorkspace(b);
 	if (stat(root)) {
+		if (!moved && isLink(root, b.from) && isLink(switchLink, copy)) {
+			fs.unlinkSync(switchLink);
+			sync(b.workspace);
+		}
 		if (isLink(root, copy) && (!b.copy || !matches(copyEvidence(copy), b.copy))) changed(copy);
 		replaceLink(root, copy, destination, switchLink, () => checkWorkspace(b), ops, "kit-bridge-switch");
 	}
@@ -210,7 +280,7 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 			fs.unlinkSync(scratch);
 			sync(path.dirname(scratch));
 		}
-		if (moved && fs.realpathSync(path.resolve(path.dirname(file), final)) !== movedTarget) changed(file);
+		if (moved && fs.realpathSync(path.isAbsolute(final) ? final : `${path.dirname(file)}/${final}`) !== movedTarget) changed(file);
 		replaceLink(file, temporary, final, scratch, parent, ops, "kit-bridge-final-link");
 	}
 	ops.publishRoot();

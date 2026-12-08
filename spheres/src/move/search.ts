@@ -237,6 +237,10 @@ function resolveLink(base: string, raw: string, from: string, future?: string, t
 	return { destination: dir, through };
 }
 
+export function linkTargetAfterMove(file: string, target: string, from: string, to: string): string | undefined {
+	return resolveLink(path.dirname(rebase(file, from, to)), target, from, to)?.destination;
+}
+
 export function linkChange(file: string, from: string, to: string): LinkChange | null {
 	const old = fs.readlinkSync(file);
 	const resolved = resolveLink(path.dirname(file), old, from);

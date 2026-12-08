@@ -10,6 +10,25 @@ import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { patch } from "../src/kit/engine/fields";
 
+test("Undo of a linked deny follows a renamed template without changing the rest of the restricted list", () => {
+	const f = fixture();
+	try {
+		const item = skill(f.a, "renamed-template"), child = { name: "client", projects_folder: f.rel("client") };
+		const file = { version: 2, owner: "tools", spheres: f.spheres, lists: { Tools: { restricted: true, items: [] } } };
+		json(f.policy, prepareBasedOn(null, stageBasedOn(file, child, "a")));
+		const attach = f.plan({ op: "other-list", action: "add", list: "Tools", path: item, spheres: ["client"] });
+		f.apply(attach);
+		const old = JSON.parse(read(f.policy)), next = structuredClone(old);
+		next.spheres[0].name = next.editors.simul.based_on.client.sphere = "renamed";
+		json(f.policy, prepareBasedOn(old, next, "effective", { rename: ["a", "renamed"] }));
+		f.undo(attach);
+		const restored = JSON.parse(read(f.policy));
+		expect(restored.editors.simul.based_on.client.sphere).toBe("renamed");
+		expect(restored.lists.Tools.items).toEqual([]);
+		expect(resolveBasedOn(restored).states.client.state).toBe("linked");
+	} finally { f.close(); }
+});
+
 test("setup checks the launch folder without placing the sphere at that child folder", () => {
 	const f = fixture();
 	try {

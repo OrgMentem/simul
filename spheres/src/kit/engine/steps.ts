@@ -32,17 +32,20 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 	const home = os.homedir(), parsed = draftPolicy(spheresFileFrom(JSON.parse(JSON.stringify(data)), home), home);
 	if (!parsed.present) refuse("The policy is not a version 2 spheres file");
 	const links = basedOn(data);
+	const identities = new Map<string, string>();
 	const locals = guard.locals?.map(name => {
 		const link = links?.[name];
 		if (!isMap(link)) return null;
 		const overrides = isMap(link.overrides) ? link.overrides : {};
-		return [link.sphere, link.template_id, link.child_id, link.detached, ...(kind === "bundle" ? ["bundles"] : ["allow", "deny"]).flatMap(field => {
+		const live = parsed.links[name]?.state === "linked" && typeof link.template_id === "string" && typeof link.sphere === "string";
+		if (live) identities.set(link.sphere as string, `#${link.template_id}`);
+		return [live ? `#${link.template_id}` : link.sphere, link.template_id, link.child_id, parsed.links[name]?.state, link.detached, ...(kind === "bundle" ? ["bundles"] : ["allow", "deny"]).flatMap(field => {
 			const delta = overrides[field];
 			return ["add", "remove"].map(keyName => isMap(delta) && Array.isArray(delta[keyName]) && delta[keyName].includes(key));
 		})];
 	});
 	if (kind === "bundle") {
-		const names = parsed.spheres.filter(sphere => sphere.bundles.includes(key)).map(sphere => sphere.name).sort();
+		const names = parsed.spheres.filter(sphere => sphere.bundles.includes(key)).map(sphere => identities.get(sphere.name) ?? sphere.name).sort();
 		return JSON.stringify(locals ? [names, locals] : names);
 	}
 	const list = parsed.lists[key];
@@ -53,7 +56,7 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 	const global = listState.some(([, restricted]) => restricted === true);
 	const refs = parsed.spheres.flatMap(({ name, allow, deny, settings }) => {
 		const allowed = allow.filter(n => relevant.has(n)), denied = deny.filter(n => relevant.has(n));
-		return global || allowed.length || denied.length ? [[name, allowed, denied, item?.kind === "rule" &&
+		return global || allowed.length || denied.length ? [[identities.get(name) ?? name, allowed, denied, item?.kind === "rule" &&
 			Array.isArray(settings.disabledExtensions) && settings.disabledExtensions.includes(`rule:${item.id}`)]] : [];
 	});
 	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined, ...(locals ? [locals] : [])]);

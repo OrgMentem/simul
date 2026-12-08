@@ -289,6 +289,13 @@ do
 	check("Undo releases the child's Off without changing the new parent Allow", redo
 		and ordered.get(ordered.get(Spheres.based_on(base), "client"), "overrides") == nil
 		and ordered.get(Spheres.find(base, "dev"), "allow").items[1] == "private", why)
+	local off = assert(Edits.apply(base, { kind = "list", sphere = "client", list = "private", mode = "off",
+		reviewed = { child = child, parent = parent, allow = true, deny = false } }, home))
+	local rename = assert(Edits.apply(base, { kind = "rename", from = "dev", to = "renamed" }, home))
+	local undid, complaint = Edits.apply(base, off, home)
+	check("Undo releases a linked exception after its template is renamed", undid
+		and ordered.get(ordered.get(Spheres.based_on(base), "client"), "sphere") == "renamed", complaint)
+	assert(Edits.apply(base, rename, home))
 	local reviewed = { child = child, parent = parent, bundles = { home .. "/shared" } }
 	local batch = { kind = "batch", ops = {
 		{ kind = "drop_bundle", sphere = "client", path = home .. "/shared", reviewed = reviewed },

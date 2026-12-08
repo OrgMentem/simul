@@ -282,9 +282,23 @@ local function undo_links(old: any, new: any, ordinary: Op, published: any?): Op
 				if redo then wanted, expected = expected, wanted end
 				local current = J.get(links, name)
 				if pair.override then
-					if not J.is_obj(current) or J.get(current, "sphere") ~= J.get(expected, "sphere")
-						or J.get(current, "template_id") ~= J.get(expected, "template_id") or J.get(current, "child_id") ~= J.get(expected, "child_id")
+					local parent_id, child_id = J.get(expected, "template_id"), J.get(expected, "child_id")
+					if not J.is_obj(current) or J.get(current, "template_id") ~= parent_id or J.get(current, "child_id") ~= child_id
 						or J.get(current, "detached") ~= J.get(expected, "detached") then return nil, changed end
+					if type(parent_id) == "string" and type(child_id) == "string" and J.get(current, "detached") ~= true then
+						local parent, child = false, false
+						for _, row in J.get(tree, "spheres").items do
+							local id, owner = J.get(row, "template_id"), J.get(row, "name")
+							if id == parent_id then
+								if parent or owner ~= J.get(current, "sphere") then return nil, changed end
+								parent = true
+							elseif id == child_id then
+								if child or owner ~= name then return nil, changed end
+								child = true
+							end
+						end
+						if not parent or not child then return nil, changed end
+					elseif J.get(current, "sphere") ~= J.get(expected, "sphere") then return nil, changed end
 					for list in pair.lists do
 						if list_exception(current, list) ~= list_exception(expected, list) then return nil, list_conflict(name, list) end
 					end

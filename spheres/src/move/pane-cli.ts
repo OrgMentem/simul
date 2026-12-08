@@ -32,7 +32,7 @@ interface Record {
 function parse(text: string, id: string): Record {
 	const data: Record = JSON.parse(text);
 	if (data?.id !== id || !Number.isSafeInteger(data.revision) || data.revision < 1
-		|| typeof data.checkpoint_token !== "string" || !["stopping", "moving", "resuming", "unknown"].includes(data.phase)) {
+		|| typeof data.checkpoint_token !== "string" || !["stopping", "moving", "resuming", "unknown", "rollback-blocked"].includes(data.phase)) {
 		throw new Error("Invalid move pane record");
 	}
 	return data;

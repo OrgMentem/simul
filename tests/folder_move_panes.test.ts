@@ -32,11 +32,16 @@ test("the host can discover a pending pane record, and stale writes cannot repla
 		fs.writeFileSync(path.join(dir, ".panes-crash.tmp"), "uncommitted partial JSON");
 		expect(run(["discover"])).toEqual({ record: second });
 		expect(fs.statSync(path.join(dir, "one.panes")).mode & 0o777).toBe(0o600);
-		run(["checkpoint", "one", "3"], { ...second, revision: 3, checkpoint_token: "c", phase: "resuming", finishing: true });
-		run(["retire", "one", "3"]);
+		const parked = { ...second, revision: 3, checkpoint_token: "c", phase: "rollback-blocked",
+			agents: [{ pane: 4, stop: "stopped", resume: "done" }], disk: { rollback: { path: "/work/links/skills" } } };
+		run(["checkpoint", "one", "3"], parked);
+		expect(run(["retire", "one", "3"])).toEqual({ stale: true });
+		expect(run(["discover"])).toEqual({ record: parked });
+		run(["checkpoint", "one", "4"], { ...parked, revision: 4, checkpoint_token: "d", phase: "resuming", finishing: true });
+		run(["retire", "one", "4"]);
 		expect(run(["discover"])).toEqual({ record: null });
 		expect(run(["checkpoint", "one", "1"], first)).toEqual({ stale: true });
-		expect(run(["retire", "one", "3"])).toEqual({});
+		expect(run(["retire", "one", "4"])).toEqual({});
 
 		const proof = { pane: 4, owner: "window", pid: 127, started: 42,
 			session: "session-1", file: "/tmp/omp/sessions/session.jsonl" };

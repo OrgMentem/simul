@@ -311,7 +311,7 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 				});
 			} catch (error) {
 				if (!(error instanceof KitBridgeLinkConflict)) throw error;
-				const failed = journal.failed.filter(row => row.id !== error.id && row.id !== change.id);
+				const failed = journal.failed.filter(row => row.id !== error.id && row.id !== change.id && (moved || row.id !== bridge.relayBlocked));
 				failed.push({ id: error.id, why: error.message }, { id: change.id,
 					why: `Repair ${error.file} before finishing the Kit move. Simul kept the working temporary links.` });
 				if (bridge.relayBlocked !== error.id || !equal(failed, journal.failed)) {
@@ -325,8 +325,9 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 		if (bridge?.relayBlocked) {
 			const id = bridge.relayBlocked, relay = plan.changes.find(row => row.id === id);
 			delete bridge.relayBlocked;
-			journal.failed = journal.failed.filter(row => row.id !== change.id);
-			if (relay?.kind === "link") {
+			// Rollback verified the original text at the old path, not the forward edit.
+			journal.failed = journal.failed.filter(row => row.id !== change.id && (moved || row.id !== id));
+			if (moved && relay?.kind === "link") {
 				let confirmed = false;
 				try { confirmed = relayHasFinalText(relay, rebase(relay.path, plan.from, plan.to)); }
 				catch { /* Leave the ordinary repair failure for the operator. */ }

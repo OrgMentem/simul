@@ -70,7 +70,7 @@
 
 @media (max-width: 520px) {
 	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-move-folder .sf-ov-card { height: 456px; }
-	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-mv-recover.is-mv-drawer {
+	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-mv-evidence.is-mv-drawer {
 		& .sf-overlay.side-bottom > .sf-ov-card { flex: 0 1 65%; }
 	}
 }
@@ -80,7 +80,7 @@
 	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-move-folder.is-mv-drawer {
 		& .sf-overlay.side-bottom > .sf-ov-card { flex: 0 1 85%; width: auto; max-height: calc(100% - 8px); }
 	}
-	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-mv-recover.is-mv-drawer {
+	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-mv-evidence.is-mv-drawer {
 		& .sf-overlay.side-bottom > .sf-ov-card { flex-basis: 100%; }
 		& .ar-mv-recovery-note { flex: 1 1 235px; }
 	}

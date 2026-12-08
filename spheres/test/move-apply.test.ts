@@ -453,7 +453,7 @@ test("A source-only move preserves the attachment and the older init Undo", () =
 	expect(fs.readFileSync(file, "utf8")).toContain("name: cloned");
 });
 
-test.each(["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission"])(
+test.each(["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission", "refused rollback"])(
 	"settles an outside relay before restoring its dependent Kit link (%s)", scenario => {
 	f = fixture();
 	const kit = kitCommand(f), clone = path.join(f.root, "kit"), source = path.join(f.from, ".agents");
@@ -487,6 +487,37 @@ else {
 	const back = f.json<Plan>(["plan", "--from", to, "--to", f.from]), id = "relay-back";
 	const exact = back.changes.find(row => row.kind === "link" && row.path === path.join(to, "via-relay"));
 	expect(exact?.kind === "link" && exact.desired).toBe(original);
+	if (scenario === "refused rollback") {
+		put(events);
+		const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], back, { MOVE_OUTCOME: "refused", SIMUL_MOVE_TEST_CRASH: "after:omp" });
+		expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
+		const affected = path.join(to, "via-relay"), blockedId = `link:${affected}`, staged = fs.readlinkSync(affected);
+		const fence = path.join(f.env.XDG_STATE_HOME, "simul/kit-journal/.folder-move");
+		fs.unlinkSync(affected);
+		fs.symlinkSync("new-editor-target", affected);
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const result = f.json<Journal>(["recover", "--exec-id", id]);
+			expect(result).toMatchObject({ outcome: "refused", kit_bridge: { relayBlocked: blockedId } });
+			expect(result.failed.find(row => row.id === blockedId)?.why).toContain(affected);
+			expect(result.done).toContain("release:independent");
+			expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
+			expect(fs.readlinkSync(affected)).toBe("new-editor-target");
+			expect(fs.existsSync(fence)).toBe(true);
+		}
+		fs.unlinkSync(affected);
+		if (!exact || exact.kind !== "link") throw new Error("Missing planned link");
+		expect(staged).not.toBe(exact.expected);
+		fs.symlinkSync(exact.expected, affected);
+		const result = f.json<Journal>(["recover", "--exec-id", id]);
+		expect(result).toMatchObject({ outcome: "refused", failed: [], kit_bridge: { done: true } });
+		expect(result.done).not.toContain(blockedId);
+		expect(fs.readlinkSync(affected)).toBe(exact.expected);
+		expect(fs.realpathSync(path.join(affected, "relayed/SKILL.md"))).toBe(stored);
+		expect(fs.existsSync(fence)).toBe(false);
+		expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
+		expect(f.callsCount()).toBe(2); // The forward move and the refused move.
+		return;
+	}
 	if (conflict) {
 		put(events);
 		const crash = scenario === "conflict after receipt" ? "after:kit-relay-receipt" : "after:omp";

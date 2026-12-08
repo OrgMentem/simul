@@ -373,6 +373,30 @@ function Cases.run(R)
 		assert(confirmed_recovery == evidence .. ":proof")
 		state.sheet = nil
 	end
+	local path = from .. "/.agents/skills"
+	r.phase, r.disk = "rollback-blocked", { outcome = "refused", rollback = { path = path, why = "The link changed", target = "../Kit/skills" } }
+	local block = Fake.by_key(page(), "mv-move:rollback")
+	has(block, path)
+	has_button(block, "f1", "page-mv-fix=move:rollback:1")
+	opened_recovery = nil
+	tap("page-mv-fix", "move:rollback:1")
+	assert(opened_recovery == "move:" .. r.owner)
+	state.sheet = { id = r.id, owner = r.owner, generation = "link-check", from = from, to = to, rollback = r.disk.rollback }
+	local blocked_sheet, retried = sheet(), nil
+	has(blocked_sheet, path)
+	has(blocked_sheet, "The link changed")
+	has(blocked_sheet, "Original target")
+	has(blocked_sheet, "../Kit/skills")
+	has_button(blocked_sheet, "go", "move-confirm=link-check:move")
+	has(Fake.by_key(blocked_sheet, "go"), "Retry")
+	Move.run.retry_rollback = function(id, generation) retried = generation .. ":" .. id end
+	Move.act(R.ctx(roster), "move-confirm", "link-check:move", "other-roster")
+	tap("move-confirm", "link-check:another-id")
+	tap("move-confirm", "old-sheet:move")
+	assert(retried == nil)
+	tap("move-confirm", "link-check:move")
+	assert(retried == "link-check:move")
+	r.phase, state.sheet = "unknown", nil
 	r.disk = nil
 	r.failed = { release }
 	local prior = { id = "prior", phase = "finished", from = "/old/ledger-app", to = from, disk = { outcome = "success" },

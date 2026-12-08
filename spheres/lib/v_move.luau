@@ -423,7 +423,7 @@ local function release_failure(id)
 end
 
 local function add_release_checks(r, out)
-	if r.phase ~= "finished" and r.phase ~= "unknown" and r.outcome ~= "unknown" then return end
+	if r.phase ~= "finished" and r.phase ~= "unknown" and r.phase ~= "rollback-blocked" and r.outcome ~= "unknown" then return end
 	for _, f in r.failed or {} do
 		local provider = release_failure(f.id)
 		if f.kind ~= "disk" or not provider then continue end
@@ -573,6 +573,10 @@ function V.checks(reg, cwd, project, ui)
 			table.insert(out, { id = "folder", text = "Its folder moves to " .. short(r.to) .. " when " .. (if #active == 1 then "its agent finishes" else "its agents finish"),
 				sub = if #asking > 0 then "Answer its question first: " .. names(asking) elseif #working > 0 then "Still working: " .. names(working) else nil,
 				fixes = { loss("cancel", "Cancel", "move-cancel=" .. r.generation) } })
+			locked = true
+		elseif r.phase == "rollback-blocked" then
+			if bound then bound.preview = nil end
+			add_check(out, r, "rollback", "warn", "Restore folder links", short(r.disk.rollback.path), {{ kind = "recover", label = "Review" }})
 			locked = true
 		elseif r.phase == "unknown" or r.outcome == "unknown" then
 			if bound then bound.preview = nil end
@@ -870,7 +874,7 @@ local function grouped_followups(r, short, folds, out, warnings)
 	return stop_runs
 end
 
-local function move_panel(ctx, title, route, cancel, body, foot, recovering)
+local function move_panel(ctx, title, route, cancel, body, foot, variant)
 	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
 	local panel = U.node("overlay", {
 		key = "sheet", role = "ar.move-folder", head = title, meta = route, icon = "folder-open",
@@ -878,7 +882,7 @@ local function move_panel(ctx, title, route, cancel, body, foot, recovering)
 		side = if bottom then "bottom" else nil, size = "sm", foot = "layer.scrim.sheet.foot",
 	}, { U.div("ar-sheet-b ar-mv-body", body, "body"), foot })
 	local class = "ar-sheet-layer is-move-folder" .. (if bottom then " is-mv-drawer" else "")
-	if recovering then class ..= " is-mv-recover" end
+	if variant then class ..= " " .. variant end
 	return U.node("col", nil, { U.div(class, { panel }, "scrim") })
 end
 
@@ -920,13 +924,29 @@ local function recovery_sheet(ctx, r, short)
 	if r.error and r.error ~= e.reason then
 		foot = U.div("ar-mv-footer", { U.text("ar-mv-problem", r.error, "error"), foot }, "foot")
 	end
-	return move_panel(ctx, "Recover folder move", short(r.from) .. " → " .. short(r.to), cancel, body, foot, true)
+	return move_panel(ctx, "Recover folder move", short(r.from) .. " → " .. short(r.to), cancel, body, foot, "is-mv-recover is-mv-evidence")
 end
 
 function V.sheet(ctx, home, owner)
 	local r = V.owned_sheet(owner)
 	if not r then return nil end
 	local short = shortener(home())
+	if r.rollback then
+		local cancel = "move-cancel=" .. r.generation
+		local path, why = r.rollback.path, r.rollback.why
+		if why == "The Kit move bridge changed: " .. path then why = "The link changed" end
+		local body = { grouped_row("conflict", path_text(short(path)), nil, why) }
+		if r.rollback.target then
+			table.insert(body, heading("original", "Original target"))
+			table.insert(body, grouped_row("target", path_text(r.rollback.target)))
+		else
+			table.insert(body, U.text("ar-mv-sub", "Repair the link, then retry.", "repair"))
+		end
+		if r.error then table.insert(body, U.text("ar-mv-problem", r.error, "error")) end
+		local foot = U.div("ar-sheet-f", { U.button("cancel", "Close", cancel),
+			U.button("go", "Retry", "move-confirm=" .. r.generation .. ":" .. r.id, { class = "is-primary" }) }, "foot")
+		return move_panel(ctx, "Restore folder links", "Still at " .. short(r.from), cancel, body, foot, "is-mv-recover")
+	end
 	if r.recovery then return recovery_sheet(ctx, r, short) end
 	local standalone = r.controller == "Spheres"
 	local body, problems = {}, {}
@@ -1064,6 +1084,10 @@ function V.act(ctx: any, act: string, value: string?, owner: string)
 	elseif act == "move-confirm" or act == "move-wait" then
 		local generation, digest = string.match(value or "", "^([^:]+):(.+)$")
 		if sheet and sheet.owner == owner and generation == sheet.generation and digest then
+			if sheet.rollback then
+				if act == "move-confirm" and sheet.id == digest then R.retry_rollback(digest, generation) end
+				return
+			end
 			if sheet.recovery then
 				if act == "move-confirm" and sheet.recovery.confirmation == digest then R.confirm_recovery(digest, generation) end
 				return

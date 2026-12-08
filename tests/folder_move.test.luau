@@ -367,6 +367,72 @@ for _, stage in { "unknown intent", "sealed bridge", "sealed bridge receipt" } d
 	assert(h.view.sheet and h.view.sheet.message == "The move stopped before the folder moved", stage)
 end
 
+-- A refused rollback releases its provider holds, resumes the old panes once,
+-- and keeps the repair available without running recovery on every frame.
+for _, controller in { "Simul", "Spheres" } do
+	local h = harness(if controller == "Spheres" then controller else nil)
+	local path = FROM .. "/.agents/skills"
+	local blocked = "link:" .. path
+	h.expect = "refused"
+	h.plan_extra = { changes = {{ kind = "link", id = blocked, path = path, expected = "../Kit/skills" }} }
+	h.journal_extra = { kit_bridge = { relayBlocked = blocked }, refused = "The folder did not move",
+		failed = {{ id = blocked, why = "The link changed" }}, steps = { "release:independent" } }
+	local repaired = false
+	h.recover_journal = function(disk)
+		if not table.find(disk.done, "release:independent") then
+			assert(h.count("resume") == 0)
+			table.insert(disk.done, "release:independent")
+		end
+		if repaired then disk.kit_bridge, disk.failed = { done = true }, {} end
+		return disk
+	end
+	h.open(); h.confirm(); h.tick(14)
+	local r = h.view.active
+	assert(r and r.phase == "rollback-blocked", string.format("%s: phase=%s error=%s sheet=%s apply=%d recover=%d resume=%d",
+		controller, tostring(r and r.phase), tostring(r and r.error), tostring(h.view.sheet and h.view.sheet.message),
+		h.count("apply"), h.count("recover"), h.count("resume")))
+	assert(r.disk.rollback.path == path and r.disk.rollback.why == "The link changed")
+	assert(r.disk.rollback.target == "../Kit/skills")
+	assert(h.count("recover") == 1 and h.path("resume") == FROM .. "/sub" and h.count("keys") == 0)
+	assert(h.panes.phase == "rollback-blocked" and h.panes.agents[1].resume == "done")
+	local first = h.view.recovery.generation
+	Move.cancel(first, h.cancel_api)
+	h.tick(2)
+	assert(not h.view.recovery and h.view.active.id == r.id)
+	h.reload(); h.tick(3)
+	assert(h.count("recover") == 1 and h.count("resume") == 1)
+	h.ask("recover-open", { id = r.id, owner = "reviewer" })
+	local gen = h.view.recovery.generation
+	assert(h.view.recovery.owner == "reviewer")
+	h.ask("rollback-retry", { generation = first, id = r.id })
+	assert(h.count("recover") == 1)
+	h.ask("rollback-retry", { generation = gen, id = r.id })
+	h.tick(6)
+	assert(h.count("recover") == 2 and h.view.active.disk.rollback.path == path and h.view.recovery.owner == "reviewer")
+	repaired = true
+	h.ask("rollback-retry", { generation = h.view.recovery.generation, id = r.id })
+	h.tick(8)
+	assert(h.panes == nil and h.view.active == nil and h.view.recovery == nil)
+	assert(h.view.sheet.message == "The folder did not move")
+	assert(h.count("recover") == 3 and h.count("apply") == 1 and h.count("stop") == 1 and h.count("resume") == 1)
+end
+
+do
+	local h, path = harness(), FROM .. "/rules"
+	local blocked, release = "link:" .. path, "release:watcher"
+	h.expect, h.retry_change = "refused", release
+	h.journal_extra = { kit_bridge = { relayBlocked = blocked }, steps = { release },
+		provider_calls = {{ phase = "release", provider = "watcher", result = { status = "failed" } }},
+		failed = {{ id = blocked, why = "Changed" }, { id = release, why = "Still held" }} }
+	h.retry_receipt = function(disk) disk.provider_calls[1].result.status = "released" end
+	h.open(); h.confirm(); h.tick(10)
+	local r = h.view.active
+	assert(r.phase == "rollback-blocked" and h.count("resume") == 0 and h.panes)
+	h.ask("retry", { id = r.id, change = release }); h.tick(12)
+	assert(h.count("retry") == 1 and h.view.active.phase == "rollback-blocked")
+	assert(h.path("resume") == FROM .. "/sub" and h.count("resume") == 1 and h.count("apply") == 1)
+end
+
 -- A reload while waiting keeps the consent. Only the named working agent may
 -- become idle. A cancel for the planned generation cannot cancel the wait.
 for _, controller in { "Simul", "Spheres" } do

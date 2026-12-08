@@ -310,10 +310,11 @@ test("A rename in the same save keeps the child's exception", () => {
 		const child = { name: "clients", projects_folder: f.rel("clients") };
 		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: child.projects_folder, template: "a" }));
 		const before = read(f.policy);
-		// One Edit spheres save: rename the child and turn the inherited list Off.
+		// A hand edit supplies no rename hint and can change both names and folders.
 		const edited = JSON.parse(before);
 		const row = edited.spheres.find((s: Raw) => s.name === "clients");
 		row.name = "customers";
+		row.projects_folder = f.rel("moved-customers");
 		row.allow = (row.allow as string[]).filter(name => name !== "Private");
 		edited.editors.simul.based_on.customers = edited.editors.simul.based_on.clients;
 		delete edited.editors.simul.based_on.clients;
@@ -322,7 +323,7 @@ test("A rename in the same save keeps the child's exception", () => {
 		json(f.policy, published);
 		const file = readSpheresFile(f.policy, f.root);
 		if (!file.present) throw new Error("Missing policy");
-		expect(which(projectFacts(child.projects_folder), file, f.root).allow).toEqual([]);
+		expect(which(projectFacts(row.projects_folder), file, f.root).allow).toEqual([]);
 		expect(which(projectFacts(f.aProject), file, f.root).allow).toEqual(["Private"]);
 	} finally { f.close(); }
 });
@@ -654,6 +655,30 @@ test("The reviewed seed rows and the child publish together; Undo keeps a later 
 		const after = JSON.parse(read(f.policy));
 		expect(after.spheres).toEqual([{ ...f.spheres[0], discover: "folders" }, f.spheres[1]]);
 		expect(after.editors?.simul?.seeded).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("Undo creation keeps the renamed template and removes the ID only if the first child still owns it", () => {
+	const f = fixture();
+	try {
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" });
+		f.apply(draft);
+		const applied = JSON.parse(read(f.policy)), edit = structuredClone(applied);
+		edit.spheres[0].name = edit.editors.simul.based_on.clients.sphere = "renamed";
+		json(f.policy, prepareBasedOn(applied, edit, "effective", { rename: ["a", "renamed"] }));
+		f.undo(draft);
+		expect(JSON.parse(read(f.policy)).spheres).toEqual([{ ...f.spheres[0], name: "renamed" }, f.spheres[1]]);
+		expect(fs.existsSync(f.rel("clients"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Nothing names an enclosing sphere and counts the skills its active bundle supplies", () => {
+	const f = fixture();
+	try {
+		skill(f.a, "enclosing");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: path.join(f.aProject, "clients"), template: null });
+		expect(draft.proposal?.summary).toMatchObject({ also: ["a"], skills: 1 });
+		expect(draft.proposal?.link).toBeUndefined();
 	} finally { f.close(); }
 });
 

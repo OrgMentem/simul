@@ -963,6 +963,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const sources = after[0]!.active;
 					if (mode === 25) {
 						const observed = after[0]!, dirs = [...observed.bundles, settingsDir].map(canonicalPath);
+						expect(draft.proposal?.summary?.also).toEqual(observed.spheres.filter(name => name !== "clients"));
 						expect(sources.some(item => item.name === "from-settings")).toBe(true);
 						expect(draft.proposal?.summary?.skills).toBe(sources.filter(item => item.kind === "skill" &&
 							dirs.some(dir => canonicalPath(item.path).startsWith(dir + "/"))).length);

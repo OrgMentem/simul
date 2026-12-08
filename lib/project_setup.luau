@@ -84,6 +84,7 @@ function Setup.choose_folder(s, value)
 	if existing then s.finish(folder, J.get(existing, "name")); return end
 	s.folder, s.phase = folder, "sphere"
 	s.guess, s.plan, s.adjust_from, s.adjusted, s.template = nil, nil, nil, nil, nil
+	s.picked_none = false
 	s.name = s.name_for(folder, view.reg)
 	s.set_name(s.name)
 	if not s.can_create then
@@ -104,6 +105,7 @@ function Setup.pick(s, name, template)
 	if s.applying or s.recovery or not s.guess then return end
 	if template ~= "" and not table.find(s.guess.templates, template) then return end
 	s.template, s.adjusted, s.adjust_from, s.plan = if template == "" then nil else template, nil, nil, nil
+	s.picked_none = template == ""
 	Setup.plan(s, name)
 end
 
@@ -233,9 +235,13 @@ local function result(s)
 	end
 	for _, list in p.sphere.deny or {} do table.insert(parts, list .. " denied") end
 	if kit and kit.tokens > 0 then table.insert(parts, "≈" .. math.round(kit.tokens / 100) / 10 .. "k") end
-	local lead = if s.template then s.template .. "’s kit" elseif s.adjusted then "the adjusted kit" elseif p.own then "this folder’s .agents" else "no sphere kit"
+	local lead = if s.template then s.template .. "’s kit" elseif s.adjusted then "the adjusted kit" elseif p.own then "this folder’s .agents" else nil
 	if p.own and (s.template or s.adjusted) then lead ..= " + .agents" end
-	return "Agents here get " .. lead .. (if #parts > 0 then ": " .. table.concat(parts, " · ") else ""), kit and kit.unchecked
+	for _, name in (kit and kit.also) or {} do
+		if name ~= s.template then lead = if lead then lead .. " + " .. name else name .. "’s kit" end
+	end
+	if lead == nil and #parts == 0 then return if kit and not kit.unchecked then "No sphere kit" else "Sphere kit unchecked", kit and kit.unchecked end
+	return "Agents here get " .. (lead or "") .. (if lead and #parts > 0 then ": " else "") .. table.concat(parts, " · "), kit and kit.unchecked
 end
 
 function Setup.body(s, keep)
@@ -273,14 +279,14 @@ function Setup.body(s, keep)
 		local reason = if n > 0 then "Like " .. s.template .. ", " .. n .. (if n == 1 then " change" else " changes")
 			elseif s.template and guess and guess.template == s.template then "Like " .. s.template .. ": " .. guess.reason
 			elseif s.template then "Based on " .. s.template
-			elseif guess and not guess.template then guess.reason else "No template"
+			elseif not s.picked_none and guess and not guess.template then guess.reason else "No template"
 		if guess then table.insert(kids, U.text("ar-pnp-reason", reason, "reason")) end
 		local line, unchecked = result(s)
 		if s.project and s.plan then unchecked = (unchecked and unchecked .. " · " or "") .. "New project unchecked" end
 		if s.plan or s.pending then
 			table.insert(kids, U.el("div", { key = "result", class = "ar-pnp-result", title = unchecked, text = line }))
 		end
-		if unchecked then table.insert(kids, U.el("span", { key = "unchecked", class = "ar-pnp-state", title = unchecked, text = "Kit estimate" })) end
+		if unchecked then table.insert(kids, U.text("ar-pnp-state", unchecked, "unchecked")) end
 		if s.plan then
 			if s.notice then table.insert(kids, U.text("ar-pnp-state", s.notice, "gains")) end
 			local seeds = s.plan.proposal.seeded

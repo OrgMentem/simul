@@ -28,6 +28,9 @@ function templateOwners(rows: ReadonlyMap<string, Raw & { name: string }>) {
 	for (const { name, template_id: id } of rows.values()) if (isId(id)) owners.set(id, owners.has(id) ? null : name);
 	return owners;
 }
+export function sphereNamesById(raw: Raw) {
+	return templateOwners(entries(raw));
+}
 function sameTemplate(link: Raw, owners: ReadonlyMap<string, string | null>) {
 	return typeof link.sphere === "string" && isId(link.template_id) && owners.get(link.template_id) === link.sphere;
 }
@@ -271,23 +274,15 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	const priorRows = previous && entries(previous.raw), stored = previous && before && entries(before);
 	const nextLinks = Object.assign(Object.create(null), links);
 	const chosen = entries(raw), replacements = new Map<Raw, Raw>();
-	const owners = templateOwners(chosen);
+	const owners = templateOwners(chosen), priorOwners = stored && templateOwners(stored);
 	const [from, to] = options.rename ?? [];
 	for (const [name, row] of chosen) {
 		let was = name === to && from !== undefined ? from : name;
 		const link = nextLinks[name];
-		// A text editor supplies no operation. Preserve a moved link only when its
-		// unchanged projects folder and link identify exactly one vanished row.
-		if (!options.rename && input === "stored" && stored && priorLinks && !stored.has(name) &&
-			typeof row.projects_folder === "string" && map(link)) {
-			let match: string | undefined;
-			for (const [other, old] of stored) {
-				if (chosen.has(other) || old.projects_folder !== row.projects_folder || !isDeepStrictEqual(priorLinks[other], link)) continue;
-				if (match !== undefined) { match = undefined; break; }
-				match = other;
-			}
-			if (match !== undefined) was = match;
-		}
+		// A text editor can change the child's name, folder and policy in one save.
+		// An ID must identify exactly one row on both sides of that save.
+		if (!options.rename && priorOwners && isId(row.template_id) && owners.get(row.template_id) === name)
+			was = priorOwners.get(row.template_id) ?? was;
 		const prior = priorLinks && Object.hasOwn(priorLinks, was) ? priorLinks[was] : undefined;
 		const baseline = priorRows?.get(was), old = stored?.get(was);
 		if (stored && !old && prior !== undefined && options.createLink !== name && isDeepStrictEqual(link, prior)) {

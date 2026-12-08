@@ -280,13 +280,30 @@ do
 	check("Undo releases the child's Off without changing the new parent Allow", redo
 		and ordered.get(ordered.get(Spheres.based_on(base), "client"), "overrides") == nil
 		and ordered.get(Spheres.find(base, "dev"), "allow").items[1] == "private", why)
+	local reviewed = { child = child, parent = parent }
+	local batch = { kind = "batch", ops = {
+		{ kind = "drop_bundle", sphere = "client", path = home .. "/shared", reviewed = reviewed },
+		{ kind = "also_use", sphere = "client", other = "dev", on = false, reviewed = reviewed },
+		{ kind = "discover", sphere = "client", value = "folders", reviewed = reviewed },
+	} }
+	ordered.set(Spheres.find(base, "client"), "discover", "folders")
+	local restore_choices, problem = Edits.apply(base, batch, home)
+	assert(restore_choices, problem)
+	local overrides = ordered.get(ordered.get(Spheres.based_on(base), "client"), "overrides")
+	check("Save keeps the reviewed choices even when the template no longer supplies those values",
+		ordered.get(ordered.get(overrides, "bundles"), "remove").items[1] == home .. "/shared"
+		and ordered.get(ordered.get(overrides, "also_use"), "remove").items[1] == "dev" and ordered.get(overrides, "discover") == "folders")
+	local released, issue = Edits.apply(base, restore_choices, home)
+	check("Undo releases all three choices and keeps the live rows", released
+		and ordered.get(ordered.get(Spheres.based_on(base), "client"), "overrides") == nil
+		and ordered.get(Spheres.find(base, "client"), "discover") == "folders", issue)
 	local deleted = ordered.copy(base)
 	local back, problem = Edits.apply(deleted, { kind = "delete", name = "dev" }, home)
 	assert(back, problem)
 	local published = ordered.copy(deleted)
 	ordered.set(ordered.get(Spheres.based_on(published), "client"), "detached", true)
 	local undo = Edits.published_undo(deleted, published, back)
-	local newer = ordered.copy(published)
+	local newer = published
 	ordered.set(Spheres.find(newer, "client"), "deny", ordered.arr({ "private" }))
 	local before = ordered.encode(newer)
 	local undone, reason = Edits.apply(newer, undo, home)

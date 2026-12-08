@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type Raw } from "../../spheres-file";
-import { basedOn, isInheritedField, prepareBasedOn, resolveBasedOn, type Adjustment, type BasedOnState } from "../../based-on";
+import { basedOn, isInheritedField, prepareBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
@@ -20,7 +20,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		patternChanges?: { sphere: string; list: string; member: string; mode: "allow" | "deny"; added: boolean }[];
-		summary?: { skills: number; mcp: string[]; tokens: number; active?: (readonly [string, string])[]; unchecked?: string } };
+		summary?: { skills: number; mcp: string[]; tokens: number; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
@@ -106,9 +106,31 @@ function clearStage(temp: string, staged: NodeEvidence | undefined) {
 // A second child can start using an ID after the first child created it.
 // Undo keeps that ID while restoring the first child's entry. Recovery must
 // check the same set of entries before and after publication.
-function ownedTemplateEdits(data: Raw, edits: Edit[]) {
-	if (!edits.some(e => e.keys[2] === "template_id" && typeof e.before.value === "string")) return edits;
-	const links: Raw = Object.assign(Object.create(null), basedOn(data));
+function ownedTemplateEdits(data: Raw, edits: Edit[], previous: Raw) {
+	const linkEntry = (e: Edit) => e.keys.length === 4 && e.keys[0] === "editors" && e.keys[1] === "simul" && e.keys[2] === "based_on";
+	if (!edits.some(e => linkEntry(e) || e.keys[2] === "template_id" && typeof e.before.value === "string")) return edits;
+	const owners = sphereNamesById(data), links: Raw = Object.assign(Object.create(null), basedOn(data));
+	let historical: Map<string, Raw> | undefined;
+	edits = edits.map(e => {
+		const [root, row, key, child] = e.keys;
+		if (root === "spheres" && typeof row === "object" && key === "template_id" && typeof e.before.value === "string") {
+			const name = owners.get(e.before.value);
+			if (name && name !== row.sphere) return { ...e, keys: [root, { sphere: name }, key] };
+		}
+		if (!linkEntry(e) || typeof child !== "string") return e;
+		let before = e.before, after = e.after;
+		for (const side of ["before", "after"] as const) {
+			const link = e[side].value;
+			if (!isMap(link) || link.detached === true || typeof link.template_id !== "string" || typeof link.child_id !== "string" ||
+				owners.get(link.child_id) !== child) continue;
+			const parent = owners.get(link.template_id);
+			if (!parent || parent === link.sphere) continue;
+			const changed = value({ ...link, sphere: parent });
+			if (side === "before" && compare(get(data, e.keys), changed)) before = changed;
+			if (side === "after" && (historical ??= resolveBasedOn(previous).bases).has(child)) after = changed;
+		}
+		return before === e.before && after === e.after ? e : { ...e, before, after };
+	});
 	for (const e of edits) {
 		const [editors, simul, field, name] = e.keys;
 		if (editors !== "editors" || simul !== "simul" || field !== "based_on" || typeof name !== "string") continue;
@@ -250,7 +272,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				const footprint = guard && policyFootprint(doc.data, guard);
 				const original = step.format === "policy" && basedOn(doc.data) ? document(baseline!, "policy").data : undefined;
 				const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
-				const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits), previous, step.path) : step.edits;
+				const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
 				const side = patch(doc.data, owned, step.path);
 				if (guard && footprint !== (side === "before" ? guard.before : guard.after))
 					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
@@ -319,7 +341,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (resumed) clearStage(temp, step.staged);
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
 							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
-							prepare({ ...step, nextDigest, reverseText, staged: evidence(stagedFile)! });
+							prepare({ ...step, edits: owned, nextDigest, reverseText, staged: evidence(stagedFile)! });
 							staged();
 						})) continue;
 					}

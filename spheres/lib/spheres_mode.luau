@@ -1081,31 +1081,31 @@ local function save(st, sheet)
 	if why then err(st, "folder", why); return end
 	local ops = {}
 	local base = sheet.base
+	local ids = sheet.link and { child = J.get(sheet.link, "child_id"), parent = J.get(sheet.link, "template_id") }
 	-- Save only what the person changed in the form. Other editors may have
 	-- changed the file while the form was open.
 	if name ~= old then table.insert(ops, { kind = "rename", from = old, to = name }) end
 	local before_folder = if base.projects_folder then Spheres.short(Spheres.projects_folder(base, st.home), st.home) else nil
 	if path ~= before_folder then table.insert(ops, { kind = "folder", sphere = name, path = path }) end
 	for _, other in base.also_use do
-		if not table.find(sheet.also, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = false }) end
+		if not table.find(sheet.also, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = false, reviewed = ids }) end
 	end
 	for _, other in sheet.also do
-		if not table.find(base.also_use, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = true }) end
+		if not table.find(base.also_use, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = true, reviewed = ids }) end
 	end
 	for _, bundle in base.bundles do
-		if not table.find(sheet.bundles, bundle) then table.insert(ops, { kind = "drop_bundle", sphere = name, path = bundle }) end
+		if not table.find(sheet.bundles, bundle) then table.insert(ops, { kind = "drop_bundle", sphere = name, path = bundle, reviewed = ids }) end
 	end
 	local modes = list_modes(base)
 	for list, mode in sheet.modes do
 		if (modes[list] or "off") ~= mode then
-			local link = sheet.link
 			table.insert(ops, { kind = "list", sphere = name, list = list, mode = mode,
-				reviewed = if link then { child = J.get(link, "child_id"), parent = J.get(link, "template_id"),
-					allow = table.find(base.allow, list) ~= nil, deny = table.find(base.deny, list) ~= nil } else nil })
+				reviewed = if ids then { child = ids.child, parent = ids.parent, allow = table.find(base.allow, list) ~= nil,
+					deny = table.find(base.deny, list) ~= nil } else nil })
 		end
 	end
 	if sheet.discover ~= (base.discover or "default") then
-		table.insert(ops, { kind = "discover", sphere = name, value = if sheet.discover == "default" then nil else sheet.discover })
+		table.insert(ops, { kind = "discover", sphere = name, value = if sheet.discover == "default" then nil else sheet.discover, reviewed = ids })
 	end
 	if st.save_draft then
 		local tree = J.copy(st.snap.reg.tree)

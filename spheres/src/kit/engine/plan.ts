@@ -802,13 +802,17 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const sphere = linked && p.policy.present && Array.isArray(p.policy.raw.spheres)
 		? p.policy.raw.spheres.find(row => isMap(row) && row.name === request.name) as Raw | undefined : undefined;
 	const link = linked && p.policy.present && request.name !== undefined ? p.policy.links[request.name] : undefined;
-	const sample = projected.projects.find(row => row.path === request.destination);
+	const sample = sphere && projected.projects.find(row => row.path === request.destination);
 	const dirs = (sample?.bundles ?? []).map(canonicalPath);
-	if (sample && sphere && isMap(sphere.settings)) for (const setting of ["skills.customDirectories", "extensions"]) {
-		const paths = sphere.settings[setting];
-		if (Array.isArray(paths)) for (const source of paths) {
-			const dir = normalize(source, scan.home);
-			if (dir) dirs.push(canonicalPath(dir));
+	if (sample && p.policy.present) for (const match of p.policy.spheres) {
+		if (!sample.spheres.includes(match.name)) continue;
+		for (const setting of ["skills.customDirectories", "extensions"]) {
+			const paths = match.settings[setting];
+			if (!Array.isArray(paths)) continue;
+			for (const source of paths) {
+				const dir = normalize(source, scan.home);
+				if (dir) dirs.push(canonicalPath(dir));
+			}
 		}
 	}
 	const kit = sample?.cells.filter(cell => {
@@ -820,6 +824,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const inherited = op === "new-sphere" && link && p.policy.present ? resolveBasedOn(p.policy.raw, scan.home).bases.get(request.name!) : undefined;
 	const adjustment = inherited ? { inherited, overrides: isMap(metadata) && isMap(metadata.overrides) ? metadata.overrides : undefined } : undefined;
 	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
+		also: sample.spheres.filter(name => name !== request.name),
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
 		active: op === "new-sphere" ? sample.cells.filter(cell => cell.open).map(cell => [`${cell.kind}:${cell.loadedAs ?? cell.name}`, cell.path] as const) : undefined,

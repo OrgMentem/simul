@@ -102,11 +102,11 @@ export function exchange(from: string, to: string) {
 }
 export function publishText(file: string, temp: string, text: string, expected: string | undefined, perms: number, staged?: (path: string) => void,
 	allocated?: (fd: number) => void) {
-	const fd = fs.openSync(temp, "wx", perms);
+	const fd = fs.openSync(temp, "wx", 0o600);
 	try {
 		try {
-			fs.fchmodSync(fd, perms);
 			allocated?.(fd);
+			fs.fchmodSync(fd, perms);
 			fs.writeFileSync(fd, text);
 			fs.fsyncSync(fd);
 		} finally { fs.closeSync(fd); }

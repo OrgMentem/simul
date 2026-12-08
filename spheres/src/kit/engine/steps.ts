@@ -43,6 +43,7 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined]);
 }
 interface PatchText { digest: string; text: string }
+type Scratch = Pick<NodeEvidence, "dev" | "ino" | "birth">;
 export type Step = FolderStep
 	| ({ type: "move" } & Move)
 	| ({ type: "copy"; stage: string } & Move)
@@ -50,12 +51,12 @@ export type Step = FolderStep
 	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence } & Move)
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
 	| { type: "rmdir"; path: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText }
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
 	| { type: "chez-forget"; config: ChezmoiConfig; target: string; source: string; manifest: string; targetDigest: string; backup?: string }
-	| { type: "file"; path: string; text: string; create: boolean; created?: NodeEvidence; scratch?: Pick<NodeEvidence, "dev" | "ino" | "birth"> }
+	| { type: "file"; path: string; text: string; create: boolean; created?: NodeEvidence; scratch?: Scratch }
 	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
 	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true };
 
@@ -84,25 +85,25 @@ export function stepPaths(step: Step): string[] {
 	return [step.path];
 }
 
-function clearStage(temp: string, staged: NodeEvidence | undefined) {
-	if (!exists(temp)) return;
-	if (!staged || !matches(evidence(temp), staged)) changed(temp);
-	fs.unlinkSync(temp);
+function scratchInode(fd: number): Scratch {
+	const info = fs.fstatSync(fd, { bigint: true });
+	return { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
 }
 
-export function clearFileScratch(temp: string, step: Extract<Step, { type: "file" }>) {
+export function clearWriteScratch(temp: string, step: Extract<Step, { type: "file" | "patch" }>) {
 	const info = stat(temp);
 	if (!info) return;
-	const owned = step.created ?? step.scratch;
-	// The exclusive create can stop before the receipt. It has not written
-	// bytes then. Only accept that empty, private slot of this operation.
+	const prepared = step.type === "file" ? step.created : step.staged, owned = prepared ?? step.scratch;
+	// Only the empty, private slot can exist before the allocation receipt.
 	if (!info.isFile() || info.nlink !== 1n || (owned ? !sameInode(temp, owned)
-		: info.size !== 0n || info.uid !== BigInt(process.getuid!()) || (info.mode & 0o077n) !== 0n)) changed(temp);
+		: info.size !== 0n || info.uid !== BigInt(process.getuid!()) || (info.mode & 0o077n) !== 0n)
+		|| (prepared && !matches(evidence(temp), prepared))) changed(temp);
 	fs.unlinkSync(temp);
 	sync(path.dirname(temp));
 }
 
-export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void, staged: () => void): Step | null {
+export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void,
+	staged: (point?: "scratch-allocated" | "scratch-written") => void): Step | null {
 	const writesLink = step.type === "link" || (step.type === "hold-original" || step.type === "restore-original") && step.link !== undefined;
 	for (const file of stepPaths(step)) plainPath(writesLink ? path.dirname(file) : file);
 	switch (step.type) {
@@ -206,16 +207,20 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 								if (issue) refuse(issue);
 							}
 						}
-						if (resumed) clearStage(temp, step.staged);
+						if (resumed) clearWriteScratch(temp, step);
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
+							staged("scratch-written");
 							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
 							prepare({ ...step, nextDigest, reverseText, staged: evidence(stagedFile)! });
 							staged();
+						}, fd => {
+							staged("scratch-allocated");
+							prepare({ ...step, staged: undefined, scratch: scratchInode(fd) });
 						})) continue;
 					}
 				}
 				const edits = step.edits.map(e => ({ ...e, before: e.after, after: e.before }));
-				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, exact: reverseText, reverseText: undefined,
+				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, scratch: undefined, exact: reverseText, reverseText: undefined,
 					policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
 					deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
 			}
@@ -285,21 +290,20 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 		case "file": {
 			const before = exists(step.path) ? readText(step.path) : undefined;
 			if (step.create && before === undefined) {
-				if (resumed) clearFileScratch(temp, step);
+				if (resumed) clearWriteScratch(temp, step);
 				publishText(step.path, temp, step.text, undefined, 0o600, stagedFile => {
 					if (!step.scratch || !sameInode(stagedFile, step.scratch)) changed(stagedFile);
 					step = { ...step, created: evidence(stagedFile)! };
 					prepare(step);
 				}, fd => {
-					staged();
-					const info = fs.fstatSync(fd, { bigint: true });
-					step = { ...step, created: undefined, scratch: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } };
+					staged("scratch-allocated");
+					step = { ...step, created: undefined, scratch: scratchInode(fd) };
 					prepare(step);
 				});
 			} else if (!step.create && before === step.text && step.created && matches(evidence(step.path), step.created)) {
 				fs.unlinkSync(step.path); sync(path.dirname(step.path));
 			} else if (!resumed || (step.create ? !step.created || !matches(evidence(step.path), step.created) : before !== undefined)) changed(step.path);
-			return { ...step, create: !step.create };
+			return { ...step, create: !step.create, scratch: undefined };
 		}
 		case "stow-check":
 			checkStowLinks(step.config, step.links, fds, true);

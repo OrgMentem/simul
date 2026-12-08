@@ -514,6 +514,24 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Finish 
 	} finally { f.close(); }
 });
 
+test.each(["finish", "put-back"])("%s recovers a written policy patch scratch", choice => {
+	const f = layout();
+	try {
+		const draft = adopt(f), before = read(f.policy), original = read(f.file);
+		const index = draft.steps.findIndex(step => step.type === "patch" && step.paths[0] === f.policy);
+		expect(index).toBeGreaterThan(-1);
+		const scratch = path.join(path.dirname(f.policy), `.kit-write-${draft.id}-${index}`);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `scratch-written:${index}`).crash).toBe("SIGKILL");
+		expect(read(f.policy)).toBe(before);
+		expect(JSON.parse(read(scratch)).editors.simul.adopted_bundles.a.source).toBe("~/ap/.agents");
+		f.ok(["recover", draft.id, choice, "--yes"]);
+		if (choice === "finish") f.undo(draft);
+		expect(fs.existsSync(scratch)).toBe(false);
+		expect(read(f.policy)).toBe(before);
+		expect(read(f.file)).toBe(original);
+	} finally { f.close(); }
+});
+
 test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Undo adoption stops before changing newly managed files or policy", () => {
 	const f = layout();
 	try {

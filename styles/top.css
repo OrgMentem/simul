@@ -124,6 +124,19 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-body { mask-image: none; }
 }
 .ar-app > .ar-body > .ar-lanes { padding-bottom: 0; }
+/* The lane's panel runs down into that fade, its scroller stops above it:
+   the open card's foot, or the next card's header at rest, ends whole
+   (user, 2026-12-08: "the bottom border of the active card is slightly
+   blurred in desktop windows"). The upright phone (its own fade, below)
+   and a short window (the row hides to give room) keep the scroller at the
+   foot. */
+.ar-app:not(.has-new-form) > .ar-body > .ar-lanes .ar-lane { padding-bottom: 14px; }
+@media (max-width: 640px) {
+	.ar-app:not(.has-new-form) > .ar-body > .ar-lanes .ar-lane { padding-bottom: 0; }
+}
+@media (max-height: 500px) {
+	.ar-app:not(.has-new-form) > .ar-body > .ar-lanes .ar-lane { padding-bottom: 0; }
+}
 /* Upright phone: the row floats over the content's foot (58px: 6 + 44 + 8),
    and the content fades to clear over the row's top 24px, so cards pass
    under it. The fade starts at the row's top edge: the next card's header,
@@ -383,6 +396,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 .ar-app .ar-row :is(.ar-row-closed, .ar-row-hist) .sf-icon,
 .ar-app .ar-card.is-closed .ar-hist-icon .sf-icon,
 .ar-app .ar-rc-fold .sf-icon,
+.ar-app .ar-rc-go .sf-icon,
 :is(.ar-earlier-chev, .ar-s-chev, .ar-s-seg, .ar-s-hc-ic, .ar-lact, .ar-qa-prev-h, .ar-ld-g, .ar-vm-dir, .sph-list-mark, .sph-denies, .sph-pin) .sf-icon,
 .sf-region .ar-hwidget .ar-picon :is(.sf-icon, svg.ico),
 .sf-region .ar-lb:is(.is-dirty, .is-push) :is(.sf-icon, svg.ico),

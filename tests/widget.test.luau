@@ -10,7 +10,7 @@ local T = require("./helpers/check")
 local check = T.check
 
 local NOW = 100000
-local COMMANDS = { head = "plugin.simul.attention-head", open = "plugin.simul.open" }
+local COMMANDS = { head = "plugin.simul.queue-head", open = "plugin.simul.open" }
 local COUNTS = { working = 3, idle = 10 }
 
 local function agent(pane: number, name: string, extra: { [string]: any }?): simul.Agent
@@ -60,7 +60,7 @@ do
 	check("warm: tooltip head cache", has(v.title, "Cache: warm, 4 min left of 5 min"), v.title)
 	check("warm: tooltip lifetime", has(v.title, "Lifetime: measured in its transcript"), v.title)
 	check("warm: tooltip queue rows", has(v.title, "2. W2: asks · cache 12 min left") and has(v.title, "3. Plain title: waits"), v.title)
-	check("warm: tooltip click row", has(v.title, "Click: go to W3"), v.title)
+	check("warm: tooltip click row", has(v.title, "Click: open W3 in Simul"), v.title)
 end
 
 -- One agent, in the last quarter of its cache: singular, warn, small ring.
@@ -126,7 +126,7 @@ do
 	check("card: head row fits the popover", (utf8.len((card[4] :: any).text) or 0) <= 38, (card[4] :: any).text)
 	check("card: meta rows have no button and full width", card[7].actions == nil and card[7].label == nil, "meta row")
 	check("card: meta rows are muted", card[7].tone == "muted" and card[8].tone == "muted", "meta tone")
-	check("card: click hint has no period", (card[8] :: any).text == "Click to go to the head", (card[8] :: any).text)
+	check("card: click hint has no period", (card[8] :: any).text == "Click to open the head's card", (card[8] :: any).text)
 	check("card: title unchanged", has(v.title, "Head: W3 · dialog"), v.title)
 	check("card: empty queue has a card", #(rows(W.view({}, COUNTS, NOW, COMMANDS)) :: { any }) > 0, "empty card")
 	local long = {}

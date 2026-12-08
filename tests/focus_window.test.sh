@@ -27,7 +27,8 @@ return {
   reveal=function(_,pane) table.insert(T.jumps,pane) end
   recent={1,2,3}; back={pane=1}
   safe_poll=function() end
-  dismiss_pane=function(_,agent) T.dismissed=agent.pane end
+  dismiss_pane=function(_,agent) T.dismissed=agent.pane; agent.dismissed=true; simul.place(rows,100) end
+  show=function() T.shown+=1; return 77 end
   agent_rows=function() return rows end
   pane_infos=function() return {} end
   local_panes=function() return nil end

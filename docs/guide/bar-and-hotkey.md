@@ -1,9 +1,9 @@
 # The bar item and the hotkey
 
 On the Mac, the SketchyBar item shows Simul's [queue](../decides/queue.md)
-outside Tern. The item and the Hammerspoon hotkey take you to an agent.
-SketchyBar reads the attention file. The hotkey checks it only when Tern is
-not in front.
+outside Tern. The item and the Hammerspoon hotkey open Simul at the agent
+that needs you most. SketchyBar reads the attention file. The hotkey checks
+it only when Tern is not in front.
 
 ## Set up SketchyBar
 
@@ -66,14 +66,19 @@ The item hides when the queue is empty or the attention file is stale or missing
 
 ## Use the hotkey
 
-Hyper+A (`⌃⌥⌘A`) and a click on the item (via `hammerspoon://simul`) do the
-same thing:
+Hyper+A (`⌃⌥⌘A`) and a click on the item (via `hammerspoon://simul`) open
+Simul with the first card of **Needs you** open. Read the card, then answer
+it, dismiss it or press `⏎` to go to the agent's pane.
 
-- Outside Tern, they bring Tern forward and run the first-agent shortcut
-  (`⌃⌥⌘j`). They do nothing if a fresh attention file has an empty queue or
-  `live: false`. If the file is stale or missing, Tern comes forward and
-  checks its own queue.
-- Inside Tern, they go to the next agent (`⌥⌘j`).
+- Outside Tern, they bring Tern forward and run `⌃⌥⌘i`. They do nothing if
+  a fresh attention file has an empty queue or `live: false`. If the file is
+  stale or missing, Tern comes forward and checks its own queue.
+- Inside Tern, they run `⌃⌥⌘i` at once, also from Simul. When nothing needs
+  you, Tern says **All agents clear** and you stay where you are.
+
+When Simul cannot show the card, for example while **Edit spheres** is open
+or your Focus choice in Simul hides the agent, they go to the agent's pane.
+To go straight to the agent's pane instead, use `⌃⌥⌘j` or the layer's `p`.
 
 If Tern does not come forward, the hotkey reports **Simul: Tern is not running**
 or **Simul: Tern did not come to the front**.
@@ -117,7 +122,7 @@ mapped key to act from another app.
 | `j` | `agent:next` | Do the same as the hotkey. |
 | `k` | `agent:prev` | Go to the previous agent in the queue. |
 | `h` | `agent:back` | Return to the agent you were on. |
-| `n` | `agent:dismiss` | Dismiss the current agent and go to the next if one remains. |
+| `n` | `agent:dismiss` | In an agent's pane: dismiss the agent, then open Simul at the next card. In Simul: dismiss the open card that needs you. |
 | `m` | `agent:roster` | Open Simul. |
 
 ## Read the attention file

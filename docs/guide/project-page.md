@@ -63,12 +63,14 @@ sphere but its folder is outside that sphere's projects folder. The move
 keeps the folder name. An existing destination blocks the move, as does an
 agent that needs an answer. Answer the agent first.
 
-**Wait and move** lets working agents finish first. **Stop N and move**
-stops agents that are ready to move, so their sessions can resume at the
-new path. **Cancel** leaves the folder in place. **Move folder with agent**
-drafts a request in **New agent** outside the folder to move, in the
-sphere's projects folder. The draft asks the agent to review the move
-and wait for your approval.
+Choose how to handle the agents:
+
+- **Wait and move** lets the working agents finish first.
+- **Stop N and move** stops the agents that can resume their sessions at the new path.
+- **Cancel** leaves the folder in place.
+- **Move folder with agent** opens a draft in **New agent**. The draft uses the sphere's
+  projects folder, outside the folder you want to move. It asks the agent to review
+  the move and wait for your approval.
 
 ##### Read the preview
 
@@ -76,11 +78,12 @@ The sync warning shows what copies other devices receive when the folder
 enters a synced folder, and what copies they remove when it leaves. A move
 between two different synced folders shows both effects.
 
-Agent chips identify the affected agents and show the extra cost of the
-next turn when Simul can estimate it. Their jobs stop, but each agent
-resumes its session in its pane at the new path and keeps its subfolder.
-A run in the folder blocks the move until you stop it. Restart the run
-in the folder that **You change after** names.
+Each agent chip names an affected agent. It shows the extra cost of the next
+turn when Simul can estimate it. After the job ends, the agent resumes its
+session in the same pane at the new path. It keeps its subfolder.
+
+A run in the folder blocks the move. Stop the run first. Restart it in the
+folder under **You change after**.
 
 A provider can hold the move. The sheet names the provider and the reason.
 Clear the cause before you try again. If a provider refuses just before
@@ -97,9 +100,10 @@ A second move back restores the paths. Kit keeps its earlier Undo entries.
 **You change after** gives the work that remains and why. The list includes
 settings and manifests inside the folder. Files that name the old path have
 a line count. If more than five files name it, the list starts folded
-behind a selectable count. The separate count for files inside the folder
-shows up to 50 other files, such as notes and logs. Simul leaves these files
-alone. Update any listed chezmoi sources
+behind a selectable count.
+
+A separate count shows up to 50 other files in the folder, such as notes and
+logs. Simul leaves these files alone. Update any listed chezmoi sources
 before `chezmoi apply`, so they do not restore the old path.
 
 **Where Simul searched** covers `~/.config`, `~/Library/LaunchAgents`,

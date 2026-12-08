@@ -31,6 +31,7 @@ export type State = {
 	error: any, -- the last write's refusal: { why, row }
 	saving: { [number | string]: number },
 	sel: string?, -- the step's chosen sphere
+	focus_names: { string }?, -- Focus when the step opened, even during a policy read
 	setup: any, -- the other-folder step for this new project
 	draft: string?, -- the pattern field's text, before ⏎
 	rerender: () -> (), -- draws this roster again
@@ -382,26 +383,33 @@ end
 
 -- The new-project step -------------------------------------------------------------------
 
+local function chosen(view: Store.View, spheres: { Spheres.Sphere }): Spheres.Sphere?
+	local S = B.S
+	if S.sel == nil and S.focus_names and not view.link_issue then
+		local focused: Spheres.Sphere? = nil
+		for _, sphere in spheres do
+			if table.find(S.focus_names, sphere.name) then
+				if focused then focused = nil; break end
+				focused = sphere
+			end
+		end
+		local choice = focused or default(view, spheres)
+		S.sel = if choice then choice.name else nil
+		S.focus_names = nil
+	end
+	return find(spheres, S.sel) or default(view, spheres)
+end
+
 function B.begin(ui: any, ctx: C.ViewCtx?)
 	local S = B.state(ui)
-	S.sel = nil
+	S.sel, S.focus_names = nil, nil
 	S.setup = nil
 	-- Capture once on entry. Later polls must not change a draft's projects folder.
 	if ctx ~= nil then
 		local names = if ctx.focus_view ~= nil then ctx.focus_view.spheres else nil
 		local view = B.view(ctx)
-		local spheres = B.spheres(view)
-		local focused: Spheres.Sphere? = nil
-		if names ~= nil then
-			for _, sphere in spheres do
-				if table.find(names, sphere.name) ~= nil then
-					if focused ~= nil then focused = nil; break end
-					focused = sphere
-				end
-			end
-		end
-		local chosen = focused or default(view, spheres)
-		if chosen ~= nil then S.sel = chosen.name end
+		S.focus_names = if names then table.clone(names) else {}
+		chosen(view, B.spheres(view))
 	end
 end
 
@@ -475,11 +483,6 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 		setup.unavailable = if status ~= "ready" then status elseif view.link_issue then Store.link_text(view.link_issue) else view.readonly
 		S.rerender()
 	end)
-end
-
-local function chosen(view: Store.View, spheres: { Spheres.Sphere }): Spheres.Sphere?
-	local S = B.S
-	return find(spheres, S.sel) or default(view, spheres)
 end
 
 export type Resolved = { cwd: string?, name: string?, sphere: Spheres.Sphere?, why: string, adding: string? }
@@ -796,7 +799,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 	local view = B.view(ctx)
 	S.field = nil
 	if act == "bx-pick" then
-		S.sel = value
+		S.sel, S.focus_names = value, nil
 		if sheet then sheet.bx_folder = nil end
 	elseif act == "bx-start" then
 		local file = view.path

@@ -346,6 +346,13 @@ do
 			check("Refresh forgets a successful linked result", B.finish(s, draft) == "nudge")
 			ready({ status = 0, stdout = linked })
 			check("the old alias is no longer active after Refresh", #B.view(s).reg.spheres[1].bundles == 0)
+			Store.forget()
+			s.focus_view = { spheres = { "dev" } }
+			B.begin(s.ui, s)
+			s.focus_view.spheres[1] = "pim"
+			check("the first pending read cannot fall back to the last used sphere", B.finish(s, draft) == "nudge")
+			ready({ status = 0, stdout = linked })
+			check("the initial Focus survives both resolution and an outside Focus change", select(2, B.finish(s, draft)) == "~/@dev")
 		end
 	end
 	io.run = run

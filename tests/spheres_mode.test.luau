@@ -128,7 +128,8 @@ do
 			elseif args[2] == "finish" then done({ phase = "pending" }, "The spheres file changed before publication")
 			elseif args[2] == "keep" then keep = done end
 		end })
-	s.phase, s.folder, s.name, s.plan = "sphere", "/clients", "clients", { id = "create", effect = "hash", proposal = {} }
+	s.phase, s.folder, s.name, s.plan = "sphere", "/clients", "clients", { id = "create", effect = "hash",
+		proposal = { sphere = { name = "clients", projects_folder = "/clients" } } }
 	s.outstanding = function() return "an earlier operation" end
 	Setup.submit(s, "clients")
 	check("Create keeps an earlier Kit journal and does not start a write", s.error == "Finish the change in Kit first" and #records == 0 and #requests == 0)
@@ -161,7 +162,7 @@ end
 do
 	local Setup = require("../lib/project_setup")
 	local kit, refuse_clear, completed = {}, true, false
-	local proposal = { sphere = { name = "clients" } }
+	local proposal = { sphere = { name = "clients", projects_folder = "/clients" } }
 	local s = Setup.open({ active = function() return true end, render = function() end,
 		outstanding = function() return kit.recover_id end,
 		record = function(id, undo) return Setup.remember(kit, id, undo, function() return id ~= nil or not refuse_clear end) end,
@@ -180,6 +181,34 @@ do
 	Setup.submit(s, "clients")
 	Setup.submit(s, "clients")
 	check("setup can approve the replacement without leaving for Kit", completed and kit.undo.id == "new")
+end
+
+do
+	local Setup = require("../lib/project_setup")
+	local delayed, calls, guarding = nil, {}, "Reading sphere links…"
+	local s = Setup.open({ home = home, can_create = true, active = function() return true end, render = function() end,
+		view = function() return { reg = Spheres.read(nil, home) } end, set_name = function() end, name_for = function() return "clients" end,
+		guard = function() return guarding end, command = function(cmd, args, input, done)
+			table.insert(calls, cmd)
+			if cmd == "project-template" then done({ templates = { "dev" }, template = "dev" })
+			else delayed = done end
+		end })
+	Setup.choose_folder(s, "~/clients")
+	check("a pending policy read prevents a stale creation review", #calls == 0 and s.error == guarding)
+	guarding = nil
+	Setup.submit(s, "clients")
+	local stale = delayed
+	Setup.pick(s, "?", "")
+	stale({ id = "old", effect = "old", proposal = { sphere = { name = "clients", projects_folder = s.folder }, link = { sphere = "dev" } } })
+	check("an invalid choice discards the pending plan", not s.pending and not s.plan and not s.template and s.error == "Use a sphere name")
+	Setup.submit(s, "clients")
+	delayed({ id = "wrong", effect = "wrong", proposal = { sphere = { name = "clients", projects_folder = s.folder }, link = { sphere = "dev" } } })
+	Setup.submit(s, "clients")
+	check("Create cannot apply a plan for a different choice", calls[#calls] == "plan" and not table.find(calls, "apply"))
+	delayed({ id = "ready", effect = "ready", proposal = { sphere = { name = "clients", projects_folder = s.folder } } })
+	s.write_guard = function() return "Wait for the folder move to finish" end
+	Setup.submit(s, "clients")
+	check("a new move fence blocks Apply after the review", not table.find(calls, "apply") and s.error == "Wait for the folder move to finish")
 end
 
 for _, reason in { "Install Spheres", "Spheres is unavailable on this host", "Update Spheres" } do
@@ -203,7 +232,7 @@ do
 		"lists":{"private":{"restricted":true,"items":["skill:private"]}}}]], home)
 	local shape = [[{"name":"clients","projects_folder":"~/clients","allow":["private"]}]]
 	local plain = { name = "clients", projects_folder = "~/clients", allow = { "private" } }
-	local update = { sphere = plain }
+	local update = { sphere = plain, link = { sphere = "dev" } }
 	local original = getfenv(Setup.adjust)
 	setfenv(Setup.adjust, setmetatable({ tern = { json = {
 		encode = function() return shape end,
@@ -225,7 +254,8 @@ do
 				choices = input
 				done({ id = tostring(planned), effect = "effect-" .. planned, proposal = update })
 			elseif args[1] == "2" then
-				update = { sphere = { name = "clients", allow = { "later" } }, summary = { active = { { "skill:later", "/later" } } } }
+				update = { sphere = { name = "clients", projects_folder = "~/clients", allow = { "later" } }, link = { sphere = "dev" },
+					summary = { active = { { "skill:later", "/later" } } } }
 				done({ draft = { id = "3", effect = "effect-3", proposal = update } }, "The draft changed")
 			else
 				approved = table.concat(args, ":")

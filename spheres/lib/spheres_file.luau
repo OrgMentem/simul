@@ -152,6 +152,7 @@ export type View = {
 	text: string?, -- the file text before any pending seed; nil when absent or unreadable
 	effective_text: string?,
 	link_issue: string?,
+	link_pending: boolean?,
 	reg: Spheres.SpheresFile, -- what the editor shows: the file, plus the pending seed when it may be written
 	writable: boolean,
 	readonly: string?, -- why not, for the person
@@ -208,7 +209,7 @@ local function read_graph(io: Io, text: string, done: (string?, string?) -> (), 
 		else done(graph.effective, graph.error) end
 		return
 	end
-	local read: any = { text = text, waiters = { done } }
+	local read: any = { text = text, waiters = { done }, display = if graph and graph.text == text then graph.effective or graph.display else nil }
 	graph = read
 	local args = require("./folder_move").bun_args(link_script(io), { "--resolve" })
 	local function finish(effective: string?, why: string?, temporary: boolean?)
@@ -351,7 +352,7 @@ end
 -- An explicit Refresh discards a completed result even when the text is unchanged.
 function Store.forget()
 	cache = nil
-	if graph and not graph.waiters and (graph.transient or not graph.error) then graph = nil end
+	if graph and not graph.waiters and (graph.transient or not graph.error) then graph.expired = true end
 end
 
 -- What the spheres file holds now, for the editor, the pills and the repos
@@ -380,16 +381,17 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 			view.text = text
 			view.reg = Spheres.read(text, home)
 			if text and Spheres.based_on(view.reg.tree) then
-				local stale = graph and not graph.waiters and ((graph.transient and now - graph.at >= Store.RETRY_MS)
+				local stale = graph and not graph.waiters and (graph.expired or (graph.transient and now - graph.at >= Store.RETRY_MS)
 					or (graph.effective and not graph.error and now - graph.at >= Store.PATH_MS))
 				if not graph or graph.text ~= text or stale then
 					read_graph(io, text, function() if changed then changed() end end, stale == true)
 				end
-				view.effective_text = graph.effective
+				view.link_pending = graph.waiters ~= nil
+				view.effective_text = graph.effective or (if view.link_pending then graph.display else nil)
 				view.link_issue = graph.error or (if not graph.effective then "Reading sphere links…" else nil)
 				view.readonly = view.link_issue
-				if graph.effective then
-					view.reg = Spheres.read(graph.effective, home)
+				if view.effective_text then
+					view.reg = Spheres.read(view.effective_text, home)
 				else
 					view.reg = Spheres.read(nil, home, view.readonly)
 				end

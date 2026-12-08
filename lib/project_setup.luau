@@ -89,7 +89,7 @@ end
 
 function Setup.plan(s, name)
 	local previous = s.reviewed or s.plan
-	s.plan = nil
+	s.pending, s.plan = nil, nil
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
 	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
@@ -97,6 +97,18 @@ function Setup.plan(s, name)
 		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
 		show(s, if why then nil else result, previous)
 		s.error = why
+	end)
+end
+
+local function guess(s)
+	s.need_guess = true
+	request(s, "project-template", { s.folder }, nil, function(result, err)
+		if not result or err then s.error = err; return end
+		for _, seed in s.seeds or {} do
+			if not table.find(result.templates, seed.name) then table.insert(result.templates, seed.name) end
+		end
+		s.guess, s.template, s.need_guess = result, result.template, nil
+		Setup.plan(s, s.name)
 	end)
 end
 
@@ -115,18 +127,13 @@ function Setup.choose_folder(s, value)
 	s.picked_none = false
 	s.name = s.name_for(folder, view.reg)
 	s.set_name(s.name)
-	if not s.can_create then
-		s.error = s.unavailable or "Sphere creation is unavailable on this host"
+	s.need_guess = true
+	local blocked = s.guard and s.guard()
+	if not s.can_create or blocked then
+		s.error = blocked or s.unavailable or "Sphere creation is unavailable on this host"
 		return
 	end
-	request(s, "project-template", { folder }, nil, function(result, err)
-		if not result or err then s.error = err; return end
-		for _, seed in s.seeds or {} do
-			if not table.find(result.templates, seed.name) then table.insert(result.templates, seed.name) end
-		end
-		s.guess, s.template = result, result.template
-		Setup.plan(s, s.name)
-	end)
+	guess(s)
 end
 
 function Setup.pick(s, name, template)
@@ -182,6 +189,10 @@ end
 
 function Setup.recover(s, choice)
 	if s.pending or not s.recovery or not table.find(s.choices or {}, choice) then return end
+	if choice ~= "keep" and s.write_guard then
+		local why = s.write_guard()
+		if why then s.error = why; return end
+	end
 	s.applying = true
 	request(s, "recover", { s.recovery, if choice == "finish Undo" then "finish" else choice, "--yes" }, nil, function(raw, why)
 		s.applying = nil
@@ -198,7 +209,14 @@ function Setup.submit(s, value)
 		return
 	end
 	if s.can_create == false then s.error = s.unavailable or "Sphere creation is unavailable on this host"; return end
-	if not s.plan or not s.plan.proposal or s.name ~= value then Setup.plan(s, value); return end
+	local blocked = (s.write_guard and s.write_guard()) or (s.guard and s.guard())
+	if blocked then s.error = blocked; return end
+	if s.need_guess then guess(s); return end
+	local p = s.plan and s.plan.proposal
+	if not p or not p.sphere or s.name ~= value or p.sphere.name ~= value
+		or Spheres.norm(p.sphere.projects_folder, s.home) ~= s.folder or (p.link and p.link.sphere) ~= s.template then
+		Setup.plan(s, value); return
+	end
 	if s.outstanding and s.outstanding() then s.error = "Finish the change in Kit first"; return end
 	if not durable(s, s.plan.id) then return end
 	local attempted = s.plan.id
@@ -258,8 +276,12 @@ local function result(s)
 	local p = s.plan and s.plan.proposal
 	if not p then return "Checking kit…", nil end
 	local kit = p.summary
-	if kit and kit.unknown then return "Sphere kit unchecked", kit.unchecked end
 	local parts = {}
+	if kit and kit.unknown then
+		for _, list in p.sphere.allow or {} do table.insert(parts, list .. " allowed") end
+		for _, list in p.sphere.deny or {} do table.insert(parts, list .. " denied") end
+		return if #parts > 0 then "Sphere policy: " .. table.concat(parts, " · ") else "Sphere kit unchecked", kit.unchecked
+	end
 	if kit then
 		if kit.skills > 0 then table.insert(parts, kit.skills .. (if kit.skills == 1 then " skill" else " skills")) end
 		for _, mcp in kit.mcp do table.insert(parts, mcp) end

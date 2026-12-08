@@ -24,7 +24,7 @@ local pages = setmetatable({}, { __mode = "k" })
 local move_guard = require("./lib/standalone_move_host").install(tern, function()
 	for ctx in pages do
 		local st = Mode.get(ctx.ui)
-		if st and st.busy then return true end
+		if (st and st.busy) or (ctx.setup and ctx.setup.applying) then return true end
 	end
 	return false
 end)
@@ -78,7 +78,12 @@ local function open_setup(ctx, st)
 	local s
 	local buf = { text = "", cursor = 0 }
 	s = Setup.open({
-		ui = ctx.ui, standalone = true, home = st.home, discovery = st.discovery, can_create = Setup.can_plan(st.view), unavailable = st.reason,
+		ui = ctx.ui, standalone = true, home = st.home, discovery = st.discovery, can_create = true,
+		write_guard = move_guard,
+		guard = function()
+			local view = Source.view(ctx, st.io, st.home)
+			return if Setup.can_plan(view) then nil else Mode.reason(view)
+		end,
 		view = function() return Source.view(ctx, st.io, st.home) end,
 		name_for = function(path, reg) return Edits.proposal(path:match("([^/]+)$") or "", reg) or "" end,
 		active = function() return ctx.setup == s end,

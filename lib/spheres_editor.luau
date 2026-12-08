@@ -438,6 +438,10 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 	setup = Setup.open({
 		ui = ctx.ui, project = name, home = B.home(), discovery = ctx.settings.discovery,
 		view = function() return B.view(ctx) end,
+		guard = function()
+			local view = B.view(ctx)
+			return if Setup.can_plan(view) then nil elseif view.link_issue then Store.link_text(view.link_issue) else view.readonly
+		end,
 		name_for = function(path: string, reg: any)
 			return require("./sphere_edits").proposal(string.match(path, "([^/]+)$") or "", reg) or ""
 		end,
@@ -478,9 +482,8 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 	require("./spheres_presence").check(t(), opts.pane, function(status: string)
 		if not setup.active() then return end
 		setup.pending = nil
-		local view = B.view(ctx)
-		setup.can_create = status == "ready" and Setup.can_plan(view)
-		setup.unavailable = if status ~= "ready" then status elseif view.link_issue then Store.link_text(view.link_issue) else view.readonly
+		setup.can_create = status == "ready"
+		setup.unavailable = if status ~= "ready" then status else nil
 		S.rerender()
 	end)
 end
@@ -546,7 +549,7 @@ function B.started(ctx: C.ViewCtx, extra: any)
 		return
 	end
 	local view = B.view(ctx)
-	if not view.writable or view.last == name then
+	if not view.link_pending and (not view.writable or view.last == name) then
 		return
 	end
 	B.write(ctx, nil, function(tree: any): string?

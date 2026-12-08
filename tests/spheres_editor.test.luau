@@ -340,6 +340,9 @@ do
 				and draft.bx_base == chosen and draft.filter.text == "Kept name")
 			local updated = linked:gsub('"name":"pim"', '"name":"pim","bundles":["/new-target"]')
 			clock += Store.PATH_MS + 1
+			local waiting = B.view(s)
+			check("the pending refresh keeps the registry and inventory key but cannot write", waiting.link_pending and not waiting.writable
+				and waiting.effective_text == linked and waiting.reg.spheres[1].name == "pim")
 			check("a stale resolved alias stops the previous policy from being used", B.finish(s, draft) == "nudge")
 			ready({ status = 0, stdout = updated })
 			check("an unchanged file can acquire its newly resolved bundle", B.view(s).reg.spheres[1].bundles[1] == "/new-target")
@@ -354,6 +357,13 @@ do
 			check("the first pending read cannot fall back to the last used sphere", B.finish(s, draft) == "nudge")
 			ready({ status = 0, stdout = linked })
 			check("the initial Focus survives both resolution and an outside Focus change", select(2, B.finish(s, draft)) == "~/@dev")
+			Store.forget()
+			check("a fresh linked read starts before Send", B.view(s).link_pending)
+			io.run = run
+			B.started(s, { bx_base = "dev", form = { fresh = { name = "atlas" } } })
+			ready({ status = 0, stdout = linked })
+			check("Send records the chosen sphere through the existing writer after the read completes",
+				Spheres.editor_value(tree(), "last") == "dev")
 		end
 	end
 	io.run = run

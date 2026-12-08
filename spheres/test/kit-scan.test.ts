@@ -558,7 +558,6 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const launch = mode === 25 && index % 2 === 1 ? path.join(newProject, "alpha") : undefined;
 			if (launch) fs.mkdirSync(launch, { recursive: true });
 			const overlapGrant = mode === 28 || mode === 29;
-			if (overlapGrant) put(path.join(newProject, ".accept-model"), "");
 			const layerId = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 			const leaf = p("leaf");
 			const stowPolicy = linked && index % 5 === 0;
@@ -643,7 +642,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
 							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
 					...(inaccessible ? [{ name: "sealed", projects_folder: inaccessible }] : []),
-					...(overlapGrant ? [{ name: "overlap-grant", auto_adds: [{ kind: "marker", value: ".accept-model" }], allow: ["OverlapOnly"] }] : []),
+					...(overlapGrant ? [{ name: "overlap-grant", auto_adds: [{ kind: "folder", value: newProject }], allow: ["OverlapOnly"] }] : []),
 					...(linked ? Array.from({ length: index % 3 }, (_, i) => {
 						const folder = p(`layer-${i}`);
 						skill(path.join(folder, ".agents"), `from-layer-${i}`, "Skill from another template.");

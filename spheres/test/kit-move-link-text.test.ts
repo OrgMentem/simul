@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
-import { digest, type Plan } from "../src/move/common.ts";
+import { finishKitBridge, planKitBridge, stageKitBridge } from "../src/kit/move-bridge";
+import { digest, dirIdentity, type LinkChange, type Plan } from "../src/move/common.ts";
 import { fixture, put } from "./move-fixture.ts";
 
 test("the inverse Kit move restores exact link text only when the forward receipt still matches", () => {
@@ -40,3 +41,49 @@ test("the inverse Kit move restores exact link text only when the forward receip
 		}
 	} finally { f.cleanup(); }
 }, 10_000);
+
+test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s", edited => {
+	const f = fixture();
+	try {
+		const kit = path.join(f.from, "kit"), provider = path.join(kit, "provider.ts"), link = path.join(f.search, "kit");
+		const removable = path.join(kit, "other.ts");
+		put(provider, "original provider");
+		put(removable, "already removed in the interrupted disposal");
+		fs.linkSync(provider, path.join(f.root, "other-hard-link"));
+		fs.symlinkSync(kit, link);
+		fs.mkdirSync(f.moves);
+		const desired = path.join(f.to, "kit");
+		const row: LinkChange = { id: `link:${link}`, kind: "link", path: link, target: { path: link, parent: dirIdentity(f.search)! },
+			old: kit, expected: kit, new: desired, desired };
+		let bridge = planKitBridge(f.moves, kit, f.from, f.to, [row], `${f.spheres}.lock`)!;
+		let receipt = JSON.stringify(bridge), stop = true;
+		const ops = {
+			save() { receipt = JSON.stringify(bridge); },
+			hook(point: string) { if (stop && point === "deleting:kit-bridge-disposal") throw new Error("interrupted disposal"); },
+			publishRoot() {},
+		};
+		stageKitBridge(bridge, ops);
+		const staged = path.join(bridge.workspace, "copy", "provider.ts");
+		expect(fs.readFileSync(staged, "utf8")).toBe("original provider");
+		expect(fs.lstatSync(staged).nlink).toBe(1);
+		expect(fs.lstatSync(provider).nlink).toBe(2);
+		const copyFd = fs.openSync(staged, "r+");
+		try {
+			fs.renameSync(f.from, f.to);
+			expect(() => finishKitBridge(bridge, true, ops)).toThrow("interrupted disposal");
+			const discard = path.join(bridge.workspace, "discard");
+			fs.unlinkSync(path.join(discard, "other.ts"));
+			if (edited) fs.writeSync(copyFd, "modified", 0, "utf8");
+			bridge = JSON.parse(receipt);
+			stop = false;
+			if (edited) {
+				expect(() => finishKitBridge(bridge, true, ops)).toThrow(path.join(discard, "provider.ts"));
+				expect(fs.readFileSync(path.join(discard, "provider.ts"), "utf8")).toBe("modified provider");
+			} else {
+				finishKitBridge(bridge, true, ops);
+				expect(fs.existsSync(discard)).toBe(false);
+			}
+			expect(fs.readFileSync(path.join(link, "provider.ts"), "utf8")).toBe("original provider");
+		} finally { fs.closeSync(copyFd); }
+	} finally { f.cleanup(); }
+});

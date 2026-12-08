@@ -6,7 +6,7 @@ import { files, isUnder } from "../paths";
 import type { Journal } from "../move/apply";
 import { type Budget, type LinkChange, type Plan, digest, dirIdentity, envPath, equal, rebase, requireParent, sameIdentity, text } from "../move/common";
 import { linkChange, linkTargetAfterMove } from "../move/search";
-import { hash, matches, mode, readBytes, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
+import { hash, matches, mode, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
 import { isLink, sameInode } from "./engine/folder-steps";
 
 type Inode = Pick<NodeEvidence, "dev" | "ino" | "birth">;
@@ -23,7 +23,7 @@ export interface MoveBridge {
 	copy?: NodeEvidence;
 	disposing?: true;
 	done?: true;
-	deleting?: true;
+	discardEntries?: Entry[];
 }
 
 export interface BridgeOps {
@@ -56,8 +56,15 @@ function snapshot(root: string, policyLock?: string): Entry[] {
 		if (before.isDirectory()) {
 			entries.push({ name, mode: perms, type: "dir" });
 			for (const child of fs.readdirSync(file).sort()) visit(path.join(name, child));
-		} else if (before.isFile()) entries.push({ name, mode: perms, type: "file", value: hash(readBytes(file)) });
-		else if (before.isSymbolicLink()) entries.push({ name, mode: perms, type: "link", value: fs.readlinkSync(file) });
+		} else if (before.isFile()) {
+			const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+			try {
+				const opened = fs.fstatSync(fd, { bigint: true });
+				if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.ctimeNs !== before.ctimeNs)
+					changed(file);
+				entries.push({ name, mode: perms, type: "file", value: hash(fs.readFileSync(fd)) });
+			} finally { fs.closeSync(fd); }
+		} else if (before.isSymbolicLink()) entries.push({ name, mode: perms, type: "link", value: fs.readlinkSync(file) });
 		else changed(file);
 		const after = stat(file);
 		if (!after || before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs) changed(file);
@@ -302,12 +309,18 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 				ops.save();
 			}
 			if (stat(discard)) {
-				if (!b.deleting) {
+				if (!sameInode(discard, b.copy)) changed(discard);
+				if (!b.discardEntries) {
 					ops.hook("started:kit-bridge-disposal");
-					if (!matches(copyEvidence(discard), b.copy)) changed(discard);
-					b.deleting = true;
+					const entries = snapshot(discard);
+					if (hash(JSON.stringify(entries)) !== b.copy.digest) changed(discard);
+					b.discardEntries = entries;
 					ops.save();
+					ops.hook("deleting:kit-bridge-disposal");
 				}
+				const expected = new Map(b.discardEntries.map(entry => [entry.name, entry]));
+				for (const entry of snapshot(discard))
+					if (!equal(entry, expected.get(entry.name))) changed(path.join(discard, entry.name));
 				if (!sameInode(discard, b.copy)) changed(discard);
 				fs.rmSync(discard, { recursive: true });
 			}
@@ -319,6 +332,7 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 		sync(path.dirname(b.workspace));
 		ops.hook("after:kit-bridge-disposal");
 	}
+	delete b.discardEntries;
 	b.done = true;
 	ops.save();
 }

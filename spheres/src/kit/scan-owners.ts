@@ -42,8 +42,7 @@ function managedPaths(home: string, executable: string, fresh = false): Map<stri
 }
 
 export function assertAdoptionUnmanaged(home: string, paths: string[]) {
-	const affected = paths.filter(file => isUnder(file, home));
-	if (!affected.length) return;
+	if (!paths.length) return;
 	const data = process.env.XDG_DATA_HOME || path.join(home, ".local/share");
 	const config = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
 	const configured = fs.existsSync(path.join(data, "chezmoi")) || fs.existsSync(path.join(config, "chezmoi")) ||
@@ -52,7 +51,7 @@ export function assertAdoptionUnmanaged(home: string, paths: string[]) {
 	const exe = Bun.which("chezmoi");
 	const rows = exe && managedPaths(home, exe, true);
 	if (!rows) throw new KitRefusal("Cannot complete the chezmoi ownership check", ["Open source"]);
-	for (const [target, row] of rows) for (const file of affected) {
+	for (const [target, row] of rows) for (const file of paths) {
 		if (target === file || isUnder(target, file) || isUnder(file, target) && row.sourceRelative.split(path.sep).some(part => /(?:^|_)exact_/.test(part)))
 			throw new KitRefusal(`chezmoi owns ${target}`, ["Open source", `chezmoi edit ${target}`]);
 	}

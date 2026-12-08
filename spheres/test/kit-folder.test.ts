@@ -514,6 +514,25 @@ test("An open Undo entry prevents Give to Simul until Done", () => {
 	} finally { f.close(); }
 });
 
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Give refuses chezmoi's custom destination outside home", () => {
+	const f = layout(), outside = fs.mkdtempSync(path.join(path.dirname(f.root), "external-kit-"));
+	try {
+		const bundle = path.join(outside, "notes"), item = skill(bundle, "managed");
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[0].bundles.push(bundle);
+		json(f.policy, raw);
+		f.grant(bundle);
+		f.applyPlan(f.plan({ op: "setup-folder" }));
+		const policy = read(f.policy), bytes = read(item);
+		write(f.rel("custom/notes/skills/managed/SKILL.md"), bytes);
+		write(f.rel("config/chezmoi/chezmoi.toml"), `sourceDir = ${JSON.stringify(f.rel("custom"))}\ndestDir = ${JSON.stringify(outside)}\n`);
+		f.refuse(["plan", "-"], /chezmoi owns.*notes/, { op: "adopt-bundle", path: bundle });
+		expect(read(f.policy)).toBe(policy);
+		expect(read(item)).toBe(bytes);
+		expect(fs.lstatSync(path.join(bundle, "skills")).isDirectory()).toBe(true);
+	} finally { f.close(); fs.rmSync(outside, { recursive: true, force: true }); }
+});
+
 test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Give to Simul stops when chezmoi owns an item", () => {
 	const f = layout();
 	try {

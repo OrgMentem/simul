@@ -10,6 +10,37 @@ import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { patch } from "../src/kit/engine/fields";
 
+test("a missing launch folder cannot hide the runtime access reopened by a changed template", () => {
+	const f = fixture();
+	try {
+		const root = f.rel("client"), launch = path.join(root, "not-created");
+		const file = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Closed"] }],
+			lists: { Closed: { items: ["tool:write"] } } };
+		json(f.policy, file);
+		const request = { op: "new-sphere", name: "clients", destination: root, projectFolder: launch, template: "a" };
+		const before = f.plan(request);
+		file.spheres[0].deny = [];
+		json(f.policy, file);
+		const next = f.plan({ ...request, reviewFrom: before.id });
+		expect(next.proposal?.gains).toContain("tool:write");
+		expect(next.proposal?.summary).toMatchObject({ project: launch, unknown: true });
+		expect(fs.existsSync(launch)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("normalized Git markers cannot certify the pre-init state as the new project's kit", () => {
+	const f = fixture();
+	try {
+		const root = f.rel("client"), launch = path.join(root, "alpha");
+		fs.mkdirSync(launch, { recursive: true });
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], auto_adds: [{ kind: "marker", value: "./.git/HEAD" }] }] });
+		const req = { op: "new-sphere", name: "clients", destination: root, projectFolder: launch };
+		expect(f.plan(req).proposal?.summary).toMatchObject({ project: launch, unchecked: "Kit after git init is unchecked" });
+		expect(Bun.spawnSync(["git", "init", "--quiet", launch]).exitCode).toBe(0);
+		expect(f.plan(req).proposal?.summary?.also).toContain("a");
+	} finally { f.close(); }
+});
+
 test("the enclosing Git remote cannot certify a project that Send initializes as its own repository", () => {
 	const f = fixture();
 	try {

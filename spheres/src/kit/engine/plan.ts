@@ -87,9 +87,10 @@ function prospectiveGit(folder: string, policy: SpheresFile): string | undefined
 	try {
 		if (!fs.statSync(real).isDirectory()) return "The project path is not a folder";
 		const top = anchorsOfCanonical(real).repo?.top;
-		if (top !== real && (top || (policy.present && policy.spheres.some(row => row.auto_adds.some(add =>
-			add.kind === "marker" && (add.value === ".git" || add.value.startsWith(".git/")))))))
-			return "Kit after git init is unchecked";
+		if (top === real) return;
+		const git = path.join(real, ".git");
+		if (top || (policy.present && policy.spheres.some(row => row.auto_adds.some(add =>
+			add.kind === "marker" && under(path.resolve(real, add.value), git))))) return "Kit after git init is unchecked";
 	} catch (error) {
 		if (!["ENOENT", "EACCES", "EPERM", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
 		return "The project folder is not accessible";
@@ -890,6 +891,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const metadata = sphere && p.policy.present ? basedOn(p.policy.raw)?.[sphere.name as string] : undefined;
 	const inherited = op === "new-sphere" && link && p.policy.present ? resolveBasedOn(p.policy.raw, scan.home).bases.get(request.name!) : undefined;
 	const adjustment = inherited ? { inherited, overrides: isMap(metadata) && isMap(metadata.overrides) ? metadata.overrides : undefined } : undefined;
+	// Disk access can be unknown while the new sphere's inherited policy is known.
+	// Keep those exact decisions for replacement reviews without claiming a checked launch.
+	if (unsure && sphere && p.policy.present) {
+		const row = p.policy.spheres.find(row => row.name === request.name)!;
+		setupScope = { allow: row.allow, deny: row.deny, lists: p.policy.lists };
+	}
 	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
 		attached: sample.spheres.includes(request.name!), also: sample.spheres.filter(name => name !== request.name), deny: setupScope?.deny,
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),

@@ -424,10 +424,10 @@ test("A replan keeps the reviewed Adjust exception and asks for approval again",
 		expect(JSON.parse(read(f.policy)).spheres.some(row => row.name === "clients")).toBe(false);
 		const proposal = replacement.proposal!;
 		expect(proposal.sphere.allow).toEqual(["Later"]);
-		expect(proposal.gains).toEqual(["tool:write"]);
+		expect(proposal.gains).toEqual(["tool:write", "skill:added-later"]);
 		expect(proposal.reviewPatterns).toContainEqual({ sphere: "clients", list: "Tools", member: "tool:remote-*", mode: "deny", added: false });
 		const second = f.plan({ ...request, reviewFrom: replacement.id, adjustFrom: replacement.id, adjusted: { ...proposal.sphere, discover: "folders" } });
-		expect(second.proposal?.gains).toEqual(["tool:write"]);
+		expect(second.proposal?.gains).toEqual(["tool:write", "skill:added-later"]);
 		f.apply(second);
 		const saved = JSON.parse(read(f.policy));
 		expect(saved.editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Private"] }, discover: "folders" });

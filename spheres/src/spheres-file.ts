@@ -230,12 +230,17 @@ function movingPolicy(file: string, home: string): SpheresFile | undefined {
 	const b = journal.kit_bridge;
 	let markers: MarkerRoots | undefined;
 	if (bridging && b.copy) {
-		const kit = atDestination ? b.to : b.from, copy = path.join(b.workspace, "copy");
+		const copy = path.join(b.workspace, "copy");
 		const verified = (p: string, identity: { dev: string; ino: string; birth: string }) => {
 			const s = fs.lstatSync(p, { bigint: true, throwIfNoEntry: false });
 			return s?.isDirectory() && String(s.dev) === identity.dev && String(s.ino) === identity.ino && String(s.birthtimeNs) === identity.birth;
 		};
-		if (verified(copy, b.copy) && verified(kit, b.source)) markers = { copy, kit };
+		if (verified(copy, b.copy)) {
+			// The native rename can land between reading the destination and reading
+			// its Kit directory. Probe the source first, then the destination.
+			const kit = !atDestination && verified(b.from, b.source) ? b.from : verified(b.to, b.source) ? b.to : undefined;
+			if (kit) markers = { copy, kit };
+		}
 	}
 	return { ...policy, movingKit: { id: journal.exec_id, markers } };
 }

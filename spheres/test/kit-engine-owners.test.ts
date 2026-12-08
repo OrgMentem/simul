@@ -102,6 +102,7 @@ test.skipIf(!chez)("hand-kept policy requires the exact enrollment; a chezmoi te
 
 test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled owner", () => {
 	const f = fixture();
+	let tmpAlias: string | undefined;
 	try {
 		const src = f.rel("chez-source"), dest = f.rel("config");
 		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
@@ -113,12 +114,35 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 		const init = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
 			"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
 		if (!init.success) throw new Error(init.stderr.toString());
+		const alias = f.rel("config-alias");
+		fs.symlinkSync(dest, alias);
+		f.env.XDG_CONFIG_HOME = alias;
 		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
-		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" });
-		expect(draft).toMatchObject({
+		const request = { op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" };
+		const disclosure = {
 			proposal: { ownerWarnings: [expect.stringContaining(src)] },
 			steps: expect.arrayContaining([expect.objectContaining({ type: "deploy", command: expect.arrayContaining(["apply", f.policy]) })]),
-		});
+		};
+		if (process.platform === "darwin") {
+			tmpAlias = fs.mkdtempSync("/tmp/simul-policy-alias-");
+			const short = path.join(tmpAlias, "cfg"), long = `/private${short}`;
+			fs.symlinkSync(dest, short);
+			const saved = f.rel("state/simul/kit-consent.json");
+			for (const [grant, configured] of [[short, long], [long, short]]) {
+				f.env.XDG_CONFIG_HOME = configured;
+				const target = path.join(grant, "simul/spheres.json");
+				const response = f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target, source, exact: true, config });
+				expect(response).toMatchObject({ target: f.policy });
+				const old = JSON.parse(read(saved));
+				// Older versions compared this spelling instead of the deployed target.
+				old.grants[0].enrollment.target = target;
+				json(saved, old);
+				expect(f.plan(request)).toMatchObject(disclosure);
+			}
+		}
+		f.env.XDG_CONFIG_HOME = alias;
+		const draft = f.plan(request);
+		expect(draft).toMatchObject(disclosure);
 		expect(read(f.policy)).toBe(initial);
 		f.apply(draft);
 		expect(read(f.policy)).toBe(read(source));
@@ -126,7 +150,10 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 		f.undo(draft);
 		expect(read(f.policy)).toBe(initial);
 		expect(read(source)).toBe(initial);
-	} finally { f.close(); }
+	} finally {
+		if (tmpAlias) fs.rmSync(tmpAlias, { recursive: true, force: true });
+		f.close();
+	}
 });
 
 test("Stow folded and split links survive an edit and Undo", () => {

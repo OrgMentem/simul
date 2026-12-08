@@ -30,11 +30,18 @@ interface ConsentOutcome extends ConsentReceipt {
 }
 interface Consent { version: 1; host: string; grants: Grant[]; receipts?: Record<string, ConsentOutcome>; undone?: Record<string, string> }
 
+function policyTarget(ctx: LocalState, file: string) {
+	// Resolve the configured directory alias, not the deployed file's own link.
+	return file !== ctx.policy && path.basename(file) === path.basename(ctx.policy) && real(path.dirname(file)) === ctx.config
+		? ctx.policy : file;
+}
+
 export function localState(profile: string): LocalState {
 	const f = files(), config = real(path.dirname(f.spheresFile)), base = real(path.dirname(f.focus));
 	const kit = path.join(config, "kit");
 	const host = os.hostname();
-	return { config, policy: path.resolve(f.spheresFile), kit, shelf: exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
+	// Follow directory aliases, but keep the file's own symlink for owner checks.
+	return { config, policy: path.join(config, path.basename(f.spheresFile)), kit, shelf: exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
 		learned: path.join(real(profile), "managed-skills"), global: real(profile), dir: path.join(base, "kit-journal"), consent: path.join(base, "kit-consent.json"), host };
 }
 function anchor(file: string): Anchor {
@@ -84,7 +91,8 @@ export function undoConsent(ctx: LocalState, receipt: string, save: (file: strin
 }
 
 export function changeConsent(ctx: LocalState, value: Record<string, unknown>, revoke: boolean, save: (file: string, value: unknown) => void) {
-	const target = absolute(value.target);
+	const requested = absolute(value.target);
+	const target = policyTarget(ctx, requested);
 	const state = consent(ctx);
 	const operation = value.operation;
 	if (operation !== undefined) {
@@ -96,8 +104,8 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 			return recorded.result;
 		}
 	}
-	const before = state.grants.find(g => g.enrollment.target === target);
-	state.grants = state.grants.filter(g => g.enrollment.target !== target);
+	const before = state.grants.find(g => policyTarget(ctx, g.enrollment.target) === target);
+	state.grants = state.grants.filter(g => policyTarget(ctx, g.enrollment.target) !== target);
 	if (revoke) { save(ctx.consent, state); return { target, revoked: true }; }
 	if (target === "/" || target === real(os.homedir()) || under(ctx.dir, target) || under(target, ctx.dir)) refuse(`Enroll the exact item folder, not ${target}`);
 	const kind = value.kind ?? "plain", exact = value.exact === true;
@@ -147,9 +155,14 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
 	if (use === "policy" && file !== ctx.policy) refuse(`Not the configured policy: ${file}`);
 	if (use === "learned" && (!under(file, ctx.learned) || file === ctx.learned)) refuse(`Not a learned item: ${file}`);
-	const matching = consent(ctx).grants.filter(g => g.enrollment.exact ? file === g.enrollment.target : under(file, g.enrollment.target))
+	const matching = consent(ctx).grants.filter(({ enrollment }) => enrollment.exact
+		? (use === "policy" ? policyTarget(ctx, enrollment.target) : enrollment.target) === file : under(file, enrollment.target))
 		.sort((a, b) => Number(b.enrollment.exact) - Number(a.enrollment.exact) || b.enrollment.target.length - a.enrollment.target.length);
+	if (use === "policy" && matching[0]?.enrollment.exact && matching[1]?.enrollment.exact)
+		refuse(`The policy has more than one owner enrollment: ${file}`, "Enroll the owner again");
 	const grant = matching[0], enrolled = grant?.enrollment;
+	if (use === "policy" && enrolled?.exact && grant!.anchors[0]?.path !== ctx.config)
+		refuse(`The enrolled policy directory changed: ${file}`, "Enroll the owner again");
 	if (grant && !grant.anchors.every(a => exists(a.path) && equal(anchor(a.path), a))) refuse(`An enrolled path changed identity: ${enrolled!.target}`, "Enroll the owner again");
 	if (enrolled?.kind === "git") {
 		const { source, root } = enrolled;

@@ -106,6 +106,7 @@ async function oracle(f: { p: (...parts: string[]) => string; home: string; agen
 		HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
 		XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), XDG_CACHE_HOME: f.p("cache"),
 		KIT_OBSERVER: output, TMPDIR: f.home,
+		...(label.startsWith("state/") && { SIMUL_SPHERES_TRACE: `${output}.trace` }),
 	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model", "--only-mcp=off-in-file", "--extension", f.oracle],
 	commands: [{ id: "state", type: "get_state" }, { id: "commands", type: "get_available_commands" }],
 	until: () => fs.existsSync(output) && (!module || fs.existsSync(`${output}.module`)), timeoutMs: 10_000, settleMs: 0 });
@@ -811,6 +812,13 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}
 				const far = path.join(path.dirname(given), "outside-lib.ts");
 				put(far, "export const far = 'far';\n");
+				if (scenario === 12) {
+					put(path.join(given, "move-support/v.ts"), "export const v = 'bridge';\n");
+					provider("move-reader.ts", "import { v } from './move-support/v.ts';", "v", "move-reader.ts:bridge");
+					provider("move-retained.ts", "import { v } from './move-support/v.ts'; import { far } from '../outside-lib.ts';",
+						"v + far", "move-retained.ts:bridgefar", "imports ../outside-lib.ts from outside the bundle");
+					supportEntries.push("move-support");
+				}
 				if (index === 0 || bit()) {
 					if (index === 0 || index % 3 === 1) {
 						put(path.join(given, "support/config.ts"), "export const number = 1;\n");
@@ -841,7 +849,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = index === 50 || (adoptionRun ? index % 20 === 0 || index % 20 === 11 : !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index)));
+			const sampleRpc = scenario === 12 || (adoptionRun ? index % 20 === 0 || index % 20 === 11 : !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index)));
 			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
@@ -882,7 +890,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				version: 2, owner: "tools",
 				spheres: [
 					{ name: "alpha", projects_folder: a, bundles: [...(bit() ? [parent, child, untouched, third] : [child, parent, third, untouched]), ...(mode === 26 ? [given] : [])],
-						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
+						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : scenario === 12 ? ["Global"] : [] },
 					{ name: "beta", projects_folder: b, bundles: [child, third, ...(adopting && bit() ? [given] : [])], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
 					...(markerInside ? [{ name: "inside-marker", auto_adds: [{ kind: "marker", value: linkedGate ? "adoption-gate" : gate }], deny: ["Global"] }] : []),
 					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
@@ -892,10 +900,16 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				],
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
-					...(marker || markerInside ? { Global: { items: ["skill:global-note"] } } : {}),
+					...(marker || markerInside || scenario === 12 ? { Global: { items: ["skill:global-note", ...(scenario === 12 ? ["tool:edit"] : [])] } } : {}),
 					Mixed: { items: ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*", "mcp:sample", "skill:private-note", "rule:different"] } },
 			};
-			put(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
+			if (scenario === 12) {
+				const clone = p("cfg/simul/kit");
+				fs.mkdirSync(path.join(clone, "shelf"), { recursive: true });
+				put(path.join(clone, "spheres.json"), JSON.stringify({ ...raw, editors: { simul: { kit_folder: clone } } }, null, 2) + "\n");
+				fs.mkdirSync(p(".bun/bin"), { recursive: true });
+				fs.symlinkSync(process.execPath, p(".bun/bin/bun"));
+			} else put(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
 			if (mode === 7 && inaccessible) fs.chmodSync(path.dirname(inaccessible), 0);
 			const env = { HOME: home, XDG_CONFIG_HOME: cfg, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
 			const oracleEnv = { ...discoveryEnv(home, agentDir), ...env };
@@ -1046,8 +1060,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 							fs.rmSync(shelf, { recursive: true, force: true });
 						}
 					}
-					const setup = await invoke(["plan", "-"], { op: "setup-folder" });
+					const setup = await invoke(["plan", "-"], scenario === 12
+						? { op: "init-existing", destination: p("cfg/simul/kit") } : { op: "setup-folder" });
 					await invoke(["apply", setup.id, setup.effect, "--yes"]);
+					if (scenario === 12) await invoke(["consent", "grant", "-", "--yes"], { target: p("cfg/simul/kit") });
 					await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: given });
 					if (scenario === 1) {
 						const occupied = mode === 25 ? p("cfg/simul/kit/bundles/.attach/alpha/.agents") : p("cfg/simul/kit/bundles/path-bundle");
@@ -1206,8 +1222,69 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						const args = [process.execPath, cli, "move"], plan = await run<{ refuse: string | null }>(
 							[...args, "plan", "--from", from, "--to", to, "--projects", "-", "--json"], moveEnv, home, folders);
 						expect(plan.refuse).toBeNull();
-						expect(await run([...args, "apply", "--plan", "-", "--exec-id", id, "--json"], moveEnv, home, plan))
-							.toMatchObject({ outcome: "success", failed: [] });
+						const apply = [...args, "apply", "--plan", "-", "--exec-id", id, "--json"];
+						const stages = ["fence:kit", "after:kit-bridge-stage", "after:kit-bridge-link", "worker-before-receipt:omp",
+							"after-side-effect:omp", "after:kit-bridge-switch", "after:kit-bridge-final-link", "before:kit-bridge-disposal",
+							"started:kit-bridge-disposal", "after:kit-bridge-disposal", "after:kit-bridge-copy-switch"];
+						const slot = (Math.floor(index / 19) + (id === "kit-back" ? 5 : 0) + 2) % stages.length, point = stages[slot];
+						const beforeNative = slot < 3 || slot === 10, lostReceipt = slot === 3;
+						const sessions = path.join(agentDir, "sessions"), serial = `${String(index).padStart(11, "0")}${id === "kit-back" ? "2" : "1"}`;
+						const sessionId = `00000000-0000-4000-a000-${serial}`, sessionName = `2026-01-01T00-00-00.000Z_${sessionId}.jsonl`;
+						const tail = JSON.stringify({ type: "custom", id: "probe", data: "Trace the complete session." }) + "\n";
+						if (lostReceipt) put(path.join(sessions, `--${from.slice(1).replaceAll("/", "-")}--`, sessionName),
+							JSON.stringify({ type: "session", version: 3, id: sessionId, cwd: from, timestamp: "2026-01-01T00:00:00.000Z" }) + "\n" + tail);
+						const stopped = await transport.run({ cmd: apply, env: { ...moveEnv, SIMUL_MOVE_TEST_CRASH: point },
+							cwd: home, input: JSON.stringify(plan) }, "Stop move during policy cutover");
+						if (lostReceipt) expect(JSON.parse(stopped.stdout).outcome).toBe("unknown");
+						else expect(stopped.signal, stopped.stdout + stopped.stderr).toBe("SIGKILL");
+						// A completely new omp process must load every provider exactly once
+						// and retain the same declarative items and denies across the rename.
+						const label = `state/rpc-${id}-${slot}`, expected = (id === "kit-back" ? after : shelved)[rpcProject]!;
+						const started = await oracle(rpcFixture, a, label, true);
+						const trace = fs.readFileSync(p(`${label}.json.trace`), "utf8");
+						expect(fs.readFileSync(p(`${label}.json.module`), "utf8").trim().split("\n").sort(), trace)
+							.toEqual(givenModules.map(module => module.value).sort());
+						for (const [kind, rows] of [["skill", started.skills], ["rule", started.rules]] as const)
+							expect(rows.filter(([, file]: [string, string]) => path.isAbsolute(file)).map(([name]: [string, string]) => name).sort(), trace)
+								.toEqual(expected.active.filter(row => row.kind === kind).map(row => row.name).sort());
+						expect(started.tools, trace).not.toContain("edit");
+						if (index === 50 && id === "kit-forward") {
+							const dependency = path.join(path.dirname(given), "outside-lib.ts"), parked = `${dependency}.park`;
+							fs.renameSync(dependency, parked);
+							try {
+								// Damage an unrelated, retained file. The move must not let a
+								// failed module roll back the surviving declarative policy.
+								const label = "state/rpc-missing", degraded = await oracle(rpcFixture, a, label, true);
+								const records = fs.readFileSync(p(`${label}.json.trace`), "utf8").trim().split("\n").map(line => JSON.parse(line));
+								const startup = records.find(row => row.role === "main");
+								expect(startup.status).toBe("applied");
+								expect(startup.warnings.some((s: string) => s.includes("move-retained.ts") && s.includes("outside-lib.ts"))).toBe(true);
+								expect(degraded.tools).not.toContain("edit");
+								expect(degraded.skills).toEqual(started.skills);
+								expect(degraded.rules).toEqual(started.rules);
+							} finally { fs.renameSync(parked, dependency); }
+						}
+						const temp = p("state/racing-edit.json");
+						put(temp, JSON.stringify({ ...raw, racing_write: true }));
+						const blocked = await transport.run({ cmd: ["/bin/sh", path.join(repo, "spheres/tools/spheres-write.sh"),
+							policyFile, `${policyFile}.lock`, temp, "present"], env: moveEnv, cwd: home, input: original.toString() }, "Race policy cutover");
+						expect(blocked.code).not.toBe(0);
+						expect(blocked.stdout + blocked.stderr).toContain(`Finish the folder move ${id}`);
+						expect(fs.existsSync(from)).toBe(beforeNative);
+						const restored = await run([...args, "recover", "--exec-id", id, "--json"], moveEnv, home);
+						if (beforeNative) {
+							expect(restored).toMatchObject({ outcome: "refused", moved: false });
+							expect(await run([...args, "apply", "--plan", "-", "--exec-id", `${id}-resume`, "--json"], moveEnv, home, plan))
+								.toMatchObject({ outcome: "success", failed: [] });
+						} else expect(restored).toMatchObject({ outcome: "success", failed: [] });
+						if (lostReceipt) {
+							const matches = fs.readdirSync(sessions, { recursive: true, encoding: "utf8" }).filter(file => path.basename(file) === sessionName);
+							expect(matches).toHaveLength(1);
+							const file = path.join(sessions, matches[0]), contents = fs.readFileSync(file, "utf8");
+							expect(JSON.parse(contents.split("\n", 1)[0])).toMatchObject({ id: sessionId, cwd: to });
+							expect(contents.slice(contents.indexOf("\n") + 1)).toBe(tail);
+							fs.unlinkSync(file);
+						}
 					}
 					await moveKit(source, target, "kit-forward");
 					const actual = await discover();

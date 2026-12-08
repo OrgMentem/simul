@@ -237,7 +237,9 @@ end
 -- exception is the inverse, not the old value of the effective child field.
 function Edits.published_undo(draft: any, published: any, ordinary: Op): Op
 	local old, new = Spheres.based_on(draft), Spheres.based_on(published)
-	local changes, covered = {}, {}
+	type Keys = { [string]: boolean }
+	local changes: { [string]: { before: any, after: any, override: boolean, lists: Keys } } = {}
+	local covered: { [string]: Keys } = {}
 	for _, obj in { old or J.obj(), new or J.obj() } do
 		for _, name in obj.keys do
 			if changes[name] then continue end
@@ -249,7 +251,7 @@ function Edits.published_undo(draft: any, published: any, ordinary: Op): Op
 			changes[name] = { before = J.copy(a), after = J.copy(b), override = override, lists = {} }
 			if override then
 				local av, bv = J.get(a, "overrides"), J.get(b, "overrides")
-				local keys = {}
+				local keys: Keys = {}
 				for _, fields in { av or J.obj(), bv or J.obj() } do
 					for _, field in fields.keys do keys[field] = not same(J.get(av, field), J.get(bv, field)) end
 				end

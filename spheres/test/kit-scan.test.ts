@@ -619,7 +619,8 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 	const prior = fs.readFileSync(policyPath(second), "utf8"), original = fs.readFileSync(path.join(sourceRef, "skills/reference/SKILL.md"), "utf8");
 	cli(second, ["apply", linked.id, linked.effect, "--yes"], undefined, true);
 	const loadedRef = cli(second, ["discover", "--sphere", "c"]).cells.find(cell => canonicalPath(cell.path) === ref);
-	expect(loadedRef).toMatchObject({ state: "open", loadedAs: c.cells.find(cell => cell.path === ref).loadedAs });
+	const predictedRef = c.cells.find(cell => cell.path === ref);
+	expect(loadedRef).toMatchObject({ state: "open", loadedAs: predictedRef.loadedAs ?? predictedRef.name });
 	cli(second, ["undo", linked.id, "--yes"]);
 	expect(fs.readFileSync(policyPath(second), "utf8")).toBe(prior);
 	expect(fs.readFileSync(path.join(sourceRef, "skills/reference/SKILL.md"), "utf8")).toBe(original);

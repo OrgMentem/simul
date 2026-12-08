@@ -327,11 +327,15 @@ function Setup.body(s, keep)
 			for i, change in s.plan.proposal.policyChanges or {} do
 				table.insert(kids, U.text("ar-pnp-state", (if change.after.open then "Allows " else "Denies ") .. change.member .. " · Reach unchecked", "policy-" .. i))
 			end
-			for i, change in s.plan.proposal.patternChanges or {} do
-				table.insert(kids, U.text("ar-pnp-state", Model.pattern_change(change), "pattern-" .. i))
-			end
-			for i, change in s.plan.proposal.reviewPatterns or {} do
-				table.insert(kids, U.text("ar-pnp-state", Model.pattern_change(change), "review-pattern-" .. i))
+			local patterns = {}
+			for _, changes in { s.plan.proposal.patternChanges or {}, s.plan.proposal.reviewPatterns or {} } do
+				for _, change in changes do
+					local label = Model.pattern_change(change)
+					if not patterns[label] then
+						patterns[label] = true
+						table.insert(kids, U.text("ar-pnp-state", label, "pattern-" .. #kids))
+					end
+				end
 			end
 			for i, warning in s.plan.proposal.ownerWarnings or {} do
 				table.insert(kids, U.text("ar-pnp-state", warning, "owner-" .. i))

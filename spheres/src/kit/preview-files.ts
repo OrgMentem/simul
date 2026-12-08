@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Scan, FileProjection } from "./engine/plan";
 import { document, patch } from "./engine/fields";
-import { under } from "./engine/disk";
+import { real, under } from "./engine/disk";
 import { KIT_ITEMS, kitAttachmentPath, kitFolderOf } from "../spheres-file";
 
 export interface PreviewFiles { root: string; aliases: [original: string, preview: string][] }
@@ -70,10 +70,13 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 		const kit = kitFolderOf(scan.policy, scan.home);
 		for (const [name, record] of Object.entries(kit?.bundles ?? {})) {
 			const store = path.join(kit!.path, "bundles", name);
-			const alias = aliases.find(([base]) => base === store);
+			const physicalStore = real(store);
+			const alias = aliases.find(([base]) => base === physicalStore);
 			if (!alias) continue;
+			// Startup spells this path from the policy, even when init links that
+			// path to a clone. Match the store by identity, then map that spelling.
 			const attachment = kitAttachmentPath(kit!.path, name, record.source);
-			if (attachment === store || !fs.existsSync(attachment)) continue;
+			if (!fs.existsSync(attachment) || real(attachment) !== physicalStore) continue;
 			if (aliases.some(([base]) => base === attachment)) continue;
 			const parent = path.join(root, String(aliases.length), "attach");
 			fs.mkdirSync(parent, { recursive: true, mode: 0o700 });

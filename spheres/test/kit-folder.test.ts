@@ -435,7 +435,7 @@ test.skipIf(volumeBytes > 128 * 1024 * 1024)("Give to Simul refuses a copy that 
 	} finally { fs.rmSync(parent, { recursive: true, force: true }); f.close(); }
 });
 
-test("A preview of an adopted path bundle reads the mirror through its attachment", () => {
+test.each([false, true])("A preview reads the mirror through an attachment (linked clone: %s)", linked => {
 	const f = fixture();
 	try {
 		const bundle = f.rel("path-bundle"), rule = write(path.join(bundle, "rules", "drop.md"), "---\nalwaysApply: true\n---\nDrop\n");
@@ -450,23 +450,26 @@ test("A preview of an adopted path bundle reads the mirror through its attachmen
 		// old source path. The preview must follow that attachment, not the link.
 		const adopt = f.plan({ op: "adopt-bundle", path: bundle, name: "renamed-bundle" });
 		f.ok(["apply", adopt.id, adopt.effect, "--yes"]);
-		const draft = f.plan({ op: "remove", path: rule });
 		const kit = f.rel("config/simul/kit"), attachment = path.join(kit, "bundles", ".attach", "renamed-bundle", "path-bundle");
-		const plan = path.join(import.meta.dir, "../src/kit/engine/plan.ts"), readers = path.join(import.meta.dir, "../src/kit/read-cli.ts");
+		if (linked) {
+			const clone = f.rel("clone");
+			fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
+			fs.rmSync(kit, { recursive: true });
+			fs.unlinkSync(path.join(bundle, "rules"));
+			f.ok(["init", "--existing", clone]);
+			f.grant(clone);
+		}
+		const plan = path.join(import.meta.dir, "../src/kit/engine/plan.ts");
 		const probe = `
 			import { buildPlan } from ${JSON.stringify(plan)};
-			import { scanKit } from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/scan.ts"))};
+			import { scanKit, projectKit } from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/scan.ts"))};
 			import { previewFiles } from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/preview-files.ts"))};
 			import { localState } from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/owners/index.ts"))};
 			import { ompProfile } from ${JSON.stringify(path.join(import.meta.dir, "../src/move/common.ts"))};
 			import fs from "node:fs";
-			const count = { read: 0 };
 			const scan = scanKit();
 			const request = ${JSON.stringify({ op: "remove", path: rule })};
-			const own = scan.items.find(item => item.path === request.path && item.name === undefined || item.path === request.path);
-			const project = ${JSON.stringify(path.join(import.meta.dir, "../src/kit/scan.ts"))};
-			const { projectKit } = await import(project);
-			const plan = buildPlan(localState(ompProfile()), request, scan, () => scan, projectKit);
+			const plan = buildPlan(localState(ompProfile()), request, scan, scanKit, projectKit);
 			const mirror = previewFiles(scan, { scan, access: plan.access, steps: plan.steps });
 			if (!mirror || typeof mirror === "string") { console.log(JSON.stringify({ error: mirror ?? "no mirror" })); process.exit(0); }
 			const alias = mirror.aliases.find(([original]) => original === ${JSON.stringify(attachment)});
@@ -475,6 +478,7 @@ test("A preview of an adopted path bundle reads the mirror through its attachmen
 		const run = Bun.spawnSync([process.execPath, "-e", probe], { env: f.env, stdout: "pipe", stderr: "pipe" });
 		expect(run.stderr.toString()).toBe("");
 		expect(JSON.parse(run.stdout.toString())).toEqual({ alias: true, inMirror: false });
+		expect(read(rule)).toContain("Drop");
 	} finally { f.close(); }
 });
 

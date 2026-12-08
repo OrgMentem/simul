@@ -194,6 +194,41 @@ function kitCommand(f: Fixture) {
 	return kit;
 }
 
+test.each(["folder rule", "link chain"])("an unrelated open adoption survives a source-only move with a %s", kind => {
+	f = fixture();
+	const kit = kitCommand(f), other = path.join(f.root, "other"), source = path.join(other, ".agents");
+	const item = skill(source, "unrelated"), bytes = fs.readFileSync(item);
+	const alias = path.join(f.search, "old-project");
+	fs.symlinkSync(f.from, alias);
+	put(f.spheres, { version: 2, owner: "tools", spheres: [
+		{ name: "work", projects_folder: f.from, ...(kind === "folder rule" && { auto_adds: [{ kind: "folder", value: alias }] }) },
+		{ name: "elsewhere", projects_folder: other },
+	] });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	kit(["consent", "grant", "-", "--yes"], { target: f.from });
+	kit(["consent", "grant", "-", "--yes"], { target: source });
+	const adoption = kit(["plan", "-"], { op: "adopt-bundle", path: source });
+	kit(["apply", adoption.id, adoption.effect, "--yes"]);
+	const target = path.join(path.dirname(f.to), "deeper", "app");
+	fs.mkdirSync(path.dirname(target));
+	const relay = path.join(f.from, "relay"), dependent = path.join(f.from, "via-relay");
+	const original = "./" + path.relative(f.from, adoption.kitFolder.path);
+	fs.symlinkSync(original, relay);
+	fs.symlinkSync("./relay", dependent);
+	const plan = f.json<Plan>(["plan", "--from", f.from, "--to", target]);
+	expect(plan.refuse).toBeNull();
+	expect(f.apply(plan, "unrelated-forward")).toMatchObject({ outcome: "success", failed: [] });
+	if (kind === "link chain") {
+		const back = f.json<Plan>(["plan", "--from", target, "--to", f.from]);
+		expect(f.apply(back, "unrelated-back")).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readlinkSync(relay)).toBe(original);
+		expect(fs.readlinkSync(dependent)).toBe("./relay");
+	} else expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).spheres[0].auto_adds[0].value).toBe(target);
+	expect(kit(["undo", adoption.id, "--yes"])).toMatchObject({ phase: "done" });
+	expect(fs.readFileSync(item)).toEqual(bytes);
+});
+
 function beginAdoption(f: Fixture, point?: string) {
 	const kit = kitCommand(f);
 	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });

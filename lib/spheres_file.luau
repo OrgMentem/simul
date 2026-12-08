@@ -150,6 +150,7 @@ export type View = {
 	exists: boolean,
 	text: string?, -- the file text before any pending seed; nil when absent or unreadable
 	effective_text: string?,
+	link_issue: string?,
 	reg: Spheres.SpheresFile, -- what the editor shows: the file, plus the pending seed when it may be written
 	writable: boolean,
 	readonly: string?, -- why not, for the person
@@ -363,11 +364,11 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 					read_graph(io, text, function() if changed then changed() end end)
 				end
 				view.effective_text = graph.effective
+				view.link_issue = graph.error or (if not graph.effective then "Reading sphere links…" else nil)
+				view.readonly = view.link_issue
 				if graph.effective then
 					view.reg = Spheres.read(graph.effective, home)
-					view.readonly = graph.error
 				else
-					view.readonly = graph.error or "Reading sphere links…"
 					view.reg = Spheres.read(nil, home, view.readonly)
 				end
 			end

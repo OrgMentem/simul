@@ -484,6 +484,7 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	local text = trim(extra.filter.text)
+	if view.link_issue then return { why = view.link_issue } end
 	if S.setup then return { why = "Choose a projects folder" } end
 	if NewFolder.is_path(text) then
 		local cwd, name = NewFolder.resolve(text, "~")
@@ -505,10 +506,10 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 	return { cwd = root .. "/" .. name, name = name, sphere = d, why = why }
 end
 
--- Whether a sphere can take a new project.
+-- A pending or failed resolver read is not an empty policy.
 function B.on(ctx: C.ViewCtx): boolean
 	local view = B.view(ctx)
-	return #B.spheres(view) > 0
+	return view.link_issue ~= nil or #B.spheres(view) > 0
 end
 
 -- Return the projects folder for the message step, keep the setup step open,
@@ -517,6 +518,7 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 	local S = cur(ctx)
 	local extra = sheet :: any
 	local view = B.view(ctx)
+	if view.link_issue then return "nudge", nil end
 	if S.setup then
 		Setup.submit(S.setup, trim(extra.filter.text))
 		return "stay", nil
@@ -591,6 +593,12 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	local spheres = B.spheres(view)
+	if view.link_issue then
+		return U.div("ar-naf-making ar-bx-making", {
+			U.text("ar-naf-making-h", "New project", "h"),
+			U.text("ar-set-h", view.link_issue, "why"),
+		}, "making")
+	end
 	if S.setup then return Setup.body(S.setup, true) end
 	if #spheres == 0 and not view.writable then
 		return nil

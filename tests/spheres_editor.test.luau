@@ -277,6 +277,41 @@ B.act(ctx, nil, "bx-mode", "pattern", function() return true end)
 check("owner hand: an act changes nothing", files[REG] == before)
 check("owner hand: its spheres are still spheres for the step", B.on(ctx) and B.making(ctx, sheet) ~= nil and Fake.by_key(B.making(ctx, sheet), "add") == nil)
 
+do
+	local run = io.run
+	local linked = [[{"version":2,"owner":"tools","spheres":[{"name":"pim","projects_folder":"~/@pim"},
+		{"name":"dev","projects_folder":"~/@dev"}],"editors":{"simul":{"seeded":1,"based_on":{"pim":{"sphere":"dev"}}}}}]]
+	for case = 1, 4 do
+		local ready
+		io.run = function(argv, opts, done)
+			assert(argv[6] == "--resolve" and opts.stdin == files[REG])
+			ready = done
+		end
+		local s = ctx_of("~/@dev")
+		B.begin(s.ui)
+		local chosen = if case % 2 == 0 then "dev" else "pim"
+		B.state(s.ui).sel = chosen
+		files[REG] = linked .. string.rep(" ", case)
+		Store.forget()
+		local draft = { filter = { text = "Kept name", cursor = 9 } }
+		check("a linked read cannot lead to the default folder " .. case, B.on(s) and B.finish(s, draft) == "nudge"
+			and B.resolve(s, draft).cwd == nil and B.state(s.ui).sel == chosen)
+		if case == 4 then
+			ready({ status = 1, stdout = "Cannot resolve the sphere links" })
+			check("a failed linked read blocks creation and shows its error", B.on(s) and B.finish(s, draft) == "nudge"
+				and string.find(Fake.text(B.making(s, draft)), "Cannot resolve", 1, true) ~= nil)
+		else
+			ready({ status = 0, stdout = linked })
+			local how, path = B.finish(s, draft)
+			check("the selected sphere still supplies the folder after resolution " .. case, how == "message" and path == "~/" .. "@" .. chosen
+				and draft.bx_base == chosen and draft.filter.text == "Kept name")
+		end
+	end
+	io.run = run
+	files[REG] = before
+	Store.forget()
+end
+
 -- A pending regex save stays local to the roster that made it.
 do
 	files[REG] = string.gsub(before, '"hand"', '"tools"')

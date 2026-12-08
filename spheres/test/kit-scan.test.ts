@@ -367,6 +367,49 @@ test("the CLI reports a versioned read contract", () => {
 	expect(JSON.parse(disc.stdout.toString())).toMatchObject({ version: 1, sphere: "alpha", status: "unchecked" });
 });
 
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light refresh detects a changed owner source without checking owners or discovering", () => {
+	const f = fixture("owner-timer");
+	const deployed = rule(f.alpha, "timer-template", "From chezmoi.");
+	const source = put(f.p("data/chezmoi/alpha/dot_agents/rules/timer-template.md.tmpl"), fs.readFileSync(deployed, "utf8"));
+	const bin = path.dirname(put(f.p("light-bin/omp"), `#!/bin/sh\nprintf called > '${f.execMarker}'\n`, 0o755));
+	put(path.join(bin, "chezmoi"), `#!/bin/sh\nprintf called > '${f.ownerMarker}'\n`, 0o755);
+	const linked = f.p("alpha/.agents/rules/stowed.md");
+	const a = put(f.p("stow/A/stowed.md"), fs.readFileSync(deployed, "utf8"));
+	const b = put(f.p("stow/B/stowed.md"), fs.readFileSync(deployed, "utf8"));
+	const mtime = new Date(1_000_000);
+	for (const file of [a, b]) fs.utimesSync(file, mtime, mtime);
+	fs.symlinkSync(a, linked);
+	const scan = (args: string[], stamps?: unknown, fakeTools = Boolean(stamps)) => {
+		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], {
+			env: { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"),
+				PI_CODING_AGENT_DIR: f.agentDir, PATH: fakeTools ? bin : process.env.PATH },
+			stdin: stamps ? Buffer.from(JSON.stringify(stamps)) : "ignore",
+		});
+		if (!result.success) throw new Error(result.stderr.toString());
+		return JSON.parse(result.stdout.toString());
+	};
+	const full = scan(["--reach"]), stamp = full.ownerSources[source];
+	expect(full.items.find(item => item.path === deployed)?.owner).toMatchObject({ kind: "chezmoi", source, reason: "chezmoi template" });
+	expect(typeof stamp).toBe("string");
+	const args = ["--refresh", full.fingerprint, "--owner-sources"];
+	expect(scan(args, full.ownerSources).unchanged).toBe(true);
+	fs.appendFileSync(source, "\nA change to its own template.");
+	const light = scan(args, full.ownerSources);
+	expect(light.fingerprint).toBe(full.fingerprint);
+	expect(light.ownerSources[source]).not.toBe(stamp);
+	expect(light.sdk).toBeUndefined();
+	expect(fs.existsSync(f.ownerMarker)).toBe(false);
+	expect(fs.existsSync(f.execMarker)).toBe(false);
+	expect(scan(args, light.ownerSources).unchanged).toBe(true);
+	expect(scan(["--reach"]).ownerSources[source]).toBe(light.ownerSources[source]);
+	expect(scan(["--reach"], undefined, true).notices).toContainEqual(expect.objectContaining({ ownerCheckFailed: true }));
+	fs.unlinkSync(linked);
+	fs.symlinkSync(b, linked);
+	const relinked = scan(args, light.ownerSources);
+	expect(relinked.items.find(item => item.path === linked)).toMatchObject({ resolvedPath: b, owner: { kind: "stow", source: b } });
+	expect(typeof relinked.ownerSources[b]).toBe("string");
+});
+
 test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("chezmoi metadata cannot run the owner template", () => {
 	const f = fixture("owner");
 	const source = f.p(".local", "share", "chezmoi");

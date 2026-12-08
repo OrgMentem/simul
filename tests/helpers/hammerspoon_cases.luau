@@ -191,7 +191,7 @@ return function(source: string)
 	check("go: a fresh queue activates Tern", M.go("test") == true and S.activated == 1)
 	S.front = S.tern_app
 	tick(#S.timers)
-	check("go: then posts the head chord", S.keys[1] == "ctrl+alt+cmd+j", tostring(S.keys[1]))
+	check("go: then posts the queue chord", S.keys[1] == "ctrl+alt+cmd+i", tostring(S.keys[1]))
 
 	reset()
 	S.files[STATE] = state(10, true, 0)
@@ -234,10 +234,12 @@ return function(source: string)
 	S.tern = nil
 	check("send: Tern not running alerts", M.send({ mods = { "ctrl" }, key = "n" }, "kanata") == false and #S.alerts == 1)
 
-	-- Inside Tern, no file is read.
+	-- Inside Tern, no file is read: the same chord goes at once, also with a
+	-- fresh empty queue (the plugin says so itself).
 	reset()
 	S.front = S.tern_app
-	check("go: inside Tern posts next", M.go("test") == true and S.keys[1] == "alt+cmd+j")
+	S.files[STATE] = state(10, true, 0)
+	check("go: inside Tern posts the queue chord", M.go("test") == true and S.keys[1] == "ctrl+alt+cmd+i" and S.activated == 0, tostring(S.keys[1]))
 
 	-- The kanata listener check.
 	local PORT = M.config.kanata_port

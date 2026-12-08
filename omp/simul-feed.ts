@@ -127,6 +127,8 @@ interface FeedCtx {
 		getEntriesView?(): readonly unknown[];
 	};
 	isIdle?(): boolean;
+	// omp 19: a side turn on the session's model and history that leaves the session unchanged.
+	runEphemeralTurn?(options: { promptText: string; purpose?: string; signal?: AbortSignal }): Promise<{ replyText: string }>;
 	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
 	getContextThresholds?(): unknown;
@@ -137,10 +139,11 @@ interface FeedCtx {
 	setTimeout?(callback: () => void, ms: number): unknown;
 	setInterval?(callback: () => void, ms: number): unknown;
 	clearTimer?(timer: unknown): void;
-	// Set by omp's eval bridge when an eval cell calls the tool (`tool.simul_spawn(…)`):
-	// the id of that `eval` call.
-	programmatic?: unknown;
-	parentToolCallId?: unknown;
+	// The tool call this context serves (omp's `ctx.toolContext`): `toolCall` is the
+	// batch call a direct call or a `bash` tool command runs in, absent for a call
+	// from an eval cell; `parentToolCallId` names the eval or `bash` call that made
+	// a nested call, in an omp that passes it (`outerCall`).
+	toolContext?: unknown;
 }
 
 interface ParameterSchema {
@@ -156,6 +159,7 @@ interface FeedApi {
 	}): void;
 	zod?: { object(shape: Record<string, unknown>): unknown; string(): ParameterSchema; boolean(): ParameterSchema; enum(values: string[]): ParameterSchema };
 	exec?(command: string, args: string[], options?: { signal?: AbortSignal; timeout?: number }): Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
+	setSessionName?(name: string): Promise<void>;
 	getSessionName?(): string | undefined;
 	getCommands?(): unknown;
 	getThinkingLevel?(): unknown;
@@ -633,7 +637,10 @@ function ircOpening(message: Obj): { origin: IrcStart; body: string } | undefine
 // in a <simul-message> element whose first line names the author in words, then
 // how to answer. A `</simul-message>` in the body cannot end the element early.
 function messageText(m: InboxMessage): string {
-	const title = clip(m.from_title, 200).replace(/[;\]\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
+	// A task's envelope names no sender title: a spawned omp names itself from
+	// its task (§9), and omp's own retitles read the whole prompt, so the
+	// lead's title there became the child's title.
+	const title = m.kind === "task" ? "" : clip(m.from_title, 200).replace(/[;\]\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
 	const who = `the agent in pane ${m.from_pane}`;
 	const re = m.reply_to;
 	const note = m.kind === "request" ? `A request from ${who}, not from the user.`
@@ -768,6 +775,48 @@ async function inboxReceipt(feedFile: string, file: string, id: string, signal?:
 // rebinds the main session keeps it.
 let inboxTaking = 0;
 let inboxSends = 0;
+// The id of the task message whose prompt names this unnamed session when it lands (§9).
+let namingTask: string | null = null;
+
+// A spawned omp's name (FEED.md §9). omp names a session only from the user's
+// messages, and a task comes from an agent, so the child asks its own model
+// in a side turn for a title in omp's card form, `<icon> <CODE>: <title>`.
+// After omp's title-fork prompt; the icon goes as a codepoint because the
+// Nerd Fonts catalog is omp's alone.
+const TITLE_REQUEST = `<title-request>
+Session UI request, not from the user. Your main reply continues separately; NEVER start on the task here.
+Name this session for a small card: an icon, a short code, then a 3-6 word title for the goal of the task you were given.
+- glyph: the hex codepoint of a Nerd Fonts icon that pictures the subject (e7a8 for nf-dev-rust, eaaf for nf-cod-bug): a language, tool or service by its logo, else the thing worked on. Only a codepoint you are certain of; else omit it.
+- emoji: the same picture as an emoji, for where the icon font is missing; never a generic ✨, 🚀, 🔧, ⚙️ or 🧩.
+- code: 2-6 capital letters or digits, never fewer or more, that name the subject at a glance, made from one word or name in the title: the whole word when it has 6 letters or fewer (SEED, SCOPE, FREEZE, Z3, 404), else cut to its first syllable or leading consonants (PROV for provider, FLBK for fallback). Never initials of several words unless the task writes them so (CTA, SDK), nor a code that passes for an unrelated name.
+- Title: imperative phrase built from the task's own key words: the feature, component, or error it names.
+- No task to name? Answer \`<title/>\`.
+- No quotes, trailing punctuation, or explanation.
+Output exactly one line: \`<title glyph="eaaf" emoji="🐛" code="PARSE">Fix parser crash on empty input</title>\` (your own glyph, emoji, code and title), or \`<title/>\`.
+</title-request>`;
+const TITLE_TIMEOUT_MS = 30_000;
+const TITLE_TAG = /<title(\s[^>]*?)?\s*(?:\/>|>([\s\S]*?)<\/title>)/i;
+const RGI_EMOJI = /^\p{RGI_Emoji}$/v;
+
+// The session name a title reply gives, or null when it names none. The card
+// takes the glyph when its codepoint is in a Nerd Fonts range, else the emoji;
+// without a valid code or icon the title stays plain.
+function taskTitle(reply: string): string | null {
+	const tag = TITLE_TAG.exec(reply);
+	if (!tag || tag[2] === undefined) return null;
+	const attrs: Record<string, string> = {};
+	for (const m of (tag[1] ?? "").matchAll(/(\w+)\s*=\s*"([^"]*)"/g)) attrs[m[1].toLowerCase()] = m[2].trim();
+	const title = tag[2].replace(/\s+/g, " ").trim().replace(/^["']|["']$/g, "").replace(/[.!?]$/, "").trim();
+	const words = title.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+	if (words === 0 || words > 12 || title.length > 80) return null;
+	const point = /^[0-9a-f]{4,5}$/i.test(attrs.glyph ?? "") ? parseInt(attrs.glyph, 16) : NaN;
+	const glyph = (point >= 0xe000 && point <= 0xf8ff) || (point >= 0xf0001 && point <= 0xf1aff) ? String.fromCodePoint(point) : undefined;
+	const emoji = attrs.emoji ?? "";
+	const icon = glyph ?? (RGI_EMOJI.test(emoji) ? emoji : RGI_EMOJI.test(`${emoji}\uFE0F`) ? `${emoji}\uFE0F` : undefined);
+	const code = attrs.code?.toUpperCase() ?? "";
+	// 2 to 6, the codes Simul's tags read (lib/simul.luau): a one-letter code shows as part of the title.
+	return icon !== undefined && /^[A-Z0-9]{2,6}$/.test(code) ? `${icon} ${code}: ${title}` : title;
+}
 
 // Progress.clip: at most `limit` code points; a cut ends in "…". Walks only
 // as far as the cut, so a long text costs no more than a short one.
@@ -3697,9 +3746,9 @@ export default function simulFeed(pi: FeedApi) {
 				+ "a busy receiver reads it after its running tool calls, also after an open ask form.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
-			execute: async (_id: string, params: MessageArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) => {
+			execute: async (callId: string, params: MessageArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) => {
 				requireMainAgent("simul_message", ctx);
-				return handed(await deliver(params, undefined, signal), ctx);
+				return handed(await deliver(params, undefined, signal), callId, ctx);
 			},
 		});
 		sendMessage = (params: MessageArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
@@ -3714,7 +3763,7 @@ export default function simulFeed(pi: FeedApi) {
 			parameters: z.object({ prompt: z.string().optional(), resume: z.string().optional(), reports_to: z.enum(["me", "user"]), cwd: z.string().optional(),
 				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional(),
 				keep_open: z.boolean().optional().default(false) }),
-			async execute(_id: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
+			async execute(callId: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
 				requireMainAgent("simul_spawn", ctx);
 				const from = process.env.TERN_PANE;
 				if (!from || !/^[0-9]+$/.test(from)) throw new Error("simul_spawn requires a Tern pane (TERN_PANE is missing).");
@@ -3787,7 +3836,7 @@ export default function simulFeed(pi: FeedApi) {
 						: `${whom}It has not taken its first prompt, message ${id}, within ${SPAWN_TAKE_MS / 1000} s: it may not load Simul's extension. `
 							+ `Check the pane (tern capture ${pane}) before you call simul_spawn again.` }],
 					details: { id, to: pane, expects_reply: toParent, spawn: true, ...(params.resume !== undefined ? { resume: params.resume } : {}),
-						reports_to: lineage.reports_to, delivered: taken } }, ctx);
+						reports_to: lineage.reports_to, delivered: taken } }, callId, ctx);
 			},
 		});
 	}
@@ -3828,20 +3877,40 @@ export default function simulFeed(pi: FeedApi) {
 	let role: "main" | "sub" | "off" | undefined;
 	let feed: Feed | undefined;
 	let subId: string | undefined;
-	// A hand from an eval cell (`tool.simul_spawn(…)`): omp reports only the `eval`
-	// call's end, not the nested tool's, so the tool records the hand itself.
-	// Without it, Simul has no edge to the workers, and the waiting lead lands
-	// in needs you. Only while that same `eval` call still runs in this turn
-	// (`tools` restarts with each turn; omp's bridge names the call in
-	// `parentToolCallId`): work a cell left running can deliver later, where
-	// its hand would pass for a later turn's own (a reply to its lead that
-	// stops that turn's report). A direct call keeps the tool-end path. The
-	// main feed only: a subagent's turn is not visible here.
-	function handed<T>(result: T, ctx: FeedCtx | undefined): T {
-		const cell = ctx?.programmatic === true ? str(ctx.parentToolCallId) : null;
-		if (cell === null || role !== "main" || feed === undefined || feed.closed) return result;
+	// The outer call that made this tool call, when a session tool runs it from
+	// inside another call: an eval cell (`tool.simul_spawn(…)`) or a `bash` tool
+	// command. omp reports only the outer call's end, not the nested tool's.
+	// An omp that passes `toolContext.parentToolCallId` names the outer call.
+	// omp 19.4.8 drops that field for extension tools, so the call is told by
+	// its `toolCall` instead: an eval bridge call has none, and its cell goes
+	// unnamed (any running `eval` row); a `bash` tool command has the batch call
+	// of its `bash` call. Null for a direct call: its `toolCall` is itself.
+	function outerCall(callId: string, ctx: FeedCtx | undefined): ((row: ToolRow) => boolean) | null {
+		const context = obj(ctx?.toolContext);
+		if (context === undefined) return null;
+		const named = str(context.parentToolCallId);
+		if (named !== null) return row => row.id === named;
+		const call = obj(context.toolCall);
+		if (call === undefined) return row => row.name === "eval";
+		const batch = Array.isArray(call.toolCalls) && typeof call.index === "number" ? obj(call.toolCalls[call.index]) : undefined;
+		const own = str(batch?.id);
+		return own !== null && own !== callId ? row => row.id === own : null;
+	}
+
+	// A hand from inside another call (`outerCall`): the tool records the hand
+	// itself, since no tool end of its own does. Without it, Simul has no edge
+	// to the workers, and the waiting lead lands in needs you. Only while that
+	// outer call still runs in this turn (`tools` restarts with each turn):
+	// work a cell left running can deliver later, where its hand would pass for
+	// a later turn's own (a reply to its lead that stops that turn's report).
+	// With the cell unnamed, a later turn's running cell would let such a late
+	// hand pass; the named cell rules it out. A direct call keeps the tool-end
+	// path. The main feed only: a subagent's turn is not visible here.
+	function handed<T>(result: T, callId: string, ctx: FeedCtx | undefined): T {
+		const outer = outerCall(callId, ctx);
+		if (outer === null || role !== "main" || feed === undefined || feed.closed) return result;
 		// A live start, not a row that a replay (`/tree`, a branch) rebuilt from the session with no times.
-		if (!feed.tools.some(t => t.id === cell && t.started_at !== null && t.ended_at === null)) return result;
+		if (!feed.tools.some(t => outer(t) && t.started_at !== null && t.ended_at === null)) return result;
 		feed.recordHand(obj(result)?.details, nowS());
 		feed.dirty();
 		return result;
@@ -3957,6 +4026,7 @@ export default function simulFeed(pi: FeedApi) {
 			}
 			if (typeof message === "string") return;
 			const text = messageText(message);
+			if (message.kind === "task" && !pi.getSessionName?.()) namingTask = message.id;
 			const token = ++inboxSends;
 			inboxTaking = token;
 			void (async () => {
@@ -4456,12 +4526,32 @@ export default function simulFeed(pi: FeedApi) {
 		f.step.ended_at = nowS();
 	});
 
+	// A spawned omp names itself from its task, as omp names a session from the
+	// user's first message (§9): not under omp's --no-title (PI_NO_TITLE), and
+	// not when the session got a name meanwhile (a /rename) or changed (a /new).
+	// The purpose journals the side turn's usage under omp's title fork.
+	const nameFromTask = async (ctx: FeedCtx | undefined) => {
+		if (process.env.PI_NO_TITLE || ctx?.runEphemeralTurn === undefined || pi.setSessionName === undefined || pi.getSessionName?.()) return;
+		const session = ctx.sessionManager?.getSessionId?.();
+		try {
+			const { replyText } = await ctx.runEphemeralTurn({ promptText: TITLE_REQUEST, purpose: "title-fork", signal: AbortSignal.timeout(TITLE_TIMEOUT_MS) });
+			const name = taskTitle(replyText);
+			if (name !== null && !pi.getSessionName?.() && ctx.sessionManager?.getSessionId?.() === session) await pi.setSessionName(name);
+		} catch (err) { report(pi, "task title", err); }
+	};
 	on("message_end", (event, ctx) => {
 		const r = bind(ctx);
 		const message = obj(event.message);
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			if (message) feed.liveMessage(message, nowS());
-			if (message?.role === "user") feed.compactionChanged();
+			if (message?.role === "user") {
+				feed.compactionChanged();
+				// The task's prompt is in the history now: the side turn that names the session sees it.
+				if (namingTask !== null && textOf(message.content).startsWith(`[simul_message id: ${namingTask};`)) {
+					namingTask = null;
+					void nameFromTask(ctx);
+				}
+			}
 			feed.dirty();
 		} else if (r === "sub" && message?.role === "toolResult" && Object.hasOwn(SIMUL_TOOLS, String(message.toolName)) && message.isError !== true) {
 			sub((_row, at) => MAIN?.recordHand(message.details, at));

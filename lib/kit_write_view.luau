@@ -58,7 +58,8 @@ function V.verbs(st, item, button, row, review)
 			table.insert(out, button("fields", if row then "Fix" else label.edit, prefix .. "edit" .. suffix))
 		end
 		local owner = item.owner or item.group.owner
-		if not row and owner and owner.writable == false then
+		if not row and owner and owner.writable == false and not item.owner_consented and not item.group.owner_consented
+			and (not item.group.owner or item.group.owner.kind ~= "consented") then
 			table.insert(out, button("consent", "Consent in place…", "kit-w-consent"))
 		end
 	end

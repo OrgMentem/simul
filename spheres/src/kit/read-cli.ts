@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { Usage } from "../cli-args.ts";
+import { isMap } from "../spheres-file.ts";
 import { discoverKit, type KitDiscovery } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
@@ -16,11 +17,11 @@ import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
-interface SourceFacts { bytes?: number; mtime?: number }
+interface SourceFacts { bytes?: number; mtime?: number; resolvedPath?: string }
 type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "policyClose" | "loadedAs" | "loadedFrom" | "tokens">;
 const ITEM_DIRS: Record<string, true> = { skills: true, rules: true, agents: true, commands: true, "mcp.json": true, "mcp.jsonc": true };
 
-const key = (item: Pick<KitItem, "kind" | "path" | "name">) => JSON.stringify([item.kind, canonicalPath(item.path), item.name]);
+const key = (item: Pick<KitItem, "kind" | "path" | "name">, resolved = canonicalPath(item.path)) => JSON.stringify([item.kind, resolved, item.name]);
 
 function sourceFacts(file: string): SourceFacts {
 	if (!file.startsWith("/")) return {};
@@ -53,20 +54,33 @@ function bundleFacts(bundle: KitScan["bundles"][number]) {
 	return { ...bundle, exists, other };
 }
 
-async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
+function ownerSourceStamps(paths: Iterable<string>, stamps: Record<string, string> = {}) {
+	for (const file of paths) {
+		if (Object.hasOwn(stamps, file)) continue;
+		stamps[file] = "";
+		try {
+			const stat = fs.statSync(file, { throwIfNoEntry: false });
+			if (stat) stamps[file] = stat.isDirectory() ? `${stat.dev}:${stat.ino}`
+				: `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+		} catch { /* Include missing and inaccessible sources in the result. */ }
+	}
+	return stamps;
+}
+
+async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
 	const items: (KitItem & SourceFacts)[] = [];
 	const identities = new Map<string, number>();
 	const facts = new Map<string, SourceFacts>();
 	let capped = false;
 	function add(item: KitItem, discovered = false) {
-		const id = key(item), old = identities.get(id);
+		const resolved = canonicalPath(item.path), id = key(item, resolved), old = identities.get(id);
 		if (old !== undefined) return old;
 		if (items.length >= ITEM_LIMIT) { capped = true; return; }
 		const index = items.length;
 		identities.set(id, index);
 		if (!facts.has(item.path)) facts.set(item.path, sourceFacts(item.path));
-		items.push({ ...item, ...facts.get(item.path), ...(discovered && { discovered }) });
+		items.push({ ...item, ...facts.get(item.path), ...(resolved !== item.path && { resolvedPath: resolved }), ...(discovered && { discovered }) });
 		return index;
 	}
 	for (const item of scan.items) add(item);
@@ -80,7 +94,9 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
 		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
 		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
-	if (since === fingerprint) return { version: KIT_VERSION, unchanged: true };
+	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
+	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))
+		return { version: KIT_VERSION, unchanged: true };
 	const remoteDependent = policy.present && policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
@@ -119,7 +135,8 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
-	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint,
+	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
+	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, ownerSources,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
@@ -212,8 +229,13 @@ export async function kitReadCli(args: string[]): Promise<number> {
 	let result: unknown;
 	if (op === "scan") {
 		if (flags[0] === "--refresh") {
+			const watchOwners = flags.at(-1) === "--owner-sources";
+			if (watchOwners) flags.pop();
 			if (flags.length > 2 || flags[1] && !/^[a-f0-9]{64}$/.test(flags[1])) throw new Usage("Use kit scan --refresh [fingerprint] --json");
-			result = await reach(scanKit({ chezmoi: false }), undefined, flags[1]);
+			const watched: unknown = watchOwners ? await Bun.stdin.json() : undefined;
+			if (watchOwners && (!isMap(watched) || Object.entries(watched).some(([file, stamp]) => !path.isAbsolute(file) || typeof stamp !== "string")))
+				throw new Usage("Expected owner source stamps keyed by absolute path");
+			result = await reach(scanKit({ chezmoi: false }), undefined, flags[1], watched as Record<string, string> | undefined);
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), sdk = kitSdkState(scan.home);

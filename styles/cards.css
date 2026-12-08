@@ -2336,8 +2336,15 @@
    the response field the card should be taller"). Keyed to the field, not
    to a short window: the user's iPhone with its keyboard up is taller than
    500px, so the old `max-height: 500px` rules (cards.css) never ran there.
-   The field placing the card at the lane's top ("start", roster.luau
-   `reveal_reply`) puts it at the very top: no room for the header above.
+   The card sticks to the lane's top and bottom (`sticky`), so it fills the
+   lane whatever the lane's scroll: a phone that comes back from another app
+   or its lock screen draws the lane at its top, and Tern tells the plugin
+   nothing (user, 2026-12-08: the keyboard came up, the card stayed under the
+   header above it and the field under the keyboard; the lane cannot be
+   dragged while a reply is typed). The cards around it are hidden and take
+   no tap, but keep their room, so the lane's scroll is the same after the
+   field is left. A reveal ("start", roster.luau `reveal_reply`) still
+   brings the card to the lane's top on the Mac.
    `.sf-region.sf-region` outweighs carousel.css's heights, which load later. The lane
    holds still while a reply is typed: a drag on text that does not scroll
    moved the lane and took the open card's header, the way out of the
@@ -2351,9 +2358,17 @@
 			overflow-y: hidden;
 		}
 		& .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
+			position: sticky;
+			top: 0;
+			bottom: 0;
+			z-index: 2;
 			height: 100%;
 			min-height: 0;
 			margin: 0;
+		}
+		& .ar-lane .ar-lane-body > .ar-keep-inner:has(> .ar-card.is-open:not(.is-row)) > :not(.ar-keep-back):not(.is-open) {
+			visibility: hidden;
+			pointer-events: none;
 		}
 		& .ar-card.is-open > .ar-card-main {
 			flex: none;

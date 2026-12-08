@@ -169,9 +169,9 @@ shortcut on the Mac.
 ```
 
 Start each command ID with `plugin.simul.` and add one of these names:
-`open`, `settings`, `next-attention`, `attention-head`, `next-waiting`,
-`next-idle`, `back`, `prev-attention`, `previous-agent`, `dismiss`,
-`marker-1` to `marker-5`, `restart-outdated` and `restart-agent`.
+`open`, `settings`, `queue-head`, `next-attention`, `attention-head`,
+`next-waiting`, `next-idle`, `back`, `prev-attention`, `previous-agent`,
+`dismiss`, `marker-1` to `marker-5`, `restart-outdated` and `restart-agent`.
 
 - On the Mac, see [Simul keys](reference/keys.md#global) for the default shortcuts.
 - On Linux and Windows, only `next-attention` and `back` have a key unless you bind the other commands.

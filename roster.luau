@@ -3021,6 +3021,12 @@ local function tick()
 	if not ok_open then
 		warn_once("settings_open", "cannot read the settings request", tostring(err_open))
 	end
+	-- Hyper+A's request (lib/queue_open.luau): a roster the command has just
+	-- opened missed its event.
+	local ok_queue, err_queue = pcall(require("./lib/queue_open").consume)
+	if not ok_queue then
+		warn_once("queue_open", "cannot read the queue request", tostring(err_queue))
+	end
 	-- The runs the windows report and your own commands (lib/run_layer.luau),
 	-- once a second.
 	local runs_due = false
@@ -7562,6 +7568,48 @@ require("./lib/drawer").wire({
 	end,
 })
 
+-- What Hyper+A's request calls (lib/queue_open.luau): an act as a tap makes
+-- it, then the render and save a tap's hook would do.
+require("./lib/queue_open").wire({
+	rosters = rosters,
+	perform = function(roster: Roster, act: string, value: string?)
+		perform(roster, act, value, nil, nil)
+		require("./lib/drawer").after(roster)
+		pcall(function()
+			roster.cx:render()
+			roster.cx:save()
+		end)
+	end,
+	notice = function(roster: Roster, text: string)
+		notice(roster, text)
+		pcall(function()
+			roster.cx:render()
+		end)
+	end,
+	busy = function(roster: Roster): boolean
+		local page = roster.ui.page
+		return SphereView.mode.get(roster.ui) ~= nil or (page ~= nil and page.edit ~= nil)
+	end,
+	-- As `jump_to`, without its Focus check: Hyper+A's head comes from the
+	-- window's queue, which the roster's own Focus choice may hide.
+	jump = function(roster: Roster, pane: number)
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+		local ok, err = pcall(function()
+			roster.cx:open(C.jump_url(pane, if agent ~= nil then agent.session else nil))
+		end)
+		if not ok then
+			notice(roster, "Cannot jump: " .. tostring(err))
+		end
+	end,
+	get = tern.kv.get,
+	set = function(key: string, value: any)
+		require("./lib/kv").set(tern, key, value)
+	end,
+	now = function(): number
+		return os.time()
+	end,
+})
+
 -- Slow renders time themselves on Tern's wall clock (lib/slow_render.luau).
 require("./lib/slow_render").clock = tern.now
 
@@ -8081,6 +8129,17 @@ tern.block.define("roster", {
 					pcall(require("./lib/drawer").after, roster)
 					cx:render()
 				end
+			end
+			return
+		end
+		-- Hyper+A asked for a card, or ⌃⌥⌘n for a dismissal of the open one
+		-- (lib/queue_open.luau): not input either.
+		local Q = if ev.ev == "action" then require("./lib/queue_open") else nil
+		if Q ~= nil and (ev.act == Q.ACT or ev.act == Q.DISMISS_ACT) then
+			if ev.act == Q.DISMISS_ACT then
+				pcall(Q.dismiss, roster)
+			else
+				pcall(Q.consume)
 			end
 			return
 		end

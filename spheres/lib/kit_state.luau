@@ -86,35 +86,52 @@ function Kit.save(st)
 		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, write = st.write }
 end
 
-local function merge_refresh(st, data)
+local function merge_scan(st, data, light)
 	local old = st.model
 	local measured = {}
-	for _, col in old.columns do
-		if col.checked and (not col.estimated or col.remoteDependent) then measured[col.name] = col end
+	if light then
+		for _, col in old.columns do
+			if col.checked and (not col.estimated or col.remoteDependent) then measured[col.name] = col end
+		end
 	end
-	local function owner(current, previous)
-		if previous and current and (current.kind == "unknown" or current.kind == "unmanaged")
-			and (previous.kind == "chezmoi" or previous.kind == "stow" or previous.kind == "git") then return previous end
-		return current
+	local function keep_owner(item, previous)
+		if not previous or not previous.owner then return end
+		local source = previous.owner.source
+		if previous.owner.kind == "chezmoi" then
+			if item.resolvedPath ~= previous.resolvedPath and item.owner and item.owner.kind == "stow" then return end
+			item.owner_consented = item.owner and item.owner.kind == "consented"
+			item.owner = previous.owner
+			if item.resolvedPath ~= previous.resolvedPath then item.owner_stale = true; return end
+		elseif not light or not source or not item.owner or item.owner.source ~= source or item.owner.kind ~= previous.owner.kind then
+			return
+		end
+		local stamp = source and st.owner_sources and st.owner_sources[source]
+		item.owner_stale = not light or previous.owner_stale or (stamp and data.ownerSources and stamp ~= data.ownerSources[source])
 	end
 	local index, keep = {}, {}
 	for i, item in data.items do
 		local key = Model.key(item)
-		index[key] = i
 		local previous = old.items[old.by_key[key]]
-		if previous and item.mtime == previous.mtime and item.bytes == previous.bytes then keep[key] = true end
-		item.owner = owner(item.owner, previous and previous.owner)
+		if light then
+			index[key] = i
+			if previous and item.mtime == previous.mtime and item.bytes == previous.bytes and item.resolvedPath == previous.resolvedPath then
+				keep[key] = true
+			end
+		end
+		keep_owner(item, previous)
 	end
 	local bundles = {}
 	for _, bundle in old.bundles do bundles[bundle.path] = bundle end
 	for _, bundle in data.bundles do
-		bundle.owner = owner(bundle.owner, bundles[bundle.path] and bundles[bundle.path].owner)
+		keep_owner(bundle, bundles[bundle.path])
 	end
 	if not next(measured) then return end
 	for _, item in old.items do
 		if #data.items >= 3000 then break end
 		if item.discovered and not index[item.key] then
-			table.insert(data.items, table.clone(item))
+			local copy = table.clone(item)
+			keep_owner(copy, item)
+			table.insert(data.items, copy)
 			index[item.key], keep[item.key] = #data.items, true
 		end
 	end
@@ -136,6 +153,15 @@ end
 local function receive(st, data)
 	st.model = Model.load(data)
 	st.fingerprint, st.lists = data.fingerprint, data.lists or {}
+	st.owner_sources = {}
+	if data.ownerSources then
+		for _, rows in { data.items, data.bundles } do
+			for _, row in rows do
+				local source = row.owner and row.owner.source
+				if source then st.owner_sources[source] = data.ownerSources[source] end
+			end
+		end
+	end
 	st.stamp += 1
 	st.error = nil
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
@@ -168,6 +194,11 @@ local function scan(st, light)
 	st.pending = true
 	local args = { "scan", if light then "--refresh" else "--reach", "--json" }
 	if light and st.fingerprint then table.insert(args, st.fingerprint) end
+	local input
+	if light and st.owner_sources and next(st.owner_sources) then
+		table.insert(args, "--owner-sources")
+		input = st.api.json.encode(st.owner_sources)
+	end
 	cli(st, args, 30000, function(res)
 		st.pending = nil
 		if not st.active then return end
@@ -176,9 +207,14 @@ local function scan(st, light)
 		if light and data and data.unchanged then return end
 		if data and type(data.columns) == "table" and type(data.items) == "table" and type(data.bundles) == "table"
 			and type(data.notices) == "table" and (light or type(data.sdk) == "table") then
-			if not light or (st.model and data.fingerprint ~= st.fingerprint) then
+			if not light or st.model then
 				data.sdk = data.sdk or st.model.sdk
-				if light then merge_refresh(st, data) end
+				if light then merge_scan(st, data, true)
+				elseif st.model then
+					for _, notice in data.notices do
+						if notice.ownerCheckFailed then merge_scan(st, data, false); break end
+					end
+				end
 				if light and st.write.plan then st.write.stale = true end
 				receive(st, data)
 			end
@@ -186,7 +222,7 @@ local function scan(st, light)
 			st.error = why or "Update the Simul CLI on this host"
 		end
 		st.callbacks.render()
-	end)
+	end, input)
 end
 
 local watching = setmetatable({}, { __mode = "k" })
@@ -399,7 +435,7 @@ function Kit.act(st, act, value)
 	end
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
-		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" then return true end
+		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-refresh" then return true end
 	if act ~= "kit-info" and act ~= "kit-notices" then st.tip = nil end
 	if act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then st.find = true; st.display = nil; st.callbacks.focus(FIND)
@@ -434,7 +470,7 @@ function Kit.act(st, act, value)
 		end
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
 		local item = item_value(st, value)
-		if item and st.selected == item.key then
+		if item and st.selected == item.key and (not item.owner_stale or act == "kit-ask") then
 			if act == "kit-copy-command" then st.callbacks.copy("chezmoi edit -- '" .. item.path:gsub("'", "'\\''") .. "'")
 			elseif act == "kit-ask" then
 				local brief = "Inspect this Kit item without changing files. Explain what supplies it and how a new omp session uses it.\n\n"

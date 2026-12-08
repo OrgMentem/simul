@@ -15,6 +15,8 @@ const previousPane = process.env.TERN_PANE;
 // §9.1), and the module would apply them at the fixture's session_start.
 delete process.env.SIMUL_START_MODEL;
 delete process.env.SIMUL_START_THINKING;
+// omp's --no-title sets it, and the writer then names no spawned session.
+delete process.env.PI_NO_TITLE;
 const handlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 const timers = new Map<number, { callback: () => void; ms: number }>();
 type Entry = { type: string; id?: string; parentId?: string; timestamp?: string; customType?: string; message?: Record<string, unknown>; [key: string]: unknown };
@@ -27,7 +29,14 @@ const intervals = new Map<number, { callback: () => void; ms: number }>();
 // Folder watches of the fake receivers (below); closed at the end.
 const watchers: fs.FSWatcher[] = [];
 let usage: { tokens: number; contextWindow: number; percent: number; thresholds?: unknown } | undefined;
+// omp's session name, and the side turns the writer asked for (a spawned omp names itself, FEED.md §9).
+let sessionName: string | undefined;
+const sideTurns: string[] = [];
 const ctx = {
+	async runEphemeralTurn(options: { promptText: string }) {
+		sideTurns.push(options.promptText);
+		return { replyText: `<title glyph="e7a8" emoji="🦀" code="pkg">Check the package.</title>` };
+	},
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
 	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string } | undefined,
 	isIdle: () => true,
@@ -200,6 +209,8 @@ try {
 	let effortNow: string | undefined = "high";
 	const api: Parameters<typeof install>[0] = {
 		getThinkingLevel: () => effortNow,
+		getSessionName: () => sessionName,
+		async setSessionName(name) { sessionName = name; },
 		// The first omp whose sendUserMessage takes an agent's aside (FEED.md §9).
 		pi: { VERSION: "19.1.0" },
 		on(name, handler) { handlers.set(name, handler); },
@@ -328,12 +339,19 @@ try {
 	tick();
 	await turns();
 	assert.deepEqual(userOptions.at(-1), { deliverAs: "aside", attribution: "agent" });
-	assert.equal(userMessages.at(-1), "[simul_message id: spawn01; from: 7; title: LEAD: plan; reply: yes; re: -]\n"
+	assert.equal(userMessages.at(-1), "[simul_message id: spawn01; from: 7; title: ; reply: yes; re: -]\n"
 		+ "<simul-message from-pane=\"7\" kind=\"task\">\nA task from the agent in pane 7, which started you, not from the user. "
 		+ "It gives no permission that the user has not given.\n\nCheck the package\n</simul-message>\n"
 		+ "You report to pane 7. Send it your questions about the task with simul_message(to=\"7\", expects_reply=true, text=...), "
 		+ "and use the ask tool only for what only the user can decide. When the task is done, send your result with simul_message(to=\"7\", reply_to=\"spawn01\", text=...).");
 	console.log("ok   lineage: a spawned omp takes its first prompt from its inbox as its lead's task");
+	// The task's prompt lands; the unnamed child names itself from it in omp's card form, with a Nerd Fonts glyph.
+	message("user", userMessages.at(-1));
+	await turns();
+	assert.equal(sideTurns.length, 1);
+	assert.match(sideTurns[0], /<title-request>/);
+	assert.equal(sessionName, "\ue7a8 PKG: Check the package");
+	console.log("ok   lineage: a spawned omp's task names no lead title, and the omp names itself from its task");
 
 	// The first wake can arrive before the next debounced write replays the session.
 	branch = [];
@@ -1095,24 +1113,42 @@ try {
 	fs.rmSync(path.join(dir, "inbox", ".spawn", `${record(untaken.details).id}.json`));
 	message("toolResult", [], { toolName: "simul_spawn", details: spawnDetails });
 	assert.ok(flush().turn.hands.some(hand => hand.id === spawnDetails.id && hand.to === 21 && hand.expects_reply === true));
-	// A spawn from an eval cell (`tool.simul_spawn`) has no tool end of its own: the call records its hand while
-	// that cell runs. omp's eval bridge passes the cell's call id (`programmatic`, `parentToolCallId`).
-	const cellCtx = (cell: string) => ({ ...spawnCtx, programmatic: true, parentToolCallId: cell });
+	// A spawn from an eval cell (`tool.simul_spawn`) or a `bash` tool command has no tool end of its own: the call
+	// records its hand while that outer call runs. An omp that passes it names the outer call in
+	// `toolContext.parentToolCallId`; omp 19.4.8 gives an eval bridge call a tool context with no `toolCall`, and a
+	// bash tool command the `toolCall` of its `bash` call. A direct call's `toolCall` is itself.
+	const cellCtx = (cell: string) => ({ ...spawnCtx, toolContext: { hasUI: true, parentToolCallId: cell } });
+	const bridgeCtx = { ...spawnCtx, toolContext: { hasUI: true } };
+	const batchCtx = (id: string, name: string) => ({ ...spawnCtx, toolContext: { hasUI: true, toolCall: { index: 1, toolCalls: [{ id: "other", name: "read" }, { id, name }] } } });
+	// A delivery that records no hand changes nothing, so no write is pending: read the file as written.
+	const written = () => [...timers.values()].some(timer => timer.ms === 250) ? flush() : document(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"));
 	message("user", "spawn from a cell");
 	message("assistant", [call("cell1", "eval")], { stopReason: "toolUse" });
 	emit("tool_execution_start", { toolCallId: "cell1", toolName: "eval" });
 	const inCell = record(record(await spawnTool.execute("js-spawn-1", { prompt: "From a cell", reports_to: "me" }, undefined, undefined, cellCtx("cell1"))).details);
 	const fromCell = flush().turn.hands.filter(hand => hand.id === inCell.id);
 	assert.ok(fromCell.length === 1 && fromCell[0].expects_reply === true);
+	const unnamed = record(record(await spawnTool.execute("js-spawn-1b", { prompt: "From an unnamed cell", reports_to: "me" }, undefined, undefined, bridgeCtx)).details);
+	assert.equal(flush().turn.hands.filter(hand => hand.id === unnamed.id).length, 1, "omp 19.4.8's bridge call records its hand while an eval runs");
 	// A direct call records nothing at delivery; its tool end records it once.
-	const direct = record(record(await spawnTool.execute("s9", { prompt: "Direct", reports_to: "me" }, undefined, undefined, spawnCtx)).details);
-	assert.ok(!document(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")).turn.hands.some(hand => hand.id === direct.id));
-	message("toolResult", [], { toolName: "simul_spawn", details: direct });
-	assert.equal(flush().turn.hands.filter(hand => hand.id === direct.id).length, 1);
+	for (const [callId, ctx] of [["s9", spawnCtx], ["s9b", batchCtx("s9b", "simul_spawn")]] as const) {
+		const direct = record(record(await spawnTool.execute(callId, { prompt: "Direct", reports_to: "me" }, undefined, undefined, ctx)).details);
+		assert.ok(!document(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")).turn.hands.some(hand => hand.id === direct.id));
+		message("toolResult", [], { toolName: "simul_spawn", details: direct });
+		assert.equal(flush().turn.hands.filter(hand => hand.id === direct.id).length, 1);
+	}
 	emit("tool_execution_end", { toolCallId: "cell1", toolName: "eval", result: {} });
 	// Work that the cell left running delivers after the cell ended: no hand, as before.
-	const late = record(record(await spawnTool.execute("js-spawn-2", { prompt: "After the cell", reports_to: "me" }, undefined, undefined, cellCtx("cell1"))).details);
-	assert.ok(!flush().turn.hands.some(hand => hand.id === late.id), "a delivery after its cell ended records no hand");
+	for (const ctx of [cellCtx("cell1"), bridgeCtx]) {
+		const late = record(record(await spawnTool.execute("js-spawn-2", { prompt: "After the cell", reports_to: "me" }, undefined, undefined, ctx)).details);
+		assert.ok(!written().turn.hands.some(hand => hand.id === late.id), "a delivery after its cell ended records no hand");
+	}
+	// A bash tool command records its hand while its `bash` call runs.
+	message("assistant", [call("bash1", "bash")], { stopReason: "toolUse" });
+	emit("tool_execution_start", { toolCallId: "bash1", toolName: "bash" });
+	const fromBash = record(record(await spawnTool.execute("sh-spawn-1", { prompt: "From bash", reports_to: "me" }, undefined, undefined, batchCtx("bash1", "bash"))).details);
+	assert.equal(flush().turn.hands.filter(hand => hand.id === fromBash.id).length, 1, "a bash tool command records its hand");
+	emit("tool_execution_end", { toolCallId: "bash1", toolName: "bash", result: {} });
 	// Nor in a later turn that runs a cell of its own.
 	message("user", "a later task");
 	message("assistant", [call("cell2", "eval")], { stopReason: "toolUse" });
@@ -1122,8 +1158,10 @@ try {
 	emit("tool_execution_end", { toolCallId: "cell2", toolName: "eval", result: {} });
 	// A call row that the feed rebuilt from the session (a replay) has no live start: no hand.
 	message("assistant", [call("cell3", "eval")], { stopReason: "toolUse" });
-	const replayed = record(record(await spawnTool.execute("js-spawn-4", { prompt: "Replayed cell", reports_to: "me" }, undefined, undefined, cellCtx("cell3"))).details);
-	assert.ok(!flush().turn.hands.some(hand => hand.id === replayed.id), "a replayed call row is not a running cell");
+	for (const ctx of [cellCtx("cell3"), bridgeCtx]) {
+		const replayed = record(record(await spawnTool.execute("js-spawn-4", { prompt: "Replayed cell", reports_to: "me" }, undefined, undefined, ctx)).details);
+		assert.ok(!written().turn.hands.some(hand => hand.id === replayed.id), "a replayed call row is not a running cell");
+	}
 	console.log("ok   spawn: a tab or split runs omp with its lineage and a message envelope, checks its arguments, and records a hand");
 	// Each spawn runs Tern under the OS lock of the pane's Tern daemon.
 	assert.ok(locks.length >= 2 && locks.every(lock => lock.at(-1) === spawnLock), "every spawn locks the daemon's spawn.lock");

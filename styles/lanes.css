@@ -466,3 +466,8 @@
 .sf-region.sf-region :is(.ar-rc-more, .ar-rc-clear) { min-height: 30px; padding: 0 8px; border-radius: 8px; color: var(--t3); font: 500 12px/1 var(--sans); }
 .sf-region.sf-region :is(.ar-rc-more, .ar-rc-clear):hover { background: var(--sf-shade); color: var(--t2); }
 .sf-region.sf-region .ar-rc-clear { margin-left: auto; }
+/* A closed row: the project's mark dimmed, then the title; the row tints and shows the rewind glyph on hover. */
+.ar-rc-tile { display: flex; flex: none; opacity: .5; }
+.ar-rc-go { display: flex; flex: none; color: var(--t3); visibility: hidden; }
+.sf-region.sf-region .ar-card.is-recent:hover { background: var(--sf-shade); }
+.ar-card.is-recent:hover .ar-rc-go { visibility: visible; }

@@ -79,6 +79,7 @@ If an editor saved to an original after the swap, Kit keeps the file and shows i
 
 Copy the spheres file and the Kit folder to that host. Run `simul kit init --existing PATH` with the path to the Kit folder.
 The command makes links and lists the files or folders the host still needs.
+If this host already has a Shelf, Kit shows its items under **Local Shelf**.
 On a terminal, it separately asks whether Kit can change files in the folder.
 Until you grant consent, Kit cannot change the cloned files or a spheres file that links into the clone.
 To review the links in Kit, use **Kit display › Use existing Kit folder**.

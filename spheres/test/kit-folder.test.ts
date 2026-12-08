@@ -233,6 +233,35 @@ test("Another host links the clone without granting consent or writing its polic
 	} finally { f.close(); }
 });
 
+test("Linking a clone keeps the local Shelf visible and does not redirect its older Undo", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const original = skill(f.a, "local"), bytes = read(original);
+		const remove = f.plan({ op: "remove", path: original });
+		f.ok(["apply", remove.id, remove.effect, "--yes"]);
+		const clone = f.rel("clone"), remote = skill(path.join(clone, "shelf"), "local", "Clone copy.");
+		const legacy = path.join(f.shelf, "skills/local/SKILL.md");
+		fs.mkdirSync(path.join(clone, "bundles"));
+		json(f.policy, { ...JSON.parse(read(f.policy)), editors: { simul: { kit_folder: "~/config/simul/kit" } } });
+		const before = read(f.policy), remoteBytes = read(remote);
+		f.ok(["init", "--existing", clone]);
+		const scan = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "../../bin/simul"), "kit", "scan", "--json"], { env: f.env });
+		expect(scan.success).toBe(true);
+		const shown = JSON.parse(scan.stdout.toString());
+		expect(shown.bundles.filter(bundle => bundle.kind === "shelf")).toEqual([
+			expect.objectContaining({ path: path.join(clone, "shelf") }),
+			expect.objectContaining({ path: f.shelf, localShelf: true }),
+		]);
+		expect(shown.items.map(item => item.path)).toEqual(expect.arrayContaining([legacy, remote]));
+		f.undo(remove);
+		expect(read(original)).toBe(bytes);
+		expect(fs.existsSync(legacy)).toBe(false);
+		expect(read(remote)).toBe(remoteBytes);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
 test("Kit and the shell writer require host consent for the linked clone policy", () => {
 	const f = fixture();
 	try {

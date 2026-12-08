@@ -99,7 +99,10 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 		let parent = dest;
 		while (!disk(parent)) parent = path.dirname(parent);
 		const item = evidence(shelf)!;
-		if (String(stat(parent)!.dev) === item.dev) builder.move(shelf, nextShelf, item);
+		if (String(stat(parent)!.dev) === item.dev) {
+			builder.move(shelf, nextShelf, item);
+			p.shelfRelocation = { from: shelf, to: nextShelf, nodes: [] };
+		}
 		else {
 			space(nextShelf, [shelf]);
 			const nodes: NonNullable<Plan["shelfRelocation"]>["nodes"] = [];

@@ -229,7 +229,12 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	addRoot(path.join(agentDir, "managed-skills"), "learned");
 	addRoot(path.join(home, ".agents"), "external");
 	const adoptedShelf = path.join(selectedFolder, "shelf");
-	addRoot(fs.existsSync(adoptedShelf) ? adoptedShelf : path.join(path.dirname(kitFolder), "shelf"), "shelf");
+	const localShelf = path.join(path.dirname(kitFolder), "shelf");
+	if (configured) addRoot(adoptedShelf, "shelf");
+	if (!configured || fs.existsSync(localShelf)) {
+		addRoot(localShelf, "shelf");
+		if (configured) roots.get(canonicalPath(localShelf))!.localShelf = true;
+	}
 	const adoptedSources = new Map<string, string>();
 	for (const [name, record] of Object.entries(configured?.bundles ?? {})) {
 		adoptedSources.set(canonicalPath(record.source), path.join(selectedFolder, "bundles", name));

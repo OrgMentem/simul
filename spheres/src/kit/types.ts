@@ -30,6 +30,7 @@ export interface KitBundle {
 	owner: KitOwner;
 	ownSphere?: string;
 	adoptable?: boolean;
+	localShelf?: true;
 }
 
 export type KitCell = KitItem & {

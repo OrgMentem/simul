@@ -193,6 +193,8 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	}
 	plainPath(file);
 	if (use === "learned") return { kind: "learned", base: ctx.learned, physical: file };
+	const localShelf = path.join(ctx.config, "shelf");
+	if (under(file, localShelf)) return { kind: "shelf", base: localShelf, physical: file };
 	if (!ctx.kitNeedsConsent && under(file, ctx.shelf)) return { kind: "shelf", base: ctx.shelf, physical: file };
 	if (!ctx.kitNeedsConsent && under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()) return { kind: "kit", base: ctx.kit, physical: file };
 	if (enrolled?.kind !== "plain") throw new ConsentRequired(file);

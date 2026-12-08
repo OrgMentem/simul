@@ -64,7 +64,7 @@ end
 local function name(bundle, home)
 	if bundle.kind == "global" then return "Global" end
 	if bundle.kind == "learned" then return "Learned" end
-	if bundle.kind == "shelf" then return "Shelf" end
+	if bundle.kind == "shelf" then return if bundle.localShelf then "Local Shelf" else "Shelf" end
 	if bundle.kind == "external" then return Model.short(bundle.path, home) end
 	return bundle.path:match("/([^/]+)/%.agents$") or bundle.path:match("/([^/]+)$") or bundle.path
 end

@@ -156,6 +156,33 @@ test("moving a sphere's projects folder keeps its adopted bundle attached", () =
 	expect(fs.realpathSync(path.join(source, "skills"))).toBe(store);
 });
 
+test.each(["kit", "policy", "policy link"])("move admission keeps the %s outside the moving tree", kind => {
+	f = fixture();
+	const initial = f.plan(), kit = path.join(f.from, "inside-kit");
+	const policy = { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: kit } } };
+	if (kind === "kit") { fs.mkdirSync(kit); put(f.spheres, policy); }
+	else if (kind === "policy") {
+		const inside = path.join(f.from, "policy.json");
+		put(inside, policy);
+		fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+		fs.symlinkSync(inside, f.spheres);
+	} else {
+		const outside = path.join(f.root, "outside.json");
+		put(outside, policy);
+		fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+		fs.symlinkSync(outside, f.spheres);
+	}
+	const bytes = fs.readFileSync(f.spheres), from = kind === "policy link" ? path.dirname(f.spheres) : f.from;
+	const refused = kind === "kit" ? "The Kit folder must stay outside the move" : "The spheres file lock must stay outside the move";
+	const plan = f.json<Plan>(["plan", "--from", from, "--to", f.to]);
+	expect(plan).toMatchObject({ refuse: refused, changes: [] });
+	expect(f.apply(plan)).toMatchObject({ outcome: "refused", moved: false, refused });
+	if (kind !== "policy link") expect(f.apply(initial, "stale")).toMatchObject({ outcome: "refused", moved: false, refused });
+	expect(f.callsCount()).toBe(0);
+	expect(fs.readFileSync(f.spheres)).toEqual(bytes);
+	expect(fs.existsSync(f.to)).toBe(false);
+});
+
 function kitCommand(f: Fixture) {
 	const kit = (op: string[], input?: unknown, crash?: string) => {
 		const run = Bun.spawnSync([process.execPath, cli, "kit", ...op, "--json"], { timeout: 20000,

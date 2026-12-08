@@ -5,7 +5,7 @@ import { Budget, type Change, type LinkChange, type Manual, type Plan, type Prov
 import { remoteFindings, worktreeChanges } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
-import { sphereChange } from "./spheres.ts";
+import { protectedStore, sphereChange } from "./spheres.ts";
 import { syncRows, syncthingConfigs } from "./sync.ts";
 import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./providers.ts";
 import { chezmoiRows } from "./chezmoi.ts";
@@ -114,7 +114,8 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		change_projects: [], changes_complete: true, needles: ordered([from, envPath(rawFrom)]),
 		sync: [], changes: [], manual: [], found: [], searched: discovery.search([]) };
 	const ctx = plan.refuse ? undefined : localState(omp.dir);
-	if (ctx) {
+	if (ctx) plan.refuse = protectedStore(ctx, from, to);
+	if (ctx && !plan.refuse) {
 		const adoption = adoptionInMove(ctx, from, to);
 		if (adoption) { plan.refuse = "kit_adoption"; plan.adoption = adoption; }
 	}

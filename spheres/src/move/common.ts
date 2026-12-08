@@ -9,7 +9,8 @@ import type { OpenAdoption } from "../kit/journal";
 import type { KitRelocation } from "../kit/relocate";
 
 export interface Identity { dev: string; ino: string }
-export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider" | "kit_adoption";
+export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider" | "kit_adoption"
+	| "The spheres file lock must stay outside the move" | "The Kit folder must stay outside the move";
 export interface Operand<T, V> { target: T; expected: V; desired: V }
 export interface OmpChange extends Operand<string, { source: Identity; parent: Identity } | { destination: Identity }> {
 	id: "omp"; kind: "omp_mv";

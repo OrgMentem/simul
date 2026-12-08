@@ -7,7 +7,7 @@ import { files, isUnder, linkTarget } from "../paths.ts";
 import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
-import { applySpheres, kitStartupViews, sphereContextMatches } from "./spheres.ts";
+import { applySpheres, kitStartupViews, protectedStore, sphereContextMatches } from "./spheres.ts";
 import { readForWrite, Refused, withLock } from "../write.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
 import { adoptionInMove, save as saveKitState, withJournal, type OpenAdoption } from "../kit/journal";
@@ -392,14 +392,14 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 	try {
 		const target = linkTarget(files().spheresFile);
 		const kit = plan.changes.find((c): c is SpheresChange => c.kind === "spheres_file" && Boolean(c.kit));
-		if ((isUnder(target, plan.from) && !kit) || isUnder(target, plan.to)) {
+		const ctx = localState(plan.omp_profile), protectedPath = protectedStore(ctx, plan.from, plan.to);
+		if (protectedPath) {
 			journal.outcome = "refused";
-			journal.refused = "The spheres file lock must stay outside the move";
+			journal.refused = protectedPath;
 			save(file, journal);
 			return;
 		}
 		const lockDir = `${target}.lock`;
-		const ctx = localState(plan.omp_profile);
 		if (isUnder(ctx.dir, plan.from) || isUnder(ctx.dir, plan.to)) {
 			journal.outcome = "refused";
 			journal.refused = "The Kit journal must stay outside the move";
@@ -416,6 +416,8 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 				return;
 			}
 			withLock(lockDir, () => {
+				const refused = protectedStore(localState(plan.omp_profile), plan.from, plan.to);
+				if (refused) { journal.outcome = "refused"; journal.refused = refused; save(file, journal); return; }
 				const lease = fs.openSync(lockDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
 				try {
 					if (kernel.symbols.flock(lease, LOCK_EX | LOCK_NB) !== 0) throw new Error("Could not lease the spheres file lock");
@@ -662,7 +664,8 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		if (!saved) save(storedPlanPath(id), plan);
 		save(file, j);
 		if (j.outcome === "pending") {
-			if (plan.refuse) { j.outcome = "refused"; j.refused = plan.refuse; j.adoption = plan.adoption; save(file, j); return j; }
+			const refused = plan.refuse ?? protectedStore(localState(plan.omp_profile), from, to);
+			if (refused) { j.outcome = "refused"; j.refused = refused; j.adoption = plan.adoption; save(file, j); return j; }
 			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
 			if (j.outcome === "pending") launchOmp(plan, j, file, lock);
 		}

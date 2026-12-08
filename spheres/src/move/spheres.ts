@@ -53,6 +53,16 @@ export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
 	} catch { return false; }
 }
 
+/** Reject both a configured link that would move and a stationary link whose target would move. */
+export function protectedStore(ctx: LocalState, from: string, to: string) {
+	const moves = (p: string) => isUnder(p, from) || isUnder(p, to);
+	const entryMoves = (file: string) => moves(path.join(canonicalPath(path.dirname(file)), path.basename(file))) || moves(linkTarget(file));
+	if (entryMoves(policyPaths().configured) || entryMoves(ctx.policy)) return "The spheres file lock must stay outside the move";
+	const configured = kitFolderOf(parseSpheresFile(lstat(ctx.policy) ? text(ctx.policy) : null, home()), home());
+	if (moves(ctx.kit) || configured && entryMoves(configured.path)) return "The Kit folder must stay outside the move";
+	return null;
+}
+
 export function sphereChange(from: string, to: string, budget: Budget, ctx: LocalState, links: Map<string, LinkChange>): SpheresChange | null {
 	const h = home(), file = files().spheresFile;
 	const folder = path.dirname(file);

@@ -578,12 +578,20 @@ for (const point of ["before:omp", "after:omp", "before:wt", "after:gitfile", "a
 	});
 }
 
-test.each(["before-launch:omp", "after-side-effect:omp"])("unconfirmed omp intent remains unknown at %s", (point) => {
+test.each(["before-launch:omp", "after-side-effect:omp"])("Recover resolves an unconfirmed omp intent at %s from disk evidence", (point) => {
 	f = fixture();
 	const p = f.plan(), r = f.cmd(["apply", "--plan", "-", "--exec-id", "uncertain"], p, { SIMUL_MOVE_TEST_CRASH: point });
 	expect(r.signal).toBe("SIGKILL");
 	expect(f.json<{ journal: Journal; live: boolean }>(["status", "--exec-id", "uncertain"]).journal.outcome).toBe("unknown");
 	expect(f.apply(p, "uncertain").outcome).toBe("unknown");
+	const recovered = f.json<Journal>(["recover", "--exec-id", "uncertain"]);
+	if (point === "before-launch:omp") {
+		expect(recovered).toMatchObject({ outcome: "refused", moved: false, done: [], refused: "The move stopped before the folder moved" });
+		expect(fs.existsSync(f.from)).toBe(true);
+		expect(fs.existsSync(f.to)).toBe(false);
+	} else {
+		expect(recovered).toMatchObject({ outcome: "unknown", moved: false, recovery: { state: "missing" } });
+	}
 	expect(f.callsCount()).toBe(point.startsWith("before") ? 0 : 1);
 });
 

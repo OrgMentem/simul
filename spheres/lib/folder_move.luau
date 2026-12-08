@@ -204,6 +204,8 @@ end
 
 local function needs_recovery(disk, status)
 	if disk.outcome == "unknown" then return false end
+	-- A refused Kit move clears its fence after the bridge writes its receipt.
+	if disk.outcome == "refused" and disk.kit_bridge and (status or not disk.kit_bridge.done) then return true end
 	if disk.outcome == "success" then
 		for _, call in disk.provider_calls or {} do
 			if call.phase == "apply" and call.result == nil then return true end
@@ -516,7 +518,7 @@ function Move.new(io)
 					return
 				end
 				local expected = result and (if disk.outcome == "pending" then result.outcome == "refused" or result.outcome == "unknown"
-					elseif disk.outcome == "unknown" then result.outcome == "success" or result.outcome == "unknown"
+					elseif disk.outcome == "unknown" then result.outcome == "success" or result.outcome == "refused" or result.outcome == "unknown"
 					else result.outcome == disk.outcome)
 				if not expected or not matches(result) or needs_recovery(result) then
 					r.error = "Simul cannot verify the recovered journal"; save(); return

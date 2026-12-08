@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import type { Journal, Result } from "../src/move/apply.ts";
 import { fixture, put, type Fixture } from "./move-fixture.ts";
+import type { Plan } from "../src/move/common.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -19,7 +20,7 @@ const command = ["recover", "--exec-id", "recovery"];
 function start(d: Fixture, point: string, env?: NodeJS.ProcessEnv) {
 	const link = path.join(d.search, "link");
 	fs.symlinkSync(d.from, link);
-	const plan = d.plan([], env);
+	const plan = d.json<Plan>(["plan", "--from", d.from, "--to", d.to], undefined, env);
 	const r = d.cmd(["apply", "--plan", "-", "--exec-id", "recovery"], plan, { ...env, SIMUL_MOVE_TEST_CRASH: point });
 	expect(r.signal, r.stderr).toBe("SIGKILL");
 	expect(fs.readlinkSync(link)).toBe(d.from);
@@ -27,26 +28,73 @@ function start(d: Fixture, point: string, env?: NodeJS.ProcessEnv) {
 }
 
 const omp = Bun.which("omp");
-test.skipIf(!omp)("Recover proves native omp moved the root and nested sessions before the receipt", () => {
-	const d = f = fixture();
-	const store = path.join(d.env.XDG_DATA_HOME, "omp/profiles/recovery-fixture/sessions");
-	for (const [i, sub] of ["", "nested"].entries()) {
-		const cwd = path.join(d.from, sub);
-		fs.mkdirSync(cwd, { recursive: true });
-		const s = session(legacyDir(store, cwd), cwd, i + 1);
-		put(s.file, s.text);
-	}
-	const link = start(d, "after-side-effect:omp", { SIMUL_OMP_BIN: omp!, OMP_PROFILE: "recovery-fixture" });
-	const journal: Journal = JSON.parse(fs.readFileSync(path.join(d.moves, "recovery.json"), "utf8"));
-	expect(journal.outcome).toBe("pending");
-	expect(journal.session_snapshot?.folders.map(row => [row.path, row.old.length])).toEqual([
-		[legacyDir(store, d.from), 1], [legacyDir(store, path.join(d.from, "nested")), 1],
-	]);
-	// Recovery uses the journal's profile even though this CLI call uses the default profile.
-	expect(d.json(command)).toMatchObject({ outcome: "success", moved: true, failed: [], done: ["omp", `link:${link}`] });
-	expect(fs.readlinkSync(link)).toBe(d.to);
-	expect(d.json(command)).toMatchObject({ outcome: "success", done: ["omp", `link:${link}`] });
-});
+test.skipIf(!omp).each(["outside HOME", "under HOME", "long under TMPDIR", "edited transcript", "edited destination header", "edited destination body"])(
+	"Recover a native omp move before its receipt (%s)", scenario => {
+		const d = f = fixture();
+		const env = { SIMUL_OMP_BIN: omp!, OMP_PROFILE: "recovery-fixture",
+			HOME: scenario === "outside HOME" ? d.home : d.root, TMPDIR: path.join(d.root, "temp") };
+		fs.mkdirSync(env.TMPDIR);
+		const store = path.join(d.env.XDG_DATA_HOME, "omp/profiles/recovery-fixture/sessions");
+		let compact: string | undefined;
+		if (scenario === "long under TMPDIR") {
+			const long = "a".repeat(145), nested = "b".repeat(60);
+			d.to = path.join(env.TMPDIR, long, nested, "app");
+			fs.mkdirSync(path.dirname(d.to), { recursive: true });
+			compact = `-tmp-${long}-${nested}-app`;
+		} else if (scenario !== "outside HOME") compact = "-new-app";
+		for (const [i, sub] of ["", "nested"].entries()) {
+			const cwd = path.join(d.from, sub);
+			fs.mkdirSync(cwd, { recursive: true });
+			const s = session(legacyDir(store, cwd), cwd, i + 1);
+			put(s.file, s.text + (scenario === "edited transcript" && i === 0
+				? JSON.stringify({ type: "message", text: "x".repeat(175_000) + "tail-a" }) + "\n" : ""));
+		}
+		// A child with existing destination history does not collide with either moving bucket.
+		const retainedCwd = path.join(d.to, "existing");
+		const retained = scenario === "long under TMPDIR" ? undefined : session(legacyDir(store, retainedCwd), retainedCwd, 3);
+		const originalTime = new Date("2026-01-02T12:00:00.000Z");
+		if (retained) { put(retained.file, retained.text); fs.utimesSync(retained.file, originalTime, originalTime); }
+
+		const link = start(d, "after-side-effect:omp", env);
+		const journal: Journal = JSON.parse(fs.readFileSync(path.join(d.moves, "recovery.json"), "utf8"));
+		expect(journal.outcome).toBe("pending");
+		expect(journal.session_snapshot?.folders.filter(row => row.old.length).map(row => [row.path, row.old.length])).toEqual([
+			[legacyDir(store, d.from), 1], [legacyDir(store, path.join(d.from, "nested")), 1],
+		]);
+		if (compact) expect(fs.readdirSync(store)).toContain(compact);
+		if (scenario === "edited transcript") {
+			const moved = session(path.join(store, compact!), d.to, 1);
+			const bytes = fs.readFileSync(moved.file, "utf8"), modified = bytes.replace("tail-a", "tail-b");
+			expect(modified).not.toBe(bytes);
+			fs.writeFileSync(moved.file, modified);
+		}
+		if (scenario.startsWith("edited destination")) {
+			const file = retained!.file;
+			const original = fs.statSync(file, { bigint: true });
+			const edited = scenario.endsWith("header") ? retained!.text.replace('"version":3', '"version":4')
+				: retained!.text.replace('"fixture":3', '"fixture":4');
+			fs.writeFileSync(file, edited);
+			fs.utimesSync(file, originalTime, originalTime);
+			const current = fs.statSync(file, { bigint: true });
+			expect([current.size, current.mtimeNs]).toEqual([original.size, original.mtimeNs]);
+		} else if (retained) {
+			// The proof depends on contents, not the timestamp of a harmless touch.
+			fs.utimesSync(retained.file, new Date(), new Date());
+		}
+		const result = d.json<Result>(command); // Do not inherit the native move's HOME, TMPDIR or profile.
+		if (scenario.startsWith("edited")) {
+			expect(result).toMatchObject({ outcome: "unknown", moved: false, recovery: {
+				state: "mixed", expected: 2, matched: scenario === "edited transcript" ? 1 : 2,
+			} });
+			expect(result.recovery!.confirmation).toBeDefined();
+			expect(fs.readlinkSync(link)).toBe(d.from);
+		} else {
+			expect(result).toMatchObject({ outcome: "success", moved: true, failed: [], done: ["omp", `link:${link}`] });
+			expect(fs.readlinkSync(link)).toBe(d.to);
+			expect(d.json(command)).toMatchObject({ outcome: "success", done: ["omp", `link:${link}`] });
+		}
+	}, 8000,
+);
 
 test("A session folder written during the move prevents automatic recovery and stale confirmation", () => {
 	const d = f = fixture(), store = path.join(d.env.PI_CODING_AGENT_DIR, "sessions");
@@ -82,6 +130,20 @@ console.log(to);
 	expect(fs.readlinkSync(link)).toBe(d.to);
 	expect(d.callsCount()).toBe(1);
 	expect(fs.existsSync(late.file)).toBe(true);
+});
+
+test("An intact old folder is not enough to refuse if its session evidence changed", () => {
+	const d = f = fixture(), store = path.join(d.env.PI_CODING_AGENT_DIR, "sessions");
+	const original = session(legacyDir(store, d.from), d.from, 1);
+	put(original.file, original.text);
+	const link = start(d, "before-launch:omp");
+	fs.appendFileSync(original.file, '{"type":"message","fixture":2}\n');
+	const result = d.json<Result>(command);
+	expect(result).toMatchObject({ outcome: "unknown", moved: false,
+		recovery: { reason: "The original folder is still at the old path" } });
+	expect(result.recovery?.confirmation).toBeUndefined();
+	expect(fs.readlinkSync(link)).toBe(d.from);
+	expect(d.callsCount()).toBe(0);
 });
 
 test.each([true, false])("Missing session evidence needs confirmation (older journal: %s)", legacy => {

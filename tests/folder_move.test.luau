@@ -325,6 +325,35 @@ for _, scenario in { "receipt", "complete", "mixed", "missing" } do
 	assert(h.count("apply") == 1 and h.view.records[1].disk.outcome == "success", scenario)
 end
 
+-- A refusal does not resume stopped panes until the CLI has removed any
+-- temporary Kit paths and the startup fence, even after the bridge receipt.
+for _, stage in { "unknown intent", "sealed bridge", "sealed bridge receipt" } do
+	local h = harness()
+	h.worker_died = true
+	if stage == "unknown intent" then
+		h.expect, h.journal_extra = "unknown", { intent = {}, kit_bridge = {} }
+	else
+		h.expect = "pending"
+		h.seal_journal = function(disk)
+			disk.outcome, disk.refused = "refused", "The folder move did not start"
+			disk.kit_bridge = { done = stage == "sealed bridge receipt" }
+			return disk
+		end
+	end
+	h.recover_journal = function(disk)
+		assert(h.count("resume") == 0 and h.view.active.phase == "moving", stage)
+		disk.outcome, disk.refused = "refused", "The move stopped before the folder moved"
+		disk.kit_bridge.done = true
+		return disk
+	end
+	h.open()
+	h.confirm()
+	h.tick(14)
+	assert(h.count("recover") == 1 and h.count("apply") == 1, stage)
+	assert(h.path("resume") == FROM .. "/sub" and h.count("keys") == 0, stage)
+	assert(h.view.sheet and h.view.sheet.message == "The move stopped before the folder moved", stage)
+end
+
 -- A reload while waiting keeps the consent. Only the named working agent may
 -- become idle. A cancel for the planned generation cannot cancel the wait.
 for _, controller in { "Simul", "Spheres" } do

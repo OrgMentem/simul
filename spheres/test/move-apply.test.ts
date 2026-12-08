@@ -552,6 +552,25 @@ test.each(["success", "wrong"])("The Kit move worker records native %s after its
 const ompVersion = installedOmpVersion(import.meta.dir);
 const sdk = ompVersion && matchingSdk(import.meta.dir, ompVersion,
 	process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.join(import.meta.dir, "../src/kit/discovery-sdk"));
+test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["original", "copy"])("Done keeps an unproved %s and closes the adoption", changed => {
+	const d = f = fixture(), cached = path.join(d.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);
+	fs.mkdirSync(path.dirname(cached), { recursive: true });
+	fs.symlinkSync(sdk!, cached);
+	const { kit, draft, file, bytes } = beginAdoption(d);
+	const hold = draft.steps.find(step => step.type === "hold-original" && step.paths[0] === path.join(d.from, ".agents/skills"))!;
+	const held = hold.paths[1], copy = path.dirname(path.dirname(fs.realpathSync(file)));
+	const outside = path.join(d.root, "editor-note"), late = path.join(changed === "original" ? held : copy, "late-save");
+	put(outside, "saved outside the bundle");
+	fs.symlinkSync(outside, late);
+	const answer = kit(["done", draft.id, "--project", d.from, "--yes"]);
+	expect(answer).toMatchObject({ closed: true, kept: [held] });
+	expect(fs.readFileSync(path.join(held, "move-adopted/SKILL.md"))).toEqual(bytes);
+	expect(fs.readlinkSync(late)).toBe(outside);
+	expect(fs.readFileSync(outside, "utf8")).toBe("saved outside the bundle");
+	expect(kit(["recover", draft.id])).toMatchObject({ closed: true, kept: [held] });
+	expect(d.plan().refuse).toBeNull();
+}, 20_000);
+
 test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done rechecks a nested project that gets the adoption through a marker", () => {
 	const d = f = fixture(), kit = kitCommand(d), source = path.join(d.from, "shared"), project = path.join(d.from, "project");
 	const cached = path.join(d.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);

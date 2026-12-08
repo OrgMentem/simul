@@ -15,9 +15,18 @@ export function entryDigest(file: string, before: fs.BigIntStats, changed: Chang
 	} finally { fs.closeSync(fd); }
 }
 
+/** An editor may replace, link or remove an entry during either proof. Keep it if we cannot prove it. */
+export function disposalProof<T>(read: () => T): T | undefined {
+	try { return read(); }
+	catch (error) {
+		if (error instanceof KitRefusal || ["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM"].includes(errno(error) ?? "")) return;
+		throw error;
+	}
+}
+
 export function originalManifest(root: string, expected: NodeEvidence): DisposalEntry[] | undefined {
-	if (!sameInode(root, expected)) return;
-	try {
+	return disposalProof(() => {
+		if (!sameInode(root, expected)) return;
 		const entries = tree(root);
 		if (hash(JSON.stringify(entries)) !== expected.digest) return;
 		const manifest: DisposalEntry[] = [];
@@ -28,11 +37,7 @@ export function originalManifest(root: string, expected: NodeEvidence): Disposal
 			manifest.push({ name, type, mode, value: digest, identity });
 		}
 		return manifest;
-	} catch (error) {
-		// An editor can still change this tree through an open folder. Without proof, keep it.
-		if (error instanceof KitRefusal || ["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM"].includes(errno(error) ?? "")) return;
-		throw error;
-	}
+	});
 }
 
 /** Resume from the journal's manifest, not from a fresh list containing an editor's later saves. */

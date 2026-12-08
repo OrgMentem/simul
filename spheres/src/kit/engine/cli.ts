@@ -19,7 +19,7 @@ import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fi
 import { isLink, sameInode } from "./folder-steps";
 import { assertAdoptionUnmanaged } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
-import { disposeEntries, originalManifest } from "./disposal";
+import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 
 export const KIT_PROTOCOL = 1;
 
@@ -387,15 +387,15 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 						}
 						const verb = j.plan.op === "adopt-bundle" ? "Give to Simul" : "Set up Kit folder";
 						const keep = (file = held) => notices.push({ path: file, message: `Original changed after ${verb}: ${step.from}. Kept at ${file}` });
-						if (!restore.disposalEntries && !matches(evidence(held), step.item)) { keep(); continue; }
-						if ((j.plan.op === "adopt-bundle" ? real(step.from) !== step.copy : exists(step.from)) || !matches(evidence(step.copy), step.item, true)) {
+						const manifest = restore.disposalEntries ?? originalManifest(held, step.item);
+						if (!manifest) { keep(); continue; }
+						if (!disposalProof(() => (j.plan.op === "adopt-bundle" ? real(step.from) === step.copy : !exists(step.from))
+							&& matches(evidence(step.copy), step.item, true))) {
 							notices.push({ path: held, message: `The Kit copy or its link changed. Kept the original at ${held}` });
 							continue;
 						}
 						if (held !== disposal) { renameNew(held, disposal); held = disposal; }
 						if (!restore.disposalEntries) {
-							const manifest = originalManifest(held, step.item);
-							if (!manifest) { keep(); continue; }
 							restore.disposalStarted = true;
 							restore.disposalEntries = manifest;
 							save(journalPath(ctx, j.plan.id), j);

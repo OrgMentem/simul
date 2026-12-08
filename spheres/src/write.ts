@@ -3,7 +3,9 @@ import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
 import { numericValue, parseWriterJson } from "./json-text.ts";
 import { assertKitPolicyConsent, ConsentRequired, localState } from "./kit/owners/index.ts";
-import { linkTarget } from "./paths.ts";
+import { files, linkTarget } from "./paths.ts";
+import { checkMoveFence } from "./kit/journal";
+import { KitRefusal } from "./kit/engine/disk";
 
 export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy" | "target-changed" | "consent";
 
@@ -44,7 +46,7 @@ export function pidAlive(pid: number): boolean {
 const lockHelper = path.resolve(import.meta.dir, "../tools/spheres-write.sh");
 
 /** CONTRACT §5 lock. Use the same atomic owner publication and reaping as the shell writer. */
-export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number; movedTo?: string } = {}): T {
+export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number; movedTo?: string; move?: string } = {}): T {
 	const timeout = Math.max(0, opts.timeoutMs ?? 2000);
 	fs.mkdirSync(path.dirname(lockDir), { recursive: true });
 	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), String(timeout)]);
@@ -56,6 +58,8 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: nu
 	if (acquired.exitCode !== 0) throw new Error(acquired.stderr.toString().trim() || `Could not lock ${lockDir}`);
 	const identity = opts.movedTo && fs.lstatSync(lockDir, { bigint: true });
 	try {
+		try { checkMoveFence(path.join(path.dirname(files().focus), "kit-journal"), opts.move); }
+		catch (error) { if (error instanceof KitRefusal) throw new Refused("lock-busy", error.message); throw error; }
 		const out = fn();
 		if (out instanceof Promise) throw new TypeError("withLock takes a synchronous function");
 		return out;

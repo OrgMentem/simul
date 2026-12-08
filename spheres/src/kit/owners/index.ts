@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { files } from "../../paths";
 import { absolute, equal, exists, KitRefusal, plainPath, readText, real, refuse, stat, under } from "../engine/disk";
 import { kitFolderOf, readSpheresFile } from "../../spheres-file";
-import { entries } from "../journal";
+import { checkMoveFence, entries } from "../journal";
 import { sameInode } from "../engine/folder-steps";
 import { gitOwner } from "./git";
 import { managed, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
@@ -248,7 +248,9 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 if (import.meta.main) {
 	try {
 		const [file, physical] = process.argv.slice(2);
-		assertKitPolicyConsent(localState(physical, file), physical);
+		const ctx = localState(physical, file);
+		checkMoveFence(ctx.dir);
+		assertKitPolicyConsent(ctx, physical);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
 		process.exitCode = 1;

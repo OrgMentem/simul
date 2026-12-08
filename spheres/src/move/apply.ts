@@ -397,6 +397,7 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				throw new Error(`Repair the Kit link first: ${at(row.path)}`);
 		}
 		applySpheres(change, plan.from, plan.to, at, {
+			move: file,
 			publish(target, raw) {
 				const old = j.kit_policy;
 				if (old && lstat(old.scratch)) {

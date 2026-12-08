@@ -175,7 +175,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 }
 
 export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string,
-	kit?: { publish(file: string, raw: Raw): void; finish(file: string): void }) {
+	kit?: { move: string; publish(file: string, raw: Raw): void; finish(file: string): void }) {
 	if (change.conflict) throw new Error(change.conflict);
 	const file = at(change.target.path);
 	const knownPlacements = new Set([...Object.keys(change.expected.placements), ...Object.keys(change.desired.placements)]);
@@ -227,5 +227,5 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		writeJsonAtomic(file, raw);
 		syncFile(file);
 		syncFile(path.dirname(file));
-	});
+	}, { move: kit?.move });
 }

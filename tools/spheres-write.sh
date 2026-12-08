@@ -243,12 +243,13 @@ mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
 lock=$reg.lock
 acquire
 [ "$(resolve_path "$1")" = "$reg" ] || fail 4 ""
-if [ -f "$reg" ] && perl -MJSON::PP -e '
+fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
+if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
 	local $/;
 	my $raw = eval { decode_json(<>) };
 	exit(!(ref($raw) eq "HASH" && ref($raw->{editors}) eq "HASH"
 		&& ref($raw->{editors}{simul}) eq "HASH" && exists($raw->{editors}{simul}{kit_folder})));
-' -- "$reg"; then
+' -- "$reg"; }; then
 	# The resolved file names a Kit folder: a clone may need its own host grant,
 	# through a linked leaf or a linked parent folder. Check under the write's lock.
 	bun=$(command -v bun) || bun=

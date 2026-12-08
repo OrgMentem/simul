@@ -327,6 +327,35 @@ test("A consented clone keeps the proven new parent, not the empty old one", () 
 	expect(run.stdout.toString()).toContain("changed identity");
 });
 
+test.each(["simul edit", "shell writer"])("%s waits for an interrupted policy and receipt repair", writer => {
+	f = fixture();
+	const root = path.join(f.from, "kit"), kit = kitCommand(f);
+	kit(["consent", "grant", "-", "--yes"], { target: f.from });
+	const setup = kit(["plan", "-"], { op: "setup-folder", destination: root });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const plan = f.plan(), id = "policy-fence";
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: "published:kit-policy" }).signal).toBe("SIGKILL");
+	const policy = fs.readFileSync(f.spheres), after = JSON.parse(policy.toString());
+	after.user_note = "This came from a different editor";
+	const tmp = path.join(f.root, "new-policy"), editor = path.join(f.bin, "write-policy");
+	fs.mkdirSync(path.join(f.home, ".bun/bin"), { recursive: true });
+	fs.symlinkSync(process.execPath, path.join(f.home, ".bun/bin/bun"));
+	put(editor, `#!/bin/sh\ncat '${tmp}' > \"$1\"\n`, 0o700);
+	function writePolicy() {
+		put(tmp, after);
+		return writer === "simul edit" ? Bun.spawnSync([process.execPath, cli, "edit"], { env: { ...f!.env, EDITOR: editor, VISUAL: editor } })
+			: Bun.spawnSync(["/bin/sh", path.join(import.meta.dir, "../tools/spheres-write.sh"), f!.spheres, `${f!.spheres}.lock`, tmp, "present"],
+				{ env: f!.env, stdin: policy });
+	}
+	const blocked = writePolicy();
+	expect(blocked.success).toBe(false);
+	expect(blocked.stdout.toString() + blocked.stderr.toString()).toContain(id);
+	expect(fs.readFileSync(f.spheres)).toEqual(policy);
+	expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+	expect(writePolicy().success).toBe(true);
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).user_note).toBe(after.user_note);
+});
+
 const ompVersion = installedOmpVersion(import.meta.dir);
 const sdk = ompVersion && matchingSdk(import.meta.dir, ompVersion,
 	process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.join(import.meta.dir, "../src/kit/discovery-sdk"));

@@ -550,6 +550,7 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 	end
 	extra.field = "prompt"
 	if fresh ~= nil and fresh.kind == "project" then
+		extra.bx_folder, extra.bx_base = nil, nil
 		extra.naming = true
 		extra.searching = true
 		TextEdit.set(extra.filter, fresh.name)

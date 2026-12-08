@@ -394,7 +394,6 @@ Kit.act(older, "kit-w-old-done")
 check("the older Done sends done for that entry", requests[1].argv[6] == "done"
 	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
 finish({ version = 1, phase = "done", id = "old-plan" })
-finish(pattern_scan())
 check("a finished older Done clears the block", Kit.save(older).undo == nil)
 Kit.leave(older)
 

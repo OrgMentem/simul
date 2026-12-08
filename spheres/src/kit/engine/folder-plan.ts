@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { array, folderPath, isMap, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
-import { bundleModules } from "../../bundle";
 import { entries as journals } from "../journal";
 import { assertAdoptionUnmanaged } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
@@ -10,6 +9,7 @@ import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
+import { providerMoves } from "./module-closure";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -158,14 +158,6 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		refuse(`An attachment root overlaps ${source} or ${dest}`, "Open in editor");
 	if (["package.json", "plugin.json"].some(file => exists(path.join(source, file)))) refuse(`A package owns ${source}`, "Open source");
 	const sourceNames = fs.readdirSync(source).sort();
-	const modules = bundleModules(source);
-	const rootModules = modules.filter(file => path.dirname(file) === source);
-	const keepModules = rootModules.length > 0 && (sourceNames.some(name => !kitItemName(name)) || rootModules.some(file => {
-		const text = readText(plainPath(file));
-		// Keep the old module location if Kit cannot prove that a root module is standalone.
-		return /\b(?:import|require|__dirname|__filename|Bun|process)\b|\bfrom\s*["']/.test(text);
-	}));
-	const names = sourceNames.filter(name => kitItemName(name) && !(keepModules && /\.[jt]s$/.test(name)));
 	// A marker auto-add can name a file inside this bundle. An adopted entry
 	// becomes a link outside the project, and omp's marker check accepts only a
 	// path inside the project root. Keep such an entry where it is, and say which
@@ -184,15 +176,16 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			const markerPath = ancestors.map(root => path.resolve(root, add.value)).find(file => under(file, source) && file !== source);
 			if (!markerPath || !exists(markerPath)) continue;
 			const entry = path.relative(source, markerPath).split(path.sep, 1)[0];
-			if (!names.includes(entry) || heldEntries.has(entry)) continue;
-			heldEntries.set(entry, `${sphere.name}: ${add.value}`);
+			if (!heldEntries.has(entry)) heldEntries.set(entry, `${sphere.name}: ${add.value}`);
 		}
 	}
-	const held = names.filter(name => heldEntries.has(name));
-	const adoptedEntries = names.filter(name => !heldEntries.has(name));
-	if (held.length) for (const name of held) p.warnings.add(`Keep ${path.join(source, name)} for marker ${heldEntries.get(name)}`);
-	if (!adoptedEntries.length) refuse(`No independent Kit items to give in ${source}: markers hold ${held.map(name => path.join(source, name)).join(", ")}`, "Open in editor");
-	const outsideModules = modules.filter(file => !adoptedEntries.includes(path.relative(source, file).split(path.sep, 1)[0]));
+	const providers = providerMoves(source, sourceNames, heldEntries);
+	const held = sourceNames.filter(name => heldEntries.has(name) && (kitItemName(name) || providers.modules.has(name)));
+	const adoptedEntries = sourceNames.filter(name => providers.moving.has(name));
+	for (const name of held) p.warnings.add(`Keep ${path.join(source, name)} for marker ${heldEntries.get(name)}`);
+	if (!adoptedEntries.length) refuse(held.length ? `No independent Kit items to give in ${source}: markers hold ${held.map(name => path.join(source, name)).join(", ")}`
+		: `No Kit items to give in ${source}`, "Open in editor");
+	for (const { file, why } of providers.staying) p.warnings.add(`Keep provider at ${file}: ${why}`);
 	const inputs = adoptedEntries.map(name => path.join(source, name));
 	busy(p, [source, dest]);
 	p.owner(ctx.policy, "policy");
@@ -227,8 +220,8 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			{ type: "link", path: source, target: path.relative(path.dirname(source), published), create: true });
 	}
 	const adoption = policyEdit(p, [...root, "adopted_bundles", name], { source: portable(source, scan.home), entries: adoptedEntries,
-		...(own[0] && { sphere: own[0].name }), ...(outsideModules.length && {
-			keep_source: true, source_modules: outsideModules.map(file => path.relative(source, file)),
+		...(own[0] && { sphere: own[0].name }), ...(providers.staying.length && {
+			keep_source: true, source_modules: providers.staying.map(({ file }) => path.relative(source, file)),
 		}) }, [0, 1, 2]);
 	const common: Edit[] = [adoption], paths: Edit[] = [], converted: Edit[] = [], converts: Edit[] = [];
 	for (const sphere of scan.policy.spheres) {
@@ -262,8 +255,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			p.preview[i] = { ...item, bundle: dest, path: path.join(dest, path.relative(source, item.path)) };
 	}
 	if (adoptedEntries.includes("prompts")) p.warnings.add("Prompts are not checked");
-	if (adoptedEntries.some(name => /\.[jt]s$/.test(name)) || outsideModules.length) p.warnings.add("Executable providers are not checked");
-	for (const file of outsideModules) p.warnings.add(`Keep provider at ${file}`);
+	if (providers.modules.size || adoptedEntries.some(name => /\.[jt]s$/.test(name))) p.warnings.add("Executable providers are not checked");
 	p.warnings.add("Keep the original files until the next successful reach check");
 	return { source, dest, converts };
 }

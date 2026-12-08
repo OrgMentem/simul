@@ -215,7 +215,8 @@ Simul keeps two optional keys under `editors.simul`.
 | `kit_folder` | Absolute or `~/` path to the Kit folder. The spheres file stays at its current path. |
 | `adopted_bundles` | Maps bundle names to records. Kit keeps the files for each name in `bundles/<name>/` inside the Kit folder. |
 
-Each record has a `source` path and an `entries` array of item names at that path.
+Each record has a `source` path and an `entries` array of the names at that path
+that moved into the Kit folder: Kit items, and the files and folders that their providers import.
 For an own bundle, `sphere` names its sphere. A record with `keep_source: true` keeps
 the original attachment when it still supplies a provider outside the Kit folder.
 The `source_modules` array names providers that stay there. A second host

@@ -63,7 +63,10 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 	if (isMap(editor.adopted_bundles)) for (const [name, record] of Object.entries(editor.adopted_bundles)) {
 		if (!NAME_RE.test(name) || !isMap(record)) continue;
 		const source = folderPath(record.source, home);
-		if (!source || !Array.isArray(record.entries) || !record.entries.length || record.entries.some(entry => typeof entry !== "string" || !kitItemName(entry))) continue;
+		// Entries are the top-level names that moved: Kit items, and the files and
+		// folders their providers import.
+		if (!source || !Array.isArray(record.entries) || !record.entries.length
+			|| record.entries.some(entry => typeof entry !== "string" || entry === "" || entry === "." || entry === ".." || /[/\\\0]/.test(entry))) continue;
 		const named = typeof record.sphere === "string" ? file.spheres.find(s => s.name === record.sphere) : undefined;
 		// A rename made before this rule left the old name. The source path names
 		// the owning sphere just as well: it is that sphere's own bundle.

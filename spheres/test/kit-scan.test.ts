@@ -537,11 +537,14 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 		cli(first, ["apply", draft.id, draft.effect, "--yes"]);
 		const after = await oracle(first, dir, `after-${name}`, name === "a");
 		expect(skills(before, name)).toEqual(skills(after, name));
+		const changed = JSON.parse(fs.readFileSync(policyPath(first), "utf8"));
 		if (name === "a") {
+			// The provider moved with the helper it imports, and still loads from the Kit copy.
+			expect(changed.editors.simul.adopted_bundles.a).toEqual({ source: "~/projects/a/.agents", entries: ["helpers", "kit-provider.ts", "skills"], sphere: "a" });
+			expect(fs.realpathSync(path.join(source(name), "kit-provider.ts"))).toBe(path.join(first.p("cfg/simul/kit/bundles/a"), "kit-provider.ts"));
 			expect(fs.readFileSync(first.p(`before-${name}.json.module`), "utf8")).toBe("relative dependency works");
 			expect(fs.readFileSync(first.p(`after-${name}.json.module`), "utf8")).toBe("relative dependency works");
 		}
-		const changed = JSON.parse(fs.readFileSync(policyPath(first), "utf8"));
 		expect(changed.spheres.find(s => s.name === name).projects_folder).toBe(`~/projects/${name}`);
 		if (name === "a") expect(changed.spheres.find(s => s.name === "c").bundles.at(-1)).toBe("~/projects/a/.agents");
 		expect(skills(after, name)).toHaveLength(1);
@@ -566,9 +569,10 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 	expect(fs.existsSync(second.p("state/simul/kit-consent.json"))).toBe(false);
 	for (const { sphere: name } of saved) {
 		expect(fs.realpathSync(path.join(clone, "bundles", ".attach", name, ".agents"))).toBe(path.join(clone, "bundles", name));
-		const after = await oracle(second, second.p("projects", name), `clone-${name}`);
+		const after = await oracle(second, second.p("projects", name), `clone-${name}`, name === "a");
 		const before = JSON.parse(fs.readFileSync(first.p(`before-${name}.json`), "utf8"));
 		expect(skills(after, name)).toEqual(skills(before, name));
+		if (name === "a") expect(fs.readFileSync(second.p(`clone-${name}.json.module`), "utf8")).toBe("relative dependency works");
 	}
 	for (const { id, sphere: name } of saved.reverse()) {
 		cli(first, ["undo", id, "--yes"]);
@@ -671,6 +675,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 	const seed = Number(process.env.SIMUL_KIT_FUZZ_SEED ?? 741893);
 	const first = Number(process.env.SIMUL_KIT_FUZZ_START ?? 0);
 	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? 2);
+	if (Number.isInteger(first) === false || first < 0 || Number.isInteger(fuzzCases) === false || fuzzCases < 1
+		|| Number.isInteger(workers) === false || workers < 1)
+		throw new Error("Kit fuzz bounds must be integers; the worker count must be at least one");
 	const cli = path.join(repo, "bin", "simul");
 	let next = 0, checked = 0, unchecked = 0, done = 0, timeouts = 0, failed = false;
 	const transports = Array.from({ length: workers }, () => new KitOracleTransport());
@@ -726,21 +733,53 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			// matching, so the entry stays in the project.
 			const markerInside = adopting && scenario === 11 && mode === 25;
 			let givenSkill: string | undefined, givenRule: string | undefined;
+			// Each module omp loads from the given bundle. Kit moves a module with the
+			// files it imports, or keeps it with the reason named here.
+			const givenModules: { name: string; value: string; keep?: string }[] = [];
+			const supportEntries: string[] = [];
 			if (adopting) {
 				givenSkill = skill(given, bit() ? "clicked" : "to-give", "A bundle skill.");
 				givenRule = rule(given, bit() ? "moving" : "given", "A bundle rule.");
 				if (bit()) agent(given, "A bundle agent.");
+				// On load, a module writes its name and a value from its imports, so a
+				// broken import shows as a missing line in the real omp session.
+				const provider = (name: string, imports: string, value: string, expected: string, keep?: string) => {
+					put(path.join(given, name), `import fs from "node:fs";\n${imports}\nif (process.env.KIT_OBSERVER) fs.appendFileSync(process.env.KIT_OBSERVER + ".module", ${JSON.stringify(`${name}:`)} + ${value} + "\\n");\nexport default () => {};\n`);
+					givenModules.push({ name, value: expected, ...(keep && { keep }) });
+				};
+				const far = path.join(path.dirname(given), "outside-lib.ts");
+				put(far, "export const far = 'far';\n");
 				if (index === 0 || bit()) {
-					const module = path.join(given, "provider.ts");
-					if (index % 3 === 1) {
+					if (index === 0 || index % 3 === 1) {
 						put(path.join(given, "support/config.ts"), "export const number = 1;\n");
-						put(module, "import { number } from './support/config.ts'; export default () => number;");
-					} else put(module, "export default () => {};\n");
+						provider("provider.ts", "import { number } from './support/config.ts';", "number", "provider.ts:1");
+						supportEntries.push("support");
+					} else provider("provider.ts", "", "'standalone'", "provider.ts:standalone");
 				} else put(path.join(given, "bin", "untouched"), "Keep this outside the Kit folder.");
+				if (index === 0 || bit()) provider("outside.ts", "import { far } from '../outside-lib.ts';", "far", "outside.ts:far", "imports ../outside-lib.ts from outside the bundle");
+				if (index === 0 || bit()) provider("dynamic.ts", "const next = (n: string) => import(`./dyn-${n}.ts`);", "typeof next", "dynamic.ts:function", "builds an import path at run time");
+				if (index === 0 || bit()) {
+					// A re-export chain through a folder module omp also loads by itself.
+					const outsideLeaf = bit();
+					put(path.join(given, "chain/leaf.ts"), outsideLeaf ? "export { far as leaf } from '../../outside-lib.ts';\n" : "export const leaf = 'leaf';\n");
+					const keep = outsideLeaf ? "chain/leaf.ts imports ../../outside-lib.ts from outside the bundle" : undefined;
+					provider("chain/index.ts", "import { leaf } from './leaf.ts';\nexport * from './leaf.ts';", "leaf", `chain/index.ts:${outsideLeaf ? "far" : "leaf"}`, keep);
+					provider("relay.ts", "import { leaf } from './chain/index.ts';", "leaf", `relay.ts:${outsideLeaf ? "far" : "leaf"}`, keep);
+					if (!outsideLeaf) supportEntries.push("chain");
+				}
+				if (index === 0 || bit()) {
+					// Two modules share a helper; one of them may stay for its own import.
+					put(path.join(given, "shared/h.ts"), "export const h = 'shared';\n");
+					const outsideFirst = bit();
+					provider("first.ts", `import { h } from './shared/h.ts';${outsideFirst ? "\nimport { far } from '../outside-lib.ts';" : ""}`, outsideFirst ? "h + far" : "h",
+						`first.ts:${outsideFirst ? "sharedfar" : "shared"}`, outsideFirst ? "imports ../outside-lib.ts from outside the bundle" : undefined);
+					provider("second.ts", "import { h } from './shared/h.ts';", "h", "second.ts:shared");
+					supportEntries.push("shared");
+				}
 			}
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = adoptionRun ? index === 0 : !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
+			const sampleRpc = adoptionRun ? index % 20 === 0 || index % 20 === 11 : !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
 			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
@@ -800,7 +839,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach; warnings: string[] };
 			type Reply = Draft & { draft?: Draft; refused?: string; phase?: string };
 			const timedOut = (draft: Draft | undefined) => draft && [draft.before, draft.after].some(side => side.projects.some(item => item.unchecked?.startsWith(DISCOVERY_TIMEOUT)));
 			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown) {
@@ -866,7 +905,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						uncheckedHere++;
 						continue;
 					}
-					const uncheckedProvider = ruleSupport || adopting && fs.existsSync(path.join(given, "provider.ts")) &&
+					const uncheckedProvider = ruleSupport || adopting && givenModules.length > 0 &&
 						actual[i]!.bundles.some(bundle => bundle === given || bundle === p(`cfg/simul/kit/bundles/${bundleName ?? (mode === 25 ? "alpha" : "path-bundle")}`));
 					expect(row.unchecked).toBe(uncheckedProvider ? "Executable providers are not checked" : undefined);
 					expect(row.checked).toBe(true);
@@ -888,7 +927,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			function diskSnapshot(dir = home): [string, string][] {
 				return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
 					const file = path.join(dir, entry.name), relative = path.relative(home, file);
-					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", ".omp", ".local"].includes(relative)
+					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", "rpc-before.json.module", "rpc-after.json.module", ".omp", ".local"].includes(relative)
 						|| relative === "agent/codex-client-version.json" || entry.name.endsWith(".lock") || /^agent\/[^/]+\.db(?:-.*)?$/.test(relative)) return [];
 					if (entry.isDirectory()) return diskSnapshot(file);
 					if (entry.isSymbolicLink()) return [[relative, `link:${fs.readlinkSync(file)}`]];
@@ -896,7 +935,12 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}).sort(([a], [b]) => a.localeCompare(b));
 			}
 			async function compareRpc(snapshot: WorkerResult, label: string) {
-				const observed = await oracle(rpcFixture, mode === 2 ? outside : mode === 22 ? checkedProject : a, label);
+				const observed = await oracle(rpcFixture, mode === 2 ? outside : mode === 22 ? checkedProject : a, label, givenModules.length > 0);
+				if (givenModules.length) {
+					// Every module loads, moved or kept, and reads the same values through its imports.
+					const lines = new Set(fs.readFileSync(p(`${label}.json.module`), "utf8").trim().split("\n"));
+					expect([...lines].sort()).toEqual(givenModules.map(module => module.value).sort());
+				}
 				if (mode === 1) {
 					expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-before");
 				}
@@ -962,6 +1006,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					: { ...operation, projects: mode === 22 ? [checkedProject] : folders });
 				if (timedOut(draft)) throw new DiscoveryTimeout();
 				compare(draft.before, before, false);
+				if (adopting) expect(draft.warnings.filter(warning => warning.startsWith("Keep provider at")).sort()).toEqual(
+					givenModules.filter(module => module.keep).map(module => `Keep provider at ${path.join(given, module.name)}: ${module.keep}`).sort());
 				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
 					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member, after: expect.objectContaining({ open: false }) }));
 				if (mode === 2) {
@@ -1017,6 +1063,16 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					}).sort();
 					for (const [i, snapshot] of after.entries()) if (snapshot && before[i]) expect(logical(snapshot.active)).toEqual(logical(before[i]!.active));
 					if (mode === 25) expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres[0].projects_folder).toBe("~/project");
+					const record = JSON.parse(fs.readFileSync(policyFile, "utf8")).editors.simul.adopted_bundles[bundleName ?? (mode === 25 ? "alpha" : "path-bundle")];
+					const kept = givenModules.filter(module => module.keep).map(module => module.name).sort();
+					expect(record.source_modules?.toSorted()).toEqual(kept.length ? kept : undefined);
+					expect(record.keep_source).toBe(kept.length ? true : undefined);
+					for (const module of givenModules) {
+						const entry = module.name.split("/")[0];
+						expect(record.entries.includes(entry)).toBe(!module.keep);
+						expect(fs.lstatSync(path.join(given, entry)).isSymbolicLink()).toBe(!module.keep);
+					}
+					for (const entry of supportEntries) expect(record.entries).toContain(entry);
 					if (renamed) {
 						// The Kit copy sits under its new name; omp loads it through the attachment.
 						const store = p(`cfg/simul/kit/bundles/${bundleName}`);
@@ -1051,6 +1107,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 							await cloneCli(["init", "--existing", clone]);
 							const moved = path.join(clone, "bundles", mode === 25 ? "alpha" : "path-bundle", path.relative(given, givenSkill!));
 							expect(fs.realpathSync(path.join(other, path.relative(home, givenSkill!)))).toBe(moved);
+							for (const module of givenModules.filter(module => !module.keep))
+								expect(fs.realpathSync(path.join(other, path.relative(home, given), module.name))).toBe(path.join(clone, "bundles", mode === 25 ? "alpha" : "path-bundle", module.name));
 							await expect(cloneCli(["plan", "-"], { op: "new-list", path: moved, list: "No", spheres: ["alpha"] })).rejects.toThrow("No local consent");
 							expect(fs.existsSync(path.join(otherState, "simul/kit-consent.json"))).toBe(false);
 						} finally { fs.rmSync(other, { recursive: true, force: true }); }

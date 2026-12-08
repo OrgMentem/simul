@@ -23,7 +23,7 @@ function index(dir: string): string | null {
 }
 
 /** `package.json` `omp` (or `pi`) `extensions` entries; null when the folder declares none. */
-function manifest(dir: string): string[] | null {
+export function manifest(dir: string): string[] | null {
 	let pkg: unknown;
 	try {
 		pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));

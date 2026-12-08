@@ -40,6 +40,59 @@ test("Set up keeps Shelf dates and Undo reaches a Shelf entry from before the mo
 	} finally { f.close(); }
 });
 
+test("Give to Simul moves root modules with their import closure, keeps the rest, and undoes exact bytes", () => {
+	const f = layout();
+	try {
+		write(path.join(f.aProject, "lib", "outside.ts"), "export const far = 2;\n");
+		const files = [
+			write(path.join(f.own, "helpers", "shared.ts"), "export const number = 1;\n"),
+			// A re-export chain, and a folder module omp loads on its own too.
+			write(path.join(f.own, "helpers", "index.ts"), "export { number } from './shared.ts';\nexport const label = 'deep';\n"),
+			write(path.join(f.own, "provider.ts"), "import { number } from './helpers/shared.ts';\nexport { label } from './helpers/index.ts';\nexport const value = number;\n"),
+			// A second module uses the same helper and reads a file by a fixed path.
+			write(path.join(f.own, "second.ts"), "import fs from 'node:fs';\nimport path from 'node:path';\nimport { number } from './helpers/shared.ts';\n"
+				+ "export const prompt = fs.readFileSync(path.join(import.meta.dir, 'assets', 'prompt.md'), 'utf8') + number;\n"),
+			write(path.join(f.own, "assets", "prompt.md"), "Prompt "),
+			write(path.join(f.own, "host.ts"), "import { Type } from '@sinclair/typebox';\nimport { Database } from 'bun:sqlite';\nexport const kinds = [typeof Type, typeof Database];\n"),
+			write(path.join(f.own, "external.ts"), "import { far } from '../lib/outside.ts';\nexport default () => far;\n"),
+			write(path.join(f.own, "uses-external.ts"), "export { default } from './external.ts';\n"),
+			write(path.join(f.own, "dynamic.ts"), "const next = (n: string) => import(`./dyn-${n}.ts`);\nexport default next;\n"),
+			write(path.join(f.own, "package.ts"), "import { z } from 'zod';\nexport default () => z;\n"),
+		];
+		const bytes = new Map([...files, f.module, f.file].map(file => [file, read(file)]));
+		const draft = adopt(f);
+		expect(draft.warnings.filter(warning => warning.startsWith("Keep provider at"))).toEqual([
+			`Keep provider at ${path.join(f.own, "dynamic.ts")}: builds an import path at run time`,
+			`Keep provider at ${path.join(f.own, "external.ts")}: imports ../lib/outside.ts from outside the bundle`,
+			`Keep provider at ${path.join(f.own, "package.ts")}: imports package zod`,
+			`Keep provider at ${path.join(f.own, "uses-external.ts")}: external.ts imports ../lib/outside.ts from outside the bundle`,
+		]);
+		f.applyPlan(draft);
+		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a).toEqual({ source: "~/ap/.agents", sphere: "a",
+			entries: ["assets", "extra.ts", "helpers", "host.ts", "provider.ts", "second.ts", "skills"],
+			keep_source: true, source_modules: ["dynamic.ts", "external.ts", "package.ts", "uses-external.ts"] });
+		for (const entry of ["assets", "helpers", "host.ts", "provider.ts", "second.ts"]) {
+			expect(fs.lstatSync(path.join(f.own, entry)).isSymbolicLink()).toBe(true);
+			expect(fs.realpathSync(path.join(f.own, entry))).toBe(path.join(f.destination, entry));
+		}
+		for (const entry of ["dynamic.ts", "external.ts", "package.ts", "uses-external.ts"])
+			expect(fs.lstatSync(path.join(f.own, entry)).isSymbolicLink()).toBe(false);
+		// Bun imports a module by its real path, as omp does: the moved modules
+		// find their helpers and their file in the Kit copy.
+		const load = Bun.spawnSync([process.execPath, "-e", `const p = await import(${JSON.stringify(path.join(f.own, "provider.ts"))});
+			const s = await import(${JSON.stringify(path.join(f.own, "second.ts"))}); console.log(p.value, p.label, s.prompt);`], { stdout: "pipe", stderr: "pipe" });
+		expect(load.stderr.toString()).toBe("");
+		expect(load.stdout.toString()).toBe("1 deep Prompt 1\n");
+		f.undo(draft);
+		for (const [file, text] of bytes) {
+			expect(read(file)).toBe(text);
+			expect(fs.lstatSync(file).isSymbolicLink()).toBe(false);
+		}
+		for (const entry of ["assets", "helpers"]) expect(fs.lstatSync(path.join(f.own, entry)).isDirectory()).toBe(true);
+		expect(fs.existsSync(f.destination)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("Adoption links only Kit entries, uses the same attachment roots in the next plan, and undoes exact bytes", () => {
 	const f = layout();
 	try {
@@ -442,16 +495,14 @@ test("Give to Simul keeps an entry that a marker names, and says which marker ho
 test("A retained provider stays in Kit at its original path, and the next host is told the layout", () => {
 	const f = layout();
 	try {
-		const helper = path.join(f.own, "helpers", "config.ts");
-		write(helper, "export const number = 1;\n");
+		write(path.join(f.aProject, "lib", "config.ts"), "export const number = 1;\n");
 		const provider = path.join(f.own, "provider.ts");
-		write(provider, "import { number } from './helpers/config.ts';\nexport default () => number;\n");
+		write(provider, "import { number } from '../lib/config.ts';\nexport default () => number;\n");
 		const draft = adopt(f);
-		expect(draft.warnings).toContain(`Keep provider at ${provider}`);
+		expect(draft.warnings).toContain(`Keep provider at ${provider}: imports ../lib/config.ts from outside the bundle`);
 		f.applyPlan(draft);
 		const record = JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a;
-		expect(record.keep_source).toBe(true);
-		expect(record.source_modules).toEqual(["extra.ts", "provider.ts"]);
+		expect(record).toEqual({ source: "~/ap/.agents", entries: ["extra.ts", "skills"], sphere: "a", keep_source: true, source_modules: ["provider.ts"] });
 		// Kit lists the provider where omp loads it, not in the Kit copy.
 		const reader = path.join(import.meta.dir, "../src/kit/read-cli.ts");
 		const run = Bun.spawnSync([process.execPath, "-e", `import {kitReadCli} from ${JSON.stringify(reader)}; process.exit(await kitReadCli(["scan", "--json"]));`],
@@ -470,6 +521,7 @@ test("A retained provider stays in Kit at its original path, and the next host i
 		raw.editors.simul.kit_folder = "~/config/simul/clone";
 		json(f.policy, raw);
 		const linked = f.ok(["plan", "-"], { op: "init-existing", destination: clone });
-		expect(linked.warnings).toContain(`This host needs the provider files in ${f.own}, including extra.ts, provider.ts`);
+		expect(linked.warnings).toContain(`This host needs the provider files in ${f.own}, including provider.ts`);
+		expect(linked.warnings).toContain(`This host needs ${provider}`);
 	} finally { f.close(); }
 });

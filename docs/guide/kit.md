@@ -65,10 +65,11 @@ The spheres file stays at its current path.
 2. Choose one bundle. Kit checks for a different owner, occupied paths, links and open Undo entries.
 3. Review what omp can load before and after. Kit names any unchecked reach.
 4. Use **Switch to Also use** only if Kit offers it. Kit offers it when the check finds no change in reach or attachment order.
-5. Select **Apply**. Kit keeps non-item files in the original folder and puts links at the old item paths.
+5. Select **Apply**. Kit moves the items and the files that their providers import. It keeps other files in the original folder and puts links at the old paths.
 
 If an older Undo entry blocks **Give to Simul**, select **Review journal**. You can undo or close that entry.
 Kit keeps a provider at its original path when it cannot move the provider with the files it uses.
+The draft names that provider and the reason: a file outside the bundle, a package, or a path that the provider builds at run time.
 
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
 After a successful reach check, Kit removes an original only if its contents still match.

@@ -129,7 +129,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		}));
 		for (const [key, value] of Object.entries(placements)) {
 			if (!budget.left) { budget.mark(folder); return null; }
-			const nextKey = shifted(key) as string;
+			const nextKey = folderPath(key);
 			if (nextKey === key) continue;
 			const next = normalize(nextKey, h)!;
 			if (normalizedKeys.has(next)) conflict = `A placement already names ${next}`;

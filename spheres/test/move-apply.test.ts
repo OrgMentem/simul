@@ -194,7 +194,7 @@ function kitCommand(f: Fixture) {
 	return kit;
 }
 
-test.each(["folder rule", "link chain"])("an unrelated open adoption survives a source-only move with a %s", kind => {
+test.each(["folder rule", "hand placement", "link chain"])("an unrelated open adoption survives a source-only move with a %s", kind => {
 	f = fixture();
 	const kit = kitCommand(f), other = path.join(f.root, "other"), source = path.join(other, ".agents");
 	const item = skill(source, "unrelated"), bytes = fs.readFileSync(item);
@@ -203,7 +203,7 @@ test.each(["folder rule", "link chain"])("an unrelated open adoption survives a 
 	put(f.spheres, { version: 2, owner: "tools", spheres: [
 		{ name: "work", projects_folder: f.from, ...(kind === "folder rule" && { auto_adds: [{ kind: "folder", value: alias }] }) },
 		{ name: "elsewhere", projects_folder: other },
-	] });
+	], ...(kind === "hand placement" && { placements: { [alias]: "elsewhere" } }) });
 	const setup = kit(["plan", "-"], { op: "setup-folder" });
 	kit(["apply", setup.id, setup.effect, "--yes"]);
 	kit(["consent", "grant", "-", "--yes"], { target: f.from });
@@ -224,6 +224,8 @@ test.each(["folder rule", "link chain"])("an unrelated open adoption survives a 
 		expect(f.apply(back, "unrelated-back")).toMatchObject({ outcome: "success", failed: [] });
 		expect(fs.readlinkSync(relay)).toBe(original);
 		expect(fs.readlinkSync(dependent)).toBe("./relay");
+	} else if (kind === "hand placement") {
+		expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).placements).toEqual({ [target]: "elsewhere" });
 	} else expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).spheres[0].auto_adds[0].value).toBe(target);
 	expect(kit(["undo", adoption.id, "--yes"])).toMatchObject({ phase: "done" });
 	expect(fs.readFileSync(item)).toEqual(bytes);

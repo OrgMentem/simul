@@ -141,7 +141,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		if (isMap(raw.placements)) {
 			const placements: Raw = Object.create(null);
 			for (const [key, value] of Object.entries(raw.placements)) {
-				const next = at(key);
+				const next = folder(key);
 				if (Object.hasOwn(placements, next)) refuse(`A placement already names ${next}`);
 				if (!route.drops.some(drop => drop.path === normalize(next, route.home) && drop.sphere === value)) placements[next] = value;
 			}

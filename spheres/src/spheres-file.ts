@@ -239,7 +239,7 @@ function movingPolicy(file: string, home: string): SpheresFile | undefined {
 			// The native rename can land between reading the destination and reading
 			// its Kit directory. Probe the source first, then the destination.
 			const kit = !atDestination && verified(b.from, b.source) ? b.from : verified(b.to, b.source) ? b.to : undefined;
-			if (kit) markers = { copy, kit };
+			if (kit) markers = { copy: path.join(copy, b.copyKit ?? ""), kit };
 		}
 	}
 	return { ...policy, movingKit: { id: journal.exec_id, markers } };

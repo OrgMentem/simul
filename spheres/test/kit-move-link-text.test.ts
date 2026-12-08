@@ -66,6 +66,28 @@ test("the inverse move restores exact text for a dangling Kit link without a liv
 	} finally { f.cleanup(); }
 });
 
+test("the Kit bridge keeps a bundle link into the moving sibling tree live", () => {
+	const f = fixture();
+	try {
+		const kit = path.join(f.from, "kit"), bundle = path.join(kit, "bundles", "shared"), sibling = path.join(f.from, "rules");
+		put(path.join(sibling, "policy.md"), "rules stay live");
+		fs.mkdirSync(bundle, { recursive: true });
+		fs.mkdirSync(path.join(kit, "shelf"));
+		fs.symlinkSync(sibling, path.join(bundle, "rules"));
+		const link = path.join(f.search, "kit");
+		fs.symlinkSync(kit, link);
+		put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: kit } } });
+		const plan = f.plan(), id = "sibling-rule-link";
+		const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: "after:omp" });
+		expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
+		expect(fs.existsSync(f.from)).toBe(false);
+		const viaLink = path.join(link, "bundles", "shared", "rules", "policy.md");
+		expect(fs.readFileSync(viaLink, "utf8")).toBe("rules stay live");
+		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readFileSync(viaLink, "utf8")).toBe("rules stay live");
+	} finally { f.cleanup(); }
+});
+
 test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s", edited => {
 	const f = fixture();
 	try {

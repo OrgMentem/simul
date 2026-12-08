@@ -173,6 +173,9 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 }
 
 function effectiveProjection() {
+	// Leave time for policy planning, journal writes and the reply within the page's 60 s limit.
+	const shortened = Number(process.env.SIMUL_KIT_TEST_DRAFT_MS);
+	const deadline = performance.now() + (Number.isSafeInteger(shortened) && shortened > 0 ? Math.min(36_000, shortened) : 36_000);
 	let worker: string[] | null | undefined, env: Record<string, string>;
 	const snapshots = new WeakMap<KitScan, Map<string, WorkerResult | string>>();
 	const temporary = new Set<string>();
@@ -188,6 +191,13 @@ function effectiveProjection() {
 	};
 	project.prepare = (scan, folders, files) => {
 		if (!folders.length) return;
+		const expired = `${DISCOVERY_TIMEOUT}: no time remained in this draft`;
+		const map = new Map<string, WorkerResult | string>();
+		snapshots.set(scan, map);
+		if (performance.now() >= deadline) {
+			for (const folder of folders) map.set(folder, expired);
+			return;
+		}
 		if (worker === undefined) {
 			const version = installedOmpVersion(scan.home);
 			const sdk = version && matchingSdk(scan.home, version);
@@ -196,8 +206,6 @@ function effectiveProjection() {
 			env = discoveryEnv(scan.home, scan.agentDir);
 			if (process.env.PI_CONFIG_FILES) env.PI_CONFIG_FILES = process.env.PI_CONFIG_FILES;
 		}
-		const map = new Map<string, WorkerResult | string>();
-		snapshots.set(scan, map);
 		if (!worker) {
 			for (const folder of folders) map.set(folder, "The matching omp SDK or read-only sandbox is unavailable");
 			return;
@@ -234,9 +242,14 @@ function effectiveProjection() {
 			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting }) }];
 		});
 		if (!jobs.length) return;
-		const timeout = 24_000, started = performance.now();
+		const started = performance.now(), timeout = Math.min(24_000, Math.floor(deadline - started));
+		if (timeout < 1) {
+			for (const { folder } of jobs) map.set(folder, expired);
+			return;
+		}
+		const budget = Math.max(1, timeout - Math.min(1500, Math.ceil(timeout / 8)));
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
-			env, stdin: Buffer.from(JSON.stringify({ worker, jobs })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
+			env, stdin: Buffer.from(JSON.stringify({ worker, jobs, budget })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
 		});
 		// Keep the child's own reason when it gives one; never report a missing result as checked.
 		if (!run.success) {

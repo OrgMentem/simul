@@ -1,13 +1,14 @@
 import { boundedOutput, discoveryLimit, DISCOVERY_TIMEOUT } from "./discovery-isolation";
 import type { WorkerResult } from "./discovery-worker";
 
-const { worker, jobs } = JSON.parse(await Bun.stdin.text()) as {
+const { worker, jobs, budget } = JSON.parse(await Bun.stdin.text()) as {
 	worker: string[];
 	jobs: { folder: string; input: string }[];
+	budget: number;
 };
 const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
 let cursor = 0;
-const deadline = performance.now() + 20_000;
+const deadline = performance.now() + Math.min(20_000, budget);
 const results = new Array<WorkerResult | string | null>(jobs.length).fill(null);
 await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, async () => {
 	while (cursor < jobs.length) {

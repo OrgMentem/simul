@@ -307,6 +307,10 @@ interface ProjectCell {
 }
 interface ProjectReach { path: string; cells: ProjectCell[]; unchecked?: string }
 
+function comparable(row: { checked?: boolean; unchecked?: string }) {
+	return row.checked && (!row.unchecked || row.unchecked === "Executable providers are not checked");
+}
+
 /** A converted attachment may rename a source, but it must not change winners or order. */
 function sameAdoptionReach(prior: ReturnType<typeof summarize>["projects"], next: ReturnType<typeof summarize>["projects"], source: string, dest: string) {
 	const normalize = (file: string) => under(file, dest) ? source + file.slice(dest.length) : file;
@@ -315,9 +319,7 @@ function sameAdoptionReach(prior: ReturnType<typeof summarize>["projects"], next
 		[...new Set(row.cells.map(cell => JSON.stringify([cell.kind, cell.name, normalize(cell.path), cell.open,
 			cell.reason, cell.list, cell.loadedAs, cell.shadowedBy && normalize(cell.shadowedBy)])))].sort(),
 	]);
-	return prior.length > 0 && prior.every((row, i) => row.checked && next[i]?.checked &&
-		(!row.unchecked || row.unchecked === "Executable providers are not checked") &&
-		(!next[i].unchecked || next[i].unchecked === "Executable providers are not checked") && facts(row) === facts(next[i]));
+	return prior.length > 0 && prior.every((row, i) => comparable(row) && next[i] && comparable(next[i]) && facts(row) === facts(next[i]));
 }
 
 function projectChanges(before: ProjectReach[], after: ProjectReach[], adoption?: { source: string; dest: string }) {
@@ -591,7 +593,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
 	if (adoption && kitFolder && adoption.converts.length) {
 		const { source, dest, converts } = adoption;
-		const canCheckAll = p.policy.present && p.policy.spheres.every(s => [...sphereFolders(s)].some(dir => paths.includes(dir)));
+		const canCheckAll = p.policy.present && p.policy.spheres.every(s => [...sphereFolders(s)].some(dir => paths.includes(dir)))
+			&& before.projects.every(comparable) && projected.projects.every(comparable);
 		if (request.alsoUse) {
 			if (!canCheckAll || !sameAdoptionReach(before.projects, projected.projects, source, dest))
 				refuse("The reach check cannot prove the same items and attachment order with Also use", "Keep the paths");

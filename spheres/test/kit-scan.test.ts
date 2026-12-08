@@ -732,6 +732,38 @@ test.if(hasSdk)("Also use requires the same attachment order and the same omp it
 	expect(refused.refused).toContain("cannot prove the same items and attachment order");
 }, 59_000);
 
+test.if(Boolean(isolatedCommand([process.execPath])))("one adoption deadline names unchecked projects and never offers unverified Also use", () => {
+	const f = fixture("draft-deadline"), pkg = f.p("state/simul/kit-sdk/9.9.9/node_modules/@oh-my-pi/pi-coding-agent");
+	put(path.join(pkg, "package.json"), JSON.stringify({ name: "@oh-my-pi/pi-coding-agent", version: "9.9.9", exports: { ".": "./fixture.ts", "./*": "./fixture.ts" } }));
+	// These isolated processes use the platform clock, not the test runner's clock.
+	put(path.join(pkg, "fixture.ts"), "await Bun.sleep(10000);\n");
+	put(f.p("bin/omp"), "#!/bin/sh\nprintf 'omp/9.9.9\\n'\n", 0o755);
+	fs.chmodSync(f.unreadable, 0o600);
+	put(f.p("cfg/simul/spheres.json"), JSON.stringify({ version: 2, owner: "tools", spheres: [
+		{ name: "extra", projects_folder: f.extra }, { name: "alpha", projects_folder: f.projects, bundles: [f.also] },
+	] }));
+	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir,
+		PATH: `${f.p("bin")}:/usr/bin:/bin`, SIMUL_KIT_TEST_DRAFT_MS: "800", SIMUL_KIT_TEST_DISCOVERY_MS: "1900" };
+	const cli = (args: string[], input?: unknown) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", ...args, "--json"], { env,
+			stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", timeout: 4200, killSignal: "SIGKILL" });
+		expect(run.success).toBe(true);
+		return JSON.parse(run.stdout.toString());
+	};
+	const setup = cli(["plan", "-"], { op: "setup-folder" });
+	cli(["apply", setup.id, setup.effect, "--yes"]);
+	cli(["consent", "grant", "-", "--yes"], { target: f.also });
+	const draft = cli(["plan", "-"], { op: "adopt-bundle", path: f.also });
+	expect(draft.kitFolder.convert).not.toBe(true);
+	for (const state of [draft.before, draft.after]) {
+		expect(new Set(state.projects.map(row => row.path))).toEqual(new Set([f.extra, f.projects]));
+		for (const row of state.projects) {
+			expect(row.checked).not.toBe(true);
+			expect(row.unchecked).toContain(DISCOVERY_TIMEOUT);
+		}
+	}
+}, 8000);
+
 test("A worker deadline is distinct from a worker error", async () => {
 	const options = { cwd: root, env: discoveryEnv(root), bytes: 128 };
 	await expect(boundedOutput(["/bin/sh", "-c", "exec /bin/sleep 5"], { ...options, ms: 50 })).rejects.toBeInstanceOf(DiscoveryTimeout);

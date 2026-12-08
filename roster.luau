@@ -5848,6 +5848,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if pick ~= nil and Route.Crew.choose(ui, list, crew.root, pick) then
 				leave_editor(roster)
 				queue_frame(roster, reveal_paths(roster), nil, "start")
+				-- The picked tab after the card, so the tab row scrolls to it
+				-- (lib/v_crew.luau `crew-tabs`).
+				queue_frame(roster, { C.path_card(crew.lane, crew.root) .. ".crew-tabs.t" .. pick }, nil, "nearest")
 			end
 		end
 	elseif act == "search" then

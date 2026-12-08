@@ -2742,7 +2742,7 @@
    its member's cache line along its top edge, as the card's own top line:
    the text at 42%, the error colour near cold. */
 .ar-card.ar-crew {
-	& [data-role='ar.crew-tabs'] { --m: 10px; display: flex; align-self: flex-start; gap: 2px; flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; padding: 2px; border-radius: 9px; box-sizing: border-box; background: var(--l1); }
+	& [data-role='ar.crew-tabs'] { --m: 10px; display: flex; align-self: flex-start; gap: 2px; flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; padding: 2px; scroll-padding: 0 2px; border-radius: 9px; box-sizing: border-box; background: var(--l1); }
 	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t3); white-space: nowrap; }
 	& .ar-ct:is(:hover, .is-on) { color: var(--t1); }
 	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }

@@ -245,6 +245,10 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 	if (j.cursor < last || !steps.length) runThrough(last);
 	if (j.cursor < steps.length) runThrough(steps.length, true);
 	if (j.phase === "pending" && j.cursor === steps.length) runThrough(steps.length, last < steps.length);
+	return completed(ctx, j, kept);
+}
+
+function completed(ctx: LocalState, j: Journal, kept: string[]) {
 	if (j.parent) {
 		const parent = load(ctx, j.parent);
 		parent.phase = "undone";
@@ -252,6 +256,13 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		save(journalPath(ctx, j.parent), parent);
 	}
 	return { ...show(j), kept };
+}
+
+function recoverDone(ctx: LocalState, j: Journal) {
+	let kept: string[] = [];
+	if (j.plan.steps.some(step => ["retire", "drop-copy", "restore-original", "stage-tree"].includes(step.type)))
+		checked(ctx, j, () => { kept = cleanup(j, () => save(journalPath(ctx, j.plan.id), j)); });
+	return completed(ctx, j, kept);
 }
 
 const folderOperations = ["setup-folder", "adopt-bundle", "init-existing"];
@@ -627,7 +638,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			operation = j;
 			active = arg;
 			if (command === "recover" && !yes) {
-				const actions = j.phase !== "pending" ? [] : j.undo ? ["finish Undo"] : ["finish", "keep"];
+				const actions = j.undo && (j.phase === "pending" || j.phase === "done") ? ["finish Undo"] : j.phase === "pending" ? ["finish", "keep"] : [];
 				if (j.phase === "done" && j.plan.steps.some(step => step.type === "drop-copy" && exists(path.join(step.stage, "discard")))) actions.push("finish");
 				if (j.phase === "pending" && !j.undo && (folderOperation(j) || j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j)))
 					actions.push("put-back");
@@ -669,7 +680,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					const previous = load(ctx, j.undo);
 					active = j.undo;
 					if (previous.phase === "pending") refuse(`Undo has an unfinished operation: ${j.undo}`, "Recover Undo");
-					if (previous.phase === "done") { j.phase = "undone"; save(journalPath(ctx, arg), j); return show(previous); }
+					if (previous.phase === "done") return recoverDone(ctx, previous);
 					if (previous.phase === "planned") return execute(ctx, previous, fd);
 				}
 				const source = shelfUndo(ctx, j);
@@ -682,25 +693,15 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return execute(ctx, undo, fd);
 			}
 			if (![undefined, "finish", "put-back", "keep"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
-			if (j.phase === "done") {
-				let kept: string[] = [];
-				if (j.plan.steps.some(step => ["retire", "drop-copy", "restore-original", "stage-tree"].includes(step.type)))
-					checked(ctx, j, () => { kept = cleanup(j, () => save(journalPath(ctx, arg), j)); });
-				if (j.parent) { const parent = load(ctx, j.parent); parent.phase = "undone"; parent.undo = j.plan.id; save(journalPath(ctx, j.parent), parent); }
-				return { ...show(j), kept };
-			}
-			if (j.phase !== "pending") return show(j);
-			if (j.undo) {
+			if (j.undo && (j.phase === "pending" || j.phase === "done")) {
 				const rollback = load(ctx, j.undo);
 				active = rollback.plan.id;
 				if (rollback.phase === "planned" || rollback.phase === "pending") return execute(ctx, rollback, fd);
-				if (rollback.phase === "done") {
-					j.phase = "undone";
-					save(journalPath(ctx, j.plan.id), j);
-					return show(rollback);
-				}
+				if (rollback.phase === "done") return recoverDone(ctx, rollback);
 				refuse(`Recovery already stopped in ${rollback.plan.id}`, "Keep the disk as it is", "Open in editor");
 			}
+			if (j.phase === "done") return recoverDone(ctx, j);
+			if (j.phase !== "pending") return show(j);
 			if (choice === "keep") { j.phase = "kept"; save(journalPath(ctx, arg), j); return show(j); }
 			if (choice === "put-back") {
 				if (folderOperation(j)) rewindFolderIntent(ctx, j, fd);

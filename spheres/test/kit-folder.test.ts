@@ -305,6 +305,41 @@ test("disposal keeps a later file saved through an open handle after it removed 
 	} finally { f.close(); }
 });
 
+test.each(["Finish Undo", "retry Undo"])("%s from the adoption receipt cleans the discarded copies and reports an editor's save", action => {
+	const f = layout();
+	try {
+		const draft = adopt(f), before = read(f.policy), original = read(f.file);
+		const lastCopy = draft.steps.findLastIndex(step => step.type === "stage-tree");
+		let copy: string;
+		if (action === "Finish Undo") {
+			expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `receipt:${lastCopy}`).crash).toBe("SIGKILL");
+			copy = draft.steps.find(step => step.type === "stage-tree" && step.paths[0] === path.join(f.own, "skills"))!.paths[1];
+		} else {
+			f.applyPlan(draft);
+			copy = path.join(f.destination, "skills");
+		}
+		const fd = fs.openSync(path.join(copy, "item/SKILL.md"), "a");
+		try {
+			const rollback = action === "Finish Undo" ? ["recover", draft.id, "put-back", "--yes"] : ["undo", draft.id, "--yes"];
+			expect(f.cli(rollback, undefined, "done").crash).toBe("SIGKILL");
+			fs.writeSync(fd, "later save\n");
+		} finally { fs.closeSync(fd); }
+		const parent = f.ok(["recover", draft.id]);
+		if (action === "Finish Undo") expect(parent.actions).toContain("finish Undo");
+		const undo = JSON.parse(read(f.rel("state/simul/kit-journal", `${parent.undo}.json`)));
+		const discarded = (name: string) => path.join(undo.plan.steps.find((s: { type: string; path: string }) =>
+			s.type === "drop-copy" && path.basename(s.path) === name).stage, "discard");
+		const result = f.ok(action === "Finish Undo" ? ["recover", draft.id, "finish", "--yes"] : ["undo", draft.id, "--yes"]);
+		expect(result.kept).toEqual([discarded("skills")]);
+		expect(read(path.join(discarded("skills"), "item/SKILL.md"))).toBe(original + "later save\n");
+		expect(fs.existsSync(discarded("extra.ts"))).toBe(false);
+		expect(f.ok(["recover", draft.id]).phase).toBe("undone");
+		expect(f.ok(["recover", parent.undo!, "finish", "--yes"]).kept).toEqual(result.kept);
+		expect(read(f.file)).toBe(original);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
 test("Recovering Undo keeps an edit saved through an open handle to a discarded copy", () => {
 	const f = layout();
 	try {

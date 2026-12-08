@@ -2,91 +2,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { finishKitBridge, planKitBridge, stageKitBridge } from "../src/kit/move-bridge";
-import { digest, dirIdentity, type LinkChange, type Plan } from "../src/move/common.ts";
+import { dirIdentity, type LinkChange } from "../src/move/common.ts";
 import { fixture, put } from "./move-fixture.ts";
-
-test("the inverse Kit move restores exact link text only when the forward receipt still matches", () => {
-	const f = fixture();
-	try {
-		const from = path.join(f.search, "kit"), to = f.to, nested = path.join(f.search, "nested");
-		for (const dir of [nested, path.join(f.search, "x"), path.join(from, "bundles"), path.join(from, "shelf")])
-			fs.mkdirSync(dir, { recursive: true });
-		put(path.join(from, "bundles", "provider.ts"), "export default 1;\n");
-		put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: from } } });
-		const original = new Map([
-			[path.join(f.search, "dot"), "./kit/bundles"],
-			[path.join(nested, "parent"), "../x/../kit/bundles"],
-			[path.join(f.search, "slash"), "kit/bundles/"],
-			[path.join(f.search, "absolute"), `${f.search}/./kit/bundles`],
-			[path.join(f.search, "edited"), "./kit/bundles/"],
-		]);
-		for (const [file, value] of original) fs.symlinkSync(value, file);
-		const dangling = path.join(f.search, "dangling");
-		fs.symlinkSync(path.join(from, "missing.ts"), dangling);
-		const forward = f.json<Plan>(["plan", "--from", from, "--to", to]);
-		expect(f.apply(forward, "exact-forward")).toMatchObject({ outcome: "success", failed: [] });
-		expect(fs.readlinkSync(dangling)).toBe(path.join(to, "missing.ts"));
-		expect(fs.existsSync(dangling)).toBe(false);
-		const edited = path.join(f.search, "edited");
-		fs.unlinkSync(edited);
-		fs.symlinkSync(`${path.relative(f.search, to)}/./bundles`, edited);
-		const back = f.json<Plan>(["plan", "--from", to, "--to", from]);
-		expect(back.refuse).toBeNull();
-		expect(digest(back)).toBe(back.id);
-		for (const [file, value] of original) {
-			const row = back.changes.find(change => change.kind === "link" && change.path === file);
-			expect(row?.kind === "link" && row.desired).toBe(file === edited ? "kit/bundles" : value);
-			if (file === edited) expect(row?.kind === "link" && row.notice).toContain("no longer matches");
-		}
-		expect(f.apply(back, "exact-back")).toMatchObject({ outcome: "success", failed: [] });
-		expect(fs.readlinkSync(dangling)).toBe(path.join(from, "missing.ts"));
-		expect(fs.existsSync(dangling)).toBe(false);
-		for (const [file, value] of original) {
-			expect(fs.readlinkSync(file)).toBe(file === edited ? "kit/bundles" : value);
-			expect(fs.readFileSync(path.join(file, "provider.ts"), "utf8")).toBe("export default 1;\n");
-		}
-	} finally { f.cleanup(); }
-}, 10_000);
-
-test("the inverse move restores exact text for a dangling Kit link without a live bridge", () => {
-	const f = fixture();
-	try {
-		const from = path.join(f.search, "kit"), to = f.to, link = path.join(f.search, "optional");
-		for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(from, dir), { recursive: true });
-		put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: from } } });
-		const original = "./kit/missing.ts";
-		fs.symlinkSync(original, link);
-		const forward = f.json<Plan>(["plan", "--from", from, "--to", to]);
-		expect(f.apply(forward, "dangling-forward")).toMatchObject({ outcome: "success", failed: [] });
-		expect(fs.readlinkSync(link)).toBe(`${path.relative(f.search, to)}/missing.ts`);
-		const back = f.json<Plan>(["plan", "--from", to, "--to", from]);
-		expect(f.apply(back, "dangling-back")).toMatchObject({ outcome: "success", failed: [] });
-		expect(fs.readlinkSync(link)).toBe(original);
-		expect(fs.existsSync(link)).toBe(false);
-	} finally { f.cleanup(); }
-});
-
-test("the Kit bridge keeps a bundle link into the moving sibling tree live", () => {
-	const f = fixture();
-	try {
-		const kit = path.join(f.from, "kit"), bundle = path.join(kit, "bundles", "shared"), sibling = path.join(f.from, "rules");
-		put(path.join(sibling, "policy.md"), "rules stay live");
-		fs.mkdirSync(bundle, { recursive: true });
-		fs.mkdirSync(path.join(kit, "shelf"));
-		fs.symlinkSync(sibling, path.join(bundle, "rules"));
-		const link = path.join(f.search, "kit");
-		fs.symlinkSync(kit, link);
-		put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: kit } } });
-		const plan = f.plan(), id = "sibling-rule-link";
-		const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: "after:omp" });
-		expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
-		expect(fs.existsSync(f.from)).toBe(false);
-		const viaLink = path.join(link, "bundles", "shared", "rules", "policy.md");
-		expect(fs.readFileSync(viaLink, "utf8")).toBe("rules stay live");
-		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
-		expect(fs.readFileSync(viaLink, "utf8")).toBe("rules stay live");
-	} finally { f.cleanup(); }
-});
 
 test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s", edited => {
 	const f = fixture();
@@ -194,28 +111,4 @@ test.each([false, true])("keeps files saved from a process cwd during disposal (
 		writer?.kill();
 		f.cleanup();
 	}
-});
-
-test("the inverse move restores exact sibling and dependent Kit link text", () => {
-	const f = fixture();
-	try {
-		const kit = path.join(f.from, "kit"), rules = path.join(kit, "rules"), sibling = `${f.from}/./rules`;
-		const relay = path.join(f.search, "relay"), dependent = path.join(f.search, "dependent");
-		const original = `${f.from}/./kit/bundles`, through = "./relay";
-		fs.mkdirSync(path.join(kit, "shelf"), { recursive: true });
-		put(path.join(kit, "bundles", "file"), "bundle bytes");
-		put(path.join(f.from, "rules", "file"), "rule bytes");
-		fs.symlinkSync(sibling, rules);
-		fs.symlinkSync(original, relay);
-		fs.symlinkSync(through, dependent);
-		put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: kit } } });
-		expect(f.apply(f.plan(), "chain-forward")).toMatchObject({ outcome: "success", failed: [] });
-		expect(fs.readlinkSync(dependent)).not.toBe(through);
-		const back = f.json<Plan>(["plan", "--from", f.to, "--to", f.from]);
-		expect(f.apply(back, "chain-back")).toMatchObject({ outcome: "success", failed: [] });
-		expect(fs.readlinkSync(rules)).toBe(sibling);
-		expect(fs.readlinkSync(relay)).toBe(original);
-		expect(fs.readlinkSync(dependent)).toBe(through);
-		expect(fs.readFileSync(path.join(dependent, "file"), "utf8")).toBe("bundle bytes");
-	} finally { f.cleanup(); }
 });

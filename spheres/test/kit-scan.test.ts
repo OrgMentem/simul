@@ -163,34 +163,6 @@ test.if(hasSdk)("omp loads a bundle entry after its atomic swap and before polic
 	kit(["undo", setup.id, "--yes"]);
 	expect(fs.readFileSync(policy, "utf8")).toBe(old);
 }, 16_000);
-test.if(hasSdk).each(["staged:kit-policy-entry", "after:kit-policy-entry-switch"])("a fresh omp session sees Kit while its policy parent moves at %s", async point => {
-	const f = fixture(`policy-alias-${point.split(":")[0]}`), from = f.p("cfg/simul"), to = f.p("relocated");
-	const bundle = path.join(from, "kit/bundles/attached"), file = rule(bundle, "from-kit", "Keep this rule throughout the move.");
-	fs.mkdirSync(path.join(from, "kit/shelf"));
-	put(path.join(bundle, "provider.ts"), `import fs from "node:fs"; export default pi => pi.on("session_start", () => fs.appendFileSync(process.env.KIT_OBSERVER + ".module", "active\\n"));`);
-	put(path.join(from, "spheres.json"), JSON.stringify({ version: 2, owner: "tools", spheres: [
-		{ name: "proof", projects_folder: f.projects, bundles: [bundle], deny: ["blocked"] },
-	], lists: { blocked: { items: ["tool:edit"] } }, editors: { simul: { kit_folder: path.join(from, "kit") } } }));
-	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"),
-		PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH, SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([f.projects]) };
-	const cli = [process.execPath, path.join(repo, "bin/simul"), "move"];
-	const plan = Bun.spawnSync([...cli, "plan", "--from", from, "--to", to, "--json"], { env });
-	expect(plan.success, plan.stderr.toString()).toBe(true);
-	expect(JSON.parse(plan.stdout.toString()).refuse).toBeNull();
-	const id = "rpc-policy-entry";
-	const stop = Bun.spawnSync([...cli, "apply", "--plan", "-", "--exec-id", id, "--json"], { env: { ...env, SIMUL_MOVE_TEST_CRASH: point }, stdin: plan.stdout });
-	expect(stop.signalCode, stop.stdout.toString() + stop.stderr.toString()).toBe("SIGKILL");
-	const observed = await oracle(f, f.projects, "state/alias-cutover", true);
-	expect(observed.tools).not.toContain("edit");
-	expect(observed.rules.map(([name]: [string]) => name)).toContain("from-kit");
-	expect(fs.readFileSync(f.p("state/alias-cutover.json.module"), "utf8")).toBe("active\n");
-	const result = Bun.spawnSync([...cli, "recover", "--exec-id", id, "--json"], { env });
-	expect(result.success, result.stderr.toString()).toBe(true);
-	const moved = point === "after:kit-policy-entry-switch";
-	expect(JSON.parse(result.stdout.toString())).toMatchObject({ outcome: moved ? "success" : "refused", failed: [] });
-	expect(fs.existsSync(moved ? path.join(to, path.relative(from, file)) : file)).toBe(true);
-}, 20_000);
-
 test.if(hasSdk)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
 	const f = fixture("oracle");
 	let connections = 0;
@@ -1356,93 +1328,15 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const source = p("cfg/simul/kit"), target = p(index === 50 ? "cfg/simul/deeper/kit" : "relocated/deeper/kit"), original = fs.readFileSync(policyFile);
 					fs.mkdirSync(path.dirname(target), { recursive: true });
 					const moveEnv = { ...env, XDG_DATA_HOME: p("data"), SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([given]) };
-					async function moveKit(from: string, to: string, id: string) {
-						const args = [process.execPath, cli, "move"], plan = await run<{ refuse: string | null }>(
-							[...args, "plan", "--from", from, "--to", to, "--projects", "-", "--json"], moveEnv, home, folders);
-						expect(plan.refuse).toBeNull();
-						const apply = [...args, "apply", "--plan", "-", "--exec-id", id, "--json"];
-						const stages = ["fence:kit", "after:kit-bridge-stage", "after:kit-bridge-link", "worker-before-receipt:omp",
-							"after-side-effect:omp", "after:kit-bridge-switch", "after:kit-bridge-final-link", "before:kit-bridge-disposal",
-							"started:kit-bridge-disposal", "after:kit-bridge-disposal", "after:kit-bridge-copy-switch", "before-launch:omp"];
-						const slot = (Math.floor(index / 19) + (id === "kit-back" ? 5 : 0) + 2) % stages.length, point = stages[slot];
-						const beforeNative = slot < 3 || slot >= 10, lostReceipt = slot === 3;
-						const sessions = path.join(agentDir, "sessions"), serial = `${String(index).padStart(11, "0")}${id === "kit-back" ? "2" : "1"}`;
-						const sessionId = `00000000-0000-4000-a000-${serial}`, sessionName = `2026-01-01T00-00-00.000Z_${sessionId}.jsonl`;
-						const tail = JSON.stringify({ type: "custom", id: "probe", data: "Trace the complete session." }) + "\n";
-						if (lostReceipt) put(path.join(sessions, `--${from.slice(1).replaceAll("/", "-")}--`, sessionName),
-							JSON.stringify({ type: "session", version: 3, id: sessionId, cwd: from, timestamp: "2026-01-01T00:00:00.000Z" }) + "\n" + tail);
-						const stopped = await transport.run({ cmd: apply, env: { ...moveEnv, SIMUL_MOVE_TEST_CRASH: point },
-							cwd: home, input: JSON.stringify(plan) }, "Stop move during policy cutover");
-						if (lostReceipt) expect(JSON.parse(stopped.stdout).outcome).toBe("unknown");
-						else expect(stopped.signal, stopped.stdout + stopped.stderr).toBe("SIGKILL");
-						// A completely new omp process must load every provider exactly once
-						// and retain the same declarative items and denies across the rename.
-						const label = `state/rpc-${id}-${slot}`, expected = (id === "kit-back" ? after : shelved)[rpcProject]!;
-						const started = await oracle(rpcFixture, a, label, true);
-						const trace = fs.readFileSync(p(`${label}.json.trace`), "utf8");
-						expect(fs.readFileSync(p(`${label}.json.module`), "utf8").trim().split("\n").sort(), trace)
-							.toEqual(givenModules.map(module => module.value).sort());
-						for (const [kind, rows] of [["skill", started.skills], ["rule", started.rules]] as const)
-							expect(rows.filter(([, file]: [string, string]) => path.isAbsolute(file)).map(([name]: [string, string]) => name).sort(), trace)
-								.toEqual(expected.active.filter(row => row.kind === kind).map(row => row.name).sort());
-						expect(started.tools, trace).not.toContain("edit");
-						if (index === 50 && id === "kit-forward") {
-							for (const [dir, matches] of [[p("cfg/simul"), true], [p("marker-outside"), false]] as const) {
-								const label = `state/rpc-containment-${matches}`, state = await oracle(rpcFixture, dir, label);
-								const records = fs.readFileSync(p(`${label}.json.trace`), "utf8").trim().split("\n").map(line => JSON.parse(line));
-								expect(records.find(row => row.role === "main")?.spheres?.includes("bridge-marker") ?? false).toBe(matches);
-								expect(state.tools.includes("edit")).toBe(!matches);
-								expect(state.skills.some(([name]: [string]) => name === "global-note")).toBe(!matches);
-							}
-							const dependency = path.join(path.dirname(given), "outside-lib.ts"), parked = `${dependency}.park`;
-							fs.renameSync(dependency, parked);
-							try {
-								// Damage an unrelated, retained file. The move must not let a
-								// failed module roll back the surviving declarative policy.
-								const label = "state/rpc-missing", degraded = await oracle(rpcFixture, a, label, true);
-								const records = fs.readFileSync(p(`${label}.json.trace`), "utf8").trim().split("\n").map(line => JSON.parse(line));
-								const startup = records.find(row => row.role === "main");
-								expect(startup.status).toBe("applied");
-								expect(startup.warnings.some((s: string) => s.includes("move-retained.ts") && s.includes("outside-lib.ts"))).toBe(true);
-								expect(degraded.tools).not.toContain("edit");
-								expect(degraded.skills).toEqual(started.skills);
-								expect(degraded.rules).toEqual(started.rules);
-							} finally { fs.renameSync(parked, dependency); }
-						}
-						const temp = p("state/racing-edit.json");
-						put(temp, JSON.stringify({ ...raw, racing_write: true }));
-						const blocked = await transport.run({ cmd: ["/bin/sh", path.join(repo, "spheres/tools/spheres-write.sh"),
-							policyFile, `${policyFile}.lock`, temp, "present"], env: moveEnv, cwd: home, input: original.toString() }, "Race policy cutover");
-						expect(blocked.code).not.toBe(0);
-						expect(blocked.stdout + blocked.stderr).toContain(`Finish the folder move ${id}`);
-						expect(fs.existsSync(from)).toBe(beforeNative);
-						const restored = await run([...args, "recover", "--exec-id", id, "--json"], moveEnv, home);
-						if (beforeNative) {
-							expect(restored).toMatchObject({ outcome: "refused", moved: false });
-							expect(await run([...args, "apply", "--plan", "-", "--exec-id", `${id}-resume`, "--json"], moveEnv, home, plan))
-								.toMatchObject({ outcome: "success", failed: [] });
-						} else {
-							expect(restored.outcome, JSON.stringify(restored.recovery)).toBe("success");
-							expect(restored.failed).toEqual([]);
-						}
-						if (lostReceipt) {
-							const matches = fs.readdirSync(sessions, { recursive: true, encoding: "utf8" }).filter(file => path.basename(file) === sessionName);
-							expect(matches).toHaveLength(1);
-							const file = path.join(sessions, matches[0]), contents = fs.readFileSync(file, "utf8");
-							expect(JSON.parse(contents.split("\n", 1)[0])).toMatchObject({ id: sessionId, cwd: to });
-							expect(contents.slice(contents.indexOf("\n") + 1)).toBe(tail);
-							fs.unlinkSync(file);
-						}
-					}
-					await moveKit(source, target, "kit-forward");
+					const args = [process.execPath, cli, "move"], plan = await run<{ refuse: string | null }>(
+						[...args, "plan", "--from", source, "--to", target, "--projects", "-", "--json"], moveEnv, home, folders);
+					expect(plan).toMatchObject({ refuse: "The Kit folder must stay outside the move", changes: [] });
+					const result = await run([...args, "apply", "--plan", "-", "--exec-id", "store-stays", "--json"], moveEnv, home, plan);
+					expect(result).toMatchObject({ moved: false, outcome: "refused", refused: plan.refuse });
 					const actual = await discover();
-					const labels = (row: WorkerResult | null, root: string) => row?.active.map(item =>
-						`${item.kind}:${item.name}:${item.path.startsWith(`${root}/`) ? item.path.slice(root.length) : item.path}`).sort();
-					for (const [i, row] of actual.entries()) expect(labels(row, target)).toEqual(labels(shelved[i], source));
-					if (sampleRpc) await compareRpc(actual[rpcProject]!, "rpc-moved");
+					expect(actual.map(x => x?.active)).toEqual(shelved.map(x => x?.active));
+					if (sampleRpc) await compareRpc(actual[rpcProject]!, "rpc-refused");
 					await invoke(["undo", remove.id, "--yes"]);
-					for (const [i, row] of (await discover()).entries()) expect(labels(row, target)).toEqual(labels(after[i], source));
-					await moveKit(target, source, "kit-back");
 					expect(fs.readFileSync(policyFile)).toEqual(original);
 					expect(diskSnapshot()).toEqual(adoptedDisk);
 				} else if (scenario === 7) {

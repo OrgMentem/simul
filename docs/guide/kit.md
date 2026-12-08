@@ -75,8 +75,9 @@ If a file changes during staging, select **Stage again**. Kit does not overwrite
 After a successful reach check, Kit removes an original only if its contents still match.
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
 
-Before the check succeeds, **Move folder** asks you to finish **Give to Simul** or undo it.
-Select **Done** to run the check now, or **Undo** to put the bundle back. Review the move again.
+While **Give to Simul** has an open Undo entry, **Move folder** waits before moving the source.
+Select **Done** to check reach and close the entry, or **Undo** to put the bundle back. Review the move again.
+The Kit folder and the configured spheres file must stay outside the move.
 
 ## Use the Kit folder on another host
 

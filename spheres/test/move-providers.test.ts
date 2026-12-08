@@ -117,7 +117,7 @@ test("provider and builtin collisions leave all claimants out of the approved wr
 
 test("a provider cannot replace a mandatory Kit receipt repair", () => {
 	f = fixture();
-	const kit = path.join(f.from, "kit");
+	const kit = path.join(f.home, "stationary-kit");
 	for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(kit, dir), { recursive: true });
 	put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: kit } } });
 	const grant = Bun.spawnSync([process.execPath, cli, "kit", "consent", "grant", "-", "--yes", "--json"], {

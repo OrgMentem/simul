@@ -4,17 +4,18 @@ import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
 import { isMap } from "../spheres-file.ts";
 import { discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
+import { KitRefusal } from "./engine/disk";
 import type { KitNotice, KitOwner } from "./types.ts";
 
 type Managed = { absolute: string; sourceAbsolute: string; sourceRelative: string };
 const ownerMaps = new Map<string, { until: number; rows: Map<string, Managed> | null }>();
 
-function managedPaths(home: string, executable: string): Map<string, Managed> | null {
+function managedPaths(home: string, executable: string, fresh = false): Map<string, Managed> | null {
 	const env = discoveryEnv(home);
 	if (process.platform !== "darwin") return null;
 	const key = JSON.stringify([executable, home, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME]);
 	const cached = ownerMaps.get(key);
-	if (cached && cached.until > Date.now()) return cached.rows;
+	if (!fresh && cached && cached.until > Date.now()) return cached.rows;
 	const cmd = isolatedCommand([executable, "--refresh-externals=never", "--no-tty", "--no-pager", "managed", "--path-style=all"]);
 	let rows: Map<string, Managed> | null = null;
 	if (cmd) {
@@ -24,8 +25,13 @@ function managedPaths(home: string, executable: string): Map<string, Managed> | 
 				const raw: unknown = JSON.parse(result.stdout.toString());
 				if (isMap(raw)) {
 					rows = new Map();
-					for (const v of Object.values(raw)) if (isMap(v) && typeof v.absolute === "string" && typeof v.sourceAbsolute === "string" && typeof v.sourceRelative === "string")
-						rows.set(v.absolute, v as Managed);
+					for (const v of Object.values(raw)) {
+						if (!isMap(v) || typeof v.absolute !== "string" || typeof v.sourceAbsolute !== "string" || typeof v.sourceRelative !== "string") {
+							rows = null;
+							break;
+						}
+						rows.set(canonicalPath(v.absolute), v as Managed);
+					}
 				}
 			}
 		} catch { /* No writable owner follows an incomplete owner check. */ }
@@ -33,6 +39,23 @@ function managedPaths(home: string, executable: string): Map<string, Managed> | 
 	if (ownerMaps.size >= 8) ownerMaps.clear();
 	ownerMaps.set(key, { until: Date.now() + 15_000, rows });
 	return rows;
+}
+
+export function assertAdoptionUnmanaged(home: string, paths: string[]) {
+	const affected = paths.filter(file => isUnder(file, home));
+	if (!affected.length) return;
+	const data = process.env.XDG_DATA_HOME || path.join(home, ".local/share");
+	const config = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
+	const configured = fs.existsSync(path.join(data, "chezmoi")) || fs.existsSync(path.join(config, "chezmoi")) ||
+		fs.existsSync(path.join(home, ".chezmoi.toml"));
+	if (!configured) return;
+	const exe = Bun.which("chezmoi");
+	const rows = exe && managedPaths(home, exe, true);
+	if (!rows) throw new KitRefusal("Cannot complete the chezmoi ownership check", ["Open source"]);
+	for (const [target, row] of rows) for (const file of affected) {
+		if (target === file || isUnder(target, file) || isUnder(file, target) && row.sourceRelative.split(path.sep).some(part => /(?:^|_)exact_/.test(part)))
+			throw new KitRefusal(`chezmoi owns ${target}`, ["Open source", `chezmoi edit ${target}`]);
+	}
 }
 
 function managedOwner(row: Managed): KitOwner {

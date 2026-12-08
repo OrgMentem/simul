@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { normalize } from "./paths.ts";
 
 export type Raw = Record<string, unknown>;
@@ -39,6 +40,37 @@ export function splitItem(text: string): [ItemKind, string] | null {
 	return i > 0 && i < text.length - 1 && itemKind(kind) ? [kind, text.slice(i + 1)] : null;
 }
 export const folderPath = (value: unknown, home: string) => value === "~" ? null : normalize(value, home);
+
+export const KIT_ITEMS = ["skills", "rules", "agents", "commands", "prompts", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"] as const;
+export const kitItemName = (name: string) => (KIT_ITEMS as readonly string[]).includes(name) || /^[^./\\][^/\\]*\.[jt]s$/.test(name);
+export interface AdoptedBundle { source: string; entries: string[]; sphere?: string; keepSource?: true }
+export interface KitFolder { path: string; bundles: Record<string, AdoptedBundle> }
+
+/** omp uses the attachment's basename when it gives a colliding skill a name. */
+export function kitAttachmentPath(folder: string, name: string, source: string) {
+	const base = path.basename(source);
+	return base === name ? path.join(folder, "bundles", name) : path.join(folder, "bundles", ".attach", name, base);
+}
+
+/** These records belong to Simul. Other editors keep their own keys. */
+export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefined {
+	if (!file.present) return;
+	const editor = isMap(file.raw.editors) && file.raw.editors.simul;
+	if (!isMap(editor)) return;
+	const folder = folderPath(editor.kit_folder, home);
+	if (!folder) return;
+	const bundles: KitFolder["bundles"] = Object.create(null);
+	if (isMap(editor.adopted_bundles)) for (const [name, record] of Object.entries(editor.adopted_bundles)) {
+		if (!NAME_RE.test(name) || !isMap(record)) continue;
+		const source = folderPath(record.source, home);
+		if (!source || !Array.isArray(record.entries) || !record.entries.length || record.entries.some(entry => typeof entry !== "string" || !kitItemName(entry))) continue;
+		const sphere = typeof record.sphere === "string" ? file.spheres.find(s => s.name === record.sphere) : undefined;
+		if (record.sphere !== undefined && !sphere) continue;
+		bundles[name] = { source, entries: [...new Set(record.entries as string[])], ...(sphere && { sphere: sphere.name }),
+			...(record.keep_source === true && { keepSource: true }) };
+	}
+	return { path: folder, bundles };
+}
 
 function autoAdd(entry: unknown, home: string): AutoAdd | null {
 	if (!isMap(entry) || typeof entry.value !== "string" || !entry.value) return null;

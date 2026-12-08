@@ -50,6 +50,34 @@ Open an item for its actions, or use the circles beside the rows to pick items f
 
 Read the draft before you select **Apply**. It names the affected projects and shows what changes in each. If Kit cannot check the reach, it labels the result as an estimate or unchecked. After the change, select **Undo** to reverse it.
 
+## Set up a Kit folder
+
+1. Open **Kit display**. Select **Set up Kit folder**.
+2. Review the path. The default is `~/.config/simul/kit`.
+3. Select **Review change**, then **Apply**.
+
+Kit creates `bundles/` and `shelf/`. If you have a Shelf, Kit moves it with its dates and Undo history.
+The spheres file stays at its current path.
+
+## Give one bundle to Simul
+
+1. Open **Kit display**. Select **Give to Simul**.
+2. Choose one bundle. Kit checks for a different owner, occupied paths, links and open Undo entries.
+3. Review what omp can load before and after. Kit names any unchecked reach.
+4. Use **Switch to Also use** only if Kit offers it. Kit offers it when the check finds no change in reach or attachment order.
+5. Select **Apply**. Kit keeps non-item files in the original folder and puts links at the old item paths.
+
+If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
+After a successful reach check, Kit removes an original only if its contents still match.
+If an editor saved to an original after the swap, Kit keeps the file and shows its path.
+
+## Use the Kit folder on another host
+
+Copy the spheres file and the Kit folder to that host. Run `simul kit init --existing PATH` with the path to the Kit folder.
+The command makes links and lists the files or folders the host still needs.
+On a terminal, it separately asks whether Kit can change files in the folder.
+To review the links in Kit, use **Kit display › Use existing Kit folder**.
+
 ## Share a bundle with another person
 
 Share one bundle through its own Git repository. Keep your spheres file, Kit folder and host permissions separate.

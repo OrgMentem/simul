@@ -105,18 +105,26 @@ export function publishText(file: string, temp: string, text: string, expected: 
 		return true;
 	} finally { fs.rmSync(temp, { force: true }); }
 }
-export function copyTree(from: string, to: string) {
+export function copyTree(from: string, to: string, preserveDates = false) {
 	const entries = tree(from);
 	for (const entry of entries) {
 		const a = path.join(from, entry.name), b = path.join(to, entry.name);
 		if (entry.type === "dir") { fs.mkdirSync(b, { mode: entry.mode | 0o700 }); continue; }
 		fs.copyFileSync(a, b, fs.constants.COPYFILE_EXCL);
 		fs.chmodSync(b, entry.mode);
+		if (preserveDates) {
+			const date = stat(a)!;
+			fs.utimesSync(b, Number(date.atimeNs) / 1e9, Number(date.mtimeNs) / 1e9);
+		}
 		sync(b);
 	}
 	for (const entry of entries.reverse()) if (entry.type === "dir") {
 		const dir = path.join(to, entry.name);
 		fs.chmodSync(dir, entry.mode);
+		if (preserveDates) {
+			const date = stat(path.join(from, entry.name))!;
+			fs.utimesSync(dir, Number(date.atimeNs) / 1e9, Number(date.mtimeNs) / 1e9);
+		}
 		sync(dir);
 	}
 	sync(path.dirname(to));

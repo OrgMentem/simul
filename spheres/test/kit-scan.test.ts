@@ -477,8 +477,135 @@ test.if(hasSdk)("a Move preview counts the loaded profile rule and names the sha
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 }, 15000);
 
-const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24];
+test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both hosts", async () => {
+	const first = fixture("kit-attachments-first");
+	const second = fixture("kit-attachments-second");
+	const names = ["a", "b", "c", "d", "e"];
+	const policy = { version: 2, owner: "tools", spheres: names.map(name => ({
+		name, projects_folder: `~/projects/${name}`,
+		...(name === "b" ? { also_use: ["a"] } : name === "c" ? { bundles: ["~/shared/ref", "~/projects/a/.agents"] } : name === "d" ? { bundles: ["~/shared/ref"] } : {}),
+	})) };
+	const engine = `import {kitWriteCli} from ${JSON.stringify(path.join(repo, "spheres/src/kit/engine/cli"))};
+		import {scanKit,projectKit} from ${JSON.stringify(path.join(repo, "spheres/src/kit/scan"))};
+		process.exit(kitWriteCli(process.argv.slice(1),scanKit,projectKit))`;
+	const cli = (f: typeof first, args: string[], input?: unknown, discovery = args[0] === "discover") => {
+		const command = discovery ? [path.join(repo, "bin/simul"), "kit"] : ["-e", engine, "--"];
+		const run = Bun.spawnSync([process.execPath, ...command, ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH,
+		}, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stderr: "pipe", maxBuffer: 8 * 1024 * 1024 });
+		if (!run.success) throw new Error(run.stdout.toString() || run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	const source = (name: string) => first.p("projects", name, ".agents");
+	const policyPath = (f: typeof first) => f.p("cfg/simul/spheres.json");
+	for (const f of [first, second]) {
+		fs.mkdirSync(f.p("state/simul/kit-sdk"), { recursive: true });
+		fs.symlinkSync(sdkDir, f.p("state/simul/kit-sdk", version!));
+		skill(f.agentDir, "kept-a", "Global skill.");
+		skill(f.agentDir, "kept-b", "Global skill.");
+		skill(f.p("shared/ref"), "reference", "A path bundle.");
+		for (const name of names) fs.mkdirSync(f.p("projects", name, ".agents"), { recursive: true });
+	}
+	for (const name of names) skill(source(name), `kept-${name}`, `Own skill in ${name}.`);
+	put(path.join(source("a"), "kit-provider.ts"), "export default () => {};\n");
+	put(policyPath(first), JSON.stringify(policy));
+	const setup = cli(first, ["plan", "-"], { op: "setup-folder" });
+	cli(first, ["apply", setup.id, setup.effect, "--yes"]);
+	const kit = first.p("cfg/simul/kit");
+	const stablePolicy = fs.readFileSync(policyPath(first), "utf8");
+	const skills = (result: { skills: [string, string][] }, name: string) => result.skills
+		.filter(([_, file]) => {
+			const actual = canonicalPath(file);
+			return actual.includes("/skills/kept-") && (actual.includes(`/projects/${name}/.agents/`) || actual.includes(`/bundles/${name}/`));
+		})
+		.map(([loaded]) => loaded).sort();
+	const saved: { id: string; sphere: string }[] = [];
+	for (const name of ["a", "b"]) {
+		const dir = first.p("projects", name), before = await oracle(first, dir, `before-${name}`);
+		cli(first, ["consent", "grant", "-", "--yes"], { target: source(name) });
+		const draft = cli(first, ["plan", "-"], { op: "adopt-bundle", path: source(name) });
+		expect(draft.after.projects).toHaveLength(names.length);
+		cli(first, ["apply", draft.id, draft.effect, "--yes"]);
+		const after = await oracle(first, dir, `after-${name}`);
+		expect(skills(before, name)).toEqual(skills(after, name));
+		expect(skills(after, name)).toHaveLength(1);
+		if (name === "b") expect(skills(after, "a")).toEqual(skills(before, "a"));
+		const alias = path.join(kit, "bundles", ".attach", name, ".agents");
+		const store = path.join(kit, "bundles", name);
+		expect(path.isAbsolute(fs.readlinkSync(alias))).toBe(false);
+		expect(fs.realpathSync(alias)).toBe(store);
+		const checked = cli(first, ["discover", "--sphere", name]);
+		const file = path.join(store, "skills", `kept-${name}`, "SKILL.md");
+		expect(checked.cells.filter((item: { path: string }) => canonicalPath(item.path) === file)).toHaveLength(1);
+		if (name === "b") {
+			const deny = cli(first, ["plan", "-"], { op: "new-list", path: file, list: "Fixture", spheres: [name] }, true);
+			expect(deny.reach.copies.filter((p: string) => canonicalPath(p) === file)).toEqual([file]);
+		}
+		saved.push({ id: draft.id, sphere: name });
+	}
+	const clone = second.p("cloned-kit");
+	fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
+	put(policyPath(second), fs.readFileSync(policyPath(first), "utf8"));
+	cli(second, ["init", "--existing", clone]);
+	expect(fs.existsSync(second.p("state/simul/kit-consent.json"))).toBe(false);
+	for (const { sphere: name } of saved) {
+		expect(fs.realpathSync(path.join(clone, "bundles", ".attach", name, ".agents"))).toBe(path.join(clone, "bundles", name));
+		const after = await oracle(second, second.p("projects", name), `clone-${name}`);
+		const before = JSON.parse(fs.readFileSync(first.p(`before-${name}.json`), "utf8"));
+		expect(skills(after, name)).toEqual(skills(before, name));
+	}
+	for (const { id, sphere: name } of saved.reverse()) {
+		cli(first, ["undo", id, "--yes"]);
+		expect(fs.existsSync(path.join(kit, "bundles", name))).toBe(false);
+		expect(fs.existsSync(path.join(kit, "bundles", ".attach", name))).toBe(false);
+		expect(fs.readFileSync(path.join(source(name), "skills", `kept-${name}`, "SKILL.md"), "utf8")).toContain(`Own skill in ${name}.`);
+	}
+	expect(fs.readFileSync(policyPath(first), "utf8")).toBe(stablePolicy);
+}, 59_000);
+
+test.if(hasSdk)("Also use requires the same attachment order and the same omp items", () => {
+	const f = fixture("kit-convert");
+	fs.chmodSync(f.unreadable, 0o600);
+	const sdk = f.p("state/simul/kit-sdk", version!);
+	fs.mkdirSync(path.dirname(sdk), { recursive: true });
+	fs.symlinkSync(sdkDir, sdk);
+	const bundle = f.p("path-bundle");
+	skill(bundle, "another", "A separate bundle.");
+	const file = f.p("cfg/simul/spheres.json");
+	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH };
+	const cli = (args: string[], input?: unknown) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", ...args, "--json"], { env,
+			stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stderr: "pipe" });
+		return { exitCode: run.exitCode, ...JSON.parse(run.stdout.toString()) };
+	};
+	const source = f.also;
+	const policy = (paths: string[]) => ({ version: 2, owner: "tools", spheres: [
+		{ name: "extra", projects_folder: f.extra },
+		{ name: "alpha", projects_folder: f.projects, bundles: paths },
+	] });
+	put(file, JSON.stringify(policy([bundle, source])));
+	const setup = cli(["plan", "-"], { op: "setup-folder" });
+	expect(cli(["apply", setup.id, setup.effect, "--yes"]).exitCode).toBe(0);
+	expect(cli(["consent", "grant", "-", "--yes"], { target: source }).exitCode).toBe(0);
+	const before = fs.readFileSync(file, "utf8");
+	const request = { op: "adopt-bundle", path: source };
+	const offered = cli(["plan", "-"], request);
+	expect(offered.kitFolder.convert).toBe(true);
+	const converted = cli(["plan", "-"], { ...request, alsoUse: true });
+	expect(cli(["apply", converted.id, converted.effect, "--yes"]).exitCode).toBe(0);
+	expect(JSON.parse(fs.readFileSync(file, "utf8")).spheres[1]).toMatchObject({ bundles: [bundle], also_use: ["extra"] });
+	expect(cli(["undo", converted.id, "--yes"]).exitCode).toBe(0);
+	expect(fs.readFileSync(file, "utf8")).toBe(before);
+	const reversed = JSON.parse(before);
+	reversed.spheres[1].bundles.reverse();
+	put(file, JSON.stringify(reversed));
+	const refused = cli(["plan", "-"], { ...request, alsoUse: true });
+	expect(refused.refused).toContain("cannot prove the same items and attachment order");
+}, 59_000);
+
+const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];
 const smokeIndices = [2, 6, 7, 12];
+const adoptionRun = process.env.SIMUL_KIT_FUZZ_ADOPTION === "1";
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
 const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
 test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
@@ -496,7 +623,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
 				return Boolean(state & 1);
 			};
-			const mode = smokeModes[index] ?? state % 25;
+			const mode = adoptionRun ? 25 + (index % 2) : smokeModes[index] ?? state % 27;
+			const adopting = mode === 25 || mode === 26;
 			const markerMove = mode === 14 || mode === 20 || mode === 24;
 			const markerRemove = mode === 21 || mode === 23;
 			const marker = markerMove || mode === 19 || markerRemove;
@@ -523,9 +651,17 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const duplicate = mode === 18 || index === 0 || bit() ? rule(agentDir, "moving", "Duplicate rule.") : undefined;
 			const checkedProject = path.join(a, "checked-project");
 			const native = mode === 18 || mode === 22 ? rule(path.join(mode === 22 ? checkedProject : a, ".omp"), "moving", "Native project rule.") : undefined;
+			const given = mode === 25 ? path.join(a, ".agents") : p("path-bundle");
+			if (adopting) {
+				skill(given, bit() ? "clicked" : "to-give", "A bundle skill.");
+				rule(given, bit() ? "moving" : "given", "A bundle rule.");
+				if (bit()) agent(given, "A bundle agent.");
+				if (index === 0 || bit()) put(path.join(given, "provider.ts"), "export default () => {};\n");
+				put(path.join(given, "bin", "untouched"), "Keep this outside the Kit folder.");
+			}
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
+			const sampleRpc = adoptionRun ? index === 0 : !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
 			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
@@ -562,9 +698,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const raw = {
 				version: 2, owner: "tools",
 				spheres: [
-					{ name: "alpha", projects_folder: a, bundles: bit() ? [parent, child, untouched, third] : [child, parent, third, untouched],
+					{ name: "alpha", projects_folder: a, bundles: [...(bit() ? [parent, child, untouched, third] : [child, parent, third, untouched]), ...(mode === 26 ? [given] : [])],
 						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
-					{ name: "beta", projects_folder: b, bundles: [child, third], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
+					{ name: "beta", projects_folder: b, bundles: [child, third, ...(adopting && bit() ? [given] : [])], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
 					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
 						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
 							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
@@ -620,9 +756,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 18 || mode === 22 ? { op: "deny", path: moved, spheres: ["alpha"] }
 				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
 				: markerRemove ? { op: "remove", path: moved }
+				: adopting ? { op: "adopt-bundle", path: given }
 				: { op: "move", path: moved, destination: path.normalize(child) };
 			const ids = (rows: { kind: string; name: string; path: string }[]) =>
-				rows.map(row => `${row.kind}:${row.name}:${row.path}`).sort();
+				rows.map(row => `${row.kind}:${row.name}:${adopting ? canonicalPath(row.path) : row.path}`).sort();
 			function compare(side: Summary, actual: (WorkerResult | null)[], projected: boolean) {
 				for (const [i, dir] of folders.entries()) {
 					const row = side.projects.find(project => project.path === dir)!;
@@ -633,7 +770,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						unchecked++;
 						continue;
 					}
-					expect(row.unchecked).toBe(ruleSupport ? "Executable providers are not checked" : undefined);
+					const uncheckedProvider = ruleSupport || adopting && fs.existsSync(path.join(given, "provider.ts")) &&
+						actual[i]!.bundles.some(bundle => bundle === given || bundle === p(`cfg/simul/kit/bundles/${mode === 25 ? "alpha" : "path-bundle"}`));
+					expect(row.unchecked).toBe(uncheckedProvider ? "Executable providers are not checked" : undefined);
 					expect(row.checked).toBe(true);
 					expect(row.spheres).toEqual(actual[i]!.spheres);
 					const active = actual[i]!.active;
@@ -642,7 +781,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						count: active.length, tokens: active.reduce((sum, item) => sum + (item.tokens ?? 0), 0),
 					});
 					for (const cell of row.cells) {
-						if (cell.shadowedBy) expect(active.some(item => item.path === cell.shadowedBy && item.kind === cell.kind && item.name === cell.name)).toBe(true);
+						if (cell.shadowedBy) expect(active.some(item => (adopting ? canonicalPath(item.path) === canonicalPath(cell.shadowedBy!) : item.path === cell.shadowedBy)
+							&& item.kind === cell.kind && item.name === cell.name)).toBe(true);
 						if (cell.list) expect(actual[i]!.removals.some(item => item.list === cell.list && item.id === cell.member
 							&& cell.reason === (item.sphere ? "deny" : "restricted"))).toBe(true);
 					}
@@ -675,6 +815,11 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				const rpcProject = mode === 22 ? folders.indexOf(checkedProject) : 0;
 				if (sampleRpc) await compareRpc((mode === 2 ? (await discover([outside]))[0] : before[rpcProject])!, "rpc-before");
 				if (marker) await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: mode === 19 ? storage : child });
+				if (adopting) {
+					const setup = await invoke(["plan", "-"], { op: "setup-folder" });
+					await invoke(["apply", setup.id, setup.effect, "--yes"]);
+					await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: given });
+				}
 				const disk = diskSnapshot();
 				const draft = await invoke(["plan", "-"], mode === 2 ? operation
 					: { ...operation, projects: mode === 22 ? [checkedProject] : folders });
@@ -703,7 +848,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}
 				if (mode === 16) expect(draft.after.projects.find(project => project.path === a)?.cells.find(cell => cell.path === privateSkill)).toMatchObject({ open: false, reason: "restricted", member: "skill:private-*" });
 				if (mode === 18) expect(draft.reach.copies).toEqual([moved, duplicate!, native!].sort());
-				if (index === 0) expect(draft.after.projects.find(project => project.path === a)?.cells.find(cell => cell.path === path.join(child, "rules/moving.md"))).toMatchObject({ open: false, shadowedBy: duplicate });
+				if (index === 0 && !adopting) expect(draft.after.projects.find(project => project.path === a)?.cells.find(cell => cell.path === path.join(child, "rules/moving.md"))).toMatchObject({ open: false, shadowedBy: duplicate });
 				if (mode === 15 && inaccessible) {
 					const apply = [process.execPath, cli, "kit", "apply", draft.id, draft.effect, "--yes", "--json"];
 					fs.chmodSync(path.dirname(inaccessible), 0);
@@ -722,6 +867,14 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}
 				await invoke(["apply", draft.id, draft.effect, "--yes"]);
 				const after = await discover();
+				if (adopting) {
+					const logical = (rows: WorkerResult["active"]) => rows.map(row => {
+						const file = canonicalPath(row.path);
+						const kit = p(`cfg/simul/kit/bundles/${mode === 25 ? "alpha" : "path-bundle"}`);
+						return `${row.kind}:${row.name}:${file === kit || file.startsWith(kit + path.sep) ? given + file.slice(kit.length) : file}`;
+					}).sort();
+					for (const [i, snapshot] of after.entries()) if (snapshot && before[i]) expect(logical(snapshot.active)).toEqual(logical(before[i]!.active));
+				}
 				compare(draft.after, after, true);
 				if (draft.reach) for (const snapshot of [...before, ...after]) if (snapshot) {
 					for (const row of [...snapshot.active, ...snapshot.candidates])

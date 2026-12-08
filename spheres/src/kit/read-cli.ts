@@ -11,7 +11,8 @@ import { summarize, type ProjectKit } from "./engine/plan.ts";
 import { previewFiles } from "./preview-files.ts";
 import type { WorkerResult } from "./discovery-worker.ts";
 import { under } from "./engine/disk.ts";
-import { kitWriteCli } from "./engine/cli.ts";
+import { checkRetained, kitWriteCli } from "./engine/cli.ts";
+import { ompProfile } from "../move/common";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
@@ -119,7 +120,12 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
+	if (sdk?.status === "ready" && scan.kitFolder) {
+		const checked = columns.filter(col => col.checked);
+		if (checked.length) notices.push(...checkRetained(ompProfile(), new Set(checked.flatMap(col => col.bundles ?? []))));
+	}
 	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint,
+		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
@@ -140,6 +146,7 @@ function effectiveProjection() {
 			filters: { disabled: result.disabled, ignoredSkills: result.ignoredSkills, disabledAgents: result.disabledAgents }, discovery: result };
 	};
 	project.prepare = (scan, folders, files) => {
+		if (!folders.length) return;
 		if (worker === undefined) {
 			const version = installedOmpVersion(scan.home);
 			const sdk = version && matchingSdk(scan.home, version);
@@ -160,7 +167,10 @@ function effectiveProjection() {
 			return;
 		}
 		if (mirror) temporary.add(mirror.root);
-		const plannedDirs = files?.steps.flatMap(step => step.type === "mkdir" ? [step.path] : []);
+		const plannedDirs = files?.steps.flatMap(step => step.type === "mkdir" ? [step.path] : step.type === "publish-bundle" ? [step.to]
+			: step.type === "link" && step.attachment ? [step.path]
+			: step.type === "hold-original" && step.item.type === "dir" ? [step.copy] : []);
+		const adopting = files?.steps.some(step => step.type === "hold-original");
 		const remote = scan.policy.present && scan.policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 		const policy = scan.policy.present ? scan.policy.raw : null;
 		const jobs = folders.flatMap(folder => {
@@ -175,12 +185,12 @@ function effectiveProjection() {
 				map.set(folder, "This projects folder is not accessible");
 				return [];
 			}
-			if (mirror?.aliases.some(([original]) =>
+			if (!adopting && mirror?.aliases.some(([original]) =>
 				[".agents", ".agent", ".omp", ".claude", ".cursor", ".codex"].includes(path.basename(original)) && under(folder, path.dirname(original)))) {
 				map.set(folder, "The planned change touches a native project source");
 				return [];
 			}
-			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs }) }];
+			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting }) }];
 		});
 		if (!jobs.length) return;
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
@@ -197,7 +207,7 @@ function effectiveProjection() {
 
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
-	if (["--version", "--help", "plan", "apply", "undo", "recover", "consent", "rule-support", "fields", "regex"].includes(op)) {
+	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init"].includes(op)) {
 		const { project, cleanup } = effectiveProjection();
 		try { return kitWriteCli(args, scanKit, project); } finally { cleanup(); }
 	}

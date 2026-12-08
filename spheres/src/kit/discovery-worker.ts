@@ -51,7 +51,7 @@ if (mode === "provider") {
 	process.stdout.write(JSON.stringify(commands));
 } else if (mode === "declarative") {
 	const [home] = args;
-	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [] } = JSON.parse(await Bun.stdin.text());
+	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [], adopting } = JSON.parse(await Bun.stdin.text());
 	const mappings = (aliases as [string, string][]).sort((a, b) => b[0].length - a[0].length);
 	function relocate(file: string, reverse = false) {
 		for (const pair of mappings) {
@@ -140,7 +140,7 @@ if (mode === "provider") {
 		const ignoredSkills: string[] = get("skills.ignoredSkills") ?? [];
 		const rem = plan.sources.remove;
 		const rootPaths = get("extensions") ?? [];
-		const result = await settingsApi.withActiveSettings(settings, () => roots.withOmpExtensionRootScope(plan.bundles.map(bundle => relocate(bundle)), "merge", async () => {
+		const result = await settingsApi.withActiveSettings(settings, () => roots.withOmpExtensionRootScope(plan.sources.bundles.map(bundle => relocate(bundle.loadPath ?? bundle.path)), "merge", async () => {
 			roots.setInvocationConfiguredExtensions(rootPaths);
 			const skillOptions = ext.cfgSkills.get(settings);
 			const loadCapability = discovery.loadCapability;
@@ -156,6 +156,12 @@ if (mode === "provider") {
 			]);
 			const active: WorkerRow[] = [], candidates: WorkerRow[] = [];
 			function row(kind: KitKind, name: string, file: string, description?: string, provider?: string, tokens?: number): WorkerRow {
+				if (adopting) {
+					// Report the eventual physical item, even if a native project
+					// provider found its old path before scanning the mirror.
+					const projected = relocate(file);
+					try { file = fs.realpathSync(projected); } catch { file = projected; }
+				}
 				return { kind, name, path: relocate(file, true), ...(description && { description: description.slice(0, 1024) }), ...(provider && { provider }), ...(tokens !== undefined && { tokens }) };
 			}
 			for (const skill of skills.skills) active.push(row("skill", skill.name, skill.filePath, skill.description, skill._source?.provider,

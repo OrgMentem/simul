@@ -4,6 +4,8 @@ import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { files } from "../../paths";
 import { absolute, equal, exists, KitRefusal, plainPath, readText, real, refuse, stat, under } from "../engine/disk";
+import { kitFolderOf, readSpheresFile } from "../../spheres-file";
+import { entries } from "../journal";
 import { gitOwner } from "./git";
 import { managed, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
 import { stowBinding, type StowConfig } from "./stow";
@@ -15,7 +17,7 @@ export type Owner = { kind: "kit" | "shelf" | "learned" | "policy" | "plain"; ba
 	| { kind: "git"; base: string; physical: string; git: string; checkConfig?: ChezmoiConfig }
 	| { kind: "chezmoi"; base: string; physical: string; enrollment: Enrollment & { kind: "chezmoi" } }
 	| { kind: "stow"; base: string; physical: string; enrollment: Enrollment & { kind: "stow" } };
-export interface LocalState { config: string; policy: string; kit: string; shelf: string; learned: string; global: string; dir: string; consent: string; host: string }
+export interface LocalState { config: string; policy: string; kit: string; shelf: string; learned: string; global: string; dir: string; consent: string; host: string; kitNeedsConsent?: boolean }
 export class ConsentRequired extends KitRefusal {
 	constructor(readonly file: string, readonly folder?: string) {
 		super(`No local consent to change ${file}`, ["Grant consent to the exact item folder", "Open in editor"]);
@@ -32,10 +34,12 @@ interface Consent { version: 1; host: string; grants: Grant[]; receipts?: Record
 
 export function localState(profile: string): LocalState {
 	const f = files(), config = real(path.dirname(f.spheresFile)), base = real(path.dirname(f.focus));
-	const kit = path.join(config, "kit");
-	const host = os.hostname();
-	return { config, policy: path.resolve(f.spheresFile), kit, shelf: exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
-		learned: path.join(real(profile), "managed-skills"), global: real(profile), dir: path.join(base, "kit-journal"), consent: path.join(base, "kit-consent.json"), host };
+	const home = real(os.homedir()), declared = kitFolderOf(readSpheresFile(f.spheresFile, home), home);
+	const kit = declared ? real(declared.path) : path.join(config, "kit");
+	const ctx: LocalState = { config, policy: path.resolve(f.spheresFile), kit, shelf: declared || exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
+		learned: path.join(real(profile), "managed-skills"), global: real(profile), dir: path.join(base, "kit-journal"), consent: path.join(base, "kit-consent.json"), host: os.hostname() };
+	if (declared) ctx.kitNeedsConsent = ![...entries(ctx)].some(j => j.plan.op === "setup-folder" && j.phase === "done" && j.plan.kitFolder?.path === kit);
+	return ctx;
 }
 function anchor(file: string): Anchor {
 	const info = stat(file);
@@ -175,8 +179,8 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	}
 	plainPath(file);
 	if (use === "learned") return { kind: "learned", base: ctx.learned, physical: file };
-	if (under(file, ctx.shelf)) return { kind: "shelf", base: ctx.shelf, physical: file };
-	if (under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()) return { kind: "kit", base: ctx.kit, physical: file };
+	if (!ctx.kitNeedsConsent && under(file, ctx.shelf)) return { kind: "shelf", base: ctx.shelf, physical: file };
+	if (!ctx.kitNeedsConsent && under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()) return { kind: "kit", base: ctx.kit, physical: file };
 	if (enrolled?.kind !== "plain") throw new ConsentRequired(file);
 	// An installed but unenrolled source can contain executable ignore rules. Do not query it implicitly.
 	const home = real(os.homedir()), data = process.env.XDG_DATA_HOME || path.join(home, ".local", "share");

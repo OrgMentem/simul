@@ -6,7 +6,7 @@ import { bundleModules, moduleName } from "../bundle.ts";
 import { ompProfile } from "../move/common.ts";
 import { files, isUnder } from "../paths.ts";
 import { planStartup, type PlanInput } from "../plan.ts";
-import { array, isMap, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
+import { array, isMap, kitFolderOf, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
@@ -37,6 +37,8 @@ export interface KitScan {
 	baseline: ItemSettings;
 	items: KitItem[];
 	notices: KitNotice[];
+	kitFolder?: string;
+	defaultKitFolder: string;
 }
 
 export interface ItemSettings {
@@ -210,7 +212,9 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		...policy.problems.map(({ code, at }) => ({ path: policyFile, message: `${code}${at ? ` at ${at}` : ""}` })),
 		...selected.warnings.map(message => ({ path: policyFile, message })),
 	];
-	const own = ownerIndex({ home, kitFolder: options.kitFolder ?? kitFolder, consent: options.consent ?? localConsent(stateDir), chezmoi: options.chezmoi }, notices);
+	const configured = kitFolderOf(policy, home);
+	const selectedFolder = options.kitFolder ?? (configured ? canonicalPath(configured.path) : kitFolder);
+	const own = ownerIndex({ home, kitFolder: selectedFolder, consent: options.consent ?? localConsent(stateDir), chezmoi: options.chezmoi }, notices);
 	const roots = new Map<string, KitBundle>();
 	const addRoot = (raw: string, kind: KitBundle["kind"], sphere?: string) => {
 		const root = path.resolve(raw);
@@ -222,14 +226,25 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	addRoot(agentDir, "global");
 	addRoot(path.join(agentDir, "managed-skills"), "learned");
 	addRoot(path.join(home, ".agents"), "external");
-	const adoptedShelf = path.join(options.kitFolder ?? kitFolder, "shelf");
+	const adoptedShelf = path.join(selectedFolder, "shelf");
 	addRoot(fs.existsSync(adoptedShelf) ? adoptedShelf : path.join(path.dirname(kitFolder), "shelf"), "shelf");
+	const adoptedSources = new Map<string, string>();
+	for (const [name, record] of Object.entries(configured?.bundles ?? {})) {
+		adoptedSources.set(canonicalPath(record.source), path.join(selectedFolder, "bundles", name));
+	}
+	for (const root of adoptedSources.values()) addRoot(root, "sphere");
 	if (policy.present) for (const sphere of policy.spheres) {
 		const folder = projectsFolderOf(sphere);
-		if (folder) addRoot(path.join(folder, ".agents"), "sphere", sphere.name);
-		for (const bundle of sphere.bundles) addRoot(bundle, "sphere", sphere.name);
+		for (const root of [...(folder ? [path.join(folder, ".agents")] : []), ...sphere.bundles]) {
+			const real = canonicalPath(root);
+			addRoot(adoptedSources.get(real) ?? root, "sphere", sphere.name);
+			const bundle = roots.get(canonicalPath(adoptedSources.get(real) ?? root))!;
+			if (folder && root === path.join(folder, ".agents")) bundle.ownSphere = sphere.name;
+			if (configured && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root)
+				bundle.adoptable = true;
+		}
 	}
-	const kitBundles = path.join(options.kitFolder ?? kitFolder, "bundles");
+	const kitBundles = path.join(selectedFolder, "bundles");
 	for (const name of directory(kitBundles, notices, { left: MAX_ENTRIES })) {
 		const root = path.join(kitBundles, name);
 		try { if (fs.lstatSync(root).isDirectory()) addRoot(root, "sphere"); }
@@ -251,7 +266,8 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	}
 	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
 	const baseline = itemSettings(config);
-	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices, baseline };
+	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices, baseline,
+		defaultKitFolder: kitFolder, kitFolder: configured?.path };
 }
 
 export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>,

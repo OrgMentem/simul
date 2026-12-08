@@ -4,10 +4,11 @@ import * as path from "node:path";
 import type { Scan, FileProjection } from "./engine/plan";
 import { document, patch } from "./engine/fields";
 import { under } from "./engine/disk";
+import { KIT_ITEMS } from "../spheres-file";
 
 export interface PreviewFiles { root: string; aliases: [original: string, preview: string][] }
 
-export const discoveryEntries = ["skills", "rules", "agents", "commands", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"];
+export const discoveryEntries: readonly string[] = KIT_ITEMS;
 
 /** Materialize the planned files in a private mirror. Never run an owner adapter for a preview. */
 export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles | string | undefined {
@@ -22,6 +23,8 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			return "The planned change touches a source that discovery cannot mirror";
 		roots.add(root);
 	}
+	const publication = change.steps.find(step => step.type === "publish-bundle");
+	if (publication) roots.add(publication.to);
 	if (!roots.size) return;
 	const changedRoots = [...roots];
 	for (const bundle of bundles) if (changedRoots.some(root => under(root, bundle.path))) roots.add(bundle.path);
@@ -70,7 +73,24 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			return dest;
 		};
 		for (const step of change.steps) {
-			if (step.type === "move" || step.type === "copy") {
+			if (step.type === "stage-tree") {
+				const dest = locate(publication && under(step.to, publication.from) ? publication.to + step.to.slice(publication.from.length) : step.to);
+				if (!dest) throw new Error("The Kit folder is outside the discovery mirror");
+				clone(step.from, dest);
+			} else if (step.type === "link" && step.create && step.attachment) {
+				const dest = locate(path.resolve(path.dirname(step.path), step.target));
+				if (!dest) throw new Error("The attachment points outside the discovery mirror");
+				const parent = path.join(root, String(aliases.length), "attachment");
+				fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+				const preview = path.join(parent, path.basename(step.path));
+				fs.symlinkSync(dest, preview);
+				aliases.push([step.path, preview]);
+			} else if (step.type === "link" && step.create && change.steps.some(row => row.type === "hold-original" && row.from === step.path)) {
+				const from = locate(step.path), to = locate(path.resolve(path.dirname(step.path), step.target));
+				if (!from || !to) throw new Error("A bundle link is outside the discovery mirror");
+				fs.rmSync(from, { recursive: true, force: true });
+				fs.symlinkSync(to, from);
+			} else if (step.type === "move" || step.type === "copy") {
 				const from = locate(step.from), to = locate(step.to);
 				if (!to) { if (from) fs.rmSync(from, { recursive: true }); continue; }
 				fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });

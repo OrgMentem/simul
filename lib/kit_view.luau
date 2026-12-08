@@ -42,7 +42,13 @@ local function textfield(buf, key, placeholder)
 end
 
 function V.display(st, phone)
-	return U.div("kit-pop kit-display-panel" .. (if phone then " is-phone" else ""), {
+	local model = st.model
+	local function folder(key, label, icon, act)
+		return U.el("button", { key = key, class = "kit-shelf kit-folder-action", title = label, actions = { click = act } }, {
+			U.div("kit-checkmark", {}, "check"), U.icon(icon), tag(label, "", "label"),
+		})
+	end
+	return U.div("kit-pop kit-display-panel" .. (if phone then " is-phone" else ""), nodes(
 		U.div("kit-display-group", {
 			tag("Group by:", "kit-muted", "group"),
 			U.el("button", U.slide({ key = "group-toggle", class = "kit-choice", actions = { click = "kit-group" },
@@ -56,7 +62,11 @@ function V.display(st, phone)
 			U.div("kit-checkmark", { if not st.hide_shelf then U.icon("check") else nil }, "check"),
 			U.icon("box"), tag("Show the Shelf", "", "label"),
 		}),
-	}, if phone then "display-phone" else "display-panel")
+		if model and model.kit_folder then folder("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
+			elseif model and model.default_kit_folder then folder("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
+		if model and model.kit_folder then folder("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
+		if model and model.default_kit_folder then folder("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
+	), if phone then "display-phone" else "display-panel")
 end
 
 function V.find(st, cap)
@@ -456,7 +466,8 @@ end
 
 function V.sheet(st, cx)
 	if not st.model then return nil end
-	if st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item) then
+	if (st.write.plan and st.write.plan.kitFolder and not st.recover_id)
+		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, cx, button, overlay, textfield)
 	end
 	if st.download then

@@ -206,6 +206,22 @@ With [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file),
 you can edit the whole text. The command keeps the keys and values
 in your text, including unknown keys. It does not restore deleted keys.
 
+### Kit folder records
+
+Simul keeps two optional keys under `editors.simul`.
+
+| Key | Meaning |
+| --- | --- |
+| `kit_folder` | Absolute or `~/` path to the Kit folder. The spheres file stays at its current path. |
+| `adopted_bundles` | Maps bundle names to records. Kit keeps the files for each name in `bundles/<name>/` inside the Kit folder. |
+
+Each record has a `source` path and an `entries` array of item names at that path.
+For an own bundle, `sphere` names its sphere. A record with `keep_source: true` keeps
+the original attachment when it still supplies a provider outside the Kit folder.
+A relative link under `bundles/.attach/` keeps the original bundle name when
+it differs from the store name. Omp uses that name for skills with a name conflict.
+These records describe the files and links. They do not grant consent on another host.
+
 ## 6. Seeding and import
 
 Seed spheres from Simul's project folder settings or import from omp's

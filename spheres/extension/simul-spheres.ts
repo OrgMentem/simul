@@ -175,7 +175,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		const disabledWrite = p.writes.find(w => w.id === "disabledExtensions")?.value;
 		const disabled = new Set(Array.isArray(disabledWrite) ? disabledWrite : ((handle("disabledExtensions")?.get(settings) as string[] | undefined) ?? []));
 		const out: string[] = [];
-		for (const m of p.bundles.flatMap(bundleModules)) {
+		for (const m of p.sources.bundles.flatMap(bundle => bundleModules(bundle.loadPath ?? bundle.path))) {
 			const real = canonicalPath(m);
 			if (seen.has(real) || disabled.has(`extension-module:${moduleName(m)}`)) continue;
 			seen.add(real);
@@ -431,7 +431,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		// discovery scope: it then takes extension packages from its CLI roots and the config on disk, not from the
 		// `extensions` override, and a bundle's rules drop out. The bundles join the CLI roots (dev/spheres/design-history.md "Bundles and
 		// `remove`"). Process state, and never undone: the attach set stays for the life of the process.
-		injectOmpExtensionCliRoots(p.bundles, HOME, settingsCwd);
+		injectOmpExtensionCliRoots(p.sources.bundles.map(bundle => bundle.loadPath ?? bundle.path), HOME, settingsCwd);
 		state.modules = modules;
 		state.status = "applied";
 		process.env.SIMUL_SPHERES_STARTUP = "applied";

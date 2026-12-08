@@ -377,7 +377,9 @@ end
 function Kit.act(st, act, value)
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" then
 		st.display = nil
-		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") then return true end
+		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
+			["kit-w-opens-folder"] = true, ["kit-w-setup-folder"] = true, ["kit-w-adopt-folder"] = true, ["kit-w-init-existing"] = true,
+		})[act] then return true end
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
 	if st.download and act ~= "kit-download-ok" and act ~= "kit-download-cancel" then return true end

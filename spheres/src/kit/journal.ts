@@ -7,7 +7,7 @@ import type { Plan, Step } from "./engine/steps";
 import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
-export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string }
+export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
 export class JournalBusy extends KitRefusal {
 	constructor() {
@@ -58,6 +58,14 @@ export function load(ctx: LocalState, id: string): Journal {
 	} catch (error) {
 		if (errno(error) === "ENOENT") refuse(`No Kit operation with ID ${id} exists on this host`);
 		throw error;
+	}
+}
+
+export function* entries(ctx: LocalState) {
+	if (!stat(ctx.dir)) return;
+	for (const file of fs.readdirSync(ctx.dir)) {
+		const hit = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.json$/.exec(file);
+		if (hit) yield load(ctx, hit[1]);
 	}
 }
 export function checkpoint(point: string) {

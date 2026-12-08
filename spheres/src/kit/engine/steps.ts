@@ -11,19 +11,22 @@ import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owne
 import type { Owner } from "../owners/index";
 import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
 import { document, patch, type Edit, type Format } from "./fields";
+import { runFolderStep, type FolderStep } from "./folder-steps";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
-	refreshRename?: { after: number; through: number };
+	refreshRename?: { after: number; through: number }; kitFolder?: { path: string; source?: string; portable?: string; convert?: boolean; missing?: string[]; consent?: boolean };
+	shelfRelocation?: { from: string; to: string; nodes: { path: string; item: NodeEvidence; copy?: NodeEvidence }[] };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
-export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean }
+export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean }
 
 export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "after">) {
 	const { kind, key, item, touchesReferences } = guard;
 	const home = os.homedir(), parsed = draftPolicy(spheresFileFrom(JSON.parse(JSON.stringify(data)), home), home);
 	if (!parsed.present) refuse("The policy is not a version 2 spheres file");
+	if (kind === "kit") return JSON.stringify([data.spheres, data.placements, data.lists, data.owner, data.editors]);
 	if (kind === "bundle") return JSON.stringify(parsed.spheres.filter(sphere => sphere.bundles.includes(key)).map(sphere => sphere.name).sort());
 	const list = parsed.lists[key];
 	const relevant = new Set([key]);
@@ -39,7 +42,7 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined]);
 }
 interface PatchText { digest: string; text: string }
-export type Step =
+export type Step = FolderStep
 	| ({ type: "move" } & Move)
 	| ({ type: "copy"; stage: string } & Move)
 	| ({ type: "publish"; stage: string; staged?: NodeEvidence } & Move)
@@ -53,7 +56,7 @@ export type Step =
 	| { type: "chez-forget"; config: ChezmoiConfig; target: string; source: string; manifest: string; targetDigest: string; backup?: string }
 	| { type: "file"; path: string; text: string; create: boolean; created?: NodeEvidence }
 	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
-	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig };
+	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true };
 
 function changed(...paths: string[]): never {
 	refuse(`The disk does not match the operation at ${paths.join(", ")}`, "Keep the disk as it is", "Open in editor");
@@ -74,6 +77,7 @@ const inverseMove = (step: Move, item: NodeEvidence): Step => ({ type: "move", f
 
 export function stepPaths(step: Step): string[] {
 	if (step.type === "stow-check") return step.links.map(link => link.path);
+	if (step.type === "check-staged") return step.entries.flatMap(entry => [entry.source, entry.copy]);
 	if ("from" in step) return [step.from, step.to];
 	if ("source" in step) return [step.source, step.target];
 	return [step.path];
@@ -290,6 +294,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			else if (!resumed || (step.create ? target !== step.target : info !== null)) changed(step.path);
 			return { ...step, create: !step.create, stow: undefined };
 		}
+		case "stage-tree": case "publish-bundle": case "drop-copy": case "hold-original": case "restore-original": case "check-staged":
+			return runFolderStep(step, resumed, prepare, staged);
 	}
 }
 

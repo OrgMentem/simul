@@ -14,6 +14,7 @@ import { absolute, evidence, exists, hash, KitRefusal, plainPath, readBytes, rea
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
+import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
@@ -32,6 +33,7 @@ export interface ProjectKit<T extends Scan> {
 type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
 	destination?: string; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
+	alsoUse?: boolean;
 }
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
@@ -152,6 +154,7 @@ class Planner {
 	reach?: ListReach;
 	listLift?: boolean;
 	policy: SpheresFile;
+	shelfRelocation?: Plan["shelfRelocation"];
 	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string) {
 		this.preview = scan.items.slice();
 		this.policy = scan.policy;
@@ -300,16 +303,30 @@ interface ProjectCell {
 }
 interface ProjectReach { path: string; cells: ProjectCell[]; unchecked?: string }
 
-function projectChanges(before: ProjectReach[], after: ProjectReach[]) {
-	const key = (cell: ProjectCell) => `${cell.kind}\0${cell.path}\0${cell.name}`;
+/** A converted attachment may rename a source, but it must not change winners or order. */
+function sameAdoptionReach(prior: ReturnType<typeof summarize>["projects"], next: ReturnType<typeof summarize>["projects"], source: string, dest: string) {
+	const normalize = (file: string) => under(file, dest) ? source + file.slice(dest.length) : file;
+	const facts = (row: typeof prior[number]) => JSON.stringify([
+		[...new Set(row.bundles.map(normalize))], row.spheres,
+		[...new Set(row.cells.map(cell => JSON.stringify([cell.kind, cell.name, normalize(cell.path), cell.open,
+			cell.reason, cell.list, cell.loadedAs, cell.shadowedBy && normalize(cell.shadowedBy)])))].sort(),
+	]);
+	return prior.length > 0 && prior.every((row, i) => row.checked && next[i]?.checked &&
+		(!row.unchecked || row.unchecked === "Executable providers are not checked") &&
+		(!next[i].unchecked || next[i].unchecked === "Executable providers are not checked") && facts(row) === facts(next[i]));
+}
+
+function projectChanges(before: ProjectReach[], after: ProjectReach[], adoption?: { source: string; dest: string }) {
+	const priorPath = (file: string) => adoption && under(file, adoption.dest) ? adoption.source + file.slice(adoption.dest.length) : file;
+	const key = (cell: ProjectCell, file: string) => `${cell.kind}\0${file}\0${cell.name}`;
 	return before.flatMap((prior, i) => {
 		const next = after[i];
-		const old = new Map(prior.cells.map(cell => [key(cell), cell]));
-		const current = new Map(next.cells.map(cell => [key(cell), cell]));
+		const old = new Map(prior.cells.map(cell => [key(cell, cell.path), cell]));
+		const current = new Map(next.cells.map(cell => [key(cell, priorPath(cell.path)), cell]));
 		const items = [...new Set([...old.keys(), ...current.keys()])].flatMap(id => {
 			const was = old.get(id), now = current.get(id);
 			if (was && now && was.open === now.open && was.reason === now.reason && was.list === now.list
-				&& was.shadowedBy === now.shadowedBy && was.loadedAs === now.loadedAs && was.tokens === now.tokens) return [];
+				&& was.shadowedBy === (now.shadowedBy && priorPath(now.shadowedBy)) && was.loadedAs === now.loadedAs && was.tokens === now.tokens) return [];
 			const { kind, name, path } = (now ?? was)!;
 			return [{ kind, name, path, before: was?.open ? "on" : was?.reason ?? (prior.unchecked ? "unchecked" : "not present"),
 				after: now?.open ? "on" : now?.reason ?? (next.unchecked ? "unchecked" : "not present"), shadowedBy: now?.shadowedBy }];
@@ -390,7 +407,15 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"];
-	if (op === "new-bundle") {
+	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined;
+	if (op === "setup-folder") kitFolder = setupFolder(p, request);
+	else if (op === "init-existing") kitFolder = linkExisting(p, request);
+	else if (op === "adopt-bundle") {
+		adoption = adoptFolder(p, request);
+		kitFolder = { path: adoption.dest, source: adoption.source };
+		destinationLabel = adoption.dest;
+		selection.push({ kind: "bundle", path: adoption.source, name: path.basename(adoption.dest) });
+	} else if (op === "new-bundle") {
 		const dir = request.destination === undefined && typeof request.name === "string" && NAME_RE.test(request.name)
 			? path.join(ctx.kit, "bundles", request.name) : absolute(request.destination);
 		destinationLabel = dir;
@@ -553,13 +578,34 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			}
 		}
 	}
-	if (!p.builder.steps.length) refuse("There is no change to apply");
+	if (!p.builder.steps.length && op !== "init-existing") refuse("There is no change to apply");
 	const after = scanKit({ policy: p.policy, items: p.preview, chezmoi: false });
-	const paths = targets(p.policy, request.projects);
+	const paths = op === "init-existing" || op === "setup-folder" ? [] : targets(p.policy, request.projects);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const before = summarize(scan, paths, project);
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
-	const changes = projectChanges(before.projects, projected.projects);
+	if (adoption && kitFolder && adoption.converts.length) {
+		const { source, dest, converts } = adoption;
+		const canCheckAll = p.policy.present && p.policy.spheres.every(s => [...sphereFolders(s)].some(dir => paths.includes(dir)));
+		if (request.alsoUse) {
+			if (!canCheckAll || !sameAdoptionReach(before.projects, projected.projects, source, dest))
+				refuse("The reach check cannot prove the same items and attachment order with Also use", "Keep the paths");
+			kitFolder.convert = true;
+		} else if (canCheckAll && p.policy.present) {
+			const doc = document(JSON.stringify(p.policy.raw), "policy");
+			patch(doc.data, converts, ctx.policy);
+			const converted = parseSpheresFile(doc.render(), scan.home);
+			if (converted.present && !converted.problems.length) {
+				const other = scanKit({ policy: converted, items: p.preview, chezmoi: false });
+				const candidate = summarize(other, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
+				kitFolder.convert = sameAdoptionReach(before.projects, candidate.projects, source, dest);
+			}
+		}
+	}
+	if (adoption && p.policy.present) for (const sphere of p.policy.spheres) {
+		if (![...sphereFolders(sphere)].some(folder => paths.includes(folder))) p.warnings.add(`${sphere.name}: reach is unchecked; no projects folder`);
+	}
+	const changes = projectChanges(before.projects, projected.projects, adoption);
 	if (p.reach) {
 		projectListReach(p.reach, p.policy, before.projects, projected.projects);
 		const count = p.reach.copies.length;
@@ -574,5 +620,5 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		}
 	}
 	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
-		selection, destination: destinationLabel, before, after: projected, changes };
+		selection, destination: destinationLabel, before, after: projected, changes, kitFolder, shelfRelocation: p.shelfRelocation };
 }

@@ -71,7 +71,7 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 	if (!isMap(raw)) return unavailable("invalid_file");
 	if (raw.version !== 2) return unavailable("wrong_version", "/version");
 	if (!Array.isArray(raw.spheres)) return unavailable("invalid_file", "/spheres");
-	const resolved = resolveBasedOn(raw);
+	const resolved = resolveBasedOn(raw, home);
 	const effective = resolved.raw;
 	const problems: Problem[] = resolved.problems;
 	const issues: Issue[] = [];

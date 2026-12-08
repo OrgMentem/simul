@@ -34,7 +34,7 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 		const link = links?.[name];
 		if (!isMap(link)) return null;
 		const overrides = isMap(link.overrides) ? link.overrides : {};
-		return [link.sphere, link.template_id, link.detached, ...(kind === "bundle" ? ["bundles"] : ["allow", "deny"]).flatMap(field => {
+		return [link.sphere, link.template_id, link.child_id, link.detached, ...(kind === "bundle" ? ["bundles"] : ["allow", "deny"]).flatMap(field => {
 			const delta = overrides[field];
 			return ["add", "remove"].map(keyName => isMap(delta) && Array.isArray(delta[keyName]) && delta[keyName].includes(key));
 		})];
@@ -299,7 +299,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 								const row = hint.keys[1];
 								if (typeof row !== "object" || !live.has(row.sphere)) continue;
 								const then = prior?.[row.sphere], now = links?.[row.sphere];
-								if (isMap(then) && isMap(now) && now.sphere === then.sphere && now.template_id === then.template_id &&
+								if (isMap(then) && isMap(now) && now.sphere === then.sphere && now.template_id === then.template_id && now.child_id === then.child_id &&
 									now.detached === then.detached && compare(get(doc.data, hint.keys), hint.before)) set(doc.data, hint.keys, hint.after);
 							}
 						}

@@ -175,6 +175,18 @@ check("Apply exposes Undo and schedules a fresh scan", writer.undo.id == "move-p
 	and requests[1].argv[6] == "scan" and requests[1].argv[7] == "--reach")
 check("the process callback saves Undo without another click", saved.undo.id == "move-plan" and not saved.recover_id)
 finish(scan(9))
+writer.recover_id, writer.recover_op = "new-sphere", "apply"
+writer.recovery = { id = "new-sphere", phase = "pending" }
+Kit.act(writer, "kit-w-recover-choice", "put-back")
+finish({ version = 1, id = "blocked-inverse", refused = "A new reference uses the sphere" })
+check("A blocked Put back keeps the creation journal on disk", writer.recover_id == "new-sphere" and saved.recover_id == "new-sphere")
+finish(scan(9))
+Kit.act(writer, "kit-w-recover")
+finish({ version = 1, id = "new-sphere", phase = "pending", actions = { "finish Undo", "keep" } })
+Kit.act(writer, "kit-w-recover-choice", "keep")
+check("Keep addresses the creation and its rollback together", table.find(requests[1].argv, "new-sphere") ~= nil)
+finish({ version = 1, id = "new-sphere", phase = "kept" })
+finish(scan(9))
 writer.recover_id, writer.recover_op = "newer-batch", "apply"
 writer.recovery = { id = "newer-batch", phase = "pending" }
 Kit.act(writer, "kit-w-recover-choice", "put-back")

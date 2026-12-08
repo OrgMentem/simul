@@ -289,9 +289,9 @@ class Planner {
 		const linked = basedOn(original) !== undefined;
 		if (linked) guard.locals = [...new Set(edits.flatMap(e => typeof e.keys[1] === "object" ? [e.keys[1].sphere] : []))];
 		const before = policyFootprint(original, guard);
-		const requested = linked ? document(JSON.stringify(resolveBasedOn(original).raw), "policy").data : original;
+		const requested = linked ? document(JSON.stringify(resolveBasedOn(original, this.scan.home).raw), "policy").data : original;
 		if (patch(requested, edits, this.ctx.policy) !== "before") refuse("The policy already has this value");
-		const next = linked ? prepareBasedOn(original, requested, "effective") : requested;
+		const next = linked ? prepareBasedOn(original, requested, "effective", { home: this.scan.home }) : requested;
 		const candidate = parseSpheresFile(JSON.stringify(next), this.scan.home);
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		if (guard.kind === "list") {
@@ -343,9 +343,9 @@ class Planner {
 				seed.rows?.some(row => canonicalPath(normalize(row.projects_folder, this.scan.home)!) === canonicalPath(folder)))
 				refuse(`A sphere already uses ${folder}`);
 			draft = stageBasedOn(seed.raw, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined,
-				review, this.id);
+				review, this.id, this.scan.home);
 		}
-		const next = prepareBasedOn(before, draft, "stored", { createLink: request.op === "new-sphere" && request.template ? name : undefined });
+		const next = prepareBasedOn(before, draft, "stored", { home: this.scan.home, createLink: request.op === "new-sphere" && request.template ? name : undefined });
 		this.setPolicy(next);
 		const edits = changesToGraph(before, next);
 		const step = this.patch(this.ctx.policy, owner, "policy", edits, !present);
@@ -572,11 +572,11 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 			!p.scan.policy.present || p.scan.policy.owner !== "hand") throw error;
 		const doc = document(readText(real(p.ctx.policy)), "policy");
 		const original = doc.data, linked = basedOn(original) !== undefined;
-		const shown = linked ? document(JSON.stringify(resolveBasedOn(original).raw), "policy").data : original;
+		const shown = linked ? document(JSON.stringify(resolveBasedOn(original, p.scan.home).raw), "policy").data : original;
 		const draft = listEdits(shown, p.scan.policy, req, item);
 		if (!draft.edits.length) refuse("The policy already has this value");
 		patch(shown, draft.edits, p.ctx.policy);
-		const next = linked ? prepareBasedOn(original, shown, "effective") : shown;
+		const next = linked ? prepareBasedOn(original, shown, "effective", { home: p.scan.home }) : shown;
 		const candidate = parseSpheresFile(JSON.stringify(next), p.scan.home);
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		const issue = ruleOverlayProblem(candidate, draft.list);
@@ -592,7 +592,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	const source = document(readText(owner.physical), "policy");
 	const baseline = parseSpheresFile(source.render(), p.scan.home);
 	const policy = draftPolicy(baseline, p.scan.home);
-	const draft = listEdits(basedOn(source.data) ? resolveBasedOn(source.data).raw : source.data, policy, req, item);
+	const draft = listEdits(basedOn(source.data) ? resolveBasedOn(source.data, p.scan.home).raw : source.data, policy, req, item);
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
 	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
 	p.listLift = !draft.adding;
@@ -804,9 +804,20 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const link = linked && p.policy.present && request.name !== undefined ? p.policy.links[request.name] : undefined;
 	const sample = projected.projects.find(row => row.path === request.destination);
 	const dirs = (sample?.bundles ?? []).map(canonicalPath);
-	const kit = sample?.cells.filter(cell => cell.open && dirs.some(dir => under(canonicalPath(cell.path), dir))) ?? [];
+	if (sample && sphere && isMap(sphere.settings)) for (const setting of ["skills.customDirectories", "extensions"]) {
+		const paths = sphere.settings[setting];
+		if (Array.isArray(paths)) for (const source of paths) {
+			const dir = normalize(source, scan.home);
+			if (dir) dirs.push(canonicalPath(dir));
+		}
+	}
+	const kit = sample?.cells.filter(cell => {
+		if (!cell.open) return false;
+		const file = canonicalPath(cell.path);
+		return dirs.some(dir => under(file, dir));
+	}) ?? [];
 	const metadata = sphere && p.policy.present ? basedOn(p.policy.raw)?.[sphere.name as string] : undefined;
-	const inherited = op === "new-sphere" && link && p.policy.present ? resolveBasedOn(p.policy.raw).bases.get(request.name!) : undefined;
+	const inherited = op === "new-sphere" && link && p.policy.present ? resolveBasedOn(p.policy.raw, scan.home).bases.get(request.name!) : undefined;
 	const adjustment = inherited ? { inherited, overrides: isMap(metadata) && isMap(metadata.overrides) ? metadata.overrides : undefined } : undefined;
 	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),

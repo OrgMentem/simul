@@ -89,6 +89,7 @@ keep them unless you edit the whole file.
   "clients": {
     "sphere": "dev",
     "template_id": "710c2349-7573-4a7a-ba7a-d8e23ce5a774",
+    "child_id": "044023a2-f7a7-4006-b3d9-590aed48c720",
     "overrides": { "deny": { "add": ["client data"] } }
   }
 }
@@ -100,15 +101,18 @@ as ordered paths. It also gets `allow`, `deny`, `modes`, `settings` and `discove
 Its projects folder, auto-adds and name stay its own. It can add its own **Also use**
 links.
 List exceptions use `add` and `remove`. Use `order` to put named entries first.
+Bundle exceptions match the resolved path, not its spelling. Moving a folder
+also moves its bundle paths and exceptions in a linked policy.
 Setting exceptions use `set` and `remove`.
 To set `discover` to the default, use `null` as its exception.
 
 Simul, the CLI and omp use the same resolver. A manual change to the template
 also changes its dependants. Tools publish the effective fields for all linked
-spheres in one file replacement. Tools refuse cycles. Each link stores the
-template's name and `template_id`. Readers follow it only when both match one
-sphere with a unique ID. A missing ID, a duplicate ID, or a replacement sphere
-keeps the child's last published policy. A name-only link needs **Use** too.
+spheres in one file replacement. Tools refuse cycles. Each sphere in a link
+has its own `template_id`. The link records the parent’s ID as `template_id`
+and the child’s ID as `child_id`. Both IDs must match unique spheres with
+the recorded names. A missing ID, duplicate ID or replacement sphere keeps
+the child's stored policy until you choose **Use**.
 If one `simul edit` save deletes a template and changes its child, the child
 keeps the explicit edits. Unchanged fields keep their last effective values.
 If the same save edits a child field and an exception, the writer keeps

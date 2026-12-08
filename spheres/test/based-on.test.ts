@@ -87,7 +87,7 @@ test("The same resolver rejects a cycle in the edit check and at publication", (
 	const raw: Raw = { version: 2, owner: "tools", spheres: rows, editors: { simul: { based_on:
 		Object.fromEntries(rows.map(({ name }, i) => {
 			const parent = rows[(i + 2) % 3];
-			return [name, { sphere: parent.name, template_id: parent.template_id }];
+			return [name, { sphere: parent.name, template_id: parent.template_id, child_id: rows[i].template_id }];
 		})) } } };
 	expect(() => prepareBasedOn(null, raw)).toThrow("based_on_cycle");
 	expect(checkSpheresText(JSON.stringify(raw), "/home/user").refusals).toContain("based_on_cycle at /editors/simul/based_on/a");
@@ -159,14 +159,15 @@ test.each([undefined, "old-invalid-id"])("Undo keeps unrelated sphere edits, lin
 		const broken = f.plan({ op: "break-link", name: "clients" });
 		f.apply(broken);
 		const other = JSON.parse(read(f.policy));
-		other.spheres.push({ name: "extra" });
-		const template = { sphere: "a", template_id: other.spheres[0].template_id };
+		const extra = { name: "extra", template_id: "5595b966-cde3-4664-8b09-2482dffdde73" };
+		other.spheres.push(extra);
+		const template = { sphere: "a", template_id: other.spheres[0].template_id, child_id: extra.template_id };
 		expect(typeof template.template_id).toBe("string");
 		other.editors.simul.based_on.extra = template;
 		json(f.policy, other);
 		f.undo(broken);
 		const relinked = JSON.parse(read(f.policy));
-		expect(relinked.editors.simul.based_on).toEqual({ clients: template, extra: template });
+		expect(relinked.editors.simul.based_on).toEqual({ clients: { ...template, child_id: other.spheres.find(row => row.name === "clients").template_id }, extra: template });
 		f.undo(draft);
 		const final = JSON.parse(read(f.policy));
 		expect(final.spheres.map(row => [row.name, row.modes])).toEqual([["a", undefined], ["b", ["Work"]], ["extra", undefined]]);
@@ -180,10 +181,10 @@ test.each([undefined, "old-invalid-id"])("Undo keeps unrelated sphere edits, lin
 test("Undo restores stored fields but publishes a later template change", () => {
 	const f = fixture();
 	try {
-		const id = "98825183-0cbd-4da4-91c1-a1bef1037449", existing = { name: "existing", projects_folder: f.rel("existing") };
+		const id = "98825183-0cbd-4da4-91c1-a1bef1037449", existing = { name: "existing", projects_folder: f.rel("existing"), template_id: "6c794ea4-21f0-4198-a10b-7b20a8865d91" };
 		const base = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], template_id: id, deny: ["Closed"], discover: "git" }, existing],
 			lists: { Closed: { items: ["skill:private"] } }, editors: { simul: { based_on: {
-				existing: { sphere: "a", template_id: id }, archived: { sphere: "a", template_id: id },
+				existing: { sphere: "a", template_id: id, child_id: existing.template_id }, archived: { sphere: "a", template_id: id },
 			} } } };
 		json(f.policy, base);
 		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" });
@@ -204,7 +205,8 @@ test("Undo restores stored fields but publishes a later template change", () => 
 test("The resolver uses the first duplicate sphere, like the policy readers", () => {
 	const id = "f31993bb-d9fb-4954-915c-c005ff93746f";
 	const raw = { version: 2, spheres: [{ name: "a", template_id: id, bundles: ["/first"] }, { name: "a", bundles: ["/duplicate"] },
-		{ name: "child" }], editors: { simul: { based_on: { child: { sphere: "a", template_id: id } } } } };
+		{ name: "child", template_id: "e89a7504-e2c1-4a48-a12c-96adc12044ec" }], editors: { simul: { based_on: {
+			child: { sphere: "a", template_id: id, child_id: "e89a7504-e2c1-4a48-a12c-96adc12044ec" } } } } };
 	const effective = resolveBasedOn(raw).raw.spheres as Raw[];
 	expect(effective[2].bundles).toEqual(["/first"]);
 });
@@ -213,7 +215,8 @@ test("A name-only link, a foreign ID and an ambiguous ID all keep the last publi
 	const id = "f31993bb-d9fb-4954-915c-c005ff93746f", other = "59e95341-3a07-438b-ad26-298744da8d84";
 	for (const [parent, link, sibling] of [[undefined, undefined, undefined], [id, undefined, undefined], [other, id, undefined], [id, id, id]]) {
 		const raw = { version: 2, spheres: [{ name: "a", template_id: parent }, { name: "b", template_id: sibling },
-			{ name: "child", deny: ["Global"] }], editors: { simul: { based_on: { child: { sphere: "a", template_id: link } } } } };
+			{ name: "child", template_id: "7d00a424-f4c9-4230-9103-df424a115886", deny: ["Global"] }], editors: { simul: { based_on: {
+				child: { sphere: "a", template_id: link, child_id: "7d00a424-f4c9-4230-9103-df424a115886" } } } } };
 		const result = resolveBasedOn(raw);
 		expect(result.states.child.state).toBe("missing");
 		expect((result.raw.spheres as Raw[])[2].deny).toEqual(["Global"]);
@@ -472,9 +475,12 @@ test("Reattaching on purpose takes the new template's policy", () => {
 		gone.spheres.push({ name: "dev", projects_folder: f.rel("dev"), bundles: [f.b] });
 		const placed = f.rel("known-project"), matched = f.rel("auto-folder"), explicit = f.rel("requested");
 		gone.spheres.push({ name: "leaf" }, { name: "via-folder", auto_adds: [{ kind: "folder", value: matched }] }, { name: "unmatched" });
-		const id = "0ec54676-f58e-4b59-b662-cac007d9dc88";
-		gone.spheres.find(row => row.name === "clients").template_id = id;
-		for (const name of ["leaf", "via-folder", "unmatched"]) gone.editors.simul.based_on[name] = { sphere: "clients", template_id: id };
+		const id = gone.spheres.find(row => row.name === "clients").template_id;
+		for (const [i, name] of ["leaf", "via-folder", "unmatched"].entries()) {
+			const childId = `00000000-0000-4000-8000-00000000000${i}`;
+			gone.spheres.find(row => row.name === name).template_id = childId;
+			gone.editors.simul.based_on[name] = { sphere: "clients", template_id: id, child_id: childId };
+		}
 		gone.placements = { [placed]: "leaf" };
 		json(f.policy, gone);
 		const draft = f.plan({ op: "relink", name: "clients", template: "dev", projects: [explicit] });
@@ -490,7 +496,7 @@ test("Reattaching on purpose takes the new template's policy", () => {
 			items: expect.arrayContaining([expect.objectContaining({ name: "global-note", path: path.join(f.b, "skills/global-note/SKILL.md"), after: "on" })]) }));
 		f.apply(draft);
 		const saved = JSON.parse(read(f.policy));
-		expect(saved.editors.simul.based_on.clients).toEqual({ sphere: "dev", template_id: saved.spheres.find(s => s.name === "dev").template_id });
+		expect(saved.editors.simul.based_on.clients).toEqual({ sphere: "dev", template_id: saved.spheres.find(s => s.name === "dev").template_id, child_id: id });
 		const file = readSpheresFile(f.policy, f.root);
 		if (!file.present) throw new Error("Missing policy");
 		expect(which(projectFacts(cp), file, f.root).deny).toEqual([]);
@@ -772,5 +778,42 @@ test("Keep closes an interrupted rollback and its parent without touching a newe
 		expect(f.ok(["recover", draft.id, "keep", "--yes"]).phase).toBe("kept");
 		expect(f.ok(["recover", stopped.reply!.id]).phase).toBe("kept");
 		expect(read(f.policy)).toBe(bytes);
+	} finally { f.close(); }
+});
+
+test("an outside replacement child cannot acquire its predecessor's access or overrides", () => {
+	const f = fixture();
+	try {
+		const cp = f.rel("clients"), origin = { version: 2, owner: "hand", spheres: [{ ...f.spheres[0], allow: ["Private"] }],
+			lists: { Private: { restricted: true, items: ["tool:write"] }, Other: { restricted: true, items: ["tool:edit"] } } };
+		const graph = prepareBasedOn(origin, stageBasedOn(origin, { name: "clients", projects_folder: cp }, "a",
+			{ allow: ["Private", "Other"] }));
+		for (const id of [undefined, "9503cc23-2adf-4451-9513-f02900af8d61", (graph.spheres as Raw[])[0].template_id]) {
+			const fresh = { ...graph, spheres: [(graph.spheres as Raw[])[0], { name: "clients", projects_folder: cp, template_id: id }] };
+			json(f.policy, fresh);
+			const file = readSpheresFile(f.policy, f.root);
+			if (!file.present) throw new Error("Missing policy");
+			expect(file.links.clients.state).toBe("missing");
+			expect(which(projectFacts(cp), file, f.root).allow).toEqual([]);
+			const saved = prepareBasedOn(graph, fresh);
+			expect((saved.spheres as Raw[])[1]).not.toHaveProperty("allow");
+		}
+	} finally { f.close(); }
+});
+
+test("bundle exclusions survive tilde, absolute, and symlink spellings of the same path", () => {
+	const f = fixture();
+	try {
+		const alias = f.rel("alias");
+		fs.symlinkSync(f.aProject, alias);
+		const origin = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], projects_folder: "~/ap" }] };
+		const graph = prepareBasedOn(origin, stageBasedOn(origin, { name: "clients", projects_folder: f.rel("clients") }, "a",
+			{ bundles: [f.a] }, undefined, undefined, f.root), "stored", { home: f.root });
+		for (const folder of [f.aProject, alias, "~/ap/."]) {
+			const hand = JSON.parse(JSON.stringify(graph));
+			hand.spheres[0].projects_folder = folder;
+			const next = resolveBasedOn(hand, f.root);
+			expect((next.raw.spheres as Raw[])[1].bundles).toEqual([f.a]);
+		}
 	} finally { f.close(); }
 });

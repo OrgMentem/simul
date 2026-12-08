@@ -561,8 +561,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const cfgAlias = stowPolicy ? p("cfg-alias") : cfg;
 			const replacement = p("replacement");
 			const inheritedWinner = linked ? skill(path.join(a, ".agents"), "source-order", "The template's own skill.") : undefined;
+			const settingsDir = p("configured-skills");
 			if (linked) {
 				skill(parent, "source-order", "A later copy.");
+				skill(settingsDir, "from-settings", "A skill outside every bundle.");
 				skill(child, "drop-custom", "This bundle is off in the child.");
 				skill(path.join(a, ".agents"), "always-quiet", "A denied skill.");
 				skill(path.join(a, ".agents"), "new-access", "Allowed only while its template grants the new list.");
@@ -630,6 +632,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				spheres: [
 					{ name: "alpha", projects_folder: a, bundles: bit() ? [parent, child, untouched, third] : [child, parent, third, untouched],
 						...(linked && index % 3 > 0 && { template_id: layerId(0) }),
+						...(linked && { settings: { "skills.customDirectories": [path.join(settingsDir, "skills")] } }),
 						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
 					{ name: "beta", projects_folder: b, bundles: [child, third], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
 					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
@@ -643,7 +646,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					}) : []),
 				],
 				...(linked && index % 3 > 0 ? { editors: { simul: { based_on: Object.fromEntries(Array.from({ length: index % 3 }, (_, i) =>
-					[`layer-${i}`, { sphere: i === 0 ? "alpha" : `layer-${i - 1}`, template_id: layerId(i) }])) } } } : {}),
+					[`layer-${i}`, { sphere: i === 0 ? "alpha" : `layer-${i - 1}`, template_id: layerId(i), child_id: layerId(i + 1) }])) } } } : {}),
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*", ...(missing ? ["tool:write"] : [])] },
 					...(missing ? { Stars: { items: ["tool:*\\**"] } } : {}),
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
@@ -711,7 +714,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw; seeded?: string[]; policyChanges?: ListReach["policyChanges"]; patternChanges?: { sphere: string; member: string; added: boolean }[] };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw; seeded?: string[]; summary?: { skills: number };
+				policyChanges?: ListReach["policyChanges"]; patternChanges?: { sphere: string; member: string; added: boolean }[] };
 				reach: ListReach; phase: string; manualEdit?: { edits: Edit[]; reach: ListReach }; actions?: string[]; refused?: string; draft?: Draft; warnings: string[] };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
 			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [newProject]
@@ -957,6 +961,12 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					if (replanning) expect(policy.editors.simul.based_on.clients.overrides.allow.remove).toEqual(["Private"]);
 					if (stowPolicy) expect(fs.readlinkSync(policyFile)).toBe(stowSource);
 					const sources = after[0]!.active;
+					if (mode === 25) {
+						const observed = after[0]!, dirs = [...observed.bundles, settingsDir].map(canonicalPath);
+						expect(sources.some(item => item.name === "from-settings")).toBe(true);
+						expect(draft.proposal?.summary?.skills).toBe(sources.filter(item => item.kind === "skill" &&
+							dirs.some(dir => canonicalPath(item.path).startsWith(dir + "/"))).length);
+					}
 					expect(sources.find(item => item.name === "source-order")?.path).toBe(usesExceptions && reorder
 						? path.join(parent, "skills/source-order/SKILL.md") : inheritedWinner);
 					expect(sources.some(item => item.name === "drop-custom")).toBe(!usesExceptions);
@@ -966,11 +976,14 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					// Change the template by hand without publishing fresh child rows.
 					const applied = fs.readFileSync(policyFile);
 					try {
+						if (mode === 25 && usesExceptions) policy.spheres[0].bundles = policy.spheres[0].bundles.map(dir =>
+							dir === child ? "~/" + path.relative(home, child) : dir);
 						policy.spheres[0].deny.push("NewDeny");
 						if (replanning) policy.spheres[0].allow = ["Private"];
 						if (mode === 26) policy.spheres[0].projects_folder = replacement;
 						put(policyFile, JSON.stringify(policy));
 						const updated = (await discover())[0]!;
+						if (mode === 25 && usesExceptions) expect(updated.active.some(item => item.name === "drop-custom")).toBe(false);
 						expect(updated.active.some(item => item.name === "external-change")).toBe(mode === 26);
 						expect(updated.active.some(item => item.name === "new-template")).toBe(replanning);
 						if (replanning) expect(updated.active.some(item => item.name === "private-check")).toBe(false);

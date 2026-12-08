@@ -53,8 +53,9 @@ for (const op of ["new-sphere", "break-link", "relink"]) {
 					spheres: [{ ...f.spheres[0], template_id: "6a6beae6-a029-42a3-96f7-447ee7ffcfcc", deny: ["one"] }, f.spheres[1]],
 					editors: { simul: { seeded: 1, based_on: {} } } };
 				if (op !== "new-sphere") {
-					doc.spheres.push({ name: "client", projects_folder: dest, bundles: [], deny: [] });
-					Object.assign(doc.editors.simul.based_on, { client: { sphere: "a", template_id: doc.spheres[0].template_id,
+					const childId = "75ad5c43-ab50-4391-8ea1-88b03004d5a9";
+					doc.spheres.push({ name: "client", template_id: childId, projects_folder: dest, bundles: [], deny: [] });
+					Object.assign(doc.editors.simul.based_on, { client: { sphere: "a", template_id: doc.spheres[0].template_id, child_id: childId,
 						...(op === "relink" && { detached: true }) } });
 				}
 				write(f.policy, JSON.stringify(doc) + "\n");

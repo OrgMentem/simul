@@ -6,7 +6,7 @@ import { array, isMap, parseSpheresFile, spheresFileFrom, type Raw } from "../sp
 import { which } from "../which.ts";
 import { linkTarget, readForWrite, withLock, writeJsonAtomic } from "../write.ts";
 import { basedOn, prepareBasedOn } from "../based-on.ts";
-import { type Budget, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
+import { Budget, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
 	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
@@ -26,12 +26,15 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 
 export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
 	const repair = plan.changes.find((change): change is SpheresChange => change.kind === "spheres_file");
-	if (!repair && plan.sphere === null) return true;
+	if (!repair && plan.sphere === null && !lstat(lockedFile)) return true;
 	try {
-		const h = home(), bytes = text(lockedFile);
-		if (repair) {
-			const raw = JSON.parse(bytes);
-			if (basedOn(raw)) folderPolicy(raw, repair, plan.from, plan.to);
+		const h = home(), bytes = text(lockedFile), raw = JSON.parse(bytes);
+		if (basedOn(raw) || repair?.bundlePaths?.length) {
+			// Another writer may have added an exclusion after review, even when
+			// this move originally had no policy repair. Compare the whole repair.
+			const budget = new Budget(3000);
+			const live = sphereChange(plan.from, plan.to, budget);
+			if (budget.incomplete.size || !equal(live, repair ?? null)) return false;
 		}
 		if (plan.sphere === null) return true;
 		if (plan.projects_folder === null) return false;
@@ -62,9 +65,21 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 			const next = rebase(abs, from, to);
 			return typeof value === "string" && value.startsWith("~/") && isUnder(next, h) ? `~/${path.relative(h, next)}` : next;
 		}
+		const links = basedOn(raw), bundlePaths: NonNullable<SpheresChange["bundlePaths"]> = [];
 		for (const sphere of raw.spheres) {
 			if (!budget.left) { budget.mark(folder); return null; }
 			if (!isMap(sphere) || typeof sphere.name !== "string") { nextSpheres.push(sphere); continue; }
+			if (links) {
+				const link = links[sphere.name], delta = isMap(link) && isMap(link.overrides) && link.overrides.bundles;
+				for (const field of ["bundles", "add", "remove", "order"] as const) {
+					const expected = field === "bundles" ? sphere.bundles : isMap(delta) ? delta[field] : undefined;
+					if (!Array.isArray(expected)) continue;
+					const desired = expected.map(shifted);
+					if (!equal(expected, desired)) bundlePaths.push({ sphere: sphere.name, field, expected, desired,
+						...(typeof sphere.template_id === "string" && { sphereId: sphere.template_id }),
+						...(field !== "bundles" && isMap(link) && typeof link.template_id === "string" && { parentId: link.template_id }) });
+				}
+			}
 			const projects_folder = shifted(sphere.projects_folder);
 			const auto_adds = Array.isArray(sphere.auto_adds) ? sphere.auto_adds.map(add => {
 				if (!isMap(add) || add.kind !== "folder") return add;
@@ -89,7 +104,7 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 			delete nextPlacements[key];
 			nextPlacements[nextKey] = value;
 		}
-		if (!movedKeys.size && !names.size) return null;
+		if (!movedKeys.size && !names.size && !bundlePaths.length) return null;
 		const parsed = canonicalSpheresFile(spheresFileFrom({ ...raw, spheres: nextSpheres, placements: {} }, h));
 		const drops: SpheresChange["drops"] = [];
 		for (const nextKey of movedKeys.values()) {
@@ -103,10 +118,12 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 		const known = new Set([...movedKeys.keys(), ...movedKeys.values()]);
 		const expected = operands(raw, from, to, known, names);
 		const desired = operands({ ...raw, spheres: nextSpheres, placements: nextPlacements }, from, to, known, names);
-		try { prepareBasedOn(null, { ...raw, spheres: nextSpheres, placements: nextPlacements }); }
-		catch (error) { budget.mark(file); conflict = error instanceof Error ? error.message : String(error); }
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
-		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops, ...(conflict ? { conflict } : {}) };
+		const change: SpheresChange = { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
+			...(bundlePaths.length && { bundlePaths }), ...(conflict && { conflict }) };
+		if (links) try { folderPolicy(raw, change, from, to); }
+		catch (error) { budget.mark(file); change.conflict = error instanceof Error ? error.message : String(error); }
+		return change;
 	} catch { budget.mark(folder); return null; }
 }
 
@@ -114,8 +131,22 @@ function folderPolicy(raw: Raw, change: SpheresChange, from: string, to: string)
 	const knownPlacements = new Set([...Object.keys(change.expected.placements), ...Object.keys(change.desired.placements)]);
 	const names = new Set(Object.keys(change.expected.folders));
 	const actual = operands(raw, from, to, knownPlacements, names);
-	if (equal(actual, change.desired)) { prepareBasedOn(null, raw); return; }
-	if (!equal(actual, change.expected)) throw new Error(`${change.file} has different placement or folder rules`);
+	const foldersDone = equal(actual, change.desired);
+	if (!foldersDone && !equal(actual, change.expected)) throw new Error(`${change.file} has different placement or folder rules`);
+	let changedBundle = false;
+	for (const edit of change.bundlePaths ?? []) {
+		const row = array(raw.spheres).find(s => isMap(s) && s.name === edit.sphere);
+		const link = basedOn(raw)?.[edit.sphere];
+		const target = edit.field === "bundles" ? row : isMap(link) && isMap(link.overrides) && link.overrides.bundles;
+		if (!isMap(row) || row.template_id !== edit.sphereId || !isMap(target) ||
+			edit.field !== "bundles" && (!isMap(link) || link.template_id !== edit.parentId))
+			throw new Error(`${edit.sphere} no longer owns the planned bundle paths`);
+		if (equal(target[edit.field], edit.desired)) continue;
+		if (!equal(target[edit.field], edit.expected)) throw new Error(`The bundle paths for ${edit.sphere} changed`);
+		target[edit.field] = edit.desired;
+		changedBundle = true;
+	}
+	if (foldersDone && !changedBundle) { prepareBasedOn(null, raw); return; }
 	if (Object.keys(actual.placements).length || Object.keys(change.desired.placements).length) {
 		const next = { ...(isMap(raw.placements) ? raw.placements : {}) };
 		for (const key of Object.keys(actual.placements)) delete next[key];

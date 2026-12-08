@@ -290,7 +290,7 @@ local function change(st, cmd, id, choice)
 					st.write.form, st.write.pending, st.write.request = st.write.pending, nil, nil
 				end
 			elseif raw and raw.phase == "planned" then st.recover_id, st.recover_op = nil, nil
-			else st.recover_id = raw and type(raw.id) == "string" and raw.id or id end
+			else st.recover_id = if cmd == "recover" then id else raw and type(raw.id) == "string" and raw.id or id end
 			persist(st)
 			st.write_scan()
 		end)

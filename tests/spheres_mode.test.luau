@@ -260,4 +260,37 @@ do
 	check("Undo restores the last removed child and its link from an absent link map", redo and Spheres.find(published, "client") ~= nil
 		and ordered.get(ordered.get(Spheres.based_on(published), "client"), "sphere") == "dev", failed)
 end
+do
+	local Edits = require("../lib/sphere_edits")
+	local child, parent = "6b61587a-1ab8-4886-a5f8-f25b485a912c", "ec038fed-194f-4b34-85fb-6f39d108a244"
+	local base = ordered.decode([[{"version":2,"owner":"tools","spheres":[{"name":"dev"},{"name":"client"}],
+		"lists":{"private":{"restricted":true}},"editors":{"simul":{"based_on":{"client":{"sphere":"dev"}}}}}]])
+	local link = ordered.get(Spheres.based_on(base), "client")
+	ordered.set(Spheres.find(base, "dev"), "template_id", parent)
+	ordered.set(Spheres.find(base, "client"), "template_id", child)
+	ordered.set(link, "child_id", child)
+	ordered.set(link, "template_id", parent)
+	local inverse, err = Edits.apply(base, { kind = "list", sphere = "client", list = "private", mode = "off",
+		reviewed = { child = child, parent = parent, allow = true, deny = false } }, home)
+	assert(inverse, err)
+	check("The child keeps its Off after the template turns Off before Save",
+		ordered.get(ordered.get(ordered.get(link, "overrides"), "allow"), "remove").items[1] == "private")
+	ordered.set(Spheres.find(base, "dev"), "allow", ordered.arr({ "private" }))
+	local redo, why = Edits.apply(base, inverse, home)
+	check("Undo releases the child's Off without changing the new parent Allow", redo
+		and ordered.get(ordered.get(Spheres.based_on(base), "client"), "overrides") == nil
+		and ordered.get(Spheres.find(base, "dev"), "allow").items[1] == "private", why)
+	local deleted = ordered.copy(base)
+	local back, problem = Edits.apply(deleted, { kind = "delete", name = "dev" }, home)
+	assert(back, problem)
+	local published = ordered.copy(deleted)
+	ordered.set(ordered.get(Spheres.based_on(published), "client"), "detached", true)
+	local undo = Edits.published_undo(deleted, published, back)
+	local newer = ordered.copy(published)
+	ordered.set(Spheres.find(newer, "client"), "deny", ordered.arr({ "private" }))
+	local before = ordered.encode(newer)
+	local undone, reason = Edits.apply(newer, undo, home)
+	check("Undo template deletion refuses a later child deny without changing it", undone == nil and reason ~= nil
+		and string.find(reason, "deny", 1, true) ~= nil and ordered.encode(newer) == before)
+end
 T.done()

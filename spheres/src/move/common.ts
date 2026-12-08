@@ -26,6 +26,7 @@ export interface SphereOperands { placements: Record<string, unknown>; folders: 
 export interface SpheresChange extends Operand<{ path: string; parent: Identity }, SphereOperands> {
 	id: "spheres"; kind: "spheres_file"; file: string; conflict?: string;
 	drops: { path: string; sphere: string }[];
+	bundlePaths?: { sphere: string; field: "bundles" | "add" | "remove" | "order"; expected: unknown[]; desired: unknown[]; sphereId?: string; parentId?: string }[];
 }
 export interface ProviderEdit { key: string; from: string; to: string }
 export interface ProviderChange {

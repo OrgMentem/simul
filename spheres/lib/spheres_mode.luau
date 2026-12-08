@@ -1097,7 +1097,12 @@ local function save(st, sheet)
 	end
 	local modes = list_modes(base)
 	for list, mode in sheet.modes do
-		if (modes[list] or "off") ~= mode then table.insert(ops, { kind = "list", sphere = name, list = list, mode = mode }) end
+		if (modes[list] or "off") ~= mode then
+			local link = sheet.link
+			table.insert(ops, { kind = "list", sphere = name, list = list, mode = mode,
+				reviewed = if link then { child = J.get(link, "child_id"), parent = J.get(link, "template_id"),
+					allow = table.find(base.allow, list) ~= nil, deny = table.find(base.deny, list) ~= nil } else nil })
+		end
 	end
 	if sheet.discover ~= (base.discover or "default") then
 		table.insert(ops, { kind = "discover", sphere = name, value = if sheet.discover == "default" then nil else sheet.discover })
@@ -1279,6 +1284,7 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:edit" and st.snap.names[v] then
 		local edited = edit_sheet(st.snap.names[v])
 		local link = J.get(Spheres.based_on(st.snap.reg.tree), v)
+		if J.get(link, "detached") ~= true and type(J.get(link, "child_id")) == "string" then edited.link = J.copy(link) end
 		edited.template = if J.get(link, "detached") ~= true then J.get(link, "sphere") else nil
 		form(st, edited, nil)
 	elseif st.reason then return

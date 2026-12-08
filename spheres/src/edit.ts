@@ -95,7 +95,7 @@ export function editSpheresFile(io: EditIo): number {
 		const input = parseWriterJson(person) as Raw;
 		if (input && typeof input === "object" && Array.isArray(input.spheres) && (basedOn(old) || basedOn(input)) &&
 			layoutJson(person).duplicates.length === 0) {
-			const next = prepareBasedOn(old, input);
+			const next = prepareBasedOn(old, input, "stored", { home: io.home });
 			if (JSON.stringify(next) !== JSON.stringify(input))
 				person = JSON.stringify(next, null, 2) + "\n";
 		}

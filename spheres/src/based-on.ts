@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import { canonicalPath } from "./anchors.ts";
+import { normalize } from "./paths.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { Problem, Raw } from "./spheres-file.ts";
 
@@ -28,22 +31,33 @@ function templateOwners(rows: ReadonlyMap<string, Raw & { name: string }>) {
 function sameTemplate(link: Raw, owners: ReadonlyMap<string, string | null>) {
 	return typeof link.sphere === "string" && isId(link.template_id) && owners.get(link.template_id) === link.sphere;
 }
+function sameChild(name: string, link: Raw, owners: ReadonlyMap<string, string | null>) {
+	return isId(link.child_id) && owners.get(link.child_id) === name;
+}
 
 // Only New sphere and Use issue identities, as part of their approved policy
 // replacement. Rebuilding the same Kit plan must use the same reservation.
 function bindTemplate(raw: Raw, child: string, link: Raw & { sphere: string }, reservation?: string) {
-	const rows = entries(raw), parent = rows.get(link.sphere);
-	if (!parent) throw new Error(`${link.sphere} is no longer a sphere`);
-	const owners = templateOwners(rows);
-	if (isId(parent.template_id)) {
-		if (owners.get(parent.template_id) !== parent.name) throw new Error(`Fix the duplicate template ID for ${parent.name} first`);
-		link.template_id = parent.template_id;
-	} else {
-		const id = reservation ?? randomUUID();
-		if (owners.has(id)) throw new Error("The template ID is in use; make a new plan");
-		link.template_id = id;
-		raw = { ...raw, spheres: (raw.spheres as Raw[]).map(row => row === parent ? { ...row, template_id: id } : row) };
-	}
+	const rows = entries(raw), parent = rows.get(link.sphere), own = rows.get(child);
+	if (!parent || !own) throw new Error(`${!parent ? link.sphere : child} is no longer a sphere`);
+	if (parent === own) throw new Error(`based_on_cycle at /editors/simul/based_on/${child}`);
+	const owners = templateOwners(rows), replacements = new Map<Raw, Raw>();
+	const identity = (row: Raw & { name: string }, childId: boolean) => {
+		if (isId(row.template_id)) {
+			if (owners.get(row.template_id) !== row.name) throw new Error(`Fix the duplicate template ID for ${row.name} first`);
+			return row.template_id;
+		}
+		// Reserve two distinct UUIDs from one immutable plan ID. Neither ID is a credential.
+		const id = !reservation ? randomUUID() : childId
+			? reservation.slice(0, -1) + (parseInt(reservation.slice(-1), 16) ^ 1).toString(16) : reservation;
+		if (owners.has(id)) throw new Error("The sphere ID is in use; make a new plan");
+		owners.set(id, row.name);
+		replacements.set(row, { ...row, template_id: id });
+		return id;
+	};
+	link.template_id = identity(parent, false);
+	link.child_id = identity(own, true);
+	if (replacements.size) raw = { ...raw, spheres: (raw.spheres as Raw[]).map(row => replacements.get(row) ?? row) };
 	return withLinks(raw, { ...basedOn(raw), [child]: link });
 }
 
@@ -63,18 +77,36 @@ function setField(target: Raw, field: string, value: unknown) {
 	else target[field] = value;
 }
 
-function withOverrides(basis: Raw, overrides: Raw): Raw {
+function bundleKeys(home: string) {
+	const cache = new Map<string, string>();
+	return (text: string) => {
+		const saved = cache.get(text);
+		if (saved !== undefined) return saved;
+		const path = normalize(text, home), key = path ? canonicalPath(path) : text;
+		cache.set(text, key);
+		return key;
+	};
+}
+const plainKey = (text: string) => text;
+
+function withOverrides(basis: Raw, overrides: Raw, bundleKey: (text: string) => string): Raw {
 	const out: Raw = {};
 	for (const field of arrays) {
 		const base = strings(basis[field]);
 		const delta = overrides[field];
-		const remove = map(delta) ? new Set(strings(delta.remove)) : new Set<string>();
-		const values = [...new Set([...base.filter(v => !remove.has(v)), ...(map(delta) ? strings(delta.add) : [])])];
-		if (map(delta) && Array.isArray(delta.order)) {
-			const ordered = strings(delta.order).filter(v => values.includes(v));
-			if (ordered.length) out[field] = [...new Set([...ordered, ...values])];
+		if (!base.length && !map(delta)) continue;
+		const key = field === "bundles" ? bundleKey : plainKey;
+		const remove = new Set(map(delta) ? strings(delta.remove).map(key) : []);
+		const values = new Map<string, string>();
+		for (const v of base) { const k = key(v); if (!remove.has(k) && !values.has(k)) values.set(k, v); }
+		if (map(delta)) for (const v of strings(delta.add)) { const k = key(v); if (!values.has(k)) values.set(k, v); }
+		if (!values.size) continue;
+		const ordered: string[] = [];
+		if (map(delta)) for (const v of strings(delta.order)) {
+			const k = key(v), entry = values.get(k);
+			if (entry !== undefined) { ordered.push(entry); values.delete(k); }
 		}
-		if (values.length && !out[field]) out[field] = values;
+		out[field] = [...ordered, ...values.values()];
 	}
 	const settings = { ...(map(basis.settings) ? basis.settings : {}) };
 	if (map(overrides.settings)) {
@@ -88,14 +120,17 @@ function withOverrides(basis: Raw, overrides: Raw): Raw {
 	return out;
 }
 
-function differences(base: Raw, next: Raw, prior: Raw, basis: Raw): Raw {
+function differences(base: Raw, next: Raw, prior: Raw, basis: Raw, bundleKey: (text: string) => string): Raw {
 	const out = { ...prior };
 	for (const field of arrays) {
-		const a = strings(base[field]), b = strings(next[field]);
+		const key = field === "bundles" ? bundleKey : plainKey;
+		const original = new Map<string, string>();
+		const keys = (v: unknown) => strings(v).map(text => { const k = key(text); original.set(k, text); return k; });
+		const a = keys(base[field]), b = keys(next[field]);
 		if (isDeepStrictEqual(a, b)) continue;
 		const delta = map(prior[field]) ? prior[field] : {};
-		const add = new Set(strings(delta.add)), remove = new Set(strings(delta.remove));
-		const inherited = strings(basis[field]);
+		const add = new Set(keys(delta.add)), remove = new Set(keys(delta.remove));
+		const inherited = keys(basis[field]);
 		for (const v of a) if (!b.includes(v)) {
 			add.delete(v);
 			if (inherited.includes(v)) remove.add(v);
@@ -105,9 +140,10 @@ function differences(base: Raw, next: Raw, prior: Raw, basis: Raw): Raw {
 			if (!inherited.includes(v)) add.add(v);
 		}
 		const kept = a.filter(v => b.includes(v)), natural = [...kept, ...b.filter(v => !kept.includes(v))];
-		const order = !isDeepStrictEqual(natural, b) ? b : strings(delta.order).filter(v => b.includes(v));
+		const order = !isDeepStrictEqual(natural, b) ? b : keys(delta.order).filter(v => b.includes(v));
+		const spelled = (values: Iterable<string>) => Array.from(values, k => original.get(k)!);
 		setField(out, field, add.size || remove.size || order.length ?
-			{ ...(remove.size && { remove: [...remove] }), ...(add.size && { add: [...add] }), ...(order.length && { order }) } : undefined);
+			{ ...(remove.size && { remove: spelled(remove) }), ...(add.size && { add: spelled(add) }), ...(order.length && { order: spelled(order) }) } : undefined);
 	}
 	const a = map(base.settings) ? base.settings : {}, b = map(next.settings) ? next.settings : {};
 	const priorSettings = map(prior.settings) ? prior.settings : {};
@@ -146,12 +182,13 @@ function validOverrides(raw: unknown): boolean {
 export interface BasedOnState { sphere: string; state: "linked" | "missing" | "cycle"; changes: number }
 
 /** Shared by startup, CLI, and validation before publishing a policy (including Sync). */
-export function resolveBasedOn(raw: Raw) {
+export function resolveBasedOn(raw: Raw, home = homedir()) {
 	const links = basedOn(raw), states: Record<string, BasedOnState> = Object.create(null), problems: Problem[] = [];
 	const bases = new Map<string, Raw>();
 	if (!links || !Object.keys(links).length || !Array.isArray(raw.spheres)) return { raw, states, problems, bases };
 	const source = entries(raw), current = new Map<string, Raw>();
 	const owners = templateOwners(source);
+	const bundleKey = bundleKeys(home);
 	const visiting = new Set<string>();
 	const at = (name: string) => `/editors/simul/based_on/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 	function bundles(row: Raw) {
@@ -179,7 +216,7 @@ export function resolveBasedOn(raw: Raw) {
 			return child;
 		}
 		visiting.add(name);
-		const connected = link.detached !== true && sameTemplate(link, owners);
+		const connected = link.detached !== true && sameChild(name, link, owners) && sameTemplate(link, owners);
 		const base = connected ? visit(parent) : undefined;
 		const paths = base ? [...new Set([...bundles(base), ...strings(base.also_use).flatMap(other => {
 			const row = visit(other);
@@ -194,7 +231,7 @@ export function resolveBasedOn(raw: Raw) {
 			const basis: Raw = { bundles: paths, allow: base.allow, deny: base.deny, modes: base.modes,
 				settings: base.settings, discover: base.discover };
 			bases.set(name, basis);
-			const values = withOverrides(basis, overrides);
+			const values = withOverrides(basis, overrides, bundleKey);
 			for (const field of fields) setField(result, field, values[field]);
 		}
 		current.set(name, result);
@@ -206,6 +243,7 @@ export function resolveBasedOn(raw: Raw) {
 }
 
 export interface PrepareOptions {
+	home?: string;
 	/** The identity carried by one Edit spheres save, including when its projects folder changes. */
 	rename?: readonly [from: string, to: string];
 	/** A setup draft explicitly attached this new child, even if its name had an orphan entry. */
@@ -228,7 +266,8 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	if ((!links && !priorLinks) || !Array.isArray(raw.spheres)) return raw;
 	// Journal entries already carry the approved materialized fields. Replaying
 	// an inverse must not freeze the policy it is undoing over those fields.
-	const previous = before && input !== "published" ? resolveBasedOn(before) : null;
+	const home = options.home ?? homedir(), bundleKey = bundleKeys(home);
+	const previous = before && input !== "published" ? resolveBasedOn(before, home) : null;
 	const priorRows = previous && entries(previous.raw), stored = previous && before && entries(before);
 	const nextLinks = Object.assign(Object.create(null), links);
 	const chosen = entries(raw), replacements = new Map<Raw, Raw>();
@@ -256,6 +295,8 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 			continue;
 		}
 		if (!baseline || !old || !map(prior)) continue;
+		// Recreating the child is not a deletion of its template. Never freeze the old child's policy onto the new row.
+		if (isId(prior.child_id) && prior.child_id !== row.template_id) continue;
 		const shown = input === "effective" ? baseline : old;
 		if (link === undefined) {
 			replacements.set(row, freezeChild(row, shown, baseline));
@@ -277,12 +318,12 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 				const basis = previous!.bases.get(was);
 				if (!basis) continue;
 				const previousOverrides = map(prior.overrides) ? prior.overrides : {};
-				const derived = differences(shown, row, previousOverrides, basis);
+				const derived = differences(shown, row, previousOverrides, basis, bundleKey);
 				const overrides = map(link.overrides) ? { ...link.overrides } : {};
 				for (const field of fields) {
 					if (isDeepStrictEqual(previousOverrides[field], overrides[field])) setField(overrides, field, derived[field]);
 					else if (!isDeepStrictEqual(shown[field], row[field]) && !isDeepStrictEqual(derived[field], overrides[field]) &&
-						!isDeepStrictEqual(withOverrides(basis, derived)[field], withOverrides(basis, overrides)[field]))
+						!isDeepStrictEqual(withOverrides(basis, derived, bundleKey)[field], withOverrides(basis, overrides, bundleKey)[field]))
 						throw new Error(`Conflicting edits to ${name}.${field} and its template exception`);
 				}
 				nextLinks[name] = { ...link };
@@ -293,10 +334,10 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	if (replacements.size) raw = { ...raw, spheres: (raw.spheres as Raw[]).map(row => replacements.get(row) ?? row) };
 	// A journal patch already contains individual link additions and removals.
 	if (input !== "published") for (const name of Object.keys(nextLinks)) if (!chosen.has(name)) delete nextLinks[name];
-	const resolved = resolveBasedOn(links || Object.keys(nextLinks).length ? withLinks(raw, nextLinks) : raw);
+	const resolved = resolveBasedOn(links || Object.keys(nextLinks).length ? withLinks(raw, nextLinks) : raw, home);
 	if (resolved.problems.length) throw new Error(resolved.problems.map(p => `${p.code} at ${p.at}`).join("; "));
 	if (options.undoSnapshot && resolved.bases.size) {
-		const historical = entries(resolveBasedOn(options.undoSnapshot).raw);
+		const historical = entries(resolveBasedOn(options.undoSnapshot, home).raw);
 		for (const [name, result] of entries(resolved.raw)) {
 			const saved = historical.get(name);
 			if (!saved || !resolved.bases.has(name)) continue;
@@ -313,8 +354,8 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 export interface Adjustment { inherited: Raw; overrides?: Raw }
 
 /** Stage a new sphere or replace the proposed exceptions without writing the real file. */
-export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: string | null, adjusted?: Raw, review?: Adjustment, reservation?: string): Raw {
-	const resolved = resolveBasedOn(raw);
+export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: string | null, adjusted?: Raw, review?: Adjustment, reservation?: string, home = homedir()): Raw {
+	const resolved = resolveBasedOn(raw, home);
 	if (resolved.problems.length) throw new Error("Fix the based on links in the spheres file first");
 	const parents = entries(resolved.raw);
 	if (parents.has(sphere.name)) throw new Error(`${sphere.name} is a sphere already`);
@@ -331,9 +372,10 @@ export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: s
 	if (!adjusted) return candidate;
 	// Only changes to the effective row in this Adjust become new exceptions.
 	// Reuse prior exceptions even if the current template no longer needs them.
-	const inherited = review?.inherited ?? resolveBasedOn(candidate).bases.get(sphere.name)!;
+	const inherited = review?.inherited ?? resolveBasedOn(candidate, home).bases.get(sphere.name)!;
 	const prior = review?.overrides ?? {};
-	const overrides = differences(withOverrides(inherited, prior), adjusted, prior, inherited);
+	const key = bundleKeys(home);
+	const overrides = differences(withOverrides(inherited, prior, key), adjusted, prior, inherited, key);
 	if (Object.keys(overrides).length) link.overrides = overrides;
 	return candidate;
 }
@@ -354,10 +396,11 @@ export function relinkBasedOn(raw: Raw, name: string, template: string, reservat
 	const links = basedOn(raw);
 	const link = links && Object.hasOwn(links, name) ? links[name] : undefined;
 	if (!map(link)) throw new Error(`${name} has no based on link`);
-	const spheres = entries(raw);
-	if (link.detached !== true && sameTemplate(link, templateOwners(spheres)))
+	const owners = templateOwners(entries(raw)), same = sameChild(name, link, owners);
+	if (link.detached !== true && same && sameTemplate(link, owners))
 		throw new Error(`${name} already has a live template`);
 	const next = { ...link, sphere: template };
+	if (!same) delete (next as Raw).overrides;
 	delete (next as Raw).detached;
 	return bindTemplate(raw, name, next, reservation);
 }

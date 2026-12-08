@@ -1,4 +1,4 @@
--- Run with Luau. After -a, pass [count [first-seed [handoff]]].
+-- Run with Luau. After -a, pass [count [first-seed [handoff|awaits]]].
 -- The handoff mode also runs against versions that predate durable records.
 local Fake = require("./helpers/fake_ui")
 local request_fs = require("./helpers/move_request_fs")
@@ -53,6 +53,7 @@ local function world(pkg, seed, trace, churn)
 	local rand = random(seed)
 	local h = { now = 0, projects = {}, moves = {}, issued = {}, replies = {},
 		desktop = { left = true }, inventory = {}, serial = 0, ctx = { ui = {} } }
+	h.adoptions = {}
 	local data, pane, current, in_desktop = {}, nil, nil, nil
 	local api = { now = function() return h.now end,
 		kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
@@ -148,10 +149,54 @@ local function world(pkg, seed, trace, churn)
 	local function job(w, fn, request)
 		table.insert(h.replies, { w = w, fn = fn, request = request })
 	end
+	-- Durable I/O and delivery are separate. The process can write a receipt
+	-- even when the desktop never gets the reply.
+	local function fault_at(kind, id, edge)
+		local first = h.first_timeout
+		if first and first.kind == kind and first.id == id and edge == "before reply" then
+			h.first_timeout = nil
+			note("timeout " .. kind .. " before reply")
+			return true
+		end
+		local f = h.fault
+		if not f or f.hit or f.kind ~= kind or f.id ~= id or f.edge ~= edge then return false end
+		f.hit = true
+		local at = kind .. " " .. edge
+		if f.timeout then note("timeout " .. at); return true end
+		crash(at)
+		error(LOST_WINDOW, 0)
+	end
+	local function exchange(w, kind, id, effect, done, request)
+		local function send(values)
+			job(w, function()
+				if fault_at(kind, id, "before reply") or not values then
+					done(nil, "The CLI reply timed out")
+				else
+					done(table.unpack(values, 1, values.n))
+				end
+				fault_at(kind, id, "after reply")
+			end, request)
+		end
+		if fault_at(kind, id, "before call") then return send(nil) end
+		return job(w, function()
+			if fault_at(kind, id, "before journal") then return send(nil) end
+			local values = table.pack(effect())
+			if fault_at(kind, id, "after journal") then return send(nil) end
+			return send(values)
+		end)
+	end
 	local function disk(m)
 		local p, failed = m.project, {}
 		if m.link then table.insert(failed, { id = p.link, why = "The link changed" }) end
 		if m.hold then table.insert(failed, { id = RELEASE, why = "The provider holds the lock" }) end
+		local calls
+		if p.release then
+			calls = {}
+			for _, result in m.releases do
+				table.insert(calls, { phase = "release", provider = "watcher", outcome = if p.rollback then "aborted" else "moved",
+					result = { status = result } })
+			end
+		end
 		local resume = if not m.policy and seed % 2 == 0 then nil
 			elseif not m.policy then { state = "blocked", reasons = {{ id = "spheres", why = "Policy verification is pending", action = "recover" }} }
 			elseif m.hold then { state = "blocked", reasons = {{ id = RELEASE, why = "The provider holds the lock" }} }
@@ -160,12 +205,11 @@ local function world(pkg, seed, trace, churn)
 			outcome = if p.rollback then "refused" else "success", refused = if p.rollback then "The folder did not move" else nil,
 			kit_bridge = if p.rollback then (if m.link then { relayBlocked = p.link } else { done = true }) else nil,
 			steps = if p.release then { RELEASE } else {}, done = if p.release and not m.hold then { RELEASE } else {}, failed = failed,
-			provider_calls = if p.release then {{ phase = "release", provider = "watcher", outcome = if p.rollback then "aborted" else "moved",
-				result = { status = if m.hold then "failed" else "released" } }} else nil, resume = resume }
+			provider_calls = calls, resume = resume }
 	end
 	local function move_for(p, id)
 		local m = { project = p, id = id, link = p.rollback, hold = p.release, launch = 1,
-			dispatches = 0, resumes = 0, link_attempts = 0, release_attempts = 0 }
+			dispatches = 0, resumes = 0, link_attempts = 0, release_attempts = 0, releases = if p.release then { "failed" } else {} }
 		h.moves[id], p.move = m, m
 		return m
 	end
@@ -212,9 +256,29 @@ local function world(pkg, seed, trace, churn)
 			offer = function(r, done) done(copy(r)) end,
 			plan = function(r, _, done)
 				local p = assert(h.projects[r.from])
+				local adoption = p.adoption
+				local open = adoption and not adoption.closed and adoption.phase ~= "undone"
 				done({ id = "plan-" .. p.name, from = r.from, to = r.to, omp_profile = PROFILE, projects = {},
+					refuse = if open then "kit_adoption" else nil, adoption = if open then copy(adoption) else nil,
 					changes = if p.rollback then {{ id = p.link, kind = "link", path = p.from .. "/rules", expected = "../Kit/rules" }} else {},
 					providers = if p.release then {{ id = "watcher", label = "Watcher", holds = true }} else {} })
+			end,
+			adoption_status = function(id, done)
+				exchange(w, "Kit status", id, function()
+					note("read Kit journal " .. id)
+					return copy(h.adoptions[id])
+				end, done)
+			end,
+			kit_adoption = function(entry, choice, root, done)
+				exchange(w, "Kit action", entry.id, function()
+					local p = h.projects[root]
+					local j = h.adoptions[entry.id]
+					observe(j and p and p.adoption == j, "Kit action used the wrong adoption ID", entry.id)
+					observe(not j.closed and j.phase ~= "undone", "Kit action ran twice", entry.id)
+					if choice == "done" then j.closed = true else j.phase, j.undo = "undone", "undo-" .. j.id end
+					note("write Kit journal " .. j.id .. " " .. choice)
+					return true
+				end, done)
 			end,
 			fenced = function(r) return pane ~= nil and pane.id == r.id end,
 			stop_agent = function(r, entry, done)
@@ -245,56 +309,80 @@ local function world(pkg, seed, trace, churn)
 			end,
 			status = function(r, done)
 				local m = h.moves[r.id]
-				local journal = if m and m.native then disk(m) else nil
-				local receipt = { live = m ~= nil and not m.native, launch = m and { pid = 401, started = tostring(m.launch) },
-					journal = journal, resume = journal and journal.resume }
 				local token = if not legacy and h.cut_token then Requests.get(api, h.cut_token) else nil
-				job(w, function()
-					if journal then
+				local entry = pane and pane.id == r.id and pane.agents and pane.agents[1]
+				local resume = entry and (entry.resume == "checking" or entry.resume == "intent")
+				exchange(w, if resume then "resume status" else "move status", r.id, function()
+					local journal = if m and m.native then disk(m) else nil
+					return { live = m ~= nil and not m.native, launch = m and { pid = 401, started = tostring(m.launch) },
+						journal = journal, resume = journal and journal.resume }
+				end, function(receipt, why)
+					if receipt and receipt.journal then
 						m.read_native = true
-						m.allowed_seen = m.allowed_seen or (journal.resume and journal.resume.state == "allowed")
+						m.allowed_seen = m.allowed_seen or (receipt.resume and receipt.resume.state == "allowed")
 					end
-					done(receipt)
+					done(receipt, why)
 				end, if token and token.id == r.id and token.state == "running" then token else nil)
 			end,
 			recover = function(r, _, done)
-				guard()
-				local m = assert(h.moves[r.id])
-				if m.link then
-					m.link_attempts += 1
-					if m.unjam_link then m.link = false end
-					note("repair link " .. m.project.name .. (if m.link then " fails" else " succeeds"))
-				end
-				m.launch += 1
-				local receipt = disk(m)
-				job(w, function()
-					m.allowed_seen = m.allowed_seen or (receipt.resume and receipt.resume.state == "allowed")
-					done(receipt)
-				end)
+				exchange(w, "recover", r.id, function()
+					local m = assert(h.moves[r.id])
+					if m.link then
+						m.link_attempts += 1
+						if m.unjam_link then m.link = false end
+						note("repair link " .. m.project.name .. (if m.link then " fails" else " succeeds"))
+					end
+					m.launch += 1
+					return disk(m)
+				end, done)
 			end,
 			retry = function(r, change, done)
-				guard()
-				local m = assert(h.moves[r.id])
-				observe(change == RELEASE and m.project.release, "repair ran against the wrong move", h:label(r.id))
-				m.release_attempts += 1
-				if m.unjam_release then m.hold = false end
-				m.launch += 1
-				note("release " .. m.project.name .. (if m.hold then " fails" else " succeeds"))
-				local receipt = disk(m)
-				job(w, function()
-					m.allowed_seen = m.allowed_seen or (receipt.resume and receipt.resume.state == "allowed")
-					done(receipt)
-				end)
+				exchange(w, "provider Retry", r.id, function()
+					local m = assert(h.moves[r.id])
+					observe(change == RELEASE and m.project.release, "repair ran against the wrong move", h:label(r.id))
+					m.release_attempts += 1
+					if m.unjam_release then m.hold = false end
+					m.launch += 1
+					table.insert(m.releases, if m.hold then "failed" else "released")
+					note("release " .. m.project.name .. (if m.hold then " fails" else " succeeds"))
+					return disk(m)
+				end, done)
 			end,
 			keys = function(_, done) done({}) end,
-			resume_agent = function(r, _, _, prior, done)
-				guard()
-				local m = h.moves[r.id]
-				observe(m and m.allowed_seen and m.policy and not m.hold, "resumed without a CLI allowed verdict", h:label(r.id))
-				if not prior or m.resumes == 0 then m.resumes += 1 end
-				observe(m.resumes == 1, "resumed the same agent twice", h:label(r.id))
-				note("resume " .. m.project.name)
-				done(true)
+			resume_agent = function(r, entry, _, prior, done)
+				exchange(w, "pane launch", r.id, function()
+					local m = h.moves[r.id]
+					observe(m and m.allowed_seen and m.policy and not m.hold, "resumed without a CLI allowed verdict", h:label(r.id))
+					local owner
+					for _, saved in pane.agents do if saved.pane == entry.pane then owner = saved; break end end
+					if prior then
+						note("observe prior pane launch " .. m.project.name)
+						if m.resumes == 0 then return false, "No pane shows the resumed session" end
+					else
+						if entry.resume == "checking" then
+							observe(owner and owner.resume == "checking", "pane launch has no owner claim", h:label(r.id))
+							owner.resume = "intent"
+							pane.revision += 1
+						end
+						m.resumes += 1
+						observe(m.resumes == 1, "resumed the same agent twice", h:label(r.id))
+						note("launch pane " .. m.project.name)
+					end
+					return true
+				end, function(ok, why)
+					if not ok then return done(ok, why) end
+					return exchange(w, "pane receipt", r.id, function()
+						for _, saved in pane.agents do
+							if saved.pane == entry.pane and saved.resume == "intent" then
+								saved.resume = "done"
+								pane.revision += 1
+								break
+							end
+						end
+						note("verify resumed pane " .. h:label(r.id))
+						return true
+					end, done)
+				end)
 			end,
 			check = function(r, done) done({ id = r.plan.id, found = {} }) end,
 		}
@@ -330,6 +418,13 @@ local function world(pkg, seed, trace, churn)
 				((previous ~= "done" and previous ~= "rejected") or previous == next_state), "request state went backwards", issued.label)
 			if previous ~= next_state then note(issued.label .. " -> " .. next_state) end
 			issued.state = next_state
+			if previous ~= next_state and self:terminal(issued) and issued.journal then
+				local expected, why = issued.journal()
+				check(next_state == expected, "request terminal state disagrees with its journal",
+					issued.label .. ": " .. next_state .. " versus " .. expected)
+				check(not why or (record.reason and record.reason:find(why, 1, true)),
+					"request rejection did not report the journal failure", issued.label .. ": " .. tostring(record.reason))
+			end
 			if next_state == "rejected" then
 				check(type(record.reason) == "string" and #record.reason > 0, "request rejected without a reason", issued.label)
 			end
@@ -489,6 +584,16 @@ local function world(pkg, seed, trace, churn)
 			local act = go and Fake.act(go)
 			check(act and act:match("^move%-confirm="), "rollback Retry missing from the page", p.name)
 			V.act(self.ctx, "move-confirm", act:match("=(.+)$"), OWNER)
+		end)
+	end
+	function h:adopt(p, choice)
+		local sheet = self:plan(p)
+		return self:tap({ op = "kit-adoption" }, "Kit " .. choice, function()
+			local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
+			local button = panel and Fake.by_key(panel, "kit-" .. choice)
+			local action = button and Fake.act(button)
+			check(action ~= nil, "Kit action missing from the move sheet", choice)
+			V.act(self.ctx, "move-kit-" .. choice, action:match("=(.+)$"), sheet.owner)
 		end)
 	end
 	function h:terminal(issued)
@@ -666,13 +771,101 @@ local function handoff(h, seed, churn)
 	end
 end
 
+local AWAIT_TARGETS = {
+	{ "resume", "resume status" }, { "resume", "pane launch" }, { "resume", "pane receipt" },
+	{ "release", "provider Retry" }, { "release", "move status" },
+	{ "rollback", "recover" }, { "rollback", "move status" },
+	{ "done", "Kit action" }, { "undo", "Kit action" },
+	{ "done", "Kit status" }, { "undo", "Kit status" },
+}
+local AWAIT_EDGES = { "before call", "before journal", "after journal", "before reply", "after reply",
+	"before journal", "before reply" }
+local AWAIT_COUNT = #AWAIT_TARGETS * #AWAIT_EDGES
+local function awaits(h, seed, churn)
+	local target = AWAIT_TARGETS[(seed - 1) % #AWAIT_TARGETS + 1]
+	local family, kind = target[1], target[2]
+	local index = math.floor((seed - 1) / #AWAIT_TARGETS) % #AWAIT_EDGES + 1
+	local edge, timeout = AWAIT_EDGES[index], index > 5
+	local expected_failure = math.floor((seed - 1) / AWAIT_COUNT) % 2 == 1
+	local function arm(id)
+		if has(churn, CUT) then h.fault = { id = id, kind = kind, edge = edge, timeout = timeout } end
+	end
+	local function start(p)
+		h:consent(p, h:plan(p), "confirm")
+		h:until_(function() return p.move ~= nil end, "fixture did not dispatch", p.name)
+	end
+	local function parked(p)
+		h:until_(function() local r = h:record(p); return r and r.phase == "rollback-blocked" end,
+			"fixture did not reach rollback", p.name)
+	end
+	if family == "resume" then
+		local p = h:add(project("resume", 33, false, false, false))
+		p.agent.state = "idle"
+		start(p)
+		arm(p.move.id)
+		if h.fault and timeout then
+			h:until_(function()
+				local r = h:record(p)
+				if h.fault.hit and r and r.phase == "resume-blocked" then
+					h:tap({ id = r.id, op = "recover-open", owner = OWNER }, "recheck resume")
+					return true
+				end
+				return p.move.resumes == 1 and h.fault.hit
+			end, "could not recover the pane launch", kind .. " " .. edge)
+		end
+		h:finish(p)
+	elseif family == "release" or family == "rollback" then
+		local p = h:add(project(family, nil, true, family == "release", false))
+		start(p)
+		parked(p)
+		if family == "release" then
+			p.move.unjam_link = true
+			local rollback = h:rollback(p, "complete rollback", true)
+			h:settled(rollback)
+			h:finish(p)
+			check(not p.move.link and p.move.hold, "fixture needs a completed rollback and a failed release")
+		end
+		arm(p.move.id)
+		local before = if family == "release" then p.move.release_attempts else p.move.link_attempts
+		p.move.unjam_release, p.move.unjam_link = not expected_failure, not expected_failure
+		local req = if family == "release" then h:release(p, "provider Retry", true) else h:rollback(p, "rollback Retry", true)
+		req.journal = function()
+			local attempts = if family == "release" then p.move.release_attempts else p.move.link_attempts
+			if attempts <= before then return "no new receipt" end
+			if family == "release" and p.move.hold then return "rejected", "The provider holds the lock" end
+			if family == "rollback" and p.move.link then return "rejected", "The link changed" end
+			return "done"
+		end
+		h:settled(req)
+		if req.state == "rejected" then h:check_page() end
+	else
+		local p = h:add(project("adoption", nil, false, false, false))
+		local id = "chosen-adoption"
+		local other = { id = "other-adoption", op = "adopt-bundle", phase = "done" }
+		p.adoption = { id = id, op = "adopt-bundle", phase = "done" }
+		h.adoptions[id], h.adoptions[other.id] = p.adoption, other
+		local req = h:adopt(p, family)
+		arm(id)
+		if h.fault and kind == "Kit status" then h.first_timeout = { kind = "Kit action", id = id } end
+		req.journal = function()
+			local row = h.adoptions[id]
+			local complete = if family == "done" then row.closed == true else row.phase == "undone" and row.undo ~= nil
+			return if complete then "done" else "no terminal receipt"
+		end
+		h:settled(req)
+		check(not other.closed and other.phase == "done", "Kit action changed a different adoption journal", other.id)
+		check(not p.move, "Kit action dispatched a move without fresh consent", id)
+	end
+	check(not h.fault or h.fault.hit, "scheduled await fault did not occur", kind .. " " .. edge)
+end
+
 local count_arg, first_arg, mode = ...
 local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
-	and (mode == nil or mode == "handoff"),
-	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff]]]")
-local test = if mode == "handoff" then handoff else scenario
-if test == scenario then
+	and (mode == nil or mode == "handoff" or mode == "awaits"),
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits]]]")
+local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits else scenario
+if test ~= handoff then
 	for _, pkg in packages do
 		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
 	end
@@ -707,6 +900,9 @@ end
 if not count_arg then
 	for seed = 1, 4 do
 		for _, pkg in packages do check_case(handoff, pkg, seed) end
+	end
+	for seed = 1, 2 * AWAIT_COUNT do
+		for _, pkg in packages do check_case(awaits, pkg, seed) end
 	end
 end
 for seed = first, first + count - 1 do

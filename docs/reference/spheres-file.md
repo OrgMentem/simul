@@ -122,6 +122,8 @@ In project setup, **Adjust** changes only the entries you edit. Other entries
 still follow the template. If a new draft opens access, review **Now allowed**
 before you choose **Create**. For a linked sphere, pass the plan ID you saw
 as `adjustFrom` with the `adjusted` row in a `new-sphere` request.
+Simul checks the project folder it will open, not just the sphere's projects
+folder. If that project does not yet exist, the review names the unchecked folder.
 
 If creation stops, choose **Keep as is** to leave the file unchanged when the
 journal offers that choice. You can then review a new draft without finishing
@@ -130,6 +132,9 @@ the interrupted change.
 Use **Break link** in Kit to keep the current policy and bundle paths without
 future changes from the template. The child's own **Also use** links still work.
 Undo cannot restore a live link to a template that no longer exists.
+Undo leaves later template changes in place. It restores the original file
+bytes if those bytes still contain the current policy. Otherwise, it writes
+the current policy so that a later template loss cannot reopen access.
 
 A new sphere that takes a missing template's name does not reconnect its old
 children. They keep the last published policy even after a direct file edit.

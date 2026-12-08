@@ -11,6 +11,7 @@ import { parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
 import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
+import { restoreKitLinkText } from "../kit/move-bridge";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
 	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
@@ -81,6 +82,8 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 					if (change) { links.set(linkPath, change); kitLinks.push(change.id); }
 				}
 			}
+			for (const id of restoreKitLinkText(ctx.global, kitRoot, from, to, links, budget))
+				if (!kitLinks.includes(id)) kitLinks.push(id);
 		}
 		const placements = isMap(raw.placements) ? raw.placements : {}, nextPlacements = { ...placements };
 		const nextSpheres: unknown[] = [], movedKeys = new Map<string, string>(), names = new Set<string>();

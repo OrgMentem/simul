@@ -16,6 +16,7 @@ export interface OmpChange extends Operand<string, { source: Identity; parent: I
 }
 export interface LinkChange extends Operand<{ path: string; parent: Identity }, string> {
 	id: string; kind: "link"; path: string; old: string; new: string;
+	notice?: string;
 }
 export interface WorktreeFile { path: string; parent: Identity; slot: "gitfile" | "gitdir" }
 export interface WorktreeChange extends Operand<WorktreeFile[], string[]> {

@@ -1,5 +1,6 @@
--- Run with Luau. After -a, pass [count [first-seed [handoff|awaits]]].
+-- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11]]].
 -- The handoff mode also runs against versions that predate durable records.
+-- Use gate11 for the old CLI that cannot store a refusal receipt; upgrade uses the new CLI contract.
 local Fake = require("./helpers/fake_ui")
 local request_fs = require("./helpers/move_request_fs")
 local Simul, Spheres = require("../lib/folder_move"), require("../spheres/lib/folder_move")
@@ -242,7 +243,9 @@ local function world(pkg, seed, trace, churn)
 			retire = function(r, done)
 				guard()
 				local m = h.moves[r.id]
-				local settled = not m or (m.native and m.policy and not m.link and (not m.project.stopped or m.resumes == 1))
+				local pane_safe = not m or not m.project.stopped or m.resumes == 1
+					or (m.project.pane_error and m.resume_failure == m.project.pane_error)
+				local settled = not m or (m.native and m.policy and not m.link and pane_safe)
 				observe(settled, "fence retired before its move completed", h:label(r.id))
 				observe(pane and pane.id == r.id and pane.finishing, "fence retired before its move completed", h:label(r.id))
 				note("retire " .. h:label(r.id))
@@ -344,6 +347,20 @@ local function world(pkg, seed, trace, churn)
 					local m = assert(h.moves[r.id])
 					local token = r.request_token
 					if token and m.repairs[token] then return disk(m) end
+					m.recover_calls = (m.recover_calls or 0) + 1
+					if m.repair_block == "lock" then
+						note("CLI lock is busy")
+						return { exec_id = r.id, outcome = "pending", busy = true, refused = "moves_locked" }
+					elseif m.repair_block == "missing" then
+						note("CLI reply is missing")
+						return nil, "The CLI reply timed out"
+					elseif m.identity_error then
+						note("CLI refuses changed folder identity")
+						if m.record_validation and token then
+							m.repairs[token] = { op = "rollback-retry", why = m.identity_error }
+						end
+						return nil, m.identity_error
+					end
 					if m.link then
 						m.link_attempts += 1
 						if m.unjam_link then m.link = false end
@@ -361,6 +378,10 @@ local function world(pkg, seed, trace, churn)
 				exchange(w, "provider Retry", r.id, function()
 					local m = assert(h.moves[r.id])
 					local token = r.request_token
+					if token and (#token > 96 or not token:match("^[A-Za-z0-9][A-Za-z0-9_-]*$")) then
+						note("CLI rejects invalid request ID")
+						return nil, "Invalid move execution id"
+					end
 					if token and m.repairs[token] then return disk(m) end
 					if token then
 						for _, row in m.releases do if row.request == token then return disk(m) end end
@@ -368,6 +389,7 @@ local function world(pkg, seed, trace, churn)
 					observe(change == RELEASE and m.project.release, "repair ran against the wrong move", h:label(r.id))
 					m.release_attempts += 1
 					if m.unjam_release then m.hold = false end
+					m.release_request = token
 					m.launch += 1
 					local why = if m.hold then "The provider holds the lock" else nil
 					table.insert(m.releases, { status = if m.hold then "failed" else "released", request = token, why = why })
@@ -379,38 +401,49 @@ local function world(pkg, seed, trace, churn)
 			end,
 			keys = function(_, done) done({}) end,
 			resume_agent = function(r, entry, _, prior, done)
-				exchange(w, "pane launch", r.id, function()
-					local m = h.moves[r.id]
-					observe(m and m.allowed_seen and m.policy and not m.hold, "resumed without a CLI allowed verdict", h:label(r.id))
-					local owner
-					for _, saved in pane.agents do if saved.pane == entry.pane then owner = saved; break end end
-					if prior then
-						note("observe prior pane launch " .. m.project.name)
-						if m.resumes == 0 then return false, "No pane shows the resumed session" end
-					else
-						if entry.resume == "checking" then
-							observe(owner and owner.resume == "checking", "pane launch has no owner claim", h:label(r.id))
-							owner.resume = "intent"
+				local function resolved(ok, why)
+					if ok == nil then return done(nil, why) end
+					return exchange(w, "pane receipt", r.id, function()
+						for _, saved in pane.agents do
+							if saved.pane ~= entry.pane or (saved.resume ~= "checking" and saved.resume ~= "intent") then continue end
+							saved.resume = if ok then "done" else "failed"
+							saved.resume_why = if not ok then why else nil
+							pane.revision += 1
+							break
+						end
+						if not ok then h.moves[r.id].resume_failure = why end
+						note(if ok then "verify resumed pane " .. h:label(r.id) else "record failed pane: " .. why)
+						return ok, why
+					end, done)
+				end
+				local m = h.moves[r.id]
+				observe(m and m.allowed_seen and m.policy and not m.hold, "resumed without a CLI allowed verdict", h:label(r.id))
+				if prior then
+					note("observe prior pane launch " .. m.project.name)
+					return resolved(m.resumes == 1, "No pane shows the resumed session")
+				end
+				if m.project.pane_error then return resolved(false, m.project.pane_error) end
+				return exchange(w, "pane claim", r.id, function()
+					for _, saved in pane.agents do
+						if saved.pane ~= entry.pane then continue end
+						observe(saved.resume == "checking" or entry.resume == "intent", "pane launch has no owner claim", h:label(r.id))
+						if saved.resume == "checking" then
+							saved.resume = "intent"
 							pane.revision += 1
 						end
+						note("save pane claim " .. m.project.name)
+						return true
+					end
+					return nil, "The original pane is gone"
+				end, function(claimed, why)
+					if not claimed then return done(nil, why) end
+					note("receive pane claim " .. m.project.name)
+					return exchange(w, "pane launch", r.id, function()
 						m.resumes += 1
 						observe(m.resumes == 1, "resumed the same agent twice", h:label(r.id))
 						note("launch pane " .. m.project.name)
-					end
-					return true
-				end, function(ok, why)
-					if not ok then return done(ok, why) end
-					return exchange(w, "pane receipt", r.id, function()
-						for _, saved in pane.agents do
-							if saved.pane == entry.pane and saved.resume == "intent" then
-								saved.resume = "done"
-								pane.revision += 1
-								break
-							end
-						end
-						note("verify resumed pane " .. h:label(r.id))
 						return true
-					end, done)
+					end, resolved)
 				end)
 			end,
 			check = function(r, done) done({ id = r.plan.id, found = {} }) end,
@@ -557,11 +590,11 @@ local function world(pkg, seed, trace, churn)
 		end
 		check(test(), invariant, detail)
 	end
-	function h:close()
+	function h:close(stay_offline)
 		if current then note("close " .. current.name); self.desktop[current.name] = nil end
 		current = nil
 		self.reopen_at = self.now + 3100 * rand(6)
-		for _ = 1, 5 do self:step() end
+		if not stay_offline then for _ = 1, 5 do self:step() end end
 	end
 	function h:open(p)
 		return self:tap({ op = "open", ctx = { from = p.from, to = p.to, project = p.name,
@@ -583,7 +616,11 @@ local function world(pkg, seed, trace, churn)
 		p.move.policy = true; note("CLI policy receipt " .. p.name)
 	end
 	function h:finish(p)
-		self:until_(function() return p.move and (not p.agent or p.move.resumes == 1) and (not pane or pane.id ~= p.move.id) end,
+		self:until_(function()
+			local m = p.move
+			local settled = m and (not p.agent or m.resumes == 1 or (p.pane_error and m.resume_failure == p.pane_error))
+			return settled and (not pane or pane.id ~= m.id)
+		end,
 			"move did not finish after the CLI allowed it", p.name)
 	end
 	function h:release(p, label, via_page)
@@ -642,6 +679,30 @@ local function world(pkg, seed, trace, churn)
 				check(shown:find(record.reason, 1, true), "rejection reason not visible on the page", issued.label .. ": " .. record.reason)
 			end
 		end
+	end
+	function h:legacy_release(p)
+		self:close(true)
+		-- The old phone writes this shape to shared KV before the new window starts.
+		local token = tostring(self.now) .. ":table: 0x" .. string.format("%x", seed)
+		api.kv.set("folder_move_request_v1", { token = token, op = "retry", id = p.move.id, change = RELEASE })
+		note("old phone queues Retry with colon token")
+		for _, row in V.checks(nil, p.from, { name = p.name }, nil, self:view().records) do
+			for _, fix in row.fixes do if fix.kind == "retry" and fix.target == RELEASE and fix.pending then return end end
+		end
+		error("legacy Retry is not visible before the new desktop starts", 0)
+	end
+	function h:request(token) return token and Requests.get(api, token) end
+	function h:check_pending_rollback(req)
+		check(not self:terminal(req), "transient CLI failure ended the request", req.label)
+		local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
+		local pending = panel and Fake.by_key(panel, "pending")
+		check(pending ~= nil, "retryable rollback is not visible on the page", req.label)
+	end
+	function h:check_pane_failure(p)
+		for _, row in V.checks(nil, p.to, { name = p.name }, nil, self:view().records) do
+			if row.sub == p.pane_error then return end
+		end
+		error("stopped agent has no visible failure reason | " .. p.name, 0)
 	end
 	function h:assert_other_fence(id)
 		if not pane then return end
@@ -924,12 +985,89 @@ local function awaits(h, seed, churn)
 	check(not h.fault or h.fault.hit, "scheduled await fault did not occur", kind .. " " .. edge)
 end
 
+local UPGRADE_CASES = 8
+local function upgrade(h, seed, churn, old_native)
+	local case = (seed - 1) % UPGRADE_CASES + 1
+	local function start(p)
+		h:consent(p, h:plan(p), "confirm")
+		h:until_(function() return p.move ~= nil end, "fixture did not dispatch", p.name)
+	end
+	if case <= 2 or case == 8 then
+		local p = h:add(project("claimed-pane", 34, false, false, false))
+		p.agent.state = "idle"
+		if case == 8 then p.pane_error = "The original pane cannot be verified" end
+		start(p)
+		if case <= 2 and has(churn, CUT) then
+			h.fault = { id = p.move.id, kind = "pane claim", edge = if case == 1 then "after journal" else "after reply" }
+		end
+		h:finish(p)
+		if p.pane_error then h:check_pane_failure(p) end
+	elseif case == 3 then
+		local p = h:add(project("legacy", nil, false, true, false))
+		start(p); h:finish(p)
+		p.move.unjam_release = true
+		h:legacy_release(p)
+		h:until_(function() return not p.move.hold end, "upgraded Retry never dispatched", "old KV token contains colons")
+		h:until_(function()
+			local req = h:request(p.move.release_request)
+			return req and req.state == "done"
+		end, "upgraded Retry has no terminal receipt", p.name)
+	else
+		local p = h:add(project("rollback", nil, true, false, false))
+		start(p)
+		h:until_(function() local r = h:record(p); return r and r.phase == "rollback-blocked" end,
+			"fixture did not reach rollback", p.name)
+		local m = p.move
+		m.unjam_link = true
+		local before = m.recover_calls or 0
+		if case == 4 or case == 5 then
+			local reason = "The Kit move bridge changed: " .. p.from
+			m.identity_error, m.record_validation = reason, not old_native
+			local denied = h:rollback(p, "Retry with changed folder identity", true)
+			denied.journal = function() return "rejected", reason end
+			if has(churn, CUT) then
+				h.fault = { id = m.id, kind = "recover", edge = "before reply", timeout = case == 5 }
+			end
+			h:until_(function() return (m.recover_calls or 0) > before end, "CLI did not validate the repair", p.name)
+			if not old_native then
+				-- The first refusal survives a lost reply and even a later restore of the folder.
+				m.identity_error = nil
+				h.note("restore original folder identity")
+			end
+			h:until_(function() return h:terminal(denied) end, "permanent CLI refusal stayed queued", reason)
+			check(m.link, "a refused token repaired the folder", p.name)
+			h:check_page()
+			m.identity_error = nil
+			local fresh = h:rollback(p, "Retry with original folder identity", true)
+			check(fresh.token ~= denied.token, "new Retry reused a refused token", p.name)
+			h:settled(fresh)
+			check(fresh.state == "done" and not m.link, "fresh Retry did not repair the folder", p.name)
+		else
+			m.repair_block = if case == 6 then "lock" else "missing"
+			local req = h:rollback(p, "rollback Retry with transient CLI refusal", true)
+			h:until_(function() return (m.recover_calls or 0) > before end, "CLI did not see the Retry", p.name)
+			for _ = 1, 12 do h:step() end
+			h:check_pending_rollback(req)
+			if has(churn, CLOSE_WAIT) and seed % 3 == 0 then h:close(); h:check_pending_rollback(req) end
+			m.repair_block = nil
+			h.note("transient refusal clears")
+			h:settled(req)
+			check(req.state == "done" and not m.link, "retryable request did not finish when the CLI returned", req.label)
+		end
+	end
+	check(not h.fault or h.fault.hit, "scheduled upgrade fault did not occur", tostring(case))
+end
+
+-- The original validator returns an error before it can persist a receipt.
+local function gate11(h, seed, churn) return upgrade(h, seed, churn, true) end
+
 local count_arg, first_arg, mode = ...
 local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
-	and (mode == nil or mode == "handoff" or mode == "awaits"),
-	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits]]]")
-local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits else scenario
+	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11"),
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11]]]")
+local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits
+	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 else scenario
 if test ~= handoff then
 	for _, pkg in packages do
 		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
@@ -968,6 +1106,9 @@ if not count_arg then
 	end
 	for seed = 1, AWAIT_SWEEP do
 		for _, pkg in packages do check_case(awaits, pkg, seed) end
+	end
+	for seed = 1, UPGRADE_CASES do
+		for _, pkg in packages do check_case(upgrade, pkg, seed) end
 	end
 end
 for seed = first, first + count - 1 do

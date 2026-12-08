@@ -20,10 +20,14 @@ export function originalManifest(root: string, expected: NodeEvidence): Disposal
 	try {
 		const entries = tree(root);
 		if (hash(JSON.stringify(entries)) !== expected.digest) return;
-		return entries.map(({ name, type, mode, digest }) => {
+		const manifest: DisposalEntry[] = [];
+		for (const { name, type, mode, digest } of entries) {
 			const info = fs.lstatSync(path.join(root, name), { bigint: true });
-			return { name, type, mode, value: digest, identity: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } };
-		});
+			const identity = { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
+			if (!name && (identity.dev !== expected.dev || identity.ino !== expected.ino || identity.birth !== expected.birth)) return;
+			manifest.push({ name, type, mode, value: digest, identity });
+		}
+		return manifest;
 	} catch (error) {
 		// An editor can still change this tree through an open folder. Without proof, keep it.
 		if (error instanceof KitRefusal || ["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM"].includes(errno(error) ?? "")) return;

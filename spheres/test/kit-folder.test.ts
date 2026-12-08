@@ -291,6 +291,35 @@ test("Undo finishes and keeps the whole discarded tree when an editor adds a lin
 	} finally { f.close(); }
 });
 
+test("Undo does not discard a replacement folder with the same bytes", () => {
+	const f = layout();
+	try {
+		const draft = adopt(f), bytes = read(f.file);
+		f.applyPlan(draft);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "done").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		const journal = JSON.parse(read(f.rel("state/simul/kit-journal", `${undo}.json`)));
+		const step = journal.plan.steps.find((s: { type: string; path: string }) => s.type === "drop-copy" && path.basename(s.path) === "skills");
+		const discard = path.join(step.stage, "discard"), replacement = f.rel("replacement"), old = f.rel("original");
+		fs.cpSync(discard, replacement, { recursive: true });
+		// Schedule the editor's two ordinary renames while Undo examines the discard.
+		const schedule = write(f.rel("editor.ts"), `import fs from "node:fs"; import { mock } from "bun:test";
+			const stat = fs.lstatSync, root = ${JSON.stringify(discard)}; let reads = 0;
+			mock.module("node:fs", () => ({ ...fs, lstatSync(file, options) {
+				const info = stat(file, options);
+				if (file === root && ++reads === 2) { fs.renameSync(root, ${JSON.stringify(old)}); fs.renameSync(${JSON.stringify(replacement)}, root); }
+				return info;
+			} }));`);
+		const result = Bun.spawnSync([process.execPath, "--preload", schedule, path.join(import.meta.dir, "../../bin/simul"),
+			"kit", "recover", undo, "finish", "--yes", "--json"], { env: f.env });
+		expect(result.exitCode, result.stderr.toString()).toBe(0);
+		expect(JSON.parse(result.stdout.toString()).kept).toEqual([discard]);
+		expect(read(path.join(discard, "item/SKILL.md"))).toBe(bytes);
+		expect(read(path.join(old, "item/SKILL.md"))).toBe(bytes);
+		expect(f.ok(["recover", draft.id]).phase).toBe("undone");
+	} finally { f.close(); }
+});
+
 test("Undo checks a discarded file after deleting its sibling", () => {
 	const f = layout();
 	try {

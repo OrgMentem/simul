@@ -283,9 +283,8 @@ local block = {
 				local action = if not st.reason then "sph:setup" else nil
 				table.insert(controls, U.ibutton("setup", "folder-plus", "Set up project", action, "ar-row-btn"))
 				if ctx.setup_result then
-					local exists = require("./setup_launch").available(ctx.setup_result.folder, tern.fs.exists, require("./lib/folder_move").fenced)
-					table.insert(controls, U.button("open-omp", "Open omp", if exists then "sph:open-omp" else nil,
-						{ title = if exists then nil else "The projects folder does not exist" }))
+					local cli, why = require("./setup_launch").command(tern, ctx.setup_result.folder, require("./lib/folder_move").fenced)
+					table.insert(controls, U.button("open-omp", why or "Open omp", if cli then "sph:open-omp" else nil))
 				end
 			end
 			if is_kit and kit.display then table.insert(controls, KitView.display(kit, true)) end
@@ -341,10 +340,7 @@ local block = {
 		elseif sheet then return
 		elseif act == "sph:setup" and ctx.page == "projects" and not st.reason then open_setup(ctx, st)
 		elseif act == "sph:open-omp" and ctx.setup_result then
-			local folder = ctx.setup_result.folder
-			if require("./setup_launch").available(folder, tern.fs.exists, require("./lib/folder_move").fenced) then
-				cx:open("tern-spheres-open-omp://" .. folder:gsub("[^%w%-._~/]", function(c) return string.format("%%%02X", c:byte()) end))
-			else cx:toast("error", "The projects folder is not available") end
+			require("./setup_launch").open(tern, cx, ctx.setup_result.folder, require("./lib/folder_move").fenced)
 		elseif act == "sph:move" then start_move(ctx, st)
 		elseif act == "sph:move-fix" then
 			local card = ctx.active and st.snap.by_id[ctx.active]

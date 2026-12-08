@@ -22,13 +22,6 @@ tern.route.link(function(link, cx)
 	if link.url:sub(1, #"tern-spheres-move-shell://") == "tern-spheres-move-shell://" then
 		return require("./lib/v_move").shell_route(link, cx)
 	end
-	local open_omp = string.match(link.url, "^tern%-spheres%-open%-omp://(.+)$")
-	if open_omp then
-		if not require("./setup_launch").open(link, cx, open_omp) then
-			cx:toast("error", "The projects folder is not available")
-		end
-		return { handled = true }
-	end
 	local id = tonumber(string.match(link.url, "^tern%-spheres%-pane://(%d+)$"))
 	if not id then return nil end
 	local pane = cx.session:pane(id)

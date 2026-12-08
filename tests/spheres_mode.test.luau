@@ -103,16 +103,16 @@ end
 
 do
 	local Launch = require("../spheres/setup_launch")
-	local hosts, opened = { { id = 1, state = "connected", panes = { 4 } }, { id = 9, state = "connected", panes = { 7 } } }, nil
-	local cx = { session = { pane = function() return { block = "spheres.page" } end },
-		hosts = { list = function() return hosts end, terminal = function(_, host, opts) opened = { host, opts.cwd, opts.command } end } }
+	local calls, why = {}, nil
 	local folder = "/remote/projects"
-	check("Open omp checks the folder on the block's host", Launch.available(folder, function(p) return p == folder .. "/." end, function() return false end)
-		and not Launch.available(folder, function() return false end, function() return false end))
-	check("Open omp routes to the remote pane's host, not the current host", Launch.open({ pane = 7 }, cx, folder)
-		and opened[1] == 9 and opened[2] == folder and opened[3] == "omp")
-	hosts[2].state, opened = "failed", nil
-	check("a disconnected source host cannot redirect the launch to the local host", not Launch.open({ pane = 7 }, cx, folder) and not opened)
+	local api = { kv = { get = function() return "/remote/tern" end }, fs = { exists = function(p) return p == folder .. "/." end },
+		process = { run = function(argv, options, done) table.insert(calls, { argv, options.env.TERN_PANE }); done({ status = 0 }) end } }
+	local cx = { pane = 7, toast = function(_, _, error) why = error end }
+	Launch.open(api, cx, folder, function() return false end)
+	check("a phone tap opens omp on the block's host without a desktop window", not why and calls[1][2] == "7"
+		and table.concat(calls[1][1], "|") == "/remote/tern|new|tab|--cwd|/remote/projects|--|omp")
+	Launch.open(api, cx, folder, function() return true end)
+	check("a folder move refuses the launch on that same host", #calls == 1 and why == "The projects folder is not available")
 end
 
 do

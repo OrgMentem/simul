@@ -10,12 +10,15 @@ import { executionOrder } from "./plan.ts";
 import { applySpheres, sphereContextMatches } from "./spheres.ts";
 import { Refused, withLock } from "../write.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
+import { adoptionInMove, JournalBusy, withJournal, type OpenAdoption } from "../kit/journal";
+import { localState } from "../kit/owners/index";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
 	version: 1; id: string | null; exec_id: string; moved: boolean; refused: string | null; done: string[];
 	failed: { id: string; why: string }[]; outcome: Outcome; from: string | null; to: string | null; marker: string | null;
 	prepare_refusal?: { provider: string; label: string; why: string };
+	adoption?: OpenAdoption;
 }
 export interface Journal extends Result {
 	pid: number; started: number; omp_profile: string; steps: string[];
@@ -268,15 +271,32 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 			return;
 		}
 		const lockDir = `${target}.lock`;
-		withLock(lockDir, () => {
-			const lease = fs.openSync(lockDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
-			try {
-				if (kernel.symbols.flock(lease, LOCK_EX | LOCK_NB) !== 0) throw new Error("Could not lease the spheres file lock");
-				launchLockedOmp(plan, journal, file, target, [lock, lease]);
-			} finally { fs.closeSync(lease); }
+		const ctx = localState(plan.omp_profile);
+		if (isUnder(ctx.dir, plan.from) || isUnder(ctx.dir, plan.to)) {
+			journal.outcome = "refused";
+			journal.refused = "The Kit journal must stay outside the move";
+			save(file, journal);
+			return;
+		}
+		withJournal(ctx, kitLease => {
+			const adoption = adoptionInMove(ctx, plan.from, plan.to);
+			if (adoption) {
+				journal.outcome = "refused";
+				journal.refused = "kit_adoption";
+				journal.adoption = adoption;
+				save(file, journal);
+				return;
+			}
+			withLock(lockDir, () => {
+				const lease = fs.openSync(lockDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+				try {
+					if (kernel.symbols.flock(lease, LOCK_EX | LOCK_NB) !== 0) throw new Error("Could not lease the spheres file lock");
+					launchLockedOmp(plan, journal, file, target, [lock, lease, kitLease]);
+				} finally { fs.closeSync(lease); }
+			});
 		});
 	} catch (error) {
-		if (!(error instanceof Refused) || error.code !== "lock-busy" || journal.intent) throw error;
+		if (!(error instanceof JournalBusy || error instanceof Refused && error.code === "lock-busy") || journal.intent) throw error;
 		const marker = markerFor(plan);
 		if (marker) {
 			journal.outcome = "unknown";
@@ -414,7 +434,7 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		if (!saved) save(storedPlanPath(id), plan);
 		save(file, j);
 		if (j.outcome === "pending") {
-			if (plan.refuse) { j.outcome = "refused"; j.refused = plan.refuse; save(file, j); return j; }
+			if (plan.refuse) { j.outcome = "refused"; j.refused = plan.refuse; j.adoption = plan.adoption; save(file, j); return j; }
 			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
 			if (j.outcome === "pending") launchOmp(plan, j, file, lock);
 		}

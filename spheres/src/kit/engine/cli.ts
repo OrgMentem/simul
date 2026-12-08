@@ -32,6 +32,7 @@ function viewResult(result: unknown): unknown {
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
+		closed: journal.closed,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...(step.type === "link" && { target: path.resolve(path.dirname(step.path), step.target) }), ...ownerCommand(step) })) };
 }
@@ -277,15 +278,20 @@ function shelfUndo(ctx: LocalState, j: Journal) {
 }
 
 /** A successful reach scan may remove only unchanged originals from completed adoptions. */
-export function checkRetained(profile: string, checkedBundles?: ReadonlySet<string>) {
-	const ctx = localState(profile);
-	if (!stat(ctx.dir)) return [];
+export function checkRetained(profile: string, checkedBundles?: ReadonlySet<string>, checkedAdoptions?: ReadonlySet<string>, only?: string) {
+	const ctx = localState(profile), closed: string[] = [];
 	const notices: { path: string; message: string }[] = [];
+	if (!stat(ctx.dir)) return { notices, closed };
 	try {
 		withJournal(ctx, () => {
 			for (const j of entries(ctx)) {
+				if (only && j.plan.id !== only) continue;
 				if ((j.plan.op !== "adopt-bundle" && !(j.plan.op === "setup-folder" && j.closed && j.plan.shelfRelocation)) || j.phase !== "done" || j.undo) continue;
-				if (checkedBundles && j.plan.op === "adopt-bundle" && (!j.plan.kitFolder || !checkedBundles.has(j.plan.kitFolder.path))) continue;
+				if (j.plan.op === "adopt-bundle") {
+					if (j.closed) { closed.push(j.plan.id); continue; }
+					if (checkedAdoptions && !checkedAdoptions.has(j.plan.id)) continue;
+					if (checkedBundles && (!j.plan.kitFolder || !checkedBundles.has(j.plan.kitFolder.path))) continue;
+				}
 				checked(ctx, j, () => {
 					for (const [i, step] of j.plan.steps.entries()) {
 						if (step.type !== "hold-original") continue;
@@ -301,7 +307,10 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 						const verb = j.plan.op === "adopt-bundle" ? "Give to Simul" : "Set up Kit folder";
 						const keep = () => notices.push({ path: held, message: `Original changed after ${verb}: ${step.from}. Kept at ${held}` });
 						if (!matches(evidence(held), step.item)) { keep(); continue; }
-						if ((j.plan.op === "adopt-bundle" ? real(step.from) !== step.copy : exists(step.from)) || !matches(evidence(step.copy), step.item, true)) continue;
+						if ((j.plan.op === "adopt-bundle" ? real(step.from) !== step.copy : exists(step.from)) || !matches(evidence(step.copy), step.item, true)) {
+							notices.push({ path: held, message: `The Kit copy or its link changed. Kept the original at ${held}` });
+							continue;
+						}
 						if (held !== disposal) { renameNew(held, disposal); held = disposal; }
 						if (!matches(evidence(held), step.item)) { keep(); continue; }
 						restore.disposalStarted = true;
@@ -310,13 +319,18 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 						if (!matches(evidence(held), step.item)) { keep(); continue; }
 						fs.rmSync(held, { recursive: true }); sync(path.dirname(held));
 					}
+					if (checkedAdoptions && j.plan.op === "adopt-bundle") {
+						j.closed = true;
+						save(journalPath(ctx, j.plan.id), j);
+						closed.push(j.plan.id);
+					}
 				});
 			}
 		});
 	} catch (error) {
 		if (!(error instanceof JournalBusy)) notices.push({ path: ctx.dir, message: error instanceof Error ? error.message : String(error) });
 	}
-	return notices;
+	return { notices, closed };
 }
 
 function inverse(ctx: LocalState, j: Journal) {
@@ -524,6 +538,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
 			if (command === "done") {
 				if (j.phase !== "done" || j.undo || j.parent) refuse(`Operation ${arg} is not ready for Done`);
+				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check reach before closing this adoption", "Check reach");
 				j.closed = true;
 				save(journalPath(ctx, arg), j);
 				return show(j);

@@ -5,6 +5,9 @@ import { assertChanges, changesFixture, cli, fixture, git, manualFixture, moveCl
 import type { Journal } from "../src/move/apply.ts";
 import type { Hit, Manual, Plan, Search } from "../src/move/common.ts";
 import { updateSpheresFile } from "../src/write.ts";
+import { installedOmpVersion, matchingSdk } from "../src/kit/discover-sdk.ts";
+import { isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { skill, type Reply } from "./kit-engine-fixture.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -150,6 +153,62 @@ test("moving a sphere's projects folder keeps its adopted bundle attached", () =
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).editors.simul.adopted_bundles.app.source).toBe(source);
 	expect(fs.realpathSync(path.join(source, "skills"))).toBe(store);
 });
+
+function beginAdoption(f: Fixture, point?: string) {
+	const kit = (op: string[], input?: unknown, crash?: string) => {
+		const run = Bun.spawnSync([process.execPath, cli, "kit", ...op, "--json"], { timeout: 20000,
+			env: { ...f.env, SIMUL_KIT_TEST_CRASH: crash }, stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)) });
+		if (crash) { expect(run.signalCode).toBe("SIGKILL"); return; }
+		if (!run.success) throw new Error(run.stdout.toString() || run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	const source = path.join(f.from, ".agents"), file = skill(source, "move-adopted"), bytes = fs.readFileSync(file);
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	kit(["consent", "grant", "-", "--yes"], { target: source });
+	const before = fs.readFileSync(f.spheres);
+	const stale = f.plan(), draft: Reply = kit(["plan", "-"], { op: "adopt-bundle", path: source });
+	kit(["apply", draft.id, draft.effect, "--yes"], undefined, point);
+	const phase = point ? "pending" : "done";
+	expect(f.plan()).toMatchObject({ refuse: "kit_adoption", adoption: { id: draft.id, source, phase } });
+	expect(f.apply(stale, "stale-kit")).toMatchObject({ outcome: "refused", refused: "kit_adoption", adoption: { id: draft.id, phase } });
+	expect(f.callsCount()).toBe(0);
+	return { kit, draft, before, file, bytes };
+}
+
+test.each([undefined, "receipt:1"])("A folder move waits for adoption Undo (%s)", point => {
+	f = fixture();
+	const { kit, draft, file, bytes, before } = beginAdoption(f, point);
+	if (point) kit(["recover", draft.id, "put-back", "--yes"]);
+	else kit(["undo", draft.id, "--yes"]);
+	expect(fs.readFileSync(file)).toEqual(bytes);
+	expect(fs.readFileSync(f.spheres)).toEqual(before);
+	const next = f.plan();
+	expect(next.refuse).toBeNull();
+	expect(f.apply(next, "after-Undo")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.readFileSync(path.join(f.to, path.relative(f.from, file)))).toEqual(bytes);
+});
+
+const ompVersion = installedOmpVersion(import.meta.dir);
+const sdk = ompVersion && matchingSdk(import.meta.dir, ompVersion,
+	process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.join(import.meta.dir, "../src/kit/discovery-sdk"));
+test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "scan"])("A real %s reach check releases the move guard", op => {
+	f = fixture();
+	const cached = path.join(f.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);
+	fs.mkdirSync(path.dirname(cached), { recursive: true });
+	fs.symlinkSync(sdk!, cached);
+	const { kit, draft, file, bytes } = beginAdoption(f);
+	if (op === "done") expect(kit(["done", draft.id, "--yes"])).toMatchObject({ id: draft.id, closed: true });
+	else expect(kit(["scan", "--reach"]).closedAdoptions).toContain(draft.id);
+	for (const step of draft.steps.filter(step => step.type === "hold-original")) expect(fs.existsSync(step.paths[1])).toBe(false);
+	const next = f.plan();
+	expect(next.refuse).toBeNull();
+	expect(f.apply(next, "after-reach")).toMatchObject({ outcome: "success", failed: [] });
+	const moved = path.join(f.to, path.relative(f.from, file));
+	expect(fs.readFileSync(moved)).toEqual(bytes);
+	expect(fs.realpathSync(moved)).toBe(path.join(f.config, "simul/kit/bundles/work/skills/move-adopted/SKILL.md"));
+}, 15_000);
 
 test("edit discovery visits every folder and uses Git records for all three worktree layouts", () => {
 	f = fixture();

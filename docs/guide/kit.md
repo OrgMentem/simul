@@ -74,6 +74,8 @@ The draft names that provider and the reason: a file outside the bundle, a packa
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
 After a successful reach check, Kit removes an original only if its contents still match.
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
+Until that check succeeds, **Move folder** asks you to finish or undo the adoption first.
+Select **Done** to run the check now, or **Undo** to put the bundle back. Review the move again after Kit resolves the adoption.
 
 ## Use the Kit folder on another host
 

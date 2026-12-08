@@ -450,3 +450,11 @@ finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells 
 finish(pattern_scan())
 check("Undo also clears the wide project result and keeps the checked path",
 	after_undo.project_result == nil and after_undo.project_pending == nil and after_undo.project.text == "/home/alpha/nested")
+
+local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end })
+Kit.open(adopted)
+local checked = scan(10)
+checked.closedAdoptions = { "adopted" }
+finish(checked)
+check("a successful reach scan closes the adoption's Undo", Kit.save(adopted).undo == nil)
+Kit.leave(adopted)

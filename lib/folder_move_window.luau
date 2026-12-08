@@ -80,6 +80,19 @@ local function move_job(op, args, stdin, ms, done)
 	end)
 end
 
+local function kit_job(args, done)
+	local argv = if standalone then Move.bun_args(tern.plugin.dir .. "/src/kit/read-cli.ts", args)
+		else Move.bun_args(tern.plugin.dir .. "/bin/simul", { "kit", table.unpack(args) })
+	process(argv, 30000, nil, function(result)
+		json(result, function(value, why)
+			if result.timed_out then return done(nil, "The Kit check took too long") end
+			if not value or value.refused then return done(nil, value and value.refused or why) end
+			if result.status ~= 0 then return done(nil, "Kit could not finish the operation") end
+			done(value)
+		end)
+	end)
+end
+
 local function provider_job_ms(r, base)
 	-- The CLI can prepare, apply and release each enrolled provider.
 	return base + 50000 * #(r.plan.providers or {})
@@ -847,6 +860,28 @@ local io = {
 			if file then pcall(tern.fs.remove, file) end
 			done(...)
 		end)
+	end,
+	kit_adoption = function(entry, choice, done)
+		local function complete(value, why)
+			if not value then return done(false, why) end
+			if value.phase ~= "done" and value.phase ~= "undone" then return done(false, "This adoption still needs attention") end
+			done(true, if #(value.kept or {}) > 0 then "Kept originals at " .. table.concat(value.kept, ", ") else nil)
+		end
+		local function close()
+			kit_job({ "done", entry.id, "--yes", "--json" }, complete)
+		end
+		if entry.phase == "undoing" then
+			kit_job({ "recover", entry.undo, "finish", "--yes", "--json" }, function(value, why)
+				if value and value.phase == "planned" then kit_job({ "undo", entry.id, "--yes", "--json" }, complete)
+				else complete(value, why) end
+			end)
+		elseif entry.phase == "pending" then
+			kit_job({ "recover", entry.id, if choice == "undo" then "put-back" else "finish", "--yes", "--json" }, function(value, why)
+				if choice == "done" and value and value.phase == "done" and not value.parent then close()
+				else complete(value, why) end
+			end)
+		elseif choice == "undo" then kit_job({ "undo", entry.id, "--yes", "--json" }, complete)
+		else close() end
 	end,
 	status = function(r, done) move_job("status", { "--exec-id", r.id }, nil, 3000, done) end,
 	seal = function(r, done) move_job("seal", { "--exec-id", r.id }, nil, 3000, done) end,

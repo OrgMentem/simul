@@ -89,6 +89,13 @@ local function harness(controller)
 			for k, value in h.plan_extra or {} do result[k] = copy(value) end
 			done(result, nil, nil, "test wire")
 		end,
+		kit_adoption = function(adoption, choice, done)
+			log("kit_adoption", adoption.id, choice)
+			h.finish_adoption = function()
+				h.plan_id, h.plan_extra = "after-kit", nil
+				done(true)
+			end
+		end,
 		fenced = function() return not h.probe and h.no_fence ~= true end,
 		stop_agent = function(r, entry, done)
 			assert(h.view.active.phase == "stopping" and h.view.active.id == r.id)
@@ -1282,6 +1289,25 @@ do
 	h.confirm()
 	h.tick(10)
 	assert(h.count("apply") == 1 and h.count("resume") == 1)
+end
+
+-- Resolving Kit recovers the disk first. The move still needs fresh consent.
+do
+	local h = harness("Spheres")
+	h.plan_extra = { refuse = "kit_adoption", adoption = { id = "kit-doomed", phase = "done" } }
+	local blocked = h.open()
+	h.ask("kit-adoption", { generation = "old", id = "kit-doomed", choice = "undo" })
+	h.ask("kit-adoption", { generation = blocked.generation, id = "other", choice = "done" })
+	assert(h.count("kit_adoption") == 0)
+	h.ask("kit-adoption", { generation = blocked.generation, id = "kit-doomed", choice = "undo" })
+	assert(h.count("kit_adoption") == 1 and h.view.sheet.adoption_busy == "undo")
+	h.finish_adoption()
+	local next = h.view.sheet
+	assert(next.generation ~= blocked.generation and next.plan.id == "after-kit" and not next.error)
+	assert(h.count("apply") == 0)
+	h.confirm()
+	h.tick(10)
+	assert(h.count("apply") == 1)
 end
 
 -- Maintenance does not bypass a Tern run. Retry the scan and take fresh

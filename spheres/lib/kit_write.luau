@@ -160,7 +160,8 @@ local function persist(st)
 end
 
 local function applied(st, raw)
-	st.undo = { id = raw.id, op = raw.op }
+	if not raw.closed then st.undo = { id = raw.id, op = raw.op }
+	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	st.write = {}
 	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
 		st.write.form = fields_sheet("consent")

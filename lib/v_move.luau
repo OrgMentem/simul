@@ -682,6 +682,7 @@ end
 local function refusal_reason(r, refusal, short)
 	if refusal == "provider" or not (refusal or r.error) then return nil end
 	return if refusal == "exists" then short(r.to) .. " already exists"
+		elseif refusal == "kit_adoption" then "Finish the Kit adoption before moving this folder"
 		elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
 		elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
 end
@@ -930,6 +931,16 @@ function V.sheet(ctx, home, owner)
 	local go = if plan and r.digest and not r.longer and not r.error and not refusal and #asking == 0 and stop_runs == 0
 		then "move-" .. (if wait then "wait" else "confirm") .. "=" .. r.generation .. ":" .. r.digest else nil
 	local controls = { U.button("cancel", "Cancel", cancel) }
+	local adoption = plan and plan.adoption
+	if adoption then
+		local value = r.generation .. ":" .. adoption.id
+		table.insert(controls, U.button("kit-done", if adoption.phase == "undoing" then "Finish Undo" else "Done",
+			if r.adoption_busy then nil else "move-kit-done=" .. value))
+		if adoption.phase ~= "undoing" then
+			table.insert(controls, U.button("kit-undo", "Undo", if r.adoption_busy then nil else "move-kit-undo=" .. value))
+		end
+		if r.adoption_busy then table.insert(problems, U.wait_spinner(if r.adoption_busy == "undo" then "Putting back the bundle" else "Checking the Kit adoption")) end
+	end
 	if standalone and (r.error or stop_runs > 0) and (not refusal or refusal == "provider") then
 		table.insert(controls, U.button("maintenance", if r.maintenance then "Check again" else "Maintenance move",
 			"move-maintenance=" .. r.generation, { class = "ar-mv-maintenance" }))
@@ -964,6 +975,12 @@ function V.act(ctx: any, act: string, value: string?, owner: string)
 		if sheet and sheet.owner == owner and sheet.generation == value then R.search_longer(value) end
 	elseif act == "move-maintenance" then
 		if sheet and sheet.owner == owner and sheet.generation == value then R.maintenance(value) end
+	elseif act == "move-kit-done" or act == "move-kit-undo" then
+		local generation, id = string.match(value or "", "^([^:]+):(.+)$")
+		local adoption = sheet and sheet.plan and sheet.plan.adoption
+		if adoption and sheet.owner == owner and sheet.generation == generation and adoption.id == id and not sheet.adoption_busy then
+			R.resolve_adoption(generation, id, if act == "move-kit-done" then "done" else "undo")
+		end
 	elseif act == "move-fold" then
 		local generation, id = string.match(value or "", "^([^:]+):([%a]+)$")
 		if sheet and sheet.owner == owner and generation == sheet.generation and id then

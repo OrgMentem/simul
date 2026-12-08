@@ -9,8 +9,11 @@ import { sphereChange } from "./spheres.ts";
 import { syncRows, syncthingConfigs } from "./sync.ts";
 import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./providers.ts";
 import { chezmoiRows } from "./chezmoi.ts";
+import { adoptionInMove } from "../kit/journal";
+import { localState } from "../kit/owners/index";
 
 const order: Record<Change["kind"], number> = { omp_mv: 0, worktree: 1, link: 2, remote: 3, spheres_file: 4, provider: 5 };
+
 export function executionOrder(a: Change, b: Change) { return order[a.kind] - order[b.kind] || cmp(a.id, b.id); }
 
 function writtenFiles(change: Change) {
@@ -102,7 +105,11 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 	const plan: Plan = { version: 1, id: "", ...ends, ...context, omp_profile: omp.dir, omp_sessions: omp.sessions, omp_env: omp.env, projects,
 		change_projects: [], changes_complete: true, needles: ordered([from, envPath(rawFrom)]),
 		sync: [], changes: [], manual: [], found: [], searched: discovery.search([]) };
-	if (!ends.refuse && source && parent) {
+	if (!plan.refuse) {
+		const adoption = adoptionInMove(localState(omp.dir), from, to);
+		if (adoption) { plan.refuse = "kit_adoption"; plan.adoption = adoption; }
+	}
+	if (!plan.refuse && source && parent) {
 		let providerNames: string[] = [];
 		try { providerNames = discoverPrograms().map(program => program.id); } catch { /* startProviderPlans names the unreadable folder */ }
 		report({ links: "wait", search: "wait", ...(providerNames.length ? { providers: { names: providerNames, state: "wait" } } : {}) });

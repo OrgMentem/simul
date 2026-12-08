@@ -159,7 +159,7 @@ test("A successful reach scan keeps a changed open inode and Undo restores the e
 			const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
 			const cmd = Bun.spawnSync([process.execPath, "-e", `import {checkRetained} from ${JSON.stringify(cli)}; console.log(JSON.stringify(checkRetained(process.env.PI_CODING_AGENT_DIR)));`], { env: f.env });
 			expect(cmd.success).toBe(true);
-			expect(JSON.parse(cmd.stdout.toString())).toContainEqual(expect.objectContaining({ message: expect.stringContaining("Original changed") }));
+			expect(JSON.parse(cmd.stdout.toString()).notices).toContainEqual(expect.objectContaining({ message: expect.stringContaining("Original changed") }));
 			expect(read(f.file)).toBe(original);
 			f.undo(draft);
 			expect(read(f.file)).toBe(original + "saved through an open file\n");
@@ -430,7 +430,7 @@ test("Undo restores exact bytes after a successful check clears the originals", 
 		const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
 		const proc = Bun.spawnSync([process.execPath, "-e", `import {checkRetained} from ${JSON.stringify(cli)}; console.log(JSON.stringify(checkRetained(process.env.PI_CODING_AGENT_DIR)));`], { env: f.env });
 		expect(proc.success).toBe(true);
-		expect(JSON.parse(proc.stdout.toString())).toEqual([]);
+		expect(JSON.parse(proc.stdout.toString()).notices).toEqual([]);
 		for (const step of draft.steps.filter(s => s.type === "hold-original")) expect(fs.existsSync(step.paths[1])).toBe(false);
 		f.undo(draft);
 		expect(read(f.policy)).toBe(before);

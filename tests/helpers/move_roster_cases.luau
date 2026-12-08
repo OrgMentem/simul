@@ -251,6 +251,19 @@ function Cases.run(R)
 	r.longer = nil
 	assert(not Fake.by_key(sheet(), "longer"), "only one longer search is available")
 	r.search_ms = nil
+	local resolved_adoption
+	Move.run.resolve_adoption = function(_, id, choice) resolved_adoption = id .. ":" .. choice end
+	r.plan.refuse, r.plan.adoption = "kit_adoption", { id = "test-adoption", phase = "done" }
+	local adoption = sheet()
+	has_button(adoption, "kit-done", "move-kit-done=preview:test-adoption")
+	has_button(adoption, "kit-undo", "move-kit-undo=preview:test-adoption")
+	has_button(adoption, "go", nil)
+	Move.act(R.ctx(roster), "move-kit-done", "preview:test-adoption", "other-roster")
+	tap("move-kit-undo", "old-generation:test-adoption")
+	assert(resolved_adoption == nil)
+	tap("move-kit-undo", "preview:test-adoption")
+	assert(resolved_adoption == "test-adoption:undo")
+	r.plan.refuse, r.plan.adoption = nil, nil
 	has_button(Fake.by_key(preview, "info-move-searched"), "i", "info=move-searched")
 	tap("info", "move-searched")
 	local tip = Fake.by_key(Fake.by_key(sheet(), "info-move-searched"), "pop")

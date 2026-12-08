@@ -2,12 +2,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { errno, KitRefusal, readText, refuse, stat, sync } from "./engine/disk";
-import type { Plan, Step } from "./engine/steps";
+import { errno, KitRefusal, readText, refuse, stat, sync, under } from "./engine/disk";
+import { stepPaths, type Plan, type Step } from "./engine/steps";
 import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
 export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true }
+
+export interface OpenAdoption { id: string; source: string; phase: "pending" | "done" | "undoing"; undo?: string }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
 export class JournalBusy extends KitRefusal {
 	constructor() {
@@ -66,6 +68,17 @@ export function* entries(ctx: LocalState) {
 	for (const file of fs.readdirSync(ctx.dir)) {
 		const hit = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.json$/.exec(file);
 		if (hit) yield load(ctx, hit[1]);
+	}
+}
+
+/** A move must leave the paths in an open adoption or its Undo intact. */
+export function adoptionInMove(ctx: LocalState, from: string, to: string): OpenAdoption | undefined {
+	for (const j of entries(ctx)) {
+		const source = j.plan.kitFolder?.source;
+		if (!source || j.plan.op !== "adopt-bundle" || j.closed || (j.phase !== "pending" && j.phase !== "done")) continue;
+		if ([source, ...j.plan.steps.flatMap(stepPaths)].some(file => under(file, from) || under(file, to) || under(from, file) || under(to, file))) {
+			return { id: j.plan.id, source, phase: j.undo ? "undoing" : j.phase, undo: j.undo };
+		}
 	}
 }
 export function checkpoint(point: string) {

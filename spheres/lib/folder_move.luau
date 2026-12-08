@@ -497,7 +497,9 @@ function Move.new(io)
 				r.phase, r.error = "resuming", nil
 			elseif disk.outcome == "refused" then
 				local refusal = disk.prepare_refusal
-				return abort(r, if refusal then hold_message(refusal.label, refusal.why) else disk.refused or r.error)
+				return abort(r, if refusal then hold_message(refusal.label, refusal.why)
+					elseif disk.refused == "kit_adoption" then "The Kit adoption opened after the move check"
+					else disk.refused or r.error)
 			else
 				r.phase, r.error = "unknown", "Simul cannot verify the outcome of omp mv"
 			end
@@ -838,6 +840,11 @@ function Move.new(io)
 		if not loaded() then return end
 		local current = view.active or view.sheet
 		if current and not DOING[current.phase] and cancelled(current) then return end
+		if view.sheet and view.sheet.adoption_busy then
+			-- A reload checks the on-disk outcome. It does not send the action again.
+			view.sheet.adoption_busy, view.sheet.plan, view.sheet.digest, view.sheet.attempted = nil, nil, nil, nil
+			save()
+		end
 		if view.retry and not self.reloading then reconcile_retry(); return end
 		local req = io.receive()
 		if req and req.token ~= view.received then
@@ -853,6 +860,19 @@ function Move.new(io)
 			elseif req.op == "maintenance" and r and r.controller == "Spheres" and r.phase == "planned" and r.generation == req.generation then
 				r.maintenance, r.plan, r.digest, r.attempted, r.error = true, nil, nil, nil, nil
 				save()
+			elseif req.op == "kit-adoption" and not view.active and r and r.phase == "planned" and req.generation == r.generation
+				and r.plan and r.plan.adoption and req.id == r.plan.adoption.id and (req.choice == "done" or req.choice == "undo") then
+				r.adoption_busy, r.message = req.choice, nil
+				save()
+				job("kit_adoption", function(_ok, why)
+					if view.sheet ~= r or cancelled(r) then return end
+					r.adoption_busy, r.message = nil, why
+					r.plan, r.digest, r.error = nil, nil, nil
+					r.generation = io.id()
+					save()
+					scan_preview(r, "open")
+				end, r.plan.adoption, req.choice)
+				return
 			elseif req.op == "longer" and view.active == nil and r and r.phase == "planned" and r.generation == req.generation
 				and r.plan and not r.longer and (r.search_ms or 0) < LONGER_SEARCH_MS then
 				local again = Kv.shallow(r)
@@ -1061,6 +1081,9 @@ function Move.retry(id, change) request({ op = "retry", id = id, change = change
 function Move.stop_run(generation, run) request({ op = "stop-run", generation = generation, run = run }) end
 function Move.search_longer(generation) request({ op = "longer", generation = generation }) end
 function Move.maintenance(generation) request({ op = "maintenance", generation = generation }) end
+function Move.resolve_adoption(generation, id, choice)
+	request({ op = "kit-adoption", generation = generation, id = id, choice = choice })
+end
 function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 

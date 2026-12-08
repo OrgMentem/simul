@@ -135,6 +135,10 @@ end
 
 local function receive(st, data)
 	st.model = Model.load(data)
+	if st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
+		st.undo = nil
+		if st.callbacks.save then st.callbacks.save() end
+	end
 	st.fingerprint, st.lists = data.fingerprint, data.lists or {}
 	st.stamp += 1
 	st.error = nil

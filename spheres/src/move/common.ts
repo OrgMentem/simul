@@ -5,9 +5,10 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
+import type { OpenAdoption } from "../kit/journal";
 
 export interface Identity { dev: string; ino: string }
-export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider";
+export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider" | "kit_adoption";
 export interface Operand<T, V> { target: T; expected: V; desired: V }
 export interface OmpChange extends Operand<string, { source: Identity; parent: Identity } | { destination: Identity }> {
 	id: "omp"; kind: "omp_mv";
@@ -72,6 +73,7 @@ export interface Plan extends SphereContext {
 	version: 1; id: string; from: string; to: string; refuse: Refusal | null; omp_profile: string;
 	omp_sessions?: string; omp_env?: OmpEnv;
 	refuse_at?: string;
+	adoption?: OpenAdoption;
 	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
 	change_projects: string[]; changes_complete: boolean;
 	providers?: MoveProvider[];
@@ -126,6 +128,7 @@ export function digest(plan: Plan): string {
 	const obligations = plan.manual.filter(layerManual).sort(byId);
 	return createHash("sha256").update(canonicalJSON({
 		version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile, omp_sessions, omp_env,
+		adoption: plan.adoption,
 		change_projects: ordered(change_projects), changes: [...changes].sort(byId),
 		...(plan.providers?.length ? { providers: [...plan.providers].sort(byId) } : {}),
 		...(obligations.length ? { obligations } : {}),

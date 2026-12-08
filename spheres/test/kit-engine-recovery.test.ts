@@ -43,6 +43,41 @@ for (const op of ["edit", "rename", "remove", "delete", "replace", "file-in", "m
 	});
 }
 
+test("standalone setup recovers its folder and policy through publication and Undo", () => {
+	for (const point of ["intent:0", "prepared:0", "staged:0", "effect:0", "receipt:0",
+		"intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"]) {
+		const f = fixture();
+		try {
+			const dest = f.rel("clients"), request = { op: "new-sphere", name: "clients", destination: dest, template: "a", createFolder: true };
+			const bytes = read(f.policy), plan = f.plan(request);
+			expect(fs.existsSync(dest)).toBe(false);
+			expect(read(f.policy)).toBe(bytes);
+			expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
+			expect(f.ok(["recover", plan.id, "finish", "--yes"]).phase).toBe("done");
+			expect(fs.statSync(dest).isDirectory()).toBe(true);
+			expect(JSON.parse(read(f.policy)).spheres.find(row => row.name === "clients").projects_folder).toBe(dest);
+			f.undo(plan);
+			expect(fs.existsSync(dest)).toBe(false);
+			expect(read(f.policy)).toBe(bytes);
+		} finally { f.close(); }
+	}
+}, 15_000);
+
+test("Undo of standalone setup leaves the policy and a now populated folder intact", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("new-parent", "projects");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		const bytes = read(f.policy), later = path.join(path.dirname(folder), "kept.txt");
+		write(later, "Do not remove this");
+		f.refuse(["undo", plan.id, "--yes"], /new folder is not empty or changed/);
+		expect(fs.statSync(folder).isDirectory()).toBe(true);
+		expect(read(later)).toBe("Do not remove this");
+		expect(read(f.policy)).toBe(bytes);
+	} finally { f.close(); }
+});
+
 for (const op of ["new-sphere", "break-link", "relink"]) {
 	test(`${op} recovers through each policy replacement boundary and Undo restores exact bytes`, () => {
 		for (const boundary of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0"]) {

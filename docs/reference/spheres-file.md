@@ -123,7 +123,11 @@ still follow the template. If a new draft opens access, review **Now allowed**
 before you choose **Create**. For a linked sphere, pass the plan ID you saw
 as `adjustFrom` with the `adjusted` row in a `new-sphere` request.
 Simul checks the project folder it will open, not just the sphere's projects
-folder. If that project does not yet exist, the review names the unchecked folder.
+folder. If that project does not yet exist, the review shows a kit estimate
+and names the unchecked folder.
+In Spheres, **Create** makes the projects folder if it does not exist.
+**Open omp** starts a session separately. Simul still makes the project at Send.
+Undo refuses to remove a folder that contains new files.
 
 If creation stops, choose **Keep as is** to leave the file unchanged when the
 journal offers that choice. You can then review a new draft without finishing

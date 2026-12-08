@@ -719,7 +719,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw; seeded?: string[]; gains?: string[]; summary?: { skills: number; also?: string[] };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw; seeded?: string[]; gains?: string[];
+				summary?: { skills: number; also?: string[]; unknown?: boolean; unchecked?: string }; estimate?: { skills: number; mcp: string[] };
 				policyChanges?: ListReach["policyChanges"]; patternChanges?: { sphere: string; member: string; added: boolean }[] };
 				reach: ListReach; phase: string; manualEdit?: { edits: Edit[]; reach: ListReach }; actions?: string[]; refused?: string; draft?: Draft; warnings: string[] };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
@@ -1107,6 +1108,21 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					expect(diskSnapshot().filter(([name]) => name !== key)).toEqual(disk.filter(([name]) => name !== key));
 				} else expect(diskSnapshot()).toEqual(disk);
 				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);
+				if (mode === 25 && !smoke && (index === 14 || index % 3 === 0)) {
+					const saved = diskSnapshot(), destination = p("new-parent/standalone-projects");
+					const setup = await invoke(["plan", "-"], { op: "new-sphere", destination, name: "standalone", template, createFolder: true });
+					expect(setup.proposal?.summary).toMatchObject({ project: destination, unknown: true, unchecked: "New folder unchecked" });
+					expect(setup.proposal?.estimate?.skills).toBeGreaterThan(0);
+					expect(diskSnapshot()).toEqual(saved);
+					unchecked++;
+					await invoke(["apply", setup.id, setup.effect, "--yes"]);
+					const startup = (await discover([destination]))[0]!;
+					expect(startup.spheres).toContain("standalone");
+					expect(startup.active.some(item => item.name === "source-order" && item.path === inheritedWinner)).toBe(true);
+					await invoke(["undo", setup.id, "--yes"]);
+					expect(fs.existsSync(destination)).toBe(false);
+					expect(diskSnapshot()).toEqual(saved);
+				}
 				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
 			} catch (error) {
 				failed = true;

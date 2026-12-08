@@ -152,10 +152,18 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 	return result;
 }
 
-export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" = "item"): Owner {
+export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" | "projects-folder" = "item"): Owner {
 	if (use === "policy") file = policyTarget(ctx, file);
 	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p)))
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
+	// Set up project authorizes the exact directory steps in the approved
+	// effect. It does not grant permission to edit files in that folder.
+	if (use === "projects-folder") {
+		if (under(file, ctx.config) || under(file, ctx.global) || under(file, path.dirname(ctx.dir)))
+			refuse(`Choose a projects folder outside the tool's files: ${file}`);
+		plainPath(file);
+		return { kind: "plain", base: file, physical: file };
+	}
 	if (use === "policy" && file !== ctx.policy) refuse(`Not the configured policy: ${file}`);
 	if (use === "learned" && (!under(file, ctx.learned) || file === ctx.learned)) refuse(`Not a learned item: ${file}`);
 	const matching = consent(ctx).grants.filter(({ enrollment }) => enrollment.exact

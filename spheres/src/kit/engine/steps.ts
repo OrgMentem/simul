@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type SphereList, type Raw } from "../../spheres-file";
 import { basedOn, isInheritedField, prepareBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
-import { itemMatches, type Item } from "../../plan";
+import { itemMatches, type Item, type StartupRemoval } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, type ChezmoiConfig } from "../owners/chezmoi";
@@ -14,15 +14,19 @@ import type { Owner } from "../owners/index";
 import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 
-export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
-export interface RuntimeScope { allow: string[]; deny: string[]; lists: Record<string, SphereList> }
+export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
+export interface RuntimeScope {
+	allow: string[]; deny: string[]; lists: Record<string, SphereList>;
+	startup?: Pick<StartupRemoval, "id" | "list" | "setting" | "value">[];
+}
 export interface PatternChange { sphere: string; list: string; member: string; mode: "allow" | "deny" | "restricted"; added: boolean }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
 	refreshRename?: { after: number; through: number };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
-		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string } };
+		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string };
+		estimate?: { skills: number; mcp: string[]; tokens: number } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
@@ -255,13 +259,14 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			else if (!resumed || !stat(step.stage)?.isDirectory() || fs.readdirSync(step.stage).length) changed(step.stage);
 			const created = evidence(step.stage)!;
 			prepare({ ...step, created });
+			staged();
 			renameNew(step.stage, step.path);
 			return { type: "rmdir", path: step.path, created };
 		}
 		case "rmdir": {
 			const current = evidence(step.path);
 			if (current === null && resumed) return null;
-			if (!matches(current, step.created)) refuse(`The new bundle or parent is not empty: ${step.path}`, "Keep the disk as it is", "Open in editor");
+			if (!matches(current, step.created)) refuse(`The new folder is not empty or changed: ${step.path}`, "Keep the disk as it is", "Open in editor");
 			fs.rmdirSync(step.path);
 			sync(path.dirname(step.path));
 			return null;

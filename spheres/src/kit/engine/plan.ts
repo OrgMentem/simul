@@ -8,7 +8,7 @@ import { normalize } from "../../paths";
 import { starPattern } from "../../which";
 import { basedOn, breakBasedOn, isInheritedField, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
-import { itemDecision, skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
+import { itemDecision, skillMatches, startOnlyItems, startupRemoval, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
 import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
 import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
@@ -36,7 +36,7 @@ export interface ProjectKit<T extends Scan> {
 }
 type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
-	destination?: string; projectFolder?: string; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
+	destination?: string; projectFolder?: string; createFolder?: true; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
 }
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
@@ -112,7 +112,8 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 	return { bundles: Object.fromEntries(count), projects: projects.map(dir => {
 		if (uncertain?.folder === dir) return { path: dir, spheres: [], bundles: [], cells: [], count: 0, tokens: 0, unchecked: uncertain.reason };
 		const { plan, items, filters, discovery, unchecked } = project(scan, dir, plannedDirs, files);
-		if (capture && scan.policy.present) capture(dir, { allow: plan.allow, deny: plan.deny, lists: scan.policy.lists }, Boolean(discovery));
+		if (capture && scan.policy.present) capture(dir,
+			{ allow: plan.allow, deny: plan.deny, lists: scan.policy.lists, startup: plan.sources.remove }, Boolean(discovery));
 		const remove = discovery?.removals ?? plan.sources.remove;
 		const disabledItems = new Set(discovery?.disabled ?? filters.disabled), disabledAgents = new Set(discovery?.disabledAgents ?? filters.disabledAgents);
 		const ignored = discovery?.ignoredSkills ?? filters.ignoredSkills;
@@ -361,6 +362,12 @@ class Planner {
 				refuse(`A sphere already uses ${folder}`);
 			draft = stageBasedOn(seed.raw, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined,
 				review, this.id, this.scan.home);
+			if (request.createFolder === true) {
+				if (request.projectFolder !== undefined) refuse("Create the project folder when you send the message");
+				const target = fs.statSync(folder, { throwIfNoEntry: false });
+				if (target && !target.isDirectory()) refuse(`Not a directory: ${folder}`);
+				if (!target) this.builder.mkdir(this.owner(folder, "projects-folder").physical);
+			}
 		}
 		const next = prepareBasedOn(before, draft, "stored", { home: this.scan.home, createLink: request.op === "new-sphere" && request.template ? name : undefined });
 		this.setPolicy(next);
@@ -482,8 +489,10 @@ function scopeChanges(sphere: string, a: RuntimeScope, b: RuntimeScope, extra: r
 		const found = new Map<string, Omit<PatternChange, "added">>();
 		for (const [list, definition] of Object.entries(scope.lists)) for (const member of definition.items) {
 			const [kind, id] = splitItem(member)!;
-			if (startOnly(kind)) continue;
-			const exact = starPattern(id, kind !== "model").exact;
+			const startup = startOnly(kind);
+			if (startup && !(a.startup && b.startup)) continue;
+			const exact = startup ? startupRemoval(member, kind, id).setting === "skills.ignoredSkills" ? null : id
+				: starPattern(id, kind !== "model").exact;
 			if (exact !== null) { items.set(`${kind}:${exact}`, { kind, id: exact }); continue; }
 			for (const mode of ["allow", "deny", "restricted"] as const)
 				if (mode === "restricted" ? definition.restricted : scope[mode].includes(list))
@@ -500,8 +509,12 @@ function scopeChanges(sphere: string, a: RuntimeScope, b: RuntimeScope, extra: r
 	for (const [id, entry] of live) if (!old.has(id)) patternChanges.push({ ...entry, added: true });
 	const policyChanges: ListReach["policyChanges"] = [], open = new Set<string>();
 	for (const [member, item] of items) {
-		const before = itemDecision({ present: true, lists: a.lists }, a.allow, a.deny, item);
-		const after = itemDecision({ present: true, lists: b.lists }, b.allow, b.deny, item);
+		const decision = (scope: RuntimeScope) => {
+			if (!startOnly(item.kind)) return itemDecision({ present: true, lists: scope.lists }, scope.allow, scope.deny, item);
+			const removal = scope.startup?.find(r => startupRemovalApplies(r, item.kind, item.id));
+			return removal ? { open: false, reason: "deny" as const, list: removal.list } : { open: true, reason: "unlisted" as const, list: null };
+		};
+		const before = decision(a), after = decision(b);
 		if (after.open) open.add(member);
 		if (before.open !== after.open) policyChanges.push({ sphere, member, before, after });
 	}
@@ -520,6 +533,28 @@ function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set
 		patternChanges.push(...delta.patternChanges);
 	}
 	return { policyChanges, patternChanges };
+}
+/** A count of known bundle contents, not a simulation of startup in a missing folder. */
+function setupEstimate(scan: Scan, name: string, scope: RuntimeScope) {
+	if (!scan.policy.present) return;
+	const row = scan.policy.spheres.find(s => s.name === name);
+	if (!row) return;
+	const dirs = new Set<string>();
+	for (const source of scan.policy.spheres) {
+		if (source !== row && !row.also_use.includes(source.name)) continue;
+		if (source.projects_folder) dirs.add(canonicalPath(path.join(source.projects_folder, ".agents")));
+		for (const bundle of source.bundles) dirs.add(canonicalPath(bundle));
+	}
+	const skills = new Set<string>(), mcp = new Set<string>();
+	let tokens = 0;
+	for (const item of scan.items) {
+		const names = item.kind === "skill" ? skills : item.kind === "mcp" ? mcp : undefined;
+		if (!names || item.disabled || names.has(item.name) || !item.bundle || !dirs.has(canonicalPath(item.bundle))
+			|| scope.startup?.some(remove => startupRemovalApplies(remove, item.kind, item.name))) continue;
+		names.add(item.name);
+		tokens += item.tokens ?? 0;
+	}
+	return { skills: skills.size, mcp: [...mcp], tokens };
 }
 
 export function compareSetup(plan: Plan, prior: Plan) {
@@ -818,13 +853,16 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const launch = op === "new-sphere" && request.projectFolder !== undefined ? absolute(request.projectFolder) : undefined;
 	if (launch && path.dirname(launch) !== absolute(request.destination)) refuse("Choose a project directly inside the projects folder");
 	const sampleFolder = launch ?? request.destination;
-	const unsure = launch && prospectiveGit(launch, p.policy);
+	const uncertain = launch ? { folder: launch, reason: prospectiveGit(launch, p.policy) }
+		: op === "new-sphere" && sampleFolder && p.builder.made.has(sampleFolder)
+			? { folder: sampleFolder, reason: "New folder unchecked" } : undefined;
+	const unchecked = uncertain?.reason;
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
 	// not only the one folder the person named.
 	const paths = !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
 		: request.projects ? [...request.projects] : (sampleFolder ? [sampleFolder] : []);
-	if (launch && !paths.includes(launch)) paths.push(launch);
+	if (op === "new-sphere" && sampleFolder && !paths.includes(sampleFolder)) paths.push(sampleFolder);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const scopes = op === "relink" ? new Map<string, { scope: RuntimeScope; checked: boolean }>() : undefined;
 	const before = summarize(scan, paths, project, undefined, undefined,
@@ -839,7 +877,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				const note = checked && old.checked ? "" : " · Reach unchecked";
 				for (const change of delta.policyChanges) p.warnings.add(`${dir}: ${change.after.open ? "allows" : "denies"} ${change.member}${note}`);
 				for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · Reach unchecked`);
-			} : undefined, launch && unsure ? { folder: launch, reason: unsure } : undefined);
+			} : undefined, uncertain && unchecked ? { folder: uncertain.folder, reason: unchecked } : undefined);
 	if (op === "relink" && p.policy.present) {
 		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
 		for (const sphere of relinkDependants(p.policy, request.name as string)) {
@@ -893,21 +931,26 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const adjustment = inherited ? { inherited, overrides: isMap(metadata) && isMap(metadata.overrides) ? metadata.overrides : undefined } : undefined;
 	// Disk access can be unknown while the new sphere's inherited policy is known.
 	// Keep those exact decisions for replacement reviews without claiming a checked launch.
-	if (unsure && sphere && p.policy.present) {
+	if (unchecked && sphere && p.policy.present) {
 		const row = p.policy.spheres.find(row => row.name === request.name)!;
-		setupScope = { allow: row.allow, deny: row.deny, lists: p.policy.lists };
+		const startup = [...startOnlyItems(p.policy, row.allow, row.deny)].map(([id, { list }]) => {
+			const [kind, item] = splitItem(id)!;
+			return { id, list, ...startupRemoval(id, kind, item) };
+		});
+		setupScope = { allow: row.allow, deny: row.deny, lists: p.policy.lists, startup };
 	}
 	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
 		attached: sample.spheres.includes(request.name!), also: sample.spheres.filter(name => name !== request.name), deny: setupScope?.deny,
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
 		active: op === "new-sphere" ? sample.cells.filter(cell => cell.open).map(cell => [`${cell.kind}:${cell.loadedAs ?? cell.name}`, cell.path] as const) : undefined,
-		project: launch, unknown: unsure !== undefined, unchecked: sample.unchecked } : undefined;
+		project: launch ?? (unchecked && sampleFolder || undefined), unknown: unchecked !== undefined, unchecked: sample.unchecked } : undefined;
 	const proposal = sphere ? { sphere, link, adjustment, summary, scope: setupScope, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	if (proposal && p.policy.present) Object.assign(proposal, {
 		seeded: p.seeded?.map(row => row.name),
 		...linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string)),
+		estimate: unchecked && setupScope ? setupEstimate(after, request.name!, setupScope) : undefined,
 	});
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal };

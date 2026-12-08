@@ -177,6 +177,7 @@ function inverse(ctx: LocalState, j: Journal) {
 }
 function checkBeforeUndo(j: Journal) {
 	const steps = j.inverse.filter((step): step is Step => step !== null);
+	const newFolders = j.plan.op === "new-sphere" && new Set(steps.filter(step => step.type === "rmdir").map(step => step.path));
 	for (const step of steps) {
 		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item))
 			refuse(`The disk does not match the recorded Trash item at ${step.from}`, "Keep the disk as it is");
@@ -184,6 +185,12 @@ function checkBeforeUndo(j: Journal) {
 			refuse(`The chezmoi source manifest changed: ${step.source}`, "Open source");
 		if (step.type === "file" && !step.create && (!step.created || !matches(evidence(step.path), step.created)))
 			refuse(`The recorded Trash or metadata entry is gone or changed: ${step.path}`, "Keep the disk as it is");
+		if (step.type === "rmdir" && newFolders) {
+			const dir = stat(step.path);
+			if (!dir?.isDirectory() || String(dir.dev) !== step.created.dev || String(dir.ino) !== step.created.ino ||
+				String(dir.birthtimeNs) !== step.created.birth || fs.readdirSync(step.path).some(name => !newFolders.has(path.join(step.path, name))))
+				refuse(`The new folder is not empty or changed: ${step.path}`, "Keep the disk as it is");
+		}
 		if (step.type === "rmdir" && j.plan.op === "new-bundle" && !steps.some(other => other.type === "rmdir" && other.path !== step.path && under(other.path, step.path))) {
 			if (!matches(evidence(step.path), step.created)) refuse(`The new bundle is not empty or changed: ${step.path}`, "Keep the disk as it is");
 		}

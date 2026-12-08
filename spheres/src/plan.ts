@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { array, folderPath, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SpheresFile } from "./spheres-file.ts";
+import { array, folderPath, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SphereList, type SpheresFile } from "./spheres-file.ts";
 import { starPattern, tied, whichExplain, type Explained, type ProjectFacts } from "./which.ts";
 import { hasSkippedDeny, policyState, type PolicyState } from "./policy-state.ts";
 
@@ -560,7 +560,7 @@ export function itemMatches(text: string, item: Item): boolean {
 	return pat === item.id;
 }
 
-export function itemDecision(file: SpheresFile, allow: readonly string[], deny: readonly string[], item: Item): ItemDecision {
+export function itemDecision(file: { present: false } | { present: true; lists: Record<string, SphereList> }, allow: readonly string[], deny: readonly string[], item: Item): ItemDecision {
 	if (file.present) {
 		const takes = (name: string) => file.lists[name]?.items.some(text => itemMatches(text, item));
 		const denied = deny.find(takes);

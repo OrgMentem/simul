@@ -88,10 +88,7 @@ local function open_setup(ctx, st)
 			return kit.recover_id or kit.write_busy or kit.consent_pending
 		end,
 		record = function(id, undo)
-			local kit = Kit.get(ctx.ui)
-			kit.recover_id, kit.recover_op = id, if id then "apply" else nil
-			if undo then kit.undo = { id = undo, op = "new-sphere" } end
-			ctx.cx:save()
+			return Setup.remember(Kit.get(ctx.ui), id, undo, function() return ctx.cx:save() end)
 		end,
 		close = function() ctx.setup, ctx.focus = nil, "main.app" end,
 		finish = function(folder, name, receipt)

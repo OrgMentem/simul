@@ -22,6 +22,8 @@ export interface WorkerResult {
 	active: WorkerRow[];
 	candidates: WorkerRow[];
 	spheres: string[];
+	allow: string[];
+	deny: string[];
 	bundles: string[];
 	warnings: number;
 	removals: { sphere?: string; id: string; value: string; list: string; setting: string }[];
@@ -209,7 +211,7 @@ if (mode === "provider") {
 					active.push(row("mcp", name, source.path, undefined, source.provider, tokens));
 				}
 			} finally { costs?.close(); }
-			return { active, candidates, spheres: plan.spheres, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
+			return { active, candidates, spheres: plan.spheres, allow: plan.allow, deny: plan.deny, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
 				removals: rem, disabled: [...new Set([...baseline, ...disabled])], ignoredSkills, disabledAgents } satisfies WorkerResult;
 		}));
 		body = result;

@@ -11,8 +11,22 @@ local U = require("./view_ui")
 local Setup = {}
 local Mode = Editor.mode
 
+function Setup.remember(kit, id, undo, save)
+	local previous, operation, inverse = kit.recover_id, kit.recover_op, kit.undo
+	kit.recover_id, kit.recover_op = id, if id then "apply" else nil
+	if undo then kit.undo = { id = undo, op = "new-sphere" } end
+	local ok, result = pcall(save)
+	if ok and result ~= false then return true end
+	kit.recover_id, kit.recover_op, kit.undo = previous, operation, inverse
+	return false
+end
+
 local function durable(s, id, undo)
-	if s.record then s.record(id, undo) end
+	if not s.record then return true end
+	local ok, saved = pcall(s.record, id, undo)
+	if ok and saved ~= false then return true end
+	s.error = "Kit cannot save the journal reference"
+	return false
 end
 function Setup.open(options)
 	options.phase = "folder"
@@ -47,6 +61,9 @@ local function show(s, draft, previous)
 		new[key] = true
 		if not seen[name] then seen[name] = true; table.insert(labels, name) end
 	end)
+	for _, member in draft.proposal.gains or {} do
+		if not seen[member] then seen[member] = true; table.insert(labels, member) end
+	end
 	s.gains = new
 	s.notice = if #labels > 0 then "Now allowed: " .. table.concat(labels, " · ") else nil
 end
@@ -67,7 +84,7 @@ function Setup.plan(s, name)
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
 	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
-		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, seeds = s.seeds }, function(result, why)
+		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
 		show(s, if why then nil else result, previous)
 		s.error = why
 	end)
@@ -134,12 +151,12 @@ end
 
 local function recovery_result(s, raw)
 	if raw.phase == "pending" then s.choices = raw.actions; return end
+	local done = raw.phase == "done" and type(raw.parent) ~= "string" and type(raw.undo) ~= "string"
+	if not durable(s, nil, if done then raw.id else nil) then s.choices = nil; return end
 	s.recovery, s.choices, s.plan = nil, nil, nil
-	if raw.phase == "done" and type(raw.parent) ~= "string" and type(raw.undo) ~= "string" then
-		durable(s, nil, raw.id)
+	if done then
 		s.finish(s.folder, s.name, raw.id)
 	else
-		durable(s, nil)
 		s.error = if raw.phase == "kept" then nil else "Review the result and continue"
 	end
 end
@@ -172,21 +189,20 @@ function Setup.submit(s, value)
 	if s.can_create == false then s.error = s.unavailable or "Sphere creation is unavailable on this host"; return end
 	if not s.plan or not s.plan.proposal or s.name ~= value then Setup.plan(s, value); return end
 	if s.outstanding and s.outstanding() then s.error = "Finish the change in Kit first"; return end
+	if not durable(s, s.plan.id) then return end
 	s.applying = true
-	durable(s, s.plan.id)
 	request(s, "apply", { s.plan.id, s.plan.effect, "--yes" }, nil, function(result, why)
 		s.applying = nil
 		if result and result.draft then
 			show(s, result.draft, s.plan)
-			durable(s, nil)
-			s.error = "The result changed. Review it and continue."
+			if durable(s, nil) then s.error = "The result changed. Review it and continue." end
 		elseif why then
 			s.error = why
 			s.recovery = if result and result.phase == "pending" then result.id elseif not result then s.plan.id else nil
 			if s.recovery then inspect_recovery(s, why) else durable(s, nil) end
 		elseif result and result.phase == "done" then
-			durable(s, nil, result.id)
-			s.finish(s.folder, s.name, result.id)
+			if durable(s, nil, result.id) then s.finish(s.folder, s.name, result.id)
+			else s.recovery, s.choices = result.id, nil end
 		end
 	end)
 end
@@ -296,6 +312,9 @@ function Setup.body(s, keep)
 			end
 			for i, change in s.plan.proposal.patternChanges or {} do
 				table.insert(kids, U.text("ar-pnp-state", Model.pattern_change(change), "pattern-" .. i))
+			end
+			for i, change in s.plan.proposal.reviewPatterns or {} do
+				table.insert(kids, U.text("ar-pnp-state", Model.pattern_change(change), "review-pattern-" .. i))
 			end
 			for i, warning in s.plan.proposal.ownerWarnings or {} do
 				table.insert(kids, U.text("ar-pnp-state", warning, "owner-" .. i))

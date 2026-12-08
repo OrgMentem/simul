@@ -367,10 +367,16 @@ export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: s
 	if (!adjusted) return candidate;
 	// Only changes to the effective row in this Adjust become new exceptions.
 	// Reuse prior exceptions even if the current template no longer needs them.
-	const inherited = review?.inherited ?? resolveBasedOn(candidate, home).bases.get(sphere.name)!;
+	const current = resolveBasedOn(candidate, home).bases.get(sphere.name)!;
+	const inherited = review?.inherited ?? current;
 	const prior = review?.overrides ?? {};
 	const key = bundleKeys(home);
 	const overrides = differences(withOverrides(inherited, prior, key), adjusted, prior, inherited, key);
+	if (review && map(overrides.bundles) && strings(overrides.bundles.remove).length) {
+		const shown = new Set(strings(inherited.bundles).map(key)), live = new Set(strings(current.bundles).map(key));
+		if (strings(overrides.bundles.remove).some(path => shown.has(key(path)) && !live.has(key(path))) && [...live].some(path => !shown.has(path)))
+			throw new Error("The template's bundle paths changed. Choose the template and adjust again");
+	}
 	if (Object.keys(overrides).length) link.overrides = overrides;
 	return candidate;
 }

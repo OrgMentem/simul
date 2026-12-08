@@ -5714,9 +5714,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 						st = (roster :: any).restored_kit_view or {};
 						(roster :: any).restored_kit_view = st
 					end
-					st.recover_id, st.recover_op = id, if id then "apply" else nil
-					if undo then st.undo = { id = undo, op = "new-sphere" } end
-					pcall(function() roster.cx:save() end)
+					return Setup.remember(st, id, undo, function() return roster.cx:save() end)
 				end,
 				finish = function(path: string, receipt: string?)
 					if New.finish_name(sheet, path) then focus_field(roster, sheet, "prompt") end

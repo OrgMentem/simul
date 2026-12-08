@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { isMap, spheresFileFrom, type Raw } from "../../spheres-file";
+import { isMap, spheresFileFrom, type SphereList, type Raw } from "../../spheres-file";
 import { basedOn, isInheritedField, prepareBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemMatches, type Item } from "../../plan";
@@ -15,11 +15,13 @@ import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText
 import { compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
+export interface RuntimeScope { allow: string[]; deny: string[]; lists: Record<string, SphereList> }
+export interface PatternChange { sphere: string; list: string; member: string; mode: "allow" | "deny" | "restricted"; added: boolean }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
 	refreshRename?: { after: number; through: number };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
-		patternChanges?: { sphere: string; list: string; member: string; mode: "allow" | "deny"; added: boolean }[];
+		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
 		summary?: { skills: number; mcp: string[]; tokens: number; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }

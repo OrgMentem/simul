@@ -1094,7 +1094,8 @@ local function save(st, sheet)
 		if not table.find(base.also_use, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = true, reviewed = ids }) end
 	end
 	for _, bundle in base.bundles do
-		if not table.find(sheet.bundles, bundle) then table.insert(ops, { kind = "drop_bundle", sphere = name, path = bundle, reviewed = ids }) end
+		if not table.find(sheet.bundles, bundle) then table.insert(ops, { kind = "drop_bundle", sphere = name, path = bundle,
+			reviewed = if ids then { child = ids.child, parent = ids.parent, bundles = base.bundles } else nil }) end
 	end
 	local modes = list_modes(base)
 	for list, mode in sheet.modes do

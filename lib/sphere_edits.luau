@@ -20,7 +20,7 @@ export type Op =
 	| { kind: "rename", from: string, to: string }
 	| { kind: "folder", sphere: string, path: string? }
 	| { kind: "also_use", sphere: string, other: string, on: boolean, reviewed: LinkIds? }
-	| { kind: "drop_bundle", sphere: string, path: string, reviewed: LinkIds? }
+	| { kind: "drop_bundle", sphere: string, path: string, reviewed: (LinkIds & { bundles: { string } })? }
 	| { kind: "list", sphere: string, list: string, mode: ListMode, reviewed: ReviewedList? }
 	| { kind: "list_restore", sphere: string, list: string, expected: ListEntry, wanted: ListEntry }
 	| { kind: "order", name: string, target: string, seen: { string } }
@@ -880,6 +880,18 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 		local link = J.get(Spheres.based_on(tree), name)
 		if J.get(link, "child_id") ~= reviewed.child or J.get(node, "template_id") ~= reviewed.child
 			or J.get(link, "template_id") ~= reviewed.parent or J.get(link, "detached") == true then return nil, changed end
+		local function path_key(text: string): string
+			local path = Spheres.norm(text, home)
+			return (path and resolve and resolve(path)) or path or text
+		end
+		if op.kind == "drop_bundle" then
+			local current, shown = {}, {}
+			for _, path in members(node, "bundles") do current[path_key(path)] = true end
+			if not current[path_key(op.path)] then
+				for _, path in op.reviewed.bundles do shown[path_key(path)] = true end
+				for path in current do if not shown[path] then return nil, "The bundle paths changed. Open Edit spheres again." end end
+			end
+		end
 		local row_op = table.clone(op)
 		row_op.reviewed = nil
 		local inverse, why = apply(tree, row_op, home, resolve, maintain_last)
@@ -892,10 +904,7 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 				if on ~= (if side == "allow" then op.reviewed.allow else op.reviewed.deny) then pin_member(link, side, op.list, on, nil) end
 			end
 		elseif op.kind == "drop_bundle" then
-			pin_member(link, "bundles", op.path, false, function(text)
-				local path = Spheres.norm(text, home)
-				return (path and resolve and resolve(path)) or path or text
-			end)
+			pin_member(link, "bundles", op.path, false, path_key)
 		elseif op.kind == "also_use" then pin_member(link, "also_use", op.other, op.on, nil)
 		else
 			local overrides = J.get(link, "overrides") or J.obj()

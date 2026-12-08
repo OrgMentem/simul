@@ -16,7 +16,7 @@ import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
-import { policyFootprint, stepPaths, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
+import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 
@@ -26,7 +26,7 @@ export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: f
 export interface FileProjection { scan: Scan; access: Access[]; steps: Step[] }
 export interface ProjectKit<T extends Scan> {
 	(scan: T, project: string, plannedDirs?: ReadonlySet<string>, files?: FileProjection): {
-		plan: Pick<StartupPlan, "bundles" | "spheres" | "sources">;
+		plan: Pick<StartupPlan, "bundles" | "spheres" | "allow" | "deny" | "sources">;
 		filters: { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
 		items: Item[];
 		discovery?: WorkerResult;
@@ -82,7 +82,8 @@ function renameTarget(item: Item, name: string) {
 	const root = itemRoot(item);
 	return path.join(path.dirname(root), name + (root === item.path ? path.extname(root) : ""));
 }
-export function summarize<T extends Scan>(scan: T, projects: string[], project: ProjectKit<T>, plannedDirs?: ReadonlySet<string>, files?: FileProjection) {
+export function summarize<T extends Scan>(scan: T, projects: string[], project: ProjectKit<T>, plannedDirs?: ReadonlySet<string>, files?: FileProjection,
+	capture?: (dir: string, scope: RuntimeScope, checked: boolean) => void) {
 	project.prepare?.(scan, projects, files);
 	const count = new Map(scan.bundles.map(bundle => [bundle.path, { items: 0, tokens: 0, unknown: 0 }]));
 	const spellings = new Map(scan.bundles.map(bundle => [canonicalPath(bundle.path), bundle.path]));
@@ -95,6 +96,7 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 	}
 	return { bundles: Object.fromEntries(count), projects: projects.map(dir => {
 		const { plan, items, filters, discovery, unchecked } = project(scan, dir, plannedDirs, files);
+		if (capture && scan.policy.present) capture(dir, { allow: plan.allow, deny: plan.deny, lists: scan.policy.lists }, Boolean(discovery));
 		const remove = discovery?.removals ?? plan.sources.remove;
 		const disabledItems = new Set(discovery?.disabled ?? filters.disabled), disabledAgents = new Set(discovery?.disabledAgents ?? filters.disabledAgents);
 		const ignored = discovery?.ignoredSkills ?? filters.ignoredSkills;
@@ -456,42 +458,66 @@ function relinkDependants(policy: Extract<SpheresFile, { present: true }>, name:
 	return affected;
 }
 
-/** These members have no discoverable item file. Name the decision and leave the runtime reach unchecked. */
-function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set<string>) {
-	const members = new Map<string, Parameters<typeof itemDecision>[3]>(), patterns = new Map<string, Set<string>>();
-	for (const file of [before, after]) if (file.present) for (const [list, definition] of Object.entries(file.lists)) {
-		for (const member of definition.items) {
+/** Compare the exact decisions. A change to a wildcard names the pattern, not an invented tool. */
+function scopeChanges(sphere: string, a: RuntimeScope, b: RuntimeScope, extra: readonly string[] = []) {
+	const items = new Map<string, Parameters<typeof itemDecision>[3]>();
+	const patterns = (scope: RuntimeScope) => {
+		const found = new Map<string, Omit<PatternChange, "added">>();
+		for (const [list, definition] of Object.entries(scope.lists)) for (const member of definition.items) {
 			const [kind, id] = splitItem(member)!;
 			if (startOnly(kind)) continue;
 			const exact = starPattern(id, kind !== "model").exact;
-			if (exact !== null) members.set(`${kind}:${exact}`, { kind, id: exact });
-			else {
-				let names = patterns.get(list);
-				if (!names) patterns.set(list, names = new Set());
-				names.add(member);
-			}
+			if (exact !== null) { items.set(`${kind}:${exact}`, { kind, id: exact }); continue; }
+			for (const mode of ["allow", "deny", "restricted"] as const)
+				if (mode === "restricted" ? definition.restricted : scope[mode].includes(list))
+					found.set(JSON.stringify([list, mode, member]), { sphere, list, mode, member });
 		}
+		return found;
+	};
+	for (const member of extra) {
+		const split = splitItem(member);
+		if (split) items.set(member, { kind: split[0], id: split[1] });
 	}
-	const policyChanges: ListReach["policyChanges"] = [];
-	const patternChanges: NonNullable<NonNullable<Plan["proposal"]>["patternChanges"]> = [];
-	for (const sphere of names) {
-		const a = before.present ? before.spheres.find(row => row.name === sphere) : undefined;
-		const b = after.present ? after.spheres.find(row => row.name === sphere) : undefined;
-		for (const [member, item] of members) {
-			const was = itemDecision(before, a?.allow ?? [], a?.deny ?? [], item);
-			const now = itemDecision(after, b?.allow ?? [], b?.deny ?? [], item);
-			if (was.open !== now.open) policyChanges.push({ sphere, member, before: was, after: now });
-		}
-		for (const mode of ["allow", "deny"] as const) {
-			const was = a?.[mode] ?? [], now = b?.[mode] ?? [];
-			for (const list of new Set([...was, ...now])) {
-				const added = now.includes(list);
-				if (was.includes(list) === added) continue;
-				for (const member of patterns.get(list) ?? []) patternChanges.push({ sphere, mode, list, member, added });
-			}
-		}
+	const old = patterns(a), live = patterns(b), patternChanges: PatternChange[] = [];
+	for (const [id, entry] of old) if (!live.has(id)) patternChanges.push({ ...entry, added: false });
+	for (const [id, entry] of live) if (!old.has(id)) patternChanges.push({ ...entry, added: true });
+	const policyChanges: ListReach["policyChanges"] = [], open = new Set<string>();
+	for (const [member, item] of items) {
+		const before = itemDecision({ present: true, lists: a.lists }, a.allow, a.deny, item);
+		const after = itemDecision({ present: true, lists: b.lists }, b.allow, b.deny, item);
+		if (after.open) open.add(member);
+		if (before.open !== after.open) policyChanges.push({ sphere, member, before, after });
+	}
+	return { policyChanges, patternChanges, open, live };
+}
+
+function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set<string>) {
+	const policyChanges: ListReach["policyChanges"] = [], patternChanges: PatternChange[] = [];
+	for (const name of names) {
+		const scope = (file: SpheresFile): RuntimeScope => {
+			const row = file.present && file.spheres.find(sphere => sphere.name === name);
+			return { lists: file.present ? file.lists : {}, allow: row ? row.allow : [], deny: row ? row.deny : [] };
+		};
+		const delta = scopeChanges(name, scope(before), scope(after));
+		policyChanges.push(...delta.policyChanges);
+		patternChanges.push(...delta.patternChanges);
 	}
 	return { policyChanges, patternChanges };
+}
+
+export function compareSetup(plan: Plan, prior: Plan) {
+	const current = plan.proposal, previous = prior.proposal;
+	if (!current?.scope || !previous?.scope || plan.op !== "new-sphere" || prior.op !== "new-sphere") return;
+	const delta = scopeChanges(String(current.sphere.name), previous.scope, current.scope, previous.gains);
+	const gains = new Set(previous.gains?.filter(member => delta.open.has(member)));
+	for (const change of delta.policyChanges) if (change.after.open) gains.add(change.member);
+	const changes = new Map<string, PatternChange>();
+	for (const change of [...(previous.reviewPatterns ?? []), ...delta.patternChanges]) {
+		const key = JSON.stringify([change.list, change.mode, change.member]);
+		if (delta.live.has(key) === change.added) changes.set(key, change);
+	}
+	if (gains.size) current.gains = [...gains]; else delete current.gains;
+	if (changes.size) current.reviewPatterns = [...changes.values()]; else delete current.reviewPatterns;
 }
 
 function trash(item: Item, suffix: string, timestamp: Date) {
@@ -779,7 +805,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		: request.projects ?? (request.destination ? [request.destination] : []);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const before = summarize(scan, paths, project);
-	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
+	let setupScope: RuntimeScope | undefined;
+	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps },
+		op === "new-sphere" ? (dir, scope) => { if (dir === request.destination) setupScope = scope; } : undefined);
 	if (op === "relink" && p.policy.present) {
 		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
 		for (const sphere of relinkDependants(p.policy, request.name as string))
@@ -829,12 +857,18 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
 		active: op === "new-sphere" ? sample.cells.filter(cell => cell.open).map(cell => [`${cell.kind}:${cell.loadedAs ?? cell.name}`, cell.path] as const) : undefined,
 		unchecked: sample.unchecked } : undefined;
-	const proposal = sphere ? { sphere, link, adjustment, summary, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
+	const proposal = sphere ? { sphere, link, adjustment, summary, scope: setupScope, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	if (proposal && p.policy.present) Object.assign(proposal, {
 		seeded: p.seeded?.map(row => row.name),
 		...linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string)),
 	});
-	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
+	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal };
+	if (op === "new-sphere" && typeof request.reviewFrom === "string") {
+		const previous = load(ctx, request.reviewFrom);
+		if (previous.plan.op !== op || hash(JSON.stringify(previous.plan)) !== previous.effect) refuse("Choose the reviewed setup draft");
+		compareSetup(plan, previous.plan);
+	}
+	return plan;
 }

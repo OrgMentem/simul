@@ -258,8 +258,8 @@ test.each(["a", "b", "clients"])("Kit Undo preserves a later deny attached to %s
 test("A replan keeps the reviewed Adjust exception and asks for approval again", () => {
 	const f = fixture();
 	try {
-		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
-			lists: { Private: { restricted: true, items: ["skill:private"] }, Later: { restricted: true, items: ["skill:added-later"] } } });
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"], deny: ["Tools"] }, f.spheres[1]],
+			lists: { Tools: { items: ["tool:write", "tool:remote-*"] }, Private: { restricted: true, items: ["skill:private"] }, Later: { restricted: true, items: ["skill:added-later"] } } });
 		const child = { name: "clients", projects_folder: f.rel("clients") };
 		const basis = resolveBasedOn(stageBasedOn(JSON.parse(read(f.policy)), child, "a")).bases.get("clients")!;
 		const request = { op: "new-sphere", name: "clients", destination: child.projects_folder, template: "a",
@@ -269,6 +269,7 @@ test("A replan keeps the reviewed Adjust exception and asks for approval again",
 		skill(path.join(f.aProject, ".agents"), "added-later");
 		const changed = JSON.parse(read(f.policy));
 		changed.spheres[0].allow = ["Later"];
+		changed.spheres[0].deny = [];
 		json(f.policy, changed);
 		const stale = f.cli(["apply", draft.id, draft.effect, "--yes"]);
 		expect(stale.status).toBe(1);
@@ -278,7 +279,10 @@ test("A replan keeps the reviewed Adjust exception and asks for approval again",
 		expect(JSON.parse(read(f.policy)).spheres.some(row => row.name === "clients")).toBe(false);
 		const proposal = replacement.proposal!;
 		expect(proposal.sphere.allow).toEqual(["Later"]);
-		const second = f.plan({ ...request, adjustFrom: replacement.id, adjusted: { ...proposal.sphere, discover: "folders" } });
+		expect(proposal.gains).toEqual(["tool:write"]);
+		expect(proposal.reviewPatterns).toContainEqual({ sphere: "clients", list: "Tools", member: "tool:remote-*", mode: "deny", added: false });
+		const second = f.plan({ ...request, reviewFrom: replacement.id, adjustFrom: replacement.id, adjusted: { ...proposal.sphere, discover: "folders" } });
+		expect(second.proposal?.gains).toEqual(["tool:write"]);
 		f.apply(second);
 		const saved = JSON.parse(read(f.policy));
 		expect(saved.editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Private"] }, discover: "folders" });

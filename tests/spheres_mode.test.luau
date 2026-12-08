@@ -119,6 +119,15 @@ do
 	Setup.submit(s, "clients")
 	check("Create keeps an earlier Kit journal and does not start a write", s.error == "Finish the change in Kit first" and #records == 0 and #requests == 0)
 	s.outstanding = nil
+	local record, kit = s.record, { undo = { id = "previous" } }
+	for _, failure in { function() error("disk full") end, function() return false end } do
+		s.record = function(id, undo) return Setup.remember(kit, id, undo, failure) end
+		Setup.submit(s, "clients")
+		check("A failed durable save keeps the draft, the previous Undo, and the idle form",
+			s.plan.id == "create" and not s.applying and not kit.recover_id and kit.undo.id == "previous"
+			and s.error == "Kit cannot save the journal reference" and #requests == 0)
+	end
+	s.record = record
 	Setup.submit(s, "clients")
 	check("Recovery reads the journal before offering Keep", requests[2] == "create" and table.find(s.choices, "keep") ~= nil)
 	Setup.recover(s, "put-back")
@@ -280,12 +289,17 @@ do
 	check("Undo releases the child's Off without changing the new parent Allow", redo
 		and ordered.get(ordered.get(Spheres.based_on(base), "client"), "overrides") == nil
 		and ordered.get(Spheres.find(base, "dev"), "allow").items[1] == "private", why)
-	local reviewed = { child = child, parent = parent }
+	local reviewed = { child = child, parent = parent, bundles = { home .. "/shared" } }
 	local batch = { kind = "batch", ops = {
 		{ kind = "drop_bundle", sphere = "client", path = home .. "/shared", reviewed = reviewed },
 		{ kind = "also_use", sphere = "client", other = "dev", on = false, reviewed = reviewed },
 		{ kind = "discover", sphere = "client", value = "folders", reviewed = reviewed },
 	} }
+	ordered.set(Spheres.find(base, "client"), "bundles", ordered.arr({ "~/moved" }))
+	local refused, message = Edits.apply(base, batch, home)
+	check("Save requests another review if a reviewed exclusion might have moved",
+		not refused and string.find(message, "bundle paths changed", 1, true) ~= nil)
+	ordered.del(Spheres.find(base, "client"), "bundles")
 	ordered.set(Spheres.find(base, "client"), "discover", "folders")
 	local restore_choices, problem = Edits.apply(base, batch, home)
 	assert(restore_choices, problem)

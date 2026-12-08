@@ -137,7 +137,7 @@ function effectiveProjection() {
 			unchecked: result ?? "The isolated omp discovery check did not complete" };
 		const bundles = new Set(result.bundles);
 		const visible = new Set(scan.bundles.filter(bundle => bundle.kind !== "shelf" && bundle.kind !== "sphere").map(bundle => bundle.path));
-		return { plan: { spheres: result.spheres, bundles: result.bundles, sources: { bundles: [], remove: result.removals, settings: [] } },
+		return { plan: { spheres: result.spheres, allow: result.allow, deny: result.deny, bundles: result.bundles, sources: { bundles: [], remove: result.removals, settings: [] } },
 			items: scan.items.filter(item => !item.bundle || visible.has(item.bundle) || bundles.has(canonicalPath(item.bundle))),
 			filters: { disabled: result.disabled, ignoredSkills: result.ignoredSkills, disabledAgents: result.disabledAgents }, discovery: result };
 	};

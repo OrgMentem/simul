@@ -651,7 +651,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					...(missing ? { Stars: { items: ["tool:*\\**"] } } : {}),
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
 					...(marker ? { Global: { items: ["skill:global-note"] } } : {}),
-					...(linked ? { Later: { restricted: true, items: ["skill:new-access"] } } : {}),
+					...(linked ? { Later: { restricted: true, items: ["skill:new-access", "tool:fixture-launch"] } } : {}),
 					...(linked ? { Quiet: { items: ["skill:always-quiet", ...(missing ? ["skill:global-note"] : [])] }, NewDeny: { items: ["skill:external-change"] } } : {}),
 					Mixed: { items: ["tool:edit", "tool:w*", ...(missing ? ["tool:*"] : []), "model:kit-fixture/blocked-*", "provider:kit-hidden*", "mcp:sample", "skill:private-note", "rule:different"] } },
 			};
@@ -714,7 +714,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw; seeded?: string[]; summary?: { skills: number };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw; seeded?: string[]; gains?: string[]; summary?: { skills: number; also?: string[] };
 				policyChanges?: ListReach["policyChanges"]; patternChanges?: { sphere: string; member: string; added: boolean }[] };
 				reach: ListReach; phase: string; manualEdit?: { edits: Edit[]; reach: ListReach }; actions?: string[]; refused?: string; draft?: Draft; warnings: string[] };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
@@ -851,7 +851,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					draft = stale.draft!;
 					compare(draft.before, before, false);
 					expect(draft.proposal?.sphere.allow).toEqual(["Later"]);
-					draft = await invoke(["plan", "-"], { ...operation, projects: folders, adjustFrom: draft.id,
+					expect(draft.proposal?.gains).toContain("tool:fixture-launch");
+					draft = await invoke(["plan", "-"], { ...operation, projects: folders, reviewFrom: draft.id, adjustFrom: draft.id,
 						adjusted: { ...draft.proposal!.sphere, discover: bit() ? "folders" : "none" } });
 				}
 				if (mode === 29) {

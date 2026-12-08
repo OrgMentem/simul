@@ -12,7 +12,7 @@ import { authorize, changeConsent, ConsentRequired, localState, undoConsent, typ
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
-import { buildPlan, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
+import { buildPlan, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
 
@@ -352,7 +352,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					fresh.id = j.plan.id;
 					if (hash(JSON.stringify(fresh)) !== j.effect) {
 						fresh.id = randomUUID();
-						throw new ChangedDraft(savePlan(fresh, j.request, j.createdAt, reservation));
+						const request = fresh.op === "new-sphere" ? { ...j.request, reviewFrom: j.plan.id } : j.request;
+						if (fresh.op === "new-sphere") compareSetup(fresh, j.plan);
+						throw new ChangedDraft(savePlan(fresh, request, j.createdAt, reservation));
 					}
 				});
 			}

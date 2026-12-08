@@ -3622,8 +3622,8 @@ function Probing.pane_store()
 	local input: string? = nil
 	if req.op ~= "discover" then
 		table.insert(args, req.id)
-		if req.op ~= "verified-stop" then table.insert(args, tostring(req.revision)) end
-		if req.op == "checkpoint" or req.op == "verified-stop" then input = tern.json.encode(req.record) end
+		if req.op == "checkpoint" or req.op == "retire" then table.insert(args, tostring(req.revision)) end
+		if req.record then input = tern.json.encode(req.record) end
 	end
 	local argv = move.bun_args(tern.plugin.dir .. "/tools/folder-move-panes.ts", args)
 	local generation = Probing.generation

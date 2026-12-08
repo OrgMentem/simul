@@ -24,11 +24,7 @@ tern.route.link(function(link, cx)
 	end
 	local open_omp = string.match(link.url, "^tern%-spheres%-open%-omp://(.+)$")
 	if open_omp then
-		local folder = open_omp:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16) :: number) end)
-		if folder:sub(1, 1) == "/" and not folder:find("%c") and tern.fs.exists(folder .. "/.")
-			and not require("./lib/folder_move").fenced(folder) then
-			cx.hosts:terminal("@current", { cwd = folder, command = "omp" })
-		else
+		if not require("./setup_launch").open(link, cx, open_omp) then
 			cx:toast("error", "The projects folder is not available")
 		end
 		return { handled = true }

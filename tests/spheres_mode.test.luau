@@ -102,6 +102,20 @@ do
 end
 
 do
+	local Launch = require("../spheres/setup_launch")
+	local hosts, opened = { { id = 1, state = "connected", panes = { 4 } }, { id = 9, state = "connected", panes = { 7 } } }, nil
+	local cx = { session = { pane = function() return { block = "spheres.page" } end },
+		hosts = { list = function() return hosts end, terminal = function(_, host, opts) opened = { host, opts.cwd, opts.command } end } }
+	local folder = "/remote/projects"
+	check("Open omp checks the folder on the block's host", Launch.available(folder, function(p) return p == folder .. "/." end, function() return false end)
+		and not Launch.available(folder, function() return false end, function() return false end))
+	check("Open omp routes to the remote pane's host, not the current host", Launch.open({ pane = 7 }, cx, folder)
+		and opened[1] == 9 and opened[2] == folder and opened[3] == "omp")
+	hosts[2].state, opened = "failed", nil
+	check("a disconnected source host cannot redirect the launch to the local host", not Launch.open({ pane = 7 }, cx, folder) and not opened)
+end
+
+do
 	local Setup = require("../lib/project_setup")
 	local finished, records, requests, keep = nil, {}, {}, nil
 	local s = Setup.open({ active = function() return true end, render = function() end,

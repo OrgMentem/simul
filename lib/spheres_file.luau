@@ -387,7 +387,7 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 					read_graph(io, text, function() if changed then changed() end end, stale == true)
 				end
 				view.link_pending = graph.waiters ~= nil
-				view.effective_text = graph.effective or (if view.link_pending then graph.display else nil)
+				view.effective_text = graph.effective or (if view.link_pending or graph.transient then graph.display else nil)
 				view.link_issue = graph.error or (if not graph.effective then "Reading sphere links…" else nil)
 				view.readonly = view.link_issue
 				if view.effective_text then

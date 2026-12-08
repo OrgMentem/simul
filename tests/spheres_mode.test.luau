@@ -185,18 +185,22 @@ end
 
 do
 	local Setup = require("../lib/project_setup")
-	local delayed, calls, guarding = nil, {}, "Reading sphere links…"
+	local delayed, calls, guarding, request = nil, {}, "Reading sphere links…", nil
+	local ready = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"pending","projects_folder":"~/pending"}]}]], home)
 	local s = Setup.open({ home = home, can_create = true, active = function() return true end, render = function() end,
-		view = function() return { reg = Spheres.read(nil, home) } end, set_name = function() end, name_for = function() return "clients" end,
+		view = function() return if guarding then { reg = Spheres.read(nil, home) } else { reg = ready, pending = { pending = true } } end,
+		set_name = function() end, name_for = function() return "clients" end,
 		guard = function() return guarding end, command = function(cmd, args, input, done)
 			table.insert(calls, cmd)
 			if cmd == "project-template" then done({ templates = { "dev" }, template = "dev" })
-			else delayed = done end
+			else delayed, request = done, input end
 		end })
 	Setup.choose_folder(s, "~/clients")
 	check("a pending policy read prevents a stale creation review", #calls == 0 and s.error == guarding)
 	guarding = nil
 	Setup.submit(s, "clients")
+	check("the retry includes the pending roots from the ready policy", request.seeds[1].name == "pending"
+		and request.seeds[1].projects_folder == "~/pending")
 	local stale = delayed
 	Setup.pick(s, "?", "")
 	stale({ id = "old", effect = "old", proposal = { sphere = { name = "clients", projects_folder = s.folder }, link = { sphere = "dev" } } })
@@ -248,14 +252,19 @@ do
 		active = function() return true end, home = home, can_create = true, finish = function() finished = true end,
 		command = function(cmd, args, input, done)
 			if cmd == "project-template" then
-				done({ template = "dev" })
+				local new = args[1] == home .. "/new-folder"
+				done({ templates = { "dev", "research" }, template = if new then "research" else "dev",
+					projects = if new then { "new-project" } else { "old-project" }, reason = if new then "new match" else "old match" })
 			elseif cmd == "plan" then
 				planned += 1
 				choices = input
-				done({ id = tostring(planned), effect = "effect-" .. planned, proposal = update })
+				local displayed = table.clone(update)
+				displayed.sphere = table.clone(update.sphere)
+				displayed.sphere.projects_folder = input.destination
+				done({ id = tostring(planned), effect = "effect-" .. planned, proposal = displayed })
 			elseif args[1] == "2" then
 				update = { sphere = { name = "clients", projects_folder = "~/clients", allow = { "later" } }, link = { sphere = "dev" },
-					summary = { active = { { "skill:later", "/later" } } } }
+					summary = { skills = 1, mcp = {}, tokens = 0, active = { { "skill:later", "/later" } } } }
 				done({ draft = { id = "3", effect = "effect-3", proposal = update } }, "The draft changed")
 			else
 				approved = table.concat(args, ":")
@@ -284,6 +293,12 @@ do
 	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
 	check("the next Adjust uses the latest valid replacement", choices.adjustFrom == "3")
 	check("Saving another Adjust keeps those gains visible until Create", setup.notice == "Now allowed: later · skill:later")
+	Setup.adjust(setup)
+	Text.set(setup.editor.sheet.folder, "~/new-folder")
+	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
+	check("Adjust refreshes the projects in the new folder without changing the template", choices.destination == home .. "/new-folder"
+		and setup.guess.projects[1] == "new-project" and setup.guess.reason == "new match"
+		and choices.template == "dev" and setup.template == "dev" and choices.adjusted ~= nil)
 	Setup.submit(setup, "clients")
 	check("Create applies only the displayed plan ID and effect", approved == setup.plan.id .. ":" .. setup.plan.effect .. ":--yes" and finished)
 	setfenv(Setup.adjust, original)

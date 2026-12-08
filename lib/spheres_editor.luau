@@ -438,8 +438,7 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 	setup = Setup.open({
 		ui = ctx.ui, project = name, home = B.home(), discovery = ctx.settings.discovery,
 		view = function() return B.view(ctx) end,
-		guard = function()
-			local view = B.view(ctx)
+		guard = function(view: Store.View)
 			return if Setup.can_plan(view) then nil elseif view.link_issue then Store.link_text(view.link_issue) else view.readonly
 		end,
 		name_for = function(path: string, reg: any)

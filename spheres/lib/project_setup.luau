@@ -87,13 +87,23 @@ local function pending_roots(view)
 	return roots
 end
 
+local function review_view(s)
+	local view = s.view and s.view()
+	local unavailable = s.guard and s.guard(view)
+	if unavailable then s.error = unavailable; return false end
+	s.seeds = pending_roots(view)
+	return true
+end
+
 function Setup.plan(s, name)
 	local previous = s.reviewed or s.plan
 	s.pending, s.plan = nil, nil
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
+	if not review_view(s) then return end
 	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
 		projectFolder = if s.project then s.folder .. "/" .. s.project else nil,
+		createFolder = if s.standalone then true else nil,
 		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
 		show(s, if why then nil else result, previous)
 		s.error = why
@@ -101,13 +111,15 @@ function Setup.plan(s, name)
 end
 
 local function guess(s)
-	s.need_guess = true
+	if not review_view(s) then return end
+	local pick_template = s.need_guess == "pick"
 	request(s, "project-template", { s.folder }, nil, function(result, err)
 		if not result or err then s.error = err; return end
 		for _, seed in s.seeds or {} do
 			if not table.find(result.templates, seed.name) then table.insert(result.templates, seed.name) end
 		end
-		s.guess, s.template, s.need_guess = result, result.template, nil
+		s.guess, s.need_guess = result, nil
+		if pick_template then s.template = result.template end
 		Setup.plan(s, s.name)
 	end)
 end
@@ -118,8 +130,7 @@ function Setup.choose_folder(s, value)
 	if not short then s.error = why; return end
 	local folder = Spheres.norm(short, s.home)
 	local view = s.view()
-	s.seeds = pending_roots(view)
-	local existing = Spheres.find_projects_folder(view.reg.tree, folder, s.home)
+	local existing = if not view.link_issue then Spheres.find_projects_folder(view.reg.tree, folder, s.home) else nil
 	if existing then s.finish(folder, J.get(existing, "name")); return end
 	s.folder, s.phase = folder, "sphere"
 	s.guess, s.plan, s.adjust_from, s.adjusted, s.template = nil, nil, nil, nil, nil
@@ -127,10 +138,9 @@ function Setup.choose_folder(s, value)
 	s.picked_none = false
 	s.name = s.name_for(folder, view.reg)
 	s.set_name(s.name)
-	s.need_guess = true
-	local blocked = s.guard and s.guard()
-	if not s.can_create or blocked then
-		s.error = blocked or s.unavailable or "Sphere creation is unavailable on this host"
+	s.need_guess = "pick"
+	if not s.can_create then
+		s.error = s.unavailable or "Sphere creation is unavailable on this host"
 		return
 	end
 	guess(s)
@@ -160,9 +170,13 @@ function Setup.adjust(s)
 		s.editor = nil
 		s.adjust_from = if s.template then shown.id else nil
 		s.adjusted = tern.json.decode(J.encode(node))
+		local moved = normalized ~= s.folder
 		s.folder = normalized
 		s.set_name(name)
-		Setup.plan(s, name)
+		if moved then
+			s.name, s.guess, s.plan, s.need_guess = name, nil, nil, "retain"
+			guess(s)
+		else Setup.plan(s, name) end
 		return nil
 	end, function() s.editor = nil end)
 end
@@ -209,9 +223,10 @@ function Setup.submit(s, value)
 		return
 	end
 	if s.can_create == false then s.error = s.unavailable or "Sphere creation is unavailable on this host"; return end
-	local blocked = (s.write_guard and s.write_guard()) or (s.guard and s.guard())
+	local blocked = s.write_guard and s.write_guard()
 	if blocked then s.error = blocked; return end
-	if s.need_guess then guess(s); return end
+	if s.need_guess then s.name = value; guess(s); return end
+	if not review_view(s) then return end
 	local p = s.plan and s.plan.proposal
 	if not p or not p.sphere or s.name ~= value or p.sphere.name ~= value
 		or Spheres.norm(p.sphere.projects_folder, s.home) ~= s.folder or (p.link and p.link.sphere) ~= s.template then
@@ -278,9 +293,13 @@ local function result(s)
 	local kit = p.summary
 	local parts = {}
 	if kit and kit.unknown then
+		local estimate = p.estimate
+		if estimate and estimate.skills > 0 then table.insert(parts, estimate.skills .. (if estimate.skills == 1 then " skill" else " skills")) end
+		for _, mcp in estimate and estimate.mcp or {} do table.insert(parts, mcp) end
 		for _, list in p.sphere.allow or {} do table.insert(parts, list .. " allowed") end
 		for _, list in p.sphere.deny or {} do table.insert(parts, list .. " denied") end
-		return if #parts > 0 then "Sphere policy: " .. table.concat(parts, " · ") else "Sphere kit unchecked", kit.unchecked
+		if estimate and estimate.tokens > 0 then table.insert(parts, "≈" .. math.round(estimate.tokens / 100) / 10 .. "k") end
+		return if #parts > 0 then "Kit estimate: " .. table.concat(parts, " · ") else "Sphere kit unchecked", kit.unchecked
 	end
 	if kit then
 		if kit.skills > 0 then table.insert(parts, kit.skills .. (if kit.skills == 1 then " skill" else " skills")) end
@@ -343,7 +362,9 @@ function Setup.body(s, keep)
 		end
 		if unchecked then table.insert(kids, U.text("ar-pnp-state", unchecked, "unchecked")) end
 		if s.plan then
-			if s.notice then table.insert(kids, U.text("ar-pnp-state", s.notice, "gains")) end
+			if s.notice then
+				table.insert(kids, U.text("ar-pnp-state", s.notice .. (if summary and summary.unknown then " · Reach unchecked" else ""), "gains"))
+			end
 			local seeds = s.plan.proposal.seeded
 			if seeds and #seeds > 0 then table.insert(kids, U.text("ar-pnp-state", "Also add: " .. table.concat(seeds, ", "), "seeded")) end
 			for i, change in s.plan.proposal.policyChanges or {} do
@@ -366,6 +387,8 @@ function Setup.body(s, keep)
 				if step.command then
 					local command = table.concat(step.command, " ")
 					table.insert(kids, U.el("div", { class = "ar-pnp-state ar-pnp-command", key = "command-" .. i, title = command, text = command }))
+				elseif step.type == "mkdir" and (step.path == s.folder or Spheres.under(s.folder, step.path)) then
+					table.insert(kids, U.text("ar-pnp-state", "Create folder: " .. Spheres.short(step.path, s.home), "mkdir-" .. i))
 				end
 			end
 		end

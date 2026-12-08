@@ -344,6 +344,14 @@ do
 			check("the pending refresh keeps the registry and inventory key but cannot write", waiting.link_pending and not waiting.writable
 				and waiting.effective_text == linked and waiting.reg.spheres[1].name == "pim")
 			check("a stale resolved alias stops the previous policy from being used", B.finish(s, draft) == "nudge")
+			local now = io.now
+			io.now = function() return clock end
+			ready({ status = -1, timed_out = true, stdout = "" })
+			local timed_out = B.view(s)
+			check("a background timeout keeps the same project inventory but locks writes", timed_out.effective_text == linked
+				and #timed_out.reg.spheres == 2 and not timed_out.writable and not timed_out.link_pending and timed_out.link_issue ~= nil)
+			io.now = now
+			B.view(s)
 			ready({ status = 0, stdout = updated })
 			check("an unchanged file can acquire its newly resolved bundle", B.view(s).reg.spheres[1].bundles[1] == "/new-target")
 			Store.forget()

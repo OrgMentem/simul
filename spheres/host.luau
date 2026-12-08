@@ -80,8 +80,7 @@ local function open_setup(ctx, st)
 	s = Setup.open({
 		ui = ctx.ui, standalone = true, home = st.home, discovery = st.discovery, can_create = true,
 		write_guard = move_guard,
-		guard = function()
-			local view = Source.view(ctx, st.io, st.home)
+		guard = function(view)
 			return if Setup.can_plan(view) then nil else Mode.reason(view)
 		end,
 		view = function() return Source.view(ctx, st.io, st.home) end,

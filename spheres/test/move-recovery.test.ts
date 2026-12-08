@@ -132,18 +132,29 @@ console.log(to);
 	expect(fs.existsSync(late.file)).toBe(true);
 });
 
-test("An intact old folder is not enough to refuse if its session evidence changed", () => {
+test.each(["ready", "started", "legacy"])("A session appends after dispatch stops (%s)", dispatch => {
 	const d = f = fixture(), store = path.join(d.env.PI_CODING_AGENT_DIR, "sessions");
 	const original = session(legacyDir(store, d.from), d.from, 1);
 	put(original.file, original.text);
-	const link = start(d, "before-launch:omp");
-	fs.appendFileSync(original.file, '{"type":"message","fixture":2}\n');
+	const started = dispatch === "started";
+	const link = start(d, started ? "after-side-effect:omp" : "before-launch:omp", { MOVE_OUTCOME: "gone" });
+	const file = path.join(d.moves, "recovery.json"), journal: Journal = JSON.parse(fs.readFileSync(file, "utf8"));
+	expect(journal.native_dispatch).toBe(started ? "started" : "ready");
+	if (dispatch === "legacy") { delete journal.native_dispatch; put(file, journal); }
+	const appended = '{"type":"message","fixture":2}\n';
+	fs.appendFileSync(original.file, appended);
 	const result = d.json<Result>(command);
-	expect(result).toMatchObject({ outcome: "unknown", moved: false,
-		recovery: { reason: "The original folder is still at the old path" } });
-	expect(result.recovery?.confirmation).toBeUndefined();
+	if (dispatch === "ready") {
+		expect(result).toMatchObject({ outcome: "refused", moved: false, done: [], refused: "The move stopped before the folder moved" });
+		expect(result.recovery).toBeUndefined();
+	} else {
+		expect(result).toMatchObject({ outcome: "unknown", moved: false,
+			recovery: { reason: "The original folder is still at the old path" } });
+		expect(result.recovery?.confirmation).toBeUndefined();
+	}
+	expect(fs.readFileSync(original.file, "utf8")).toBe(original.text + appended);
 	expect(fs.readlinkSync(link)).toBe(d.from);
-	expect(d.callsCount()).toBe(0);
+	expect(d.callsCount()).toBe(started ? 1 : 0);
 });
 
 test.each([true, false])("Missing session evidence needs confirmation (older journal: %s)", legacy => {

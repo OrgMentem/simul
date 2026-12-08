@@ -29,6 +29,7 @@ export interface Result {
 export interface Journal extends Result {
 	pid: number; started: number; omp_profile: string; steps: string[];
 	intent?: { source: Identity; parent: Identity; profile: string; started: number };
+	native_dispatch?: "ready" | "started";
 	session_snapshot?: SessionSnapshot;
 	provider_calls?: ProviderCall[];
 	kit_receipts?: Record<string, string>;
@@ -271,6 +272,9 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 
 function runNativeMove(plan: Plan, journal: Journal, file: string, fds: number[], env: NodeJS.ProcessEnv, worker: boolean) {
 	const { from, to, source, parent } = plan;
+	// The native executor owns this write. Starting the Kit worker does not dispatch omp.
+	journal.native_dispatch = "started";
+	save(file, journal);
 	const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fds, env });
 	hook(worker ? "worker-before-receipt:omp" : "after-side-effect:omp");
 	const sourceNow = dirIdentity(from), destNow = dirIdentity(to), incomplete = markerFor(plan);
@@ -351,6 +355,7 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 		}
 		journal.session_snapshot = snapshotSessions(plan);
 		journal.intent = { source, parent, profile: plan.omp_profile, started: Date.now() };
+		journal.native_dispatch = "ready";
 		save(file, journal);
 		hook("before-launch:omp");
 		// Pin relative paths before changing cwd. Named profiles must keep their
@@ -582,18 +587,24 @@ export function recoverMove(id: string, confirmation?: string): Promise<Result |
 		const plan = loadJournalPlan(j);
 		if (j.outcome === "unknown") {
 			const position = recoveryPosition(plan, j);
-			const blocked = typeof position === "object" ? position.blocked
-				: position === "stayed" ? "The original folder is still at the old path" : undefined;
-			const { recovery, unchanged } = sessionRecovery(plan, id, j.session_snapshot, blocked, position === "stayed");
-			if (unchanged && recoveryPosition(plan, j) === "stayed") {
+			let stayed = position === "stayed" && j.native_dispatch === "ready";
+			if (!stayed) {
+				const blocked = typeof position === "object" ? position.blocked
+					: position === "stayed" ? "The original folder is still at the old path" : undefined;
+				const { recovery, unchanged } = sessionRecovery(plan, id, j.session_snapshot, blocked, position === "stayed");
+				stayed = unchanged && recoveryPosition(plan, j) === "stayed";
+				if (!stayed) {
+					if (blocked || recovery.state !== "complete" && (!confirmation || confirmation !== recovery.confirmation))
+						return { ...j, recovery };
+					const current = recoveryPosition(plan, j);
+					if (current !== "moved") return { ...j, recovery: { ...recovery, confirmation: undefined,
+						reason: typeof current === "object" ? current.blocked : "The original folder is still at the old path" } };
+				}
+			}
+			if (stayed) {
 				j.outcome = "refused";
 				j.refused = "The move stopped before the folder moved";
 			} else {
-				if (blocked || recovery.state !== "complete" && (!confirmation || confirmation !== recovery.confirmation))
-					return { ...j, recovery };
-				const current = recoveryPosition(plan, j);
-				if (current !== "moved") return { ...j, recovery: { ...recovery, confirmation: undefined,
-					reason: typeof current === "object" ? current.blocked : "The original folder is still at the old path" } };
 				j.outcome = "success";
 				j.moved = true;
 				j.refused = null;

@@ -266,6 +266,29 @@ test("Moving a linked Kit clone repairs the policy link and preserves local cons
 	expect(kit(["consent", "undo", grant.receipt, "--yes"])).toMatchObject({ target: root, undone: true });
 }, 8000);
 
+test.each(["after-side-effect:omp", "after:omp", "published:kit-policy"])("Startup keeps the moving clone's live deny at %s", point => {
+	f = fixture();
+	const kit = kitCommand(f), root = path.join(f.from, "kit"), portable = path.join(f.config, "simul/linked-kit");
+	fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+	for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from, deny: ["blocked"] }],
+		lists: { blocked: { items: ["tool:bash"] } }, editors: { simul: { kit_folder: portable } } };
+	put(path.join(root, "spheres.json"), policy);
+	kit(["init", "--existing", root, "--yes"]);
+	kit(["consent", "grant", "-", "--yes"], { target: root });
+	expect(fs.realpathSync(f.spheres)).toBe(path.join(root, "spheres.json"));
+	const p = f.plan(), id = "live-clone";
+	const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], p, { SIMUL_MOVE_TEST_CRASH: point });
+	expect(stopped.signal, stopped.stdout + stopped.stderr).toBe("SIGKILL");
+	// Start a fresh process, not a session with an already loaded policy.
+	const run = Bun.spawnSync([process.execPath, "-e", `import {readActivePolicy} from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/deny-policy.ts"))};
+		console.log(JSON.stringify(readActivePolicy(process.argv[1], process.env.HOME, () => process.env.PI_CODING_AGENT_DIR).policy))`, f.spheres], { env: f.env });
+	expect(JSON.parse(run.stdout.toString())).toMatchObject({ present: true, spheres: [{ name: "work", projects_folder: f.to, deny: ["blocked"] }], lists: { blocked: { items: ["tool:bash"] } } });
+	expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.realpathSync(f.spheres)).toBe(path.join(f.to, "kit/spheres.json"));
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).spheres[0].projects_folder).toBe(f.to);
+});
+
 test("Moving Kit preserves Undo for a setup that made the first spheres file", () => {
 	f = fixture();
 	const kit = kitCommand(f), folder = path.join(f.from, "kit");

@@ -174,6 +174,34 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 	} catch { budget.mark(folder); return null; }
 }
 
+/** Project exactly the approved fields for the live startup reader and the final write. */
+export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
+	if (Object.keys(change.expected.placements).length || Object.keys(change.desired.placements).length) {
+		const next = { ...(isMap(raw.placements) ? raw.placements : {}) };
+		for (const key of Object.keys(change.expected.placements)) delete next[key];
+		raw.placements = Object.assign(next, change.desired.placements);
+	}
+	for (const sphere of array(raw.spheres)) {
+		if (!isMap(sphere) || typeof sphere.name !== "string" || !Object.hasOwn(change.desired.folders, sphere.name)) continue;
+		const next = change.desired.folders[sphere.name];
+		for (const field of ["projects_folder", "auto_adds", "bundles"] as const) {
+			if (Object.hasOwn(next, field)) sphere[field] = next[field];
+			else delete sphere[field];
+		}
+	}
+	const adopted = change.desired.adopted ?? {};
+	if (Object.keys(adopted).length && isMap(raw.editors) && isMap(raw.editors.simul) && isMap(raw.editors.simul.adopted_bundles)) {
+		for (const [name, record] of Object.entries(adopted)) {
+			const current = raw.editors.simul.adopted_bundles[name];
+			if (!isMap(current) || current.source !== change.expected.adopted?.[name]?.source)
+				throw new Error(`The adopted bundle ${name} changed since the plan`);
+			if (record.source !== undefined) current.source = record.source;
+		}
+	}
+	if (change.kit && isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul.kit_folder = change.desired.kit_folder;
+	return raw;
+}
+
 export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string,
 	kit?: { move: string; publish(file: string, raw: Raw): void; finish(file: string): void }) {
 	if (change.conflict) throw new Error(change.conflict);
@@ -192,19 +220,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		if (equal(actual, change.desired)) { kit?.finish(file); return; }
 		if (!equal(actual, change.expected)) throw new Error(`${file} has different placement or folder rules`);
 		if (change.kit && !matches(evidence(file), change.kit.policy)) throw new Error(`${file} changed since the Kit move plan`);
-		if (Object.keys(actual.placements).length || Object.keys(change.desired.placements).length) {
-			const next = { ...(isMap(raw.placements) ? raw.placements : {}) };
-			for (const key of Object.keys(actual.placements)) delete next[key];
-			raw.placements = Object.assign(next, change.desired.placements);
-		}
-		for (const sphere of array(raw.spheres)) {
-			if (!isMap(sphere) || typeof sphere.name !== "string" || !names.has(sphere.name)) continue;
-			const next = change.desired.folders[sphere.name];
-			for (const field of ["projects_folder", "auto_adds", "bundles"] as const) {
-				if (Object.hasOwn(next, field)) sphere[field] = next[field];
-				else delete sphere[field];
-			}
-		}
+		patchMovePolicy(raw, change);
 		if (change.drops.length) {
 			const policy = canonicalSpheresFile(spheresFileFrom({ ...raw, placements: {} }, home()));
 			for (const drop of change.drops) {
@@ -212,17 +228,6 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 					throw new Error(`${drop.path} no longer has the planned display sphere`);
 			}
 		}
-		// Move each adopted bundle's source with its sphere's projects folder.
-		const adopted = change.desired.adopted ?? {};
-		if (Object.keys(adopted).length && isMap(raw.editors) && isMap(raw.editors.simul) && isMap(raw.editors.simul.adopted_bundles)) {
-			for (const [name, record] of Object.entries(adopted)) {
-				const current = raw.editors.simul.adopted_bundles[name];
-				if (!isMap(current) || current.source !== change.expected.adopted?.[name]?.source)
-					throw new Error(`The adopted bundle ${name} changed since the plan`);
-				if (record.source !== undefined) current.source = record.source;
-			}
-		}
-		if (change.kit && isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul.kit_folder = change.desired.kit_folder;
 		if (kit) { kit.publish(file, raw); kit.finish(file); return; }
 		writeJsonAtomic(file, raw);
 		syncFile(file);

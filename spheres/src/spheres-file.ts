@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { normalize } from "./paths.ts";
+import { files, normalize } from "./paths.ts";
 
 export type Raw = Record<string, unknown>;
 export type ItemKind = "model" | "provider" | "tool" | "skill" | "rule" | "mcp" | "agent" | "extension";
@@ -203,7 +203,30 @@ export function parseSpheresFile(text: string | null, home: string): SpheresFile
 	try { return spheresFileFrom(JSON.parse(text), home); }
 	catch { return unavailable("invalid_file"); }
 }
+/** A linked Kit policy can disappear between the native rename and link repair.
+ * Only the host's configured reader uses the approved snapshot in the move fence.
+ * The directory identity selects the read view; it never confirms a native move. */
+function movingPolicy(file: string, home: string): SpheresFile | undefined {
+	const configured = files(process.env, home);
+	if (configured.spheresFile !== file) return;
+	const fence = path.join(path.dirname(configured.focus), "kit-journal", ".folder-move");
+	let move;
+	try { move = JSON.parse(fs.readFileSync(fence, "utf8")); }
+	catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+	const p = move.policy;
+	if (!p || p.configured !== file) return;
+	const dest = fs.lstatSync(p.to, { bigint: true, throwIfNoEntry: false });
+	if (!dest?.isDirectory() || String(dest.dev) !== p.source.dev || String(dest.ino) !== p.source.ino) return;
+	const journal = JSON.parse(fs.readFileSync(move.file, "utf8"));
+	if (journal.outcome !== "refused" && !journal.done.includes("spheres")) return spheresFileFrom(p.after, home);
+}
+
 export function readSpheresFile(file: string, home: string): SpheresFile {
-	try { return parseSpheresFile(fs.readFileSync(file, "utf8"), home); }
-	catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? parseSpheresFile(null, home) : unavailable("unreadable"); }
+	try { return movingPolicy(file, home) ?? parseSpheresFile(fs.readFileSync(file, "utf8"), home); }
+	catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") return unavailable("unreadable");
+		// A move can publish its fence and rename the tree between the two reads.
+		try { return movingPolicy(file, home) ?? parseSpheresFile(null, home); }
+		catch { return unavailable("unreadable"); }
+	}
 }

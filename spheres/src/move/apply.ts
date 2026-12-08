@@ -7,7 +7,7 @@ import { files, isUnder, linkTarget } from "../paths.ts";
 import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
-import { applySpheres, sphereContextMatches } from "./spheres.ts";
+import { applySpheres, patchMovePolicy, sphereContextMatches } from "./spheres.ts";
 import { readForWrite, Refused, withLock } from "../write.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
 import { adoptionInMove, save as saveKitState, withJournal, type OpenAdoption } from "../kit/journal";
@@ -300,7 +300,12 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 		hook("before:omp");
 		if (kit) {
 			proveKitMove(plan, kit, ctx, lockedSphereFile);
-			saveKitState(path.join(ctx.dir, ".folder-move"), { file });
+			// The configured file or one of its parent links can disappear with the
+			// clone. Stage its approved view outside both endpoints for new sessions.
+			const policy = isUnder(lockedSphereFile, from) ? {
+				configured: kit.file, to, source, after: patchMovePolicy(JSON.parse(readText(lockedSphereFile)), kit),
+			} : undefined;
+			saveKitState(path.join(ctx.dir, ".folder-move"), { file, policy });
 			hook("fence:kit");
 		}
 		journal.intent = { source, parent, profile: plan.omp_profile, started: Date.now() };
@@ -466,6 +471,8 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 		hook("after:spheres");
 		j.done.push(change.id);
 		save(file, j);
+		fs.rmSync(path.join(ctx.dir, ".folder-move"), { force: true });
+		syncFile(ctx.dir);
 	}, file);
 }
 

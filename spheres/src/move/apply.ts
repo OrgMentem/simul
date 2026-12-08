@@ -428,14 +428,15 @@ function confirmMoved(plan: Plan) {
 		throw new Error("The destination no longer proves this move");
 }
 
-function recoveryObstruction(plan: Plan, journal: Journal) {
+function recoveryPosition(plan: Plan, journal: Journal): "moved" | "stayed" | { blocked: string } {
 	const { from, to, source, parent } = plan, dir = path.dirname(to);
 	if (!journal.intent || !equal(journal.intent.source, source) || !equal(journal.intent.parent, parent)
-		|| journal.intent.profile !== plan.omp_profile) return "No verified omp move intent";
-	if (markerFor(plan)) return "omp still has an incomplete move marker";
-	if (lstat(from) || canonicalPath(to) !== to || !sameIdentity(dirIdentity(to), source))
-		return "Could not verify the original folder at the new path";
-	if (canonicalPath(dir) !== dir || !sameIdentity(dirIdentity(dir), parent)) return "The new parent folder changed";
+		|| journal.intent.profile !== plan.omp_profile) return { blocked: "No verified omp move intent" };
+	if (markerFor(plan)) return { blocked: "omp still has an incomplete move marker" };
+	if (canonicalPath(dir) !== dir || !sameIdentity(dirIdentity(dir), parent)) return { blocked: "The new parent folder changed" };
+	if (!lstat(from) && canonicalPath(to) === to && sameIdentity(dirIdentity(to), source)) return "moved";
+	if (!lstat(to) && canonicalPath(from) === from && sameIdentity(dirIdentity(from), source)) return "stayed";
+	return { blocked: "Could not verify the original folder at the new path" };
 }
 
 function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journal, at: (p: string) => string) {
@@ -540,16 +541,24 @@ export function recoverMove(id: string, confirmation?: string): Promise<Result |
 		if (j.outcome === "pending") { abortPending(j); save(file, j); }
 		const plan = loadJournalPlan(j);
 		if (j.outcome === "unknown") {
-			const blocked = recoveryObstruction(plan, j);
-			const recovery = sessionRecovery(plan, id, j.session_snapshot, blocked);
-			if (blocked || recovery.state !== "complete" && (!confirmation || confirmation !== recovery.confirmation))
-				return { ...j, recovery };
-			const changed = recoveryObstruction(plan, j);
-			if (changed) return { ...j, recovery: { ...recovery, confirmation: undefined, reason: changed } };
-			j.outcome = "success";
-			j.moved = true;
-			j.refused = null;
-			j.done.push("omp");
+			const position = recoveryPosition(plan, j);
+			const blocked = typeof position === "object" ? position.blocked
+				: position === "stayed" ? "The original folder is still at the old path" : undefined;
+			const { recovery, unchanged } = sessionRecovery(plan, id, j.session_snapshot, blocked, position === "stayed");
+			if (unchanged && recoveryPosition(plan, j) === "stayed") {
+				j.outcome = "refused";
+				j.refused = "The move stopped before the folder moved";
+			} else {
+				if (blocked || recovery.state !== "complete" && (!confirmation || confirmation !== recovery.confirmation))
+					return { ...j, recovery };
+				const current = recoveryPosition(plan, j);
+				if (current !== "moved") return { ...j, recovery: { ...recovery, confirmation: undefined,
+					reason: typeof current === "object" ? current.blocked : "The original folder is still at the old path" } };
+				j.outcome = "success";
+				j.moved = true;
+				j.refused = null;
+				j.done.push("omp");
+			}
 			save(file, j);
 		}
 		return settle(plan, file, j, lease, new Set());

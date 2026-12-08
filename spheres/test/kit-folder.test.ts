@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write, type Reply } from "./kit-engine-fixture";
+import { scanKit } from "../src/kit/scan.ts";
+import { previewFiles } from "../src/kit/preview-files.ts";
 
 function layout() {
 	const f = fixture();
@@ -354,6 +356,49 @@ test.skipIf(volumeBytes > 128 * 1024 * 1024)("Give to Simul refuses a copy that 
 		expect(fs.statSync(large).size).toBe(volumeBytes + 1024 * 1024);
 		expect(fs.readdirSync(path.join(target, "bundles"))).toEqual([".attach"]);
 	} finally { fs.rmSync(parent, { recursive: true, force: true }); f.close(); }
+});
+
+test("A preview of an adopted path bundle reads the mirror through its attachment", () => {
+	const f = fixture();
+	try {
+		const bundle = f.rel("path-bundle"), rule = write(path.join(bundle, "rules", "drop.md"), "---\nalwaysApply: true\n---\nDrop\n");
+		const policy = JSON.parse(read(f.policy));
+		policy.spheres[1].bundles.push(bundle);
+		json(f.policy, policy);
+		f.grant(bundle);
+		const start = f.plan({ op: "setup-folder" });
+		f.ok(["apply", start.id, start.effect, "--yes"]);
+		// A name that differs from the folder's: omp loads the Kit copy through
+		// bundles/.attach/renamed-bundle/path-bundle, while the sphere keeps the
+		// old source path. The preview must follow that attachment, not the link.
+		const adopt = f.plan({ op: "adopt-bundle", path: bundle, name: "renamed-bundle" });
+		f.ok(["apply", adopt.id, adopt.effect, "--yes"]);
+		const draft = f.plan({ op: "remove", path: rule });
+		const kit = f.rel("config/simul/kit"), attachment = path.join(kit, "bundles", ".attach", "renamed-bundle", "path-bundle");
+		const plan = path.join(import.meta.dir, "../src/kit/engine/plan.ts"), readers = path.join(import.meta.dir, "../src/kit/read-cli.ts");
+		const probe = `
+			import { buildPlan } from ${JSON.stringify(plan)};
+			import { scanKit } from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/scan.ts"))};
+			import { previewFiles } from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/preview-files.ts"))};
+			import { localState } from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/owners/index.ts"))};
+			import { ompProfile } from ${JSON.stringify(path.join(import.meta.dir, "../src/move/common.ts"))};
+			import fs from "node:fs";
+			const count = { read: 0 };
+			const scan = scanKit();
+			const request = ${JSON.stringify({ op: "remove", path: rule })};
+			const own = scan.items.find(item => item.path === request.path && item.name === undefined || item.path === request.path);
+			const project = ${JSON.stringify(path.join(import.meta.dir, "../src/kit/scan.ts"))};
+			const { projectKit } = await import(project);
+			const plan = buildPlan(localState(ompProfile()), request, scan, () => scan, projectKit);
+			const mirror = previewFiles(scan, { scan, access: plan.access, steps: plan.steps });
+			if (!mirror || typeof mirror === "string") { console.log(JSON.stringify({ error: mirror ?? "no mirror" })); process.exit(0); }
+			const alias = mirror.aliases.find(([original]) => original === ${JSON.stringify(attachment)});
+			console.log(JSON.stringify({ alias: Boolean(alias), inMirror: alias ? fs.existsSync(alias[1] + "/rules/drop.md") : null }));
+			fs.rmSync(mirror.root, { recursive: true, force: true });`;
+		const run = Bun.spawnSync([process.execPath, "-e", probe], { env: f.env, stdout: "pipe", stderr: "pipe" });
+		expect(run.stderr.toString()).toBe("");
+		expect(JSON.parse(run.stdout.toString())).toEqual({ alias: true, inMirror: false });
+	} finally { f.close(); }
 });
 
 test("A renamed sphere keeps its adoption record, and an older file resolves it from the source", () => {

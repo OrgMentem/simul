@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { Scan, FileProjection } from "./engine/plan";
 import { document, patch } from "./engine/fields";
 import { under } from "./engine/disk";
-import { KIT_ITEMS } from "../spheres-file";
+import { KIT_ITEMS, kitAttachmentPath, kitFolderOf } from "../spheres-file";
 
 export interface PreviewFiles { root: string; aliases: [original: string, preview: string][] }
 
@@ -62,6 +62,24 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 				if (!fs.existsSync(dest)) clone(path.join(original, entry), dest);
 			}
 			aliases.push([original, preview]);
+		}
+		aliases.sort((a, b) => b[0].length - a[0].length);
+		// After adoption a sphere still names the old source path, and omp loads
+		// the Kit copy through the attachment link. Point each of those links at
+		// the mirror, so discovery reads the planned files, not the live copy.
+		const kit = kitFolderOf(scan.policy, scan.home);
+		for (const [name, record] of Object.entries(kit?.bundles ?? {})) {
+			const store = path.join(kit!.path, "bundles", name);
+			const alias = aliases.find(([base]) => base === store);
+			if (!alias) continue;
+			const attachment = kitAttachmentPath(kit!.path, name, record.source);
+			if (attachment === store || !fs.existsSync(attachment)) continue;
+			if (aliases.some(([base]) => base === attachment)) continue;
+			const parent = path.join(root, String(aliases.length), "attach");
+			fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+			const preview = path.join(parent, path.basename(attachment));
+			fs.symlinkSync(alias[1], preview);
+			aliases.push([attachment, preview]);
 		}
 		aliases.sort((a, b) => b[0].length - a[0].length);
 		const locate = (file: string) => {

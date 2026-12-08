@@ -48,7 +48,9 @@ if (mode === "provider") {
 		kind: "command", name, path: file, description: command.description?.slice(0, 1024),
 	}));
 	// Do not report provider callbacks as facts about a real session.
-	process.stdout.write(JSON.stringify(commands));
+	// Write and exit: the SDK can leave timers or sockets that keep the process alive.
+	await Bun.write(Bun.stdout, JSON.stringify(commands));
+	process.exit(0);
 } else if (mode === "declarative") {
 	const [home] = args;
 	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [], adopting } = JSON.parse(await Bun.stdin.text());
@@ -96,6 +98,7 @@ if (mode === "provider") {
 	]);
 	const settings = await settingsApi.Settings.loadReadOnly({ cwd, agentDir });
 	const hold = discovery.initializeWithSettings(settings);
+	let body: WorkerResult;
 	try {
 		const override = (id: string, value: unknown) => config.lookup(id)?.override(settings, value);
 		const get = (id: string) => config.lookup(id)?.get(settings);
@@ -215,6 +218,11 @@ if (mode === "provider") {
 			return { active, candidates, spheres: plan.spheres, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
 				removals: rem, disabled: [...new Set([...baseline, ...disabled])], ignoredSkills, disabledAgents } satisfies WorkerResult;
 		}));
-		process.stdout.write(JSON.stringify(result));
+		body = result;
 	} finally { hold(); }
+	// A discovery child must end once its answer is written. SDK watchers and
+	// timers can keep the event loop alive, which stalled a whole fuzz run.
+	// Bun.write drains the pipe; an early process.exit would cut a pending write short.
+	await Bun.write(Bun.stdout, JSON.stringify(body));
+	process.exit(0);
 }

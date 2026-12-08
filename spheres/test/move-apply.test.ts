@@ -356,6 +356,41 @@ test.each(["simul edit", "shell writer"])("%s waits for an interrupted policy an
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).user_note).toBe(after.user_note);
 });
 
+test.each(["success", "wrong"])("The Kit move worker records native %s after its caller dies", async outcome => {
+	const d = f = fixture(), kit = kitCommand(d);
+	kit(["consent", "grant", "-", "--yes"], { target: d.from });
+	const setup = kit(["plan", "-"], { op: "setup-folder", destination: path.join(d.from, "kit") });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const plan = d.plan(), id = "worker-owns-receipt", ready = path.join(d.root, "ready"), release = path.join(d.root, "release");
+	const child = Bun.spawn([process.execPath, cli, "move", "apply", "--plan", "-", "--exec-id", id, "--json"], {
+		env: { ...d.env, MOVE_READY: ready, MOVE_RELEASE: release, MOVE_OUTCOME: outcome }, stdin: new Blob([JSON.stringify(plan)]), stdout: "pipe", stderr: "pipe",
+	});
+	try {
+		// Wait for the real native child and then for its inherited leases.
+		const deadline = performance.now() + 4000;
+		while (!fs.existsSync(ready) && performance.now() < deadline) await Bun.sleep(10);
+		expect(fs.existsSync(ready)).toBe(true);
+		child.kill("SIGKILL");
+		await child.exited;
+		expect(d.json(["recover", "--exec-id", id])).toMatchObject({ busy: true });
+		put(release);
+		let status;
+		do { await Bun.sleep(10); status = d.json<{ live: boolean; journal: Journal }>(["status", "--exec-id", id]); }
+		while (status.live && performance.now() < deadline);
+		expect(status.live).toBe(false);
+		// Both outcomes have the same destination inode. Only the native success
+		// receipt proves that omp finished migrating its sessions.
+		expect(fs.statSync(d.to).ino.toString()).toBe(plan.source!.ino);
+		expect(status.journal.outcome).toBe(outcome === "success" ? "success" : "unknown");
+		if (outcome === "success") {
+			expect(d.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+			kit(["undo", setup.id, "--yes"]);
+			expect(fs.existsSync(d.spheres)).toBe(false);
+		} else expect(d.apply(plan, id).outcome).toBe("unknown");
+		expect(d.callsCount()).toBe(1);
+	} finally { put(release); await child.exited; }
+}, 8000);
+
 const ompVersion = installedOmpVersion(import.meta.dir);
 const sdk = ompVersion && matchingSdk(import.meta.dir, ompVersion,
 	process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.join(import.meta.dir, "../src/kit/discovery-sdk"));

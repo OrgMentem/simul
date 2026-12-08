@@ -232,6 +232,46 @@ function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target
 	if (!equal(kitMoveReceipts(ctx, route), kit.receipts)) throw new KitRefusal("The Kit receipts changed since the move plan");
 }
 
+function runNativeMove(plan: Plan, journal: Journal, file: string, fds: number[], env: NodeJS.ProcessEnv, worker: boolean) {
+	const { from, to, source, parent } = plan;
+	const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fds, env });
+	hook(worker ? "worker-before-receipt:omp" : "after-side-effect:omp");
+	const sourceNow = dirIdentity(from), destNow = dirIdentity(to), incomplete = markerFor(plan);
+	const sameParent = canonicalPath(path.dirname(to)) === path.dirname(to) && sameIdentity(parent, dirIdentity(path.dirname(to)));
+	const printedDestination = r.stdout === to || r.stdout === `${to}\n`;
+	if (r.status === 0 && printedDestination && !lstat(from) && sameIdentity(destNow, source) && sameParent && !incomplete) {
+		journal.outcome = "success";
+		journal.moved = true;
+		journal.done.push("omp");
+	} else if (r.status !== null && r.status !== 0 && sameIdentity(sourceNow, source) && canonicalPath(from) === from && !lstat(to) && sameParent && !incomplete) {
+		journal.outcome = "refused";
+		journal.refused = r.stderr?.trim().slice(0, 2048) || `omp mv exited with status ${r.status}`;
+	} else {
+		unknownOutcome(journal);
+		if (incomplete) journal.marker = incomplete;
+	}
+	save(file, journal);
+}
+
+// Keep the native result and its three leases in one process. Losing the
+// sheet executor does not lose omp's exit status or start a second move.
+if (import.meta.main) {
+	const file = journalFile(process.argv[2]), j = readJournal(file);
+	if (!j?.intent || j.outcome !== "pending") throw new Error("No pending native move intent");
+	const p = loadJournalPlan(j), kit = p.changes.find((row): row is SpheresChange => row.kind === "spheres_file" && Boolean(row.kit));
+	if (!kit) throw new Error("No Kit repair in the move plan");
+	const leases = [lockPath(path.dirname(file)), `${kit.target.path}.lock`, path.join(localState(p.omp_profile).dir, ".lock")];
+	const fds = leases.map((name, i) => {
+		const fd = i + 3, expected = lstat(name), handle = fs.fstatSync(fd, { bigint: true });
+		if (!expected || expected.dev !== handle.dev || expected.ino !== handle.ino || kernel.symbols.flock(fd, LOCK_EX | LOCK_NB) !== 0)
+			throw new Error(`No native move lease for ${name}`);
+		return fd;
+	});
+	hook("worker-before-launch:omp");
+	runNativeMove(p, j, file, fds, process.env, true);
+	hook("worker-after-receipt:omp");
+}
+
 function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSphereFile: string, fds: number[], ctx: LocalState, kit?: SpheresChange) {
 	const { from, to, source, parent } = plan;
 	if (!source || !parent) throw new Error("The plan has no folder identities");
@@ -271,23 +311,15 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 		const env: NodeJS.ProcessEnv = { ...process.env, ...omp.env };
 		if (!env.OMP_PROFILE) delete env.OMP_PROFILE;
 		delete env.PI_PROFILE;
-		const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fds, env });
+		if (!kit) { runNativeMove(plan, journal, file, fds, env, false); return; }
+		env.SIMUL_MOVES_DIR = path.dirname(file);
+		run([process.execPath, "--no-env-file", import.meta.path, journal.exec_id], 190_000, { env, cwd: path.dirname(file), fds });
 		hook("after-side-effect:omp");
-		const sourceNow = dirIdentity(from), destNow = dirIdentity(to), incomplete = markerFor(plan);
-		const sameParent = canonicalPath(path.dirname(to)) === path.dirname(to) && sameIdentity(parent, dirIdentity(path.dirname(to)));
-		const printedDestination = r.stdout === to || r.stdout === `${to}\n`;
-		if (r.status === 0 && printedDestination && !lstat(from) && sameIdentity(destNow, source) && sameParent && !incomplete) {
-			journal.outcome = "success";
-			journal.moved = true;
-			journal.done.push("omp");
-		} else if (r.status !== null && r.status !== 0 && sameIdentity(sourceNow, source) && canonicalPath(from) === from && !lstat(to) && sameParent && !incomplete) {
-			journal.outcome = "refused";
-			journal.refused = r.stderr?.trim().slice(0, 2048) || `omp mv exited with status ${r.status}`;
-		} else {
-			journal.outcome = "unknown";
-			journal.refused = "omp did not leave a confirmed outcome";
-			if (incomplete) journal.marker = incomplete;
-		}
+		const receipt = readJournal(file);
+		if (receipt?.id !== plan.id) throw new Error("The native move journal changed");
+		Object.assign(journal, receipt);
+		if (journal.outcome !== "pending") return;
+		unknownOutcome(journal);
 	}
 	save(file, journal);
 }

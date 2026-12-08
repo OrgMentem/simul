@@ -190,7 +190,7 @@ function V.bar(st, button, detail)
 		end
 	end
 	if st.recovery then
-		local choices = { finish = "Finish", ["finish Undo"] = "Finish Undo", keep = "Keep disk as it is", ["put-back"] = "Put back" }
+		local choices = { finish = "Finish", ["finish Undo"] = "Finish Undo", keep = "Keep disk as it is", ["put-back"] = "Put back", ["cancel-put-back"] = "Cancel Put back" }
 		for _, choice in st.recovery.actions do table.insert(controls, button("recover-" .. choice, choices[choice], "kit-w-recover-choice=" .. choice)) end
 	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
 	if st.consent_pending and not st.write_busy then

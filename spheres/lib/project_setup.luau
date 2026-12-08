@@ -103,21 +103,6 @@ local function review_view(s, seeds)
 	return true, view
 end
 
-function Setup.plan(s, name)
-	local previous = s.reviewed or s.plan
-	s.pending, s.plan = nil, nil
-	s.name = name
-	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
-	if not review_view(s, true) then return end
-	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
-		projectFolder = if s.project then s.folder .. "/" .. s.project else nil,
-		createFolder = if s.standalone then true else nil,
-		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
-		show(s, if why then nil else result, previous)
-		s.error = why
-	end)
-end
-
 local function found_existing(s, view, folder, initial)
 	local row = view and not view.link_issue and Spheres.find_projects_folder(view.reg.tree, folder, s.home)
 	if not row then s.folder_conflict = nil; return false end
@@ -126,6 +111,35 @@ local function found_existing(s, view, folder, initial)
 	else s.folder_conflict, s.error = true, "Folder belongs to " .. name end
 	return true
 end
+
+local function keep_adjustments(s, view)
+	if not s.adjusted or not s.template or not view or Spheres.find(view.reg.tree, s.template) then return false end
+	s.template_conflict, s.need_guess, s.error = true, nil, "Template gone: " .. s.template
+	return true
+end
+
+function Setup.plan(s, name)
+	local previous = s.reviewed or s.plan
+	s.pending, s.plan = nil, nil
+	s.name = name
+	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
+	if s.adjusted then Store.forget_text() end
+	local ready, view = review_view(s, true)
+	if not ready or found_existing(s, view, s.folder, false) or keep_adjustments(s, view) then return end
+	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
+		projectFolder = if s.project then s.folder .. "/" .. s.project else nil,
+		createFolder = if s.standalone then true else nil,
+		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
+		show(s, if why then nil else result, previous)
+		s.error = why
+		if why and s.adjusted then
+			Store.forget_text()
+			local ready, live = review_view(s, true)
+			if ready and not found_existing(s, live, s.folder, false) then keep_adjustments(s, live) end
+		end
+	end)
+end
+
 
 local function guess(s, retried)
 	local ready, view = review_view(s, true)
@@ -139,6 +153,7 @@ local function guess(s, retried)
 		Store.forget_text()
 		local current, live = review_view(s, true)
 		if not current or found_existing(s, live, s.folder, initial) then return end
+		if keep_adjustments(s, live) then return end
 		if live then
 			local function exists(name)
 				return not name or Spheres.find(live.reg.tree, name) ~= nil
@@ -173,6 +188,7 @@ function Setup.choose_folder(s, value)
 	if found_existing(s, view, folder, true) then return end
 	s.folder, s.phase = folder, "sphere"
 	s.guess, s.plan, s.adjust_from, s.adjusted, s.template = nil, nil, nil, nil, nil
+	s.template_conflict = nil
 	s.reviewed, s.gains, s.notice = nil, nil, nil
 	s.picked_none = false
 	s.name = s.name_for(folder, view.reg)
@@ -186,7 +202,20 @@ function Setup.choose_folder(s, value)
 end
 
 function Setup.pick(s, name, template)
-	if s.applying or s.recovery or not s.guess then return end
+	if s.applying or s.recovery then return end
+	if s.template_conflict then
+		if template ~= "@keep-edits" and template ~= "@discard-edits" then return end
+		s.template, s.adjust_from, s.template_conflict = nil, nil, nil
+		if template == "@keep-edits" then
+			s.picked_none = true
+			Setup.plan(s, name)
+		else
+			s.adjusted, s.guess, s.need_guess, s.name = nil, nil, "pick", name
+			guess(s)
+		end
+		return
+	end
+	if not s.guess then return end
 	if template ~= "" and not table.find(s.guess.templates, template) then return end
 	s.template, s.adjusted, s.adjust_from, s.plan = if template == "" then nil else template, nil, nil, nil
 	s.picked_none = template == ""
@@ -194,7 +223,7 @@ function Setup.pick(s, name, template)
 end
 
 function Setup.adjust(s)
-	local shown = s.plan or (s.folder_conflict and s.reviewed)
+	local shown = s.plan or ((s.folder_conflict or s.template_conflict) and s.reviewed)
 	if s.pending or not shown or s.recovery then return end
 	local view = s.view()
 	local tree = J.copy(view.reg.tree or Spheres.fresh())
@@ -461,7 +490,7 @@ function Setup.body(s, keep)
 				end
 			end
 		end
-		if guess and not s.recovery then
+		if guess and not s.recovery and not s.template_conflict then
 			local templates = {}
 			for i, template in guess.templates do
 				table.insert(templates, button("template-" .. i, template, "bx-template=" .. template,
@@ -470,11 +499,17 @@ function Setup.body(s, keep)
 			table.insert(templates, button("nothing", "Nothing", "bx-template=", "ar-pnp-chip" .. (if not s.template then " is-on" else ""), true))
 			table.insert(kids, U.div("ar-pnp-templates", templates, "templates"))
 		end
+		if s.template_conflict then
+			table.insert(kids, U.div("ar-pnp-actions", {
+				button("keep-edits", "Keep edits", "bx-template=@keep-edits", "ar-pnp-chip", true),
+				button("discard-edits", "Discard edits", "bx-template=@discard-edits", "ar-pnp-link", true),
+			}, "template-conflict"))
+		end
 		if s.recovery then
 			local choices = {}
 			for _, choice in s.choices or {} do
-				if choice == "keep" or choice == "put-back" then
-					table.insert(choices, button(choice, if choice == "keep" then "Keep as is" else "Put back",
+				if choice == "keep" or choice == "put-back" or choice == "cancel-put-back" then
+					table.insert(choices, button(choice, if choice == "keep" then "Keep as is" elseif choice == "put-back" then "Put back" else "Cancel Put back",
 						if s.pending then nil else "bx-recover=" .. choice, "ar-pnp-link"))
 				end
 			end
@@ -484,7 +519,7 @@ function Setup.body(s, keep)
 		if not s.recovery then
 			local buttons = { button("once", "Only for this project", if not s.applying and s.project then "bx-once" else nil, "ar-pnp-link") }
 			if not s.project then table.clear(buttons) end
-			table.insert(buttons, button("adjust", "Adjust…", if (s.plan or s.folder_conflict) and not s.pending then "bx-adjust" else nil, "ar-pnp-adjust"))
+			table.insert(buttons, button("adjust", "Adjust…", if (s.plan or s.folder_conflict or s.template_conflict) and not s.pending then "bx-adjust" else nil, "ar-pnp-adjust"))
 			table.insert(kids, U.div("ar-pnp-actions", buttons, "actions"))
 		end
 		table.insert(kids, U.text("ar-pnp-field-label", "Sphere name", "field-label"))

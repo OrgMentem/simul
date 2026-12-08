@@ -122,6 +122,8 @@ In project setup, **Adjust** changes only the entries you edit. Other entries
 still follow the template. If a new draft opens access, review **Now allowed**
 before you choose **Create**. For a linked sphere, pass the plan ID you saw
 as `adjustFrom` with the `adjusted` row in a `new-sphere` request.
+If the template disappears during **Adjust**, **Keep edits** reviews an unlinked
+sphere with those edits. **Discard edits** lets you choose a new template.
 Simul checks the project folder it will open, not just the sphere's projects
 folder. If that project does not yet exist, the review shows a kit estimate
 and names the unchecked folder.
@@ -132,6 +134,7 @@ Undo refuses to remove a folder that contains new files or that another
 sphere starts to use after creation. If you interrupt Undo and make a new
 folder at the same path, recovery does not touch the new folder.
 Before Undo writes policy, **Put back** can restore a folder that Undo moved.
+If a new folder blocks **Put back**, **Cancel Put back** returns to Undo.
 If Undo keeps files in a folder it moved, Kit shows the path.
 
 If creation stops, choose **Keep as is** to leave the file unchanged when the

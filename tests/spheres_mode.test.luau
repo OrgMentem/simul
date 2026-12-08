@@ -301,11 +301,12 @@ do
 		encode = function() return shape end,
 		decode = function(text)
 			local tree = ordered.decode(text)
-			return { name = ordered.get(tree, "name"), allow = ordered.get(tree, "allow"), deny = ordered.get(tree, "deny") }
+			local deny = ordered.get(tree, "deny")
+			return { name = ordered.get(tree, "name"), allow = ordered.get(tree, "allow"), deny = deny and deny.items }
 		end,
 	} } }, { __index = original }))
 	local finished, approved, planned, choices = false, nil, 0, nil
-	local competing_reply
+	local competing_reply, deleted_reply
 	local setup = Setup.open({
 		view = function() return { reg = reg } end,
 		render = function() end, focus = function() end, set_name = function() end, name_for = function() return "clients" end,
@@ -313,6 +314,7 @@ do
 		command = function(cmd, args, input, done)
 			if cmd == "project-template" then
 				if args[1] == home .. "/competing" then competing_reply = done; return end
+				if args[1] == home .. "/template-gone" then deleted_reply = done; return end
 				local new = args[1] == home .. "/new-folder"
 				done({ templates = { "dev", "research" }, template = if new then "research" else "dev",
 					projects = if new then { "new-project" } else { "old-project" }, reason = if new then "new match" else "old match" })
@@ -321,6 +323,8 @@ do
 				choices = input
 				local displayed = table.clone(update)
 				displayed.sphere = table.clone(update.sphere)
+				displayed.link = if input.template then { sphere = input.template } else nil
+				if input.adjusted and input.adjusted.deny then displayed.sphere.deny = input.adjusted.deny end
 				displayed.sphere.projects_folder = input.destination
 				done({ id = tostring(planned), effect = "effect-" .. planned, proposal = displayed })
 			elseif args[1] == "2" then
@@ -373,6 +377,27 @@ do
 	reg = old
 	Text.set(setup.editor.sheet.folder, "~/new-folder")
 	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
+	Setup.adjust(setup)
+	Text.set(setup.editor.sheet.folder, "~/new-folder")
+	reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev"},{"name":"research","projects_folder":"~/new-folder"}],
+		"lists":{"private":{"restricted":true,"items":["skill:private"]}}}]], home)
+	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
+	check("saving Adjust in the same folder also preserves edits on a folder conflict",
+		not finished and not setup.plan and setup.adjusted ~= nil and setup.error == "Folder belongs to research")
+	Setup.adjust(setup)
+	reg = old
+	Text.set(setup.editor.sheet.folder, "~/template-gone")
+	Setup.editor_event(setup, { ev = "action", act = "sph:list", value = "deny|private" })
+	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
+	reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"research"}],
+		"lists":{"private":{"restricted":true,"items":["skill:private"]}}}]], home)
+	deleted_reply({ projects = {}, templates = { "dev", "research" }, template = "dev" })
+	Setup.pick(setup, "clients", "research")
+	check("losing a template after Adjust waits for a choice and keeps the deny",
+		not setup.plan and setup.error == "Template gone: dev" and setup.adjusted.deny[1] == "private")
+	Setup.pick(setup, "clients", "@keep-edits")
+	check("Keep edits reviews an unlinked draft that still denies the item",
+		choices.template == nil and choices.adjusted.deny[1] == "private" and setup.plan.proposal.sphere.deny[1] == "private")
 	Setup.submit(setup, "clients")
 	check("Create applies only the displayed plan ID and effect", approved == setup.plan.id .. ":" .. setup.plan.effect .. ":--yes" and finished)
 	setfenv(Setup.adjust, original)

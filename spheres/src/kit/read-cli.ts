@@ -6,7 +6,7 @@ import { Usage } from "../cli-args.ts";
 import { discoverKit, type KitDiscovery } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
-import { discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
+import { discoveryEnv, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
 import { previewFiles } from "./preview-files.ts";
 import type { WorkerResult } from "./discovery-worker.ts";
@@ -196,11 +196,18 @@ function effectiveProjection() {
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
 			env, stdin: Buffer.from(JSON.stringify({ worker, jobs })), stdout: "pipe", stderr: "ignore", timeout: 24_000, maxBuffer: 16 * 1024 * 1024,
 		});
-		if (!run.success) return;
+		// Keep the child's own reason when it gives one; never report a missing result as checked.
+		if (!run.success) {
+			for (const { folder } of jobs) map.set(folder, `${DISCOVERY_TIMEOUT}: the preview runner did not finish`);
+			return;
+		}
 		try {
 			const results = JSON.parse(run.stdout.toString()) as (WorkerResult | string | null)[];
 			for (const [i, result] of results.entries()) if (result) map.set(jobs[i].folder, result);
-		} catch { /* Do not treat missing results as checked. */ }
+				else map.set(jobs[i].folder, "The isolated omp discovery check did not report a result");
+		} catch {
+			for (const { folder } of jobs) map.set(folder, "The isolated omp discovery check did not report a result");
+		}
 	};
 	return { project, cleanup: () => { for (const root of temporary) fs.rmSync(root, { recursive: true, force: true }); } };
 }

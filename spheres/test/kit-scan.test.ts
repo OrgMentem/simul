@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
-import { discoverKit } from "../src/kit/discover.ts";
+import { discoverKit, discoveryFailure } from "../src/kit/discover.ts";
 import { boundedOutput, DISCOVERY_TIMEOUT, discoveryEnv, DiscoveryTimeout, isolatedCommand } from "../src/kit/discovery-isolation.ts";
 import { awaitProcessSignals } from "../src/procs.ts";
 import { KitOracleTransport } from "./kit-oracle-transport.ts";
@@ -626,6 +626,17 @@ test("A worker deadline is distinct from a worker error", async () => {
 	const missing = Promise.withResolvers<string>();
 	await expect(awaitProcessSignals("fixture --mode rpc", { exit: Promise.resolve(0), stderr: missing.promise }, 20))
 		.rejects.toThrow("fixture --mode rpc did not report stderr before the deadline");
+});
+
+test("A missing child signal reaches the Kit page, and a failed command keeps its reason", async () => {
+	const timeout = new DiscoveryTimeout("fixture --mode rpc did not report stdout before the deadline");
+	expect(discoveryFailure("9.9.9", timeout))
+		.toBe(`Not checked with omp 9.9.9: ${DISCOVERY_TIMEOUT}: fixture --mode rpc did not report stdout before the deadline`);
+	expect(discoveryFailure("9.9.9", new Error("Discovery command failed: /x/discovery-worker.ts")))
+		.toBe("Not checked with omp 9.9.9: Discovery command failed: /x/discovery-worker.ts");
+	expect(discoveryFailure(null, new Error("boom"))).toBe("Not checked with omp: discovery worker failed or reached its limit");
+	// A missing-signal timeout is not a DiscoveryTimeout: production keeps no retry and names the missing signal.
+	await expect(awaitProcessSignals("fixture", { exit: Promise.resolve(0) }, 20)).resolves.toEqual({ exit: 0 });
 });
 
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];

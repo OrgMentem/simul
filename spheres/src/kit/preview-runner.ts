@@ -17,7 +17,9 @@ await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, async () => {
 		try {
 			results[i] = JSON.parse(await boundedOutput(worker, { cwd: folder, env, ms, bytes: 2 * 1024 * 1024, input })) as WorkerResult;
 		} catch (error) {
-			if (error instanceof DiscoveryTimeout) results[i] = error.message;
+			// Carry the child's own reason to the CLI and the Kit page.
+			results[i] = error instanceof DiscoveryTimeout ? error.message
+				: error instanceof Error ? error.message : `${DISCOVERY_TIMEOUT}: the check failed`;
 		}
 	}
 }));

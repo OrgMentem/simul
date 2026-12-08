@@ -135,7 +135,7 @@ test("A refused adoption leaves the source and policy as they were", () => {
 	try {
 		f.applyPlan(f.plan({ op: "setup-folder" }));
 		const before = read(f.policy), content = read(f.file);
-		fs.symlinkSync(f.extra, path.join(f.own, "rules"));
+		fs.symlinkSync(f.b, path.join(f.own, "rules"));
 		f.refuse(["plan", "-"], /Not a plain item/, { op: "adopt-bundle", path: f.own });
 		expect(fs.existsSync(f.destination)).toBe(false);
 		expect(read(f.policy)).toBe(before);

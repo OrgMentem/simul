@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { skillMatches, startupRemovalApplies } from "../plan.ts";
 import { installedOmpVersion, kitSdkUnavailableReason, matchingSdk } from "./discover-sdk.ts";
-import { boundedOutput, discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
+import { boundedOutput, discoveryEnv, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
 import type { WorkerResult, WorkerRow } from "./discovery-worker.ts";
 import { projectKit, scanKit, sourceBundle, type KitScan } from "./scan.ts";
 import { KIT_VERSION, type KitCell, type KitItem, type KitNotice } from "./types.ts";
@@ -65,6 +65,15 @@ function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerRe
 	return { ...item, state: "closed", reason: other ? `Shadowed by ${other.path}` : "Not loaded by omp for this project" };
 }
 
+/** Keep the child's own reason (a missing signal or a failed command) for the Kit page. Never retry here. */
+export function discoveryFailure(version: string | null, error: unknown): string {
+	const detail = error instanceof Error ? error.message : "";
+	const omp = version ? `omp ${version}` : "omp";
+	if (detail.startsWith(DISCOVERY_TIMEOUT)) return `Not checked with ${omp}: ${detail}`;
+	if (detail.startsWith("Discovery command failed")) return `Not checked with ${omp}: ${detail}`;
+	return `Not checked with ${omp}: discovery worker failed or reached its limit`;
+}
+
 /** Cache only within an immutable static snapshot. A new scan always reads new disk facts. */
 const snapshotResults = new WeakMap<KitScan, Map<string, Promise<KitDiscovery>>>();
 export function discoverKit(sphere: string, options: DiscoveryOptions = {}, kit = scanKit()): Promise<KitDiscovery> {
@@ -102,7 +111,7 @@ async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: 
 		? projectFacts(project).remotes : [];
 	let result: WorkerResult;
 	try { result = await runWorker<WorkerResult>(command, project, env, JSON.stringify({ policy, remotes })); }
-	catch { return fallback(`Not checked with omp ${version}: discovery worker failed or reached its limit`); }
+	catch (error) { return fallback(discoveryFailure(version, error)); }
 	if (result.warnings) notices.push({ message: `omp reported ${result.warnings} discovery or policy warning(s)` });
 	const attached = new Set(result.bundles);
 	const known = new Map<string, KitItem>();

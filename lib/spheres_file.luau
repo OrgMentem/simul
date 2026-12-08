@@ -347,12 +347,11 @@ function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, marker
 	next_batch()
 end
 
--- Forget the cached read: the next view reads the file again. A transient
--- resolver failure goes with it, so Refresh and a finished write retry at once;
--- a policy error stays until the file's bytes change.
+-- A linked row also depends on filesystem identities, not just policy bytes.
+-- An explicit Refresh discards a completed result even when the text is unchanged.
 function Store.forget()
 	cache = nil
-	if graph and graph.transient and not graph.waiters then graph = nil end
+	if graph and not graph.waiters and (graph.transient or not graph.error) then graph = nil end
 end
 
 -- What the spheres file holds now, for the editor, the pills and the repos
@@ -381,7 +380,8 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 			view.text = text
 			view.reg = Spheres.read(text, home)
 			if text and Spheres.based_on(view.reg.tree) then
-				local stale = graph and graph.transient and not graph.waiters and now - graph.at >= Store.RETRY_MS
+				local stale = graph and not graph.waiters and ((graph.transient and now - graph.at >= Store.RETRY_MS)
+					or (graph.effective and not graph.error and now - graph.at >= Store.PATH_MS))
 				if not graph or graph.text ~= text or stale then
 					read_graph(io, text, function() if changed then changed() end end, stale == true)
 				end
@@ -467,13 +467,15 @@ local function attempt(io: Io, job: any, tries: number)
 	local reg = Spheres.read(text, job.home)
 	if text and Spheres.based_on(reg.tree) then
 		local retry = graph and graph.text == text and graph.transient and not job.retried_graph
+		local fresh = job.checked_graph ~= text
 		if retry then job.retried_graph = true end
-		if not graph or graph.text ~= text or graph.waiters or retry then
+		if fresh or not graph or graph.text ~= text or graph.waiters or retry then
 			read_graph(io, text, function(resolved_text, err)
 				if (resolved_text and not err) or (graph and graph.text == text and graph.transient and not job.retried_graph) then
+					if resolved_text and not err then job.checked_graph = text end
 					attempt_safe(io, job, tries)
 				else finish(false, err) end
-			end, retry == true)
+			end, fresh or retry == true)
 			return
 		end
 		if graph.error or not graph.effective then finish(false, graph.error); return end

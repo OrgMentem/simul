@@ -337,6 +337,15 @@ do
 			local how, path = B.finish(s, draft)
 			check("the selected sphere still supplies the folder after resolution " .. case, how == "message" and path == "~/" .. "@" .. chosen
 				and draft.bx_base == chosen and draft.filter.text == "Kept name")
+			local updated = linked:gsub('"name":"pim"', '"name":"pim","bundles":["/new-target"]')
+			clock += Store.PATH_MS + 1
+			check("a stale resolved alias stops the previous policy from being used", B.finish(s, draft) == "nudge")
+			ready({ status = 0, stdout = updated })
+			check("an unchanged file can acquire its newly resolved bundle", B.view(s).reg.spheres[1].bundles[1] == "/new-target")
+			Store.forget()
+			check("Refresh forgets a successful linked result", B.finish(s, draft) == "nudge")
+			ready({ status = 0, stdout = linked })
+			check("the old alias is no longer active after Refresh", #B.view(s).reg.spheres[1].bundles == 0)
 		end
 	end
 	io.run = run

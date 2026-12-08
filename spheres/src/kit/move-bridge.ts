@@ -88,16 +88,23 @@ function stageCopy(b: MoveBridge, copy: string) {
 		if (entry.type === "dir") fs.mkdirSync(target, { mode: 0o700 });
 		else if (entry.type === "file") {
 			fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+			entry.mode &= ~0o222;
 			fs.chmodSync(target, entry.mode);
 			const date = stat(source);
 			if (!date) changed(source);
 			fs.utimesSync(target, Number(date.atimeNs) / 1e9, Number(date.mtimeNs) / 1e9);
 			sync(target);
 		} else {
-			const resolved = fs.realpathSync(source);
-			entry.value = isUnder(resolved, b.from)
-				? path.relative(path.dirname(target), rebase(resolved, b.from, copy)) || "."
-				: resolved;
+			try {
+				const resolved = fs.realpathSync(source);
+				entry.value = isUnder(resolved, b.from)
+					? path.relative(path.dirname(target), rebase(resolved, b.from, copy)) || "."
+					: resolved;
+			} catch (error) {
+				const code = (error as NodeJS.ErrnoException).code;
+				if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+				// An optional link that has no target keeps its original text.
+			}
 			fs.symlinkSync(entry.value, target);
 			entry.mode = mode(stat(target)!);
 		}

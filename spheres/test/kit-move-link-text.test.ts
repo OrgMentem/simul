@@ -47,9 +47,11 @@ test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s",
 	try {
 		const kit = path.join(f.from, "kit"), provider = path.join(kit, "provider.ts"), link = path.join(f.search, "kit");
 		const removable = path.join(kit, "other.ts");
-		put(provider, "original provider");
+		put(provider, "original provider", 0o755);
 		put(removable, "already removed in the interrupted disposal");
 		fs.linkSync(provider, path.join(f.root, "other-hard-link"));
+		const optional = "./optional-not-installed/";
+		fs.symlinkSync(optional, path.join(kit, "optional"));
 		fs.symlinkSync(kit, link);
 		fs.mkdirSync(f.moves);
 		const desired = path.join(f.to, "kit");
@@ -67,8 +69,14 @@ test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s",
 		expect(fs.readFileSync(staged, "utf8")).toBe("original provider");
 		expect(fs.lstatSync(staged).nlink).toBe(1);
 		expect(fs.lstatSync(provider).nlink).toBe(2);
+		expect(fs.lstatSync(staged).mode & 0o777).toBe(0o555);
+		expect(fs.readlinkSync(path.join(link, "optional"))).toBe(optional);
+		expect(() => fs.closeSync(fs.openSync(path.join(link, "provider.ts"), "r+"))).toThrow(/EACCES|EPERM/);
+		// Deliberately undo the seal long enough to model a writer that already has a descriptor.
+		fs.chmodSync(staged, 0o755);
 		const copyFd = fs.openSync(staged, "r+");
 		try {
+			fs.fchmodSync(copyFd, 0o555);
 			fs.renameSync(f.from, f.to);
 			expect(() => finishKitBridge(bridge, true, ops)).toThrow("interrupted disposal");
 			const discard = path.join(bridge.workspace, "discard");

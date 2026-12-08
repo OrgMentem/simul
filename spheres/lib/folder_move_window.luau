@@ -518,19 +518,14 @@ local function resume_agent(cx, cmd, done)
 					if not Window.directory_proof(cwd, entry.cwd_id, identity and identity[cwd]) then
 						return done(false, "Simul cannot verify the original subfolder at " .. cwd)
 					end
-					move_job("status", { "--exec-id", r.id }, nil, 3000, function(status, why, context)
-						if not context or not live_cmd(cmd) then return done(nil, "The resume expired") end
-						local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, cmd.dispatched, why)
-						if verdict.state ~= "allowed" then return done("blocked", verdict.reasons[1].why) end
-						-- The host records the first point at which this window could launch.
-						-- A lost claim reply can only lead to observation, never a second launch.
-						pane_store("claim-resume", pane_proof(cmd), function(claimed, err, _, _, revision, fresh)
-							if not claimed or not fresh or not live_cmd(cmd) then return done(nil, err) end
-							cmd.resume_revision = revision
-							local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane), identity[cwd].path, cmd.omp_env)
-							if not ok or not pane then return done(false, tostring(problem or pane)) end
-							tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
-						end)
+					-- The host checks the current move permission when it records the claim.
+					-- A lost claim reply can only lead to observation, never a second launch.
+					pane_store("claim-resume", pane_proof(cmd), function(claimed, err, _, _, revision, fresh)
+						if not claimed or not fresh or not live_cmd(cmd) then return done(nil, err) end
+						cmd.resume_revision = revision
+						local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane), identity[cwd].path, cmd.omp_env)
+						if not ok or not pane then return done(false, tostring(problem or pane)) end
+						tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
 					end)
 				end)
 			end
@@ -622,7 +617,7 @@ local function command(op, r, owners, entry, moved, prior, timeout, done)
 	if not owns() then return done(nil, "The Simul window that runs this move changed") end
 	local cmd = { op = op, move = { id = r.id, from = r.from, to = r.to, generation = r.generation, revision = r.revision }, owners = owners, token = token(),
 		entry = entry, moved = moved, prior = prior, until_ms = clock() + timeout }
-	if op == "resume_agent" then cmd.dispatched, cmd.omp_env = r.dispatched, r.plan and r.plan.omp_env end
+	if op == "resume_agent" and r.plan then cmd.omp_env = r.plan.omp_env end
 	Kv.shared(tern, COMMAND, cmd)
 	local wait_for
 	wait_for = Window.protect_job(done, function(cx)

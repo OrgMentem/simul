@@ -1773,12 +1773,13 @@ for _, host in { "Simul", "Spheres" } do
 	for _, choice in { "done", "undo" } do
 		for _, crash in { "before CLI", "after CLI", "timeout" } do
 			local h = harness(host)
-			h.plan_extra = { refuse = "kit_adoption", adoption = { id = "original", phase = "done" } }
+			h.plan_extra = { refuse = "kit_adoption", adoption = { id = "original", source = FROM .. "/bundle", phase = "done" } }
 			local blocked = h.open()
 			h.hold_kit_status = crash == "before CLI"
 			h.ask("kit-adoption", { generation = blocked.generation, id = "original", choice = choice })
 			local token = h.last_token
 			if crash ~= "before CLI" then h.timeout_kit = true; h.finish_adoption(crash == "after CLI") end
+			if crash == "after CLI" then h.adoption_journal.source = TO .. "/bundle" end -- A later move rebased the settled entry.
 			if crash ~= "timeout" then
 				h.view = {}; h.queue_api.kv.set(Move.KEY, nil)
 				h.hold_kit_status = false; h.reload(); h.tick(5)

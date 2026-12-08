@@ -864,7 +864,7 @@ function Move.new(io)
 				job("status", function(status, err)
 					local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
 					if verdict.state ~= "allowed" then return park(verdict) end
-					job("resume_agent", function(ok, why)
+					job("resume_agent", function()
 						-- The owner's reply can arrive after a native receipt, or never arrive.
 						-- Read the pane journal after success, refusal, or timeout alike.
 						job("discover", function(read, _, record)
@@ -872,13 +872,7 @@ function Move.new(io)
 								self.loaded = false
 								return
 							end
-							view.active, r = record, record
-							if ok == "blocked" then
-								job("status", function(status, err)
-									local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
-									if verdict.state ~= "allowed" then park(verdict) end
-								end, r)
-							end
+							view.active = record
 							save()
 						end)
 					end, r, entry, moved == true, prior)
@@ -979,7 +973,7 @@ function Move.new(io)
 							if match and err and sheet.message ~= err then sheet.message = err; save() end
 							return
 						end
-						if j.id ~= req.adoption_id or j.missing or j.op ~= "adopt-bundle" or (req.adoption and req.adoption.source and j.source ~= req.adoption.source) then
+						if j.id ~= req.adoption_id or j.missing or j.op ~= "adopt-bundle" then
 							return settle("The Kit journal does not match this bundle.")
 						end
 						local refusal = j.adoptionRefusals and j.adoptionRefusals[req.token]
@@ -989,6 +983,10 @@ function Move.new(io)
 								return settle(if j.closed then "Kit already closed this entry." else "Kit already put this bundle back.")
 							end
 							return settle(nil, if #(j.kept or {}) > 0 then "Kept files at " .. table.concat(j.kept, ", ") else nil)
+						end
+						-- A later move may rebase a completed entry. Only a new write needs the original source.
+						if req.adoption and req.adoption.source and j.source ~= req.adoption.source then
+							return settle("The Kit journal does not match this bundle.")
 						end
 						if not req.adoption or (j.phase ~= "pending" and j.phase ~= "done") or (j.undo and req.choice ~= "undo") then
 							return settle("Review Give to Simul in Kit.")

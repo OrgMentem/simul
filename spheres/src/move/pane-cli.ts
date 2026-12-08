@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { executionId, stateDir } from "./apply";
+import { executionId, stateDir, statusMove } from "./apply";
 import { lstat, syncFile } from "./common";
 
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
@@ -28,6 +28,10 @@ interface Record {
 	checkpoint_token: string;
 	phase: string;
 	finishing?: boolean;
+	from?: string;
+	to?: string;
+	dispatched?: boolean;
+	disk?: { outcome: string };
 	agents?: Agent[];
 }
 
@@ -100,6 +104,14 @@ async function main() {
 				if (active.phase !== "resuming" || proof.revision !== active.revision || entry.stop !== "stopped") return { stale: true };
 				if (op === "claim-resume") {
 					if (entry.resume !== "checking") return { stale: true };
+					const { journal, resume, live } = statusMove(id);
+					const outcome = active.disk?.outcome;
+					if (live || resume.state !== "allowed" || (outcome !== "success" && outcome !== "refused")) return { stale: true };
+					if (journal) {
+						if (journal.outcome !== outcome) return { stale: true };
+						const neverLaunched = outcome === "refused" && journal.refused === "never_launched";
+						if (!neverLaunched && (active.from !== journal.from || active.to !== journal.to)) return { stale: true };
+					} else if (outcome !== "refused" || active.dispatched) return { stale: true };
 					entry.resume = "intent";
 				} else {
 					if (entry.resume !== "checking" && entry.resume !== "intent") return { stale: true };

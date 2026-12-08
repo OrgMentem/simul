@@ -38,7 +38,7 @@ local function capture(api, r)
 	local current = view.active or view.sheet
 	if r.op == "kit-adoption" and not r.adoption_id then r.adoption_id, r.id = r.id, nil end
 	if r.op == "kit-adoption" then
-		local a = current and current == view.sheet and current.plan and current.plan.adoption
+		local a = not view.active and current and current.plan and current.plan.adoption
 		if a and a.id == r.adoption_id and r.generation == current.generation then
 			r.adoption = { project = current.from, source = a.source }
 			if a.phase == "undoing" then r.choice = "undo" end

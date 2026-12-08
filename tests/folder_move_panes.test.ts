@@ -59,9 +59,19 @@ test("the host can discover a pending pane record, and stale writes cannot repla
 		expect(run(["checkpoint", "receipt", "2"], staleWrite)).toEqual({ stale: true });
 		expect(run(["discover"])).toEqual({ record: { ...intent, revision: 2, agents: [{ ...proof, stop: "stopped" }] } });
 		const checking = { ...intent, phase: "resuming", revision: 3, checkpoint_token: "resume-check",
+			from: "/old", to: "/new", dispatched: true, disk: { outcome: "success" },
 			agents: [{ ...proof, stop: "stopped", resume: "checking" }] };
 		run(["checkpoint", "receipt", "3"], checking);
 		expect(run(["claim-resume", "receipt"], { ...proof, revision: 2 })).toEqual({ stale: true });
+		// A new hold or a changed outcome between the window's check and the native claim cannot start a pane.
+		const journal = path.join(dir, "receipt.json");
+		const moved = { version: 1, exec_id: "receipt", id: "plan", from: "/old", to: "/new", outcome: "success", steps: [], done: ["omp"], failed: [] };
+		for (const changed of [{ ...moved, steps: ["release:watcher"] }, { ...moved, to: "/elsewhere" }]) {
+			fs.writeFileSync(journal, JSON.stringify(changed));
+			expect(run(["claim-resume", "receipt"], { ...proof, revision: 3 })).toEqual({ stale: true });
+			expect(run(["discover"]).record.agents[0].resume).toBe("checking");
+		}
+		fs.writeFileSync(journal, JSON.stringify(moved));
 		expect(run(["claim-resume", "receipt"], { ...proof, revision: 3 })).toEqual({ revision: 4 });
 		expect(run(["claim-resume", "receipt"], { ...proof, revision: 4 })).toEqual({ stale: true });
 		expect(run(["verified-resume", "receipt"], { ...proof, revision: 3, resume: "failed", why: "old owner" })).toEqual({ stale: true });

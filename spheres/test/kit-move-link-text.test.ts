@@ -21,8 +21,12 @@ test("the inverse Kit move restores exact link text only when the forward receip
 			[path.join(f.search, "edited"), "./kit/bundles/"],
 		]);
 		for (const [file, value] of original) fs.symlinkSync(value, file);
+		const dangling = path.join(f.search, "dangling");
+		fs.symlinkSync(path.join(from, "missing.ts"), dangling);
 		const forward = f.json<Plan>(["plan", "--from", from, "--to", to]);
 		expect(f.apply(forward, "exact-forward")).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readlinkSync(dangling)).toBe(path.join(to, "missing.ts"));
+		expect(fs.existsSync(dangling)).toBe(false);
 		const edited = path.join(f.search, "edited");
 		fs.unlinkSync(edited);
 		fs.symlinkSync(`${path.relative(f.search, to)}/./bundles`, edited);
@@ -35,6 +39,8 @@ test("the inverse Kit move restores exact link text only when the forward receip
 			if (file === edited) expect(row?.kind === "link" && row.notice).toContain("no longer matches");
 		}
 		expect(f.apply(back, "exact-back")).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readlinkSync(dangling)).toBe(path.join(from, "missing.ts"));
+		expect(fs.existsSync(dangling)).toBe(false);
 		for (const [file, value] of original) {
 			expect(fs.readlinkSync(file)).toBe(file === edited ? "kit/bundles" : value);
 			expect(fs.readFileSync(path.join(file, "provider.ts"), "utf8")).toBe("export default 1;\n");
@@ -46,7 +52,7 @@ test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s",
 	const f = fixture();
 	try {
 		const kit = path.join(f.from, "kit"), provider = path.join(kit, "provider.ts"), link = path.join(f.search, "kit");
-		const removable = path.join(kit, "other.ts");
+		const removable = path.join(kit, "nested", "other.ts");
 		put(provider, "original provider", 0o755);
 		put(removable, "already removed in the interrupted disposal");
 		fs.linkSync(provider, path.join(f.root, "other-hard-link"));
@@ -72,6 +78,10 @@ test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s",
 		expect(fs.lstatSync(staged).mode & 0o777).toBe(0o555);
 		expect(fs.readlinkSync(path.join(link, "optional"))).toBe(optional);
 		expect(() => fs.closeSync(fs.openSync(path.join(link, "provider.ts"), "r+"))).toThrow(/EACCES|EPERM/);
+		expect(() => fs.closeSync(fs.openSync(path.join(link, "nested", "new.ts"), "wx"))).toThrow(/EACCES|EPERM/);
+		const substitute = path.join(f.search, "substitute");
+		put(substitute, "replacement");
+		expect(() => fs.renameSync(substitute, path.join(link, "nested", "other.ts"))).toThrow(/EACCES|EPERM/);
 		// Deliberately undo the seal long enough to model a writer that already has a descriptor.
 		fs.chmodSync(staged, 0o755);
 		const copyFd = fs.openSync(staged, "r+");
@@ -80,7 +90,7 @@ test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s",
 			fs.renameSync(f.from, f.to);
 			expect(() => finishKitBridge(bridge, true, ops)).toThrow("interrupted disposal");
 			const discard = path.join(bridge.workspace, "discard");
-			fs.unlinkSync(path.join(discard, "other.ts"));
+			fs.unlinkSync(path.join(discard, "nested", "other.ts"));
 			if (edited) fs.writeSync(copyFd, "modified", 0, "utf8");
 			bridge = JSON.parse(receipt);
 			stop = false;

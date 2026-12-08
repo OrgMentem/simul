@@ -542,6 +542,96 @@ do
 end
 
 do
+	-- A write waits out a transient resolver failure instead of refusing the edit.
+	Store.reset()
+	local w = world(ENV)
+	local input = [[{"version":2,"owner":"tools","spheres":[{"name":"a"},{"name":"client"}],
+		"editors":{"simul":{"based_on":{"client":{"sphere":"a"}}}}}]]
+	w.files[REG] = input
+	local resolves, writes = 0, 0
+	local disk_run = w.io.run
+	w.io.run = function(argv, opts, done)
+		if argv[6] == "--resolve" then
+			resolves += 1
+			if resolves == 1 then done({ status = 1, timed_out = true, stdout = "", stderr = "" }) return end
+			-- Answer with the policy the bytes encode, as the real resolver does.
+			done({ status = 0, stdout = J.encode(J.decode(opts.stdin)) })
+			return
+		end
+		writes += 1
+		disk_run(argv, opts, done)
+	end
+	local result_ok, result_why
+	Store.view(w.io, {}, HOME)
+	Store.change(w.io, {}, HOME, function(tree) return (select(2, Spheres.add(tree, "~/source", HOME))) end,
+		function(ok, why) result_ok, result_why = ok, why end)
+	if not result_ok then
+		-- The writer retried by itself: no second Store.change needed.
+		w.clock = w.clock + Store.RETRY_MS
+		Store.forget()
+		result_ok = write(w, {}, function(tree) return (select(2, Spheres.add(tree, "~/source", HOME))) end)
+	end
+	check("a write does not fail on one transient resolver failure", result_ok and writes == 1
+		and Spheres.find(J.decode(w.files[REG]), "client") ~= nil, tostring(result_why))
+	Store.reset()
+end
+
+do
+	-- A transient resolver failure is not a fact about the policy: the same bytes
+	-- read again and succeed. A policy error stays until the bytes change.
+	local function fresh(kind)
+		Store.reset()
+		local w = world(ENV)
+		local input = [[{"version":2,"owner":"tools","spheres":[{"name":"a"},{"name":"client"}],
+			"editors":{"simul":{"based_on":{"client":{"sphere":"a"}}}}}]]
+		w.files[REG] = input
+		local runs = 0
+		w.runs_ = function() return runs end
+		-- An explicit clock: the outer cache expires at CACHE_MS, the graph retries at RETRY_MS.
+		w.io.now = function(): number return w.clock end
+		w.io.run = function(argv, opts, done)
+			assert(argv[6] == "--resolve" and opts.stdin == input)
+			runs += 1
+			if runs == 1 then
+				if kind == "transient" then done({ status = 1, timed_out = true, stdout = "", stderr = "" })
+				-- The resolver prints the policy it read and names the problem on stderr.
+				else done({ status = 1, stdout = input, stderr = "based_on_cycle at /editors/simul/based_on/a\n" }) end
+				return
+			end
+			done({ status = 0, stdout = input })
+		end
+		return w
+	end
+	local w = fresh("transient")
+	local view = Store.view(w.io, {}, HOME)
+	check("a failed resolver read blocks the view (transient)", not view.writable and view.link_issue ~= nil and w.runs_() == 1)
+	w.clock = w.clock + Store.CACHE_MS + 1
+	view = Store.view(w.io, {}, HOME)
+	check("a transient failure is reused before its retry interval", w.runs_() == 1 and not view.writable)
+	w.clock = w.clock + Store.RETRY_MS
+	view = Store.view(w.io, {}, HOME)
+	check("a transient failure reads again after the interval, on the same bytes", w.runs_() == 2 and view.writable and view.link_issue == nil)
+	-- Refresh reads it again at once, without waiting for the interval.
+	w = fresh("transient")
+	view = Store.view(w.io, {}, HOME)
+	Store.forget()
+	w.clock = w.clock + Store.CACHE_MS + 1
+	view = Store.view(w.io, {}, HOME)
+	check("Refresh retries a transient failure at once", w.runs_() == 2 and view.writable)
+	w = fresh("policy")
+	view = Store.view(w.io, {}, HOME)
+	check("a policy error blocks the view", not view.writable and view.link_issue ~= nil and w.runs_() == 1)
+	w.clock = w.clock + Store.CACHE_MS + Store.RETRY_MS + 1
+	view = Store.view(w.io, {}, HOME)
+	check("a policy error is not retried on the same bytes", w.runs_() == 1 and not view.writable)
+	Store.forget()
+	w.clock = w.clock + Store.CACHE_MS + 1
+	view = Store.view(w.io, {}, HOME)
+	check("Refresh does not replace a policy error with a new read", w.runs_() == 1 and not view.writable)
+	Store.reset()
+end
+
+do
 	local at, reply = 0, nil
 	local reads = {}
 	local io = { now = function() return at end, plugin_dir = "/plugin",

@@ -10,6 +10,7 @@ local Store = {}
 
 Store.MAX_BYTES = 1024 * 1024
 Store.CACHE_MS = 1500
+Store.RETRY_MS = 2000 -- a transient resolver failure reads again after this
 Store.TRIES = 5
 Store.SCRIPT = "tools/spheres-write.sh"
 
@@ -197,9 +198,19 @@ function Store.link_text(issue: string): string
 	return issue
 end
 
+-- A failure that says nothing about the policy is transient: the helper did not
+-- start, timed out, or answered with no JSON. Those retry; a policy error stays
+-- cached until the bytes change.
+local function transient(res: any, started: boolean): boolean
+	if not started or res.timed_out == true then return true end
+	return string.sub(res.stdout or "", 1, 1) ~= "{"
+end
+
 -- Keep the raw compare-and-swap bytes separate from the CLI's effective rows.
-local function read_graph(io: Io, text: string, done: (string?, string?) -> ())
-	if graph and graph.text == text then
+-- `force` reads again over a cached transient failure; a read already in flight
+-- is joined, never duplicated.
+local function read_graph(io: Io, text: string, done: (string?, string?) -> (), force: boolean?)
+	if graph and graph.text == text and (graph.waiters ~= nil or not force) then
 		if graph.waiters then table.insert(graph.waiters, done)
 		else done(graph.effective, graph.error) end
 		return
@@ -207,8 +218,8 @@ local function read_graph(io: Io, text: string, done: (string?, string?) -> ())
 	local read: any = { text = text, waiters = { done } }
 	graph = read
 	local args = require("./folder_move").bun_args(link_script(io), { "--resolve" })
-	local function finish(effective: string?, why: string?)
-		read.effective, read.error = effective, why
+	local function finish(effective: string?, why: string?, temporary: boolean?)
+		read.effective, read.error, read.transient, read.at = effective, why, temporary == true, io.now()
 		local waiters = read.waiters
 		read.waiters = nil
 		cache = nil
@@ -217,10 +228,10 @@ local function read_graph(io: Io, text: string, done: (string?, string?) -> ())
 	local started = pcall(io.run, args, { timeout_ms = 3000, stdin = text }, function(res: any)
 		local out = res.stdout or ""
 		local why = string.match(res.stderr or "", "[^\n]+") or "Cannot resolve the sphere links"
-		if string.sub(out, 1, 1) == "{" then finish(out, if res.status == 0 then nil else why)
-		else finish(nil, string.match(out, "[^\n]+") or why) end
+		if string.sub(out, 1, 1) == "{" then finish(out, if res.status == 0 then nil else why, false)
+		else finish(nil, string.match(out, "[^\n]+") or why, transient(res, true)) end
 	end)
-	if not started then finish(nil, "Cannot start the sphere link resolver") end
+	if not started then finish(nil, "Cannot start the sphere link resolver", true) end
 end
 
 local function resolve_link(io: Io, path: string, done: (string?) -> ())
@@ -338,9 +349,12 @@ function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, marker
 	next_batch()
 end
 
--- Forget the cached read: the next view reads the file again.
+-- Forget the cached read: the next view reads the file again. A transient
+-- resolver failure goes with it, so Refresh and a finished write retry at once;
+-- a policy error stays until the file's bytes change.
 function Store.forget()
 	cache = nil
+	if graph and graph.transient and not graph.waiters then graph = nil end
 end
 
 -- What the spheres file holds now, for the editor, the pills and the repos
@@ -369,8 +383,9 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 			view.text = text
 			view.reg = Spheres.read(text, home)
 			if text and Spheres.based_on(view.reg.tree) then
-				if not graph or graph.text ~= text then
-					read_graph(io, text, function() if changed then changed() end end)
+				local stale = graph and graph.transient and not graph.waiters and now - graph.at >= Store.RETRY_MS
+				if not graph or graph.text ~= text or stale then
+					read_graph(io, text, function() if changed then changed() end end, stale == true)
 				end
 				view.effective_text = graph.effective
 				view.link_issue = graph.error or (if not graph.effective then "Reading sphere links…" else nil)
@@ -453,11 +468,12 @@ local function attempt(io: Io, job: any, tries: number)
 	end
 	local reg = Spheres.read(text, job.home)
 	if text and Spheres.based_on(reg.tree) then
-		if not graph or graph.text ~= text or graph.waiters then
+		local stale = graph and graph.transient and not graph.waiters and io.now() - graph.at >= Store.RETRY_MS
+		if not graph or graph.text ~= text or graph.waiters or stale then
 			read_graph(io, text, function(resolved_text, err)
 				if resolved_text and not err then attempt_safe(io, job, tries)
 				else finish(false, err) end
-			end)
+			end, stale == true)
 			return
 		end
 		if graph.error or not graph.effective then finish(false, graph.error); return end

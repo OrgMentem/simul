@@ -296,12 +296,19 @@ do
 		local draft = { filter = { text = "Kept name", cursor = 9 } }
 		check("a linked read cannot lead to the default folder " .. case, B.on(s) and B.finish(s, draft) == "nudge"
 			and B.resolve(s, draft).cwd == nil and B.state(s.ui).sel == chosen)
-		if case == 4 then
-			ready({ status = 1, stdout = "Cannot resolve the sphere links" })
+		if case == 3 then
+			-- A timeout says nothing about the policy: the next look reads again.
+			ready({ status = 1, timed_out = true, stdout = "", stderr = "" })
+			check("a transient resolver failure keeps the sphere and the folder guard", B.on(s) and B.finish(s, draft) == "nudge"
+				and B.resolve(s, draft).cwd == nil and B.state(s.ui).sel == chosen)
+			check("the retry is a new read, not the cached failure",
+				string.find(Fake.text(B.making(s, draft)), "Reading sphere links", 1, true) ~= nil)
+		elseif case == 4 then
+			ready({ status = 1, stdout = linked, stderr = "The resolver crashed\n" })
 			check("a failed linked read blocks creation and shows its error", B.on(s) and B.finish(s, draft) == "nudge"
-				and string.find(Fake.text(B.making(s, draft)), "Cannot resolve", 1, true) ~= nil)
+				and string.find(Fake.text(B.making(s, draft)), "The resolver crashed", 1, true) ~= nil)
 		elseif case == 2 then
-			ready({ status = 1, stdout = "based_on_cycle at /editors/simul/based_on/pim" })
+			ready({ status = 1, stdout = linked, stderr = "based_on_cycle at /editors/simul/based_on/pim\n" })
 			local text = Fake.text(B.making(s, draft))
 			check("a cycle names its state and its pointer, not the resolver code",
 				B.on(s) and B.finish(s, draft) == "nudge" and string.find(text, "Sphere links form a cycle at /editors/simul/based_on/pim", 1, true) ~= nil

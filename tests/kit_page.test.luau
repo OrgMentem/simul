@@ -372,6 +372,32 @@ finish({ version = 1, undone = true })
 finish(pattern_scan())
 check("a recovered consent Undo clears the old receipt", Kit.save(after_undo).undo == nil and Kit.save(after_undo).consent_pending == nil)
 
+-- An older Undo entry keeps its buttons: Undo runs that entry's plan, Done
+-- ends it, and neither one can run while a write is in flight.
+table.clear(requests)
+local older = Kit.init({}, api, { undo = { id = "old-plan", op = "adopt-bundle" } }, callbacks)
+Kit.open(older)
+finish(pattern_scan())
+older.write.openUndo = { id = "old-plan", op = "adopt-bundle" }
+Kit.act(older, "kit-w-review-journal")
+check("the older journal sheet names its entry", older.write.form ~= nil and older.write.form.entry.id == "old-plan")
+Kit.act(older, "kit-w-old-undo")
+check("the older Undo sends that entry's plan", requests[1].argv[6] == "undo"
+	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
+finish({ version = 1, phase = "done", id = "old-plan", op = "adopt-bundle" })
+finish(pattern_scan())
+check("a finished older Undo clears the older block", Kit.save(older).undo == nil)
+older.undo = { id = "old-plan", op = "adopt-bundle" }
+older.write.openUndo = { id = "old-plan", op = "adopt-bundle" }
+Kit.act(older, "kit-w-review-journal")
+Kit.act(older, "kit-w-old-done")
+check("the older Done sends done for that entry", requests[1].argv[6] == "done"
+	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
+finish({ version = 1, phase = "done", id = "old-plan" })
+finish(pattern_scan())
+check("a finished older Done clears the block", Kit.save(older).undo == nil)
+Kit.leave(older)
+
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
 after_undo.project.text = "/home/alpha/nested"
 Kit.act(after_undo, "kit-check")

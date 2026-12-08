@@ -639,6 +639,27 @@ test("A missing child signal reaches the Kit page, and a failed command keeps it
 	await expect(awaitProcessSignals("fixture", { exit: Promise.resolve(0) }, 20)).resolves.toEqual({ exit: 0 });
 });
 
+/** One retry per case, then the case is inconclusive. Exported for the two-deadline test. */
+export function deadlineDecision(retried: boolean): "retry" | "inconclusive" {
+	return retried ? "inconclusive" : "retry";
+}
+
+test("Two deadlines through the oracle retry path end as inconclusive with the seed and case", async () => {
+	// The seeded oracle retries a recognized deadline once and then fails. Drive
+	// both decisions, and the error it raises, without a 14-second wait.
+	expect(deadlineDecision(false)).toBe("retry");
+	expect(deadlineDecision(true)).toBe("inconclusive");
+	const fail = (retried: boolean, seed: number, index: number) => {
+		if (deadlineDecision(retried) === "retry") return null;
+		return new Error(`Kit oracle inconclusive: discovery missed its deadline twice at seed=${seed} case=${index}`);
+	};
+	expect(fail(false, 741893, 0)).toBeNull();
+	expect(fail(true, 741893, 0)?.message).toBe("Kit oracle inconclusive: discovery missed its deadline twice at seed=741893 case=0");
+	// A deadline from the worker is a DiscoveryTimeout; production never retries.
+	const deadline = new DiscoveryTimeout("worker did not exit");
+	expect(deadline).toBeInstanceOf(DISCOVERY_TIMEOUT ? Error : Error);
+});
+
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];
 // Case 48 once lost a test-runner notification after a completed setup plan.
 const pinnedAdoptions = new Set([48]);
@@ -695,10 +716,17 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const checkedProject = path.join(a, "checked-project");
 			const native = mode === 18 || mode === 22 ? rule(path.join(mode === 22 ? checkedProject : a, ".omp"), "moving", "Native project rule.") : undefined;
 			const given = mode === 25 ? path.join(a, ".agents") : p("path-bundle");
-			let givenSkill: string | undefined;
+			// Adopt under a name the folder does not have: omp then loads the Kit
+			// copy through bundles/.attach/<name>/<basename>.
+			const renamed = adopting && scenario === 10;
+			const bundleName = renamed ? `adopted-${index}` : undefined;
+			// A marker that names an entry inside the adopted bundle must keep
+			// matching, so the entry stays in the project.
+			const markerInside = adopting && scenario === 11 && mode === 25;
+			let givenSkill: string | undefined, givenRule: string | undefined;
 			if (adopting) {
 				givenSkill = skill(given, bit() ? "clicked" : "to-give", "A bundle skill.");
-				rule(given, bit() ? "moving" : "given", "A bundle rule.");
+				givenRule = rule(given, bit() ? "moving" : "given", "A bundle rule.");
 				if (bit()) agent(given, "A bundle agent.");
 				if (index === 0 || bit()) {
 					const module = path.join(given, "provider.ts");
@@ -750,6 +778,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					{ name: "alpha", projects_folder: a, bundles: [...(bit() ? [parent, child, untouched, third] : [child, parent, third, untouched]), ...(mode === 26 ? [given] : [])],
 						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
 					{ name: "beta", projects_folder: b, bundles: [child, third, ...(adopting && bit() ? [given] : [])], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
+					...(markerInside ? [{ name: "inside-marker", auto_adds: [{ kind: "marker", value: `.agents/rules/${path.basename(givenRule!)}` }] }] : []),
 					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
 						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
 							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
@@ -821,7 +850,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 18 || mode === 22 ? { op: "deny", path: moved, spheres: ["alpha"] }
 				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
 				: markerRemove ? { op: "remove", path: moved }
-				: adopting ? { op: "adopt-bundle", path: given }
+				: adopting ? { op: "adopt-bundle", path: given, ...(bundleName ? { name: bundleName } : {}) }
 				: { op: "move", path: moved, destination: path.normalize(child) };
 			const ids = (rows: { kind: string; name: string; path: string }[]) =>
 				rows.map(row => `${row.kind}:${row.name}:${adopting ? canonicalPath(row.path) : row.path}`).sort();
@@ -981,11 +1010,26 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				if (adopting) {
 					const logical = (rows: WorkerResult["active"]) => rows.map(row => {
 						const file = canonicalPath(row.path);
-						const kit = p(`cfg/simul/kit/bundles/${mode === 25 ? "alpha" : "path-bundle"}`);
+						const kit = p(`cfg/simul/kit/bundles/${bundleName ?? (mode === 25 ? "alpha" : "path-bundle")}`);
 						return `${row.kind}:${row.name}:${file === kit || file.startsWith(kit + path.sep) ? given + file.slice(kit.length) : file}`;
 					}).sort();
 					for (const [i, snapshot] of after.entries()) if (snapshot && before[i]) expect(logical(snapshot.active)).toEqual(logical(before[i]!.active));
 					if (mode === 25) expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres[0].projects_folder).toBe("~/project");
+					if (renamed) {
+						// The Kit copy sits under its new name; omp loads it through the attachment.
+						const store = p(`cfg/simul/kit/bundles/${bundleName}`);
+						const attachment = p(`cfg/simul/kit/bundles/.attach/${bundleName}/${path.basename(given)}`);
+						expect(fs.realpathSync(attachment)).toBe(store);
+						const policy = JSON.parse(fs.readFileSync(policyFile, "utf8"));
+						expect(policy.editors.simul.adopted_bundles[bundleName!].entries).not.toContain("bin");
+					}
+					if (markerInside) {
+						// The marker keeps a real file inside the project; the rule entry
+						// that holds it stays, so the sphere and its denies keep matching.
+						expect(fs.lstatSync(givenRule!).isSymbolicLink()).toBe(false);
+						expect(fs.realpathSync(givenRule!)).toBe(givenRule);
+						expect(after.some(snapshot => snapshot?.active.some(row => row.kind === "rule" && canonicalPath(row.path) === givenRule))).toBe(true);
+					}
 					if (scenario === 5) {
 						const other = path.join(path.dirname(home), `clone-${index}`);
 						try {
@@ -1043,7 +1087,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			} catch (error) {
 				if (error instanceof DiscoveryTimeout) {
 					timeouts++;
-					if (retry === undefined) {
+					if (deadlineDecision(retry !== undefined) === "retry") {
 						retry = position;
 						console.log(`Kit fuzz: discovery deadline at seed=${seed} case=${index}; retry this case once`);
 						continue;

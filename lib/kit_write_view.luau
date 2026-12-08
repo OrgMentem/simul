@@ -121,6 +121,9 @@ function V.bar(st, button, detail)
 			local action_text = if change.pattern then "adds deny pattern " elseif change.after.open then "policy allows " else "policy denies "
 			line(scope .. ": " .. action_text .. change.member .. " · Effective reach unchecked", "kit-strong")
 		end
+		for _, change in (draft.proposal and draft.proposal.patternChanges) or {} do
+			line(change.sphere .. ": " .. Model.pattern_change(change), "kit-strong")
+		end
 		for _, change in draft.changes or {} do
 			local names = {}
 			for i = 1, math.min(#change.items, 4) do names[i] = change.items[i].name end

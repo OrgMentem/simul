@@ -1,6 +1,7 @@
 --!nonstrict
 local Editor = require("./v_spheres_edit")
 local Kit = require("./kit_state")
+local Model = require("./kit_model")
 local J = require("./ojson")
 local Spheres = require("./spheres")
 local Store = require("./spheres_file")
@@ -86,7 +87,7 @@ function Setup.choose_folder(s, value)
 	s.name = s.name_for(folder, view.reg)
 	s.set_name(s.name)
 	if not s.can_create then
-		s.finish(folder)
+		s.error = s.unavailable or "Sphere creation is unavailable on this host"
 		return
 	end
 	request(s, "project-template", { folder }, nil, function(result, err)
@@ -166,6 +167,7 @@ function Setup.submit(s, value)
 		if table.find(s.choices or {}, choice) then Setup.recover(s, choice) else inspect_recovery(s) end
 		return
 	end
+	if s.can_create == false then s.error = s.unavailable or "Sphere creation is unavailable on this host"; return end
 	if not s.plan or not s.plan.proposal or s.name ~= value then Setup.plan(s, value); return end
 	if s.outstanding and s.outstanding() then s.error = "Finish the change in Kit first"; return end
 	s.applying = true
@@ -253,6 +255,11 @@ function Setup.body(s, keep)
 	else
 		table.insert(kids, U.text("ar-pnp-h", "New sphere", "h"))
 		table.insert(kids, U.text("ar-pnp-path", Spheres.short(s.folder, s.home), "path"))
+		if s.can_create == false and not s.recovery then
+			table.insert(kids, U.text("ar-pnp-state is-bad", s.unavailable or "Sphere creation is unavailable on this host", "error"))
+			if s.project then table.insert(kids, button("once", "Only for this project", "bx-once", "ar-pnp-link")) end
+			return U.div("ar-naf-making ar-pnp is-sphere", kids, "making")
+		end
 		local guess = s.guess
 		if guess and #guess.projects > 0 then
 			local count = #guess.projects
@@ -280,6 +287,9 @@ function Setup.body(s, keep)
 			if seeds and #seeds > 0 then table.insert(kids, U.text("ar-pnp-state", "Also add: " .. table.concat(seeds, ", "), "seeded")) end
 			for i, change in s.plan.proposal.policyChanges or {} do
 				table.insert(kids, U.text("ar-pnp-state", (if change.after.open then "Allows " else "Denies ") .. change.member .. " · Reach unchecked", "policy-" .. i))
+			end
+			for i, change in s.plan.proposal.patternChanges or {} do
+				table.insert(kids, U.text("ar-pnp-state", Model.pattern_change(change), "pattern-" .. i))
 			end
 			for i, warning in s.plan.proposal.ownerWarnings or {} do
 				table.insert(kids, U.text("ar-pnp-state", warning, "owner-" .. i))

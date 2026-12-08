@@ -5,7 +5,7 @@ import { files, isUnder, normalize } from "../paths.ts";
 import { array, isMap, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
 import { linkTarget, readForWrite, withLock, writeJsonAtomic } from "../write.ts";
-import { prepareBasedOn } from "../based-on.ts";
+import { basedOn, prepareBasedOn } from "../based-on.ts";
 import { type Budget, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
@@ -25,10 +25,17 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 }
 
 export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
-	if (plan.sphere === null) return true;
-	if (plan.projects_folder === null) return false;
+	const repair = plan.changes.find((change): change is SpheresChange => change.kind === "spheres_file");
+	if (!repair && plan.sphere === null) return true;
 	try {
-		const h = home(), live = canonicalSpheresFile(parseSpheresFile(text(lockedFile), h));
+		const h = home(), bytes = text(lockedFile);
+		if (repair) {
+			const raw = JSON.parse(bytes);
+			if (basedOn(raw)) folderPolicy(raw, repair, plan.from, plan.to);
+		}
+		if (plan.sphere === null) return true;
+		if (plan.projects_folder === null) return false;
+		const live = canonicalSpheresFile(parseSpheresFile(bytes, h));
 		if (!live.present || live.placements[plan.from] !== plan.sphere) return false;
 		const folder = live.spheres.find(sphere => sphere.name === plan.sphere)?.projects_folder;
 		return folder === canonicalPath(plan.projects_folder) && folder === path.dirname(plan.to);
@@ -96,16 +103,43 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 		const known = new Set([...movedKeys.keys(), ...movedKeys.values()]);
 		const expected = operands(raw, from, to, known, names);
 		const desired = operands({ ...raw, spheres: nextSpheres, placements: nextPlacements }, from, to, known, names);
+		try { prepareBasedOn(null, { ...raw, spheres: nextSpheres, placements: nextPlacements }); }
+		catch (error) { budget.mark(file); conflict = error instanceof Error ? error.message : String(error); }
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops, ...(conflict ? { conflict } : {}) };
 	} catch { budget.mark(folder); return null; }
 }
 
+function folderPolicy(raw: Raw, change: SpheresChange, from: string, to: string): Raw | undefined {
+	const knownPlacements = new Set([...Object.keys(change.expected.placements), ...Object.keys(change.desired.placements)]);
+	const names = new Set(Object.keys(change.expected.folders));
+	const actual = operands(raw, from, to, knownPlacements, names);
+	if (equal(actual, change.desired)) { prepareBasedOn(null, raw); return; }
+	if (!equal(actual, change.expected)) throw new Error(`${change.file} has different placement or folder rules`);
+	if (Object.keys(actual.placements).length || Object.keys(change.desired.placements).length) {
+		const next = { ...(isMap(raw.placements) ? raw.placements : {}) };
+		for (const key of Object.keys(actual.placements)) delete next[key];
+		raw.placements = Object.assign(next, change.desired.placements);
+	}
+	for (const sphere of array(raw.spheres)) {
+		if (!isMap(sphere) || typeof sphere.name !== "string" || !names.has(sphere.name)) continue;
+		const next = change.desired.folders[sphere.name];
+		for (const field of ["projects_folder", "auto_adds"] as const) {
+			if (Object.hasOwn(next, field)) sphere[field] = next[field];
+			else delete sphere[field];
+		}
+	}
+	if (change.drops.length) {
+		const policy = canonicalSpheresFile(spheresFileFrom({ ...raw, placements: {} }, home()));
+		for (const drop of change.drops) if (which([drop.path], policy, home()).in_sphere !== drop.sphere)
+			throw new Error(`${drop.path} no longer has the planned display sphere`);
+	}
+	return prepareBasedOn(null, raw);
+}
+
 export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string) {
 	if (change.conflict) throw new Error(change.conflict);
 	const file = at(change.target.path);
-	const knownPlacements = new Set([...Object.keys(change.expected.placements), ...Object.keys(change.desired.placements)]);
-	const names = new Set(Object.keys(change.expected.folders));
 	requireParent(file, change.target.parent);
 	withLock(`${file}.lock`, () => {
 		requireParent(file, change.target.parent);
@@ -113,30 +147,9 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
 		const raw = readForWrite(file);
 		if (!raw) throw new Error(`${file} is missing`);
-		const actual = operands(raw, from, to, knownPlacements, names);
-		if (equal(actual, change.desired)) return;
-		if (!equal(actual, change.expected)) throw new Error(`${file} has different placement or folder rules`);
-		if (Object.keys(actual.placements).length || Object.keys(change.desired.placements).length) {
-			const next = { ...(isMap(raw.placements) ? raw.placements : {}) };
-			for (const key of Object.keys(actual.placements)) delete next[key];
-			raw.placements = Object.assign(next, change.desired.placements);
-		}
-		for (const sphere of array(raw.spheres)) {
-			if (!isMap(sphere) || typeof sphere.name !== "string" || !names.has(sphere.name)) continue;
-			const next = change.desired.folders[sphere.name];
-			for (const field of ["projects_folder", "auto_adds"] as const) {
-				if (Object.hasOwn(next, field)) sphere[field] = next[field];
-				else delete sphere[field];
-			}
-		}
-		if (change.drops.length) {
-			const policy = canonicalSpheresFile(spheresFileFrom({ ...raw, placements: {} }, home()));
-			for (const drop of change.drops) {
-				if (which([drop.path], policy, home()).in_sphere !== drop.sphere)
-					throw new Error(`${drop.path} no longer has the planned display sphere`);
-			}
-		}
-		writeJsonAtomic(file, prepareBasedOn(null, raw));
+		const next = folderPolicy(raw, change, from, to);
+		if (!next) return;
+		writeJsonAtomic(file, next);
 		syncFile(file);
 		syncFile(path.dirname(file));
 	});

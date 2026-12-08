@@ -78,7 +78,7 @@ local function open_setup(ctx, st)
 	local s
 	local buf = { text = "", cursor = 0 }
 	s = Setup.open({
-		ui = ctx.ui, standalone = true, home = st.home, discovery = st.discovery, can_create = not st.reason,
+		ui = ctx.ui, standalone = true, home = st.home, discovery = st.discovery, can_create = not st.reason, unavailable = st.reason,
 		view = function() return Source.view(ctx, st.io, st.home) end,
 		name_for = function(path, reg) return Edits.proposal(path:match("([^/]+)$") or "", reg) or "" end,
 		active = function() return ctx.setup == s end,

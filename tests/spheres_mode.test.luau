@@ -135,6 +135,21 @@ do
 	check("Only for this project can continue without creating a sphere", finished[1] == "/clients" and not finished[2])
 end
 
+for _, reason in { "Install Spheres", "Spheres is unavailable on this host", "Update Spheres" } do
+	local Setup = require("../lib/project_setup")
+	local finished, commands = nil, 0
+	local s = Setup.open({ project = "atlas", home = home, can_create = false, unavailable = reason,
+		view = function() return { reg = Spheres.read(nil, home) } end,
+		name_for = function() return "clients" end, set_name = function() end,
+		finish = function(folder, name) finished = { folder, name } end,
+		command = function() commands += 1 end })
+	Setup.choose_folder(s, "~/clients")
+	Setup.submit(s, "clients")
+	check(reason .. " waits for an explicit choice", s.phase == "sphere" and s.error == reason and not finished and commands == 0)
+	Setup.once(s)
+	check(reason .. " lets the project use the chosen folder without a sphere", finished[1] == home .. "/clients" and not finished[2])
+end
+
 do
 	local Setup = require("../lib/project_setup")
 	local reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev"}],

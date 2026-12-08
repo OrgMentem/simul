@@ -208,6 +208,8 @@ export function resolveBasedOn(raw: Raw) {
 export interface PrepareOptions {
 	/** The identity carried by one Edit spheres save, including when its projects folder changes. */
 	rename?: readonly [from: string, to: string];
+	/** A setup draft explicitly attached this new child, even if its name had an orphan entry. */
+	createLink?: string;
 	/** Before the journaled edit. Undo restores a stored field when its effective policy still matches. */
 	undoSnapshot?: Raw;
 }
@@ -249,6 +251,10 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 		}
 		const prior = priorLinks && Object.hasOwn(priorLinks, was) ? priorLinks[was] : undefined;
 		const baseline = priorRows?.get(was), old = stored?.get(was);
+		if (stored && !old && prior !== undefined && options.createLink !== name && isDeepStrictEqual(link, prior)) {
+			delete nextLinks[name];
+			continue;
+		}
 		if (!baseline || !old || !map(prior)) continue;
 		const shown = input === "effective" ? baseline : old;
 		if (link === undefined) {
@@ -266,11 +272,19 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 				}
 				nextLinks[name] = { ...link, detached: true };
 			} else if (input !== "published" && link.template_id === prior.template_id && link.detached !== true &&
-				prior.detached !== true && isDeepStrictEqual(link.overrides, prior.overrides)) {
+				prior.detached !== true && validOverrides(link.overrides)) {
 				// Do not turn stale fields from a stored row into local exceptions.
 				const basis = previous!.bases.get(was);
 				if (!basis) continue;
-				const overrides = differences(input === "effective" ? baseline : old, row, map(prior.overrides) ? prior.overrides : {}, basis);
+				const previousOverrides = map(prior.overrides) ? prior.overrides : {};
+				const derived = differences(shown, row, previousOverrides, basis);
+				const overrides = map(link.overrides) ? { ...link.overrides } : {};
+				for (const field of fields) {
+					if (isDeepStrictEqual(previousOverrides[field], overrides[field])) setField(overrides, field, derived[field]);
+					else if (!isDeepStrictEqual(shown[field], row[field]) && !isDeepStrictEqual(derived[field], overrides[field]) &&
+						!isDeepStrictEqual(withOverrides(basis, derived)[field], withOverrides(basis, overrides)[field]))
+						throw new Error(`Conflicting edits to ${name}.${field} and its template exception`);
+				}
 				nextLinks[name] = { ...link };
 				setField(nextLinks[name], "overrides", Object.keys(overrides).length ? overrides : undefined);
 			}

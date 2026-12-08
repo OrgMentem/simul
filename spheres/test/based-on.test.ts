@@ -478,8 +478,11 @@ test("Reattaching on purpose takes the new template's policy", () => {
 		gone.placements = { [placed]: "leaf" };
 		json(f.policy, gone);
 		const draft = f.plan({ op: "relink", name: "clients", template: "dev", projects: [explicit] });
-		for (const sphere of ["clients", "leaf", "via-folder", "unmatched"]) for (const member of ["tool:write", "provider:local*", "model:local/test-*"])
-			expect(draft.proposal?.policyChanges).toContainEqual(expect.objectContaining({ sphere, member, after: expect.objectContaining({ open: true }) }));
+		for (const sphere of ["clients", "leaf", "via-folder", "unmatched"]) {
+			expect(draft.proposal?.policyChanges).toContainEqual(expect.objectContaining({ sphere, member: "tool:write", after: expect.objectContaining({ open: true }) }));
+			for (const member of ["provider:local*", "model:local/test-*"]) expect(draft.proposal?.patternChanges)
+				.toContainEqual({ sphere, list: "Global", mode: "deny", added: false, member });
+		}
 		expect(draft.before.projects.map(project => project.path)).toEqual(expect.arrayContaining([cp, placed, matched, explicit]));
 		expect(draft.warnings).toContain("unmatched: no project checked");
 		// The plan names the item that opens in the child, not only the new folder.
@@ -662,5 +665,112 @@ test("A subsequent placement protects a created sphere during Undo and recovery"
 		write(f.policy, applied);
 		f.ok(["recover", undo.reply!.id, "finish", "--yes"]);
 		expect(JSON.parse(read(f.policy)).spheres).toEqual(f.spheres);
+	} finally { f.close(); }
+});
+
+test("Edit spheres cannot revive an orphan link when it reuses the child's name", () => {
+	const f = fixture();
+	try {
+		const origin = JSON.parse(read(f.policy)), child = { name: "client", projects_folder: f.rel("old") };
+		const graph = prepareBasedOn(origin, stageBasedOn(origin, child, "a"));
+		const orphan = { ...graph, spheres: (graph.spheres as Raw[]).filter(row => row.name !== child.name) };
+		const newRow = { ...child, projects_folder: f.rel("new") };
+		for (const input of ["stored", "effective"] as const) {
+			const rebuilt = prepareBasedOn(orphan, { ...orphan, spheres: [...orphan.spheres, newRow] }, input);
+			expect((rebuilt.spheres as Raw[]).at(-1)).toEqual(newRow);
+			expect(resolveBasedOn(rebuilt).states.client).toBeUndefined();
+		}
+		json(f.policy, orphan);
+		const newLink = f.plan({ op: "new-sphere", name: "client", destination: newRow.projects_folder, template: "a" });
+		f.apply(newLink);
+		expect(resolveBasedOn(JSON.parse(read(f.policy))).bases.has("client")).toBe(true);
+		f.undo(newLink);
+		expect(JSON.parse(read(f.policy))).toEqual(orphan);
+	} finally { f.close(); }
+});
+
+test("a simultaneous local edit and a template exception keep each independent choice", () => {
+	const origin = { spheres: [{ name: "a", allow: ["Private"], discover: "folders" }] };
+	const graph = prepareBasedOn(origin, stageBasedOn(origin, { name: "client" }, "a"));
+	for (const input of ["stored", "effective"] as const) {
+		const hand = JSON.parse(JSON.stringify(graph));
+		delete hand.spheres[1].allow;
+		hand.editors.simul.based_on.client.overrides = { discover: null };
+		const result = prepareBasedOn(graph, hand, input);
+		expect((result.spheres as Raw[])[1]).not.toHaveProperty("allow");
+		expect((result.spheres as Raw[])[1]).not.toHaveProperty("discover");
+		hand.editors.simul.based_on.client.overrides.allow = { add: ["Other"] };
+		expect(() => prepareBasedOn(graph, hand, input)).toThrow("Conflicting edits to client.allow");
+	}
+});
+
+test("Undo Break cannot discard a frozen deny when its live template has disappeared", () => {
+	const f = fixture();
+	try {
+		const original = JSON.parse(read(f.policy)), cp = f.rel("clients");
+		const graph = prepareBasedOn(original, stageBasedOn(original, { name: "clients", projects_folder: cp }, "a"));
+		const hand = JSON.parse(JSON.stringify(graph));
+		hand.spheres[0].deny = ["Closed"];
+		hand.lists.Closed = { items: ["tool:edit"] };
+		json(f.policy, hand);
+		const draft = f.plan({ op: "break-link", name: "clients" });
+		f.apply(draft);
+		const noParent = JSON.parse(read(f.policy));
+		noParent.spheres = noParent.spheres.filter(row => row.name !== "a");
+		json(f.policy, noParent);
+		const before = read(f.policy);
+		f.refuse(["undo", draft.id, "--yes"], /cannot restore the template/);
+		expect(read(f.policy)).toBe(before);
+		expect(which(projectFacts(cp), readSpheresFile(f.policy, f.root), f.root).deny).toEqual(["Closed"]);
+	} finally { f.close(); }
+});
+
+test("Use names changed tool patterns even when both match a literal asterisk", () => {
+	const f = fixture();
+	try {
+		const original = JSON.parse(read(f.policy));
+		original.lists = { All: { items: ["tool:*"] }, Stars: { items: ["tool:*\\**"] }, Known: { items: ["tool:write", "tool:w\\*"] } };
+		original.spheres[0].deny = ["All"];
+		original.spheres[1].deny = ["Stars"];
+		const graph = prepareBasedOn(original, stageBasedOn(original, { name: "clients", projects_folder: f.rel("clients") }, "a"));
+		json(f.policy, { ...graph, spheres: (graph.spheres as Raw[]).filter(row => row.name !== "a") });
+		const { proposal } = f.plan({ op: "relink", name: "clients", template: "b" });
+		expect(proposal?.patternChanges).toEqual(expect.arrayContaining([
+			{ sphere: "clients", mode: "deny", member: "tool:*", list: "All", added: false },
+			{ sphere: "clients", mode: "deny", member: "tool:*\\**", list: "Stars", added: true }]));
+		expect(proposal?.policyChanges?.map(change => change.member)).toEqual(["tool:write"]);
+	} finally { f.close(); }
+});
+
+test("a folder auto-add without a projects folder blocks creation at that root", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients"), alias = f.rel("alias");
+		fs.mkdirSync(folder); fs.symlinkSync(folder, alias);
+		const data = JSON.parse(read(f.policy));
+		data.spheres.push({ name: "client", auto_adds: [{ kind: "folder", value: alias }] });
+		json(f.policy, data);
+		const before = read(f.policy);
+		f.refuse(["plan", "-"], /projects folder for client in Edit spheres/, { op: "new-sphere", name: "other", destination: folder });
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+test("Keep closes an interrupted rollback and its parent without touching a newer placement", () => {
+	const f = fixture();
+	try {
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const edited = JSON.parse(read(f.policy));
+		edited.placements = { [f.rel("outside")]: "clients" };
+		json(f.policy, edited);
+		const bytes = read(f.policy), stopped = f.cli(["recover", draft.id, "put-back", "--yes"]);
+		expect(stopped.reply?.refused).toContain("new reference");
+		expect(f.ok(["recover", draft.id]).actions).toContain("keep");
+		expect(f.cli(["recover", draft.id, "keep", "--yes"], undefined, "rollback-kept").crash).toBe("SIGKILL");
+		expect(f.ok(["recover", draft.id]).actions).toEqual(["keep"]);
+		expect(f.ok(["recover", draft.id, "keep", "--yes"]).phase).toBe("kept");
+		expect(f.ok(["recover", stopped.reply!.id]).phase).toBe("kept");
+		expect(read(f.policy)).toBe(bytes);
 	} finally { f.close(); }
 });

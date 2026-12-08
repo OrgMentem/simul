@@ -111,6 +111,8 @@ sphere with a unique ID. A missing ID, a duplicate ID, or a replacement sphere
 keeps the child's last published policy. A name-only link needs **Use** too.
 If one `simul edit` save deletes a template and changes its child, the child
 keeps the explicit edits. Unchanged fields keep their last effective values.
+If the same save edits a child field and an exception, the writer keeps
+independent choices. It refuses conflicting choices for the same field.
 
 In project setup, **Adjust** changes only the entries you edit. Other entries
 still follow the template. If a new draft opens access, review **Now allowed**
@@ -123,12 +125,15 @@ the interrupted change.
 
 Use **Break link** in Kit to keep the current policy and bundle paths without
 future changes from the template. The child's own **Also use** links still work.
+Undo cannot restore a live link to a template that no longer exists.
 
 A new sphere that takes a missing template's name does not reconnect its old
 children. They keep the last published policy even after a direct file edit.
 When Kit shows **Previous template**, choose **Use** beside its name to review
 the link. To choose another template, use `kit plan` with the `relink` operation.
 The plan names the affected spheres and shows what changes in their projects.
+It names added and removed tool, provider and model patterns separately.
+The pattern text does not prove which items exist in a running session.
 
 ### Lists and items
 

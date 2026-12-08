@@ -98,6 +98,22 @@ test.each(["placement", "projects folder"])("apply refuses a stale %s before lau
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8"))).toEqual(live);
 });
 
+test("a linked policy cycle blocks a folder move during planning and final preflight", () => {
+	f = fixture();
+	const id = "bb6404bf-10ac-4ab4-a329-ba4e61ee37d5";
+	const raw = { version: 2, owner: "tools", spheres: [{ name: "work", template_id: id, deny: ["Private"] }],
+		placements: { [f.from]: "work" }, lists: { Private: { items: ["tool:edit"] } } };
+	put(f.spheres, raw);
+	const approved = f.plan();
+	const cycle = { ...raw, editors: { simul: { based_on: { work: { sphere: "work", template_id: id } } } } };
+	put(f.spheres, cycle);
+	expect(f.plan().refuse).toBe("changes_incomplete");
+	expect(f.apply(approved, "cycle-after-review")).toMatchObject({ outcome: "refused", refused: "stale_destination", moved: false });
+	expect(fs.existsSync(f.from)).toBe(true);
+	expect(f.callsCount()).toBe(0);
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8"))).toEqual(cycle);
+});
+
 test.each(["existing", "existing-xdg", "after-rename"])("the omp sessions marker keeps a move unknown: %s", when => {
 	f = fixture();
 	const named = when !== "existing";

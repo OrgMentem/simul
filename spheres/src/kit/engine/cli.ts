@@ -327,7 +327,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			operation = j;
 			active = arg;
 			if (command === "recover" && !yes) {
-				const actions = j.phase !== "pending" ? [] : j.undo ? ["finish Undo"] : ["finish", "keep"];
+				const undo = j.phase === "pending" && j.undo ? load(ctx, j.undo) : undefined;
+				const actions = j.phase !== "pending" ? [] : !undo ? ["finish", "keep"] : undo.phase === "done" ? ["finish Undo"]
+					: undo.phase === "kept" ? ["keep"] : ["finish Undo", "keep"];
 				if (j.phase === "pending" && !j.undo && (j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j)))
 					actions.push("put-back");
 				return { ...show(j), actions };
@@ -382,6 +384,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (j.undo) {
 				const rollback = load(ctx, j.undo);
 				active = rollback.plan.id;
+				if (choice === "keep" && rollback.phase !== "done") {
+					if (rollback.phase !== "kept") {
+						rollback.phase = "kept"; save(journalPath(ctx, rollback.plan.id), rollback);
+						checkpoint("rollback-kept");
+					}
+					j.phase = "kept"; save(journalPath(ctx, j.plan.id), j);
+					return show(j);
+				}
 				if (rollback.phase === "planned" || rollback.phase === "pending") return execute(ctx, rollback, fd);
 				if (rollback.phase === "done") {
 					j.phase = "undone";

@@ -19,6 +19,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	refreshRename?: { after: number; through: number };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
+		patternChanges?: { sphere: string; list: string; member: string; mode: "allow" | "deny"; added: boolean }[];
 		summary?: { skills: number; mcp: string[]; tokens: number; active?: (readonly [string, string])[]; unchecked?: string } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
@@ -275,6 +276,18 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 					} else {
 						const exact = step.exact && baseline !== undefined && step.exact.digest === hash(baseline) ? step.exact.text : undefined;
 						const undoSnapshot = exact === undefined ? previous : undefined;
+						if (undoSnapshot) {
+							const restored = owned.filter(e => e.keys.length === 4 && e.keys[0] === "editors" && e.keys[1] === "simul" &&
+								e.keys[2] === "based_on" && typeof e.keys[3] === "string" && isMap(e.after.value));
+							if (restored.length) {
+								const old = resolveBasedOn(undoSnapshot).bases, next = resolveBasedOn(doc.data).bases;
+								for (const entry of restored) {
+									const child = entry.keys[3] as string;
+									if (old.has(child) && !next.has(child)) refuse(`Undo cannot restore the template for ${child}`,
+										"Keep the disk as it is", "Open in editor");
+								}
+							}
+						}
 						// If an inverse rebases on later edits, restore a derived field's
 						// previous spelling only while it still has our materialized value.
 						// A deleted or reattached child no longer owns this hint.

@@ -468,7 +468,9 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 	require("./spheres_presence").check(t(), opts.pane, function(status: string)
 		if not setup.active() then return end
 		setup.pending = nil
-		setup.can_create = status == "ready" and B.view(ctx).writable
+		local view = B.view(ctx)
+		setup.can_create = status == "ready" and view.writable
+		setup.unavailable = if status ~= "ready" then status elseif view.link_issue then Store.link_text(view.link_issue) else view.readonly
 		S.rerender()
 	end)
 end
@@ -580,6 +582,7 @@ function B.next_title(sheet: any): string
 	if not setup then return "Next: the message (⏎)" end
 	if setup.phase == "folder" then return "Choose the projects folder (⏎)" end
 	if setup.recovery then return "Recover sphere creation (⏎)" end
+	if setup.can_create == false then return "Choose Only for this project" end
 	return if setup.plan then "Create sphere (⏎)" else "Review sphere (⏎)"
 end
 

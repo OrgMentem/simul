@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize } from "../../paths";
+import { starPattern } from "../../which";
 import { basedOn, breakBasedOn, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
@@ -178,7 +179,9 @@ class Planner {
 	patch(file: string, owner: Owner, format: Format, edits: Edit[], create = false, policyGuard?: PolicyGuard) {
 		const physical = owner.kind === "chezmoi" && !create ? plainEntry(owner.enrollment.config, file).source : owner.physical;
 		if (physical !== owner.physical) refuse(`The chezmoi source changed: ${file}, ${physical}`);
-		if (owner.kind !== "chezmoi" || !create) this.builder.mkdir(path.dirname(physical));
+		// Apply takes the policy lock in this directory before rebuilding the draft.
+		if ((owner.kind !== "chezmoi" || !create) && !(format === "policy" && path.dirname(physical) === path.dirname(real(this.ctx.policy))))
+			this.builder.mkdir(path.dirname(physical));
 		const step: Step = { type: "patch", path: physical, format, edits, create, policyGuard };
 		if (owner.kind === "chezmoi" && !create) {
 			const config = owner.enrollment.config, bytes = readBytes(physical);
@@ -331,6 +334,9 @@ class Planner {
 				review = prior.plan.proposal.adjustment;
 			}
 			const baseline = parseSpheresFile(doc.render(), this.scan.home);
+			const auto = baseline.present && baseline.spheres.find(row => !row.projects_folder && row.auto_adds.some(add => add.kind === "folder" &&
+				canonicalPath(add.value) === canonicalPath(folder)));
+			if (auto) refuse(`Set the projects folder for ${auto.name} in Edit spheres`);
 			const seed = seedProjectRoots(before, request.seeds, this.scan.home);
 			this.seeded = seed.rows;
 			if ((baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder))) ||
@@ -339,7 +345,7 @@ class Planner {
 			draft = stageBasedOn(seed.raw, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined,
 				review, this.id);
 		}
-		const next = prepareBasedOn(before, draft);
+		const next = prepareBasedOn(before, draft, "stored", { createLink: request.op === "new-sphere" && request.template ? name : undefined });
 		this.setPolicy(next);
 		const edits = changesToGraph(before, next);
 		const step = this.patch(this.ctx.policy, owner, "policy", edits, !present);
@@ -452,21 +458,40 @@ function relinkDependants(policy: Extract<SpheresFile, { present: true }>, name:
 
 /** These members have no discoverable item file. Name the decision and leave the runtime reach unchecked. */
 function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set<string>) {
-	const members = new Set<string>();
-	for (const file of [before, after]) if (file.present) for (const list of Object.values(file.lists))
-		for (const member of list.items) if (!startOnly(splitItem(member)![0])) members.add(member);
-	const changes: ListReach["policyChanges"] = [];
+	const members = new Map<string, Parameters<typeof itemDecision>[3]>(), patterns = new Map<string, Set<string>>();
+	for (const file of [before, after]) if (file.present) for (const [list, definition] of Object.entries(file.lists)) {
+		for (const member of definition.items) {
+			const [kind, id] = splitItem(member)!;
+			if (startOnly(kind)) continue;
+			const exact = starPattern(id, kind !== "model").exact;
+			if (exact !== null) members.set(`${kind}:${exact}`, { kind, id: exact });
+			else {
+				let names = patterns.get(list);
+				if (!names) patterns.set(list, names = new Set());
+				names.add(member);
+			}
+		}
+	}
+	const policyChanges: ListReach["policyChanges"] = [];
+	const patternChanges: NonNullable<NonNullable<Plan["proposal"]>["patternChanges"]> = [];
 	for (const sphere of names) {
 		const a = before.present ? before.spheres.find(row => row.name === sphere) : undefined;
 		const b = after.present ? after.spheres.find(row => row.name === sphere) : undefined;
-		for (const member of members) {
-			const [kind, id] = splitItem(member)!;
-			const was = itemDecision(before, a?.allow ?? [], a?.deny ?? [], { kind, id });
-			const now = itemDecision(after, b?.allow ?? [], b?.deny ?? [], { kind, id });
-			if (was.open !== now.open) changes.push({ sphere, member, before: was, after: now });
+		for (const [member, item] of members) {
+			const was = itemDecision(before, a?.allow ?? [], a?.deny ?? [], item);
+			const now = itemDecision(after, b?.allow ?? [], b?.deny ?? [], item);
+			if (was.open !== now.open) policyChanges.push({ sphere, member, before: was, after: now });
+		}
+		for (const mode of ["allow", "deny"] as const) {
+			const was = a?.[mode] ?? [], now = b?.[mode] ?? [];
+			for (const list of new Set([...was, ...now])) {
+				const added = now.includes(list);
+				if (was.includes(list) === added) continue;
+				for (const member of patterns.get(list) ?? []) patternChanges.push({ sphere, mode, list, member, added });
+			}
 		}
 	}
-	return changes;
+	return { policyChanges, patternChanges };
 }
 
 function trash(item: Item, suffix: string, timestamp: Date) {
@@ -792,7 +817,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	if (proposal && p.policy.present) Object.assign(proposal, {
 		seeded: p.seeded?.map(row => row.name),
-		policyChanges: linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string)),
+		...linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string)),
 	});
 	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal };

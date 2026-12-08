@@ -13,6 +13,10 @@ function Model.short(path, home)
 	return path
 end
 
+function Model.pattern_change(change)
+	return (if change.added then "Add " else "Remove ") .. change.mode .. " pattern " .. change.member .. " · " .. change.list .. " · Reach unchecked"
+end
+
 function Model.owner(owner)
 	if not owner or owner.kind == "kit" or owner.kind == "consented" then return nil end
 	return owner.reason or ({ chezmoi = "chezmoi source", stow = "Stow package", git = "Another Git repository", package = "Installed omp package" })[owner.kind]

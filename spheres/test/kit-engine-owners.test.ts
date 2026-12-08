@@ -5,6 +5,21 @@ import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 
 const chez = Bun.which("chezmoi"), stow = Bun.which("stow") ?? process.env.SIMUL_KIT_TEST_STOW;
 
+test.skipIf(!chez)("standalone setup honors the enrolled chezmoi owner of an exact parent", () => {
+	const f = fixture();
+	try {
+		const dest = f.rel("owned"), src = f.rel("source"), target = path.join(dest, "managed");
+		fs.mkdirSync(path.join(target, "children"), { recursive: true });
+		fs.mkdirSync(path.join(src, "managed", "exact_children"), { recursive: true });
+		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target, source: path.join(src, "managed"), config });
+		const folder = path.join(target, "children", "project");
+		f.refuse(["plan", "-"], /chezmoi has an exact parent/, { op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		expect(fs.existsSync(folder)).toBe(false);
+	} finally { f.close(); }
+});
+
 test.skipIf(!chez)("chezmoi checks last-write state, edits only the owner source and recovers a partial deployment", () => {
 	const f = fixture();
 	try {

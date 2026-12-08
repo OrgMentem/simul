@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
-import { isMap, readSpheresFile } from "../../spheres-file";
+import { isMap, readSpheresFile, sphereFolders } from "../../spheres-file";
 import { checkpoint, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
@@ -81,6 +81,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	checked(ctx, j, (policyFd, verify) => {
 		if (j.phase === "planned") recheck?.();
+		if (j.plan.op === "undo-new-sphere") checkCreatedFolders(ctx, j);
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
@@ -175,9 +176,45 @@ function inverse(ctx: LocalState, j: Journal) {
 	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, reach, steps: b.steps, refreshRename: undefined }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };
 	return undo;
 }
+// Ready both Undo and Put back before either can publish a policy inverse.
+// Repeat for the remaining folders when an inverse resumes after interruption.
+function checkCreatedFolders(ctx: LocalState, j: Journal) {
+	const folders = j.plan.steps.slice(j.cursor).filter(step => step.type === "rmdir");
+	if (!folders.length) return;
+	const dirs = new Set(folders.map(step => step.path));
+	for (const step of folders) {
+		const dir = stat(step.path);
+		if (!dir && j.intent !== undefined && j.plan.steps[j.intent] === step) continue;
+		const digest = dir && hash(JSON.stringify([{ name: "", type: "dir", mode: Number(dir.mode & 0o777n) }]));
+		if (!dir?.isDirectory() || String(dir.dev) !== step.created.dev || String(dir.ino) !== step.created.ino ||
+			String(dir.birthtimeNs) !== step.created.birth || digest !== step.created.digest ||
+			fs.readdirSync(step.path).some(name => !dirs.has(path.join(step.path, name))))
+			refuse(`The new folder is not empty or changed: ${step.path}`, "Keep the disk as it is");
+		fs.accessSync(path.dirname(step.path), fs.constants.W_OK | fs.constants.X_OK);
+	}
+	const policy = j.plan.steps.find(step => step.type === "patch" && step.format === "policy");
+	const removed = new Set(policy?.type === "patch" ? policy.edits.flatMap(edit =>
+		edit.sphere && edit.before.present && !edit.after.present ? [edit.sphere] : []) : []);
+	for (const file of new Set(policy?.type === "patch" ? [ctx.policy, policy.path] : [ctx.policy])) {
+		if (!exists(real(file))) continue;
+		const live = readSpheresFile(file, os.homedir());
+		if (!live.present || live.problems.length) refuse(`Cannot check the current sphere folders: ${file}`);
+		const below = (folder: string) => {
+			const actual = real(folder);
+			for (const dir of dirs) if (under(actual, dir)) return true;
+			return false;
+		};
+		for (const sphere of live.spheres) {
+			if (!removed.has(sphere.name) && [...sphereFolders(sphere), ...sphere.bundles].some(below))
+				refuse(`${sphere.name} still uses a folder this change would remove`, "Keep the disk as it is");
+		}
+		for (const folder of Object.keys(live.placements)) if (below(folder))
+			refuse(`A placement still uses ${folder}`, "Keep the disk as it is");
+	}
+}
+
 function checkBeforeUndo(j: Journal) {
 	const steps = j.inverse.filter((step): step is Step => step !== null);
-	const newFolders = j.plan.op === "new-sphere" && new Set(steps.filter(step => step.type === "rmdir").map(step => step.path));
 	for (const step of steps) {
 		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item))
 			refuse(`The disk does not match the recorded Trash item at ${step.from}`, "Keep the disk as it is");
@@ -185,12 +222,6 @@ function checkBeforeUndo(j: Journal) {
 			refuse(`The chezmoi source manifest changed: ${step.source}`, "Open source");
 		if (step.type === "file" && !step.create && (!step.created || !matches(evidence(step.path), step.created)))
 			refuse(`The recorded Trash or metadata entry is gone or changed: ${step.path}`, "Keep the disk as it is");
-		if (step.type === "rmdir" && newFolders) {
-			const dir = stat(step.path);
-			if (!dir?.isDirectory() || String(dir.dev) !== step.created.dev || String(dir.ino) !== step.created.ino ||
-				String(dir.birthtimeNs) !== step.created.birth || fs.readdirSync(step.path).some(name => !newFolders.has(path.join(step.path, name))))
-				refuse(`The new folder is not empty or changed: ${step.path}`, "Keep the disk as it is");
-		}
 		if (step.type === "rmdir" && j.plan.op === "new-bundle" && !steps.some(other => other.type === "rmdir" && other.path !== step.path && under(other.path, step.path))) {
 			if (!matches(evidence(step.path), step.created)) refuse(`The new bundle is not empty or changed: ${step.path}`, "Keep the disk as it is");
 		}

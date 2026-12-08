@@ -131,7 +131,8 @@ function effectiveProjection() {
 	let worker: string[] | null | undefined, env: Record<string, string>;
 	const snapshots = new WeakMap<KitScan, Map<string, WorkerResult | string>>();
 	const temporary = new Set<string>();
-	const project: ProjectKit<KitScan> = (scan, folder, plannedDirs) => {
+	const project: ProjectKit<KitScan> = (scan, folder, plannedDirs, _files, onlySphere) => {
+		if (onlySphere) return projectKit(scan, folder, plannedDirs, undefined, onlySphere);
 		const result = snapshots.get(scan)?.get(folder);
 		if (!result || typeof result === "string") return { ...projectKit(scan, folder, plannedDirs),
 			unchecked: result ?? "The isolated omp discovery check did not complete" };

@@ -16,18 +16,21 @@ test("a missing launch folder shows the kit estimate and gains from a changed te
 		const root = f.rel("client"), launch = path.join(root, "not-created");
 		skill(f.a, "known");
 		skill(f.a, "private");
-		json(path.join(f.a, "mcp.json"), { mcpServers: { sample: { url: "http://127.0.0.1:9/" } } });
-		const file = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Closed"] }],
+		json(path.join(f.a, "mcp.json"), { mcpServers: { sample: { url: "http://127.0.0.1:9/" }, private: { url: "http://127.0.0.1:9/" } } });
+		const file = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Closed"],
+			settings: { disabledExtensions: ["mcp:private"], "task.disabledAgents": ["preset"], "skills.ignoredSkills": ["pending-*"] } }],
 			lists: { Closed: { items: ["tool:write", "skill:private", "agent:hidden", "mcp:other", "extension:hidden"] } } };
 		json(f.policy, file);
 		const request = { op: "new-sphere", name: "clients", destination: root, projectFolder: launch, template: "a" };
 		const before = f.plan(request);
 		expect(before.proposal?.estimate).toMatchObject({ skills: 1, mcp: ["sample"] });
 		file.spheres[0].deny = [];
+		file.spheres[0].settings = { disabledExtensions: [], "task.disabledAgents": [], "skills.ignoredSkills": [] };
 		json(f.policy, file);
 		const next = f.cli(["apply", before.id, before.effect, "--yes"]).reply!.draft!;
-		expect(next.proposal?.gains).toEqual(expect.arrayContaining(["tool:write", "skill:private", "agent:hidden", "mcp:other", "extension:hidden"]));
-		expect(next.proposal?.estimate).toMatchObject({ skills: 2, mcp: ["sample"] });
+		expect(next.proposal?.gains).toEqual(expect.arrayContaining(["tool:write", "skill:private", "agent:hidden", "mcp:other", "extension:hidden", "mcp:private", "agent:preset"]));
+		expect(next.proposal?.reviewPatterns).toContainEqual(expect.objectContaining({ member: "skill:pending-*", added: false }));
+		expect(next.proposal?.estimate).toMatchObject({ skills: 2, mcp: expect.arrayContaining(["sample", "private"]) });
 		expect(next.proposal?.summary).toMatchObject({ project: launch, unknown: true });
 		expect(fs.existsSync(launch)).toBe(false);
 	} finally { f.close(); }

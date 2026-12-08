@@ -1109,19 +1109,29 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				} else expect(diskSnapshot()).toEqual(disk);
 				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);
 				if (mode === 25 && !smoke && (index === 14 || index % 3 === 0)) {
-					const saved = diskSnapshot(), destination = p("new-parent/standalone-projects");
+					const original = fs.readFileSync(policyFile, "utf8"), destination = p("new-parent/standalone-projects");
+					const doc = JSON.parse(original), parent = doc.spheres.find(row => row.name === "alpha");
+					parent.settings.disabledExtensions = ["skill:source-order"];
+					put(policyFile, JSON.stringify(prepareBasedOn(null, doc, "published")));
 					const setup = await invoke(["plan", "-"], { op: "new-sphere", destination, name: "standalone", template, createFolder: true });
 					expect(setup.proposal?.summary).toMatchObject({ project: destination, unknown: true, unchecked: "New folder unchecked" });
 					expect(setup.proposal?.estimate?.skills).toBeGreaterThan(0);
-					expect(diskSnapshot()).toEqual(saved);
+					expect(fs.existsSync(destination)).toBe(false);
 					unchecked++;
-					await invoke(["apply", setup.id, setup.effect, "--yes"]);
+					delete parent.settings.disabledExtensions;
+					put(policyFile, JSON.stringify(prepareBasedOn(null, doc, "published")));
+					const saved = diskSnapshot();
+					const replacement = (await invoke(["apply", setup.id, setup.effect, "--yes"], undefined, 1)).draft!;
+					expect(replacement.proposal?.gains).toContain("skill:source-order");
+					expect(fs.existsSync(destination)).toBe(false);
+					await invoke(["apply", replacement.id, replacement.effect, "--yes"]);
 					const startup = (await discover([destination]))[0]!;
 					expect(startup.spheres).toContain("standalone");
 					expect(startup.active.some(item => item.name === "source-order" && item.path === inheritedWinner)).toBe(true);
-					await invoke(["undo", setup.id, "--yes"]);
+					await invoke(["undo", replacement.id, "--yes"]);
 					expect(fs.existsSync(destination)).toBe(false);
 					expect(diskSnapshot()).toEqual(saved);
+					put(policyFile, original);
 				}
 				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
 			} catch (error) {

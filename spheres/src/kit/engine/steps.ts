@@ -5,19 +5,19 @@ import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type SphereList, type Raw } from "../../spheres-file";
 import { basedOn, isInheritedField, prepareBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
-import { itemMatches, type Item, type StartupRemoval } from "../../plan";
+import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
-import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
+import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
+export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
 export interface RuntimeScope {
-	allow: string[]; deny: string[]; lists: Record<string, SphereList>;
-	startup?: Pick<StartupRemoval, "id" | "list" | "setting" | "value">[];
+	allow: string[]; deny: string[]; lists: Record<string, SphereList>; startup?: StartupFilters;
 }
 export interface PatternChange { sphere: string; list: string; member: string; mode: "allow" | "deny" | "restricted"; added: boolean }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
@@ -448,12 +448,12 @@ export class StepBuilder {
 	readonly steps: Step[] = [];
 	readonly made = new Set<string>();
 	constructor(private readonly reserve: () => string = randomUUID) {}
-	mkdir(dir: string) {
-		if (this.made.has(dir)) return;
+	mkdir(dir: string, lockParent?: string) {
+		if (this.made.has(dir) || (lockParent && under(lockParent, dir))) return;
 		const info = stat(dir);
 		if (info?.isDirectory()) return;
 		if (info) refuse(`Not a directory: ${dir}`);
-		this.mkdir(path.dirname(dir));
+		this.mkdir(path.dirname(dir), lockParent);
 		this.made.add(dir);
 		this.steps.push({ type: "mkdir", path: dir, stage: path.join(path.dirname(dir), `.kit-${this.reserve()}`) });
 	}

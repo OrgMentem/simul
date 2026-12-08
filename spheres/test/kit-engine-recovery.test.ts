@@ -78,6 +78,54 @@ test("Undo of standalone setup leaves the policy and a now populated folder inta
 	} finally { f.close(); }
 });
 
+test("Put back and Undo both check newly occupied folders before changing the policy", () => {
+	for (const changed of ["contents", "mode"]) {
+		const f = fixture();
+		try {
+			const folder = f.rel("clients");
+			const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+			expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
+			const bytes = read(f.policy);
+			if (changed === "mode") fs.chmodSync(folder, 0o755);
+			else write(path.join(folder, "file"), "Later file");
+			f.refuse(["recover", plan.id, "put-back", "--yes"], /new folder is not empty or changed/);
+			expect(read(f.policy)).toBe(bytes);
+			expect(fs.existsSync(folder)).toBe(true);
+		} finally { f.close(); }
+	}
+});
+
+test("Undo refuses to remove a parent projects folder that a later sphere uses", () => {
+	const f = fixture();
+	try {
+		const parent = f.rel("parent"), folder = path.join(parent, "projects");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		f.apply(f.plan({ op: "new-sphere", name: "later", destination: parent }));
+		const bytes = read(f.policy);
+		f.refuse(["undo", plan.id, "--yes"], /later still uses a folder/);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.existsSync(folder)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("the policy lock does not claim the shared parent in the standalone setup journal", () => {
+	const f = fixture();
+	try {
+		const parent = f.rel("parent"), folder = path.join(parent, "projects");
+		f.env.XDG_CONFIG_HOME = path.join(parent, "config");
+		const policy = path.join(f.env.XDG_CONFIG_HOME, "simul/spheres.json");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		expect(fs.existsSync(parent)).toBe(false);
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(fs.statSync(folder).isDirectory()).toBe(true);
+		f.undo(plan);
+		expect(fs.existsSync(folder)).toBe(false);
+		expect(fs.existsSync(policy)).toBe(false);
+		expect(fs.statSync(path.dirname(policy)).isDirectory()).toBe(true);
+	} finally { f.close(); }
+});
+
 for (const op of ["new-sphere", "break-link", "relink"]) {
 	test(`${op} recovers through each policy replacement boundary and Undo restores exact bytes`, () => {
 		for (const boundary of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0"]) {

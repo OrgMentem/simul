@@ -11,6 +11,7 @@ import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
+import type { ProjectFacts } from "../which.ts";
 
 const MAX_ITEMS = 3_000;
 const MAX_FILE = 256 * 1024;
@@ -255,8 +256,11 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 }
 
 export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>,
-	previewMarker?: (file: string, root: string) => boolean | undefined) {
-	const facts = projectFacts(project, undefined, remotes === undefined && policy.present && policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote")));
+	previewMarker?: (file: string, root: string) => boolean | undefined, onlySphere?: string) {
+	const anchor = onlySphere ? canonicalPath(project) : undefined;
+	const facts: ProjectFacts = anchor ? { anchors: [], project_keys: [anchor], remotes: [] }
+		: projectFacts(project, undefined, remotes === undefined && policy.present && policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote")));
+	if (anchor && policy.present) policy = { ...policy, placements: { [anchor]: onlySphere! } };
 	if (remotes) facts.remotes = remotes;
 	if (previewMarker) {
 		const live = facts.markerExists, root = facts.project_keys[0];
@@ -275,13 +279,13 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 }
 
 /** A draft may supply changed policy and item overlays without writing either. */
-export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[]) {
+export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[], onlySphere?: string) {
 	const baseline = itemSettings(profileConfig(path.join(project, ".omp"), []), kit.baseline);
 	const plan = kitPlan(kit.policy, kit.home, project, {
 		read: id => id === "extensions" || id === "skills.customDirectories" ? { kind: "array", value: [] }
 			: Object.hasOwn(baseline, id) ? { kind: "array", value: baseline[id as keyof ItemSettings] } : undefined,
 		refuse: () => null,
-	}, remotes, plannedDirs);
+	}, remotes, plannedDirs, undefined, onlySphere);
 	const bundles = new Set(plan.bundles);
 	const visible = new Set(kit.bundles.filter(b => b.kind !== "shelf" && b.kind !== "sphere").map(b => b.path));
 	const setting = (id: keyof ItemSettings) => (plan.writes.find(w => w.id === id)?.value as string[] | undefined) ?? baseline[id];

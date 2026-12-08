@@ -156,14 +156,8 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	if (use === "policy") file = policyTarget(ctx, file);
 	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p)))
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
-	// Set up project authorizes the exact directory steps in the approved
-	// effect. It does not grant permission to edit files in that folder.
-	if (use === "projects-folder") {
-		if (under(file, ctx.config) || under(file, ctx.global) || under(file, path.dirname(ctx.dir)))
-			refuse(`Choose a projects folder outside the tool's files: ${file}`);
-		plainPath(file);
-		return { kind: "plain", base: file, physical: file };
-	}
+	if (use === "projects-folder" && (under(file, ctx.config) || under(file, ctx.global) || under(file, path.dirname(ctx.dir))))
+		refuse(`Choose a projects folder outside the tool's files: ${file}`);
 	if (use === "policy" && file !== ctx.policy) refuse(`Not the configured policy: ${file}`);
 	if (use === "learned" && (!under(file, ctx.learned) || file === ctx.learned)) refuse(`Not a learned item: ${file}`);
 	const matching = consent(ctx).grants.filter(({ enrollment }) => enrollment.exact
@@ -200,6 +194,9 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 		return { kind: "policy", base: ctx.config, physical };
 	}
 	plainPath(file);
+	// A reviewed directory creation grants no permission to edit its files.
+	// Existing owner enrollment still governs this path.
+	if (use === "projects-folder" && !enrolled) return { kind: "plain", base: file, physical: file };
 	if (use === "learned") return { kind: "learned", base: ctx.learned, physical: file };
 	if (under(file, ctx.shelf)) return { kind: "shelf", base: ctx.shelf, physical: file };
 	if (under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()) return { kind: "kit", base: ctx.kit, physical: file };

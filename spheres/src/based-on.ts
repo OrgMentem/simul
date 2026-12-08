@@ -173,6 +173,26 @@ export function resolveBasedOn(raw: Raw) {
 }
 
 /** Validate a draft and publish the materialized graph in the same file replacement. */
+/**
+ * A sphere renamed in the same save as an inherited edit. The rename moved its
+ * link and left its stored fields alone, so the new name has no prior identity
+ * to compare against. Pair a vanished sphere with a new one: the same projects
+ * folder, or the same link, and only when the match is unique.
+ */
+function renamedRows(before: Raw, raw: Raw, priorLinks: Raw, nextLinks: Raw): Map<string, string> {
+	const prior = entries(before), now = entries(raw), out = new Map<string, string>();
+	const vanished = [...prior.keys()].filter(name => !now.has(name) && Object.hasOwn(priorLinks, name) && !Object.hasOwn(nextLinks, name));
+	const fresh = [...now.keys()].filter(name => !prior.has(name) && !Object.hasOwn(priorLinks, name));
+	if (!vanished.length || !fresh.length) return out;
+	const same = (a: string, b: string) => now.get(b)!.projects_folder === prior.get(a)!.projects_folder &&
+		isDeepStrictEqual(priorLinks[a], nextLinks[b]);
+	for (const name of fresh) {
+		const match = vanished.filter(old => same(old, name));
+		if (match.length === 1) out.set(name, match[0]);
+	}
+	return out;
+}
+
 export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored"): Raw {
 	const priorLinks = before && basedOn(before), links = basedOn(raw);
 	if ((!links && !priorLinks) || !Array.isArray(raw.spheres)) return raw;
@@ -182,21 +202,24 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	raw = { ...raw, spheres: raw.spheres.map(row =>
 		map(row) && typeof row.name === "string" && priorLinks && Object.hasOwn(priorLinks, row.name) ? { ...row } : row) };
 	const chosen = entries(raw);
+	const renamed = before && priorLinks ? renamedRows(before, raw, priorLinks, nextLinks) : new Map<string, string>();
 	for (const [name, row] of chosen) {
-		const link = nextLinks[name], prior = priorLinks && Object.hasOwn(priorLinks, name) ? priorLinks[name] : undefined;
-		const baseline = priorRows?.get(name), old = stored?.get(name);
+		// A rename keeps the sphere's identity: compare against the name it had.
+		const was = renamed.get(name) ?? name;
+		const link = nextLinks[name], prior = priorLinks && Object.hasOwn(priorLinks, was) ? priorLinks[was] : undefined;
+		const baseline = priorRows?.get(was), old = stored?.get(was);
 		if (!baseline || !old || !map(prior)) continue;
 		if (link === undefined) {
 			// A clean break keeps the last effective policy, not stale stored fields.
 			for (const field of fields) if (input === "effective" || isDeepStrictEqual(row[field], old[field])) setField(row, field, baseline[field]);
 		} else if (map(link) && typeof link.sphere === "string" && link.sphere === prior.sphere) {
-			if (!chosen.has(link.sphere) && previous?.states[name]?.state === "linked") {
+			if (!chosen.has(link.sphere) && previous?.states[was]?.state === "linked") {
 				for (const field of fields) setField(row, field, baseline[field]);
 				setField(row, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
 				nextLinks[name] = { ...link, detached: true };
 			} else if (input !== "published" && link.detached !== true && prior.detached !== true && isDeepStrictEqual(link.overrides, prior.overrides)) {
 				// Do not turn stale fields from a stored row into local exceptions.
-				const basis = previous!.bases.get(name);
+				const basis = previous!.bases.get(was);
 				if (!basis) continue;
 				const overrides = differences(input === "effective" ? baseline : old, row, map(prior.overrides) ? prior.overrides : {}, basis);
 				nextLinks[name] = { ...link };

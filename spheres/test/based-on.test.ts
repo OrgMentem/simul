@@ -186,3 +186,79 @@ test("A linked adjustment without its reviewed template is refused", () => {
 		expect(fs.existsSync(child)).toBe(false);
 	} finally { f.close(); }
 });
+
+test("A rename in the same save keeps the child's exception", () => {
+	const f = fixture();
+	try {
+		const initial = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
+			lists: { Private: { restricted: true, items: ["skill:private"] } } };
+		json(f.policy, initial);
+		const child = { name: "clients", projects_folder: f.rel("clients") };
+		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: child.projects_folder, template: "a" }));
+		const before = read(f.policy);
+		// One Edit spheres save: rename the child and turn the inherited list Off.
+		const edited = JSON.parse(before);
+		const row = edited.spheres.find((s: Raw) => s.name === "clients");
+		row.name = "customers";
+		row.allow = (row.allow as string[]).filter(name => name !== "Private");
+		edited.editors.simul.based_on.customers = edited.editors.simul.based_on.clients;
+		delete edited.editors.simul.based_on.clients;
+		const published = prepareBasedOn(JSON.parse(before), edited);
+		expect(published.editors.simul.based_on.customers).toMatchObject({ sphere: "a", overrides: { allow: { remove: ["Private"] } } });
+		json(f.policy, published);
+		const file = readSpheresFile(f.policy, f.root);
+		if (!file.present) throw new Error("Missing policy");
+		expect(which(projectFacts(child.projects_folder), file, f.root).allow).toEqual([]);
+		expect(which(projectFacts(f.aProject), file, f.root).allow).toEqual(["Private"]);
+	} finally { f.close(); }
+});
+
+test("A rename in the same save keeps the exception through the real writer", () => {
+	const f = fixture();
+	try {
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
+			lists: { Private: { restricted: true, items: ["skill:private"] } } });
+		const child = { name: "clients", projects_folder: f.rel("clients") };
+		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: child.projects_folder, template: "a" }));
+		const before = read(f.policy), snapshot = before;
+		const edited = JSON.parse(before);
+		const row = edited.spheres.find((s: Raw) => s.name === "clients");
+		row.name = "customers";
+		row.allow = (row.allow as string[]).filter(name => name !== "Private");
+		edited.editors.simul.based_on.customers = edited.editors.simul.based_on.clients;
+		delete edited.editors.simul.based_on.clients;
+		const script = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
+		const resolver = path.resolve(import.meta.dir, "../src/based-on-write.ts");
+		const exe = f.rel(".bun/bin/bun");
+		fs.mkdirSync(path.dirname(exe), { recursive: true });
+		fs.symlinkSync(process.execPath, exe);
+		const pending = json(f.rel("edit.tmp"), edited);
+		const result = Bun.spawnSync(["/bin/sh", script, f.policy, `${f.policy}.lock`, pending, "present", resolver],
+			{ env: f.env, stdin: Buffer.from(snapshot) });
+		expect(result.stdout.toString()).toBe("");
+		expect(result.exitCode).toBe(0);
+		const saved = JSON.parse(read(f.policy));
+		expect(saved.editors.simul.based_on.customers).toMatchObject({ sphere: "a", overrides: { allow: { remove: ["Private"] } } });
+		expect(saved.spheres.some((s: Raw) => s.name === "clients")).toBe(false);
+	} finally { f.close(); }
+});
+
+test("A rename beside a new sphere still finds the renamed child", () => {
+	const f = fixture();
+	try {
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
+			lists: { Private: { restricted: true, items: ["skill:private"] } } });
+		const child = { name: "clients", projects_folder: f.rel("clients") };
+		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: child.projects_folder, template: "a" }));
+		const before = JSON.parse(read(f.policy)), edited = JSON.parse(read(f.policy));
+		const row = edited.spheres.find((s: Raw) => s.name === "clients");
+		row.name = "customers";
+		row.allow = (row.allow as string[]).filter(name => name !== "Private");
+		edited.editors.simul.based_on.customers = edited.editors.simul.based_on.clients;
+		delete edited.editors.simul.based_on.clients;
+		edited.spheres.push({ name: "extra", projects_folder: f.rel("extra") });
+		const published = prepareBasedOn(before, edited);
+		expect(published.editors.simul.based_on.customers).toMatchObject({ sphere: "a", overrides: { allow: { remove: ["Private"] } } });
+		expect(published.editors.simul.based_on.extra).toBeUndefined();
+	} finally { f.close(); }
+});

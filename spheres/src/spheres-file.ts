@@ -20,7 +20,7 @@ export interface Sphere {
 	from: "seed" | "pattern" | null;
 }
 export interface SphereList { restricted: boolean; items: string[] }
-export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList> }
+export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList>; movingKit?: string }
 export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
 export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; problems: Problem[]; issues: Issue[] })
@@ -218,9 +218,14 @@ function movingPolicy(file: string, home: string): SpheresFile | undefined {
 	const p = move.policy;
 	if (!p || p.configured !== file) return;
 	const dest = fs.lstatSync(p.to, { bigint: true, throwIfNoEntry: false });
-	if (!dest?.isDirectory() || String(dest.dev) !== p.source.dev || String(dest.ino) !== p.source.ino) return;
 	const journal = JSON.parse(fs.readFileSync(move.file, "utf8"));
-	if (journal.outcome !== "refused" && !journal.done.includes("spheres")) return spheresFileFrom(p.after, home);
+	const bridging = journal.kit_bridge && !journal.kit_bridge.done;
+	if (!bridging && (journal.outcome === "refused" || journal.done.includes("spheres"))) return;
+	const atDestination = dest?.isDirectory() && String(dest.dev) === p.source.dev && String(dest.ino) === p.source.ino;
+	const image = atDestination ? p.after : p.before;
+	if (image === undefined) return;
+	const policy = spheresFileFrom(image, home);
+	return policy.present ? { ...policy, movingKit: journal.exec_id } : policy;
 }
 
 export function readSpheresFile(file: string, home: string): SpheresFile {

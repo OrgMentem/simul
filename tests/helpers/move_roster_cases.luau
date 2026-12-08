@@ -338,11 +338,12 @@ function Cases.run(R)
 	local opened_recovery, confirmed_recovery
 	Move.run.open_recovery = function(id, owner) opened_recovery = id .. ":" .. owner end
 	Move.run.confirm_recovery = function(digest, generation) confirmed_recovery = generation .. ":" .. digest end
-	for _, evidence in { "mixed", "missing" } do
-		local mixed = evidence == "mixed"
-		local reason = if mixed then "The session folders differ from the pre-move list" else "No pre-move session list"
+	for _, evidence in { "mixed", "missing", "keep-old" } do
+		local mixed, keep = evidence ~= "missing", evidence == "keep-old"
+		local reason = if keep then "The original folder is still at the old path"
+			elseif mixed then "The session folders differ from the pre-move list" else "No pre-move session list"
 		local recovery = { state = evidence, reason = reason, snapshot = mixed, readable = true, matched = if mixed then 1 else 0,
-			expected = if mixed then 2 else 0, confirmation = "proof",
+			expected = if mixed then 2 else 0, confirmation = "proof", choice = if keep then "keep-old" else "finish-move",
 			old = { path = "/sessions/old", folders = if mixed then {
 				{ path = "/sessions/old", before = 2, old = 1, new = 0, unchecked = 0, readable = true },
 			} else {} },
@@ -362,6 +363,8 @@ function Cases.run(R)
 		has(recover, "/sessions/new")
 		has(recover, if mixed then "2 before · 1 now · 1 with the old path" else "No session folder found")
 		has_button(recover, "go", "move-confirm=" .. evidence .. ":proof")
+		has(Fake.by_key(recover, "go"), if keep then "Keep old folder" else "Confirm recovery")
+		if keep then has(recover, "Resume stopped agents at the old path without moving session files.") end
 		confirmed_recovery = nil
 		Move.act(R.ctx(roster), "move-confirm", evidence .. ":proof", "other-roster")
 		tap("move-confirm", evidence .. ":stale")

@@ -261,26 +261,42 @@ test.skipIf(!Bun.which("omp"))("Recover a Kit move after its native worker loses
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).editors.simul.kit_folder).toBe(path.join(f.to, "kit"));
 }, 8000);
 
-test("Recover a Kit move when its worker dies before dispatch and an old session appends", () => {
+test.each([false, true])("Recover a Kit move after an old session appends (dispatched: %s)", dispatched => {
 	f = fixture();
 	const kit = kitCommand(f), root = path.join(f.from, "kit");
 	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
 	kit(["consent", "grant", "-", "--yes"], { target: f.from });
 	const setup = kit(["plan", "-"], { op: "setup-folder", destination: root });
 	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const link = path.join(f.search, "kit-link");
+	fs.symlinkSync(root, link);
 	const sessionPath = path.join(f.env.PI_CODING_AGENT_DIR, "sessions", `--${f.from.slice(1).replaceAll("/", "-")}--`, "test.jsonl");
 	const header = JSON.stringify({ type: "session", id: "fixture", cwd: f.from }) + "\n";
 	put(sessionPath, header);
 	const id = "kit-before-dispatch";
-	expect(f.apply(f.plan(), id, { SIMUL_MOVE_TEST_CRASH: "worker-before-launch:omp" })).toMatchObject({ outcome: "unknown", done: [] });
-	expect(f.json<{ journal: Journal }>(["status", "--exec-id", id]).journal.native_dispatch).toBe("ready");
+	const point = dispatched ? "worker-before-receipt:omp" : "worker-before-launch:omp";
+	expect(f.apply(f.plan(), id, { SIMUL_MOVE_TEST_CRASH: point, MOVE_OUTCOME: "gone" })).toMatchObject({ outcome: "unknown", done: [] });
+	const status = f.json<{ journal: Journal }>(["status", "--exec-id", id]);
+	expect(status.journal.native_dispatch).toBe(dispatched ? "started" : "ready");
+	expect(status.journal.kit_bridge?.done).toBeUndefined();
+	expect(fs.readlinkSync(link)).not.toBe(root);
 	const appended = '{"type":"message","fixture":2}\n';
 	fs.appendFileSync(sessionPath, appended);
-	expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "refused", moved: false, done: [], failed: [] });
+	const command = ["recover", "--exec-id", id];
+	const inspected = f.json<Journal>(command);
+	if (dispatched) {
+		expect(inspected).toMatchObject({ outcome: "unknown", recovery: { choice: "keep-old" } });
+		expect(fs.readlinkSync(link)).not.toBe(root);
+		command.push("--confirm", inspected.recovery!.confirmation!);
+	}
+	const result = dispatched ? f.json<Journal>(command) : inspected;
+	expect(result).toMatchObject({ outcome: "refused", moved: false, done: [], failed: [], kit_bridge: { done: true } });
+	expect(fs.readlinkSync(link)).toBe(root);
+	expect(fs.existsSync(path.join(f.env.XDG_STATE_HOME, "simul", "kit-journal", ".folder-move"))).toBe(false);
 	expect(fs.readFileSync(sessionPath, "utf8")).toBe(header + appended);
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).editors.simul.kit_folder).toBe(root);
 	expect(fs.existsSync(f.to)).toBe(false);
-	expect(f.callsCount()).toBe(0);
+	expect(f.callsCount()).toBe(dispatched ? 1 : 0);
 }, 8000);
 
 test("Moving a linked Kit clone repairs the policy link and preserves local consent", () => {

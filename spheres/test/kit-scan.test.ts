@@ -120,6 +120,38 @@ function cells(discovery: Awaited<ReturnType<typeof discoverKit>>, kind: string)
 // Run with the matching SDK installed in the pinned fixture or supplied by the caller.
 // Set SIMUL_KIT_REQUIRE_ORACLE=1 to make a missing dependency fail a release gate.
 if (process.env.SIMUL_KIT_REQUIRE_ORACLE === "1") test("the installed omp has a matching, sandboxed SDK", () => expect(hasSdk).toBe(true));
+test.if(hasSdk)("omp loads a bundle entry after its atomic swap and before policy publication", async () => {
+	const f = fixture("adopt-swap"), policy = f.p("cfg/simul/spheres.json"), old = fs.readFileSync(policy, "utf8");
+	fs.chmodSync(f.unreadable, 0o644);
+	const file = rule(f.alpha, "atomic-swap", "This rule must stay available while adoption publishes.");
+	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"),
+		XDG_DATA_HOME: f.p("data"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH };
+	const cli = path.join(repo, "bin/simul");
+	const kit = (op: string[], input?: unknown, crash?: string) => {
+		const result = Bun.spawnSync([process.execPath, cli, "kit", ...op, "--json"], { env: { ...env, SIMUL_KIT_TEST_CRASH: crash },
+			stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)) });
+		if (crash) { expect(result.signalCode).toBe("SIGKILL"); return; }
+		if (!result.success) throw new Error(result.stdout.toString() || result.stderr.toString());
+		return JSON.parse(result.stdout.toString());
+	};
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const before = fs.readFileSync(policy, "utf8");
+	kit(["consent", "grant", "-", "--yes"], { target: f.alpha });
+	const draft = kit(["plan", "-"], { op: "adopt-bundle", path: f.alpha });
+	const swap = draft.steps.findIndex(step => step.type === "hold-original" && step.paths[0] === path.dirname(file));
+	expect(swap).toBeGreaterThan(-1);
+	kit(["apply", draft.id, draft.effect, "--yes"], undefined, `effect:${swap}`);
+	expect(fs.readFileSync(policy, "utf8")).toBe(before);
+	const during = await oracle(f, f.projects, "atomic-hold");
+	expect(during.rules).toContainEqual(["atomic-swap", file]);
+	expect(fs.lstatSync(path.dirname(file)).isSymbolicLink()).toBe(true);
+	kit(["recover", draft.id, "put-back", "--yes"]);
+	expect(fs.readFileSync(policy, "utf8")).toBe(before);
+	expect(fs.realpathSync(file)).toBe(file);
+	kit(["undo", setup.id, "--yes"]);
+	expect(fs.readFileSync(policy, "utf8")).toBe(old);
+}, 16_000);
 test.if(hasSdk)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
 	const f = fixture("oracle");
 	let connections = 0;

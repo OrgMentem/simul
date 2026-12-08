@@ -223,8 +223,8 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		const retain = path.join(path.dirname(path.dirname(source)), `.kit-original-${p.reserve()}`);
 		const published = path.join(dest, path.basename(copy));
 		if (exists(retain) || exists(`${retain}-dispose`)) refuse(`A journal path is occupied: ${retain}`);
-		builder.steps.push({ type: "hold-original", from: source, to: retain, item, copy: published },
-			{ type: "link", path: source, target: path.relative(path.dirname(source), published), create: true });
+		builder.steps.push({ type: "hold-original", from: source, to: retain, item, copy: published,
+			link: path.relative(path.dirname(source), published) });
 	}
 	const retained = sourceNames.filter(name => !providers.moving.has(name) && (KIT_ITEMS as readonly string[]).includes(name));
 	const adoption = policyEdit(p, [...root, "adopted_bundles", name], { source: portable(source, scan.home), entries: adoptedEntries,

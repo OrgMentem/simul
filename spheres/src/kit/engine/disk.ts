@@ -91,6 +91,15 @@ export function renameNew(from: string, to: string) {
 	sync(path.dirname(to));
 	if (path.dirname(to) !== path.dirname(from)) sync(path.dirname(from));
 }
+
+/** Swap entries on one file system without making either path disappear. */
+export function exchange(from: string, to: string) {
+	const a = Buffer.from(`${from}\0`), b = Buffer.from(`${to}\0`);
+	const result = "renamex_np" in libc.symbols ? libc.symbols.renamex_np(a, b, 2) : libc.symbols.renameat2(-100, a, -100, b, 2);
+	if (result !== 0) refuse(`Could not exchange ${from} and ${to} on this file system`);
+	sync(path.dirname(to));
+	if (path.dirname(to) !== path.dirname(from)) sync(path.dirname(from));
+}
 export function publishText(file: string, temp: string, text: string, expected: string | undefined, perms: number, staged?: (path: string) => void) {
 	const fd = fs.openSync(temp, "wx", perms);
 	try { fs.fchmodSync(fd, perms); fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }

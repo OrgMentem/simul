@@ -115,9 +115,9 @@ test("Adoption links only Kit entries, uses the same attachment roots in the nex
 });
 
 function recoveryPoints(steps: Reply["steps"]) {
-	return ["pending", ...steps.flatMap(({ type }, i) => ["intent", "effect", "receipt",
+	return ["pending", ...steps.flatMap(({ type, target }, i) => ["intent", "effect", "receipt",
 		...(["stage-tree", "publish-bundle", "patch", "mkdir", "file"].includes(type) ? ["prepared"] : []),
-		...(["stage-tree", "patch"].includes(type) ? ["staged"] : [])].map(point => `${point}:${i}`)), "done"];
+		...(["stage-tree", "patch"].includes(type) || type === "hold-original" && target ? ["staged"] : [])].map(point => `${point}:${i}`)), "done"];
 }
 
 test.each(["finish", "put-back"])("%s recovers adoption at every journal boundary", choice => {

@@ -11,11 +11,11 @@ import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
-import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
+import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
 import { buildPlan, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
-import { sameInode } from "./folder-steps";
+import { isLink, sameInode } from "./folder-steps";
 import { assertAdoptionUnmanaged } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
 
@@ -34,7 +34,8 @@ function show(journal: Journal) {
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
 		closed: journal.closed,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
-			...(step.type === "link" && { target: path.resolve(path.dirname(step.path), step.target) }), ...ownerCommand(step) })) };
+			...(step.type === "link" && { target: path.resolve(path.dirname(step.path), step.target) }),
+			...(step.type === "hold-original" && step.link !== undefined && { target: step.copy }), ...ownerCommand(step) })) };
 }
 
 class ChangedDraft extends KitRefusal {
@@ -224,6 +225,10 @@ function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 		if (ran) {
 			j.inverse[i] = runStep(step, true, temp, policyFd === undefined ? [fd] : [fd, policyFd], () => {}, () => {});
 			j.cursor++;
+		} else if (step.type === "hold-original" && step.link !== undefined && exists(step.to)) {
+			plainPath(path.dirname(step.to));
+			if (!isLink(step.to, step.link)) refuse(`The staged link changed: ${step.to}`, "Open in editor");
+			fs.unlinkSync(step.to); sync(path.dirname(step.to));
 		} else if (step.type === "stage-tree" && stat(step.stage)?.isDirectory()) {
 			const scratch = path.join(step.stage, "item");
 			if (exists(scratch)) fs.rmSync(scratch, { recursive: true });
@@ -366,6 +371,8 @@ function checkBeforeUndo(j: Journal) {
 			refuse(`The Kit bundle changed since Give to Simul: ${step.to}`, "Keep the disk as it is");
 		if (step.type === "link" && (!stat(step.path)?.isSymbolicLink() || fs.readlinkSync(step.path) !== step.target))
 			refuse(`The bundle link changed: ${step.path}`, "Keep the disk as it is");
+		if (step.type === "hold-original" && step.link !== undefined && !isLink(step.from, step.link))
+			refuse(`The bundle link changed: ${step.from}`, "Keep the disk as it is");
 	}
 	if (j.plan.op === "setup-folder") for (const step of j.plan.steps) {
 		if ((step.type === "move" || step.type === "stage-tree") && !matches(evidence(step.to), step.item, step.type === "stage-tree"))

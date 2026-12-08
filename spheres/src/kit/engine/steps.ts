@@ -91,7 +91,8 @@ function clearStage(temp: string, staged: NodeEvidence | undefined) {
 }
 
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void, staged: () => void): Step | null {
-	for (const file of stepPaths(step)) plainPath(step.type === "link" ? path.dirname(file) : file);
+	const writesLink = step.type === "link" || (step.type === "hold-original" || step.type === "restore-original") && step.link !== undefined;
+	for (const file of stepPaths(step)) plainPath(writesLink ? path.dirname(file) : file);
 	switch (step.type) {
 		case "move": {
 			const { from, to, item } = step;

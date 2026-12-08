@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { copyTree, evidence, exists, matches, plainPath, refuse, renameNew, stat, sync, type NodeEvidence } from "./disk";
+import { copyTree, evidence, exchange, exists, matches, plainPath, refuse, renameNew, stat, sync, type NodeEvidence } from "./disk";
 import { kitItemName } from "../../spheres-file";
 
 interface Transfer { from: string; to: string; item: NodeEvidence }
@@ -8,14 +8,25 @@ export type FolderStep =
 	| ({ type: "stage-tree"; stage: string; staged?: NodeEvidence } & Transfer)
 	| { type: "drop-copy"; path: string; stage: string; item: NodeEvidence }
 	| { type: "publish-bundle"; from: string; to: string; staged?: NodeEvidence }
-	| ({ type: "hold-original"; copy: string } & Transfer)
-	| ({ type: "restore-original"; copy: string; stage: string; staged?: NodeEvidence; disposalStarted?: true } & Transfer)
+	| ({ type: "hold-original"; copy: string; link?: string } & Transfer)
+	| ({ type: "restore-original"; copy: string; stage: string; link?: string; staged?: NodeEvidence; disposalStarted?: true } & Transfer)
 	| { type: "check-staged"; root: string; stagedRoot: string; sourceNames?: string[]; names: string[]; entries: { source: string; copy: string; item: NodeEvidence }[] };
 
 export const sameInode = (file: string, item: Pick<NodeEvidence, "dev" | "ino" | "birth">) => {
 	const info = stat(file);
 	return Boolean(info && String(info.dev) === item.dev && String(info.ino) === item.ino && String(info.birthtimeNs) === item.birth);
 };
+
+export function isLink(file: string, target: string) {
+	return stat(file)?.isSymbolicLink() === true && fs.readlinkSync(file) === target;
+}
+
+function removeSwapLink(file: string, target: string) {
+	if (!exists(file)) return;
+	if (!isLink(file, target)) changed(file);
+	fs.unlinkSync(file);
+	sync(path.dirname(file));
+}
 
 function changed(file: string): never {
 	return refuse(`The bundle changed: ${file}`, "Stage again", "Open in editor");
@@ -24,12 +35,14 @@ function changed(file: string): never {
 function place(step: Extract<FolderStep, { type: "stage-tree" | "restore-original" }>, source: string, resumed: boolean,
 	prepare: (step: FolderStep) => void, staged: () => void) {
 	const { stage, to, item } = step;
-	if (exists(to)) {
+	const link = step.type === "restore-original" ? step.link : undefined;
+	const scratch = path.join(stage, "item");
+	if (exists(to) && (link === undefined || !isLink(to, link))) {
 		if (!resumed || !step.staged || !matches(evidence(to), step.staged)) changed(to);
+		if (link !== undefined) removeSwapLink(scratch, link);
 		return step.staged;
 	}
 	if (!matches(evidence(source), item, step.type === "restore-original")) changed(source);
-	const scratch = path.join(stage, "item");
 	if (!exists(stage)) { fs.mkdirSync(stage, { mode: 0o700 }); sync(path.dirname(stage)); }
 	else if (!resumed || !stat(stage)?.isDirectory() || Number(stat(stage)!.mode & 0o077n)) changed(stage);
 	if (exists(scratch) && !matches(evidence(scratch), item, true)) fs.rmSync(scratch, { recursive: true });
@@ -38,7 +51,12 @@ function place(step: Extract<FolderStep, { type: "stage-tree" | "restore-origina
 	if (!matches(copy, item, true)) changed(scratch);
 	prepare({ ...step, staged: copy });
 	staged();
-	renameNew(scratch, to);
+	if (link === undefined) renameNew(scratch, to);
+	else {
+		if (!isLink(to, link)) changed(to);
+		exchange(scratch, to);
+		removeSwapLink(scratch, link);
+	}
 	return copy;
 }
 
@@ -79,14 +97,31 @@ export function runFolderStep(step: FolderStep, resumed: boolean, prepare: (step
 			}
 			return null;
 		case "hold-original": {
-			if (!resumed || !sameInode(step.to, step.item)) {
-				if (!matches(evidence(step.from), step.item)) changed(step.from);
-				renameNew(step.from, step.to);
+			const { from, to, item, copy, link } = step;
+			if (link !== undefined) {
+				if (!resumed || !sameInode(to, item)) {
+					if (!matches(evidence(from), item) || !matches(evidence(copy), item, true)) changed(from);
+					if (!exists(to)) { fs.symlinkSync(link, to); sync(path.dirname(to)); }
+					else if (!resumed || !isLink(to, link)) changed(to);
+					staged();
+					if (!isLink(to, link) || !matches(evidence(from), item)) changed(from);
+					exchange(from, to);
+				}
+				if (!isLink(from, link)) changed(from);
+			} else if (!resumed || !sameInode(to, item)) {
+				if (!matches(evidence(from), item)) changed(from);
+				renameNew(from, to);
 			}
-			return { type: "restore-original", from: step.to, to: step.from, item: step.item, copy: step.copy, stage: `${step.to}-undo` };
+			return { type: "restore-original", from: to, to: from, item, copy, stage: `${to}-undo`, link };
 		}
 		case "restore-original": {
-			if (resumed && sameInode(step.to, step.item)) return null;
+			if (resumed && sameInode(step.to, step.item)) {
+				if (step.link !== undefined) {
+					if (isLink(step.from, step.link)) removeSwapLink(step.from, step.link);
+					else if (isLink(`${step.from}-dispose`, step.link)) removeSwapLink(`${step.from}-dispose`, step.link);
+				}
+				return null;
+			}
 			// An interrupted recursive deletion can leave the original inode with
 			// incomplete contents. Old journals also used this path for disposal.
 			const disposal = `${step.from}-dispose`;
@@ -94,7 +129,12 @@ export function runFolderStep(step: FolderStep, resumed: boolean, prepare: (step
 				: matches(evidence(disposal), step.item) ? disposal : null;
 			if (retained) {
 				if (!sameInode(retained, step.item)) changed(retained);
-				renameNew(retained, step.to);
+				if (step.link === undefined) renameNew(retained, step.to);
+				else {
+					if (!isLink(step.to, step.link)) changed(step.to);
+					exchange(retained, step.to);
+					removeSwapLink(retained, step.link);
+				}
 			} else place(step, plainPath(step.copy), resumed, prepare, staged);
 			return null;
 		}

@@ -106,8 +106,8 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 				const preview = path.join(parent, path.basename(step.path));
 				fs.symlinkSync(dest, preview);
 				aliases.push([step.path, preview]);
-			} else if (step.type === "link" && step.create && change.steps.some(row => row.type === "hold-original" && row.from === step.path)) {
-				const from = locate(step.path), to = locate(path.resolve(path.dirname(step.path), step.target));
+			} else if (step.type === "hold-original" && step.link !== undefined) {
+				const from = locate(step.from), to = locate(step.copy);
 				if (!from || !to) throw new Error("A bundle link is outside the discovery mirror");
 				fs.rmSync(from, { recursive: true, force: true });
 				fs.symlinkSync(to, from);

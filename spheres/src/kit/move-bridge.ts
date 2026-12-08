@@ -42,6 +42,7 @@ export interface MoveBridge {
 	copy?: NodeEvidence;
 	policy?: PolicyEntryMove;
 	disposing?: true;
+	relayBlocked?: string;
 	done?: true;
 	discardEntries?: DisposalEntry[];
 }
@@ -499,7 +500,7 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 				return fs.realpathSync(path.isAbsolute(final) ? final : `${path.dirname(file)}/${final}`) === movedTarget;
 			} catch (error) {
 				const code = (error as NodeJS.ErrnoException).code;
-				if (code === "ENOENT" || code === "ENOTDIR") return false;
+				if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") return false;
 				throw error;
 			}
 		};

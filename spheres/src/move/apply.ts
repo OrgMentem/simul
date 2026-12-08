@@ -252,6 +252,12 @@ function publishKitFence(plan: Plan, change: SpheresChange, file: string, dir: s
 	saveKitState(path.join(dir, ".folder-move"), { file, policy: { ...views, configured: files().spheresFile, source: plan.source } });
 }
 
+class KitRelayConflict extends Error {
+	constructor(readonly id: string, readonly relay: string, cause: unknown) {
+		super(why(cause));
+	}
+}
+
 function kitRelayRepair(plan: Plan, bridge: MoveBridge, journal: Journal, journalPath: string) {
 	const at = (file: string) => rebase(file, plan.from, plan.to);
 	const bridgeIds = new Set(bridge.links.map(({ change }) => change.id));
@@ -265,37 +271,77 @@ function kitRelayRepair(plan: Plan, bridge: MoveBridge, journal: Journal, journa
 		let progressed = false;
 		for (const relay of projectedRelays(file, text, destination, projected)) {
 			const row = ordinary.get(relay);
-			if (!row || journal.done.includes(row.id)) continue;
-			effect(row.id, () => applyLink(row, at));
+			if (!row) continue;
+			try {
+				if (journal.done.includes(row.id)) {
+					if (!relayHasFinalText(row, relay)) throw new Error(`${relay} changed after its repair`);
+					continue;
+				}
+				effect(row.id, () => applyLink(row, at));
+			} catch (error) { throw new KitRelayConflict(row.id, relay, error); }
 			journal.done.push(row.id);
 			journal.failed = journal.failed.filter(failure => failure.id !== row.id);
 			save(journalPath, journal);
+			hook("after:kit-relay-receipt");
 			progressed = true;
 		}
 		return progressed;
 	};
 }
 
+function relayHasFinalText(change: LinkChange, destination: string) {
+	requireParent(destination, change.target.parent);
+	return lstat(destination)?.isSymbolicLink() === true && fs.readlinkSync(destination) === change.desired;
+}
+
 function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: boolean) {
 	const bridge = journal.kit_bridge;
-	if ((!bridge || bridge.done) && moved) return;
+	if ((!bridge || bridge.done && !bridge.relayBlocked) && moved) return true;
 	const change = plan.changes.find((row): row is SpheresChange => row.kind === "spheres_file" && Boolean(row.kit));
-	if (!change) return;
+	if (!change) return true;
 	const ctx = localState(plan.omp_profile), fence = path.join(ctx.dir, ".folder-move");
-	if (!bridge && !lstat(fence)) return;
-	withJournal(ctx, () => {
+	if (!bridge && !lstat(fence)) return true;
+	return withJournal(ctx, () => {
 		const owned = lstat(fence) && JSON.parse(readText(fence)).file === file;
 		if (bridge && !bridge.done) {
 			if (moved) confirmMoved(plan);
-			finishKitBridge(bridge, moved, {
-				save: () => save(file, journal), hook,
-				settleRelays: moved && bridge.links.length ? kitRelayRepair(plan, bridge, journal, file) : undefined,
-				publishRoot(root) {
-					if (!owned) return;
-					const target = moved ? rebase(change.target.path, plan.from, plan.to) : change.target.path;
-					publishKitFence(plan, change, file, ctx.dir, target, root);
-				},
-			});
+			try {
+				finishKitBridge(bridge, moved, {
+					save: () => save(file, journal), hook,
+					settleRelays: moved && bridge.links.length ? kitRelayRepair(plan, bridge, journal, file) : undefined,
+					publishRoot(root) {
+						if (!owned) return;
+						const target = moved ? rebase(change.target.path, plan.from, plan.to) : change.target.path;
+						publishKitFence(plan, change, file, ctx.dir, target, root);
+					},
+				});
+			} catch (error) {
+				if (!(error instanceof KitRelayConflict)) throw error;
+				const failed = journal.failed.filter(row => row.id !== error.id && row.id !== change.id);
+				failed.push({ id: error.id, why: error.message }, { id: change.id,
+					why: `Repair ${error.relay} before finishing the Kit move. Simul kept the working temporary links.` });
+				if (bridge.relayBlocked !== error.id || !equal(failed, journal.failed)) {
+					bridge.relayBlocked = error.id;
+					journal.failed = failed;
+					save(file, journal);
+				}
+				return false;
+			}
+		}
+		if (bridge?.relayBlocked) {
+			const id = bridge.relayBlocked, relay = plan.changes.find(row => row.id === id);
+			delete bridge.relayBlocked;
+			journal.failed = journal.failed.filter(row => row.id !== change.id);
+			if (relay?.kind === "link") {
+				let confirmed = false;
+				try { confirmed = relayHasFinalText(relay, rebase(relay.path, plan.from, plan.to)); }
+				catch { /* Leave the ordinary repair failure for the operator. */ }
+				if (confirmed) {
+					journal.failed = journal.failed.filter(row => row.id !== id);
+					if (!journal.done.includes(id)) journal.done.push(id);
+				}
+			}
+			save(file, journal);
 		}
 		if (!moved && bridge?.policy) finishPolicyEntry(bridge.policy, false, {
 			save: () => save(file, journal), hook, publishRoot() {},
@@ -304,6 +350,7 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 			fs.unlinkSync(fence);
 			syncFile(ctx.dir);
 		}
+		return true;
 	}, file);
 }
 
@@ -607,12 +654,15 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 	}, file);
 }
 
-function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>) {
+function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>, blockedBridge?: MoveBridge) {
 	const { from, to } = plan, done = new Set(j.done);
 	const failed = new Set(j.failed.map(row => row.id));
 	const at = (p: string) => rebase(p, from, to);
+	const protectedLinks = blockedBridge && new Set(blockedBridge.links.map(({ change }) => change.id));
 	for (const change of [...plan.changes].sort(executionOrder)) {
 		if (change.kind === "omp_mv" || change.kind === "provider" || done.has(change.id) || (only.size ? !only.has(change.id) : failed.has(change.id))) continue;
+		if (blockedBridge && (change.id === blockedBridge.relayBlocked || protectedLinks?.has(change.id)
+			|| (change.kind === "spheres_file" && change.kit))) continue;
 		j.failed = j.failed.filter(row => row.id !== change.id);
 		try {
 			if (change.kind === "spheres_file" && change.kit) {
@@ -639,10 +689,10 @@ async function settle(plan: Plan, file: string, journal: Journal, lease: number,
 	const phases = new ProviderPhases(plan, journal, lease, file, () => save(file, journal), hook);
 	phases.assertRetry(selected);
 	phases.reconcileTimeouts();
-	if (journal.outcome === "success" || journal.outcome === "refused")
-		settleKitBridge(plan, journal, file, journal.outcome === "success");
+	const blockedBridge = (journal.outcome === "success" || journal.outcome === "refused")
+		&& !settleKitBridge(plan, journal, file, journal.outcome === "success") ? journal.kit_bridge : undefined;
 	if (journal.outcome === "success") {
-		repair(plan, file, journal, selected);
+		repair(plan, file, journal, selected, blockedBridge);
 		await phases.apply(selected, () => confirmMoved(plan));
 	}
 	if (journal.outcome !== "unknown" || selected.size) await phases.release(selected);

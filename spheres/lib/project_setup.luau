@@ -87,12 +87,12 @@ local function pending_roots(view)
 	return roots
 end
 
-local function review_view(s)
+local function review_view(s, seeds)
 	local view = s.view and s.view()
 	local unavailable = s.guard and s.guard(view)
 	if unavailable then s.error = unavailable; return false end
-	s.seeds = pending_roots(view)
-	return true
+	if seeds then s.seeds = pending_roots(view) end
+	return true, view
 end
 
 function Setup.plan(s, name)
@@ -100,7 +100,7 @@ function Setup.plan(s, name)
 	s.pending, s.plan = nil, nil
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
-	if not review_view(s) then return end
+	if not review_view(s, true) then return end
 	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
 		projectFolder = if s.project then s.folder .. "/" .. s.project else nil,
 		createFolder = if s.standalone then true else nil,
@@ -111,8 +111,13 @@ function Setup.plan(s, name)
 end
 
 local function guess(s)
-	if not review_view(s) then return end
+	local ready, view = review_view(s, true)
+	if not ready then return end
 	local pick_template = s.need_guess == "pick"
+	if pick_template and view then
+		local existing = Spheres.find_projects_folder(view.reg.tree, s.folder, s.home)
+		if existing then s.finish(s.folder, J.get(existing, "name")); return end
+	end
 	request(s, "project-template", { s.folder }, nil, function(result, err)
 		if not result or err then s.error = err; return end
 		for _, seed in s.seeds or {} do

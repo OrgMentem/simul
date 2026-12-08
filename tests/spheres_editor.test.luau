@@ -310,12 +310,19 @@ do
 		check("a linked read cannot lead to the default folder " .. case, B.on(s) and B.finish(s, draft) == "nudge"
 			and B.resolve(s, draft).cwd == nil and B.state(s.ui).sel == chosen)
 		if case == 3 then
-			-- A timeout says nothing about the policy: the next look reads again.
+			local now = io.now
+			io.now = function() return clock end
 			ready({ status = 1, timed_out = true, stdout = "", stderr = "" })
+			local stale = B.view(s)
+			check("the timeout has not started a retry yet", stale.link_retryable and not stale.link_pending)
+			B.started(s, { bx_base = "dev", form = { fresh = { name = "atlas" } } })
 			check("a transient resolver failure keeps the sphere and the folder guard", B.on(s) and B.finish(s, draft) == "nudge"
 				and B.resolve(s, draft).cwd == nil and B.state(s.ui).sel == chosen)
 			check("the retry is a new read, not the cached failure",
 				string.find(Fake.text(B.making(s, draft)), "Reading sphere links", 1, true) ~= nil)
+			io.now, io.run = now, run
+			ready({ status = 0, stdout = linked })
+			check("Send records last used when it starts the linked retry", Spheres.editor_value(tree(), "last") == "dev")
 		elseif case == 4 then
 			ready({ status = 1, stdout = linked, stderr = "The resolver crashed\n" })
 			check("a failed linked read blocks creation and shows its error", B.on(s) and B.finish(s, draft) == "nudge"

@@ -198,6 +198,21 @@ end
 
 do
 	local Setup = require("../lib/project_setup")
+	local view = { link_issue = "Reading sphere links…", reg = Spheres.read(nil, home) }
+	local picked, commands = nil, 0
+	local s = Setup.open({ home = home, can_create = true, active = function() return true end, render = function() end,
+		view = function() return view end, name_for = function() return "clients" end, set_name = function() end,
+		finish = function(folder, sphere) picked = { folder, sphere } end,
+		guard = function(current) return current.link_issue end, command = function() commands += 1 end })
+	Setup.choose_folder(s, "~/clients")
+	check("an unresolved policy does not treat a chosen folder as new or existing", not picked and commands == 0)
+	view = { reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"clients","projects_folder":"~/clients"}]}]], home) }
+	Setup.submit(s, "clients")
+	check("a retry selects the existing sphere without guessing a duplicate", commands == 0 and picked[1] == home .. "/clients" and picked[2] == "clients")
+end
+
+do
+	local Setup = require("../lib/project_setup")
 	local delayed, calls, guarding, request = nil, {}, "Reading sphere links…", nil
 	local ready = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"pending","projects_folder":"~/pending"}]}]], home)
 	local s = Setup.open({ home = home, can_create = true, active = function() return true end, render = function() end,

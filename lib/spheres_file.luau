@@ -153,6 +153,7 @@ export type View = {
 	effective_text: string?,
 	link_issue: string?,
 	link_pending: boolean?,
+	link_retryable: boolean?,
 	reg: Spheres.SpheresFile, -- what the editor shows: the file, plus the pending seed when it may be written
 	writable: boolean,
 	readonly: string?, -- why not, for the person
@@ -210,7 +211,7 @@ local function read_graph(io: Io, text: string, done: (string?, string?) -> (), 
 		return
 	end
 	local read: any = { text = text, waiters = { done }, display = if graph and graph.text == text then graph.effective or graph.display else nil }
-	graph = read
+	graph, cache = read, nil
 	local args = require("./folder_move").bun_args(link_script(io), { "--resolve" })
 	local function finish(effective: string?, why: string?, temporary: boolean?)
 		read.effective, read.error, read.transient, read.at = effective, why, temporary == true, io.now()
@@ -387,6 +388,7 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 					read_graph(io, text, function() if changed then changed() end end, stale == true)
 				end
 				view.link_pending = graph.waiters ~= nil
+				view.link_retryable = graph.transient
 				view.effective_text = graph.effective or (if view.link_pending or graph.transient then graph.display else nil)
 				view.link_issue = graph.error or (if not graph.effective then "Reading sphere links…" else nil)
 				view.readonly = view.link_issue

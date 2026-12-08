@@ -548,7 +548,7 @@ function B.started(ctx: C.ViewCtx, extra: any)
 		return
 	end
 	local view = B.view(ctx)
-	if not view.link_pending and (not view.writable or view.last == name) then
+	if not (view.link_pending or view.link_retryable) and (not view.writable or view.last == name) then
 		return
 	end
 	B.write(ctx, nil, function(tree: any): string?

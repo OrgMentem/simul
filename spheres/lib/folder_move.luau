@@ -233,8 +233,8 @@ local function needs_recovery(disk, status, resume)
 	if status and disk.outcome == "refused" and type(resume) == "table" then
 		for _, reason in resume.reasons or {} do if reason.action == "recover" then return true end end
 	end
-	-- A refused Kit move clears its fence after the bridge writes its receipt.
-	if disk.outcome == "refused" and disk.kit_bridge and (status or not disk.kit_bridge.done) and not rollback_conflict(disk) then return true end
+	-- A completed bridge needs no rollback. Only its own remaining fence needs recovery.
+	if disk.outcome == "refused" and disk.kit_bridge and not disk.kit_bridge.done and not rollback_conflict(disk) then return true end
 	if disk.outcome == "success" then
 		for _, call in disk.provider_calls or {} do
 			if call.phase == "apply" and call.result == nil then return true end

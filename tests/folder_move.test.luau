@@ -250,6 +250,7 @@ local function harness(controller)
 		end,
 		retry = function(r, change, done)
 			assert(change == (h.retry_change or "link:x") or change == h.other_release)
+			if h.hold_before_retry then return end
 			log("retry", change)
 			local journal = if h.journals then h.journals[r.id] else h.journal
 			local result = copy(journal)
@@ -398,9 +399,10 @@ for _, stage in { "unknown intent", "sealed bridge", "sealed bridge receipt", "s
 		h.expect = "pending"
 		h.seal_journal = function(disk)
 			disk.outcome, disk.refused = "refused", "The folder move did not start"
-			if stage == "sealed fence only" then
+			if stage ~= "sealed fence only" then disk.kit_bridge = { done = stage == "sealed bridge receipt" } end
+			if stage ~= "sealed bridge" then
 				disk.resume = { state = "blocked", reasons = {{ id = "fence", why = "The Kit policy is still in use", action = "recover" }} }
-			else disk.kit_bridge = { done = stage == "sealed bridge receipt" } end
+			end
 			return disk
 		end
 	end
@@ -492,7 +494,7 @@ end
 -- The CLI permission, not the presence of a link row or the order of the
 -- repairs, controls a stopped pane in both hosts, including after a reload.
 for _, controller in { "Simul", "Spheres" } do
-	for _, order in { "link first", "provider first", "both", "neither", "crash between" } do
+	for _, order in { "link first", "provider first", "both", "neither", "crash between", "crash before release" } do
 		local h = harness(if controller == "Spheres" then controller else nil)
 		local link, release = "link:" .. FROM .. "/rules", "release:watcher"
 		h.expect, h.retry_change = "refused", release
@@ -513,7 +515,7 @@ for _, controller in { "Simul", "Spheres" } do
 		h.open(); h.confirm(); h.tick(10)
 		local id = h.view.active.id
 		assert(h.panes.phase == "rollback-blocked" and h.count("resume") == 0, order)
-		if order == "link first" or order == "crash between" then
+		if order == "link first" or order == "crash between" or order == "crash before release" then
 			h.recover_journal = fixed_link
 			h.ask("rollback-retry", { generation = h.view.recovery.generation, id = id }); h.tick(8)
 			assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked" and not h.view.active.disk.rollback, order)
@@ -522,11 +524,16 @@ for _, controller in { "Simul", "Spheres" } do
 				assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked")
 				h.lose_retry = true
 			end
+			h.hold_before_retry = order == "crash before release"
 		end
 		if order ~= "neither" then
 			h.ask("retry", { id = id, change = release })
-			if h.lose_retry then h.reload() end
+			if h.lose_retry or h.hold_before_retry then
+				h.hold_before_retry = nil
+				h.reload()
+			end
 			h.tick(14)
+			if order == "crash before release" then assert(h.count("retry") == 1 and h.count("recover") == 1) end
 			assert(h.path("resume") == FROM .. "/sub" and h.count("resume") == 1, order)
 			if order == "provider first" then
 				assert(h.panes.phase == "rollback-blocked")

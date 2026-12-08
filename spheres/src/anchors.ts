@@ -147,6 +147,9 @@ function gitRemotes(common: string): string[] {
 	return git.stdout.toString().split("\0").filter(Boolean).map(entry => entry.slice(entry.indexOf("\n") + 1));
 }
 
+// A plain git init creates these paths without depending on the template directory.
+const initMarkers: Record<string, true> = { ".git": true, ".git/HEAD": true, ".git/config": true, ".git/objects": true, ".git/refs": true };
+
 export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo = false): ProjectFacts & { worktree: Anchors["worktree"] } {
 	const real = canonicalPath(p);
 	const { anchors, repo, worktree } = newRepo ? { anchors: [real], repo: null, worktree: null } : anchorsOfCanonical(real);
@@ -169,6 +172,7 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 			remotes: git && repo ? gitRemotes(repo.common) : [],
 			kata_project,
 			markerExists: relative => {
+				if (newRepo && Object.hasOwn(initMarkers, path.relative(root, path.resolve(root, relative)))) return true;
 				let exists = markers.get(relative);
 				if (exists === undefined) {
 					const marker = canonicalExisting(path.resolve(root, relative));

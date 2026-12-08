@@ -578,19 +578,31 @@ function setupEstimate(items: readonly Item[], bundles: string[], filters: Start
 	return { skills: skills.size, mcp: [...mcp], tokens };
 }
 
-export function compareSetup(plan: Plan, prior: Plan) {
-	const current = plan.proposal, previous = prior.proposal;
-	if (!current?.scope || !previous?.scope || plan.op !== "new-sphere" || prior.op !== "new-sphere") return;
-	const delta = scopeChanges(String(current.sphere.name), previous.scope, current.scope, previous.gains);
-	const gains = new Set(previous.gains?.filter(member => delta.open.has(member)));
+function replacementAccess(name: string, prior: RuntimeScope, next: RuntimeScope, oldGains?: string[], oldPatterns?: PatternChange[]) {
+	const delta = scopeChanges(name, prior, next, oldGains);
+	const gains = new Set(oldGains?.filter(member => delta.open.has(member)));
 	for (const change of delta.policyChanges) if (change.after.open) gains.add(change.member);
 	const changes = new Map<string, PatternChange>();
-	for (const change of [...(previous.reviewPatterns ?? []), ...delta.patternChanges]) {
+	for (const change of [...(oldPatterns ?? []), ...delta.patternChanges]) {
 		const key = JSON.stringify([change.list, change.mode, change.member]);
 		if (delta.live.has(key) === change.added) changes.set(key, change);
 	}
-	if (gains.size) current.gains = [...gains]; else delete current.gains;
-	if (changes.size) current.reviewPatterns = [...changes.values()]; else delete current.reviewPatterns;
+	return { gains: gains.size ? [...gains] : undefined, patterns: changes.size ? [...changes.values()] : undefined };
+}
+
+export function compareSetup(plan: Plan, prior: Plan) {
+	const current = plan.proposal, previous = prior.proposal;
+	if (!current?.scope || !previous?.scope || plan.op !== "new-sphere" || prior.op !== "new-sphere") return;
+	const name = String(current.sphere.name);
+	const base = replacementAccess(name, previous.scope, current.scope, previous.gains, previous.reviewPatterns);
+	current.gains = base.gains;
+	current.reviewPatterns = base.patterns;
+	if (current.gitScope || previous.gitScope) {
+		current.gitScope ??= current.scope;
+		const git = replacementAccess(name, previous.gitScope ?? previous.scope, current.gitScope, previous.gitGains, previous.gitReviewPatterns);
+		current.gitGains = git.gains;
+		current.gitReviewPatterns = git.patterns;
+	}
 }
 
 function trash(item: Item, suffix: string, timestamp: Date) {
@@ -953,11 +965,20 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const adjustment = inherited ? { inherited, overrides: isMap(metadata) && isMap(metadata.overrides) ? metadata.overrides : undefined } : undefined;
 	// Disk access can be unknown while the new sphere's inherited policy is known.
 	// Keep those exact decisions for replacement reviews without claiming a checked launch.
-	let estimate: NonNullable<Plan["proposal"]>["estimate"];
+	let estimate: NonNullable<Plan["proposal"]>["estimate"], gitScope: RuntimeScope | undefined;
 	if (unchecked && sphere && after.policy.present) {
-		const { plan, items, filters } = project(after, sampleFolder!, p.builder.made, undefined, launch ? "init" : "folder");
-		setupScope = { allow: plan.allow, deny: plan.deny, lists: after.policy.lists, startup: filters };
-		estimate = setupEstimate(items, plan.bundles, filters);
+		const listDefinitions = after.policy.lists;
+		const forecast = (mode: "folder" | "init") => {
+			const { plan, items, filters } = project(after, sampleFolder!, p.builder.made, undefined, mode);
+			return { scope: { allow: plan.allow, deny: plan.deny, lists: listDefinitions, startup: filters },
+				plan, items, filters };
+		};
+		const base = forecast("folder");
+		const git = launch ? forecast("init") : undefined;
+		setupScope = base.scope;
+		gitScope = git?.scope;
+		const shown = git ?? base;
+		estimate = setupEstimate(shown.items, shown.plan.bundles, shown.filters);
 	}
 	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
 		attached: sample.spheres.includes(request.name!), also: sample.spheres.filter(name => name !== request.name), deny: setupScope?.deny,
@@ -971,6 +992,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		seeded: p.seeded?.map(row => row.name),
 		...linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string)),
 		estimate,
+		gitScope,
 	});
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal };

@@ -25,6 +25,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
+		gitScope?: RuntimeScope; gitGains?: string[]; gitReviewPatterns?: PatternChange[];
 		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string };
 		estimate?: { skills: number; mcp: string[]; tokens: number } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
@@ -66,13 +67,15 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined, ...(locals ? [locals] : [])]);
 }
 interface PatchText { digest: string; text: string }
+type CreatedFolder = { path: string; created: NodeEvidence };
 export type Step =
 	| ({ type: "move" } & Move)
 	| ({ type: "copy"; stage: string } & Move)
 	| ({ type: "publish"; stage: string; staged?: NodeEvidence } & Move)
 	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence } & Move)
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
-	| { type: "rmdir"; path: string; created: NodeEvidence }
+	| ({ type: "rmdir" } & CreatedFolder)
+	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
 	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
@@ -205,6 +208,64 @@ function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) 
 	return result;
 }
 
+function folderIdentity(info: fs.BigIntStats | null, created: NodeEvidence): info is fs.BigIntStats {
+	return Boolean(info?.isDirectory() && String(info.dev) === created.dev && String(info.ino) === created.ino &&
+		String(info.birthtimeNs) === created.birth);
+}
+
+function folderMode(info: fs.BigIntStats) {
+	return hash(JSON.stringify([{ name: "", type: "dir", mode: mode(info) }]));
+}
+
+export function checkHeldFolders(step: Extract<Step, { type: "hold-folders" }>, resumed: boolean) {
+	const root = step.folders.at(-1)!;
+	if (resumed && folderIdentity(stat(step.to), root.created)) return false;
+	if (exists(step.to)) changed(step.to);
+	const dirs = new Set(step.folders.map(folder => folder.path));
+	for (const { path: file, created } of step.folders) {
+		const info = stat(file);
+		if (!folderIdentity(info, created) || folderMode(info) !== created.digest ||
+			fs.readdirSync(file).some(name => !dirs.has(path.join(file, name))))
+			refuse(`The new folder is not empty or changed: ${file}`, "Keep the disk as it is", "Open in editor");
+	}
+	fs.accessSync(path.dirname(step.from), fs.constants.W_OK | fs.constants.X_OK);
+	return true;
+}
+
+export function cleanHeldFolders(step: Extract<Step, { type: "hold-folders" }>) {
+	if (!exists(step.to)) return true;
+	for (const { path: original, created } of step.folders) {
+		const file = path.join(step.to, path.relative(step.from, original));
+		const info = stat(file);
+		if (!folderIdentity(info, created) || folderMode(info) !== created.digest || real(file) !== file) continue;
+		try { fs.rmdirSync(file); sync(path.dirname(file)); }
+		catch (error) {
+			if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+		}
+	}
+	return !exists(step.to);
+}
+
+export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: boolean) {
+	const info = stat(step.path);
+	if (!info && step.remove && resumed) return null;
+	if (!info && !step.create) changed(step.path);
+	const baseline = info ? readText(step.path) : undefined;
+	const doc = document(baseline ?? (step.format === "policy" ? EMPTY_SPHERES_FILE : '{"mcpServers":{}}'), step.format);
+	const guard = step.policyGuard;
+	const footprint = guard && policyFootprint(doc.data, guard);
+	const original = step.format === "policy" && basedOn(doc.data) ? document(baseline!, "policy").data : undefined;
+	const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
+	const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
+	const side = patch(doc.data, owned, step.path);
+	if (guard && footprint !== (side === "before" ? guard.before : guard.after))
+		refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
+	if (side === "after" && !resumed) changed(step.path);
+	if (step.create && step.format === "policy" && baseline !== undefined &&
+		(side === "before" || !step.staged || !matches(evidence(step.path), step.staged))) changed(step.path);
+	return { info, baseline, doc, guard, original, previous, owned, side };
+}
+
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void, staged: () => void): Step | null {
 	for (const file of stepPaths(step)) plainPath(step.type === "link" ? path.dirname(file) : file);
 	switch (step.type) {
@@ -253,8 +314,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 		}
 		case "mkdir": {
 			const info = stat(step.path);
-			if (resumed && step.created && info?.isDirectory() && String(info.dev) === step.created.dev
-				&& String(info.ino) === step.created.ino && String(info.birthtimeNs) === step.created.birth)
+			if (resumed && step.created && folderIdentity(info, step.created))
 				return { type: "rmdir", path: step.path, created: step.created };
 			if (info) changed(step.path);
 			if (!exists(step.stage)) fs.mkdirSync(step.stage, { mode: 0o700 });
@@ -264,6 +324,10 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			staged();
 			renameNew(step.stage, step.path);
 			return { type: "rmdir", path: step.path, created };
+		}
+		case "hold-folders": {
+			if (checkHeldFolders(step, resumed)) renameNew(step.from, step.to);
+			return null;
 		}
 		case "rmdir": {
 			const current = evidence(step.path);
@@ -275,22 +339,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 		}
 		case "patch": {
 			for (let attempt = 0; attempt < 3; attempt++) {
-				const info = stat(step.path);
-				if (!info && step.remove && resumed) return null;
-				if (!info && !step.create) changed(step.path);
-				const baseline = info ? readText(step.path) : undefined;
-				const doc = document(baseline ?? (step.format === "policy" ? EMPTY_SPHERES_FILE : '{"mcpServers":{}}'), step.format);
-				const guard = step.policyGuard;
-				const footprint = guard && policyFootprint(doc.data, guard);
-				const original = step.format === "policy" && basedOn(doc.data) ? document(baseline!, "policy").data : undefined;
-				const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
-				const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
-				const side = patch(doc.data, owned, step.path);
-				if (guard && footprint !== (side === "before" ? guard.before : guard.after))
-					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
-				if (side === "after" && !resumed) changed(step.path);
-				if (step.create && step.format === "policy" && baseline !== undefined &&
-					(side === "before" || !step.staged || !matches(evidence(step.path), step.staged))) changed(step.path);
+				const current = checkedPatch(step, resumed);
+				if (current === null) return null;
+				const { info, baseline, doc, guard, original, previous, owned, side } = current;
 				let nextDigest = step.nextDigest;
 				let reverseText = step.reverseText;
 				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);

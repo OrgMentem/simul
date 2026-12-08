@@ -28,6 +28,25 @@ test("an overlapping folder's startup block stays in the replacement review for 
 	} finally { f.close(); }
 });
 
+test("a Git-only startup gain stays conditional when setup cannot check the launch folder", () => {
+	const f = fixture();
+	try {
+		const root = f.rel("clients"), project = path.join(root, "future");
+		const overlay = { name: "git-overlay", auto_adds: [{ kind: "marker", value: "./.git/HEAD" }],
+			settings: { disabledExtensions: ["mcp:host"] } };
+		const doc = { version: 2, owner: "tools", spheres: [f.spheres[0], overlay] };
+		json(f.policy, doc);
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination: root, projectFolder: project, template: "a" });
+		overlay.settings.disabledExtensions = [];
+		json(f.policy, doc);
+		const replacement = f.cli(["apply", plan.id, plan.effect, "--yes"]).reply?.draft;
+		expect(replacement?.proposal?.gitGains).toEqual(["mcp:host"]);
+		expect(replacement?.proposal?.gains ?? []).not.toContain("mcp:host");
+		expect(replacement?.proposal?.summary).toMatchObject({ unknown: true });
+		expect(fs.existsSync(project)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("a missing launch folder shows the kit estimate and gains from a changed template", () => {
 	const f = fixture();
 	try {

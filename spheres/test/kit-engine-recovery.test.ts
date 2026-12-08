@@ -63,6 +63,41 @@ test("standalone setup recovers its folder and policy through publication and Un
 	}
 }, 15_000);
 
+test("standalone Undo resumes staging and policy reversal at every retained directory boundary", () => {
+	for (const point of ["pending", "intent:0", "effect:0", "receipt:0", "intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"]) {
+		const f = fixture();
+		try {
+			const parent = f.rel("first"), dest = path.join(parent, "projects"), bytes = read(f.policy);
+			const plan = f.plan({ op: "new-sphere", name: "clients", destination: dest, createFolder: true });
+			f.ok(["apply", plan.id, plan.effect, "--yes"]);
+			expect(f.cli(["undo", plan.id, "--yes"], undefined, point).crash).toBe("SIGKILL");
+			const undo = f.ok(["recover", plan.id]).undo!;
+			const done = point === "done" ? f.undo(plan) : f.ok(["recover", undo, "finish", "--yes"]);
+			expect(done.phase).toBe("done");
+			expect(fs.existsSync(parent)).toBe(false);
+			expect(fs.readdirSync(f.root).filter(name => name.startsWith(".kit-held-"))).toEqual([]);
+			expect(read(f.policy)).toBe(bytes);
+		} finally { f.close(); }
+	}
+}, 15_000);
+
+test("Undo can finish after policy publication without touching a replacement projects folder", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients"), bytes = read(f.policy);
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(f.cli(["undo", plan.id, "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.existsSync(destination)).toBe(false);
+		const file = write(path.join(destination, "later.txt"), "User file");
+		const undo = f.ok(["recover", plan.id]).undo!;
+		expect(f.ok(["recover", undo, "finish", "--yes"]).phase).toBe("done");
+		expect(read(file)).toBe("User file");
+		expect(fs.readdirSync(f.root).filter(name => name.startsWith(".kit-held-"))).toEqual([]);
+	} finally { f.close(); }
+});
+
 test("Undo of standalone setup leaves the policy and a now populated folder intact", () => {
 	const f = fixture();
 	try {
@@ -140,6 +175,39 @@ test("Undo preserves a new folder that another sphere uses as a startup source",
 		f.refuse(["undo", plan.id, "--yes"], /a still uses a folder/);
 		expect(read(f.policy)).toBe(bytes);
 		expect(fs.existsSync(destination)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("Undo checks a relative extension from a project nested under the sphere root", () => {
+	const f = fixture();
+	try {
+		const cwd = path.join(f.aProject, "demo", "work"), destination = path.join(f.aProject, "new-kit");
+		fs.mkdirSync(cwd, { recursive: true });
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		const doc = JSON.parse(read(f.policy));
+		doc.spheres[0].settings = { extensions: ["../../new-kit"] };
+		json(f.policy, doc);
+		const bytes = read(f.policy);
+		f.refuse(["undo", plan.id, "--yes"], /a still uses a folder/);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.existsSync(destination)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("Undo restores exact policy and absence when a bundle reference predates setup", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const doc = JSON.parse(read(f.policy));
+		doc.spheres[0].bundles.push(destination);
+		json(f.policy, doc);
+		const bytes = read(f.policy);
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		f.undo(plan);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.existsSync(destination)).toBe(false);
 	} finally { f.close(); }
 });
 

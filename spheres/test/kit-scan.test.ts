@@ -1140,6 +1140,35 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					expect(diskSnapshot()).toEqual(saved);
 					put(policyFile, original);
 				}
+				if (mode === 25 && !smoke && index === 14) {
+					const initial = fs.readFileSync(policyFile, "utf8"), destination = p("git-decision"), projectFolder = path.join(destination, "work");
+					const doc = JSON.parse(initial);
+					const overlay = { name: "git-overlap", auto_adds: [{ kind: "marker", value: "./.git/HEAD" }],
+						settings: { disabledExtensions: ["skill:global-note"] } };
+					doc.spheres.push(overlay);
+					put(policyFile, JSON.stringify(prepareBasedOn(null, doc, "published")));
+					const draft = await invoke(["plan", "-"], { op: "new-sphere", name: "git-choice", destination, projectFolder });
+					expect(draft.proposal?.summary).toMatchObject({ unknown: true, project: projectFolder });
+					unchecked++;
+					overlay.settings.disabledExtensions = [];
+					put(policyFile, JSON.stringify(prepareBasedOn(null, doc, "published")));
+					const saved = diskSnapshot();
+					const replacement = (await invoke(["apply", draft.id, draft.effect, "--yes"], undefined, 1)).draft!;
+					expect(replacement.proposal?.gains ?? []).not.toContain("skill:global-note");
+					expect(replacement.proposal?.gitGains).toContain("skill:global-note");
+					await invoke(["apply", replacement.id, replacement.effect, "--yes"]);
+					fs.mkdirSync(projectFolder, { recursive: true });
+					expect(Bun.spawnSync(["git", "init", "--quiet", projectFolder], { env }).exitCode).toBe(0);
+					const startup = (await discover([projectFolder]))[0]!;
+					expect(startup.spheres).toContain("git-overlap");
+					expect(startup.active.some(item => item.path === global)).toBe(true);
+					const independent = await oracle(rpcFixture, projectFolder, "rpc-mutated");
+					expect(independent.skills).toContainEqual(["global-note", global]);
+					await invoke(["undo", replacement.id, "--yes"]);
+					fs.rmSync(destination, { recursive: true });
+					expect(diskSnapshot()).toEqual(saved);
+					put(policyFile, initial);
+				}
 				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
 			} catch (error) {
 				failed = true;

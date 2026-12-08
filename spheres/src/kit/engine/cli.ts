@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
-import { isMap, readSpheresFile, sphereFolders } from "../../spheres-file";
+import { isMap, parseSpheresFile, readSpheresFile, sphereFolders, type SpheresFile } from "../../spheres-file";
 import { normalize } from "../../paths";
 import { checkpoint, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
@@ -14,7 +14,7 @@ import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
 import { buildPlan, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
-import { located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
+import { checkHeldFolders, checkedPatch, cleanHeldFolders, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
 
 export const KIT_PROTOCOL = 1;
@@ -72,11 +72,28 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 }
 
 function cleanup(j: Journal) {
+	let warned = false;
 	for (const step of j.plan.steps) {
+		if (step.type === "hold-folders" && !cleanHeldFolders(step)) {
+			const warning = `Kit kept the changed folder at ${step.to}`;
+			if (!j.plan.warnings.includes(warning)) { j.plan.warnings.push(warning); warned = true; }
+		}
 		if (step.type !== "retire") continue;
 		if (exists(step.tomb) && matches(evidence(step.tomb), step.item)) { fs.rmSync(step.tomb, { recursive: true }); sync(path.dirname(step.tomb)); }
 		if (stat(step.stage)?.isDirectory() && fs.readdirSync(step.stage).length === 0) fs.rmdirSync(step.stage);
 	}
+	return warned;
+}
+
+function recoverDone(ctx: LocalState, j: Journal) {
+	checked(ctx, j, () => { if (cleanup(j)) save(journalPath(ctx, j.plan.id), j); });
+	if (j.parent) {
+		const parent = load(ctx, j.parent);
+		parent.phase = "undone";
+		parent.undo = j.plan.id;
+		save(journalPath(ctx, j.parent), parent);
+	}
+	return show(j);
 }
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
@@ -140,7 +157,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		j.phase = "done";
 		persist();
 		checkpoint("done");
-		cleanup(j);
+		if (cleanup(j)) persist();
 	});
 	if (j.parent) {
 		const parent = load(ctx, j.parent);
@@ -168,59 +185,93 @@ function inverse(ctx: LocalState, j: Journal) {
 		reversed.splice(reversed.indexOf(effect) + 1, 0, adapter);
 	}
 	const b = new StepBuilder();
+	const id = randomUUID();
+	if (j.plan.op === "new-sphere") {
+		const folders = reversed.filter(step => step.type === "rmdir");
+		const paths = new Set(folders.map(folder => folder.path));
+		const roots = folders.filter(folder => !paths.has(path.dirname(folder.path)));
+		for (const [index, root] of roots.entries()) {
+			const to = path.join(path.dirname(root.path), `.kit-held-${id}-${index}`);
+			b.steps.push({ type: "hold-folders", from: root.path, to, folders: folders.filter(folder => under(folder.path, root.path)) });
+		}
+	}
 	for (const step of reversed) {
+		if (step.type === "rmdir" && j.plan.op === "new-sphere") continue;
 		if (step.type === "move") b.move(step.from, step.to, step.item);
 		else b.steps.push(step);
 	}
-	const id = randomUUID();
 	const reach = j.plan.reach && { ...j.plan.reach, spheres: j.plan.reach.spheres.map(row => ({ ...row, before: row.after, after: row.before })) };
 	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, reach, steps: b.steps, refreshRename: undefined }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };
 	return undo;
 }
-// Ready both Undo and Put back before either can publish a policy inverse.
-// Repeat for the remaining folders when an inverse resumes after interruption.
-function checkCreatedFolders(ctx: LocalState, j: Journal) {
-	const folders = j.plan.steps.slice(j.cursor).filter(step => step.type === "rmdir");
-	if (!folders.length) return;
-	const dirs = new Set(folders.map(step => step.path));
-	for (const step of folders) {
-		const dir = stat(step.path);
-		if (!dir && j.intent !== undefined && j.plan.steps[j.intent] === step) continue;
-		const digest = dir && hash(JSON.stringify([{ name: "", type: "dir", mode: Number(dir.mode & 0o777n) }]));
-		if (!dir?.isDirectory() || String(dir.dev) !== step.created.dev || String(dir.ino) !== step.created.ino ||
-			String(dir.birthtimeNs) !== step.created.birth || digest !== step.created.digest ||
-			fs.readdirSync(step.path).some(name => !dirs.has(path.join(step.path, name))))
-			refuse(`The new folder is not empty or changed: ${step.path}`, "Keep the disk as it is");
-		fs.accessSync(path.dirname(step.path), fs.constants.W_OK | fs.constants.X_OK);
+/** Relative startup settings use a project's cwd, not its sphere's root. */
+function relativeFolderReference(rel: string, roots: string[], places: string[], removed: string) {
+	const resolves = (cwd: string) => !under(cwd, removed) && under(real(path.resolve(cwd, rel)), removed);
+	if (roots.some(resolves) || places.some(resolves)) return true;
+	const parts = path.normalize(rel).split(path.sep);
+	let rise = 0;
+	while (parts[rise] === "..") rise++;
+	const tail = parts.slice(rise).join(path.sep);
+	// Work back from the target instead of scanning the trees in the spheres file.
+	// A cwd N levels below base resolves N parent steps to that base.
+	for (let base = path.dirname(removed); ; base = path.dirname(base)) {
+		if (under(real(path.resolve(base, tail)), removed) && roots.some(root => {
+			if (under(base, root)) return true;
+			return under(root, base) && path.relative(base, root).split(path.sep).length <= rise;
+		})) return true;
+		if (base === path.dirname(base)) return false;
 	}
+}
+
+function folderReferences(policy: SpheresFile, home: string, root: string, removed: Set<string>) {
+	const refs = new Map<string, string>();
+	if (!policy.present) return refs;
+	const below = (folder: string) => under(real(folder), root);
+	const placements = Object.keys(policy.placements);
+	for (const sphere of policy.spheres) {
+		if (removed.has(sphere.name)) continue;
+		const roots = [...sphereFolders(sphere)].map(real);
+		const found = (kind: string, file: string) => refs.set(JSON.stringify([sphere.name, kind, file]), `${sphere.name} still uses a folder this change would remove`);
+		for (const folder of roots) if (under(folder, root)) found("folder", folder);
+		for (const bundle of sphere.bundles) if (below(bundle)) found("bundle", real(bundle));
+		const places = placements.filter(folder => policy.placements[folder] === sphere.name).map(real);
+		const cwdRoots = sphere.auto_adds.some(a => a.kind !== "folder") ? ["/"] : roots;
+		for (const id of ["skills.customDirectories", "extensions"]) {
+			const entries = sphere.settings[id];
+			if (!Array.isArray(entries)) continue;
+			for (const raw of entries) {
+				if (typeof raw !== "string" || !raw) continue;
+				const absolute = normalize(raw, home);
+				if (absolute ? below(absolute) : relativeFolderReference(raw, cwdRoots, places, root))
+					found(id, absolute ? real(absolute) : raw);
+			}
+		}
+	}
+	for (const folder of placements) if (below(folder))
+		refs.set(JSON.stringify(["placement", real(folder), policy.placements[folder]]), `A placement still uses ${folder}`);
+	return refs;
+}
+
+// Check every directory and every policy side before saving the first inverse.
+function checkCreatedFolders(ctx: LocalState, j: Journal) {
+	const pending = j.plan.steps.slice(j.cursor).filter(step => step.type === "hold-folders")
+		.filter(step => checkHeldFolders(step, j.intent !== undefined && j.plan.steps[j.intent] === step));
+	if (!pending.length) return;
 	const policy = j.plan.steps.find(step => step.type === "patch" && step.format === "policy");
-	const removed = new Set(policy?.type === "patch" ? policy.edits.flatMap(edit =>
-		edit.sphere && edit.before.present && !edit.after.present ? [edit.sphere] : []) : []);
-	const home = os.homedir();
-	for (const file of new Set([real(ctx.policy), ...(policy?.type === "patch" ? [policy.path] : [])])) {
+	if (!policy || policy.type !== "patch") return;
+	checkedPatch(policy, false);
+	const removed = new Set(policy.edits.flatMap(edit =>
+		edit.sphere && edit.before.present && !edit.after.present ? [edit.sphere] : []));
+	const home = os.homedir(), original = parseSpheresFile(policy.exact?.text ?? null, home);
+	for (const file of new Set([real(ctx.policy), policy.path])) {
 		if (!exists(file)) continue;
 		const live = readSpheresFile(file, home);
 		if (!live.present || live.problems.length) refuse(`Cannot check the current sphere folders: ${file}`);
-		const below = (folder: string) => {
-			const actual = real(folder);
-			for (const dir of dirs) if (under(actual, dir)) return true;
-			return false;
-		};
-		for (const sphere of live.spheres) {
-			if (removed.has(sphere.name)) continue;
-			const settingUsesFolder = ["skills.customDirectories", "extensions"].some(id => {
-				const entries = sphere.settings[id];
-				return Array.isArray(entries) && entries.some(raw => {
-					const absolute = normalize(raw, home);
-					const folder = absolute ?? (typeof raw === "string" && sphere.projects_folder ? path.resolve(sphere.projects_folder, raw) : null);
-					return folder && below(folder);
-				});
-			});
-			if (settingUsesFolder || sphereFolders(sphere).some(below) || sphere.bundles.some(below))
-				refuse(`${sphere.name} still uses a folder this change would remove`, "Keep the disk as it is");
+		for (const step of pending) {
+			const before = folderReferences(original, home, step.from, removed);
+			for (const [key, message] of folderReferences(live, home, step.from, removed)) if (!before.has(key))
+				refuse(message, "Keep the disk as it is");
 		}
-		for (const folder of Object.keys(live.placements)) if (below(folder))
-			refuse(`A placement still uses ${folder}`, "Keep the disk as it is");
 	}
 }
 
@@ -388,7 +439,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				const undo = j.phase === "pending" && j.undo ? load(ctx, j.undo) : undefined;
 				const actions = j.phase !== "pending" ? [] : !undo ? ["finish", "keep"] : undo.phase === "done" ? ["finish Undo"]
 					: undo.phase === "kept" ? ["keep"] : ["finish Undo", "keep"];
-				if (j.phase === "pending" && !j.undo && (j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j)))
+				if (j.phase === "pending" && !j.undo && j.plan.op !== "undo-new-sphere"
+					&& (j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j)))
 					actions.push("put-back");
 				return { ...show(j), actions };
 			}
@@ -423,18 +475,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					const previous = load(ctx, j.undo);
 					active = j.undo;
 					if (previous.phase === "pending") refuse(`Undo has an unfinished operation: ${j.undo}`, "Recover Undo");
-					if (previous.phase === "done") { j.phase = "undone"; save(journalPath(ctx, arg), j); return show(previous); }
+					if (previous.phase === "done") return recoverDone(ctx, previous);
 					if (previous.phase === "planned") return execute(ctx, previous, fd);
 				}
 				checkBeforeUndo(j);
 				return beginInverse();
 			}
 			if (![undefined, "finish", "put-back", "keep"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
-			if (j.phase === "done") {
-				checked(ctx, j, () => cleanup(j));
-				if (j.parent) { const parent = load(ctx, j.parent); parent.phase = "undone"; parent.undo = j.plan.id; save(journalPath(ctx, j.parent), parent); }
-				return show(j);
-			}
+			if (j.phase === "done") return recoverDone(ctx, j);
 			if (j.phase !== "pending") return show(j);
 			if (j.undo) {
 				const rollback = load(ctx, j.undo);
@@ -448,15 +496,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					return show(j);
 				}
 				if (rollback.phase === "planned" || rollback.phase === "pending") return execute(ctx, rollback, fd);
-				if (rollback.phase === "done") {
-					j.phase = "undone";
-					save(journalPath(ctx, j.plan.id), j);
-					return show(rollback);
-				}
+				if (rollback.phase === "done") return recoverDone(ctx, rollback);
 				refuse(`Recovery already stopped in ${rollback.plan.id}`, "Keep the disk as it is", "Open in editor");
 			}
 			if (choice === "keep") { j.phase = "kept"; save(journalPath(ctx, arg), j); return show(j); }
 			if (choice === "put-back") {
+				if (j.plan.op === "undo-new-sphere") refuse("Finish Undo or keep the disk as it is");
 				if (j.intent !== undefined && j.plan.steps[j.intent].type !== "stow-check") {
 					const restore = deploymentRollback(j);
 					if (!restore) refuse("The current step has an unconfirmed effect; finish it before putting back the completed steps", "Finish", "Keep the disk as it is");

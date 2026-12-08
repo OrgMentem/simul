@@ -193,6 +193,13 @@ Kit.act(writer, "kit-w-recover-choice", "put-back")
 finish({ version = 1, id = "inverse-of-batch", parent = "newer-batch", phase = "done" })
 check("putting back a newer batch keeps the earlier Undo", writer.undo.id == "move-plan")
 finish(scan(9))
+writer.recover_id, writer.recover_op = "inverse-of-setup", "undo"
+writer.recovery = { id = "inverse-of-setup", phase = "pending", actions = { "finish" } }
+Kit.act(writer, "kit-w-recover-choice", "finish")
+finish({ version = 1, id = "inverse-of-setup", parent = "setup", phase = "done", keptFolders = { "/home/.kit-held" } })
+check("Kit shows the retained path after it finishes the receipt", saved.write.error == "Kept folder: /home/.kit-held"
+	and not saved.recover_id and writer.undo.id == "move-plan")
+finish(scan(9))
 Kit.act(writer, "kit-w-undo", "move-plan")
 check("Undo uses the applied plan's ID", requests[1].argv[6] == "undo"
 	and requests[1].argv[#requests[1].argv - 1] == "move-plan")

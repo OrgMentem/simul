@@ -118,10 +118,12 @@ function Setup.plan(s, name)
 	end)
 end
 
-local function finish_existing(s, view, folder)
+local function found_existing(s, view, folder, initial)
 	local row = view and not view.link_issue and Spheres.find_projects_folder(view.reg.tree, folder, s.home)
-	if not row then return false end
-	s.finish(folder, J.get(row, "name"))
+	if not row then s.folder_conflict = nil; return false end
+	local name = J.get(row, "name")
+	if initial then s.finish(folder, name)
+	else s.folder_conflict, s.error = true, "Folder belongs to " .. name end
 	return true
 end
 
@@ -129,13 +131,14 @@ local function guess(s, retried)
 	local ready, view = review_view(s, true)
 	if not ready then return end
 	local pick_template = s.need_guess == "pick"
-	if pick_template and finish_existing(s, view, s.folder) then return end
+	local initial = pick_template and s.reviewed == nil
+	if found_existing(s, view, s.folder, initial) then return end
 	request(s, "project-template", { s.folder }, nil, function(result, err)
 		if not result or err then s.error = err; return end
 		-- Another window can claim the folder or delete a template before this reply.
 		Store.forget_text()
 		local current, live = review_view(s, true)
-		if not current or finish_existing(s, live, s.folder) then return end
+		if not current or found_existing(s, live, s.folder, initial) then return end
 		if live then
 			local function exists(name)
 				return not name or Spheres.find(live.reg.tree, name) ~= nil
@@ -167,7 +170,7 @@ function Setup.choose_folder(s, value)
 	if not short then s.error = why; return end
 	local folder = Spheres.norm(short, s.home)
 	local view = s.view()
-	if finish_existing(s, view, folder) then return end
+	if found_existing(s, view, folder, true) then return end
 	s.folder, s.phase = folder, "sphere"
 	s.guess, s.plan, s.adjust_from, s.adjusted, s.template = nil, nil, nil, nil, nil
 	s.reviewed, s.gains, s.notice = nil, nil, nil
@@ -191,11 +194,11 @@ function Setup.pick(s, name, template)
 end
 
 function Setup.adjust(s)
-	if s.pending or not s.plan or s.recovery then return end
+	local shown = s.plan or (s.folder_conflict and s.reviewed)
+	if s.pending or not shown or s.recovery then return end
 	local view = s.view()
 	local tree = J.copy(view.reg.tree or Spheres.fresh())
-	local shown = s.plan
-	local proposal = J.decode(tern.json.encode(s.plan.proposal.sphere))
+	local proposal = J.decode(tern.json.encode(if s.plan then shown.proposal.sphere else s.adjusted))
 	local why = Spheres.insert(tree, proposal)
 	if why then s.error = why; return end
 	s.focus("main.app")
@@ -226,6 +229,9 @@ local function recovery_result(s, raw)
 		s.finish(s.folder, s.name, raw.id)
 	else
 		s.error = if raw.phase == "kept" then nil else "Review the result and continue"
+	end
+	if raw.keptFolders and #raw.keptFolders > 0 then
+		s.error = "Kept folder: " .. table.concat(raw.keptFolders, " · ")
 	end
 end
 
@@ -323,19 +329,29 @@ function Setup.editor_key(s, key)
 	return s and s.editor and Mode.key(s.editor, key) or false
 end
 
+local function estimate_parts(estimate, scope, sphere)
+	local parts = {}
+	if estimate and estimate.skills > 0 then table.insert(parts, estimate.skills .. (if estimate.skills == 1 then " skill" else " skills")) end
+	for _, mcp in estimate and estimate.mcp or {} do table.insert(parts, mcp) end
+	for _, list in (scope or sphere).allow or {} do table.insert(parts, list .. " allowed") end
+	for _, list in (scope or sphere).deny or {} do table.insert(parts, list .. " denied") end
+	if estimate and estimate.tokens > 0 then table.insert(parts, "≈" .. math.round(estimate.tokens / 100) / 10 .. "k") end
+	return if #parts > 0 then table.concat(parts, " · ") else nil
+end
+
 local function result(s)
 	local p = s.plan and s.plan.proposal
 	if not p then return "Checking kit…", nil end
 	local kit = p.summary
 	local parts = {}
 	if kit and kit.unknown then
-		local estimate = p.estimate
-		if estimate and estimate.skills > 0 then table.insert(parts, estimate.skills .. (if estimate.skills == 1 then " skill" else " skills")) end
-		for _, mcp in estimate and estimate.mcp or {} do table.insert(parts, mcp) end
-		for _, list in p.sphere.allow or {} do table.insert(parts, list .. " allowed") end
-		for _, list in p.sphere.deny or {} do table.insert(parts, list .. " denied") end
-		if estimate and estimate.tokens > 0 then table.insert(parts, "≈" .. math.round(estimate.tokens / 100) / 10 .. "k") end
-		return if #parts > 0 then "Kit estimate: " .. table.concat(parts, " · ") else "Sphere kit unchecked", kit.unchecked
+		local estimate = estimate_parts(p.estimate, p.scope, p.sphere)
+		if p.gitEstimate then
+			local git = estimate_parts(p.gitEstimate, p.gitScope, p.sphere)
+			return "Kit estimate with Git: " .. (git or "no known items"), kit.unchecked,
+				"Without Git: " .. (estimate or "no known items")
+		end
+		return if estimate then "Kit estimate: " .. estimate else "Sphere kit unchecked", kit.unchecked
 	end
 	if kit then
 		if kit.skills > 0 then table.insert(parts, kit.skills .. (if kit.skills == 1 then " skill" else " skills")) end
@@ -390,13 +406,14 @@ function Setup.body(s, keep)
 			elseif s.template then "Based on " .. s.template
 			elseif not s.picked_none and guess and not guess.template then guess.reason else "No template"
 		if guess then table.insert(kids, U.text("ar-pnp-reason", reason, "reason")) end
-		local line, unchecked = result(s)
+		local line, unchecked, without_git = result(s)
 		local summary = s.plan and s.plan.proposal.summary
 		if unchecked and summary and summary.project then unchecked = Spheres.short(summary.project, s.home) .. " · " .. unchecked end
 		if s.plan or s.pending then
 			table.insert(kids, U.el("div", { key = "result", class = "ar-pnp-result", title = unchecked, text = line }))
 		end
 		if unchecked then table.insert(kids, U.text("ar-pnp-state", unchecked, "unchecked")) end
+		if without_git then table.insert(kids, U.text("ar-pnp-state", without_git, "without-git")) end
 		if s.plan then
 			if s.notice then
 				table.insert(kids, U.text("ar-pnp-state", s.notice .. (if summary and summary.unknown then " · Reach unchecked" else ""), "gains"))
@@ -405,6 +422,16 @@ function Setup.body(s, keep)
 			if seeds and #seeds > 0 then table.insert(kids, U.text("ar-pnp-state", "Also add: " .. table.concat(seeds, ", "), "seeded")) end
 			for i, change in s.plan.proposal.policyChanges or {} do
 				table.insert(kids, U.text("ar-pnp-state", (if change.after.open then "Allows " else "Denies ") .. change.member .. " · Reach unchecked", "policy-" .. i))
+			end
+			local difference = s.plan.proposal.gitDifference
+			if difference then
+				for _, setting in { { "With Git", difference.withGit }, { "Without Git", difference.withoutGit } } do
+					if #setting[2] > 0 then table.insert(kids, U.text("ar-pnp-state",
+						setting[1] .. " allows " .. table.concat(setting[2], " · "), "git-" .. setting[1])) end
+				end
+				for i, change in difference.patterns do
+					table.insert(kids, U.text("ar-pnp-state", Model.pattern_change(change) .. " · With Git", "git-pattern-" .. i))
+				end
 			end
 			local patterns = {}
 			local function pattern(change, when)
@@ -457,7 +484,7 @@ function Setup.body(s, keep)
 		if not s.recovery then
 			local buttons = { button("once", "Only for this project", if not s.applying and s.project then "bx-once" else nil, "ar-pnp-link") }
 			if not s.project then table.clear(buttons) end
-			table.insert(buttons, button("adjust", "Adjust…", if s.plan and not s.pending then "bx-adjust" else nil, "ar-pnp-adjust"))
+			table.insert(buttons, button("adjust", "Adjust…", if (s.plan or s.folder_conflict) and not s.pending then "bx-adjust" else nil, "ar-pnp-adjust"))
 			table.insert(kids, U.div("ar-pnp-actions", buttons, "actions"))
 		end
 		table.insert(kids, U.text("ar-pnp-field-label", "Sphere name", "field-label"))

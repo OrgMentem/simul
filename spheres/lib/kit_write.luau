@@ -161,6 +161,12 @@ local function persist(st)
 	return not st.callbacks.save or st.callbacks.save()
 end
 
+local function show_kept_folders(st, raw)
+	if raw.keptFolders and #raw.keptFolders > 0 then
+		st.write.error = "Kept folder: " .. table.concat(raw.keptFolders, " · ")
+	end
+end
+
 function Write.restore(st)
 	if st.consent_pending and not st.write_busy then Write.restore_consent(st); return true end
 	if st.write.consent_retry and not st.write_busy then Write.resume_consent_draft(st); return true end
@@ -177,8 +183,10 @@ function Write.restore(st)
 				if raw.phase == "done" and st.recover_op == "apply" and not raw.parent then
 					st.undo = { id = raw.id, op = raw.op }
 					if st.write.plan and st.write.plan.id == raw.id then st.write = {} end
-				elseif st.undo and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id) then st.undo = nil end
+				elseif st.undo and raw.op ~= "restore-new-sphere-folders"
+					and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id) then st.undo = nil end
 				st.recover_id, st.recover_op = nil, nil
+				show_kept_folders(st, raw)
 				persist(st)
 			end
 		end
@@ -274,15 +282,19 @@ local function change(st, cmd, id, choice)
 		end
 		request(st, cmd, args, nil, function(raw, why)
 			st.project_result, st.project_pending, st.project_error = nil, nil, nil
-			if not why and raw then
+			if not why and raw and raw.phase == "pending" then
+				st.recovery, st.recover_id = raw, raw.id
+			elseif not why and raw then
 				if raw.phase == "done" and (cmd == "apply" or cmd == "recover" and st.recover_op == "apply" and not raw.parent and choice ~= "put-back") then
 					st.undo = { id = id, op = raw.op }
-				elseif st.undo and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id) then st.undo = nil end
+				elseif st.undo and raw.op ~= "restore-new-sphere-folders"
+					and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id) then st.undo = nil end
 				if cmd == "apply" or cmd == "recover" and st.recover_op == "apply" then
 					st.write = {}
 				end
 				st.recovery, st.recover_id = nil, nil
 				st.recover_op = nil
+				show_kept_folders(st, raw)
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review draft") then
 				st.recover_id, st.recover_op = nil, nil
 				st.write.plan, st.write.stale = raw.draft, nil

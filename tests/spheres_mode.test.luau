@@ -301,16 +301,18 @@ do
 		encode = function() return shape end,
 		decode = function(text)
 			local tree = ordered.decode(text)
-			return { name = ordered.get(tree, "name"), allow = ordered.get(tree, "allow") }
+			return { name = ordered.get(tree, "name"), allow = ordered.get(tree, "allow"), deny = ordered.get(tree, "deny") }
 		end,
 	} } }, { __index = original }))
 	local finished, approved, planned, choices = false, nil, 0, nil
+	local competing_reply
 	local setup = Setup.open({
 		view = function() return { reg = reg } end,
 		render = function() end, focus = function() end, set_name = function() end, name_for = function() return "clients" end,
 		active = function() return true end, home = home, can_create = true, finish = function() finished = true end,
 		command = function(cmd, args, input, done)
 			if cmd == "project-template" then
+				if args[1] == home .. "/competing" then competing_reply = done; return end
 				local new = args[1] == home .. "/new-folder"
 				done({ templates = { "dev", "research" }, template = if new then "research" else "dev",
 					projects = if new then { "new-project" } else { "old-project" }, reason = if new then "new match" else "old match" })
@@ -358,6 +360,19 @@ do
 	check("Adjust refreshes the projects in the new folder without changing the template", choices.destination == home .. "/new-folder"
 		and setup.guess.projects[1] == "new-project" and setup.guess.reason == "new match"
 		and choices.template == "dev" and setup.template == "dev" and choices.adjusted ~= nil)
+	Setup.adjust(setup)
+	Text.set(setup.editor.sheet.folder, "~/competing")
+	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
+	local old = reg
+	reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev"},{"name":"competing","projects_folder":"~/competing"}]}]], home)
+	competing_reply({ projects = {}, templates = { "dev", "competing" }, template = "competing" })
+	check("Adjust keeps the draft when the chosen folder gets a different sphere",
+		not finished and not setup.plan and setup.adjusted ~= nil and setup.error == "Folder belongs to competing")
+	Setup.adjust(setup)
+	check("Adjust remains available to resolve a folder conflict", setup.editor ~= nil)
+	reg = old
+	Text.set(setup.editor.sheet.folder, "~/new-folder")
+	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
 	Setup.submit(setup, "clients")
 	check("Create applies only the displayed plan ID and effect", approved == setup.plan.id .. ":" .. setup.plan.effect .. ":--yes" and finished)
 	setfenv(Setup.adjust, original)

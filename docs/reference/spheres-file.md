@@ -125,12 +125,14 @@ as `adjustFrom` with the `adjusted` row in a `new-sphere` request.
 Simul checks the project folder it will open, not just the sphere's projects
 folder. If that project does not yet exist, the review shows a kit estimate
 and names the unchecked folder.
-The review labels access gains that depend on Git initialization.
+If Git initialization can change access, the review shows both choices.
 In Spheres, **Create** makes the projects folder if it does not exist.
 **Open omp** starts a session separately. Simul still makes the project at Send.
 Undo refuses to remove a folder that contains new files or that another
 sphere starts to use after creation. If you interrupt Undo and make a new
 folder at the same path, recovery does not touch the new folder.
+Before Undo writes policy, **Put back** can restore a folder that Undo moved.
+If Undo keeps files in a folder it moved, Kit shows the path.
 
 If creation stops, choose **Keep as is** to leave the file unchanged when the
 journal offers that choice. You can then review a new draft without finishing

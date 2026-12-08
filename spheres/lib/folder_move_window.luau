@@ -864,7 +864,7 @@ local io = {
 	kit_adoption = function(entry, choice, done)
 		local function complete(value, why)
 			if not value then return done(false, why) end
-			if value.phase ~= "done" and value.phase ~= "undone" then return done(false, "This adoption still needs attention") end
+			if value.phase ~= "done" and value.phase ~= "undone" then return done(false, "Finish Give to Simul first") end
 			done(true, if #(value.kept or {}) > 0 then "Kept originals at " .. table.concat(value.kept, ", ") else nil)
 		end
 		local function close()

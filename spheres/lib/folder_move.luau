@@ -498,7 +498,7 @@ function Move.new(io)
 			elseif disk.outcome == "refused" then
 				local refusal = disk.prepare_refusal
 				return abort(r, if refusal then hold_message(refusal.label, refusal.why)
-					elseif disk.refused == "kit_adoption" then "The Kit adoption opened after the move check"
+					elseif disk.refused == "kit_adoption" then "Give to Simul started after the move check"
 					else disk.refused or r.error)
 			else
 				r.phase, r.error = "unknown", "Simul cannot verify the outcome of omp mv"

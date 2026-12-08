@@ -74,14 +74,16 @@ The draft names that provider and the reason: a file outside the bundle, a packa
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
 After a successful reach check, Kit removes an original only if its contents still match.
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
-Until that check succeeds, **Move folder** asks you to finish or undo the adoption first.
-Select **Done** to run the check now, or **Undo** to put the bundle back. Review the move again after Kit resolves the adoption.
+
+Before the check succeeds, **Move folder** asks you to finish **Give to Simul** or undo it.
+Select **Done** to run the check now, or **Undo** to put the bundle back. Review the move again.
 
 ## Use the Kit folder on another host
 
 Copy the spheres file and the Kit folder to that host. Run `simul kit init --existing PATH` with the path to the Kit folder.
 The command makes links and lists the files or folders the host still needs.
 If this host already has a Shelf, Kit shows its items under **Local Shelf**.
+
 On a terminal, it separately asks whether Kit can change files in the folder.
 Until you grant consent, Kit cannot change the cloned files or a spheres file that links into the clone.
 To review the links in Kit, use **Kit display › Use existing Kit folder**.

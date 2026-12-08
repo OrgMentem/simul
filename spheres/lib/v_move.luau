@@ -682,7 +682,7 @@ end
 local function refusal_reason(r, refusal, short)
 	if refusal == "provider" or not (refusal or r.error) then return nil end
 	return if refusal == "exists" then short(r.to) .. " already exists"
-		elseif refusal == "kit_adoption" then "Finish the Kit adoption before moving this folder"
+		elseif refusal == "kit_adoption" then "Finish Give to Simul before moving this folder"
 		elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
 		elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
 end
@@ -939,7 +939,7 @@ function V.sheet(ctx, home, owner)
 		if adoption.phase ~= "undoing" then
 			table.insert(controls, U.button("kit-undo", "Undo", if r.adoption_busy then nil else "move-kit-undo=" .. value))
 		end
-		if r.adoption_busy then table.insert(problems, U.wait_spinner(if r.adoption_busy == "undo" then "Putting back the bundle" else "Checking the Kit adoption")) end
+		if r.adoption_busy then table.insert(problems, U.wait_spinner(if r.adoption_busy == "undo" then "Putting back the bundle" else "Checking bundle reach")) end
 	end
 	if standalone and (r.error or stop_runs > 0) and (not refusal or refusal == "provider") then
 		table.insert(controls, U.button("maintenance", if r.maintenance then "Check again" else "Maintenance move",

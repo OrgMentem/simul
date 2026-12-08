@@ -24,6 +24,8 @@ export function checkMoveFence(dir: string, move?: string): string | undefined {
 	if (!stat(fence)) return;
 	const { file } = JSON.parse(readText(fence)) as { file: string };
 	if (file === move) return;
+	// Only the owner can settle another part of this move, even after its final policy receipt.
+	if (move !== undefined) refuse(`Finish the folder move ${path.basename(file, ".json")} before changing Kit`, "Recover move");
 	const j = JSON.parse(readText(file));
 	if (j.kit_bridge && !j.kit_bridge.done)
 		refuse(`Finish the folder move ${j.exec_id} before changing Kit`, "Recover move");

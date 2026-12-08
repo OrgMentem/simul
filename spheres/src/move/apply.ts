@@ -299,15 +299,20 @@ function relayHasFinalText(change: LinkChange, destination: string) {
 	return lstat(destination)?.isSymbolicLink() === true && fs.readlinkSync(destination) === change.desired;
 }
 
+function ownsKitFence(fence: string, file: string): boolean {
+	return Boolean(lstat(fence)) && JSON.parse(readText(fence)).file === file;
+}
+
 function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: boolean) {
 	const bridge = journal.kit_bridge;
 	if ((!bridge || bridge.done && !bridge.relayBlocked) && moved && !journal.done.includes("spheres")) return true;
 	const change = plan.changes.find((row): row is SpheresChange => row.kind === "spheres_file" && Boolean(row.kit));
 	if (!change) return true;
 	const ctx = localState(plan.omp_profile), fence = path.join(ctx.dir, ".folder-move");
-	if ((!bridge || bridge.done && !bridge.relayBlocked) && !lstat(fence)) return true;
+	// A release from a completed move does not need another move's Kit lease.
+	if ((!bridge || bridge.done && !bridge.relayBlocked) && !ownsKitFence(fence, file)) return true;
 	return withJournal(ctx, () => {
-		const owned = lstat(fence) && JSON.parse(readText(fence)).file === file;
+		const owned = ownsKitFence(fence, file);
 		if (bridge && !bridge.done) {
 			if (moved) confirmMoved(plan);
 			try {
@@ -520,7 +525,7 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 					launchLockedOmp(plan, journal, file, target, [lock, lease, kitLease], ctx, kit);
 				} finally { fs.closeSync(lease); }
 			}, isUnder(lockDir, plan.from) ? { movedTo: rebase(lockDir, plan.from, plan.to) } : {});
-		});
+		}, file);
 	} catch (error) {
 		if (!(error instanceof KitRefusal || error instanceof Refused && (error.code === "lock-busy" || error.code === "consent")) || journal.intent) throw error;
 		const marker = markerFor(plan);
@@ -657,8 +662,8 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 		j.done.push(change.id);
 		save(file, j);
 		hook("after:kit-policy-receipt");
-		fs.rmSync(path.join(ctx.dir, ".folder-move"), { force: true });
-		syncFile(ctx.dir);
+		const fence = path.join(ctx.dir, ".folder-move");
+		if (ownsKitFence(fence, file)) { fs.unlinkSync(fence); syncFile(ctx.dir); }
 	}, file);
 }
 

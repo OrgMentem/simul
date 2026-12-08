@@ -475,7 +475,7 @@ test.each(["ordinary", "after:kit-policy-receipt", "fence:kit"])("A source-only 
 });
 
 test.each(["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission",
-	"refused rollback", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])(
+	"foreign active fence", "foreign completed fence", "refused rollback", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])(
 	"settles an outside relay before restoring its dependent Kit link (%s)", scenario => {
 	f = fixture();
 	const kit = kitCommand(f), clone = path.join(f.root, "kit"), source = path.join(f.from, ".agents");
@@ -506,10 +506,31 @@ else {
   console.log(JSON.stringify({ simul_layer: 4, move: moveReply }));
 }`, 0o755);
 	const plan = f.json<Plan>(["plan", "--from", f.from, "--to", to]);
-	expect(f.apply(plan, "relay-forward")).toMatchObject({ outcome: "success", failed: [] });
+	const overlapping = scenario.startsWith("foreign ");
+	const forward = f.apply(plan, "relay-forward", overlapping ? { KEEP_HELD: "yes" } : {});
+	expect(forward).toMatchObject({ outcome: "success", failed: overlapping ? [{ id: "release:independent" }] : [] });
 	const back = f.json<Plan>(["plan", "--from", to, "--to", f.from]), id = "relay-back";
 	const exact = back.changes.find(row => row.kind === "link" && row.path === path.join(to, "via-relay"));
 	expect(exact?.kind === "link" && exact.desired).toBe(original);
+	if (overlapping) {
+		const point = scenario === "foreign active fence" ? "fence:kit" : "after:kit-policy-receipt";
+		const parked = f.cmd(["apply", "--plan", "-", "--exec-id", id], back, { SIMUL_MOVE_TEST_CRASH: point });
+		expect(parked.signal, parked.stderr).toBe("SIGKILL");
+		const fence = path.join(f.env.XDG_STATE_HOME, "simul/kit-journal/.folder-move"), owner = path.join(f.moves, `${id}.json`);
+		const bytes = fs.readFileSync(fence), receipt = fs.readFileSync(owner), policy = fs.readFileSync(f.spheres), calls = f.callsCount();
+		expect(JSON.parse(bytes.toString()).file).toBe(owner);
+		const older = f.json(["apply", "--exec-id", "relay-forward", "--only", "release:independent"]);
+		expect(older).toMatchObject({ outcome: "success", failed: [], done: expect.arrayContaining(["release:independent"]),
+			resume: { state: "blocked", reasons: [{ id: "fence" }] } });
+		expect(fs.readFileSync(fence)).toEqual(bytes);
+		expect(fs.readFileSync(owner)).toEqual(receipt);
+		expect(fs.readFileSync(f.spheres)).toEqual(policy);
+		expect(f.callsCount()).toBe(calls);
+		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: point === "fence:kit" ? "refused" : "success", resume: { state: "allowed" } });
+		expect(fs.existsSync(fence)).toBe(false);
+		expect(f.json(["status", "--exec-id", "relay-forward"])).toMatchObject({ resume: { state: "allowed" } });
+		return;
+	}
 	if (scenario.startsWith("refused")) {
 		put(events);
 		const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], back, { MOVE_OUTCOME: "refused", SIMUL_MOVE_TEST_CRASH: "after:omp" });

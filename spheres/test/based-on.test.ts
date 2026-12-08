@@ -10,6 +10,19 @@ import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { patch } from "../src/kit/engine/fields";
 
+test("restoring an excluded inherited bundle at the end preserves the selected source order", () => {
+	const f = fixture();
+	try {
+		const base = { version: 2, owner: "tools", spheres: [{ name: "a", bundles: [f.a, f.b] }] };
+		const child = { name: "client", projects_folder: f.rel("client") };
+		const saved = prepareBasedOn(null, stageBasedOn(base, child, "a", { ...child, bundles: [f.b] }));
+		const edit = structuredClone(saved);
+		(edit.spheres as Raw[])[1].bundles = [f.b, f.a];
+		const result = prepareBasedOn(saved, edit);
+		expect((resolveBasedOn(result).raw.spheres as Raw[])[1].bundles).toEqual([f.b, f.a]);
+	} finally { f.close(); }
+});
+
 test("An outside deny reaches linked spheres in template order and keeps the local exception", () => {
 	const f = fixture();
 	try {

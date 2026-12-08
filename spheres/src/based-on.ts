@@ -142,8 +142,10 @@ function differences(base: Raw, next: Raw, prior: Raw, basis: Raw, bundleKey: (t
 			remove.delete(v);
 			if (!inherited.includes(v)) add.add(v);
 		}
-		const kept = a.filter(v => b.includes(v)), natural = [...kept, ...b.filter(v => !kept.includes(v))];
-		const order = !isDeepStrictEqual(natural, b) ? b : keys(delta.order).filter(v => b.includes(v));
+		const retained = keys(delta.order).filter(v => b.includes(v));
+		const available = new Set([...inherited.filter(v => !remove.has(v)), ...add]);
+		const natural = [...new Set([...retained.filter(v => available.has(v)), ...available])].filter(v => b.includes(v));
+		const order = isDeepStrictEqual(natural, b) ? retained : b;
 		const spelled = (values: Iterable<string>) => Array.from(values, k => original.get(k)!);
 		setField(out, field, add.size || remove.size || order.length ?
 			{ ...(remove.size && { remove: spelled(remove) }), ...(add.size && { add: spelled(add) }), ...(order.length && { order: spelled(order) }) } : undefined);

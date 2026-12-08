@@ -40,6 +40,23 @@ test("Set up keeps Shelf dates and Undo reaches a Shelf entry from before the mo
 	} finally { f.close(); }
 });
 
+test("Before setup, Kit shows the Shelf the writer uses", () => {
+	const f = fixture();
+	try {
+		const shelf = f.rel("config/simul/kit/shelf");
+		fs.mkdirSync(shelf, { recursive: true });
+		f.grant(f.a);
+		const original = skill(f.a, "to-shelf"), bytes = read(original), stored = path.join(shelf, path.relative(f.a, original));
+		const remove = f.plan({ op: "remove", path: original });
+		f.ok(["apply", remove.id, remove.effect, "--yes"]);
+		const run = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "../../bin/simul"), "kit", "scan", "--json"], { env: f.env });
+		if (!run.success) throw new Error(run.stderr.toString());
+		expect(JSON.parse(run.stdout.toString()).items).toContainEqual(expect.objectContaining({ path: stored, bundle: shelf }));
+		f.undo(remove);
+		expect(read(original)).toBe(bytes);
+	} finally { f.close(); }
+});
+
 test("Give to Simul moves root modules with their import closure, keeps the rest, and undoes exact bytes", () => {
 	const f = layout();
 	try {

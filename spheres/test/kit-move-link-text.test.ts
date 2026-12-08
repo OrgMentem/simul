@@ -48,6 +48,24 @@ test("the inverse Kit move restores exact link text only when the forward receip
 	} finally { f.cleanup(); }
 }, 10_000);
 
+test("the inverse move restores exact text for a dangling Kit link without a live bridge", () => {
+	const f = fixture();
+	try {
+		const from = path.join(f.search, "kit"), to = f.to, link = path.join(f.search, "optional");
+		for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(from, dir), { recursive: true });
+		put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: from } } });
+		const original = "./kit/missing.ts";
+		fs.symlinkSync(original, link);
+		const forward = f.json<Plan>(["plan", "--from", from, "--to", to]);
+		expect(f.apply(forward, "dangling-forward")).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readlinkSync(link)).toBe(`${path.relative(f.search, to)}/missing.ts`);
+		const back = f.json<Plan>(["plan", "--from", to, "--to", from]);
+		expect(f.apply(back, "dangling-back")).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readlinkSync(link)).toBe(original);
+		expect(fs.existsSync(link)).toBe(false);
+	} finally { f.cleanup(); }
+});
+
 test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s", edited => {
 	const f = fixture();
 	try {

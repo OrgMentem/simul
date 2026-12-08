@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
 import { files, isUnder } from "../paths";
 import type { Journal } from "../move/apply";
-import { type Budget, type LinkChange, type Plan, digest, dirIdentity, envPath, equal, rebase, requireParent, sameIdentity, text } from "../move/common";
-import { linkChange, linkTargetAfterMove } from "../move/search";
+import { type Budget, type LinkChange, type Plan, digest, dirIdentity, envPath, rebase, requireParent, sameIdentity, text } from "../move/common";
+import { linkChange, linkTargetAfterMove, linkTargetBeforeMove } from "../move/search";
 import { hash, matches, mode, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
 import { isLink, sameInode } from "./engine/folder-steps";
 
@@ -256,13 +256,13 @@ export function restoreKitLinkText(profile: string, root: string, from: string, 
 		try {
 			const j: Journal = JSON.parse(raw);
 			if (j.from !== to || j.to !== from || j.omp_profile !== profile || j.outcome !== "success"
-				|| !j.moved || !j.done?.includes("omp") || !j.kit_bridge?.done || j.kit_bridge.to !== root
+				|| !j.moved || !j.done?.includes("omp") || !j.done.includes("spheres")
 				|| name !== `${j.exec_id}.json` || latest && latest.started >= j.started) continue;
 			latest = j;
 		} catch { continue; }
 	}
 	if (!latest) return [];
-	const j = latest, bridge = j.kit_bridge!;
+	const j = latest;
 	let plan: Plan | undefined;
 	try {
 		const raw = text(path.join(dir, `${j.exec_id}.plan`));
@@ -274,17 +274,20 @@ export function restoreKitLinkText(profile: string, root: string, from: string, 
 	} catch { /* Use normal link text when a receipt cannot be verified. */ }
 	const policy = plan?.changes.find(row => row.kind === "spheres_file");
 	const kit = policy?.kind === "spheres_file" ? policy.kit : undefined;
-	const proved = plan && kit && sameIdentity(dirIdentity(from), plan.source) && sameInode(root, kit.identity)
+	const proved = plan && kit && rebase(kit.root, to, from) === root
+		&& sameIdentity(dirIdentity(from), plan.source) && sameInode(root, kit.identity)
 		&& sameInode(path.dirname(to), kit.parents.before) && sameInode(path.dirname(from), kit.parents.after);
 	const checked: string[] = [];
-	for (const { change: prior, movedPath, movedTarget } of bridge.links) {
-		if (movedPath !== rebase(prior.path, to, from) || !stat(movedPath)?.isSymbolicLink()) continue;
+	const priorLinks = plan?.changes ?? j.kit_bridge?.links.map(row => row.change) ?? [];
+	for (const prior of priorLinks) {
+		if (prior.kind !== "link") continue;
+		const movedPath = rebase(prior.path, to, from);
+		if (!stat(movedPath)?.isSymbolicLink()) continue;
 		const normal = links.get(movedPath) ?? linkChange(movedPath, from, to);
 		const current = fs.readlinkSync(movedPath), parent = dirIdentity(path.dirname(movedPath));
-		const target = canonicalPath(movedPath);
-		if (!isUnder(target, root)) continue;
+		const target = linkTargetBeforeMove(movedPath, current, from);
+		if (!target || !isUnder(target, root)) continue;
 		if (proved && parent && sameIdentity(parent, prior.target.parent) && current === prior.desired && current !== prior.expected
-			&& target === movedTarget && plan.changes.some(row => row.id === prior.id && equal(row, prior))
 			&& j.done.includes(prior.id) && linkTargetAfterMove(movedPath, prior.expected, from, to) === rebase(target, from, to)) {
 			const id = `link:${movedPath}`;
 			links.set(movedPath, { id, kind: "link", path: movedPath, old: current, new: prior.expected,

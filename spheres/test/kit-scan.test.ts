@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
 import { discoverKit } from "../src/kit/discover.ts";
-import { discoveryEnv, isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { boundedOutput, discoveryEnv, isolatedCommand } from "../src/kit/discovery-isolation.ts";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
 import type { WorkerResult } from "../src/kit/discovery-worker.ts";
 import type { ListReach } from "../src/kit/deny.ts";
@@ -416,6 +416,31 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("scan ca
 	expect(scanKit(options).items.find(i => i.name === "new")?.owner?.kind).toBe("unmanaged");
 	expect(fs.existsSync(f.ownerMarker)).toBe(false);
 });
+
+test.if(hasSdk)("workers drain a large reply and exit with a live interval", async () => {
+	const f = fixture("worker-exit"), worker = path.join(repo, "spheres/src/kit/discovery-worker.ts");
+	// This real handle would keep the child alive. Nothing waits for it to fire.
+	const hold = put(f.p("hold.ts"), "setInterval(() => {}, 60000);\n");
+	const names = Array.from({ length: 150 }, (_, i) => `timer-${i}`);
+	const description = "A".repeat(700);
+	for (const name of names) skill(f.alpha, name, description);
+	const env = discoveryEnv(f.home, f.agentDir);
+	const command = [process.execPath, "--no-env-file", "--preload", hold, worker];
+	const output = await boundedOutput(isolatedCommand([...command, "declarative", sdkDir, f.agentDir, f.home])!,
+		{ cwd: f.projects, env, ms: 8000, bytes: 2_000_000, input: JSON.stringify({ policy: f.raw, remotes: [] }) });
+	expect(output.length).toBeGreaterThan(65536);
+	expect((JSON.parse(output) as WorkerResult).active.filter(row => row.kind === "skill" && row.name.startsWith("timer-")).map(row => row.name).sort())
+		.toEqual(names.toSorted());
+	if (process.platform !== "darwin") return; // Executable providers require a file-read allowlist.
+	const provider = put(f.p("commands.ts"), `export default pi => {
+		for (const name of ${JSON.stringify(names)}) pi.registerCommand(name, {description: ${JSON.stringify(description)}, handler() {}});
+	};`);
+	const cmd = isolatedCommand([...command, "provider", sdkDir, "/nonexistent", provider, f.projects],
+		[process.execPath, path.dirname(path.dirname(worker)), sdkDir, hold, provider])!;
+	const registered = await boundedOutput(cmd, { cwd: sdkDir, env: discoveryEnv("/nonexistent"), ms: 8000, bytes: 2_000_000 });
+	expect(registered.length).toBeGreaterThan(65536);
+	expect((JSON.parse(registered) as { name: string }[]).map(row => row.name).sort()).toEqual(names.toSorted());
+}, 20_000);
 
 test.if(hasSdk && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere workers", async () => {
 	const f = fixture("bench");

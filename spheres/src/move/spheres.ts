@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
-import { files, isUnder, linkTarget, normalize } from "../paths.ts";
+import { files, isUnder, linkTarget, normalize, policyPaths } from "../paths.ts";
 import { array, isMap, kitAttachmentPath, kitFolderOf, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
 import { readForWrite, withLock, writeJsonAtomic } from "../write.ts";
@@ -11,7 +11,7 @@ import { parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
 import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
-import { restoreKitLinkText } from "../kit/move-bridge";
+import { policyEntryMoves, restoreKitLinkText, type PolicyEntryMove } from "../kit/move-bridge";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
 	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
@@ -66,6 +66,9 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		const kitMoving = kitRoot !== undefined && isUnder(kitRoot, from);
 		const kitLinks: string[] = [];
 		if (declared && kitRoot) {
+			const entry = policyPaths().entry;
+			const stable = path.join(canonicalPath(path.dirname(entry)), path.basename(entry));
+			links.delete(stable);
 			const candidates = [file, declared.path];
 			for (const [name, bundle] of Object.entries(declared.bundles)) {
 				if (!kitMoving && !isUnder(bundle.source, from) && !isUnder(canonicalPath(bundle.source), from)) continue;
@@ -77,7 +80,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 				for (let p = candidate; path.dirname(p) !== p && !visited.has(p); p = path.dirname(p)) {
 					visited.add(p);
 					const linkPath = path.join(canonicalPath(path.dirname(p)), path.basename(p));
-					if (!lstat(linkPath)?.isSymbolicLink()) continue;
+					if (linkPath === stable || !lstat(linkPath)?.isSymbolicLink()) continue;
 					const change = links.get(linkPath) ?? linkChange(linkPath, from, to);
 					if (change) { links.set(linkPath, change); kitLinks.push(change.id); }
 				}
@@ -166,7 +169,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		const parents = declared ? moveParents(from, to) : undefined;
 		const receipts = parents ? kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops }) : [];
-		const needsKit = kitMoving || receipts.length > 0 || kitLinks.length > 0;
+		const needsKit = kitMoving || (declared !== undefined && policyEntryMoves(file, target, from)) || receipts.length > 0 || kitLinks.length > 0;
 		if (!movedKeys.size && !names.size && !recordsMoved && !needsKit) return null;
 		const policy = needsKit ? evidence(target) : null;
 		const kitStat = needsKit && kitRoot ? lstat(kitRoot) : null;
@@ -233,7 +236,7 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 }
 
 export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string,
-	kit?: { move: string; publish(file: string, raw: Raw): void; finish(file: string): void }) {
+	kit?: { move: string; policyEntry?: PolicyEntryMove; publish(file: string, raw: Raw): void; finish(file: string): void }) {
 	if (change.conflict) throw new Error(change.conflict);
 	const file = at(change.target.path);
 	const knownPlacements = new Set([...Object.keys(change.expected.placements), ...Object.keys(change.desired.placements)]);
@@ -242,7 +245,10 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 	withLock(`${file}.lock`, () => {
 		requireParent(file, change.target.parent);
 		requireRegular(file);
-		if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
+		if (kit?.policyEntry) {
+			const current = linkTarget(kit.policyEntry.entry);
+			if (current !== kit.policyEntry.stage && current !== file) throw new Error(`${kit.policyEntry.entry} no longer names the Kit policy`);
+		} else if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
 		const currentText = kit ? text(file) : null;
 		const raw = kit ? currentText && parseWriterJson(currentText) : readForWrite(file);
 		if (!isMap(raw) || raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);

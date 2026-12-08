@@ -115,6 +115,27 @@ test("provider and builtin collisions leave all claimants out of the approved wr
 	expect(moves(b, "apply")).toEqual([]);
 });
 
+test("a provider cannot replace a mandatory Kit receipt repair", () => {
+	f = fixture();
+	const kit = path.join(f.from, "kit");
+	for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(kit, dir), { recursive: true });
+	put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: kit } } });
+	const grant = Bun.spawnSync([process.execPath, cli, "kit", "consent", "grant", "-", "--yes", "--json"], {
+		env: f.env, stdin: Buffer.from(JSON.stringify({ target: f.from })),
+	});
+	expect(grant.exitCode, grant.stderr.toString()).toBe(0);
+	const receipt = path.join(f.env.XDG_STATE_HOME, "simul", "kit-consent.json");
+	const layer = provider(f, "claims-kit", { changes: [change(f, receipt)], holds: true });
+	const p = f.plan();
+	expect(p.refuse).toBe("provider");
+	const repair = p.changes.find(row => row.kind === "spheres_file");
+	expect(repair?.kind === "spheres_file" && repair.kit?.files.includes(receipt)).toBe(true);
+	expect(p.manual.some(row => row.kind === "provider_collision" && row.file === receipt)).toBe(true);
+	expect(f.apply(p)).toMatchObject({ outcome: "refused", refused: "provider" });
+	expect(f.callsCount()).toBe(0);
+	expect(moves(layer, "prepare")).toEqual([]);
+});
+
 test("prepare refusal aborts before omp and releases an earlier hold", () => {
 	f = fixture();
 	const a = provider(f, "a", { holds: true });

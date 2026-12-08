@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { files, normalize } from "./paths.ts";
+import { activePolicyFile, files, normalize } from "./paths.ts";
 
 export type Raw = Record<string, unknown>;
 export type ItemKind = "model" | "provider" | "tool" | "skill" | "rule" | "mcp" | "agent" | "extension";
@@ -248,18 +248,21 @@ function movingPolicy(file: string, home: string): SpheresFile | undefined {
 			// The native rename can land between reading the destination and reading
 			// its Kit directory. Probe the source first, then the destination.
 			const kit = !atDestination && verified(b.from, b.source) ? b.from : verified(b.to, b.source) ? b.to : undefined;
-			if (kit) markers = { copy, kit };
+			if (kit) markers = { copy: path.join(copy, b.copyKit ?? ""), kit };
 		}
 	}
 	return { ...policy, movingKit: { id: journal.exec_id, markers } };
 }
 
 export function readSpheresFile(file: string, home: string): SpheresFile {
-	try { return movingPolicy(file, home) ?? parseSpheresFile(fs.readFileSync(file, "utf8"), home); }
+	try {
+		const active = activePolicyFile(file, process.env, home);
+		return movingPolicy(active, home) ?? parseSpheresFile(fs.readFileSync(active, "utf8"), home);
+	}
 	catch (e) {
 		if ((e as NodeJS.ErrnoException).code !== "ENOENT") return unavailable("unreadable");
 		// A move can publish its fence and rename the tree between the two reads.
-		try { return movingPolicy(file, home) ?? parseSpheresFile(null, home); }
+		try { return movingPolicy(activePolicyFile(file, process.env, home), home) ?? parseSpheresFile(null, home); }
 		catch { return unavailable("unreadable"); }
 	}
 }

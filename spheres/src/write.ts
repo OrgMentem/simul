@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
 import { numericValue, parseWriterJson } from "./json-text.ts";
 import { assertKitPolicyConsent, ConsentRequired, localState } from "./kit/owners/index.ts";
-import { files, linkTarget } from "./paths.ts";
+import { activePolicyFile, files, linkTarget } from "./paths.ts";
 import { checkMoveFence } from "./kit/journal";
 import { KitRefusal } from "./kit/engine/disk";
 
@@ -116,9 +116,9 @@ export function rawForWrite(file: string, text: string): Raw {
 
 /** Update under the target lock, preserving unchanged raw number values. */
 export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw, opts: { timeoutMs?: number } = {}): Raw {
-	const target = linkTarget(file);
+	const target = linkTarget(activePolicyFile(file));
 	return withLock(`${target}.lock`, () => {
-		if (linkTarget(file) !== target)
+		if (linkTarget(activePolicyFile(file)) !== target)
 			throw new Refused("target-changed", `${file} changed destination while taking the lock; nothing written`);
 		const start = readForWrite(target);
 		const next = change(start);

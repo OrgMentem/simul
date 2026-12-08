@@ -721,7 +721,7 @@ function Window.resolve_destination(io, reg, from, done)
 end
 
 local function current_destination(r, done)
-	local conf = SphereStore.paths(tern.getenv)
+	local conf = SphereStore.paths(tern.getenv, tern.fs)
 	if not conf then return done(nil, "Simul cannot find the spheres file") end
 	local io = SphereStore.io()
 	SphereStore.read_latest(io, conf.spheres_file, Window.protect_job(done, function(text, why)

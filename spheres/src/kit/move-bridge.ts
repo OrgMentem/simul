@@ -2,26 +2,43 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
-import { files, isUnder } from "../paths";
+import { files, isUnder, policyPaths } from "../paths";
 import type { Journal } from "../move/apply";
-import { type Budget, type LinkChange, type Plan, digest, dirIdentity, envPath, equal, rebase, requireParent, sameIdentity, text } from "../move/common";
-import { linkChange, linkTargetAfterMove } from "../move/search";
-import { hash, matches, mode, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
+import { type Budget, type Identity, type LinkChange, type Plan, digest, dirIdentity, envPath, rebase, requireParent, sameIdentity, text } from "../move/common";
+import { linkChange, linkTargetAfterMove, linkTargetBeforeMove } from "../move/search";
+import { evidence, hash, matches, mode, readBytes, readText, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
 import { isLink, sameInode } from "./engine/folder-steps";
 import { disposeEntries, entryDigest, type DisposalEntry } from "./engine/disposal";
+import { save as saveKitState } from "./journal";
 
 type Inode = Pick<NodeEvidence, "dev" | "ino" | "birth">;
 interface BridgeLink { change: LinkChange; movedPath: string; movedTarget: string; temporary: string; scratch: string }
+export interface PolicyEntryMove {
+	configured: string;
+	entry: string;
+	origin: string;
+	parent: Identity;
+	previous: string;
+	next: string;
+	stage: string;
+	scratch: string;
+	stageId?: Inode;
+	staged?: NodeEvidence;
+	done?: true;
+}
 export interface MoveBridge {
 	workspace: string;
 	from: string;
 	to: string;
+	moveFrom: string;
+	copyKit?: string;
 	source: Inode;
 	copyRoot: boolean;
 	policyLock: string;
 	links: BridgeLink[];
 	workspaceId?: Inode;
 	copy?: NodeEvidence;
+	policy?: PolicyEntryMove;
 	disposing?: true;
 	done?: true;
 	discardEntries?: DisposalEntry[];
@@ -90,10 +107,62 @@ function disposeCopy(b: MoveBridge, discard: string, ops: BridgeOps) {
 		name => ops.hook(name ? "unsealed:kit-bridge-directory" : "deleting:kit-bridge-disposal"), () => ops.hook("after:kit-bridge-entry-disposal"));
 }
 
+function bridgeImage(base: string, roots: ReadonlyMap<string, Entry[]>) {
+	const byName = new Map<string, Entry>();
+	for (const [root, entries] of roots) {
+		const name = path.relative(base, root);
+		for (const entry of entries) {
+			const key = entry.name && name ? `${name}/${entry.name}` : name || entry.name;
+			byName.set(key, { ...entry, name: key });
+		}
+		for (let dir = root; dir !== base;) {
+			dir = path.dirname(dir);
+			const key = path.relative(base, dir);
+			if (byName.has(key)) break;
+			const info = stat(dir);
+			if (!info?.isDirectory()) changed(dir);
+			byName.set(key, { name: key, mode: mode(info), type: "dir" });
+		}
+	}
+	const children = new Map<string, string[]>();
+	for (const name of byName.keys()) {
+		if (!name) continue;
+		const parent = path.dirname(name);
+		const names = children.get(parent) ?? [];
+		names.push(name);
+		children.set(parent, names);
+	}
+	const result: Entry[] = [];
+	const visit = (name: string) => {
+		result.push(byName.get(name)!);
+		for (const child of children.get(name || ".")?.sort() ?? []) visit(child);
+	};
+	visit("");
+	return result;
+}
+
 function stageCopy(b: MoveBridge, copy: string) {
-	const entries = snapshot(b.from, b.policyLock), sourceDigest = hash(JSON.stringify(entries));
+	const roots = new Map([[b.from, snapshot(b.from, b.policyLock)]]), resolvedLinks = new Map<string, string>();
+	// Follow links into this move without copying unrelated files in the same tree.
+	for (const [root, entries] of roots) for (const entry of entries) {
+		if (entry.type !== "link") continue;
+		const source = path.join(root, entry.name);
+		let resolved: string;
+		try { resolved = fs.realpathSync(source); }
+		catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ENOENT" || code === "ENOTDIR") continue;
+			throw error;
+		}
+		resolvedLinks.set(source, resolved);
+		if (isUnder(resolved, b.moveFrom) && ![...roots.keys()].some(root => isUnder(resolved, root)))
+			roots.set(resolved, snapshot(resolved, b.policyLock));
+	}
+	const base = roots.size > 1 ? b.moveFrom : b.from;
+	b.copyKit = path.relative(base, b.from);
+	const entries = bridgeImage(base, roots), sourceDigest = hash(JSON.stringify(entries));
 	for (const entry of entries) {
-		const source = path.join(b.from, entry.name), target = path.join(copy, entry.name);
+		const source = path.join(base, entry.name), target = path.join(copy, entry.name);
 		if (entry.type === "dir") fs.mkdirSync(target, { mode: 0o700 });
 		else if (entry.type === "file") {
 			fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
@@ -104,16 +173,10 @@ function stageCopy(b: MoveBridge, copy: string) {
 			fs.utimesSync(target, Number(date.atimeNs) / 1e9, Number(date.mtimeNs) / 1e9);
 			sync(target);
 		} else {
-			try {
-				const resolved = fs.realpathSync(source);
-				entry.value = isUnder(resolved, b.from)
-					? path.relative(path.dirname(target), rebase(resolved, b.from, copy)) || "."
-					: resolved;
-			} catch (error) {
-				const code = (error as NodeJS.ErrnoException).code;
-				if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
-				// An optional link that has no target keeps its original text.
-			}
+			const resolved = resolvedLinks.get(source);
+			if (resolved) entry.value = isUnder(resolved, base)
+				? path.relative(path.dirname(target), rebase(resolved, base, copy)) || "."
+				: resolved;
 			fs.symlinkSync(entry.value, target);
 			entry.mode = mode(stat(target)!);
 		}
@@ -129,11 +192,13 @@ function stageCopy(b: MoveBridge, copy: string) {
 	sync(b.workspace);
 	const result = copyEvidence(copy);
 	if (!result || result.digest !== hash(JSON.stringify(entries))
-		|| !sameInode(b.from, b.source) || sourceDigest !== hash(JSON.stringify(snapshot(b.from, b.policyLock)))) changed(b.from);
+		|| !sameInode(b.from, b.source)) changed(b.from);
+	for (const root of roots.keys()) roots.set(root, snapshot(root, b.policyLock));
+	if (sourceDigest !== hash(JSON.stringify(bridgeImage(base, roots)))) changed(base);
 	return result;
 }
 
-export function planKitBridge(dir: string, root: string, from: string, to: string, links: LinkChange[], policyLock: string): MoveBridge | undefined {
+export function planKitBridge(dir: string, root: string, from: string, to: string, links: LinkChange[], policyLock: string, policy?: PolicyEntryMove): MoveBridge | undefined {
 	const name = `.move-bridge-${randomUUID()}`, workspace = path.join(dir, name);
 	const rows: BridgeLink[] = [];
 	let copyRoot = false;
@@ -145,7 +210,7 @@ export function planKitBridge(dir: string, root: string, from: string, to: strin
 			if (code === "ENOENT" || code === "ENOTDIR") continue;
 			throw error;
 		}
-		if (!isUnder(target, root)) continue;
+		if (!isUnder(target, root) && !(isUnder(change.path, root) && isUnder(change.path, from) && isUnder(target, from))) continue;
 		const movedPath = rebase(change.path, from, to), movedTarget = rebase(target, from, to);
 		if (movedPath === change.path && movedTarget === target) continue;
 		requireParent(change.path, change.target.parent);
@@ -160,11 +225,11 @@ export function planKitBridge(dir: string, root: string, from: string, to: strin
 		if (movedPath !== change.path && canonicalPath(path.resolve(parent, temporary)) !== target) changed(change.path);
 		rows.push({ change, movedPath, movedTarget, temporary, scratch: `${name}-${rows.length}` });
 	}
-	if (!rows.length) return;
+	if (!rows.length && !policy) return;
 	const info = stat(root);
 	if (!info?.isDirectory()) changed(root);
 	const source = { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
-	return { workspace, from: root, to: rebase(root, from, to), source, links: rows, copyRoot, policyLock };
+	return { workspace, from: root, to: rebase(root, from, to), moveFrom: from, source, links: rows, copyRoot, policyLock, policy };
 }
 
 function unlockIncompleteCopy(dir: string) {
@@ -193,13 +258,13 @@ export function restoreKitLinkText(profile: string, root: string, from: string, 
 		try {
 			const j: Journal = JSON.parse(raw);
 			if (j.from !== to || j.to !== from || j.omp_profile !== profile || j.outcome !== "success"
-				|| !j.moved || !j.done?.includes("omp") || !j.kit_bridge?.done || j.kit_bridge.to !== root
+				|| !j.moved || !j.done?.includes("omp") || !j.done.includes("spheres")
 				|| name !== `${j.exec_id}.json` || latest && latest.started >= j.started) continue;
 			latest = j;
 		} catch { continue; }
 	}
 	if (!latest) return [];
-	const j = latest, bridge = j.kit_bridge!;
+	const j = latest;
 	let plan: Plan | undefined;
 	try {
 		const raw = text(path.join(dir, `${j.exec_id}.plan`));
@@ -211,17 +276,20 @@ export function restoreKitLinkText(profile: string, root: string, from: string, 
 	} catch { /* Use normal link text when a receipt cannot be verified. */ }
 	const policy = plan?.changes.find(row => row.kind === "spheres_file");
 	const kit = policy?.kind === "spheres_file" ? policy.kit : undefined;
-	const proved = plan && kit && sameIdentity(dirIdentity(from), plan.source) && sameInode(root, kit.identity)
+	const proved = plan && kit && rebase(kit.root, to, from) === root
+		&& sameIdentity(dirIdentity(from), plan.source) && sameInode(root, kit.identity)
 		&& sameInode(path.dirname(to), kit.parents.before) && sameInode(path.dirname(from), kit.parents.after);
 	const checked: string[] = [];
-	for (const { change: prior, movedPath, movedTarget } of bridge.links) {
-		if (movedPath !== rebase(prior.path, to, from) || !stat(movedPath)?.isSymbolicLink()) continue;
+	const priorLinks = plan?.changes ?? j.kit_bridge?.links.map(row => row.change) ?? [];
+	for (const prior of priorLinks) {
+		if (prior.kind !== "link") continue;
+		const movedPath = rebase(prior.path, to, from);
+		if (!stat(movedPath)?.isSymbolicLink()) continue;
 		const normal = links.get(movedPath) ?? linkChange(movedPath, from, to);
 		const current = fs.readlinkSync(movedPath), parent = dirIdentity(path.dirname(movedPath));
-		const target = canonicalPath(movedPath);
-		if (!isUnder(target, root)) continue;
+		const target = linkTargetBeforeMove(movedPath, current, from);
+		if (!target || !isUnder(target, root)) continue;
 		if (proved && parent && sameIdentity(parent, prior.target.parent) && current === prior.desired && current !== prior.expected
-			&& target === movedTarget && plan.changes.some(row => row.id === prior.id && equal(row, prior))
 			&& j.done.includes(prior.id) && linkTargetAfterMove(movedPath, prior.expected, from, to) === rebase(target, from, to)) {
 			const id = `link:${movedPath}`;
 			links.set(movedPath, { id, kind: "link", path: movedPath, old: current, new: prior.expected,
@@ -255,6 +323,68 @@ function replaceLink(file: string, old: string, next: string, scratch: string, c
 	ops.hook(`after:${point}`);
 }
 
+export function policyEntryMoves(file: string, target: string, from: string) {
+	const parentEntry = path.join(canonicalPath(path.dirname(file)), path.basename(file));
+	return isUnder(file, from) || isUnder(parentEntry, from) || isUnder(target, from);
+}
+
+export function planPolicyEntry(file: string, previous: string, from: string, to: string): PolicyEntryMove | undefined {
+	if (!policyEntryMoves(file, previous, from)) return;
+	const { configured, entry: location, origin: marker } = policyPaths();
+	const dir = canonicalPath(path.dirname(location)), parent = dirIdentity(dir), id = randomUUID();
+	const entry = path.join(dir, path.basename(location)), origin = path.join(dir, path.basename(marker));
+	if (!parent || isUnder(dir, from) || isUnder(dir, to)) changed(dir);
+	return { configured, entry, origin, parent, previous, next: rebase(previous, from, to),
+		stage: `${entry}-${id}.copy`, scratch: `${entry}-${id}.link` };
+}
+
+export function stagePolicyEntry(p: PolicyEntryMove, ops: BridgeOps) {
+	const parent = () => requireParent(p.entry, p.parent);
+	parent();
+	const published = stat(p.origin);
+	if (published && JSON.parse(readText(p.origin)) !== p.configured) changed(p.origin);
+	if ((published || stat(p.entry)) && !isLink(p.entry, p.previous)) changed(p.entry);
+	const approved = readBytes(p.previous), fd = fs.openSync(p.stage, "wx", 0o400);
+	try {
+		const info = fs.fstatSync(fd, { bigint: true });
+		p.stageId = { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
+		ops.save();
+		fs.writeFileSync(fd, approved);
+		fs.fsyncSync(fd);
+	} finally { fs.closeSync(fd); }
+	sync(path.dirname(p.stage));
+	if (!approved.equals(readBytes(p.stage)) || !approved.equals(readBytes(p.previous))) changed(p.previous);
+	p.staged = evidence(p.stage)!;
+	ops.save();
+	if (!stat(p.entry)) {
+		fs.symlinkSync(p.stage, p.entry);
+		sync(path.dirname(p.entry));
+	} else replaceLink(p.entry, p.previous, p.stage, p.scratch, parent, ops, "kit-policy-entry-stage");
+	if (!published) saveKitState(p.origin, p.configured);
+}
+
+export function finishPolicyEntry(p: PolicyEntryMove, moved: boolean, ops: BridgeOps) {
+	if (p.done) return;
+	const target = moved ? p.next : p.previous, parent = () => requireParent(p.entry, p.parent);
+	parent();
+	if (!moved && isLink(p.scratch, p.stage)) {
+		if (!isLink(p.entry, p.previous)) changed(p.entry);
+		fs.unlinkSync(p.scratch);
+		sync(path.dirname(p.scratch));
+	}
+	if (moved || stat(p.entry)) {
+		if (!stat(target)?.isFile()) changed(target);
+		replaceLink(p.entry, p.stage, target, p.scratch, parent, ops, "kit-policy-entry-switch");
+	}
+	if (stat(p.stage)) {
+		if (!p.stageId || !sameInode(p.stage, p.stageId) || p.staged && !matches(evidence(p.stage), p.staged)) changed(p.stage);
+		fs.unlinkSync(p.stage);
+		sync(path.dirname(p.stage));
+	}
+	p.done = true;
+	ops.save();
+}
+
 function checkWorkspace(b: MoveBridge) {
 	if (!b.workspaceId || !sameInode(b.workspace, b.workspaceId)) changed(b.workspace);
 }
@@ -281,7 +411,7 @@ export function stageKitBridge(b: MoveBridge, ops: BridgeOps) {
 	}
 	if (b.copyRoot) {
 		if (!b.copy || !matches(copyEvidence(copy), b.copy)) changed(copy);
-		replaceLink(root, b.from, copy, switchLink, () => checkWorkspace(b), ops, "kit-bridge-copy-switch");
+		replaceLink(root, b.from, path.join(copy, b.copyKit ?? ""), switchLink, () => checkWorkspace(b), ops, "kit-bridge-copy-switch");
 	}
 }
 
@@ -301,12 +431,13 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 	}
 	if (workspace) checkWorkspace(b);
 	if (stat(root)) {
-		if (!moved && isLink(root, b.from) && isLink(switchLink, copy)) {
+		const copyKit = path.join(copy, b.copyKit ?? "");
+		if (!moved && isLink(root, b.from) && isLink(switchLink, copyKit)) {
 			fs.unlinkSync(switchLink);
 			sync(b.workspace);
 		}
-		if (isLink(root, copy) && (!b.copy || !matches(copyEvidence(copy), b.copy))) changed(copy);
-		replaceLink(root, copy, destination, switchLink, () => checkWorkspace(b), ops, "kit-bridge-switch");
+		if (isLink(root, copyKit) && (!b.copy || !matches(copyEvidence(copy), b.copy))) changed(copy);
+		replaceLink(root, copyKit, destination, switchLink, () => checkWorkspace(b), ops, "kit-bridge-switch");
 	}
 	for (const { change, movedPath, movedTarget, temporary, scratch: name } of b.links) {
 		const file = moved ? movedPath : change.path, scratch = path.join(path.dirname(file), name);

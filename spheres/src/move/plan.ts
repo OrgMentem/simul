@@ -38,6 +38,11 @@ function mergeProviders(plan: Plan, reply: ProviderPlan) {
 		if (claims) claims.push(change); else claimed.set(file, [change]);
 	}
 	const collisions = new Set<string>();
+	const mandatory = new Set<string>();
+	for (const change of plan.changes) if (change.kind === "spheres_file" && change.kit) {
+		mandatory.add(change.id);
+		for (const id of change.kit.links) mandatory.add(id);
+	}
 	plan.changes = plan.changes.filter(change => {
 		let keep = true;
 		for (const file of writtenFiles(change)) {
@@ -45,7 +50,10 @@ function mergeProviders(plan: Plan, reply: ProviderPlan) {
 				? path.join(canonicalPath(path.dirname(file)), path.basename(file))
 				: canonicalPath(file);
 			const write = rebase(entry, plan.from, plan.to);
-			if (claimed.has(write)) { collisions.add(write); keep = false; }
+			if (!claimed.has(write)) continue;
+			collisions.add(write);
+			if (mandatory.has(change.id)) plan.refuse ??= "provider";
+			else keep = false;
 		}
 		return keep;
 	});

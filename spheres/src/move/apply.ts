@@ -15,7 +15,7 @@ import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts } from "../kit/relocate";
-import { finishKitBridge, planKitBridge, stageKitBridge, type MoveBridge } from "../kit/move-bridge";
+import { finishKitBridge, finishPolicyEntry, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
@@ -240,7 +240,7 @@ function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target
 
 function publishKitFence(plan: Plan, change: SpheresChange, file: string, dir: string, policyPath: string, root?: string) {
 	const views = kitStartupViews(JSON.parse(readText(policyPath)), change, plan.from, plan.to, home(), root);
-	saveKitState(path.join(dir, ".folder-move"), { file, policy: { ...views, source: plan.source } });
+	saveKitState(path.join(dir, ".folder-move"), { file, policy: { ...views, configured: files().spheresFile, source: plan.source } });
 }
 
 function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: boolean) {
@@ -253,6 +253,9 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 	withJournal(ctx, () => {
 		const owned = lstat(fence) && JSON.parse(readText(fence)).file === file;
 		if (bridge && !bridge.done) {
+			if (!moved && bridge.policy) finishPolicyEntry(bridge.policy, false, {
+				save: () => save(file, journal), hook, publishRoot() {},
+			});
 			if (moved) confirmMoved(plan);
 			finishKitBridge(bridge, moved, {
 				save: () => save(file, journal), hook,
@@ -341,17 +344,26 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 		hook("before:omp");
 		if (kit) {
 			proveKitMove(plan, kit, ctx, lockedSphereFile);
-			const bridge = planKitBridge(ctx.dir, kit.kit!.root, from, to, kitRoute(plan, kit).links, `${lockedSphereFile}.lock`);
+			const policy = planPolicyEntry(kit.file, lockedSphereFile, from, to);
+			const bridge = planKitBridge(ctx.dir, kit.kit!.root, from, to, kitRoute(plan, kit).links, `${lockedSphereFile}.lock`, policy);
 			if (bridge) {
 				journal.kit_bridge = bridge;
 				save(file, journal);
 			}
 			publishKitFence(plan, kit, file, ctx.dir, lockedSphereFile);
 			hook("fence:kit");
-			if (bridge) stageKitBridge(bridge, {
-				save: () => save(file, journal), hook,
-				publishRoot: root => publishKitFence(plan, kit, file, ctx.dir, lockedSphereFile, root),
-			});
+			if (bridge) {
+				const ops = {
+					save: () => save(file, journal), hook,
+					publishRoot: (root?: string) => publishKitFence(plan, kit, file, ctx.dir, lockedSphereFile, root),
+				};
+				if (policy) {
+					stagePolicyEntry(policy, ops);
+					ops.publishRoot();
+					hook("staged:kit-policy-entry");
+				}
+				stageKitBridge(bridge, ops);
+			}
 		}
 		journal.session_snapshot = snapshotSessions(plan);
 		journal.intent = { source, parent, profile: plan.omp_profile, started: Date.now() };
@@ -493,6 +505,7 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 		}
 		applySpheres(change, plan.from, plan.to, at, {
 			move: file,
+			policyEntry: j.kit_bridge?.policy,
 			publish(target, raw) {
 				const old = j.kit_policy;
 				if (old && lstat(old.scratch)) {
@@ -524,6 +537,8 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 					save(file, j);
 					hook("prepared:kit-receipt");
 				}, () => hook("written:kit-receipt"));
+				const entry = j.kit_bridge?.policy;
+				if (entry) finishPolicyEntry(entry, true, { save: () => save(file, j), hook, publishRoot() {} });
 			},
 		});
 		hook("after:spheres");

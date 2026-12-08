@@ -95,17 +95,26 @@ function cleanup(j: Journal) {
 	}
 	return kept;
 }
+
+function checkFolderOwners(ctx: LocalState, steps: readonly Step[]) {
+	const paths = new Set<string>();
+	for (const step of steps) {
+		if (step.type === "check-staged" || step.type === "deploy" || step.type === "patch" && step.format === "policy"
+			|| step.type === "file" && step.path === ctx.policy) continue;
+		for (const file of stepPaths(step)) paths.add(file);
+	}
+	assertAdoptionUnmanaged(os.homedir(), [...paths]);
+}
+
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	let kept: string[] = [];
 	checked(ctx, j, (policyFd, verify) => {
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
-		if (j.plan.op === "init-existing")
-			assertAdoptionUnmanaged(os.homedir(), j.plan.steps.slice(j.cursor).flatMap(step => step.type === "link" ? [step.path] : []));
+		const folderWrite = folderOperations.includes(j.plan.op.startsWith("undo-") ? j.plan.op.slice(5) : j.plan.op);
+		if (folderWrite) checkFolderOwners(ctx, j.plan.steps.slice(j.cursor));
 		const adoption = j.plan.steps.find(step => step.type === "check-staged");
-		const adoptionPaths = adoption && [j.plan.kitFolder!.path, ...adoption.entries.map(entry => entry.source)];
-		if (adoptionPaths) assertAdoptionUnmanaged(os.homedir(), adoptionPaths);
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
 		}
@@ -119,7 +128,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			if (step.type === "check-staged") verify?.();
 			if (step.type === "publish-bundle" && adoption) {
 				verify?.();
-				assertAdoptionUnmanaged(os.homedir(), adoptionPaths!);
+				checkFolderOwners(ctx, j.plan.steps.slice(j.cursor));
 				if (exists(step.from)) runStep(adoption, false, "", fds, () => {}, () => {});
 			}
 			const writingPolicy = step.type === "deploy" || step.type === "patch" && step.format === "policy" && (!step.staged || !sameInode(step.path, step.staged));
@@ -202,7 +211,8 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 	return { ...show(j), kept };
 }
 
-const folderOperation = (j: Journal) => ["setup-folder", "adopt-bundle", "init-existing"].includes(j.plan.op);
+const folderOperations = ["setup-folder", "adopt-bundle", "init-existing"];
+const folderOperation = (j: Journal) => folderOperations.includes(j.plan.op);
 
 function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 	const i = j.intent;
@@ -223,6 +233,7 @@ function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 			: step.type === "check-staged" ? false
 			: refuse("Finish the owner step before putting it back", "Finish");
 		if (ran) {
+			checkFolderOwners(ctx, [step]);
 			j.inverse[i] = runStep(step, true, temp, policyFd === undefined ? [fd] : [fd, policyFd], () => {}, () => {});
 			j.cursor++;
 		} else if (step.type === "hold-original" && step.link !== undefined && exists(step.to)) {

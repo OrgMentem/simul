@@ -461,6 +461,39 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Finish 
 	} finally { f.close(); }
 });
 
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Finish setup leaves a newly managed Shelf in place", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.shelf, "owned"), bytes = read(file), before = read(f.policy);
+		const draft = f.plan({ op: "setup-folder" });
+		const move = draft.steps.findIndex(step => step.type === "move" && step.paths[0] === f.shelf);
+		expect(move).toBeGreaterThan(-1);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `intent:${move}`).crash).toBe("SIGKILL");
+		write(f.rel("custom/config/simul/shelf/skills/owned/SKILL.md"), "Owner's copy\n");
+		write(f.rel("config/chezmoi/chezmoi.toml"), `sourceDir = ${JSON.stringify(f.rel("custom"))}\n`);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /chezmoi owns/);
+		expect(read(file)).toBe(bytes);
+		expect(read(f.policy)).toBe(before);
+		expect(fs.existsSync(f.rel("config/simul/kit/shelf"))).toBe(false);
+		f.ok(["recover", draft.id, "put-back", "--yes"]);
+	} finally { f.close(); }
+});
+
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Undo adoption stops before changing newly managed files or policy", () => {
+	const f = layout();
+	try {
+		const draft = adopt(f);
+		f.applyPlan(draft);
+		const after = read(f.policy), bytes = read(f.file), linked = fs.realpathSync(f.file);
+		write(f.rel("custom/ap/dot_agents/skills/item/SKILL.md"), "Owner's copy\n");
+		write(f.rel("config/chezmoi/chezmoi.toml"), `sourceDir = ${JSON.stringify(f.rel("custom"))}\n`);
+		f.refuse(["undo", draft.id, "--yes"], /chezmoi owns/);
+		expect(fs.realpathSync(f.file)).toBe(linked);
+		expect(read(f.file)).toBe(bytes);
+		expect(read(f.policy)).toBe(after);
+	} finally { f.close(); }
+});
+
 test("Undo restores exact bytes after a successful check clears the originals", () => {
 	const f = layout();
 	try {

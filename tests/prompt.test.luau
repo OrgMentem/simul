@@ -156,7 +156,6 @@ do
 		ctx.detail.cancelled = { said = "I checked both rules.", form = form, at = NOW - 60 }
 		return ctx
 	end
-	VCancelled.design = "a"
 	Prompt.begin()
 	local ctx = cancelled_ctx()
 	local body = body_of("I checked both rules.")
@@ -175,12 +174,6 @@ do
 			and intro < question and question < first and first < second and second < notes, text)
 	check("the box's head says the cancel and when", string.find(Fake.text(box), "Question cancelled", 1, true) ~= nil
 		and string.find(Fake.text(box), "You · 1m", 1, true) ~= nil, Fake.text(box))
-	VCancelled.design = "today"
-	Prompt.begin()
-	local today = body_of("I checked both rules.")
-	Prompt.decorate(cancelled_ctx(), agent(8), today)
-	check("today's design keeps the cancelled bubble on top", Fake.has_class(Fake.by_key(today, "p-prompt"), "is-cancelled"))
-	VCancelled.design = "a"
 end
 
 T.done()

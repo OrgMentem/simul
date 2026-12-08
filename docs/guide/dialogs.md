@@ -92,6 +92,11 @@ the next card or the tally. The count shows your place, for example `2 of 5`.
 omp. **Show** reopens it on the card. **Cancel** tells the agent you
 cancelled the question.
 
+When you cancel a question, omp ends the agent's turn. The card stays in
+Needs you. Under what the agent said, a dashed box headed
+**Question cancelled** shows the question and its options. Reply in the
+field to answer it in your own words.
+
 ## Answer in the pane
 
 `Answer in its pane` means you need to answer in the agent's pane. A

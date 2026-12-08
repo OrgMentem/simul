@@ -8,15 +8,8 @@
 -- `detail.text`), then the question itself, dimmed, in a box headed by the
 -- cancel (Transcript.cancelled_ask): the form's text, each question and its
 -- options, in the order omp drew them. You can still answer it in your own
--- words in the reply field.
---
--- PROTOTYPE (cancelled ask): `VCancelled.design` picks how the card draws it
--- (prototype/cancelled/proto.luau sets it from the bar):
---   today   today's card: the cancelled bubble alone, nothing of the ask
---   a       the question kept: your prompt's bubble on top, what the agent
---           said, the question box headed "Question cancelled · You · 2m"
---   b       folded: today's bubble on top, what the agent said, the box
---           folded to its first question (a tap opens it)
+-- words in the reply field. Your prompt stays on top of the card: the box's
+-- head says the cancel (0.362.0, prototype/cancelled-ask design A).
 
 local C = require("./contracts")
 local Model = require("./model")
@@ -24,16 +17,9 @@ local U = require("./ui")
 
 local VCancelled = {}
 
-VCancelled.design = "a"
-
--- Whether the card shows the cancelled ask in place of today's bubble alone.
+-- Whether the card shows a cancelled ask (its box, and the prompt on top).
 function VCancelled.shows(detail: C.Detail?): boolean
-	return VCancelled.design ~= "today" and detail ~= nil and detail.cancelled ~= nil
-end
-
--- Whether the prompt's bubble stays on top (design a): the box says the cancel.
-function VCancelled.keeps_prompt(detail: C.Detail?): boolean
-	return VCancelled.design == "a" and VCancelled.shows(detail)
+	return detail ~= nil and detail.cancelled ~= nil
 end
 
 -- Markdown's own characters in the form's plain text, escaped so the text
@@ -145,18 +131,6 @@ local function dialog_md(dialog: C.Dialog): string
 	return table.concat(out, "\n\n")
 end
 
--- The question's first line for the folded box: the form's first question.
-local function first_question(cancelled: C.CancelledAsk): (string?, number)
-	local form = cancelled.form
-	if form ~= nil and form.fields ~= nil and #form.fields > 0 then
-		return trim(form.fields[1].question or ""), #form.fields - 1
-	end
-	if cancelled.dialog ~= nil then
-		return trim(cancelled.dialog.question), 0
-	end
-	return nil, 0
-end
-
 -- The box under what the agent said, or nil when the ask left nothing to
 -- show (an ask of a kind the card cannot read: a swipe deck).
 function VCancelled.block(ctx: C.ViewCtx, agent: C.Agent, cancelled: C.CancelledAsk): any?
@@ -167,21 +141,6 @@ function VCancelled.block(ctx: C.ViewCtx, agent: C.Agent, cancelled: C.Cancelled
 		return nil
 	end
 	local when = if cancelled.at ~= nil then "You · " .. Model.age(math.max(0, ctx.now - cancelled.at), true) else "You"
-	if VCancelled.design == "b" then
-		local id = "cxl"
-		local key = tostring(agent.pane) .. ":" .. id
-		local open = ctx.ui.folds ~= nil and ctx.ui.folds[key] == true
-		local question, more = first_question(cancelled)
-		local head = U.el("div", { key = "h", class = "ar-cxl-h is-tap", actions = { click = "stream-toggle=" .. key } }, {
-			U.icon(if open then "chev" else "chev-r"),
-			U.text("ar-cxl-l", if open or question == nil or question == "" then "The question you cancelled"
-				else question .. (if more > 0 then " · " .. U.plural(more, "more question", "more questions") else ""), "l"),
-		})
-		return U.div("ar-cxl is-b" .. (if open then " is-open" else " is-folded"), {
-			head,
-			if open then U.div("ar-cxl-b", { U.md(text, "md", agent.cwd) }, "b") else nil,
-		}, "cxl")
-	end
 	return U.div("ar-cxl", {
 		U.div("ar-cxl-h", {
 			U.icon("minus"),

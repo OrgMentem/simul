@@ -2664,16 +2664,13 @@
 /* A cancelled question: one dim line, its icon dim too. */
 .ar-prompt.is-cancelled .ar-ans-a > .sf-icon { color: var(--t3); }
 /* The question you cancelled (lib/v_cancelled.luau): a dashed box under what
-   the agent said, headed by the cancel, its text dim. Design b folds it to
-   its first question; a tap on the head opens it. */
+   the agent said, headed by the cancel, its text dim. */
 .ar-cxl {
 	margin: 10px 0 4px; padding: 8px 12px 10px; border: 1px dashed var(--l2); border-radius: var(--_b);
-	&.is-folded { padding-bottom: 8px; }
 }
 .ar-cxl-h {
 	display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--t3);
 	& > .sf-icon { flex: none; width: 12px; height: 12px; }
-	&.is-tap { cursor: pointer; }
 }
 .ar-cxl-l { flex: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-cxl-when { flex: none; }

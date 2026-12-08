@@ -175,6 +175,21 @@ finish({ version = 1, id = "inverse", op = "move", phase = "done" })
 table.remove(timers, 1).callback()
 check("leaving Kit stops ten-second scans", #requests == 0 and #timers == 0)
 
+local clone = Kit.init({}, api, { recover_id = "cloned", recover_op = "apply" }, { render = function() end, focus = function() end })
+Kit.open(clone)
+Kit.leave(clone)
+finish({ version = 1, id = "cloned", op = "init-existing", phase = "done",
+	kitFolder = { path = "/home/cloned", consent = true, missing = { "/home/extra/.agents" } } })
+local linked_clone = Kit.save(clone)
+clone = Kit.init({}, api, linked_clone, { render = function() end, focus = function() end })
+Kit.open(clone)
+finish(scan(7))
+check("reopening after linking a clone offers consent and names missing bundles",
+	clone.undo.id == "cloned" and clone.write.form.kind == "consent" and clone.write.form.target == "/home/cloned"
+		and clone.write.form.missing[1] == "/home/extra/.agents")
+Kit.leave(clone)
+table.remove(timers, 1).callback()
+
 local reloadedPane = {}
 local reloaded = Kit.init(reloadedPane, api, { recover_id = "saved-plan", recover_op = "apply" },
 	{ render = function() end, focus = function() end })

@@ -159,6 +159,16 @@ local function persist(st)
 	return not st.callbacks.save or st.callbacks.save()
 end
 
+local function applied(st, raw)
+	st.undo = { id = raw.id, op = raw.op }
+	st.write = {}
+	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
+		st.write.form = fields_sheet("consent")
+		st.write.form.target = raw.kitFolder.path
+		st.write.form.missing = raw.kitFolder.missing
+	end
+end
+
 function Write.restore(st)
 	if st.consent_pending and not st.write_busy then Write.restore_consent(st); return true end
 	if st.write.consent_retry and not st.write_busy then Write.resume_consent_draft(st); return true end
@@ -173,8 +183,7 @@ function Write.restore(st)
 				return
 			else
 				if raw.phase == "done" and st.recover_op == "apply" and not raw.parent then
-					st.undo = { id = raw.id, op = raw.op }
-					if st.write.plan and st.write.plan.id == raw.id then st.write = {} end
+					applied(st, raw)
 				elseif st.undo and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id) then st.undo = nil end
 				st.recover_id, st.recover_op = nil, nil
 				persist(st)
@@ -276,17 +285,11 @@ local function change(st, cmd, id, choice)
 			st.project_result, st.project_pending, st.project_error = nil, nil, nil
 			local again = if cmd == "recover" and choice == "put-back" and st.write.stage_again then st.write.request else nil
 			if not why and raw then
-				if raw.phase == "done" and (cmd == "apply" or cmd == "recover" and st.recover_op == "apply" and not raw.parent and choice ~= "put-back") then
-					st.undo = { id = id, op = raw.op }
+				local from_apply = cmd == "apply" or cmd == "recover" and st.recover_op == "apply"
+				if from_apply and raw.phase == "done" and not raw.parent and choice ~= "put-back" then
+					applied(st, raw)
 				elseif st.undo and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id) then st.undo = nil end
-				if cmd == "apply" or cmd == "recover" and st.recover_op == "apply" then
-					st.write = {}
-					if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
-						st.write.form = fields_sheet("consent")
-						st.write.form.target = raw.kitFolder.path
-						st.write.form.missing = raw.kitFolder.missing
-					end
-				end
+				if from_apply and choice == "put-back" then st.write = {} end
 				st.recovery, st.recover_id = nil, nil
 				st.recover_op = nil
 				if raw.kept and #raw.kept > 0 then st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ") end

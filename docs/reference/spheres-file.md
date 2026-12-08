@@ -219,13 +219,16 @@ Each record has a `source` path and an `entries` array of the names at that path
 that moved into the Kit folder: Kit items, and the files and folders that their providers import.
 For an own bundle, `sphere` names its sphere. A record with `keep_source: true` keeps
 the original attachment when it still supplies items outside the Kit folder.
+
 The `source_entries` array names item files and folders that stay there.
 The `source_modules` array names providers that stay there.
 The second host reports any of these paths it cannot find.
+
 A relative link under `bundles/.attach/` keeps the original bundle name when
 it differs from the store name. Omp uses that name for skills with a name conflict.
 If a move renames the source folder, `attachment_base` keeps its old basename.
 Simul omits this field when the source folder has that name again.
+
 These records describe the files and links. They do not grant consent on another host.
 
 ## 6. Seeding and import

@@ -140,11 +140,11 @@ acts. It asks you to review the new plan if:
 - **Fix with agent** drafts a message for a failed change or work you need
   to do, including files that still name the old path. **Mark done** clears
   manual work you finish. A check also passes if it no longer applies.
-- If **Simul could not verify the folder move** appears, inspect both
-  paths, the `.project-move-incomplete.json` marker if present, and the omp
-  sessions before any action. The check gives the marker's location. Do
-  not retry the move or delete the marker. Simul does not resume agents or
-  make further changes in this case.
+- If **Simul could not verify the folder move** appears, choose **Recover**.
+  Simul compares the old and new session folders with the saved session records.
+  If every session matches, Simul finishes the move without asking.
+  Otherwise, check the paths and session counts before you confirm the move.
+  Do not retry the move or delete `.project-move-incomplete.json`.
 
 The next prompt from each resumed agent's card begins with
 `Note: this project's folder moved from {old path} to {new path}.`

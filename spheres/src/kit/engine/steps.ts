@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type Raw } from "../../spheres-file";
-import { basedOn, prepareBasedOn, type BasedOnState } from "../../based-on";
+import { basedOn, prepareBasedOn, type Adjustment, type BasedOnState } from "../../based-on";
 import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
@@ -17,8 +17,8 @@ export interface Access { path: string; use: "item" | "policy" | "learned" | "cr
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
 	refreshRename?: { after: number; through: number };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
-	proposal?: { sphere: Raw; link?: BasedOnState; own: boolean; ownerWarnings: string[];
-		summary?: { skills: number; mcp: string[]; tokens: number; unchecked?: string } };
+	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[];
+		summary?: { skills: number; mcp: string[]; tokens: number; active?: (readonly [string, string])[]; unchecked?: string } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean }

@@ -129,6 +129,7 @@ do
 				choices = input
 				done({ id = tostring(planned), effect = "effect-" .. planned, proposal = update })
 			elseif args[1] == "2" then
+				update = { sphere = { name = "clients", allow = { "later" } }, summary = { active = { { "skill:later", "/later" } } } }
 				done({ draft = { id = "3", effect = "effect-3", proposal = update } }, "The draft changed")
 			else
 				approved = table.concat(args, ":")
@@ -144,12 +145,17 @@ do
 	Setup.adjust(setup)
 	Setup.editor_event(setup, { ev = "action", act = "sph:list", value = "off|private" })
 	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
-	check("Save in setup sends the changed choice and its reviewed template", planned == 2
-		and choices.adjusted ~= nil and choices.adjusted.allow == nil and choices.adjustmentBase.allow[1] == "private")
+	check("Save in setup sends the changed choice with the plan shown in Adjust", planned == 2
+		and choices.adjusted ~= nil and choices.adjusted.allow == nil and choices.adjustFrom == "1")
 	Setup.submit(setup, "clients")
 	check("The replacement plan waits for approval", setup.plan.id == "3" and not finished and not approved)
+	check("The replacement names the new list and skill", setup.notice == "Now allowed: later · skill:later")
+	Setup.adjust(setup)
+	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
+	check("The second Adjust starts from the replacement, not the original template", choices.adjustFrom == "3")
+	check("Saving another Adjust keeps those gains visible until Create", setup.notice == "Now allowed: later · skill:later")
 	Setup.submit(setup, "clients")
-	check("Create applies only the displayed plan ID and effect", approved == "3:effect-3:--yes" and finished)
+	check("Create applies only the displayed plan ID and effect", approved == setup.plan.id .. ":" .. setup.plan.effect .. ":--yes" and finished)
 	setfenv(Setup.adjust, original)
 end
 

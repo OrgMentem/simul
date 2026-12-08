@@ -124,7 +124,7 @@ function differences(base: Raw, next: Raw, prior: Raw, basis: Raw): Raw {
 		}
 	}
 	setField(out, "settings", changes.size || remove.size ? { ...(remove.size && { remove: [...remove] }), ...(changes.size && { set: Object.fromEntries(changes) }) } : undefined);
-	if (base.discover !== next.discover) out.discover = next.discover ?? null;
+	if (base.discover !== next.discover) setField(out, "discover", next.discover === basis.discover ? undefined : next.discover ?? null);
 	return out;
 }
 
@@ -293,8 +293,10 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	return resolved.raw;
 }
 
+export interface Adjustment { inherited: Raw; overrides?: Raw }
+
 /** Stage a new sphere or replace the proposed exceptions without writing the real file. */
-export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: string | null, adjusted?: Raw, adjustmentBase?: Raw, reservation?: string): Raw {
+export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: string | null, adjusted?: Raw, review?: Adjustment, reservation?: string): Raw {
 	const resolved = resolveBasedOn(raw);
 	if (resolved.problems.length) throw new Error("Fix the based on links in the spheres file first");
 	const parents = entries(resolved.raw);
@@ -309,9 +311,11 @@ export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: s
 	const link: Raw & { sphere: string } = { sphere: parent };
 	const candidate = bindTemplate(draft, sphere.name, link, reservation);
 	if (!adjusted) return candidate;
-	// Replan from the snapshot shown in Adjust, not from a newer template.
-	const reviewed = adjustmentBase ?? resolveBasedOn(candidate).bases.get(sphere.name) ?? {};
-	const overrides = differences(reviewed, adjusted, {}, reviewed);
+	// Only changes to the effective row in this Adjust become new exceptions.
+	// Reuse prior exceptions even if the current template no longer needs them.
+	const inherited = review?.inherited ?? resolveBasedOn(candidate).bases.get(sphere.name)!;
+	const prior = review?.overrides ?? {};
+	const overrides = differences(withOverrides(inherited, prior), adjusted, prior, inherited);
 	if (Object.keys(overrides).length) link.overrides = overrides;
 	return candidate;
 }

@@ -564,6 +564,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				skill(parent, "source-order", "A later copy.");
 				skill(child, "drop-custom", "This bundle is off in the child.");
 				skill(path.join(a, ".agents"), "always-quiet", "A denied skill.");
+				skill(path.join(a, ".agents"), "new-access", "Allowed only while its template grants the new list.");
 				skill(path.join(a, ".agents"), "external-change", "A newly denied skill.");
 				skill(path.join(a, ".agents"), "private-check", "Restricted skill in a kept bundle.");
 				skill(path.join(replacement, ".agents"), "new-template", "An outside template change.");
@@ -645,6 +646,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
 					...(marker ? { Global: { items: ["skill:global-note"] } } : {}),
+					...(linked ? { Later: { restricted: true, items: ["skill:new-access"] } } : {}),
 					...(linked ? { Quiet: { items: ["skill:always-quiet", ...(missing ? ["skill:global-note"] : [])] }, NewDeny: { items: ["skill:external-change"] } } : {}),
 					Mixed: { items: ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*", "mcp:sample", "skill:private-note", "rule:different"] } },
 			};
@@ -700,7 +702,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach; refused?: string; draft?: Draft; warnings: string[] };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw }; reach: ListReach; refused?: string; draft?: Draft; warnings: string[] };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
 			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [newProject]
 				: [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
@@ -730,7 +732,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 17 ? { op: "edit", path: privateSkill, fields: { name: "public-note" } }
 				: mode === 18 || mode === 22 ? { op: "deny", path: moved, spheres: ["alpha"] }
 				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
-				: mode === 25 ? { op: "new-sphere", destination: newProject, name: "clients", template, adjusted, adjustmentBase: adjusted ? basis : undefined }
+				: mode === 25 ? { op: "new-sphere", destination: newProject, name: "clients", template }
 				: mode === 26 ? { op: "break-link", name: "clients" }
 				: mode === 27 ? { op: "new-sphere", name: template, destination: replacement, template: null }
 				: mode === 28 ? { op: "relink", name: "clients", template: "beta" }
@@ -798,12 +800,13 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				let disk = diskSnapshot();
 				let draft = await invoke(["plan", "-"], mode === 2 ? operation
 					: { ...operation, projects: mode === 22 ? [checkedProject] : folders });
+				if (mode === 25 && adjusted) draft = await invoke(["plan", "-"], { ...operation, projects: folders, adjusted, adjustFrom: draft.id });
 				compare(draft.before, before, false);
 				if (stowPolicy) expect(draft.warnings).toContain("Stow package: project-policy. Kit writes the package source.");
 				const replanning = mode === 25 && Boolean(adjusted) && (index === 14 || index % 4 === 0);
 				if (replanning) {
 					const externallyChanged = JSON.parse(fs.readFileSync(policyFile, "utf8"));
-					externallyChanged.spheres[0].allow = [];
+					externallyChanged.spheres[0].allow = ["Later"];
 					externallyChanged.spheres[0].bundles.push(path.join(replacement, ".agents"));
 					put(policyFile, JSON.stringify(externallyChanged));
 					disk = diskSnapshot();
@@ -813,6 +816,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres.some(row => row.name === "clients")).toBe(false);
 					draft = stale.draft!;
 					compare(draft.before, before, false);
+					expect(draft.proposal?.sphere.allow).toEqual(["Later"]);
+					draft = await invoke(["plan", "-"], { ...operation, projects: folders, adjustFrom: draft.id,
+						adjusted: { ...draft.proposal!.sphere, discover: bit() ? "folders" : "none" } });
 				}
 				if (mode === 29) {
 					// The hand editor replaces the proposed template again before Apply.
@@ -914,6 +920,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					expect(sources.some(item => item.name === "drop-custom")).toBe(!usesExceptions);
 					expect(sources.some(item => item.name === "private-check")).toBe(!usesExceptions);
 					expect(sources.some(item => item.name === "always-quiet")).toBe(Boolean(usesExceptions));
+					if (replanning) expect(sources.some(item => item.name === "new-access")).toBe(true);
 					// Change the template by hand without publishing fresh child rows.
 					const applied = fs.readFileSync(policyFile);
 					try {
@@ -925,6 +932,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						expect(updated.active.some(item => item.name === "external-change")).toBe(mode === 26);
 						expect(updated.active.some(item => item.name === "new-template")).toBe(replanning);
 						if (replanning) expect(updated.active.some(item => item.name === "private-check")).toBe(false);
+						if (replanning) expect(updated.active.some(item => item.name === "new-access")).toBe(false);
 						if (sampleRpc) await compareRpc(updated, "rpc-mutated");
 					} finally { fs.writeFileSync(policyFile, applied); }
 					if (mode === 25) {

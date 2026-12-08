@@ -30,14 +30,35 @@ local function request(s, cmd, args, input, done)
 	end)
 end
 
+-- Compare two CLI results only when the draft changes. Keep an unapproved gain
+-- visible across Adjust until a later draft closes that same list or item.
+local function show(s, draft, previous)
+	s.plan = draft
+	if not previous or not draft then s.gains, s.notice = nil, nil; return end
+	local old, new, labels, seen = {}, {}, {}, {}
+	local function entries(proposal, visit)
+		for _, name in proposal.sphere.allow or {} do visit("list\0" .. name, name) end
+		for _, pair in (proposal.summary and proposal.summary.active) or {} do visit(pair[1] .. "\0" .. pair[2], pair[1]) end
+	end
+	entries(previous.proposal, function(key) old[key] = true end)
+	entries(draft.proposal, function(key, name)
+		if old[key] and not (s.gains and s.gains[key]) then return end
+		new[key] = true
+		if not seen[name] then seen[name] = true; table.insert(labels, name) end
+	end)
+	s.gains = new
+	s.notice = if #labels > 0 then "Now allowed: " .. table.concat(labels, " · ") else nil
+end
+
 function Setup.plan(s, name)
+	local previous = s.plan
 	s.plan = nil
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
 	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
-		template = s.template, adjusted = s.adjusted, adjustmentBase = s.adjustment_base }, function(result, why)
-		s.plan, s.error = if why then nil else result, why
-		if s.plan and not s.adjusted then s.adjustment_base = s.plan.proposal.sphere end
+		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from }, function(result, why)
+		show(s, if why then nil else result, previous)
+		s.error = why
 	end)
 end
 
@@ -50,7 +71,7 @@ function Setup.choose_folder(s, value)
 	local existing = Spheres.find_projects_folder(view.reg.tree, folder, s.home)
 	if existing then s.finish(folder, J.get(existing, "name")); return end
 	s.folder, s.phase = folder, "sphere"
-	s.guess, s.plan, s.adjustment_base, s.adjusted, s.template = nil, nil, nil, nil, nil
+	s.guess, s.plan, s.adjust_from, s.adjusted, s.template = nil, nil, nil, nil, nil
 	s.name = s.name_for(folder, view.reg)
 	s.set_name(s.name)
 	if not s.can_create then
@@ -67,7 +88,7 @@ end
 function Setup.pick(s, name, template)
 	if s.applying or s.recovery or not s.guess then return end
 	if template ~= "" and not table.find(s.guess.templates, template) then return end
-	s.template, s.adjusted, s.adjustment_base = if template == "" then nil else template, nil, nil
+	s.template, s.adjusted, s.adjust_from, s.plan = if template == "" then nil else template, nil, nil, nil
 	Setup.plan(s, name)
 end
 
@@ -75,6 +96,7 @@ function Setup.adjust(s)
 	if s.pending or not s.plan or s.recovery then return end
 	local view = s.view()
 	local tree = J.copy(view.reg.tree or Spheres.fresh())
+	local shown = s.plan
 	local proposal = J.decode(tern.json.encode(s.plan.proposal.sphere))
 	local why = Spheres.insert(tree, proposal)
 	if why then s.error = why; return end
@@ -84,6 +106,7 @@ function Setup.adjust(s)
 		local normalized = Spheres.norm(folder, s.home)
 		if not normalized then return "Choose a projects folder" end
 		s.editor = nil
+		s.adjust_from = if s.template then shown.id else nil
 		s.adjusted = tern.json.decode(J.encode(node))
 		s.folder = normalized
 		s.set_name(name)
@@ -120,7 +143,7 @@ function Setup.submit(s, value)
 	request(s, "apply", { s.plan.id, s.plan.effect, "--yes" }, nil, function(result, why)
 		s.applying = nil
 		if result and result.draft then
-			s.plan = result.draft
+			show(s, result.draft, s.plan)
 			durable(s, nil)
 			s.error = "The result changed. Review it and continue."
 		elseif why then
@@ -222,6 +245,7 @@ function Setup.body(s, keep)
 		end
 		if unchecked then table.insert(kids, U.el("span", { key = "unchecked", class = "ar-pnp-state", title = unchecked, text = "Kit estimate" })) end
 		if s.plan then
+			if s.notice then table.insert(kids, U.text("ar-pnp-state", s.notice, "gains")) end
 			for i, warning in s.plan.proposal.ownerWarnings or {} do
 				table.insert(kids, U.text("ar-pnp-state", warning, "owner-" .. i))
 			end

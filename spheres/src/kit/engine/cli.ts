@@ -266,7 +266,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
 					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
-					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustmentBase (required for linked adjustments)"],
+					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustFrom (plan ID shown in Adjust for a linked sphere)"],
 					"break-link": ["name"],
 					"relink": ["name", "template"],
 				},

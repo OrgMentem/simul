@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
-import { basedOn, breakBasedOn, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn } from "../../based-on";
+import { basedOn, breakBasedOn, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
@@ -15,6 +15,7 @@ import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
+import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
@@ -314,16 +315,22 @@ class Planner {
 			if (folder === "/" || canonicalPath(folder) === canonicalPath(this.scan.home) || /[\x00-\x1f\x7f]/.test(folder))
 				refuse("Choose a projects folder below the home or root folder");
 			const parent = request.template ?? null;
-			if (parent !== null && typeof parent !== "string" || request.adjusted !== undefined && !isMap(request.adjusted) ||
-				request.adjustmentBase !== undefined && !isMap(request.adjustmentBase))
+			if (parent !== null && typeof parent !== "string" || request.adjusted !== undefined && !isMap(request.adjusted))
 				refuse("Choose a template and valid sphere settings");
-			if (parent !== null && request.adjusted !== undefined && request.adjustmentBase === undefined)
-				refuse("Adjust a linked sphere against its reviewed template");
+			let review: Adjustment | undefined;
+			if (parent !== null && request.adjusted !== undefined) {
+				if (typeof request.adjustFrom !== "string") refuse("Adjust a linked sphere against its reviewed template");
+				const prior = load(this.ctx, request.adjustFrom);
+				if (prior.phase !== "planned" || prior.plan.op !== "new-sphere" || prior.plan.proposal?.link?.sphere !== parent ||
+					!prior.plan.proposal.adjustment || hash(JSON.stringify(prior.plan)) !== prior.effect)
+					refuse("Open Adjust from the current template draft");
+				review = prior.plan.proposal.adjustment;
+			}
 			const baseline = parseSpheresFile(doc.render(), this.scan.home);
 			if (baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder)))
 				refuse(`A sphere already uses ${folder}`);
 			draft = stageBasedOn(before, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined,
-				request.adjustmentBase as Raw | undefined, this.id);
+				review, this.id);
 		}
 		const next = prepareBasedOn(before, draft);
 		this.setPolicy(next);
@@ -686,11 +693,15 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const sample = projected.projects.find(row => row.path === request.destination);
 	const dirs = (sample?.bundles ?? []).map(canonicalPath);
 	const kit = sample?.cells.filter(cell => cell.open && dirs.some(dir => under(canonicalPath(cell.path), dir))) ?? [];
+	const metadata = sphere && p.policy.present ? basedOn(p.policy.raw)?.[sphere.name as string] : undefined;
+	const inherited = op === "new-sphere" && link && p.policy.present ? resolveBasedOn(p.policy.raw).bases.get(request.name!) : undefined;
+	const adjustment = inherited ? { inherited, overrides: isMap(metadata) && isMap(metadata.overrides) ? metadata.overrides : undefined } : undefined;
 	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
+		active: op === "new-sphere" ? sample.cells.filter(cell => cell.open).map(cell => [`${cell.kind}:${cell.loadedAs ?? cell.name}`, cell.path] as const) : undefined,
 		unchecked: sample.unchecked } : undefined;
-	const proposal = sphere ? { sphere, link, summary, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
+	const proposal = sphere ? { sphere, link, adjustment, summary, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal };

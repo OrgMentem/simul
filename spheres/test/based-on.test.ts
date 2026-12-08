@@ -223,16 +223,16 @@ test("A replan keeps the reviewed Adjust exception and asks for approval again",
 	const f = fixture();
 	try {
 		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
-			lists: { Private: { restricted: true, items: ["skill:private"] } } });
+			lists: { Private: { restricted: true, items: ["skill:private"] }, Later: { restricted: true, items: ["skill:added-later"] } } });
 		const child = { name: "clients", projects_folder: f.rel("clients") };
 		const basis = resolveBasedOn(stageBasedOn(JSON.parse(read(f.policy)), child, "a")).bases.get("clients")!;
 		const request = { op: "new-sphere", name: "clients", destination: child.projects_folder, template: "a",
-			adjusted: { ...basis, allow: [] }, adjustmentBase: basis };
+			adjusted: { ...basis, allow: [] }, adjustFrom: f.plan({ op: "new-sphere", name: "clients", destination: child.projects_folder, template: "a" }).id };
 		const draft = f.plan(request);
 		// The template gains a skill and loses the allow before Apply, so the CLI makes a new plan.
 		skill(path.join(f.aProject, ".agents"), "added-later");
 		const changed = JSON.parse(read(f.policy));
-		changed.spheres[0].allow = [];
+		changed.spheres[0].allow = ["Later"];
 		json(f.policy, changed);
 		const stale = f.cli(["apply", draft.id, draft.effect, "--yes"]);
 		expect(stale.status).toBe(1);
@@ -240,9 +240,12 @@ test("A replan keeps the reviewed Adjust exception and asks for approval again",
 		const replacement = stale.reply!.draft!;
 		expect(replacement.effect).not.toBe(draft.effect);
 		expect(JSON.parse(read(f.policy)).spheres.some(row => row.name === "clients")).toBe(false);
-		f.apply(replacement);
+		const proposal = replacement.proposal!;
+		expect(proposal.sphere.allow).toEqual(["Later"]);
+		const second = f.plan({ ...request, adjustFrom: replacement.id, adjusted: { ...proposal.sphere, discover: "folders" } });
+		f.apply(second);
 		const saved = JSON.parse(read(f.policy));
-		expect(saved.editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Private"] } });
+		expect(saved.editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Private"] }, discover: "folders" });
 		// With the template's allow back, the child keeps its Off choice.
 		saved.spheres[0].allow = ["Private"];
 		json(f.policy, saved);

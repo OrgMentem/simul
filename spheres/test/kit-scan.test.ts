@@ -867,7 +867,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						continue;
 					}
 					const uncheckedProvider = ruleSupport || adopting && fs.existsSync(path.join(given, "provider.ts")) &&
-						actual[i]!.bundles.some(bundle => bundle === given || bundle === p(`cfg/simul/kit/bundles/${mode === 25 ? "alpha" : "path-bundle"}`));
+						actual[i]!.bundles.some(bundle => bundle === given || bundle === p(`cfg/simul/kit/bundles/${bundleName ?? (mode === 25 ? "alpha" : "path-bundle")}`));
 					expect(row.unchecked).toBe(uncheckedProvider ? "Executable providers are not checked" : undefined);
 					expect(row.checked).toBe(true);
 					expect(row.spheres).toEqual(actual[i]!.spheres);

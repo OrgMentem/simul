@@ -201,7 +201,6 @@ export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, t
 	return { configured: change.file, from, to, before, after };
 }
 
-
 /** Project exactly the approved fields for the live startup reader and the final write. */
 export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 	if (Object.keys(change.expected.placements).length || Object.keys(change.desired.placements).length) {

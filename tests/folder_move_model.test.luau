@@ -147,8 +147,8 @@ local function world(pkg, seed, trace, churn)
 		in_desktop = nil
 		if not ok and not tostring(why):find(LOST_WINDOW, 1, true) then error(why, 0) end
 	end
-	local function job(w, fn, request)
-		table.insert(h.replies, { w = w, fn = fn, request = request })
+	local function job(w, fn, request, late)
+		table.insert(h.replies, { w = w, fn = fn, request = request, late = late })
 	end
 	-- Durable I/O and delivery are separate. The process can write a receipt
 	-- even when the desktop never gets the reply.
@@ -180,11 +180,12 @@ local function world(pkg, seed, trace, churn)
 		end
 		if fault_at(kind, id, "before call") then return send(nil) end
 		return job(w, function()
+			if not own(w) then note("ignore delayed launch from " .. w.name); return nil end
 			if fault_at(kind, id, "before journal") then return send(nil) end
 			local values = table.pack(effect())
 			if fault_at(kind, id, "after journal") then return send(nil) end
 			return send(values)
-		end)
+		end, nil, kind == "pane launch")
 	end
 	local function disk(m)
 		local p, failed = m.project, {}
@@ -405,7 +406,8 @@ local function world(pkg, seed, trace, churn)
 					if ok == nil then return done(nil, why) end
 					return exchange(w, "pane receipt", r.id, function()
 						for _, saved in pane.agents do
-							if saved.pane ~= entry.pane or (saved.resume ~= "checking" and saved.resume ~= "intent") then continue end
+							if saved.pane ~= entry.pane then continue end
+							if saved.resume ~= "checking" and saved.resume ~= "intent" and saved.resume ~= "launched" then continue end
 							saved.resume = if ok then "done" else "failed"
 							saved.resume_why = if not ok then why else nil
 							pane.revision += 1
@@ -426,19 +428,30 @@ local function world(pkg, seed, trace, churn)
 				return exchange(w, "pane claim", r.id, function()
 					for _, saved in pane.agents do
 						if saved.pane ~= entry.pane then continue end
-						observe(saved.resume == "checking" or entry.resume == "intent", "pane launch has no owner claim", h:label(r.id))
-						if saved.resume == "checking" then
-							saved.resume = "intent"
-							pane.revision += 1
-						end
+						local available = saved.resume == "checking" or (saved.resume == "intent"
+							and (saved.resume_token ~= nil or entry.resume == "intent"))
+						observe(available, "pane launch has no owner claim", h:label(r.id))
+						h.serial += 1
+						saved.resume_token = if h.old_claim then nil else "launch-" .. h.serial
+						saved.resume = "intent"
+						pane.revision += 1
 						note("save pane claim " .. m.project.name)
-						return true
+						return true, saved.resume_token
 					end
 					return nil, "The original pane is gone"
-				end, function(claimed, why)
-					if not claimed then return done(nil, why) end
+				end, function(claimed, token)
+					if not claimed then return done(nil, token) end
 					note("receive pane claim " .. m.project.name)
 					return exchange(w, "pane launch", r.id, function()
+						local saved
+						for _, candidate in pane.agents do if candidate.pane == entry.pane then saved = candidate; break end end
+						if not saved or saved.resume ~= "intent" or saved.resume_token ~= token then
+							return nil, "The pane claim changed"
+						end
+						if token then
+							saved.resume = "launched"
+							pane.revision += 1
+						end
 						m.resumes += 1
 						observe(m.resumes == 1, "resumed the same agent twice", h:label(r.id))
 						note("launch pane " .. m.project.name)
@@ -573,7 +586,7 @@ local function world(pkg, seed, trace, churn)
 		if reply and (not has(churn, DELAY) or rand(4) ~= 1) then
 			table.remove(self.replies, 1)
 			within(reply.w, function()
-				if not own(reply.w) then return end -- the reply cannot reach a process that exited
+				if not own(reply.w) and not reply.late then return end
 				if reply.request then note("status reply " .. self:label(reply.request.id)) end
 				cut("before status reply", reply.request)
 				reply.fn()
@@ -994,6 +1007,7 @@ local function upgrade(h, seed, churn, old_native)
 	end
 	if case <= 2 or case == 8 then
 		local p = h:add(project("claimed-pane", 34, false, false, false))
+		h.old_claim = old_native
 		p.agent.state = "idle"
 		if case == 8 then p.pane_error = "The original pane cannot be verified" end
 		start(p)

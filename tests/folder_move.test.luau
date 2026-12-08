@@ -710,6 +710,25 @@ for _, controller in { "Simul", "Spheres" } do
 	assert(runner.state(api).active == nil)
 end
 
+-- Main wrote this shape to one KV slot. The imported tap and its native receipt
+-- must share one CLI-safe token, including after a lost reply and a cold start.
+for _, host in { "Simul", "Spheres" } do
+	local h, legacy = harness(host), "9310.25:table: 0x010203"
+	h.agents, h.disk_fail = {}, {{ id = "link:x", why = "Changed link" }}
+	h.open(); h.confirm(); h.tick(8)
+	local id, api = h.view.records[1].id, h.queue_api
+	api.kv.set("folder_move_request_v1", { op = "retry", id = id, change = "link:x", token = legacy })
+	local token = h.inbox.receive(api).token
+	assert(token:match("^[%w_-]+$") and #token <= 96 and h.inbox.get(api, token).id == id)
+	h.lose_retry = true
+	h.tick(3)
+	assert(h.journal.repairs[token] and not h.journal.repairs[legacy] and h.count("retry") == 1)
+	h.view = {}; api.kv.set(Move.KEY, nil)
+	h.reload(); h.tick(10)
+	assert(h.inbox.get(api, legacy).state == "done" and h.inbox.get(api, token).state == "done")
+	assert(not api.kv.get("folder_move_request_v1") and not h.inbox.waiting(api) and h.count("retry") == 1)
+end
+
 -- A reload while waiting keeps the consent. Only the named working agent may
 -- become idle. A cancel for the planned generation cannot cancel the wait.
 for _, controller in { "Simul", "Spheres" } do

@@ -6,7 +6,9 @@ local writer, serial = nil, 0
 local function dir(api) return api.plugin.data .. "/move-requests-v1" end
 local function entries(api, path) return if api.fs.exists(path) then api.fs.list(path) else {} end
 local function slot(name) return name:match("^%d+%-%d+%-%x+%-%x+%-(%d+)$") end
-local function key(api, token) return if slot(token) then token else "old-" .. api.sha256(token) end
+local function key(api, token)
+	return if slot(token) or (#token == 68 and token:match("^old%-%x+$")) then token else "old-" .. api.sha256(token)
+end
 local function remove(api, file) if api.fs.exists(file) then api.fs.remove(file) end end
 
 local function read(api, file, size)
@@ -79,7 +81,7 @@ end
 local function lookup(api, root, name)
 	for _, phase in { "archive", "rejected", "done", "writing", "running" } do
 		local r = read(api, root .. "/" .. phase .. "/" .. name)
-		if r then return r end
+		if r then r.token = name; return r end
 	end
 	local size = slot(name)
 	local r = if size then read(api, root .. "/" .. name, tonumber(size)) else nil
@@ -87,7 +89,7 @@ local function lookup(api, root, name)
 	local old = api.kv.get(LEGACY)
 	if old and key(api, old.token) == name then
 		local queued = capture(api, require("./kv").shallow(old))
-		queued.id, queued.state = queued.id or name, "queued"
+		queued.token, queued.id, queued.state = name, queued.id or name, "queued"
 		return queued
 	end
 end

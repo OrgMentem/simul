@@ -2,15 +2,29 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
-import { files, isUnder } from "../paths";
+import { files, isUnder, policyPaths } from "../paths";
 import type { Journal } from "../move/apply";
-import { type Budget, type LinkChange, type Plan, digest, dirIdentity, envPath, rebase, requireParent, sameIdentity, text } from "../move/common";
+import { type Budget, type Identity, type LinkChange, type Plan, digest, dirIdentity, envPath, rebase, requireParent, sameIdentity, text } from "../move/common";
 import { linkChange, linkTargetAfterMove, linkTargetBeforeMove } from "../move/search";
-import { hash, matches, mode, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
+import { evidence, hash, matches, mode, readBytes, readText, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
 import { isLink, sameInode } from "./engine/folder-steps";
+import { save as saveKitState } from "./journal";
 
 type Inode = Pick<NodeEvidence, "dev" | "ino" | "birth">;
 interface BridgeLink { change: LinkChange; movedPath: string; movedTarget: string; temporary: string; scratch: string }
+export interface PolicyEntryMove {
+	configured: string;
+	entry: string;
+	origin: string;
+	parent: Identity;
+	previous: string;
+	next: string;
+	stage: string;
+	scratch: string;
+	stageId?: Inode;
+	staged?: NodeEvidence;
+	done?: true;
+}
 export interface MoveBridge {
 	workspace: string;
 	from: string;
@@ -23,6 +37,7 @@ export interface MoveBridge {
 	links: BridgeLink[];
 	workspaceId?: Inode;
 	copy?: NodeEvidence;
+	policy?: PolicyEntryMove;
 	disposing?: true;
 	done?: true;
 	discardEntries?: DisposalEntry[];
@@ -246,7 +261,7 @@ function stageCopy(b: MoveBridge, copy: string) {
 	return result;
 }
 
-export function planKitBridge(dir: string, root: string, from: string, to: string, links: LinkChange[], policyLock: string): MoveBridge | undefined {
+export function planKitBridge(dir: string, root: string, from: string, to: string, links: LinkChange[], policyLock: string, policy?: PolicyEntryMove): MoveBridge | undefined {
 	const name = `.move-bridge-${randomUUID()}`, workspace = path.join(dir, name);
 	const rows: BridgeLink[] = [];
 	let copyRoot = false;
@@ -273,11 +288,11 @@ export function planKitBridge(dir: string, root: string, from: string, to: strin
 		if (movedPath !== change.path && canonicalPath(path.resolve(parent, temporary)) !== target) changed(change.path);
 		rows.push({ change, movedPath, movedTarget, temporary, scratch: `${name}-${rows.length}` });
 	}
-	if (!rows.length) return;
+	if (!rows.length && !policy) return;
 	const info = stat(root);
 	if (!info?.isDirectory()) changed(root);
 	const source = { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
-	return { workspace, from: root, to: rebase(root, from, to), moveFrom: from, source, links: rows, copyRoot, policyLock };
+	return { workspace, from: root, to: rebase(root, from, to), moveFrom: from, source, links: rows, copyRoot, policyLock, policy };
 }
 
 function unlockIncompleteCopy(dir: string) {
@@ -369,6 +384,68 @@ function replaceLink(file: string, old: string, next: string, scratch: string, c
 	fs.renameSync(scratch, file);
 	sync(path.dirname(file));
 	ops.hook(`after:${point}`);
+}
+
+export function policyEntryMoves(file: string, target: string, from: string) {
+	const parentEntry = path.join(canonicalPath(path.dirname(file)), path.basename(file));
+	return isUnder(file, from) || isUnder(parentEntry, from) || isUnder(target, from);
+}
+
+export function planPolicyEntry(file: string, previous: string, from: string, to: string): PolicyEntryMove | undefined {
+	if (!policyEntryMoves(file, previous, from)) return;
+	const { configured, entry: location, origin: marker } = policyPaths();
+	const dir = canonicalPath(path.dirname(location)), parent = dirIdentity(dir), id = randomUUID();
+	const entry = path.join(dir, path.basename(location)), origin = path.join(dir, path.basename(marker));
+	if (!parent || isUnder(dir, from) || isUnder(dir, to)) changed(dir);
+	return { configured, entry, origin, parent, previous, next: rebase(previous, from, to),
+		stage: `${entry}-${id}.copy`, scratch: `${entry}-${id}.link` };
+}
+
+export function stagePolicyEntry(p: PolicyEntryMove, ops: BridgeOps) {
+	const parent = () => requireParent(p.entry, p.parent);
+	parent();
+	const published = stat(p.origin);
+	if (published && JSON.parse(readText(p.origin)) !== p.configured) changed(p.origin);
+	if ((published || stat(p.entry)) && !isLink(p.entry, p.previous)) changed(p.entry);
+	const approved = readBytes(p.previous), fd = fs.openSync(p.stage, "wx", 0o400);
+	try {
+		const info = fs.fstatSync(fd, { bigint: true });
+		p.stageId = { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
+		ops.save();
+		fs.writeFileSync(fd, approved);
+		fs.fsyncSync(fd);
+	} finally { fs.closeSync(fd); }
+	sync(path.dirname(p.stage));
+	if (!approved.equals(readBytes(p.stage)) || !approved.equals(readBytes(p.previous))) changed(p.previous);
+	p.staged = evidence(p.stage)!;
+	ops.save();
+	if (!stat(p.entry)) {
+		fs.symlinkSync(p.stage, p.entry);
+		sync(path.dirname(p.entry));
+	} else replaceLink(p.entry, p.previous, p.stage, p.scratch, parent, ops, "kit-policy-entry-stage");
+	if (!published) saveKitState(p.origin, p.configured);
+}
+
+export function finishPolicyEntry(p: PolicyEntryMove, moved: boolean, ops: BridgeOps) {
+	if (p.done) return;
+	const target = moved ? p.next : p.previous, parent = () => requireParent(p.entry, p.parent);
+	parent();
+	if (!moved && isLink(p.scratch, p.stage)) {
+		if (!isLink(p.entry, p.previous)) changed(p.entry);
+		fs.unlinkSync(p.scratch);
+		sync(path.dirname(p.scratch));
+	}
+	if (moved || stat(p.entry)) {
+		if (!stat(target)?.isFile()) changed(target);
+		replaceLink(p.entry, p.stage, target, p.scratch, parent, ops, "kit-policy-entry-switch");
+	}
+	if (stat(p.stage)) {
+		if (!p.stageId || !sameInode(p.stage, p.stageId) || p.staged && !matches(evidence(p.stage), p.staged)) changed(p.stage);
+		fs.unlinkSync(p.stage);
+		sync(path.dirname(p.stage));
+	}
+	p.done = true;
+	ops.save();
 }
 
 function checkWorkspace(b: MoveBridge) {

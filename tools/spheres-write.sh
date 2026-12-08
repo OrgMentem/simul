@@ -32,6 +32,34 @@ resolve_path() (
 	fi
 )
 
+# Use a stable entry only for the configured policy that enrolled it.
+policy_file() {
+	config=${XDG_CONFIG_HOME:-"$HOME/.config"}
+	kit_state=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal
+	if [ ! -f "$kit_state/.policy-origin" ]; then printf '%s\n' "$1"; return; fi
+	perl -MJSON::PP -e '
+		sub normal {
+			my ($p) = @_;
+			my @parts;
+			for (split m{/+}, $p) {
+				next if $_ eq "" || $_ eq ".";
+				if ($_ eq ".." && @parts && $parts[-1] ne "..") { pop @parts; }
+				elsif ($_ ne ".." || $p !~ m{^/}) { push @parts, $_; }
+			}
+			return ($p =~ m{^/} ? "/" : "") . join("/", @parts);
+		}
+		my ($file, $configured, $state) = @ARGV;
+		$configured = normal($configured);
+		if (normal($file) eq $configured) {
+			open my $origin, "<", "$state/.policy-origin" or die $!;
+			local $/;
+			my $enrolled = decode_json(<$origin>);
+			$file = "$state/.policy-file" if defined($enrolled) && !ref($enrolled) && $enrolled eq $configured;
+		}
+		print "$file\n";
+	' -- "$1" "$config/simul/spheres.json" "$kit_state"
+}
+
 fail() {
 	[ -z "$2" ] || printf '%s\n' "$2"
 	exit "$1"
@@ -195,7 +223,8 @@ if [ "$1" = --lock ]; then
 fi
 
 if [ "$1" = --resolve ]; then
-	resolve_path "$2"
+	selected=$(policy_file "$2") || exit 1
+	resolve_path "$selected"
 	exit $?
 fi
 
@@ -251,13 +280,15 @@ trap 'exit 1' HUP INT TERM
 tmp=$3
 mode=$4
 [ -f "$tmp" ] || fail 1 "no temp file $tmp"
-reg=$(resolve_path "$1") || fail 1 "could not follow $1"
+	selected=$(policy_file "$1") || fail 1 "could not read the stable policy entry"
+	reg=$(resolve_path "$selected") || fail 1 "could not follow $selected"
 fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
 [ ! -e "$fence" ] || check_kit_policy
 [ -d "${reg%/*}" ] || mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
 lock=$reg.lock
 acquire
-[ "$(resolve_path "$1")" = "$reg" ] || fail 4 ""
+	selected=$(policy_file "$1") || fail 4 ""
+	[ "$(resolve_path "$selected")" = "$reg" ] || fail 4 ""
 if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
 	local $/;
 	my $raw = eval { decode_json(<>) };

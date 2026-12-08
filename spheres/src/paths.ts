@@ -56,11 +56,29 @@ export interface Files {
 	focus: string;
 }
 
+/** Match the original configured file before using the host's stable policy entry.
+ * The origin is written last, after the alias can reach a verified policy. */
+export function policyPaths(env: Record<string, string | undefined> = process.env, home: string = os.homedir()) {
+	const configured = path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "simul", "spheres.json");
+	const dir = path.join(env.XDG_STATE_HOME || path.join(home, ".local", "state"), "simul", "kit-journal");
+	return { configured, entry: path.join(dir, ".policy-file"), origin: path.join(dir, ".policy-origin") };
+}
+
+export function activePolicyFile(file: string, env: Record<string, string | undefined> = process.env, home: string = os.homedir()): string {
+	const { configured, entry, origin } = policyPaths(env, home);
+	if (file !== configured) return file;
+	try { return JSON.parse(fs.readFileSync(origin, "utf8")) === configured ? entry : file; }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return file;
+		throw error;
+	}
+}
+
 /** CONTRACT §1 file paths. */
 export function files(env: Record<string, string | undefined> = process.env, home: string = os.homedir()): Files {
-	const config = env.XDG_CONFIG_HOME || path.join(home, ".config");
+	const { configured } = policyPaths(env, home);
 	const state = env.XDG_STATE_HOME || path.join(home, ".local", "state");
-	const spheresFile = path.join(config, "simul", "spheres.json");
+	const spheresFile = activePolicyFile(configured, env, home);
 	return { spheresFile, lock: `${spheresFile}.lock`, focus: path.join(state, "simul", "focus.json") };
 }
 

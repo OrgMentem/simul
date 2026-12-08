@@ -269,7 +269,14 @@ function spherePolicyBridge(): SpherePolicyBridge | undefined {
 
 function sphereConfigExists(): boolean {
 	const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-	return fs.existsSync(path.join(config, "simul", "spheres.json"));
+	const configured = path.join(config, "simul", "spheres.json");
+	const state = process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state");
+	const dir = path.join(state, "simul", "kit-journal");
+	try {
+		if (JSON.parse(fs.readFileSync(path.join(dir, ".policy-origin"), "utf8")) === configured)
+			return fs.existsSync(path.join(dir, ".policy-file"));
+	} catch { /* The stock configured path is the default. */ }
+	return fs.existsSync(configured);
 }
 
 // A start on a model (FEED.md §9.1): what `omp --model` and `--thinking` take,

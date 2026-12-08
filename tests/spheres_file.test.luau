@@ -105,6 +105,23 @@ do
 	check("a sandbox with a temp XDG_CONFIG_HOME uses it", temp ~= nil and temp.spheres_file == "/tmp/ar-x/config/simul/spheres.json")
 end
 
+do
+	Store.reset()
+	local state = "/tmp/xdg-state"
+	local dir = state .. "/simul/kit-journal"
+	local alias = dir .. "/.policy-file"
+	local w = world({ HOME = HOME, XDG_CONFIG_HOME = ENV.XDG_CONFIG_HOME, XDG_STATE_HOME = state })
+	w.files[dir .. "/.policy-origin"] = J.encode(REG)
+	w.files[alias] = '{"version":2,"owner":"tools","spheres":[{"name":"moved","projects_folder":"/tmp/moved"}]}'
+	local view = Store.view(w.io, {}, HOME)
+	check("the view follows the stable policy entry without the old file", view.path == alias and view.reg.present and view.reg.spheres[1].name == "moved")
+	local ok = write(w, {}, function(tree) Spheres.set_editor(tree, "mode", "pattern"); return nil end)
+	check("the editor writes to the stable policy entry", ok and w.files[REG] == nil and Spheres.editor_value(J.decode(w.files[alias]), "mode") == "pattern")
+	w.files[dir .. "/.policy-origin"] = J.encode("/tmp/other/simul/spheres.json")
+	view = Store.view(w.io, {}, HOME)
+	check("a stable entry cannot redirect a different configured file", view.path == REG and not view.exists)
+end
+
 -- Seed entries from the older store.
 do
 	local e = Store.seed_entries("~/@dev", "/Users/u/@dev:/Users/u/code:~", HOME)

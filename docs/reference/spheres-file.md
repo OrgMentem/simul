@@ -15,6 +15,13 @@ Find the files at these paths:
 | Spheres file lock | The real spheres file path plus `.lock`. The lock folder holds a `pid` file. |
 | Unsaved `simul edit` text | `${XDG_STATE_HOME:-$HOME/.local/state}/simul/edits/` |
 
+Simul and omp normally use the configured spheres file from the table.
+If a Kit move takes that file or its folder to a new path, Simul saves a stable entry in the host state.
+The entry applies only to the original configured path.
+Readers use that entry before the configured path.
+The move keeps a verified policy available until the entry points to the repaired file.
+Writers wait for the move to finish before they write the policy.
+
 ## 2. The spheres file
 
 Use this structure to define spheres, placements and lists:

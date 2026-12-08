@@ -759,7 +759,10 @@ local function grouped_changes(r, short, folds, out)
 	local provider_rows = {}
 	for i, c in plan.changes or {} do
 		local group = groups[c.kind]
-		if group then
+		if c.kind == "link" and type(c.notice) == "string" and c.notice ~= "" then
+			-- A change to the link text needs review, even when the link list is closed.
+			table.insert(out, grouped_row("link-notice-" .. i, path_text(short(c.path)), nil, c.notice))
+		elseif group then
 			table.insert(group, (change(c)))
 		elseif c.kind == "omp_mv" then
 			table.insert(out, grouped_row("omp", "omp history"))

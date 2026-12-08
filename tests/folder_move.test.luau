@@ -198,7 +198,8 @@ local function harness(controller)
 				h.journal = h.seal_journal(h.journal)
 				return done({ journal = copy(h.journal), resume = copy(h.journal.resume) })
 			end
-			done({ journal = { exec_id = r.id, outcome = "refused", refused = "never_launched" }, resume = allowed })
+			h.journal = { exec_id = r.id, outcome = "refused", refused = "never_launched", resume = allowed }
+			done({ journal = copy(h.journal), resume = allowed })
 		end,
 		recover = function(r, confirmation, done)
 			log("recover", r.id, confirmation)
@@ -557,6 +558,18 @@ for _, controller in { "Simul", "Spheres" } do
 		end
 	end
 	-- No local row can turn a missing verdict or an independent fence into permission.
+	do
+		local h = harness(controller)
+		h.open(); h.confirm()
+		for _ = 1, 12 do if h.view.active and h.view.active.phase == "resuming" then break end; h.tick() end
+		assert(h.count("resume") == 0 and h.journal.resume.state == "allowed")
+		h.journal.resume = { state = "blocked", reasons = {{ id = "fence", why = "Another move holds the folder" }} }
+		h.tick(12)
+		assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked", "An old allowance cannot authorize a new agent")
+		h.journal.resume = { state = "allowed" }
+		h.ask("recover-open", { id = h.panes.id }); h.tick(10)
+		assert(h.count("resume") == 1 and h.count("apply") == 1)
+	end
 	for _, state in { "missing", "blocked" } do
 		local h = harness(if controller == "Spheres" then controller else nil)
 		h.expect = "refused"

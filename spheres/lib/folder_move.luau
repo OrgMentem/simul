@@ -179,6 +179,18 @@ local function retryable(outcome, id)
 	return (outcome == "refused" or outcome == "unknown") and release_provider(id) ~= nil
 end
 
+function Move.resume_verdict(status, id, from, to, moved, dispatched, why)
+	if status then
+		if status.resume and status.resume.state == "blocked" then return status.resume end
+		local j = status.journal
+		local match = if j then j.exec_id == id and j.outcome == (if moved then "success" else "refused")
+			and ((j.from == from and j.to == to) or (not moved and j.refused == "never_launched"))
+			else not moved and not dispatched
+		if not status.live and match and status.resume and status.resume.state == "allowed" then return status.resume end
+	end
+	return { state = "blocked", reasons = {{ id = "move", why = why or "Check this move before resuming the agent" }} }
+end
+
 local function pending_release(disk, status)
 	local calls = disk.provider_calls or {}
 	local seen = {}
@@ -834,13 +846,23 @@ function Move.new(io)
 			end
 			local prior = entry.resume
 			entry.resume = "intent"
+			local function park(verdict)
+				entry.resume, r.disk.resume = prior, verdict
+				r.phase = if r.disk.rollback then "rollback-blocked" else "resume-blocked"
+				checkpoint(r, save)
+			end
 			checkpoint(r, function()
 				save()
-				job("resume_agent", function(ok, why)
-					entry.resume = if ok then "done" else "failed"
-					if not ok then failed(r, "agent:" .. tostring(entry.pane), why or "Check the pane before you resume it", entry.cwd, "recovery") end
-					save()
-				end, r, entry, moved == true, prior == "intent")
+				job("status", function(status, err)
+					local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
+					if verdict.state ~= "allowed" then return park(verdict) end
+					job("resume_agent", function(ok, why)
+						if ok == "blocked" then return park(Move.resume_verdict(nil, r.id, r.from, r.to, moved, r.dispatched, why)) end
+						entry.resume = if ok then "done" else "failed"
+						if not ok then failed(r, "agent:" .. tostring(entry.pane), why or "Check the pane before you resume it", entry.cwd, "recovery") end
+						save()
+					end, r, entry, moved == true, prior == "intent")
+				end, r)
 			end)
 			return
 		end
@@ -949,7 +971,7 @@ function Move.new(io)
 			elseif r and r.phase == "planned" and r.digest == req.digest and r.generation == req.generation
 				and r.digest and (req.op == "confirm" or req.op == "wait") then
 				local consent = Kv.shallow(r)
-				consent.costs, consent.consent_token = req.costs or r.costs, req.token
+				consent.costs, consent.consent_token, consent.move_id = req.costs or r.costs, req.token, req.id
 				view.sheet = consent
 				preview(consent, req.op, complete); return
 			elseif req.op == "stop-run" and r and r.phase == "planned" and r.generation == req.generation then

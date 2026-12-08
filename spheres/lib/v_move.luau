@@ -676,19 +676,23 @@ end
 
 function V.parked_card(controller, shown, home, state)
 	state = state or R.state()
-	local r, notices = state.active, {}
-	for _, req in state.rejected or {} do
+	local r, rejected = state.active, state.rejected or {}
+	local function notice(req)
 		local name = req.project or req.id
-		local label = if req.change then req.change elseif req.op == "rollback-retry" then "Restore folder links" else "Folder move" 
-		table.insert(notices, U.div("ar-mv-check", {
+		local label = if req.op == "retry" then (if req.label then "Retry " .. req.label else "Retry")
+			elseif req.op == "rollback-retry" then "Restore folder links" else "Folder move"
+		return U.div("ar-mv-check", {
 			U.div("ar-mv-parked-body", { U.text("ar-mv-parked-label", name .. " · " .. label, "name"),
 				U.text("ar-mv-parked-detail", req.reason, "reason") }, "body"),
 			U.button("dismiss", "Dismiss", "move-dismiss=" .. req.token),
-		}, req.token))
+		}, req.token)
 	end
 	local cwd = parked_target(r)
 	if not cwd or (r.controller or "Simul") ~= controller or (shown and canon(shown) == canon(cwd)) then
-		return if #notices > 0 then U.div("ar-mv-parked", notices, "parked-move") else nil
+		if #rejected == 0 then return nil end
+		local notices = {}
+		for _, req in rejected do table.insert(notices, notice(req)) end
+		return U.div("ar-mv-parked", notices, "parked-move")
 	end
 	local name = r.project or string.match(cwd, "[^/]+$") or cwd
 	local path = V.short(cwd, home or (tern and Store.home(tern.getenv)) or "")
@@ -696,22 +700,32 @@ function V.parked_card(controller, shown, home, state)
 		U.text("ar-mv-parked-name", name, "name"),
 		U.el("span", { class = "ar-mv-parked-path", title = cwd, text = path, key = "path" }),
 	}, "project") }
+	local shown_reason = {}
 	for _, check in V.checks(nil, cwd, { name = name }, nil, { r }) do
-		local actions = {}
+		local actions, detail = {}, check.sub
 		for i, fix in check.fixes do
 			if not parked_fix(fix.kind) then continue end
 			local value = fix.action and fix.action:match("^page%-mv%-fix=(.+)$")
 			if value or fix.pending then table.insert(actions, U.button("f" .. i, fix.label, if value then "move-parked-fix=" .. value else nil)) end
+			if fix.kind == "retry" then
+				for _, req in rejected do
+					if req.id ~= r.id or req.change ~= fix.target then continue end
+					shown_reason[req.token] = true
+					if not detail or not detail:find(req.reason, 1, true) then detail = if detail then detail .. "\n" .. req.reason else req.reason end
+					if not detail:find("Retry failed", 1, true) then detail = "Retry failed · " .. detail end
+					table.insert(actions, U.button(req.token, "Dismiss", "move-dismiss=" .. req.token))
+				end
+			end
 		end
 		if #actions > 0 then
 			table.insert(kids, U.div("ar-mv-check", {
 				U.div("ar-mv-parked-body", { U.text("ar-mv-parked-label", check.text, "name"),
-					if check.sub then U.text("ar-mv-parked-detail", check.sub, "detail") else nil }, "body"),
+					if detail then U.text("ar-mv-parked-detail", detail, "detail") else nil }, "body"),
 				U.div("ar-mv-parked-actions", actions, "actions"),
 			}, check.id))
 		end
 	end
-	for _, notice in notices do table.insert(kids, notice) end
+	for _, req in rejected do if not shown_reason[req.token] then table.insert(kids, notice(req)) end end
 	return U.div("ar-mv-parked", kids, "parked-move")
 end
 

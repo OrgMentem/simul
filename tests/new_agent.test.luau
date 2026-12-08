@@ -336,11 +336,13 @@ do
 	NewAgent.finish_name(sheet, "~/@work")
 	check("new project: a path is that folder, whatever the root", extra.form.cwd == "~/work/Client Site" and extra.form.fresh.cwd == "~/work/Client Site")
 	NewAgent.back(sheet, ctx)
+	extra.bx_folder, extra.bx_base = "/tmp/previous-projects", "previous"
 	NewAgent.end_name(sheet)
 	check("new project: back from the name is the list, the message kept", extra.naming == nil and extra.step == 1 and extra.filter.text == "" and extra.form.prompt.text == "fix the flaky test" and extra.searching == false)
 	TextEdit.set(extra.filter, "x")
 	NewAgent.begin_name(sheet, ctx)
 	check("new project: the carry runs again from the list", extra.naming == true and extra.form.prompt.text == "fix the flaky test\nx")
+	check("the next project cannot use the one-project folder or sphere from the last name step", not extra.bx_folder and not extra.bx_base)
 	local pending = NewAgent.create(ctx)
 	Route.extra(pending).pending = "id"
 	NewAgent.begin_name(pending, ctx)

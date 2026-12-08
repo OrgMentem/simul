@@ -634,6 +634,7 @@ function NewAgent.end_name(sheet: C.Sheet)
 	local extra = sheet :: any
 	if extra.naming == true then turn(extra, "back") end
 	extra.naming = nil
+	extra.bx_folder, extra.bx_base = nil, nil
 	extra.searching = false
 	TextEdit.set(extra.filter, "")
 end

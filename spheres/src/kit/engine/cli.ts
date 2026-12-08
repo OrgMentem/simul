@@ -6,7 +6,7 @@ import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
 import { linkTarget } from "../../paths";
 import { isMap, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
-import { checkpoint, entries, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
+import { checkpoint, entries, JournalBusy, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
@@ -253,6 +253,7 @@ function completed(ctx: LocalState, j: Journal, kept: string[]) {
 		const parent = load(ctx, j.parent);
 		parent.phase = "undone";
 		parent.undo = j.plan.id;
+		if (kept.length && parent.plan.op === "adopt-bundle") parent.retained = kept.map(path => ({ path, message: `Kit kept this file during Undo: ${path}` }));
 		save(journalPath(ctx, j.parent), parent);
 	}
 	return { ...show(j), kept };
@@ -513,7 +514,7 @@ function readArgument(file: string | undefined) {
 }
 function print(result: unknown) { console.log(JSON.stringify(result)); }
 
-export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>): number {
+export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>, requestToken?: string): number {
 	const [command, ...flags] = args;
 	let active: string | undefined;
 	let operation: Journal | undefined;
@@ -561,7 +562,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL,
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
 					"done PLAN_ID --yes", "init --existing PATH", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
-					"consent revoke PATH --yes", "consent undo RECEIPT --yes"],
+					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				requests: {
 					"move|file-in|replace": ["path", "destination", "name (for a file with multiple items)"],
 					"remove|delete": ["path", "name (for a file with multiple items)"],
@@ -589,7 +590,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
 			return support.supported ? 0 : 1;
 		}
-		const result = withJournal(ctx, fd => {
+		const run = (fd: number) => {
 			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
 				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
 					phase: "planned", cursor: 0, inverse: [], request };
@@ -637,6 +638,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			const j = load(ctx, arg);
 			operation = j;
 			active = arg;
+			if (requestToken) {
+				if (j.plan.op !== "adopt-bundle" || j.parent) refuse("The request does not name an adoption");
+				if (j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, requestToken)) refuse(j.adoptionRefusals[requestToken].why);
+			}
 			if (command === "recover" && !yes) {
 				const actions = j.undo && (j.phase === "pending" || j.phase === "done") ? ["finish Undo"] : j.phase === "pending" ? ["finish", "keep"] : [];
 				if (j.phase === "done" && j.plan.steps.some(step => step.type === "drop-copy" && exists(path.join(step.stage, "discard")))) actions.push("finish");
@@ -720,6 +725,16 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return execute(ctx, undo, fd);
 			}
 			return execute(ctx, j, fd);
+		};
+		const result = withJournal(ctx, fd => {
+			try { return run(fd); }
+			catch (error) {
+				if (requestToken && operation?.plan.op === "adopt-bundle" && !(error instanceof JournalBusy)) {
+					const undo = command === "undo" || command === "recover" && (choice === "put-back" || operation.undo);
+					recordAdoptionRefusal(ctx, operation.plan.id, requestToken, undo ? "undo" : "done", error instanceof Error ? error.message : String(error));
+				}
+				throw error;
+			}
 		});
 		print(flags.includes("--view") ? viewResult(result) : result);
 		if (command === "init" && !flags.includes("--json") && process.stdin.isTTY && operation?.plan.kitFolder?.consent) {

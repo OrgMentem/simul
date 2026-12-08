@@ -120,15 +120,31 @@ local function harness(controller)
 			for k, value in h.plan_extra or {} do result[k] = copy(value) end
 			done(result, nil, nil, "test wire")
 		end,
+		adoption_status = function(id, done)
+			if h.hold_kit_status then return end
+			local entry = h.adoption_journal
+			if not entry and h.plan_extra and h.plan_extra.adoption then
+				entry = copy(h.plan_extra.adoption)
+				entry.op = "adopt-bundle"
+				h.adoption_journal = entry
+			end
+			done(if entry and entry.id == id then copy(entry) else { id = id, missing = true })
+		end,
 		kit_adoption = function(adoption, choice, project, done)
 			log("kit_adoption", adoption.id, choice, project)
 			h.adoption_project = project
 			h.pause_checks = function(left)
 				h.plan_extra.adoption.remaining = left
+				h.adoption_journal.remaining = left
+				h.adoption_journal.adoptionRefusals = { [adoption.request_token] = { choice = choice, why = tostring(left) .. " projects left to check" } }
 				done(false, tostring(left) .. " projects left to check")
 			end
-			h.finish_adoption = function()
+			h.finish_adoption = function(lost)
+				if choice == "undo" then h.adoption_journal.phase, h.adoption_journal.undo = "undone", "child"
+				else h.adoption_journal.closed = true end
 				h.plan_id, h.plan_extra = "after-kit", nil
+				if lost then return end
+				if h.timeout_kit then return done(false, "The reply timed out") end
 				done(true)
 			end
 		end,
@@ -1750,6 +1766,29 @@ do
 	h.confirm()
 	h.tick(10)
 	assert(h.count("apply") == 1)
+end
+
+-- A new desktop uses the adoption entry even when the original sheet has gone.
+for _, host in { "Simul", "Spheres" } do
+	for _, choice in { "done", "undo" } do
+		for _, crash in { "before CLI", "after CLI", "timeout" } do
+			local h = harness(host)
+			h.plan_extra = { refuse = "kit_adoption", adoption = { id = "original", phase = "done" } }
+			local blocked = h.open()
+			h.hold_kit_status = crash == "before CLI"
+			h.ask("kit-adoption", { generation = blocked.generation, id = "original", choice = choice })
+			local token = h.last_token
+			if crash ~= "before CLI" then h.timeout_kit = true; h.finish_adoption(crash == "after CLI") end
+			if crash ~= "timeout" then
+				h.view = {}; h.queue_api.kv.set(Move.KEY, nil)
+				h.hold_kit_status = false; h.reload(); h.tick(5)
+				if crash == "before CLI" then h.finish_adoption() end
+			end
+			h.tick(5)
+			assert(h.inbox.get(h.queue_api, token).state == "done", host .. ": " .. choice .. " " .. crash)
+			assert(h.count("kit_adoption") == 1 and h.adoption_project == FROM and h.count("apply") == 0)
+		end
+	end
 end
 
 for _, host in { "Simul", "Spheres" } do

@@ -862,8 +862,9 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done starts at the mo
 			}
 			return child;
 		};`);
+	let request = 0;
 	const done = (crash?: string) => {
-		const run = Bun.spawnSync([process.execPath, "--preload", clock, cli, "kit", "done", draft.id, "--yes", "--project", d.from, "--json"],
+		const run = Bun.spawnSync([process.execPath, "--preload", clock, cli, "kit", "done", draft.id, "--yes", "--project", d.from, "--request", `check-${++request}`, "--json"],
 			{ env: { ...d.env, SIMUL_KIT_TEST_CRASH: crash } });
 		if (crash) { expect(run.signalCode).toBe("SIGKILL"); return; }
 		return JSON.parse(run.stdout.toString());
@@ -873,6 +874,8 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done starts at the mo
 	let reply = done();
 	expect(reply.remaining).toBeGreaterThan(0);
 	expect(reply.closed).toBe(false);
+	expect(kit(["recover", draft.id, "--status"])).toMatchObject({ id: draft.id, phase: "done", remaining: reply.remaining,
+		adoptionRefusals: { "check-2": { choice: "done", why: reply.refused } } });
 	expect(fs.readFileSync(trace, "utf8").split("\n")[0]).toBe(d.from);
 	while (!reply.closed) {
 		const before = reply.remaining;
@@ -884,6 +887,7 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done starts at the mo
 	expect(new Set(visited).size).toBe(visited.length);
 	expect(visited).toContain(witness);
 	expect(kit(["recover", draft.id]).closed).toBe(true);
+	expect(kit(["recover", draft.id, "--status"])).toMatchObject({ id: draft.id, op: "adopt-bundle", closed: true });
 	expect(d.plan().refuse).toBeNull();
 }, 50_000);
 

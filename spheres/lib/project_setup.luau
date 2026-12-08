@@ -387,8 +387,8 @@ function Setup.body(s, keep)
 				if step.command then
 					local command = table.concat(step.command, " ")
 					table.insert(kids, U.el("div", { class = "ar-pnp-state ar-pnp-command", key = "command-" .. i, title = command, text = command }))
-				elseif step.type == "mkdir" and (step.path == s.folder or Spheres.under(s.folder, step.path)) then
-					table.insert(kids, U.text("ar-pnp-state", "Create folder: " .. Spheres.short(step.path, s.home), "mkdir-" .. i))
+				elseif step.type == "mkdir" and Spheres.under(s.folder, step.paths[1]) then
+					table.insert(kids, U.text("ar-pnp-state", "Create folder: " .. Spheres.short(step.paths[1], s.home), "mkdir-" .. i))
 				end
 			end
 		end

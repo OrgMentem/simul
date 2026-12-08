@@ -184,6 +184,19 @@ do
 end
 
 do
+	local Setup, Fake = require("../lib/project_setup"), require("./helpers/fake_ui")
+	local s = Setup.open({ home = home, standalone = true })
+	s.phase, s.folder = "sphere", home .. "/new/clients"
+	s.plan = { steps = { { type = "mkdir", paths = { home .. "/new" } }, { type = "mkdir", paths = { s.folder } } },
+		proposal = { sphere = { name = "clients" }, summary = { unknown = true, project = s.folder, unchecked = "New folder unchecked" },
+			estimate = { skills = 1, mcp = { "sample" }, tokens = 0 } } }
+	local review = Fake.text(Setup.body(s, false))
+	check("the standalone review names new folders and keeps the estimate apart from unchecked reach",
+		review:find("Create folder: ~/new/clients", 1, true) and review:find("Kit estimate: 1 skill · sample", 1, true)
+			and review:find("~/new/clients · New folder unchecked", 1, true))
+end
+
+do
 	local Setup = require("../lib/project_setup")
 	local delayed, calls, guarding, request = nil, {}, "Reading sphere links…", nil
 	local ready = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"pending","projects_folder":"~/pending"}]}]], home)

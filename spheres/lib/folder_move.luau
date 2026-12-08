@@ -980,16 +980,18 @@ function Move.new(io)
 							return
 						end
 						if j.id ~= req.adoption_id or j.missing or j.op ~= "adopt-bundle" or (req.adoption and req.adoption.source and j.source ~= req.adoption.source) then
-							return settle("The Kit journal does not match this adoption.")
+							return settle("The Kit journal does not match this bundle.")
 						end
 						local refusal = j.adoptionRefusals and j.adoptionRefusals[req.token]
 						if refusal then return settle(if refusal.choice == req.choice then refusal.why else "The Kit receipt belongs to another action.") end
 						if j.phase == "undone" or j.closed then
-							if (req.choice == "undo") ~= (j.phase == "undone") then return settle("Another action already finished this adoption.") end
+							if (req.choice == "undo") ~= (j.phase == "undone") then
+								return settle(if j.closed then "Kit already closed this entry." else "Kit already put this bundle back.")
+							end
 							return settle(nil, if #(j.kept or {}) > 0 then "Kept files at " .. table.concat(j.kept, ", ") else nil)
 						end
 						if not req.adoption or (j.phase ~= "pending" and j.phase ~= "done") or (j.undo and req.choice ~= "undo") then
-							return settle("Review this adoption in Kit.")
+							return settle("Review Give to Simul in Kit.")
 						end
 						if not dispatch or (req.attempt and not repairs.ready(req.token)) then return end
 						if not req.attempt then req.attempt = true; Requests.update(api, req, "running") end

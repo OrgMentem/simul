@@ -54,7 +54,7 @@ function ownerCommand(step: Step) {
 	if (step.type === "link" && step.stow) return { command: stowArgs(step.stow) };
 	return {};
 }
-function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void) {
+function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void, configParents = false) {
 	const check = () => {
 		for (const entry of journal.plan.access) {
 			const current = authorize(ctx, entry.path, entry.use);
@@ -63,6 +63,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 		}
 	};
 	check();
+	if (configParents) { fn(); return; }
 	const policy = journal.plan.access.find(access => access.use === "policy");
 	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
 	if (!policy && !journal.request && !change) { fn(); return; }
@@ -130,7 +131,21 @@ function checkFolderOwners(steps: readonly Step[]) {
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	let kept: string[] = [];
-	checked(ctx, j, (policyFd, verify) => {
+	const steps = j.plan.steps;
+	let first = 0, last = steps.length;
+	// The configured lock lives inside these directories. Create them under
+	// the Kit journal lock first; remove only our own empty directories last.
+	while (first < last) {
+		const step = steps[first];
+		if (step.type !== "mkdir" || !under(ctx.config, step.path)) break;
+		first++;
+	}
+	while (last > first) {
+		const step = steps[last - 1];
+		if (step.type !== "rmdir" || !under(ctx.config, step.path)) break;
+		last--;
+	}
+	const runThrough = (end: number, configParents = false) => checked(ctx, j, (policyFd, verify) => {
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		const folderWrite = folderOperations.includes(j.plan.op.startsWith("undo-") ? j.plan.op.slice(5) : j.plan.op);
@@ -139,10 +154,12 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
 		}
-		j.phase = "pending";
-		persist();
-		checkpoint("pending");
-		while (j.cursor < j.plan.steps.length) {
+		if (j.phase === "planned") {
+			j.phase = "pending";
+			persist();
+			checkpoint("pending");
+		}
+		while (j.cursor < end) {
 			const i = j.cursor, step = j.plan.steps[i], resumed = j.intent === i;
 			j.intent = i;
 			persist();
@@ -218,11 +235,16 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			checkpoint(`receipt:${i}`);
 		}
 		verify?.();
+		if (end !== steps.length) return;
 		j.phase = "done";
 		persist();
 		checkpoint("done");
 		kept = cleanup(j, persist);
-	});
+	}, configParents);
+	if (j.cursor < first) runThrough(first, true);
+	if (j.cursor < last || !steps.length) runThrough(last);
+	if (j.cursor < steps.length) runThrough(steps.length, true);
+	if (j.phase === "pending" && j.cursor === steps.length) runThrough(steps.length, last < steps.length);
 	if (j.parent) {
 		const parent = load(ctx, j.parent);
 		parent.phase = "undone";
@@ -237,7 +259,12 @@ const folderOperation = (j: Journal) => folderOperations.includes(j.plan.op);
 
 function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 	const i = j.intent;
-	if (i === undefined) return;
+	if (i === undefined) {
+		// A crash after a receipt leaves no intent, but the policy locks can
+		// still occupy the parent that Put back must remove.
+		if (exists(`${ctx.policy}.lock`)) checked(ctx, j, () => {});
+		return;
+	}
 	const step = j.plan.steps[i];
 	if (step.type === "deploy" && deploymentRollback(j)) return;
 	checked(ctx, j, policyFd => {
@@ -274,7 +301,7 @@ function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 		}
 		delete j.intent;
 		save(journalPath(ctx, j.plan.id), j);
-	});
+	}, step.type === "mkdir" && under(ctx.config, step.path));
 }
 
 function shelfUndo(ctx: LocalState, j: Journal) {
@@ -651,7 +678,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (![undefined, "finish", "put-back", "keep"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
 			if (j.phase === "done") {
 				let kept: string[] = [];
-				checked(ctx, j, () => { kept = cleanup(j, () => save(journalPath(ctx, arg), j)); });
+				if (j.plan.steps.some(step => ["retire", "drop-copy", "restore-original", "stage-tree"].includes(step.type)))
+					checked(ctx, j, () => { kept = cleanup(j, () => save(journalPath(ctx, arg), j)); });
 				if (j.parent) { const parent = load(ctx, j.parent); parent.phase = "undone"; parent.undo = j.plan.id; save(journalPath(ctx, j.parent), parent); }
 				return { ...show(j), kept };
 			}

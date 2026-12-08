@@ -94,6 +94,7 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	if (current && !current.isDirectory()) refuse(`The Kit folder path is occupied: ${dest}`);
 	assertAdoptionUnmanaged(scan.home, [dest, shelf]);
 	if (exists(nextShelf) && (exists(shelf) || !disk(nextShelf))) refuse(`The Shelf path is occupied: ${nextShelf}`);
+	if (!scan.policy.present) builder.mkdir(ctx.config);
 	builder.mkdir(path.join(dest, "bundles", ".attach"));
 	if (exists(shelf)) {
 		strictDirectory(shelf);
@@ -287,11 +288,12 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		const file = plainPath(path.join(existing, name));
 		if (!exists(file)) missing.push(file); else strictDirectory(file);
 	}
+	if (!present) builder.mkdir(ctx.config);
 	function link(file: string, target: string) {
 		if (real(file) === target && stat(file)?.isSymbolicLink()) return;
 		plainPath(path.dirname(file));
 		if (exists(file)) refuse(`The link path is occupied: ${file}`, "Open in editor");
-		if (!disk(path.dirname(file))) { missing.push(path.dirname(file)); return; }
+		if (!disk(path.dirname(file)) && !builder.made.has(path.dirname(file))) { missing.push(path.dirname(file)); return; }
 		builder.steps.push({ type: "link", path: file, target: path.relative(path.dirname(file), target), create: true });
 		return file;
 	}

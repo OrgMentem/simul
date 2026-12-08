@@ -973,6 +973,36 @@ test("A retained provider stays in Kit at its original path, and the next host i
 	} finally { f.close(); }
 });
 
+test("first init creates the standard config parent and both links in one draft", () => {
+	const f = fixture();
+	try {
+		const clone = f.rel("clone"), config = path.dirname(f.policy), portable = path.join(config, "kit");
+		for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(clone, dir), { recursive: true });
+		const policy = json(path.join(clone, "spheres.json"), { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portable } } });
+		fs.rmSync(f.env.XDG_CONFIG_HOME, { recursive: true });
+		const draft = f.plan({ op: "init-existing", destination: clone });
+		expect(draft.steps.some(s => s.type === "mkdir" && s.paths[0] === config)).toBe(true);
+		expect(draft.steps.filter(s => s.type === "link").map(s => s.paths[0]).sort()).toEqual([portable, f.policy].sort());
+		expect(fs.existsSync(config)).toBe(false);
+		for (const point of recoveryPoints(draft.steps)) for (const choice of ["finish", "put-back"]) {
+			const fresh = f.plan({ op: "init-existing", destination: clone });
+			expect(f.cli(["apply", fresh.id, fresh.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
+			if (choice === "finish" || point === "done") {
+				f.ok(["recover", fresh.id, "finish", "--yes"]);
+				expect(fs.realpathSync(f.policy)).toBe(policy);
+				expect(fs.realpathSync(portable)).toBe(clone);
+				const undo = f.undo(fresh);
+				f.ok(["recover", undo.id, "finish", "--yes"]);
+			} else {
+				const result = f.cli(["recover", fresh.id, choice, "--yes"]);
+				expect(result.status, `${point}: ${JSON.stringify(result.reply)}`).toBe(0);
+			}
+			expect(fs.existsSync(f.env.XDG_CONFIG_HOME)).toBe(false);
+			expect(read(policy)).toContain(portable);
+		}
+	} finally { f.close(); }
+}, 59_000);
+
 test("second-host init names each missing import of a present retained provider", () => {
 	const f = layout();
 	try {

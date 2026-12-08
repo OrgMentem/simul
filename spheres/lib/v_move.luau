@@ -467,8 +467,11 @@ local function followups(r, out, short, ui)
 		add_check(out, r, id, icon, text, sub, fixes)
 	end
 	if r.phase == "unknown" or r.outcome == "unknown" then
-		local marker = (r.disk and r.disk.marker) or r.marker or (r.to .. "/.project-move-incomplete.json")
-		add("unknown", "warn", "Simul could not verify the folder move", from .. " → " .. to .. " · " .. short(marker), {})
+		local recovery = r.disk and r.disk.recovery
+		local marker = (r.disk and r.disk.marker) or r.marker
+		add("unknown", "warn", (r.controller or "Simul") .. " could not verify the folder move",
+			if recovery then r.error or recovery.reason else from .. " → " .. to .. (if marker then " · " .. short(marker) else ""),
+			if recovery then {{ kind = "recover", label = "Recover" }} else {})
 		return
 	end
 	for _, f in r.failed or {} do
@@ -655,6 +658,7 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 			if fix.action ~= act .. "=" .. (value or "") then continue end
 			if fix.kind == "move-agent" then open_new(fix.at, fix.brief)
 			elseif fix.kind == "copy-release" then return fix.text, check.id
+			elseif fix.kind == "recover" then R.open_recovery(string.match(check.id, "^([^:]+):"), owner)
 			elseif fix.kind == "retry" or fix.kind == "mark" then
 				local id = string.match(check.id, "^([^:]+):")
 				if fix.kind == "retry" then R.retry(id, fix.target) else R.mark_done(id, fix.target) end
@@ -854,10 +858,60 @@ local function grouped_followups(r, short, folds, out, warnings)
 	return stop_runs
 end
 
+local function move_panel(ctx, title, route, cancel, body, foot, recovering)
+	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
+	local panel = U.node("overlay", {
+		key = "sheet", role = "ar.move-folder", head = title, meta = route, icon = "folder-open",
+		modal = true, actions = { outside = cancel }, anchor = if bottom then nil else "center",
+		side = if bottom then "bottom" else nil, size = "sm", foot = "layer.scrim.sheet.foot",
+	}, { U.div("ar-sheet-b ar-mv-body", body, "body"), foot })
+	local class = "ar-sheet-layer is-move-folder" .. (if bottom then " is-mv-drawer" else "")
+	if recovering then class ..= " is-mv-recover" end
+	return U.node("col", nil, { U.div(class, { panel }, "scrim") })
+end
+
+local function recovery_sheet(ctx, r, short)
+	local e = r.recovery
+	local body = { grouped_row("result", e.reason, nil, if e.expected > 0 then
+		e.matched .. " of " .. U.plural(e.expected, "old session", "old sessions") .. " match at the new path" else nil) }
+	for _, side in { "old", "new" } do
+		local group = e[side]
+		table.insert(body, heading(side, if side == "old" then "Old session folders" else "New session folders"))
+		if #group.folders == 0 then
+			table.insert(body, grouped_row(side .. "-none", path_text(short(group.path)), nil,
+				if e.readable then "No session folder found" else "Could not verify this folder"))
+		end
+		for i, folder in group.folders do
+			local now = folder.old + folder.new + folder.unchecked
+			local kinds = {}
+			if folder.old > 0 then table.insert(kinds, folder.old .. " with the old path") end
+			if folder.new > 0 then table.insert(kinds, folder.new .. " with the new path") end
+			if folder.unchecked > 0 then table.insert(kinds, folder.unchecked .. " unverified") end
+			if not folder.readable then table.insert(kinds, "Folder check incomplete") end
+			table.insert(body, grouped_row(side .. "-" .. i, path_text(short(folder.path)), nil,
+				(if e.snapshot then folder.before .. " before · " else "") .. now .. " now"
+					.. (if #kinds > 0 then " · " .. table.concat(kinds, ", ") else "")))
+		end
+	end
+	local cancel = "move-cancel=" .. r.generation
+	local controls = { U.button("cancel", if e.confirmation then "Cancel" else "Close", cancel) }
+	if e.confirmation then
+		table.insert(controls, 1, U.text("ar-mv-sub ar-mv-recovery-note", "Continue the repairs without moving session files.", "consequence"))
+		table.insert(controls, U.button("go", "Confirm recovery", "move-confirm=" .. r.generation .. ":" .. e.confirmation,
+			{ class = "is-primary" }))
+	end
+	local foot = U.div("ar-sheet-f", controls, "foot")
+	if r.error and r.error ~= e.reason then
+		foot = U.div("ar-mv-footer", { U.text("ar-mv-problem", r.error, "error"), foot }, "foot")
+	end
+	return move_panel(ctx, "Recover folder move", short(r.from) .. " → " .. short(r.to), cancel, body, foot, true)
+end
+
 function V.sheet(ctx, home, owner)
 	local r = V.owned_sheet(owner)
 	if not r then return nil end
 	local short = shortener(home())
+	if r.recovery then return recovery_sheet(ctx, r, short) end
 	local standalone = r.controller == "Spheres"
 	local body, problems = {}, {}
 	local plan, list = r.plan, r.agents or {}
@@ -953,14 +1007,7 @@ function V.sheet(ctx, home, owner)
 	local from_parent, to_parent = parent(r.from), parent(r.to)
 	local route = short(if from_parent and from_parent ~= "" then from_parent else "/")
 		.. " → " .. short(if to_parent and to_parent ~= "" then to_parent else "/")
-	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
-	local panel = U.node("overlay", {
-		key = "sheet", role = "ar.move-folder", head = "Move " .. name, meta = route, icon = "folder-open",
-		modal = true, actions = { outside = cancel }, anchor = if bottom then nil else "center",
-		side = if bottom then "bottom" else nil, size = "sm", foot = "layer.scrim.sheet.foot",
-	}, { U.div("ar-sheet-b ar-mv-body", body, "body"), foot })
-	local class = "ar-sheet-layer is-move-folder" .. (if panel.p.side == "bottom" then " is-mv-drawer" else "")
-	return U.node("col", nil, { U.div(class, { panel }, "scrim") })
+	return move_panel(ctx, "Move " .. name, route, cancel, body, foot)
 end
 
 function V.act(ctx: any, act: string, value: string?, owner: string)
@@ -1001,6 +1048,10 @@ function V.act(ctx: any, act: string, value: string?, owner: string)
 	elseif act == "move-confirm" or act == "move-wait" then
 		local generation, digest = string.match(value or "", "^([^:]+):(.+)$")
 		if sheet and sheet.owner == owner and generation == sheet.generation and digest then
+			if sheet.recovery then
+				if act == "move-confirm" and sheet.recovery.confirmation == digest then R.confirm_recovery(digest, generation) end
+				return
+			end
 			V.costs(ctx)
 			if act == "move-confirm" then R.confirm(digest, generation) else R.wait(digest, generation) end
 		end

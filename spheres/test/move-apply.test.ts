@@ -242,6 +242,24 @@ test.each(["after:omp", "before:spheres", "allocated:kit-policy", "prepared:kit-
 	expect(fs.existsSync(root)).toBe(false);
 }, 8000);
 
+test.skipIf(!Bun.which("omp"))("Recover a Kit move after its native worker loses the success receipt", () => {
+	f = fixture();
+	const kit = kitCommand(f), root = path.join(f.from, "kit");
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	kit(["consent", "grant", "-", "--yes"], { target: f.from });
+	const setup = kit(["plan", "-"], { op: "setup-folder", destination: root });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const env = { SIMUL_OMP_BIN: Bun.which("omp")!, SIMUL_MOVE_TEST_CRASH: "worker-before-receipt:omp" };
+	const sessions = path.join(f.env.PI_CODING_AGENT_DIR, "sessions");
+	const timestamp = "2026-01-01T00:00:00.000Z", id = "a123d2d1-baae-44a7-8621-2e2507219585";
+	put(path.join(sessions, `--${f.from.slice(1).replaceAll("/", "-")}--`, `2026-01-01T00-00-00.000Z_${id}.jsonl`),
+		JSON.stringify({ type: "session", id, version: 3, cwd: f.from, timestamp }) + "\n");
+	expect(f.apply(f.plan(), "kit-no-receipt", env)).toMatchObject({ outcome: "unknown", done: [] });
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).editors.simul.kit_folder).toBe(root);
+	expect(f.json(["recover", "--exec-id", "kit-no-receipt"])).toMatchObject({ outcome: "success", failed: [], done: ["omp", "spheres"] });
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).editors.simul.kit_folder).toBe(path.join(f.to, "kit"));
+}, 8000);
+
 test("Moving a linked Kit clone repairs the policy link and preserves local consent", () => {
 	f = fixture();
 	const kit = kitCommand(f);

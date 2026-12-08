@@ -234,7 +234,7 @@ local function merged_disk(r, disk)
 		end
 	end
 	r.disk = { outcome = disk.outcome, marker = disk.marker, prepare_refusal = disk.prepare_refusal,
-		steps = disk.steps, provider_calls = calls }
+		steps = disk.steps, provider_calls = calls, recovery = disk.recovery or (disk.outcome == "unknown" and r.disk and r.disk.recovery) or nil }
 	r.done = disk.done or {}
 	local keep = {}
 	for _, row in r.failed or {} do if row.kind ~= "disk" then table.insert(keep, row) end end
@@ -396,6 +396,7 @@ function Move.new(io)
 			end
 			self.loaded, view.storage_error = true, nil
 			if record then
+				view.recovery = nil
 				self.reloading = true
 				-- A command from the previous window cannot stop another agent.
 				if record.phase == "stopping" then record.phase = "moving" end
@@ -485,12 +486,14 @@ function Move.new(io)
 		save()
 	end
 
-	local function reconcile(r)
+	local function reconcile(r, review, confirmation)
 		local function matches(disk)
 			return disk.exec_id == r.id and disk.id == r.plan.id and disk.from == r.plan.from and disk.to == r.plan.to
 		end
 		local function resolved(disk)
 			self.reloading = nil
+			if disk.outcome ~= "unknown" then view.recovery = nil
+			elseif review and disk.recovery then view.recovery = review end
 			if disk.outcome ~= "unknown" then view.retry = nil end
 			merged_disk(r, disk)
 			if disk.outcome == "success" then
@@ -501,24 +504,33 @@ function Move.new(io)
 					elseif disk.refused == "kit_adoption" then "Give to Simul started after the move check"
 					else disk.refused or r.error)
 			else
-				r.phase, r.error = "unknown", "Simul cannot verify the outcome of omp mv"
+				r.phase, r.error = "unknown", disk.recovery and disk.recovery.reason or "Simul cannot verify the outcome of omp mv"
 			end
 			save()
 		end
 		local function recover(disk)
 			job("recover", function(result, why)
-				if result and result.busy == true then return end
+				if not result and why then r.error = why; save(); return end
+				if result and result.busy == true then
+					if review then r.error = "Another process holds the moves lock"; save() end
+					return
+				end
 				local expected = result and (if disk.outcome == "pending" then result.outcome == "refused" or result.outcome == "unknown"
+					elseif disk.outcome == "unknown" then result.outcome == "success" or result.outcome == "unknown"
 					else result.outcome == disk.outcome)
 				if not expected or not matches(result) or needs_recovery(result) then
-					r.error = why or "Simul cannot verify the recovered journal"; save(); return
+					r.error = "Simul cannot verify the recovered journal"; save(); return
 				end
 				resolved(result)
-			end, r)
+			end, r, confirmation)
 		end
 		local function inspect(status, why)
 			if not status then r.error = why; save(); return end
-			if status.live then self.absent_since = nil; return end
+			if status.live then
+				self.absent_since = nil
+				if review then r.error = "Another process holds the moves lock"; save() end
+				return
+			end
 			local disk = status.journal
 			if disk then
 				local tombstone = disk.exec_id == r.id and disk.outcome == "refused" and disk.refused == "never_launched"
@@ -531,8 +543,8 @@ function Move.new(io)
 					r.phase, r.error = "unknown", "The move journal does not match this execution"
 					save()
 					return
-				elseif disk.outcome == "success" or needs_recovery(disk, true) then
-					-- Only the CLI can settle an interrupted prepare, apply or release.
+				elseif disk.outcome == "success" or (disk.outcome == "unknown" and disk.intent) or needs_recovery(disk, true) then
+					-- The CLI verifies session evidence and settles interrupted repairs.
 					return recover(disk)
 				elseif disk.outcome ~= "pending" then
 					return resolved(disk)
@@ -811,7 +823,7 @@ function Move.new(io)
 			if retry.attempt and needs_recovery(disk, true) then
 				job("recover", function(result)
 					if same_journal(result) and not needs_recovery(result) then settle(result) end
-				end, old)
+				end, old, nil)
 				return
 			end
 			if retry.attempt and (retry.returned or not Kv.equal(retry.previous_launch, status.launch)
@@ -838,6 +850,12 @@ function Move.new(io)
 		if self.busy then return end
 		if self.pending then flush(); return end
 		if not loaded() then return end
+		if view.recovery and io.cancelled and io.cancelled(view.recovery.generation) then
+			if io.ack_cancel then io.ack_cancel(view.recovery.generation) end
+			view.recovery = nil
+			save()
+			return
+		end
 		local current = view.active or view.sheet
 		if current and not DOING[current.phase] and cancelled(current) then return end
 		if view.sheet and view.sheet.adoption_busy then
@@ -895,6 +913,14 @@ function Move.new(io)
 					end, r, run)
 					return
 				end
+			elseif req.op == "recover-open" and r == view.active and r and r.id == req.id and r.phase == "unknown" then
+				reconcile(r, { owner = req.owner, generation = io.id() })
+				return
+			elseif req.op == "recover-confirm" and r == view.active and r and r.phase == "unknown"
+				and view.recovery and view.recovery.generation == req.generation and r.disk and r.disk.recovery
+				and req.digest and r.disk.recovery.confirmation == req.digest then
+				reconcile(r, view.recovery, req.digest)
+				return
 			elseif req.op == "mark" then
 				for _, old in view.records do
 					if old.id ~= req.id or not old.disk or old.disk.outcome ~= "success" then continue end
@@ -918,8 +944,8 @@ function Move.new(io)
 		local r = view.active
 		if r then
 			if r.finishing then finish(r); return end
-			if r.phase == "unknown" then return end
 			if self.reloading or r.phase == "moving" then reconcile(r); return end
+			if r.phase == "unknown" then return end
 			if r.phase == "waiting" then
 				if io.now() >= self.checked_at then self.checked_at = io.now() + 3000; preview(r, "settle") end
 			elseif r.phase == "stopping" then
@@ -1011,7 +1037,13 @@ function Move.state()
 	local active, records = public(raw.active, raw.storage_error), {}
 	if active then table.insert(records, active) end
 	for _, r in raw.records or {} do table.insert(records, public(r)) end
-	return { sheet = public(raw.sheet, if not active then raw.storage_error else nil), records = records, active = active }
+	local sheet = public(raw.sheet, if not active then raw.storage_error else nil)
+	local review = raw.recovery
+	if review and active and active.phase == "unknown" and active.disk and active.disk.recovery then
+		sheet = { id = active.id, owner = review.owner, generation = review.generation, project = active.project,
+			controller = active.controller, from = active.from, to = active.to, recovery = active.disk.recovery, error = active.error }
+	end
+	return { sheet = sheet, records = records, active = active }
 end
 
 function Move.offer(ctx)
@@ -1074,6 +1106,8 @@ end
 
 function Move.confirm(digest, generation) request({ op = "confirm", digest = digest, generation = generation, costs = costs }) end
 function Move.wait(digest, generation) request({ op = "wait", digest = digest, generation = generation, costs = costs }) end
+function Move.open_recovery(id, owner) request({ op = "recover-open", id = id, owner = owner }) end
+function Move.confirm_recovery(digest, generation) request({ op = "recover-confirm", digest = digest, generation = generation }) end
 function Move.cancel(generation, api)
 	if type(generation) == "string" then Kv.shared(api or tern, Move.CANCEL .. generation, true) end
 end

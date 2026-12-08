@@ -68,11 +68,10 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 		const entries = record.entries;
 		if (!source || !Array.isArray(entries) || !entries.length
 			|| entries.some(entry => typeof entry !== "string" || entry === "" || entry === "." || entry === ".." || /[/\\\0]/.test(entry))) continue;
-		const named = typeof record.sphere === "string" ? file.spheres.find(s => s.name === record.sphere) : undefined;
-		// A rename made before this rule left the old name. The source path names
-		// the owning sphere just as well: it is that sphere's own bundle.
-		const owner = named ?? (typeof record.sphere === "string"
-			? file.spheres.find(s => s.projects_folder && path.join(s.projects_folder, ".agents") === source) : undefined);
+		// A reused name does not make that sphere the owner of the old bundle.
+		const owner = typeof record.sphere === "string"
+			? file.spheres.find(s => s.projects_folder && path.join(s.projects_folder, ".agents") === source)
+			: undefined;
 		if (record.sphere !== undefined && !owner) continue;
 		const modules = Array.isArray(record.source_modules) ? record.source_modules : [];
 		if (modules.some(file => typeof file !== "string" || file.split("/").some(part => part === "" || part === "." || part === ".." || part.includes("\\") || part.includes("\0")))) continue;

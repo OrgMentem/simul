@@ -478,21 +478,21 @@ test("A preview of an adopted path bundle reads the mirror through its attachmen
 	} finally { f.close(); }
 });
 
-test("A renamed sphere keeps its adoption record, and an older file resolves it from the source", () => {
+test("A second host links an own bundle after its sphere's old name is reused", () => {
 	const f = layout();
 	try {
-		f.applyPlan(f.plan({ op: "setup-folder" }));
+		f.applyPlan(adopt(f));
 		const raw = JSON.parse(read(f.policy));
 		raw.spheres[0].name = "renamed";
-		raw.editors = { simul: { kit_folder: "~/config/simul/kit",
-			adopted_bundles: { a: { source: "~/ap/.agents", sphere: "a", entries: ["skills"] } } } };
+		raw.spheres.push({ name: "a", projects_folder: "~/reuse" });
 		json(f.policy, raw);
-		// The old name is stale; the source path still names the owned bundle, so
-		// Kit keeps the record and a plan does not refuse the file as invalid.
-		const next = f.plan({ op: "new-bundle", name: "second", spheres: ["renamed"] });
-		expect(next.refused).toBeUndefined();
-		f.applyPlan(next);
-		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.sphere).toBe("a");
+		const kit = f.rel("config/simul/kit"), clone = f.rel("clone");
+		fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
+		fs.rmSync(kit, { recursive: true });
+		for (const entry of ["extra.ts", "skills"]) fs.unlinkSync(path.join(f.own, entry));
+		f.ok(["init", "--existing", clone]);
+		expect(fs.realpathSync(f.file)).toBe(path.join(clone, "bundles/a/skills/item/SKILL.md"));
+		expect(fs.existsSync(f.rel("reuse/.agents"))).toBe(false);
 	} finally { f.close(); }
 });
 

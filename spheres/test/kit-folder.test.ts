@@ -114,25 +114,64 @@ test("Adoption links only Kit entries, uses the same attachment roots in the nex
 	} finally { f.close(); }
 });
 
-test("Put back recovers adoption at every journal boundary", () => {
+function recoveryPoints(steps: Reply["steps"]) {
+	return ["pending", ...steps.flatMap(({ type }, i) => ["intent", "effect", "receipt",
+		...(["stage-tree", "publish-bundle", "patch", "mkdir", "file"].includes(type) ? ["prepared"] : []),
+		...(["stage-tree", "patch"].includes(type) ? ["staged"] : [])].map(point => `${point}:${i}`)), "done"];
+}
+
+test.each(["finish", "put-back"])("%s recovers adoption at every journal boundary", choice => {
 	const starting = layout();
 	const base = adopt(starting);
-	const steps = base.steps;
-	const points = ["pending", ...steps.flatMap(({ type }, i) => ["intent", "effect", "receipt", ...
-		(["stage-tree", "publish-bundle", "patch", "mkdir"].includes(type) ? ["prepared"] : []), ...(["stage-tree", "patch"].includes(type) ? ["staged"] : [])].map(point => `${point}:${i}`))];
+	const points = recoveryPoints(base.steps);
 	try {
 		for (const [index, point] of points.entries()) {
 			const f = starting;
 			const draft = index === 0 ? base : f.plan({ op: "adopt-bundle", path: f.own });
 			const before = read(f.policy), bytes = read(f.file), info = fs.statSync(f.file);
 			expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
-			f.ok(["recover", draft.id, "put-back", "--yes"]);
+			if (choice === "finish") {
+				f.ok(["recover", draft.id, "finish", "--yes"]);
+				expect(fs.realpathSync(f.file)).toBe(path.join(f.destination, "skills/item/SKILL.md"));
+				expect(read(f.file)).toBe(bytes);
+				f.undo(draft);
+			} else if (point === "done") f.undo(draft);
+			else f.ok(["recover", draft.id, "put-back", "--yes"]);
 			expect(read(f.policy)).toBe(before);
 			expect(read(f.file)).toBe(bytes);
 			expect(fs.statSync(f.file).ino).toBe(info.ino);
 			expect(fs.existsSync(f.destination)).toBe(false);
 		}
 	} finally { starting.close(); }
+}, 59_000);
+
+test.each(["finish", "put-back"])("%s recovers clone init at every journal boundary", choice => {
+	const f = fixture();
+	try {
+		const clone = f.rel("clone"), old = f.rel("config/simul/kit"), source = path.join(f.aProject, ".agents");
+		const copy = skill(path.join(clone, "bundles/a"), "cloned"), bytes = read(copy);
+		const request = { op: "init-existing", destination: clone };
+		fs.mkdirSync(source);
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres, editors: { simul: { kit_folder: old,
+			adopted_bundles: { a: { sphere: "a", source, entries: ["skills"] } } } } });
+		const before = read(f.policy), base = f.plan(request), link = path.join(source, "skills");
+		for (const [i, point] of recoveryPoints(base.steps).entries()) {
+			const draft = i === 0 ? base : f.plan(request);
+			expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
+			if (choice === "finish") {
+				f.ok(["recover", draft.id, "finish", "--yes"]);
+				expect(fs.realpathSync(link)).toBe(path.join(clone, "bundles/a/skills"));
+				expect(fs.realpathSync(old)).toBe(clone);
+				f.undo(draft);
+			} else if (point === "done") f.undo(draft);
+			else f.ok(["recover", draft.id, "put-back", "--yes"]);
+			expect(fs.readdirSync(source)).toEqual([]);
+			expect(fs.existsSync(old)).toBe(false);
+			expect(read(copy)).toBe(bytes);
+			expect(read(f.policy)).toBe(before);
+			expect(fs.existsSync(f.rel("state/simul/kit-consent.json"))).toBe(false);
+		}
+	} finally { f.close(); }
 }, 59_000);
 test("A staged edit stops adoption and Put back keeps the editor's save", () => {
 	const f = layout();
@@ -465,6 +504,38 @@ test("Undo uses the verified copy after an interrupted disposal removes only par
 });
 
 const otherVolume = process.env.SIMUL_KIT_TEST_OTHER_VOLUME ?? (process.platform === "linux" && fs.existsSync("/dev/shm") ? "/dev/shm" : "");
+
+for (const crossDisk of [false, true]) {
+	test.skipIf(crossDisk && !otherVolume).each(["finish", "put-back"])(
+		`%s recovers Shelf setup ${crossDisk ? "on another disk" : "on the same disk"} at every journal boundary`, choice => {
+			const f = fixture(), parent = crossDisk ? fs.realpathSync(fs.mkdtempSync(path.join(otherVolume, "kit-setup-oracle-"))) : f.rel("config/simul");
+			try {
+				const file = skill(f.shelf, "before-setup"), bytes = read(file), before = read(f.policy);
+				fs.chmodSync(file, 0o640);
+				fs.utimesSync(file, 1746831234, 1756831200);
+				const original = fs.statSync(file);
+				if (crossDisk) f.grant(parent);
+				const dest = path.join(parent, "kit"), request = { op: "setup-folder", destination: dest };
+				const base = f.plan(request), relocated = path.join(dest, "shelf", path.relative(f.shelf, file));
+				for (const [i, point] of recoveryPoints(base.steps).entries()) {
+					const draft = i === 0 ? base : f.plan(request);
+					expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
+					if (choice === "finish") {
+						f.ok(["recover", draft.id, "finish", "--yes"]);
+						expect(read(relocated)).toBe(bytes);
+						expect(fs.statSync(relocated)).toMatchObject({ mode: original.mode, mtimeMs: original.mtimeMs });
+						expect(JSON.parse(read(f.policy)).editors.simul.kit_folder).toBe(crossDisk ? dest : "~/config/simul/kit");
+						f.undo(draft);
+					} else if (point === "done") f.undo(draft);
+					else f.ok(["recover", draft.id, "put-back", "--yes"]);
+					expect(read(file)).toBe(bytes);
+					expect(fs.statSync(file)).toMatchObject({ ino: original.ino, mode: original.mode, mtimeMs: original.mtimeMs });
+					expect(fs.existsSync(dest)).toBe(false);
+					expect(read(f.policy)).toBe(before);
+				}
+			} finally { if (crossDisk) fs.rmSync(parent, { recursive: true, force: true }); f.close(); }
+		}, 59_000);
+}
 test.skipIf(!otherVolume)("A Shelf moved to another disk keeps dates and supports older Undo entries", () => {
 	const f = fixture();
 	const parent = fs.realpathSync(fs.mkdtempSync(path.join(otherVolume, "kit-folder-shelf-")));

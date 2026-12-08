@@ -749,10 +749,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				givenSkill = skill(given, bit() ? "clicked" : "to-give", "A bundle skill.");
 				givenRule = rule(given, bit() ? "moving" : "given", "A bundle rule.");
 				if (bit()) agent(given, "A bundle agent.");
-				// On load, a module writes its name and a value from its imports, so a
-				// broken import shows as a missing line in the real omp session.
+				// Record each factory activation, not imports that only evaluate a dependency.
 				const provider = (name: string, imports: string, value: string, expected: string, keep?: string) => {
-					put(path.join(given, name), `import fs from "node:fs";\n${imports}\nif (process.env.KIT_OBSERVER) fs.appendFileSync(process.env.KIT_OBSERVER + ".module", ${JSON.stringify(`${name}:`)} + ${value} + "\\n");\nexport default () => {};\n`);
+					put(path.join(given, name), `import fs from "node:fs";\n${imports}\nexport default () => {\n  if (process.env.KIT_OBSERVER) fs.appendFileSync(process.env.KIT_OBSERVER + ".module", ${JSON.stringify(`${name}:`)} + ${value} + "\\n");\n};\n`);
 					givenModules.push({ name, value: expected, ...(keep && { keep }) });
 				};
 				const far = path.join(path.dirname(given), "outside-lib.ts");
@@ -949,8 +948,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				const observed = await oracle(rpcFixture, mode === 2 ? outside : mode === 22 ? checkedProject : a, label, givenModules.length > 0);
 				if (givenModules.length) {
 					// Every module loads, moved or kept, and reads the same values through its imports.
-					const lines = new Set(fs.readFileSync(p(`${label}.json.module`), "utf8").trim().split("\n"));
-					expect([...lines].sort()).toEqual(givenModules.map(module => module.value).sort());
+					const lines = fs.readFileSync(p(`${label}.json.module`), "utf8").trim().split("\n");
+					expect(lines.sort()).toEqual(givenModules.map(module => module.value).sort());
 				}
 				if (mode === 1) {
 					expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-before");

@@ -342,7 +342,7 @@ local function download(st)
 	local ver = st.download
 	if not ver or st.installing or st.pending or st.model.sdk.installedVersion ~= ver then return end
 	st.download, st.installing, st.error = nil, true, nil
-	cli(st, { "install-sdk", "--omp-version", ver }, 30000, function(res)
+	cli(st, { "install-sdk", "--omp-version", ver }, 65000, function(res)
 		st.installing = nil
 		if not st.active then return end
 		if res.status == 0 then scan(st)

@@ -81,8 +81,9 @@ end
 -- Each member's name on its tab, lamp, loose mark and buttons: its tag
 -- (Crew.short). Members that share a tag (a forked session, two titles that
 -- start the same, untitled `omp`s) add the first word of 3 to 12 letters
--- that no other such member's title holds, else a number in pane order
--- (`omp 1`, `omp 2`). The cap keeps a long word from pushing the question
+-- that no other such member's title holds; when any of them has no such
+-- word, all of them take a number in pane order (`omp 1`, `omp 2`), so a
+-- group never mixes words and numbers. The cap keeps a long word from pushing the question
 -- out of a closed crew's one-line preview. User, 2026-11-26: "two agents
 -- with the same title beginning (happens for forked sessions, or just
 -- because omp gives two sessions the same start)".
@@ -106,9 +107,9 @@ function Crew.names(list: C.List?, crew: C.Crew): { [number]: string }
 			words[i] = {}
 			for word in string.gmatch(rest, "%a[%w_-]*") do table.insert(words[i], word) end
 		end
-		local n = 0
-		for i, member in group do
-			local said: string? = nil
+		local said: { [number]: string } = {}
+		local numbered = false
+		for i in group do
 			for _, word in words[i] do
 				if #word < 3 or #word > 12 then continue end
 				local shared = false
@@ -119,12 +120,14 @@ function Crew.names(list: C.List?, crew: C.Crew): { [number]: string }
 					end
 				end
 				if not shared then
-					said = word
+					said[i] = word
 					break
 				end
 			end
-			if said == nil then n += 1 end
-			names[member.pane] = tag .. " " .. (said or tostring(n))
+			if said[i] == nil then numbered = true end
+		end
+		for i, member in group do
+			names[member.pane] = tag .. " " .. (if numbered then tostring(i) else said[i])
 		end
 	end
 	return names

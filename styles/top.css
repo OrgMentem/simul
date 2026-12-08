@@ -383,6 +383,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 .ar-app .ar-row :is(.ar-row-closed, .ar-row-hist) .sf-icon,
 .ar-app .ar-card.is-closed .ar-hist-icon .sf-icon,
 .ar-app .ar-rc-fold .sf-icon,
+.ar-app .ar-rc-go .sf-icon,
 :is(.ar-earlier-chev, .ar-s-chev, .ar-s-seg, .ar-s-hc-ic, .ar-lact, .ar-qa-prev-h, .ar-ld-g, .ar-vm-dir, .sph-list-mark, .sph-denies, .sph-pin) .sf-icon,
 .sf-region .ar-hwidget .ar-picon :is(.sf-icon, svg.ico),
 .sf-region .ar-lb:is(.is-dirty, .is-push) :is(.sf-icon, svg.ico),

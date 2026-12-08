@@ -249,9 +249,11 @@ export function linkTargetBeforeMove(file: string, target: string, from: string)
 }
 
 /** Collect approved links on a route, starting with the last link it needs. */
-export function projectedRelays(file: string, raw: string, destination: string, projected: ReadonlyMap<string, string>): string[] {
+export function projectedRelays(file: string, raw: string, destination: string, projected: ReadonlyMap<string, string>,
+	move?: { from: string; to: string }): string[] {
 	const links: string[] = [];
-	const resolved = resolveLink(path.dirname(file), raw, "/", undefined, false, projected, link => links.push(link));
+	const base = path.dirname(move ? rebase(file, move.from, move.to) : file);
+	const resolved = resolveLink(base, raw, move?.from ?? "/", move?.to, false, projected, link => links.push(link));
 	return resolved?.destination === destination ? links.reverse() : [];
 }
 

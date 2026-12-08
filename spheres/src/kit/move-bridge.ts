@@ -5,14 +5,29 @@ import { canonicalPath } from "../anchors";
 import { files, isUnder, policyAddress, policyPaths } from "../paths";
 import type { Journal } from "../move/apply";
 import { type Budget, type Identity, type LinkChange, type Plan, digest, dirIdentity, envPath, rebase, requireParent, sameIdentity, text } from "../move/common";
-import { linkChange, linkTargetAfterMove, linkTargetBeforeMove } from "../move/search";
+import { linkChange, linkTargetAfterMove, linkTargetBeforeMove, projectedRelays } from "../move/search";
 import { evidence, hash, matches, mode, readBytes, readText, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
 import { isLink, sameInode } from "./engine/folder-steps";
 import { disposeEntries, entryDigest, type DisposalEntry } from "./engine/disposal";
 import { save as saveKitState } from "./journal";
 
 type Inode = Pick<NodeEvidence, "dev" | "ino" | "birth">;
-interface BridgeLink { change: LinkChange; movedPath: string; movedTarget: string; temporary: string; scratch: string }
+interface BridgeLink {
+	change: LinkChange;
+	movedPath: string;
+	movedTarget: string;
+	temporary: string;
+	scratch: string;
+	relays?: string[];
+}
+
+export class KitBridgeLinkConflict extends Error {
+	constructor(readonly id: string, readonly file: string, cause: unknown) {
+		const code = cause instanceof Error ? (cause as NodeJS.ErrnoException).code : undefined;
+		super(code ? `Cannot repair ${file}: ${code}` : cause instanceof Error ? cause.message : String(cause));
+	}
+}
+
 export interface PolicyEntryMove {
 	configured: string;
 	entry: string;
@@ -51,7 +66,7 @@ export interface BridgeOps {
 	save(): void;
 	hook(point: string): void;
 	publishRoot(root?: string): void;
-	settleRelays?(file: string, text: string, destination: string): boolean;
+	settleRelays?(file: string, text: string, destination: string, planned?: readonly string[]): boolean;
 }
 
 const items = (b: MoveBridge) => ({
@@ -226,6 +241,7 @@ export function planKitBridge(dir: string, root: string, from: string, to: strin
 	const name = `.move-bridge-${randomUUID()}`, workspace = path.join(dir, name);
 	const rows: BridgeLink[] = [];
 	let copyRoot = false;
+	let projected: Map<string, string> | undefined;
 	for (const change of links) {
 		const target = liveLinkTarget(change.path);
 		if (!target) continue;
@@ -242,7 +258,10 @@ export function planKitBridge(dir: string, root: string, from: string, to: strin
 		} else if (movedTarget === target) temporary = target;
 		else temporary = path.relative(parent, target) || ".";
 		if (movedPath !== change.path && canonicalPath(path.resolve(parent, temporary)) !== target) changed(change.path);
-		rows.push({ change, movedPath, movedTarget, temporary, scratch: `${name}-${rows.length}` });
+		// Bind the dependencies before any parent can change. Recovery checks these exact paths.
+		projected ??= new Map(links.map(row => [rebase(row.path, from, to), row.desired]));
+		const relays = projectedRelays(change.path, change.desired, movedTarget, projected, { from, to });
+		rows.push({ change, movedPath, movedTarget, temporary, scratch: `${name}-${rows.length}`, relays });
 	}
 	if (!rows.length && !policy) return;
 	const info = stat(root);
@@ -485,7 +504,7 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 		replaceLink(root, copyKit, destination, switchLink, () => checkWorkspace(b), ops, "kit-bridge-switch");
 	}
 	let relayProgress = false;
-	const rewrite = ({ change, movedPath, movedTarget, temporary, scratch: name }: BridgeLink) => {
+	const rewrite = ({ change, movedPath, movedTarget, temporary, scratch: name, relays }: BridgeLink) => {
 		const file = moved ? movedPath : change.path, scratch = path.join(path.dirname(file), name);
 		const parent = () => requireParent(file, change.target.parent);
 		parent();
@@ -504,9 +523,10 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 				throw error;
 			}
 		};
-		if (moved && !reachesTarget()) {
-			if (!ops.settleRelays?.(file, final, movedTarget)) return false;
-			relayProgress = true;
+		if (moved) {
+			if (relays?.length || (relays === undefined && !reachesTarget())) {
+				if (ops.settleRelays?.(file, final, movedTarget, relays)) relayProgress = true;
+			}
 			if (!reachesTarget()) return false;
 		}
 		replaceLink(file, temporary, final, scratch, parent, ops, "kit-bridge-final-link");
@@ -515,8 +535,17 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 	let pending = b.links;
 	while (pending.length) {
 		relayProgress = false;
-		const deferred = pending.filter(link => !rewrite(link));
-		if (deferred.length === pending.length && !relayProgress) changed(deferred[0].movedPath);
+		const deferred = pending.filter(link => {
+			try { return !rewrite(link); }
+			catch (error) {
+				if (error instanceof KitBridgeLinkConflict) throw error;
+				throw new KitBridgeLinkConflict(link.change.id, moved ? link.movedPath : link.change.path, error);
+			}
+		});
+		if (deferred.length === pending.length && !relayProgress) {
+			const { change, movedPath } = deferred[0];
+			throw new KitBridgeLinkConflict(change.id, movedPath, `The planned link does not resolve: ${movedPath}`);
+		}
 		pending = deferred;
 	}
 	ops.publishRoot();

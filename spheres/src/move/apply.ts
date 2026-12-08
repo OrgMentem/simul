@@ -16,7 +16,7 @@ import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
-import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
+import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, KitBridgeLinkConflict, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
@@ -252,12 +252,6 @@ function publishKitFence(plan: Plan, change: SpheresChange, file: string, dir: s
 	saveKitState(path.join(dir, ".folder-move"), { file, policy: { ...views, configured: files().spheresFile, source: plan.source } });
 }
 
-class KitRelayConflict extends Error {
-	constructor(readonly id: string, readonly relay: string, cause: unknown) {
-		super(why(cause));
-	}
-}
-
 function kitRelayRepair(plan: Plan, bridge: MoveBridge, journal: Journal, journalPath: string) {
 	const at = (file: string) => rebase(file, plan.from, plan.to);
 	const bridgeIds = new Set(bridge.links.map(({ change }) => change.id));
@@ -267,9 +261,9 @@ function kitRelayRepair(plan: Plan, bridge: MoveBridge, journal: Journal, journa
 		projected.set(next, row.desired);
 		if (!bridgeIds.has(row.id)) ordinary.set(next, row);
 	}
-	return (file: string, text: string, destination: string) => {
+	return (file: string, text: string, destination: string, planned?: readonly string[]) => {
 		let progressed = false;
-		for (const relay of projectedRelays(file, text, destination, projected)) {
+		for (const relay of planned ?? projectedRelays(file, text, destination, projected)) {
 			const row = ordinary.get(relay);
 			if (!row) continue;
 			try {
@@ -278,7 +272,7 @@ function kitRelayRepair(plan: Plan, bridge: MoveBridge, journal: Journal, journa
 					continue;
 				}
 				effect(row.id, () => applyLink(row, at));
-			} catch (error) { throw new KitRelayConflict(row.id, relay, error); }
+			} catch (error) { throw new KitBridgeLinkConflict(row.id, relay, error); }
 			journal.done.push(row.id);
 			journal.failed = journal.failed.filter(failure => failure.id !== row.id);
 			save(journalPath, journal);
@@ -316,10 +310,10 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 					},
 				});
 			} catch (error) {
-				if (!(error instanceof KitRelayConflict)) throw error;
+				if (!(error instanceof KitBridgeLinkConflict)) throw error;
 				const failed = journal.failed.filter(row => row.id !== error.id && row.id !== change.id);
 				failed.push({ id: error.id, why: error.message }, { id: change.id,
-					why: `Repair ${error.relay} before finishing the Kit move. Simul kept the working temporary links.` });
+					why: `Repair ${error.file} before finishing the Kit move. Simul kept the working temporary links.` });
 				if (bridge.relayBlocked !== error.id || !equal(failed, journal.failed)) {
 					bridge.relayBlocked = error.id;
 					journal.failed = failed;

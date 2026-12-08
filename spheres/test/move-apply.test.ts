@@ -453,7 +453,8 @@ test("A source-only move preserves the attachment and the older init Undo", () =
 	expect(fs.readFileSync(file, "utf8")).toContain("name: cloned");
 });
 
-test.each(["ordinary", "interrupted", "conflict", "conflict after receipt"])("settles an outside relay before restoring its dependent Kit link (%s)", scenario => {
+test.each(["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission"])(
+	"settles an outside relay before restoring its dependent Kit link (%s)", scenario => {
 	f = fixture();
 	const kit = kitCommand(f), clone = path.join(f.root, "kit"), source = path.join(f.from, ".agents");
 	const stored = skill(path.join(clone, "bundles/shared"), "relayed");
@@ -470,7 +471,7 @@ test.each(["ordinary", "interrupted", "conflict", "conflict after receipt"])("se
 	const to = path.join(path.dirname(f.to), "deeper", "app");
 	fs.mkdirSync(path.dirname(to));
 	const events = path.join(f.root, "provider-events");
-	const conflict = scenario.startsWith("conflict");
+	const conflict = scenario !== "ordinary" && scenario !== "interrupted";
 	if (conflict) put(path.join(f.config, "simul/layers/independent"), `#!${process.execPath}
 import { appendFileSync } from "node:fs";
 const { move } = JSON.parse(await Bun.stdin.text());
@@ -488,25 +489,42 @@ else {
 	expect(exact?.kind === "link" && exact.desired).toBe(original);
 	if (conflict) {
 		put(events);
-		const crash = scenario === "conflict" ? "after:omp" : "after:kit-relay-receipt";
+		const crash = scenario === "conflict after receipt" ? "after:kit-relay-receipt" : "after:omp";
 		const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], back, { SIMUL_MOVE_TEST_CRASH: crash });
 		expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
-		const before = fs.readlinkSync(relay), changed = path.join(f.root, "elsewhere");
-		fs.mkdirSync(changed);
-		fs.unlinkSync(relay);
-		fs.symlinkSync(changed, relay);
-		const first = f.json<{ outcome: string; done: string[]; failed: { id: string; why: string }[] }>(["recover", "--exec-id", id]);
-		expect(first.outcome).toBe("success");
-		expect(first.done).toContain("release:independent");
-		const tail = scenario === "conflict" ? "changed since the plan" : "changed after its repair";
-		expect(first.failed).toContainEqual({ id: `link:${relay}`, why: `${relay} ${tail}` });
-		expect(first.failed.some(row => row.id === "spheres")).toBe(true);
-		expect(fs.readlinkSync(relay)).toBe(changed);
-		expect(fs.realpathSync(path.join(dependent, "relayed/SKILL.md"))).toBe(stored);
-		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: first.failed });
-		expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
-		fs.unlinkSync(relay);
-		fs.symlinkSync(before, relay);
+		const before = fs.readlinkSync(relay), blocked = scenario === "dependent permission" ? dependent : relay;
+		let restore: () => void, reason: string;
+		if (scenario === "parent replaced") {
+			const saved = path.join(f.root, "saved-search"), elsewhere = path.join(f.root, "elsewhere");
+			fs.mkdirSync(elsewhere);
+			fs.renameSync(f.search, saved);
+			fs.symlinkSync(elsewhere, f.search);
+			restore = () => { fs.unlinkSync(f!.search); fs.renameSync(saved, f!.search); };
+			reason = "no longer names the planned folder";
+		} else if (scenario.endsWith("permission")) {
+			const parent = path.dirname(blocked), mode = fs.statSync(parent).mode & 0o777;
+			fs.chmodSync(parent, mode & ~0o222);
+			restore = () => fs.chmodSync(parent, mode);
+			reason = "EACCES";
+		} else {
+			fs.unlinkSync(relay);
+			const alternative = scenario === "loop" ? path.basename(relay) : path.join(f.root, "elsewhere");
+			if (scenario !== "missing") fs.symlinkSync(alternative, relay);
+			restore = () => { if (scenario !== "missing") fs.unlinkSync(relay); fs.symlinkSync(before, relay); };
+			reason = scenario === "missing" ? "is not the planned symbolic link"
+				: scenario === "conflict after receipt" ? "changed after its repair" : "changed since the plan";
+		}
+		try {
+			const first = f.json<{ outcome: string; done: string[]; failed: { id: string; why: string }[] }>(["recover", "--exec-id", id]);
+			expect(first.outcome).toBe("success");
+			expect(first.done).toContain("release:independent");
+			const failedId = `link:${blocked === dependent ? path.join(to, "via-relay") : blocked}`;
+			expect(first.failed.find(row => row.id === failedId)?.why).toContain(reason);
+			expect(first.failed.some(row => row.id === "spheres" && row.why.includes(blocked))).toBe(true);
+			expect(fs.realpathSync(path.join(dependent, "relayed/SKILL.md"))).toBe(stored);
+			expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: first.failed });
+			expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
+		} finally { restore(); }
 		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
 		expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
 	} else if (scenario === "interrupted") {

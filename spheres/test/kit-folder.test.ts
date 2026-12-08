@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write, type Reply } from "./kit-engine-fixture";
 import { scanKit } from "../src/kit/scan.ts";
 import { previewFiles } from "../src/kit/preview-files.ts";
+import { bundleModules } from "../src/bundle";
 
 function layout() {
 	const f = fixture();
@@ -26,6 +27,57 @@ function checkOriginals(f: { env: NodeJS.ProcessEnv; policy: string; destination
 	return Bun.spawnSync([process.execPath, "-e", call, "--", JSON.stringify([f.env.PI_CODING_AGENT_DIR, JSON.parse(read(f.policy)), f.destination, draft.id])],
 		{ env: { ...f.env, SIMUL_KIT_TEST_CRASH: crash } });
 }
+
+test("second-host init follows a provider link and distinguishes a broken link from a missing file", () => {
+	const first = layout(), second = fixture();
+	try {
+		json(first.policy, { version: 2, owner: "tools", spheres: [{ name: "a", projects_folder: "~/ap" }] });
+		const contents = "export default () => {};\n", link = "../lib/relay.ts";
+		function provider(source: string) {
+			const lib = path.resolve(source, "../lib"), target = write(path.join(lib, "provider.ts"), contents);
+			fs.mkdirSync(source, { recursive: true });
+			fs.symlinkSync("provider.ts", path.join(lib, "relay.ts"));
+			const index = path.join(source, "index.ts");
+			fs.symlinkSync(link, index);
+			return { target, index };
+		}
+		provider(first.own);
+		first.applyPlan(adopt(first));
+		const clone = second.rel("clone"), source = path.join(second.aProject, ".agents");
+		fs.cpSync(first.rel("config/simul/kit"), clone, { recursive: true, verbatimSymlinks: true });
+		fs.copyFileSync(first.policy, path.join(clone, "spheres.json"));
+		fs.unlinkSync(second.policy);
+		const { target, index } = provider(source);
+		const plan = () => second.ok(["plan", "-"], { op: "init-existing", destination: clone });
+		expect(bundleModules(source)).toEqual([index]);
+		const working = plan();
+		expect(working).toMatchObject({ kitFolder: { missing: [] } });
+		expect(working.warnings.filter(text => text.startsWith("This host needs"))).toEqual([]);
+		fs.unlinkSync(target);
+		expect(bundleModules(source)).toEqual([]);
+		const broken = plan();
+		expect(broken).toMatchObject({ kitFolder: { missing: [target] } });
+		expect(broken.warnings).toContain(`Broken provider link: ${index} → ${link}`);
+		const relay = path.resolve(source, link);
+		fs.unlinkSync(relay); fs.symlinkSync("../.agents/index.ts", relay);
+		expect(plan().warnings).toContain(`Provider link loops: ${index}`);
+		fs.unlinkSync(relay); fs.symlinkSync("provider.ts", relay);
+		fs.mkdirSync(target);
+		expect(plan().warnings).toContain(`Not a provider file: ${index}`);
+		fs.rmdirSync(target);
+		write(target, contents);
+		fs.unlinkSync(index);
+		const absent = plan();
+		expect(absent).toMatchObject({ kitFolder: { missing: [index] } });
+		expect(absent.warnings.some(text => text.startsWith("Broken provider link:"))).toBe(false);
+		fs.symlinkSync(link, index);
+		const draft = plan();
+		second.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(bundleModules(source)).toEqual([index]);
+		expect(read(index)).toBe(contents);
+		expect(read(path.join(source, "skills/item/SKILL.md"))).toBe(read(first.file));
+	} finally { first.close(); second.close(); }
+});
 
 test("Set up keeps Shelf dates and Undo reaches a Shelf entry from before the move", () => {
 	const f = fixture();
@@ -1026,7 +1078,7 @@ test("A retained provider stays in Kit at its original path, and the next host i
 		raw.editors.simul.kit_folder = "~/config/simul/clone";
 		json(f.policy, raw);
 		const linked = f.ok(["plan", "-"], { op: "init-existing", destination: clone });
-		expect(linked.warnings).toContain(`This host needs the provider files in ${f.own}, including provider.ts`);
+		expect(linked.warnings).toContain(`Keep provider files in ${f.own}: provider.ts`);
 		expect(linked.warnings).toContain(`This host needs ${provider}`);
 	} finally { f.close(); }
 });

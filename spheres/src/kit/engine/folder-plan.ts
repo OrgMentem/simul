@@ -1,6 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalExisting } from "../../anchors";
+import { moduleFileProblem } from "../../bundle";
+import { linkTarget } from "../../paths";
 import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
 import { entries as journals } from "../journal";
 import { assertAdoptionUnmanaged } from "../scan-owners";
@@ -316,7 +318,15 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		if (attachment !== dest && exists(dest)) add(attachment, dest);
 		for (const entry of record.sourceModules ?? []) {
 			const file = path.join(record.source, entry);
-			if (!stat(file)?.isFile()) missing.push(file);
+			const problem = moduleFileProblem(file);
+			if (!problem) continue;
+			if (problem === "ENOENT" || problem === "ENOTDIR") {
+				if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
+					p.warnings.add(`Broken provider link: ${file} → ${fs.readlinkSync(file)}`);
+					missing.push(linkTarget(file));
+				} else missing.push(file);
+			} else if (problem === "ELOOP") p.warnings.add(`Provider link loops: ${file}`);
+			else p.warnings.add(`${problem === "not-file" ? "Not a provider file" : "Cannot read provider"}: ${file}`);
 		}
 		if (record.sourceModules?.length) {
 			const imports = record.imports ?? retainedImports(record.source, record.sourceModules);
@@ -338,7 +348,8 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		}
 		if (record.keepSource && (record.sourceModules?.length || !record.sourceEntries?.length)) {
 			// These providers still load from the original folder, beside their helpers.
-			p.warnings.add(`This host needs the provider files in ${record.source}, including ${(record.sourceModules ?? []).join(", ") || "its helpers"}`);
+			p.warnings.add(record.sourceModules?.length ? `Keep provider files in ${record.source}: ${record.sourceModules.join(", ")}`
+				: `Keep provider helpers in ${record.source}`);
 		}
 		for (const entry of record.entries) {
 			const target = plainPath(path.join(dest, entry));

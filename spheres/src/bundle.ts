@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-function isFile(p: string): boolean {
-	try {
-		return fs.statSync(p).isFile();
-	} catch {
-		return false;
-	}
+/** Startup follows provider links. Init uses the same check and reports why a file cannot load. */
+export function moduleFileProblem(p: string): string | undefined {
+	try { return fs.statSync(p).isFile() ? undefined : "not-file"; }
+	catch (error) { return (error as NodeJS.ErrnoException).code ?? "unreadable"; }
 }
+
+const isFile = (p: string) => moduleFileProblem(p) === undefined;
 
 function isDir(p: string): boolean {
 	try {

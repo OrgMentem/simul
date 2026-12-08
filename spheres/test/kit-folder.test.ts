@@ -513,12 +513,43 @@ test.each([false, true])("Give to Simul keeps a marker deny (marker is a link: %
 		expect(draft.warnings).toContain(`Keep ${path.join(f.own, "rules")} for marker gated: ${marker}`);
 		const project = draft.after.projects.find(row => row.path === f.aProject);
 		expect(project?.cells.find(cell => cell.path === denied)).toMatchObject({ open: false, reason: "deny", list: "Gate" });
-		f.applyPlan(draft);
+		f.apply(draft);
 		// The marker's path stays a real file inside the project, not a link to the Kit copy.
 		expect(fs.lstatSync(held).isSymbolicLink()).toBe(false);
 		expect(fs.realpathSync(held)).toBe(held);
 		expect(fs.lstatSync(path.join(f.own, "skills")).isSymbolicLink()).toBe(true);
 		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.entries).toEqual(["extra.ts", "skills"]);
+	} finally { f.close(); }
+});
+
+test("A path bundle retains its marker rule in reach and names it on a second host", () => {
+	const f = fixture();
+	try {
+		const source = path.join(f.aProject, "shared"), rules = path.join(source, "rules");
+		const marker = write(path.join(rules, "gate.md"), "---\nalwaysApply: true\n---\nGate\n");
+		skill(source, "shared");
+		f.grant(source);
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[0].bundles = [source];
+		raw.spheres.push({ name: "gated", auto_adds: [{ kind: "marker", value: "shared/rules/gate.md" }] });
+		json(f.policy, raw);
+		const setup = f.plan({ op: "setup-folder" });
+		f.ok(["apply", setup.id, setup.effect, "--yes"]);
+		const draft = f.plan({ op: "adopt-bundle", path: source });
+		expect(draft.after.projects.find(row => row.path === f.aProject)?.cells).toContainEqual(expect.objectContaining({ path: marker, open: true }));
+		f.apply(draft);
+		const after = JSON.parse(read(f.policy));
+		expect(after.editors.simul.adopted_bundles.shared).toEqual({
+			source: "~/ap/shared", entries: ["skills"], keep_source: true, source_entries: ["rules"],
+		});
+		const store = f.rel("config/simul/kit"), clone = f.rel("clone");
+		fs.cpSync(store, clone, { recursive: true, verbatimSymlinks: true });
+		fs.rmSync(store, { recursive: true });
+		fs.rmSync(path.join(source, "skills"));
+		fs.rmSync(rules, { recursive: true });
+		const link = f.ok(["init", "--existing", clone]);
+		expect(link.warnings).toContain(`This host needs ${rules}`);
+		expect(link.warnings.some(warning => warning.includes("provider files"))).toBe(false);
 	} finally { f.close(); }
 });
 

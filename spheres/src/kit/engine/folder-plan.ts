@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalExisting } from "../../anchors";
-import { array, folderPath, isMap, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
+import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
 import { entries as journals } from "../journal";
 import { assertAdoptionUnmanaged } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
@@ -222,10 +222,12 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		builder.steps.push({ type: "hold-original", from: source, to: retain, item, copy: published },
 			{ type: "link", path: source, target: path.relative(path.dirname(source), published), create: true });
 	}
+	const retained = sourceNames.filter(name => !providers.moving.has(name) && (KIT_ITEMS as readonly string[]).includes(name));
 	const adoption = policyEdit(p, [...root, "adopted_bundles", name], { source: portable(source, scan.home), entries: adoptedEntries,
-		...(own[0] && { sphere: own[0].name }), ...(providers.staying.length && {
-			keep_source: true, source_modules: providers.staying.map(({ file }) => path.relative(source, file)),
-		}) }, [0, 1, 2]);
+		...(own[0] && { sphere: own[0].name }),
+		...(providers.staying.length || retained.length ? { keep_source: true } : {}),
+		...(providers.staying.length && { source_modules: providers.staying.map(({ file }) => path.relative(source, file)) }),
+		...(retained.length && { source_entries: retained }) }, [0, 1, 2]);
 	const common: Edit[] = [adoption], paths: Edit[] = [], converted: Edit[] = [], converts: Edit[] = [];
 	for (const sphere of scan.policy.spheres) {
 		const keys = ["spheres", { sphere: sphere.name }];
@@ -254,8 +256,10 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	p.policyEdit([...common, ...(request.alsoUse === true ? converted : paths)], { kind: "kit", key: source });
 	for (let i = 0; i < p.preview.length; i++) {
 		const item = p.preview[i];
-		if (item.bundle === source && entries.some(entry => under(item.path, entry.source)))
+		if (item.bundle !== source) continue;
+		if (entries.some(entry => under(item.path, entry.source)))
 			p.preview[i] = { ...item, bundle: dest, path: path.join(dest, path.relative(source, item.path)) };
+		else p.preview[i] = { ...item, bundle: dest };
 	}
 	if (adoptedEntries.includes("prompts")) p.warnings.add("Prompts are not checked");
 	if (providers.modules.size || adoptedEntries.some(name => /\.[jt]s$/.test(name))) p.warnings.add("Executable providers are not checked");
@@ -307,9 +311,12 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 			const file = path.join(record.source, entry);
 			if (!stat(file)?.isFile()) missing.push(file);
 		}
-		if (record.keepSource) {
-			// omp loads this bundle's provider from the source folder, with its own
-			// helpers. The links below carry only Kit entries, so name the folder.
+		for (const entry of record.sourceEntries ?? []) {
+			const file = path.join(record.source, entry);
+			if (!fs.existsSync(file)) missing.push(file);
+		}
+		if (record.keepSource && (record.sourceModules?.length || !record.sourceEntries?.length)) {
+			// These providers still load from the original folder, beside their helpers.
 			p.warnings.add(`This host needs the provider files in ${record.source}, including ${(record.sourceModules ?? []).join(", ") || "its helpers"}`);
 		}
 		for (const entry of record.entries) {

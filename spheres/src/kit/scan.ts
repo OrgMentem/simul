@@ -124,12 +124,13 @@ function readMcp(root: KitBundle, file: string, notices: KitNotice[], add: (i: K
 	} catch { notices.push({ path: file, message: "Cannot read MCP configuration" }); }
 }
 
-function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number }, add: (i: KitItem) => void) {
+function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number }, add: (i: KitItem) => void, selected?: readonly string[]) {
 	const dir = root.path;
 	if (root.kind === "learned") {
 		for (const name of directory(dir, notices, budget)) manifest(root, path.join(dir, name, "SKILL.md"), "skill", notices, add);
 		return;
 	}
+	const includes = (name: string) => !selected || selected.includes(name);
 	const skills = path.join(dir, "skills");
 	const walk = (folder: string, depth: number) => {
 		for (const name of directory(folder, notices, budget)) {
@@ -138,14 +139,15 @@ function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number
 			else if (depth < 8 && !name.endsWith(".md")) walk(leaf, depth + 1);
 		}
 	};
-	walk(skills, 0);
+	if (includes("skills")) walk(skills, 0);
 	for (const [sub, kind] of [["agents", "agent"], ["rules", "rule"], ["commands", "command"]] as const) {
+		if (!includes(sub)) continue;
 		const folder = path.join(dir, sub);
 		for (const name of directory(folder, notices, budget)) if (/\.md$/.test(name) || kind === "rule" && /\.mdc$/.test(name))
 			manifest(root, path.join(folder, name), kind, notices, add);
 	}
-	for (const name of MCP_FILES) readMcp(root, path.join(dir, name), notices, add);
-	if (root.kind !== "external") for (const file of bundleModules(root.kind === "global" ? path.join(dir, "extensions") : dir)) {
+	for (const name of MCP_FILES) if (includes(name)) readMcp(root, path.join(dir, name), notices, add);
+	if (!selected && root.kind !== "external") for (const file of bundleModules(root.kind === "global" ? path.join(dir, "extensions") : dir)) {
 		add({ kind: "extension", name: moduleName(file), path: file, bundle: dir });
 	}
 }
@@ -264,14 +266,16 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 			items.push(item);
 		});
 	}
-	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
-	// A retained provider keeps its original layout: omp loads it from the
-	// source folder, so Kit lists it there, under the Kit bundle it belongs to.
-	for (const [name, record] of Object.entries(configured?.bundles ?? {})) {
+	// Retained items load from the source, but Kit groups them with their bundle.
+	if (!options.items) for (const [name, record] of Object.entries(configured?.bundles ?? {})) {
 		if (!record.keepSource) continue;
 		const root = path.join(selectedFolder, "bundles", name);
 		const bundle = roots.get(canonicalPath(root));
 		if (!bundle) continue;
+		if (record.sourceEntries?.length && !capped) inventory({ ...bundle, path: record.source }, notices, budget, item => {
+			if (items.length >= MAX_ITEMS) { capped = true; return; }
+			items.push({ ...item, bundle: root, owner: own(item.path, record.source) });
+		}, record.sourceEntries);
 		for (const entry of record.sourceModules ?? []) {
 			const file = path.join(record.source, entry);
 			if (!fs.existsSync(file)) continue;
@@ -279,6 +283,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 			items.push({ kind: "extension", name: moduleName(file), path: file, bundle: root, owner: own(file, root) });
 		}
 	}
+	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
 	const baseline = itemSettings(config);
 	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices, baseline,
 		defaultKitFolder: kitFolder, kitFolder: configured?.path };

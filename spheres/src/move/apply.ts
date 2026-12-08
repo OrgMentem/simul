@@ -14,7 +14,7 @@ import { adoptionInMove, save as saveKitState, withJournal, type OpenAdoption } 
 import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
-import { kitMoveReceipts, rebaseKitReceipts } from "../kit/relocate";
+import { kitMoveReceipts, moveParents, rebaseKitReceipts } from "../kit/relocate";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
@@ -212,14 +212,15 @@ function effect(id: string, fn: () => void) {
 const why = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 function kitRoute(plan: Plan, change: SpheresChange) {
-	return { from: plan.from, to: plan.to, home: home(), policy: change.target.path, drops: change.drops,
+	return { from: plan.from, to: plan.to, parents: change.kit!.parents, home: home(), policy: change.target.path, drops: change.drops,
 		links: plan.changes.filter((row): row is LinkChange => row.kind === "link") };
 }
 
 function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target: string) {
 	const kit = change.kit!;
 	if (change.conflict) throw new KitRefusal(change.conflict);
-	if (change.target.path !== target || !sameInode(kit.root, kit.identity) || !matches(evidence(target), kit.policy))
+	if (change.target.path !== target || !sameInode(kit.root, kit.identity) || !matches(evidence(target), kit.policy)
+		|| !equal(moveParents(plan.from, plan.to), kit.parents))
 		throw new KitRefusal("The Kit folder or spheres file changed since the move plan");
 	readForWrite(target);
 	const route = kitRoute(plan, change);
@@ -390,6 +391,7 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 	const kit = change.kit!, ctx = localState(plan.omp_profile), route = kitRoute(plan, change);
 	withJournal(ctx, () => {
 		if (!sameInode(at(kit.root), kit.identity)) throw new Error("The destination no longer proves the Kit folder");
+		if (!sameInode(kit.parents.after.path, kit.parents.after)) throw new Error("The move destination parent changed");
 		for (const row of route.links) if (kit.links.includes(row.id)) {
 			if (!j.done.includes(row.id) || !lstat(at(row.path))?.isSymbolicLink() || fs.readlinkSync(at(row.path)) !== row.desired)
 				throw new Error(`Repair the Kit link first: ${at(row.path)}`);

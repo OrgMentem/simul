@@ -306,6 +306,27 @@ test("A source-only move preserves the attachment and the older init Undo", () =
 	expect(fs.readFileSync(file, "utf8")).toContain("name: cloned");
 });
 
+test("A consented clone keeps the proven new parent, not the empty old one", () => {
+	f = fixture();
+	const kit = kitCommand(f);
+	for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(f.from, dir));
+	put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: f.from } } });
+	kit(["consent", "grant", "-", "--yes"], { target: f.from });
+	expect(f.apply(f.plan(), "clone-parents")).toMatchObject({ outcome: "success", failed: [] });
+	fs.rmdirSync(path.dirname(f.from));
+	const draft = kit(["plan", "-"], { op: "new-bundle", destination: path.join(f.to, "bundles/new") });
+	kit(["apply", draft.id, draft.effect, "--yes"]);
+	expect(fs.statSync(path.join(f.to, "bundles/new")).isDirectory()).toBe(true);
+	kit(["undo", draft.id, "--yes"]);
+	// The anchor still belongs to this clone, not a replacement at the same path.
+	fs.renameSync(f.to, path.join(path.dirname(f.to), "replaced"));
+	fs.mkdirSync(path.join(f.to, "bundles"), { recursive: true });
+	const run = Bun.spawnSync([process.execPath, cli, "kit", "plan", "-", "--json"], { env: f.env,
+		stdin: Buffer.from(JSON.stringify({ op: "new-bundle", destination: path.join(f.to, "bundles/not-mine") })) });
+	expect(run.success).toBe(false);
+	expect(run.stdout.toString()).toContain("changed identity");
+});
+
 const ompVersion = installedOmpVersion(import.meta.dir);
 const sdk = ompVersion && matchingSdk(import.meta.dir, ompVersion,
 	process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.join(import.meta.dir, "../src/kit/discovery-sdk"));

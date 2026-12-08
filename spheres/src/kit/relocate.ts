@@ -10,12 +10,24 @@ import { entries, journalPath, load, save, type Journal } from "./journal";
 import type { LocalState } from "./owners/index";
 
 export interface KitReceipt { key: string; digest: string }
+type ParentAnchor = Pick<NodeEvidence, "dev" | "ino" | "birth"> & { path: string };
+type MoveParents = { before: ParentAnchor; after: ParentAnchor };
+
+export function moveParents(from: string, to: string): MoveParents {
+	const anchor = (folder: string) => {
+		const parent = path.dirname(folder), info = stat(parent);
+		if (!info?.isDirectory()) refuse(`The move parent changed: ${parent}`);
+		return { path: parent, dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
+	};
+	return { before: anchor(from), after: anchor(to) };
+}
 export interface KitRelocation {
 	root: string;
 	identity: Pick<NodeEvidence, "dev" | "ino" | "birth">;
 	files: string[];
 	links: string[];
 	policy: NodeEvidence;
+	parents: MoveParents;
 	receipts: KitReceipt[];
 }
 
@@ -26,6 +38,7 @@ interface Route {
 	to: string;
 	home: string;
 	policy: string;
+	parents: MoveParents;
 	links: readonly LinkChange[];
 	drops: readonly { path: string; sphere: string }[];
 }
@@ -66,6 +79,15 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 	};
 	const grant = (value: unknown) => {
 		if (!isMap(value)) return;
+		if (isMap(value.enrollment) && Array.isArray(value.anchors)) {
+			// Grant creation anchors the target parent and the source parent, in that order.
+			const { before, after } = route.parents;
+			for (const [i, scope] of [value.enrollment.target, value.enrollment.source].entries()) {
+				const prior = value.anchors[i];
+				if (scope === route.from && isMap(prior) && prior.path === before.path && prior.dev === before.dev && prior.ino === before.ino
+					&& (prior.birth === undefined || prior.birth === before.birth)) value.anchors[i] = after;
+			}
+		}
 		enrollment(value.enrollment);
 		if (Array.isArray(value.anchors)) for (const anchor of value.anchors) fields(anchor, "path");
 	};

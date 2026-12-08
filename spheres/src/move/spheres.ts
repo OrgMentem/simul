@@ -9,7 +9,7 @@ import { type Budget, type LinkChange, type Plan, type SphereOperands, type Sphe
 import { linkChange } from "./search.ts";
 import { parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
-import { kitMoveReceipts, kitReceiptPaths, relocatedPath } from "../kit/relocate";
+import { kitMoveReceipts, kitReceiptPaths, moveParents, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
@@ -159,13 +159,14 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		const expected = operands(raw, from, to, known, names);
 		const desired = operands(nextRaw, from, to, known, names);
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
-		const receipts = declared ? kitMoveReceipts(ctx, { from, to, home: h, policy: target, links: [...links.values()], drops }) : [];
+		const parents = declared ? moveParents(from, to) : undefined;
+		const receipts = parents ? kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops }) : [];
 		const needsKit = kitMoving || receipts.length > 0 || kitLinks.length > 0;
 		if (!movedKeys.size && !names.size && !recordsMoved && !needsKit) return null;
 		const policy = needsKit ? evidence(target) : null;
 		const kitStat = needsKit && kitRoot ? lstat(kitRoot) : null;
 		if (needsKit && (!policy || !kitStat?.isDirectory())) throw new Error(`The Kit folder changed: ${kitRoot}`);
-		const kit = kitRoot && policy && kitStat ? { root: kitRoot,
+		const kit = kitRoot && policy && kitStat && parents ? { root: kitRoot, parents,
 			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) }, policy,
 			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort() } : undefined;
 		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,

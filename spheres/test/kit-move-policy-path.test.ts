@@ -148,3 +148,34 @@ test("the stable entry keeps a stationary policy readable when its configured li
 		expect(resolved.stdout.toString().trim()).toBe(target);
 	} finally { f.cleanup(); }
 });
+
+test("Kit setup Undo keeps the approved rewrite of a folder rule through a symlink", () => {
+	const f = fixture();
+	try {
+		const project = path.join(f.from, "project"), alias = path.join(f.search, "project-link");
+		fs.mkdirSync(project);
+		fs.symlinkSync(project, alias);
+		put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work",
+			projects_folder: alias, auto_adds: [{ kind: "folder", value: alias }] }] });
+		const kit = (args: string[], input?: object) => kitCommand(f, args, input);
+		const target = path.join(f.from, "kit");
+		kit(["consent", "grant", "-", "--yes"], { target: f.from });
+		const setup = kit(["plan", "-"], { op: "setup-folder", destination: target });
+		kit(["apply", setup.id, setup.effect, "--yes"]);
+		const plan = f.plan();
+		fs.unlinkSync(alias);
+		fs.symlinkSync(f.search, alias);
+		expect(f.apply(plan, "stale-folder-guard")).toMatchObject({ outcome: "refused", refused: `The Kit folder rule changed since the move plan: ${alias}` });
+		expect(f.callsCount()).toBe(0);
+		fs.unlinkSync(alias);
+		fs.symlinkSync(project, alias);
+		expect(f.apply(plan, "rebase-setup-guards")).toMatchObject({ outcome: "success", failed: [] });
+		const beforeUndo = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+		const next = path.join(f.to, "project");
+		expect(beforeUndo.spheres[0]).toMatchObject({ projects_folder: next, auto_adds: [{ kind: "folder", value: next }] });
+		kit(["undo", setup.id, "--yes"]);
+		const afterUndo = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+		expect(afterUndo.spheres).toEqual(beforeUndo.spheres);
+		expect(afterUndo.editors?.simul?.kit_folder).toBeUndefined();
+	} finally { f.cleanup(); }
+});

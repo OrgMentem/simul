@@ -14,7 +14,7 @@ import { adoptionInMove, save as saveKitState, withJournal, type OpenAdoption } 
 import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
-import { kitMoveReceipts, moveParents, rebaseKitReceipts } from "../kit/relocate";
+import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import { finishKitBridge, finishPolicyEntry, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
 
@@ -218,7 +218,9 @@ function effect(id: string, fn: () => void) {
 const why = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 function kitRoute(plan: Plan, change: SpheresChange) {
-	return { from: plan.from, to: plan.to, parents: change.kit!.parents, home: home(), policy: change.target.path, drops: change.drops,
+	const folderPaths = change.kit!.folderPaths, h = home();
+	return { from: plan.from, to: plan.to, parents: change.kit!.parents, home: h, policy: change.target.path, drops: change.drops,
+		folderPath: folderPaths && ((file: string) => Object.hasOwn(folderPaths, file) ? folderPaths[file] : relocatedPath(file, plan.from, plan.to, h)),
 		links: plan.changes.filter((row): row is LinkChange => row.kind === "link") };
 }
 
@@ -230,6 +232,9 @@ function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target
 		throw new KitRefusal("The Kit folder or spheres file changed since the move plan");
 	readForWrite(target);
 	const route = kitRoute(plan, change);
+	for (const [before, after] of Object.entries(kit.folderPaths ?? {}))
+		if (relocatedFolderPath(before, plan.from, plan.to, route.home) !== after)
+			throw new KitRefusal(`The Kit folder rule changed since the move plan: ${before}`);
 	for (const row of route.links) if (kit.links.includes(row.id)) {
 		requireParent(row.path, row.target.parent);
 		if (!lstat(row.path)?.isSymbolicLink() || fs.readlinkSync(row.path) !== row.expected)

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { canonicalPath } from "../anchors";
 import { isMap, type Raw } from "../spheres-file";
 import { normalize } from "../paths";
 import type { LinkChange } from "../move/common";
@@ -29,6 +30,7 @@ export interface KitRelocation {
 	policy: NodeEvidence;
 	parents: MoveParents;
 	receipts: KitReceipt[];
+	folderPaths?: Record<string, string>;
 }
 
 export const kitReceiptPaths = (ctx: LocalState, receipts: KitReceipt[]) => receipts.map(row =>
@@ -41,14 +43,23 @@ interface Route {
 	parents: MoveParents;
 	links: readonly LinkChange[];
 	drops: readonly { path: string; sphere: string }[];
+	folderPath?(file: string): string;
 }
 
 /** Preserve the spelling of paths portable within the same home. */
-export function relocatedPath(file: string, from: string, to: string, home: string): string {
-	const local = normalize(file, home);
+function relocateNormalizedPath(file: string, local: string | null, from: string, to: string, home: string): string {
 	if (!local || !under(local, from)) return file;
 	const next = to + local.slice(from.length);
 	return file.startsWith("~/") && under(next, home) ? `~/${path.relative(home, next)}` : next;
+}
+
+export function relocatedPath(file: string, from: string, to: string, home: string): string {
+	return relocateNormalizedPath(file, normalize(file, home), from, to, home);
+}
+
+export function relocatedFolderPath(file: string, from: string, to: string, home: string): string {
+	const local = normalize(file, home);
+	return relocateNormalizedPath(file, local && (under(local, from) ? local : canonicalPath(local)), from, to, home);
 }
 
 /** Keep omp's original load name when the source folder changes its basename. */
@@ -64,6 +75,11 @@ export function moveBundleSource(record: Raw, source: string): void {
 // bytes and the text of unmanaged files are never search-and-replace inputs.
 function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: NodeEvidence }) {
 	const at = (file: string) => relocatedPath(file, route.from, route.to, route.home);
+	const folder = route.folderPath ?? at;
+	const folderRules = (value: unknown) => {
+		if (Array.isArray(value)) for (const rule of value)
+			if (isMap(rule) && rule.kind === "folder" && typeof rule.value === "string") rule.value = folder(rule.value);
+	};
 	const bundleSource = (record: unknown) => { if (isMap(record) && typeof record.source === "string") moveBundleSource(record, at(record.source)); };
 	const fields = (obj: unknown, ...keys: string[]) => {
 		if (isMap(obj)) for (const key of keys) if (typeof obj[key] === "string") obj[key] = at(obj[key]);
@@ -118,10 +134,9 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 	const policy = (raw: Raw) => {
 		if (Array.isArray(raw.spheres)) for (const sphere of raw.spheres) {
 			if (!isMap(sphere)) continue;
-			fields(sphere, "projects_folder");
+			if (typeof sphere.projects_folder === "string") sphere.projects_folder = folder(sphere.projects_folder);
 			paths(sphere, "bundles");
-			if (Array.isArray(sphere.auto_adds)) for (const rule of sphere.auto_adds)
-				if (isMap(rule) && rule.kind === "folder") fields(rule, "value");
+			folderRules(sphere.auto_adds);
 		}
 		if (isMap(raw.placements)) {
 			const placements: Raw = Object.create(null);
@@ -174,7 +189,9 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 				if (step.format === "policy") {
 					for (const edit of step.edits) for (const side of [edit.before, edit.after]) {
 						const leaf = edit.keys.at(-1);
-						if (leaf === "projects_folder" || leaf === "kit_folder") fields(side, "value");
+						if (leaf === "projects_folder" && typeof side.value === "string") side.value = folder(side.value);
+						else if (leaf === "auto_adds") folderRules(side.value);
+						else if (leaf === "kit_folder") fields(side, "value");
 						else if (leaf === "bundles") paths(side, "value");
 						else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
 					}

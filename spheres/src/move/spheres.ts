@@ -9,7 +9,7 @@ import { type Budget, type LinkChange, type Plan, type SphereOperands, type Sphe
 import { linkChange } from "./search.ts";
 import { parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
-import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocatedPath } from "../kit/relocate";
+import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
 import { policyEntryMoves, restoreKitLinkText, type PolicyEntryMove } from "../kit/move-bridge";
 
@@ -101,21 +101,20 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		const placements = isMap(raw.placements) ? raw.placements : {}, nextPlacements = { ...placements };
 		const nextSpheres: unknown[] = [], movedKeys = new Map<string, string>(), names = new Set<string>();
 		let conflict: string | undefined;
-		function shifted(value: unknown) {
-			const local = normalize(value, h);
-			if (!local) return value;
-			const abs = isUnder(local, from) ? local : canonicalPath(local);
-			if (!isUnder(abs, from)) return value;
-			const next = rebase(abs, from, to);
-			return typeof value === "string" && value.startsWith("~/") && isUnder(next, h) ? `~/${path.relative(h, next)}` : next;
+		const folderPaths: Record<string, string> = Object.create(null);
+		function folderPath(file: string) {
+			if (Object.hasOwn(folderPaths, file)) return folderPaths[file];
+			const next = relocatedFolderPath(file, from, to, h);
+			if (next !== relocatedPath(file, from, to, h)) folderPaths[file] = next;
+			return next;
 		}
 		for (const sphere of raw.spheres) {
 			if (!budget.left) { budget.mark(folder); return null; }
 			if (!isMap(sphere) || typeof sphere.name !== "string") { nextSpheres.push(sphere); continue; }
-			const projects_folder = shifted(sphere.projects_folder);
+			const projects_folder = typeof sphere.projects_folder === "string" ? folderPath(sphere.projects_folder) : sphere.projects_folder;
 			const auto_adds = Array.isArray(sphere.auto_adds) ? sphere.auto_adds.map(add => {
-				if (!isMap(add) || add.kind !== "folder") return add;
-				const value = shifted(add.value);
+				if (!isMap(add) || add.kind !== "folder" || typeof add.value !== "string") return add;
+				const value = folderPath(add.value);
 				return value === add.value ? add : { ...add, value };
 			}) : sphere.auto_adds;
 			const bundles = Array.isArray(sphere.bundles)
@@ -178,7 +177,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		const desired = operands(nextRaw, from, to, known, names);
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		const parents = declared ? moveParents(from, to) : undefined;
-		const receipts = parents ? kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops }) : [];
+		const receipts = parents ? kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops, folderPath }) : [];
 		const needsKit = kitMoving || (declared !== undefined && policyEntryMoves(file, target, from)) || receipts.length > 0 || kitLinks.length > 0;
 		if (!movedKeys.size && !names.size && !recordsMoved && !needsKit) return null;
 		const policy = needsKit ? evidence(target) : null;
@@ -186,7 +185,8 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		if (needsKit && (!policy || !kitStat?.isDirectory())) throw new Error(`The Kit folder changed: ${kitRoot}`);
 		const kit = kitRoot && policy && kitStat && parents ? { root: kitRoot, parents,
 			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) }, policy,
-			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort() } : undefined;
+			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort(),
+			...(Object.keys(folderPaths).length ? { folderPaths } : {}) } : undefined;
 		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
 			...(kit && { kit }), ...(conflict && { conflict }) };
 	} catch { budget.mark(folder); return null; }

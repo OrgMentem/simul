@@ -7,7 +7,7 @@ import { files, isUnder, linkTarget } from "../paths.ts";
 import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
-import { applySpheres, patchMovePolicy, sphereContextMatches } from "./spheres.ts";
+import { applySpheres, kitStartupViews, sphereContextMatches } from "./spheres.ts";
 import { readForWrite, Refused, withLock } from "../write.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
 import { adoptionInMove, save as saveKitState, withJournal, type OpenAdoption } from "../kit/journal";
@@ -15,6 +15,7 @@ import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts } from "../kit/relocate";
+import { finishKitBridge, planKitBridge, stageKitBridge, type MoveBridge } from "../kit/move-bridge";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
@@ -29,6 +30,7 @@ export interface Journal extends Result {
 	provider_calls?: ProviderCall[];
 	kit_receipts?: Record<string, string>;
 	kit_policy?: { scratch: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth">; published?: NodeEvidence };
+	kit_bridge?: MoveBridge;
 }
 
 export const stateDir = () => canonicalPath(envPath(process.env.SIMUL_MOVES_DIR || path.join(path.dirname(files().focus), "moves")));
@@ -232,6 +234,38 @@ function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target
 	if (!equal(kitMoveReceipts(ctx, route), kit.receipts)) throw new KitRefusal("The Kit receipts changed since the move plan");
 }
 
+function publishKitFence(plan: Plan, change: SpheresChange, file: string, dir: string, policyPath: string, root?: string) {
+	const views = kitStartupViews(JSON.parse(readText(policyPath)), change, plan.from, plan.to, home(), root);
+	saveKitState(path.join(dir, ".folder-move"), { file, policy: { ...views, source: plan.source } });
+}
+
+function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: boolean) {
+	const bridge = journal.kit_bridge;
+	if ((!bridge || bridge.done) && moved) return;
+	const change = plan.changes.find((row): row is SpheresChange => row.kind === "spheres_file" && Boolean(row.kit));
+	if (!change) return;
+	const ctx = localState(plan.omp_profile), fence = path.join(ctx.dir, ".folder-move");
+	if (!bridge && !lstat(fence)) return;
+	withJournal(ctx, () => {
+		const owned = lstat(fence) && JSON.parse(readText(fence)).file === file;
+		if (bridge && !bridge.done) {
+			if (moved) confirmMoved(plan);
+			finishKitBridge(bridge, moved, {
+				save: () => save(file, journal), hook,
+				publishRoot(root) {
+					if (!owned) return;
+					const target = moved ? rebase(change.target.path, plan.from, plan.to) : change.target.path;
+					publishKitFence(plan, change, file, ctx.dir, target, root);
+				},
+			});
+		}
+		if (!moved && owned) {
+			fs.unlinkSync(fence);
+			syncFile(ctx.dir);
+		}
+	}, file);
+}
+
 function runNativeMove(plan: Plan, journal: Journal, file: string, fds: number[], env: NodeJS.ProcessEnv, worker: boolean) {
 	const { from, to, source, parent } = plan;
 	const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fds, env });
@@ -300,13 +334,17 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 		hook("before:omp");
 		if (kit) {
 			proveKitMove(plan, kit, ctx, lockedSphereFile);
-			// The configured file or one of its parent links can disappear with the
-			// clone. Stage its approved view outside both endpoints for new sessions.
-			const policy = isUnder(lockedSphereFile, from) ? {
-				configured: kit.file, to, source, after: patchMovePolicy(JSON.parse(readText(lockedSphereFile)), kit),
-			} : undefined;
-			saveKitState(path.join(ctx.dir, ".folder-move"), { file, policy });
+			const bridge = planKitBridge(ctx.dir, kit.kit!.root, from, to, kitRoute(plan, kit).links);
+			if (bridge) {
+				journal.kit_bridge = bridge;
+				save(file, journal);
+			}
+			publishKitFence(plan, kit, file, ctx.dir, lockedSphereFile);
 			hook("fence:kit");
+			if (bridge) stageKitBridge(bridge, {
+				save: () => save(file, journal), hook,
+				publishRoot: root => publishKitFence(plan, kit, file, ctx.dir, lockedSphereFile, root),
+			});
 		}
 		journal.intent = { source, parent, profile: plan.omp_profile, started: Date.now() };
 		save(file, journal);
@@ -508,6 +546,8 @@ async function settle(plan: Plan, file: string, journal: Journal, lease: number,
 	const phases = new ProviderPhases(plan, journal, lease, file, () => save(file, journal), hook);
 	phases.assertRetry(selected);
 	phases.reconcileTimeouts();
+	if (journal.outcome === "success" || journal.outcome === "refused")
+		settleKitBridge(plan, journal, file, journal.outcome === "success");
 	if (journal.outcome === "success") {
 		repair(plan, file, journal, selected);
 		await phases.apply(selected, () => confirmMoved(plan));

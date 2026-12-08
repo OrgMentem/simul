@@ -192,9 +192,9 @@ local function world(pkg, seed, trace, churn)
 		local calls
 		if p.release then
 			calls = {}
-			for _, result in m.releases do
+			for _, row in m.releases do
 				table.insert(calls, { phase = "release", provider = "watcher", outcome = if p.rollback then "aborted" else "moved",
-					result = { status = result } })
+					request = row.request, result = { status = row.status, why = row.why } })
 			end
 		end
 		local resume = if not m.policy and seed % 2 == 0 then nil
@@ -210,7 +210,7 @@ local function world(pkg, seed, trace, churn)
 	local function move_for(p, id)
 		local m = { project = p, id = id, link = p.rollback, hold = p.release, launch = 1,
 			dispatches = 0, resumes = 0, link_attempts = 0, release_attempts = 0, repairs = {},
-			releases = if p.release then { "failed" } else {} }
+			releases = if p.release then {{ status = "failed", why = "The provider holds the lock" }} else {} }
 		h.moves[id], p.move = m, m
 		return m
 	end
@@ -348,15 +348,18 @@ local function world(pkg, seed, trace, churn)
 					local m = assert(h.moves[r.id])
 					local token = r.request_token
 					if token and m.repairs[token] then return disk(m) end
+					if token then
+						for _, row in m.releases do if row.request == token then return disk(m) end end
+					end
 					observe(change == RELEASE and m.project.release, "repair ran against the wrong move", h:label(r.id))
 					m.release_attempts += 1
 					if m.unjam_release then m.hold = false end
 					m.launch += 1
-					table.insert(m.releases, if m.hold then "failed" else "released")
-					if token then
-						m.repairs[token] = { op = "retry", change = change, why = if m.hold then "The provider holds the lock" else nil }
-					end
+					local why = if m.hold then "The provider holds the lock" else nil
+					table.insert(m.releases, { status = if m.hold then "failed" else "released", request = token, why = why })
 					note("release " .. m.project.name .. (if m.hold then " fails" else " succeeds"))
+					if fault_at("provider receipt", r.id, "after journal") then return nil, "The CLI reply timed out" end
+					if token then m.repairs[token] = { op = "retry", change = change, why = why } end
 					return disk(m)
 				end, done)
 			end,
@@ -793,12 +796,18 @@ local AWAIT_TARGETS = {
 local AWAIT_EDGES = { "before call", "before journal", "after journal", "before reply", "after reply",
 	"before journal", "before reply" }
 local AWAIT_COUNT = #AWAIT_TARGETS * #AWAIT_EDGES
+local AWAIT_SWEEP = 2 * AWAIT_COUNT + 4
 local function awaits(h, seed, churn)
-	local target = AWAIT_TARGETS[(seed - 1) % #AWAIT_TARGETS + 1]
+	local slot = (seed - 1) % AWAIT_SWEEP
+	local target = AWAIT_TARGETS[slot % #AWAIT_TARGETS + 1]
 	local family, kind = target[1], target[2]
-	local index = math.floor((seed - 1) / #AWAIT_TARGETS) % #AWAIT_EDGES + 1
+	local index = math.floor(slot / #AWAIT_TARGETS) % #AWAIT_EDGES + 1
 	local edge, timeout = AWAIT_EDGES[index], index > 5
-	local expected_failure = math.floor((seed - 1) / AWAIT_COUNT) % 2 == 1
+	local expected_failure = slot >= AWAIT_COUNT
+	if slot >= 2 * AWAIT_COUNT then
+		family, kind, edge = "release", "provider receipt", "after journal"
+		timeout, expected_failure = slot % 2 == 1, slot - 2 * AWAIT_COUNT >= 2
+	end
 	local function arm(id)
 		if has(churn, CUT) then h.fault = { id = id, kind = kind, edge = edge, timeout = timeout } end
 	end
@@ -844,11 +853,12 @@ local function awaits(h, seed, churn)
 		req.journal = function()
 			local attempts = if family == "release" then p.move.release_attempts else p.move.link_attempts
 			if attempts <= before then return "no new receipt" end
-			if next(p.move.repairs) then
-				local row = p.move.repairs[req.token]
-				if not row then return "receipt for a different token" end
-				return if row.why then "rejected" else "done", row.why
+			local row = p.move.repairs[req.token]
+			if not row and family == "release" then
+				for _, call in p.move.releases do if call.request == req.token then row = call; break end end
 			end
+			if row then return if row.why then "rejected" else "done", row.why end
+			if next(p.move.repairs) then return "receipt for a different token" end
 			if family == "release" and p.move.hold then return "rejected", "The provider holds the lock" end
 			if family == "rollback" and p.move.link then return "rejected", "The link changed" end
 			return "done"
@@ -918,7 +928,7 @@ if not count_arg then
 	for seed = 1, 4 do
 		for _, pkg in packages do check_case(handoff, pkg, seed) end
 	end
-	for seed = 1, 2 * AWAIT_COUNT do
+	for seed = 1, AWAIT_SWEEP do
 		for _, pkg in packages do check_case(awaits, pkg, seed) end
 	end
 end

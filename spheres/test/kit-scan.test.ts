@@ -650,9 +650,14 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const worker = isolatedCommand([process.execPath, "--no-env-file", path.join(repo, "spheres/src/kit/discovery-worker.ts"), "declarative", sdkDir, agentDir, home])!;
 			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown, expected = 0) {
 				const child = Bun.spawn(cmd, { env: environment, cwd, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe" });
-				const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
-				if (code !== expected) throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
-				return JSON.parse(out) as T;
+				// Watchdog, not a wait: a discovery child that writes its result and then keeps a handle open
+				// never ends, which stalled a 200-case run for 50 minutes. Killing it fails the case instead.
+				const watchdog = setTimeout(() => child.kill(), 180_000);
+				try {
+					const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
+					if (code !== expected) throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
+					return JSON.parse(out) as T;
+				} finally { clearTimeout(watchdog); }
 			}
 			type Cell = Pick<WorkerResult["active"][number], "kind" | "path" | "name"> & {
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;

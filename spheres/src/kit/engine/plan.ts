@@ -311,6 +311,8 @@ class Planner {
 			if (parent !== null && typeof parent !== "string" || request.adjusted !== undefined && !isMap(request.adjusted) ||
 				request.adjustmentBase !== undefined && !isMap(request.adjustmentBase))
 				refuse("Choose a template and valid sphere settings");
+			if (parent !== null && request.adjusted !== undefined && request.adjustmentBase === undefined)
+				refuse("Adjust a linked sphere against its reviewed template");
 			const baseline = parseSpheresFile(doc.render(), this.scan.home);
 			if (baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder)))
 				refuse(`A sphere already uses ${folder}`);

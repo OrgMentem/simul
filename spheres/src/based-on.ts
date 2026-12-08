@@ -227,8 +227,9 @@ export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: s
 	const links = { ...basedOn(raw), [sphere.name]: link };
 	const candidate = withLinks(draft, links);
 	if (!adjusted) return candidate;
-	const basis = resolveBasedOn(candidate).bases.get(sphere.name) ?? {};
-	const overrides = differences(adjustmentBase ?? basis, adjusted, {}, basis);
+	// Replan from the snapshot shown in Adjust, not from a newer template.
+	const reviewed = adjustmentBase ?? resolveBasedOn(candidate).bases.get(sphere.name) ?? {};
+	const overrides = differences(reviewed, adjusted, {}, reviewed);
 	if (Object.keys(overrides).length) link.overrides = overrides;
 	return candidate;
 }

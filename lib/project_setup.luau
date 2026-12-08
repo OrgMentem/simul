@@ -70,8 +70,16 @@ local function show(s, draft, previous)
 		new[key] = true
 		if not seen[name] then seen[name] = true; table.insert(labels, name) end
 	end)
+	local git = draft.proposal.gitGains or {}
 	for _, member in draft.proposal.gains or {} do
-		if not seen[member] then seen[member] = true; table.insert(labels, member) end
+		if not seen[member] then
+			seen[member] = true
+			local when = if draft.proposal.gitScope and not table.find(git, member) then " without Git" else ""
+			table.insert(labels, member .. when)
+		end
+	end
+	for _, member in git do
+		if not seen[member] then table.insert(labels, member .. " with Git") end
 	end
 	s.gains = new
 	s.notice = if #labels > 0 then "Now allowed: " .. table.concat(labels, " · ") else nil
@@ -117,18 +125,32 @@ local function finish_existing(s, view, folder)
 	return true
 end
 
-local function guess(s)
+local function guess(s, retried)
 	local ready, view = review_view(s, true)
 	if not ready then return end
 	local pick_template = s.need_guess == "pick"
 	if pick_template and finish_existing(s, view, s.folder) then return end
 	request(s, "project-template", { s.folder }, nil, function(result, err)
 		if not result or err then s.error = err; return end
-		if pick_template then
-			-- Another window can claim the folder before the guess returns.
-			Store.forget_text()
-			local current, view = review_view(s, true)
-			if not current or finish_existing(s, view, s.folder) then return end
+		-- Another window can claim the folder or delete a template before this reply.
+		Store.forget_text()
+		local current, live = review_view(s, true)
+		if not current or finish_existing(s, live, s.folder) then return end
+		if live then
+			local function exists(name)
+				return not name or Spheres.find(live.reg.tree, name) ~= nil
+			end
+			if not exists(s.template) then
+				s.template, s.adjust_from, s.adjusted = nil, nil, nil
+				s.need_guess = "pick"
+			end
+			if not exists(result.template) or pick_template ~= (s.need_guess == "pick") then
+				if not retried then guess(s, true) else s.error = "The template changed. Try again." end
+				return
+			end
+			local choices = {}
+			for _, name in result.templates do if exists(name) then table.insert(choices, name) end end
+			result.templates = choices
 		end
 		for _, seed in s.seeds or {} do
 			if not table.find(result.templates, seed.name) then table.insert(result.templates, seed.name) end
@@ -385,15 +407,21 @@ function Setup.body(s, keep)
 				table.insert(kids, U.text("ar-pnp-state", (if change.after.open then "Allows " else "Denies ") .. change.member .. " · Reach unchecked", "policy-" .. i))
 			end
 			local patterns = {}
-			for _, changes in { s.plan.proposal.patternChanges or {}, s.plan.proposal.reviewPatterns or {} } do
-				for _, change in changes do
-					local label = Model.pattern_change(change)
-					if not patterns[label] then
-						patterns[label] = true
-						table.insert(kids, U.text("ar-pnp-state", label, "pattern-" .. #kids))
-					end
+			local function pattern(change, when)
+				local label = Model.pattern_change(change)
+				if not patterns[label] then
+					patterns[label] = true
+					table.insert(kids, U.text("ar-pnp-state", label .. when, "pattern-" .. #kids))
 				end
 			end
+			for _, change in s.plan.proposal.patternChanges or {} do pattern(change, "") end
+			local git = {}
+			for _, change in s.plan.proposal.gitReviewPatterns or {} do git[Model.pattern_change(change)] = true end
+			for _, change in s.plan.proposal.reviewPatterns or {} do
+				local when = if s.plan.proposal.gitScope and not git[Model.pattern_change(change)] then " · Without Git" else ""
+				pattern(change, when)
+			end
+			for _, change in s.plan.proposal.gitReviewPatterns or {} do pattern(change, " · With Git") end
 			for i, warning in s.plan.proposal.ownerWarnings or {} do
 				table.insert(kids, U.text("ar-pnp-state", warning, "owner-" .. i))
 			end

@@ -227,8 +227,25 @@ end
 
 do
 	local Setup = require("../lib/project_setup")
+	local view = { reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev"}]}]], home) }
+	local reply, input, guesses = nil, nil, 0
+	local s = Setup.open({ home = home, can_create = true, active = function() return true end, render = function() end,
+		view = function() return view end, name_for = function() return "clients" end, set_name = function() end,
+		command = function(cmd, _, fields, done)
+			if cmd == "project-template" then guesses += 1; reply = done else input = fields end
+		end })
+	Setup.choose_folder(s, "~/clients")
+	view.reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"study","projects_folder":"~/study"}]}]], home)
+	reply({ projects = {}, templates = { "dev" }, template = "dev" })
+	check("setup requests a new guess if the suggested template disappears", guesses == 2 and input == nil)
+	reply({ projects = {}, templates = { "study" }, template = "study" })
+	check("setup plans only the replacement suggestion", input.template == "study" and s.guess.template == "study")
+end
+
+do
+	local Setup = require("../lib/project_setup")
 	local delayed, calls, guarding, request = nil, {}, "Reading sphere links…", nil
-	local ready = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"pending","projects_folder":"~/pending"}]}]], home)
+	local ready = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"pending","projects_folder":"~/pending"},{"name":"dev"}]}]], home)
 	local s = Setup.open({ home = home, can_create = true, active = function() return true end, render = function() end,
 		view = function() return if guarding then { reg = Spheres.read(nil, home) } else { reg = ready, pending = { pending = true } } end,
 		set_name = function() end, name_for = function() return "clients" end,
@@ -274,7 +291,7 @@ end
 
 do
 	local Setup = require("../lib/project_setup")
-	local reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev"}],
+	local reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev"},{"name":"research"}],
 		"lists":{"private":{"restricted":true,"items":["skill:private"]}}}]], home)
 	local shape = [[{"name":"clients","projects_folder":"~/clients","allow":["private"]}]]
 	local plain = { name = "clients", projects_folder = "~/clients", allow = { "private" } }

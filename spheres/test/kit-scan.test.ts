@@ -959,6 +959,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
 			if (sampleRpc) {
+				fs.mkdirSync(p("cache"), { recursive: true });
 				put(rpcFixture.oracle, observerSource);
 				const provider = { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", auth: "none" };
 				put(p("agent/models.yml"), Bun.YAML.stringify({ providers: {
@@ -1116,8 +1117,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			function diskSnapshot(dir = home): [string, string][] {
 				return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
 					const file = path.join(dir, entry.name), relative = path.relative(home, file);
-					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", "rpc-before.json.module", "rpc-after.json.module",
-						"rpc-moved.json", "rpc-moved.json.module", ".omp", ".local"].includes(relative)
+					if (["state", "data", "cache", "Library", "sealed", ".omp", ".local"].includes(relative)
 						|| relative === "agent/codex-client-version.json" || relative === "agent/cache" || entry.name.endsWith(".lock") || /^agent\/[^/]+\.db(?:-.*)?$/.test(relative)) return [];
 					if (entry.isDirectory()) return diskSnapshot(file);
 					if (entry.isSymbolicLink()) return [[relative, `link:${fs.readlinkSync(file)}`]];
@@ -1125,10 +1125,11 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}).sort(([a], [b]) => a.localeCompare(b));
 			}
 			async function compareRpc(snapshot: WorkerResult, label: string) {
-				const observed = await oracle(rpcFixture, mode === 2 ? outside : mode === 22 ? checkedProject : a, label, givenModules.length > 0);
+				const report = `cache/${label}`;
+				const observed = await oracle(rpcFixture, mode === 2 ? outside : mode === 22 ? checkedProject : a, report, givenModules.length > 0);
 				if (givenModules.length) {
 					// Every module loads, moved or kept, and reads the same values through its imports.
-					const lines = fs.readFileSync(p(`${label}.json.module`), "utf8").trim().split("\n");
+					const lines = fs.readFileSync(p(`${report}.json.module`), "utf8").trim().split("\n");
 					expect(lines.sort()).toEqual(givenModules.map(module => module.value).sort());
 				}
 				if (mode === 1) {
@@ -1330,7 +1331,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const moveEnv = { ...env, XDG_DATA_HOME: p("data"), SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([given]) };
 					const args = [process.execPath, cli, "move"], plan = await run<{ refuse: string | null }>(
 						[...args, "plan", "--from", source, "--to", target, "--projects", "-", "--json"], moveEnv, home, folders);
-					expect(plan).toMatchObject({ refuse: "The Kit folder must stay outside the move", changes: [] });
+					expect(plan).toMatchObject({ refuse: "The spheres file lock must stay outside the move", changes: [] });
 					const result = await run([...args, "apply", "--plan", "-", "--exec-id", "store-stays", "--json"], moveEnv, home, plan);
 					expect(result).toMatchObject({ moved: false, outcome: "refused", refused: plan.refuse });
 					const actual = await discover();

@@ -1,0 +1,622 @@
+-- Run with Luau. An optional count and first seed follow -a. Each seed runs in both packages.
+local Fake = require("./helpers/fake_ui")
+local request_fs = require("./helpers/move_request_fs")
+local packages = {
+	{ name = "Simul", move = require("../lib/folder_move"), requests = require("../lib/move_requests"),
+		window = require("../lib/folder_move_window"), page = require("../lib/v_move"), ui = require("../lib/view_ui") },
+	{ name = "Spheres", move = require("../spheres/lib/folder_move"), requests = require("../spheres/lib/move_requests"),
+		window = require("../spheres/lib/folder_move_window"), page = require("../spheres/lib/v_move"), ui = require("../spheres/lib/view_ui") },
+}
+
+local PROFILE, OWNER, RELEASE = "/fixture/profile", "phone", "release:watcher"
+local PHASES = { "planned", "waiting", "dispatched", "native", "policy", "done" }
+local CUTS = { "before running", "after running", "before status reply", "after status reply" }
+local LOST_WINDOW = "fixture: the desktop process stopped"
+local DELAY, CLOSE_WAIT, CLOSE_NATIVE, CUT = 1, 2, 4, 8
+local CHURN = DELAY + CLOSE_WAIT + CLOSE_NATIVE + CUT
+local function has(churn, event) return bit32.band(churn, event) ~= 0 end
+local function copy(value)
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for k, v in value do out[k] = copy(v) end
+	return out
+end
+
+local function check(ok, invariant, detail)
+	if not ok then error(invariant .. " | " .. (detail or ""), 0) end
+end
+
+local function random(seed)
+	local state = seed % 2147483646 + 1
+	return function(n)
+		state = state * 16807 % 2147483647
+		return state % n + 1
+	end
+end
+
+local function project(name, pane, rollback, release, staged)
+	local from = "/fixture/source/" .. name
+	return { name = name, from = from, to = "/fixture/destination/" .. name,
+		link = "link:" .. from .. "/rules", rollback = rollback, release = release, staged = staged,
+		agent = if pane then { pane = pane, owner = "desktop", session = "session-" .. pane, state = "working", title = name,
+			file = PROFILE .. "/sessions/2026_session-" .. pane .. ".jsonl", cwd = from, profile = PROFILE,
+			pid = 100 + pane, started = 20, cwd_id = "1:" .. pane, kind = "direct", argv = { "omp" }, user = "fixture" } else nil }
+end
+
+-- The fixture models the host and CLI, not the coordinator's state machine. A
+-- native receipt, a CLI resume verdict, and delivery to the desktop are separate events.
+local function world(pkg, seed, trace, churn)
+	local Move, Requests, Window, V = pkg.move, pkg.requests, pkg.window, pkg.page
+	local rand = random(seed)
+	local h = { now = 0, projects = {}, moves = {}, issued = {}, replies = {},
+		desktop = { left = true }, inventory = {}, serial = 0, ctx = { ui = {} } }
+	local data, pane, current, in_desktop = {}, nil, nil, nil
+	local api = { now = function() return h.now end,
+		kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
+	request_fs(api)
+	-- Keep the encoded objects alive. The in-memory fs helper uses their
+	-- addresses as strings; Luau can reuse an address after collecting it.
+	local encode, decode, encoded = api.json.encode, api.json.decode, {}
+	api.json.encode = function(value)
+		local snapshot = copy(value)
+		local text = encode(snapshot)
+		encoded[text] = snapshot
+		return text
+	end
+	api.json.decode = function(text) return copy(decode(text)) end
+	getfenv(Move.state).tern = api
+	getfenv(V.act).tern = api
+	pkg.ui.use(Fake.ui)
+
+	local function note(text)
+		if trace[#trace] ~= text then table.insert(trace, text) end
+	end
+	h.note = note
+	-- The coordinator can catch an I/O exception. Keep the first violation
+	-- outside its callbacks so it cannot turn into an ordinary job refusal.
+	local function observe(ok, invariant, detail)
+		if ok then return end
+		h.violation = h.violation or invariant .. " | " .. detail
+		error(h.violation, 0)
+	end
+	local function guard()
+		if in_desktop and in_desktop ~= current then error(LOST_WINDOW, 0) end
+	end
+	local function crash(label)
+		if not current then return end
+		note("crash " .. current.name .. " " .. label)
+		h.desktop[current.name], current = nil, nil
+		h.reopen_at = h.now + 3100 * rand(6)
+	end
+	local function cut(at, request)
+		if request and request.token == h.cut_token and at == h.cut_at and not h.cut_hit then
+			h.cut_hit = true
+			crash(at)
+			error(LOST_WINDOW, 0)
+		end
+	end
+	local fs = api.fs
+	local write, read, remove, set = fs.write, fs.read, fs.remove, api.kv.set
+	local function saving(persist, key, value)
+		guard()
+		local before = in_desktop and h.cut_token and not h.cut_hit and Requests.get(api, h.cut_token)
+		-- Compare the public record, not storage names or encoding. A temporary
+		-- file write is not the save boundary if the store later renames it.
+		if before and before.state == "queued" and h.cut_at == "before running" and not h.cut_hit then
+			local prev = if persist == set then copy(data[key]) elseif fs.exists(key) then read(key) else nil
+			persist(key, value)
+			local after = Requests.get(api, h.cut_token)
+			if after and after.state == "running" then
+				if persist == set then set(key, prev) elseif prev then write(key, prev) else remove(key) end
+				cut("before running", before)
+			end
+			return
+		end
+		persist(key, value)
+		local after = before and before.state == "queued" and Requests.get(api, h.cut_token)
+		if after and after.state == "running" then cut("after running", after) end
+	end
+	fs.write = function(path, text) saving(write, path, text) end
+	fs.remove = function(path) guard(); remove(path) end
+	fs.rename = function(from, to)
+		saving(write, to, read(from))
+		remove(from)
+	end
+	api.kv.set = function(k, v) saving(set, k, v) end
+
+	local function own(w)
+		return current == w and Window.elect(h.inventory, h.now, h.leader) == w.name
+	end
+	local function within(w, work)
+		in_desktop = w
+		local ok, why = pcall(work)
+		in_desktop = nil
+		if not ok and not tostring(why):find(LOST_WINDOW, 1, true) then error(why, 0) end
+	end
+	local function job(w, fn, request)
+		table.insert(h.replies, { w = w, fn = fn, request = request })
+	end
+	local function disk(m)
+		local p, failed = m.project, {}
+		if m.link then table.insert(failed, { id = p.link, why = "The link changed" }) end
+		if m.hold then table.insert(failed, { id = RELEASE, why = "The provider holds the lock" }) end
+		local resume = if not m.policy and seed % 2 == 0 then nil
+			elseif not m.policy then { state = "blocked", reasons = {{ id = "spheres", why = "Policy verification is pending", action = "recover" }} }
+			elseif m.hold then { state = "blocked", reasons = {{ id = RELEASE, why = "The provider holds the lock" }} }
+			else { state = "allowed" }
+		return { exec_id = m.id, id = "plan-" .. p.name, from = p.from, to = p.to,
+			outcome = if p.rollback then "refused" else "success", refused = if p.rollback then "The folder did not move" else nil,
+			kit_bridge = if p.rollback then (if m.link then { relayBlocked = p.link } else { done = true }) else nil,
+			steps = if p.release then { RELEASE } else {}, done = if p.release and not m.hold then { RELEASE } else {}, failed = failed,
+			provider_calls = if p.release then {{ phase = "release", provider = "watcher", outcome = if p.rollback then "aborted" else "moved",
+				result = { status = if m.hold then "failed" else "released" } }} else nil, resume = resume }
+	end
+	local function move_for(p, id)
+		local m = { project = p, id = id, link = p.rollback, hold = p.release, launch = 1,
+			dispatches = 0, resumes = 0, link_attempts = 0, release_attempts = 0 }
+		h.moves[id], p.move = m, m
+		return m
+	end
+	local function io_for(w)
+		local function saved(r)
+			pane = copy(r)
+			Move.host_fence(pane, nil, api, pkg.name)
+		end
+		return {
+			controller = pkg.name, request_api = api, now = api.now, hash = function(s) return s end,
+			id = function() h.serial += 1; return tostring(h.serial) end,
+			owns = function() return own(w) end,
+			load = function() return api.kv.get(Move.KEY) end,
+			save = function(v) if own(w) then api.kv.set(Move.KEY, v) end end,
+			discover = function(done) done(true, nil, copy(pane)) end,
+			checkpoint = function(r, done)
+				guard()
+				if pane and pane.id ~= r.id then return done(false, "Another move owns the pane record") end
+				saved(r)
+				return done(true)
+			end,
+			retire = function(r, done)
+				guard()
+				local m = h.moves[r.id]
+				local settled = not m or (m.native and m.policy and not m.link and (not m.project.stopped or m.resumes == 1))
+				observe(settled, "fence retired before its move completed", h:label(r.id))
+				observe(pane and pane.id == r.id and pane.finishing, "fence retired before its move completed", h:label(r.id))
+				note("retire " .. h:label(r.id))
+				pane = nil
+				Move.host_fence(nil, r.id, api, pkg.name)
+				done(true)
+			end,
+			scan = function(r, done)
+				local p = assert(h.projects[r.from])
+				done({ agents = if p.agent and not p.stopped then { copy(p.agent) } else {}, runs = {}, shells = {} })
+			end,
+			offer = function(r, done) done(copy(r)) end,
+			plan = function(r, _, done)
+				local p = assert(h.projects[r.from])
+				done({ id = "plan-" .. p.name, from = r.from, to = r.to, omp_profile = PROFILE, projects = {},
+					changes = if p.rollback then {{ id = p.link, kind = "link", path = p.from .. "/rules", expected = "../Kit/rules" }} else {},
+					providers = if p.release then {{ id = "watcher", label = "Watcher", holds = true }} else {} })
+			end,
+			fenced = function(r) return pane ~= nil and pane.id == r.id end,
+			stop_agent = function(r, entry, done)
+				guard()
+				local p = assert(h.projects[r.from])
+				p.stopped = true
+				for _, agent in pane.agents do if agent.pane == entry.pane then agent.stop = "stopped" end end
+				pane.revision += 1
+				Window.stop_receipt(api, r.id, entry, { phase = "done", value = "stopped" })
+				done("stopped", nil, pane.revision)
+			end,
+			recover_stop = function(r, entry, done)
+				local receipt = Window.stop_receipt(api, r.id, entry)
+				done(if receipt then receipt.value else "uncertain", nil, pane.revision)
+			end,
+			rescan = function(_, done) done(true) end,
+			destination = function(r, done) done(r) end,
+			apply = function(r, done)
+				guard()
+				local p = assert(h.projects[r.from])
+				local m = h.moves[r.id] or move_for(p, r.id)
+				m.dispatches += 1
+				observe(m.dispatches == 1, "native dispatch ran twice", p.name)
+				note("dispatch " .. p.name)
+				if not p.staged then m.native, m.policy = true, true end
+				-- The process has launched. The native receipt will arrive on its own.
+				done(nil)
+			end,
+			status = function(r, done)
+				local m = h.moves[r.id]
+				local journal = if m and m.native then disk(m) else nil
+				local receipt = { live = m ~= nil and not m.native, launch = m and { pid = 401, started = tostring(m.launch) },
+					journal = journal, resume = journal and journal.resume }
+				local token = h.cut_token and Requests.get(api, h.cut_token)
+				job(w, function()
+					if journal then
+						m.read_native = true
+						m.allowed_seen = m.allowed_seen or (journal.resume and journal.resume.state == "allowed")
+					end
+					done(receipt)
+				end, if token and token.id == r.id and token.state == "running" then token else nil)
+			end,
+			recover = function(r, _, done)
+				guard()
+				local m = assert(h.moves[r.id])
+				if m.link then
+					m.link_attempts += 1
+					if m.unjam_link then m.link = false end
+					note("repair link " .. m.project.name .. (if m.link then " fails" else " succeeds"))
+				end
+				m.launch += 1
+				local receipt = disk(m)
+				job(w, function()
+					m.allowed_seen = m.allowed_seen or (receipt.resume and receipt.resume.state == "allowed")
+					done(receipt)
+				end)
+			end,
+			retry = function(r, change, done)
+				guard()
+				local m = assert(h.moves[r.id])
+				observe(change == RELEASE and m.project.release, "repair ran against the wrong move", h:label(r.id))
+				m.release_attempts += 1
+				if m.unjam_release then m.hold = false end
+				m.launch += 1
+				note("release " .. m.project.name .. (if m.hold then " fails" else " succeeds"))
+				local receipt = disk(m)
+				job(w, function()
+					m.allowed_seen = m.allowed_seen or (receipt.resume and receipt.resume.state == "allowed")
+					done(receipt)
+				end)
+			end,
+			keys = function(_, done) done({}) end,
+			resume_agent = function(r, _, _, prior, done)
+				guard()
+				local m = h.moves[r.id]
+				observe(m and m.allowed_seen and m.policy and not m.hold, "resumed without a CLI allowed verdict", h:label(r.id))
+				if not prior or m.resumes == 0 then m.resumes += 1 end
+				observe(m.resumes == 1, "resumed the same agent twice", h:label(r.id))
+				note("resume " .. m.project.name)
+				done(true)
+			end,
+			check = function(r, done) done({ id = r.plan.id, found = {} }) end,
+		}
+	end
+
+	function h:add(p) self.projects[p.from] = p; return p end
+	function h:label(id) return if self.moves[id] then self.moves[id].project.name else tostring(id) end
+	function h:verify()
+		if self.violation then error(self.violation, 0) end
+		for _, p in self.projects do
+			if p.move then check(p.move.dispatches <= 1, "native dispatch ran twice", p.name) end
+			local fenced = pane ~= nil and pane.from == p.from
+			check(Move.destructive(p.from) == fenced and Move.destructive(p.to) == fenced,
+				"fence changed for the wrong move", p.name .. (if fenced then " lost its fence" else " acquired an unrelated fence"))
+		end
+		for _, issued in self.issued do
+			local record = Requests.get(api, issued.token)
+			check(record ~= nil and record.token == issued.token and record.op == issued.op,
+				"request vanished or changed identity", issued.label)
+			if issued.id then check(record.id == issued.id, "request changed its target move", issued.label) end
+			local previous, next_state = issued.state, record.state
+			check(next_state == "queued" or next_state == "running" or next_state == "done" or next_state == "rejected",
+				"invalid request state", issued.label)
+			check((previous ~= "running" or next_state ~= "queued") and
+				((previous ~= "done" and previous ~= "rejected") or previous == next_state), "request state went backwards", issued.label)
+			if previous ~= next_state then note(issued.label .. " -> " .. next_state) end
+			issued.state = next_state
+			if next_state == "rejected" then
+				check(type(record.reason) == "string" and #record.reason > 0, "request rejected without a reason", issued.label)
+			end
+		end
+	end
+	function h:tap(action, label, via)
+		local token
+		if via then
+			local put = Requests.put
+			Requests.put = function(runtime, request) token = put(runtime, request); return token end
+			local ok, why = pcall(via)
+			Requests.put = put
+			if not ok then error(why, 0) end
+		else token = Requests.put(api, action) end
+		check(token ~= nil, "phone tap did not publish a request", label)
+		check(Requests.waiting(api), "phone request cannot wake a desktop window", label)
+		local issued = { token = token, op = action.op, id = action.id, label = label, state = "queued" }
+		table.insert(self.issued, issued)
+		note("tap " .. label)
+		self:verify()
+		return issued
+	end
+	function h:view() return Move.state(api) end
+	function h:record(p)
+		for _, r in self:view().records do if r.from == p.from then return r end end
+		return nil
+	end
+	-- Take a real phone request from a historical recovery review, then close
+	-- that review. Only the native journal and the request survive the close.
+	function h:historical_rollback(p)
+		local id, generation = "historical-" .. p.name, "review-" .. p.name
+		local m = move_for(p, id)
+		m.native, m.policy, m.unjam_link = true, true, true
+		local view = api.kv.get(Move.KEY) or { records = {} }
+		local with_review = copy(view)
+		local receipt = disk(m)
+		table.insert(with_review.records, {
+			id = id, controller = pkg.name, project = p.name, from = p.from, to = p.to, phase = "rollback-blocked",
+			plan = { id = receipt.id, from = p.from, to = p.to }, disk = { outcome = receipt.outcome,
+				rollback = { path = p.from .. "/rules", target = "../Kit/rules", why = "The link changed" } },
+		})
+		with_review.recovery = { id = id, generation = generation, owner = OWNER }
+		api.kv.set(Move.KEY, with_review)
+		local issued = self:tap({ op = "rollback-retry", id = id, generation = generation }, "historical link Retry")
+		api.kv.set(Move.KEY, view)
+		return issued
+	end
+	function h:step()
+		self.now += 3100
+		-- The dead window's last heartbeat can still win the election. The
+		-- new window must wait for it to expire, even if the phone is online.
+		if not next(self.desktop) and self.now >= (self.reopen_at or 0) then
+			local name = if self.leader == "left" then "right" else "left"
+			self.desktop[name] = true; note("open " .. name)
+		end
+		for name in self.desktop do self.inventory[name] = { at = self.now } end
+		for _, beat in self.inventory do beat.seen_s = os.time() - math.floor((self.now - beat.at) / 1000) end
+		api.kv.set("folder_move_inventory_v1", self.inventory)
+		local leader = Window.elect(self.inventory, self.now, self.leader)
+		if leader and self.desktop[leader] then
+			self.leader = leader
+			if not current or current.name ~= leader then
+				for _, issued in self.issued do
+					if not self:terminal(issued) then
+						check(Requests.waiting(api), "interrupted request cannot wake the next window", issued.label)
+						break
+					end
+				end
+				local w = { name = leader }
+				current = w; w.runner = Move.new(io_for(w))
+			end
+		end
+		local reply = self.replies[1]
+		if reply and (not has(churn, DELAY) or rand(4) ~= 1) then
+			table.remove(self.replies, 1)
+			within(reply.w, function()
+				if not own(reply.w) then return end -- the reply cannot reach a process that exited
+				if reply.request then note("status reply " .. self:label(reply.request.id)) end
+				cut("before status reply", reply.request)
+				reply.fn()
+				cut("after status reply", reply.request)
+			end)
+		end
+		if current and own(current) then within(current, current.runner.tick) end
+		self:verify()
+	end
+	function h:until_(test, invariant, detail)
+		for _ = 1, 100 do
+			if test() then return end
+			self:step()
+		end
+		check(test(), invariant, detail)
+	end
+	function h:close()
+		if current then note("close " .. current.name); self.desktop[current.name] = nil end
+		current = nil
+		self.reopen_at = self.now + 3100 * rand(6)
+		for _ = 1, 5 do self:step() end
+	end
+	function h:open(p)
+		return self:tap({ op = "open", ctx = { from = p.from, to = p.to, project = p.name,
+			sphere = "work", projects = {}, controller = pkg.name, owner = OWNER } }, "open " .. p.name)
+	end
+	function h:plan(p)
+		self:settled(self:open(p))
+		local sheet
+		self:until_(function()
+			sheet = self:view().sheet
+			return sheet and sheet.from == p.from and sheet.digest ~= nil
+		end, "unrelated move could not reach its plan", p.name)
+		return sheet
+	end
+	function h:consent(p, sheet, op, label)
+		return self:tap({ op = op, digest = sheet.digest, generation = sheet.generation }, label or op .. " " .. p.name)
+	end
+	function h:policy(p)
+		p.move.policy = true; note("CLI policy receipt " .. p.name)
+	end
+	function h:finish(p)
+		self:until_(function() return p.move and (not p.agent or p.move.resumes == 1) and (not pane or pane.id ~= p.move.id) end,
+			"move did not finish after the CLI allowed it", p.name)
+	end
+	function h:release(p, label, via_page)
+		local r = assert(self:record(p))
+		local action = { op = "retry", id = r.id, change = RELEASE }
+		return self:tap(action, label, if not via_page then nil else function()
+			local value
+			for _, row in V.checks(nil, p.from, { name = p.name }, nil, self:view().records) do
+				for _, fix in row.fixes do if fix.kind == "retry" and fix.target == RELEASE then value = fix.action end end
+			end
+			check(value ~= nil, "provider Retry missing from the page", p.name)
+			V.page_act(self.ctx, nil, p.from, { name = p.name }, "page-mv-fix", value:match("=(.+)$"), nil, OWNER)
+		end)
+	end
+	function h:rollback(p, label, via_page)
+		local r = assert(self:record(p))
+		-- Provider release can move the record through resuming before the
+		-- coordinator presents its still-unrepaired link again.
+		local sheet
+		self:until_(function()
+			sheet = self:view().sheet
+			return sheet and sheet.id == r.id and sheet.rollback
+		end, "rollback review missing from the page", p.name)
+		return self:tap({ op = "rollback-retry", id = r.id, generation = sheet.generation }, label, if not via_page then nil else function()
+			local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
+			local go = panel and Fake.by_key(panel, "go")
+			local act = go and Fake.act(go)
+			check(act and act:match("^move%-confirm="), "rollback Retry missing from the page", p.name)
+			V.act(self.ctx, "move-confirm", act:match("=(.+)$"), OWNER)
+		end)
+	end
+	function h:terminal(issued)
+		return issued.state == "done" or issued.state == "rejected"
+	end
+	function h:settled(issued)
+		self:until_(function() return self:terminal(issued) end, "request never reached a terminal state", issued.label)
+	end
+	function h:check_page()
+		local view = self:view()
+		local card = V.parked_card(pkg.name, nil, "/fixture", view)
+		local shown = if card then Fake.text(card) else ""
+		for _, issued in self.issued do
+			check(self:terminal(issued), "request never reached a terminal state", issued.label .. " is " .. issued.state)
+			if issued.state == "rejected" then
+				local record = Requests.get(api, issued.token)
+				check(shown:find(record.reason, 1, true), "rejection reason not visible on the page", issued.label .. ": " .. record.reason)
+			end
+		end
+	end
+	function h:assert_other_fence(id)
+		if not pane then return end
+		local owner = pane.id
+		check(owner ~= id, "fixture has no independent fence to check")
+		Move.host_fence(nil, id, api, pkg.name)
+		self:verify()
+	end
+	function h:cleanup() Move.host_fence(nil, nil, api, pkg.name) end
+	return h
+end
+
+local function scenario(h, seed, churn)
+	local phase = PHASES[(seed - 1) % #PHASES + 1]
+	local cut_at = CUTS[math.floor((seed - 1) / #PHASES) % #CUTS + 1]
+	local release_first = math.floor((seed - 1) / (#PHASES * #CUTS)) % 2 == 0
+	local cut_link = math.floor((seed - 1) / (2 * #PHASES * #CUTS)) % 2 == 0
+	local local_cut = math.floor((seed - 1) / (4 * #PHASES * #CUTS)) % 2 == 1
+	local older = h:add(project("older", nil, false, true, false))
+	local historical = h:add(project("historical", nil, true, false, false))
+	local primary = h:add(project("primary", 31, true, true, true))
+	local second = h:add(project("second", nil, false, false, false))
+	local third = h:add(project("third", nil, false, false, false))
+	local function start(p) h:consent(p, h:plan(p), "confirm") end
+
+	start(older); h:finish(older)
+	local first_release = h:release(older, "old release (fails)", true)
+	h:settled(first_release)
+	check(older.move.release_attempts >= 1 and older.move.hold, "failed release did not leave its own work", older.name)
+	older.move.unjam_release = true
+
+	local old_second, old_third = h:plan(second), h:plan(third)
+	local sheet = h:plan(primary)
+	local function contest(at)
+		if phase ~= at then return end
+		h.note("interleave at " .. at)
+		local a = h:consent(second, old_second, "confirm", "stale consent second")
+		local b = h:consent(third, old_third, "wait", "stale consent third")
+		local stale = h:tap({ op = "recover-open", id = "missing-move", owner = OWNER }, "reopen missing recovery")
+		local link, rel
+		local function release() rel = h:release(older, "old release (succeeds)") end
+		local function rollback() link = h:historical_rollback(historical) end
+		if release_first then release(); rollback() else rollback(); release() end
+		if has(churn, CUT) and not local_cut then
+			h.cut_token, h.cut_at = (if cut_link then link else rel).token, cut_at
+		end
+		if math.floor((seed - 1) / 6) % 2 == 1 then h:release(older, "second tap of old release") end
+		local open_second, open_third = h:open(second), h:open(third)
+		h:settled(rel)
+		check(not older.move.hold and rel.state == "done", "another move's phase blocked a provider release", at)
+		h:settled(link)
+		check(not historical.move.link and link.state == "done", "another move's phase blocked a rollback retry", at)
+		h:settled(stale)
+		check(stale.state == "rejected", "missing recovery was not rejected", at)
+		h:settled(a); h:settled(b)
+		check(a.state == "rejected" and b.state == "rejected", "another move accepted stale consent", at)
+		h:settled(open_second); h:settled(open_third)
+		if at == "planned" then
+			-- Either preview can replace an unconfirmed plan. Use fresh consent.
+			local current = h:view().sheet
+			if not current or current.generation ~= sheet.generation then sheet = h:plan(primary) end
+		end
+		h:assert_other_fence(older.move.id)
+	end
+	contest("planned")
+	h:consent(primary, sheet, "wait")
+	h:until_(function() local r = h:record(primary); return r and r.phase == "waiting" end, "move did not keep Wait and move consent", primary.name)
+	contest("waiting")
+	if has(churn, CLOSE_WAIT) and seed % 2 == 0 then h:close() end
+	primary.agent.state = "idle"; h.note("agent becomes idle")
+	h:until_(function() return primary.move ~= nil end, "native move did not dispatch", primary.name)
+	contest("dispatched")
+	primary.move.native = true; h.note("native receipt primary")
+	contest("native")
+	h:until_(function() return primary.move.read_native end, "native receipt never reached the desktop", primary.name)
+	if has(churn, CLOSE_NATIVE) and seed % 3 == 0 then h:close() end
+	h:policy(primary)
+	contest("policy")
+	h:until_(function()
+		local r = h:record(primary)
+		return r and r.phase == "rollback-blocked" and h:view().sheet ~= nil
+	end, "rollback never became actionable", primary.name)
+
+	local function repair(link, succeed, page)
+		local m = primary.move
+		if link then m.unjam_link = succeed else m.unjam_release = succeed end
+		local label = (if link then "link retry" else "provider retry") .. (if succeed then " (succeeds)" else " (fails)")
+		local before = if link then m.link_attempts else m.release_attempts
+		local req = if link then h:rollback(primary, label, page) else h:release(primary, label, page)
+		-- Some seeds cut a local repair whose effect can precede its reply.
+		if local_cut and has(churn, CUT) and not h.cut_token then h.cut_token, h.cut_at = req.token, cut_at end
+		h:settled(req)
+		check((not succeed or req.state == "done") and (if link then m.link_attempts else m.release_attempts) > before,
+			"independent repair never reached its CLI journal", label)
+		check((if link then m.link else m.hold) ~= succeed, "repair changed the wrong work", label)
+	end
+	repair(release_first, false, true)
+	repair(not release_first, false, true)
+	-- Two other moves can ask for a plan while the recovery request is queued.
+	-- Their requests must not erase the repair or clear its fence.
+	local a, b = h:open(second), h:open(third)
+	repair(release_first, true, false)
+	repair(not release_first, true, false)
+	h:settled(a); h:settled(b)
+	h:finish(primary)
+	contest("done")
+	start(second); h:finish(second)
+	start(third); h:finish(third)
+	for _, req in h.issued do h:settled(req) end
+	h:check_page()
+	check(not has(churn, CUT) or h.cut_hit, "scheduled cut did not reach the handoff", cut_at)
+end
+
+local count_arg, first_arg = ...
+local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
+assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0,
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed]]")
+local function run(pkg, seed, churn)
+	local trace = {}
+	local h = world(pkg, seed, trace, churn)
+	local ok, err = pcall(scenario, h, seed, churn)
+	h:cleanup()
+	return ok, tostring(err), trace
+end
+local failures, shown = 0, {}
+for seed = first, first + count - 1 do
+	for _, pkg in packages do
+		local ok, err, trace = run(pkg, seed, CHURN)
+		if not ok then
+			failures += 1
+			local signature = pkg.name .. ": " .. err
+			print(string.format("FAIL %s seed=%d %s", pkg.name, seed, err))
+			if count == 1 or not shown[signature] then
+				shown[signature] = true
+				-- Remove optional disturbances that the same violation does not need.
+				local churn = CHURN
+				for _, event in { DELAY, CLOSE_WAIT, CLOSE_NATIVE, CUT } do
+					local trial = churn - event
+					local trial_ok, trial_err, trial_trace = run(pkg, seed, trial)
+					if not trial_ok and trial_err == err then churn, trace = trial, trial_trace end
+				end
+				print("FAIL trace: " .. table.concat(trace, " -> "))
+			end
+		end
+	end
+end
+print(string.format("%s folder move model: %d interleavings, %d failures (seeds %d–%d; Simul and Spheres)",
+	if failures == 0 then "ok" else "FAIL", count * #packages, failures, first, first + count - 1))
+if failures > 0 then error("folder move model invariant failed", 0) end

@@ -102,6 +102,9 @@ function V.bar(st, button, detail)
 		table.insert(kids, U.icon("pen"))
 		local verb = ({ move = "Move", ["file-in"] = "File", remove = "Move to the Shelf", delete = "Move to the Trash",
 			edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list" })[draft.op] or label[draft.op]
+		if draft.op == "relink" and draft.proposal and draft.proposal.link then
+			verb = "Use " .. draft.proposal.link.sphere .. " for " .. draft.proposal.sphere.name
+		end
 		local target = draft.destination
 		if target then for _, b in st.model.bundles do if b.path == target then target = b.label; break end end end
 		local selected = draft.selection or {}

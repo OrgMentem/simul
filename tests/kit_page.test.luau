@@ -133,6 +133,20 @@ local firstScan = scan(7)
 firstScan.fingerprint = "before"
 Kit.open(writer)
 finish(firstScan)
+do
+	local col = writer.model.columns[writer.column]
+	col.basedOn = { state = "missing", sphere = "beta" }
+	Kit.act(writer, "kit-w-relink", col.name .. ":gone")
+	check("a stale reconnect control cannot choose another template", #requests == 0)
+	Kit.act(writer, "kit-w-relink", col.name .. ":beta")
+	check("Use template asks for the child and parent effects without applying",
+		#requests == 1 and requests[1].argv[6] == "plan" and inputs.request.op == "relink"
+		and inputs.request.name == col.name and inputs.request.template == "beta")
+	finish({ id = "reconnect", effect = "reviewed", phase = "planned" })
+	Kit.act(writer, "kit-w-clear")
+	check("canceling reconnection leaves the detached child alone", requests[1] == nil and writer.write.request == nil)
+	col.basedOn = nil
+end
 Kit.act(writer, "kit-w-pick", writer.stamp .. ":1")
 Kit.act(writer, "kit-w-row-move", writer.stamp .. ":1")
 Kit.act(writer, "kit-w-target", "/home/beta/.agents")

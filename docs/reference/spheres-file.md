@@ -113,8 +113,9 @@ future changes from the template. The child's own **Also use** links still work.
 
 A new sphere that takes a missing template's name does not reconnect its old
 children. Their links stay `detached`, and they keep the last published policy.
-Link one again with an explicit reattach (`kit plan` with op `relink`). The plan
-then shows the effect on the child and on every sphere based on it.
+When Kit shows **Previous template**, choose **Use** beside its name to review
+the link. To choose another template, use `kit plan` with the `relink` operation.
+The plan names the affected spheres and shows what changes in their projects.
 
 ### Lists and items
 

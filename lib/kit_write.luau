@@ -5,6 +5,7 @@ local Write = {}
 local labels = { move = "Move to…", ["file-in"] = "File in…", remove = "Remove", delete = "Delete", replace = "Replace",
 	edit = "Edit fields", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
 labels["break-link"] = "Break link"
+labels.relink = "Use template"
 labels["new-sphere"] = "Set up project"
 Write.labels = labels
 
@@ -320,6 +321,14 @@ local form_actions = {
 	["new-bundle"] = { ["kit-w-sphere"] = true, ["kit-w-review"] = true },
 	consent = { ["kit-w-grant"] = true },
 }
+-- A sphere with the old name is a candidate, never an automatic reconnection.
+function Write.returned_template(st, col)
+	local link = col and col.basedOn
+	if link and link.state == "missing" then
+		for _, other in st.model.columns do if other.name == link.sphere then return other.name end end
+	end
+	return nil
+end
 
 function Write.act(st, act, value, row_item)
 	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
@@ -342,10 +351,16 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
 	if sheet and act ~= "kit-w-close" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
-	if act == "kit-w-break-link" then
+	if act == "kit-w-break-link" or act == "kit-w-relink" then
 		local col = st.model and st.model.columns[st.column]
-		if col and col.name == value and col.basedOn then
-			plan(st, { op = "break-link", name = value, projects = if col.project then { col.project } else nil })
+		if col and col.basedOn and not write.request and not sheet then
+			local parent = Write.returned_template(st, col)
+			local projects = if col.project then { col.project } else nil
+			if act == "kit-w-break-link" and value == col.name then
+				plan(st, { op = "break-link", name = col.name, projects = projects })
+			elseif act == "kit-w-relink" and parent and value == col.name .. ":" .. parent then
+				plan(st, { op = "relink", name = col.name, template = parent, projects = projects })
+			end
 		end
 	elseif act == "kit-w-clear" then
 		st.write = { form = write.pending }

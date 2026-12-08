@@ -123,14 +123,17 @@ end
 local function based_on(st, col)
 	local link = col and col.basedOn
 	if not link then return nil end
+	local parent = Write.returned_template(st, col)
 	local state = if link.state == "linked" then "Based on " .. link.sphere
+		elseif parent then "Previous template: " .. parent
 		elseif link.state == "missing" then "Template missing: " .. link.sphere
 		else "Template cycle: " .. link.sphere
-	return U.div("kit-write-tools kit-based-on", {
+	local ready = not st.write.request and not st.write.form and not st.write_busy and not st.recover_id
+	return U.div("kit-write-tools kit-based-on", nodes(
 		tag(state, "kit-muted", "template"),
-		button("break", "Break link", if not st.write.request and not st.write.form and not st.write_busy and not st.recover_id
-			then "kit-w-break-link=" .. col.name else nil),
-	}, "based-on")
+		if parent then button("relink", "Use " .. parent, if ready then "kit-w-relink=" .. col.name .. ":" .. parent else nil) else nil,
+		button("break", "Break link", if ready then "kit-w-break-link=" .. col.name else nil)
+	), "based-on")
 end
 
 local function pager(key, count, prev, next, label)

@@ -269,6 +269,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		fields(j.request, "path", "destination");
 		paths(j.request, "projects");
 		for (const item of j.request?.items ?? []) fields(item, "path");
+		fields(j, "checkedProject");
 		for (const notice of j.retained ?? []) fields(notice, "path");
 	};
 	return { journal, consent };

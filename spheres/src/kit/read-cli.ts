@@ -65,7 +65,7 @@ function adoptionSnapshot(profile: string): AdoptionSnapshot {
 	for (const j of entries(localState(profile))) {
 		if (j.plan.op !== "adopt-bundle" || j.phase !== "done" || j.undo) continue;
 		if (j.closed) closed.add(j.plan.id);
-		else if (!j.reachChecked) ids.add(j.plan.id);
+		else ids.add(j.plan.id);
 		for (const notice of j.retained ?? []) if (fs.existsSync(notice.path)) kept.push(notice);
 	}
 	return { ids, closed, kept };
@@ -260,7 +260,7 @@ function effectiveProjection() {
 async function finishAdoption(profile: string, j: Journal) {
 	const scan = scanKit(), bundle = j.plan.kitFolder!.path;
 	const sphere = scan.policy.present ? scan.policy.spheres[0] : undefined;
-	const projects = new Set<string>();
+	const projects = new Set<string>(j.checkedProject ? [j.checkedProject] : []);
 	if (isMap(j.plan.after) && Array.isArray(j.plan.after.projects))
 		for (const row of j.plan.after.projects) if (isMap(row) && typeof row.path === "string") projects.add(row.path);
 	if (scan.policy.present)
@@ -345,7 +345,13 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			else throw new Usage(`Unexpected argument: ${flag}`);
 		}
 		if (!sphere) throw new Usage("--sphere needs a sphere name");
-		result = await discoverKit(sphere, { project, trust });
+		const profile = ompProfile(), adoptions = project ? adoptionSnapshot(profile).ids : undefined;
+		const scan = scanKit(), report = await discoverKit(sphere, { project, trust }, scan);
+		if (adoptions?.size && report.project && report.status === "checked" && report.ompVersion === installedOmpVersion(scan.home)) {
+			const cleanup = checkRetained(profile, new Set(report.bundles), adoptions, undefined, report.project);
+			report.notices.push(...cleanup.notices);
+		}
+		result = report;
 	} else throw new Usage("Kit scan|discover|install-sdk|plan|apply|undo|recover|consent|rule-support");
 	const text = JSON.stringify(result);
 	if (Buffer.byteLength(text) > OUTPUT_LIMIT) throw new Error("Kit output exceeds the limit");

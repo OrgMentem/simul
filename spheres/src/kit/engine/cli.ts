@@ -304,7 +304,7 @@ function shelfUndo(ctx: LocalState, j: Journal) {
 }
 
 /** A successful reach scan may remove only unchanged originals from completed adoptions. */
-export function checkRetained(profile: string, checkedBundles?: ReadonlySet<string>, checkedAdoptions?: ReadonlySet<string>, only?: string) {
+export function checkRetained(profile: string, checkedBundles?: ReadonlySet<string>, checkedAdoptions?: ReadonlySet<string>, only?: string, project?: string) {
 	const ctx = localState(profile), closed: string[] = [];
 	const notices: { path: string; message: string }[] = [];
 	if (!stat(ctx.dir)) return { notices, closed };
@@ -321,8 +321,19 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 					}
 					if (checkedAdoptions && !checkedAdoptions.has(j.plan.id)) continue;
 					if (checkedBundles && (!j.plan.kitFolder || !checkedBundles.has(j.plan.kitFolder.path))) continue;
+					if (j.reachChecked && !only && (!project || j.checkedProject === project)) continue;
 				}
 				checked(ctx, j, () => {
+					if (j.reachChecked) {
+						if (project) j.checkedProject = project;
+						if (only) {
+							j.closed = true;
+							closed.push(j.plan.id);
+							notices.push(...(j.retained ?? []).filter(notice => exists(notice.path)));
+						}
+						save(journalPath(ctx, j.plan.id), j);
+						return;
+					}
 					const firstNotice = notices.length;
 					for (const [i, step] of j.plan.steps.entries()) {
 						if (step.type !== "hold-original") continue;
@@ -359,6 +370,7 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 					}
 					if (checkedAdoptions && j.plan.op === "adopt-bundle") {
 						j.reachChecked = true;
+						if (project) j.checkedProject = project;
 						if (only) j.closed = true;
 						j.retained = notices.slice(firstNotice);
 						save(journalPath(ctx, j.plan.id), j);

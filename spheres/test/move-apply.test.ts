@@ -510,6 +510,34 @@ test.each(["success", "wrong"])("The Kit move worker records native %s after its
 const ompVersion = installedOmpVersion(import.meta.dir);
 const sdk = ompVersion && matchingSdk(import.meta.dir, ompVersion,
 	process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.join(import.meta.dir, "../src/kit/discovery-sdk"));
+test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done rechecks a nested project that gets the adoption through a marker", () => {
+	const d = f = fixture(), kit = kitCommand(d), source = path.join(d.from, "shared"), project = path.join(d.from, "project");
+	const cached = path.join(d.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);
+	fs.mkdirSync(path.dirname(cached), { recursive: true });
+	fs.symlinkSync(sdk!, cached);
+	put(path.join(project, ".get-kit"), "yes");
+	skill(source, "marker-only");
+	put(d.spheres, { version: 2, owner: "tools", spheres: [
+		{ name: "other", projects_folder: d.search },
+		{ name: "marked", auto_adds: [{ kind: "marker", value: ".get-kit" }], bundles: [source] },
+	] });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	kit(["consent", "grant", "-", "--yes"], { target: source });
+	const draft = kit(["plan", "-"], { op: "adopt-bundle", path: source });
+	kit(["apply", draft.id, draft.effect, "--yes"]);
+	expect(d.plan().refuse).toBe("kit_adoption");
+	expect(() => kit(["done", draft.id, "--yes"])).toThrow(/No checked project/);
+	const report = kit(["discover", "--sphere", "marked", "--project", project]);
+	expect(report.status).toBe("checked");
+	expect(report.bundles).toContain(draft.kitFolder.path);
+	fs.unlinkSync(path.join(project, ".get-kit"));
+	expect(() => kit(["done", draft.id, "--yes"])).toThrow(/No checked project/);
+	put(path.join(project, ".get-kit"), "yes");
+	expect(kit(["done", draft.id, "--yes"])).toMatchObject({ closed: true });
+	expect(d.plan().refuse).toBeNull();
+}, 25_000);
+
 test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "scan"])("A real %s reach check releases the move guard", op => {
 	f = fixture();
 	const cached = path.join(f.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);

@@ -87,4 +87,86 @@ check("Adjust uses the real sheet to remove an inherited bundle, Allow and Deny"
 	and #ordered.get(adjusted, "bundles").items == 1
 	and ordered.get(adjusted, "allow") == nil and ordered.get(adjusted, "deny") == nil,
 	if adjusted then ordered.encode(adjusted) else tostring(sheet.error and sheet.error.text))
+
+do
+	local Setup = require("../lib/project_setup")
+	local reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev"}],
+		"lists":{"private":{"restricted":true,"items":["skill:private"]}}}]], home)
+	local shape = [[{"name":"clients","projects_folder":"~/clients","allow":["private"]}]]
+	local plain = { name = "clients", projects_folder = "~/clients", allow = { "private" } }
+	local update = { sphere = plain }
+	local original = getfenv(Setup.adjust)
+	setfenv(Setup.adjust, setmetatable({ tern = { json = {
+		encode = function() return shape end,
+		decode = function(text)
+			local tree = ordered.decode(text)
+			return { name = ordered.get(tree, "name"), allow = ordered.get(tree, "allow") }
+		end,
+	} } }, { __index = original }))
+	local finished, approved, planned, choices = false, nil, 0, nil
+	local setup = Setup.open({
+		view = function() return { reg = reg } end,
+		render = function() end, focus = function() end, set_name = function() end, name_for = function() return "clients" end,
+		active = function() return true end, home = home, can_create = true, finish = function() finished = true end,
+		command = function(cmd, args, input, done)
+			if cmd == "project-template" then
+				done({ template = "dev" })
+			elseif cmd == "plan" then
+				planned += 1
+				choices = input
+				done({ id = tostring(planned), effect = "effect-" .. planned, proposal = update })
+			elseif args[1] == "2" then
+				done({ draft = { id = "3", effect = "effect-3", proposal = update } }, "The draft changed")
+			else
+				approved = table.concat(args, ":")
+				done({ id = args[1], phase = "done" })
+			end
+		end,
+	})
+	Setup.choose_folder(setup, "~/clients")
+	Setup.adjust(setup)
+	Setup.editor_event(setup, { ev = "action", act = "sph:list", value = "off|private" })
+	Setup.editor_event(setup, { ev = "action", act = "sph:cancel" })
+	check("Cancel in setup leaves the reviewed draft and does not send another plan", planned == 1 and not setup.editor and setup.plan.id == "1")
+	Setup.adjust(setup)
+	Setup.editor_event(setup, { ev = "action", act = "sph:list", value = "off|private" })
+	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
+	check("Save in setup sends the changed choice and its reviewed template", planned == 2
+		and choices.adjusted ~= nil and choices.adjusted.allow == nil and choices.adjustmentBase.allow[1] == "private")
+	Setup.submit(setup, "clients")
+	check("The replacement plan waits for approval", setup.plan.id == "3" and not finished and not approved)
+	Setup.submit(setup, "clients")
+	check("Create applies only the displayed plan ID and effect", approved == "3:effect-3:--yes" and finished)
+	setfenv(Setup.adjust, original)
+end
+
+do
+	local Edits = require("../lib/sphere_edits")
+	local starting = [[{"version":2,"spheres":[{"name":"dev","allow":["private"]},{"name":"clients","allow":["private"]},{"name":"other"}],
+		"editors":{"simul":{"based_on":{"clients":{"sphere":"dev"}}}},"lists":{"private":{"restricted":true}}}]]
+	for case = 1, 6 do
+		local child = case % 2 == 0
+		local draft = ordered.decode(starting)
+		local op = if child then { kind = "list", sphere = "clients", list = "private", mode = "off" }
+			else { kind = "discover", sphere = "other", value = if case == 1 then "folders" else "git" }
+		local inverse, err = Edits.apply(draft, op, home)
+		assert(inverse, err)
+		local published = ordered.copy(draft)
+		local links = Spheres.based_on(published)
+		if child then
+			ordered.set(links, "clients", ordered.decode([[{"sphere":"dev","overrides":{"allow":{"remove":["private"]}}}]]))
+		end
+		local derived = Edits.undo_links(draft, published)
+		ordered.set(ordered.get(published, "lists"), "unrelated", ordered.obj())
+		ordered.set(links, "other", ordered.decode([[{"sphere":"dev"}]]))
+		local undo = if derived then { kind = "batch", ops = { derived, inverse } } else inverse
+		local restored, why = Edits.apply(published, undo, home)
+		links = Spheres.based_on(published)
+		check("Undo preserves unrelated lists and links " .. case, restored
+			and ordered.get(ordered.get(published, "lists"), "unrelated") ~= nil and ordered.get(links, "other") ~= nil
+			and ordered.get(ordered.get(links, "clients"), "overrides") == nil
+			and ordered.get(Spheres.find(published, "clients"), "allow").items[1] == "private"
+			and ordered.get(Spheres.find(published, "other"), "discover") == nil, why)
+	end
+end
 T.done()

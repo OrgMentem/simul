@@ -135,17 +135,6 @@ local function same(a: any, b: any): boolean
 	return J.is_num(a) and a.raw == b.raw
 end
 
--- A linked change can replace fields in several spheres at once. Undo only
--- that graph, and refuse if another writer changed it after publication.
-function Edits.restore_graph(before: any, after: any): Op
-	return restore(function(tree)
-		if not same(tree, after) then return nil, changed end
-		local copy = J.copy(before)
-		tree.keys, tree.map = copy.keys, copy.map
-		return Edits.restore_graph(after, before), nil
-	end)
-end
-
 -- A field change is local to a sphere or editor. Refuse to overwrite a
 -- newer value in that field, but keep other fields from the latest file.
 type Locate = (tree: any) -> any
@@ -176,6 +165,27 @@ local function field_undo(groups: { Fields }): Op
 		end
 		return field_undo(inverse), nil
 	end)
+end
+
+-- The CLI applies derived fields again at publication. Undo restores only the
+-- link entries it changed, then the original edit restores its own fields.
+function Edits.undo_links(draft: any, published: any): Op?
+	local function links(tree: any): any
+		return J.get(editor(tree), "based_on")
+	end
+	local old, new = links(draft), links(published)
+	local prior, expected, seen = {}, {}, {}
+	for _, obj in { old or J.obj(), new or J.obj() } do
+		for _, name in obj.keys do
+			if seen[name] then continue end
+			seen[name] = true
+			if not same(J.get(old, name), J.get(new, name)) then
+				table.insert(prior, slot(old, name))
+				table.insert(expected, slot(new, name))
+			end
+		end
+	end
+	return if #prior == 0 then nil else field_undo({ { locate = links, before = sort_slots(prior), after = expected } })
 end
 
 local function sphere_at(name: string): Locate

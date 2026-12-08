@@ -44,8 +44,15 @@ export const folderPath = (value: unknown, home: string) => value === "~" ? null
 
 export const KIT_ITEMS = ["skills", "rules", "agents", "commands", "prompts", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"] as const;
 export const kitItemName = (name: string) => (KIT_ITEMS as readonly string[]).includes(name) || /^[^./\\][^/\\]*\.[jt]s$/.test(name);
-export interface AdoptedBundle { source: string; attachmentBase?: string; entries: string[]; sphere?: string; keepSource?: true; sourceModules?: string[]; sourceEntries?: string[] }
+export interface RetainedImports { paths: string[]; packages: [string, string][]; unchecked: string[] }
+export interface AdoptedBundle { source: string; attachmentBase?: string; entries: string[]; sphere?: string; keepSource?: true; sourceModules?: string[]; sourceEntries?: string[]; imports?: RetainedImports }
 export interface KitFolder { path: string; bundles: Record<string, AdoptedBundle> }
+
+function isRetainedImports(data: unknown): data is RetainedImports {
+	const name = (v: unknown) => typeof v === "string" && v.length > 0 && !v.includes("\0");
+	return isMap(data) && Array.isArray(data.paths) && data.paths.every(name) && Array.isArray(data.unchecked) && data.unchecked.every(name)
+		&& Array.isArray(data.packages) && data.packages.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(name));
+}
 
 /** omp uses the attachment's basename when it gives a colliding skill a name. */
 export function kitAttachmentPath(folder: string, name: string, source: string) {
@@ -80,9 +87,11 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 		if (!Array.isArray(retained) || retained.some(entry => typeof entry !== "string" || !(KIT_ITEMS as readonly string[]).includes(entry) || entries.includes(entry))) continue;
 		const base = record.attachment_base;
 		if (base !== undefined && (typeof base !== "string" || !base || base === "." || base === ".." || /[/\\\0]/.test(base))) continue;
+		const imports = record.source_imports;
+		if (imports !== undefined && !isRetainedImports(imports)) continue;
 		bundles[name] = { source, ...(typeof base === "string" && { attachmentBase: base }), entries: [...new Set(entries as string[])], ...(owner && { sphere: owner.name }),
 			...(record.keep_source === true || retained.length > 0 ? { keepSource: true, ...(modules.length && { sourceModules: modules as string[] }),
-				...(retained.length && { sourceEntries: [...new Set(retained as string[])] }) } : {}) };
+				...(imports && { imports }), ...(retained.length && { sourceEntries: [...new Set(retained as string[])] }) } : {}) };
 	}
 	return { path: folder, bundles };
 }

@@ -87,7 +87,8 @@ test("Give to Simul moves root modules with their import closure, keeps the rest
 		f.applyPlan(draft);
 		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a).toEqual({ source: "~/ap/.agents", sphere: "a",
 			entries: ["assets", "extra.ts", "helpers", "host.ts", "provider.ts", "second.ts", "skills"],
-			keep_source: true, source_modules: ["dynamic.ts", "external.ts", "package.ts", "uses-external.ts"] });
+			keep_source: true, source_modules: ["dynamic.ts", "external.ts", "package.ts", "uses-external.ts"],
+			source_imports: { paths: ["../lib/outside.ts", "external.ts"], packages: [["package.ts", "zod"]], unchecked: ["dynamic.ts"] } });
 		for (const entry of ["assets", "helpers", "host.ts", "provider.ts", "second.ts"]) {
 			expect(fs.lstatSync(path.join(f.own, entry)).isSymbolicLink()).toBe(true);
 			expect(fs.realpathSync(path.join(f.own, entry))).toBe(path.join(f.destination, entry));
@@ -910,7 +911,8 @@ test("A retained provider stays in Kit at its original path, and the next host i
 		expect(draft.warnings).toContain(`Keep provider at ${provider}: imports ../lib/config.ts from outside the bundle`);
 		f.applyPlan(draft);
 		const record = JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a;
-		expect(record).toEqual({ source: "~/ap/.agents", entries: ["extra.ts", "skills"], sphere: "a", keep_source: true, source_modules: ["provider.ts"] });
+		expect(record).toEqual({ source: "~/ap/.agents", entries: ["extra.ts", "skills"], sphere: "a", keep_source: true, source_modules: ["provider.ts"],
+			source_imports: { paths: ["../lib/config.ts"], packages: [], unchecked: [] } });
 		// Kit lists the provider where omp loads it, not in the Kit copy.
 		const reader = path.join(import.meta.dir, "../src/kit/read-cli.ts");
 		const run = Bun.spawnSync([process.execPath, "-e", `import {kitReadCli} from ${JSON.stringify(reader)}; process.exit(await kitReadCli(["scan", "--json"]));`],
@@ -931,6 +933,29 @@ test("A retained provider stays in Kit at its original path, and the next host i
 		const linked = f.ok(["plan", "-"], { op: "init-existing", destination: clone });
 		expect(linked.warnings).toContain(`This host needs the provider files in ${f.own}, including provider.ts`);
 		expect(linked.warnings).toContain(`This host needs ${provider}`);
+	} finally { f.close(); }
+});
+
+test("second-host init names each missing import of a present retained provider", () => {
+	const f = layout();
+	try {
+		const lib = path.join(f.aProject, "lib");
+		const helper = write(path.join(lib, "helper.ts"), "export { text } from './data.ts';\n");
+		const data = write(path.join(lib, "data.ts"), "export const text = 'note';\n");
+		const more = write(path.join(lib, "other.ts"), "export const num = 3;\n");
+		const provider = write(path.join(f.own, "provider.ts"), "import { text } from '../lib/helper.ts'; import { num } from '../lib/other.ts'; export default (name: string) => import(name + text + num);\n");
+		const draft = adopt(f);
+		f.applyPlan(draft);
+		const kit = f.rel("config/simul/kit"), clone = f.rel("clone");
+		fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
+		fs.rmSync(kit, { recursive: true });
+		for (const name of ["extra.ts", "skills"]) fs.unlinkSync(path.join(f.own, name));
+		fs.unlinkSync(data);
+		fs.unlinkSync(more);
+		const result = f.ok(["init", "--existing", clone]);
+		expect(result.kitFolder.missing.toSorted()).toEqual([data, more].sort());
+		expect(result.warnings).toContain(`Other imports of ${provider} are unchecked`);
+		expect(read(helper)).toContain("data.ts");
 	} finally { f.close(); }
 });
 

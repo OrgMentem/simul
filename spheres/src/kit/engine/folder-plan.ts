@@ -10,7 +10,7 @@ import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
-import { providerMoves } from "./module-closure";
+import { providerMoves, retainedImports } from "./module-closure";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -231,6 +231,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		...(own[0] && { sphere: own[0].name }),
 		...(providers.staying.length || retained.length ? { keep_source: true } : {}),
 		...(providers.staying.length && { source_modules: providers.staying.map(({ file }) => path.relative(source, file)) }),
+		...(providers.imports && { source_imports: providers.imports }),
 		...(retained.length && { source_entries: retained }) }, [0, 1, 2]);
 	const common: Edit[] = [adoption], paths: Edit[] = [], converted: Edit[] = [], converts: Edit[] = [];
 	for (const sphere of scan.policy.spheres) {
@@ -314,6 +315,20 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		for (const entry of record.sourceModules ?? []) {
 			const file = path.join(record.source, entry);
 			if (!stat(file)?.isFile()) missing.push(file);
+		}
+		if (record.sourceModules?.length) {
+			const imports = record.imports ?? retainedImports(record.source, record.sourceModules);
+			for (const name of imports.paths) {
+				const file = path.resolve(record.source, name);
+				if (!fs.existsSync(file) && !(record.entries.some(entry => under(file, path.join(record.source, entry)))
+					&& fs.existsSync(path.join(dest, path.relative(record.source, file))))) missing.push(file);
+			}
+			for (const [name, spec] of imports.packages) {
+				const file = path.resolve(record.source, name);
+				try { Bun.resolveSync(spec, path.dirname(file)); }
+				catch { p.warnings.add(`This host needs package ${spec} for ${file}`); }
+			}
+			for (const name of imports.unchecked) p.warnings.add(`Other imports of ${path.resolve(record.source, name)} are unchecked`);
 		}
 		for (const entry of record.sourceEntries ?? []) {
 			const file = path.join(record.source, entry);

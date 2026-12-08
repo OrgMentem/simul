@@ -26,7 +26,7 @@ local JOB_WAIT_MS = 65000
 -- Search longer on the sheet: the file search's budget in ms (the CLI's own default is 3000).
 local LONGER_SEARCH_MS = 15000
 local costs = {}
-local DOING = { stopping = true, moving = true, resuming = true, unknown = true, ["rollback-blocked"] = true }
+local DOING = { stopping = true, moving = true, resuming = true, unknown = true, ["rollback-blocked"] = true, ["resume-blocked"] = true }
 local host_record
 
 function Move.bun_args(script, args)
@@ -214,8 +214,11 @@ local function rollback_conflict(disk)
 	return nil
 end
 
-local function needs_recovery(disk, status)
+local function needs_recovery(disk, status, resume)
 	if disk.outcome == "unknown" then return false end
+	if status and disk.outcome == "refused" and type(resume) == "table" then
+		for _, reason in resume.reasons or {} do if reason.action == "recover" then return true end end
+	end
 	-- A refused Kit move clears its fence after the bridge writes its receipt.
 	if disk.outcome == "refused" and disk.kit_bridge and (status or not disk.kit_bridge.done) and not rollback_conflict(disk) then return true end
 	if disk.outcome == "success" then
@@ -226,7 +229,7 @@ local function needs_recovery(disk, status)
 	return pending_release(disk, status)
 end
 
-local function merged_disk(r, disk)
+local function merged_disk(r, disk, resume)
 	local calls, receipts, undo_by_provider
 	if disk.provider_calls then
 		calls = {}
@@ -248,7 +251,7 @@ local function merged_disk(r, disk)
 		end
 	end
 	local path, why = rollback_conflict(disk)
-	r.disk = { outcome = disk.outcome, marker = disk.marker, prepare_refusal = disk.prepare_refusal,
+	r.disk = { outcome = disk.outcome, marker = disk.marker, prepare_refusal = disk.prepare_refusal, resume = resume,
 		rollback = if path then { path = path, why = why } else nil,
 		steps = disk.steps, provider_calls = calls, recovery = disk.recovery or (disk.outcome == "unknown" and r.disk and r.disk.recovery) or nil }
 	r.done = disk.done or {}
@@ -499,7 +502,9 @@ function Move.new(io)
 	end
 
 	local function abort(r, why)
-		r.phase, r.error = "resuming", why
+		r.error = why
+		if r.disk then r.phase = "resuming"
+		else r.phase, r.dispatched = "moving", nil end -- Check the CLI before undoing a local stop.
 		save()
 	end
 
@@ -507,16 +512,15 @@ function Move.new(io)
 		local function matches(disk)
 			return disk.exec_id == r.id and disk.id == r.plan.id and disk.from == r.plan.from and disk.to == r.plan.to
 		end
-		local function resolved(disk)
+		local function resolved(disk, resume)
 			self.reloading = nil
 			local parked = r.phase == "rollback-blocked"
-			merged_disk(r, disk)
+			merged_disk(r, disk, resume)
 			if r.disk.rollback then
 				if review or not parked then
 					view.recovery = { owner = if review then review.owner else r.owner, generation = io.id() }
 				end
-				r.error = nil
-				if not parked or r.resume_held then r.phase = "resuming" end
+				r.phase, r.error = "resuming", nil
 				save()
 				return
 			end
@@ -547,7 +551,7 @@ function Move.new(io)
 				if not expected or not matches(result) or needs_recovery(result) then
 					r.error = "Simul cannot verify the recovered journal"; save(); return
 				end
-				resolved(result)
+				resolved(result, result.resume)
 			end, r, confirmation)
 		end
 		local function inspect(status, why)
@@ -563,23 +567,25 @@ function Move.new(io)
 					and disk.id == nil and disk.from == nil and disk.to == nil
 				if tombstone then
 					self.reloading, view.retry = nil, nil
+					merged_disk(r, disk, status.resume)
 					return abort(r, "The move process did not start")
 				elseif not matches(disk) then
 					self.reloading, view.retry = nil, nil
 					r.phase, r.error = "unknown", "The move journal does not match this execution"
 					save()
 					return
-				elseif disk.outcome == "success" or (disk.outcome == "unknown" and disk.intent) or needs_recovery(disk, true)
+				elseif disk.outcome == "success" or (disk.outcome == "unknown" and disk.intent) or needs_recovery(disk, true, status.resume)
 					or (review and r.phase == "rollback-blocked" and rollback_conflict(disk)) then
 					-- The CLI verifies session evidence and settles interrupted repairs.
 					return recover(disk)
 				elseif disk.outcome ~= "pending" then
-					return resolved(disk)
+					return resolved(disk, status.resume)
 				end
 			end
 			self.absent_since = self.absent_since or io.now()
 			if not r.dispatched and not status.launch and not disk then
 				self.reloading = nil
+				r.disk = { outcome = "refused", resume = status.resume }
 				abort(r, r.error or "The move stopped before omp mv")
 			elseif io.seal and io.now() - self.absent_since >= GRACE_MS then
 				job("seal", function(sealed, err)
@@ -764,29 +770,19 @@ function Move.new(io)
 
 	local function resuming(r)
 		local moved = r.disk and r.disk.outcome == "success"
-		if r.disk and r.disk.rollback then
-			for _, row in r.failed do
-				if row.kind == "disk" and release_provider(row.id) then
-					r.resume_held = true
-					settle_panes(r)
-					return
-				end
+		local entry
+		for _, candidate in r.agents do
+			if candidate.resume ~= "done" and candidate.resume ~= "failed" and candidate.stop ~= "planned" and candidate.stop ~= "refused" then
+				entry = candidate
+				break
 			end
 		end
-		r.resume_held = nil
-		if moved and r.controller == "Spheres" then
-			for _, row in r.failed do
-				if row.id == "spheres" and row.kind == "disk" then
-					for _, entry in r.agents do
-						if entry.stop ~= "stopped" or entry.resume == "done" or entry.resume == "failed" then continue end
-						entry.resume = "failed"
-						failed(r, "agent:" .. tostring(entry.pane), "Repair the spheres file before you resume this session: " .. entry.file,
-							entry.title, "recovery")
-					end
-					finish(r)
-					return
-				end
-			end
+		local permission = r.disk and r.disk.resume
+		if entry and (type(permission) ~= "table" or permission.state ~= "allowed") then
+			-- Keep the stop receipt. Retry must read a fresh CLI permission.
+			r.phase = if r.disk and r.disk.rollback then "rollback-blocked" else "resume-blocked"
+			checkpoint(r, save)
+			return
 		end
 		if io.prove and not self.proved and (moved or #r.agents > 0) then
 			job("prove", function(ok, why)
@@ -810,8 +806,7 @@ function Move.new(io)
 			end, r)
 			return
 		end
-		for _, entry in r.agents do
-			if entry.resume == "done" or entry.resume == "failed" or entry.stop == "planned" or entry.stop == "refused" then continue end
+		if entry then
 			if entry.stop == "intent" then
 				job("recover_stop", function(result, why, revision)
 					if not accept_stop(r, result, revision) then return end
@@ -842,7 +837,7 @@ function Move.new(io)
 	local function retry_record(id, change)
 		local active = view.active
 		if active then
-			if (active.phase ~= "unknown" and active.phase ~= "rollback-blocked") or not release_provider(change) then return nil end
+			if active.phase ~= "resume-blocked" and ((active.phase ~= "unknown" and active.phase ~= "rollback-blocked") or not release_provider(change)) then return nil end
 			if active.id == id then return active end
 		end
 		for _, record in view.records do if record.id == id then return record end end
@@ -859,21 +854,21 @@ function Move.new(io)
 					and result.outcome == old.disk.outcome and retryable(result.outcome, retry.change)
 			end
 			if not same_journal(disk) then return end
-			local function settle(result)
-				if old == view.active and old.phase == "rollback-blocked" then self.reloading = true
-				else merged_disk(old, result) end
+			local function settle(result, resume)
+				if old == view.active and old.phase ~= "unknown" then self.reloading = true
+				else merged_disk(old, result, resume) end
 				view.retry, self.retry_gap = nil, nil
 				save()
 			end
-			if retry.attempt and needs_recovery(disk, true) then
+			if retry.attempt and needs_recovery(disk, true, status.resume) then
 				job("recover", function(result)
-					if same_journal(result) and not needs_recovery(result) then settle(result) end
+					if same_journal(result) and not needs_recovery(result) then settle(result, result.resume) end
 				end, old, nil)
 				return
 			end
 			if retry.attempt and (retry.returned or not Kv.equal(retry.previous_launch, status.launch)
 				or table.find(disk.done or {}, retry.change)) then
-				settle(disk)
+				settle(disk, status.resume)
 				return
 			end
 			self.retry_gap = self.retry_gap or io.now()
@@ -966,7 +961,7 @@ function Move.new(io)
 				and view.recovery and view.recovery.generation == req.generation then
 				reconcile(r, view.recovery)
 				return
-			elseif req.op == "recover-open" and r == view.active and r and r.id == req.id and r.phase == "unknown" then
+			elseif req.op == "recover-open" and r == view.active and r and r.id == req.id and (r.phase == "unknown" or r.phase == "resume-blocked") then
 				reconcile(r, { owner = req.owner, generation = io.id() })
 				return
 			elseif req.op == "recover-confirm" and r == view.active and r and r.phase == "unknown"

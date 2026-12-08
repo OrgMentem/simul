@@ -18,6 +18,7 @@ import { sameInode } from "../kit/engine/folder-steps";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, KitBridgeLinkConflict, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
+import { resumePermission, type Resume } from "./resume.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
@@ -135,11 +136,18 @@ function readJournal(file: string): Journal | null {
 	return j;
 }
 
-interface Status { journal: Journal | null; live: boolean; launch: Launch | null }
+interface Status { journal: Journal | null; live: boolean; launch: Launch | null; resume: Resume }
+type MoveReply = Journal & { resume: Resume };
+type BusyReply = { version: 1; exec_id: string; busy: true; resume: Resume };
+
+function reply(file: string, journal: Journal): MoveReply {
+	return { ...journal, resume: resumePermission(file, journal, false) };
+}
 function snapshot(id: string, lockBusy: boolean): Status {
-	const journal = readJournal(journalFile(id)), launch = readLaunch(id);
+	const file = journalFile(id), journal = readJournal(file), launch = readLaunch(id);
 	const live = lockBusy || Boolean(launchLive(launch));
 	if (!live && journal?.outcome === "pending" && journal.intent) unknownOutcome(journal);
+	const resume = resumePermission(file, journal, live, !journal && Boolean(launch));
 	if (!live && journal && journal.outcome !== "pending") {
 		const settled = new Set([...journal.done, ...journal.failed.map(row => row.id)]);
 		for (const id of journal.steps) {
@@ -147,8 +155,11 @@ function snapshot(id: string, lockBusy: boolean): Status {
 			if (!settled.has(id)) journal.failed.push({ id, why: "The move stopped before this repair finished" });
 		}
 	}
-	return { live, journal, launch };
+	return { live, journal, launch, resume };
 }
+
+/** An enrollment or lock refused this caller, even if the owner exits before the read. */
+export function busyMove(id: string): Status { return snapshot(id, true); }
 
 export function statusMove(id: string): Status {
 	let fd: number;
@@ -199,7 +210,7 @@ export function sealMove(id: string): Status {
 	const file = journalFile(id);
 	return withMoveLock(file, () => {
 		const journal = readJournal(file), launch = readLaunch(id);
-		if (launchLive(launch)) return { journal, launch, live: true };
+		if (launchLive(launch)) return { journal, launch, live: true, resume: resumePermission(file, journal, true) };
 		if (journal && journal.outcome !== "pending") return snapshot(id, false);
 		if (journal?.id) requireSupportedMove(loadJournalPlan(journal), journal);
 		const sealed: Journal = journal ?? { version: 1, exec_id: id, id: null, from: null, to: null, marker: null,
@@ -207,7 +218,7 @@ export function sealMove(id: string): Status {
 			pid: launch?.pid ?? 0, started: 0, omp_profile: "" };
 		abortPending(sealed);
 		save(file, sealed);
-		return { journal: sealed, launch, live: false };
+		return { journal: sealed, launch, live: false, resume: resumePermission(file, sealed, false) };
 	}, () => statusMove(id));
 }
 
@@ -290,11 +301,11 @@ function relayHasFinalText(change: LinkChange, destination: string) {
 
 function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: boolean) {
 	const bridge = journal.kit_bridge;
-	if ((!bridge || bridge.done && !bridge.relayBlocked) && moved) return true;
+	if ((!bridge || bridge.done && !bridge.relayBlocked) && moved && !journal.done.includes("spheres")) return true;
 	const change = plan.changes.find((row): row is SpheresChange => row.kind === "spheres_file" && Boolean(row.kit));
 	if (!change) return true;
 	const ctx = localState(plan.omp_profile), fence = path.join(ctx.dir, ".folder-move");
-	if (!bridge && !lstat(fence)) return true;
+	if ((!bridge || bridge.done && !bridge.relayBlocked) && !lstat(fence)) return true;
 	return withJournal(ctx, () => {
 		const owned = lstat(fence) && JSON.parse(readText(fence)).file === file;
 		if (bridge && !bridge.done) {
@@ -341,7 +352,8 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 		if (!moved && bridge?.policy) finishPolicyEntry(bridge.policy, false, {
 			save: () => save(file, journal), hook, publishRoot() {},
 		});
-		if (!moved && owned) {
+		// A crash can leave the fence after the final spheres receipt.
+		if (owned && (!moved || journal.done.includes("spheres"))) {
 			fs.unlinkSync(fence);
 			syncFile(ctx.dir);
 		}
@@ -644,6 +656,7 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 		hook("after:spheres");
 		j.done.push(change.id);
 		save(file, j);
+		hook("after:kit-policy-receipt");
 		fs.rmSync(path.join(ctx.dir, ".folder-move"), { force: true });
 		syncFile(ctx.dir);
 	}, file);
@@ -691,16 +704,22 @@ async function settle(plan: Plan, file: string, journal: Journal, lease: number,
 		await phases.apply(selected, () => confirmMoved(plan));
 	}
 	if (journal.outcome !== "unknown" || selected.size) await phases.release(selected);
-	return journal;
+	return reply(file, journal);
 }
 
-export function recoverMove(id: string, confirmation?: string): Promise<Result | { version: 1; exec_id: string; busy: true }> {
-	const file = journalFile(id), busy = { version: 1, exec_id: id, busy: true } as const;
-	return withMoveLockAsync<Result | typeof busy>(file, async lease => {
-		if (launchLive(readLaunch(id))) return busy;
+export function recoverMove(id: string, confirmation?: string) {
+	const file = journalFile(id);
+	const busy = (): BusyReply => ({ version: 1, exec_id: id, busy: true, resume: busyMove(id).resume });
+	return withMoveLockAsync<MoveReply | BusyReply>(file, async lease => {
+		if (launchLive(readLaunch(id))) return busy();
 		const j = readJournal(file);
-		if (!j || (j.outcome !== "success" && !j.intent && !j.kit_bridge && !j.steps.some(step => step.startsWith("release:"))))
-			throw new Error("Recovery requires an omp move intent, a success receipt, or an outstanding provider hold");
+		if (!j?.id) throw new Error("Recovery requires a move journal with a plan");
+		if (j.outcome !== "success" && !j.intent && !j.kit_bridge && !j.steps.some(step => step.startsWith("release:"))) {
+			// The worker can die after publishing its fence but before it records its native intent.
+			const resume = resumePermission(file, j, false);
+			if (resume.state !== "blocked" || !resume.reasons.some(reason => reason.action === "recover"))
+				throw new Error("Recovery requires a move intent, receipt, provider hold, or Kit fence");
+		}
 		const plan = loadJournalPlan(j);
 		requireSupportedMove(plan, j);
 		if (j.outcome === "pending") { abortPending(j); save(file, j); }
@@ -709,13 +728,13 @@ export function recoverMove(id: string, confirmation?: string): Promise<Result |
 			if (!(position === "stayed" && j.native_dispatch === "ready" && confirmation === undefined)) {
 				const { recovery, automatic } = sessionRecovery(plan, id, j.session_snapshot, position);
 				if (typeof position === "object" || (confirmation === undefined ? !automatic : confirmation !== recovery.confirmation))
-					return { ...j, recovery };
+					return reply(file, { ...j, recovery });
 				const current = recoveryPosition(plan, j);
 				if (current !== position) {
 					delete recovery.choice;
 					delete recovery.confirmation;
 					recovery.reason = typeof current === "object" ? current.blocked : "The folder changed during recovery";
-					return { ...j, recovery };
+					return reply(file, { ...j, recovery });
 				}
 			}
 			if (position === "stayed") {
@@ -730,10 +749,10 @@ export function recoverMove(id: string, confirmation?: string): Promise<Result |
 			save(file, j);
 		}
 		return settle(plan, file, j, lease, new Set());
-	}, () => busy);
+	}, busy);
 }
 
-export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Promise<Result> {
+export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Promise<Result & { resume: Resume }> {
 	const file = journalFile(id), dir = path.dirname(file);
 	if (givenJournal && envPath(givenJournal) !== file && canonicalPath(envPath(givenJournal)) !== file)
 		throw new Error(`The move journal must be ${file}`);
@@ -748,7 +767,7 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 	}
 	return withMoveLockAsync(file, async lock => {
 		const saved = readJournal(file);
-		if (saved?.refused === "never_launched") return saved;
+		if (saved?.refused === "never_launched") return reply(file, saved);
 		if (saved && (saved.id !== plan.id || saved.from !== from || saved.to !== to || saved.omp_profile !== plan.omp_profile))
 			throw new Error("The execution id belongs to a different move plan");
 		if (saved) requireSupportedMove(plan, saved);
@@ -761,7 +780,7 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 			if (change.startsWith("release:") && !j.steps.includes(change)) throw new Error(`Cannot retry move change ${change}`);
 		}
 		if (only.some(change => !change.startsWith("release:")) && j.outcome !== "success")
-			return { ...j, refused: j.refused ?? "Retry needs a confirmed omp move" };
+			return reply(file, { ...j, refused: j.refused ?? "Retry needs a confirmed omp move" });
 		j.pid = fresh.pid;
 		j.started = fresh.started;
 		if (!saved) save(storedPlanPath(id), plan);
@@ -769,10 +788,10 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		if (j.outcome === "pending") {
 			const spheres = plan.changes.find((c): c is SpheresChange => c.kind === "spheres_file");
 			const refused = plan.refuse ?? protectedStore(localState(plan.omp_profile), from, to) ?? subtreeCopyRefusal(spheres?.kit?.root, from, plan.changes);
-			if (refused) { j.outcome = "refused"; j.refused = refused; j.adoption = plan.adoption; save(file, j); return j; }
+			if (refused) { j.outcome = "refused"; j.refused = refused; j.adoption = plan.adoption; save(file, j); return reply(file, j); }
 			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
 			if (j.outcome === "pending") launchOmp(plan, j, file, lock);
 		}
 		return settle(plan, file, j, lock, selected);
-	}, () => ({ ...fresh, refused: "moves_locked" }));
+	}, () => ({ ...fresh, refused: "moves_locked", resume: busyMove(id).resume }));
 }

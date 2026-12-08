@@ -37,11 +37,16 @@ test("the host can discover a pending pane record, and stale writes cannot repla
 		run(["checkpoint", "one", "3"], parked);
 		expect(run(["retire", "one", "3"])).toEqual({ stale: true });
 		expect(run(["discover"])).toEqual({ record: parked });
-		run(["checkpoint", "one", "4"], { ...parked, revision: 4, checkpoint_token: "d", phase: "resuming", finishing: true });
-		run(["retire", "one", "4"]);
+		const held = { ...second, revision: 4, checkpoint_token: "d", phase: "resume-blocked",
+			disk: { resume: { state: "blocked", reasons: [{ id: "release:watcher", why: "Still held" }] } } };
+		run(["checkpoint", "one", "4"], held);
+		expect(run(["discover"])).toEqual({ record: held });
+		expect(run(["retire", "one", "4"])).toEqual({ stale: true });
+		run(["checkpoint", "one", "5"], { ...parked, revision: 5, checkpoint_token: "e", phase: "resuming", finishing: true });
+		run(["retire", "one", "5"]);
 		expect(run(["discover"])).toEqual({ record: null });
 		expect(run(["checkpoint", "one", "1"], first)).toEqual({ stale: true });
-		expect(run(["retire", "one", "4"])).toEqual({});
+		expect(run(["retire", "one", "5"])).toEqual({});
 
 		const proof = { pane: 4, owner: "window", pid: 127, started: 42,
 			session: "session-1", file: "/tmp/omp/sessions/session.jsonl" };

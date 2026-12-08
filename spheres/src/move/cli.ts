@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Usage, takeFlag, takeOpt, noMore } from "../cli-args";
-import { applyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan, type Journal, type Result } from "./apply.ts";
+import { applyMove, busyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan, type Journal, type Result } from "./apply.ts";
 import { checkPlan, makePlan, type PlanSteps } from "./plan.ts";
 import { envPath, type SphereContext } from "./common.ts";
 
@@ -53,8 +53,8 @@ export async function cmdMove(args: string[]): Promise<number> {
 			const id = takeOpt(args, "--exec-id") ?? (journal && path.basename(journal, ".json"));
 			if (!id) throw new Usage("--exec-id is required");
 			if (!enrollMove(id)) {
-				const { journal: saved } = statusMove(id);
-				result = { ...(saved && report(saved)), version: 1, exec_id: id, outcome: "pending", moved: false, refused: "moves_locked" };
+				const { journal: saved, resume } = busyMove(id);
+				result = { ...(saved && report(saved)), version: 1, exec_id: id, outcome: "pending", moved: false, refused: "moves_locked", resume };
 				break;
 			}
 			const planFile = takeOpt(args, "--plan"), context = sphereContext();

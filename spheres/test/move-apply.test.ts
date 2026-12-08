@@ -426,7 +426,7 @@ test.each(["app", "renamed-store"])("A source rename keeps %s loadable on a host
 	expect(fs.readFileSync(f.spheres)).toEqual(original);
 });
 
-test("A source-only move preserves the attachment and the older init Undo", () => {
+test.each(["ordinary", "after:kit-policy-receipt", "fence:kit"])("A source-only move preserves the attachment and the older init Undo (%s)", point => {
 	f = fixture();
 	const kit = kitCommand(f);
 	const clone = path.join(f.root, "kit"), alias = path.join(f.config, "simul/linked-kit");
@@ -440,7 +440,28 @@ test("A source-only move preserves the attachment and the older init Undo", () =
 	const init = kit(["plan", "-"], { op: "init-existing", destination: clone });
 	kit(["apply", init.id, init.effect, "--yes"]);
 	const destination = path.join(f.to, "shared");
-	expect(f.apply(f.plan(), "source-only")).toMatchObject({ outcome: "success", failed: [] });
+	const id = "source-only", plan = f.plan(), fence = path.join(f.env.XDG_STATE_HOME, "simul/kit-journal/.folder-move");
+	if (point !== "ordinary") {
+		const crash = f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: point });
+		expect(crash.signal).toBe("SIGKILL");
+		expect(fs.existsSync(fence)).toBe(true);
+		expect(f.json(["status", "--exec-id", id])).toMatchObject({ resume: { state: "blocked" } });
+		if (point === "fence:kit") {
+			expect(f.json(["seal", "--exec-id", id])).toMatchObject({ journal: { outcome: "refused" }, resume: { state: "blocked" } });
+			expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "refused", resume: { state: "allowed" } });
+			expect(fs.existsSync(fence)).toBe(false);
+			expect(fs.existsSync(destination)).toBe(false);
+			expect(f.callsCount()).toBe(0);
+		} else {
+			const bytes = fs.readFileSync(f.spheres);
+			expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+			expect(fs.readFileSync(f.spheres)).toEqual(bytes);
+			expect(fs.existsSync(fence)).toBe(false);
+			expect(f.callsCount()).toBe(1);
+		}
+	}
+	if (point !== "after:kit-policy-receipt")
+		expect(f.apply(plan, "source-complete")).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
 	const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
 	expect(policy.editors.simul.kit_folder).toBe(alias);
 	expect(policy.spheres[0].bundles).toEqual([destination]);
@@ -453,7 +474,8 @@ test("A source-only move preserves the attachment and the older init Undo", () =
 	expect(fs.readFileSync(file, "utf8")).toContain("name: cloned");
 });
 
-test.each(["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission", "refused rollback"])(
+test.each(["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission",
+	"refused rollback", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])(
 	"settles an outside relay before restoring its dependent Kit link (%s)", scenario => {
 	f = fixture();
 	const kit = kitCommand(f), clone = path.join(f.root, "kit"), source = path.join(f.from, ".agents");
@@ -478,6 +500,7 @@ const { move } = JSON.parse(await Bun.stdin.text());
 if (!move) console.log(JSON.stringify({ simul_layer: 3, label: "Independent", moves: true }));
 else {
   if (move.phase !== "plan") appendFileSync(${JSON.stringify(events)}, move.phase + "\\n");
+  if (move.phase === "release" && process.env.KEEP_HELD) process.exit(7);
   const moveReply = move.phase === "plan" ? { changes: [], manual: [], holds: true, refuse: null }
     : move.phase === "prepare" ? { held: true } : { released: true };
   console.log(JSON.stringify({ simul_layer: 4, move: moveReply }));
@@ -487,7 +510,7 @@ else {
 	const back = f.json<Plan>(["plan", "--from", to, "--to", f.from]), id = "relay-back";
 	const exact = back.changes.find(row => row.kind === "link" && row.path === path.join(to, "via-relay"));
 	expect(exact?.kind === "link" && exact.desired).toBe(original);
-	if (scenario === "refused rollback") {
+	if (scenario.startsWith("refused")) {
 		put(events);
 		const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], back, { MOVE_OUTCOME: "refused", SIMUL_MOVE_TEST_CRASH: "after:omp" });
 		expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
@@ -495,26 +518,71 @@ else {
 		const fence = path.join(f.env.XDG_STATE_HOME, "simul/kit-journal/.folder-move");
 		fs.unlinkSync(affected);
 		fs.symlinkSync("new-editor-target", affected);
+		type Answer = { resume: { state: string; reasons?: { id: string; why: string }[] } };
+		const verdict = (answer: Answer, reasons: string[]) => {
+			expect(answer.resume?.state).toBe(reasons.length ? "blocked" : "allowed");
+			expect(answer.resume.reasons?.map(row => row.id).sort() ?? []).toEqual(reasons.sort());
+		};
+		const release = "release:independent", hold = scenario !== "refused rollback";
+		const status = () => f!.json<Answer>(["status", "--exec-id", id]);
+		const recover = () => f!.json<Journal & Answer>(["recover", "--exec-id", id], undefined, { KEEP_HELD: hold ? "yes" : undefined });
+		const retry = () => f!.json<Answer>(["apply", "--exec-id", id, "--only", release]);
+		const before = status();
+		verdict(before, ["rollback", release, "fence"]);
 		for (let attempt = 0; attempt < 2; attempt++) {
-			const result = f.json<Journal>(["recover", "--exec-id", id]);
+			const result = recover();
 			expect(result).toMatchObject({ outcome: "refused", kit_bridge: { relayBlocked: blockedId } });
 			expect(result.failed.find(row => row.id === blockedId)?.why).toContain(affected);
-			expect(result.done).toContain("release:independent");
+			verdict(result, hold ? [release] : []);
+			verdict(status(), hold ? [release] : []);
 			expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
 			expect(fs.readlinkSync(affected)).toBe("new-editor-target");
 			expect(fs.existsSync(fence)).toBe(true);
 		}
+		if (scenario === "refused neither") {
+			const contents = fs.readFileSync(fence);
+			fs.unlinkSync(fence);
+			verdict(status(), ["fence", release]);
+			put(fence, { ...JSON.parse(contents.toString()), file: path.join(f.moves, "other.json") });
+			verdict(status(), ["fence", release]);
+			fs.writeFileSync(fence, contents);
+			return;
+		}
+		if (!hold) {
+			const original = fs.readFileSync(fence), saved = JSON.parse(original.toString());
+			for (const policy of [{ ...saved.policy, from: f.from }, { ...saved.policy, before: {} }]) {
+				put(fence, { ...saved, policy });
+				verdict(status(), ["fence"]);
+			}
+			fs.writeFileSync(fence, original);
+			verdict(status(), []);
+		}
+		if (scenario === "refused provider first") verdict(retry(), []);
 		fs.unlinkSync(affected);
 		if (!exact || exact.kind !== "link") throw new Error("Missing planned link");
 		expect(staged).not.toBe(exact.expected);
 		fs.symlinkSync(exact.expected, affected);
-		const result = f.json<Journal>(["recover", "--exec-id", id]);
+		if (scenario === "refused together") verdict(retry(), []);
+		let result = recover();
+		if (scenario === "refused link first" || scenario === "refused crash between") {
+			verdict(result, [release]);
+			verdict(status(), [release]);
+			if (scenario === "refused crash between") {
+				const crash = f.cmd(["apply", "--exec-id", id, "--only", release], undefined, { SIMUL_MOVE_TEST_CRASH: `after:${release}` });
+				expect(crash.signal).toBe("SIGKILL");
+				verdict(status(), [release]);
+				verdict(f.json<Answer>(["recover", "--exec-id", id]), []);
+			} else verdict(retry(), []);
+			result = recover();
+		}
+		verdict(result, []);
 		expect(result).toMatchObject({ outcome: "refused", failed: [], kit_bridge: { done: true } });
 		expect(result.done).not.toContain(blockedId);
 		expect(fs.readlinkSync(affected)).toBe(exact.expected);
 		expect(fs.realpathSync(path.join(affected, "relayed/SKILL.md"))).toBe(stored);
 		expect(fs.existsSync(fence)).toBe(false);
-		expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
+		const releases = scenario === "refused crash between" ? 3 : hold ? 2 : 1;
+		expect(fs.readFileSync(events, "utf8")).toBe("prepare\n" + "release\n".repeat(releases));
 		expect(f.callsCount()).toBe(2); // The forward move and the refused move.
 		return;
 	}
@@ -925,7 +993,7 @@ test("a surviving omp helper holds both the moves lock and the spheres file lock
 		expect(check().live).toBe(true);
 		expect(editPolicy).toThrow(/locked by process/);
 		expect(d.apply(p, "second").refused).toBe("moves_locked");
-		expect(d.json(["recover", "--exec-id", "completed"])).toEqual({ version: 1, exec_id: "completed", busy: true });
+		expect(d.json(["recover", "--exec-id", "completed"])).toMatchObject({ version: 1, exec_id: "completed", busy: true, resume: { state: "blocked" } });
 		put(release);
 		for (let i = 0; i < 60 && check().live; i++) await Bun.sleep(10);
 		expect(check()).toMatchObject({ live: false, journal: { outcome: "unknown" } });

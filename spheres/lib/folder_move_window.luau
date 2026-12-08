@@ -379,6 +379,7 @@ local function live_cmd(cmd)
 	if not phase then return true end
 	local active = Move.active_fence()
 	return active and active.id == cmd.move.id and active.phase == phase
+		and (cmd.op ~= "resume_agent" or (active.disk and active.disk.resume and active.disk.resume.state == "allowed"))
 end
 
 local function stop_agent(cx, cmd, save, done)

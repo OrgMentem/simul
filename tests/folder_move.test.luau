@@ -35,9 +35,11 @@ local function harness(controller)
 		table.insert(h.calls, { name, ... })
 	end
 	local function id() h.serial += 1; return tostring(h.serial) end
+	local allowed = { state = "allowed" }
 	local function jobs(r)
 		local result = { exec_id = r.id, id = r.plan.id, from = r.plan.from, to = r.plan.to,
 			outcome = h.expect, done = if h.expect == "success" then { "omp" } else {},
+			resume = allowed,
 			marker = TO .. "/.project-move-incomplete.json", failed = h.disk_fail }
 		for k, value in h.journal_extra or {} do result[k] = copy(value) end
 		return result
@@ -156,15 +158,16 @@ local function harness(controller)
 		status = function(r, done)
 			log("status")
 			local journal = if h.journals then h.journals[r.id] else h.journal
-			done({ live = h.live, launch = copy(h.launch), journal = copy(journal) })
+			local resume = if journal then journal.resume else allowed
+			done({ live = h.live, launch = copy(h.launch), journal = copy(journal), resume = copy(resume) })
 		end,
 		seal = function(r, done)
 			log("seal", r.id)
 			if h.seal_journal then
 				h.journal = h.seal_journal(h.journal)
-				return done({ journal = copy(h.journal) })
+				return done({ journal = copy(h.journal), resume = copy(h.journal.resume) })
 			end
-			done({ journal = { exec_id = r.id, outcome = "refused", refused = "never_launched" } })
+			done({ journal = { exec_id = r.id, outcome = "refused", refused = "never_launched" }, resume = allowed })
 		end,
 		recover = function(r, confirmation, done)
 			log("recover", r.id, confirmation)
@@ -340,7 +343,7 @@ end
 
 -- A refusal does not resume stopped panes until the CLI has removed any
 -- temporary Kit paths and the startup fence, even after the bridge receipt.
-for _, stage in { "unknown intent", "sealed bridge", "sealed bridge receipt" } do
+for _, stage in { "unknown intent", "sealed bridge", "sealed bridge receipt", "sealed fence only" } do
 	local h = harness()
 	h.worker_died = true
 	if stage == "unknown intent" then
@@ -349,14 +352,17 @@ for _, stage in { "unknown intent", "sealed bridge", "sealed bridge receipt" } d
 		h.expect = "pending"
 		h.seal_journal = function(disk)
 			disk.outcome, disk.refused = "refused", "The folder move did not start"
-			disk.kit_bridge = { done = stage == "sealed bridge receipt" }
+			if stage == "sealed fence only" then
+				disk.resume = { state = "blocked", reasons = {{ id = "fence", why = "The Kit policy is still in use", action = "recover" }} }
+			else disk.kit_bridge = { done = stage == "sealed bridge receipt" } end
 			return disk
 		end
 	end
 	h.recover_journal = function(disk)
 		assert(h.count("resume") == 0 and h.view.active.phase == "moving", stage)
 		disk.outcome, disk.refused = "refused", "The move stopped before the folder moved"
-		disk.kit_bridge.done = true
+		if disk.kit_bridge then disk.kit_bridge.done = true end
+		disk.resume = { state = "allowed" }
 		return disk
 	end
 	h.open()
@@ -422,15 +428,83 @@ do
 	local blocked, release = "link:" .. path, "release:watcher"
 	h.expect, h.retry_change = "refused", release
 	h.journal_extra = { kit_bridge = { relayBlocked = blocked }, steps = { release },
+		resume = { state = "blocked", reasons = {{ id = release, why = "Still held" }} },
 		provider_calls = {{ phase = "release", provider = "watcher", result = { status = "failed" } }},
 		failed = {{ id = blocked, why = "Changed" }, { id = release, why = "Still held" }} }
-	h.retry_receipt = function(disk) disk.provider_calls[1].result.status = "released" end
+	h.retry_receipt = function(disk)
+		disk.provider_calls[1].result.status = "released"
+		disk.resume = { state = "allowed" }
+	end
 	h.open(); h.confirm(); h.tick(10)
 	local r = h.view.active
 	assert(r.phase == "rollback-blocked" and h.count("resume") == 0 and h.panes)
 	h.ask("retry", { id = r.id, change = release }); h.tick(12)
 	assert(h.count("retry") == 1 and h.view.active.phase == "rollback-blocked")
 	assert(h.path("resume") == FROM .. "/sub" and h.count("resume") == 1 and h.count("apply") == 1)
+end
+
+-- The CLI permission, not the presence of a link row or the order of the
+-- repairs, controls a stopped pane in both hosts, including after a reload.
+for _, controller in { "Simul", "Spheres" } do
+	for _, order in { "link first", "provider first", "both", "neither", "crash between" } do
+		local h = harness(if controller == "Spheres" then controller else nil)
+		local link, release = "link:" .. FROM .. "/rules", "release:watcher"
+		h.expect, h.retry_change = "refused", release
+		h.journal_extra = { kit_bridge = { relayBlocked = link }, steps = { release },
+			failed = {{ id = link, why = "Changed" }, { id = release, why = "Still held" }},
+			resume = { state = "blocked", reasons = {{ id = release, why = "Still held" }} },
+			provider_calls = {{ provider = "watcher", phase = "release", result = { status = "failed" } }} }
+		local function fixed_link(disk)
+			disk.kit_bridge = { done = true }
+			for i, row in disk.failed do if row.id == link then table.remove(disk.failed, i); break end end
+			return disk
+		end
+		h.retry_receipt = function(disk)
+			disk.provider_calls[1].result.status = "released"
+			disk.resume = { state = "allowed" }
+			if order == "both" then fixed_link(disk) end
+		end
+		h.open(); h.confirm(); h.tick(10)
+		local id = h.view.active.id
+		assert(h.panes.phase == "rollback-blocked" and h.count("resume") == 0, order)
+		if order == "link first" or order == "crash between" then
+			h.recover_journal = fixed_link
+			h.ask("rollback-retry", { generation = h.view.recovery.generation, id = id }); h.tick(8)
+			assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked" and not h.view.active.disk.rollback, order)
+			if order == "crash between" then
+				h.reload(); h.tick(8)
+				assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked")
+				h.lose_retry = true
+			end
+		end
+		if order ~= "neither" then
+			h.ask("retry", { id = id, change = release })
+			if h.lose_retry then h.reload() end
+			h.tick(14)
+			assert(h.path("resume") == FROM .. "/sub" and h.count("resume") == 1, order)
+			if order == "provider first" then
+				assert(h.panes.phase == "rollback-blocked")
+				h.recover_journal = fixed_link
+				h.ask("rollback-retry", { generation = h.view.recovery.generation, id = id }); h.tick(8)
+			end
+			assert(h.panes == nil and h.view.active == nil and h.count("resume") == 1, order)
+		else
+			h.reload(); h.tick(8)
+			assert(h.panes.phase == "rollback-blocked" and h.count("resume") == 0)
+		end
+		assert(h.count("apply") == 1 and h.count("keys") == 0)
+	end
+	-- No local row can turn a missing verdict or an independent fence into permission.
+	for _, state in { "missing", "blocked" } do
+		local h = harness(if controller == "Spheres" then controller else nil)
+		h.expect = "refused"
+		h.journal_extra = { resume = if state == "missing" then false else { state = "blocked", reasons = {{ id = "fence", why = "Check the policy" }} } }
+		h.open(); h.confirm(); h.tick(10)
+		assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked")
+		h.journal.resume = { state = "allowed" }
+		h.ask("recover-open", { id = h.view.active.id }); h.tick(8)
+		assert(h.count("resume") == 1 and h.panes == nil)
+	end
 end
 
 -- A reload while waiting keeps the consent. Only the named working agent may
@@ -1210,7 +1284,8 @@ do
 	local h = harness()
 	h.plan_extra = { providers = { provider }, changes = { provider_change } }
 	h.disk_fail = { { id = provider_id, why = "the file changed" }, { id = release_id, why = "the lock is held" } }
-	h.journal_extra = { steps = { provider_id, release_id },
+	h.agents = {} -- No stopped pane needs to wait for this historical file retry.
+	h.journal_extra = { steps = { provider_id, release_id }, resume = { state = "blocked", reasons = {{ id = release_id, why = "The lock is held" }} },
 		provider_calls = { apply_call(apply_error), release_call("moved", release_error) } }
 	h.open(); h.confirm(); h.tick(8)
 	local old = h.view.records[1]
@@ -1256,29 +1331,34 @@ end
 
 local undo_hold = "Enable the paused project in Rumen."
 
--- A late refusal rolls agents back and keeps a failed release actionable.
+-- A late refusal keeps stopped panes until the last hold releases.
 do
 	local h = harness()
 	h.plan_extra = { providers = { provider, { id = "other", label = "Other", holds = true } } }
 	h.expect = "refused"
 	h.disk_fail = { { id = release_id, why = "the lock is held" } }
 	h.journal_extra = { prepare_refusal = { provider = "other", label = "Other", why = "run 21 started" },
+		resume = { state = "blocked", reasons = {{ id = release_id, why = "The lock is held" }} },
 		steps = { release_id }, provider_calls = {
 			{ phase = "prepare", provider = "rumen", result = { status = "held", undo = undo_hold } },
 			{ phase = "prepare", provider = "other", result = { status = "refused", why = "run 21 started" } },
 			release_call("aborted", release_error),
 		} }
 	h.open(); h.confirm(); h.tick(8)
-	assert(h.path("resume") == FROM .. "/sub" and h.count("keys") == 0)
-	assert(h.view.sheet.message == "Other holds the move: run 21 started")
-	local old = h.view.records[1]
+	assert(h.count("resume") == 0 and h.count("keys") == 0 and h.panes.phase == "resume-blocked")
+	local old = h.view.active
 	assert(old.disk.prepare_refusal.provider == "other" and old.failed[1].label == "Rumen")
 	assert(old.failed[1].release_failed[1].why == "the lock is held")
 	assert(old.failed[1].undo == undo_hold and old.disk.provider_calls[1].undo == undo_hold)
 	h.retry_change = release_id
+	h.retry_receipt = function(disk)
+		disk.provider_calls[3].result = { status = "released" }
+		disk.resume = { state = "allowed" }
+	end
 	h.ask("retry", { id = old.id, change = release_id })
-	h.tick()
-	assert(h.path("retry") == release_id and #h.view.records[1].failed == 0 and h.count("resume") == 1)
+	h.tick(12)
+	assert(h.path("retry") == release_id and h.view.sheet.message == "Other holds the move: run 21 started")
+	assert(h.path("resume") == FROM .. "/sub" and h.panes == nil and h.count("resume") == 1)
 end
 
 -- Only confirmed outcomes wait for the CLI to settle an owed release.
@@ -1368,10 +1448,12 @@ do
 	h.plan_extra = { providers = { provider } }
 	h.expect = "refused"
 	h.disk_fail = { { id = release_id, why = release_error.why } }
-	h.journal_extra = { steps = { release_id }, provider_calls = { release_call("aborted", release_error) } }
+	h.agents = {}
+	h.journal_extra = { steps = { release_id }, resume = { state = "blocked", reasons = {{ id = release_id, why = release_error.why }} },
+		provider_calls = { release_call("aborted", release_error) } }
 	h.open(); h.confirm(); h.tick(8)
 	local first = h.view.records[1].id
-	h.agents = { agent(3) }
+	h.agents = {}
 	h.open(); h.confirm(); h.tick(8)
 	local second = h.view.records[1].id
 	assert(first ~= second and h.view.records[2].id == first and h.view.records[2].failed[1].id == release_id)
@@ -1507,11 +1589,16 @@ end
 do
 	local h = harness("Spheres")
 	h.disk_fail = { { id = "spheres", why = "The spheres file changed" } }
+	h.journal_extra = { steps = { "spheres" }, resume = { state = "blocked", reasons = {{ id = "spheres", why = "The spheres file changed" }} } }
 	h.open()
 	h.confirm()
 	h.tick(10)
 	assert(h.count("apply") == 1 and h.count("resume") == 0)
-	assert(h.view.records[1].failed[2].why:find(h.agents[1].file, 1, true))
+	assert(h.view.active.disk.resume.reasons[1].why == "The spheres file changed" and h.panes.phase == "resume-blocked")
+	h.retry_change = "spheres"
+	h.retry_receipt = function(disk) disk.resume = { state = "allowed" } end
+	h.ask("retry", { id = h.view.active.id, change = "spheres" }); h.tick(12)
+	assert(h.count("resume") == 1 and h.path("resume") == TO .. "/sub" and h.panes == nil)
 end
 
 -- A missed pane inside a known alias or the destination never passes the

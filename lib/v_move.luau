@@ -423,7 +423,7 @@ local function release_failure(id)
 end
 
 local function add_release_checks(r, out)
-	if r.phase ~= "finished" and r.phase ~= "unknown" and r.phase ~= "rollback-blocked" and r.outcome ~= "unknown" then return end
+	if r.phase ~= "finished" and r.phase ~= "unknown" and r.phase ~= "rollback-blocked" and r.phase ~= "resume-blocked" and r.outcome ~= "unknown" then return end
 	for _, f in r.failed or {} do
 		local provider = release_failure(f.id)
 		if f.kind ~= "disk" or not provider then continue end
@@ -577,6 +577,20 @@ function V.checks(reg, cwd, project, ui)
 		elseif r.phase == "rollback-blocked" then
 			if bound then bound.preview = nil end
 			add_check(out, r, "rollback", "warn", "Restore folder links", short(r.disk.rollback.path), {{ kind = "recover", label = "Review" }})
+			locked = true
+		elseif r.phase == "resume-blocked" then
+			if bound then bound.preview = nil end
+			local resume = r.disk and r.disk.resume
+			local reasons = if type(resume) == "table" then resume.reasons else nil
+			if not reasons or #reasons == 0 then
+				add_check(out, r, "resume", "warn", "Agents are stopped", nil, {{ kind = "recover", label = "Check again" }})
+			else
+				if outcome == "success" then followups(r, out, short, ui) end
+				for _, reason in reasons do
+					if release_failure(reason.id) or (outcome == "success" and reason.id == "spheres") then continue end
+					add_check(out, r, "resume:" .. reason.id, "warn", "Agents are stopped", reason.why, {{ kind = "recover", label = "Check again" }})
+				end
+			end
 			locked = true
 		elseif r.phase == "unknown" or r.outcome == "unknown" then
 			if bound then bound.preview = nil end

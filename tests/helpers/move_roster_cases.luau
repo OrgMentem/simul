@@ -408,6 +408,14 @@ function Cases.run(R)
 	Move.run.retry = function(id, change) release_retried = id .. ":" .. change end
 	local release_text = "Simul could not confirm that Rumen released its hold"
 	local release_act = "page-mv-fix=move:failed:release:rumen:1"
+	r.phase, r.disk = "resume-blocked", { outcome = "refused", resume = { state = "blocked", reasons = { release } } }
+	local held = Fake.by_key(page(), "mv-move:failed:release:rumen")
+	has(held, release_text)
+	has_button(held, "f1", release_act)
+	assert(not Fake.by_key(page(), "mv-move:rollback"))
+	tap("page-mv-fix", "move:failed:release:rumen:1")
+	assert(release_retried == "move:release:rumen")
+	r.phase, r.disk, release_retried = "unknown", nil, nil
 	local unknown_release = Fake.by_key(page(), "mv-move:failed:release:rumen")
 	has(unknown_release, release_text)
 	has(unknown_release, release.why)

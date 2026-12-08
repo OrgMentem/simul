@@ -496,17 +496,23 @@ test("A renamed sphere keeps its adoption record, and an older file resolves it 
 	} finally { f.close(); }
 });
 
-test("Give to Simul keeps an entry that a marker names, and says which marker holds it", () => {
+test.each([false, true])("Give to Simul keeps a marker deny (marker is a link: %s)", linked => {
 	const f = layout();
 	try {
 		const held = path.join(f.own, "rules", "gate.md");
 		write(held, "---\nalwaysApply: true\n---\nGate\n");
+		const marker = linked ? "current-gate" : ".agents/rules/gate.md";
+		if (linked) fs.symlinkSync(".agents/rules/gate.md", path.join(f.aProject, marker));
+		const denied = skill(f.env.PI_CODING_AGENT_DIR, "marker-denies");
 		const raw = JSON.parse(read(f.policy));
-		raw.spheres.push({ name: "gated", auto_adds: [{ kind: "marker", value: ".agents/rules/gate.md" }] });
+		raw.spheres.push({ name: "gated", auto_adds: [{ kind: "marker", value: marker }], deny: ["Gate"] });
+		raw.lists.Gate = { items: ["skill:marker-denies"] };
 		json(f.policy, raw);
 		f.applyPlan(f.plan({ op: "setup-folder" }));
 		const draft = f.plan({ op: "adopt-bundle", path: f.own });
-		expect(draft.warnings).toContain(`Keep ${path.join(f.own, "rules")} for marker gated: .agents/rules/gate.md`);
+		expect(draft.warnings).toContain(`Keep ${path.join(f.own, "rules")} for marker gated: ${marker}`);
+		const project = draft.after.projects.find(row => row.path === f.aProject);
+		expect(project?.cells.find(cell => cell.path === denied)).toMatchObject({ open: false, reason: "deny", list: "Gate" });
 		f.applyPlan(draft);
 		// The marker's path stays a real file inside the project, not a link to the Kit copy.
 		expect(fs.lstatSync(held).isSymbolicLink()).toBe(false);

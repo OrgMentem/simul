@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { canonicalExisting } from "../../anchors";
 import { array, folderPath, isMap, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
 import { entries as journals } from "../journal";
 import { assertAdoptionUnmanaged } from "../scan-owners";
@@ -163,20 +164,22 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	// path inside the project root. Keep such an entry where it is, and say which
 	// marker holds it, so the session keeps the sphere and its denies.
 	const heldEntries = new Map<string, string>();
-	// A marker is relative to its project root. Adoption happens at a `.agents`
-	// folder inside some project, so any ancestor of this bundle can be that root.
+	// A matching marker resolves inside the project root. Any ancestor of the
+	// bundle, or the bundle itself, can be that root.
 	const ancestors: string[] = [];
-	for (let dir = path.dirname(source); ; dir = path.dirname(dir)) {
+	for (let dir = source; ; dir = path.dirname(dir)) {
 		ancestors.push(dir);
 		if (dir === path.dirname(dir)) break;
 	}
 	for (const sphere of scan.policy.spheres) {
 		for (const add of sphere.auto_adds) {
 			if (add.kind !== "marker" || add.value.startsWith("kata:")) continue;
-			const markerPath = ancestors.map(root => path.resolve(root, add.value)).find(file => under(file, source) && file !== source);
-			if (!markerPath || !exists(markerPath)) continue;
-			const entry = path.relative(source, markerPath).split(path.sep, 1)[0];
-			if (!heldEntries.has(entry)) heldEntries.set(entry, `${sphere.name}: ${add.value}`);
+			for (const root of ancestors) {
+				const target = canonicalExisting(path.resolve(root, add.value));
+				if (!target.exists || target.path === source || !under(target.path, source)) continue;
+				const entry = path.relative(source, target.path).split(path.sep, 1)[0];
+				if (!heldEntries.has(entry)) heldEntries.set(entry, `${sphere.name}: ${add.value}`);
+			}
 		}
 	}
 	const providers = providerMoves(source, sourceNames, heldEntries);

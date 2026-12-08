@@ -798,6 +798,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				fs.symlinkSync(linked, path.join(parent, "skills", "linked.md"));
 			}
 			for (const dir of [a, b, outside, ...(inaccessible ? [inaccessible] : []), path.dirname(sdk)]) fs.mkdirSync(dir, { recursive: true });
+			const gate = markerInside ? `.agents/rules/${path.basename(givenRule!)}` : "";
+			const linkedGate = markerInside && index % 4 === 2;
+			if (linkedGate) fs.symlinkSync(gate, path.join(a, "adoption-gate"));
 			if (mode === 20 || mode === 21) fs.symlinkSync("kitBundle/rules/moving.md", path.join(a, "current-gate"));
 			if (mode === 23 || mode === 24) {
 				const physical = path.join(a, "real/deep");
@@ -819,7 +822,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					{ name: "alpha", projects_folder: a, bundles: [...(bit() ? [parent, child, untouched, third] : [child, parent, third, untouched]), ...(mode === 26 ? [given] : [])],
 						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
 					{ name: "beta", projects_folder: b, bundles: [child, third, ...(adopting && bit() ? [given] : [])], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
-					...(markerInside ? [{ name: "inside-marker", auto_adds: [{ kind: "marker", value: `.agents/rules/${path.basename(givenRule!)}` }] }] : []),
+					...(markerInside ? [{ name: "inside-marker", auto_adds: [{ kind: "marker", value: linkedGate ? "adoption-gate" : gate }], deny: ["Global"] }] : []),
 					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
 						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
 							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
@@ -827,7 +830,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				],
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
-					...(marker ? { Global: { items: ["skill:global-note"] } } : {}),
+					...(marker || markerInside ? { Global: { items: ["skill:global-note"] } } : {}),
 					Mixed: { items: ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*", "mcp:sample", "skill:private-note", "rule:different"] } },
 			};
 			put(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
@@ -1089,6 +1092,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						// Another rule of the same name may win the load; the marker only needs
 						// the file to stay inside the project, where its sphere still matches.
 						expect(after[0]?.spheres).toContain("inside-marker");
+						expect(after[0]?.active.some(row => row.path === global)).toBe(false);
 						const record = JSON.parse(fs.readFileSync(policyFile, "utf8")).editors.simul.adopted_bundles[mode === 25 ? "alpha" : "path-bundle"];
 						expect(record.entries).not.toContain("rules");
 					}

@@ -282,6 +282,36 @@ function kitCommand(f: Fixture) {
 	return kit;
 }
 
+test("moving a Kit bundle refuses the full copy bridge before staging but admits ordinary repair", () => {
+	f = fixture();
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	const kit = kitCommand(f), setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const bundle = kit(["plan", "-"], { op: "new-bundle", name: "library", spheres: ["work"] });
+	kit(["apply", bundle.id, bundle.effect, "--yes"]);
+	const from = path.join(setup.kitFolder.path, "bundles/library"), out = path.join(f.search, "uses-library");
+	const args = ["plan", "--from", from, "--to", f.to];
+	const before = fs.readFileSync(f.spheres);
+	fs.symlinkSync(from, out);
+	const blocked = f.json<Plan>(args), refused = "This move needs a copy of the Kit folder";
+	expect(blocked).toMatchObject({ refuse: refused, changes: [] });
+	expect(f.apply(blocked)).toMatchObject({ outcome: "refused", refused });
+	expect(fs.realpathSync(out)).toBe(from);
+	expect(fs.readFileSync(f.spheres)).toEqual(before);
+	expect(f.callsCount()).toBe(0);
+	expect(fs.readdirSync(path.join(f.home, "state/simul/kit-journal")).filter(name => name.startsWith(".move-bridge") || name === ".folder-move")).toEqual([]);
+	fs.unlinkSync(out);
+	const ordinary = f.json<Plan>(args);
+	expect(ordinary.refuse).toBeNull();
+	expect(f.apply(ordinary, "without-copy")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.statSync(f.to).isDirectory()).toBe(true);
+	const back = f.json<Plan>(["plan", "--from", f.to, "--to", from]);
+	expect(f.apply(back, "return-bundle")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.readFileSync(f.spheres)).toEqual(before);
+	kit(["undo", bundle.id, "--yes"]);
+	expect(fs.existsSync(from)).toBe(false);
+});
+
 test.each(["folder rule", "hand placement", "link chain"])("an unrelated open adoption survives a source-only move with a %s", kind => {
 	f = fixture();
 	const kit = kitCommand(f), other = path.join(f.root, "other"), source = path.join(other, ".agents");

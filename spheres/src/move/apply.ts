@@ -16,7 +16,7 @@ import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
-import { finishKitBridge, finishPolicyEntry, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, type MoveBridge } from "../kit/move-bridge";
+import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
@@ -387,6 +387,7 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 			proveKitMove(plan, kit, ctx, lockedSphereFile);
 			const policy = planPolicyEntry(kit.file, lockedSphereFile, from, to);
 			const bridge = planKitBridge(ctx.dir, kit.kit!.root, from, to, kitRoute(plan, kit).links, `${lockedSphereFile}.lock`, policy);
+			if (bridge?.copyRoot) throw new KitRefusal(FULL_KIT_COPY);
 			if (bridge) {
 				journal.kit_bridge = bridge;
 				save(file, journal);
@@ -721,7 +722,8 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		if (!saved) save(storedPlanPath(id), plan);
 		save(file, j);
 		if (j.outcome === "pending") {
-			const refused = plan.refuse ?? protectedStore(localState(plan.omp_profile), from, to);
+			const spheres = plan.changes.find((c): c is SpheresChange => c.kind === "spheres_file");
+			const refused = plan.refuse ?? protectedStore(localState(plan.omp_profile), from, to) ?? subtreeCopyRefusal(spheres?.kit?.root, from, plan.changes);
 			if (refused) { j.outcome = "refused"; j.refused = refused; j.adoption = plan.adoption; save(file, j); return j; }
 			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
 			if (j.outcome === "pending") launchOmp(plan, j, file, lock);

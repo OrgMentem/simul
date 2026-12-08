@@ -11,6 +11,7 @@ import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./provi
 import { chezmoiRows } from "./chezmoi.ts";
 import { adoptionInMove } from "../kit/journal";
 import { localState } from "../kit/owners/index";
+import { subtreeCopyRefusal } from "../kit/move-bridge";
 
 const order: Record<Change["kind"], number> = { omp_mv: 0, worktree: 1, link: 2, remote: 3, spheres_file: 4, provider: 5 };
 
@@ -147,6 +148,14 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		}, manifestIndex);
 		plan.changes.push({ id: "omp", kind: "omp_mv", target: to, expected: { source, parent }, desired: { destination: source } });
 		const spheres = sphereChange(from, to, discovery, ctx, links);
+		const refusal = subtreeCopyRefusal(spheres?.kit?.root, from, links.values());
+		if (refusal) {
+			await providerPlans;
+			plan.refuse = refusal;
+			plan.changes = [];
+			plan.id = digest(plan);
+			return plan;
+		}
 		if (spheres) plan.changes.push(spheres);
 		const worktrees = worktreeChanges(repos, from, to, discovery);
 		const remotes = remoteFindings(projects, from, to, discovery);

@@ -201,18 +201,33 @@ function stageCopy(b: MoveBridge, copy: string) {
 	return result;
 }
 
+function liveLinkTarget(file: string) {
+	try { return fs.realpathSync(file); }
+	catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") return;
+		throw error;
+	}
+}
+
+export const FULL_KIT_COPY = "This move needs a copy of the Kit folder";
+export function subtreeCopyRefusal(root: string | undefined, from: string, links: Iterable<{ kind: string; path?: string }>) {
+	if (!root || !isUnder(from, root)) return null;
+	for (const link of links) {
+		if (link.kind !== "link" || !link.path || isUnder(link.path, from)) continue;
+		const target = liveLinkTarget(link.path);
+		if (target && isUnder(target, from)) return FULL_KIT_COPY;
+	}
+	return null;
+}
+
 export function planKitBridge(dir: string, root: string, from: string, to: string, links: LinkChange[], policyLock: string, policy?: PolicyEntryMove): MoveBridge | undefined {
 	const name = `.move-bridge-${randomUUID()}`, workspace = path.join(dir, name);
 	const rows: BridgeLink[] = [];
 	let copyRoot = false;
 	for (const change of links) {
-		let target: string;
-		try { target = fs.realpathSync(change.path); }
-		catch (error) {
-			const code = (error as NodeJS.ErrnoException).code;
-			if (code === "ENOENT" || code === "ENOTDIR") continue;
-			throw error;
-		}
+		const target = liveLinkTarget(change.path);
+		if (!target) continue;
 		if (!isUnder(target, root) && !(isUnder(change.path, root) && isUnder(change.path, from) && isUnder(target, from))) continue;
 		const movedPath = rebase(change.path, from, to), movedTarget = rebase(target, from, to);
 		if (movedPath === change.path && movedTarget === target) continue;

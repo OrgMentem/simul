@@ -50,13 +50,23 @@ local function show(s, draft, previous)
 	s.notice = if #labels > 0 then "Now allowed: " .. table.concat(labels, " · ") else nil
 end
 
+local function pending_roots(view)
+	if not view or not view.pending or not next(view.pending) then return nil end
+	local roots = {}
+	for _, row in J.get(view.reg.tree, "spheres").items do
+		local name = J.get(row, "name")
+		if view.pending[name] then table.insert(roots, { name = name, projects_folder = J.get(row, "projects_folder") }) end
+	end
+	return roots
+end
+
 function Setup.plan(s, name)
 	local previous = s.plan
 	s.plan = nil
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
 	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
-		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from }, function(result, why)
+		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, seeds = s.seeds }, function(result, why)
 		show(s, if why then nil else result, previous)
 		s.error = why
 	end)
@@ -68,6 +78,7 @@ function Setup.choose_folder(s, value)
 	if not short then s.error = why; return end
 	local folder = Spheres.norm(short, s.home)
 	local view = s.view()
+	s.seeds = pending_roots(view)
 	local existing = Spheres.find_projects_folder(view.reg.tree, folder, s.home)
 	if existing then s.finish(folder, J.get(existing, "name")); return end
 	s.folder, s.phase = folder, "sphere"
@@ -80,6 +91,9 @@ function Setup.choose_folder(s, value)
 	end
 	request(s, "project-template", { folder }, nil, function(result, err)
 		if not result or err then s.error = err; return end
+		for _, seed in s.seeds or {} do
+			if not table.find(result.templates, seed.name) then table.insert(result.templates, seed.name) end
+		end
 		s.guess, s.template = result, result.template
 		Setup.plan(s, s.name)
 	end)
@@ -153,6 +167,7 @@ function Setup.submit(s, value)
 		return
 	end
 	if not s.plan or not s.plan.proposal or s.name ~= value then Setup.plan(s, value); return end
+	if s.outstanding and s.outstanding() then s.error = "Finish the change in Kit first"; return end
 	s.applying = true
 	durable(s, s.plan.id)
 	request(s, "apply", { s.plan.id, s.plan.effect, "--yes" }, nil, function(result, why)
@@ -261,6 +276,11 @@ function Setup.body(s, keep)
 		if unchecked then table.insert(kids, U.el("span", { key = "unchecked", class = "ar-pnp-state", title = unchecked, text = "Kit estimate" })) end
 		if s.plan then
 			if s.notice then table.insert(kids, U.text("ar-pnp-state", s.notice, "gains")) end
+			local seeds = s.plan.proposal.seeded
+			if seeds and #seeds > 0 then table.insert(kids, U.text("ar-pnp-state", "Also add: " .. table.concat(seeds, ", "), "seeded")) end
+			for i, change in s.plan.proposal.policyChanges or {} do
+				table.insert(kids, U.text("ar-pnp-state", (if change.after.open then "Allows " else "Denies ") .. change.member .. " · Reach unchecked", "policy-" .. i))
+			end
 			for i, warning in s.plan.proposal.ownerWarnings or {} do
 				table.insert(kids, U.text("ar-pnp-state", warning, "owner-" .. i))
 			end

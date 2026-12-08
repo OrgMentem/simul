@@ -8,6 +8,7 @@ import { readSpheresFile, type Raw } from "../src/spheres-file";
 import { projectFacts } from "../src/anchors";
 import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+import { patch } from "../src/kit/engine/fields";
 
 test("An outside deny reaches linked spheres in template order and keeps the local exception", () => {
 	const f = fixture();
@@ -462,7 +463,7 @@ test("Reattaching on purpose takes the new template's policy", () => {
 	try {
 		skill(path.join(f.aProject, ".agents"), "global-note");
 		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Global"] }, f.spheres[1]],
-			lists: { Global: { items: ["skill:global-note"] } } });
+			lists: { Global: { items: ["skill:global-note", "tool:write", "provider:local*", "model:local/test-*"] } } });
 		const cp = f.rel("clients");
 		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: cp, template: "a" }));
 		skill(f.b, "global-note");
@@ -477,6 +478,8 @@ test("Reattaching on purpose takes the new template's policy", () => {
 		gone.placements = { [placed]: "leaf" };
 		json(f.policy, gone);
 		const draft = f.plan({ op: "relink", name: "clients", template: "dev", projects: [explicit] });
+		for (const sphere of ["clients", "leaf", "via-folder", "unmatched"]) for (const member of ["tool:write", "provider:local*", "model:local/test-*"])
+			expect(draft.proposal?.policyChanges).toContainEqual(expect.objectContaining({ sphere, member, after: expect.objectContaining({ open: true }) }));
 		expect(draft.before.projects.map(project => project.path)).toEqual(expect.arrayContaining([cp, placed, matched, explicit]));
 		expect(draft.warnings).toContain("unmatched: no project checked");
 		// The plan names the item that opens in the child, not only the new folder.
@@ -542,4 +545,122 @@ test("The sheet undoes only its child exception through the writer after an inde
 			expect(which(projectFacts(cp), file, f.root).allow).toEqual(keepPrivate ? ["Private", "Audit"] : ["Audit"]);
 		} finally { f.close(); }
 	}
+});
+
+test("Nothing does not inherit an orphan link, and Undo restores the orphan without changing its template", () => {
+	const f = fixture();
+	try {
+		const initial = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
+			lists: { Private: { restricted: true, items: ["skill:private"] } } };
+		const live = prepareBasedOn(initial, stageBasedOn(initial, { name: "clients", projects_folder: f.rel("old") }, "a"));
+		json(f.policy, { ...live, spheres: (live.spheres as Raw[]).filter(row => row.name !== "clients") });
+		const before = read(f.policy), dest = f.rel("other");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: dest, template: null });
+		expect(draft.proposal?.link).toBeUndefined();
+		f.apply(draft);
+		expect(which(projectFacts(dest), readSpheresFile(f.policy, f.root), f.root)).toMatchObject({ allow: [], deny: [] });
+		f.undo(draft);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+test("Renaming the template and changing the child in one save keeps its local exception", () => {
+	const f = fixture();
+	try {
+		const initial = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
+			lists: { Private: { restricted: true, items: ["skill:private"] } } };
+		const cp = f.rel("clients");
+		const linked = prepareBasedOn(initial, stageBasedOn(initial, { name: "clients", projects_folder: cp }, "a"));
+		const hand = JSON.parse(JSON.stringify(linked));
+		hand.spheres[0].name = hand.editors.simul.based_on.clients.sphere = "renamed";
+		delete hand.spheres.at(-1).allow;
+		json(f.policy, prepareBasedOn(linked, hand));
+		const file = readSpheresFile(f.policy, f.root);
+		expect(which(projectFacts(cp), file, f.root).allow).toEqual([]);
+		expect(which(projectFacts(f.aProject), file, f.root).allow).toEqual(["Private"]);
+	} finally { f.close(); }
+});
+
+test.each(["tools", "hand"])("A Kit deny attaches to the effective policy under %s ownership", owner => {
+	const f = fixture();
+	try {
+		const item = skill(f.a, "sample"), cp = f.rel("clients");
+		const origin = { version: 2, owner, spheres: [{ ...f.spheres[0], deny: ["Block"] }, f.spheres[1]], lists: { Block: { items: [] } } };
+		const linked = prepareBasedOn(origin, stageBasedOn(origin, { name: "clients", projects_folder: cp }, "a"));
+		const hand = JSON.parse(JSON.stringify(linked));
+		delete hand.spheres[0].deny; // The child row still carries yesterday's materialized deny.
+		json(f.policy, hand);
+		const before = read(f.policy);
+		const request = { op: "other-list", action: "add", path: item, list: "Block", spheres: ["clients"] };
+		if (owner === "hand") {
+			const answer = f.cli(["plan", "-"], request);
+			const copy = answer.reply?.manualEdit;
+			if (!copy) throw new Error("Kit did not return the hand edit");
+			expect(answer.status).toBe(1);
+			expect(copy.reach.attachments).toEqual(["clients"]);
+			expect(read(f.policy)).toBe(before);
+			patch(hand, copy.edits, f.policy);
+			json(f.policy, hand);
+		} else f.apply(f.plan(request));
+		const file = readSpheresFile(f.policy, f.root);
+		expect(which(projectFacts(cp), file, f.root).deny).toEqual(["Block"]);
+		expect(which(projectFacts(f.aProject), file, f.root).deny).toEqual([]);
+		expect(JSON.parse(read(f.policy)).editors.simul.based_on.clients.overrides.deny.add).toEqual(["Block"]);
+	} finally { f.close(); }
+});
+
+test("Undo removes a first sphere after normal use, but keeps newer editor metadata", () => {
+	const f = fixture();
+	try {
+		fs.unlinkSync(f.policy);
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients") });
+		f.apply(draft);
+		const later = JSON.parse(read(f.policy));
+		later.editors = { simul: { last: "clients", other: "unchanged" } };
+		json(f.policy, later);
+		f.undo(draft);
+		expect(JSON.parse(read(f.policy))).toEqual({ version: 2, owner: "tools", spheres: [], editors: { simul: { other: "unchanged" } } });
+		fs.unlinkSync(f.policy);
+		const fresh = f.plan({ op: "new-sphere", name: "private", destination: f.rel("private") });
+		f.apply(fresh);
+		f.undo(fresh);
+		expect(fs.existsSync(f.policy)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("The reviewed seed rows and the child publish together; Undo keeps a later parent edit", () => {
+	const f = fixture();
+	try {
+		const cp = f.rel("clients"), setup = { op: "new-sphere", name: "clients", destination: cp, template: "a",
+			seeds: [{ name: "studio", projects_folder: "~/studio" }] };
+		const draft = f.plan(setup);
+		expect(draft.proposal?.seeded).toEqual(["studio"]);
+		f.apply(draft);
+		const applied = JSON.parse(read(f.policy));
+		expect(applied.spheres.find(row => row.name === "studio")).toMatchObject({ from: "seed", projects_folder: "~/studio" });
+		const edit = structuredClone(applied);
+		edit.spheres[0].discover = "folders";
+		json(f.policy, prepareBasedOn(applied, edit));
+		f.undo(draft);
+		const after = JSON.parse(read(f.policy));
+		expect(after.spheres).toEqual([{ ...f.spheres[0], discover: "folders" }, f.spheres[1]]);
+		expect(after.editors?.simul?.seeded).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("A subsequent placement protects a created sphere during Undo and recovery", () => {
+	const f = fixture();
+	try {
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" });
+		f.apply(draft);
+		const applied = read(f.policy), later = JSON.parse(applied);
+		later.placements = { [f.rel("outside")]: "clients" };
+		json(f.policy, later);
+		const before = read(f.policy), undo = f.cli(["undo", draft.id, "--yes"]);
+		expect(undo.reply?.refused).toContain("new reference");
+		expect(read(f.policy)).toBe(before);
+		write(f.policy, applied);
+		f.ok(["recover", undo.reply!.id, "finish", "--yes"]);
+		expect(JSON.parse(read(f.policy)).spheres).toEqual(f.spheres);
+	} finally { f.close(); }
 });

@@ -313,6 +313,13 @@ do
 			check("a cycle names its state and its pointer, not the resolver code",
 				B.on(s) and B.finish(s, draft) == "nudge" and string.find(text, "Sphere links form a cycle at /editors/simul/based_on/pim", 1, true) ~= nil
 					and string.find(text, "based_on_cycle", 1, true) == nil)
+			local setup = require("../lib/project_setup").open({ home = HOME, active = function() return true end, render = function() end,
+				command = function(_, _, _, done) done({ phase = "kept" }) end })
+			setup.phase, setup.folder, setup.recovery, setup.choices = "sphere", HOME .. "/clients", "pending", { "finish", "keep" }
+			B.state(s.ui).setup = setup
+			check("an invalid policy cannot hide the safe recovery choices", Fake.by_key(B.making(s, draft), "keep") ~= nil)
+			check("Return reaches an active recovery while ordinary creation stays blocked", B.finish(s, draft) == "stay" and not setup.recovery)
+			B.state(s.ui).setup = nil
 		else
 			ready({ status = 0, stdout = linked })
 			local how, path = B.finish(s, draft)

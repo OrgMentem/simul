@@ -5704,6 +5704,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			SpheresEditor.open_setup(ctx_of(roster), Route.extra(sheet), {
 				pane = roster.cx.pane,
 				focus = function(path: string) queue_frame(roster, nil, path) end,
+				outstanding = function()
+					local st = require("./lib/kit_state").get(ui) or (roster :: any).restored_kit_view
+					return st and (st.recover_id or st.write_busy or st.consent_pending)
+				end,
 				record = function(id: string?, undo: string?)
 					local st = require("./lib/kit_state").get(ui)
 					if st == nil then

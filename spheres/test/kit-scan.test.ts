@@ -8,6 +8,7 @@ import { boundedOutput, discoveryEnv, isolatedCommand } from "../src/kit/discove
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
 import type { WorkerResult } from "../src/kit/discovery-worker.ts";
 import type { ListReach } from "../src/kit/deny.ts";
+import { patch, type Edit } from "../src/kit/engine/fields";
 import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../src/kit/discover-sdk.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
@@ -674,6 +675,12 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				const remaining = (graph.spheres as Raw[]).filter(row => row.name !== template);
 				if (mode === 29) remaining.push({ name: template, projects_folder: replacement, ...(bit() && { template_id: layerId(8) }) });
 				starting = { ...graph, spheres: remaining };
+				if (mode === 27) {
+					// The deleted template can itself have been a child. Its name is now free.
+					const links = starting.editors.simul.based_on, owner = starting.spheres.find(row => row.name === "beta")!;
+					owner.template_id = layerId(11);
+					links[template] = { sphere: "beta", template_id: owner.template_id };
+				}
 			}
 			put(policyFile, `${JSON.stringify(starting, null, 2)}\n`);
 			const stowSource = p("stow", "project-policy", "simul", "spheres.json");
@@ -702,8 +709,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw }; reach: ListReach; phase: string;
-				actions?: string[]; refused?: string; draft?: Draft; warnings: string[] };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw; seeded?: string[]; policyChanges?: ListReach["policyChanges"] };
+				reach: ListReach; phase: string; manualEdit?: { edits: Edit[]; reach: ListReach }; actions?: string[]; refused?: string; draft?: Draft; warnings: string[] };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
 			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [newProject]
 				: [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
@@ -735,7 +742,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
 				: mode === 25 ? { op: "new-sphere", destination: newProject, name: "clients", template }
 				: mode === 26 ? { op: "break-link", name: "clients" }
-				: mode === 27 ? { op: "new-sphere", name: template, destination: replacement, template: null }
+				: mode === 27 ? { op: "new-sphere", name: template, destination: replacement, template: null,
+					seeds: [{ name: "seeded", projects_folder: p("seed-root") }] }
 				: mode === 28 ? { op: "relink", name: "clients", template: "beta" }
 				: mode === 29 ? { op: "relink", name: "clients", template }
 				: markerRemove ? { op: "remove", path: moved }
@@ -783,6 +791,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				if (mode === 1) {
 					expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-before");
 				}
+				if (mode === 28 || mode === 29) expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-after");
 				for (const [kind, rows] of [["skill", observed.skills], ["rule", observed.rules]] as const) {
 					const active = rows as [string, string][];
 					expect(ids(active.filter(([, file]) => path.isAbsolute(file)).map(([name, file]) => ({ name, kind, path: canonicalPath(file) })))).toEqual(
@@ -851,6 +860,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					compare(draft.before, before, false);
 					expect((await discover())[0]!.active.some(item => item.path === global)).toBe(false);
 				}
+				if (mode === 27) expect(draft.proposal?.seeded).toEqual(["seeded"]);
+				if (mode === 28 || mode === 29) for (const sphere of ["clients", "leaf"])
+					for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
+						expect(draft.proposal?.policyChanges).toContainEqual(expect.objectContaining({ sphere, member, after: expect.objectContaining({ open: true }) }));
 				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
 					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member, after: expect.objectContaining({ open: false }) }));
 				if (mode === 2) {
@@ -904,6 +917,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					if (mode === 27) {
 						expect(link.detached).toBe(true);
 						expect(link.template_id).not.toBe(parent.template_id);
+						expect(saved.editors.simul.based_on[template]).toBeUndefined();
+						expect(parent.bundles).toBeUndefined();
+						expect(saved.spheres.find(row => row.name === "seeded").from).toBe("seed");
 					} else {
 						expect(link.template_id).toBe(parent.template_id);
 						expect(typeof link.template_id).toBe("string");
@@ -957,7 +973,23 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					if (mode === 25) {
 						try {
 							const target = index % 2 === 0 ? "clients" : "beta", paths = [target === "clients" ? newProject : b];
-							const first = await invoke(["plan", "-"], { op: "new-list", list: "First attachment", path: global, spheres: [target], projects: paths });
+							const request = { op: target === "clients" ? "other-list" : "new-list", list: "First attachment", path: global, spheres: [target], projects: paths };
+							if (target === "clients") {
+								const stale = JSON.parse(applied.toString());
+								stale.lists[request.list] = { items: [] };
+								stale.spheres.find(row => row.name === target).deny.push(request.list);
+								if (!stowPolicy && !smoke) {
+									stale.owner = "hand"; put(policyFile, JSON.stringify(stale));
+									const copy = (await invoke(["plan", "-"], request, 1)).manualEdit!;
+									expect(copy.reach.attachments).toContain(target);
+									const pasted = structuredClone(stale);
+									patch(pasted, copy.edits, policyFile); put(policyFile, JSON.stringify(pasted));
+									expect((await discover(paths))[0]!.active.some(row => row.path === global)).toBe(false);
+									stale.owner = "tools";
+								}
+								put(policyFile, JSON.stringify(stale));
+							}
+							const first = await invoke(["plan", "-"], request);
 							await invoke(["apply", first.id, first.effect, "--yes"]);
 							compare(first.after, await discover(paths), true, paths);
 							const other = await invoke(["plan", "-"], { op: "new-list", list: "Other attachment", path: clicked, spheres: [target], projects: paths });
@@ -969,9 +1001,14 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 							expect(undone.active.some(row => row.path === clicked)).toBe(false);
 							expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres.find(row => row.name === target).deny).toContain("Other attachment");
 						} finally { fs.writeFileSync(policyFile, applied); }
-						// One file save: remove the template and close access in its child.
+						// Remove or rename the template and change this child's policy in one save.
 						const hand = JSON.parse(applied.toString());
-						hand.spheres = hand.spheres.filter(s => s.name !== template);
+						if (index % 3 === 0) {
+							hand.spheres.find(s => s.name === template).name = "renamed";
+							const links = hand.editors.simul.based_on;
+							if (links[template]) { links.renamed = links[template]; delete links[template]; }
+							for (const child of Object.keys(links)) if (links[child].sphere === template) links[child].sphere = "renamed";
+						} else hand.spheres = hand.spheres.filter(s => s.name !== template);
 						const local = hand.spheres.find(s => s.name === "clients");
 						delete local.allow;
 						local.deny = ["NewDeny", "Quiet"];
@@ -1015,6 +1052,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				if (unrelated) {
 					const policy = JSON.parse(fs.readFileSync(policyFile, "utf8"));
 					policy.lists.Unrelated = { items: ["tool:not-part-of-this-plan"] };
+					if (mode === 25) policy.editors.simul.last = "clients";
 					put(policyFile, JSON.stringify(policy));
 				}
 				await invoke(undo ? ["recover", undo, "finish", "--yes"] : ["undo", draft.id, "--yes"]);

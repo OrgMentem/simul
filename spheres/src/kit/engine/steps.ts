@@ -3,7 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type Raw } from "../../spheres-file";
-import { basedOn, prepareBasedOn, resolveBasedOn, type Adjustment, type BasedOnState } from "../../based-on";
+import { basedOn, isInheritedField, prepareBasedOn, resolveBasedOn, type Adjustment, type BasedOnState } from "../../based-on";
+import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
@@ -11,13 +12,13 @@ import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, t
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
 import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
-import { compare, document, get, patch, set, type Edit, type Format } from "./fields";
+import { compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
 	refreshRename?: { after: number; through: number };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
-	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[];
+	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		summary?: { skills: number; mcp: string[]; tokens: number; active?: (readonly [string, string])[]; unchecked?: string } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
@@ -121,6 +122,57 @@ function ownedTemplateEdits(data: Raw, edits: Edit[]) {
 	});
 }
 
+function referencesTo(data: Raw, removed: Set<string>) {
+	const refs = new Set<string>();
+	const put = (key: string[], target: unknown) => { if (typeof target === "string" && removed.has(target)) refs.add(JSON.stringify([...key, target])); };
+	if (isMap(data.placements)) for (const [folder, name] of Object.entries(data.placements)) put(["placement", folder], name);
+	for (const row of Array.isArray(data.spheres) ? data.spheres : []) if (isMap(row) && typeof row.name === "string" && !removed.has(row.name))
+		for (const target of Array.isArray(row.also_use) ? row.also_use : []) put(["also_use", row.name], target);
+	for (const [child, link] of Object.entries(basedOn(data) ?? {})) if (!removed.has(child) && isMap(link)) {
+		put(["based_on", child], link.sphere);
+		const also = isMap(link.overrides) && link.overrides.also_use;
+		if (isMap(also)) for (const [side, names] of Object.entries(also))
+			if (Array.isArray(names)) for (const target of names) put(["also_use", child, side], target);
+	}
+	return refs;
+}
+
+/** Remove only the spheres the draft added. Concurrent template publication
+ * may change their materialized fields but not their local fields or links. */
+function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) {
+	const removed = new Set(edits.flatMap(e => e.sphere && e.before.present && !e.after.present ? [e.sphere] : []));
+	if (!removed.size) return edits;
+	const known = referencesTo(before, removed);
+	for (const ref of referencesTo(data, removed)) if (!known.has(ref))
+		refuse(`A new reference uses the sphere in ${file}: ${ref}`, "Keep the disk as it is", "Open in editor");
+	const resolved = resolveBasedOn(data);
+	const rows = Array.isArray(data.spheres) ? data.spheres : [];
+	const effective = Array.isArray(resolved.raw.spheres) ? resolved.raw.spheres : [];
+	const result = edits.map(e => {
+		if (!e.sphere || !removed.has(e.sphere)) return e;
+		const name = e.sphere, row = rows.find(row => isMap(row) && row.name === name);
+		if (!row) return e; // A resumed Undo already removed it.
+		const linkKey = ["editors", "simul", "based_on", name];
+		const linkEdit = edits.find(e => e.keys.length === 4 && e.keys.every((k, i) => k === linkKey[i]));
+		if (!compare(get(data, linkKey), linkEdit?.before ?? get(before, linkKey))) changed(file);
+		if (!resolved.bases.has(name) || !isMap(e.before.value)) return e;
+		const actual = effective.find(row => isMap(row) && row.name === name);
+		for (const field of new Set([...Object.keys(e.before.value), ...Object.keys(row)])) {
+			const stored = get(row, [field]);
+			if (!compare(stored, get(e.before.value, [field])) &&
+				(!isInheritedField(field) || !compare(stored, get(actual, [field])))) changed(file);
+		}
+		return { ...e, before: value(row) };
+	});
+	const lastKey = ["editors", "simul", "last"], last = get(data, lastKey);
+	if (typeof last.value === "string" && removed.has(last.value)) {
+		const after = get(before, lastKey);
+		if (!compare(last, after)) result.push({ keys: lastKey, before: last, after,
+			parents: [0, 1].filter(i => !get(before, lastKey.slice(0, i + 1)).present) });
+	}
+	return result;
+}
+
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void, staged: () => void): Step | null {
 	for (const file of stepPaths(step)) plainPath(step.type === "link" ? path.dirname(file) : file);
 	switch (step.type) {
@@ -192,15 +244,18 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				if (!info && step.remove && resumed) return null;
 				if (!info && !step.create) changed(step.path);
 				const baseline = info ? readText(step.path) : undefined;
-				const doc = document(baseline ?? '{"mcpServers":{}}', step.format);
+				const doc = document(baseline ?? (step.format === "policy" ? EMPTY_SPHERES_FILE : '{"mcpServers":{}}'), step.format);
 				const guard = step.policyGuard;
 				const footprint = guard && policyFootprint(doc.data, guard);
 				const original = step.format === "policy" && basedOn(doc.data) ? document(baseline!, "policy").data : undefined;
-				const owned = step.format === "policy" && step.exact ? ownedTemplateEdits(doc.data, step.edits) : step.edits;
+				const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
+				const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits), previous, step.path) : step.edits;
 				const side = patch(doc.data, owned, step.path);
 				if (guard && footprint !== (side === "before" ? guard.before : guard.after))
 					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
 				if (side === "after" && !resumed) changed(step.path);
+				if (step.create && step.format === "policy" && baseline !== undefined &&
+					(side === "before" || !step.staged || !matches(evidence(step.path), step.staged))) changed(step.path);
 				let nextDigest = step.nextDigest;
 				let reverseText = step.reverseText;
 				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);
@@ -213,12 +268,13 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (hash(baseline!) !== step.deploy.before) changed(step.path);
 						lastWrite(step.deploy.config, step.deploy.target, Buffer.from(baseline!));
 					}
-					if (step.remove && Object.keys(doc.data).length === 1 && Object.keys(doc.data.mcpServers as object).length === 0) {
+					if (step.remove && (step.format === "policy" ? compare(value(doc.data), value(JSON.parse(EMPTY_SPHERES_FILE))) :
+						Object.keys(doc.data).length === 1 && Object.keys(doc.data.mcpServers as object).length === 0)) {
 						if (readText(step.path) !== baseline) continue;
 						fs.unlinkSync(step.path); sync(path.dirname(step.path));
 					} else {
 						const exact = step.exact && baseline !== undefined && step.exact.digest === hash(baseline) ? step.exact.text : undefined;
-						const undoSnapshot = exact === undefined && step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
+						const undoSnapshot = exact === undefined ? previous : undefined;
 						// If an inverse rebases on later edits, restore a derived field's
 						// previous spelling only while it still has our materialized value.
 						// A deleted or reattached child no longer owns this hint.
@@ -237,7 +293,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						const candidate = exact ?? (step.format === "policy" && (original || basedOn(doc.data))
 							? `${JSON.stringify(prepareBasedOn(original ?? null, doc.data, "published", { undoSnapshot }), null, 2)}\n`
 							: doc.render());
-						reverseText = baseline === undefined ? undefined : { digest: hash(candidate), text: baseline };
+						reverseText = baseline !== undefined ? { digest: hash(candidate), text: baseline }
+							: step.format === "policy" ? { digest: hash(candidate), text: EMPTY_SPHERES_FILE } : undefined;
 						if (step.format === "policy") {
 							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());
 							if (!result.present || result.problems.length) refuse(`The policy edit is invalid: ${step.path}`);

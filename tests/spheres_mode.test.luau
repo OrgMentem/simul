@@ -115,6 +115,10 @@ do
 			elseif args[2] == "keep" then keep = done end
 		end })
 	s.phase, s.folder, s.name, s.plan = "sphere", "/clients", "clients", { id = "create", effect = "hash", proposal = {} }
+	s.outstanding = function() return "an earlier operation" end
+	Setup.submit(s, "clients")
+	check("Create keeps an earlier Kit journal and does not start a write", s.error == "Finish the change in Kit first" and #records == 0 and #requests == 0)
+	s.outstanding = nil
 	Setup.submit(s, "clients")
 	check("Recovery reads the journal before offering Keep", requests[2] == "create" and table.find(s.choices, "keep") ~= nil)
 	Setup.recover(s, "put-back")
@@ -227,5 +231,18 @@ do
 				else ordered.get(ordered.get(links, "clients"), "overrides") == nil)
 			and ordered.get(Spheres.find(published, "other"), "discover") == nil, why)
 	end
+end
+do
+	local Edits = require("../lib/sphere_edits")
+	local tree = ordered.decode([[{"version":2,"owner":"tools","spheres":[{"name":"dev"},{"name":"client","projects_folder":"~/clients"}],
+		"editors":{"simul":{"based_on":{"client":{"sphere":"dev","template_id":"adec6207-82a5-483e-bdd8-42c8c5a507ca"}}}}}]])
+	local inverse, why = Edits.apply(tree, { kind = "delete", name = "client" }, home)
+	assert(inverse, why)
+	local published = ordered.copy(tree)
+	Spheres.set_editor(published, "based_on", nil)
+	local op = Edits.published_undo(tree, published, inverse)
+	local redo, failed = Edits.apply(published, op, home)
+	check("Undo restores the last removed child and its link from an absent link map", redo and Spheres.find(published, "client") ~= nil
+		and ordered.get(ordered.get(Spheres.based_on(published), "client"), "sphere") == "dev", failed)
 end
 T.done()

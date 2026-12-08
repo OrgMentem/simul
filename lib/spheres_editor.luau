@@ -447,7 +447,7 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 		end)(),
 		active = function() return ctx.ui.sheet == sheet and S.setup == setup end,
 		render = S.rerender, focus = opts.focus, set_name = set_name,
-		record = opts.record,
+		record = opts.record, outstanding = opts.outstanding,
 		finish = function(path: string, sphere: string?, receipt: string?)
 			S.setup = nil
 			S.sel, S.error = sphere, nil
@@ -518,7 +518,7 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 	local S = cur(ctx)
 	local extra = sheet :: any
 	local view = B.view(ctx)
-	if view.link_issue then return "nudge", nil end
+	if view.link_issue and not (S.setup and S.setup.recovery) then return "nudge", nil end
 	if S.setup then
 		Setup.submit(S.setup, trim(extra.filter.text))
 		return "stay", nil
@@ -593,7 +593,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	local spheres = B.spheres(view)
-	if view.link_issue then
+	if view.link_issue and not (S.setup and S.setup.recovery) then
 		return U.div("ar-naf-making ar-bx-making", {
 			U.text("ar-naf-making-h", "New project", "h"),
 			U.text("ar-set-h", Store.link_text(view.link_issue), "why"),

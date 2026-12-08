@@ -3,10 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
-import { parseSpheresFile, isMap, NAME_RE, splitItem, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
+import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
+import { normalize } from "../../paths";
 import { basedOn, breakBasedOn, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
-import { skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
+import { itemDecision, skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
 import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
 import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
@@ -155,6 +156,7 @@ class Planner {
 	readonly preview: Item[];
 	reach?: ListReach;
 	listLift?: boolean;
+	seeded?: { name: string; projects_folder: string }[];
 	policy: SpheresFile;
 	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string) {
 		this.preview = scan.items.slice();
@@ -184,7 +186,7 @@ class Planner {
 			step.deploy = { config, target: file, source: physical, before: hash(bytes) };
 			this.builder.steps.push(step, { ...step.deploy, type: "deploy" });
 		} else if (owner.kind === "chezmoi") {
-			const doc = document('{"mcpServers":{}}', "mcp");
+			const doc = document(format === "policy" ? EMPTY_SPHERES_FILE : '{"mcpServers":{}}', format);
 			patch(doc.data, edits, file);
 			const targetDigest = hash(JSON.stringify([{ name: "", type: "file", mode: 0o600, digest: hash(doc.render()) }]));
 			if (!stat(path.dirname(file))?.isDirectory() || !stat(path.dirname(physical))?.isDirectory())
@@ -329,23 +331,50 @@ class Planner {
 				review = prior.plan.proposal.adjustment;
 			}
 			const baseline = parseSpheresFile(doc.render(), this.scan.home);
-			if (baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder)))
+			const seed = seedProjectRoots(before, request.seeds, this.scan.home);
+			this.seeded = seed.rows;
+			if ((baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder))) ||
+				seed.rows?.some(row => canonicalPath(normalize(row.projects_folder, this.scan.home)!) === canonicalPath(folder)))
 				refuse(`A sphere already uses ${folder}`);
-			draft = stageBasedOn(before, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined,
+			draft = stageBasedOn(seed.raw, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined,
 				review, this.id);
 		}
 		const next = prepareBasedOn(before, draft);
 		this.setPolicy(next);
-		if (present) this.patch(this.ctx.policy, owner, "policy", changesToGraph(before, next)).templateDigest = hash(bytes);
-		else {
-			this.builder.steps.push({ type: "file", path: owner.physical, text: JSON.stringify(next, null, 2) + "\n", create: true });
-		}
+		const edits = changesToGraph(before, next);
+		const step = this.patch(this.ctx.policy, owner, "policy", edits, !present);
+		if (present) step.templateDigest = hash(bytes);
 	}
 	setPolicy(next: Raw) {
 		const candidate = parseSpheresFile(JSON.stringify(next), this.scan.home);
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
 	}
+}
+
+/** Include the pending roots the projects page shows in its first write. */
+function seedProjectRoots(raw: Raw, seeds: unknown, home: string): { raw: Raw; rows?: { name: string; projects_folder: string }[] } {
+	const editor = isMap(raw.editors) && isMap(raw.editors.simul) ? raw.editors.simul : {};
+	if (seeds === undefined || Object.hasOwn(editor, "seeded")) return { raw };
+	if (!Array.isArray(seeds)) refuse("Expected the pending projects folders");
+	const existing = new Map((raw.spheres as Raw[]).map(row => [row.name, row]));
+	const folders = new Set([...existing.values()].flatMap(row => typeof row.projects_folder === "string" ? [normalize(row.projects_folder, home)] : []));
+	const rows: { name: string; projects_folder: string }[] = [];
+	for (const seed of seeds) {
+		if (!isMap(seed) || typeof seed.name !== "string" || !NAME_RE.test(seed.name) || typeof seed.projects_folder !== "string")
+			refuse("Review the pending projects folders again");
+		const folder = normalize(seed.projects_folder, home);
+		if (!folder || folder === "/" || folder === home) refuse("Choose a projects folder below the home or root folder");
+		if (folders.has(folder)) continue;
+		if (existing.has(seed.name)) refuse(`A pending sphere name changed: ${seed.name}. Review the folders again.`);
+		const row = { name: seed.name, projects_folder: seed.projects_folder, from: "seed" };
+		folders.add(folder); existing.set(row.name, row); rows.push(row);
+		if (Object.hasOwn(basedOn(raw) ?? {}, row.name)) raw = breakBasedOn(raw, row.name);
+	}
+	if (!rows.length) return { raw };
+	const editors = isMap(raw.editors) ? raw.editors : {};
+	return { rows, raw: { ...raw, spheres: [...raw.spheres as Raw[], ...rows], editors: { ...editors,
+		simul: { ...(isMap(editors.simul) ? editors.simul : {}), seeded: 1 } } } };
 }
 
 function changesToGraph(before: Raw, after: Raw): Edit[] {
@@ -366,6 +395,9 @@ function changesToGraph(before: Raw, after: Raw): Edit[] {
 	const prev = basedOn(before), next = basedOn(after);
 	const root = ["editors", "simul", "based_on"];
 	const parents = root.flatMap((_, i) => get(before, root.slice(0, i + 1)).present ? [] : [i]);
+	const seedKey = ["editors", "simul", "seeded"];
+	const oldSeed = get(before, seedKey), newSeed = get(after, seedKey);
+	if (!compare(oldSeed, newSeed)) edits.push({ keys: seedKey, before: oldSeed, after: newSeed, parents: parents.filter(i => i < 2) });
 	for (const name of new Set([...Object.keys(prev ?? {}), ...Object.keys(next ?? {})])) {
 		const a = prev ? get(prev, [name]) : absent, b = next ? get(next, [name]) : absent;
 		if (!compare(a, b)) edits.push({ keys: [...root, name], before: a, after: b, parents });
@@ -416,6 +448,25 @@ function relinkDependants(policy: Extract<SpheresFile, { present: true }>, name:
 	const affected = new Set([name]);
 	for (const parent of affected) for (const child of children.get(parent) ?? []) affected.add(child);
 	return affected;
+}
+
+/** These members have no discoverable item file. Name the decision and leave the runtime reach unchecked. */
+function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set<string>) {
+	const members = new Set<string>();
+	for (const file of [before, after]) if (file.present) for (const list of Object.values(file.lists))
+		for (const member of list.items) if (!startOnly(splitItem(member)![0])) members.add(member);
+	const changes: ListReach["policyChanges"] = [];
+	for (const sphere of names) {
+		const a = before.present ? before.spheres.find(row => row.name === sphere) : undefined;
+		const b = after.present ? after.spheres.find(row => row.name === sphere) : undefined;
+		for (const member of members) {
+			const [kind, id] = splitItem(member)!;
+			const was = itemDecision(before, a?.allow ?? [], a?.deny ?? [], { kind, id });
+			const now = itemDecision(after, b?.allow ?? [], b?.deny ?? [], { kind, id });
+			if (was.open !== now.open) changes.push({ sphere, member, before: was, after: now });
+		}
+	}
+	return changes;
 }
 
 function trash(item: Item, suffix: string, timestamp: Date) {
@@ -495,10 +546,13 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		if (!(error instanceof KitRefusal) || !error.actions.includes("Enroll source, target and adapter") ||
 			!p.scan.policy.present || p.scan.policy.owner !== "hand") throw error;
 		const doc = document(readText(real(p.ctx.policy)), "policy");
-		const draft = listEdits(doc.data, p.scan.policy, req, item);
+		const original = doc.data, linked = basedOn(original) !== undefined;
+		const shown = linked ? document(JSON.stringify(resolveBasedOn(original).raw), "policy").data : original;
+		const draft = listEdits(shown, p.scan.policy, req, item);
 		if (!draft.edits.length) refuse("The policy already has this value");
-		patch(doc.data, draft.edits, p.ctx.policy);
-		const candidate = parseSpheresFile(doc.render(), p.scan.home);
+		patch(shown, draft.edits, p.ctx.policy);
+		const next = linked ? prepareBasedOn(original, shown, "effective") : shown;
+		const candidate = parseSpheresFile(JSON.stringify(next), p.scan.home);
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		const issue = ruleOverlayProblem(candidate, draft.list);
 		if (issue) refuse(issue);
@@ -507,12 +561,13 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const changed = scanKit({ policy, items: scan.items, chezmoi: false });
 		const folders = targets(policy, req.projects);
 		projectListReach(reach, changed.policy, summarize(scan, folders, project).projects, summarize(changed, folders, project).projects);
-		throw new CopyListEdit(error, { target: p.ctx.policy, edits: draft.edits, reach });
+		const graph = linked ? policyMembershipEdits(original, next, draft.edits, candidate.links) : undefined;
+		throw new CopyListEdit(error, { target: p.ctx.policy, edits: graph ? [...graph.writes, ...graph.derived] : draft.edits, reach });
 	}
 	const source = document(readText(owner.physical), "policy");
 	const baseline = parseSpheresFile(source.render(), p.scan.home);
 	const policy = draftPolicy(baseline, p.scan.home);
-	const draft = listEdits(source.data, policy, req, item);
+	const draft = listEdits(basedOn(source.data) ? resolveBasedOn(source.data).raw : source.data, policy, req, item);
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
 	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
 	p.listLift = !draft.adding;
@@ -695,7 +750,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
 	// not only the one folder the person named.
-	const paths = !linked || op === "relink" ? targets(p.policy, request.projects)
+	const paths = !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
 		: request.projects ?? (request.destination ? [request.destination] : []);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const before = summarize(scan, paths, project);
@@ -735,6 +790,10 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		unchecked: sample.unchecked } : undefined;
 	const proposal = sphere ? { sphere, link, adjustment, summary, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
+	if (proposal && p.policy.present) Object.assign(proposal, {
+		seeded: p.seeded?.map(row => row.name),
+		policyChanges: linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string)),
+	});
 	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal };
 }

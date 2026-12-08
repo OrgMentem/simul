@@ -83,6 +83,10 @@ local function open_setup(ctx, st)
 		name_for = function(path, reg) return Edits.proposal(path:match("([^/]+)$") or "", reg) or "" end,
 		active = function() return ctx.setup == s end,
 		render = ctx.rerender, focus = function(path) ctx.focus = path end, set_name = function(name) Text.set(buf, name) end,
+		outstanding = function()
+			local kit = Kit.get(ctx.ui)
+			return kit.recover_id or kit.write_busy or kit.consent_pending
+		end,
 		record = function(id, undo)
 			local kit = Kit.get(ctx.ui)
 			kit.recover_id, kit.recover_op = id, if id then "apply" else nil

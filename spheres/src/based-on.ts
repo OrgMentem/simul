@@ -7,6 +7,8 @@ const fields = [...arrays, "settings", "discover"] as const;
 const namePattern = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const map = (v: unknown): v is Raw => v !== null && typeof v === "object" && !Array.isArray(v) && !JSON.isRawJSON(v);
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
+export function isInheritedField(field: string) { return fields.some(key => key === field); }
+
 function entries(raw: Raw) {
 	const byName = new Map<string, Raw & { name: string }>();
 	for (const row of Array.isArray(raw.spheres) ? raw.spheres : []) {
@@ -251,7 +253,8 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 		const shown = input === "effective" ? baseline : old;
 		if (link === undefined) {
 			replacements.set(row, freezeChild(row, shown, baseline));
-		} else if (map(link) && typeof link.sphere === "string" && link.sphere === prior.sphere) {
+		} else if (map(link) && typeof link.sphere === "string" && (link.sphere === prior.sphere ||
+			link.template_id === prior.template_id && previous?.states[was]?.state === "linked" && sameTemplate(link, owners))) {
 			const previousState = previous?.states[was]?.state;
 			const materialize = !sameTemplate(link, owners) && (previousState === "linked" ||
 				previousState === "missing" && chosen.has(link.sphere) && prior.detached !== true && link.detached !== true);
@@ -306,7 +309,8 @@ export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: s
 	const node = draft.spheres.at(-1) as Raw;
 	if (parent === null) {
 		if (adjusted) for (const field of fields) setField(node, field, adjusted[field]);
-		return draft;
+		const links = basedOn(raw);
+		return links && Object.hasOwn(links, sphere.name) ? breakBasedOn(draft, sphere.name) : draft;
 	}
 	const link: Raw & { sphere: string } = { sphere: parent };
 	const candidate = bindTemplate(draft, sphere.name, link, reservation);

@@ -262,8 +262,11 @@ function Edits.published_undo(draft: any, published: any, ordinary: Op): Op
 	if not next(changes) then return ordinary end
 	local function undo(redo: boolean): Op
 		return restore(function(tree)
-			local links = Spheres.based_on(tree)
-			if not links then return nil, changed end
+			local links = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "based_on")
+			if links == nil then
+				links = J.obj()
+				Spheres.set_editor(tree, "based_on", links)
+			elseif not J.is_obj(links) then return nil, changed end
 			for name, pair in changes do
 				local wanted, expected = pair.before, pair.after
 				if redo then wanted, expected = expected, wanted end

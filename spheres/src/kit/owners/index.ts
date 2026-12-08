@@ -129,7 +129,9 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 	} else if (kind === "stow") {
 		const input = value.config as Partial<StowConfig> | undefined;
 		if (typeof input?.package !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(input.package)) refuse("Choose the Stow package");
-		const config: StowConfig = { binary: absolute(input.binary ?? Bun.which("stow")), directory: absolute(input.directory), target: absolute(input.target), package: input.package };
+		const directory = absolute(input.directory), root = absolute(input.target);
+		const config: StowConfig = { binary: absolute(input.binary ?? Bun.which("stow")), directory,
+			target: target === ctx.policy ? real(root) : root, package: input.package };
 		if (stowBinding(config, target).physical !== source || (target === ctx.policy && (real(target) !== source || !stat(source)?.isFile())))
 			refuse("The enrollment does not match the deployed Stow file");
 		anchors.push(anchor(path.join(config.directory, config.package)), anchor(config.target));
@@ -173,7 +175,8 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	}
 	if (enrolled?.kind === "chezmoi" || enrolled?.kind === "stow") {
 		if (use === "policy" && !enrolled.exact) refuse(`Deploying ${file} needs exact source and target enrollment`, "Enroll the owner", "Open in editor");
-		const physical = enrolled.kind === "stow" ? stowBinding(enrolled.config, file).physical
+		const physical = enrolled.kind === "stow"
+			? stowBinding(use === "policy" ? { ...enrolled.config, target: real(enrolled.config.target) } : enrolled.config, file).physical
 			: enrolled.exact ? enrolled.source : sourceDestination(enrolled.config, file);
 		if (enrolled.exact ? physical !== enrolled.source || (use === "policy" && enrolled.kind === "stow" && real(file) !== physical) : !under(physical, enrolled.source))
 			refuse(`The owner source changed: ${file}`);

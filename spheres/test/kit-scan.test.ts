@@ -528,6 +528,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: markerMove || markerRemove ? p("project/kitBundle") : path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
 			const a = p("project"), b = bit() ? path.join(a, "overlap") : p("second"), outside = p("outside");
 			const newProject = p("clients"), linked = mode === 25 || mode === 26;
+			const stowPolicy = linked && index % 5 === 0;
+			const cfgAlias = stowPolicy ? p("cfg-alias") : cfg;
 			const replacement = p("replacement");
 			const inheritedWinner = linked ? skill(path.join(a, ".agents"), "source-order", "The template's own skill.") : undefined;
 			if (linked) {
@@ -635,22 +637,29 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				? { ...basis, bundles: keepBundles, allow: [], deny: ["Mixed"] } : undefined;
 			const starting = mode === 26 ? resolved : raw;
 			put(policyFile, `${JSON.stringify(starting, null, 2)}\n`);
+			const stowSource = p("stow", "project-policy", "simul", "spheres.json");
+			if (stowPolicy) {
+				fs.mkdirSync(path.dirname(stowSource), { recursive: true });
+				fs.renameSync(policyFile, stowSource);
+				fs.symlinkSync(stowSource, policyFile);
+				fs.symlinkSync(cfg, cfgAlias);
+			}
 			if (mode === 7 && inaccessible) fs.chmodSync(path.dirname(inaccessible), 0);
-			const env = { HOME: home, XDG_CONFIG_HOME: cfg, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
+			const env = { HOME: home, XDG_CONFIG_HOME: cfgAlias, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
 			const oracleEnv = { ...discoveryEnv(home, agentDir), ...env };
 			const worker = isolatedCommand([process.execPath, "--no-env-file", path.join(repo, "spheres/src/kit/discovery-worker.ts"), "declarative", sdkDir, agentDir, home])!;
-			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown) {
+			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown, expected = 0) {
 				const child = Bun.spawn(cmd, { env: environment, cwd, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe" });
 				const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
-				if (code !== 0) throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
+				if (code !== expected) throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
 				return JSON.parse(out) as T;
 			}
 			type Cell = Pick<WorkerResult["active"][number], "kind" | "path" | "name"> & {
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach };
-			const invoke = (args: string[], input?: unknown) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input);
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach; refused?: string; draft?: Draft; warnings: string[] };
+			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
 			const folders = linked ? [newProject] : [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
 			const discover = (paths = folders) => {
@@ -736,10 +745,29 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				const rpcProject = mode === 22 ? folders.indexOf(checkedProject) : 0;
 				if (sampleRpc) await compareRpc((mode === 2 ? (await discover([outside]))[0] : before[rpcProject])!, "rpc-before");
 				if (marker) await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: mode === 19 ? storage : child });
-				const disk = diskSnapshot();
-				const draft = await invoke(["plan", "-"], mode === 2 ? operation
+				if (stowPolicy) await invoke(["consent", "grant", "-", "--yes"], {
+					kind: "stow", exact: true, target: path.join(cfgAlias, "simul/spheres.json"), source: stowSource,
+					config: { binary: "/usr/bin/false", directory: p("stow"), package: "project-policy", target: cfgAlias },
+				});
+				let disk = diskSnapshot();
+				let draft = await invoke(["plan", "-"], mode === 2 ? operation
 					: { ...operation, projects: mode === 22 ? [checkedProject] : folders });
 				compare(draft.before, before, false);
+				if (stowPolicy) expect(draft.warnings).toContain("Stow package: project-policy. Kit writes the package source.");
+				const replanning = mode === 25 && Boolean(adjusted) && (index === 14 || index % 4 === 0);
+				if (replanning) {
+					const externallyChanged = JSON.parse(fs.readFileSync(policyFile, "utf8"));
+					externallyChanged.spheres[0].allow = [];
+					externallyChanged.spheres[0].bundles.push(path.join(replacement, ".agents"));
+					put(policyFile, JSON.stringify(externallyChanged));
+					disk = diskSnapshot();
+					const stale = await invoke(["apply", draft.id, draft.effect, "--yes"], undefined, 1);
+					expect(stale.refused).toBe("The draft changed: review it again");
+					expect(stale.draft?.effect).not.toBe(draft.effect);
+					expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres.some(row => row.name === "clients")).toBe(false);
+					draft = stale.draft!;
+					compare(draft.before, before, false);
+				}
 				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
 					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member, after: expect.objectContaining({ open: false }) }));
 				if (mode === 2) {
@@ -790,6 +818,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const usesExceptions = mode === 25 && adjusted;
 					expect(row.deny).toEqual(usesExceptions ? ["Mixed"] : ["Mixed", "Quiet"]);
 					expect(policy.editors.simul.based_on.clients?.sphere).toBe(mode === 25 ? template : undefined);
+					if (replanning) expect(policy.editors.simul.based_on.clients.overrides.allow.remove).toEqual(["Private"]);
+					if (stowPolicy) expect(fs.readlinkSync(policyFile)).toBe(stowSource);
 					const sources = after[0]!.active;
 					expect(sources.find(item => item.name === "source-order")?.path).toBe(usesExceptions && reorder
 						? path.join(parent, "skills/source-order/SKILL.md") : inheritedWinner);
@@ -800,11 +830,13 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const applied = fs.readFileSync(policyFile);
 					try {
 						policy.spheres[0].deny.push("NewDeny");
+						if (replanning) policy.spheres[0].allow = ["Private"];
 						if (mode === 26) policy.spheres[0].projects_folder = replacement;
 						put(policyFile, JSON.stringify(policy));
 						const updated = (await discover())[0]!;
 						expect(updated.active.some(item => item.name === "external-change")).toBe(mode === 26);
-						expect(updated.active.some(item => item.name === "new-template")).toBe(false);
+						expect(updated.active.some(item => item.name === "new-template")).toBe(replanning);
+						if (replanning) expect(updated.active.some(item => item.name === "private-check")).toBe(false);
 						if (sampleRpc) await compareRpc(updated, "rpc-mutated");
 					} finally { fs.writeFileSync(policyFile, applied); }
 				}
@@ -817,11 +849,21 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					if (mode === 2) expect(observed.active.some(row => row.path === global)).toBe(false);
 					await compareRpc(observed, "rpc-after");
 				}
+				const unrelated = linked && index % 7 === 0;
+				if (unrelated) {
+					const policy = JSON.parse(fs.readFileSync(policyFile, "utf8"));
+					policy.lists.Unrelated = { items: ["tool:not-part-of-this-plan"] };
+					put(policyFile, JSON.stringify(policy));
+				}
 				await invoke(["undo", draft.id, "--yes"]);
 				const restored = await discover();
 				expect(restored.map(value => value?.active.map(row => JSON.stringify(row)).sort())).toEqual(
 					before.map(value => value?.active.map(row => JSON.stringify(row)).sort()));
-				expect(diskSnapshot()).toEqual(disk);
+				if (unrelated) {
+					expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).lists.Unrelated).toEqual({ items: ["tool:not-part-of-this-plan"] });
+					const key = path.relative(home, stowPolicy ? stowSource : policyFile);
+					expect(diskSnapshot().filter(([name]) => name !== key)).toEqual(disk.filter(([name]) => name !== key));
+				} else expect(diskSnapshot()).toEqual(disk);
 				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);
 				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
 			} catch (error) {

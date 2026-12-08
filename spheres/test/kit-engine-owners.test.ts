@@ -156,6 +156,38 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 	}
 });
 
+test("An exact Stow policy grant uses the real directory and keeps the deployed leaf link", () => {
+	const f = fixture();
+	try {
+		const directory = f.rel("stow"), packageName = "policy";
+		const source = write(path.join(directory, packageName, "simul/spheres.json"), read(f.policy));
+		fs.unlinkSync(f.policy);
+		fs.symlinkSync(source, f.policy);
+		const alias = f.rel("stow-target");
+		fs.symlinkSync(f.env.XDG_CONFIG_HOME, alias);
+		f.env.XDG_CONFIG_HOME = alias;
+		const target = path.join(alias, "simul/spheres.json");
+		const config = { binary: stow ?? "/usr/bin/false", directory, target: alias, package: packageName };
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "stow", target, source, config, exact: true });
+		const request = { op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" };
+		const before = read(source);
+		const first = f.plan(request);
+		expect(first.warnings).toContain("Stow package: policy. Kit writes the package source.");
+		const consentFile = f.rel("state/simul/kit-consent.json");
+		const saved = JSON.parse(read(consentFile));
+		saved.grants[0].enrollment.target = target;
+		saved.grants[0].enrollment.config.target = alias;
+		json(consentFile, saved);
+		const legacy = f.plan(request);
+		f.apply(legacy);
+		expect(fs.readlinkSync(f.policy)).toBe(source);
+		expect(JSON.parse(read(source)).editors.simul.based_on.clients.sphere).toBe("a");
+		f.undo(legacy);
+		expect(read(source)).toBe(before);
+		expect(fs.readlinkSync(f.policy)).toBe(source);
+	} finally { f.close(); }
+});
+
 test("Stow folded and split links survive an edit and Undo", () => {
 	const f = fixture();
 	try {

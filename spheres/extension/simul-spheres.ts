@@ -210,7 +210,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		const missing = (message: string) => {
 			const { policy } = readActivePolicy(files().spheresFile, HOME, getAgentDir, handle("disabledExtensions")?.type === "array");
 			if (!policy.present || !policy.movingKit) return false;
-			const warning = `Folder move ${policy.movingKit}: ${message}`;
+			const warning = `Folder move ${policy.movingKit.id}: ${message}`;
 			pi.logger.warn(warning);
 			trace({ role, cwd, start, warning });
 			return true;
@@ -448,7 +448,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		if (fault === "after-all-writes") throw new Error("simul-spheres: test fault after every write");
 		modules = await bind(pi, modules, cwd, message => {
 			if (!spheresFile.present || !spheresFile.movingKit) return false;
-			const warning = `Folder move ${spheresFile.movingKit}: ${message}`;
+			const warning = `Folder move ${spheresFile.movingKit.id}: ${message}`;
 			state.warnings.push(warning);
 			p.warnings.push(warning);
 			pi.logger.warn(warning);

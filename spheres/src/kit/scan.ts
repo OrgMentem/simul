@@ -281,7 +281,7 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 	if (remotes) facts.remotes = remotes;
 	if (previewMarker) {
 		const live = facts.markerExists, root = facts.project_keys[0];
-		facts.markerExists = relative => previewMarker(path.resolve(root, relative), root) ?? live?.(relative) ?? false;
+		facts.markerExists = (relative, bridge) => previewMarker(path.resolve(root, relative), root) ?? live?.(relative, bridge) ?? false;
 	}
 	return planStartup({
 		spheresFile: policy, home, anchors: facts.anchors, project: facts,

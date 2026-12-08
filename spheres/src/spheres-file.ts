@@ -20,7 +20,8 @@ export interface Sphere {
 	from: "seed" | "pattern" | null;
 }
 export interface SphereList { restricted: boolean; items: string[] }
-export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList>; movingKit?: string }
+export interface MarkerRoots { copy: string; kit: string }
+export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList>; movingKit?: { id: string; markers?: MarkerRoots } }
 export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
 export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; problems: Problem[]; issues: Issue[] })
@@ -225,7 +226,18 @@ function movingPolicy(file: string, home: string): SpheresFile | undefined {
 	const image = atDestination ? p.after : p.before;
 	if (image === undefined) return;
 	const policy = spheresFileFrom(image, home);
-	return policy.present ? { ...policy, movingKit: journal.exec_id } : policy;
+	if (!policy.present) return policy;
+	const b = journal.kit_bridge;
+	let markers: MarkerRoots | undefined;
+	if (bridging && b.copy) {
+		const kit = atDestination ? b.to : b.from, copy = path.join(b.workspace, "copy");
+		const verified = (p: string, identity: { dev: string; ino: string; birth: string }) => {
+			const s = fs.lstatSync(p, { bigint: true, throwIfNoEntry: false });
+			return s?.isDirectory() && String(s.dev) === identity.dev && String(s.ino) === identity.ino && String(s.birthtimeNs) === identity.birth;
+		};
+		if (verified(copy, b.copy) && verified(kit, b.source)) markers = { copy, kit };
+	}
+	return { ...policy, movingKit: { id: journal.exec_id, markers } };
 }
 
 export function readSpheresFile(file: string, home: string): SpheresFile {

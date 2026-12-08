@@ -893,6 +893,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : scenario === 12 ? ["Global"] : [] },
 					{ name: "beta", projects_folder: b, bundles: [child, third, ...(adopting && bit() ? [given] : [])], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
 					...(markerInside ? [{ name: "inside-marker", auto_adds: [{ kind: "marker", value: linkedGate ? "adoption-gate" : gate }], deny: ["Global"] }] : []),
+					...(scenario === 12 && index === 50 ? [{ name: "bridge-marker", auto_adds: [{ kind: "marker", value: "spheres.json" }], deny: ["Global"] }] : []),
 					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
 						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
 							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
@@ -909,6 +910,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				put(path.join(clone, "spheres.json"), JSON.stringify({ ...raw, editors: { simul: { kit_folder: clone } } }, null, 2) + "\n");
 				fs.mkdirSync(p(".bun/bin"), { recursive: true });
 				fs.symlinkSync(process.execPath, p(".bun/bin/bun"));
+				if (index === 50) {
+					fs.mkdirSync(p("marker-outside"), { recursive: true });
+					fs.symlinkSync(policyFile, p("marker-outside/spheres.json"));
+				}
 			} else put(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
 			if (mode === 7 && inaccessible) fs.chmodSync(path.dirname(inaccessible), 0);
 			const env = { HOME: home, XDG_CONFIG_HOME: cfg, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
@@ -1215,7 +1220,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					await invoke(["apply", remove.id, remove.effect, "--yes"]);
 					const shelved = await discover();
 					compare(remove.after, shelved, true);
-					const source = p("cfg/simul/kit"), target = p("relocated/deeper/kit"), original = fs.readFileSync(policyFile);
+					const source = p("cfg/simul/kit"), target = p(index === 50 ? "cfg/simul/deeper/kit" : "relocated/deeper/kit"), original = fs.readFileSync(policyFile);
 					fs.mkdirSync(path.dirname(target), { recursive: true });
 					const moveEnv = { ...env, XDG_DATA_HOME: p("data"), SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([given]) };
 					async function moveKit(from: string, to: string, id: string) {
@@ -1249,6 +1254,13 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 								.toEqual(expected.active.filter(row => row.kind === kind).map(row => row.name).sort());
 						expect(started.tools, trace).not.toContain("edit");
 						if (index === 50 && id === "kit-forward") {
+							for (const [dir, matches] of [[p("cfg/simul"), true], [p("marker-outside"), false]] as const) {
+								const label = `state/rpc-containment-${matches}`, state = await oracle(rpcFixture, dir, label);
+								const records = fs.readFileSync(p(`${label}.json.trace`), "utf8").trim().split("\n").map(line => JSON.parse(line));
+								expect(records.find(row => row.role === "main")?.spheres?.includes("bridge-marker") ?? false).toBe(matches);
+								expect(state.tools.includes("edit")).toBe(!matches);
+								expect(state.skills.some(([name]: [string]) => name === "global-note")).toBe(!matches);
+							}
 							const dependency = path.join(path.dirname(given), "outside-lib.ts"), parked = `${dependency}.park`;
 							fs.renameSync(dependency, parked);
 							try {

@@ -1,12 +1,12 @@
 import { depth, isUnder, normalize } from "./paths.ts";
-import { sphereFolders, type SpheresFile } from "./spheres-file.ts";
+import { sphereFolders, type MarkerRoots, type SpheresFile } from "./spheres-file.ts";
 
 export interface ProjectFacts {
 	anchors: readonly string[];
 	project_keys: readonly string[];
 	remotes: readonly string[];
 	root_entries?: readonly string[];
-	markerExists?(relative: string): boolean;
+	markerExists?(relative: string, bridge?: MarkerRoots): boolean;
 	kata_project: string | null;
 }
 export interface Which {
@@ -95,7 +95,7 @@ export function whichExplain(input: readonly string[] | ProjectFacts, file: Sphe
 				}
 				if (!hit) for (const a of sphere.auto_adds) {
 					if (a.kind !== "marker") continue;
-					if (a.value.startsWith("kata:") ? a.value.slice(5) === facts.kata_project : facts.markerExists?.(a.value) ?? facts.root_entries?.includes(a.value)) {
+					if (a.value.startsWith("kata:") ? a.value.slice(5) === facts.kata_project : facts.markerExists?.(a.value, file.movingKit?.markers) ?? facts.root_entries?.includes(a.value)) {
 						match(1, facts.project_keys[0], a.value);
 						break;
 					}

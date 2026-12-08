@@ -223,6 +223,29 @@ test("A successful reach scan keeps a changed open inode and Undo restores the e
 	} finally { f.close(); }
 });
 
+test("disposal keeps a later file saved through an open handle after it removed the first file", () => {
+	const f = layout();
+	try {
+		const later = skill(f.own, "z-last"), before = read(later), fd = fs.openSync(later, "a");
+		try {
+			const draft = adopt(f);
+			f.applyPlan(draft);
+			const hold = draft.steps.findIndex(s => s.type === "hold-original" && s.paths[0] === path.join(f.own, "skills"));
+			const code = `import {checkRetained} from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/engine/cli.ts"))}; console.log(JSON.stringify(checkRetained(process.env.PI_CODING_AGENT_DIR)))`;
+			const scan = (crash?: string) => Bun.spawnSync([process.execPath, "-e", code], { env: { ...f.env, SIMUL_KIT_TEST_CRASH: crash } });
+			expect(scan(`entry-disposed:${hold}`).signalCode).toBe("SIGKILL");
+			fs.writeSync(fd, "saved during disposal\n");
+			const finish = scan();
+			expect(finish.success).toBe(true);
+			const [kept] = JSON.parse(finish.stdout.toString()).notices;
+			expect(read(kept.path)).toBe(before + "saved during disposal\n");
+			f.undo(draft);
+			expect(read(later)).toBe(before);
+			expect(read(kept.path)).toBe(before + "saved during disposal\n");
+		} finally { fs.closeSync(fd); }
+	} finally { f.close(); }
+});
+
 test("Recovering Undo keeps an edit saved through an open handle to a discarded copy", () => {
 	const f = layout();
 	try {

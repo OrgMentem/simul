@@ -8,6 +8,7 @@ import { type Budget, type LinkChange, type Plan, digest, dirIdentity, envPath, 
 import { linkChange, linkTargetAfterMove } from "../move/search";
 import { hash, matches, mode, refuse, renameNew, stat, sync, type NodeEvidence } from "./engine/disk";
 import { isLink, sameInode } from "./engine/folder-steps";
+import { disposeEntries, entryDigest, type DisposalEntry } from "./engine/disposal";
 
 type Inode = Pick<NodeEvidence, "dev" | "ino" | "birth">;
 interface BridgeLink { change: LinkChange; movedPath: string; movedTarget: string; temporary: string; scratch: string }
@@ -45,17 +46,6 @@ function changed(file: string): never {
 
 interface Entry { name: string; mode: number; type: "dir" | "file" | "link"; value?: string }
 
-interface DisposalEntry extends Entry { identity: Inode }
-
-function entryDigest(file: string, before: fs.BigIntStats) {
-	const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-	try {
-		const opened = fs.fstatSync(fd, { bigint: true });
-		if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.ctimeNs !== before.ctimeNs)
-			changed(file);
-		return hash(fs.readFileSync(fd));
-	} finally { fs.closeSync(fd); }
-}
 
 function snapshot(root: string, policyLock?: string, identities?: Map<string, Inode>): Entry[] {
 	const entries: Entry[] = [];
@@ -68,7 +58,7 @@ function snapshot(root: string, policyLock?: string, identities?: Map<string, In
 		if (before.isDirectory()) {
 			entries.push({ name, mode: perms, type: "dir" });
 			for (const child of fs.readdirSync(file).sort()) visit(path.join(name, child));
-		} else if (before.isFile()) entries.push({ name, mode: perms, type: "file", value: entryDigest(file, before) });
+		} else if (before.isFile()) entries.push({ name, mode: perms, type: "file", value: entryDigest(file, before, changed) });
 		else if (before.isSymbolicLink()) entries.push({ name, mode: perms, type: "link", value: fs.readlinkSync(file) });
 		else changed(file);
 		const after = stat(file);
@@ -96,61 +86,8 @@ function disposeCopy(b: MoveBridge, discard: string, ops: BridgeOps) {
 		b.discardEntries = entries.map(entry => ({ ...entry, identity: identities.get(entry.name)! }));
 		ops.save();
 	}
-	const children = new Map<string, { entry: DisposalEntry; slot: string }[]>();
-	for (const [index, entry] of b.discardEntries.entries()) {
-		if (!entry.name) continue;
-		const parent = path.dirname(entry.name);
-		const siblings = children.get(parent) ?? [];
-		siblings.push({ entry, slot: path.join(b.workspace, `discard-${index}`) });
-		children.set(parent, siblings);
-	}
-	const dispose = (entry: DisposalEntry, source: string, slot: string) => {
-		if (source !== slot && !stat(slot)) {
-			if (!stat(source)) return;
-			if (!sameInode(source, entry.identity)) changed(source);
-			if (entry.type === "dir") {
-				// Moving a directory between parents can require write access to update "..".
-				const fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
-				try {
-					const info = fs.fstatSync(fd, { bigint: true }), id = entry.identity, perms = mode(info);
-					if (String(info.dev) !== id.dev || String(info.ino) !== id.ino || String(info.birthtimeNs) !== id.birth
-						|| (perms !== entry.mode && perms !== (entry.mode | 0o200))) changed(source);
-					fs.fchmodSync(fd, perms | 0o200);
-					fs.fsyncSync(fd);
-				} finally { fs.closeSync(fd); }
-			}
-			renameNew(source, slot);
-		}
-		const sealed = stat(slot);
-		if (!sealed || !sameInode(slot, entry.identity)) changed(slot);
-		const perms = mode(sealed);
-		if (entry.type === "dir") {
-			if (!sealed.isDirectory() || (perms !== entry.mode && perms !== (entry.mode | 0o200))) changed(slot);
-			if (perms === entry.mode) fs.chmodSync(slot, perms | 0o200);
-			ops.hook(entry.name ? "unsealed:kit-bridge-directory" : "deleting:kit-bridge-disposal");
-			for (const child of children.get(entry.name || ".") ?? [])
-				dispose(child.entry, path.join(slot, path.basename(child.entry.name)), child.slot);
-			if (!sameInode(slot, entry.identity)) changed(slot);
-			try { fs.rmdirSync(slot); }
-			catch (error) {
-				const code = (error as NodeJS.ErrnoException).code;
-				if (code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
-				const remaining = fs.readdirSync(slot)[0];
-				changed(remaining ? path.join(slot, remaining) : slot);
-			}
-		} else {
-			const value = entry.type === "file" && sealed.isFile() ? entryDigest(slot, sealed)
-				: entry.type === "link" && sealed.isSymbolicLink() ? fs.readlinkSync(slot) : undefined;
-			const after = stat(slot);
-			if (perms !== entry.mode || value !== entry.value || !after || after.dev !== sealed.dev || after.ino !== sealed.ino
-				|| after.ctimeNs !== sealed.ctimeNs) changed(slot);
-			fs.unlinkSync(slot);
-		}
-		sync(path.dirname(slot));
-		if (source !== slot && stat(source)) changed(source);
-		ops.hook("after:kit-bridge-entry-disposal");
-	};
-	dispose(b.discardEntries[0], discard, discard);
+	disposeEntries(b.discardEntries, discard, i => path.join(b.workspace, `discard-${i}`), changed,
+		name => ops.hook(name ? "unsealed:kit-bridge-directory" : "deleting:kit-bridge-disposal"), () => ops.hook("after:kit-bridge-entry-disposal"));
 }
 
 function stageCopy(b: MoveBridge, copy: string) {

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { copyTree, evidence, exchange, exists, matches, plainPath, refuse, renameNew, stat, sync, type NodeEvidence } from "./disk";
 import { kitItemName } from "../../spheres-file";
+import type { DisposalEntry } from "./disposal";
 
 interface Transfer { from: string; to: string; item: NodeEvidence }
 export type FolderStep =
@@ -9,7 +10,7 @@ export type FolderStep =
 	| { type: "drop-copy"; path: string; stage: string; item: NodeEvidence }
 	| { type: "publish-bundle"; from: string; to: string; staged?: NodeEvidence }
 	| ({ type: "hold-original"; copy: string; link?: string } & Transfer)
-	| ({ type: "restore-original"; copy: string; stage: string; link?: string; staged?: NodeEvidence; disposalStarted?: true } & Transfer)
+	| ({ type: "restore-original"; copy: string; stage: string; link?: string; staged?: NodeEvidence; disposalStarted?: true; disposalEntries?: DisposalEntry[] } & Transfer)
 	| { type: "check-staged"; root: string; stagedRoot: string; sourceNames?: string[]; names: string[]; entries: { source: string; copy: string; item: NodeEvidence }[] };
 
 export const sameInode = (file: string, item: Pick<NodeEvidence, "dev" | "ino" | "birth">) => {

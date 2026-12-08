@@ -18,6 +18,7 @@ import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fi
 import { isLink, sameInode } from "./folder-steps";
 import { assertAdoptionUnmanaged } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
+import { disposeEntries, originalManifest } from "./disposal";
 
 export const KIT_PROTOCOL = 1;
 
@@ -319,24 +320,31 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 						if (!exists(held)) continue;
 						const restore = j.inverse[i];
 						if (restore?.type !== "restore-original") refuse(`The original has no Undo record: ${held}`);
-						if (restore.disposalStarted) {
+						if (restore.disposalStarted && !restore.disposalEntries) {
 							notices.push({ path: held, message: `Original disposal did not finish. Kept at ${held}` });
 							continue;
 						}
 						const verb = j.plan.op === "adopt-bundle" ? "Give to Simul" : "Set up Kit folder";
-						const keep = () => notices.push({ path: held, message: `Original changed after ${verb}: ${step.from}. Kept at ${held}` });
-						if (!matches(evidence(held), step.item)) { keep(); continue; }
+						const keep = (file = held) => notices.push({ path: file, message: `Original changed after ${verb}: ${step.from}. Kept at ${file}` });
+						if (!restore.disposalEntries && !matches(evidence(held), step.item)) { keep(); continue; }
 						if ((j.plan.op === "adopt-bundle" ? real(step.from) !== step.copy : exists(step.from)) || !matches(evidence(step.copy), step.item, true)) {
 							notices.push({ path: held, message: `The Kit copy or its link changed. Kept the original at ${held}` });
 							continue;
 						}
 						if (held !== disposal) { renameNew(held, disposal); held = disposal; }
-						if (!matches(evidence(held), step.item)) { keep(); continue; }
-						restore.disposalStarted = true;
-						save(journalPath(ctx, j.plan.id), j);
-						checkpoint(`dispose:${i}`);
-						if (!matches(evidence(held), step.item)) { keep(); continue; }
-						fs.rmSync(held, { recursive: true }); sync(path.dirname(held));
+						if (!restore.disposalEntries) {
+							const manifest = originalManifest(held, step.item);
+							if (!manifest) { keep(); continue; }
+							restore.disposalStarted = true;
+							restore.disposalEntries = manifest;
+							save(journalPath(ctx, j.plan.id), j);
+							checkpoint(`dispose:${i}`);
+						}
+						const changed = {};
+						try {
+							disposeEntries(restore.disposalEntries, held, index => path.join(held, `.kit-${j.plan.id}-${index}`),
+								file => { keep(file); throw changed; }, () => {}, () => checkpoint(`entry-disposed:${i}`));
+						} catch (error) { if (error !== changed) throw error; }
 					}
 					if (checkedAdoptions && j.plan.op === "adopt-bundle") {
 						j.closed = true;

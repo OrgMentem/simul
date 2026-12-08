@@ -95,15 +95,15 @@ local function merge_scan(st, data, light)
 		end
 	end
 	local function keep_owner(item, previous)
-		if not previous or not previous.owner or not light and previous.owner.kind ~= "chezmoi" then return end
+		if not previous or not previous.owner then return end
 		local source = previous.owner.source
-		if item.resolvedPath ~= previous.resolvedPath then
-			if source and (not item.owner or item.owner.kind ~= "stow") then
-				item.owner, item.owner_stale = previous.owner, true
-			end
+		if previous.owner.kind == "chezmoi" then
+			if item.resolvedPath ~= previous.resolvedPath and item.owner and item.owner.kind == "stow" then return end
+			item.owner = previous.owner
+			if item.resolvedPath ~= previous.resolvedPath then item.owner_stale = true; return end
+		elseif not light or not source or not item.owner or item.owner.source ~= source or item.owner.kind ~= previous.owner.kind then
 			return
 		end
-		item.owner = previous.owner
 		local stamp = source and st.owner_sources and st.owner_sources[source]
 		item.owner_stale = not light or previous.owner_stale or (stamp and data.ownerSources and stamp ~= data.ownerSources[source])
 	end

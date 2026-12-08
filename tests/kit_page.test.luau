@@ -257,7 +257,7 @@ check("a deny glob opens the policy file instead of planning an exact lift",
 Kit.act(reloaded, "kit-w-new-list")
 reloaded.write.form.buffers.name.text = "Publish later"
 Kit.act(reloaded, "kit-w-restricted")
-Kit.leave(reloaded)
+Kit.leave(Kit.get(reloadedPane))
 Kit.open(reloaded)
 finish(pattern_scan())
 Kit.act(reloaded, "kit-w-review")
@@ -477,4 +477,17 @@ finish(failed)
 sheet = View.sheet(owner_page, cx)
 check("a failed full check marks an owner stale before the timer runs",
 	visible(sheet, "chezmoi template") and visible(sheet, "Check source") and not visible(sheet, "Open source"))
-Kit.leave(owner_page)
+Kit.act(owner_page, "kit-close")
+Kit.act(owner_page, "kit-row", owner_page.stamp .. ":1")
+local permissions = owner_scan("unmanaged", "new source", checked)
+permissions.items[1].owner = { kind = "unmanaged", writable = false }
+Kit.act(owner_page, "kit-refresh")
+finish(permissions)
+check("an unmanaged source offers consent", visible(View.sheet(owner_page, cx), "Consent in place…"))
+local granted = owner_scan("consented", "new source", unchecked, true)
+granted.items[1].owner = { kind = "consented", writable = true }
+tick()
+finish(granted)
+check("the timer uses current consent instead of offering a second grant",
+	not visible(View.sheet(owner_page, cx), "Consent in place…"))
+Kit.leave(Kit.get(owner_pane))

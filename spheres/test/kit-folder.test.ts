@@ -496,6 +496,24 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Finish 
 	} finally { f.close(); }
 });
 
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Finish checks the owner of the first spheres file", () => {
+	const f = fixture();
+	try {
+		fs.unlinkSync(f.policy);
+		const draft = f.plan({ op: "setup-folder" });
+		const policy = draft.steps.findIndex(step => step.type === "file" && step.paths[0] === f.policy);
+		expect(policy).toBeGreaterThan(-1);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `intent:${policy}`).crash).toBe("SIGKILL");
+		const owned = write(f.rel("custom/config/simul/spheres.json"), "Owner's copy\n");
+		write(f.rel("config/chezmoi/chezmoi.toml"), `sourceDir = ${JSON.stringify(f.rel("custom"))}\n`);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /chezmoi owns.*spheres\.json/);
+		expect(fs.existsSync(f.policy)).toBe(false);
+		f.ok(["recover", draft.id, "put-back", "--yes"]);
+		expect(read(owned)).toBe("Owner's copy\n");
+		expect(fs.existsSync(f.rel("config/simul/kit"))).toBe(false);
+	} finally { f.close(); }
+});
+
 test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Undo adoption stops before changing newly managed files or policy", () => {
 	const f = layout();
 	try {

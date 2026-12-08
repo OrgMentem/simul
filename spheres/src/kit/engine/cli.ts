@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
+import { linkTarget } from "../../paths";
 import { isMap, kitItemName, readSpheresFile } from "../../spheres-file";
 import { checkpoint, entries, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
@@ -63,18 +64,28 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	};
 	check();
 	const policy = journal.plan.access.find(access => access.use === "policy");
-	const linkPolicy = journal.plan.steps.some(step => step.type === "link" && step.path === ctx.policy);
-	if (!policy && !journal.request && !linkPolicy && journal.plan.op !== "undo-init-existing") { fn(); return; }
-	const lock = `${linkPolicy ? ctx.policy : real(ctx.policy)}.lock`;
-	withLock(lock, () => withPolicyLease(lock, policyFd => {
+	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
+	if (!policy && !journal.request && !change) { fn(); return; }
+	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
+	const target = next ? linkTarget(next) : previous;
+	const lock = `${target}.lock`;
+	const write = () => withLock(lock, () => withPolicyLease(lock, policyFd => {
+		if (linkTarget(ctx.policy) !== previous) refuse("The policy link changed");
 		const verify = () => {
 			check();
-			if (!linkPolicy && `${real(ctx.policy)}.lock` !== lock) refuse("The policy link changed");
+			const now = linkTarget(ctx.policy);
+			const published = change?.type === "link" && journal.cursor > journal.plan.steps.indexOf(change)
+				&& (change.create ? now === target && isLink(change.path, change.target) : now === entry && !exists(change.path));
+			if (now !== previous && !published || next && linkTarget(next) !== target) refuse("The policy link changed");
 			if (journal.plan.reach?.item.startsWith("rule:")) requireRuleSupport(os.homedir(), ompProfile());
 		};
 		verify();
 		fn(policyFd, verify);
 	}));
+	// Creation and removal switch which lock ordinary writers select. Hold both names during the switch.
+	const entry = change?.type === "link" ? path.join(linkTarget(path.dirname(ctx.policy)), path.basename(ctx.policy)) : target;
+	if (entry !== target) withLock(`${entry}.lock`, write);
+	else write();
 }
 
 function cleanup(j: Journal) {

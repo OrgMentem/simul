@@ -401,6 +401,34 @@ test("Kit and the shell writer require host consent for the linked clone policy"
 	} finally { f.close(); }
 });
 
+test.each(["first setup", "clone init"])("%s Undo waits for the writer's physical policy lock", origin => {
+	const f = fixture();
+	try {
+		fs.unlinkSync(f.policy);
+		const clone = f.rel("clone");
+		let applied: Reply;
+		if (origin === "clone init") {
+			fs.mkdirSync(path.join(clone, "shelf"), { recursive: true });
+			fs.mkdirSync(path.join(clone, "bundles"));
+			json(path.join(clone, "spheres.json"), { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: clone } } });
+			applied = f.ok(["init", "--existing", clone]);
+		} else {
+			applied = f.plan({ op: "setup-folder" });
+			f.ok(["apply", applied.id, applied.effect, "--yes"]);
+		}
+		const physical = fs.realpathSync(f.policy), bytes = read(physical), lock = `${physical}.lock`;
+		const owner = Bun.spawnSync(["/bin/sh", path.join(import.meta.dir, "../tools/spheres-write.sh"), "--lock", lock, String(process.pid), "100"], { env: f.env });
+		expect(owner.success).toBe(true);
+		f.refuse(["undo", applied.id, "--yes"], /lock|busy/);
+		expect(fs.realpathSync(f.policy)).toBe(physical);
+		expect(read(physical)).toBe(bytes);
+		fs.rmSync(lock, { recursive: true });
+		f.undo(applied);
+		expect(fs.existsSync(f.policy)).toBe(false);
+		if (origin === "clone init") expect(read(physical)).toBe(bytes);
+	} finally { f.close(); }
+});
+
 test("The Bun writer and the shell writer decide clone consent from the resolved path", () => {
 	const f = fixture();
 	try {

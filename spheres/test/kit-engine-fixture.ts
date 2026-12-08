@@ -6,6 +6,7 @@ import { expect } from "bun:test";
 import type { Plan } from "../src/kit/engine/steps";
 import type { CopyListEdit } from "../src/kit/deny";
 export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; before: unknown;
+	keptFolders?: string[];
 	proposal?: Plan["proposal"]; manualEdit?: CopyListEdit["manualEdit"]; actions?: string[];
 	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; steps: { type: string; paths: string[] }[] };
 const scanner = process.env.SIMUL_KIT_TEST_SCANNER ?? path.join(import.meta.dir, "../src/kit/scan.ts");

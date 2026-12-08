@@ -37,6 +37,7 @@ test("a Git-only startup gain stays conditional when setup cannot check the laun
 		const doc = { version: 2, owner: "tools", spheres: [f.spheres[0], overlay] };
 		json(f.policy, doc);
 		const plan = f.plan({ op: "new-sphere", name: "clients", destination: root, projectFolder: project, template: "a" });
+		expect(plan.proposal?.gitDifference).toMatchObject({ withoutGit: ["mcp:host"], withGit: [] });
 		overlay.settings.disabledExtensions = [];
 		json(f.policy, doc);
 		const replacement = f.cli(["apply", plan.id, plan.effect, "--yes"]).reply?.draft;

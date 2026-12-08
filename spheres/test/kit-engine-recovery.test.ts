@@ -98,6 +98,61 @@ test("Undo can finish after policy publication without touching a replacement pr
 	} finally { f.close(); }
 });
 
+test("Put back can restore the staged directory before Undo writes policy", () => {
+	for (const point of ["pending", "intent:0", "effect:0", "receipt:0", "done"]) {
+		const f = fixture();
+		try {
+			const destination = f.rel("clients");
+			const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+			f.ok(["apply", plan.id, plan.effect, "--yes"]);
+			const bytes = read(f.policy), inode = fs.statSync(destination).ino;
+			expect(f.cli(["undo", plan.id, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+			const undo = f.ok(["recover", plan.id]).undo!;
+			expect(f.ok(["recover", undo]).actions).toEqual(["finish", "put-back"]);
+			expect(f.cli(["recover", undo, "put-back", "--yes"], undefined, point).crash).toBe("SIGKILL");
+			expect(f.ok(["recover", undo, "finish", "--yes"]).phase).toBe("done");
+			expect(fs.statSync(destination).ino).toBe(inode);
+			expect(read(f.policy)).toBe(bytes);
+			expect(f.ok(["recover", plan.id]).undo).toBeNull();
+			expect(f.undo(plan).phase).toBe("done");
+			expect(fs.existsSync(destination)).toBe(false);
+		} finally { f.close(); }
+	}
+}, 15_000);
+
+test("returning a held directory lets the original interrupted Apply finish", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
+		const applied = read(f.policy), inode = fs.statSync(destination).ino;
+		expect(f.cli(["recover", plan.id, "put-back", "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		expect(f.ok(["recover", plan.id]).actions).toEqual(["finish Undo", "put-back"]);
+		expect(f.ok(["recover", plan.id, "put-back", "--yes"]).actions).toContain("finish");
+		expect(fs.statSync(destination).ino).toBe(inode);
+		expect(f.ok(["recover", plan.id, "finish", "--yes"]).phase).toBe("done");
+		expect(read(f.policy)).toBe(applied);
+	} finally { f.close(); }
+});
+
+test("Undo reports the retained path when a process adds files through the staged directory", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(f.cli(["undo", plan.id, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", plan.id]).undo!;
+		const staged = f.ok(["recover", undo]).steps[0].paths[1];
+		const file = write(path.join(staged, "from-open-file.txt"), "Contents");
+		expect(f.ok(["recover", undo, "finish", "--yes"]).keptFolders).toEqual([staged]);
+		expect(f.ok(["recover", undo]).keptFolders).toEqual([staged]);
+		expect(read(file)).toBe("Contents");
+		expect(fs.existsSync(destination)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("Undo of standalone setup leaves the policy and a now populated folder intact", () => {
 	const f = fixture();
 	try {
@@ -208,6 +263,42 @@ test("Undo restores exact policy and absence when a bundle reference predates se
 		f.undo(plan);
 		expect(read(f.policy)).toBe(bytes);
 		expect(fs.existsSync(destination)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Put back checks a new live reference even if Apply never wrote its policy", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const doc = JSON.parse(read(f.policy));
+		doc.spheres[0].bundles.push(destination);
+		json(f.policy, doc);
+		const bytes = read(f.policy);
+		f.refuse(["recover", plan.id, "put-back", "--yes"], /a still uses a folder/);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.statSync(destination).isDirectory()).toBe(true);
+		expect(f.ok(["recover", plan.id]).actions).toContain("finish");
+	} finally { f.close(); }
+});
+
+test("Undo checks a bundle alias against its target before Apply", () => {
+	const f = fixture();
+	try {
+		const alias = f.rel("alias"), destination = f.rel("clients");
+		fs.symlinkSync(f.b, alias);
+		const doc = JSON.parse(read(f.policy));
+		doc.spheres[0].bundles.push(alias);
+		json(f.policy, doc);
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		const bytes = read(f.policy);
+		fs.unlinkSync(alias);
+		fs.symlinkSync(destination, alias);
+		f.refuse(["undo", plan.id, "--yes"], /a still uses a folder/);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.realpathSync(alias)).toBe(destination);
 	} finally { f.close(); }
 });
 

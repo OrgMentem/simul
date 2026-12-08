@@ -21,13 +21,16 @@ export interface RuntimeScope {
 }
 export interface PatternChange { sphere: string; list: string; member: string; mode: "allow" | "deny" | "restricted"; added: boolean }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
+	folderRefs?: Record<string, string[]>;
 	refreshRename?: { after: number; through: number };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
 		gitScope?: RuntimeScope; gitGains?: string[]; gitReviewPatterns?: PatternChange[];
 		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string };
-		estimate?: { skills: number; mcp: string[]; tokens: number } };
+		estimate?: { skills: number; mcp: string[]; tokens: number };
+		gitEstimate?: { skills: number; mcp: string[]; tokens: number };
+		gitDifference?: { withGit: string[]; withoutGit: string[]; patterns: PatternChange[] } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
@@ -76,6 +79,7 @@ export type Step =
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
 	| ({ type: "rmdir" } & CreatedFolder)
 	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
+	| { type: "return-folder"; from: string; to: string; created: NodeEvidence }
 	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
@@ -232,6 +236,13 @@ export function checkHeldFolders(step: Extract<Step, { type: "hold-folders" }>, 
 	return true;
 }
 
+export function checkReturnedFolder(step: Extract<Step, { type: "return-folder" }>) {
+	if (!exists(step.from) && folderIdentity(stat(step.to), step.created)) return false;
+	if (!folderIdentity(stat(step.from), step.created) || exists(step.to)) changed(step.from, step.to);
+	fs.accessSync(path.dirname(step.to), fs.constants.W_OK | fs.constants.X_OK);
+	return true;
+}
+
 export function cleanHeldFolders(step: Extract<Step, { type: "hold-folders" }>) {
 	if (!exists(step.to)) return true;
 	for (const { path: original, created } of step.folders) {
@@ -263,6 +274,16 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	if (side === "after" && !resumed) changed(step.path);
 	if (step.create && step.format === "policy" && baseline !== undefined &&
 		(side === "before" || !step.staged || !matches(evidence(step.path), step.staged))) changed(step.path);
+	if (side === "before") {
+		if (step.templateDigest && hash(baseline!) !== step.templateDigest)
+			refuse(`The spheres file changed before publication: ${step.path}`, "Keep the disk as it is", "Make a new plan");
+		if (step.restoreDigest && hash(baseline!) !== step.restoreDigest) changed(step.path);
+		if (step.deploy) {
+			if (plainEntry(step.deploy.config, step.deploy.target).source !== step.path) changed(step.path, step.deploy.target);
+			if (hash(baseline!) !== step.deploy.before) changed(step.path);
+			lastWrite(step.deploy.config, step.deploy.target, Buffer.from(baseline!));
+		}
+	}
 	return { info, baseline, doc, guard, original, previous, owned, side };
 }
 
@@ -329,6 +350,10 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			if (checkHeldFolders(step, resumed)) renameNew(step.from, step.to);
 			return null;
 		}
+		case "return-folder": {
+			if (checkReturnedFolder(step)) renameNew(step.from, step.to);
+			return null;
+		}
 		case "rmdir": {
 			const current = evidence(step.path);
 			if (current === null && resumed) return null;
@@ -346,14 +371,6 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				let reverseText = step.reverseText;
 				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);
 				if (side === "before") {
-					if (step.templateDigest && hash(baseline!) !== step.templateDigest)
-						refuse(`The spheres file changed before publication: ${step.path}`, "Keep the disk as it is", "Make a new plan");
-					if (step.restoreDigest && hash(baseline!) !== step.restoreDigest) changed(step.path);
-					if (step.deploy) {
-						if (plainEntry(step.deploy.config, step.deploy.target).source !== step.path) changed(step.path, step.deploy.target);
-						if (hash(baseline!) !== step.deploy.before) changed(step.path);
-						lastWrite(step.deploy.config, step.deploy.target, Buffer.from(baseline!));
-					}
 					if (step.remove && (step.format === "policy" ? compare(value(doc.data), value(JSON.parse(EMPTY_SPHERES_FILE))) :
 						Object.keys(doc.data).length === 1 && Object.keys(doc.data.mcpServers as object).length === 0)) {
 						if (readText(step.path) !== baseline) continue;

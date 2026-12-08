@@ -176,6 +176,18 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 		f.undo(draft);
 		expect(read(f.policy)).toBe(initial);
 		expect(read(source)).toBe(initial);
+		const standalone = f.plan({ ...request, createFolder: true });
+		f.ok(["apply", standalone.id, standalone.effect, "--yes"]);
+		const deployed = read(f.policy);
+		write(f.policy, `${deployed}\n`);
+		f.refuse(["undo", standalone.id, "--yes"], /recorded last write/);
+		expect(fs.statSync(request.destination).isDirectory()).toBe(true);
+		expect(read(f.policy)).toBe(`${deployed}\n`);
+		expect(read(source)).toBe(deployed);
+		write(f.policy, deployed);
+		f.undo(standalone);
+		expect(fs.existsSync(request.destination)).toBe(false);
+		expect(read(f.policy)).toBe(initial);
 	} finally {
 		if (tmpAlias) fs.rmSync(tmpAlias, { recursive: true, force: true });
 		f.close();

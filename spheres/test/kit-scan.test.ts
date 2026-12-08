@@ -1149,6 +1149,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					put(policyFile, JSON.stringify(prepareBasedOn(null, doc, "published")));
 					const draft = await invoke(["plan", "-"], { op: "new-sphere", name: "git-choice", destination, projectFolder });
 					expect(draft.proposal?.summary).toMatchObject({ unknown: true, project: projectFolder });
+					expect(draft.proposal?.gitDifference?.withoutGit).toContain("skill:global-note");
 					unchecked++;
 					overlay.settings.disabledExtensions = [];
 					put(policyFile, JSON.stringify(prepareBasedOn(null, doc, "published")));

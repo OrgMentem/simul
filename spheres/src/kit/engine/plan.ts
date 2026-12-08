@@ -14,8 +14,9 @@ import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRul
 import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
-import { absolute, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
+import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
+import { folderReferences } from "./folders";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
@@ -965,7 +966,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const adjustment = inherited ? { inherited, overrides: isMap(metadata) && isMap(metadata.overrides) ? metadata.overrides : undefined } : undefined;
 	// Disk access can be unknown while the new sphere's inherited policy is known.
 	// Keep those exact decisions for replacement reviews without claiming a checked launch.
-	let estimate: NonNullable<Plan["proposal"]>["estimate"], gitScope: RuntimeScope | undefined;
+	let estimate: NonNullable<Plan["proposal"]>["estimate"], gitEstimate: typeof estimate;
+	let gitScope: RuntimeScope | undefined, gitDifference: NonNullable<Plan["proposal"]>["gitDifference"];
 	if (unchecked && sphere && after.policy.present) {
 		const listDefinitions = after.policy.lists;
 		const forecast = (mode: "folder" | "init") => {
@@ -977,8 +979,19 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		const git = launch ? forecast("init") : undefined;
 		setupScope = base.scope;
 		gitScope = git?.scope;
-		const shown = git ?? base;
-		estimate = setupEstimate(shown.items, shown.plan.bundles, shown.filters);
+		estimate = setupEstimate(base.items, base.plan.bundles, base.filters);
+		if (git) {
+			const chosen = setupEstimate(git.items, git.plan.bundles, git.filters);
+			const changes = scopeChanges(request.name!, base.scope, git.scope);
+			if (!equal(estimate, chosen) || changes.policyChanges.length || changes.patternChanges.length) {
+				gitEstimate = chosen;
+				gitDifference = {
+					withGit: changes.policyChanges.filter(item => item.after.open).map(item => item.member),
+					withoutGit: changes.policyChanges.filter(item => !item.after.open).map(item => item.member),
+					patterns: changes.patternChanges,
+				};
+			}
+		}
 	}
 	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
 		attached: sample.spheres.includes(request.name!), also: sample.spheres.filter(name => name !== request.name), deny: setupScope?.deny,
@@ -993,9 +1006,13 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		...linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string)),
 		estimate,
 		gitScope,
+		gitEstimate,
+		gitDifference,
 	});
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal };
+	if (op === "new-sphere" && p.builder.made.size) plan.folderRefs = Object.fromEntries(
+		[...p.builder.made].map(dir => [dir, [...folderReferences(scan.policy, scan.home, dir).keys()]]));
 	if (op === "new-sphere" && typeof request.reviewFrom === "string") {
 		const previous = load(ctx, request.reviewFrom);
 		if (previous.plan.op !== op || hash(JSON.stringify(previous.plan)) !== previous.effect) refuse("Choose the reviewed setup draft");

@@ -346,6 +346,30 @@ test("Undo restores exact bytes after a successful check clears the originals", 
 	} finally { f.close(); }
 });
 
+test("Undo uses the verified copy after an interrupted disposal removes only part of an original", () => {
+	const f = layout();
+	try {
+		const second = skill(f.own, "second");
+		const draft = adopt(f), before = read(f.policy), firstBytes = read(f.file), secondBytes = read(second);
+		f.applyPlan(draft);
+		const skills = path.join(f.own, "skills");
+		const hold = draft.steps.findIndex(step => step.type === "hold-original" && step.paths[0] === skills);
+		expect(hold).toBeGreaterThan(-1);
+		const remnant = `${draft.steps[hold].paths[1]}-dispose`;
+		const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
+		const stopped = Bun.spawnSync([process.execPath, "-e", `import {checkRetained} from ${JSON.stringify(cli)}; checkRetained(process.env.PI_CODING_AGENT_DIR);`],
+			{ env: { ...f.env, SIMUL_KIT_TEST_CRASH: `dispose:${hold}` } });
+		expect(stopped.signalCode).toBe("SIGKILL");
+		// Model death midway through rm: one file is gone but the tree's inode is unchanged.
+		fs.unlinkSync(path.join(remnant, path.relative(skills, f.file)));
+		expect(f.undo(draft).kept).toContain(remnant);
+		expect(read(f.policy)).toBe(before);
+		expect(read(f.file)).toBe(firstBytes);
+		expect(read(second)).toBe(secondBytes);
+		expect(read(path.join(remnant, path.relative(skills, second)))).toBe(secondBytes);
+	} finally { f.close(); }
+});
+
 const otherVolume = process.env.SIMUL_KIT_TEST_OTHER_VOLUME ?? (process.platform === "linux" && fs.existsSync("/dev/shm") ? "/dev/shm" : "");
 test.skipIf(!otherVolume)("A Shelf moved to another disk keeps dates and supports older Undo entries", () => {
 	const f = fixture();

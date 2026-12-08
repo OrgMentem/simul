@@ -9,7 +9,7 @@ export type FolderStep =
 	| { type: "drop-copy"; path: string; stage: string; item: NodeEvidence }
 	| { type: "publish-bundle"; from: string; to: string; staged?: NodeEvidence }
 	| ({ type: "hold-original"; copy: string } & Transfer)
-	| ({ type: "restore-original"; copy: string; stage: string; staged?: NodeEvidence } & Transfer)
+	| ({ type: "restore-original"; copy: string; stage: string; staged?: NodeEvidence; disposalStarted?: true } & Transfer)
 	| { type: "check-staged"; root: string; stagedRoot: string; sourceNames?: string[]; names: string[]; entries: { source: string; copy: string; item: NodeEvidence }[] };
 
 export const sameInode = (file: string, item: NodeEvidence) => {
@@ -87,8 +87,12 @@ export function runFolderStep(step: FolderStep, resumed: boolean, prepare: (step
 		}
 		case "restore-original": {
 			if (resumed && sameInode(step.to, step.item)) return null;
-			const retained = exists(step.from) ? step.from : `${step.from}-dispose`;
-			if (exists(retained)) {
+			// An interrupted recursive deletion can leave the original inode with
+			// incomplete contents. Old journals also used this path for disposal.
+			const disposal = `${step.from}-dispose`;
+			const retained = step.disposalStarted ? null : exists(step.from) ? step.from
+				: matches(evidence(disposal), step.item) ? disposal : null;
+			if (retained) {
 				if (!sameInode(retained, step.item)) changed(retained);
 				renameNew(retained, step.to);
 			} else place(step, plainPath(step.copy), resumed, prepare, staged);

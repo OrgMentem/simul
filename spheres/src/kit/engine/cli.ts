@@ -83,6 +83,7 @@ function cleanup(j: Journal) {
 	}
 	for (const step of j.plan.steps) {
 		if (step.type !== "drop-copy" && step.type !== "stage-tree" && step.type !== "restore-original") continue;
+		if (step.type === "restore-original" && exists(`${step.from}-dispose`)) kept.push(`${step.from}-dispose`);
 		const scratch = path.join(step.stage, "discard");
 		if (step.type === "drop-copy" && exists(scratch)) {
 			if (matches(evidence(scratch), step.item)) { fs.rmSync(scratch, { recursive: true }); sync(step.stage); }
@@ -284,16 +285,26 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 				if ((j.plan.op !== "adopt-bundle" && !(j.plan.op === "setup-folder" && j.closed && j.plan.shelfRelocation)) || j.phase !== "done" || j.undo) continue;
 				if (checkedBundles && j.plan.op === "adopt-bundle" && (!j.plan.kitFolder || !checkedBundles.has(j.plan.kitFolder.path))) continue;
 				checked(ctx, j, () => {
-					for (const step of j.plan.steps) {
+					for (const [i, step] of j.plan.steps.entries()) {
 						if (step.type !== "hold-original") continue;
 						const disposal = `${step.to}-dispose`;
 						let held = exists(step.to) ? step.to : disposal;
 						if (!exists(held)) continue;
+						const restore = j.inverse[i];
+						if (restore?.type !== "restore-original") refuse(`The original has no Undo record: ${held}`);
+						if (restore.disposalStarted) {
+							notices.push({ path: held, message: `Original disposal did not finish. Kept at ${held}` });
+							continue;
+						}
 						const verb = j.plan.op === "adopt-bundle" ? "Give to Simul" : "Set up Kit folder";
 						const keep = () => notices.push({ path: held, message: `Original changed after ${verb}: ${step.from}. Kept at ${held}` });
 						if (!matches(evidence(held), step.item)) { keep(); continue; }
 						if ((j.plan.op === "adopt-bundle" ? real(step.from) !== step.copy : exists(step.from)) || !matches(evidence(step.copy), step.item, true)) continue;
 						if (held !== disposal) { renameNew(held, disposal); held = disposal; }
+						if (!matches(evidence(held), step.item)) { keep(); continue; }
+						restore.disposalStarted = true;
+						save(journalPath(ctx, j.plan.id), j);
+						checkpoint(`dispose:${i}`);
 						if (!matches(evidence(held), step.item)) { keep(); continue; }
 						fs.rmSync(held, { recursive: true }); sync(path.dirname(held));
 					}

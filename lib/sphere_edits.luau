@@ -18,6 +18,7 @@ export type Op =
 	| { kind: "also_use", sphere: string, other: string, on: boolean }
 	| { kind: "drop_bundle", sphere: string, path: string }
 	| { kind: "list", sphere: string, list: string, mode: ListMode }
+	| { kind: "member", sphere: string, key: string, name: string, on: boolean, at: number?, guard_key: string?, guard: boolean? }
 	| { kind: "order", name: string, target: string, seen: { string } }
 	| { kind: "discover", sphere: string, value: string? }
 	| { kind: "hide", path: string, on: boolean }
@@ -679,6 +680,31 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 		return field_undo({ fields(mine, editor, entries) }), nil
 	end
 
+	if op.kind == "member" then
+		-- One list's membership on one sphere. Undo and redo are the same shape,
+		-- so as many entries as you like may come and go beside it.
+		local node = Spheres.find(tree, op.sphere)
+		if node == nil then return nil, missing(op.sphere) end
+		local function has(key: string): boolean
+			return table.find(members(node, key), op.name) ~= nil
+		end
+		-- The side the edit did not write must still be off; the person's edit set it.
+		if op.guard_key ~= nil and has(op.guard_key) then return nil, changed end
+		if op.key == "allow" and op.on then
+			local live = J.get(J.get(tree, "lists"), op.name)
+			if not J.is_obj(live) or J.get(live, "restricted") ~= true then return nil, changed end
+		end
+		local values, at = members(node, op.key), table.find(members(node, op.key), op.name)
+		if (at ~= nil) == op.on then return nil, nil end
+		local out = {}
+		for _, value in values do if value ~= op.name then table.insert(out, value) end end
+		if op.on then table.insert(out, math.min(op.at or (#out + 1), #out + 1), op.name) end
+		-- An emptied list goes away: a key that was absent comes back absent.
+		if #out == 0 then J.del(node, op.key) else J.set(node, op.key, array_value(out)) end
+		return { kind = "member", sphere = op.sphere, key = op.key, name = op.name, on = not op.on, at = at,
+			guard_key = op.guard_key }, nil
+	end
+
 	local name = op.sphere
 	local node = Spheres.find(tree, name)
 	if node == nil then return nil, missing(name) end
@@ -774,20 +800,22 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 	if allow then table.insert(entries, allow) end
 	if #entries == 0 then return nil, nil end
 	local list_name, mode = op.list, op.mode
-	local guard_deny, guard_allow = deny == nil, allow == nil
-	return field_undo({ fields(node, locate, entries, function(latest, current, previous)
-		-- Undo also guards this list on the side the edit did not write.
-		if guard_deny and (table.find(members(current, "deny"), list_name) ~= nil) ~= (mode == "deny") then return false end
-		if guard_allow and (table.find(members(current, "allow"), list_name) ~= nil) ~= (mode == "allow") then return false end
-		local live = J.get(J.get(latest, "lists"), list_name)
-		if not J.is_obj(live) then return false end
-		for _, item in previous do
-			if item.key == "allow" and J.is_arr(item.value) and table.find(item.value.items, list_name) then
-				return J.get(live, "restricted") == true
-			end
-		end
-		return true
-	end) }), nil
+	-- Undo changes this list's membership on the side the edit wrote and keeps
+	-- every other entry: a parent may gain another Allow before the person undoes.
+	local ops = {}
+	local function member(entry: Slot, guard_key: string?)
+		local key = entry.key
+		local at = table.find(members(node, key), list_name)
+		fields(node, locate, { entry })
+		-- `on`: the membership to restore, so this op is its own inverse shape.
+		-- `at` puts the name back where it was.
+		table.insert(ops, { kind = "member", sphere = name, key = key, name = list_name,
+			on = at ~= nil, at = at, guard_key = guard_key })
+	end
+	if allow then member(allow, if deny == nil then "deny" else nil) end
+	if deny then member(deny, if allow == nil then "allow" else nil) end
+	if #ops == 0 then return nil, nil end
+	return { kind = "batch", ops = ops }, nil
 end
 
 -- Use a working tree for a batch. A late refusal cannot leave its earlier

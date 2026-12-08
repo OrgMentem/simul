@@ -421,4 +421,23 @@ do
 		and J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/private/tmp/w/r") == true, "Undo of Show puts both spellings back")
 end
 
+-- A list edit's Undo changes only that membership: a parent that gains another
+-- Allow, or a hand-added entry, must not block it.
+do
+	local t = tree()
+	local before = J.encode(t)
+	local inverse = run(t, { kind = "list", sphere = "dev", list = "locked", mode = "off" })
+	local after = J.encode(t)
+	local published = tree(after)
+	-- Another writer adds an Allow for a second restricted list.
+	local dev = sphere(published, "dev")
+	J.set(dev, "allow", J.arr({ "other" }))
+	local undo = run(published, inverse)
+	check(member(published, "dev", "allow").items[1] == "other", "List Undo keeps an Allow another writer added")
+	local redo = run(published, undo)
+	check(J.encode(published) ~= before, "List Undo restores only its own membership")
+	run(published, redo)
+	check(member(published, "dev", "deny").items ~= nil, "List Undo can redo its own membership")
+end
+
 print("ok " .. count .. " sphere edit checks")

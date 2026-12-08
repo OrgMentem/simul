@@ -7,16 +7,18 @@ local function failure(disk, change)
 	for _, row in disk.failed or {} do if row.id == change then return row.why end end
 end
 
-local function calls(disk, change)
-	local release = change:match("^release:(.+)$")
-	local count = 0
+local function selected_call(disk, req)
+	local n = 0
 	for _, call in disk.provider_calls or {} do
-		if release and call.phase == "release" and call.provider == release then count += 1
-		elseif not release and call.phase == "apply" and change:sub(1, #call.provider + 10) == "provider:" .. call.provider .. ":" then
-			for _, file in call.files or {} do if change == "provider:" .. call.provider .. ":" .. file then count += 1; break end end
+		local match = call.phase == "release" and req.change == "release:" .. call.provider
+		if call.phase == "apply" then
+			for _, file in call.files or {} do if req.change == "provider:" .. call.provider .. ":" .. file then match = true; break end end
+		end
+		if match then
+			n += 1
+			if call.request == req.token or (req.attempt and req.attempt.calls and n > req.attempt.calls) then return call end
 		end
 	end
-	return count
 end
 
 function Repair.step(c, req)
@@ -46,57 +48,53 @@ function Repair.step(c, req)
 		c.merge(req, disk, resume)
 		finish(why)
 	end
-	local function restore(r, confirmation)
-		c.job("recover", function(result, why)
-			if result and result.busy then return end
-			if not result then return finish(why or "Could not read the recovery result.") end
-			if not matches(result) then return finish("The recovery result belongs to a different move.") end
-			if confirm then return settle(result, result.resume, if result.outcome == "unknown" then (result.recovery and result.recovery.reason) or "The session folders still need review." else nil) end
-			if rollback then
-				local path, conflict = c.conflict(result)
-				return settle(result, result.resume, if path then conflict or "The link still needs repair." else nil)
+	local read
+	read = function(dispatch)
+		c.job("status", function(status)
+			if not status or status.live then return end
+			local disk = status.journal
+			if not matches(disk) then return finish(if disk then "The move journal no longer matches this request." else "Could not find this move journal.") end
+			local receipt = disk.repairs and disk.repairs[req.token]
+			if receipt then
+				if receipt.op ~= req.op or receipt.change ~= req.change or (confirm and receipt.confirmation ~= req.digest) then
+					return finish("The repair receipt belongs to a different request.")
+				end
+				if receipt.recovery and disk.outcome == "unknown" then disk.recovery = receipt.recovery end
+				return settle(disk, status.resume, receipt.why)
 			end
-			if c.needs_recovery(result) then return end
-			settle(result, result.resume, failure(result, req.change) or (if table.find(result.done or {}, req.change) then nil else "The journal does not confirm the repair."))
-		end, r, confirmation)
+			local method, argument, maintenance = "recover", nil, false
+			if rollback then
+				local conflict = c.conflict(disk)
+				if not conflict and disk.outcome == "refused" and (not disk.kit_bridge or disk.kit_bridge.done) then return settle(disk, status.resume) end
+				if conflict ~= req.target.rollback.path then return finish("The rollback link changed. Open Recover again.") end
+			elseif confirm then
+				if disk.outcome == "success" or disk.outcome == "refused" then return settle(disk, status.resume) end
+				if disk.outcome ~= "unknown" then return finish("The move no longer needs this confirmation.") end
+				argument = req.digest
+			else
+				local change = req.change
+				if type(change) ~= "string" or not c.retryable(disk.outcome, change) then return finish("This action cannot retry the folder move.") end
+				if table.find(disk.done or {}, change) then return settle(disk, status.resume) end
+				maintenance = req.attempt and c.needs_recovery(disk, true, status.resume)
+				if not maintenance then
+					local problem = failure(disk, change)
+					if not problem and not (change:match("^release:") and table.find(disk.steps or {}, change)) then return finish("The journal does not list this repair.") end
+					local call = selected_call(disk, req)
+					if call and (call.result or disk.outcome == "unknown") then
+						return settle(disk, status.resume, (call.result and call.result.why) or problem or "The provider has no confirmed release.")
+					end
+					method, argument = "retry", change
+				end
+			end
+			if not dispatch or (req.attempt and not maintenance and not c.ready(req.token)) then return end
+			if not req.attempt then req.attempt = {}; Requests.update(api, req, "running") end
+			local r = if old then require("./kv").shallow(old) else { id = req.id, plan = { id = disk.id }, from = disk.from, to = disk.to }
+			if not maintenance then r.request_token = req.token end
+			-- Never settle from the worker reply. It is only a signal to read the journal.
+			c.job(method, function() read(false) end, r, argument)
+		end, req)
 	end
-	c.job("status", function(status, why)
-		if not status then return finish(why or "Could not read the move journal.") end
-		if status.live then return end -- A live owner can finish. Its presence is never a receipt.
-		local disk = status.journal
-		if not matches(disk) then return finish(if disk then "The move journal no longer matches this request." else "Could not find this move journal.") end
-		local r = old or { id = req.id, plan = { id = disk.id, from = disk.from, to = disk.to }, from = disk.from, to = disk.to }
-		if rollback then
-			local conflict = c.conflict(disk)
-			if not conflict and disk.outcome == "refused" and (not disk.kit_bridge or disk.kit_bridge.done) then return settle(disk, status.resume) end
-			if conflict ~= req.target.rollback.path then return finish("The rollback link changed. Open Recover again.") end
-			return restore(r)
-		elseif confirm then
-			if disk.outcome == "success" or disk.outcome == "refused" then return settle(disk, status.resume) end
-			if disk.outcome ~= "unknown" then return finish("The move no longer needs this confirmation.") end
-			return restore(r, req.digest)
-		end
-		local change = req.change
-		if type(change) ~= "string" or not c.retryable(disk.outcome, change) then return finish("This action cannot retry the folder move.") end
-		if table.find(disk.done or {}, change) then return settle(disk, status.resume) end
-		if req.attempt and c.needs_recovery(disk, true, status.resume) then return restore(r) end
-		local problem = failure(disk, change)
-		local known = problem or (change:match("^release:") and table.find(disk.steps or {}, change))
-		if not known then return finish("The journal does not list this repair.") end
-		local sequence = calls(disk, change)
-		if req.attempt and sequence > req.attempt.calls then return settle(disk, status.resume, problem or "The provider did not release its hold.") end
-		if req.attempt and not c.ready(req.token) then return end
-		req.attempt = { calls = sequence }
-		Requests.update(api, req, "running")
-		c.job("retry", function(result, err)
-			if result and (result.busy or (result.outcome == "pending" and result.refused == "moves_locked")) then return end
-			if not result then return finish(err or "Could not read the repair result. Check the move journal.") end
-			if not matches(result) then return finish("The repair result belongs to a different move.") end
-			if c.needs_recovery(result) then return end
-			if table.find(result.done or {}, change) then return settle(result, result.resume) end
-			settle(result, result.resume, failure(result, change) or "The journal does not confirm the repair.")
-		end, r, change)
-	end, req)
+	read(true)
 end
 
 return Repair

@@ -21,6 +21,8 @@ import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionR
 import { resumePermission, type Resume } from "./resume.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
+type RepairScope = { op: "retry"; change: string } | { op: "rollback-retry" } | { op: "recover-confirm"; confirmation: string };
+type RepairReceipt = RepairScope & { why?: string; recovery?: SessionRecovery };
 export interface Result {
 	version: 1; id: string | null; exec_id: string; moved: boolean; refused: string | null; done: string[];
 	failed: { id: string; why: string }[]; outcome: Outcome; from: string | null; to: string | null; marker: string | null;
@@ -34,6 +36,7 @@ export interface Journal extends Result {
 	native_dispatch?: "ready" | "started";
 	session_snapshot?: SessionSnapshot;
 	provider_calls?: ProviderCall[];
+	repairs?: Record<string, RepairReceipt>;
 	kit_receipts?: Record<string, string>;
 	kit_policy?: { scratch: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth">; published?: NodeEvidence };
 	kit_bridge?: MoveBridge;
@@ -698,8 +701,8 @@ function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>,
 	return j;
 }
 
-async function settle(plan: Plan, file: string, journal: Journal, lease: number, selected: ReadonlySet<string>) {
-	const phases = new ProviderPhases(plan, journal, lease, file, () => save(file, journal), hook);
+async function settle(plan: Plan, file: string, journal: Journal, lease: number, selected: ReadonlySet<string>, request?: string) {
+	const phases = new ProviderPhases(plan, journal, lease, file, () => save(file, journal), hook, request);
 	phases.assertRetry(selected);
 	phases.reconcileTimeouts();
 	const blockedBridge = (journal.outcome === "success" || journal.outcome === "refused")
@@ -712,7 +715,27 @@ async function settle(plan: Plan, file: string, journal: Journal, lease: number,
 	return reply(file, journal);
 }
 
-export function recoverMove(id: string, confirmation?: string) {
+// A request token names one selected action, not a worker or its reply.
+// Read and publish its receipt under the same move lock as the repair.
+function priorRepair(j: Journal, token: string | undefined, scope: RepairScope): boolean {
+	if (!token || !j.repairs || !Object.hasOwn(j.repairs, token)) return false;
+	const { why: _why, recovery: _recovery, ...prior } = j.repairs[token];
+	if (!equal(scope, prior)) throw new Error("The request belongs to a different repair");
+	return true;
+}
+function recordRepair(file: string, j: Journal, token: string | undefined, scope: RepairScope, result: MoveReply) {
+	if (!token) return result;
+	let why: string | undefined;
+	if (scope.op === "retry" && !j.done.includes(scope.change)) why = j.failed.find(row => row.id === scope.change)?.why ?? "The journal does not confirm the repair.";
+	else if (scope.op === "recover-confirm" && j.outcome === "unknown") why = j.recovery?.reason ?? "The session folders still need review.";
+	else if (scope.op === "rollback-retry" && j.kit_bridge && !j.kit_bridge.done)
+		why = j.failed.find(row => row.id === j.kit_bridge!.relayBlocked)?.why ?? "The Kit links still need a check";
+	(j.repairs ??= {})[token] = { ...scope, why, recovery: scope.op === "recover-confirm" ? j.recovery : undefined };
+	save(file, j);
+	return { ...result, repairs: j.repairs };
+}
+
+export function recoverMove(id: string, confirmation?: string, token?: string) {
 	const file = journalFile(id);
 	const busy = (): BusyReply => ({ version: 1, exec_id: id, busy: true, resume: busyMove(id).resume });
 	return withMoveLockAsync<MoveReply | BusyReply>(file, async lease => {
@@ -727,19 +750,25 @@ export function recoverMove(id: string, confirmation?: string) {
 		}
 		const plan = loadJournalPlan(j);
 		requireSupportedMove(plan, j);
+		const scope: RepairScope = confirmation ? { op: "recover-confirm", confirmation } : { op: "rollback-retry" };
+		if (priorRepair(j, token, scope)) return reply(file, j);
 		if (j.outcome === "pending") { abortPending(j); save(file, j); }
 		if (j.outcome === "unknown") {
 			const position = recoveryPosition(plan, j);
 			if (!(position === "stayed" && j.native_dispatch === "ready" && confirmation === undefined)) {
 				const { recovery, automatic } = sessionRecovery(plan, id, j.session_snapshot, position);
+				const unresolved = () => {
+					if (!equal(j.recovery, recovery)) { j.recovery = recovery; save(file, j); }
+					return recordRepair(file, j, token, scope, reply(file, j));
+				};
 				if (typeof position === "object" || (confirmation === undefined ? !automatic : confirmation !== recovery.confirmation))
-					return reply(file, { ...j, recovery });
+					return unresolved();
 				const current = recoveryPosition(plan, j);
 				if (current !== position) {
 					delete recovery.choice;
 					delete recovery.confirmation;
 					recovery.reason = typeof current === "object" ? current.blocked : "The folder changed during recovery";
-					return reply(file, { ...j, recovery });
+					return unresolved();
 				}
 			}
 			if (position === "stayed") {
@@ -751,13 +780,14 @@ export function recoverMove(id: string, confirmation?: string) {
 				j.refused = null;
 				j.done.push("omp");
 			}
+			delete j.recovery;
 			save(file, j);
 		}
-		return settle(plan, file, j, lease, new Set());
+		return recordRepair(file, j, token, scope, await settle(plan, file, j, lease, new Set()));
 	}, busy);
 }
 
-export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Promise<Result & { resume: Resume }> {
+export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string, token?: string): Promise<Result & { resume: Resume }> {
 	const file = journalFile(id), dir = path.dirname(file);
 	if (givenJournal && envPath(givenJournal) !== file && canonicalPath(envPath(givenJournal)) !== file)
 		throw new Error(`The move journal must be ${file}`);
@@ -766,6 +796,7 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		marker: sessionMarker(plan), pid: process.pid, started: Math.floor(performance.timeOrigin), omp_profile: plan.omp_profile,
 		moved: false, refused: null, outcome: "pending", done: [], failed: [], steps: plan.changes.filter(c => c.kind !== "omp_mv").map(c => c.id) };
 	const selected = new Set(only);
+	if (token && only.length !== 1) throw new Error("A repair request needs one selected change");
 	for (const change of selected) {
 		if (change.startsWith("release:") && plan.providers?.some(provider => provider.holds && `release:${provider.id}` === change)) continue;
 		if (change === "omp" || !plan.changes.some(c => c.id === change)) throw new Error(`Cannot retry move change ${change}`);
@@ -777,6 +808,12 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 			throw new Error("The execution id belongs to a different move plan");
 		if (saved) requireSupportedMove(plan, saved);
 		const j = saved ?? fresh;
+		const scope: RepairScope = { op: "retry", change: only[0] };
+		if (priorRepair(j, token, scope)) return reply(file, j);
+		if (token && j.provider_calls?.some(call => call.request === token && call.result &&
+			(call.phase === "release" ? only[0] === `release:${call.provider}` :
+				call.phase === "apply" && call.files?.some(file => only[0] === `provider:${call.provider}:${file}`))))
+			return recordRepair(file, j, token, scope, reply(file, j));
 		if (j.outcome === "pending" && (j.intent || j.kit_bridge || j.provider_calls?.length)) {
 			abortPending(j);
 			save(file, j);
@@ -797,6 +834,6 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
 			if (j.outcome === "pending") launchOmp(plan, j, file, lock);
 		}
-		return settle(plan, file, j, lock, selected);
+		return recordRepair(file, j, token, scope, await settle(plan, file, j, lock, selected, token));
 	}, () => ({ ...fresh, refused: "moves_locked", resume: busyMove(id).resume }));
 }

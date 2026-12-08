@@ -233,8 +233,8 @@ local function needs_recovery(disk, status, resume)
 	if status and disk.outcome == "refused" and type(resume) == "table" then
 		for _, reason in resume.reasons or {} do if reason.action == "recover" then return true end end
 	end
-	-- A refused Kit move clears its fence after the bridge writes its receipt.
-	if disk.outcome == "refused" and disk.kit_bridge and (status or not disk.kit_bridge.done) and not rollback_conflict(disk) then return true end
+	-- A completed bridge needs no rollback. Only its own remaining fence needs recovery.
+	if disk.outcome == "refused" and disk.kit_bridge and not disk.kit_bridge.done and not rollback_conflict(disk) then return true end
 	if disk.outcome == "success" then
 		for _, call in disk.provider_calls or {} do
 			if call.phase == "apply" and call.result == nil then return true end
@@ -558,22 +558,26 @@ function Move.new(io)
 		end
 		local function recover(disk)
 			job("recover", function(result, why)
-				if not result and why then r.error = why; save(); if complete then complete(why) end; return end
 				if result and result.busy == true then
 					if review then r.error = "Another process holds the moves lock"; save() end
 					return
 				end
-				local expected = result and (if disk.outcome == "pending" then result.outcome == "refused" or result.outcome == "unknown"
-					elseif disk.outcome == "unknown" then result.outcome == "success" or result.outcome == "refused" or result.outcome == "unknown"
-					else result.outcome == disk.outcome)
-				if not expected or not matches(result) or needs_recovery(result) then
-					r.error = "Simul cannot verify the recovered journal"; save(); if complete then complete(r.error) end; return
-				end
-				resolved(result, result.resume)
+				job("status", function(status, err)
+					if not status or status.live then return end
+					local recorded = status.journal
+					if not recorded or not matches(recorded) then
+						r.error = "The move journal does not match this execution"; save(); if complete then complete(r.error) end; return
+					end
+					if recorded.outcome == "pending" or (recorded.outcome == "unknown" and recorded.intent and not recorded.recovery)
+						or needs_recovery(recorded, true, status.resume) then
+						r.error = err or why or "Simul cannot verify the recovered journal"; save(); return
+					end
+					resolved(recorded, status.resume)
+				end, r)
 			end, r, confirmation)
 		end
 		local function inspect(status, why)
-			if not status then r.error = why; save(); if complete then complete(why or "Could not read the move journal.") end; return end
+			if not status then r.error = why; save(); return end
 			if status.live then
 				self.absent_since = nil
 				if review then r.error = "Another process holds the moves lock"; save() end

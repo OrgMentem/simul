@@ -49,7 +49,9 @@ end
 -- visible across Adjust until a later draft closes that same list or item.
 local function show(s, draft, previous)
 	s.plan = draft
-	if not previous or not draft then s.gains, s.notice = nil, nil; return end
+	if not draft then return end
+	s.reviewed = draft
+	if not previous then s.gains, s.notice = nil, nil; return end
 	local old, new, labels, seen = {}, {}, {}, {}
 	local function entries(proposal, visit)
 		for _, name in proposal.sphere.allow or {} do visit("list\0" .. name, name) end
@@ -79,7 +81,7 @@ local function pending_roots(view)
 end
 
 function Setup.plan(s, name)
-	local previous = s.plan
+	local previous = s.reviewed or s.plan
 	s.plan = nil
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
@@ -102,6 +104,7 @@ function Setup.choose_folder(s, value)
 	if existing then s.finish(folder, J.get(existing, "name")); return end
 	s.folder, s.phase = folder, "sphere"
 	s.guess, s.plan, s.adjust_from, s.adjusted, s.template = nil, nil, nil, nil, nil
+	s.reviewed, s.gains, s.notice = nil, nil, nil
 	s.picked_none = false
 	s.name = s.name_for(folder, view.reg)
 	s.set_name(s.name)
@@ -191,16 +194,19 @@ function Setup.submit(s, value)
 	if not s.plan or not s.plan.proposal or s.name ~= value then Setup.plan(s, value); return end
 	if s.outstanding and s.outstanding() then s.error = "Finish the change in Kit first"; return end
 	if not durable(s, s.plan.id) then return end
+	local attempted = s.plan.id
 	s.applying = true
 	request(s, "apply", { s.plan.id, s.plan.effect, "--yes" }, nil, function(result, why)
 		s.applying = nil
 		if result and result.draft then
 			show(s, result.draft, s.plan)
-			if durable(s, nil) then s.error = "The result changed. Review it and continue." end
+			if durable(s, nil) then s.error = "The result changed. Review it and continue."
+			else s.recovery, s.choices = attempted, nil end
 		elseif why then
 			s.error = why
 			s.recovery = if result and result.phase == "pending" then result.id elseif not result then s.plan.id else nil
-			if s.recovery then inspect_recovery(s, why) else durable(s, nil) end
+			if s.recovery then inspect_recovery(s, why)
+			elseif not durable(s, nil) then s.recovery, s.choices = attempted, nil end
 		elseif result and result.phase == "done" then
 			if durable(s, nil, result.id) then s.finish(s.folder, s.name, result.id)
 			else s.recovery, s.choices = result.id, nil end

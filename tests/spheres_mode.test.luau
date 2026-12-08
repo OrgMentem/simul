@@ -158,6 +158,30 @@ do
 	check("Only for this project can continue without creating a sphere", finished[1] == "/clients" and not finished[2])
 end
 
+do
+	local Setup = require("../lib/project_setup")
+	local kit, refuse_clear, completed = {}, true, false
+	local proposal = { sphere = { name = "clients" } }
+	local s = Setup.open({ active = function() return true end, render = function() end,
+		outstanding = function() return kit.recover_id end,
+		record = function(id, undo) return Setup.remember(kit, id, undo, function() return id ~= nil or not refuse_clear end) end,
+		finish = function() completed = true end, command = function(cmd, args, _, done)
+			if cmd == "recover" then done({ id = args[1], phase = "planned" })
+			elseif cmd == "plan" then done({ id = "new", effect = "new-effect", proposal = proposal })
+			elseif args[1] == "old" then done({ draft = { id = "new", effect = "new-effect", proposal = proposal } }, "The draft changed")
+			else done({ phase = "done", id = args[1] }) end
+		end })
+	s.phase, s.folder, s.name, s.plan = "sphere", "/clients", "clients", { id = "old", effect = "old-effect", proposal = proposal }
+	Setup.submit(s, "clients")
+	check("a failed reference clear offers the original journal in setup", s.recovery == "old" and kit.recover_id == "old" and not completed)
+	refuse_clear = false
+	Setup.submit(s, "clients")
+	check("setup can retry the clear after storage recovers", not s.recovery and not kit.recover_id and not completed)
+	Setup.submit(s, "clients")
+	Setup.submit(s, "clients")
+	check("setup can approve the replacement without leaving for Kit", completed and kit.undo.id == "new")
+end
+
 for _, reason in { "Install Spheres", "Spheres is unavailable on this host", "Update Spheres" } do
 	local Setup = require("../lib/project_setup")
 	local finished, commands = nil, 0
@@ -222,9 +246,13 @@ do
 	Setup.submit(setup, "clients")
 	check("The replacement plan waits for approval", setup.plan.id == "3" and not finished and not approved)
 	check("The replacement names the new list and skill", setup.notice == "Now allowed: later · skill:later")
+	Setup.submit(setup, "?")
+	check("an invalid name cannot be approved", not setup.plan and setup.error == "Use a sphere name")
+	Setup.submit(setup, "clients")
+	check("the next valid review compares with the last valid draft", choices.reviewFrom == "3" and setup.notice == "Now allowed: later · skill:later")
 	Setup.adjust(setup)
 	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
-	check("The second Adjust starts from the replacement, not the original template", choices.adjustFrom == "3")
+	check("the next Adjust uses the latest valid replacement", choices.adjustFrom == "3")
 	check("Saving another Adjust keeps those gains visible until Create", setup.notice == "Now allowed: later · skill:later")
 	Setup.submit(setup, "clients")
 	check("Create applies only the displayed plan ID and effect", approved == setup.plan.id .. ":" .. setup.plan.effect .. ":--yes" and finished)

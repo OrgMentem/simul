@@ -205,11 +205,12 @@ local function world(pkg, seed, trace, churn)
 			outcome = if p.rollback then "refused" else "success", refused = if p.rollback then "The folder did not move" else nil,
 			kit_bridge = if p.rollback then (if m.link then { relayBlocked = p.link } else { done = true }) else nil,
 			steps = if p.release then { RELEASE } else {}, done = if p.release and not m.hold then { RELEASE } else {}, failed = failed,
-			provider_calls = calls, resume = resume }
+			provider_calls = calls, resume = resume, repairs = if next(m.repairs) then copy(m.repairs) else nil }
 	end
 	local function move_for(p, id)
 		local m = { project = p, id = id, link = p.rollback, hold = p.release, launch = 1,
-			dispatches = 0, resumes = 0, link_attempts = 0, release_attempts = 0, releases = if p.release then { "failed" } else {} }
+			dispatches = 0, resumes = 0, link_attempts = 0, release_attempts = 0, repairs = {},
+			releases = if p.release then { "failed" } else {} }
 		h.moves[id], p.move = m, m
 		return m
 	end
@@ -324,26 +325,37 @@ local function world(pkg, seed, trace, churn)
 					done(receipt, why)
 				end, if token and token.id == r.id and token.state == "running" then token else nil)
 			end,
-			recover = function(r, _, done)
+			recover = function(r, confirmation, done)
 				exchange(w, "recover", r.id, function()
 					local m = assert(h.moves[r.id])
+					local token = r.request_token
+					if token and m.repairs[token] then return disk(m) end
 					if m.link then
 						m.link_attempts += 1
 						if m.unjam_link then m.link = false end
 						note("repair link " .. m.project.name .. (if m.link then " fails" else " succeeds"))
 					end
 					m.launch += 1
+					if token then
+						m.repairs[token] = { op = if confirmation then "recover-confirm" else "rollback-retry",
+							confirmation = confirmation, why = if m.link then "The link changed" else nil }
+					end
 					return disk(m)
 				end, done)
 			end,
 			retry = function(r, change, done)
 				exchange(w, "provider Retry", r.id, function()
 					local m = assert(h.moves[r.id])
+					local token = r.request_token
+					if token and m.repairs[token] then return disk(m) end
 					observe(change == RELEASE and m.project.release, "repair ran against the wrong move", h:label(r.id))
 					m.release_attempts += 1
 					if m.unjam_release then m.hold = false end
 					m.launch += 1
 					table.insert(m.releases, if m.hold then "failed" else "released")
+					if token then
+						m.repairs[token] = { op = "retry", change = change, why = if m.hold then "The provider holds the lock" else nil }
+					end
 					note("release " .. m.project.name .. (if m.hold then " fails" else " succeeds"))
 					return disk(m)
 				end, done)
@@ -832,6 +844,11 @@ local function awaits(h, seed, churn)
 		req.journal = function()
 			local attempts = if family == "release" then p.move.release_attempts else p.move.link_attempts
 			if attempts <= before then return "no new receipt" end
+			if next(p.move.repairs) then
+				local row = p.move.repairs[req.token]
+				if not row then return "receipt for a different token" end
+				return if row.why then "rejected" else "done", row.why
+			end
 			if family == "release" and p.move.hold then return "rejected", "The provider holds the lock" end
 			if family == "rollback" and p.move.link then return "rejected", "The link changed" end
 			return "done"

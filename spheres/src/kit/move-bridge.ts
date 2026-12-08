@@ -19,6 +19,7 @@ export interface MoveBridge {
 	copy?: NodeEvidence;
 	disposing?: true;
 	done?: true;
+	deleting?: true;
 }
 
 export interface BridgeOps {
@@ -153,8 +154,13 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 				ops.save();
 			}
 			if (stat(discard)) {
+				if (!b.deleting) {
+					ops.hook("started:kit-bridge-disposal");
+					if (!matches(evidence(discard), b.copy)) changed(discard);
+					b.deleting = true;
+					ops.save();
+				}
 				if (!sameInode(discard, b.copy)) changed(discard);
-				ops.hook("started:kit-bridge-disposal");
 				fs.rmSync(discard, { recursive: true });
 			}
 		} else if (stat(copy)) {

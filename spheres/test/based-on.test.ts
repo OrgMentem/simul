@@ -219,6 +219,38 @@ test("A name-only link, a foreign ID and an ambiguous ID all keep the last publi
 	}
 });
 
+test.each(["a", "b", "clients"])("Kit Undo preserves a later deny attached to %s and live template changes", name => {
+	const f = fixture();
+	try {
+		const one = skill(f.env.PI_CODING_AGENT_DIR, "one"), two = skill(f.env.PI_CODING_AGENT_DIR, "two");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres,
+			lists: { First: { items: ["skill:one"] }, Other: { items: ["skill:two"] }, Parent: { items: ["skill:third"] } } });
+		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" }));
+		const a = f.plan({ op: "deny", path: one, spheres: [name], list: "First" });
+		f.apply(a);
+		f.apply(f.plan({ op: "deny", path: two, spheres: [name], list: "Other" }));
+		const changed = JSON.parse(read(f.policy));
+		(changed.spheres[0].deny ??= []).push("Parent");
+		json(f.policy, changed);
+		if (name === "clients") {
+			const conflict = structuredClone(changed);
+			conflict.editors.simul.based_on.clients.overrides.allow = { add: ["First"] };
+			json(f.policy, conflict);
+			const bytes = read(f.policy), refused = f.cli(["undo", a.id, "--yes"]);
+			expect(refused.reply?.refused).toContain("First");
+			expect(read(f.policy)).toBe(bytes);
+			json(f.policy, changed);
+			f.ok(["recover", refused.reply!.id, "finish", "--yes"]);
+		} else f.undo(a);
+		const parsed = readSpheresFile(f.policy, f.root);
+		if (!parsed.present) throw Error("Missing policy");
+		expect(parsed.spheres.find(row => row.name === name)!.deny).toContain("Other");
+		expect(parsed.spheres.find(row => row.name === name)!.deny).not.toContain("First");
+		expect(parsed.spheres.find(row => row.name === "clients")!.deny).toContain("Parent");
+		if (name === "clients") expect(JSON.parse(read(f.policy)).editors.simul.based_on.clients.overrides.deny).toEqual({ add: ["Other"] });
+	} finally { f.close(); }
+});
+
 test("A replan keeps the reviewed Adjust exception and asks for approval again", () => {
 	const f = fixture();
 	try {

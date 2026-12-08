@@ -741,8 +741,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: { op: "move", path: moved, destination: path.normalize(child) };
 			const ids = (rows: { kind: string; name: string; path: string }[]) =>
 				rows.map(row => `${row.kind}:${row.name}:${row.path}`).sort();
-			function compare(side: Summary, actual: (WorkerResult | null)[], projected: boolean) {
-				for (const [i, dir] of folders.entries()) {
+			function compare(side: Summary, actual: (WorkerResult | null)[], projected: boolean, paths = folders) {
+				for (const [i, dir] of paths.entries()) {
 					const row = side.projects.find(project => project.path === dir)!;
 					expect(row).toBeDefined();
 					if (!actual[i] || symlink && projected) {
@@ -936,6 +936,20 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						if (sampleRpc) await compareRpc(updated, "rpc-mutated");
 					} finally { fs.writeFileSync(policyFile, applied); }
 					if (mode === 25) {
+						try {
+							const target = index % 2 === 0 ? "clients" : "beta", paths = [target === "clients" ? newProject : b];
+							const first = await invoke(["plan", "-"], { op: "new-list", list: "First attachment", path: global, spheres: [target], projects: paths });
+							await invoke(["apply", first.id, first.effect, "--yes"]);
+							compare(first.after, await discover(paths), true, paths);
+							const other = await invoke(["plan", "-"], { op: "new-list", list: "Other attachment", path: clicked, spheres: [target], projects: paths });
+							await invoke(["apply", other.id, other.effect, "--yes"]);
+							compare(other.after, await discover(paths), true, paths);
+							await invoke(["undo", first.id, "--yes"]);
+							const undone = (await discover(paths))[0]!;
+							expect(undone.active.some(row => row.path === global)).toBe(true);
+							expect(undone.active.some(row => row.path === clicked)).toBe(false);
+							expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres.find(row => row.name === target).deny).toContain("Other attachment");
+						} finally { fs.writeFileSync(policyFile, applied); }
 						// One file save: remove the template and close access in its child.
 						const hand = JSON.parse(applied.toString());
 						hand.spheres = hand.spheres.filter(s => s.name !== template);

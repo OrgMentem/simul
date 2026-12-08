@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type Raw } from "../../spheres-file";
-import { basedOn, prepareBasedOn, type Adjustment, type BasedOnState } from "../../based-on";
+import { basedOn, prepareBasedOn, resolveBasedOn, type Adjustment, type BasedOnState } from "../../based-on";
 import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
@@ -11,7 +11,7 @@ import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, t
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
 import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
-import { document, get, patch, type Edit, type Format } from "./fields";
+import { compare, document, get, patch, set, type Edit, type Format } from "./fields";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
@@ -21,13 +21,26 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 		summary?: { skills: number; mcp: string[]; tokens: number; active?: (readonly [string, string])[]; unchecked?: string } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
-export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean }
+export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
 
 export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "after">) {
 	const { kind, key, item, touchesReferences } = guard;
 	const home = os.homedir(), parsed = draftPolicy(spheresFileFrom(JSON.parse(JSON.stringify(data)), home), home);
 	if (!parsed.present) refuse("The policy is not a version 2 spheres file");
-	if (kind === "bundle") return JSON.stringify(parsed.spheres.filter(sphere => sphere.bundles.includes(key)).map(sphere => sphere.name).sort());
+	const links = basedOn(data);
+	const locals = guard.locals?.map(name => {
+		const link = links?.[name];
+		if (!isMap(link)) return null;
+		const overrides = isMap(link.overrides) ? link.overrides : {};
+		return [link.sphere, link.template_id, link.detached, ...(kind === "bundle" ? ["bundles"] : ["allow", "deny"]).flatMap(field => {
+			const delta = overrides[field];
+			return ["add", "remove"].map(keyName => isMap(delta) && Array.isArray(delta[keyName]) && delta[keyName].includes(key));
+		})];
+	});
+	if (kind === "bundle") {
+		const names = parsed.spheres.filter(sphere => sphere.bundles.includes(key)).map(sphere => sphere.name).sort();
+		return JSON.stringify(locals ? [names, locals] : names);
+	}
 	const list = parsed.lists[key];
 	const relevant = new Set([key]);
 	if (item) for (const [name, list] of Object.entries(parsed.lists))
@@ -39,7 +52,7 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 		return global || allowed.length || denied.length ? [[name, allowed, denied, item?.kind === "rule" &&
 			Array.isArray(settings.disabledExtensions) && settings.disabledExtensions.includes(`rule:${item.id}`)]] : [];
 	});
-	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined]);
+	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined, ...(locals ? [locals] : [])]);
 }
 interface PatchText { digest: string; text: string }
 export type Step =
@@ -49,7 +62,7 @@ export type Step =
 	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence } & Move)
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
 	| { type: "rmdir"; path: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText }
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; derived?: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
@@ -204,12 +217,26 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (readText(step.path) !== baseline) continue;
 						fs.unlinkSync(step.path); sync(path.dirname(step.path));
 					} else {
-						const candidate = step.exact && baseline !== undefined && step.exact.digest === hash(baseline)
-							? step.exact.text
-							: step.format === "policy" && (original || basedOn(doc.data))
-								? `${JSON.stringify(prepareBasedOn(original ?? null, doc.data, "published", {
-									undoSnapshot: step.exact && document(step.exact.text, "policy").data,
-								}), null, 2)}\n` : doc.render();
+						const exact = step.exact && baseline !== undefined && step.exact.digest === hash(baseline) ? step.exact.text : undefined;
+						const undoSnapshot = exact === undefined && step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
+						// If an inverse rebases on later edits, restore a derived field's
+						// previous spelling only while it still has our materialized value.
+						// A deleted or reattached child no longer owns this hint.
+						if (undoSnapshot && step.derived) {
+							const prior = basedOn(undoSnapshot);
+							const links = basedOn(doc.data);
+							const live = resolveBasedOn(doc.data).bases;
+							for (const hint of step.derived) {
+								const row = hint.keys[1];
+								if (typeof row !== "object" || !live.has(row.sphere)) continue;
+								const then = prior?.[row.sphere], now = links?.[row.sphere];
+								if (isMap(then) && isMap(now) && now.sphere === then.sphere && now.template_id === then.template_id &&
+									now.detached === then.detached && compare(get(doc.data, hint.keys), hint.before)) set(doc.data, hint.keys, hint.after);
+							}
+						}
+						const candidate = exact ?? (step.format === "policy" && (original || basedOn(doc.data))
+							? `${JSON.stringify(prepareBasedOn(original ?? null, doc.data, "published", { undoSnapshot }), null, 2)}\n`
+							: doc.render());
 						reverseText = baseline === undefined ? undefined : { digest: hash(candidate), text: baseline };
 						if (step.format === "policy") {
 							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());
@@ -227,8 +254,10 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						})) continue;
 					}
 				}
-				const edits = owned.map(e => ({ ...e, before: e.after, after: e.before }));
+				const reverse = (e: Edit) => ({ ...e, before: e.after, after: e.before });
+				const edits = owned.map(reverse);
 				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, templateDigest: undefined, exact: reverseText, reverseText: undefined,
+					derived: step.derived?.map(reverse),
 					policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
 					deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
 			}

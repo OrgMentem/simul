@@ -282,6 +282,7 @@ class Planner {
 		const owner = this.owner(this.ctx.policy, "policy"), doc = document(readText(owner.physical), "policy");
 		const original = doc.data;
 		const linked = basedOn(original) !== undefined;
+		if (linked) guard.locals = [...new Set(edits.flatMap(e => typeof e.keys[1] === "object" ? [e.keys[1].sphere] : []))];
 		const before = policyFootprint(original, guard);
 		const requested = linked ? document(JSON.stringify(resolveBasedOn(original).raw), "policy").data : original;
 		if (patch(requested, edits, this.ctx.policy) !== "before") refuse("The policy already has this value");
@@ -293,8 +294,9 @@ class Planner {
 			if (issue) refuse(issue);
 		}
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
-		const writes = linked ? [...edits.filter(edit => edit.keys[0] !== "spheres"), ...changesToGraph(original, next)] : edits;
-		this.patch(this.ctx.policy, owner, "policy", writes, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
+		const graph = linked ? policyMembershipEdits(original, next, edits, candidate.links) : { writes: edits, derived: undefined };
+		const step = this.patch(this.ctx.policy, owner, "policy", graph.writes, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
+		if (graph.derived?.length) step.derived = graph.derived;
 	}
 	updateBasedOn(request: Request) {
 		const owner = this.owner(this.ctx.policy, "policy");
@@ -369,6 +371,36 @@ function changesToGraph(before: Raw, after: Raw): Edit[] {
 		if (!compare(a, b)) edits.push({ keys: [...root, name], before: a, after: b, parents });
 	}
 	return edits;
+}
+
+/** Edit the authoritative membership, not a materialized array or a whole link.
+ * The derived fields are restoration hints only. They never guard an unrelated edit. */
+function policyMembershipEdits(before: Raw, after: Raw, requested: Edit[], links: Record<string, { state: string }>) {
+	const writes: Edit[] = [], derived: Edit[] = [];
+	const local = new Set<string>();
+	for (const edit of requested) {
+		const row = edit.keys[1], field = edit.keys[2], member = edit.member;
+		if (typeof row !== "object" || links[row.sphere]?.state !== "linked" || typeof field !== "string" || member === undefined) {
+			writes.push(edit);
+			continue;
+		}
+		local.add(row.sphere);
+		const root = ["editors", "simul", "based_on", row.sphere, "overrides", field];
+		const parents = [4, 5].filter(i => !get(before, root.slice(0, i + 1)).present || !get(after, root.slice(0, i + 1)).present);
+		for (const key of ["add", "remove", "order"]) {
+			const keys = [...root, key], next = get(after, keys);
+			const position = Array.isArray(next.value) ? next.value.indexOf(member) : -1;
+			const change = membership(before, keys, member, position >= 0, parents);
+			if (change) writes.push({ ...change, position: position >= 0 ? position : change.position, omitEmpty: change.omitEmpty || !next.present });
+		}
+	}
+	for (const change of changesToGraph(before, after)) {
+		const row = change.keys[1];
+		if (typeof row === "object") {
+			if (links[row.sphere]?.state === "linked") derived.push(change);
+		} else if (change.keys[0] === "editors" && !local.has(change.keys[3] as string)) writes.push(change);
+	}
+	return { writes, derived };
 }
 
 /** Name every sphere that inherits the changed template or uses one of its bundles. */

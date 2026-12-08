@@ -107,6 +107,18 @@ test("A child package that names a provider outside the bundle refuses adoption"
 	} finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test("A child package moves with the provider in its sibling folder", () => {
+	expect(moves(at({ "pack/package.json": JSON.stringify({ omp: { extensions: ["../helpers/provider.ts"] } }),
+		"helpers/provider.ts": "export default () => {};", "skills/s/SKILL.md": "s" })))
+		.toEqual({ moving: ["helpers", "pack", "skills"], staying: {} });
+});
+
+test("A provider stays when the manifest's path depends on its old bundle name", () => {
+	expect(moves(at({ "pack/package.json": JSON.stringify({ omp: { extensions: ["../../.agents/helpers/provider.ts"] } }),
+		"helpers/provider.ts": "export default () => {};", "skills/s/SKILL.md": "s" })))
+		.toEqual({ moving: ["skills"], staying: { "helpers/provider.ts": "pack/package.json names ../../.agents/helpers/provider.ts, which changes path in the Kit folder" } });
+});
+
 test("Kit keeps a provider when its relative path leaves and re-enters the source by its old name", () => {
 	expect(moves(at({ "m.ts": "export { h } from '../.agents/support/h';", "support/h.ts": "export const h = 1;",
 		"skills/s/SKILL.md": "s" }))).toEqual({ moving: ["skills"],

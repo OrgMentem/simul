@@ -23,7 +23,7 @@ function index(dir: string): string | null {
 }
 
 /** `package.json` `omp` (or `pi`) `extensions` entries; null when the folder declares none. */
-export function manifest(dir: string): string[] | null {
+export function manifest(dir: string, resolved?: (specifier: string, file: string) => void): string[] | null {
 	let pkg: unknown;
 	try {
 		pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
@@ -37,10 +37,8 @@ export function manifest(dir: string): string[] | null {
 	for (const entry of entries) {
 		if (typeof entry !== "string") continue;
 		const p = path.resolve(dir, entry);
-		if (isDir(p)) {
-			const i = index(p);
-			if (i) files.push(i);
-		} else if (isFile(p)) files.push(p);
+		const file = isDir(p) ? index(p) : isFile(p) ? p : null;
+		if (file) { files.push(file); resolved?.(entry, file); }
 	}
 	return files;
 }

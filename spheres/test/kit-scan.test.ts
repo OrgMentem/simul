@@ -786,6 +786,11 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					put(path.join(given, name), `import fs from "node:fs";\n${imports}\nexport default () => {\n  if (process.env.KIT_OBSERVER) fs.appendFileSync(process.env.KIT_OBSERVER + ".module", ${JSON.stringify(`${name}:`)} + ${value} + "\\n");\n};\n`);
 					givenModules.push({ name, value: expected, ...(keep && { keep }) });
 				};
+				if (mode === 26 && index % 20 === 11) {
+					put(path.join(given, "manifest/package.json"), JSON.stringify({ omp: { extensions: ["../manifest-lib/start.ts"] } }));
+					provider("manifest-lib/start.ts", "", "'manifest'", "manifest-lib/start.ts:manifest");
+					supportEntries.push("manifest", "manifest-lib");
+				}
 				const far = path.join(path.dirname(given), "outside-lib.ts");
 				put(far, "export const far = 'far';\n");
 				if (index === 0 || bit()) {

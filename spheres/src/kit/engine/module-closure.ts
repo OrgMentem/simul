@@ -168,6 +168,7 @@ export function providerMoves(source: string, destination: string, names: string
 	const root = fs.realpathSync(source);
 	const top = (file: string) => path.relative(root, file).split(path.sep, 1)[0];
 	const modules = bundleModules(source);
+	const rootIndex = modules.find(file => path.dirname(file) === root && /^index\.[jt]s$/.test(path.basename(file)));
 	const needs = new Map<string, Set<string>>(), problems = new Map<string, string>();
 	const queue: string[] = [];
 	const visit = (file: string) => {
@@ -175,17 +176,27 @@ export function providerMoves(source: string, destination: string, names: string
 		needs.set(file, new Set());
 		queue.push(file);
 	};
-	for (const name of names) {
-		const dir = path.join(root, name), declared = stat(dir)?.isDirectory() ? manifest(dir) : null;
-		if (!declared) continue;
-		// A child package names its providers by paths relative to its folder.
-		const pkg = path.join(dir, "package.json"), targets = new Set<string>();
-		for (const file of declared) {
-			const target = realOrNull(file);
-			if (!target || !under(target, root)) refuse(`A provider manifest names a file outside ${source}: ${pkg}`, "Open in editor");
-			targets.add(target);
+	if (!rootIndex) {
+		const active = new Set(modules);
+		for (const name of names) {
+			const dir = path.join(root, name);
+			if (!stat(dir)?.isDirectory()) continue;
+			const pkg = path.join(dir, "package.json");
+			// The manifest and its provider must move together, even when
+			// the provider lives in a sibling folder.
+			manifest(dir, (specifier, file) => {
+				if (!active.has(file)) return;
+				const target = realOrNull(file);
+				if (!target || !under(target, root) || !under(file, root)) refuse(`A provider manifest names a file outside ${source}: ${pkg}`, "Open in editor");
+				visit(pkg);
+				visit(file);
+				needs.get(pkg)!.add(file);
+				needs.get(file)!.add(pkg);
+				const original = path.resolve(dir, specifier), moved = path.resolve(destination, name, specifier);
+				if (target !== file || path.relative(root, original) !== path.relative(destination, moved))
+					problems.set(pkg, `names ${specifier}, which changes path in the Kit folder`);
+			});
 		}
-		needs.set(pkg, targets);
 	}
 	for (const file of modules) {
 		if (realOrNull(file) !== file) {
@@ -233,9 +244,8 @@ export function providerMoves(source: string, destination: string, names: string
 	settle();
 	// omp loads only a root index when there is one. A module file moved without
 	// it would load from the Kit copy as a new provider, so all of them stay.
-	const index = modules.find(file => path.dirname(file) === root && /^index\.[jt]s$/.test(path.basename(file)));
-	if (index && stays.has(top(index))) {
-		for (const name of names) if (moduleLike(path.join(root, name))) stay(name, stays.get(top(index))!);
+	if (rootIndex && stays.has(top(rootIndex))) {
+		for (const name of names) if (moduleLike(path.join(root, name))) stay(name, stays.get(top(rootIndex))!);
 		settle();
 	}
 	const loaded = new Set(modules.map(top));

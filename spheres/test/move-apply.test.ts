@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { spawnSync } from "node:child_process";
 import { afterEach, expect, test } from "bun:test";
 import { assertChanges, changesFixture, cli, fixture, git, manualFixture, moveClock, put, repo, type Fixture } from "./move-fixture.ts";
 import type { Journal } from "../src/move/apply.ts";
@@ -181,6 +182,57 @@ test.each(["kit", "policy", "policy link"])("move admission keeps the %s outside
 	expect(f.callsCount()).toBe(0);
 	expect(fs.readFileSync(f.spheres)).toEqual(bytes);
 	expect(fs.existsSync(f.to)).toBe(false);
+});
+
+test.each(["written Kit", "relayed Kit", "relayed policy"])("a move cannot sever the path to the %s", protection => {
+	f = fixture();
+	const outside = path.join(f.root, "outside"), portal = path.join(f.from, "portal"), relay = path.join(f.root, "relay");
+	fs.mkdirSync(path.join(outside, "kit"), { recursive: true });
+	fs.symlinkSync(outside, portal);
+	fs.symlinkSync(portal, relay);
+	const policy = { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: path.join(protection === "written Kit" ? portal : relay, "kit") } } };
+	if (protection === "relayed policy") {
+		put(path.join(outside, "policy.json"), policy);
+		fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+		fs.symlinkSync(path.join(relay, "policy.json"), f.spheres);
+	} else put(f.spheres, policy);
+	const bytes = fs.readFileSync(f.spheres);
+	const plan = f.plan(), refused = protection === "relayed policy" ? "The spheres file lock must stay outside the move" : "The Kit folder must stay outside the move";
+	expect(plan).toMatchObject({ refuse: refused, changes: [] });
+	expect(f.apply(plan)).toMatchObject({ outcome: "refused", refused });
+	expect(f.callsCount()).toBe(0);
+	expect(fs.readFileSync(f.spheres)).toEqual(bytes);
+});
+
+test("the native worker checks the configured route again before dispatch", () => {
+	f = fixture();
+	const kit = path.join(f.root, "kit"), source = path.join(f.from, ".agents"), relay = path.join(f.root, "relay");
+	const portal = path.join(f.from, "portal"), item = skill(path.join(kit, "bundles", "app"), "kept");
+	fs.symlinkSync(kit, relay);
+	fs.mkdirSync(source);
+	fs.symlinkSync(path.relative(source, path.join(kit, "bundles/app/skills")), path.join(source, "skills"));
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }],
+		editors: { simul: { kit_folder: relay, adopted_bundles: { app: { source, entries: ["skills"], sphere: "work" } } } } });
+	const id = "native-route", to = path.join(path.dirname(f.to), "deeper/app");
+	fs.mkdirSync(path.dirname(to));
+	const plan = f.json<Plan>(["plan", "--from", f.from, "--to", to]);
+	expect(plan.refuse).toBeNull();
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: "before-launch:omp" }).signal).toBe("SIGKILL");
+	fs.symlinkSync(kit, portal);
+	fs.unlinkSync(relay);
+	fs.symlinkSync(portal, relay);
+	const leases = [path.join(f.moves, ".lock"), `${f.spheres}.lock`, path.join(f.home, "state/simul/kit-journal/.lock")]
+		.map(name => fs.openSync(name, fs.constants.O_RDONLY));
+	try {
+		const worker = spawnSync(process.execPath, [path.resolve(import.meta.dir, "../src/move/apply.ts"), id],
+			{ env: f.env, stdio: ["ignore", "pipe", "pipe", ...leases], encoding: "utf8" });
+		expect(worker.status, worker.stderr).toBe(0);
+	} finally { for (const fd of leases) fs.closeSync(fd); }
+	expect(JSON.parse(fs.readFileSync(path.join(f.moves, `${id}.json`), "utf8"))).toMatchObject({
+		outcome: "refused", refused: "The Kit folder must stay outside the move", native_dispatch: "ready", moved: false,
+	});
+	expect(f.callsCount()).toBe(0);
+	expect(fs.realpathSync(path.join(source, "skills/kept/SKILL.md"))).toBe(item);
 });
 
 test.each(["plan", "bridge"])("older Kit moves preserve their receipt and staged files on recovery and retry (%s)", evidence => {

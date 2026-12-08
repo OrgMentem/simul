@@ -53,11 +53,29 @@ export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
 	} catch { return false; }
 }
 
-/** Reject both a configured link that would move and a stationary link whose target would move. */
+/** Follow each component: a link can enter the move and then link back outside it. */
 export function protectedStore(ctx: LocalState, from: string, to: string) {
 	const moves = (p: string) => isUnder(p, from) || isUnder(p, to);
-	const entryMoves = (file: string) => moves(path.join(canonicalPath(path.dirname(file)), path.basename(file))) || moves(linkTarget(file));
-	if (entryMoves(policyPaths().configured) || entryMoves(ctx.policy)) return "The spheres file lock must stay outside the move";
+	const entryMoves = (file: string) => {
+		if (moves(file)) return true;
+		let current = "/", hops = 0;
+		const pending = path.resolve(file).split("/").reverse();
+		while (pending.length) {
+			const part = pending.pop()!;
+			if (!part || part === ".") continue;
+			if (part === "..") { current = path.dirname(current); continue; }
+			const entry = path.join(current, part);
+			if (moves(entry)) return true;
+			if (!lstat(entry)?.isSymbolicLink()) { current = entry; continue; }
+			if (++hops > 40) throw new Error(`Cannot verify the symbolic links in ${file}`);
+			const target = fs.readlinkSync(entry);
+			if (path.isAbsolute(target)) current = "/";
+			pending.push(...target.split("/").reverse());
+		}
+		return false;
+	};
+	for (const file of new Set([policyPaths().configured, files().spheresFile, ctx.policy]))
+		if (entryMoves(file)) return "The spheres file lock must stay outside the move";
 	const configured = kitFolderOf(parseSpheresFile(lstat(ctx.policy) ? text(ctx.policy) : null, home()), home());
 	if (moves(ctx.kit) || configured && entryMoves(configured.path)) return "The Kit folder must stay outside the move";
 	return null;

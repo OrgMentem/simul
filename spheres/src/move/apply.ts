@@ -309,6 +309,13 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 
 function runNativeMove(plan: Plan, journal: Journal, file: string, fds: number[], env: NodeJS.ProcessEnv, worker: boolean) {
 	const { from, to, source, parent } = plan;
+	const refused = protectedStore(localState(plan.omp_profile), from, to);
+	if (refused) {
+		journal.outcome = "refused";
+		journal.refused = refused;
+		save(file, journal);
+		return;
+	}
 	// The native executor owns this write. Starting the Kit worker does not dispatch omp.
 	journal.native_dispatch = "started";
 	save(file, journal);

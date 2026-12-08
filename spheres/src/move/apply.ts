@@ -334,7 +334,7 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 		hook("before:omp");
 		if (kit) {
 			proveKitMove(plan, kit, ctx, lockedSphereFile);
-			const bridge = planKitBridge(ctx.dir, kit.kit!.root, from, to, kitRoute(plan, kit).links);
+			const bridge = planKitBridge(ctx.dir, kit.kit!.root, from, to, kitRoute(plan, kit).links, `${lockedSphereFile}.lock`);
 			if (bridge) {
 				journal.kit_bridge = bridge;
 				save(file, journal);

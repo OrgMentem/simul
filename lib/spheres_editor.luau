@@ -417,7 +417,8 @@ end
 function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 	local S = cur(ctx)
 	if S.setup then S.setup.close(); return end
-	local name = NewFolder.slug(trim(sheet.filter.text))
+	local typed, cursor = sheet.filter.text, sheet.filter.cursor
+	local name = NewFolder.slug(trim(typed))
 	if name == "" then
 		S.error = { row = ROW.add, why = "Name the project first" }
 		return
@@ -459,7 +460,8 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 		end,
 		close = function()
 			S.setup = nil
-			set_name(name)
+			set_name(typed)
+			sheet.filter.cursor = cursor
 		end,
 	})
 	S.setup, S.error = setup, nil

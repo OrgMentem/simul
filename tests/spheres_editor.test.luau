@@ -140,6 +140,18 @@ check("a plain name goes under the chosen projects folder", r.cwd == "~/@dev/my-
 local making = B.making(ctx, sheet)
 check("the project name keeps the sphere choices and Other folder", making ~= nil and Fake.has_class(Fake.by_key(making, "b1") :: any, "is-on") and Fake.by_key(making, "add") ~= nil and string.find(Fake.text(making), "~/@dev/my-app", 1, true) ~= nil)
 check("viewing writes nothing", files[REG] == nil and runs == 0)
+do
+	local s = ctx_of("~/@dev")
+	local draft = { kind = "new", step = 1, naming = true, filter = { text = "~/Clients/Alpha", cursor = 8 } }
+	s.ui.sheet = draft
+	B.begin(s.ui)
+	B.state(s.ui).rerender = function() end
+	B.open_setup(s, draft, { pane = 27 })
+	local setup = B.setup(s.ui)
+	assert(setup)
+	require("../lib/project_setup").cancel(setup)
+	check("Cancel restores the exact path and the insertion point", draft.filter.text == "~/Clients/Alpha" and draft.filter.cursor == 8)
+end
 
 -- Install a second sphere through the shared writer before choosing it.
 B.write(ctx, nil, function(doc)

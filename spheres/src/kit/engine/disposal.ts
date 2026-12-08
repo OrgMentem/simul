@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { hash, mode, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
+import { errno, hash, KitRefusal, mode, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
 import { sameInode } from "./folder-steps";
 
 type Inode = Pick<NodeEvidence, "dev" | "ino" | "birth">;
@@ -16,12 +16,19 @@ export function entryDigest(file: string, before: fs.BigIntStats, changed: Chang
 }
 
 export function originalManifest(root: string, expected: NodeEvidence): DisposalEntry[] | undefined {
-	const entries = tree(root);
-	if (hash(JSON.stringify(entries)) !== expected.digest || !sameInode(root, expected)) return;
-	return entries.map(({ name, type, mode, digest }) => {
-		const info = fs.lstatSync(path.join(root, name), { bigint: true });
-		return { name, type, mode, value: digest, identity: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } };
-	});
+	if (!sameInode(root, expected)) return;
+	try {
+		const entries = tree(root);
+		if (hash(JSON.stringify(entries)) !== expected.digest) return;
+		return entries.map(({ name, type, mode, digest }) => {
+			const info = fs.lstatSync(path.join(root, name), { bigint: true });
+			return { name, type, mode, value: digest, identity: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } };
+		});
+	} catch (error) {
+		// An editor can still change this tree through an open folder. Without proof, keep it.
+		if (error instanceof KitRefusal || ["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM"].includes(errno(error) ?? "")) return;
+		throw error;
+	}
 }
 
 /** Resume from the journal's manifest, not from a fresh list containing an editor's later saves. */

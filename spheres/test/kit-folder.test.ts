@@ -265,6 +265,32 @@ test("Recovering Undo keeps an edit saved through an open handle to a discarded 
 	} finally { f.close(); }
 });
 
+test("Undo finishes and keeps the whole discarded tree when an editor adds a link", () => {
+	const f = layout();
+	try {
+		const draft = adopt(f), original = read(f.file), policy = read(f.policy);
+		f.applyPlan(draft);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "done").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		const journal = JSON.parse(read(f.rel("state/simul/kit-journal", `${undo}.json`)));
+		const step = journal.plan.steps.find((s: { type: string; path: string }) => s.type === "drop-copy" && path.basename(s.path) === "skills");
+		const discard = path.join(step.stage, "discard"), outside = f.rel("work/kept"), link = path.join(discard, "new-link");
+		write(outside, "outside bytes");
+		expect(Bun.spawnSync(["ln", "-s", outside, "new-link"], { cwd: discard }).success).toBe(true);
+		for (let i = 0; i < 2; i++) {
+			const recovered = f.ok(["recover", undo, "finish", "--yes"]);
+			expect(recovered.kept).toEqual([discard]);
+			expect(f.ok(["recover", draft.id]).phase).toBe("undone");
+			expect(fs.readlinkSync(link)).toBe(outside);
+			expect(read(path.join(discard, "item/SKILL.md"))).toBe(original);
+		}
+		expect(read(f.file)).toBe(original);
+		expect(read(outside)).toBe("outside bytes");
+		expect(read(f.policy)).toBe(policy);
+		f.applyPlan(f.plan({ op: "new-bundle", name: "next", spheres: ["a"] }));
+	} finally { f.close(); }
+});
+
 test("Undo checks a discarded file after deleting its sibling", () => {
 	const f = layout();
 	try {

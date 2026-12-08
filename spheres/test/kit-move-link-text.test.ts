@@ -195,3 +195,27 @@ test.each([false, true])("keeps files saved from a process cwd during disposal (
 		f.cleanup();
 	}
 });
+
+test("the inverse move restores exact sibling and dependent Kit link text", () => {
+	const f = fixture();
+	try {
+		const kit = path.join(f.from, "kit"), rules = path.join(kit, "rules"), sibling = `${f.from}/./rules`;
+		const relay = path.join(f.search, "relay"), dependent = path.join(f.search, "dependent");
+		const original = `${f.from}/./kit/bundles`, through = "./relay";
+		fs.mkdirSync(path.join(kit, "shelf"), { recursive: true });
+		put(path.join(kit, "bundles", "file"), "bundle bytes");
+		put(path.join(f.from, "rules", "file"), "rule bytes");
+		fs.symlinkSync(sibling, rules);
+		fs.symlinkSync(original, relay);
+		fs.symlinkSync(through, dependent);
+		put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: kit } } });
+		expect(f.apply(f.plan(), "chain-forward")).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readlinkSync(dependent)).not.toBe(through);
+		const back = f.json<Plan>(["plan", "--from", f.to, "--to", f.from]);
+		expect(f.apply(back, "chain-back")).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readlinkSync(rules)).toBe(sibling);
+		expect(fs.readlinkSync(relay)).toBe(original);
+		expect(fs.readlinkSync(dependent)).toBe(through);
+		expect(fs.readFileSync(path.join(dependent, "file"), "utf8")).toBe("bundle bytes");
+	} finally { f.cleanup(); }
+});

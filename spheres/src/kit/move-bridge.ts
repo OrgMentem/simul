@@ -281,7 +281,7 @@ export function restoreKitLinkText(profile: string, root: string, from: string, 
 	const proved = plan && kit && rebase(kit.root, to, from) === root
 		&& sameIdentity(dirIdentity(from), plan.source) && sameInode(root, kit.identity)
 		&& sameInode(path.dirname(to), kit.parents.before) && sameInode(path.dirname(from), kit.parents.after);
-	const checked: string[] = [];
+	const choices = new Map<string, { normal: LinkChange | null; inverse?: LinkChange; target: string }>();
 	const priorLinks = plan?.changes ?? j.kit_bridge?.links.map(row => row.change) ?? [];
 	for (const prior of priorLinks) {
 		if (prior.kind !== "link") continue;
@@ -290,17 +290,38 @@ export function restoreKitLinkText(profile: string, root: string, from: string, 
 		const normal = links.get(movedPath) ?? linkChange(movedPath, from, to);
 		const current = fs.readlinkSync(movedPath), parent = dirIdentity(path.dirname(movedPath));
 		const target = linkTargetBeforeMove(movedPath, current, from);
-		if (!target || !isUnder(target, root)) continue;
+		if (!target || (!isUnder(target, root) && !(isUnder(movedPath, root) && isUnder(target, from)))) continue;
+		const choice: { normal: LinkChange | null; inverse?: LinkChange; target: string } = { normal, target: rebase(target, from, to) };
 		if (proved && parent && sameIdentity(parent, prior.target.parent) && current === prior.desired && current !== prior.expected
-			&& j.done.includes(prior.id) && linkTargetAfterMove(movedPath, prior.expected, from, to) === rebase(target, from, to)) {
-			const id = `link:${movedPath}`;
-			links.set(movedPath, { id, kind: "link", path: movedPath, old: current, new: prior.expected,
-				target: { path: movedPath, parent }, expected: current, desired: prior.expected });
-			checked.push(id);
-		} else if (normal) {
-			links.set(movedPath, { ...normal, notice: "Use normal link text because the previous move no longer matches." });
-			checked.push(normal.id);
+			&& j.done.includes(prior.id)) {
+			choice.inverse = { id: `link:${movedPath}`, kind: "link", path: movedPath, old: current, new: prior.expected,
+				target: { path: movedPath, parent }, expected: current, desired: prior.expected };
 		}
+		choices.set(movedPath, choice);
+	}
+	const projected = new Map([...links.values()].map(row => [rebase(row.path, from, to), row.desired]));
+	for (const [file, choice] of choices) {
+		const desired = choice.inverse?.desired ?? choice.normal?.desired;
+		if (desired !== undefined) projected.set(rebase(file, from, to), desired);
+	}
+	// Test a chain against the approved final text of its other links, not their current forward text.
+	for (;;) {
+		const rejected = [...choices].filter(([file, choice]) => choice.inverse
+			&& linkTargetAfterMove(file, choice.inverse.desired, from, to, projected) !== choice.target);
+		if (!rejected.length) break;
+		for (const [file, choice] of rejected) {
+			delete choice.inverse;
+			const future = rebase(file, from, to);
+			if (choice.normal) projected.set(future, choice.normal.desired);
+			else projected.delete(future);
+		}
+	}
+	const checked: string[] = [];
+	for (const [file, { inverse, normal }] of choices) {
+		const row = inverse ?? (normal && { ...normal, notice: "Use normal link text because the previous move no longer matches." });
+		if (!row) continue;
+		links.set(file, row);
+		checked.push(row.id);
 	}
 	return checked;
 }
@@ -446,7 +467,7 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 		if (isLink(root, copyKit) && (!b.copy || !matches(copyEvidence(copy), b.copy))) changed(copy);
 		replaceLink(root, copyKit, destination, switchLink, () => checkWorkspace(b), ops, "kit-bridge-switch");
 	}
-	for (const { change, movedPath, movedTarget, temporary, scratch: name } of b.links) {
+	const rewrite = ({ change, movedPath, movedTarget, temporary, scratch: name }: BridgeLink) => {
 		const file = moved ? movedPath : change.path, scratch = path.join(path.dirname(file), name);
 		const parent = () => requireParent(file, change.target.parent);
 		parent();
@@ -456,8 +477,23 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 			fs.unlinkSync(scratch);
 			sync(path.dirname(scratch));
 		}
-		if (moved && fs.realpathSync(path.isAbsolute(final) ? final : `${path.dirname(file)}/${final}`) !== movedTarget) changed(file);
+		if (moved) {
+			try {
+				if (fs.realpathSync(path.isAbsolute(final) ? final : `${path.dirname(file)}/${final}`) !== movedTarget) return false;
+			} catch (error) {
+				const code = (error as NodeJS.ErrnoException).code;
+				if (code === "ENOENT" || code === "ENOTDIR") return false;
+				throw error;
+			}
+		}
 		replaceLink(file, temporary, final, scratch, parent, ops, "kit-bridge-final-link");
+		return true;
+	};
+	let pending = b.links;
+	while (pending.length) {
+		const deferred = pending.filter(link => !rewrite(link));
+		if (deferred.length === pending.length) changed(deferred[0].movedPath);
+		pending = deferred;
 	}
 	ops.publishRoot();
 	if (stat(root)) {

@@ -206,7 +206,8 @@ export function scanEditRoots(roots: Root[], source: string, budget: Budget, rep
 // Resolve each link before consuming the next "..". Preserve the first address through
 // the source as well: the final target can be outside, through a portal in the source.
 interface LinkRoute { destination: string; through?: { path: string; tail: string; portal: boolean } }
-function resolveLink(base: string, raw: string, from: string, future?: string, track = future === undefined): LinkRoute | null {
+function resolveLink(base: string, raw: string, from: string, future?: string, track = future === undefined,
+	projected?: ReadonlyMap<string, string>): LinkRoute | null {
 	let dir = path.isAbsolute(raw) ? "/" : base, followed = 0;
 	let through: LinkRoute["through"];
 	const pending = raw.split("/").reverse(), root = future ?? from;
@@ -218,12 +219,13 @@ function resolveLink(base: string, raw: string, from: string, future?: string, t
 		if (track && !through && isUnder(next, root))
 			through = { path: next, tail: pending.length ? `/${[...pending].reverse().join("/")}` : "", portal: false };
 		const physical = future ? rebase(next, future, from) : next;
-		const st = future && isUnder(next, from) ? undefined : lstat(physical);
-		if (st?.isSymbolicLink()) {
+		const projectedText = projected?.get(next);
+		const st = projectedText !== undefined || (future && isUnder(next, from)) ? undefined : lstat(physical);
+		if (projectedText !== undefined || st?.isSymbolicLink()) {
 			if (++followed > 40) return null;
-			const target = fs.readlinkSync(physical);
+			const target = projectedText ?? fs.readlinkSync(physical);
 			if (through && !through.portal && isUnder(next, root)) {
-				const end = resolveLink(dir, target, from, future, false);
+				const end = resolveLink(dir, target, from, future, false, projected);
 				through.portal = end !== null && !isUnder(end.destination, root);
 			}
 			if (path.isAbsolute(target)) dir = "/";
@@ -237,8 +239,8 @@ function resolveLink(base: string, raw: string, from: string, future?: string, t
 	return { destination: dir, through };
 }
 
-export function linkTargetAfterMove(file: string, target: string, from: string, to: string): string | undefined {
-	return resolveLink(path.dirname(rebase(file, from, to)), target, from, to)?.destination;
+export function linkTargetAfterMove(file: string, target: string, from: string, to: string, projected?: ReadonlyMap<string, string>): string | undefined {
+	return resolveLink(path.dirname(rebase(file, from, to)), target, from, to, false, projected)?.destination;
 }
 
 export function linkTargetBeforeMove(file: string, target: string, from: string): string | undefined {

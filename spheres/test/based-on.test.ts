@@ -104,11 +104,11 @@ test("The shell writer saves child Off for a grant the parent now also gives", (
 	} finally { f.close(); }
 });
 
-test("Undo keeps unrelated sphere edits, link entries, and list membership", () => {
+test.each([undefined, "old-invalid-id"])("Undo keeps unrelated sphere edits, link entries, and list membership (prior ID: %s)", template_id => {
 	const f = fixture();
 	try {
 		const file = skill(f.a, "sample");
-		const base = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Block"] }, f.spheres[1]],
+		const base = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], template_id, deny: ["Block"] }, f.spheres[1]],
 			lists: { Block: { items: ["skill:sample", "skill:second"] } } };
 		json(f.policy, base);
 		const cp = f.rel("clients");

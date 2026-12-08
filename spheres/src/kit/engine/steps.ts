@@ -92,8 +92,8 @@ function clearStage(temp: string, staged: NodeEvidence | undefined) {
 // Undo keeps that ID while restoring the first child's entry. Recovery must
 // check the same set of entries before and after publication.
 function ownedTemplateEdits(data: Raw, edits: Edit[]) {
-	if (!edits.some(e => !e.after.present && e.keys[2] === "template_id")) return edits;
-	const links = { ...basedOn(data) };
+	if (!edits.some(e => e.keys[2] === "template_id" && typeof e.before.value === "string")) return edits;
+	const links: Raw = Object.assign(Object.create(null), basedOn(data));
 	for (const e of edits) {
 		const [editors, simul, field, name] = e.keys;
 		if (editors !== "editors" || simul !== "simul" || field !== "based_on" || typeof name !== "string") continue;
@@ -102,7 +102,8 @@ function ownedTemplateEdits(data: Raw, edits: Edit[]) {
 	}
 	return edits.filter(e => {
 		const [root, row, key] = e.keys;
-		return root !== "spheres" || typeof row !== "object" || key !== "template_id" || e.after.present || get(data, e.keys).value !== e.before.value ||
+		return root !== "spheres" || typeof row !== "object" || key !== "template_id" || typeof e.before.value !== "string" ||
+			get(data, e.keys).value !== e.before.value ||
 			!Object.values(links).some(link => isMap(link) && link.sphere === row.sphere && link.template_id === e.before.value);
 	});
 }
@@ -182,7 +183,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				const guard = step.policyGuard;
 				const footprint = guard && policyFootprint(doc.data, guard);
 				const original = step.format === "policy" && basedOn(doc.data) ? document(baseline!, "policy").data : undefined;
-				const owned = step.format === "policy" ? ownedTemplateEdits(doc.data, step.edits) : step.edits;
+				const owned = step.format === "policy" && step.exact ? ownedTemplateEdits(doc.data, step.edits) : step.edits;
 				const side = patch(doc.data, owned, step.path);
 				if (guard && footprint !== (side === "before" ? guard.before : guard.after))
 					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");

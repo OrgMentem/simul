@@ -1163,7 +1163,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const record = JSON.parse(fs.readFileSync(policyFile, "utf8")).editors.simul.adopted_bundles[bundleName ?? (mode === 25 ? "alpha" : "path-bundle")];
 					const kept = givenModules.filter(module => module.keep).map(module => module.name).sort();
 					expect(record.source_modules?.toSorted()).toEqual(kept.length ? kept : undefined);
-					expect(record.keep_source).toBe(kept.length ? true : undefined);
+					expect(record.source_entries).toEqual(markerInside ? ["rules"] : undefined);
+					expect(record.keep_source).toBe(kept.length || markerInside ? true : undefined);
 					for (const module of givenModules) {
 						const entry = module.name.split("/")[0];
 						expect(record.entries.includes(entry)).toBe(!module.keep);
@@ -1187,7 +1188,6 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						// the file to stay inside the project, where its sphere still matches.
 						expect(after[0]?.spheres).toContain("inside-marker");
 						expect(after[0]?.active.some(row => row.path === global)).toBe(false);
-						const record = JSON.parse(fs.readFileSync(policyFile, "utf8")).editors.simul.adopted_bundles[mode === 25 ? "alpha" : "path-bundle"];
 						expect(record.entries).not.toContain("rules");
 					}
 					if (scenario === 5) {

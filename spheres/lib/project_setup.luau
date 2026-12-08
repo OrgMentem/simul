@@ -28,6 +28,13 @@ local function durable(s, id, undo)
 	s.error = "Kit cannot save the journal reference"
 	return false
 end
+-- An enrolled owner can write through Kit when the shell editor cannot.
+-- Opening the composer grants nothing; only the CLI may issue an applicable plan.
+function Setup.can_plan(view)
+	return view and not view.link_issue and #view.reg.problems == 0
+		and (view.writable or (view.reg.present and view.reg.owner == "hand"))
+end
+
 function Setup.open(options)
 	options.phase = "folder"
 	options.command = options.command or function(...) Kit.command(tern, ...) end

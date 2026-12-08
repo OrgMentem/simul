@@ -479,7 +479,7 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 		if not setup.active() then return end
 		setup.pending = nil
 		local view = B.view(ctx)
-		setup.can_create = status == "ready" and view.writable
+		setup.can_create = status == "ready" and Setup.can_plan(view)
 		setup.unavailable = if status ~= "ready" then status elseif view.link_issue then Store.link_text(view.link_issue) else view.readonly
 		S.rerender()
 	end)
@@ -516,7 +516,7 @@ end
 -- A pending or failed resolver read is not an empty policy.
 function B.on(ctx: C.ViewCtx): boolean
 	local view = B.view(ctx)
-	return view.link_issue ~= nil or #B.spheres(view) > 0
+	return cur(ctx).setup ~= nil or view.link_issue ~= nil or #B.spheres(view) > 0
 end
 
 -- Return the projects folder for the message step, keep the setup step open,
@@ -608,7 +608,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 		}, "making")
 	end
 	if S.setup then return Setup.body(S.setup, true) end
-	if #spheres == 0 and not view.writable then
+	if #spheres == 0 and not Setup.can_plan(view) then
 		return nil
 	end
 	local r = B.resolve(ctx, extra)
@@ -628,7 +628,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 		local on = sel ~= nil and d.name == sel.name
 		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", projects_folder .. " · " .. #B.held(ctx, projects_folder) .. " projects · ⇥ next"))
 	end
-	if view.mode == "list" and view.writable then
+	if view.mode == "list" and Setup.can_plan(view) then
 		table.insert(kids, chip("add", "Other folder…", "bx-add", "is-add", "Choose another projects folder"))
 	end
 	local lines: { any } = {

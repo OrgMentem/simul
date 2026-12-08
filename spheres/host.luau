@@ -78,7 +78,7 @@ local function open_setup(ctx, st)
 	local s
 	local buf = { text = "", cursor = 0 }
 	s = Setup.open({
-		ui = ctx.ui, standalone = true, home = st.home, discovery = st.discovery, can_create = not st.reason, unavailable = st.reason,
+		ui = ctx.ui, standalone = true, home = st.home, discovery = st.discovery, can_create = Setup.can_plan(st.view), unavailable = st.reason,
 		view = function() return Source.view(ctx, st.io, st.home) end,
 		name_for = function(path, reg) return Edits.proposal(path:match("([^/]+)$") or "", reg) or "" end,
 		active = function() return ctx.setup == s end,
@@ -280,7 +280,7 @@ local block = {
 			table.insert(controls, U.div("ar-fill ar-row-fill", if is_kit then { KitView.hints(kit) } else {}, "fill"))
 			table.insert(controls, U.ibutton("edit", "globe", "Edit spheres", "sph:page=edit", "ar-row-btn sph-nav-edit"))
 			if ctx.page == "projects" then
-				local action = if not st.reason then "sph:setup" else nil
+				local action = if Setup.can_plan(st.view) then "sph:setup" else nil
 				table.insert(controls, U.ibutton("setup", "folder-plus", "Set up project", action, "ar-row-btn"))
 				if ctx.setup_result then
 					local cli, why = require("./setup_launch").command(tern, ctx.setup_result.folder, require("./lib/folder_move").fenced)
@@ -338,7 +338,7 @@ local block = {
 		if act:sub(1, 5) == "move-" then
 			MoveView.act(ctx, act, value, owner)
 		elseif sheet then return
-		elseif act == "sph:setup" and ctx.page == "projects" and not st.reason then open_setup(ctx, st)
+		elseif act == "sph:setup" and ctx.page == "projects" and Setup.can_plan(st.view) then open_setup(ctx, st)
 		elseif act == "sph:open-omp" and ctx.setup_result then
 			require("./setup_launch").open(tern, cx, ctx.setup_result.folder, require("./lib/folder_move").fenced)
 		elseif act == "sph:move" then start_move(ctx, st)

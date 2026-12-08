@@ -287,7 +287,8 @@ check("owner hand: can open a read-only board or the setup composer, but cannot 
 	and Fake.find(hbody, function(n) return Fake.act(n) == "bx-mode=pattern" end) == nil)
 B.act(ctx, nil, "bx-mode", "pattern", function() return true end)
 check("owner hand: an act changes nothing", files[REG] == before)
-check("owner hand: its spheres are still spheres for the step", B.on(ctx) and B.making(ctx, sheet) ~= nil and Fake.by_key(B.making(ctx, sheet), "add") == nil)
+check("a hand owner can review the CLI's setup without making the shell editor writable", B.on(ctx)
+	and Fake.by_key(B.making(ctx, sheet), "add") ~= nil and not B.view(ctx).writable and files[REG] == before)
 
 do
 	local run = io.run

@@ -1779,7 +1779,7 @@ local function local_text(pane: number, asking: C.Agent?): string?
 	end
 	if Transcript.finished(pane) then
 		local text = Transcript.full_final_text(pane)
-		if text == nil then
+		if text == nil and asking == nil then
 			local cancelled = Transcript.cancelled_ask(pane)
 			if cancelled ~= nil then
 				return cancelled.said or ""
@@ -6343,8 +6343,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local text: string? = nil
 			local shortened = false
 			if agent.state == "idle" then
-				text = local_text(agent.pane)
-				if text == "" then text = nil end
+				-- The last message only: never a cancelled ask's posts.
+				text = if fixture.enabled then local_text(agent.pane)
+					elseif Transcript.finished(agent.pane) then Transcript.full_final_text(agent.pane) else nil
 				if text == nil and ui.full ~= nil and ui.full.pane == agent.pane then
 					text = ui.full.text
 				end

@@ -1357,14 +1357,16 @@ end
 -- Transcript.ask_text), the form with its sections and fields
 -- (Form.parse_parts, parsed once; nil when the call has no html or it does
 -- not parse), the first question of an ask without html (`dialog`), and when
--- you cancelled it. Nil for any other turn, and while the turn's own read
--- is behind (a cancel from before the turn began).
+-- you cancelled it. Nil for any other turn, for an ask with no form or
+-- question to draw, and while the read does not hold the turn's start.
 function Transcript.cancelled_ask(pane: number): C.CancelledAsk?
 	local memo, seen = memos[pane], asked[pane]
 	if memo == nil or memo.working or memo.final ~= nil or seen == nil or seen.cancelled ~= true or seen.call ~= nil then
 		return nil
 	end
-	if memo.started ~= nil and (seen.at == nil or seen.at < memo.started) then
+	-- A read that lost the turn's start (a gap) cannot tell this turn's cancel
+	-- from an earlier turn's.
+	if memo.started == nil or seen.at == nil or seen.at < memo.started then
 		return nil
 	end
 	local last = seen.last
@@ -1385,7 +1387,8 @@ function Transcript.cancelled_ask(pane: number): C.CancelledAsk?
 		end
 	end
 	local form = if type(last.form) == "table" then last.form else nil
-	if seen.said == nil and form == nil and last.dialog == nil then
+	-- An ask the card cannot draw (a swipe deck) keeps the cancelled bubble.
+	if form == nil and last.dialog == nil then
 		return nil
 	end
 	return { said = seen.said, form = form, dialog = last.dialog, at = seen.at }

@@ -2387,6 +2387,26 @@ do
 		entry("10:00", { role = "assistant", stopReason = "stop", content = { { type = "text", text = "Invoices wins now." } } }),
 	}, facts, 600)
 	check("cancelled ask: a turn that ends in a message has none", Transcript.cancelled_ask(pane) == nil)
+	-- A read that lost the next turn's start never shows the earlier cancel.
+	facts = Transcript.parse(pane, {
+		entry("11:00", { role = "user", content = "Try again." }),
+		asked("12:00", "q4", "Said."),
+		result("13:00", "q4", "Ask tool was cancelled by the user"),
+		aborted("13:01"),
+	}, facts, 700)
+	check("cancelled ask: a cancel shows before a gap", Transcript.cancelled_ask(pane) ~= nil)
+	facts = Transcript.parse(pane, { { gap = "read" }, aborted("14:01") }, nil, 800)
+	check("cancelled ask: a read that lost the turn's start shows none", Transcript.cancelled_ask(pane) == nil)
+	Transcript.forget(pane)
+	-- An ask with nothing the card can draw (a swipe deck) keeps the bubble.
+	Transcript.parse(pane, {
+		entry("15:00", { role = "user", content = "Triage." }),
+		entry("16:00", { role = "assistant", stopReason = "toolUse", content = { { type = "text", text = "Three cards." },
+			{ type = "toolCall", id = "d1", name = "ask", arguments = { html = "<form><booldeck><card name=\"a\"><p>A?</p></card></booldeck></form>" } } } }),
+		result("17:00", "d1", "Ask tool was cancelled by the user"),
+		aborted("17:01"),
+	}, nil, 900)
+	check("cancelled ask: an ask with no form or question to draw gives none", Transcript.cancelled_ask(pane) == nil)
 	Transcript.forget(pane)
 end
 

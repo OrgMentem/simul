@@ -257,10 +257,11 @@ local function world(pkg, seed, trace, churn)
 			offer = function(r, done) done(copy(r)) end,
 			plan = function(r, _, done)
 				local p = assert(h.projects[r.from])
-				local adoption = p.adoption
-				local open = adoption and not adoption.closed and adoption.phase ~= "undone"
+				local journal = p.adoption
+				local review = if journal and not journal.closed and journal.phase ~= "undone" then copy(journal) else nil
+				if review and review.undo then review.phase = "undoing" end
 				done({ id = "plan-" .. p.name, from = r.from, to = r.to, omp_profile = PROFILE, projects = {},
-					refuse = if open then "kit_adoption" else nil, adoption = if open then copy(adoption) else nil,
+					refuse = if review then "kit_adoption" else nil, adoption = review,
 					changes = if p.rollback then {{ id = p.link, kind = "link", path = p.from .. "/rules", expected = "../Kit/rules" }} else {},
 					providers = if p.release then {{ id = "watcher", label = "Watcher", holds = true }} else {} })
 			end,
@@ -285,7 +286,7 @@ local function world(pkg, seed, trace, churn)
 						note("write Kit refusal " .. j.id .. " " .. choice)
 						return false, p.kit_refusal
 					end
-					if choice == "undo" or j.phase == "undoing" then
+					if choice == "undo" or entry.phase == "undoing" then
 						j.phase, j.undo = "undone", j.undo or "undo-" .. j.id
 					else
 						j.closed = true
@@ -892,18 +893,19 @@ local function awaits(h, seed, churn)
 		local refusal = if paused then "Other manifests still refer to this bundle"
 			elseif extra >= 6 then "The bundle changed after the check" else nil
 		p.kit_refusal = refusal
-		p.adoption = { id = id, op = "adopt-bundle", phase = if finish_undo then "undoing" else "done",
+		p.adoption = { id = id, op = "adopt-bundle", source = p.from .. "/bundle", phase = "done",
 			undo = if finish_undo then "existing-undo" else nil, remaining = if paused then 2 else nil }
 		h.adoptions[id], h.adoptions[other.id] = p.adoption, other
 		local req = h:adopt(p, family)
+		local choice = if finish_undo then "undo" else family
 		arm(id)
 		if h.fault and kind == "Kit status" then h.first_timeout = { kind = "Kit action", id = id } end
 		local function expect(req, may_refuse)
 			req.journal = function()
 				local row = h.adoptions[id]
 				local failed = row.adoptionRefusals and row.adoptionRefusals[req.token]
-				if failed and failed.choice == family then return "rejected", failed.why end
-				local complete = if family == "undo" or finish_undo then row.phase == "undone" and row.undo ~= nil else row.closed == true
+				if failed and failed.choice == choice then return "rejected", failed.why end
+				local complete = if choice == "undo" then row.phase == "undone" and row.undo ~= nil else row.closed == true
 				return if complete and not may_refuse then "done" else "no terminal receipt"
 			end
 			h:settled(req)

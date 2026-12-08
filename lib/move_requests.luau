@@ -37,6 +37,13 @@ local function capture(api, r)
 	local view = api.kv.get("folder_moves_v1") or {}
 	local current = view.active or view.sheet
 	if r.op == "kit-adoption" and not r.adoption_id then r.adoption_id, r.id = r.id, nil end
+	if r.op == "kit-adoption" then
+		local a = current and current == view.sheet and current.plan and current.plan.adoption
+		if a and a.id == r.adoption_id and r.generation == current.generation then
+			r.adoption = { project = current.from, source = a.source }
+			if a.phase == "undoing" then r.choice = "undo" end
+		end
+	end
 	if not r.id and current and r.op ~= "open" then r.id = current.id or current.move_id end
 	local matched = if current and current.id == r.id then current else api.kv.get("folder_move_parked_v1")
 	if not matched or matched.id ~= r.id then

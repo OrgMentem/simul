@@ -9,6 +9,7 @@ import type { LocalState } from "./owners/index";
 
 export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true;
 	reachChecked?: true; checkedProject?: string; retained?: { path: string; message: string }[];
+	adoptionRefusals?: Record<string, { choice: "done" | "undo"; why: string }>;
 	reachProgress?: { key: string; remaining: number; unchecked: { path: string; message: string }[] } }
 
 export interface OpenAdoption { id: string; source: string; phase: "pending" | "done" | "undoing"; undo?: string; remaining?: number }
@@ -91,6 +92,14 @@ export function* entries(ctx: LocalState) {
 		const hit = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.json$/.exec(file);
 		if (hit) yield load(ctx, hit[1]);
 	}
+}
+
+/** Caller holds the journal lock. Preserve a refusal even if the window never gets its reply. */
+export function recordAdoptionRefusal(ctx: LocalState, id: string, token: string, choice: "done" | "undo", why: string) {
+	const j = load(ctx, id);
+	if (j.plan.op !== "adopt-bundle" || j.phase === "undone" || j.closed || (j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, token))) return;
+	(j.adoptionRefusals ??= {})[token] = { choice, why };
+	save(journalPath(ctx, id), j);
 }
 
 /** A move must leave the paths in an open adoption or its Undo intact. */

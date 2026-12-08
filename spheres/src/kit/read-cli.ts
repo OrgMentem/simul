@@ -15,7 +15,7 @@ import { KitRefusal, under } from "./engine/disk.ts";
 import { checkRetained, kitWriteCli } from "./engine/cli.ts";
 import { ompProfile } from "../move/common";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
-import { checkpoint, entries, journalPath, load, save, withJournal, type Journal } from "./journal";
+import { checkpoint, entries, journalPath, load, recordAdoptionRefusal, save, withJournal, type Journal } from "./journal";
 import { localState } from "./owners/index";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
@@ -270,7 +270,7 @@ function effectiveProjection() {
 	return { project, cleanup: () => { for (const root of temporary) fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
-async function finishAdoption(profile: string, j: Journal, preferred?: string) {
+async function finishAdoption(profile: string, j: Journal, preferred?: string, request?: string) {
 	// Both sheets allow 30 seconds. Leave time to close the journal after the final worker.
 	const deadline = performance.now() + 22_000;
 	const scan = scanKit({ chezmoi: false }), bundle = j.plan.kitFolder!.path;
@@ -282,13 +282,15 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string) {
 	if (scan.policy.present)
 		for (const row of scan.policy.spheres) if (row.projects_folder) projects.add(row.projects_folder);
 	const sdk = kitSdkState(scan.home);
-	const reply = { version: KIT_VERSION, id: j.plan.id, op: j.plan.op, phase: j.phase };
+	const ctx = localState(profile), reply = { version: KIT_VERSION, id: j.plan.id, op: j.plan.op, phase: j.phase };
 	const refused = (message: string, extra?: object) => {
+		if (request) withJournal(ctx, () => recordAdoptionRefusal(ctx, j.plan.id, request, "done", message));
 		console.log(JSON.stringify({ ...reply, closed: false, refused: message, ...extra }));
 		return 1;
 	};
+	if (request && j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, request)) return refused(j.adoptionRefusals[request].why);
 	if (!scan.policy.present || !sphere || sdk.status !== "ready") return refused("Kit needs a matching omp check before Done");
-	const ctx = localState(profile), dirs = [...projects];
+	const dirs = [...projects];
 	const key = createHash("sha256").update(JSON.stringify([sdk.installedVersion, bundle, dirs, scan.policy.raw])).digest("hex");
 	const previous = j.reachProgress?.key === key ? j.reachProgress : undefined;
 	const unchecked = previous?.unchecked ?? [];
@@ -342,6 +344,20 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string) {
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
 	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init"].includes(op)) {
+		const request = takeOpt(options, "--request");
+		if (request !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request) || !["done", "undo", "recover"].includes(op) || !options.includes("--yes")))
+			throw new Usage("--request needs a confirmed adoption action and its request ID");
+		if (request !== undefined) args = [op, ...options];
+		if (op === "recover" && options.includes("--status")) {
+			const operands = options.filter(flag => flag !== "--json" && flag !== "--status");
+			if (operands.length !== 1 || request) throw new Usage("Use kit recover PLAN_ID --status");
+			const id = operands[0], ctx = localState(ompProfile());
+			if (!fs.lstatSync(journalPath(ctx, id), { throwIfNoEntry: false })) { console.log(JSON.stringify({ id, missing: true })); return 0; }
+			const j = load(ctx, id);
+			console.log(JSON.stringify({ id, op: j.plan.op, phase: j.phase, closed: j.closed, undo: j.undo, source: j.plan.kitFolder?.source,
+				remaining: j.reachProgress?.remaining, kept: j.retained?.map(row => row.path), adoptionRefusals: j.adoptionRefusals }));
+			return 0;
+		}
 		if (op === "done" && options.includes("--yes")) {
 			const preferred = takeOpt(options, "--project");
 			if (preferred !== undefined && !path.isAbsolute(preferred)) throw new Usage("--project needs an absolute folder path");
@@ -352,11 +368,11 @@ export async function kitReadCli(args: string[]): Promise<number> {
 				let j: Journal | undefined;
 				try { j = load(localState(profile), operands[0]); }
 				catch (error) { if (!(error instanceof KitRefusal)) throw error; }
-				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j, preferred);
+				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j, preferred, request);
 			}
 		}
 		const { project, cleanup } = effectiveProjection();
-		try { return kitWriteCli(args, scanKit, project); } finally { cleanup(); }
+		try { return kitWriteCli(args, scanKit, project, request); } finally { cleanup(); }
 	}
 	if (op === "install-sdk") {
 		if (!options.length) return installKitSdk() ? 0 : 1;

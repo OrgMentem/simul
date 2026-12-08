@@ -887,27 +887,17 @@ local io = {
 			done(...)
 		end)
 	end,
+	adoption_status = function(id, done)
+		kit_job({ "recover", id, "--status", "--json" }, done)
+	end,
 	kit_adoption = function(entry, choice, project, done)
-		local function complete(value, why)
-			if not value then return done(false, why) end
-			if value.phase ~= "done" and value.phase ~= "undone" then return done(false, "Finish Give to Simul first") end
-			done(true, if #(value.kept or {}) > 0 then "Kept originals at " .. table.concat(value.kept, ", ") else nil)
-		end
-		local function close()
-			kit_job({ "done", entry.id, "--yes", "--json", "--project", project }, complete)
-		end
-		if entry.phase == "undoing" then
-			kit_job({ "recover", entry.undo, "finish", "--yes", "--json" }, function(value, why)
-				if value and value.phase == "planned" then kit_job({ "undo", entry.id, "--yes", "--json" }, complete)
-				else complete(value, why) end
-			end)
-		elseif entry.phase == "pending" then
-			kit_job({ "recover", entry.id, if choice == "undo" then "put-back" else "finish", "--yes", "--json" }, function(value, why)
-				if choice == "done" and value and value.phase == "done" and not value.parent then close()
-				else complete(value, why) end
-			end)
-		elseif choice == "undo" then kit_job({ "undo", entry.id, "--yes", "--json" }, complete)
-		else close() end
+		local args
+		if entry.phase == "undoing" then args = { "recover", entry.id, "finish" }
+		elseif entry.phase == "pending" then args = { "recover", entry.id, if choice == "undo" then "put-back" else "finish" }
+		elseif choice == "undo" then args = { "undo", entry.id }
+		else args = { "done", entry.id, "--project", project } end
+		for _, arg in { "--request", entry.request_token, "--yes", "--json", "--view" } do table.insert(args, arg) end
+		kit_job(args, done)
 	end,
 	status = function(r, done) move_job("status", { "--exec-id", r.id }, nil, 3000, done) end,
 	seal = function(r, done) move_job("seal", { "--exec-id", r.id }, nil, 3000, done) end,

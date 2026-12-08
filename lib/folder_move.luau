@@ -930,11 +930,6 @@ function Move.new(io)
 		end
 		local current = view.active or view.sheet
 		if current and not DOING[current.phase] and cancelled(current) then return end
-		if view.sheet and view.sheet.adoption_busy then
-			-- A reload checks the on-disk outcome. It does not send the action again.
-			view.sheet.adoption_busy, view.sheet.plan, view.sheet.digest, view.sheet.attempted = nil, nil, nil, nil
-			save()
-		end
 		local advancing = self.advance and Requests.get(api, self.advance)
 		local req = if advancing and advancing.state == "running" then nil else Requests.receive(api, self.request_cursor)
 		self.advance = false
@@ -947,6 +942,62 @@ function Move.new(io)
 			if req.op == "retry" or req.op == "rollback-retry" or req.op == "recover-confirm" then
 				self.advance = view.active and req.token
 				require("./move_repairs").step(repairs, req)
+				return
+			end
+			if req.op == "kit-adoption" then
+				local sheet = view.sheet
+				local match = sheet and sheet.generation == req.generation and sheet.move_id == req.id
+				local a = match and sheet.plan and sheet.plan.adoption
+				local running = req.state == "running"
+				if not req.adoption and a and a.id == req.adoption_id then
+					req.adoption = { project = sheet.from, source = a.source }
+					if a.phase == "undoing" then req.choice = "undo" end
+				end
+				if not req.adoption_id or (not req.adoption and not running) or (req.choice ~= "done" and req.choice ~= "undo") then
+					complete("The move sheet changed. Open it again."); return
+				end
+				if not running then Requests.update(api, req, "running") end
+				if match and a and a.id == req.adoption_id and sheet.adoption_busy ~= req.choice then
+					sheet.adoption_busy, sheet.message = req.choice, nil; save()
+				end
+				self.advance = view.active and req.token
+				local function settle(why, message)
+					local refresh = match and view.sheet == sheet and sheet.generation == req.generation
+					if refresh then
+						sheet.adoption_busy, sheet.message = nil, message or why
+						sheet.plan, sheet.digest, sheet.error, sheet.attempted = nil, nil, nil, nil
+						sheet.generation = io.id()
+						save()
+					end
+					complete(why)
+					if refresh then scan_preview(sheet, "open") end
+				end
+				local read
+				read = function(dispatch)
+					job("adoption_status", function(j, err)
+						if not j then
+							if match and err and sheet.message ~= err then sheet.message = err; save() end
+							return
+						end
+						if j.id ~= req.adoption_id or j.missing or j.op ~= "adopt-bundle" or (req.adoption and req.adoption.source and j.source ~= req.adoption.source) then
+							return settle("The Kit journal does not match this adoption.")
+						end
+						local refusal = j.adoptionRefusals and j.adoptionRefusals[req.token]
+						if refusal then return settle(if refusal.choice == req.choice then refusal.why else "The Kit receipt belongs to another action.") end
+						if j.phase == "undone" or j.closed then
+							if (req.choice == "undo") ~= (j.phase == "undone") then return settle("Another action already finished this adoption.") end
+							return settle(nil, if #(j.kept or {}) > 0 then "Kept files at " .. table.concat(j.kept, ", ") else nil)
+						end
+						if not req.adoption or (j.phase ~= "pending" and j.phase ~= "done") or (j.undo and req.choice ~= "undo") then
+							return settle("Review this adoption in Kit.")
+						end
+						if not dispatch or (req.attempt and not repairs.ready(req.token)) then return end
+						if not req.attempt then req.attempt = true; Requests.update(api, req, "running") end
+						job("kit_adoption", function() read(false) end, { id = j.id, phase = if j.undo then "undoing" else j.phase,
+							undo = j.undo, request_token = req.token }, req.choice, req.adoption.project)
+					end, req.adoption_id)
+				end
+				read(true)
 				return
 			end
 			local r = view.active or view.sheet
@@ -967,20 +1018,6 @@ function Move.new(io)
 			elseif req.op == "maintenance" and r and r.controller == "Spheres" and r.phase == "planned" and r.generation == req.generation then
 				r.maintenance, r.plan, r.digest, r.attempted, r.error = true, nil, nil, nil, nil
 				save(); complete()
-			elseif req.op == "kit-adoption" and not view.active and r and r.phase == "planned" and req.generation == r.generation
-				and r.plan and r.plan.adoption and req.adoption_id == r.plan.adoption.id and (req.choice == "done" or req.choice == "undo") then
-				r.adoption_busy, r.message = req.choice, nil
-				save()
-				job("kit_adoption", function(ok, why)
-					if view.sheet ~= r or cancelled(r) then complete("The move sheet closed. Check the Kit journal."); return end
-					r.adoption_busy, r.message = nil, why
-					r.plan, r.digest, r.error = nil, nil, nil
-					r.generation = io.id()
-					save()
-					complete(if ok then nil else why or "Finish Give to Simul first.")
-					scan_preview(r, "open")
-				end, r.plan.adoption, req.choice, r.from)
-				return
 			elseif req.op == "longer" and view.active == nil and r and r.phase == "planned" and r.generation == req.generation
 				and r.plan and not r.longer and (r.search_ms or 0) < LONGER_SEARCH_MS then
 				local again = Kv.shallow(r)

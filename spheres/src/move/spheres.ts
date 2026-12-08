@@ -9,7 +9,7 @@ import { type Budget, type LinkChange, type Plan, type SphereOperands, type Sphe
 import { linkChange } from "./search.ts";
 import { parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
-import { kitMoveReceipts, kitReceiptPaths, moveParents, relocatedPath } from "../kit/relocate";
+import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
@@ -35,7 +35,7 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 		if (!isMap(record) || typeof record.source !== "string") continue;
 		const local = normalize(record.source, h);
 		if (!local || !(isUnder(local, from) || isUnder(local, to))) continue;
-		adopted[name] = { source: record.source };
+		adopted[name] = { source: record.source, ...(Object.hasOwn(record, "attachment_base") && { attachment_base: record.attachment_base }) };
 	}
 	const kit_folder = editor?.kit_folder;
 	return { placements, folders, ...(Object.keys(adopted).length && { adopted }), ...(typeof kit_folder === "string" && { kit_folder }) };
@@ -68,7 +68,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			const candidates = [file, declared.path];
 			for (const [name, bundle] of Object.entries(declared.bundles)) {
 				if (!kitMoving && !isUnder(bundle.source, from) && !isUnder(canonicalPath(bundle.source), from)) continue;
-				candidates.push(kitAttachmentPath(kitRoot, name, bundle.source));
+				candidates.push(kitAttachmentPath(kitRoot, name, bundle.attachmentBase ?? bundle.source));
 				for (const entry of bundle.entries) candidates.push(path.join(bundle.source, entry));
 			}
 			const visited = new Set<string>();
@@ -133,7 +133,9 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 				const source = typeof record.source === "string" ? relocatedPath(record.source, from, to, h) : record.source;
 				if (source === record.source) { nextRecords[name] = record; continue; }
 				recordsMoved = true;
-				nextRecords[name] = { ...record, source };
+				const next = { ...record };
+				moveBundleSource(next, source as string);
+				nextRecords[name] = next;
 			}
 		const parsed = canonicalSpheresFile(spheresFileFrom({ ...raw, spheres: nextSpheres, placements: {} }, h));
 		const drops: SpheresChange["drops"] = [];
@@ -195,7 +197,7 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 			const current = raw.editors.simul.adopted_bundles[name];
 			if (!isMap(current) || current.source !== change.expected.adopted?.[name]?.source)
 				throw new Error(`The adopted bundle ${name} changed since the plan`);
-			if (record.source !== undefined) current.source = record.source;
+			if (typeof record.source === "string") moveBundleSource(current, record.source);
 		}
 	}
 	if (change.kit && isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul.kit_folder = change.desired.kit_folder;

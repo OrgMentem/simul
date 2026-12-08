@@ -8,6 +8,8 @@ import { updateSpheresFile } from "../src/write.ts";
 import { installedOmpVersion, matchingSdk } from "../src/kit/discover-sdk.ts";
 import { isolatedCommand } from "../src/kit/discovery-isolation.ts";
 import { skill, type Reply } from "./kit-engine-fixture.ts";
+import { planStartup } from "../src/plan.ts";
+import { readSpheresFile } from "../src/spheres-file.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -265,6 +267,31 @@ test("Moving a linked Kit clone repairs the policy link and preserves local cons
 	expect(fs.readFileSync(f.spheres, "utf8")).toBe(JSON.stringify(policy, null, 2) + "\n");
 	expect(kit(["consent", "undo", grant.receipt, "--yes"])).toMatchObject({ target: root, undone: true });
 }, 8000);
+
+test.each(["app", "renamed-store"])("A source rename keeps %s loadable on a host without the source", storeName => {
+	f = fixture();
+	const clone = path.join(f.root, "kit"), store = path.join(clone, "bundles", storeName), kit = kitCommand(f);
+	const item = skill(store, "portable-rule"), to = path.join(path.dirname(f.to), "team");
+	fs.mkdirSync(path.join(clone, "shelf"));
+	if (storeName !== "app") fs.mkdirSync(path.join(clone, "bundles/.attach", storeName), { recursive: true });
+	const raw = { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.search, bundles: [f.from] }],
+		editors: { simul: { kit_folder: clone, adopted_bundles: { [storeName]: { source: f.from, entries: ["skills"] } } } } };
+	put(f.spheres, JSON.stringify(raw, null, 2) + "\n");
+	kit(["init", "--existing", clone, "--yes"]);
+	const original = fs.readFileSync(f.spheres);
+	const forward = f.json<Plan>(["plan", "--from", f.from, "--to", to]);
+	expect(f.apply(forward, "source-name")).toMatchObject({ outcome: "success", failed: [] });
+	const view = planStartup({ spheresFile: readSpheresFile(f.spheres, f.home), home: f.home,
+		anchors: [f.search], read: () => undefined, refuse: () => null, isDir: p => p !== to && Boolean(fs.statSync(p, { throwIfNoEntry: false })?.isDirectory()),
+		pathKey: p => fs.existsSync(p) ? fs.realpathSync(p) : p });
+	expect(view.sources.bundles, JSON.stringify({ spheres: view.spheres, warnings: view.warnings, raw: JSON.parse(fs.readFileSync(f.spheres, "utf8")) })).toHaveLength(1);
+	const attachment = view.sources.bundles[0].loadPath ?? view.sources.bundles[0].path;
+	expect(path.basename(attachment)).toBe("app");
+	expect(fs.realpathSync(path.join(attachment, "skills/portable-rule/SKILL.md"))).toBe(item);
+	const back = f.json<Plan>(["plan", "--from", to, "--to", f.from]);
+	expect(f.apply(back, "return-name")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.readFileSync(f.spheres)).toEqual(original);
+});
 
 test.each(["shell", "TypeScript"])("%s cannot recreate a moving clone through the dangling policy link", writer => {
 	f = fixture();

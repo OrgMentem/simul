@@ -301,7 +301,7 @@ export function planStartup(input: PlanInput): Plan {
 	const kit = kitFolderOf(spheresFile, home);
 	const adopted = new Map(Object.entries(kit?.bundles ?? {}).map(([name, record]) =>
 		[input.pathKey(record.source), { path: path.join(kit!.path, "bundles", name),
-			loadPath: kitAttachmentPath(kit!.path, name, record.source), keepSource: record.keepSource }]));
+			loadPath: kitAttachmentPath(kit!.path, name, record.attachmentBase ?? record.source), keepSource: record.keepSource }]));
 	const takeBundles = (sphere: Sphere) => {
 		const at = spherePointer(spheresFile, sphere.name);
 		const take = (p: string, i?: number, loadPath?: string) => {

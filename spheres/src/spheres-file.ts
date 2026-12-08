@@ -43,7 +43,7 @@ export const folderPath = (value: unknown, home: string) => value === "~" ? null
 
 export const KIT_ITEMS = ["skills", "rules", "agents", "commands", "prompts", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"] as const;
 export const kitItemName = (name: string) => (KIT_ITEMS as readonly string[]).includes(name) || /^[^./\\][^/\\]*\.[jt]s$/.test(name);
-export interface AdoptedBundle { source: string; entries: string[]; sphere?: string; keepSource?: true; sourceModules?: string[]; sourceEntries?: string[] }
+export interface AdoptedBundle { source: string; attachmentBase?: string; entries: string[]; sphere?: string; keepSource?: true; sourceModules?: string[]; sourceEntries?: string[] }
 export interface KitFolder { path: string; bundles: Record<string, AdoptedBundle> }
 
 /** omp uses the attachment's basename when it gives a colliding skill a name. */
@@ -77,7 +77,9 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 		if (modules.some(file => typeof file !== "string" || file.split("/").some(part => part === "" || part === "." || part === ".." || part.includes("\\") || part.includes("\0")))) continue;
 		const retained = record.source_entries ?? [];
 		if (!Array.isArray(retained) || retained.some(entry => typeof entry !== "string" || !(KIT_ITEMS as readonly string[]).includes(entry) || entries.includes(entry))) continue;
-		bundles[name] = { source, entries: [...new Set(entries as string[])], ...(owner && { sphere: owner.name }),
+		const base = record.attachment_base;
+		if (base !== undefined && (typeof base !== "string" || !base || base === "." || base === ".." || /[/\\\0]/.test(base))) continue;
+		bundles[name] = { source, ...(typeof base === "string" && { attachmentBase: base }), entries: [...new Set(entries as string[])], ...(owner && { sphere: owner.name }),
 			...(record.keep_source === true || retained.length > 0 ? { keepSource: true, ...(modules.length && { sourceModules: modules as string[] }),
 				...(retained.length && { sourceEntries: [...new Set(retained as string[])] }) } : {}) };
 	}

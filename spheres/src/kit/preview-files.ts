@@ -75,7 +75,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			if (!alias) continue;
 			// Startup spells this path from the policy, even when init links that
 			// path to a clone. Match the store by identity, then map that spelling.
-			const attachment = kitAttachmentPath(kit!.path, name, record.source);
+			const attachment = kitAttachmentPath(kit!.path, name, record.attachmentBase ?? record.source);
 			if (!fs.existsSync(attachment) || real(attachment) !== physicalStore) continue;
 			if (aliases.some(([base]) => base === attachment)) continue;
 			const parent = path.join(root, String(aliases.length), "attach");

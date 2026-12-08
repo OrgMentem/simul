@@ -626,10 +626,8 @@ function V.checks(reg, cwd, project, ui)
 	if bound then
 		bound.preview, bound.preview_cwd = if enabled then offer else nil, cwd
 	end
-	local brief = "Move " .. from .. " to " .. to .. ": it is in the " .. offer.sphere .. " sphere by hand, and the projects folder of " .. offer.sphere
-		.. " is " .. short(offer.home) .. ". First list what names " .. from .. " outside it: links into or out of it, its git worktrees, and the configs that name it (look in ~/.config, ~/Library/LaunchAgents, the chezmoi source, Syncthing and Obsidian). Show me the list and wait for my go-ahead. Then move it with `omp mv " .. from .. " " .. to
-		.. "`, which moves its omp history too and refuses while an omp session is open in it; run `git worktree repair` in it if it has linked worktrees; change its path in the spheres file (~/.config/simul/spheres.json); and fix each item on the list."
-	local agent = fix_agent("Move folder with agent", offer.home, brief)
+	local agent = fix_agent("Move folder with agent", offer.home)
+	agent.offer = offer
 	agent.action = "page-mv-agent=" .. offer.to
 	table.insert(out, { id = "folder", text = "Its folder is outside the projects folder of " .. offer.sphere, sub = sub,
 		fixes = { loss("open", label, if enabled then "page-mv-open=" .. offer.to else nil), agent } })
@@ -656,7 +654,18 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 	for _, check in V.checks(reg, cwd, project) do
 		for _, fix in check.fixes do
 			if fix.action ~= act .. "=" .. (value or "") then continue end
-			if fix.kind == "move-agent" then open_new(fix.at, fix.brief)
+			if fix.kind == "move-agent" and fix.offer then
+				local o, quote = fix.offer, require("./move_panes").shell_quote
+				local projects = known_projects(ctx, reg)
+				local scope = " --sphere " .. quote(o.sphere) .. " --projects-folder " .. quote(o.home)
+				local plan = "printf '%s' " .. quote(tern.json.encode(tern.json.array(projects))) .. " | simul move plan --from " .. quote(o.from)
+					.. " --to " .. quote(o.to) .. scope .. ' --projects - --json > "$plan"'
+				local apply = 'simul move apply --plan "$plan" --exec-id "$id"' .. scope .. " --json"
+				open_new(fix.at, "Review this folder move. Save the plan in a private temporary file:\n\nplan=$(mktemp)\n" .. plan
+					.. "\n\nStop if the plan refuses the move. Show me the changes and unchecked paths. List any other references you find."
+					.. " Keep the plan and wait for my go-ahead. After approval, set id to a fresh UUID and run:\n\n" .. apply
+					.. "\n\nReport the result. Ask before making any further changes.")
+			elseif fix.kind == "move-agent" then open_new(fix.at, fix.brief)
 			elseif fix.kind == "copy-release" then return fix.text, check.id
 			elseif fix.kind == "recover" then R.open_recovery(string.match(check.id, "^([^:]+):"), owner)
 			elseif fix.kind == "retry" or fix.kind == "mark" then

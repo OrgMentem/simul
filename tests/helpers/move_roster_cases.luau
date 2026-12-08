@@ -521,7 +521,12 @@ function Cases.run(R)
 	tap("page-mv-agent", to)
 	assert(roster.ui.sheet and roster.ui.sheet.kind == "new", "the agent fix must open the form")
 	assert(roster.ui.sheet.form.cwd == "/acme")
-	assert(string.find(roster.ui.sheet.form.prompt.text, "Show me the list and wait for my go-ahead.", 1, true))
+	local move_brief = roster.ui.sheet.form.prompt.text
+	local scope = "--sphere acme --projects-folder /acme"
+	assert(string.find(move_brief, "simul move plan --from " .. from .. " --to " .. to .. " " .. scope, 1, true))
+	assert(string.find(move_brief, 'simul move apply --plan "$plan" --exec-id "$id" ' .. scope, 1, true))
+	assert(string.find(move_brief, "wait for my go-ahead", 1, true))
+	assert(not string.find(move_brief, "omp mv", 1, true) and not string.find(move_brief, "git worktree repair", 1, true))
 	roster.ui.sheet = nil
 	list = {}
 	local ls = table.clone(sample.list)

@@ -188,6 +188,15 @@ function Store.preview_links(io: Io, before: string, after: string, done: (any, 
 	if not ok then done(nil, "Cannot start the sphere link resolver") end
 end
 
+-- A resolver failure in words, for every page that shows it. The pointer stays
+-- so the person can go to it; the resolver's state name never reaches the page.
+function Store.link_text(issue: string): string
+	local code, at = string.match(issue, "^(%a[%w_]*) at (.+)$")
+	if code == "based_on_cycle" then return "Sphere links form a cycle at " .. at end
+	if code == "invalid_based_on" then return "A sphere link is not valid at " .. at end
+	return issue
+end
+
 -- Keep the raw compare-and-swap bytes separate from the CLI's effective rows.
 local function read_graph(io: Io, text: string, done: (string?, string?) -> ())
 	if graph and graph.text == text then

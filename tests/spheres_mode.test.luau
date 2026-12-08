@@ -89,6 +89,19 @@ check("Adjust uses the real sheet to remove an inherited bundle, Allow and Deny"
 	if adjusted then ordered.encode(adjusted) else tostring(sheet.error and sheet.error.text))
 
 do
+	-- A Spheres-only host shows the same words as Simul for a link it cannot read.
+	for _, case in { { code = "based_on_cycle", words = "Sphere links form a cycle at /editors/simul/based_on/pim" },
+		{ code = "invalid_based_on", words = "A sphere link is not valid at /editors/simul/based_on/pim" },
+		{ code = nil, issue = "Reading sphere links\u{2026}", words = "Reading sphere links\u{2026}" } } do
+		local issue = if case.code then case.code .. " at /editors/simul/based_on/pim" else case.issue
+		local reason = Mode.reason({ writable = false, readonly = issue, reg = Spheres.read(nil, home), link_issue = issue })
+		check("the Spheres page says " .. case.words, reason == case.words)
+	end
+	check("the Spheres page keeps a plain read-only reason", Mode.reason({ writable = false, readonly = "Read only by hand",
+		reg = Spheres.read(nil, home) }) == "Read only by hand")
+end
+
+do
 	local Setup = require("../lib/project_setup")
 	local reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev"}],
 		"lists":{"private":{"restricted":true,"items":["skill:private"]}}}]], home)

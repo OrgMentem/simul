@@ -75,6 +75,8 @@ function Mode.signal_text(add, home)
 end
 
 function Mode.reason(view)
+	-- A link the resolver cannot read says so in words, as the name step does.
+	if view.link_issue then return Store.link_text(view.link_issue) end
 	if not view.writable then return view.readonly or "Cannot write the spheres file" end
 	local invalid = view.reg.problems[1]
 	if invalid then return "The spheres file has an invalid value at " .. invalid.at end

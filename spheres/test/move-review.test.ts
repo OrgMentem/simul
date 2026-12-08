@@ -9,6 +9,19 @@ interface Status { journal: Journal | null; launch: { pid: number; started: stri
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
 
+test("a new unlinked sphere at the move source invalidates an earlier placement-only repair", () => {
+	f = fixture();
+	const policy = f.spheres;
+	put(policy, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(f.to) }], placements: { [f.from]: "work" } });
+	const plan = f.plan(), changed = JSON.parse(fs.readFileSync(policy, "utf8"));
+	changed.spheres.push({ name: "late", projects_folder: f.from });
+	put(policy, changed);
+	const original = fs.readFileSync(policy);
+	expect(f.apply(plan, "late-sphere")).toMatchObject({ outcome: "refused", moved: false });
+	expect(fs.readFileSync(policy)).toEqual(original);
+	expect(fs.existsSync(f.from)).toBe(true);
+});
+
 test("seal fences an execution when apply dies before it can enroll", () => {
 	f = fixture();
 	const plan = f.plan(), id = "missing-launch";

@@ -28,17 +28,14 @@ export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
 	const repair = plan.changes.find((change): change is SpheresChange => change.kind === "spheres_file");
 	if (!repair && plan.sphere === null && !lstat(lockedFile)) return true;
 	try {
-		const h = home(), bytes = text(lockedFile), raw = JSON.parse(bytes);
-		if (basedOn(raw) || repair?.bundlePaths?.length) {
-			// Another writer may have added an exclusion after review, even when
-			// this move originally had no policy repair. Compare the whole repair.
-			const budget = new Budget(3000);
-			const live = sphereChange(plan.from, plan.to, budget);
-			if (budget.incomplete.size || !equal(live, repair ?? null)) return false;
-		}
+		// Another writer can attach a folder or a bundle after the move review,
+		// even if this plan originally required no policy repair.
+		const budget = new Budget(3000);
+		const liveRepair = sphereChange(plan.from, plan.to, budget);
+		if (budget.incomplete.size || !equal(liveRepair, repair ?? null)) return false;
 		if (plan.sphere === null) return true;
 		if (plan.projects_folder === null) return false;
-		const live = canonicalSpheresFile(parseSpheresFile(bytes, h));
+		const live = canonicalSpheresFile(parseSpheresFile(text(lockedFile), home()));
 		if (!live.present || live.placements[plan.from] !== plan.sphere) return false;
 		const folder = live.spheres.find(sphere => sphere.name === plan.sphere)?.projects_folder;
 		return folder === canonicalPath(plan.projects_folder) && folder === path.dirname(plan.to);

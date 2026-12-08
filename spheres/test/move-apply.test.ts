@@ -6,6 +6,7 @@ import { assertChanges, changesFixture, cli, fixture, git, manualFixture, moveCl
 import type { Journal } from "../src/move/apply.ts";
 import { digest, type Hit, type Manual, type Plan, type Search } from "../src/move/common.ts";
 import { updateSpheresFile } from "../src/write.ts";
+import { withJournal } from "../src/kit/journal";
 import { installedOmpVersion, matchingSdk } from "../src/kit/discover-sdk.ts";
 import { isolatedCommand } from "../src/kit/discovery-isolation.ts";
 import { skill, type Reply } from "./kit-engine-fixture.ts";
@@ -475,7 +476,7 @@ test.each(["ordinary", "after:kit-policy-receipt", "fence:kit"])("A source-only 
 });
 
 test.each(["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission",
-	"foreign active fence", "foreign completed fence", "refused rollback", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])(
+	"foreign active fence", "foreign completed fence", "refused rollback", "refused replaced store", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])(
 	"settles an outside relay before restoring its dependent Kit link (%s)", scenario => {
 	f = fixture();
 	const kit = kitCommand(f), clone = path.join(f.root, "kit"), source = path.join(f.from, ".agents");
@@ -560,6 +561,33 @@ else {
 			expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
 			expect(fs.readlinkSync(affected)).toBe("new-editor-target");
 			expect(fs.existsSync(fence)).toBe(true);
+		}
+		if (scenario === "refused replaced store") {
+			const saved = clone + "-original", moveFile = path.join(f.moves, id + ".json");
+			const why = `The Kit move bridge changed: ${clone}`;
+			fs.renameSync(clone, saved); fs.mkdirSync(clone); put(path.join(clone, "keep"), "not the original");
+			for (const [token, args, scope] of [
+				["kit-check", ["recover"], { op: "rollback-retry" }],
+				["release-check", ["apply", "--only", release], { op: "retry", change: release }],
+			] as const) {
+				const command = [...args, "--exec-id", id, "--request", token];
+				withJournal({ dir: path.dirname(fence) }, () => { f!.cmd(command); }, moveFile);
+				expect(f.json<{ journal: Journal }>(["status", "--exec-id", id]).journal.repairs?.[token]).toBeUndefined();
+				f.cmd(command); // Discard the worker's reply.
+				expect(status()).toMatchObject({ journal: { repairs: { [token]: { ...scope, why } } } });
+			}
+			expect(fs.readFileSync(path.join(clone, "keep"), "utf8")).toBe("not the original");
+			fs.renameSync(clone, clone + "-replacement"); fs.renameSync(saved, clone);
+			expect(f.json(["recover", "--exec-id", id, "--request", "kit-check"])).toMatchObject({ repairs: { "kit-check": { why } } });
+			expect(f.json(["apply", "--exec-id", id, "--only", release, "--request", "release-check"])).toMatchObject({ repairs: { "release-check": { why } } });
+			expect(fs.readlinkSync(affected)).toBe("new-editor-target");
+			expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
+			fs.unlinkSync(affected); fs.symlinkSync(staged, affected);
+			expect(f.json(["recover", "--exec-id", id, "--request", "new-check"])).toMatchObject({ kit_bridge: { done: true },
+				repairs: { "new-check": { op: "rollback-retry" }, "kit-check": { why } } });
+			verdict(retry(), []);
+			expect(f.callsCount()).toBe(2);
+			return;
 		}
 		if (scenario === "refused neither") {
 			const contents = fs.readFileSync(fence);

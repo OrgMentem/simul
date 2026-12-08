@@ -194,20 +194,21 @@ end
 -- Collect process details and a start stamp for each foreground process.
 local CAPTURE = [==[
 PATH=/usr/bin:/bin
-cli=$1; shift
+cli=$1; window=$2; shift 2
 printf 'I\t'
-"$cli" inspect --json | tr -d '\n'
+"$cli" inspect --window "$window" --json | tr -d '\n'
 printf '\n'
 for pane do
   printf 'P\t%s\t' "$pane"
-  "$cli" process "$pane" --json 2>/dev/null | tr -d '\n'
+  "$cli" process "$pane" --window "$window" --json 2>/dev/null | tr -d '\n'
   printf '\n'
 done
 ]==]
-local function capture(cx, panes, done)
+local function capture(cx, panes, done, owner)
 	local cli = Inspect.cli(tern)
 	if not cli then return done(nil, nil, "The Tern CLI is missing", cx) end
-	local args = { "/bin/sh", "-c", CAPTURE, "sh", cli }
+	local key = if owner then (if owner == "main" then "" else owner) else cx:window_key()
+	local args = { "/bin/sh", "-c", CAPTURE, "sh", cli, key }
 	for _, pane in panes do table.insert(args, tostring(pane)) end
 	process(args, 5000, nil, function(result, fresh)
 		local inspect, procs = nil, {}
@@ -470,10 +471,24 @@ function Window.resumed_pane(info, attached, file, cwd)
 	return candidate
 end
 
+-- Tern stores the initial shell argv as soon as it allocates the pane.
+-- Its command can therefore identify a split even before omp reports its file.
+local function pending_launch(info, id, token)
+	if not token then return nil end
+	local marker = "start-resume " .. id .. " " .. token
+	for _, p in info.panes or {} do
+		if p.exited ~= nil then continue end
+		for _, arg in p.args or {} do
+			if arg:find(marker, 1, true) then return p.pane end
+		end
+	end
+	return nil
+end
+
 local function pane_proof(cmd)
 	local entry = cmd.entry
 	return { id = cmd.move.id, revision = cmd.resume_revision or cmd.move.revision, pane = entry.pane, owner = entry.owner,
-		pid = entry.pid, started = entry.started, session = entry.session, file = entry.file }
+		pid = entry.pid, started = entry.started, session = entry.session, file = entry.file, resume_token = cmd.resume_token or entry.resume_token }
 end
 
 local function resume_agent(cx, cmd, done)
@@ -497,15 +512,19 @@ local function resume_agent(cx, cmd, done)
 					notes[entry.session] = { id = r.id, from = r.from, to = r.to }
 					Kv.shared(tern, Move.NOTES, notes)
 				end
-				if launched and candidate == launched and candidate ~= entry.pane then
+				if candidate == (launched or entry.replacement) and candidate ~= entry.pane then
 					local old = fresh.session:pane(entry.pane)
 					if old and old.exited ~= nil then fresh.layout:close(entry.pane) end
 				end
 				return done(true)
 			end
+			if not until_ms then
+				launched = pending_launch(info, r.id, entry.resume_token)
+				if launched then until_ms = clock() + 6000 end
+			end
 			if until_ms then
 				if clock() >= until_ms then
-					return done(false, if observing then "Simul cannot verify whether this agent already resumed" else "No pane shows the resumed session")
+					return done(false, if observing then "Simul cannot verify whether this agent already resumed" else "No pane shows the resumed session", true)
 				end
 				tern.timer(250, function(later) look(file, later, until_ms, launched) end)
 				return
@@ -518,12 +537,12 @@ local function resume_agent(cx, cmd, done)
 					if not Window.directory_proof(cwd, entry.cwd_id, identity and identity[cwd]) then
 						return done(false, "Simul cannot verify the original subfolder at " .. cwd)
 					end
-					-- The host checks the current move permission when it records the claim.
-					-- A lost claim reply can only lead to observation, never a second launch.
-					pane_store("claim-resume", pane_proof(cmd), function(claimed, err, _, _, revision, fresh)
-						if not claimed or not fresh or not live_cmd(cmd) then return done(nil, err) end
-						cmd.resume_revision = revision
-						local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane), identity[cwd].path, cmd.omp_env)
+					local proof = pane_proof(cmd)
+					proof.resume_token = cmd.token
+					pane_store("claim-resume", proof, function(claimed, err, permit, _, revision, fresh)
+						if not claimed or not fresh or not live_cmd(cmd) or owner_busy ~= cmd then return done(nil, err) end
+						cmd.resume_revision, cmd.resume_token = revision, cmd.token
+						local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane), identity[cwd].path, cmd.omp_env, permit.gate)
 						if not ok or not pane then return done(false, tostring(problem or pane)) end
 						tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
 					end)
@@ -538,11 +557,11 @@ local function resume_agent(cx, cmd, done)
 					launch(latest)
 				end)
 			else launch(fresh) end
-		end)
+		end, if observing then entry.owner else nil)
 	end
 	session_file(entry, cwd, moved, function(file, fresh)
 		if not file then return done(false, "Simul cannot locate this exact session at the expected folder") end
-		-- A durable intent may already have launched omp. Only look for it.
+		-- Only an actual launch or a legacy intent without a ticket is observe-only.
 		look(file, fresh, if observing then clock() + 6000 else nil, nil)
 	end)
 end
@@ -562,7 +581,7 @@ local function owner_tick(cx, cmd, name, places)
 		Kv.set(tern, key, { token = cmd.token, phase = phase, value = value, why = why, op = cmd.op,
 			execution = cmd.move.id, pane = cmd.entry and cmd.entry.pane, revision = revision })
 	end
-	local function finish(value, why)
+	local function finish(value, why, require_launch)
 		local function publish(result, reason, revision, keep_receipt)
 			if owner_busy == cmd then owner_busy = nil end
 			save("done", result, reason, revision, keep_receipt)
@@ -570,6 +589,7 @@ local function owner_tick(cx, cmd, name, places)
 		if cmd.op == "resume_agent" and (value == true or value == false) then
 			local proof = pane_proof(cmd)
 			proof.resume, proof.why = if value then "done" else "failed", why
+			proof.require_launch = require_launch
 			return pane_store("verified-resume", proof, function(ok, err, _, _, revision)
 				if ok then publish(value, why, revision) else publish(nil, err) end
 			end)

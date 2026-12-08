@@ -852,8 +852,8 @@ function Move.new(io)
 				end, r, entry)
 				return
 			end
-			local prior = entry.resume == "intent"
-			if not prior then entry.resume = "checking" end
+			local prior = entry.resume == "launched" or (entry.resume == "intent" and not entry.resume_token)
+			if not entry.resume then entry.resume = "checking" end
 			local function park(verdict)
 				r.disk.resume = verdict
 				r.phase = if r.disk.rollback then "rollback-blocked" else "resume-blocked"

@@ -593,9 +593,11 @@ do
 			assert(argv[6] == "--resolve" and opts.stdin == input)
 			runs += 1
 			if runs == 1 then
-				if kind == "transient" then done({ status = 1, timed_out = true, stdout = "", stderr = "" })
-				-- The resolver prints the policy it read and names the problem on stderr.
-				else done({ status = 1, stdout = input, stderr = "based_on_cycle at /editors/simul/based_on/a\n" }) end
+				if kind == "transient" then done({ status = 1, timed_out = true, stdout = input:sub(1, 20) })
+				elseif kind == "partial" then done({ status = 0, stdout = input:sub(1, 20) })
+				elseif kind == "start" then error("cannot start")
+				-- The resolver prints the policy it read and names the problems on stderr.
+				else done({ status = 1, stdout = input, stderr = "based_on_cycle at /a; invalid_based_on at /b\n" }) end
 				return
 			end
 			done({ status = 0, stdout = input })
@@ -612,15 +614,18 @@ do
 	view = Store.view(w.io, {}, HOME)
 	check("a transient failure reads again after the interval, on the same bytes", w.runs_() == 2 and view.writable and view.link_issue == nil)
 	-- Refresh reads it again at once, without waiting for the interval.
-	w = fresh("transient")
-	view = Store.view(w.io, {}, HOME)
-	Store.forget()
-	w.clock = w.clock + Store.CACHE_MS + 1
-	view = Store.view(w.io, {}, HOME)
-	check("Refresh retries a transient failure at once", w.runs_() == 2 and view.writable)
+	for _, kind in { "transient", "partial", "start" } do
+		w = fresh(kind)
+		view = Store.view(w.io, {}, HOME)
+		check("the view blocks on " .. kind, not view.writable and view.link_issue ~= nil)
+		Store.forget()
+		view = Store.view(w.io, {}, HOME)
+		check("Refresh retries " .. kind .. " on identical bytes", w.runs_() == 2 and view.writable)
+	end
 	w = fresh("policy")
 	view = Store.view(w.io, {}, HOME)
 	check("a policy error blocks the view", not view.writable and view.link_issue ~= nil and w.runs_() == 1)
+	check("every diagnostic uses the page terms", Store.link_text(view.link_issue) == "Sphere links form a cycle at /a; A sphere link is not valid at /b")
 	w.clock = w.clock + Store.CACHE_MS + Store.RETRY_MS + 1
 	view = Store.view(w.io, {}, HOME)
 	check("a policy error is not retried on the same bytes", w.runs_() == 1 and not view.writable)

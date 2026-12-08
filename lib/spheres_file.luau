@@ -192,18 +192,11 @@ end
 -- A resolver failure in words, for every page that shows it. The pointer stays
 -- so the person can go to it; the resolver's state name never reaches the page.
 function Store.link_text(issue: string): string
-	local code, at = string.match(issue, "^(%a[%w_]*) at (.+)$")
-	if code == "based_on_cycle" then return "Sphere links form a cycle at " .. at end
-	if code == "invalid_based_on" then return "A sphere link is not valid at " .. at end
-	return issue
-end
-
--- A failure that says nothing about the policy is transient: the helper did not
--- start, timed out, or answered with no JSON. Those retry; a policy error stays
--- cached until the bytes change.
-local function transient(res: any, started: boolean): boolean
-	if not started or res.timed_out == true then return true end
-	return string.sub(res.stdout or "", 1, 1) ~= "{"
+	return (string.gsub(issue, "([%a][%w_]*) at ", function(code)
+		if code == "based_on_cycle" then return "Sphere links form a cycle at " end
+		if code == "invalid_based_on" then return "A sphere link is not valid at " end
+		return code .. " at "
+	end))
 end
 
 -- Keep the raw compare-and-swap bytes separate from the CLI's effective rows.
@@ -227,9 +220,14 @@ local function read_graph(io: Io, text: string, done: (string?, string?) -> (), 
 	end
 	local started = pcall(io.run, args, { timeout_ms = 3000, stdin = text }, function(res: any)
 		local out = res.stdout or ""
-		local why = string.match(res.stderr or "", "[^\n]+") or "Cannot resolve the sphere links"
-		if string.sub(out, 1, 1) == "{" then finish(out, if res.status == 0 then nil else why, false)
-		else finish(nil, string.match(out, "[^\n]+") or why, transient(res, true)) end
+		if res.timed_out then finish(nil, "The sphere link check timed out", true); return end
+		local result = if string.sub(out, 1, 1) == "{" then J.decode(out) else nil
+		if not J.is_obj(result) or not J.is_arr(J.get(result, "spheres")) then
+			finish(nil, "Cannot read the sphere link result", true)
+		else
+			local why = string.match(res.stderr or "", "[^\n]+") or "Cannot resolve the sphere links"
+			finish(out, if res.status == 0 then nil else why, false)
+		end
 	end)
 	if not started then finish(nil, "Cannot start the sphere link resolver", true) end
 end

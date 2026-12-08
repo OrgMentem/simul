@@ -425,7 +425,7 @@ function Write.act(st, act, value, row_item)
 		if #sources > 0 and bundle and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf") then
 			for _, source in sources do if bundle.path == source.group.path then return true end end
 			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else sheet.kind)
-			if bundle.kind ~= "shelf" then draft.destination = bundle.path end
+			draft.destination = bundle.path
 			plan(st, draft)
 		end
 	elseif act == "kit-w-replace" and st.write.request and st.write.request.destination and st.write.error and st.write.error:find("use Replace", 1, true) then

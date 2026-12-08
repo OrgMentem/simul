@@ -139,6 +139,21 @@ api.json.encode = function(value)
 	inputs.request = value
 	return "request"
 end
+do
+	local pick = Kit.init({}, api, nil, { render = function() end, focus = function() end })
+	Kit.open(pick)
+	local shelves = scan(7)
+	table.insert(shelves.bundles, { kind = "shelf", path = "/home/clone/shelf" })
+	table.insert(shelves.bundles, { kind = "shelf", path = "/home/config/shelf", localShelf = true })
+	finish(shelves)
+	Kit.act(pick, "kit-w-row-move", pick.stamp .. ":1")
+	Kit.act(pick, "kit-w-target", "/home/config/shelf")
+	check("Move to Local Shelf sends that Shelf, not the clone", inputs.request.op == "remove" and inputs.request.destination == "/home/config/shelf")
+	finish({ version = 1, id = "local", effect = "picked", phase = "planned" })
+	Kit.leave(pick)
+	table.remove(timers, 1).callback()
+end
+
 local saved
 local writer = Kit.init(pane, api, nil, { render = function() end, focus = function() end,
 	save = function() saved = Kit.save(Kit.get(pane)); return true end })

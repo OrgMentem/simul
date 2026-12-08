@@ -271,6 +271,7 @@ function shelfUndo(ctx: LocalState, j: Journal) {
 	const legacy = path.join(ctx.config, "shelf");
 	if (ctx.shelf === legacy || j.plan.op === "setup-folder") return j;
 	const moved = [...entries(ctx)].find(entry => entry.phase === "done" && entry.plan.op === "setup-folder"
+		&& (!j.createdAt || !entry.createdAt || j.createdAt < entry.createdAt)
 		&& entry.plan.shelfRelocation?.from === legacy && entry.plan.shelfRelocation.to === ctx.shelf)?.plan.shelfRelocation;
 	if (!moved) return j;
 	const relocate = (file: string) => under(file, legacy) ? ctx.shelf + file.slice(legacy.length) : file;

@@ -333,6 +333,23 @@ test("Linking a clone keeps the local Shelf visible and does not redirect its ol
 			expect.objectContaining({ path: f.shelf, localShelf: true }),
 		]);
 		expect(shown.items.map(item => item.path)).toEqual(expect.arrayContaining([legacy, remote]));
+		const next = skill(f.a, "picked"), copy = path.join(f.shelf, "skills/picked/SKILL.md");
+		const cloned = path.join(clone, "shelf"), cloneFile = path.join(cloned, "skills/picked/SKILL.md");
+		const selected = f.plan({ op: "remove", path: next, destination: f.shelf });
+		expect(selected.destination).toBe(f.shelf);
+		f.apply(selected);
+		expect(fs.existsSync(copy)).toBe(true);
+		expect(fs.existsSync(cloneFile)).toBe(false);
+		f.refuse(["plan", "-"], /No local consent/, { op: "remove", path: copy, destination: cloned });
+		f.refuse(["plan", "-"], /Shelf/, { op: "remove", path: copy, destination: f.a });
+		f.grant(clone);
+		const transfer = f.plan({ op: "remove", path: copy, destination: cloned });
+		f.apply(transfer);
+		expect(fs.existsSync(copy)).toBe(false);
+		expect(fs.existsSync(cloneFile)).toBe(true);
+		f.undo(transfer);
+		f.undo(selected);
+		expect(read(next)).toContain("picked");
 		f.undo(remove);
 		expect(read(original)).toBe(bytes);
 		expect(fs.existsSync(legacy)).toBe(false);

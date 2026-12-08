@@ -56,9 +56,13 @@ function bundleAt(scan: Scan, item: Item) {
 	if (!allowedMoves.includes(item.kind)) refuse(`Kit cannot move or edit ${item.kind} items`, "Open source");
 	return bundle;
 }
-function destination(scan: Scan, file: unknown) {
+function destination(scan: Scan, file: unknown, shelf = false) {
 	const root = absolute(file);
 	const bundle = scan.bundles.find(b => b.path === root);
+	if (shelf) {
+		if (bundle?.kind !== "shelf") refuse(`Select a Shelf in Kit: ${root}`);
+		return bundle;
+	}
 	if (!bundle || !["sphere", "global"].includes(bundle.kind)) refuse(`Kit does not write to this bundle: ${root}`, "Open source");
 	return bundle;
 }
@@ -516,8 +520,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					} else p.builder.move(src.physical, t.target, evidence(src.physical)!);
 					p.preview.splice(p.preview.indexOf(item), 1);
 				} else if (["move", "remove", "file-in", "replace"].includes(op)) {
-					const dest = op === "remove" ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination);
-					destinationLabel = op === "remove" ? "Shelf" : dest.path;
+					const defaultShelf = op === "remove" && request.destination === undefined;
+					const dest = defaultShelf ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination, op === "remove");
+					destinationLabel = defaultShelf ? "Shelf" : dest.path;
 					if (dest.path === from.path) refuse("Select a different bundle");
 					const conflict = p.preview.find(other => other.bundle === dest.path && other.kind === item.kind && other.name === item.name);
 					if (conflict && op === "remove") refuse(`The Shelf already has ${item.name} at ${conflict.path}. Move or delete that copy first.`);
@@ -556,7 +561,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 							p.moveFile(itemRoot(conflict), shelved, dst, shelvedOwner);
 							p.moveFile(itemRoot(item), to, src, dst, true);
 						}
-						p.previewMove(conflict, shelved, ctx.shelf);
+						p.previewMove(conflict, shelved, fromShelf ? from.path : ctx.shelf);
 					} else if (item.kind === "mcp") p.mcpMove(item, to, src, dst);
 					else p.moveFile(itemRoot(item), to, src, dst);
 					p.previewMove(item, to, dest.path);

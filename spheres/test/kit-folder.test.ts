@@ -324,3 +324,21 @@ test.skipIf(volumeBytes > 128 * 1024 * 1024)("Give to Simul refuses a copy that 
 		expect(fs.readdirSync(path.join(target, "bundles"))).toEqual([".attach"]);
 	} finally { fs.rmSync(parent, { recursive: true, force: true }); f.close(); }
 });
+
+test("A renamed sphere keeps its adoption record, and an older file resolves it from the source", () => {
+	const f = layout();
+	try {
+		f.applyPlan(f.plan({ op: "setup-folder" }));
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[0].name = "renamed";
+		raw.editors = { simul: { kit_folder: "~/config/simul/kit",
+			adopted_bundles: { a: { source: "~/ap/.agents", sphere: "a", entries: ["skills"] } } } };
+		json(f.policy, raw);
+		// The old name is stale; the source path still names the owned bundle, so
+		// Kit keeps the record and a plan does not refuse the file as invalid.
+		const next = f.plan({ op: "new-bundle", name: "second", spheres: ["renamed"] });
+		expect(next.refused).toBeUndefined();
+		f.applyPlan(next);
+		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.sphere).toBe("a");
+	} finally { f.close(); }
+});

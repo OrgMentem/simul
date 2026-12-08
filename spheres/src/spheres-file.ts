@@ -64,11 +64,15 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 		if (!NAME_RE.test(name) || !isMap(record)) continue;
 		const source = folderPath(record.source, home);
 		if (!source || !Array.isArray(record.entries) || !record.entries.length || record.entries.some(entry => typeof entry !== "string" || !kitItemName(entry))) continue;
-		const sphere = typeof record.sphere === "string" ? file.spheres.find(s => s.name === record.sphere) : undefined;
-		if (record.sphere !== undefined && !sphere) continue;
+		const named = typeof record.sphere === "string" ? file.spheres.find(s => s.name === record.sphere) : undefined;
+		// A rename made before this rule left the old name. The source path names
+		// the owning sphere just as well: it is that sphere's own bundle.
+		const owner = named ?? (typeof record.sphere === "string"
+			? file.spheres.find(s => s.projects_folder && path.join(s.projects_folder, ".agents") === source) : undefined);
+		if (record.sphere !== undefined && !owner) continue;
 		const modules = Array.isArray(record.source_modules) ? record.source_modules : [];
 		if (modules.some(file => typeof file !== "string" || file.split("/").some(part => part === "" || part === "." || part === ".." || part.includes("\\") || part.includes("\0")))) continue;
-		bundles[name] = { source, entries: [...new Set(record.entries as string[])], ...(sphere && { sphere: sphere.name }),
+		bundles[name] = { source, entries: [...new Set(record.entries as string[])], ...(owner && { sphere: owner.name }),
 			...(record.keep_source === true && { keepSource: true, ...(modules.length && { sourceModules: modules as string[] }) }) };
 	}
 	return { path: folder, bundles };

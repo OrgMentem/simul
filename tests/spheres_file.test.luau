@@ -381,7 +381,9 @@ do
 		{"name":"matched","projects_folder": "~/matched","from":"pattern","allow":["g"]},
 		{"name":"invalid-path","projects_folder":null,"from":"pattern","deny":["l"]},
 		{"name":"Bad Name","projects_folder": "~/bad","from":"pattern","unknown":true}
-	],"editors":{"other":{"z":1},"simul":{"seeded":1,"other":"keep"}}}]]))
+	],"editors":{"other":{"z":1},"simul":{"seeded":1,"other":"keep","adopted_bundles":{
+	"one":{"source":"~/mapped/.agents","entries":["skills"],"sphere":"mapped"},
+	"two":{"source":"~/elsewhere/.agents","entries":["skills"],"sphere":"matched"}}}}}]]))
 	local mapped = J.copy(Spheres.find(J.decode(w.files[REG]), "mapped"))
 	J.del(mapped, "from")
 	local ok = write(w, {}, function(t)
@@ -406,6 +408,19 @@ do
 	tree = J.decode(w.files[REG])
 	check("retained: rename moves the editor reason", Spheres.editor_value(tree, "pattern-kept:mapped") == nil
 		and Spheres.editor_value(tree, "pattern-kept:renamed") == true)
+	-- An adopted bundle's record names its sphere; a rename updates it and an
+	-- undo (the rename back) restores it, so Kit keeps the record valid.
+	write(w, {}, function(t) return Spheres.rename(t, "renamed", "kept-name") end)
+	tree = J.decode(w.files[REG])
+	local adopted = function(t, name)
+		local bundles = J.get(J.get(J.get(t, "editors"), "simul"), "adopted_bundles")
+		return J.get(J.get(bundles, name), "sphere")
+	end
+	check("retained: rename keeps an adopted bundle's sphere valid", adopted(tree, "one") == "kept-name")
+	write(w, {}, function(t) return Spheres.rename(t, "kept-name", "renamed") end)
+	tree = J.decode(w.files[REG])
+	check("retained: the rename back restores the adopted bundle record", adopted(tree, "one") == "renamed"
+		and adopted(tree, "two") == "matched")
 	write(w, {}, function(t) Spheres.sync_pattern(t, { "~/mapped", "~/matched" }, HOME); return nil end)
 	tree = J.decode(w.files[REG])
 	check("retained: matching again clears the reason without reclaiming ownership", Spheres.editor_value(tree, "pattern-kept:renamed") == nil

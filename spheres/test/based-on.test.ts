@@ -10,6 +10,38 @@ import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { patch } from "../src/kit/engine/fields";
 
+test("the enclosing Git remote cannot certify a project that Send initializes as its own repository", () => {
+	const f = fixture();
+	try {
+		const root = f.rel("outer"), launch = path.join(root, "alpha");
+		fs.mkdirSync(launch, { recursive: true });
+		expect(Bun.spawnSync(["git", "init", "--quiet", root]).exitCode).toBe(0);
+		expect(Bun.spawnSync(["git", "-C", root, "remote", "add", "origin", "https://example.invalid/outer"]).exitCode).toBe(0);
+		json(f.policy, { version: 2, owner: "tools", spheres: [f.spheres[0], { name: "remote", auto_adds: [{ kind: "remote", value: "example.invalid/outer" }], deny: ["Closed"] }],
+			lists: { Closed: { items: ["skill:private"] } } });
+		const request = { op: "new-sphere", name: "clients", destination: root, projectFolder: launch, template: "a" };
+		const draft = f.plan(request);
+		expect(draft.proposal?.summary).toMatchObject({ project: launch, unknown: true, unchecked: "Kit after git init is unchecked", active: [] });
+		expect(fs.existsSync(path.join(launch, ".git"))).toBe(false);
+		expect(Bun.spawnSync(["git", "init", "--quiet", launch]).exitCode).toBe(0);
+		const after = f.plan(request);
+		expect(after.proposal?.summary).toMatchObject({ attached: true, unknown: false, deny: [] });
+	} finally { f.close(); }
+});
+
+test("Other by hand keeps the selected template but contributes no sphere kit", () => {
+	const f = fixture();
+	try {
+		const root = f.rel("client"), launch = path.join(root, "alpha");
+		fs.mkdirSync(launch, { recursive: true });
+		skill(f.a, "template-only");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres, placements: { [launch]: null } });
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: root, projectFolder: launch, template: "a" });
+		expect(draft.proposal?.link?.sphere).toBe("a");
+		expect(draft.proposal?.summary).toMatchObject({ attached: false, also: [], skills: 0 });
+	} finally { f.close(); }
+});
+
 test("Undo of a linked deny follows a renamed template without changing the rest of the restricted list", () => {
 	const f = fixture();
 	try {

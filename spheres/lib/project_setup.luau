@@ -258,15 +258,17 @@ local function result(s)
 	local p = s.plan and s.plan.proposal
 	if not p then return "Checking kit…", nil end
 	local kit = p.summary
+	if kit and kit.unknown then return "Sphere kit unchecked", kit.unchecked end
 	local parts = {}
 	if kit then
 		if kit.skills > 0 then table.insert(parts, kit.skills .. (if kit.skills == 1 then " skill" else " skills")) end
 		for _, mcp in kit.mcp do table.insert(parts, mcp) end
 	end
-	for _, list in p.sphere.deny or {} do table.insert(parts, list .. " denied") end
+	for _, list in (kit and kit.deny) or p.sphere.deny or {} do table.insert(parts, list .. " denied") end
 	if kit and kit.tokens > 0 then table.insert(parts, "≈" .. math.round(kit.tokens / 100) / 10 .. "k") end
-	local lead = if s.template then s.template .. "’s kit" elseif s.adjusted then "the adjusted kit" elseif p.own then "this folder’s .agents" else nil
-	if p.own and (s.template or s.adjusted) then lead ..= " + .agents" end
+	local attached = not kit or kit.attached ~= false
+	local lead = if not attached then nil elseif s.template then s.template .. "’s kit" elseif s.adjusted then "the adjusted kit" elseif p.own then "this folder’s .agents" else nil
+	if attached and p.own and (s.template or s.adjusted) then lead ..= " + .agents" end
 	for _, name in (kit and kit.also) or {} do
 		if name ~= s.template then lead = if lead then lead .. " + " .. name else name .. "’s kit" end
 	end

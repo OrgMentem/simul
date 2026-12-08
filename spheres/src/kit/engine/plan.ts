@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { canonicalPath } from "../../anchors";
+import { anchorsOfCanonical, canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize } from "../../paths";
 import { starPattern } from "../../which";
@@ -82,9 +82,23 @@ function renameTarget(item: Item, name: string) {
 	const root = itemRoot(item);
 	return path.join(path.dirname(root), name + (root === item.path ? path.extname(root) : ""));
 }
+function prospectiveGit(folder: string, policy: SpheresFile): string | undefined {
+	const real = canonicalPath(folder);
+	try {
+		if (!fs.statSync(real).isDirectory()) return "The project path is not a folder";
+		const top = anchorsOfCanonical(real).repo?.top;
+		if (top !== real && (top || (policy.present && policy.spheres.some(row => row.auto_adds.some(add =>
+			add.kind === "marker" && (add.value === ".git" || add.value.startsWith(".git/")))))))
+			return "Kit after git init is unchecked";
+	} catch (error) {
+		if (!["ENOENT", "EACCES", "EPERM", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+		return "The project folder is not accessible";
+	}
+}
+
 export function summarize<T extends Scan>(scan: T, projects: string[], project: ProjectKit<T>, plannedDirs?: ReadonlySet<string>, files?: FileProjection,
-	capture?: (dir: string, scope: RuntimeScope, checked: boolean) => void) {
-	project.prepare?.(scan, projects, files);
+	capture?: (dir: string, scope: RuntimeScope, checked: boolean) => void, uncertain?: { folder: string; reason: string }) {
+	project.prepare?.(scan, uncertain ? projects.filter(dir => dir !== uncertain.folder) : projects, files);
 	const count = new Map(scan.bundles.map(bundle => [bundle.path, { items: 0, tokens: 0, unknown: 0 }]));
 	const spellings = new Map(scan.bundles.map(bundle => [canonicalPath(bundle.path), bundle.path]));
 	for (const item of scan.items) {
@@ -95,6 +109,7 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 		else row.tokens += item.tokens;
 	}
 	return { bundles: Object.fromEntries(count), projects: projects.map(dir => {
+		if (uncertain?.folder === dir) return { path: dir, spheres: [], bundles: [], cells: [], count: 0, tokens: 0, unchecked: uncertain.reason };
 		const { plan, items, filters, discovery, unchecked } = project(scan, dir, plannedDirs, files);
 		if (capture && scan.policy.present) capture(dir, { allow: plan.allow, deny: plan.deny, lists: scan.policy.lists }, Boolean(discovery));
 		const remove = discovery?.removals ?? plan.sources.remove;
@@ -802,6 +817,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const launch = op === "new-sphere" && request.projectFolder !== undefined ? absolute(request.projectFolder) : undefined;
 	if (launch && path.dirname(launch) !== absolute(request.destination)) refuse("Choose a project directly inside the projects folder");
 	const sampleFolder = launch ?? request.destination;
+	const unsure = launch && prospectiveGit(launch, p.policy);
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
 	// not only the one folder the person named.
@@ -822,7 +838,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				const note = checked && old.checked ? "" : " · Reach unchecked";
 				for (const change of delta.policyChanges) p.warnings.add(`${dir}: ${change.after.open ? "allows" : "denies"} ${change.member}${note}`);
 				for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · Reach unchecked`);
-			} : undefined);
+			} : undefined, launch && unsure ? { folder: launch, reason: unsure } : undefined);
 	if (op === "relink" && p.policy.present) {
 		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
 		for (const sphere of relinkDependants(p.policy, request.name as string)) {
@@ -875,11 +891,11 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const inherited = op === "new-sphere" && link && p.policy.present ? resolveBasedOn(p.policy.raw, scan.home).bases.get(request.name!) : undefined;
 	const adjustment = inherited ? { inherited, overrides: isMap(metadata) && isMap(metadata.overrides) ? metadata.overrides : undefined } : undefined;
 	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
-		also: sample.spheres.filter(name => name !== request.name),
+		attached: sample.spheres.includes(request.name!), also: sample.spheres.filter(name => name !== request.name), deny: setupScope?.deny,
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
 		active: op === "new-sphere" ? sample.cells.filter(cell => cell.open).map(cell => [`${cell.kind}:${cell.loadedAs ?? cell.name}`, cell.path] as const) : undefined,
-		project: launch, unchecked: sample.unchecked ?? (launch && !stat(launch)?.isDirectory() ? "New project unchecked" : undefined) } : undefined;
+		project: launch, unknown: unsure !== undefined, unchecked: sample.unchecked } : undefined;
 	const proposal = sphere ? { sphere, link, adjustment, summary, scope: setupScope, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	if (proposal && p.policy.present) Object.assign(proposal, {

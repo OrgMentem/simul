@@ -50,6 +50,7 @@ export interface BridgeOps {
 	save(): void;
 	hook(point: string): void;
 	publishRoot(root?: string): void;
+	settleRelays?(file: string, text: string, destination: string): boolean;
 }
 
 const items = (b: MoveBridge) => ({
@@ -467,6 +468,7 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 		if (isLink(root, copyKit) && (!b.copy || !matches(copyEvidence(copy), b.copy))) changed(copy);
 		replaceLink(root, copyKit, destination, switchLink, () => checkWorkspace(b), ops, "kit-bridge-switch");
 	}
+	let relayProgress = false;
 	const rewrite = ({ change, movedPath, movedTarget, temporary, scratch: name }: BridgeLink) => {
 		const file = moved ? movedPath : change.path, scratch = path.join(path.dirname(file), name);
 		const parent = () => requireParent(file, change.target.parent);
@@ -477,22 +479,28 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 			fs.unlinkSync(scratch);
 			sync(path.dirname(scratch));
 		}
-		if (moved) {
+		const reachesTarget = () => {
 			try {
-				if (fs.realpathSync(path.isAbsolute(final) ? final : `${path.dirname(file)}/${final}`) !== movedTarget) return false;
+				return fs.realpathSync(path.isAbsolute(final) ? final : `${path.dirname(file)}/${final}`) === movedTarget;
 			} catch (error) {
 				const code = (error as NodeJS.ErrnoException).code;
 				if (code === "ENOENT" || code === "ENOTDIR") return false;
 				throw error;
 			}
+		};
+		if (moved && !reachesTarget()) {
+			if (!ops.settleRelays?.(file, final, movedTarget)) return false;
+			relayProgress = true;
+			if (!reachesTarget()) return false;
 		}
 		replaceLink(file, temporary, final, scratch, parent, ops, "kit-bridge-final-link");
 		return true;
 	};
 	let pending = b.links;
 	while (pending.length) {
+		relayProgress = false;
 		const deferred = pending.filter(link => !rewrite(link));
-		if (deferred.length === pending.length) changed(deferred[0].movedPath);
+		if (deferred.length === pending.length && !relayProgress) changed(deferred[0].movedPath);
 		pending = deferred;
 	}
 	ops.publishRoot();

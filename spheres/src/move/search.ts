@@ -207,7 +207,7 @@ export function scanEditRoots(roots: Root[], source: string, budget: Budget, rep
 // the source as well: the final target can be outside, through a portal in the source.
 interface LinkRoute { destination: string; through?: { path: string; tail: string; portal: boolean } }
 function resolveLink(base: string, raw: string, from: string, future?: string, track = future === undefined,
-	projected?: ReadonlyMap<string, string>): LinkRoute | null {
+	projected?: ReadonlyMap<string, string>, followedLink?: (file: string) => void): LinkRoute | null {
 	let dir = path.isAbsolute(raw) ? "/" : base, followed = 0;
 	let through: LinkRoute["through"];
 	const pending = raw.split("/").reverse(), root = future ?? from;
@@ -223,6 +223,7 @@ function resolveLink(base: string, raw: string, from: string, future?: string, t
 		const st = projectedText !== undefined || (future && isUnder(next, from)) ? undefined : lstat(physical);
 		if (projectedText !== undefined || st?.isSymbolicLink()) {
 			if (++followed > 40) return null;
+			if (projectedText !== undefined) followedLink?.(next);
 			const target = projectedText ?? fs.readlinkSync(physical);
 			if (through && !through.portal && isUnder(next, root)) {
 				const end = resolveLink(dir, target, from, future, false, projected);
@@ -245,6 +246,13 @@ export function linkTargetAfterMove(file: string, target: string, from: string, 
 
 export function linkTargetBeforeMove(file: string, target: string, from: string): string | undefined {
 	return resolveLink(path.dirname(file), target, from)?.destination;
+}
+
+/** Collect approved links on a route, starting with the last link it needs. */
+export function projectedRelays(file: string, raw: string, destination: string, projected: ReadonlyMap<string, string>): string[] {
+	const links: string[] = [];
+	const resolved = resolveLink(path.dirname(file), raw, "/", undefined, false, projected, link => links.push(link));
+	return resolved?.destination === destination ? links.reverse() : [];
 }
 
 export function linkChange(file: string, from: string, to: string): LinkChange | null {

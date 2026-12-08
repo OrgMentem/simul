@@ -349,6 +349,37 @@ test("A source-only move preserves the attachment and the older init Undo", () =
 	expect(fs.readFileSync(file, "utf8")).toContain("name: cloned");
 });
 
+test.each([false, true])("settles an outside relay before restoring its dependent Kit link (interrupted: %s)", interrupt => {
+	f = fixture();
+	const kit = kitCommand(f), clone = path.join(f.root, "kit"), source = path.join(f.from, ".agents");
+	const stored = skill(path.join(clone, "bundles/shared"), "relayed");
+	fs.mkdirSync(source);
+	fs.mkdirSync(path.join(clone, "shelf"));
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", bundles: [source] }],
+		editors: { simul: { kit_folder: clone, adopted_bundles: { shared: { source, entries: ["skills"], keep_source: true } } } } });
+	const init = kit(["plan", "-"], { op: "init-existing", destination: clone });
+	kit(["apply", init.id, init.effect, "--yes"]);
+	const relay = path.join(f.search, "relay"), dependent = path.join(f.from, "via-relay");
+	const originalRelay = path.join(source, "skills"), original = path.relative(f.from, relay);
+	fs.symlinkSync(originalRelay, relay);
+	fs.symlinkSync(original, dependent);
+	const to = path.join(path.dirname(f.to), "deeper", "app");
+	fs.mkdirSync(path.dirname(to));
+	const plan = f.json<Plan>(["plan", "--from", f.from, "--to", to]);
+	expect(f.apply(plan, "relay-forward")).toMatchObject({ outcome: "success", failed: [] });
+	const back = f.json<Plan>(["plan", "--from", to, "--to", f.from]), id = "relay-back";
+	const exact = back.changes.find(row => row.kind === "link" && row.path === path.join(to, "via-relay"));
+	expect(exact?.kind === "link" && exact.desired).toBe(original);
+	if (interrupt) {
+		const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], back, { SIMUL_MOVE_TEST_CRASH: `after:link:${relay}` });
+		expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
+		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+	} else expect(f.apply(back, id)).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.readlinkSync(relay)).toBe(originalRelay);
+	expect(fs.readlinkSync(dependent)).toBe(original);
+	expect(fs.realpathSync(path.join(dependent, "relayed/SKILL.md"))).toBe(stored);
+});
+
 test.each(["simul edit", "shell writer"])("%s waits for an interrupted policy and receipt repair", writer => {
 	f = fixture();
 	const kit = kitCommand(f);

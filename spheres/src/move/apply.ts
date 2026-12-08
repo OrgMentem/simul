@@ -7,6 +7,7 @@ import { files, isUnder, linkTarget } from "../paths.ts";
 import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
+import { projectedRelays } from "./search.ts";
 import { applySpheres, kitStartupViews, protectedStore, sphereContextMatches } from "./spheres.ts";
 import { readForWrite, Refused, withLock } from "../write.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
@@ -251,6 +252,30 @@ function publishKitFence(plan: Plan, change: SpheresChange, file: string, dir: s
 	saveKitState(path.join(dir, ".folder-move"), { file, policy: { ...views, configured: files().spheresFile, source: plan.source } });
 }
 
+function kitRelayRepair(plan: Plan, bridge: MoveBridge, journal: Journal, journalPath: string) {
+	const at = (file: string) => rebase(file, plan.from, plan.to);
+	const bridgeIds = new Set(bridge.links.map(({ change }) => change.id));
+	const ordinary = new Map<string, LinkChange>(), projected = new Map<string, string>();
+	for (const row of plan.changes) if (row.kind === "link") {
+		const next = at(row.path);
+		projected.set(next, row.desired);
+		if (!bridgeIds.has(row.id)) ordinary.set(next, row);
+	}
+	return (file: string, text: string, destination: string) => {
+		let progressed = false;
+		for (const relay of projectedRelays(file, text, destination, projected)) {
+			const row = ordinary.get(relay);
+			if (!row || journal.done.includes(row.id)) continue;
+			effect(row.id, () => applyLink(row, at));
+			journal.done.push(row.id);
+			journal.failed = journal.failed.filter(failure => failure.id !== row.id);
+			save(journalPath, journal);
+			progressed = true;
+		}
+		return progressed;
+	};
+}
+
 function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: boolean) {
 	const bridge = journal.kit_bridge;
 	if ((!bridge || bridge.done) && moved) return;
@@ -264,6 +289,7 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 			if (moved) confirmMoved(plan);
 			finishKitBridge(bridge, moved, {
 				save: () => save(file, journal), hook,
+				settleRelays: moved && bridge.links.length ? kitRelayRepair(plan, bridge, journal, file) : undefined,
 				publishRoot(root) {
 					if (!owned) return;
 					const target = moved ? rebase(change.target.path, plan.from, plan.to) : change.target.path;

@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { skillMatches, startupRemovalApplies } from "../plan.ts";
 import { installedOmpVersion, kitSdkUnavailableReason, matchingSdk } from "./discover-sdk.ts";
-import { boundedOutput, discoveryEnv, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
+import { boundedOutput, discoveryEnv, discoveryLimit, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
 import type { WorkerResult, WorkerRow } from "./discovery-worker.ts";
 import { projectKit, scanKit, sourceBundle, type KitScan } from "./scan.ts";
 import { KIT_VERSION, type KitCell, type KitItem, type KitNotice } from "./types.ts";
@@ -39,7 +39,7 @@ async function runWorker<T>(cmd: string[], cwd: string, env: Record<string, stri
 		waiting.push(resolve);
 		await promise;
 	} else workers++;
-	try { return JSON.parse(await boundedOutput(cmd, { cwd, env, ms: 6_000, bytes: MAX_OUTPUT, input })) as T; }
+	try { return JSON.parse(await boundedOutput(cmd, { cwd, env, ms: discoveryLimit(6_000), bytes: MAX_OUTPUT, input })) as T; }
 	finally {
 		const next = waiting.shift();
 		if (next) next();

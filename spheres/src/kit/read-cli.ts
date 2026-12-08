@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { Usage } from "../cli-args.ts";
-import { discoverKit, type KitDiscovery } from "./discover.ts";
+import { discoverKit, discoveryFailure } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
 import { discoveryEnv, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
@@ -86,16 +86,18 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
 	for (let i = 0; i < spheres.length; i += 2) {
-		const results: (KitDiscovery | null)[] = await Promise.all(spheres.slice(i, i + 2).map(sphere => sdk?.status === "ready"
-			? discoverKit(sphere.name, {}, scan).catch(() => null) : null));
+		const results = await Promise.all(spheres.slice(i, i + 2).map(sphere => sdk?.status === "ready"
+			? discoverKit(sphere.name, {}, scan).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : null));
 		for (const [offset, result] of results.entries()) {
-			const sphere = spheres[i + offset];
+			const sphere = spheres[i + offset], failure = result instanceof Error ? discoveryFailure(sdk?.installedVersion ?? null, result)
+				: result?.status === "unchecked" ? result.notices.at(-1)?.message : undefined;
+			const report = result instanceof Error ? null : result;
 			const cells: Record<number, CellFacts> = {};
-			for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of result?.cells ?? []) {
+			for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of report?.cells ?? []) {
 				const index = add(item, true);
 				if (index !== undefined) cells[index + 1] = { state, list, reason, policyClose, loadedAs, loadedFrom, tokens: item.tokens };
 			}
-			const checked = result?.status === "checked" && result.ompVersion === sdk?.installedVersion;
+			const checked = report?.status === "checked" && report.ompVersion === sdk?.installedVersion;
 			const folder = sphere.projects_folder;
 			const needsRemote = !sdk && remoteDependent;
 			const estimate = !needsRemote && !checked && folder && projects.has(folder)
@@ -109,14 +111,14 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 					policyClose: cell.member ? { reason: cell.reason === "restricted" ? "restricted" : "deny", member: cell.member } : undefined,
 					tokens: cell.tokens ?? undefined };
 			}
-			const reason = checked ? undefined : estimate ? "Reach estimate from the files; omp has not checked it" :
-				needsRemote ? "Check reach to read this project's Git remote" :
-				!sdk ? "Varies by project; choose an existing project folder" :
-				result?.status === "unchecked" ? result.notices.at(-1)?.message : sdk.status === "ready" ? "The check did not complete for this sphere"
+			const reason = checked ? undefined : estimate ? "Estimate · " + (failure ?? "omp has not checked reach")
+				: needsRemote ? "Check reach to read this project's Git remote"
+				: failure ?? (!sdk ? "Varies by project; choose an existing project folder"
+				: sdk.status === "ready" ? "The check did not complete for this sphere"
 				: sdk.status === "omp_unavailable" ? "Kit cannot read the installed omp version"
-				: `Kit does not have the check for omp ${sdk.installedVersion}`;
-			columns.push({ name: sphere.name, project: result?.project ?? sphere.projects_folder, checked,
-				estimated: !!estimate, remoteDependent, reason, bundles: result?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
+				: `Kit does not have the check for omp ${sdk.installedVersion}`);
+			columns.push({ name: sphere.name, project: report?.project ?? sphere.projects_folder, checked,
+				estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
@@ -193,12 +195,16 @@ function effectiveProjection() {
 			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting }) }];
 		});
 		if (!jobs.length) return;
+		const timeout = 24_000, started = performance.now();
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
-			env, stdin: Buffer.from(JSON.stringify({ worker, jobs })), stdout: "pipe", stderr: "ignore", timeout: 24_000, maxBuffer: 16 * 1024 * 1024,
+			env, stdin: Buffer.from(JSON.stringify({ worker, jobs })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
 		});
 		// Keep the child's own reason when it gives one; never report a missing result as checked.
 		if (!run.success) {
-			for (const { folder } of jobs) map.set(folder, `${DISCOVERY_TIMEOUT}: the preview runner did not finish`);
+			const failure = run.signalCode === "SIGKILL" && performance.now() - started >= timeout
+				? `${DISCOVERY_TIMEOUT}: the preview runner did not finish`
+				: `The isolated omp discovery runner failed (${run.signalCode ?? run.exitCode})`;
+			for (const { folder } of jobs) map.set(folder, failure);
 			return;
 		}
 		try {

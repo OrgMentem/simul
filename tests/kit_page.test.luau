@@ -76,6 +76,19 @@ local function verify_children(node)
 	end
 end
 verify_children(View.body(state))
+local unchecked = scan(0)
+local deadline = "Estimate · Not checked with omp 9.9.9: The isolated omp discovery check timed out"
+unchecked.columns[1].checked, unchecked.columns[1].estimated, unchecked.columns[1].reason = false, true, deadline
+local estimates = Kit.init({}, api, nil, { render = function() end, focus = function() end })
+Kit.open(estimates)
+finish(unchecked)
+local function deadline_visible(node)
+	if node.p and node.p.title == deadline then return true end
+	for _, child in node.c or {} do if deadline_visible(child) then return true end end
+	return false
+end
+check("the Kit page shows the worker deadline with its reach estimate", deadline_visible(View.body(estimates)))
+Kit.leave(estimates)
 Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
 check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.r1")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))

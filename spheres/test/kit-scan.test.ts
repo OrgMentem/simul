@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
 import { discoverKit, discoveryFailure } from "../src/kit/discover.ts";
-import { boundedOutput, DISCOVERY_TIMEOUT, discoveryEnv, DiscoveryTimeout, isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { boundedOutput, DISCOVERY_TIMEOUT, discoveryEnv, discoveryLimit, DiscoveryTimeout, isolatedCommand } from "../src/kit/discovery-isolation.ts";
 import { awaitProcessSignals } from "../src/procs.ts";
 import { KitOracleTransport } from "./kit-oracle-transport.ts";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
@@ -643,26 +643,34 @@ test("A missing child signal reaches the Kit page, and a failed command keeps it
 	await expect(awaitProcessSignals("fixture", { exit: Promise.resolve(0) }, 20)).resolves.toEqual({ exit: 0 });
 });
 
-/** One retry per case, then the case is inconclusive. Exported for the two-deadline test. */
-export function deadlineDecision(retried: boolean): "retry" | "inconclusive" {
-	return retried ? "inconclusive" : "retry";
-}
-
-test("Two deadlines through the oracle retry path end as inconclusive with the seed and case", async () => {
-	// The seeded oracle retries a recognized deadline once and then fails. Drive
-	// both decisions, and the error it raises, without a 14-second wait.
-	expect(deadlineDecision(false)).toBe("retry");
-	expect(deadlineDecision(true)).toBe("inconclusive");
-	const fail = (retried: boolean, seed: number, index: number) => {
-		if (deadlineDecision(retried) === "retry") return null;
-		return new Error(`Kit oracle inconclusive: discovery missed its deadline twice at seed=${seed} case=${index}`);
+test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once", () => {
+	const f = fixture("worker-reason");
+	const sdk = f.p("state/simul/kit-sdk/9.9.9"), pkg = path.join(sdk, "node_modules/@oh-my-pi/pi-coding-agent");
+	put(path.join(pkg, "package.json"), JSON.stringify({
+		name: "@oh-my-pi/pi-coding-agent", version: "9.9.9", exports: { ".": "./fixture.ts", "./*": "./fixture.ts" },
+	}));
+	const worker = put(path.join(pkg, "fixture.ts"), "throw new Error('Test worker failed');\n");
+	put(f.p("bin/omp"), "#!/bin/sh\nprintf 'omp/9.9.9\\n'\n", 0o755);
+	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"),
+		PI_CODING_AGENT_DIR: f.agentDir, PATH: `${f.p("bin")}:/usr/bin:/bin` };
+	const cli = path.join(repo, "bin/simul");
+	const scan = (limit?: string) => {
+		const run = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--reach", "--json"],
+			{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: limit }, timeout: 5000 });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString()).columns;
 	};
-	expect(fail(false, 741893, 0)).toBeNull();
-	expect(fail(true, 741893, 0)?.message).toBe("Kit oracle inconclusive: discovery missed its deadline twice at seed=741893 case=0");
-	// A deadline from the worker is a DiscoveryTimeout; production never retries.
-	const deadline = new DiscoveryTimeout("worker did not exit");
-	expect(deadline).toBeInstanceOf(DISCOVERY_TIMEOUT ? Error : Error);
-});
+	expect(scan()[0]).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining("Discovery command failed") });
+	// The child must outlive the real process deadline. Fake timers cannot stop it.
+	put(worker, "await Bun.sleep(5000);\n");
+	expect(scan("250")[0]).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining(`Estimate · Not checked with omp 9.9.9: ${DISCOVERY_TIMEOUT}`) });
+	const run = Bun.spawnSync([process.execPath, "test", import.meta.path, "-t", "^seeded Kit writes"],
+		{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: "250", SIMUL_TEST_OMP_SDK_DIR: sdk, SIMUL_KIT_FUZZ_CASES: "1",
+			SIMUL_KIT_FUZZ_START: "0", SIMUL_KIT_FUZZ_WORKERS: "1", SIMUL_KIT_FUZZ_SEED: "741893" }, timeout: 10000 });
+	expect(run.success).toBe(false);
+	expect(run.stdout.toString()).toContain("0/1 cases, 0 checked and 0 unchecked project snapshots, 2 discovery deadlines");
+	expect(run.stderr.toString()).toContain("discovery missed its deadline twice at seed=741893 case=0");
+}, 18_000);
 
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];
 // Case 48 once lost a test-runner notification after a completed setup plan.
@@ -871,7 +879,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						expect(() => fs.accessSync(cwd, fs.constants.R_OK | fs.constants.X_OK)).toThrow();
 						return null;
 					}
-					return JSON.parse(await boundedOutput(worker, { cwd, env: oracleEnv, ms: 14_000, bytes: 2 * 1024 * 1024,
+					return JSON.parse(await boundedOutput(worker, { cwd, env: oracleEnv, ms: discoveryLimit(14_000), bytes: 2 * 1024 * 1024,
 						input: JSON.stringify({ policy, remotes: [] }) })) as WorkerResult;
 				}));
 				return results.map(result => {
@@ -1155,7 +1163,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			} catch (error) {
 				if (error instanceof DiscoveryTimeout) {
 					timeouts++;
-					if (deadlineDecision(retry !== undefined) === "retry") {
+					if (retry === undefined) {
 						retry = position;
 						console.log(`Kit fuzz: discovery deadline at seed=${seed} case=${index}; retry this case once`);
 						continue;

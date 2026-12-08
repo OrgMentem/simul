@@ -8,8 +8,15 @@ const SDK_ENV = ["PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE", "XDG_CONFIG_HOME"
 export function discoveryEnv(home: string, agentDir?: string): Record<string, string> {
 	const env: Record<string, string> = { HOME: home, PATH: SYSTEM_PATH, LC_ALL: "C", DO_NOT_TRACK: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
 	for (const key of SDK_ENV) if (process.env[key]) env[key] = process.env[key]!;
+	if (process.env.SIMUL_KIT_TEST_DISCOVERY_MS) env.SIMUL_KIT_TEST_DISCOVERY_MS = process.env.SIMUL_KIT_TEST_DISCOVERY_MS;
 	if (agentDir) env.PI_CODING_AGENT_DIR = agentDir;
 	return env;
+}
+
+/** An isolated test may shorten a deadline, never remove or extend it. */
+export function discoveryLimit(ms: number) {
+	const limit = Number(process.env.SIMUL_KIT_TEST_DISCOVERY_MS);
+	return Number.isSafeInteger(limit) && limit > 0 ? Math.min(ms, limit) : ms;
 }
 
 /** No home, credentials, network, child process or writes for executable providers. */

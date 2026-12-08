@@ -13,8 +13,10 @@ type Roots = { home: string; tmp: string };
 type Location = { cwd: string; keys: string[]; side?: Side };
 export type SessionSnapshot = { old: string; new: string; folders: Folder[]; readable: boolean; store: Identity | null; roots: Roots };
 type FolderEvidence = { path: string; before: number; old: number; new: number; unchecked: number; readable: boolean };
+export type RecoveryPosition = "moved" | "stayed" | { blocked: string };
 export type SessionRecovery = {
 	state: "complete" | "mixed" | "missing"; reason: string; snapshot: boolean; confirmation?: string;
+	choice?: "keep-old" | "finish-move";
 	readable: boolean;
 	old: { path: string; folders: FolderEvidence[] }; new: { path: string; folders: FolderEvidence[] };
 	matched: number; expected: number;
@@ -158,7 +160,7 @@ function show(before: SessionSnapshot | undefined, now: SessionSnapshot, side: S
 	return { path: now[side], folders };
 }
 
-export function sessionRecovery(plan: Plan, execution: string, before: SessionSnapshot | undefined, blocked: string | undefined, checkStayed: boolean) {
+export function sessionRecovery(plan: Plan, execution: string, before: SessionSnapshot | undefined, position: RecoveryPosition) {
 	const now = snapshotSessions(plan, before?.roots), old = files(before, "old"), next = files(before, "new");
 	const remains = files(now, "old"), arrived = files(now, "new");
 	const key = (s: SessionFile, cwd = s.cwd) => JSON.stringify([cwd, s.name, s.id]);
@@ -182,13 +184,19 @@ export function sessionRecovery(plan: Plan, execution: string, before: SessionSn
 	const sameStore = !before?.store || sameIdentity(before.store, now.store);
 	const complete = !missing && readable && sameStore && preserved && !remains.length
 		&& matched === old.length && !present.size && arrived.length === old.length + next.length;
-	const reason = blocked ?? (!sameStore ? "The omp session store changed" : !readable ? "Could not verify every session" : !before ? "No pre-move session list"
-		: missingHashes ? "No pre-move session hashes" : !old.length ? "No old sessions in the pre-move list" : !now.folders.length ? "No session folders found"
-			: complete ? "All old sessions have the new path" : "The session folders differ from the pre-move list");
+	const automatic = position === "stayed" ? before !== undefined && readable && !missingHashes && equal(before, now)
+		: position === "moved" && complete;
+	const reason = typeof position === "object" ? position.blocked : position === "stayed" ? "The original folder is still at the old path"
+		: !sameStore ? "The omp session store changed" : !readable ? "Could not verify every session" : !before ? "No pre-move session list"
+			: missingHashes ? "No pre-move session hashes" : !old.length ? "No old sessions in the pre-move list" : !now.folders.length ? "No session folders found"
+				: complete ? "All old sessions have the new path" : "The session folders differ from the pre-move list";
 	const recovery: SessionRecovery = {
 		state: complete ? "complete" : missing ? "missing" : "mixed", reason, readable: now.readable,
 		snapshot: Boolean(before), matched, expected: old.length, old: show(before, now, "old"), new: show(before, now, "new"),
-		...(!complete && !blocked ? { confirmation: createHash("sha256").update(canonicalJSON([execution, plan.id, before, now])).digest("hex") } : {}),
+		...(!automatic && typeof position === "string" ? {
+			choice: position === "stayed" ? "keep-old" : "finish-move",
+			confirmation: createHash("sha256").update(canonicalJSON([execution, plan.id, position, before, now])).digest("hex"),
+		} : {}),
 	};
-	return { recovery, unchanged: checkStayed && before !== undefined && readable && !missingHashes && equal(before, now) };
+	return { recovery, automatic };
 }

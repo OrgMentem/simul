@@ -875,6 +875,7 @@ end
 
 local function recovery_sheet(ctx, r, short)
 	local e = r.recovery
+	local keep = e.choice == "keep-old"
 	local body = { grouped_row("result", e.reason, nil, if e.expected > 0 then
 		e.matched .. " of " .. U.plural(e.expected, "old session", "old sessions") .. " match at the new path" else nil) }
 	for _, side in { "old", "new" } do
@@ -899,8 +900,11 @@ local function recovery_sheet(ctx, r, short)
 	local cancel = "move-cancel=" .. r.generation
 	local controls = { U.button("cancel", if e.confirmation then "Cancel" else "Close", cancel) }
 	if e.confirmation then
-		table.insert(controls, 1, U.text("ar-mv-sub ar-mv-recovery-note", "Continue the repairs without moving session files.", "consequence"))
-		table.insert(controls, U.button("go", "Confirm recovery", "move-confirm=" .. r.generation .. ":" .. e.confirmation,
+		table.insert(controls, 1, U.text("ar-mv-sub ar-mv-recovery-note", if keep
+			then "Resume stopped agents at the old path without moving session files."
+			else "Continue the repairs without moving session files.", "consequence"))
+		table.insert(controls, U.button("go", if keep then "Keep old folder" else "Confirm recovery",
+			"move-confirm=" .. r.generation .. ":" .. e.confirmation,
 			{ class = "is-primary" }))
 	end
 	local foot = U.div("ar-sheet-f", controls, "foot")

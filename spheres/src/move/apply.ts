@@ -16,7 +16,7 @@ import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEv
 import { sameInode } from "../kit/engine/folder-steps";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts } from "../kit/relocate";
 import { finishKitBridge, planKitBridge, stageKitBridge, type MoveBridge } from "../kit/move-bridge";
-import { sessionRecovery, snapshotSessions, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
+import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
@@ -471,7 +471,7 @@ function confirmMoved(plan: Plan) {
 		throw new Error("The destination no longer proves this move");
 }
 
-function recoveryPosition(plan: Plan, journal: Journal): "moved" | "stayed" | { blocked: string } {
+function recoveryPosition(plan: Plan, journal: Journal): RecoveryPosition {
 	const { from, to, source, parent } = plan, dir = path.dirname(to);
 	if (!journal.intent || !equal(journal.intent.source, source) || !equal(journal.intent.parent, parent)
 		|| journal.intent.profile !== plan.omp_profile) return { blocked: "No verified omp move intent" };
@@ -587,21 +587,19 @@ export function recoverMove(id: string, confirmation?: string): Promise<Result |
 		const plan = loadJournalPlan(j);
 		if (j.outcome === "unknown") {
 			const position = recoveryPosition(plan, j);
-			let stayed = position === "stayed" && j.native_dispatch === "ready";
-			if (!stayed) {
-				const blocked = typeof position === "object" ? position.blocked
-					: position === "stayed" ? "The original folder is still at the old path" : undefined;
-				const { recovery, unchanged } = sessionRecovery(plan, id, j.session_snapshot, blocked, position === "stayed");
-				stayed = unchanged && recoveryPosition(plan, j) === "stayed";
-				if (!stayed) {
-					if (blocked || recovery.state !== "complete" && (!confirmation || confirmation !== recovery.confirmation))
-						return { ...j, recovery };
-					const current = recoveryPosition(plan, j);
-					if (current !== "moved") return { ...j, recovery: { ...recovery, confirmation: undefined,
-						reason: typeof current === "object" ? current.blocked : "The original folder is still at the old path" } };
+			if (!(position === "stayed" && j.native_dispatch === "ready" && confirmation === undefined)) {
+				const { recovery, automatic } = sessionRecovery(plan, id, j.session_snapshot, position);
+				if (typeof position === "object" || (confirmation === undefined ? !automatic : confirmation !== recovery.confirmation))
+					return { ...j, recovery };
+				const current = recoveryPosition(plan, j);
+				if (current !== position) {
+					delete recovery.choice;
+					delete recovery.confirmation;
+					recovery.reason = typeof current === "object" ? current.blocked : "The folder changed during recovery";
+					return { ...j, recovery };
 				}
 			}
-			if (stayed) {
+			if (position === "stayed") {
 				j.outcome = "refused";
 				j.refused = "The move stopped before the folder moved";
 			} else {

@@ -282,12 +282,13 @@ do
 	assert(h.count("apply") == 1 and h.count("resume") == 1)
 end
 
--- An unreceipted native move resumes at the new path only after the CLI
--- proves it or accepts the current confirmation. A receipt never asks.
-for _, scenario in { "receipt", "complete", "mixed", "missing" } do
+-- The coordinator resumes at the verified path. A normal receipt never asks.
+for _, scenario in { "receipt", "complete", "mixed", "missing", "keep-old" } do
 	local h = harness()
 	local automatic = scenario == "receipt" or scenario == "complete"
-	local reason = if scenario == "mixed" then "The session folders differ from the pre-move list" else "No pre-move session list"
+	local keep = scenario == "keep-old"
+	local reason = if keep then "The original folder is still at the old path"
+		elseif scenario == "mixed" then "The session folders differ from the pre-move list" else "No pre-move session list"
 	h.worker_died = true
 	if scenario ~= "receipt" then
 		h.expect, h.journal_extra = "unknown", { intent = {} }
@@ -296,10 +297,12 @@ for _, scenario in { "receipt", "complete", "mixed", "missing" } do
 	h.recover_decide = function(disk, confirmation)
 		if confirmation then approvals += 1 end
 		if automatic or confirmation == "current" then
-			disk.outcome, disk.recovery, disk.done = "success", nil, { "omp" }
+			disk.outcome, disk.recovery, disk.done = if keep then "refused" else "success", nil, if keep then {} else { "omp" }
+			if keep then disk.refused = "The move stopped before the folder moved" end
 			h.journal = disk
 		else
-			disk.recovery = { state = scenario, reason = reason, confirmation = if confirmation then "current" else "first" }
+			disk.recovery = { state = scenario, reason = reason, choice = if keep then "keep-old" else "finish-move",
+				confirmation = if confirmation then "current" else "first" }
 		end
 		return disk
 	end
@@ -320,9 +323,14 @@ for _, scenario in { "receipt", "complete", "mixed", "missing" } do
 		assert(approvals == 1 and h.count("resume") == 0 and h.view.active.disk.recovery.confirmation == "current")
 		h.ask("recover-confirm", { generation = generation, digest = "current" })
 		h.tick(8)
-		assert(approvals == 2 and h.view.recovery == nil and h.path("resume") == TO .. "/sub")
+		assert(approvals == 2 and h.view.recovery == nil and h.path("resume") == (if keep then FROM else TO) .. "/sub")
 	end
-	assert(h.count("apply") == 1 and h.view.records[1].disk.outcome == "success", scenario)
+	assert(h.count("apply") == 1, scenario)
+	if keep then
+		assert(h.view.active == nil and h.view.sheet.message == "The move stopped before the folder moved" and h.count("keys") == 0)
+	else
+		assert(h.view.records[1].disk.outcome == "success", scenario)
+	end
 end
 
 -- A refusal does not resume stopped panes until the CLI has removed any

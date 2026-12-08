@@ -141,7 +141,7 @@ test.each(["ready", "started", "legacy"])("A session appends after dispatch stop
 	const file = path.join(d.moves, "recovery.json"), journal: Journal = JSON.parse(fs.readFileSync(file, "utf8"));
 	expect(journal.native_dispatch).toBe(started ? "started" : "ready");
 	if (dispatch === "legacy") { delete journal.native_dispatch; put(file, journal); }
-	const appended = '{"type":"message","fixture":2}\n';
+	let appended = '{"type":"message","fixture":2}\n';
 	fs.appendFileSync(original.file, appended);
 	const result = d.json<Result>(command);
 	if (dispatch === "ready") {
@@ -149,12 +149,57 @@ test.each(["ready", "started", "legacy"])("A session appends after dispatch stop
 		expect(result.recovery).toBeUndefined();
 	} else {
 		expect(result).toMatchObject({ outcome: "unknown", moved: false,
-			recovery: { reason: "The original folder is still at the old path" } });
-		expect(result.recovery?.confirmation).toBeUndefined();
+			recovery: { choice: "keep-old", reason: "The original folder is still at the old path" } });
+		const extra = '{"type":"message","fixture":3}\n';
+		fs.appendFileSync(original.file, extra);
+		appended += extra;
+		const fresh = d.json<Result>([...command, "--confirm", result.recovery!.confirmation!]);
+		expect(fresh).toMatchObject({ outcome: "unknown", moved: false, recovery: { choice: "keep-old" } });
+		expect(fresh.recovery!.confirmation).not.toBe(result.recovery!.confirmation);
+		expect(d.json([...command, "--confirm", fresh.recovery!.confirmation!])).toMatchObject({
+			outcome: "refused", moved: false, done: [],
+		});
 	}
 	expect(fs.readFileSync(original.file, "utf8")).toBe(original.text + appended);
 	expect(fs.readlinkSync(link)).toBe(d.from);
 	expect(d.callsCount()).toBe(started ? 1 : 0);
+});
+
+test.each(["moved", "moved with sessions", "replaced", "incomplete"])("Keep old folder consent cannot settle a %s folder", change => {
+	const d = f = fixture(), store = path.join(d.env.PI_CODING_AGENT_DIR, "sessions");
+	const original = session(legacyDir(store, d.from), d.from, 1);
+	put(original.file, original.text);
+	const link = start(d, "after-side-effect:omp", { MOVE_OUTCOME: "gone" });
+	fs.appendFileSync(original.file, '{"type":"message","fixture":2}\n');
+	const review = d.json<Result>(command);
+	expect(review.recovery?.choice).toBe("keep-old");
+	if (change.startsWith("moved")) {
+		fs.renameSync(d.from, d.to);
+		if (change === "moved with sessions") {
+			const moved = session(legacyDir(store, d.to), d.to, 1);
+			put(moved.file, moved.text);
+			fs.unlinkSync(original.file);
+		}
+	} else if (change === "replaced") {
+		fs.renameSync(d.from, `${d.from}-original`);
+		fs.mkdirSync(d.from);
+	} else put(path.join(store, ".project-move-incomplete.json"), {});
+	const result = d.json<Result>([...command, "--confirm", review.recovery!.confirmation!]);
+	expect(result).toMatchObject({ outcome: "unknown", moved: false, done: [] });
+	if (change === "moved") {
+		expect(result.recovery?.choice).toBe("finish-move");
+		expect(result.recovery?.confirmation).not.toBe(review.recovery!.confirmation);
+	} else {
+		expect(result.recovery?.choice).toBeUndefined();
+		expect(result.recovery?.confirmation).toBeUndefined();
+		if (change === "moved with sessions") expect(result.recovery?.state).toBe("complete");
+	}
+	expect(fs.readlinkSync(link)).toBe(d.from);
+	if (change === "moved with sessions") {
+		expect(d.json(command)).toMatchObject({ outcome: "success", moved: true, failed: [] });
+		expect(fs.readlinkSync(link)).toBe(d.to);
+	}
+	expect(d.callsCount()).toBe(1);
 });
 
 test.each([true, false])("Missing session evidence needs confirmation (older journal: %s)", legacy => {

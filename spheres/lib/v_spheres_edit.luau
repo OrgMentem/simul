@@ -532,9 +532,20 @@ local function edit_body(st, sheet, body)
 	table.insert(body, heading("bundles", "Bundle", "box", if kit then U.button("kit", "View in Kit", "sph:kit", { class = "sph-kit-link" }) else nil))
 	local proposed = Spheres.norm(sheet.folder.text, st.home)
 	if proposed then table.insert(body, row("own", Spheres.short(proposed .. "/.agents", st.home), nil, nil, " is-path")) end
-	for i, path in s.bundles do table.insert(body, row("bundle-" .. i, Spheres.short(path, st.home), nil, nil, " is-path")) end
-	if not proposed and #s.bundles == 0 then table.insert(body, U.text("ar-faint", "No bundle", "no-bundle")) end
 	local also = {}
+	local template = sheet.template and st.snap.names[sheet.template]
+	local template_folder = template and Spheres.projects_folder(template, st.home)
+	for i, path in sheet.bundles do
+		local label = Spheres.short(path, st.home)
+		local mark = if ro then nil else U.ibutton("remove", "x", "Stop using " .. label, "sph:bundle=" .. i)
+		if sheet.template then
+			table.insert(also, row("bundle-" .. i, if template_folder and path == template_folder .. "/.agents" then sheet.template else label,
+				"box", mark, " sph-bundle-chip"))
+		else
+			table.insert(body, row("bundle-" .. i, label, nil, mark, " is-path"))
+		end
+	end
+	if not proposed and #sheet.bundles == 0 then table.insert(body, U.text("ar-faint", "No bundle", "no-bundle")) end
 	for _, name in sheet.also do
 		local mark = if ro then nil else U.ibutton("remove", "x", "Stop using the bundle of " .. name, "sph:also=" .. name)
 		table.insert(also, row("also-" .. name, name, "box", mark, " sph-bundle-chip"))

@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
-import { prepareBasedOn, stageBasedOn } from "../src/based-on";
+import { prepareBasedOn, resolveBasedOn, stageBasedOn } from "../src/based-on";
 import { checkSpheresText } from "../src/spheres-check";
 import { editSpheresFile } from "../src/edit";
 import { readSpheresFile, type Raw } from "../src/spheres-file";
 import { projectFacts } from "../src/anchors";
 import { which } from "../src/which";
-import { fixture, json, read, write } from "./kit-engine-fixture";
+import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 
 test("An outside deny reaches linked spheres in template order and keeps the local exception", () => {
 	const f = fixture();
@@ -16,7 +16,8 @@ test("An outside deny reaches linked spheres in template order and keeps the loc
 		const initial = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], also_use: ["b"], deny: ["first"], settings: { first: true } }, f.spheres[1]],
 			lists: Object.fromEntries(["first", "local", "second"].map(name => [name, { items: [`skill:${name}`] }])) };
 		const parent = { name: "client", projects_folder: cp };
-		const adjusted = { ...parent, also_use: ["a", "b"], bundles: [f.a], deny: ["first", "local"], settings: { first: true } };
+		const bundles = [path.join(f.aProject, ".agents"), f.a, path.join(f.bProject, ".agents"), f.b];
+		const adjusted = { ...parent, bundles, deny: ["first", "local"], settings: { first: true } };
 		const first = prepareBasedOn(initial, stageBasedOn(initial, parent, "a", adjusted));
 		const ready = prepareBasedOn(first, stageBasedOn(first, { name: "branch", projects_folder: sub }, "client"));
 		const later = JSON.parse(JSON.stringify(ready));
@@ -25,7 +26,7 @@ test("An outside deny reaches linked spheres in template order and keeps the loc
 		const file = readSpheresFile(f.policy, f.root);
 		if (!file.present) throw new Error("Missing policy");
 		expect(which(projectFacts(sub), file, f.root).deny).toEqual(["second", "first", "local"]);
-		expect(file.spheres.find(s => s.name === "branch")?.also_use).toEqual(["client", "a", "b"]);
+		expect(file.spheres.find(s => s.name === "branch")?.bundles).toEqual([path.join(cp, ".agents"), ...bundles]);
 		const editor = write(f.rel("editor"), '#!/bin/sh\nexec cp "$SOURCE" "$1"\n');
 		fs.chmodSync(editor, 0o700);
 		const source = json(f.rel("edited.json"), { ...later, spheres: later.spheres.slice(1) });
@@ -35,7 +36,7 @@ test("An outside deny reaches linked spheres in template order and keeps the loc
 		const deleted = readSpheresFile(f.policy, f.root);
 		if (!deleted.present) throw new Error(output.join("\n"));
 		expect(deleted.links.client).toMatchObject({ state: "missing", sphere: "a" });
-		expect(deleted.spheres.find(s => s.name === "client")?.bundles).toEqual([f.a, path.join(f.aProject, ".agents")]);
+		expect(deleted.spheres.find(s => s.name === "client")?.bundles).toEqual(bundles);
 		expect(which(projectFacts(sub), deleted, f.root).deny).toEqual(["second", "first", "local"]);
 		const beforeBreak = read(f.policy);
 		const draft = f.plan({ op: "break-link", name: "client", projects: [cp] });
@@ -54,4 +55,85 @@ test("The same resolver rejects a cycle in the edit check and at publication", (
 		editors: { simul: { based_on: { a: { sphere: "c" }, b: { sphere: "a" }, c: { sphere: "b" } } } } };
 	expect(() => prepareBasedOn(null, raw)).toThrow("based_on_cycle");
 	expect(checkSpheresText(JSON.stringify(raw), "/home/user").refusals).toContain("based_on_cycle at /editors/simul/based_on/a");
+});
+
+test("The shell writer saves child Off for a grant the parent now also gives", () => {
+	const f = fixture();
+	try {
+		const privateList = { restricted: true, items: ["skill:private"] };
+		const ownDeny = { items: ["skill:closed"] };
+		const initial = { version: 2, owner: "tools", spheres: f.spheres, lists: { Private: privateList, Block: ownDeny } };
+		const child = { name: "clients", projects_folder: f.rel("clients") };
+		const fields = { ...child, bundles: [f.rel("ap/.agents"), f.a], allow: ["Private"], deny: ["Block"] };
+		const stored = prepareBasedOn(null, stageBasedOn(initial, child, "a", fields));
+		const raw = JSON.parse(JSON.stringify(stored));
+		Object.assign(raw.spheres[0], { allow: ["Private"], deny: ["Block"] });
+		json(f.policy, raw);
+		const snapshot = read(f.policy);
+		const script = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
+		const resolver = path.resolve(import.meta.dir, "../src/based-on-write.ts");
+		const exe = f.rel(".bun/bin/bun");
+		fs.mkdirSync(path.dirname(exe), { recursive: true });
+		fs.symlinkSync(process.execPath, exe);
+		const view = Bun.spawnSync([process.execPath, resolver, "--resolve"], { stdin: Buffer.from(snapshot) });
+		expect(view.exitCode).toBe(0);
+		const effective = JSON.parse(view.stdout.toString());
+		expect(effective.spheres.at(-1)).toMatchObject({ allow: ["Private"], deny: ["Block"] });
+		delete effective.spheres.at(-1).allow;
+		delete effective.spheres.at(-1).deny;
+		const pending = json(f.rel("edit.tmp"), effective);
+		const result = Bun.spawnSync(["/bin/sh", script, f.policy, `${f.policy}.lock`, pending, "present", resolver],
+			{ env: f.env, stdin: Buffer.from(snapshot) });
+		expect(result.stdout.toString()).toBe("");
+		expect(result.exitCode).toBe(0);
+		const saved = JSON.parse(read(f.policy));
+		expect(saved.editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Private"] }, deny: { remove: ["Block"] } });
+		const checked = readSpheresFile(f.policy, f.root);
+		expect(which(projectFacts(child.projects_folder), checked, f.root)).toMatchObject({ allow: [], deny: [] });
+		expect(which(projectFacts(f.aProject), checked, f.root)).toMatchObject({ allow: ["Private"], deny: ["Block"] });
+	} finally { f.close(); }
+});
+
+test("Undo keeps unrelated sphere edits, link entries, and list membership", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "sample");
+		const base = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Block"] }, f.spheres[1]],
+			lists: { Block: { items: ["skill:sample", "skill:second"] } } };
+		json(f.policy, base);
+		const cp = f.rel("clients");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: cp, template: "a" });
+		f.apply(draft);
+		const lift = f.plan({ op: "lift", list: "Block", path: file });
+		f.apply(lift);
+		const unrelated = JSON.parse(read(f.policy));
+		unrelated.spheres[1].modes = ["Work"];
+		unrelated.lists.Unrelated = { items: ["rule:other"] };
+		unrelated.lists.Block.items.push("skill:third");
+		json(f.policy, unrelated);
+		f.undo(lift);
+		const restored = JSON.parse(read(f.policy));
+		expect(restored.lists).toEqual({ Block: { items: ["skill:sample", "skill:second", "skill:third"] }, Unrelated: { items: ["rule:other"] } });
+		const broken = f.plan({ op: "break-link", name: "clients" });
+		f.apply(broken);
+		const other = JSON.parse(read(f.policy));
+		other.spheres.push({ name: "extra" });
+		other.editors.simul.based_on.extra = { sphere: "a" };
+		json(f.policy, other);
+		f.undo(broken);
+		const relinked = JSON.parse(read(f.policy));
+		expect(relinked.editors.simul.based_on).toEqual({ clients: { sphere: "a" }, extra: { sphere: "a" } });
+		f.undo(draft);
+		const final = JSON.parse(read(f.policy));
+		expect(final.spheres.map(row => [row.name, row.modes])).toEqual([["a", undefined], ["b", ["Work"]], ["extra", undefined]]);
+		expect(final.editors.simul.based_on).toEqual({ extra: { sphere: "a" } });
+		expect(final.lists).toEqual(restored.lists);
+	} finally { f.close(); }
+});
+
+test("The resolver uses the first duplicate sphere, like the policy readers", () => {
+	const raw = { version: 2, spheres: [{ name: "a", bundles: ["/first"] }, { name: "a", bundles: ["/duplicate"] },
+		{ name: "child" }], editors: { simul: { based_on: { child: { sphere: "a" } } } } };
+	const effective = resolveBasedOn(raw).raw.spheres as Raw[];
+	expect(effective[2].bundles).toEqual(["/first"]);
 });

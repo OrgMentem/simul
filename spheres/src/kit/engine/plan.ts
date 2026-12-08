@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
-import { basedOn, breakBasedOn, prepareBasedOn, stageBasedOn } from "../../based-on";
+import { basedOn, breakBasedOn, prepareBasedOn, resolveBasedOn, stageBasedOn } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
@@ -150,6 +150,7 @@ class Planner {
 	readonly reserve = () => `${this.id}-${++this.allocation}`;
 	readonly access: Access[] = [];
 	readonly warnings = new Set<string>();
+	readonly ownerWarnings = new Set<string>();
 	readonly preview: Item[];
 	reach?: ListReach;
 	listLift?: boolean;
@@ -162,9 +163,13 @@ class Planner {
 	owner(file: string, use: Access["use"] = "item") {
 		const owner = authorize(this.ctx, file, use);
 		if (!this.access.some(x => x.path === file && x.use === use)) this.access.push({ path: file, use, owner });
-		if (owner.kind === "git") this.warnings.add(`Git: ${owner.git}. Kit leaves changes uncommitted.`);
-		if (owner.kind === "chezmoi") this.warnings.add(`chezmoi: ${owner.enrollment.source}. Kit runs targeted apply, add or forget as shown in the steps.`);
-		if (owner.kind === "stow") this.warnings.add(`Stow package: ${owner.enrollment.config.package}. Kit writes the package source.`);
+		const warning = owner.kind === "git" ? `Git: ${owner.git}. Kit leaves changes uncommitted.`
+			: owner.kind === "chezmoi" ? `chezmoi: ${owner.enrollment.source}. Kit runs targeted apply, add or forget as shown in the steps.`
+			: owner.kind === "stow" ? `Stow package: ${owner.enrollment.config.package}. Kit writes the package source.` : undefined;
+		if (warning) {
+			this.ownerWarnings.add(warning);
+			this.warnings.add(warning);
+		}
 		return owner;
 	}
 	patch(file: string, owner: Owner, format: Format, edits: Edit[], create = false, policyGuard?: PolicyGuard) {
@@ -273,10 +278,12 @@ class Planner {
 	policyEdit(edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
 		if (!edits.length) refuse("The policy already has this value");
 		const owner = this.owner(this.ctx.policy, "policy"), doc = document(readText(owner.physical), "policy");
-		const original = basedOn(doc.data) ? document(readText(owner.physical), "policy").data : undefined;
-		const before = policyFootprint(doc.data, guard);
-		if (patch(doc.data, edits, this.ctx.policy) !== "before") refuse("The policy already has this value");
-		const next = original ? prepareBasedOn(original, doc.data) : doc.data;
+		const original = doc.data;
+		const linked = basedOn(original) !== undefined;
+		const before = policyFootprint(original, guard);
+		const requested = linked ? document(JSON.stringify(resolveBasedOn(original).raw), "policy").data : original;
+		if (patch(requested, edits, this.ctx.policy) !== "before") refuse("The policy already has this value");
+		const next = linked ? prepareBasedOn(original, requested, "effective") : requested;
 		const candidate = parseSpheresFile(JSON.stringify(next), this.scan.home);
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		if (guard.kind === "list") {
@@ -284,7 +291,8 @@ class Planner {
 			if (issue) refuse(issue);
 		}
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
-		this.patch(this.ctx.policy, owner, "policy", original ? changesToPolicy(original, next) : edits, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
+		const writes = linked ? [...edits.filter(edit => edit.keys[0] !== "spheres"), ...changesToGraph(original, next)] : edits;
+		this.patch(this.ctx.policy, owner, "policy", writes, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
 	}
 	updateBasedOn(request: Request) {
 		const owner = this.owner(this.ctx.policy, "policy");
@@ -310,7 +318,7 @@ class Planner {
 		}
 		const next = prepareBasedOn(before, draft);
 		this.setPolicy(next);
-		if (present) this.patch(this.ctx.policy, owner, "policy", changesToPolicy(before, next));
+		if (present) this.patch(this.ctx.policy, owner, "policy", changesToGraph(before, next));
 		else {
 			this.builder.steps.push({ type: "file", path: owner.physical, text: JSON.stringify(next, null, 2) + "\n", create: true });
 		}
@@ -322,11 +330,29 @@ class Planner {
 	}
 }
 
-function changesToPolicy(before: Raw, after: Raw): Edit[] {
-	return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap(key => {
-		const a = get(before, [key]), b = get(after, [key]);
-		return compare(a, b) ? [] : [{ keys: [key], before: a, after: b }];
-	});
+function changesToGraph(before: Raw, after: Raw): Edit[] {
+	const edits: Edit[] = [];
+	const sphereRows = (raw: Raw) => new Map((raw.spheres as (Raw & { name: string })[]).map((row, position) => [row.name, { row, position }]));
+	const a = sphereRows(before), b = sphereRows(after);
+	for (const [name, next] of b) {
+		const prior = a.get(name);
+		if (!prior) {
+			edits.push({ keys: ["spheres"], sphere: name, position: next.position, before: absent, after: value(next.row) });
+			continue;
+		}
+		for (const key of new Set([...Object.keys(prior.row), ...Object.keys(next.row)])) {
+			const oldField = get(prior.row, [key]), newField = get(next.row, [key]);
+			if (!compare(oldField, newField)) edits.push({ keys: ["spheres", { sphere: name }, key], before: oldField, after: newField });
+		}
+	}
+	const prev = basedOn(before), next = basedOn(after);
+	const root = ["editors", "simul", "based_on"];
+	const parents = root.flatMap((_, i) => get(before, root.slice(0, i + 1)).present ? [] : [i]);
+	for (const name of new Set([...Object.keys(prev ?? {}), ...Object.keys(next ?? {})])) {
+		const a = prev ? get(prev, [name]) : absent, b = next ? get(next, [name]) : absent;
+		if (!compare(a, b)) edits.push({ keys: [...root, name], before: a, after: b, parents });
+	}
+	return edits;
 }
 
 function trash(item: Item, suffix: string, timestamp: Date) {
@@ -632,7 +658,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
 		unchecked: sample.unchecked } : undefined;
-	const proposal = sphere ? { sphere, link, summary, own: typeof sphere.projects_folder === "string" &&
+	const proposal = sphere ? { sphere, link, summary, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal };

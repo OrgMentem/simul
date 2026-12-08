@@ -100,6 +100,35 @@ test.skipIf(!chez)("hand-kept policy requires the exact enrollment; a chezmoi te
 	} finally { f.close(); }
 });
 
+test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled owner", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("chez-source"), dest = f.rel("config");
+		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		const original = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Block"] }, f.spheres[1]],
+			lists: { Block: { items: ["skill:sample"] } } };
+		const source = json(path.join(src, "simul/spheres.json"), original);
+		const initial = read(source);
+		const init = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+			"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
+		if (!init.success) throw new Error(init.stderr.toString());
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" });
+		expect(draft).toMatchObject({
+			proposal: { ownerWarnings: [expect.stringContaining(src)] },
+			steps: expect.arrayContaining([expect.objectContaining({ type: "deploy", command: expect.arrayContaining(["apply", f.policy]) })]),
+		});
+		expect(read(f.policy)).toBe(initial);
+		f.apply(draft);
+		expect(read(f.policy)).toBe(read(source));
+		expect(JSON.parse(read(source)).spheres.at(-1)).toMatchObject({ name: "clients", deny: ["Block"], bundles: [f.rel("ap/.agents"), f.a] });
+		f.undo(draft);
+		expect(read(f.policy)).toBe(initial);
+		expect(read(source)).toBe(initial);
+	} finally { f.close(); }
+});
+
 test("Stow folded and split links survive an edit and Undo", () => {
 	const f = fixture();
 	try {

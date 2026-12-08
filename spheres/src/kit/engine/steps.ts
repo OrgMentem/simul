@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spheresFileFrom, type Raw } from "../../spheres-file";
-import type { BasedOnState } from "../../based-on";
+import { basedOn, prepareBasedOn, type BasedOnState } from "../../based-on";
 import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
@@ -17,7 +17,8 @@ export interface Access { path: string; use: "item" | "policy" | "learned" | "cr
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
 	refreshRename?: { after: number; through: number };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
-	proposal?: { sphere: Raw; link?: BasedOnState; own: boolean; summary?: { skills: number; mcp: string[]; tokens: number; unchecked?: string } };
+	proposal?: { sphere: Raw; link?: BasedOnState; own: boolean; ownerWarnings: string[];
+		summary?: { skills: number; mcp: string[]; tokens: number; unchecked?: string } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean }
@@ -161,6 +162,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				const doc = document(baseline ?? '{"mcpServers":{}}', step.format);
 				const guard = step.policyGuard;
 				const footprint = guard && policyFootprint(doc.data, guard);
+				const original = step.format === "policy" && basedOn(doc.data) ? document(baseline!, "policy").data : undefined;
 				const side = patch(doc.data, step.edits, step.path);
 				if (guard && footprint !== (side === "before" ? guard.before : guard.after))
 					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
@@ -180,7 +182,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						fs.unlinkSync(step.path); sync(path.dirname(step.path));
 					} else {
 						const candidate = step.exact && baseline !== undefined && step.exact.digest === hash(baseline)
-							? step.exact.text : doc.render();
+							? step.exact.text
+							: step.format === "policy" && (original || basedOn(doc.data))
+								? `${JSON.stringify(prepareBasedOn(original ?? null, doc.data, "published"), null, 2)}\n` : doc.render();
 						reverseText = baseline === undefined ? undefined : { digest: hash(candidate), text: baseline };
 						if (step.format === "policy") {
 							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());

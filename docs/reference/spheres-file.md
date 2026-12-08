@@ -92,23 +92,24 @@ keep them unless you edit the whole file.
 }
 ```
 
-A sphere gets the template's own bundle first in **Also use**. The template's
-other bundle links follow it. It also gets `bundles`, `allow`, `deny`, `modes`,
-`settings` and `discover`. Its projects folder, auto-adds and name stay its own.
+The child gets the template's own bundle first, followed by the template's
+extra bundles and the bundles from its **Also use** list. The child gets these
+as ordered paths. It also gets `allow`, `deny`, `modes`, `settings` and `discover`.
+Its projects folder, auto-adds and name stay its own. It can add its own **Also use**
+links.
 List exceptions use `add` and `remove`. Use `order` to put named entries first.
 Setting exceptions use `set` and `remove`.
 To set `discover` to the default, use `null` as its exception.
 
-The CLI and omp both resolve the links when they read the file. This means a
-manual change to the template also changes its dependants. Tools publish the
-effective fields for all linked spheres in one file replacement. Tools refuse
-cycles. If the template disappears, Kit shows **Template missing** and uses
-the last published policy. The link can keep `last_bundle`, the former template's
-bundle path, or `detached` to prevent a different sphere with the same name
-from taking its place.
+Simul, the CLI and omp use the same resolver. A manual change to the template
+also changes its dependants. Tools publish the effective fields for all linked
+spheres in one file replacement. Tools refuse cycles. If the template disappears,
+Kit shows **Template missing** and uses the last published policy. The writer
+sets `detached` when it removes a template. This prevents a different sphere
+with the same name from taking its place.
 
-Use **Break link** in Kit to keep the current policy without future changes
-from the template.
+Use **Break link** in Kit to keep the current policy and bundle paths without
+future changes from the template. The child's own **Also use** links still work.
 
 ### Lists and items
 

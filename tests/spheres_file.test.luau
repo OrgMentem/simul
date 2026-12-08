@@ -520,6 +520,28 @@ do
 end
 
 do
+	Store.reset()
+	local w = world(ENV)
+	local input = [[{"version":2,"owner":"tools","spheres":[{"name":"a"},{"name":"client","deny":["Private"]}],
+		"lists":{"Private":{"items":["skill:private"]}},"editors":{"simul":{"based_on":{"client":{"sphere":"a"}}}}}]]
+	w.files[REG] = input
+	local finish
+	w.io.run = function(argv, opts, done)
+		assert(argv[6] == "--resolve" and opts.stdin == input)
+		finish = done
+	end
+	local refreshed = false
+	local view = Store.view(w.io, {}, HOME, function() refreshed = true end)
+	check("linked rows do not show stale stored policy while the CLI resolves it", not view.writable and not view.reg.present)
+	local effective = J.decode(input)
+	J.del(Spheres.find(effective, "client"), "deny")
+	finish({ status = 0, stdout = J.encode(effective) })
+	view = Store.view(w.io, {}, HOME)
+	check("the view displays the resolved child but keeps the actual file bytes for CAS",
+		refreshed and view.writable and view.text == input and #view.reg.spheres[2].deny == 0)
+end
+
+do
 	local at, reply = 0, nil
 	local reads = {}
 	local io = { now = function() return at end, plugin_dir = "/plugin",

@@ -6,8 +6,15 @@ const fields = [...arrays, "settings", "discover"] as const;
 const namePattern = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const map = (v: unknown): v is Raw => v !== null && typeof v === "object" && !Array.isArray(v) && !JSON.isRawJSON(v);
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
-const entries = (raw: Raw) => new Map((Array.isArray(raw.spheres) ? raw.spheres : [])
-	.filter((s): s is Raw & { name: string } => map(s) && typeof s.name === "string").map(s => [s.name, s]));
+function entries(raw: Raw) {
+	const byName = new Map<string, Raw & { name: string }>();
+	for (const row of Array.isArray(raw.spheres) ? raw.spheres : []) {
+		if (map(row) && typeof row.name === "string" && namePattern.test(row.name) && !byName.has(row.name)) {
+			byName.set(row.name, row as Raw & { name: string });
+		}
+	}
+	return byName;
+}
 
 export function basedOn(raw: Raw): Raw | undefined {
 	const editors = raw.editors;
@@ -25,10 +32,10 @@ function setField(target: Raw, field: string, value: unknown) {
 	else target[field] = value;
 }
 
-function inherited(parent: Raw, overrides: Raw): Raw {
+function withOverrides(basis: Raw, overrides: Raw): Raw {
 	const out: Raw = {};
 	for (const field of arrays) {
-		const base = field === "also_use" ? [parent.name as string, ...strings(parent[field])] : strings(parent[field]);
+		const base = strings(basis[field]);
 		const delta = overrides[field];
 		const remove = map(delta) ? new Set(strings(delta.remove)) : new Set<string>();
 		const values = [...new Set([...base.filter(v => !remove.has(v)), ...(map(delta) ? strings(delta.add) : [])])];
@@ -38,27 +45,34 @@ function inherited(parent: Raw, overrides: Raw): Raw {
 		}
 		if (values.length && !out[field]) out[field] = values;
 	}
-	const settings = { ...(map(parent.settings) ? parent.settings : {}) };
+	const settings = { ...(map(basis.settings) ? basis.settings : {}) };
 	if (map(overrides.settings)) {
 		for (const key of strings(overrides.settings.remove)) delete settings[key];
 		if (map(overrides.settings.set)) for (const [key, value] of Object.entries(overrides.settings.set))
 			Object.defineProperty(settings, key, { value, writable: true, enumerable: true, configurable: true });
 	}
 	if (Object.keys(settings).length) out.settings = settings;
-	const discover = Object.hasOwn(overrides, "discover") ? overrides.discover : parent.discover;
+	const discover = Object.hasOwn(overrides, "discover") ? overrides.discover : basis.discover;
 	if (discover != null) out.discover = discover;
 	return out;
 }
 
-function differences(base: Raw, next: Raw, prior: Raw): Raw {
+function differences(base: Raw, next: Raw, prior: Raw, basis: Raw): Raw {
 	const out = { ...prior };
 	for (const field of arrays) {
 		const a = strings(base[field]), b = strings(next[field]);
 		if (isDeepStrictEqual(a, b)) continue;
 		const delta = map(prior[field]) ? prior[field] : {};
 		const add = new Set(strings(delta.add)), remove = new Set(strings(delta.remove));
-		for (const v of a) if (!b.includes(v) && !add.delete(v)) remove.add(v);
-		for (const v of b) if (!a.includes(v) && !remove.delete(v)) add.add(v);
+		const inherited = strings(basis[field]);
+		for (const v of a) if (!b.includes(v)) {
+			add.delete(v);
+			if (inherited.includes(v)) remove.add(v);
+		}
+		for (const v of b) if (!a.includes(v)) {
+			remove.delete(v);
+			if (!inherited.includes(v)) add.add(v);
+		}
 		const kept = a.filter(v => b.includes(v)), natural = [...kept, ...b.filter(v => !kept.includes(v))];
 		const order = !isDeepStrictEqual(natural, b) ? b : strings(delta.order).filter(v => b.includes(v));
 		setField(out, field, add.size || remove.size || order.length ?
@@ -66,12 +80,19 @@ function differences(base: Raw, next: Raw, prior: Raw): Raw {
 	}
 	const a = map(base.settings) ? base.settings : {}, b = map(next.settings) ? next.settings : {};
 	const priorSettings = map(prior.settings) ? prior.settings : {};
+	const inheritedSettings = map(basis.settings) ? basis.settings : {};
 	const changes = new Map(Object.entries(map(priorSettings.set) ? priorSettings.set : {}));
 	const remove = new Set(strings(priorSettings.remove));
 	for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
 		if (isDeepStrictEqual(a[key], b[key]) && Object.hasOwn(a, key) === Object.hasOwn(b, key)) continue;
-		if (Object.hasOwn(b, key)) { remove.delete(key); changes.set(key, b[key]); }
-		else if (!changes.delete(key)) remove.add(key);
+		if (Object.hasOwn(b, key)) {
+			remove.delete(key);
+			if (Object.hasOwn(inheritedSettings, key) && isDeepStrictEqual(inheritedSettings[key], b[key])) changes.delete(key);
+			else changes.set(key, b[key]);
+		} else {
+			changes.delete(key);
+			if (Object.hasOwn(inheritedSettings, key)) remove.add(key);
+		}
 	}
 	setField(out, "settings", changes.size || remove.size ? { ...(remove.size && { remove: [...remove] }), ...(changes.size && { set: Object.fromEntries(changes) }) } : undefined);
 	if (base.discover !== next.discover) out.discover = next.discover ?? null;
@@ -94,12 +115,20 @@ function validOverrides(raw: unknown): boolean {
 export interface BasedOnState { sphere: string; state: "linked" | "missing" | "cycle"; changes: number }
 
 /** Shared by startup, CLI, and validation before publishing a policy (including Sync). */
-export function resolveBasedOn(raw: Raw): { raw: Raw; states: Record<string, BasedOnState>; problems: Problem[] } {
+export function resolveBasedOn(raw: Raw) {
 	const links = basedOn(raw), states: Record<string, BasedOnState> = Object.create(null), problems: Problem[] = [];
-	if (!links || !Object.keys(links).length) return { raw, states, problems };
+	const bases = new Map<string, Raw>();
+	if (!links || !Object.keys(links).length || !Array.isArray(raw.spheres)) return { raw, states, problems, bases };
 	const source = entries(raw), current = new Map<string, Raw>();
 	const visiting = new Set<string>();
 	const at = (name: string) => `/editors/simul/based_on/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+	function bundles(row: Raw) {
+		const paths = strings(row.bundles), root = row.projects_folder;
+		if (typeof root === "string" && (root.startsWith("/") || root.startsWith("~/"))) {
+			paths.unshift(`${root.replace(/\/+$/, "")}/.agents`);
+		}
+		return paths;
+	}
 	function visit(name: string): Raw | undefined {
 		if (current.has(name)) return current.get(name);
 		const child = source.get(name);
@@ -119,61 +148,57 @@ export function resolveBasedOn(raw: Raw): { raw: Raw; states: Record<string, Bas
 		}
 		visiting.add(name);
 		const base = link.detached === true ? undefined : visit(parent);
+		const paths = base ? [...new Set([...bundles(base), ...strings(base.also_use).flatMap(other => {
+			const row = visit(other);
+			return row ? bundles(row) : [];
+		})])] : [];
 		visiting.delete(name);
-		const state = states[parent]?.state === "cycle" && link.detached !== true ? "cycle" : base ? "linked" : "missing";
+		const state = link.detached !== true && (states[name]?.state === "cycle" || states[parent]?.state === "cycle")
+			? "cycle" : base ? "linked" : "missing";
 		states[name] = { sphere: parent, state, changes: Object.keys(overrides).length };
 		const result = { ...child };
-		if (state === "linked") {
-			const values = inherited(base!, overrides);
+		if (base && state === "linked") {
+			const basis: Raw = { bundles: paths, allow: base.allow, deny: base.deny, modes: base.modes,
+				settings: base.settings, discover: base.discover };
+			bases.set(name, basis);
+			const values = withOverrides(basis, overrides);
 			for (const field of fields) setField(result, field, values[field]);
-		} else if (state === "missing") {
-			const also = strings(child.also_use);
-			if (!source.has(parent) || link.detached === true) {
-				setField(result, "also_use", also.filter(n => n !== parent && source.has(n)));
-				if (also.includes(parent) && typeof link.last_bundle === "string")
-					result.bundles = [...new Set([...strings(child.bundles), link.last_bundle])];
-			}
 		}
 		current.set(name, result);
 		return result;
 	}
 	for (const name of Object.keys(links)) visit(name);
-	return { raw: { ...raw, spheres: (raw.spheres as unknown[]).map(row => map(row) && typeof row.name === "string" ? current.get(row.name) ?? row : row) }, states, problems };
+	return { raw: { ...raw, spheres: raw.spheres.map(row => map(row) && source.get(row.name as string) === row
+		? current.get(row.name as string) ?? row : row) }, states, problems, bases };
 }
 
 /** Validate a draft and publish the materialized graph in the same file replacement. */
-export function prepareBasedOn(before: Raw | null, raw: Raw): Raw {
+export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored"): Raw {
 	const priorLinks = before && basedOn(before), links = basedOn(raw);
-	if (!links && !priorLinks) return raw;
+	if ((!links && !priorLinks) || !Array.isArray(raw.spheres)) return raw;
 	const previous = before && resolveBasedOn(before);
 	const priorRows = previous && entries(previous.raw), stored = before && entries(before);
 	const nextLinks = Object.assign(Object.create(null), links);
-	raw = { ...raw, spheres: (raw.spheres as unknown[]).map(row =>
+	raw = { ...raw, spheres: raw.spheres.map(row =>
 		map(row) && typeof row.name === "string" && priorLinks && Object.hasOwn(priorLinks, row.name) ? { ...row } : row) };
 	const chosen = entries(raw);
-	let proposed: Map<string, Raw & { name: string }> | undefined;
 	for (const [name, row] of chosen) {
 		const link = nextLinks[name], prior = priorLinks && Object.hasOwn(priorLinks, name) ? priorLinks[name] : undefined;
 		const baseline = priorRows?.get(name), old = stored?.get(name);
 		if (!baseline || !old || !map(prior)) continue;
 		if (link === undefined) {
 			// A clean break keeps the last effective policy, not stale stored fields.
-			for (const field of fields) if (isDeepStrictEqual(row[field], old[field])) setField(row, field, baseline[field]);
+			for (const field of fields) if (input === "effective" || isDeepStrictEqual(row[field], old[field])) setField(row, field, baseline[field]);
 		} else if (map(link) && typeof link.sphere === "string" && link.sphere === prior.sphere) {
 			if (!chosen.has(link.sphere) && previous?.states[name]?.state === "linked") {
 				for (const field of fields) setField(row, field, baseline[field]);
 				setField(row, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
-				const parent = priorRows?.get(link.sphere);
-				if (strings(baseline.also_use).includes(link.sphere) && typeof parent?.projects_folder === "string")
-					row.bundles = [...new Set([...strings(row.bundles), `${parent.projects_folder.replace(/\/$/, "")}/.agents`])];
 				nextLinks[name] = { ...link, detached: true };
-			} else if (link.detached !== true && prior.detached !== true && isDeepStrictEqual(link.overrides, prior.overrides)) {
-				// Compare changes to the stored fields, not to a fresher parent. A stale
-				// snapshot must not turn an unrelated local change into an inherited removal.
-				const resolved = (proposed ??= entries(resolveBasedOn(raw).raw)).get(name)!;
-				const edited = { ...old };
-				for (const field of fields) if (!isDeepStrictEqual(row[field], resolved[field])) setField(edited, field, row[field]);
-				const overrides = differences(old, edited, map(prior.overrides) ? prior.overrides : {});
+			} else if (input !== "published" && link.detached !== true && prior.detached !== true && isDeepStrictEqual(link.overrides, prior.overrides)) {
+				// Do not turn stale fields from a stored row into local exceptions.
+				const basis = previous!.bases.get(name);
+				if (!basis) continue;
+				const overrides = differences(input === "effective" ? baseline : old, row, map(prior.overrides) ? prior.overrides : {}, basis);
 				nextLinks[name] = { ...link };
 				setField(nextLinks[name], "overrides", Object.keys(overrides).length ? overrides : undefined);
 			}
@@ -182,12 +207,6 @@ export function prepareBasedOn(before: Raw | null, raw: Raw): Raw {
 	for (const name of Object.keys(nextLinks)) if (!chosen.has(name)) delete nextLinks[name];
 	const resolved = resolveBasedOn(links || Object.keys(nextLinks).length ? withLinks(raw, nextLinks) : raw);
 	if (resolved.problems.length) throw new Error(resolved.problems.map(p => `${p.code} at ${p.at}`).join("; "));
-	for (const [name, state] of Object.entries(resolved.states)) if (state.state === "linked") {
-		const parent = chosen.get(state.sphere)!;
-		const bundle = typeof parent.projects_folder === "string" ? `${parent.projects_folder.replace(/\/$/, "")}/.agents` : undefined;
-		const link = nextLinks[name] = { ...(nextLinks[name] as Raw) };
-		setField(link, "last_bundle", bundle);
-	}
 	return resolved.raw;
 }
 
@@ -197,15 +216,21 @@ export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: s
 	if (resolved.problems.length) throw new Error("Fix the based on links in the spheres file first");
 	const parents = entries(resolved.raw);
 	if (parents.has(sphere.name)) throw new Error(`${sphere.name} is a sphere already`);
-	const source = parent === null ? undefined : parents.get(parent);
-	if (parent !== null && !source) throw new Error(`${parent} is no longer a sphere`);
-	const basis = source ? inherited(source, {}) : {};
-	const node: Raw = { ...sphere, ...basis };
-	if (adjusted) for (const field of fields) setField(node, field, adjusted[field]);
-	const draft = { ...raw, spheres: [...(raw.spheres as unknown[]), node] };
-	if (parent === null) return draft;
-	const overrides = adjusted ? differences(adjustmentBase ?? basis, node, {}) : {};
-	return withLinks(draft, { ...basedOn(raw), [sphere.name]: { sphere: parent, ...(Object.keys(overrides).length && { overrides }) } });
+	if (parent !== null && !parents.has(parent)) throw new Error(`${parent} is no longer a sphere`);
+	const draft = { ...raw, spheres: [...(raw.spheres as unknown[]), { ...sphere }] };
+	const node = draft.spheres.at(-1) as Raw;
+	if (parent === null) {
+		if (adjusted) for (const field of fields) setField(node, field, adjusted[field]);
+		return draft;
+	}
+	const link: Raw = { sphere: parent };
+	const links = { ...basedOn(raw), [sphere.name]: link };
+	const candidate = withLinks(draft, links);
+	if (!adjusted) return candidate;
+	const basis = resolveBasedOn(candidate).bases.get(sphere.name) ?? {};
+	const overrides = differences(adjustmentBase ?? basis, adjusted, {}, basis);
+	if (Object.keys(overrides).length) link.overrides = overrides;
+	return candidate;
 }
 
 export function breakBasedOn(raw: Raw, name: string): Raw {

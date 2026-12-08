@@ -5,7 +5,7 @@ import { renderMcp } from "./jsonc";
 
 export type Key = string | { sphere: string };
 export interface Value { present: boolean; value?: unknown }
-export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; position?: number; omitEmpty?: boolean; parents?: number[] }
+export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; sphere?: string; position?: number; omitEmpty?: boolean; parents?: number[] }
 export type Format = "policy" | "mcp" | "markdown";
 
 export function document(text: string, format: Format) {
@@ -88,12 +88,22 @@ export function compare(a: Value, b: Value) {
 	return a.present === b.present && (!a.present || JSON.stringify(a.value) === JSON.stringify(b.value) || equal(a.value, b.value));
 }
 export const showKey = (keys: Key[]) => keys.map(key => typeof key === "string" ? key : key.sphere).join(" / ");
+function sphereRow(field: Value, name: string) {
+	if (!Array.isArray(field.value)) refuse("Expected an array of spheres");
+	const rows = field.value;
+	const index = rows.findIndex(row => isMap(row) && row.name === name);
+	if (index >= 0 && rows.findIndex((row, i) => i > index && isMap(row) && row.name === name) >= 0)
+		refuse(`The sphere is not unique: ${name}`);
+	return { rows, index };
+}
 export function patch(data: Raw, edits: Edit[], file: string): "before" | "after" {
 	let before = 0, after = 0;
 	for (const edit of edits) {
 		const field = get(data, edit.keys);
 		if (edit.member !== undefined && field.present && !Array.isArray(field.value)) refuse(`Expected a list in ${showKey(edit.keys)}`);
-		const current = edit.member === undefined ? field : value(Array.isArray(field.value) && field.value.includes(edit.member));
+		const row = edit.sphere === undefined ? undefined : sphereRow(field, edit.sphere);
+		const current = row ? row.index >= 0 ? value(row.rows[row.index]) : { present: false }
+			: edit.member === undefined ? field : value(Array.isArray(field.value) && field.value.includes(edit.member));
 		if (compare(current, edit.before)) before++;
 		else if (compare(current, edit.after)) after++;
 		else refuse(`The field ${showKey(edit.keys)} changed in ${file}`, "Keep the disk as it is", "Open in editor");
@@ -101,6 +111,12 @@ export function patch(data: Raw, edits: Edit[], file: string): "before" | "after
 	if (before && after) refuse(`Only some approved fields match in ${file}`, "Keep the disk as it is", "Open in editor");
 	if (after) return "after";
 	for (const edit of edits) {
+		if (edit.sphere !== undefined) {
+			const { rows, index } = sphereRow(get(data, edit.keys), edit.sphere);
+			if (index >= 0) rows.splice(index, 1);
+			if (edit.after.present) rows.splice(edit.position ?? rows.length, 0, edit.after.value);
+			continue;
+		}
 		if (edit.member === undefined) { set(data, edit.keys, edit.after, edit.parents); continue; }
 		const field = get(data, edit.keys), list = Array.isArray(field.value) ? field.value.slice() : [];
 		if (edit.after.value) list.splice(edit.position ?? list.length, 0, edit.member);

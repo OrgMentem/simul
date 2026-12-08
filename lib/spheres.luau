@@ -798,6 +798,11 @@ function Spheres.editor_value(tree: any, key: string): any
 	return nil
 end
 
+function Spheres.based_on(tree: any): any
+	local links = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "based_on")
+	return if J.is_obj(links) and #links.keys > 0 then links else nil
+end
+
 -- Sets a key of `editors.simul` (nil removes it).
 function Spheres.set_editor(tree: any, key: string, value: any)
 	local mine = Spheres.editor(tree)

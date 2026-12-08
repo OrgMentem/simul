@@ -149,6 +149,7 @@ export type View = {
 	off: string?, -- why the spheres file is off (a sandbox without a temp XDG_CONFIG_HOME)
 	exists: boolean,
 	text: string?, -- the file text before any pending seed; nil when absent or unreadable
+	effective_text: string?,
 	reg: Spheres.SpheresFile, -- what the editor shows: the file, plus the pending seed when it may be written
 	writable: boolean,
 	readonly: string?, -- why not, for the person
@@ -160,6 +161,7 @@ export type View = {
 }
 
 local cache: any = nil
+local graph: any = nil
 local resolved: { [string]: string } = {}
 local resolving: { [string]: { (real: string?) -> () } } = {}
 local function safe_read(fs: any, path: string): (boolean, any)
@@ -183,6 +185,32 @@ function Store.preview_links(io: Io, before: string, after: string, done: (any, 
 		else done(nil, string.match(res.stdout or "", "[^\n]+") or "Cannot resolve the sphere links") end
 	end)
 	if not ok then done(nil, "Cannot start the sphere link resolver") end
+end
+
+-- Keep the raw compare-and-swap bytes separate from the CLI's effective rows.
+local function read_graph(io: Io, text: string, done: (string?, string?) -> ())
+	if graph and graph.text == text then
+		if graph.waiters then table.insert(graph.waiters, done)
+		else done(graph.effective, graph.error) end
+		return
+	end
+	local read: any = { text = text, waiters = { done } }
+	graph = read
+	local args = require("./folder_move").bun_args(link_script(io), { "--resolve" })
+	local function finish(effective: string?, why: string?)
+		read.effective, read.error = effective, why
+		local waiters = read.waiters
+		read.waiters = nil
+		cache = nil
+		for _, cb in waiters do pcall(cb, effective, why) end
+	end
+	local started = pcall(io.run, args, { timeout_ms = 3000, stdin = text }, function(res: any)
+		local out = res.stdout or ""
+		local why = string.match(res.stderr or "", "[^\n]+") or "Cannot resolve the sphere links"
+		if string.sub(out, 1, 1) == "{" then finish(out, if res.status == 0 then nil else why)
+		else finish(nil, string.match(out, "[^\n]+") or why) end
+	end)
+	if not started then finish(nil, "Cannot start the sphere link resolver") end
 end
 
 local function resolve_link(io: Io, path: string, done: (string?) -> ())
@@ -308,7 +336,7 @@ end
 -- What the spheres file holds now, for the editor, the pills and the repos
 -- layer. Read again after Store.CACHE_MS, so a change another program made
 -- shows within a moment.
-function Store.view(io: Io, entries: { any }, home: string): View
+function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?): View
 	local now = io.now()
 	local key = J.encode(J.arr(entries))
 	if cache ~= nil and cache.key == key and now - cache.at < Store.CACHE_MS then
@@ -330,8 +358,20 @@ function Store.view(io: Io, entries: { any }, home: string): View
 			view.exists = text ~= nil
 			view.text = text
 			view.reg = Spheres.read(text, home)
-			local writable, why = Spheres.writable(text, view.reg)
-			view.writable, view.readonly = writable, why
+			if text and Spheres.based_on(view.reg.tree) then
+				if not graph or graph.text ~= text then
+					read_graph(io, text, function() if changed then changed() end end)
+				end
+				view.effective_text = graph.effective
+				if graph.effective then
+					view.reg = Spheres.read(graph.effective, home)
+					view.readonly = graph.error
+				else
+					view.readonly = graph.error or "Reading sphere links…"
+					view.reg = Spheres.read(nil, home, view.readonly)
+				end
+			end
+			if view.readonly == nil then view.writable, view.readonly = Spheres.writable(text, view.reg) end
 			local tree = view.reg.tree
 			if tree ~= nil then
 				view.seeded = Spheres.editor_value(tree, "seeded") ~= nil
@@ -341,7 +381,7 @@ function Store.view(io: Io, entries: { any }, home: string): View
 				local last = Spheres.editor_value(tree, "last")
 				view.last = if type(last) == "string" then last else nil
 			end
-			if writable and not view.seeded and #entries > 0 then
+			if view.writable and not view.seeded and #entries > 0 then
 				local merged, added = Store.seed(tree, entries, home)
 				if #added > 0 then
 					view.reg = Spheres.read(J.encode(merged), home)
@@ -402,6 +442,17 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	local reg = Spheres.read(text, job.home)
+	if text and Spheres.based_on(reg.tree) then
+		if not graph or graph.text ~= text or graph.waiters then
+			read_graph(io, text, function(resolved_text, err)
+				if resolved_text and not err then attempt_safe(io, job, tries)
+				else finish(false, err) end
+			end)
+			return
+		end
+		if graph.error or not graph.effective then finish(false, graph.error); return end
+		reg = Spheres.read(graph.effective, job.home)
+	end
 	local writable, why = Spheres.writable(text, reg)
 	if not writable then
 		finish(false, why)
@@ -433,7 +484,7 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	local argv = command(io, paths.spheres_file, paths.lock, tmp, if text == nil then "absent" else "present")
-	if Spheres.editor_value(reg.tree, "based_on") ~= nil or Spheres.editor_value(tree, "based_on") ~= nil then
+	if Spheres.based_on(reg.tree) or Spheres.based_on(tree) then
 		table.insert(argv, link_script(io))
 	end
 	local started, start_err = pcall(io.run, argv, { stdin = text or "", timeout_ms = 10000 }, function(result: any)
@@ -497,6 +548,7 @@ function Store.reset()
 	queue = {}
 	busy = false
 	cache = nil
+	graph = nil
 	table.clear(resolved)
 	table.clear(resolving)
 end

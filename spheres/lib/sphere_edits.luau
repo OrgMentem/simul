@@ -16,6 +16,7 @@ export type Op =
 	| { kind: "rename", from: string, to: string }
 	| { kind: "folder", sphere: string, path: string? }
 	| { kind: "also_use", sphere: string, other: string, on: boolean }
+	| { kind: "drop_bundle", sphere: string, path: string }
 	| { kind: "list", sphere: string, list: string, mode: ListMode }
 	| { kind: "order", name: string, target: string, seen: { string } }
 	| { kind: "discover", sphere: string, value: string? }
@@ -743,6 +744,15 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 			local uses = previous[1].value
 			return not J.is_arr(uses) or table.find(uses.items, op.other) == nil or Spheres.find(latest, op.other) ~= nil
 		end) }), nil
+	end
+	if op.kind == "drop_bundle" then
+		local before = members(node, "bundles")
+		local values = {}
+		for _, path in before do
+			if Spheres.norm(path, home) ~= op.path then table.insert(values, path) end
+		end
+		if #values == #before then return nil, nil end
+		return field_undo({ fields(node, locate, { { key = "bundles", value = array_value(values) } }) }), nil
 	end
 	local list = J.get(J.get(tree, "lists"), op.list)
 	if not J.is_obj(list) then return nil, "No list is called " .. op.list .. "." end

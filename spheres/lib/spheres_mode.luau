@@ -381,7 +381,7 @@ function Mode.sync(st, ctx)
 	local view = st.source.view(ctx, st.io, st.home)
 	st.view, st.reason = view, Mode.reason(view)
 	st.discovery = ctx.settings.discovery or "off"
-	local projects, evidence, inventory = st.source.projects(ctx, view.reg, st.home, view.text)
+	local projects, evidence, inventory = st.source.projects(ctx, view.reg, st.home, view.effective_text or view.text)
 	st.inventory = inventory
 	local changed = st.raw == nil
 	if changed or st.projects ~= projects or st.evidence ~= evidence or st.entry_changed then
@@ -398,9 +398,11 @@ function Mode.sync(st, ctx)
 		end
 	end
 	local file_changed = st.source_reg ~= view.reg and (st.text ~= view.text or st.file_exists ~= view.exists
-		or st.seed ~= ctx.settings.project_root or st.seed_roots ~= ctx.roots_env or st.source_reg == nil or st.source_reg.present ~= view.reg.present)
+		or st.effective_text ~= view.effective_text or st.seed ~= ctx.settings.project_root or st.seed_roots ~= ctx.roots_env
+		or st.source_reg == nil or st.source_reg.present ~= view.reg.present)
 	if file_changed then
 		st.entries = Store.seed_entries(ctx.settings.project_root, ctx.roots_env, st.home)
+		st.effective_text = view.effective_text
 		st.source_reg, st.seed, st.seed_roots = view.reg, ctx.settings.project_root, ctx.roots_env
 		st.match_reg, st.match_paths = match_registry(view.reg, function(path) return st.real.values[path] or nil end)
 	end
@@ -835,7 +837,7 @@ local function apply(st, job, confirmed)
 		local why
 		inverse, why = Edits.apply(tree, job.op, st.home, resolve, st.source.standalone)
 		local after = if inverse then parse(tree, st.home) else before
-		if inverse and (Spheres.editor_value(before.tree, "based_on") or Spheres.editor_value(tree, "based_on")) then
+		if inverse and (Spheres.based_on(before.tree) or Spheres.based_on(tree)) then
 			local next_bytes = J.encode(tree)
 			if not link_result or link_result.before_bytes ~= bytes or link_result.after_bytes ~= next_bytes then
 				link_input = { before_bytes = bytes, after_bytes = next_bytes }
@@ -1008,7 +1010,8 @@ end
 
 local function edit_sheet(base)
 	return { kind = "edit", name = base.name, base = base, field = buffer(base.name), folder = buffer(base.projects_folder),
-		also = table.clone(base.also_use), modes = list_modes(base), discover = base.discover or "default" }
+		also = table.clone(base.also_use), bundles = table.clone(base.bundles),
+		modes = list_modes(base), discover = base.discover or "default" }
 end
 
 -- The new-project step uses this same sheet, but Save returns an in-memory sphere.
@@ -1016,6 +1019,7 @@ function Mode.adjust(options, reg, name, save_draft, cancel)
 	local names = {}
 	for _, sphere in reg.spheres do names[sphere.name] = sphere end
 	local sheet = edit_sheet(names[name])
+	sheet.template = options.template
 	if sheet.base.projects_folder then sheet.folder = buffer(Spheres.short(sheet.base.projects_folder, options.home)) end
 	return { sheet = sheet, snap = { reg = reg, names = names }, source = { standalone = options.standalone },
 		ui = options.ui, home = options.home, focus = options.focus, render = options.render, discovery = options.discovery,
@@ -1023,7 +1027,7 @@ function Mode.adjust(options, reg, name, save_draft, cancel)
 end
 
 function Mode.dependants(st, name)
-	local links = Spheres.editor_value(st.snap.reg.tree, "based_on")
+	local links = Spheres.based_on(st.snap.reg.tree)
 	if not J.is_obj(links) then return {} end
 	local children = {}
 	for _, child in links.keys do
@@ -1055,7 +1059,7 @@ function Mode.kit_link(st)
 	if not sheet or sheet.kind ~= "edit" or st.busy or st.draft or #st.picks > 0 then return nil end
 	local base = sheet.base
 	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (base.projects_folder or "")
-		or sheet.discover ~= (base.discover or "default") or #sheet.also ~= #base.also_use then return nil end
+		or sheet.discover ~= (base.discover or "default") or #sheet.also ~= #base.also_use or #sheet.bundles ~= #base.bundles then return nil end
 	for i, name in base.also_use do if sheet.also[i] ~= name then return nil end end
 	local modes = list_modes(base)
 	for name, mode in sheet.modes do if mode ~= (modes[name] or "off") then return nil end end
@@ -1085,6 +1089,9 @@ local function save(st, sheet)
 	end
 	for _, other in sheet.also do
 		if not table.find(base.also_use, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = true }) end
+	end
+	for _, bundle in base.bundles do
+		if not table.find(sheet.bundles, bundle) then table.insert(ops, { kind = "drop_bundle", sphere = name, path = bundle }) end
 	end
 	local modes = list_modes(base)
 	for list, mode in sheet.modes do
@@ -1209,7 +1216,8 @@ local function tour_end(st)
 end
 
 local SHEET_ACTS = {
-	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:list"] = true, ["sph:discover"] = true },
+	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:bundle"] = true,
+		["sph:list"] = true, ["sph:discover"] = true },
 	targets = { ["sph:to"] = true },
 	new = { ["sph:create"] = true },
 	confirm = { ["sph:confirm"] = true },
@@ -1267,7 +1275,10 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:checkout" then Mode.choose_checkout(st, v)
 	elseif act == "sph:rescan" and st.source.rescan then st.source.rescan(st.ui)
 	elseif act == "sph:edit" and st.snap.names[v] then
-		form(st, edit_sheet(st.snap.names[v]), nil)
+		local edited = edit_sheet(st.snap.names[v])
+		local link = J.get(Spheres.based_on(st.snap.reg.tree), v)
+		edited.template = if J.get(link, "detached") ~= true then J.get(link, "sphere") else nil
+		form(st, edited, nil)
 	elseif st.reason then return
 	elseif (act == "sph:hide" or act == "sph:show") and v ~= "" then
 		local name = string.match(v, "([^/]+)$") or v
@@ -1287,6 +1298,9 @@ function Mode.act(st, act, value, ev)
 		local at = table.find(sheet.also, v)
 		if at then table.remove(sheet.also, at) elseif st.snap.names[v] and v ~= sheet.name then table.insert(sheet.also, v) end
 		sheet.adding = false
+	elseif act == "sph:bundle" and sheet and sheet.kind == "edit" then
+		local i = tonumber(v)
+		if i and i % 1 == 0 and i >= 1 and i <= #sheet.bundles then table.remove(sheet.bundles, i) end
 	elseif act == "sph:list" and sheet and sheet.kind == "edit" then
 		local mode, list = string.match(v, "^(%a+)|(.+)$")
 		local def = if list then st.snap.reg.lists[list] else nil

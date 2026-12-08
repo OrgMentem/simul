@@ -80,7 +80,7 @@ function Setup.adjust(s)
 	if why then s.error = why; return end
 	s.focus("main.app")
 	s.editor = Mode.adjust({ ui = s.ui, home = s.home, render = s.render, focus = s.focus,
-		standalone = s.standalone, discovery = s.discovery }, Spheres.read(J.encode(tree), s.home), s.name, function(node, name, folder)
+		standalone = s.standalone, discovery = s.discovery, template = s.template }, Spheres.read(J.encode(tree), s.home), s.name, function(node, name, folder)
 		local normalized = Spheres.norm(folder, s.home)
 		if not normalized then return "Choose a projects folder" end
 		s.editor = nil
@@ -221,6 +221,17 @@ function Setup.body(s, keep)
 			table.insert(kids, U.el("div", { key = "result", class = "ar-pnp-result", title = unchecked, text = line }))
 		end
 		if unchecked then table.insert(kids, U.el("span", { key = "unchecked", class = "ar-pnp-state", title = unchecked, text = "Kit estimate" })) end
+		if s.plan then
+			for i, warning in s.plan.proposal.ownerWarnings or {} do
+				table.insert(kids, U.text("ar-pnp-state", warning, "owner-" .. i))
+			end
+			for i, step in s.plan.steps do
+				if step.command then
+					local command = table.concat(step.command, " ")
+					table.insert(kids, U.el("div", { class = "ar-pnp-state ar-pnp-command", key = "command-" .. i, title = command, text = command }))
+				end
+			end
+		end
 		if guess and not s.recovery then
 			local templates = {}
 			for i, template in guess.templates do

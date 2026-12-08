@@ -43,7 +43,7 @@ end
 Source.write_guard = move_guard
 function Source.rescan(ui) Inventory.invalidate(ui, true) end
 function Source.home() return Store.home(tern.getenv) end
-function Source.view(_, io, home) return Store.view(io, EMPTY, home) end
+function Source.view(ctx, io, home) return Store.view(io, EMPTY, home, ctx.rerender) end
 function Source.tile(_, name)
 	return U.el("span", { class = "ar-ptile", key = "tile" }, { U.text("ar-ptile-letter", U.initial(name)) })
 end

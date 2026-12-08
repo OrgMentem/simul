@@ -12,6 +12,7 @@ import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../s
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom } from "../src/spheres-file.ts";
+import { prepareBasedOn, stageBasedOn } from "../src/based-on.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-scan-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -527,6 +528,16 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: markerMove || markerRemove ? p("project/kitBundle") : path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
 			const a = p("project"), b = bit() ? path.join(a, "overlap") : p("second"), outside = p("outside");
 			const newProject = p("clients"), linked = mode === 25 || mode === 26;
+			const replacement = p("replacement");
+			const inheritedWinner = linked ? skill(path.join(a, ".agents"), "source-order", "The template's own skill.") : undefined;
+			if (linked) {
+				skill(parent, "source-order", "A later copy.");
+				skill(child, "drop-custom", "This bundle is off in the child.");
+				skill(path.join(a, ".agents"), "always-quiet", "A denied skill.");
+				skill(path.join(a, ".agents"), "external-change", "A newly denied skill.");
+				skill(path.join(a, ".agents"), "private-check", "Restricted skill in a kept bundle.");
+				skill(path.join(replacement, ".agents"), "new-template", "An outside template change.");
+			}
 			if (linked) skill(path.join(newProject, ".agents"), "own", "The sphere's own skill.");
 			const inaccessible = (mode === 7 || mode === 15) && process.getuid?.() !== 0 ? p("sealed/project") : undefined;
 			const symlink = mode === 8;
@@ -591,16 +602,39 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
 							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
 					...(inaccessible ? [{ name: "sealed", projects_folder: inaccessible }] : []),
-					...(mode === 26 ? [{ name: "clients", projects_folder: newProject, also_use: ["alpha"], deny: ["Mixed"] }] : []),
+					...(linked ? Array.from({ length: index % 3 }, (_, i) => {
+						const folder = p(`layer-${i}`);
+						skill(path.join(folder, ".agents"), `from-layer-${i}`, "Skill from another template.");
+						return { name: `layer-${i}`, projects_folder: folder };
+					}) : []),
 				],
-				...(mode === 26 ? { editors: { simul: { based_on: { clients: { sphere: "alpha", last_bundle: path.join(a, ".agents") } } } } } : {}),
+				...(linked && index % 3 > 0 ? { editors: { simul: { based_on: Object.fromEntries(Array.from({ length: index % 3 }, (_, i) =>
+					[`layer-${i}`, { sphere: i === 0 ? "alpha" : `layer-${i - 1}` }])) } } } : {}),
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
 					...(marker ? { Global: { items: ["skill:global-note"] } } : {}),
+					...(linked ? { Quiet: { items: ["skill:always-quiet"] }, NewDeny: { items: ["skill:external-change"] } } : {}),
 					Mixed: { items: ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*", "mcp:sample", "skill:private-note", "rule:different"] } },
 			};
-			if (linked) raw.spheres[0].deny = ["Mixed"];
-			put(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
+			const template = index % 3 === 0 ? "alpha" : `layer-${index % 3 - 1}`;
+			const newSphere = { name: "clients", projects_folder: newProject };
+			if (linked) {
+				raw.spheres[0].allow = ["Private"];
+				raw.spheres[0].deny = ["Mixed", "Quiet"];
+			}
+			const resolved = linked ? prepareBasedOn(null, stageBasedOn(raw, newSphere, template)) : raw;
+			const basis = linked ? (resolved.spheres as { name: string; bundles: string[] }[]).find(row => row.name === "clients")! : undefined;
+			const reorder = linked && index % 4 === 0;
+			const keepBundles = basis?.bundles.filter(dir => dir !== child);
+			if (reorder && keepBundles) {
+				const i = keepBundles.indexOf(parent);
+				keepBundles.splice(i, 1);
+				keepBundles.unshift(parent);
+			}
+			const adjusted = linked && (index === 14 || index % 2 === 0)
+				? { ...basis, bundles: keepBundles, allow: [], deny: ["Mixed"] } : undefined;
+			const starting = mode === 26 ? resolved : raw;
+			put(policyFile, `${JSON.stringify(starting, null, 2)}\n`);
 			if (mode === 7 && inaccessible) fs.chmodSync(path.dirname(inaccessible), 0);
 			const env = { HOME: home, XDG_CONFIG_HOME: cfg, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
 			const oracleEnv = { ...discoveryEnv(home, agentDir), ...env };
@@ -644,7 +678,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 17 ? { op: "edit", path: privateSkill, fields: { name: "public-note" } }
 				: mode === 18 || mode === 22 ? { op: "deny", path: moved, spheres: ["alpha"] }
 				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
-				: mode === 25 ? { op: "new-sphere", destination: newProject, name: "clients", template: "alpha" }
+				: mode === 25 ? { op: "new-sphere", destination: newProject, name: "clients", template, adjusted, adjustmentBase: adjusted ? basis : undefined }
 				: mode === 26 ? { op: "break-link", name: "clients" }
 				: markerRemove ? { op: "remove", path: moved }
 				: { op: "move", path: moved, destination: path.normalize(child) };
@@ -679,7 +713,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			function diskSnapshot(dir = home): [string, string][] {
 				return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
 					const file = path.join(dir, entry.name), relative = path.relative(home, file);
-					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", ".omp", ".local"].includes(relative)
+					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", "rpc-mutated.json", ".omp", ".local"].includes(relative)
 						|| relative === "agent/codex-client-version.json" || entry.name.endsWith(".lock") || /^agent\/[^/]+\.db(?:-.*)?$/.test(relative)) return [];
 					if (entry.isDirectory()) return diskSnapshot(file);
 					if (entry.isSymbolicLink()) return [[relative, `link:${fs.readlinkSync(file)}`]];
@@ -752,8 +786,27 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				compare(draft.after, after, true);
 				if (linked) {
 					const policy = JSON.parse(fs.readFileSync(policyFile, "utf8"));
-					expect(policy.spheres.find(row => row.name === "clients").deny).toEqual(["Mixed"]);
-					expect(policy.editors.simul.based_on.clients?.sphere).toBe(mode === 25 ? "alpha" : undefined);
+					const row = policy.spheres.find(row => row.name === "clients");
+					const usesExceptions = mode === 25 && adjusted;
+					expect(row.deny).toEqual(usesExceptions ? ["Mixed"] : ["Mixed", "Quiet"]);
+					expect(policy.editors.simul.based_on.clients?.sphere).toBe(mode === 25 ? template : undefined);
+					const sources = after[0]!.active;
+					expect(sources.find(item => item.name === "source-order")?.path).toBe(usesExceptions && reorder
+						? path.join(parent, "skills/source-order/SKILL.md") : inheritedWinner);
+					expect(sources.some(item => item.name === "drop-custom")).toBe(!usesExceptions);
+					expect(sources.some(item => item.name === "private-check")).toBe(!usesExceptions);
+					expect(sources.some(item => item.name === "always-quiet")).toBe(Boolean(usesExceptions));
+					// Change the template by hand without publishing fresh child rows.
+					const applied = fs.readFileSync(policyFile);
+					try {
+						policy.spheres[0].deny.push("NewDeny");
+						if (mode === 26) policy.spheres[0].projects_folder = replacement;
+						put(policyFile, JSON.stringify(policy));
+						const updated = (await discover())[0]!;
+						expect(updated.active.some(item => item.name === "external-change")).toBe(mode === 26);
+						expect(updated.active.some(item => item.name === "new-template")).toBe(false);
+						if (sampleRpc) await compareRpc(updated, "rpc-mutated");
+					} finally { fs.writeFileSync(policyFile, applied); }
 				}
 				if (draft.reach) for (const snapshot of [...before, ...after]) if (snapshot) {
 					for (const row of [...snapshot.active, ...snapshot.candidates])

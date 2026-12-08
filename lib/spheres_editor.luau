@@ -119,7 +119,8 @@ local function entries(ctx: C.ViewCtx): { any }
 end
 
 function B.view(ctx: C.ViewCtx): Store.View
-	return Store.view(get_io(), entries(ctx), B.home())
+	local s = ctx.ui and B.state(ctx.ui)
+	return Store.view(get_io(), entries(ctx), B.home(), s and s.rerender)
 end
 
 local function short(path: string): string

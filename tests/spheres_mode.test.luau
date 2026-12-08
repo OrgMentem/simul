@@ -58,4 +58,33 @@ hits = Mode.card_signals(st, one)
 check("The display sphere's rule comes before other matches and unused signals",
 	hits[1].sphere == "folder" and hits[1].wins and hits[2].sphere == "folder"
 		and hits[3].sphere == "remote" and hits[4].sphere == nil and hits[4].add.value == ".obsidian")
+
+local linked = Spheres.read([[{"version":2,"spheres":[{"name":"clients","projects_folder":"~/clients",
+	"bundles":["~/dev/.agents","~/extra"],"allow":["restricted"],"deny":["private"]}],"lists":{
+	"restricted":{"restricted":true,"items":["skill:restricted"]},"private":{"items":["skill:private"]}}}]], home)
+local adjusted
+local cancelled = false
+local function edit()
+	return Mode.adjust({ home = home, focus = function() end, render = function() end }, linked, "clients",
+		function(node) adjusted = node end, function() cancelled = true end)
+end
+local function off(sheet)
+	Mode.act(sheet, "sph:bundle", "2", {})
+	Mode.act(sheet, "sph:list", "off|restricted", {})
+	Mode.act(sheet, "sph:list", "off|private", {})
+end
+local sheet = edit()
+off(sheet)
+Mode.act(sheet, "sph:cancel", nil, {})
+local sphere = linked.spheres[1]
+check("Adjust then Cancel leaves the plan and its effective row alone", cancelled and not adjusted
+	and #sphere.bundles == 2 and sphere.allow[1] == "restricted" and sphere.deny[1] == "private")
+sheet = edit()
+off(sheet)
+Mode.act(sheet, "sph:save", nil, {})
+local ordered = require("../lib/ojson")
+check("Adjust uses the real sheet to remove an inherited bundle, Allow and Deny", adjusted
+	and #ordered.get(adjusted, "bundles").items == 1
+	and ordered.get(adjusted, "allow") == nil and ordered.get(adjusted, "deny") == nil,
+	if adjusted then ordered.encode(adjusted) else tostring(sheet.error and sheet.error.text))
 T.done()

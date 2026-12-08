@@ -805,3 +805,24 @@ test("A retained provider stays in Kit at its original path, and the next host i
 		expect(linked.warnings).toContain(`This host needs ${provider}`);
 	} finally { f.close(); }
 });
+
+test.each(["finish", "put-back"])("%s recovers the first policy file before publication", choice => {
+	const f = fixture();
+	try {
+		fs.unlinkSync(f.policy);
+		const config = path.dirname(f.policy), before = fs.readdirSync(config).sort();
+		for (const point of ["scratch-allocated", "scratch", "prepared", "effect"] as const) {
+			const draft = f.plan({ op: "setup-folder" });
+			const policy = draft.steps.findIndex(step => step.type === "file" && step.paths[0] === f.policy);
+			expect(policy).toBeGreaterThan(-1);
+			expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `${point}:${policy}`).crash).toBe("SIGKILL");
+			if (point === "scratch") fs.writeFileSync(path.join(config, `.kit-write-${draft.id}-${policy}`), '{"version":');
+			f.ok(["recover", draft.id, choice, "--yes"]);
+			if (choice === "finish") {
+				expect(JSON.parse(read(f.policy)).editors.simul.kit_folder).toBe("~/config/simul/kit");
+				f.undo(draft);
+			}
+			expect(fs.readdirSync(config).sort()).toEqual(before);
+		}
+	} finally { f.close(); }
+});

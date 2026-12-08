@@ -100,10 +100,16 @@ export function exchange(from: string, to: string) {
 	sync(path.dirname(to));
 	if (path.dirname(to) !== path.dirname(from)) sync(path.dirname(from));
 }
-export function publishText(file: string, temp: string, text: string, expected: string | undefined, perms: number, staged?: (path: string) => void) {
+export function publishText(file: string, temp: string, text: string, expected: string | undefined, perms: number, staged?: (path: string) => void,
+	allocated?: (fd: number) => void) {
 	const fd = fs.openSync(temp, "wx", perms);
-	try { fs.fchmodSync(fd, perms); fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 	try {
+		try {
+			fs.fchmodSync(fd, perms);
+			allocated?.(fd);
+			fs.writeFileSync(fd, text);
+			fs.fsyncSync(fd);
+		} finally { fs.closeSync(fd); }
 		staged?.(temp);
 		if (expected === undefined) renameNew(temp, file);
 		else {

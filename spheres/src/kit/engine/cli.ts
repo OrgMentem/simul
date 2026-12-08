@@ -13,7 +13,7 @@ import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
 import { buildPlan, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
-import { located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
+import { clearFileScratch, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { assertAdoptionUnmanaged } from "../scan-owners";
@@ -151,8 +151,8 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			j.inverse[i] = runStep(step, resumed, path.join(path.dirname(where), `.kit-write-${j.plan.id}-${i}`), fds, next => {
 				j.plan.steps[i] = next;
 				persist();
-				checkpoint(`prepared:${i}`);
-			}, () => checkpoint(`staged:${i}`));
+				checkpoint(`${next.type === "file" && !next.created ? "scratch" : "prepared"}:${i}`);
+			}, () => checkpoint(`${step.type === "file" ? "scratch-allocated" : "staged"}:${i}`));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
 			const shelf = j.plan.shelfRelocation;
@@ -246,9 +246,10 @@ function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 			fs.rmdirSync(step.stage); sync(path.dirname(step.stage));
 		} else if (step.type === "mkdir" && exists(step.stage)) {
 			fs.rmdirSync(step.stage); sync(path.dirname(step.stage));
-		} else if (step.type === "patch" || step.type === "file") {
-			const prepared = step.type === "patch" ? step.staged : step.created;
-			if (prepared && sameInode(temp, prepared)) { fs.unlinkSync(temp); sync(path.dirname(temp)); }
+		} else if (step.type === "file") {
+			clearFileScratch(temp, step);
+		} else if (step.type === "patch") {
+			if (step.staged && sameInode(temp, step.staged)) { fs.unlinkSync(temp); sync(path.dirname(temp)); }
 		} else if (step.type === "deploy") {
 			refuse("Finish the owner step before putting it back", "Finish");
 		}

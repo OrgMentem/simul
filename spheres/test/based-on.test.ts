@@ -10,6 +10,19 @@ import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { patch } from "../src/kit/engine/fields";
 
+test("setup checks the launch folder without placing the sphere at that child folder", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients"), project = path.join(folder, "alpha");
+		fs.mkdirSync(project, { recursive: true });
+		skill(f.b, "launch-only");
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[1], auto_adds: [{ kind: "folder", value: project }] }] });
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, projectFolder: project });
+		expect(plan.proposal?.sphere.projects_folder).toBe(folder);
+		expect(plan.proposal?.summary).toMatchObject({ project, also: ["b"], skills: 1 });
+	} finally { f.close(); }
+});
+
 test("Undo of an unrelated sphere leaves an effective stored deny if its template later disappears", () => {
 	const f = fixture();
 	try {

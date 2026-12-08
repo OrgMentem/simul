@@ -555,6 +555,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: markerMove || markerRemove ? p("project/kitBundle") : path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
 			const a = p("project"), b = bit() ? path.join(a, "overlap") : p("second"), outside = p("outside");
 			const newProject = p("clients"), linked = mode >= 25, missing = mode >= 27;
+			const launch = mode === 25 && index % 2 === 1 ? path.join(newProject, "alpha") : undefined;
+			if (launch) fs.mkdirSync(launch, { recursive: true });
 			const layerId = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 			const leaf = p("leaf");
 			const stowPolicy = linked && index % 5 === 0;
@@ -718,7 +720,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				policyChanges?: ListReach["policyChanges"]; patternChanges?: { sphere: string; member: string; added: boolean }[] };
 				reach: ListReach; phase: string; manualEdit?: { edits: Edit[]; reach: ListReach }; actions?: string[]; refused?: string; draft?: Draft; warnings: string[] };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
-			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [newProject]
+			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [launch ?? newProject]
 				: [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
 			const discover = (paths = folders) => {
@@ -746,7 +748,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 17 ? { op: "edit", path: privateSkill, fields: { name: "public-note" } }
 				: mode === 18 || mode === 22 ? { op: "deny", path: moved, spheres: ["alpha"] }
 				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
-				: mode === 25 ? { op: "new-sphere", destination: newProject, name: "clients", template }
+				: mode === 25 ? { op: "new-sphere", destination: newProject, projectFolder: launch, name: "clients", template }
 				: mode === 26 ? { op: "break-link", name: "clients" }
 				: mode === 27 ? { op: "new-sphere", name: template, destination: replacement, template: null,
 					seeds: [{ name: "seeded", projects_folder: p("seed-root") }] }

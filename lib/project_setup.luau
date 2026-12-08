@@ -84,6 +84,7 @@ function Setup.plan(s, name)
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
 	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
+		projectFolder = if s.project then s.folder .. "/" .. s.project else nil,
 		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
 		show(s, if why then nil else result, previous)
 		s.error = why
@@ -298,7 +299,8 @@ function Setup.body(s, keep)
 			elseif not s.picked_none and guess and not guess.template then guess.reason else "No template"
 		if guess then table.insert(kids, U.text("ar-pnp-reason", reason, "reason")) end
 		local line, unchecked = result(s)
-		if s.project and s.plan then unchecked = (unchecked and unchecked .. " · " or "") .. "New project unchecked" end
+		local summary = s.plan and s.plan.proposal.summary
+		if unchecked and summary and summary.project then unchecked = Spheres.short(summary.project, s.home) .. " · " .. unchecked end
 		if s.plan or s.pending then
 			table.insert(kids, U.el("div", { key = "result", class = "ar-pnp-result", title = unchecked, text = line }))
 		end

@@ -36,7 +36,7 @@ export interface ProjectKit<T extends Scan> {
 }
 type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
-	destination?: string; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
+	destination?: string; projectFolder?: string; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
 }
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
@@ -799,18 +799,22 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	}
 	if (!p.builder.steps.length) refuse("There is no change to apply");
 	const after = scanKit({ policy: p.policy, items: op === "new-sphere" ? undefined : p.preview, chezmoi: false });
+	const launch = op === "new-sphere" && request.projectFolder !== undefined ? absolute(request.projectFolder) : undefined;
+	if (launch && path.dirname(launch) !== absolute(request.destination)) refuse("Choose a project directly inside the projects folder");
+	const sampleFolder = launch ?? request.destination;
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
 	// not only the one folder the person named.
 	const paths = !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
-		: request.projects ?? (request.destination ? [request.destination] : []);
+		: request.projects ? [...request.projects] : (sampleFolder ? [sampleFolder] : []);
+	if (launch && !paths.includes(launch)) paths.push(launch);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const scopes = op === "relink" ? new Map<string, { scope: RuntimeScope; checked: boolean }>() : undefined;
 	const before = summarize(scan, paths, project, undefined, undefined,
 		scopes ? (dir, scope, checked) => { scopes.set(dir, { scope, checked }); } : undefined);
 	let setupScope: RuntimeScope | undefined;
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps },
-		op === "new-sphere" ? (dir, scope) => { if (dir === request.destination) setupScope = scope; } :
+		op === "new-sphere" ? (dir, scope) => { if (dir === sampleFolder) setupScope = scope; } :
 			scopes ? (dir, scope, checked) => {
 				const old = scopes.get(dir);
 				if (!old) return;
@@ -849,7 +853,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const sphere = linked && p.policy.present && Array.isArray(p.policy.raw.spheres)
 		? p.policy.raw.spheres.find(row => isMap(row) && row.name === request.name) as Raw | undefined : undefined;
 	const link = linked && p.policy.present && request.name !== undefined ? p.policy.links[request.name] : undefined;
-	const sample = sphere && projected.projects.find(row => row.path === request.destination);
+	const sample = sphere && projected.projects.find(row => row.path === sampleFolder);
 	const dirs = (sample?.bundles ?? []).map(canonicalPath);
 	if (sample && p.policy.present) for (const match of p.policy.spheres) {
 		if (!sample.spheres.includes(match.name)) continue;
@@ -875,7 +879,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
 		active: op === "new-sphere" ? sample.cells.filter(cell => cell.open).map(cell => [`${cell.kind}:${cell.loadedAs ?? cell.name}`, cell.path] as const) : undefined,
-		unchecked: sample.unchecked } : undefined;
+		project: launch, unchecked: sample.unchecked ?? (launch && !stat(launch)?.isDirectory() ? "New project unchecked" : undefined) } : undefined;
 	const proposal = sphere ? { sphere, link, adjustment, summary, scope: setupScope, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	if (proposal && p.policy.present) Object.assign(proposal, {

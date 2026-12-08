@@ -20,7 +20,18 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 		if (Object.hasOwn(sphere, "projects_folder")) part.projects_folder = sphere.projects_folder;
 		if (Object.hasOwn(sphere, "auto_adds")) part.auto_adds = sphere.auto_adds;
 	}
-	return { placements, folders };
+	// An adopted bundle records its source. A move of the sphere's projects
+	// folder changes that source, and the link from the old place must go with
+	// it, or startup stops attaching the Kit copy.
+	const adopted: NonNullable<SphereOperands["adopted"]> = Object.create(null);
+	const editor = isMap(raw.editors) && isMap(raw.editors.simul) ? raw.editors.simul : undefined;
+	if (isMap(editor?.adopted_bundles)) for (const [name, record] of Object.entries(editor.adopted_bundles)) {
+		if (!isMap(record) || typeof record.source !== "string") continue;
+		const local = normalize(record.source, h);
+		if (!local || !(isUnder(local, from) || isUnder(local, to))) continue;
+		adopted[name] = { source: record.source };
+	}
+	return { placements, folders, ...(Object.keys(adopted).length && { adopted }) };
 }
 
 export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
@@ -81,7 +92,19 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 			delete nextPlacements[key];
 			nextPlacements[nextKey] = value;
 		}
-		if (!movedKeys.size && !names.size) return null;
+		// Keep each adopted bundle's source with its sphere's projects folder.
+		const nextRecords: Record<string, unknown> = {};
+		let recordsMoved = false;
+		if (isMap(raw.editors) && isMap(raw.editors.simul) && isMap(raw.editors.simul.adopted_bundles))
+			for (const [name, record] of Object.entries(raw.editors.simul.adopted_bundles)) {
+				if (!budget.left) { budget.mark(folder); return null; }
+				if (!isMap(record)) { nextRecords[name] = record; continue; }
+				const source = shifted(record.source);
+				if (source === record.source) { nextRecords[name] = record; continue; }
+				recordsMoved = true;
+				nextRecords[name] = { ...record, source };
+			}
+		if (!movedKeys.size && !names.size && !recordsMoved) return null;
 		const parsed = canonicalSpheresFile(spheresFileFrom({ ...raw, spheres: nextSpheres, placements: {} }, h));
 		const drops: SpheresChange["drops"] = [];
 		for (const nextKey of movedKeys.values()) {
@@ -93,8 +116,10 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 			}
 		}
 		const known = new Set([...movedKeys.keys(), ...movedKeys.values()]);
+		const nextRaw = { ...raw, spheres: nextSpheres, placements: nextPlacements };
+		if (recordsMoved) nextRaw.editors = { ...raw.editors, simul: { ...raw.editors.simul, adopted_bundles: nextRecords } };
 		const expected = operands(raw, from, to, known, names);
-		const desired = operands({ ...raw, spheres: nextSpheres, placements: nextPlacements }, from, to, known, names);
+		const desired = operands(nextRaw, from, to, known, names);
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops, ...(conflict ? { conflict } : {}) };
 	} catch { budget.mark(folder); return null; }
@@ -133,6 +158,16 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			for (const drop of change.drops) {
 				if (which([drop.path], policy, home()).in_sphere !== drop.sphere)
 					throw new Error(`${drop.path} no longer has the planned display sphere`);
+			}
+		}
+		// Move each adopted bundle's source with its sphere's projects folder.
+		const adopted = change.desired.adopted ?? {};
+		if (Object.keys(adopted).length && isMap(raw.editors) && isMap(raw.editors.simul) && isMap(raw.editors.simul.adopted_bundles)) {
+			for (const [name, record] of Object.entries(adopted)) {
+				const current = raw.editors.simul.adopted_bundles[name];
+				if (!isMap(current) || current.source !== change.expected.adopted?.[name]?.source)
+					throw new Error(`The adopted bundle ${name} changed since the plan`);
+				if (record.source !== undefined) current.source = record.source;
 			}
 		}
 		writeJsonAtomic(file, raw);

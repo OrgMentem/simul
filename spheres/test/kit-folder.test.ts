@@ -211,6 +211,37 @@ test("Kit and the shell writer require host consent for the linked clone policy"
 	} finally { f.close(); }
 });
 
+test("The Bun writer and the shell writer decide clone consent from the resolved path", () => {
+	const f = fixture();
+	try {
+		const clone = f.rel("clone"), policy = path.join(clone, "spheres.json"), source = path.join(f.aProject, ".agents");
+		skill(path.join(clone, "bundles", "a"), "cloned");
+		fs.mkdirSync(path.join(clone, "shelf"));
+		fs.mkdirSync(source);
+		fs.unlinkSync(f.policy);
+		const raw = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], projects_folder: "~/ap" }],
+			editors: { simul: { kit_folder: clone, adopted_bundles: { a: { source: "~/ap/.agents", sphere: "a", entries: ["skills"] } } } } };
+		json(policy, raw);
+		// Write through a link to the clone's folder, then a link to the file itself.
+		const folder = f.rel("config/simul/kit"), leaf = f.rel("config/simul/alias.json");
+		fs.mkdirSync(f.rel("config/simul"), { recursive: true });
+		fs.symlinkSync(clone, folder);
+		fs.symlinkSync(policy, leaf);
+		const write = path.join(import.meta.dir, "../src/write.ts");
+		const attempt = (file: string) => Bun.spawnSync([process.execPath, "-e",
+			`import {updateSpheresFile} from ${JSON.stringify(write)}; try { updateSpheresFile(${JSON.stringify(file)}, raw => ({...raw, note: "written"})); console.log("wrote"); } catch (e) { console.log(String(e.message)); }`],
+			{ env: f.env, stdout: "pipe", stderr: "pipe" });
+		for (const file of [path.join(folder, "spheres.json"), leaf]) {
+			const out = attempt(file).stdout.toString();
+			expect(out).toContain("No local consent");
+			expect(read(policy)).toBe(JSON.stringify(raw, null, 2) + "\n");
+		}
+		f.grant(clone);
+		expect(attempt(leaf).stdout.toString()).toContain("wrote");
+		expect(JSON.parse(read(policy)).note).toBe("written");
+	} finally { f.close(); }
+});
+
 test("An open Undo entry prevents Give to Simul until Done", () => {
 	const f = layout();
 	try {

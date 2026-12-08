@@ -22,7 +22,9 @@ export interface WorktreeChange extends Operand<WorktreeFile[], string[]> {
 export interface RemoteChange extends Operand<{ file: string; parent: Identity; key: string }, string[]> {
 	id: string; kind: "remote"; repo: string; name: string; dir: "fetch" | "push"; old: string; new: string;
 }
-export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown }> }
+export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown }>;
+	/** Each adopted bundle's source, before and after, keyed by bundle name. */
+	adopted?: Record<string, { source?: unknown }> }
 export interface SpheresChange extends Operand<{ path: string; parent: Identity }, SphereOperands> {
 	id: "spheres"; kind: "spheres_file"; file: string; conflict?: string;
 	drops: { path: string; sphere: string }[];

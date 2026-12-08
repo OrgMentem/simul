@@ -117,6 +117,40 @@ test("moving a linked checkout resumes its external backlink repair", () => {
 	expect(f.callsCount()).toBe(1);
 });
 
+test("moving a sphere's projects folder keeps its adopted bundle attached", () => {
+	f = fixture();
+	const kit = path.join(f.config, "simul", "kit");
+	const source = path.join(f.from, ".agents"), store = path.join(kit, "bundles", "app", "skills");
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }],
+		editors: { simul: { kit_folder: kit, adopted_bundles: { app: { source, entries: ["skills"], sphere: "work" } } } } });
+	put(path.join(store, "kept", "SKILL.md"), "---\nname: kept\n---\n");
+	fs.mkdirSync(source, { recursive: true });
+	fs.symlinkSync(path.relative(source, store), path.join(source, "skills"));
+	const p = f.plan();
+	expect(p.refuse).toBeNull();
+	const change = p.changes.find(c => c.kind === "spheres_file")!;
+	expect(change.desired.adopted).toEqual({ app: { source: path.join(f.to, ".agents") } });
+	expect(f.apply(p)).toMatchObject({ outcome: "success", failed: [] });
+	const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+	expect(policy.spheres[0].projects_folder).toBe(f.to);
+	expect(policy.editors.simul.adopted_bundles.app.source).toBe(path.join(f.to, ".agents"));
+	// The link moved with the folder and still names the Kit copy, at its new depth.
+	expect(fs.realpathSync(path.join(f.to, ".agents", "skills"))).toBe(store);
+	expect(fs.existsSync(path.join(f.from, ".agents"))).toBe(false);
+	// Depth matters: the link is written relative to the folder it leaves.
+	const deeper = path.join(f.root, "deeper", "one", "app");
+	fs.mkdirSync(path.dirname(deeper), { recursive: true });
+	const next = f.json<Plan>(["plan", "--from", f.to, "--to", deeper]);
+	expect(f.apply(next, "deeper")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.readlinkSync(path.join(deeper, ".agents", "skills"))).toBe(path.relative(path.join(deeper, ".agents"), store));
+	expect(fs.realpathSync(path.join(deeper, ".agents", "skills"))).toBe(store);
+	// A move back puts the record back with the folder.
+	const back = f.json<Plan>(["plan", "--from", deeper, "--to", f.from]);
+	expect(f.apply(back, "back")).toMatchObject({ outcome: "success", failed: [] });
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).editors.simul.adopted_bundles.app.source).toBe(source);
+	expect(fs.realpathSync(path.join(source, "skills"))).toBe(store);
+});
+
 test("edit discovery visits every folder and uses Git records for all three worktree layouts", () => {
 	f = fixture();
 	const hidden = path.join(f.from, "Cache"), nested = path.join(hidden, "nested");

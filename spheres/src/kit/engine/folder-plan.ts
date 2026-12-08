@@ -90,7 +90,8 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	if (!under(dest, ctx.config)) p.owner(path.dirname(dest), "create");
 	const shelf = plainPath(path.join(ctx.config, "shelf")), nextShelf = path.join(dest, "shelf");
 	busy(p, [shelf, dest], true);
-	if (exists(dest) && !disk(dest)) refuse(`The Kit folder path is occupied: ${dest}`);
+	const current = stat(dest);
+	if (current && !current.isDirectory()) refuse(`The Kit folder path is occupied: ${dest}`);
 	assertAdoptionUnmanaged(scan.home, [dest, shelf]);
 	if (exists(nextShelf) && (exists(shelf) || !disk(nextShelf))) refuse(`The Shelf path is occupied: ${nextShelf}`);
 	builder.mkdir(path.join(dest, "bundles", ".attach"));
@@ -139,7 +140,7 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 		builder.steps.push({ type: "file", path: file, text, create: true });
 		p.policy = parseSpheresFile(text, scan.home);
 	} else p.policyEdit([policyEdit(p, [...root, "kit_folder"], portable(dest, scan.home), [0, 1])], { kind: "kit", key: dest });
-	return { path: dest };
+	return { path: dest, ...(current && { identity: { dev: String(current.dev), ino: String(current.ino), birth: String(current.birthtimeNs) } }) };
 }
 
 export function adoptFolder(p: FolderPlanner, request: Request) {

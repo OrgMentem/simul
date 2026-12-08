@@ -72,7 +72,7 @@ function managedOwner(row: Managed): KitOwner {
 	return { kind: "chezmoi", root: row.absolute, source: row.sourceAbsolute, writable: !reason, ...(reason && { reason }) };
 }
 
-export function ownerIndex(options: { home: string; kitFolder: string; consent: readonly string[]; chezmoi?: string | false }, notices: KitNotice[]) {
+export function ownerIndex(options: { home: string; kitFolder: string; kitTrusted: boolean; localShelf: string; consent(file: string): string | undefined; chezmoi?: string | false }, notices: KitNotice[]) {
 	const executable = options.chezmoi === false ? undefined : options.chezmoi ?? Bun.which("chezmoi");
 	const managed = executable ? managedPaths(options.home, executable) : undefined;
 	if (managed === null) notices.push({ message: "Cannot check the chezmoi owner map without running outside the sandbox" });
@@ -90,7 +90,6 @@ export function ownerIndex(options: { home: string; kitFolder: string; consent: 
 		gitRoots.set(dir, root);
 		return root;
 	}
-	const consent = options.consent.map(canonicalPath);
 	const kit = canonicalPath(options.kitFolder);
 	return (target: string, bundle: string, isPackage = false): KitOwner => {
 		if (isPackage) return { kind: "package", root: bundle, writable: false, reason: "Installed omp package" };
@@ -120,10 +119,15 @@ export function ownerIndex(options: { home: string; kitFolder: string; consent: 
 			if (!isUnder(real, kit)) return { kind: "unknown", root: bundle, source: real, writable: false, reason: "Link to an unverified owner" };
 		}
 		if (managed === null && isUnder(real, options.home)) return { kind: "unknown", root: bundle, writable: false, reason: "chezmoi ownership not checked" };
-		if (isUnder(real, kit)) return { kind: "kit", root: kit, writable: true };
+		if (isUnder(real, options.localShelf)) return { kind: "kit", root: options.localShelf, writable: true };
+		const allowed = options.consent(real);
+		if (isUnder(real, kit)) {
+			if (options.kitTrusted) return { kind: "kit", root: kit, writable: true };
+			return allowed ? { kind: "consented", root: allowed, writable: true }
+				: { kind: "unmanaged", root: bundle, writable: false, reason: "No consent on this host" };
+		}
 		const git = gitRoot(target === bundle ? real : path.dirname(real));
 		if (git) return { kind: "git", root: git, writable: true };
-		const allowed = consent.find(root => isUnder(real, root));
 		return allowed ? { kind: "consented", root: allowed, writable: true }
 			: { kind: "unmanaged", root: bundle, writable: false, reason: "No consent on this host" };
 	};

@@ -12,7 +12,7 @@ export type FolderStep =
 	| ({ type: "restore-original"; copy: string; stage: string; staged?: NodeEvidence; disposalStarted?: true } & Transfer)
 	| { type: "check-staged"; root: string; stagedRoot: string; sourceNames?: string[]; names: string[]; entries: { source: string; copy: string; item: NodeEvidence }[] };
 
-export const sameInode = (file: string, item: NodeEvidence) => {
+export const sameInode = (file: string, item: Pick<NodeEvidence, "dev" | "ino" | "birth">) => {
 	const info = stat(file);
 	return Boolean(info && String(info.dev) === item.dev && String(info.ino) === item.ino && String(info.birthtimeNs) === item.birth);
 };

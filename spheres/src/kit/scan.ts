@@ -10,6 +10,7 @@ import { array, isMap, kitFolderOf, projectsFolderOf, type SpheresFile } from ".
 import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
+import { localState, plainConsent } from "./owners/index.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
 
 const MAX_ITEMS = 3_000;
@@ -179,35 +180,11 @@ function itemSettings(config?: Record<string, unknown>, base?: ItemSettings): It
 	};
 }
 
-function localConsent(stateDir: string): string[] {
-	try {
-		const file = path.join(stateDir, "kit-consent.json");
-		const info = fs.lstatSync(file);
-		if (!info.isFile() || (info.mode & 0o077) !== 0 || info.uid !== process.getuid?.()) return [];
-		const raw: unknown = JSON.parse(metadata(file, []) ?? "null");
-		if (!isMap(raw) || raw.version !== 1 || raw.host !== os.hostname() || !Array.isArray(raw.grants)) return [];
-		const roots: string[] = [];
-		for (const grant of raw.grants) {
-			if (!isMap(grant) || !isMap(grant.enrollment) || grant.enrollment.kind !== "plain"
-				|| typeof grant.enrollment.target !== "string" || !path.isAbsolute(grant.enrollment.target)
-				|| !Array.isArray(grant.anchors) || !grant.anchors.length) continue;
-			const target = grant.enrollment.target;
-			if (grant.anchors.every(anchor => {
-				if (!isMap(anchor) || typeof anchor.path !== "string") return false;
-				try {
-					const stat = fs.lstatSync(anchor.path, { bigint: true });
-					return !stat.isSymbolicLink() && String(stat.dev) === String(anchor.dev) && String(stat.ino) === String(anchor.ino);
-				} catch { return false; }
-			})) roots.push(target);
-		}
-		return roots;
-	} catch { return []; }
-}
 
 export function scanKit(options: ScanOptions = {}): KitScan {
 	const home = options.home ?? os.homedir();
 	const agentDir = options.agentDir ?? ompProfile();
-	const { policyFile, stateDir, kitFolder } = kitLocation(home);
+	const { policyFile, kitFolder } = kitLocation(home);
 	const selected = options.policy ? { policy: options.policy, warnings: [] } : readActivePolicy(policyFile, home, () => agentDir);
 	const policy = canonicalSpheresFile(selected.policy);
 	const notices: KitNotice[] = [
@@ -216,7 +193,12 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	];
 	const configured = kitFolderOf(policy, home);
 	const selectedFolder = options.kitFolder ?? (configured ? canonicalPath(configured.path) : kitFolder);
-	const own = ownerIndex({ home, kitFolder: selectedFolder, consent: options.consent ?? localConsent(stateDir), chezmoi: options.chezmoi }, notices);
+	const state = localState(agentDir, policyFile, home);
+	const consent = options.consent;
+	const writable = consent ? (file: string) => consent.find(root => isUnder(file, root)) : plainConsent(state);
+	const localShelf = path.join(path.dirname(kitFolder), "shelf");
+	const own = ownerIndex({ home, kitFolder: selectedFolder, kitTrusted: selectedFolder === state.kit && !state.kitNeedsConsent,
+		localShelf, consent: writable, chezmoi: options.chezmoi }, notices);
 	const roots = new Map<string, KitBundle>();
 	const addRoot = (raw: string, kind: KitBundle["kind"], sphere?: string) => {
 		const root = path.resolve(raw);
@@ -229,7 +211,6 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	addRoot(path.join(agentDir, "managed-skills"), "learned");
 	addRoot(path.join(home, ".agents"), "external");
 	const adoptedShelf = path.join(selectedFolder, "shelf");
-	const localShelf = path.join(path.dirname(kitFolder), "shelf");
 	if (configured) addRoot(adoptedShelf, "shelf");
 	if (!configured || fs.existsSync(localShelf)) {
 		addRoot(localShelf, "shelf");

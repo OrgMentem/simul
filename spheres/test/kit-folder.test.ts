@@ -262,6 +262,33 @@ test("Linking a clone keeps the local Shelf visible and does not redirect its ol
 	} finally { f.close(); }
 });
 
+test.each([false, true])("Setup grants only the folder it used (pre-existing folder: %s)", preexisting => {
+	const f = fixture();
+	try {
+		const kit = f.rel("config/simul/kit"), other = f.rel("original-kit");
+		if (preexisting) fs.mkdirSync(kit, { recursive: true });
+		const setup = f.plan({ op: "setup-folder" });
+		f.ok(["apply", setup.id, setup.effect, "--yes"]);
+		const file = skill(path.join(kit, "bundles/new"), "scan-owner");
+		const scanOwner = () => {
+			const run = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "../../bin/simul"), "kit", "scan", "--json"], { env: f.env });
+			if (!run.success) throw new Error(run.stderr.toString());
+			return JSON.parse(run.stdout.toString()).items.find(item => item.path === file)?.owner;
+		};
+		expect(scanOwner()).toMatchObject({ kind: "kit", writable: true });
+		fs.renameSync(kit, other);
+		fs.cpSync(other, kit, { recursive: true, verbatimSymlinks: true });
+		expect(scanOwner()).toMatchObject({ kind: "unmanaged", writable: false });
+		const request = { op: "edit", path: file, fields: { description: "After consent" } };
+		f.refuse(["plan", "-"], /No local consent/, request);
+		f.grant(kit);
+		expect(scanOwner()).toMatchObject({ kind: "consented", writable: true });
+		const edit = f.plan(request);
+		f.ok(["apply", edit.id, edit.effect, "--yes"]);
+		expect(read(file)).toContain("After consent");
+	} finally { f.close(); }
+});
+
 test("Kit and the shell writer require host consent for the linked clone policy", () => {
 	const f = fixture();
 	try {

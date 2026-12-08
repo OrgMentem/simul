@@ -23,7 +23,6 @@ export interface ScanOptions {
 	agentDir?: string;
 	policy?: SpheresFile;
 	items?: KitItem[];
-	kitFolder?: string;
 	consent?: readonly string[];
 	chezmoi?: string | false;
 }
@@ -192,7 +191,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		...selected.warnings.map(message => ({ path: policyFile, message })),
 	];
 	const configured = kitFolderOf(policy, home);
-	const selectedFolder = options.kitFolder ?? (configured ? canonicalPath(configured.path) : kitFolder);
+	const selectedFolder = configured ? canonicalPath(configured.path) : kitFolder;
 	const state = localState(agentDir, policyFile, home);
 	const consent = options.consent;
 	const writable = consent ? (file: string) => consent.find(root => isUnder(file, root)) : plainConsent(state);

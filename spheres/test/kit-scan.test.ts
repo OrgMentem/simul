@@ -288,11 +288,16 @@ test.if(hasSdk)("a live omp session blocks a wildcard tool call and corrects bot
 
 test("scan and draft projection keep Shelf out of project reach", () => {
 	const f = fixture("static");
-	const shelf = f.p("managed-kit", "shelf");
-	const file = skill(shelf, "kit-on-shelf", "Staged item.");
-	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), kitFolder: path.dirname(shelf), chezmoi: false });
-	expect(kit.items.find(i => i.path === file)?.owner?.kind).toBe("kit");
-	expect(projectKit(kit, f.projects).items.some(i => i.name === "kit-on-shelf")).toBe(false);
+	const folder = f.p("managed-kit");
+	const file = skill(path.join(folder, "shelf"), "kit-on-shelf", "Staged item.");
+	const policy = spheresFileFrom({ ...f.raw, editors: { simul: { kit_folder: folder } } }, f.home);
+	for (const granted of [false, true]) {
+		const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy, consent: granted ? [folder] : [], chezmoi: false });
+		expect(kit.items.find(i => i.path === file)?.owner).toMatchObject({ kind: granted ? "consented" : "unmanaged", writable: granted });
+		const project = projectKit(kit, f.projects);
+		expect(project.items.some(i => i.name === "publish-ok")).toBe(true);
+		expect(project.items.some(i => i.name === "kit-on-shelf")).toBe(false);
+	}
 });
 
 test("the lightweight estimate carries the member that restricts a skill", () => {

@@ -52,7 +52,8 @@ test("recover uses the saved plan and leaves recorded failures for explicit Retr
 	const a = path.join(f.search, "a"), b = path.join(f.search, "b"), id = "recovery";
 	fs.symlinkSync(f.from, a); fs.symlinkSync(f.from, b);
 	const plan = f.plan();
-	expect(f.cmd(["recover", "--exec-id", id]).stderr).toContain("confirmed omp move");
+	expect(f.cmd(["recover", "--exec-id", id]).status).toBeGreaterThan(0);
+	expect(f.json<Status>(["status", "--exec-id", id])).toEqual({ journal: null, launch: null, live: false });
 	fs.unlinkSync(a); fs.symlinkSync("unrelated", a);
 	const crash = f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: `after:link:${b}` });
 	expect(crash.signal).toBe("SIGKILL");

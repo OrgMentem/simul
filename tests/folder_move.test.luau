@@ -161,9 +161,10 @@ local function harness(controller)
 			end
 			done({ journal = { exec_id = r.id, outcome = "refused", refused = "never_launched" } })
 		end,
-		recover = function(r, done)
-			log("recover", r.id)
+		recover = function(r, confirmation, done)
+			log("recover", r.id, confirmation)
 			if h.recovery_busy then done({ exec_id = r.id, busy = true }); return end
+			if h.recover_decide then return done(copy(h.recover_decide(copy(h.journal), confirmation))) end
 			if h.recover_journal then h.journal = h.recover_journal(h.journal) end
 			done(copy(h.journal))
 		end,
@@ -279,6 +280,49 @@ do
 	h.reload()
 	h.tick(3)
 	assert(h.count("apply") == 1 and h.count("resume") == 1)
+end
+
+-- An unreceipted native move resumes at the new path only after the CLI
+-- proves it or accepts the current confirmation. A receipt never asks.
+for _, scenario in { "receipt", "complete", "mixed", "missing" } do
+	local h = harness()
+	local automatic = scenario == "receipt" or scenario == "complete"
+	local reason = if scenario == "mixed" then "The session folders differ from the pre-move list" else "No pre-move session list"
+	h.worker_died = true
+	if scenario ~= "receipt" then
+		h.expect, h.journal_extra = "unknown", { intent = {} }
+	end
+	local approvals = 0
+	h.recover_decide = function(disk, confirmation)
+		if confirmation then approvals += 1 end
+		if automatic or confirmation == "current" then
+			disk.outcome, disk.recovery, disk.done = "success", nil, { "omp" }
+			h.journal = disk
+		else
+			disk.recovery = { state = scenario, reason = reason, confirmation = if confirmation then "current" else "first" }
+		end
+		return disk
+	end
+	h.open()
+	h.confirm()
+	h.tick(12)
+	if automatic then
+		assert(approvals == 0 and h.view.recovery == nil and h.path("resume") == TO .. "/sub", scenario)
+	else
+		local active = h.view.active
+		assert(active.phase == "unknown" and active.error == reason and h.count("resume") == 0)
+		assert(h.view.recovery == nil, "the CLI must inspect the disk before the user reviews it")
+		h.ask("recover-open", { id = active.id, owner = "roster" })
+		local generation = h.view.recovery.generation
+		h.ask("recover-confirm", { generation = "old-sheet", digest = "first" })
+		assert(approvals == 0)
+		h.ask("recover-confirm", { generation = generation, digest = "first" })
+		assert(approvals == 1 and h.count("resume") == 0 and h.view.active.disk.recovery.confirmation == "current")
+		h.ask("recover-confirm", { generation = generation, digest = "current" })
+		h.tick(8)
+		assert(approvals == 2 and h.view.recovery == nil and h.path("resume") == TO .. "/sub")
+	end
+	assert(h.count("apply") == 1 and h.view.records[1].disk.outcome == "success", scenario)
 end
 
 -- A reload while waiting keeps the consent. Only the named working agent may

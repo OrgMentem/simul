@@ -59,14 +59,30 @@
 	& .ar-mv-fold, & .ar-btn { min-height: 34px; }
 }
 
+:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-mv-recover {
+	z-index: 10;
+	& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--tv-bg) r g b / 55%); backdrop-filter: blur(3px); }
+	& .sf-ov-head { flex-wrap: wrap; }
+	& .sf-ov-meta { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+	& .sf-ov-card .ar-sheet-f { flex-wrap: wrap; }
+	& .ar-mv-recovery-note { flex: 0 0 100%; font-size: 12px; }
+}
+
 @media (max-width: 520px) {
 	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-move-folder .sf-ov-card { height: 456px; }
+	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-mv-recover.is-mv-drawer {
+		& .sf-overlay.side-bottom > .sf-ov-card { flex: 0 1 65%; }
+	}
 }
 
 /* The native small drawer leaves no room for the preview on a short screen. */
 @media (max-height: 500px) {
 	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-move-folder.is-mv-drawer {
 		& .sf-overlay.side-bottom > .sf-ov-card { flex: 0 1 85%; width: auto; max-height: calc(100% - 8px); }
+	}
+	:is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .is-mv-recover.is-mv-drawer {
+		& .sf-overlay.side-bottom > .sf-ov-card { flex-basis: 100%; }
+		& .ar-mv-recovery-note { flex: 1 1 235px; }
 	}
 }
 

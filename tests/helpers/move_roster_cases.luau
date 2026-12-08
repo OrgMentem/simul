@@ -330,6 +330,42 @@ function Cases.run(R)
 	r.id, r.phase, r.marker = "move", "unknown", "/acme/recovery-marker"
 	has(page(), "Simul could not verify the folder move")
 	has(page(), from .. " → " .. to .. " · " .. r.marker)
+	local opened_recovery, confirmed_recovery
+	Move.run.open_recovery = function(id, owner) opened_recovery = id .. ":" .. owner end
+	Move.run.confirm_recovery = function(digest, generation) confirmed_recovery = generation .. ":" .. digest end
+	for _, evidence in { "mixed", "missing" } do
+		local mixed = evidence == "mixed"
+		local reason = if mixed then "The session folders differ from the pre-move list" else "No pre-move session list"
+		local recovery = { state = evidence, reason = reason, snapshot = mixed, readable = true, matched = if mixed then 1 else 0,
+			expected = if mixed then 2 else 0, confirmation = "proof",
+			old = { path = "/sessions/old", folders = if mixed then {
+				{ path = "/sessions/old", before = 2, old = 1, new = 0, unchecked = 0, readable = true },
+			} else {} },
+			new = { path = "/sessions/new", folders = if mixed then {
+				{ path = "/sessions/new", before = 0, old = 0, new = 1, unchecked = 0, readable = true },
+			} else {} } }
+		r.disk = { outcome = "unknown", recovery = recovery }
+		has_button(Fake.by_key(page(), "mv-move:unknown"), "f1", "page-mv-fix=move:unknown:1")
+		tap("page-mv-fix", "move:unknown:1")
+		assert(opened_recovery == "move:" .. r.owner)
+		state.sheet = { owner = r.owner, generation = evidence, from = from, to = to, recovery = recovery }
+		local recover = sheet()
+		has(recover, reason)
+		has(recover, "Old session folders")
+		has(recover, "New session folders")
+		has(recover, "/sessions/old")
+		has(recover, "/sessions/new")
+		has(recover, if mixed then "2 before · 1 now · 1 with the old path" else "No session folder found")
+		has_button(recover, "go", "move-confirm=" .. evidence .. ":proof")
+		confirmed_recovery = nil
+		Move.act(R.ctx(roster), "move-confirm", evidence .. ":proof", "other-roster")
+		tap("move-confirm", evidence .. ":stale")
+		assert(confirmed_recovery == nil)
+		tap("move-confirm", evidence .. ":proof")
+		assert(confirmed_recovery == evidence .. ":proof")
+		state.sheet = nil
+	end
+	r.disk = nil
 	r.failed = { release }
 	local prior = { id = "prior", phase = "finished", from = "/old/ledger-app", to = from, disk = { outcome = "success" },
 		failed = {{ id = "release:rumen", kind = "disk", label = "Rumen", why = "Older release timed out" }} }

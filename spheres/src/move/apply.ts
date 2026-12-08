@@ -15,6 +15,7 @@ import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts } from "../kit/relocate";
+import { sessionRecovery, snapshotSessions, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
@@ -22,10 +23,12 @@ export interface Result {
 	failed: { id: string; why: string }[]; outcome: Outcome; from: string | null; to: string | null; marker: string | null;
 	prepare_refusal?: { provider: string; label: string; why: string };
 	adoption?: OpenAdoption;
+	recovery?: SessionRecovery;
 }
 export interface Journal extends Result {
 	pid: number; started: number; omp_profile: string; steps: string[];
 	intent?: { source: Identity; parent: Identity; profile: string; started: number };
+	session_snapshot?: SessionSnapshot;
 	provider_calls?: ProviderCall[];
 	kit_receipts?: Record<string, string>;
 	kit_policy?: { scratch: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth">; published?: NodeEvidence };
@@ -308,6 +311,7 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 			saveKitState(path.join(ctx.dir, ".folder-move"), { file, policy });
 			hook("fence:kit");
 		}
+		journal.session_snapshot = snapshotSessions(plan);
 		journal.intent = { source, parent, profile: plan.omp_profile, started: Date.now() };
 		save(file, journal);
 		hook("before-launch:omp");
@@ -424,6 +428,16 @@ function confirmMoved(plan: Plan) {
 		throw new Error("The destination no longer proves this move");
 }
 
+function recoveryObstruction(plan: Plan, journal: Journal) {
+	const { from, to, source, parent } = plan, dir = path.dirname(to);
+	if (!journal.intent || !equal(journal.intent.source, source) || !equal(journal.intent.parent, parent)
+		|| journal.intent.profile !== plan.omp_profile) return "No verified omp move intent";
+	if (markerFor(plan)) return "omp still has an incomplete move marker";
+	if (lstat(from) || canonicalPath(to) !== to || !sameIdentity(dirIdentity(to), source))
+		return "Could not verify the original folder at the new path";
+	if (canonicalPath(dir) !== dir || !sameIdentity(dirIdentity(dir), parent)) return "The new parent folder changed";
+}
+
 function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journal, at: (p: string) => string) {
 	const kit = change.kit!, ctx = localState(plan.omp_profile), route = kitRoute(plan, change);
 	withJournal(ctx, () => {
@@ -516,16 +530,30 @@ async function settle(plan: Plan, file: string, journal: Journal, lease: number,
 	return journal;
 }
 
-export function recoverMove(id: string): Promise<Result | { version: 1; exec_id: string; busy: true }> {
-	const file = journalFile(id);
-	return withMoveLockAsync<Result | { version: 1; exec_id: string; busy: true }>(file, async lease => {
+export function recoverMove(id: string, confirmation?: string): Promise<Result | { version: 1; exec_id: string; busy: true }> {
+	const file = journalFile(id), busy = { version: 1, exec_id: id, busy: true } as const;
+	return withMoveLockAsync<Result | typeof busy>(file, async lease => {
+		if (launchLive(readLaunch(id))) return busy;
 		const j = readJournal(file);
-		if (!j || (j.outcome !== "success" && !j.steps.some(step => step.startsWith("release:"))))
-			throw new Error("Recovery requires a confirmed omp move or an outstanding provider hold");
+		if (!j || (j.outcome !== "success" && !j.intent && !j.steps.some(step => step.startsWith("release:"))))
+			throw new Error("Recovery requires an omp move intent, a success receipt, or an outstanding provider hold");
 		if (j.outcome === "pending") { abortPending(j); save(file, j); }
-		if (j.outcome === "unknown") return j;
-		return settle(loadJournalPlan(j), file, j, lease, new Set());
-	}, () => ({ version: 1, exec_id: id, busy: true }));
+		const plan = loadJournalPlan(j);
+		if (j.outcome === "unknown") {
+			const blocked = recoveryObstruction(plan, j);
+			const recovery = sessionRecovery(plan, id, j.session_snapshot, blocked);
+			if (blocked || recovery.state !== "complete" && (!confirmation || confirmation !== recovery.confirmation))
+				return { ...j, recovery };
+			const changed = recoveryObstruction(plan, j);
+			if (changed) return { ...j, recovery: { ...recovery, confirmation: undefined, reason: changed } };
+			j.outcome = "success";
+			j.moved = true;
+			j.refused = null;
+			j.done.push("omp");
+			save(file, j);
+		}
+		return settle(plan, file, j, lease, new Set());
+	}, () => busy);
 }
 
 export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Promise<Result> {

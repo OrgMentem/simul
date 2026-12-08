@@ -1,9 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Usage, takeFlag, takeOpt, noMore } from "../cli-args";
-import { applyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan } from "./apply.ts";
+import { applyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan, type Journal, type Result } from "./apply.ts";
 import { checkPlan, makePlan, type PlanSteps } from "./plan.ts";
 import { envPath, type SphereContext } from "./common.ts";
+
+function report(journal: Result & Pick<Journal, "session_snapshot">) {
+	const { session_snapshot: _snapshot, ...result } = journal;
+	return result;
+}
 
 export async function cmdMove(args: string[]): Promise<number> {
 	const sub = args.shift();
@@ -48,7 +53,8 @@ export async function cmdMove(args: string[]): Promise<number> {
 			const id = takeOpt(args, "--exec-id") ?? (journal && path.basename(journal, ".json"));
 			if (!id) throw new Usage("--exec-id is required");
 			if (!enrollMove(id)) {
-				result = { ...statusMove(id).journal, version: 1, exec_id: id, outcome: "pending", moved: false, refused: "moves_locked" };
+				const { journal: saved } = statusMove(id);
+				result = { ...(saved && report(saved)), version: 1, exec_id: id, outcome: "pending", moved: false, refused: "moves_locked" };
 				break;
 			}
 			const planFile = takeOpt(args, "--plan"), context = sphereContext();
@@ -65,7 +71,7 @@ export async function cmdMove(args: string[]): Promise<number> {
 			if ((!only.length || context.sphere !== null) &&
 				(context.sphere !== plan.sphere || context.projects_folder !== plan.projects_folder))
 				throw new Usage("The sphere context does not match the move plan");
-			result = await applyMove(plan, id, only, journal);
+			result = report(await applyMove(plan, id, only, journal));
 			break;
 		}
 		case "check": {
@@ -78,13 +84,23 @@ export async function cmdMove(args: string[]): Promise<number> {
 		case "status": {
 			const id = required("--exec-id");
 			noMore(args);
-			result = statusMove(id);
+			const status = statusMove(id);
+			result = { ...status, journal: status.journal && report(status.journal) };
 			break;
 		}
 		case "seal": case "recover": {
 			const id = required("--exec-id");
+			const confirmation = sub === "recover" ? takeOpt(args, "--confirm") : undefined;
+			if (confirmation !== undefined && !/^[a-f0-9]{64}$/.test(confirmation))
+				throw new Usage("--confirm needs the recovery evidence digest");
 			noMore(args);
-			result = sub === "seal" ? sealMove(id) : await recoverMove(id);
+			if (sub === "seal") {
+				const status = sealMove(id);
+				result = { ...status, journal: status.journal && report(status.journal) };
+			} else {
+				const recovered = await recoverMove(id, confirmation);
+				result = "busy" in recovered ? recovered : report(recovered);
+			}
 			break;
 		}
 		default: throw new Usage("move plan|apply|check|status|seal|recover");

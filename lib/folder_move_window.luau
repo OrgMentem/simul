@@ -885,7 +885,11 @@ local io = {
 	end,
 	status = function(r, done) move_job("status", { "--exec-id", r.id }, nil, 3000, done) end,
 	seal = function(r, done) move_job("seal", { "--exec-id", r.id }, nil, 3000, done) end,
-	recover = function(r, done) move_job("recover", { "--exec-id", r.id }, nil, provider_job_ms(r, 120000), done) end,
+	recover = function(r, confirmation, done)
+		local args = { "--exec-id", r.id }
+		if confirmation then table.insert(args, "--confirm"); table.insert(args, confirmation) end
+		move_job("recover", args, nil, provider_job_ms(r, 120000), done)
+	end,
 	preflight = function(r, done)
 		move_job("status", { "--exec-id", r.id }, nil, 3000, function(status, err)
 			if not status then return done(false, err or "Simul cannot check the moves lock") end

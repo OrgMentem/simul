@@ -67,6 +67,9 @@ The spheres file stays at its current path.
 4. Use **Switch to Also use** only if Kit offers it. Kit offers it when the check finds no change in reach or attachment order.
 5. Select **Apply**. Kit keeps non-item files in the original folder and puts links at the old item paths.
 
+If an older Undo entry blocks adoption, select **Review journal**. You can undo or close that entry.
+Kit keeps a provider at its original path when it cannot move the provider with the files it uses.
+
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
 After a successful reach check, Kit removes an original only if its contents still match.
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
@@ -76,6 +79,7 @@ If an editor saved to an original after the swap, Kit keeps the file and shows i
 Copy the spheres file and the Kit folder to that host. Run `simul kit init --existing PATH` with the path to the Kit folder.
 The command makes links and lists the files or folders the host still needs.
 On a terminal, it separately asks whether Kit can change files in the folder.
+Until you grant consent, Kit cannot change the cloned files or a spheres file that links into the clone.
 To review the links in Kit, use **Kit display › Use existing Kit folder**.
 
 ## Share a bundle with another person

@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
-import { files, isUnder, normalize } from "../paths.ts";
+import { files, isUnder, linkTarget, normalize } from "../paths.ts";
 import { array, isMap, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
-import { linkTarget, readForWrite, withLock, writeJsonAtomic } from "../write.ts";
+import { readForWrite, withLock, writeJsonAtomic } from "../write.ts";
 import { type Budget, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {

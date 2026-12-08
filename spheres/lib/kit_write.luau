@@ -198,6 +198,7 @@ local function plan(st, draft)
 	end
 	local write = st.write
 	write.manual = nil
+	write.openUndo = nil
 	write.consentTarget = nil
 	if Write.has_input(write.form) then write.pending = write.form end
 	write.request, write.plan, write.form, write.stale, st.write_focus = draft, nil, nil, nil, nil
@@ -206,10 +207,11 @@ local function plan(st, draft)
 	request(st, "plan", { "-" }, draft, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry = nil end
 		if raw and raw.phase == "planned" then write.plan = raw
-		elseif write.pending and why and not (raw and raw.consentTarget) then
+		elseif write.pending and why and not (raw and (raw.consentTarget or raw.openUndo)) then
 			write.form, write.pending, write.request = write.pending, nil, nil
 		end
 		write.consentTarget = raw and raw.consentTarget
+		write.openUndo = raw and raw.openUndo
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
 		if write.plan and not st.wide then st.selected = nil end
 	end)
@@ -287,6 +289,7 @@ local function change(st, cmd, id, choice)
 				end
 				st.recovery, st.recover_id = nil, nil
 				st.recover_op = nil
+				if raw.kept and #raw.kept > 0 then st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ") end
 				if again then plan(st, again); return end
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review draft") then
 				st.recover_id, st.recover_op = nil, nil
@@ -330,6 +333,7 @@ local form_actions = {
 	consent = { ["kit-w-grant"] = true },
 	["setup-folder"] = { ["kit-w-review"] = true },
 	["init-existing"] = { ["kit-w-review"] = true },
+	journal = { ["kit-w-old-undo"] = true, ["kit-w-old-done"] = true },
 	["adopt-bundle"] = { ["kit-w-folder-pick"] = true, ["kit-w-review"] = true },
 }
 
@@ -349,7 +353,8 @@ function Write.act(st, act, value, row_item)
 	local write = st.write
 	if not sheet and write.pending and write.request and act ~= "kit-w-clear" and act ~= "kit-w-apply"
 		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit"
-		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-also-use" then return true end
+		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-also-use"
+		and act ~= "kit-w-review-journal" then return true end
 	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
 		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
 	if sheet and act ~= "kit-w-close" and not form_actions[sheet.kind][act] then return true end
@@ -363,6 +368,7 @@ function Write.act(st, act, value, row_item)
 		if sheet and sheet.kind == "consent" then
 			if sheet.retry then st.write = { form = write.pending }; Write.resume_edit(st)
 			else write.form = nil end
+		elseif sheet and sheet.kind == "journal" then write.form = nil
 		elseif Write.has_input(sheet) then st.write = { parked = sheet, picked = write.picked }
 		else st.write = { picked = write.picked } end
 		st.write_focus = nil
@@ -595,6 +601,20 @@ function Write.act(st, act, value, row_item)
 		end)
 	elseif act == "kit-w-apply" and write.plan and type(write.plan.effect) == "string"
 		and value == write.plan.id .. ":" .. write.plan.effect then change(st, "apply", write.plan.id, write.plan.effect)
+	elseif act == "kit-w-review-journal" and write.openUndo then
+		write.form = fields_sheet("journal")
+		write.form.entry = write.openUndo
+		write.error = nil
+	elseif act == "kit-w-old-undo" and sheet and sheet.kind == "journal" then
+		write.form, write.openUndo = nil, nil
+		change(st, "undo", sheet.entry.id)
+	elseif act == "kit-w-old-done" and sheet and sheet.kind == "journal" then
+		request(st, "done", { sheet.entry.id, "--yes" }, nil, function(_, why)
+			if why then return end
+			if st.undo and st.undo.id == sheet.entry.id then st.undo = nil end
+			write.form, write.openUndo = nil, nil
+			if write.request then plan(st, write.request) end
+		end)
 	elseif act == "kit-w-review-stale" and write.request then plan(st, write.request)
 	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
 		if st.undo.receipt then

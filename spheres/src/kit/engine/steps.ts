@@ -312,12 +312,12 @@ export class StepBuilder {
 		this.made.add(dir);
 		this.steps.push({ type: "mkdir", path: dir, stage: path.join(path.dirname(dir), `.kit-${this.reserve()}`) });
 	}
-	move(from: string, to: string, item: NodeEvidence) {
+	move(from: string, to: string, item: NodeEvidence, retainIn = path.dirname(from)) {
 		this.mkdir(path.dirname(to));
 		let parent = path.dirname(to);
 		while (!exists(parent)) parent = path.dirname(parent);
 		if (String(stat(parent)!.dev) === item.dev) { this.steps.push({ type: "move", from, to, item }); return; }
-		const stage = path.join(path.dirname(to), `.kit-${this.reserve()}`), tomb = path.join(path.dirname(from), `.kit-${this.reserve()}`);
+		const stage = path.join(path.dirname(to), `.kit-${this.reserve()}`), tomb = path.join(retainIn, `.kit-${this.reserve()}`);
 		this.steps.push({ type: "copy", from, to, item, stage }, { type: "publish", from, to, item, stage }, { type: "retire", from, to, item, stage, tomb });
 	}
 }

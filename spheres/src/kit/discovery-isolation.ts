@@ -33,10 +33,19 @@ export function isolatedCommand(command: string[], read: readonly string[] = [])
 	return null;
 }
 
+export const DISCOVERY_TIMEOUT = "The isolated omp discovery check timed out";
+export class DiscoveryTimeout extends Error {
+	constructor() { super(DISCOVERY_TIMEOUT); }
+}
+
 export async function boundedOutput(command: string[], options: { cwd: string; env: Record<string, string>; ms: number; bytes: number; input?: string }): Promise<string> {
 	const proc = Bun.spawn(command, { cwd: options.cwd, env: options.env, stdin: options.input === undefined ? "ignore" : new Blob([options.input]), stdout: "pipe", stderr: "ignore" });
 	const stop = () => proc.kill("SIGKILL");
-	const timer = setTimeout(stop, options.ms);
+	let timedOut = false;
+	const timer = setTimeout(() => {
+		timedOut = true;
+		stop();
+	}, options.ms);
 	const decoder = new TextDecoder();
 	let size = 0, output = "";
 	try {
@@ -45,10 +54,15 @@ export async function boundedOutput(command: string[], options: { cwd: string; e
 			if (size > options.bytes) throw new Error("Discovery output exceeds the limit");
 			output += decoder.decode(part, { stream: true });
 		}
-		if (await proc.exited !== 0) throw new Error(`Discovery command failed: ${path.basename(command[0])}`);
+		const code = await proc.exited;
+		if (timedOut) throw new DiscoveryTimeout();
+		if (code !== 0) throw new Error(`Discovery command failed: ${path.basename(command[0])}`);
 		return output + decoder.decode();
 	} finally {
 		clearTimeout(timer);
-		if (proc.exitCode === null) stop();
+		if (proc.exitCode === null) {
+			stop();
+			await proc.exited;
+		}
 	}
 }

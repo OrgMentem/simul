@@ -6,7 +6,7 @@ import { Usage } from "../cli-args.ts";
 import { discoverKit, type KitDiscovery } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
-import { discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
+import { DISCOVERY_TIMEOUT, discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
 import { previewFiles } from "./preview-files.ts";
 import type { WorkerResult } from "./discovery-worker.ts";
@@ -198,8 +198,8 @@ function effectiveProjection() {
 		});
 		if (!run.success) return;
 		try {
-			const results = JSON.parse(run.stdout.toString()) as (WorkerResult | null)[];
-			for (const [i, result] of results.entries()) if (result) map.set(jobs[i].folder, result);
+			const results = JSON.parse(run.stdout.toString()) as (WorkerResult | "timeout" | null)[];
+			for (const [i, result] of results.entries()) if (result) map.set(jobs[i].folder, result === "timeout" ? DISCOVERY_TIMEOUT : result);
 		} catch { /* Do not treat missing results as checked. */ }
 	};
 	return { project, cleanup: () => { for (const root of temporary) fs.rmSync(root, { recursive: true, force: true }); } };

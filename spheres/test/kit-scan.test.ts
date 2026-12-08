@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
 import { discoverKit } from "../src/kit/discover.ts";
-import { discoveryEnv, isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { boundedOutput, DISCOVERY_TIMEOUT, discoveryEnv, DiscoveryTimeout, isolatedCommand } from "../src/kit/discovery-isolation.ts";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
 import type { WorkerResult } from "../src/kit/discovery-worker.ts";
 import type { ListReach } from "../src/kit/deny.ts";
@@ -98,15 +98,16 @@ function fixture(name: string) {
 	return { p, home, agentDir, projects, overlap, extra, alpha, beta, also, pack, raw, packageSkill, unreadable, symlink, oracle, childMarker, execMarker, ownerMarker, mcpChild };
 }
 
-async function oracle(f: { p: (...parts: string[]) => string; home: string; agentDir: string; oracle: string }, project: string, label: string) {
+async function oracle(f: { p: (...parts: string[]) => string; home: string; agentDir: string; oracle: string }, project: string, label: string, module = false) {
 	const output = f.p(`${label}.json`);
 	const rpc = await rpcSession({ omp: exec, cwd: project, env: {
 		HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
 		XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), XDG_CACHE_HOME: f.p("cache"),
 		KIT_OBSERVER: output, TMPDIR: f.home,
 	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model", "--only-mcp=off-in-file", "--extension", f.oracle],
-	commands: [{ id: "state", type: "get_state" }, { id: "commands", type: "get_available_commands" }], until: () => fs.existsSync(output), timeoutMs: 10_000, settleMs: 0 });
-	if (rpc.timedOut || !fs.existsSync(output)) throw new Error(`Scratch omp did not finish: ${rpc.stderr}`);
+	commands: [{ id: "state", type: "get_state" }, { id: "commands", type: "get_available_commands" }],
+	until: () => fs.existsSync(output) && (!module || fs.existsSync(`${output}.module`)), timeoutMs: 10_000, settleMs: 0 });
+	if (rpc.timedOut || !fs.existsSync(output) || module && !fs.existsSync(`${output}.module`)) throw new Error(`Scratch omp did not finish: ${rpc.stderr}`);
 	return { ...JSON.parse(fs.readFileSync(output, "utf8")), responses: rpc.responses };
 }
 
@@ -482,8 +483,8 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 	const second = fixture("kit-attachments-second");
 	const names = ["a", "b", "c", "d", "e"];
 	const policy = { version: 2, owner: "tools", spheres: names.map(name => ({
-		name, projects_folder: `~/projects/${name}`,
-		...(name === "b" ? { also_use: ["a"] } : name === "c" ? { bundles: ["~/shared/ref", "~/projects/a/.agents"] } : name === "d" ? { bundles: ["~/shared/ref"] } : {}),
+		name, projects_folder: name === "a" || name === "b" ? first.p("projects", name) : `~/projects/${name}`,
+		...(name === "b" ? { also_use: ["a"] } : name === "c" ? { bundles: ["~/shared/ref", first.p("projects/a/.agents")] } : name === "d" ? { bundles: ["~/shared/ref"] } : {}),
 	})) };
 	const engine = `import {kitWriteCli} from ${JSON.stringify(path.join(repo, "spheres/src/kit/engine/cli"))};
 		import {scanKit,projectKit} from ${JSON.stringify(path.join(repo, "spheres/src/kit/scan"))};
@@ -507,7 +508,13 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 		for (const name of names) fs.mkdirSync(f.p("projects", name, ".agents"), { recursive: true });
 	}
 	for (const name of names) skill(source(name), `kept-${name}`, `Own skill in ${name}.`);
-	put(path.join(source("a"), "kit-provider.ts"), "export default () => {};\n");
+	put(path.join(source("a"), "helpers/config.ts"), "export const marker = 'relative dependency works';\n");
+	put(path.join(source("a"), "kit-provider.ts"), `import fs from "node:fs";
+		import { marker } from "./helpers/config.ts";
+		export default function (pi) {
+			pi.on("session_start", () => fs.writeFileSync(process.env.KIT_OBSERVER + ".module", marker));
+		}\n`);
+	put(path.join(source("b"), "standalone.ts"), "export default () => {};\n");
 	put(policyPath(first), JSON.stringify(policy));
 	const setup = cli(first, ["plan", "-"], { op: "setup-folder" });
 	cli(first, ["apply", setup.id, setup.effect, "--yes"]);
@@ -521,13 +528,20 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 		.map(([loaded]) => loaded).sort();
 	const saved: { id: string; sphere: string }[] = [];
 	for (const name of ["a", "b"]) {
-		const dir = first.p("projects", name), before = await oracle(first, dir, `before-${name}`);
+		const dir = first.p("projects", name), before = await oracle(first, dir, `before-${name}`, name === "a");
 		cli(first, ["consent", "grant", "-", "--yes"], { target: source(name) });
 		const draft = cli(first, ["plan", "-"], { op: "adopt-bundle", path: source(name) });
 		expect(draft.after.projects).toHaveLength(names.length);
 		cli(first, ["apply", draft.id, draft.effect, "--yes"]);
-		const after = await oracle(first, dir, `after-${name}`);
+		const after = await oracle(first, dir, `after-${name}`, name === "a");
 		expect(skills(before, name)).toEqual(skills(after, name));
+		if (name === "a") {
+			expect(fs.readFileSync(first.p(`before-${name}.json.module`), "utf8")).toBe("relative dependency works");
+			expect(fs.readFileSync(first.p(`after-${name}.json.module`), "utf8")).toBe("relative dependency works");
+		}
+		const changed = JSON.parse(fs.readFileSync(policyPath(first), "utf8"));
+		expect(changed.spheres.find(s => s.name === name).projects_folder).toBe(`~/projects/${name}`);
+		if (name === "a") expect(changed.spheres.find(s => s.name === "c").bundles.at(-1)).toBe("~/projects/a/.agents");
 		expect(skills(after, name)).toHaveLength(1);
 		if (name === "b") expect(skills(after, "a")).toEqual(skills(before, "a"));
 		const alias = path.join(kit, "bundles", ".attach", name, ".agents");
@@ -603,6 +617,12 @@ test.if(hasSdk)("Also use requires the same attachment order and the same omp it
 	expect(refused.refused).toContain("cannot prove the same items and attachment order");
 }, 59_000);
 
+test("A worker deadline is distinct from a worker error", async () => {
+	const options = { cwd: root, env: discoveryEnv(root), bytes: 128 };
+	await expect(boundedOutput(["/bin/sh", "-c", "exec /bin/sleep 5"], { ...options, ms: 50 })).rejects.toBeInstanceOf(DiscoveryTimeout);
+	await expect(boundedOutput(["/bin/sh", "-c", "exit 3"], { ...options, ms: 5000 })).rejects.not.toBeInstanceOf(DiscoveryTimeout);
+});
+
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];
 const smokeIndices = [2, 6, 7, 12];
 const adoptionRun = process.env.SIMUL_KIT_FUZZ_ADOPTION === "1";
@@ -613,11 +633,13 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 	const first = Number(process.env.SIMUL_KIT_FUZZ_START ?? 0);
 	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? 2);
 	const cli = path.join(repo, "bin", "simul");
-	let next = 0, checked = 0, unchecked = 0, done = 0, failed = false;
+	let next = 0, checked = 0, unchecked = 0, done = 0, timeouts = 0, failed = false;
 	const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
-		while (!failed && next < fuzzCases) {
-			const position = next++;
+		let retry: number | undefined;
+		while (!failed && (retry !== undefined || next < fuzzCases)) {
+			const position = retry ?? next++;
 			const index = smoke ? smokeIndices[position] : first + position;
+			let checkedHere = 0, uncheckedHere = 0;
 			let state = (seed ^ Math.imul(index + 1, 0x9e3779b9)) >>> 0;
 			const bit = () => {
 				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
@@ -625,6 +647,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			};
 			const mode = adoptionRun ? 25 + (index % 2) : smokeModes[index] ?? state % 27;
 			const adopting = mode === 25 || mode === 26;
+			const scenario = adopting ? index % 19 : -1;
 			const markerMove = mode === 14 || mode === 20 || mode === 24;
 			const markerRemove = mode === 21 || mode === 23;
 			const marker = markerMove || mode === 19 || markerRemove;
@@ -652,12 +675,18 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const checkedProject = path.join(a, "checked-project");
 			const native = mode === 18 || mode === 22 ? rule(path.join(mode === 22 ? checkedProject : a, ".omp"), "moving", "Native project rule.") : undefined;
 			const given = mode === 25 ? path.join(a, ".agents") : p("path-bundle");
+			let givenSkill: string | undefined;
 			if (adopting) {
-				skill(given, bit() ? "clicked" : "to-give", "A bundle skill.");
+				givenSkill = skill(given, bit() ? "clicked" : "to-give", "A bundle skill.");
 				rule(given, bit() ? "moving" : "given", "A bundle rule.");
 				if (bit()) agent(given, "A bundle agent.");
-				if (index === 0 || bit()) put(path.join(given, "provider.ts"), "export default () => {};\n");
-				put(path.join(given, "bin", "untouched"), "Keep this outside the Kit folder.");
+				if (index === 0 || bit()) {
+					const module = path.join(given, "provider.ts");
+					if (index % 3 === 1) {
+						put(path.join(given, "support/config.ts"), "export const number = 1;\n");
+						put(module, "import { number } from './support/config.ts'; export default () => number;");
+					} else put(module, "export default () => {};\n");
+				} else put(path.join(given, "bin", "untouched"), "Keep this outside the Kit folder.");
 			}
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
@@ -716,30 +745,43 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const env = { HOME: home, XDG_CONFIG_HOME: cfg, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
 			const oracleEnv = { ...discoveryEnv(home, agentDir), ...env };
 			const worker = isolatedCommand([process.execPath, "--no-env-file", path.join(repo, "spheres/src/kit/discovery-worker.ts"), "declarative", sdkDir, agentDir, home])!;
-			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown) {
-				const child = Bun.spawn(cmd, { env: environment, cwd, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe" });
-				const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
-				if (code !== 0) throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
-				return JSON.parse(out) as T;
-			}
 			type Cell = Pick<WorkerResult["active"][number], "kind" | "path" | "name"> & {
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
 			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach };
+			type Reply = Draft & { draft?: Draft; refused?: string; phase?: string };
+			const timedOut = (draft: Draft | undefined) => draft && [draft.before, draft.after].some(side => side.projects.some(item => item.unchecked === DISCOVERY_TIMEOUT));
+			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown) {
+				const child = Bun.spawn(cmd, { env: environment, cwd, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe" });
+				const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
+				if (code !== 0) {
+					if (cmd.includes("apply") && out) {
+						const result: Reply = JSON.parse(out);
+						if (result.phase === "planned" && timedOut(result.draft)) throw new DiscoveryTimeout();
+					}
+					throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
+				}
+				return JSON.parse(out) as T;
+			}
 			const invoke = (args: string[], input?: unknown) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input);
 			const folders = [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
-			const discover = (paths = folders) => {
+			const discover = async (paths = folders) => {
 				const activePolicy = readActivePolicy(policyFile, home, () => agentDir).policy;
 				const policy = activePolicy.present ? activePolicy.raw : null;
-				return Promise.all(paths.map(async cwd => {
+				const results = await Promise.allSettled(paths.map(async cwd => {
 					if (cwd === inaccessible && mode === 7) {
 						expect(() => fs.accessSync(cwd, fs.constants.R_OK | fs.constants.X_OK)).toThrow();
 						return null;
 					}
-					return await run<WorkerResult>(worker, oracleEnv, cwd, { policy, remotes: [] });
+					return JSON.parse(await boundedOutput(worker, { cwd, env: oracleEnv, ms: 14_000, bytes: 2 * 1024 * 1024,
+						input: JSON.stringify({ policy, remotes: [] }) })) as WorkerResult;
 				}));
+				return results.map(result => {
+					if (result.status === "rejected") throw result.reason;
+					return result.value;
+				});
 			};
 			const operation = mode === 1 ? { op: "other-list", path: clicked, list: "Mixed", spheres: ["alpha"] }
 				: mode === 2 ? { op: "new-list", path: p("agent/skills/global-note/SKILL.md"), list: "New", spheres: ["alpha"], restricted: true }
@@ -767,7 +809,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					if (!actual[i] || symlink && projected) {
 						expect(row.checked).not.toBe(true);
 						expect(row.unchecked).toMatch(!actual[i] ? /not accessible/ : /symbolic link/);
-						unchecked++;
+						uncheckedHere++;
 						continue;
 					}
 					const uncheckedProvider = ruleSupport || adopting && fs.existsSync(path.join(given, "provider.ts")) &&
@@ -786,7 +828,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						if (cell.list) expect(actual[i]!.removals.some(item => item.list === cell.list && item.id === cell.member
 							&& cell.reason === (item.sphere ? "deny" : "restricted"))).toBe(true);
 					}
-					checked++;
+					checkedHere++;
 				}
 			}
 			function diskSnapshot(dir = home): [string, string][] {
@@ -811,18 +853,61 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}
 			}
 			try {
-				const before = await discover();
 				const rpcProject = mode === 22 ? folders.indexOf(checkedProject) : 0;
-				if (sampleRpc) await compareRpc((mode === 2 ? (await discover([outside]))[0] : before[rpcProject])!, "rpc-before");
 				if (marker) await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: mode === 19 ? storage : child });
 				if (adopting) {
+					const volume = process.env.SIMUL_KIT_TEST_OTHER_VOLUME;
+					if (scenario === 9 && volume) {
+						const otherDisk = fs.realpathSync(fs.mkdtempSync(path.join(volume, "kit-fuzz-")));
+						const shelf = p("cfg/simul/shelf");
+						const shelfItem = skill(shelf, "prior", "Save before selecting a copied Shelf.");
+						const fd = fs.openSync(shelfItem, "a");
+						try {
+							const original = fs.readFileSync(shelfItem, "utf8"), policy = fs.readFileSync(policyFile, "utf8");
+							await invoke(["consent", "grant", "-", "--yes"], { target: otherDisk });
+							const setup = await invoke(["plan", "-"], { op: "setup-folder", destination: path.join(otherDisk, "kit") }) as Draft & { steps: { type: string }[] };
+							const hold = setup.steps.findIndex(step => step.type === "hold-original");
+							expect(hold).toBeGreaterThan(0);
+							const child = Bun.spawn([process.execPath, cli, "kit", "apply", setup.id, setup.effect, "--yes", "--json"],
+								{ env: { ...env, SIMUL_KIT_TEST_CRASH: `receipt:${hold}` }, cwd: home, stdout: "ignore", stderr: "ignore" });
+							await child.exited;
+							expect(child.signalCode).toBe("SIGKILL");
+							fs.writeSync(fd, "\nHeld Shelf save.\n");
+							await expect(invoke(["recover", setup.id, "finish", "--yes"])).rejects.toThrow("The Shelf changed");
+							await invoke(["recover", setup.id, "put-back", "--yes"]);
+							expect(fs.readFileSync(shelfItem, "utf8")).toBe(original + "\nHeld Shelf save.\n");
+							expect(fs.readFileSync(policyFile, "utf8")).toBe(policy);
+						} finally {
+							fs.closeSync(fd);
+							fs.rmSync(otherDisk, { recursive: true, force: true });
+							fs.rmSync(shelf, { recursive: true, force: true });
+						}
+					}
 					const setup = await invoke(["plan", "-"], { op: "setup-folder" });
 					await invoke(["apply", setup.id, setup.effect, "--yes"]);
 					await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: given });
+					if (scenario === 1) {
+						const occupied = mode === 25 ? p("cfg/simul/kit/bundles/.attach/alpha/.agents") : p("cfg/simul/kit/bundles/path-bundle");
+						put(path.join(occupied, "keep"), "occupied");
+						const previous = diskSnapshot();
+						await expect(invoke(["plan", "-"], operation)).rejects.toThrow(/attachment path is occupied|already in use/);
+						expect(diskSnapshot()).toEqual(previous);
+						fs.rmSync(occupied, { recursive: true });
+						if (mode === 25) fs.rmdirSync(path.dirname(occupied));
+					}
+					if (scenario === 3) {
+						const open = await invoke(["plan", "-"], { op: "edit", path: givenSkill, fields: { description: "Earlier edit" } });
+						await invoke(["apply", open.id, open.effect, "--yes"]);
+						await expect(invoke(["plan", "-"], operation)).rejects.toThrow(`Open Undo entry ${open.id}`);
+						await invoke(["done", open.id, "--yes"]);
+					}
 				}
+				const before = await discover();
+				if (sampleRpc) await compareRpc((mode === 2 ? (await discover([outside]))[0] : before[rpcProject])!, "rpc-before");
 				const disk = diskSnapshot();
 				const draft = await invoke(["plan", "-"], mode === 2 ? operation
 					: { ...operation, projects: mode === 22 ? [checkedProject] : folders });
+				if (timedOut(draft)) throw new DiscoveryTimeout();
 				compare(draft.before, before, false);
 				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
 					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member, after: expect.objectContaining({ open: false }) }));
@@ -865,7 +950,11 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					finally { fs.writeFileSync(policyFile, original); }
 					expect(diskSnapshot()).toEqual(disk);
 				}
-				await invoke(["apply", draft.id, draft.effect, "--yes"]);
+				try { await invoke(["apply", draft.id, draft.effect, "--yes"]); }
+				catch (error) {
+					if (error instanceof DiscoveryTimeout) expect(diskSnapshot()).toEqual(disk);
+					throw error;
+				}
 				const after = await discover();
 				if (adopting) {
 					const logical = (rows: WorkerResult["active"]) => rows.map(row => {
@@ -874,6 +963,26 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						return `${row.kind}:${row.name}:${file === kit || file.startsWith(kit + path.sep) ? given + file.slice(kit.length) : file}`;
 					}).sort();
 					for (const [i, snapshot] of after.entries()) if (snapshot && before[i]) expect(logical(snapshot.active)).toEqual(logical(before[i]!.active));
+					if (mode === 25) expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres[0].projects_folder).toBe("~/project");
+					if (scenario === 5) {
+						const other = path.join(path.dirname(home), `clone-${index}`);
+						try {
+							const clone = path.join(other, "kit");
+							fs.cpSync(p("cfg/simul/kit"), clone, { recursive: true, verbatimSymlinks: true });
+							const cloneCfg = path.join(other, "cfg");
+							fs.mkdirSync(path.join(cloneCfg, "simul"), { recursive: true });
+							fs.mkdirSync(path.join(other, path.relative(home, given)), { recursive: true });
+							fs.copyFileSync(policyFile, path.join(clone, "spheres.json"));
+							const otherState = path.join(other, "state");
+							const cloneEnv = { ...env, HOME: other, XDG_CONFIG_HOME: cloneCfg, XDG_STATE_HOME: otherState, PI_CODING_AGENT_DIR: path.join(other, "agent") };
+							const cloneCli = (args: string[], input?: unknown) => run([process.execPath, cli, "kit", ...args, "--json"], cloneEnv, other, input);
+							await cloneCli(["init", "--existing", clone]);
+							const moved = path.join(clone, "bundles", mode === 25 ? "alpha" : "path-bundle", path.relative(given, givenSkill!));
+							expect(fs.realpathSync(path.join(other, path.relative(home, givenSkill!)))).toBe(moved);
+							await expect(cloneCli(["plan", "-"], { op: "new-list", path: moved, list: "No", spheres: ["alpha"] })).rejects.toThrow("No local consent");
+							expect(fs.existsSync(path.join(otherState, "simul/kit-consent.json"))).toBe(false);
+						} finally { fs.rmSync(other, { recursive: true, force: true }); }
+					}
 				}
 				compare(draft.after, after, true);
 				if (draft.reach) for (const snapshot of [...before, ...after]) if (snapshot) {
@@ -885,14 +994,42 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					if (mode === 2) expect(observed.active.some(row => row.path === global)).toBe(false);
 					await compareRpc(observed, "rpc-after");
 				}
-				await invoke(["undo", draft.id, "--yes"]);
+				if (scenario === 7) {
+					const fd = fs.openSync(givenSkill!, "a");
+					try {
+						const child = Bun.spawn([process.execPath, cli, "kit", "undo", draft.id, "--yes", "--json"],
+							{ env: { ...env, SIMUL_KIT_TEST_CRASH: "done" }, cwd: home, stdout: "ignore", stderr: "ignore" });
+						await child.exited;
+						expect(child.signalCode).toBe("SIGKILL");
+						const marker = "\nSave after Undo.\n";
+						fs.writeSync(fd, marker);
+						const parent = JSON.parse(fs.readFileSync(p("state/simul/kit-journal", `${draft.id}.json`), "utf8"));
+						const result = await invoke(["recover", parent.undo, "finish", "--yes"]) as Draft & { kept: string[] };
+						expect(result.kept).toHaveLength(1);
+						expect(fs.readFileSync(path.join(result.kept[0], path.relative(path.join(given, "skills"), givenSkill!)), "utf8").endsWith(marker)).toBe(true);
+						fs.rmSync(path.dirname(result.kept[0]), { recursive: true });
+					} finally { fs.closeSync(fd); }
+				} else await invoke(["undo", draft.id, "--yes"]);
 				const restored = await discover();
 				expect(restored.map(value => value?.active.map(row => JSON.stringify(row)).sort())).toEqual(
 					before.map(value => value?.active.map(row => JSON.stringify(row)).sort()));
 				expect(diskSnapshot()).toEqual(disk);
 				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);
+				retry = undefined;
+				checked += checkedHere;
+				unchecked += uncheckedHere;
 				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
 			} catch (error) {
+				if (error instanceof DiscoveryTimeout) {
+					timeouts++;
+					if (retry === undefined) {
+						retry = position;
+						console.log(`Kit fuzz: discovery deadline at seed=${seed} case=${index}; retry this case once`);
+						continue;
+					}
+					failed = true;
+					throw new Error(`Kit oracle inconclusive: discovery missed its deadline twice at seed=${seed} case=${index}`, { cause: error });
+				}
 				failed = true;
 				throw new Error(`seed=${seed} case=${index} op=${JSON.stringify(operation)}`, { cause: error });
 			} finally {
@@ -902,5 +1039,5 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 		}
 	}));
 	for (const result of results) if (result.status === "rejected") throw result.reason;
-	console.log(`Kit fuzz: ${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, seed ${seed}`);
+	console.log(`Kit fuzz: ${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, ${timeouts} discovery deadlines, seed ${seed}`);
 }, fuzzCases > smokeIndices.length ? 14_400_000 : 59_000);

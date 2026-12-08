@@ -243,6 +243,24 @@ mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
 lock=$reg.lock
 acquire
 [ "$(resolve_path "$1")" = "$reg" ] || fail 4 ""
+if [ -L "$1" ] && [ -f "$reg" ] && perl -MJSON::PP -e '
+	local $/;
+	my $raw = eval { decode_json(<>) };
+	exit(!(ref($raw) eq "HASH" && ref($raw->{editors}) eq "HASH"
+		&& ref($raw->{editors}{simul}) eq "HASH" && exists($raw->{editors}{simul}{kit_folder})));
+' -- "$reg"; then
+	# A linked clone may need its own host grant. Check under the same lock as the write.
+	bun=$(command -v bun) || bun=
+	for candidate in "$HOME/.bun/bin/bun" "$HOME/.local/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do
+		[ -n "$bun" ] && break
+		[ -x "$candidate" ] && bun=$candidate
+	done
+	[ -n "$bun" ] || fail 1 "Bun is required to check a linked spheres file"
+	package=$(dirname "$0")/..
+	check=$package/src/kit/owners/index.ts
+	[ -f "$check" ] || check=$package/spheres/src/kit/owners/index.ts
+	message=$("$bun" "$check" "$1" "$reg" 2>&1) || fail 1 "$message"
+fi
 if [ "$mode" = absent ]; then
 	[ -e "$reg" ] && fail 4 ""
 else

@@ -242,9 +242,13 @@ function V.bar(st, button, detail)
 		if remove then table.insert(controls, button("remove", "Remove", "kit-w-picks-remove")) end
 		if not op then line("File Learned items separately.") end
 	end
+	if st.write.openUndo then
+		line("An earlier change still has Undo")
+		table.insert(controls, button("journal", "Review journal", "kit-w-review-journal"))
+	end
 	if st.write.error then
 		if st.write.stage_again and st.recover_id then table.insert(controls, button("stage-again", "Stage again", "kit-w-stage-again")) end
-		if not changed then line(st.write.error, "kit-write-error") end
+		if not changed and not st.write.openUndo then line(st.write.error, "kit-write-error") end
 		if req and req.destination and not req.items and st.write.error:find("use Replace", 1, true) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
 		if req and st.write.consentTarget then
@@ -331,6 +335,11 @@ function V.sheet(st, cx, button, overlay, field, inline)
 			choice("list" .. i, list, "kit-w-other-list=" .. list, "list", "Other list…")
 		end
 		choice("new-list", "New list…", "kit-w-new-list", "plus")
+	elseif kind == "journal" then
+		add(label[sheet.entry.op] or sheet.entry.op, "op", "kit-strong")
+		add(sheet.entry.id, "id", "kit-folder-path")
+		table.insert(foot, button("undo", "Undo", if not st.write_busy then "kit-w-old-undo" else nil))
+		table.insert(foot, button("done", "Done", if not st.write_busy then "kit-w-old-done" else nil, "is-primary")) -- c11-ok: ends Undo.
 	elseif kind == "consent" then
 		add("Allow Kit on this host to change files in this folder.", "consent")
 		add(sheet.target, "path", "kit-path kit-consent-path")
@@ -383,7 +392,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if st.write.error then add(st.write.error, "error", "kit-write-error") end
 	if inline then return U.div("kit-write-form", kids, "kit-write"), foot end
-	return overlay(cx, "kit-write", label[kind] or (if kind == "cell" then "Who gets it" else "Consent in place"),
+	return overlay(cx, "kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Consent in place"),
 		if kind == "move" or kind == "file-in" then "arrow-right" else "pen", "kit-w-close", kids, foot,
 		kind == "move" or kind == "file-in" or kind == "cell")
 end

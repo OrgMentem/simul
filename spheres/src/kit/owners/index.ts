@@ -32,13 +32,20 @@ interface ConsentOutcome extends ConsentReceipt {
 }
 interface Consent { version: 1; host: string; grants: Grant[]; receipts?: Record<string, ConsentOutcome>; undone?: Record<string, string> }
 
-export function localState(profile: string): LocalState {
-	const f = files(), config = real(path.dirname(f.spheresFile)), base = real(path.dirname(f.focus));
-	const home = real(os.homedir()), declared = kitFolderOf(readSpheresFile(f.spheresFile, home), home);
+export function localState(profile: string, policy?: string): LocalState {
+	const f = files(), base = real(path.dirname(f.focus));
+	const target = path.resolve(policy ?? f.spheresFile), config = real(path.dirname(target));
+	const home = real(os.homedir()), declared = kitFolderOf(readSpheresFile(target, home), home);
 	const kit = declared ? real(declared.path) : path.join(config, "kit");
-	const ctx: LocalState = { config, policy: path.resolve(f.spheresFile), kit, shelf: declared || exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
+	const ctx: LocalState = { config, policy: target, kit, shelf: declared || exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
 		learned: path.join(real(profile), "managed-skills"), global: real(profile), dir: path.join(base, "kit-journal"), consent: path.join(base, "kit-consent.json"), host: os.hostname() };
-	if (declared) ctx.kitNeedsConsent = ![...entries(ctx)].some(j => j.plan.op === "setup-folder" && j.phase === "done" && j.plan.kitFolder?.path === kit);
+	if (declared) {
+		ctx.kitNeedsConsent = true;
+		for (const j of entries(ctx)) if (j.plan.op === "setup-folder" && j.phase === "done" && j.plan.kitFolder?.path === kit) {
+			ctx.kitNeedsConsent = false;
+			break;
+		}
+	}
 	return ctx;
 }
 function anchor(file: string): Anchor {
@@ -53,6 +60,12 @@ function consent(ctx: LocalState): Consent {
 	const value: Consent = JSON.parse(readText(ctx.consent));
 	if (value.version !== 1 || value.host !== ctx.host || !Array.isArray(value.grants)) refuse(`Consent is not for this host: ${ctx.consent}`);
 	return value;
+}
+
+export function assertKitPolicyConsent(ctx: LocalState, physical: string) {
+	if (!ctx.kitNeedsConsent || physical !== path.join(ctx.kit, "spheres.json")) return;
+	const grant = consent(ctx).grants.find(grant => grant.enrollment.kind === "plain" && grant.enrollment.target === ctx.kit);
+	if (!grant || !grant.anchors.every(a => exists(a.path) && equal(anchor(a.path), a))) throw new ConsentRequired(physical, ctx.kit);
 }
 
 function chezConfig(value: unknown, target: string, anchors: Anchor[]) {
@@ -151,6 +164,7 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
 	if (use === "policy" && file !== ctx.policy) refuse(`Not the configured policy: ${file}`);
 	if (use === "learned" && (!under(file, ctx.learned) || file === ctx.learned)) refuse(`Not a learned item: ${file}`);
+	if (use === "policy") assertKitPolicyConsent(ctx, real(file));
 	const matching = consent(ctx).grants.filter(g => g.enrollment.exact ? file === g.enrollment.target : under(file, g.enrollment.target))
 		.sort((a, b) => Number(b.enrollment.exact) - Number(a.enrollment.exact) || b.enrollment.target.length - a.enrollment.target.length);
 	const grant = matching[0], enrolled = grant?.enrollment;
@@ -190,4 +204,14 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	const git = gitOwner(file);
 	const base = enrolled.target, checkConfig = enrolled.config;
 	return git ? { kind: "git", git, base, physical: file, checkConfig } : { kind: "plain", base, physical: file, checkConfig };
+}
+
+if (import.meta.main) {
+	try {
+		const [file, physical] = process.argv.slice(2);
+		assertKitPolicyConsent(localState(physical, file), physical);
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exitCode = 1;
+	}
 }

@@ -10,7 +10,7 @@ export type FolderStep =
 	| { type: "publish-bundle"; from: string; to: string; staged?: NodeEvidence }
 	| ({ type: "hold-original"; copy: string } & Transfer)
 	| ({ type: "restore-original"; copy: string; stage: string; staged?: NodeEvidence } & Transfer)
-	| { type: "check-staged"; root: string; stagedRoot: string; names: string[]; entries: { source: string; copy: string; item: NodeEvidence }[] };
+	| { type: "check-staged"; root: string; stagedRoot: string; sourceNames?: string[]; names: string[]; entries: { source: string; copy: string; item: NodeEvidence }[] };
 
 export const sameInode = (file: string, item: NodeEvidence) => {
 	const info = stat(file);
@@ -62,7 +62,7 @@ export function runFolderStep(step: FolderStep, resumed: boolean, prepare: (step
 		case "drop-copy": {
 			const discard = plainPath(path.join(step.stage, "discard"));
 			if (exists(discard)) {
-				if (!resumed || !matches(evidence(discard), step.item)) changed(discard);
+				if (!resumed || !sameInode(discard, step.item)) changed(discard);
 			} else {
 				if (!matches(evidence(step.path), step.item)) changed(step.path);
 				if (!exists(step.stage)) { fs.mkdirSync(step.stage, { mode: 0o700 }); sync(path.dirname(step.stage)); }
@@ -71,7 +71,7 @@ export function runFolderStep(step: FolderStep, resumed: boolean, prepare: (step
 			return null;
 		}
 		case "check-staged":
-			if (JSON.stringify(fs.readdirSync(step.root).filter(kitItemName).sort()) !== JSON.stringify(step.names)) changed(step.root);
+			if (JSON.stringify((step.sourceNames ? fs.readdirSync(step.root) : fs.readdirSync(step.root).filter(kitItemName)).sort()) !== JSON.stringify(step.sourceNames ?? step.names)) changed(step.root);
 			if (JSON.stringify(fs.readdirSync(step.stagedRoot).sort()) !== JSON.stringify(step.names)) changed(step.stagedRoot);
 			for (const { source, copy, item } of step.entries) {
 				if (!matches(evidence(source), item)) changed(source);

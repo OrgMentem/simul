@@ -3,12 +3,12 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen, ptr } from "bun:ffi";
 import { canonicalPath } from "../anchors.ts";
-import { files, isUnder } from "../paths.ts";
+import { files, isUnder, linkTarget } from "../paths.ts";
 import { type Change, type Identity, type LinkChange, type Plan, digest, dirIdentity, endpoints, envPath, equal, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { applySpheres, sphereContextMatches } from "./spheres.ts";
-import { Refused, linkTarget, withLock } from "../write.ts";
+import { Refused, withLock } from "../write.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";

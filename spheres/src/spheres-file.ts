@@ -43,7 +43,7 @@ export const folderPath = (value: unknown, home: string) => value === "~" ? null
 
 export const KIT_ITEMS = ["skills", "rules", "agents", "commands", "prompts", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"] as const;
 export const kitItemName = (name: string) => (KIT_ITEMS as readonly string[]).includes(name) || /^[^./\\][^/\\]*\.[jt]s$/.test(name);
-export interface AdoptedBundle { source: string; entries: string[]; sphere?: string; keepSource?: true }
+export interface AdoptedBundle { source: string; entries: string[]; sphere?: string; keepSource?: true; sourceModules?: string[] }
 export interface KitFolder { path: string; bundles: Record<string, AdoptedBundle> }
 
 /** omp uses the attachment's basename when it gives a colliding skill a name. */
@@ -66,8 +66,10 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 		if (!source || !Array.isArray(record.entries) || !record.entries.length || record.entries.some(entry => typeof entry !== "string" || !kitItemName(entry))) continue;
 		const sphere = typeof record.sphere === "string" ? file.spheres.find(s => s.name === record.sphere) : undefined;
 		if (record.sphere !== undefined && !sphere) continue;
+		const modules = Array.isArray(record.source_modules) ? record.source_modules : [];
+		if (modules.some(file => typeof file !== "string" || file.split("/").some(part => part === "" || part === "." || part === ".." || part.includes("\\") || part.includes("\0")))) continue;
 		bundles[name] = { source, entries: [...new Set(record.entries as string[])], ...(sphere && { sphere: sphere.name }),
-			...(record.keep_source === true && { keepSource: true }) };
+			...(record.keep_source === true && { keepSource: true, ...(modules.length && { sourceModules: modules as string[] }) }) };
 	}
 	return { path: folder, bundles };
 }

@@ -7,9 +7,8 @@ function layout() {
 	const f = fixture();
 	const own = path.join(f.aProject, ".agents"), file = skill(own, "item");
 	const module = write(path.join(own, "extra.ts"), "export default () => {};\n");
-	const extra = write(path.join(own, "bin", "tool"), "leave me\n");
 	f.grant(own);
-	return { ...f, own, file, module, extra, destination: f.rel("config/simul/kit/bundles/a"), applyPlan: (draft: Reply) => f.ok(["apply", draft.id, draft.effect, "--yes"]) };
+	return { ...f, own, file, module, destination: f.rel("config/simul/kit/bundles/a"), applyPlan: (draft: Reply) => f.ok(["apply", draft.id, draft.effect, "--yes"]) };
 }
 
 function adopt(f: ReturnType<typeof layout>) {
@@ -50,7 +49,6 @@ test("Adoption links only Kit entries, uses the same attachment roots in the nex
 		expect(fs.lstatSync(f.module).isSymbolicLink()).toBe(true);
 		expect(fs.realpathSync(f.file)).toBe(path.join(f.destination, "skills/item/SKILL.md"));
 		expect(read(f.module)).toBe(module);
-		expect(read(f.extra)).toBe("leave me\n");
 		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a).toEqual({ source: "~/ap/.agents", entries: ["extra.ts", "skills"], sphere: "a" });
 		f.undo(draft);
 		expect(read(f.policy)).toBe(before);
@@ -114,6 +112,23 @@ test("A successful reach scan keeps a changed open inode and Undo restores the e
 	} finally { f.close(); }
 });
 
+test("Recovering Undo keeps an edit saved through an open handle to a discarded copy", () => {
+	const f = layout();
+	try {
+		const draft = adopt(f), original = read(f.file);
+		f.applyPlan(draft);
+		const fd = fs.openSync(f.file, "a");
+		try {
+			expect(f.cli(["undo", draft.id, "--yes"], undefined, "done").crash).toBe("SIGKILL");
+			fs.writeSync(fd, "saved in the discarded copy\n");
+			const parent = JSON.parse(read(f.rel("state/simul/kit-journal", `${draft.id}.json`)));
+			const undone = f.ok(["recover", parent.undo, "finish", "--yes"]);
+			expect(undone.kept?.map(dir => read(path.join(dir, "item/SKILL.md")))).toEqual([original + "saved in the discarded copy\n"]);
+			expect(read(f.file)).toBe(original);
+		} finally { fs.closeSync(fd); }
+	} finally { f.close(); }
+});
+
 test("A refused adoption leaves the source and policy as they were", () => {
 	const f = layout();
 	try {
@@ -124,6 +139,20 @@ test("A refused adoption leaves the source and policy as they were", () => {
 		expect(fs.existsSync(f.destination)).toBe(false);
 		expect(read(f.policy)).toBe(before);
 		expect(read(f.file)).toBe(content);
+	} finally { f.close(); }
+});
+
+test("An occupied basename attachment blocks adoption without touching the store or source", () => {
+	const f = layout();
+	try {
+		f.applyPlan(f.plan({ op: "setup-folder" }));
+		const policy = read(f.policy), bytes = read(f.file);
+		const occupied = write(f.rel("config/simul/kit/bundles/.attach/a/.agents/keep"), "Do not replace this.");
+		f.refuse(["plan", "-"], /attachment path is occupied/, { op: "adopt-bundle", path: f.own });
+		expect(read(occupied)).toBe("Do not replace this.");
+		expect(read(f.file)).toBe(bytes);
+		expect(read(f.policy)).toBe(policy);
+		expect(fs.existsSync(f.destination)).toBe(false);
 	} finally { f.close(); }
 });
 
@@ -148,6 +177,39 @@ test("Another host links the clone without granting consent or writing its polic
 	} finally { f.close(); }
 });
 
+test("Kit and the shell writer require host consent for the linked clone policy", () => {
+	const f = fixture();
+	try {
+		const clone = f.rel("clone"), policy = path.join(clone, "spheres.json"), source = path.join(f.aProject, ".agents");
+		const item = skill(path.join(clone, "bundles", "a"), "cloned");
+		fs.mkdirSync(path.join(clone, "shelf"));
+		fs.mkdirSync(source);
+		fs.unlinkSync(f.policy);
+		const raw = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], projects_folder: "~/ap" }],
+			editors: { simul: { kit_folder: "~/config/simul/kit", adopted_bundles: { a: { source: "~/ap/.agents", sphere: "a", entries: ["skills"] } } } } };
+		json(policy, raw);
+		f.ok(["init", "--existing", clone]);
+		const original = read(policy);
+		const request = { op: "new-list", path: item, list: "Denied", spheres: ["a"] };
+		const refusal = f.cli(["plan", "-"], request);
+		expect(refusal.reply?.consentTarget).toBe(clone);
+		fs.mkdirSync(f.rel(".bun/bin"), { recursive: true });
+		fs.symlinkSync(process.execPath, f.rel(".bun/bin/bun"));
+		const shell = path.join(import.meta.dir, "../tools/spheres-write.sh");
+		const edit = () => Bun.spawnSync(["/bin/sh", shell, f.policy, "-", json(f.rel("candidate.json"), { ...raw, note: "updated" }), "present"],
+			{ env: f.env, stdin: Buffer.from(read(policy)), stderr: "pipe" });
+		const blocked = edit();
+		expect(blocked.exitCode).toBe(1);
+		expect(blocked.stdout.toString()).toContain("No local consent");
+		expect(read(policy)).toBe(original);
+		f.grant(clone);
+		expect(edit().exitCode).toBe(0);
+		const plan = f.plan(request);
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(JSON.parse(read(policy)).lists.Denied.items).toEqual(["skill:cloned"]);
+	} finally { f.close(); }
+});
+
 test("An open Undo entry prevents Give to Simul until Done", () => {
 	const f = layout();
 	try {
@@ -155,7 +217,11 @@ test("An open Undo entry prevents Give to Simul until Done", () => {
 		f.applyPlan(edit);
 		f.applyPlan(f.plan({ op: "setup-folder" }));
 		const request = { op: "adopt-bundle", path: f.own };
-		f.refuse(["plan", "-"], /Open Undo entry/, request);
+		f.grant(f.b);
+		const b = skill(f.b, "second");
+		f.applyPlan(f.plan({ op: "edit", path: b, fields: { description: "Other edit" } }));
+		const refused = f.cli(["plan", "-"], request);
+		expect(refused.reply).toMatchObject({ openUndo: { id: edit.id, op: "edit" }, actions: ["Review journal"] });
 		f.ok(["done", edit.id, "--yes"]);
 		f.refuse(["undo", edit.id, "--yes"], /not ready for Undo/);
 		expect(f.plan(request).steps.some(step => step.type === "hold-original")).toBe(true);
@@ -214,5 +280,46 @@ test.skipIf(!otherVolume)("A Shelf moved to another disk keeps dates and support
 		f.undo(remove);
 		expect(read(file)).toBe(bytes);
 		expect(fs.existsSync(next)).toBe(false);
+	} finally { fs.rmSync(parent, { recursive: true, force: true }); f.close(); }
+});
+
+test.skipIf(!otherVolume)("A cross-disk Shelf save before policy publication stops setup and keeps the edit", () => {
+	const f = fixture(), parent = fs.realpathSync(fs.mkdtempSync(path.join(otherVolume, "kit-folder-stage-")));
+	try {
+		const file = skill(f.shelf, "kept"), before = read(f.policy);
+		f.grant(parent);
+		const fd = fs.openSync(file, "a"), bytes = read(file);
+		try {
+			const target = path.join(parent, "kit");
+			const draft = f.plan({ op: "setup-folder", destination: target });
+			const hold = draft.steps.findIndex(step => step.type === "hold-original");
+			expect(hold).toBeGreaterThan(0);
+			expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `receipt:${hold}`).crash).toBe("SIGKILL");
+			fs.writeSync(fd, "saved during setup\n");
+			const stopped = f.cli(["recover", draft.id, "finish", "--yes"]);
+			expect(stopped.reply?.actions).toContain("Stage again");
+			expect(read(f.policy)).toBe(before);
+			f.ok(["recover", draft.id, "put-back", "--yes"]);
+			expect(read(file)).toBe(bytes + "saved during setup\n");
+			expect(fs.existsSync(target)).toBe(false);
+		} finally { fs.closeSync(fd); }
+	} finally { fs.rmSync(parent, { recursive: true, force: true }); f.close(); }
+});
+const volumeStats = otherVolume ? fs.statfsSync(otherVolume) : undefined;
+const volumeBytes = volumeStats ? volumeStats.bavail * volumeStats.bsize : Infinity;
+test.skipIf(volumeBytes > 128 * 1024 * 1024)("Give to Simul refuses a copy that cannot fit before it writes", () => {
+	const f = layout(), parent = fs.realpathSync(fs.mkdtempSync(path.join(otherVolume, "kit-folder-space-")));
+	try {
+		f.grant(parent);
+		const target = path.join(parent, "kit");
+		f.applyPlan(f.plan({ op: "setup-folder", destination: target }));
+		const before = read(f.policy), bytes = read(f.file);
+		const large = write(path.join(f.own, "skills/item/large.bin"), "");
+		fs.truncateSync(large, volumeBytes + 1024 * 1024);
+		f.refuse(["plan", "-"], /Not enough space/, { op: "adopt-bundle", path: f.own });
+		expect(read(f.policy)).toBe(before);
+		expect(read(f.file)).toBe(bytes);
+		expect(fs.statSync(large).size).toBe(volumeBytes + 1024 * 1024);
+		expect(fs.readdirSync(path.join(target, "bundles"))).toEqual([".attach"]);
 	} finally { fs.rmSync(parent, { recursive: true, force: true }); f.close(); }
 });

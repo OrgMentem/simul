@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { linkTarget } from "../../write";
+import { linkTarget } from "../../paths";
 
 export class KitRefusal extends Error {
 	constructor(message: string, readonly actions: string[] = []) { super(message); }

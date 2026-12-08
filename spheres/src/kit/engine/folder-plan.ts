@@ -5,10 +5,11 @@ import { bundleModules } from "../../bundle";
 import { entries as journals } from "../journal";
 import { assertAdoptionUnmanaged } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
-import { absolute, evidence, exists, matches, plainPath, readText, real, refuse, stat, tree, under } from "./disk";
+import { absolute, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, stat, under } from "./disk";
 import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
+import { sameInode } from "./folder-steps";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -48,12 +49,19 @@ function checkedKitFolder(policy: SpheresFile, home: string) {
 	return kit;
 }
 
+export class OpenFolderUndo extends KitRefusal {
+	constructor(readonly entry: { id: string; op: string }, root: string) {
+		super(`Open Undo entry ${entry.id} touches ${root}`, ["Review journal"]);
+	}
+}
+
 function busy(p: FolderPlanner, roots: string[], movingShelf = false) {
 	for (const j of journals(p.ctx)) {
 		if (j.phase !== "pending" && (j.phase !== "done" || j.parent || j.closed || movingShelf || j.plan.op === "setup-folder")) continue;
 		const files = j.plan.steps.flatMap(stepPaths);
-		if (files.some(file => roots.some(root => overlap(file, root))))
-			refuse(`Open ${j.phase === "pending" ? "recovery" : "Undo"} entry ${j.plan.id} touches ${roots[0]}`, "Review journal");
+		if (!files.some(file => roots.some(root => overlap(file, root)))) continue;
+		if (j.phase === "pending") refuse(`Open recovery entry ${j.plan.id} touches ${roots[0]}`, "Review journal");
+		throw new OpenFolderUndo({ id: j.plan.id, op: j.plan.op }, roots[0]);
 	}
 }
 function space(target: string, files: string[]) {
@@ -61,11 +69,16 @@ function space(target: string, files: string[]) {
 	while (!disk(dir)) dir = path.dirname(dir);
 	const diskSpace = fs.statfsSync(dir, { bigint: true });
 	let need = 0n;
-	for (const file of files) for (const entry of tree(file)) {
-		const size = stat(path.join(file, entry.name))!.size;
-		need += ((size + diskSpace.bsize - 1n) / diskSpace.bsize + 1n) * diskSpace.bsize;
-	}
-	if (need > diskSpace.bavail * diskSpace.bsize) refuse(`Not enough space at ${dir}`);
+	const free = diskSpace.bavail * diskSpace.bsize;
+	const measure = (file: string) => {
+		const info = stat(file);
+		if (!info || (!info.isFile() && !info.isDirectory()) || (info.isFile() && info.nlink !== 1n))
+			refuse(`Not a plain item: ${file}`, "Open source");
+		need += ((info.size + diskSpace.bsize - 1n) / diskSpace.bsize + 1n) * diskSpace.bsize;
+		if (need > free) refuse(`Not enough space at ${dir}`);
+		if (info.isDirectory()) for (const child of fs.readdirSync(file)) measure(path.join(file, child));
+	};
+	for (const file of files) measure(file);
 }
 
 export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Plan["kitFolder"]> {
@@ -96,9 +109,11 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 					if (!step) continue;
 					const file = step.type === "move" ? step.from : step.type === "file" || step.type === "rmdir" ? step.path : undefined;
 					const proof = step.type === "move" ? step.item : step.type === "file" || step.type === "rmdir" ? step.created : undefined;
-					if (!file || !proof || !under(file, shelf) || seen.has(file) || !matches(evidence(file), proof)) continue;
+					if (!file || !proof || !under(file, shelf) || seen.has(file)) continue;
+					const current = evidence(file);
+					if (!current || (step.type === "rmdir" ? !sameInode(file, proof) : !matches(current, proof))) continue;
 					seen.add(file);
-					nodes.push({ path: file, item: proof });
+					nodes.push({ path: file, item: current });
 				}
 			}
 			const hold = path.join(ctx.config, `.kit-shelf-${p.reserve()}`);
@@ -142,9 +157,17 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	if ([...roots, ...Object.values(kit.bundles).map(b => b.source)].some(root => real(root) !== source && overlap(real(root), source) || overlap(real(root), dest)))
 		refuse(`An attachment root overlaps ${source} or ${dest}`, "Open in editor");
 	if (["package.json", "plugin.json"].some(file => exists(path.join(source, file)))) refuse(`A package owns ${source}`, "Open source");
-	const names = fs.readdirSync(source).filter(kitItemName).sort();
-	if (!names.length) refuse(`No Kit items to give in ${source}`);
-	const outsideModules = bundleModules(source).filter(file => !names.includes(path.relative(source, file).split(path.sep, 1)[0]));
+	const sourceNames = fs.readdirSync(source).sort();
+	const modules = bundleModules(source);
+	const rootModules = modules.filter(file => path.dirname(file) === source);
+	const keepModules = rootModules.length > 0 && (sourceNames.some(name => !kitItemName(name)) || rootModules.some(file => {
+		const text = readText(plainPath(file));
+		// Keep the old module location if Kit cannot prove that a root module is standalone.
+		return /\b(?:import|require|__dirname|__filename|Bun|process)\b|\bfrom\s*["']/.test(text);
+	}));
+	const names = sourceNames.filter(name => kitItemName(name) && !(keepModules && /\.[jt]s$/.test(name)));
+	if (!names.length) refuse(`No independent Kit items to give in ${source}`, "Open source");
+	const outsideModules = modules.filter(file => !names.includes(path.relative(source, file).split(path.sep, 1)[0]));
 	const inputs = names.map(name => path.join(source, name));
 	busy(p, [source, dest]);
 	p.owner(ctx.policy, "policy");
@@ -161,7 +184,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		builder.steps.push({ type: "stage-tree", from: sourcePath, to: copy, item, stage: path.join(path.dirname(dest), `.kit-${p.reserve()}`) });
 		return { source: sourcePath, copy, item };
 	});
-	builder.steps.push({ type: "check-staged", root: source, stagedRoot, names, entries },
+	builder.steps.push({ type: "check-staged", root: source, stagedRoot, sourceNames, names, entries },
 		{ type: "publish-bundle", from: stagedRoot, to: dest });
 	const attachment = kitAttachmentPath(kitPath, name, source);
 	if (attachment !== dest) {
@@ -179,22 +202,35 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			{ type: "link", path: source, target: path.relative(path.dirname(source), published), create: true });
 	}
 	const adoption = policyEdit(p, [...root, "adopted_bundles", name], { source: portable(source, scan.home), entries: names,
-		...(own[0] && { sphere: own[0].name }), ...(outsideModules.length && { keep_source: true }) }, [0, 1, 2]);
-	const converts: Edit[] = [];
-	if (own[0]) for (const sphere of scan.policy.spheres) {
-		if (sphere.name === own[0].name) continue;
+		...(own[0] && { sphere: own[0].name }), ...(outsideModules.length && {
+			keep_source: true, source_modules: outsideModules.map(file => path.relative(source, file)),
+		}) }, [0, 1, 2]);
+	const common: Edit[] = [adoption], paths: Edit[] = [], converted: Edit[] = [], converts: Edit[] = [];
+	for (const sphere of scan.policy.spheres) {
 		const keys = ["spheres", { sphere: sphere.name }];
-		const prior = get(scan.policy.raw, [...keys, "bundles"]);
-		const kept = array(prior.value).filter(entry => {
+		if (sphere === own[0] && sphere.projects_folder) {
+			const folder = portable(sphere.projects_folder, scan.home), field = [...keys, "projects_folder"];
+			if (get(scan.policy.raw, field).value !== folder) common.push(policyEdit(p, field, folder));
+		}
+		const field = [...keys, "bundles"], previous = array(get(scan.policy.raw, field).value);
+		const attaches = (entry: unknown) => {
 			const folder = folderPath(entry, scan.home);
-			return !folder || real(folder) !== source;
-		});
-		if (kept.length === array(prior.value).length) continue;
-		converts.push(policyEdit(p, [...keys, "bundles"], kept),
-			policyEdit(p, [...keys, "also_use"], [...new Set([...sphere.also_use, own[0].name])]));
+			return folder !== null && real(folder) === source;
+		};
+		const normalized = previous.map(entry => attaches(entry) ? portable(source, scan.home) : entry);
+		const rewritten = normalized.some((entry, i) => entry !== previous[i]);
+		if (rewritten) paths.push(policyEdit(p, field, normalized));
+		const kept = previous.filter(entry => !attaches(entry));
+		if (!own[0] || sphere === own[0] || kept.length === previous.length) {
+			if (rewritten) converted.push(policyEdit(p, field, normalized));
+			continue;
+		}
+		const alsoUse = policyEdit(p, [...keys, "also_use"], [...new Set([...sphere.also_use, own[0].name])]);
+		converted.push(policyEdit(p, field, kept), alsoUse);
+		converts.push({ keys: field, before: value(normalized), after: value(kept) }, alsoUse);
 	}
 	if (request.alsoUse === true && !converts.length) refuse("No paths can change to Also use");
-	p.policyEdit(request.alsoUse === true ? [adoption, ...converts] : [adoption], { kind: "kit", key: source });
+	p.policyEdit([...common, ...(request.alsoUse === true ? converted : paths)], { kind: "kit", key: source });
 	for (let i = 0; i < p.preview.length; i++) {
 		const item = p.preview[i];
 		if (item.bundle === source && entries.some(entry => under(item.path, entry.source)))
@@ -247,6 +283,10 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 			refuse(`The own bundle path differs on this host: ${record.source}`, "Open in editor");
 		const attachment = kitAttachmentPath(existing, name, record.source);
 		if (attachment !== dest && exists(dest)) add(attachment, dest);
+		for (const entry of record.sourceModules ?? []) {
+			const file = path.join(record.source, entry);
+			if (!stat(file)?.isFile()) missing.push(file);
+		}
 		for (const entry of record.entries) {
 			const target = plainPath(path.join(dest, entry));
 			if (!exists(target)) { missing.push(target); continue; }

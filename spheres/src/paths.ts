@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -15,6 +16,27 @@ export function normalize(p: unknown, home: string): string | null {
 		else out.push(seg);
 	}
 	return "/" + out.join("/");
+}
+
+/**
+ * The real destination, including when the leaf is missing. Resolve each parent before following its leaf link,
+ * so a relative link is interpreted from its physical folder, as in the shell writer.
+ */
+export function linkTarget(file: string): string {
+	const resolve = (p: string, depth: number): string => {
+		if (depth >= 40) throw new Error(`${file}: too many symbolic links or missing parents`);
+		const slash = p.lastIndexOf("/");
+		let parent = p.slice(0, slash) || "/";
+		// Like cd -P: keep ".." until the filesystem has followed the preceding links.
+		parent = fs.statSync(parent, { throwIfNoEntry: false })?.isDirectory()
+			? fs.realpathSync.native(parent)
+			: resolve(parent, depth + 1);
+		const target = `${parent.replace(/\/$/, "")}/${p.slice(slash + 1)}`;
+		if (!fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) return target;
+		const next = fs.readlinkSync(target);
+		return resolve(next.startsWith("/") ? next : `${parent.replace(/\/$/, "")}/${next}`, depth + 1);
+	};
+	return resolve(file.startsWith("/") ? file : `${process.cwd()}/${file}`, 0);
 }
 
 /** A normal path is under a normal folder when equal to it or continuing it after a `/`. */

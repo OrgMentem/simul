@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { assertChanges, changesFixture, cli, fixture, git, manualFixture, moveClock, put, repo, type Fixture } from "./move-fixture.ts";
 import type { Journal } from "../src/move/apply.ts";
-import type { Hit, Manual, Plan, Search } from "../src/move/common.ts";
+import { digest, type Hit, type Manual, type Plan, type Search } from "../src/move/common.ts";
 import { updateSpheresFile } from "../src/write.ts";
 import { installedOmpVersion, matchingSdk } from "../src/kit/discover-sdk.ts";
 import { isolatedCommand } from "../src/kit/discovery-isolation.ts";
@@ -181,6 +181,42 @@ test.each(["kit", "policy", "policy link"])("move admission keeps the %s outside
 	expect(f.callsCount()).toBe(0);
 	expect(fs.readFileSync(f.spheres)).toEqual(bytes);
 	expect(fs.existsSync(f.to)).toBe(false);
+});
+
+test.each(["plan", "bridge"])("older Kit moves preserve their receipt and staged files on recovery and retry (%s)", evidence => {
+	f = fixture();
+	const id = "old-build", kit = path.join(f.from, "Kit"), policy = path.join(kit, "spheres.json");
+	put(policy, { version: 2, owner: "tools", spheres: [] });
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "app", projects_folder: f.from }] });
+	const p = f.plan(), change = p.changes.find(c => c.kind === "spheres_file")!;
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", id], p, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	const receipt = path.join(f.moves, `${id}.json`), launch = path.join(f.moves, `${id}.launch`), stored = path.join(f.moves, `${id}.plan`);
+	const j: Journal = JSON.parse(fs.readFileSync(receipt, "utf8")), originalLaunch = fs.readFileSync(launch);
+	const staged = path.join(f.moves, ".move-bridge-old"), retained = path.join(staged, "copy/provider.ts");
+	put(retained, "bytes from the interrupted move");
+	if (evidence === "plan") {
+		// The previous writer permitted a policy inside the move. Its current host address is outside.
+		change.target.path = policy;
+		p.id = digest(p); put(stored, p); j.id = p.id;
+	} else {
+		const st = fs.statSync(path.join(f.to, "Kit"), { bigint: true });
+		j.kit_bridge = { workspace: staged, from: kit, to: path.join(f.to, "Kit"), moveFrom: f.from,
+			source: { dev: String(st.dev), ino: String(st.ino), birth: String(st.birthtimeNs) },
+			copyRoot: true, policyLock: `${policy}.lock`, links: [] };
+	}
+	const checks = [["recover", "--exec-id", id], ["apply", "--exec-id", id, "--only", "spheres"], ["seal", "--exec-id", id]];
+	for (const args of checks) {
+		if (args[0] === "seal") j.outcome = "pending";
+		put(receipt, j);
+		const before = fs.readFileSync(receipt), policyBytes = fs.readFileSync(f.spheres);
+		const result = f.cmd(args);
+		expect(result.stderr).toContain("Keep the journal and staged files");
+		expect(fs.readFileSync(receipt)).toEqual(before);
+		expect(fs.readFileSync(launch)).toEqual(originalLaunch);
+		expect(fs.readFileSync(f.spheres)).toEqual(policyBytes);
+		expect(fs.readFileSync(retained, "utf8")).toBe("bytes from the interrupted move");
+		expect(f.callsCount()).toBe(1);
+	}
 });
 
 function kitCommand(f: Fixture) {

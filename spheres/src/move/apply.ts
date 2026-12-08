@@ -99,6 +99,8 @@ export function enrollMove(id: string) {
 	try {
 		if (kernel.symbols.flock(fd, LOCK_EX) !== 0) throw new Error("Could not lock the move launch records");
 		if (launchLive(readLaunch(id))) return false;
+		const saved = readJournal(journalFile(id));
+		if (saved?.id) requireSupportedMove(loadJournalPlan(saved), saved);
 		save(file, { pid: process.pid, started } satisfies Launch);
 		hook("after:enroll");
 		return true;
@@ -198,6 +200,7 @@ export function sealMove(id: string): Status {
 		const journal = readJournal(file), launch = readLaunch(id);
 		if (launchLive(launch)) return { journal, launch, live: true };
 		if (journal && journal.outcome !== "pending") return snapshot(id, false);
+		if (journal?.id) requireSupportedMove(loadJournalPlan(journal), journal);
 		const sealed: Journal = journal ?? { version: 1, exec_id: id, id: null, from: null, to: null, marker: null,
 			outcome: "pending", moved: false, refused: null, done: [], failed: [], steps: [],
 			pid: launch?.pid ?? 0, started: 0, omp_profile: "" };
@@ -478,6 +481,20 @@ function loadJournalPlan(journal: Journal) {
 	return plan;
 }
 
+/** An upgrade must not complete or discard a previous build's protected relocation. */
+function requireSupportedMove(plan: Plan, journal: Journal) {
+	if (plan.refuse && !journal.intent && !journal.kit_bridge && !journal.provider_calls?.length) return;
+	const moves = (file?: string) => !!file && (isUnder(envPath(file), plan.from) || isUnder(envPath(file), plan.to));
+	const change = plan.changes.find((c): c is SpheresChange => c.kind === "spheres_file");
+	const bridge = journal.kit_bridge;
+	const reason = bridge?.policy || moves(change?.file) || moves(change?.target.path)
+		? "The spheres file lock must stay outside the move"
+		: bridge?.copyRoot || moves(bridge?.from) || moves(bridge?.to) || moves(change?.kit?.root)
+			|| moves(change?.expected.kit_folder) || moves(change?.desired.kit_folder)
+			? "The Kit folder must stay outside the move" : protectedStore(localState(plan.omp_profile), plan.from, plan.to);
+	if (reason) throw new Error(`${reason}. Keep the journal and staged files for recovery with a version that supports this move.`);
+}
+
 export function storedMovePlan(id: string, allowRelease = false): Plan {
 	const journal = readJournal(journalFile(id));
 	if (!journal || (journal.outcome !== "success" && !(allowRelease && journal.steps.some(step => step.startsWith("release:")))))
@@ -605,8 +622,9 @@ export function recoverMove(id: string, confirmation?: string): Promise<Result |
 		const j = readJournal(file);
 		if (!j || (j.outcome !== "success" && !j.intent && !j.kit_bridge && !j.steps.some(step => step.startsWith("release:"))))
 			throw new Error("Recovery requires an omp move intent, a success receipt, or an outstanding provider hold");
-		if (j.outcome === "pending") { abortPending(j); save(file, j); }
 		const plan = loadJournalPlan(j);
+		requireSupportedMove(plan, j);
+		if (j.outcome === "pending") { abortPending(j); save(file, j); }
 		if (j.outcome === "unknown") {
 			const position = recoveryPosition(plan, j);
 			if (!(position === "stayed" && j.native_dispatch === "ready" && confirmation === undefined)) {
@@ -654,6 +672,7 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		if (saved?.refused === "never_launched") return saved;
 		if (saved && (saved.id !== plan.id || saved.from !== from || saved.to !== to || saved.omp_profile !== plan.omp_profile))
 			throw new Error("The execution id belongs to a different move plan");
+		if (saved) requireSupportedMove(plan, saved);
 		const j = saved ?? fresh;
 		if (j.outcome === "pending" && (j.intent || j.kit_bridge || j.provider_calls?.length)) {
 			abortPending(j);

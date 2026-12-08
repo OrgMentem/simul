@@ -1,10 +1,12 @@
--- Run with Luau. An optional count and first seed follow -a. Each seed runs in both packages.
+-- Run with Luau. After -a, pass [count [first-seed [handoff]]].
+-- The handoff mode also runs against versions that predate durable records.
 local Fake = require("./helpers/fake_ui")
 local request_fs = require("./helpers/move_request_fs")
+local Simul, Spheres = require("../lib/folder_move"), require("../spheres/lib/folder_move")
 local packages = {
-	{ name = "Simul", move = require("../lib/folder_move"), requests = require("../lib/move_requests"),
+	{ name = "Simul", move = Simul, requests = if Simul.REQUEST then nil else require("../lib/move_requests"),
 		window = require("../lib/folder_move_window"), page = require("../lib/v_move"), ui = require("../lib/view_ui") },
-	{ name = "Spheres", move = require("../spheres/lib/folder_move"), requests = require("../spheres/lib/move_requests"),
+	{ name = "Spheres", move = Spheres, requests = if Spheres.REQUEST then nil else require("../spheres/lib/move_requests"),
 		window = require("../spheres/lib/folder_move_window"), page = require("../spheres/lib/v_move"), ui = require("../spheres/lib/view_ui") },
 }
 
@@ -47,6 +49,7 @@ end
 -- native receipt, a CLI resume verdict, and delivery to the desktop are separate events.
 local function world(pkg, seed, trace, churn)
 	local Move, Requests, Window, V = pkg.move, pkg.requests, pkg.window, pkg.page
+	local legacy = not Requests or not Requests.get
 	local rand = random(seed)
 	local h = { now = 0, projects = {}, moves = {}, issued = {}, replies = {},
 		desktop = { left = true }, inventory = {}, serial = 0, ctx = { ui = {} } }
@@ -97,15 +100,24 @@ local function world(pkg, seed, trace, churn)
 	end
 	local fs = api.fs
 	local write, read, remove, set = fs.write, fs.read, fs.remove, api.kv.set
+	-- The old acknowledgement says only that a window read the request.
+	-- The handoff scenarios still require the effect in the native journal.
+	local function watched_request()
+		local token = h.cut_token
+		if not token then return nil end
+		if not legacy then return Requests.get(api, token) end
+		local view = data[Move.KEY]
+		return { token = token, state = if view and view.received == token then "running" else "queued" }
+	end
 	local function saving(persist, key, value)
 		guard()
-		local before = in_desktop and h.cut_token and not h.cut_hit and Requests.get(api, h.cut_token)
+		local before = in_desktop and not h.cut_hit and watched_request()
 		-- Compare the public record, not storage names or encoding. A temporary
 		-- file write is not the save boundary if the store later renames it.
 		if before and before.state == "queued" and h.cut_at == "before running" and not h.cut_hit then
 			local prev = if persist == set then copy(data[key]) elseif fs.exists(key) then read(key) else nil
 			persist(key, value)
-			local after = Requests.get(api, h.cut_token)
+			local after = watched_request()
 			if after and after.state == "running" then
 				if persist == set then set(key, prev) elseif prev then write(key, prev) else remove(key) end
 				cut("before running", before)
@@ -113,7 +125,7 @@ local function world(pkg, seed, trace, churn)
 			return
 		end
 		persist(key, value)
-		local after = before and before.state == "queued" and Requests.get(api, h.cut_token)
+		local after = before and before.state == "queued" and watched_request()
 		if after and after.state == "running" then cut("after running", after) end
 	end
 	fs.write = function(path, text) saving(write, path, text) end
@@ -165,6 +177,13 @@ local function world(pkg, seed, trace, churn)
 		return {
 			controller = pkg.name, request_api = api, now = api.now, hash = function(s) return s end,
 			id = function() h.serial += 1; return tostring(h.serial) end,
+			receive = if not legacy then nil else function(received)
+				if Requests then return Requests.receive(api, received) end
+				local req = api.kv.get(Move.REQUEST)
+				if not req or req.token == w.received then return nil end
+				w.received = req.token
+				return req
+			end,
 			owns = function() return own(w) end,
 			load = function() return api.kv.get(Move.KEY) end,
 			save = function(v) if own(w) then api.kv.set(Move.KEY, v) end end,
@@ -229,7 +248,7 @@ local function world(pkg, seed, trace, churn)
 				local journal = if m and m.native then disk(m) else nil
 				local receipt = { live = m ~= nil and not m.native, launch = m and { pid = 401, started = tostring(m.launch) },
 					journal = journal, resume = journal and journal.resume }
-				local token = h.cut_token and Requests.get(api, h.cut_token)
+				local token = if not legacy and h.cut_token then Requests.get(api, h.cut_token) else nil
 				job(w, function()
 					if journal then
 						m.read_native = true
@@ -292,6 +311,14 @@ local function world(pkg, seed, trace, churn)
 				"fence changed for the wrong move", p.name .. (if fenced then " lost its fence" else " acquired an unrelated fence"))
 		end
 		for _, issued in self.issued do
+			if legacy then
+				local view = data[Move.KEY]
+				if issued.state == "queued" and view and view.received == issued.token then
+					issued.state = "acknowledged"
+					note(issued.label .. " -> acknowledged")
+				end
+				continue
+			end
 			local record = Requests.get(api, issued.token)
 			check(record ~= nil and record.token == issued.token and record.op == issued.op,
 				"request vanished or changed identity", issued.label)
@@ -310,7 +337,17 @@ local function world(pkg, seed, trace, churn)
 	end
 	function h:tap(action, label, via)
 		local token
-		if via then
+		if not Requests then
+			if via then via()
+			elseif action.op == "open" then Move.open(action.ctx)
+			elseif action.op == "confirm" then Move.confirm(action.digest, action.generation)
+			elseif action.op == "wait" then Move.wait(action.digest, action.generation)
+			elseif action.op == "retry" then Move.retry(action.id, action.change)
+			elseif action.op == "rollback-retry" then Move.retry_rollback(action.id, action.generation)
+			else error("unsupported action in the historical fixture: " .. action.op, 0) end
+			local req = api.kv.get(Move.REQUEST)
+			if req then token = req.token end
+		elseif via then
 			local put = Requests.put
 			Requests.put = function(runtime, request) token = put(runtime, request); return token end
 			local ok, why = pcall(via)
@@ -318,7 +355,7 @@ local function world(pkg, seed, trace, churn)
 			if not ok then error(why, 0) end
 		else token = Requests.put(api, action) end
 		check(token ~= nil, "phone tap did not publish a request", label)
-		check(Requests.waiting(api), "phone request cannot wake a desktop window", label)
+		if not legacy then check(Requests.waiting(api), "phone request cannot wake a desktop window", label) end
 		local issued = { token = token, op = action.op, id = action.id, label = label, state = "queued" }
 		table.insert(self.issued, issued)
 		note("tap " .. label)
@@ -366,7 +403,7 @@ local function world(pkg, seed, trace, churn)
 			self.leader = leader
 			if not current or current.name ~= leader then
 				for _, issued in self.issued do
-					if not self:terminal(issued) then
+					if not legacy and not self:terminal(issued) then
 						check(Requests.waiting(api), "interrupted request cannot wake the next window", issued.label)
 						break
 					end
@@ -455,7 +492,7 @@ local function world(pkg, seed, trace, churn)
 		end)
 	end
 	function h:terminal(issued)
-		return issued.state == "done" or issued.state == "rejected"
+		return issued.state == "done" or issued.state == "rejected" or issued.state == "acknowledged"
 	end
 	function h:settled(issued)
 		self:until_(function() return self:terminal(issued) end, "request never reached a terminal state", issued.label)
@@ -584,39 +621,97 @@ local function scenario(h, seed, churn)
 	check(not has(churn, CUT) or h.cut_hit, "scheduled cut did not reach the handoff", cut_at)
 end
 
-local count_arg, first_arg = ...
+-- Check each effect in isolation. A lost tap must not mask another failure.
+-- These cases use the same phone, desktop and CLI fixture on older revisions
+-- that cannot report a durable terminal state.
+local function handoff(h, seed, churn)
+	local kind = (seed - 1) % 4
+	local function release_project(name)
+		local p = h:add(project(name, nil, false, true, false))
+		h:consent(p, h:plan(p), "confirm")
+		h:finish(p)
+		p.move.unjam_release = true
+		return p
+	end
+	if kind == 0 then
+		local older, newer = release_project("older"), release_project("newer")
+		h:release(older, "first queued Retry")
+		h:release(newer, "second queued Retry")
+		h:until_(function() return not older.move.hold and not newer.move.hold end,
+			"two queued Retry taps did not both reach the CLI", "two move IDs")
+	elseif kind == 1 or kind == 2 then
+		local older = release_project("older")
+		local current = h:add(project("current", 32, false, false, true))
+		h:consent(current, h:plan(current), "wait")
+		h:until_(function() local r = h:record(current); return r and r.phase == "waiting" end,
+			"fixture did not reach Wait and move", current.name)
+		if kind == 2 then
+			current.agent.state = "idle"; h.note("agent becomes idle")
+			h:until_(function() return current.move ~= nil end, "fixture did not acquire the move fence", current.name)
+		end
+		local phase = if kind == 1 then "Wait and move" else "another move holds the fence"
+		h.note(phase)
+		h:release(older, "release Retry")
+		h:until_(function() return not older.move.hold end, "another move blocked a provider release", phase)
+	else
+		local p = h:add(project("rollback", nil, true, false, false))
+		h:consent(p, h:plan(p), "confirm")
+		h:until_(function() local r = h:record(p); return r and r.phase == "rollback-blocked" end,
+			"fixture did not reach rollback", p.name)
+		p.move.unjam_link = true
+		local retry = h:rollback(p, "rollback Retry", true)
+		if has(churn, CUT) then h.cut_token, h.cut_at = retry.token, "after running" end
+		h:until_(function() return not p.move.link end, "rollback Retry did not reach the CLI", "desktop closes after saving the token")
+		check(not has(churn, CUT) or h.cut_hit, "scheduled cut did not reach the handoff", "after running")
+	end
+end
+
+local count_arg, first_arg, mode = ...
 local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
-assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0,
-	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed]]")
-local function run(pkg, seed, churn)
+assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
+	and (mode == nil or mode == "handoff"),
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff]]]")
+local test = if mode == "handoff" then handoff else scenario
+if test == scenario then
+	for _, pkg in packages do
+		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
+	end
+end
+local function run(case, pkg, seed, churn)
 	local trace = {}
 	local h = world(pkg, seed, trace, churn)
-	local ok, err = pcall(scenario, h, seed, churn)
+	local ok, err = pcall(case, h, seed, churn)
 	h:cleanup()
 	return ok, tostring(err), trace
 end
-local failures, shown = 0, {}
-for seed = first, first + count - 1 do
-	for _, pkg in packages do
-		local ok, err, trace = run(pkg, seed, CHURN)
-		if not ok then
-			failures += 1
-			local signature = pkg.name .. ": " .. err
-			print(string.format("FAIL %s seed=%d %s", pkg.name, seed, err))
-			if count == 1 or not shown[signature] then
-				shown[signature] = true
-				-- Remove optional disturbances that the same violation does not need.
-				local churn = CHURN
-				for _, event in { DELAY, CLOSE_WAIT, CLOSE_NATIVE, CUT } do
-					local trial = churn - event
-					local trial_ok, trial_err, trial_trace = run(pkg, seed, trial)
-					if not trial_ok and trial_err == err then churn, trace = trial, trial_trace end
-				end
-				print("FAIL trace: " .. table.concat(trace, " -> "))
-			end
+local failures, attempts, shown = 0, 0, {}
+local function check_case(case, pkg, seed)
+	attempts += 1
+	local ok, err, trace = run(case, pkg, seed, CHURN)
+	if ok then return end
+	failures += 1
+	local signature = pkg.name .. ": " .. err
+	print(string.format("FAIL %s seed=%d %s", pkg.name, seed, err))
+	if count == 1 or not shown[signature] then
+		shown[signature] = true
+		-- Remove optional disturbances that the same violation does not need.
+		local churn = CHURN
+		for _, event in { DELAY, CLOSE_WAIT, CLOSE_NATIVE, CUT } do
+			local trial = churn - event
+			local trial_ok, trial_err, trial_trace = run(case, pkg, seed, trial)
+			if not trial_ok and trial_err == err then churn, trace = trial, trial_trace end
 		end
+		print("FAIL trace: " .. table.concat(trace, " -> "))
 	end
 end
-print(string.format("%s folder move model: %d interleavings, %d failures (seeds %d–%d; Simul and Spheres)",
-	if failures == 0 then "ok" else "FAIL", count * #packages, failures, first, first + count - 1))
+if not count_arg then
+	for seed = 1, 4 do
+		for _, pkg in packages do check_case(handoff, pkg, seed) end
+	end
+end
+for seed = first, first + count - 1 do
+	for _, pkg in packages do check_case(test, pkg, seed) end
+end
+print(string.format("%s folder move %s: %d interleavings, %d failures (seeds %d–%d; Simul and Spheres)",
+	if failures == 0 then "ok" else "FAIL", mode or "model", attempts, failures, first, first + count - 1))
 if failures > 0 then error("folder move model invariant failed", 0) end

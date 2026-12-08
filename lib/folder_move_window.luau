@@ -470,18 +470,24 @@ function Window.resumed_pane(info, attached, file, cwd)
 	return candidate
 end
 
-local function resume_agent(cx, cmd, prior, done)
+local function pane_proof(cmd)
+	local entry = cmd.entry
+	return { id = cmd.move.id, revision = cmd.resume_revision or cmd.move.revision, pane = entry.pane, owner = entry.owner,
+		pid = entry.pid, started = entry.started, session = entry.session, file = entry.file }
+end
+
+local function resume_agent(cx, cmd, done)
 	local r, entry = cmd.move, cmd.entry
 	local moved = cmd.moved
 	local cwd = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
 	if not cwd or not tern.fs.exists(cwd .. "/.") then return done(false, "The old place or new place cannot be verified") end
 	if entry.stop ~= "stopped" then return done(false, "Simul cannot verify that it stopped this agent") end
-	local observing = prior or cmd.prior
+	local observing = cmd.prior
 	local function look(file, context, until_ms, launched)
-		if not context then return done(false, PLACEHOLDER) end
+		if not context then return done(nil, PLACEHOLDER) end
 		capture(context, {}, function(info, _, why, fresh)
-			if not info or not fresh then return done(false, why or PLACEHOLDER) end
-			if not live_cmd(cmd) then return done(false, "The resume expired") end
+			if not info or not fresh then return done(nil, why or PLACEHOLDER) end
+			if not live_cmd(cmd) then return done(nil, "The resume expired") end
 			local candidate, conflict = Window.resumed_pane(info, function(pane) return fresh.session:pane(pane) end, file, cwd)
 			if conflict then return done(false, conflict) end
 			if candidate then
@@ -508,18 +514,23 @@ local function resume_agent(cx, cmd, prior, done)
 			if not old then return done(false, "The original pane is gone") end
 			local function launch(_latest)
 				directories({ cwd }, function(identity, latest)
-					if not latest or not live_cmd(cmd) then return done(false, "The resume expired") end
+					if not latest or not live_cmd(cmd) then return done(nil, "The resume expired") end
 					if not Window.directory_proof(cwd, entry.cwd_id, identity and identity[cwd]) then
 						return done(false, "Simul cannot verify the original subfolder at " .. cwd)
 					end
 					move_job("status", { "--exec-id", r.id }, nil, 3000, function(status, why, context)
-						if not context or not live_cmd(cmd) then return done(false, "The resume expired") end
+						if not context or not live_cmd(cmd) then return done(nil, "The resume expired") end
 						local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, cmd.dispatched, why)
 						if verdict.state ~= "allowed" then return done("blocked", verdict.reasons[1].why) end
-						local pane_info = context.session:pane(entry.pane)
-						local ok, pane, err = pcall(Pane.resume, context, entry, file, cwd, pane_info, identity[cwd].path, cmd.omp_env)
-						if not ok or not pane then return done(false, tostring(err or pane)) end
-						tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
+						-- The host records the first point at which this window could launch.
+						-- A lost claim reply can only lead to observation, never a second launch.
+						pane_store("claim-resume", pane_proof(cmd), function(claimed, err, _, _, revision, fresh)
+							if not claimed or not fresh or not live_cmd(cmd) then return done(nil, err) end
+							cmd.resume_revision = revision
+							local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane), identity[cwd].path, cmd.omp_env)
+							if not ok or not pane then return done(false, tostring(problem or pane)) end
+							tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
+						end)
 					end)
 				end)
 			end
@@ -547,7 +558,6 @@ local function owner_tick(cx, cmd, name, places)
 	local key = owner_key(name)
 	local was = tern.kv.get(key)
 	if was and was.token == cmd.token and was.phase == "done" then return end
-	local prior = was and was.token == cmd.token and was.phase or nil
 	local stopping = cmd.op == "stop_agent" or cmd.op == "recover_agent"
 	local receipt = if stopping then Window.stop_receipt(tern, cmd.move.id, cmd.entry) else nil
 	local function save(phase, value, why, revision, keep_receipt)
@@ -562,14 +572,19 @@ local function owner_tick(cx, cmd, name, places)
 			if owner_busy == cmd then owner_busy = nil end
 			save("done", result, reason, revision, keep_receipt)
 		end
+		if cmd.op == "resume_agent" and (value == true or value == false) then
+			local proof = pane_proof(cmd)
+			proof.resume, proof.why = if value then "done" else "failed", why
+			return pane_store("verified-resume", proof, function(ok, err, _, _, revision)
+				if ok then publish(value, why, revision) else publish(nil, err) end
+			end)
+		end
 		if not stopping or value ~= "stopped" then return publish(value, why) end
-		local entry = cmd.entry
 		local function saved(ok, err, _, _, revision)
 			if ok and type(revision) == "number" then return publish("stopped", nil, revision) end
 			publish("uncertain", err or "Simul could not save the proof that this agent stopped", nil, true)
 		end
-		local started, err = pcall(pane_store, "verified-stop", { id = cmd.move.id, pane = entry.pane, owner = entry.owner,
-			pid = entry.pid, started = entry.started, session = entry.session, file = entry.file }, saved)
+		local started, err = pcall(pane_store, "verified-stop", pane_proof(cmd), saved)
 		if not started then saved(false, tostring(err)) end
 	end
 	owner_busy = cmd
@@ -581,7 +596,7 @@ local function owner_tick(cx, cmd, name, places)
 			elseif receipt and receipt.phase == "signaled" then wait_exit(cx, cmd.entry, clock(), finish)
 			elseif receipt or cmd.op == "recover_agent" then finish("uncertain", "Simul cannot verify whether it stopped this pane")
 			else save("intent"); stop_agent(cx, cmd, save, finish) end
-		elseif cmd.op == "resume_agent" then save("intent"); resume_agent(cx, cmd, prior, finish)
+		elseif cmd.op == "resume_agent" then resume_agent(cx, cmd, finish)
 		elseif cmd.op == "manual_run" and not standalone then
 			-- The person's explicit Stop action uses the run's ordinary control.
 			finish(simul.runs.act(cx, { op = "stop", run = cmd.entry.id }))
@@ -605,7 +620,7 @@ end
 
 local function command(op, r, owners, entry, moved, prior, timeout, done)
 	if not owns() then return done(nil, "The Simul window that runs this move changed") end
-	local cmd = { op = op, move = { id = r.id, from = r.from, to = r.to, generation = r.generation }, owners = owners, token = token(),
+	local cmd = { op = op, move = { id = r.id, from = r.from, to = r.to, generation = r.generation, revision = r.revision }, owners = owners, token = token(),
 		entry = entry, moved = moved, prior = prior, until_ms = clock() + timeout }
 	if op == "resume_agent" then cmd.dispatched, cmd.omp_env = r.dispatched, r.plan and r.plan.omp_env end
 	Kv.shared(tern, COMMAND, cmd)
@@ -749,7 +764,7 @@ local function current_destination(r, done)
 end
 
 pane_store = function(op, record, done)
-	local stop = op == "verified-stop"
+	local stop = op == "verified-stop" or op == "claim-resume" or op == "verified-resume"
 	if not stop and not owns() then return done(false, "The Simul window that runs this move changed") end
 	local request_key = if stop then Move.STOP_REQUEST else Move.PANES_REQUEST
 	local reply_key = if stop then Move.STOP_REPLY else Move.PANES_REPLY

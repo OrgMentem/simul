@@ -19,6 +19,8 @@ interface Agent {
 	session: string;
 	file: string;
 	stop: string;
+	resume?: string;
+	resume_why?: string;
 }
 interface Record {
 	id: string;
@@ -65,11 +67,12 @@ function write(file: string, contents: string) {
 
 async function main() {
 	const [op, arg, revisionArg, ...extra] = process.argv.slice(2);
-	if (extra.length || !["discover", "checkpoint", "retire", "verified-stop"].includes(op)) throw new Error("Invalid move pane operation");
+	const proofOp = op === "verified-stop" || op === "claim-resume" || op === "verified-resume";
+	if (extra.length || (!proofOp && !["discover", "checkpoint", "retire"].includes(op))) throw new Error("Invalid move pane operation");
 	const id = op === "discover" ? null : executionId(arg ?? "");
 	const revision = Number(revisionArg);
 	if ((op === "checkpoint" || op === "retire") && (!Number.isSafeInteger(revision) || revision < 1)) throw new Error("Invalid move pane revision");
-	const input = op === "checkpoint" || op === "verified-stop" ? await Bun.stdin.text() : null;
+	const input = op === "checkpoint" || proofOp ? await Bun.stdin.text() : null;
 	if (input !== null && Buffer.byteLength(input) > LIMIT) throw new Error("The move pane record is too large");
 	const dir = stateDir();
 	if (op === "discover" && !lstat(dir)) return { record: null };
@@ -81,17 +84,30 @@ async function main() {
 		if (id === null) return { record: active };
 		const file = path.join(dir, id + SUFFIX), terminal = file + ".done";
 		const retired = lstat(terminal) !== undefined;
-		if (op === "verified-stop") {
+		if (proofOp) {
 			if (retired || active?.id !== id || active.finishing || !Array.isArray(active.agents)) return { stale: true };
-			const proof: Agent = JSON.parse(input!);
+			const proof: Agent & { revision?: number; why?: string } = JSON.parse(input!);
 			if (!proof || !Number.isInteger(proof.pane) || !Number.isInteger(proof.pid) || !Number.isFinite(proof.started)
 				|| typeof proof.owner !== "string" || typeof proof.session !== "string" || typeof proof.file !== "string") return { stale: true };
 			const entry = active.agents.find(agent => agent.pane === proof.pane && agent.owner === proof.owner
 				&& agent.pid === proof.pid && agent.started === proof.started && agent.session === proof.session && agent.file === proof.file);
 			if (!entry) return { stale: true };
-			if (entry.stop === "stopped") { syncFile(dir); return { revision: active.revision }; }
-			if (entry.stop !== "intent") return { stale: true };
-			entry.stop = "stopped";
+			if (op === "verified-stop") {
+				if (entry.stop === "stopped") { syncFile(dir); return { revision: active.revision }; }
+				if (entry.stop !== "intent") return { stale: true };
+				entry.stop = "stopped";
+			} else {
+				if (active.phase !== "resuming" || proof.revision !== active.revision || entry.stop !== "stopped") return { stale: true };
+				if (op === "claim-resume") {
+					if (entry.resume !== "checking") return { stale: true };
+					entry.resume = "intent";
+				} else {
+					if (entry.resume !== "checking" && entry.resume !== "intent") return { stale: true };
+					if (proof.resume !== "done" && !(proof.resume === "failed" && typeof proof.why === "string" && proof.why)) return { stale: true };
+					entry.resume = proof.resume;
+					if (proof.resume === "failed") entry.resume_why = proof.why;
+				}
+			}
 			active.revision += 1;
 			write(file, JSON.stringify(active));
 			return { revision: active.revision };

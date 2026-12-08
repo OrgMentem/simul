@@ -58,5 +58,14 @@ test("the host can discover a pending pane record, and stale writes cannot repla
 		const staleWrite = { ...intent, revision: 2, checkpoint_token: "stale-view" };
 		expect(run(["checkpoint", "receipt", "2"], staleWrite)).toEqual({ stale: true });
 		expect(run(["discover"])).toEqual({ record: { ...intent, revision: 2, agents: [{ ...proof, stop: "stopped" }] } });
+		const checking = { ...intent, phase: "resuming", revision: 3, checkpoint_token: "resume-check",
+			agents: [{ ...proof, stop: "stopped", resume: "checking" }] };
+		run(["checkpoint", "receipt", "3"], checking);
+		expect(run(["claim-resume", "receipt"], { ...proof, revision: 2 })).toEqual({ stale: true });
+		expect(run(["claim-resume", "receipt"], { ...proof, revision: 3 })).toEqual({ revision: 4 });
+		expect(run(["claim-resume", "receipt"], { ...proof, revision: 4 })).toEqual({ stale: true });
+		expect(run(["verified-resume", "receipt"], { ...proof, revision: 3, resume: "failed", why: "old owner" })).toEqual({ stale: true });
+		expect(run(["verified-resume", "receipt"], { ...proof, revision: 4, resume: "done" })).toEqual({ revision: 5 });
+		expect(run(["discover"]).record.agents[0].resume).toBe("done");
 	} finally { fs.rmSync(root, { force: true, recursive: true }); }
 });

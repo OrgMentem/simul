@@ -186,6 +186,7 @@ local function harness(controller)
 		end,
 		status = function(r, done)
 			log("status")
+			if h.hold_resume_check and r.phase == "resuming" and not r.change then return end
 			if h.hold_retry_status and r.change then return end
 			if h.hold_rollback and r.op == "rollback-retry" then return end
 			local journal = if h.journals then h.journals[r.id] else h.journal
@@ -221,6 +222,9 @@ local function harness(controller)
 			assert(h.view.active.phase == "resuming")
 			if h.broken_keys then assert(h.view.active.failed[1].id == "simul-state") end
 			local target = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
+			local receipt
+			for _, a in h.panes.agents do if a.pane == entry.pane then receipt = a end end
+			assert(receipt and receipt.session == entry.session)
 			local file = PROFILE .. "/sessions/relocated/" .. entry.file:match("[^/]+$")
 			if prior then
 				-- The old window cannot see the new pane. The daemon still
@@ -228,6 +232,9 @@ local function harness(controller)
 				assert(Window.resumed_pane(h.adopted, function() return nil end, file, target) == 60)
 				log("adopt", target, entry.session)
 			else
+				assert(receipt.resume == "checking")
+				receipt.resume = "intent"
+				h.panes.revision += 1
 				log("resume", target, entry.session)
 				if h.lose_resume then
 					h.adopted = { panes = { { pane = 60, cwd = target, omp_session_file = file },
@@ -236,6 +243,9 @@ local function harness(controller)
 					return
 				end
 			end
+			receipt.resume = "done"
+			h.panes.revision += 1
+			if h.timeout_resume then return done(nil, "The owner reply timed out") end
 			done(true)
 		end,
 		retry = function(r, change, done)
@@ -723,6 +733,18 @@ do
 	h.live = false
 	h.tick(5)
 	assert(h.count("resume") == 1 and h.count("status") >= 2)
+end
+
+-- No window can have launched a pane while its permission check is outstanding.
+for _, host in { "Simul", "Spheres" } do
+	local h = harness(host)
+	h.hold_resume_check = true
+	h.open(); h.confirm(); h.tick(9)
+	assert(h.panes.phase == "resuming" and h.panes.agents[1].resume == "checking" and h.count("resume") == 0)
+	h.hold_resume_check, h.timeout_resume = false, true
+	h.reload(); h.tick(8)
+	assert(h.count("resume") == 1 and h.count("adopt") == 0 and h.panes == nil)
+	assert(#h.view.records[1].failed == 0)
 end
 
 -- When a resume callback disappears, adopt the verified replacement instead.

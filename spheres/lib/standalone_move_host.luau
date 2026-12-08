@@ -27,8 +27,8 @@ function Host.install(api, busy_editing)
 		local input
 		if req.op ~= "discover" then
 			table.insert(args, req.id)
-			if req.op ~= "verified-stop" then table.insert(args, tostring(req.revision)) end
-			if req.op == "checkpoint" or req.op == "verified-stop" then input = api.json.encode(req.record) end
+			if req.op == "checkpoint" or req.op == "retire" then table.insert(args, tostring(req.revision)) end
+			if req.record then input = api.json.encode(req.record) end
 		end
 		if req.op == "checkpoint" and req.record.controller ~= "Spheres" then
 			return publish({ token = req.token, ok = false, why = "Spheres cannot take over another controller's move" })

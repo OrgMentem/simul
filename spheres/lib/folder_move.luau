@@ -797,6 +797,10 @@ function Move.new(io)
 		local moved = r.disk and r.disk.outcome == "success"
 		local entry
 		for _, candidate in r.agents do
+			if candidate.resume == "failed" and candidate.resume_why then
+				failed(r, "agent:" .. tostring(candidate.pane), candidate.resume_why, candidate.cwd, "recovery")
+				candidate.resume_why = nil
+			end
 			if candidate.resume ~= "done" and candidate.resume ~= "failed" and candidate.stop ~= "planned" and candidate.stop ~= "refused" then
 				entry = candidate
 				break
@@ -844,10 +848,10 @@ function Move.new(io)
 				end, r, entry)
 				return
 			end
-			local prior = entry.resume
-			entry.resume = "intent"
+			local prior = entry.resume == "intent"
+			if not prior then entry.resume = "checking" end
 			local function park(verdict)
-				entry.resume, r.disk.resume = prior, verdict
+				r.disk.resume = verdict
 				r.phase = if r.disk.rollback then "rollback-blocked" else "resume-blocked"
 				checkpoint(r, save)
 			end
@@ -857,11 +861,23 @@ function Move.new(io)
 					local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
 					if verdict.state ~= "allowed" then return park(verdict) end
 					job("resume_agent", function(ok, why)
-						if ok == "blocked" then return park(Move.resume_verdict(nil, r.id, r.from, r.to, moved, r.dispatched, why)) end
-						entry.resume = if ok then "done" else "failed"
-						if not ok then failed(r, "agent:" .. tostring(entry.pane), why or "Check the pane before you resume it", entry.cwd, "recovery") end
-						save()
-					end, r, entry, moved == true, prior == "intent")
+						-- The owner's reply can arrive after a native receipt, or never arrive.
+						-- Read the pane journal after success, refusal, or timeout alike.
+						job("discover", function(read, _, record)
+							if not read or not record or record.id ~= r.id or record.phase ~= "resuming" then
+								self.loaded = false
+								return
+							end
+							view.active, r = record, record
+							if ok == "blocked" then
+								job("status", function(status, err)
+									local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
+									if verdict.state ~= "allowed" then park(verdict) end
+								end, r)
+							end
+							save()
+						end)
+					end, r, entry, moved == true, prior)
 				end, r)
 			end)
 			return

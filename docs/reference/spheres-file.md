@@ -230,8 +230,11 @@ the original attachment when it still supplies items outside the Kit folder.
 The `source_entries` array names item files and folders that stay there.
 The `source_modules` array names providers that stay there.
 The second host reports any of these paths it cannot find.
-The `source_imports` record lists fixed import paths under `paths`.
-Relative paths start at `source`. Absolute imports keep their absolute paths.
+The `source_imports.paths` array lists fixed paths that the providers import or read.
+Each `[path, "file"]` or `[path, "dir"]` pair records what the first host supplied.
+The second host checks the type at that path, including any link that init will create.
+A path without a type means Kit could not verify the type. Older records use this form too.
+Relative paths start at `source`. Absolute paths stay absolute.
 Each `packages` entry names an importing file and a package.
 The `unchecked` array names files with imports that Kit cannot determine without running code.
 

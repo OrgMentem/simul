@@ -12,7 +12,7 @@ import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
-import { providerMoves, retainedImports } from "./module-closure";
+import { providerMoves, providerPathType, retainedImports } from "./module-closure";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -285,17 +285,20 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(exists(cloned) ? readText(plainPath(cloned)) : null, scan.home);
 	const kit = checkedKitFolder(policy, scan.home);
 	if (!kit || policy.problems.length) refuse("This host needs the spheres file with the Kit folder and adopted bundles", "Copy the spheres file from the first host");
-	const missing: string[] = [];
+	const missing = new Map<string, string>();
+	const need = (file: string, kind?: "file" | "dir") => {
+		if (kind || !missing.has(file)) missing.set(file, kind ? `This host needs a ${kind === "dir" ? "folder" : "file"} at ${file}` : `This host needs ${file}`);
+	};
 	for (const name of ["bundles", "shelf"]) {
 		const file = plainPath(path.join(existing, name));
-		if (!exists(file)) missing.push(file); else strictDirectory(file);
+		if (!exists(file)) need(file); else strictDirectory(file);
 	}
 	if (!present) builder.mkdir(ctx.config);
 	function link(file: string, target: string) {
 		if (real(file) === target && stat(file)?.isSymbolicLink()) return;
 		plainPath(path.dirname(file));
 		if (exists(file)) refuse(`The link path is occupied: ${file}`, "Open in editor");
-		if (!disk(path.dirname(file)) && !builder.made.has(path.dirname(file))) { missing.push(path.dirname(file)); return; }
+		if (!disk(path.dirname(file)) && !builder.made.has(path.dirname(file))) { need(path.dirname(file)); return; }
 		builder.steps.push({ type: "link", path: file, target: path.relative(path.dirname(file), target), create: true });
 		return file;
 	}
@@ -323,17 +326,22 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 			if (problem === "ENOENT" || problem === "ENOTDIR") {
 				if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
 					p.warnings.add(`Broken provider link: ${file} → ${fs.readlinkSync(file)}`);
-					missing.push(linkTarget(file));
-				} else missing.push(file);
+					need(linkTarget(file));
+				} else need(file);
 			} else if (problem === "ELOOP") p.warnings.add(`Provider link loops: ${file}`);
 			else p.warnings.add(`${problem === "not-file" ? "Not a provider file" : "Cannot read provider"}: ${file}`);
 		}
 		if (record.sourceModules?.length) {
 			const imports = record.imports ?? retainedImports(record.source, record.sourceModules);
-			for (const name of imports.paths) {
+			for (const entry of imports.paths) {
+				const [name, kind] = typeof entry === "string" ? [entry] : entry;
 				const file = path.resolve(record.source, name);
-				if (!fs.existsSync(file) && !(record.entries.some(entry => under(file, path.join(record.source, entry)))
-					&& fs.existsSync(path.join(dest, path.relative(record.source, file))))) missing.push(file);
+				let actual = providerPathType(file);
+				if (actual === "missing" && record.entries.some(name => under(file, path.join(record.source, name))))
+					actual = providerPathType(path.join(dest, path.relative(record.source, file)));
+				if (actual === "missing") need(file);
+				else if (!kind || actual === "unchecked") p.warnings.add(`Unchecked provider path: ${file}`);
+				else if (actual !== kind) need(file, kind);
 			}
 			for (const [name, spec] of imports.packages) {
 				const file = path.resolve(record.source, name);
@@ -344,7 +352,7 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		}
 		for (const entry of record.sourceEntries ?? []) {
 			const file = path.join(record.source, entry);
-			if (!fs.existsSync(file)) missing.push(file);
+			if (!fs.existsSync(file)) need(file);
 		}
 		if (record.keepSource && (record.sourceModules?.length || !record.sourceEntries?.length)) {
 			// These providers still load from the original folder, beside their helpers.
@@ -353,13 +361,13 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		}
 		for (const entry of record.entries) {
 			const target = plainPath(path.join(dest, entry));
-			if (!exists(target)) { missing.push(target); continue; }
+			if (!exists(target)) { need(target); continue; }
 			const file = path.join(record.source, entry);
 			add(file, target);
 		}
 	}
 	assertAdoptionUnmanaged(scan.home, newLinks);
-	for (const file of new Set(missing)) p.warnings.add(`This host needs ${file}`);
+	for (const message of missing.values()) p.warnings.add(message);
 	p.warnings.add("No consent on this host changes");
-	return { path: existing, portable: kit.path, missing: [...new Set(missing)], consent: true };
+	return { path: existing, portable: kit.path, missing: [...missing.keys()], consent: true };
 }

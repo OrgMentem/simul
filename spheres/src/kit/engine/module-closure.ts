@@ -4,7 +4,7 @@ import { isBuiltin } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bundleModules, manifest } from "../../bundle";
 import { KIT_ITEMS, kitItemName, type RetainedImports } from "../../spheres-file";
-import { readText, refuse, stat, under } from "./disk";
+import { errno, readText, refuse, stat, under } from "./disk";
 
 // omp resolves its own packages from its own copy, wherever the importing
 // module sits (omp legacy-pi-compat.ts: LEGACY_PI_SPECIFIER_FILTER and
@@ -180,8 +180,17 @@ function follow(file: string, root: string, destination: string, importsOf: Impo
 	return first;
 }
 
+/** Follow links as the provider does. A failed probe cannot establish a type. */
+export function providerPathType(file: string) {
+	try {
+		const node = fs.statSync(file, { throwIfNoEntry: false });
+		return !node ? "missing" : node.isFile() ? "file" : node.isDirectory() ? "dir" : "other";
+	} catch (error) { return errno(error) === "ENOTDIR" ? "missing" : "unchecked"; }
+}
+
 /** Walk fixed imports without executing providers, including helpers outside the bundle. */
-export function retainedImports(source: string, modules: string[], known = new Map<string, Imports>()): RetainedImports {
+export function retainedImports(source: string, modules: string[], sourceGraph?: Map<string, Imports>): RetainedImports {
+	const known = sourceGraph ?? new Map<string, Imports>();
 	const paths = new Set<string>(), unchecked = new Set<string>(), packages: [string, string][] = [];
 	const pending = new Set(modules);
 	for (const name of pending) {
@@ -211,7 +220,13 @@ export function retainedImports(source: string, modules: string[], known = new M
 			}
 		}
 	}
-	return { paths: [...paths].sort(), packages, unchecked: [...unchecked].sort() };
+	const sorted = [...paths].sort();
+	// A scan on the second host cannot prove what the first host supplied.
+	const requirements: RetainedImports["paths"] = sourceGraph ? sorted.map(name => {
+		const kind = providerPathType(path.resolve(source, name));
+		return kind === "file" || kind === "dir" ? [name, kind] : name;
+	}) : sorted;
+	return { paths: requirements, packages, unchecked: [...unchecked].sort() };
 }
 
 /**

@@ -79,6 +79,63 @@ test("second-host init follows a provider link and distinguishes a broken link f
 	} finally { first.close(); second.close(); }
 });
 
+test("second-host init checks retained files and folders, including the links it plans to create", () => {
+	const first = layout(), second = fixture();
+	try {
+		json(first.policy, { version: 2, owner: "tools", spheres: [{ name: "a", projects_folder: "~/ap" }] });
+		const source = `import * as fs from "node:fs";
+			export default () => [fs.readFileSync(new URL("../lib/config.json", import.meta.url), "utf8"),
+				fs.readdirSync(new URL("../lib/presets", import.meta.url)), fs.existsSync(new URL("../lib/optional", import.meta.url)),
+				fs.readFileSync(new URL("./skills/item/SKILL.md", import.meta.url), "utf8").length];`;
+		write(path.join(first.own, "index.ts"), source);
+		write(path.join(first.aProject, "lib/config.json"), "{}");
+		write(path.join(first.aProject, "lib/presets/fast"), "1");
+		first.applyPlan(adopt(first));
+		const clone = second.rel("clone"), policy = path.join(clone, "spheres.json"), own = path.join(second.aProject, ".agents");
+		fs.cpSync(first.rel("config/simul/kit"), clone, { recursive: true, verbatimSymlinks: true });
+		fs.copyFileSync(first.policy, policy);
+		fs.unlinkSync(second.policy);
+		const index = write(path.join(own, "index.ts"), source);
+		const config = path.join(second.aProject, "lib/config.json"), presets = path.join(second.aProject, "lib/presets");
+		const optional = path.join(second.aProject, "lib/optional"), item = path.join(own, "skills/item/SKILL.md");
+		const projected = path.join(clone, "bundles/a/skills/item/SKILL.md");
+		fs.mkdirSync(config, { recursive: true });
+		write(presets, "not a folder");
+		fs.mkdirSync(optional);
+		fs.unlinkSync(projected); fs.mkdirSync(projected);
+		const plan = () => second.plan({ op: "init-existing", destination: clone });
+		const wrong = plan();
+		expect(wrong.warnings).toContain(`This host needs a file at ${config}`);
+		expect(wrong.warnings).toContain(`This host needs a folder at ${presets}`);
+		expect(wrong.warnings).toContain(`This host needs a file at ${item}`);
+		expect(wrong.kitFolder.missing.toSorted()).toEqual([config, presets, item].sort());
+		expect(wrong.warnings).toContain(`Unchecked provider path: ${optional}`);
+		fs.rmdirSync(config); fs.unlinkSync(presets); fs.rmdirSync(projected);
+		fs.symlinkSync(write(second.rel("data/config"), "{}"), config);
+		const fast = write(second.rel("data/presets/fast"), "1");
+		fs.symlinkSync(path.dirname(fast), presets);
+		fs.unlinkSync(config); fs.symlinkSync("config.json", config);
+		expect(plan().warnings).toContain(`Unchecked provider path: ${config}`);
+		fs.unlinkSync(config); fs.symlinkSync(second.rel("data/config"), config);
+		write(projected, read(first.file));
+		const raw = JSON.parse(read(policy)), saved = structuredClone(raw);
+		// Receipts from before Kit recorded types cannot prove the type on another host.
+		raw.editors.simul.adopted_bundles.a.source_imports.paths = ["../lib/config.json", "../lib/presets"];
+		json(policy, raw);
+		const legacy = plan();
+		for (const file of [config, presets]) expect(legacy.warnings).toContain(`Unchecked provider path: ${file}`);
+		json(policy, saved);
+		const ready = plan();
+		expect(ready.kitFolder.missing).toEqual([]);
+		expect(ready.warnings.filter(w => w.startsWith("Unchecked provider path:"))).toEqual([`Unchecked provider path: ${optional}`]);
+		second.ok(["apply", ready.id, ready.effect, "--yes"]);
+		// Load the provider from the new fixture after init creates its links.
+		const run = Bun.spawnSync([process.execPath, "-e", `console.log(JSON.stringify((await import(process.argv[1])).default()))`, index], { env: second.env });
+		expect(run.stderr.toString()).toBe("");
+		expect(JSON.parse(run.stdout.toString())).toEqual(["{}", ["fast"], true, read(first.file).length]);
+	} finally { first.close(); second.close(); }
+});
+
 test("Set up keeps Shelf dates and Undo reaches a Shelf entry from before the move", () => {
 	const f = fixture();
 	try {
@@ -149,7 +206,7 @@ test("Give to Simul moves root modules with their import closure, keeps the rest
 		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a).toEqual({ source: "~/ap/.agents", sphere: "a",
 			entries: ["assets", "extra.ts", "helpers", "host.ts", "provider.ts", "second.ts", "skills"],
 			keep_source: true, source_modules: ["dynamic.ts", "external.ts", "package.ts", "uses-external.ts"],
-			source_imports: { paths: ["../lib/outside.ts", "external.ts"], packages: [["package.ts", "zod"]], unchecked: ["dynamic.ts"] } });
+			source_imports: { paths: [["../lib/outside.ts", "file"], ["external.ts", "file"]], packages: [["package.ts", "zod"]], unchecked: ["dynamic.ts"] } });
 		for (const entry of ["assets", "helpers", "host.ts", "provider.ts", "second.ts"]) {
 			expect(fs.lstatSync(path.join(f.own, entry)).isSymbolicLink()).toBe(true);
 			expect(fs.realpathSync(path.join(f.own, entry))).toBe(path.join(f.destination, entry));
@@ -1094,7 +1151,7 @@ test("A retained provider stays in Kit at its original path, and the next host i
 		f.applyPlan(draft);
 		const record = JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a;
 		expect(record).toEqual({ source: "~/ap/.agents", entries: ["extra.ts", "skills"], sphere: "a", keep_source: true, source_modules: ["provider.ts"],
-			source_imports: { paths: ["../lib/config.ts"], packages: [], unchecked: [] } });
+			source_imports: { paths: [["../lib/config.ts", "file"]], packages: [], unchecked: [] } });
 		// Kit lists the provider where omp loads it, not in the Kit copy.
 		const reader = path.join(import.meta.dir, "../src/kit/read-cli.ts");
 		const run = Bun.spawnSync([process.execPath, "-e", `import {kitReadCli} from ${JSON.stringify(reader)}; process.exit(await kitReadCli(["scan", "--json"]));`],
@@ -1161,7 +1218,7 @@ test("second-host init names each missing import of a present retained provider"
 		const provider = write(path.join(f.own, "provider.ts"), "import { text } from './imports/linked'; import { num } from '../lib/other.ts'; export default (name: string) => import(name + text + num);\n");
 		const draft = adopt(f);
 		f.applyPlan(draft);
-		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.source_imports.paths).toEqual(expect.arrayContaining(["imports/linked.ts", "../lib/helper.ts"]));
+		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.source_imports.paths).toEqual(expect.arrayContaining([["imports/linked.ts", "file"], ["../lib/helper.ts", "file"]]));
 		const kit = f.rel("config/simul/kit"), clone = f.rel("clone");
 		fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
 		fs.rmSync(kit, { recursive: true });

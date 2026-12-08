@@ -44,13 +44,15 @@ export const folderPath = (value: unknown, home: string) => value === "~" ? null
 
 export const KIT_ITEMS = ["skills", "rules", "agents", "commands", "prompts", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"] as const;
 export const kitItemName = (name: string) => (KIT_ITEMS as readonly string[]).includes(name) || /^[^./\\][^/\\]*\.[jt]s$/.test(name);
-export interface RetainedImports { paths: string[]; packages: [string, string][]; unchecked: string[] }
+export interface RetainedImports { paths: (string | [string, "file" | "dir"])[]; packages: [string, string][]; unchecked: string[] }
 export interface AdoptedBundle { source: string; attachmentBase?: string; entries: string[]; sphere?: string; keepSource?: true; sourceModules?: string[]; sourceEntries?: string[]; imports?: RetainedImports }
 export interface KitFolder { path: string; bundles: Record<string, AdoptedBundle> }
 
 function isRetainedImports(data: unknown): data is RetainedImports {
 	const name = (v: unknown) => typeof v === "string" && v.length > 0 && !v.includes("\0");
-	return isMap(data) && Array.isArray(data.paths) && data.paths.every(name) && Array.isArray(data.unchecked) && data.unchecked.every(name)
+	return isMap(data) && Array.isArray(data.paths) && data.paths.every(entry => name(entry)
+		|| Array.isArray(entry) && entry.length === 2 && name(entry[0]) && (entry[1] === "file" || entry[1] === "dir"))
+		&& Array.isArray(data.unchecked) && data.unchecked.every(name)
 		&& Array.isArray(data.packages) && data.packages.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(name));
 }
 

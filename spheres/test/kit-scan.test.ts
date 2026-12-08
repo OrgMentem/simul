@@ -106,7 +106,9 @@ async function oracle(f: { p: (...parts: string[]) => string; home: string; agen
 		KIT_OBSERVER: output, TMPDIR: f.home,
 	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model", "--only-mcp=off-in-file", "--extension", f.oracle],
 	commands: [{ id: "state", type: "get_state" }, { id: "commands", type: "get_available_commands" }], until: () => fs.existsSync(output), timeoutMs: 10_000, settleMs: 0 });
-	if (rpc.timedOut || !fs.existsSync(output)) throw new Error(`Scratch omp did not finish: ${rpc.stderr}`);
+	if (rpc.timedOut || !fs.existsSync(output) || !rpc.responses.state || !rpc.responses.commands) {
+		throw new Error(`Scratch omp ${label} did not finish (ready=${rpc.ready}, exit=${rpc.exit}): ${rpc.stderr}`);
+	}
 	return { ...JSON.parse(fs.readFileSync(output, "utf8")), responses: rpc.responses };
 }
 
@@ -117,7 +119,7 @@ function cells(discovery: Awaited<ReturnType<typeof discoverKit>>, kind: string)
 // Run with the matching SDK installed in the pinned fixture or supplied by the caller.
 // Set SIMUL_KIT_REQUIRE_ORACLE=1 to make a missing dependency fail a release gate.
 if (process.env.SIMUL_KIT_REQUIRE_ORACLE === "1") test("the installed omp has a matching, sandboxed SDK", () => expect(hasSdk).toBe(true));
-test.if(hasSdk)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
+test.if(hasSdk)("discovery does not start MCP or unapproved providers", async () => {
 	const f = fixture("oracle");
 	let connections = 0;
 	const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket) { connections++; socket.end(); }, data() {} } });
@@ -137,56 +139,74 @@ export default async function (pi) {
 }`);
 		const policy = spheresFileFrom(f.raw, f.home);
 		const kit = scanKit({ policy, home: f.home, agentDir: f.agentDir, chezmoi: false });
-		const [alpha, beta] = await Promise.all([discoverKit("alpha", { sdkDir }, kit), discoverKit("beta", { sdkDir }, kit)]);
-		expect(alpha.notices.filter(n => n.message.startsWith("Not checked"))).toEqual([]);
-		expect(beta.status).toBe("checked");
-		expect(alpha.spheres).toEqual(["alpha"]);
-		expect(beta.spheres).toEqual(["beta", "alpha"]);
-		expect(alpha.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "closed", list: "restricted" });
-		expect(alpha.cells.find(c => c.name === "publish-no")).toMatchObject({ list: "restricted", policyClose: { reason: "restricted", member: "skill:publish-*" } });
-		expect(beta.cells.find(c => c.name === "publish-ok")?.state).toBe("open");
-		expect(beta.cells.filter(c => c.name === "double").map(c => c.state)).toEqual(["closed", "closed"]);
-		expect(beta.cells.find(c => c.name === "kit-linked")?.loadedFrom).toBeDefined();
-		expect(alpha.cells.find(c => c.path === f.packageSkill)?.owner?.kind).toBe("package");
-		expect(alpha.cells.find(c => c.name === "global-off")?.reason).toBe("Disabled in omp settings");
-		expect(alpha.cells.find(c => c.name === "unreadable")).toBeUndefined();
-		expect(kit.notices.some(n => n.path === f.unreadable)).toBe(true);
-		expect(alpha.cells.find(c => c.name === "off-in-file")?.state).toBe("closed");
-		expect(alpha.cells.find(c => c.name === "none")?.state).toBe("open");
-		expect(alpha.cells.find(c => c.name === "loopback-fixture")?.tokens).toBeUndefined();
-		expect(alpha.cells.find(c => c.path === executable)?.reason).toBe("Executable provider did not run");
-		if (process.platform === "darwin") {
-			const old = process.env.KIT_FIXTURE_SECRET;
-			process.env.KIT_FIXTURE_SECRET = "synthetic";
-			try {
-				const trusted = await discoverKit("alpha", { sdkDir, trust: [executable] }, kit);
-				expect(trusted.cells.find(c => c.name === "no-ambient-credentials")).toMatchObject({ kind: "command", state: "unknown" });
-				expect(trusted.cells.find(c => c.name === "leaked")).toBeUndefined();
-			} finally { if (old === undefined) delete process.env.KIT_FIXTURE_SECRET; else process.env.KIT_FIXTURE_SECRET = old; }
+		const old = process.env.KIT_FIXTURE_SECRET;
+		process.env.KIT_FIXTURE_SECRET = "synthetic";
+		const [alpha, trusted] = await Promise.allSettled([
+			discoverKit("alpha", { sdkDir }, kit),
+			process.platform === "darwin" ? discoverKit("alpha", { sdkDir, trust: [executable] }, kit) : undefined,
+		]).finally(() => {
+			if (old === undefined) delete process.env.KIT_FIXTURE_SECRET;
+			else process.env.KIT_FIXTURE_SECRET = old;
+		});
+		if (alpha.status === "rejected") throw alpha.reason;
+		if (trusted.status === "rejected") throw trusted.reason;
+		const discovery = alpha.value;
+		expect(discovery.notices.filter(n => n.message.startsWith("Not checked"))).toEqual([]);
+		expect(discovery.cells.find(c => c.name === "off-in-file")?.state).toBe("closed");
+		expect(discovery.cells.find(c => c.name === "none")?.state).toBe("open");
+		expect(discovery.cells.find(c => c.name === "loopback-fixture")?.tokens).toBeUndefined();
+		expect(discovery.cells.find(c => c.path === executable)?.reason).toBe("Executable provider did not run");
+		if (trusted.value) {
+			expect(trusted.value.cells.find(c => c.name === "no-ambient-credentials")).toMatchObject({ kind: "command", state: "unknown" });
+			expect(trusted.value.cells.find(c => c.name === "leaked")).toBeUndefined();
 		}
 		expect(fs.existsSync(f.childMarker)).toBe(false);
 		expect(fs.existsSync(f.execMarker)).toBe(false);
 		expect(connections).toBe(0);
-		fs.unlinkSync(executable); // The scratch oracle may run its own extensions, but not the marker provider.
-		const sessions = await Promise.all([oracle(f, f.projects, "alpha"), oracle(f, f.overlap, "beta")]);
-		for (const [n, discovered] of [alpha, beta].entries()) {
-			const observed = sessions[n];
-			const paths = (list: [string, string][]) => list.filter(([, file]) => path.isAbsolute(file)).map(([name, file]) => [name, canonicalPath(file)]).sort();
-			expect(cells(discovered, "skill")).toEqual(paths(observed.skills));
-			expect(cells(discovered, "rule")).toEqual(paths(observed.rules));
-			const commands = observed.responses.commands.data.commands.filter((c: {source: string; name: string}) => c.source === "file" && c.name.startsWith("kit-")).map((c: {name: string}) => c.name).sort();
-			expect(cells(discovered, "command").map(([name]) => name)).toEqual(commands);
-			const task = observed.responses.state.data.dumpTools.find((tool: {name: string}) => tool.name === "task");
-			const winner = discovered.cells.find(c => c.kind === "agent" && c.name === "fixture-agent" && c.state === "open");
-			expect(winner?.description).toBe("Global agent wins.");
-			expect(task.description).toContain("Global agent wins.");
-			expect(task.description).not.toContain("agent loses.");
-			expect(observed.responses.state.data.dumpTools.some((t: {name: string}) => t.name.includes("off_in_file"))).toBe(false);
-		}
-		expect(fs.existsSync(f.childMarker)).toBe(false);
-		expect(connections).toBe(0);
 	} finally { server.stop(true); }
 }, 16_000);
+
+// Give each live omp its own state and agent directory. Do not start the
+// live process until the SDK worker finishes, so they do not compete at startup.
+for (const name of ["alpha", "beta"] as const) {
+	test.if(hasSdk)(`scratch omp and discovery agree for ${name}`, async () => {
+		const f = fixture(`live-${name}`);
+		put(path.join(f.also, "mcp.json"), JSON.stringify({ mcpServers: {
+			"off-in-file": { command: f.mcpChild, enabled: false },
+		} }));
+		const kit = scanKit({ policy: spheresFileFrom(f.raw, f.home), home: f.home, agentDir: f.agentDir, chezmoi: false });
+		const discovered = await discoverKit(name, { sdkDir }, kit);
+		expect(discovered.notices.filter(n => n.message.startsWith("Not checked"))).toEqual([]);
+		expect(discovered.status).toBe("checked");
+		if (name === "alpha") {
+			expect(discovered.spheres).toEqual(["alpha"]);
+			expect(discovered.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "closed", list: "restricted" });
+			expect(discovered.cells.find(c => c.name === "publish-no")).toMatchObject({ list: "restricted", policyClose: { reason: "restricted", member: "skill:publish-*" } });
+			expect(discovered.cells.find(c => c.path === f.packageSkill)?.owner?.kind).toBe("package");
+			expect(discovered.cells.find(c => c.name === "global-off")?.reason).toBe("Disabled in omp settings");
+			expect(discovered.cells.find(c => c.name === "unreadable")).toBeUndefined();
+			expect(kit.notices.some(n => n.path === f.unreadable)).toBe(true);
+		} else {
+			expect(discovered.spheres).toEqual(["beta", "alpha"]);
+			expect(discovered.cells.find(c => c.name === "publish-ok")?.state).toBe("open");
+			expect(discovered.cells.filter(c => c.name === "double").map(c => c.state)).toEqual(["closed", "closed"]);
+			expect(discovered.cells.find(c => c.name === "kit-linked")?.loadedFrom).toBeDefined();
+		}
+		const observed = await oracle(f, name === "alpha" ? f.projects : f.overlap, name);
+		const paths = (list: [string, string][]) => list.filter(([, file]) => path.isAbsolute(file)).map(([id, file]) => [id, canonicalPath(file)]).sort();
+		expect(cells(discovered, "skill")).toEqual(paths(observed.skills));
+		expect(cells(discovered, "rule")).toEqual(paths(observed.rules));
+		const commands = observed.responses.commands.data.commands.filter((c: {source: string; name: string}) => c.source === "file" && c.name.startsWith("kit-")).map((c: {name: string}) => c.name).sort();
+		expect(cells(discovered, "command").map(([id]) => id)).toEqual(commands);
+		const task = observed.responses.state.data.dumpTools.find((tool: {name: string}) => tool.name === "task");
+		const winner = discovered.cells.find(c => c.kind === "agent" && c.name === "fixture-agent" && c.state === "open");
+		expect(winner?.description).toBe("Global agent wins.");
+		expect(task.description).toContain("Global agent wins.");
+		expect(task.description).not.toContain("agent loses.");
+		expect(observed.responses.state.data.dumpTools.some((t: {name: string}) => t.name.includes("off_in_file"))).toBe(false);
+		expect(fs.existsSync(f.childMarker)).toBe(false);
+	}, 16_000);
+}
 
 test.if(hasSdk)("a live omp session blocks a wildcard tool call and corrects both denied model choices", async () => {
 	const f = fixture("live-dispatch");

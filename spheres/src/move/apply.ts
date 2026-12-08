@@ -515,7 +515,7 @@ function loadJournalPlan(journal: Journal) {
 	return plan;
 }
 
-/** An upgrade must not complete or discard a previous build's protected relocation. */
+/** Classify the recorded move, not a Kit the user set up after the native receipt. */
 function requireSupportedMove(plan: Plan, journal: Journal) {
 	if (plan.refuse && !journal.intent && !journal.kit_bridge && !journal.provider_calls?.length) return;
 	const moves = (file?: string) => !!file && (isUnder(envPath(file), plan.from) || isUnder(envPath(file), plan.to));
@@ -525,7 +525,7 @@ function requireSupportedMove(plan: Plan, journal: Journal) {
 		? "The spheres file lock must stay outside the move"
 		: bridge?.copyRoot || moves(bridge?.from) || moves(bridge?.to) || moves(change?.kit?.root)
 			|| moves(change?.expected.kit_folder) || moves(change?.desired.kit_folder)
-			? "The Kit folder must stay outside the move" : protectedStore(localState(plan.omp_profile), plan.from, plan.to);
+			? "The Kit folder must stay outside the move" : null;
 	if (reason) throw new Error(`${reason}. Keep the journal and staged files for recovery with a version that supports this move.`);
 }
 

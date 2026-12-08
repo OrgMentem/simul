@@ -77,6 +77,28 @@ test("retry has no precommit route and only applies the selected failed change",
 	expect(f.callsCount()).toBe(1);
 });
 
+test("retry repairs a completed ordinary move after Kit setup in its destination", () => {
+	f = fixture();
+	const link = path.join(f.search, "checkout"), id = "before-kit", change = `link:${link}`;
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	fs.symlinkSync(f.from, link);
+	const plan = f.plan();
+	fs.unlinkSync(link); fs.symlinkSync("changed", link);
+	expect(f.apply(plan, id)).toMatchObject({ outcome: "success", failed: [{ id: change }] });
+	const kit = kitCommand(f), dest = path.join(f.to, "Kit");
+	kit(["consent", "grant", "-", "--yes"], { target: f.to });
+	const setup = kit(["plan", "-"], { op: "setup-folder", destination: dest });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const policy = fs.readFileSync(f.spheres);
+	expect(f.json<Plan>(["plan", "--from", f.to, "--to", f.from]).refuse).toBe("The Kit folder must stay outside the move");
+	fs.unlinkSync(link); fs.symlinkSync(f.from, link);
+	expect(f.json(["apply", "--exec-id", id, "--only", change])).toMatchObject({ outcome: "success", failed: [], done: expect.arrayContaining([change]) });
+	expect(fs.realpathSync(link)).toBe(f.to);
+	expect(fs.readFileSync(f.spheres)).toEqual(policy);
+	expect(fs.statSync(path.join(dest, "shelf")).isDirectory()).toBe(true);
+	expect(f.callsCount()).toBe(1);
+});
+
 test("source replacement and concurrent changes never overwrite unexpected values", () => {
 	f = fixture();
 	const { wt, other } = changesFixture(f), p = f.plan([other]);

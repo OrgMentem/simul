@@ -7,7 +7,8 @@ import { stepPaths, type Plan, type Step } from "./engine/steps";
 import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
-export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true }
+export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true;
+	retained?: { path: string; message: string }[] }
 
 export interface OpenAdoption { id: string; source: string; phase: "pending" | "done" | "undoing"; undo?: string }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });

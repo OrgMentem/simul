@@ -199,9 +199,21 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "scan"])
 	fs.mkdirSync(path.dirname(cached), { recursive: true });
 	fs.symlinkSync(sdk!, cached);
 	const { kit, draft, file, bytes } = beginAdoption(f);
-	if (op === "done") expect(kit(["done", draft.id, "--yes"])).toMatchObject({ id: draft.id, closed: true });
-	else expect(kit(["scan", "--reach"]).closedAdoptions).toContain(draft.id);
-	for (const step of draft.steps.filter(step => step.type === "hold-original")) expect(fs.existsSync(step.paths[1])).toBe(false);
+	const holds = draft.steps.filter(step => step.type === "hold-original");
+	if (op === "done") {
+		const held = holds[0].paths[1], remainder = path.join(held, "move-adopted/SKILL.md");
+		fs.appendFileSync(remainder, "\nSaved to the original after Apply.\n");
+		expect(kit(["done", draft.id, "--yes"])).toMatchObject({ id: draft.id, closed: true, kept: [held] });
+		expect(kit(["done", draft.id, "--yes"]).kept).toEqual([held]);
+		fs.unlinkSync(cached);
+		expect(kit(["scan", "--reach"])).toMatchObject({ closedAdoptions: [draft.id], notices: expect.arrayContaining([
+			expect.objectContaining({ path: held, message: expect.stringContaining("Original changed") }),
+		]) });
+		expect(fs.readFileSync(remainder, "utf8")).toContain("Saved to the original");
+	} else {
+		expect(kit(["scan", "--reach"]).closedAdoptions).toContain(draft.id);
+		for (const step of holds) expect(fs.existsSync(step.paths[1])).toBe(false);
+	}
 	const next = f.plan();
 	expect(next.refuse).toBeNull();
 	expect(f.apply(next, "after-reach")).toMatchObject({ outcome: "success", failed: [] });

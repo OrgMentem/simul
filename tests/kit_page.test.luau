@@ -421,8 +421,14 @@ Kit.act(older, "kit-w-review-journal")
 Kit.act(older, "kit-w-old-done")
 check("the older Done sends done for that entry", requests[1].argv[6] == "done"
 	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
-finish({ version = 1, phase = "done", id = "old-plan" })
-check("a finished older Done clears the block", Kit.save(older).undo == nil)
+finish({ version = 1, phase = "done", id = "old-plan", kept = { "/kept-original" } })
+check("a finished older Done clears the block and names the original",
+	Kit.save(older).undo == nil and older.model.notices[#older.model.notices].path == "/kept-original")
+older.undo = { id = "current-adoption", op = "adopt-bundle" }
+Kit.act(older, "kit-w-done")
+finish({ version = 1, phase = "done", id = "current-adoption", kept = { "/kept-current" } })
+check("Done shows the saved path of a kept original",
+	Kit.save(older).undo == nil and older.write.error == "Kept changed files at /kept-current")
 Kit.leave(older)
 
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")

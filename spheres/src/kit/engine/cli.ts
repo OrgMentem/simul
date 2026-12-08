@@ -32,7 +32,7 @@ function viewResult(result: unknown): unknown {
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
-		closed: journal.closed,
+		closed: journal.closed, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...(step.type === "link" && { target: path.resolve(path.dirname(step.path), step.target) }),
 			...(step.type === "hold-original" && step.link !== undefined && { target: step.copy }), ...ownerCommand(step) })) };
@@ -304,11 +304,16 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 				if (only && j.plan.id !== only) continue;
 				if ((j.plan.op !== "adopt-bundle" && !(j.plan.op === "setup-folder" && j.closed && j.plan.shelfRelocation)) || j.phase !== "done" || j.undo) continue;
 				if (j.plan.op === "adopt-bundle") {
-					if (j.closed) { closed.push(j.plan.id); continue; }
+					if (j.closed) {
+						closed.push(j.plan.id);
+						if (only) notices.push(...(j.retained ?? []));
+						continue;
+					}
 					if (checkedAdoptions && !checkedAdoptions.has(j.plan.id)) continue;
 					if (checkedBundles && (!j.plan.kitFolder || !checkedBundles.has(j.plan.kitFolder.path))) continue;
 				}
 				checked(ctx, j, () => {
+					const firstNotice = notices.length;
 					for (const [i, step] of j.plan.steps.entries()) {
 						if (step.type !== "hold-original") continue;
 						const disposal = `${step.to}-dispose`;
@@ -337,6 +342,7 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 					}
 					if (checkedAdoptions && j.plan.op === "adopt-bundle") {
 						j.closed = true;
+						j.retained = notices.slice(firstNotice);
 						save(journalPath(ctx, j.plan.id), j);
 						closed.push(j.plan.id);
 					}

@@ -159,6 +159,14 @@ local function persist(st)
 	return not st.callbacks.save or st.callbacks.save()
 end
 
+local function kept_notice(st, raw)
+	if not raw or not raw.kept or #raw.kept == 0 then return end
+	st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ")
+	if st.model then
+		for _, file in raw.kept do table.insert(st.model.notices, { path = file, message = "Kit kept the original" }) end
+	end
+end
+
 local function applied(st, raw)
 	if not raw.closed then st.undo = { id = raw.id, op = raw.op }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
@@ -613,11 +621,12 @@ function Write.act(st, act, value, row_item)
 		write.form, write.openUndo = nil, nil
 		change(st, "undo", sheet.entry.id)
 	elseif act == "kit-w-old-done" and sheet and sheet.kind == "journal" then
-		request(st, "done", { sheet.entry.id, "--yes" }, nil, function(_, why)
+		request(st, "done", { sheet.entry.id, "--yes" }, nil, function(raw, why)
 			if why then return end
 			if st.undo and st.undo.id == sheet.entry.id then st.undo = nil end
 			write.form, write.openUndo = nil, nil
 			if write.request then plan(st, write.request) end
+			kept_notice(st, raw)
 		end)
 	elseif act == "kit-w-review-stale" and write.request then plan(st, write.request)
 	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
@@ -626,8 +635,11 @@ function Write.act(st, act, value, row_item)
 		else change(st, "undo", st.undo.id) end
 	elseif act == "kit-w-done" then
 		if st.undo and st.undo.id then
-			request(st, "done", { st.undo.id, "--yes" }, nil, function(_, why)
-				if not why then st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil end
+			request(st, "done", { st.undo.id, "--yes" }, nil, function(raw, why)
+				if not why then
+					st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil
+					kept_notice(st, raw)
+				end
 			end)
 		else st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil end
 		persist(st)

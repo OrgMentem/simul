@@ -57,8 +57,24 @@ function bundleFacts(bundle: KitScan["bundles"][number]) {
 	return { ...bundle, exists, other };
 }
 
-async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, adoptionIds?: ReadonlySet<string>) {
+interface AdoptionSnapshot { ids: Set<string>; closed: Set<string>; kept: NonNullable<Journal["retained"]> }
+
+function adoptionSnapshot(profile: string): AdoptionSnapshot {
+	const ids = new Set<string>(), closed = new Set<string>();
+	const kept: AdoptionSnapshot["kept"] = [];
+	for (const j of entries(localState(profile))) {
+		if (j.plan.op !== "adopt-bundle" || j.phase !== "done" || j.undo) continue;
+		if (j.closed) {
+			closed.add(j.plan.id);
+			for (const notice of j.retained ?? []) if (fs.existsSync(notice.path)) kept.push(notice);
+		} else ids.add(j.plan.id);
+	}
+	return { ids, closed, kept };
+}
+
+async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkState, since?: string) {
 	const { policy, home, bundles, notices } = scan;
+	notices.push(...adoptions.kept);
 	const items: (KitItem & SourceFacts)[] = [];
 	const identities = new Map<string, number>();
 	const facts = new Map<string, SourceFacts>();
@@ -82,6 +98,7 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, adoptionI
 	}));
 	const fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
+		[...adoptions.closed], adoptions.kept,
 		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
 		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
 	if (since === fingerprint) return { version: KIT_VERSION, unchanged: true };
@@ -125,16 +142,15 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, adoptionI
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
-	let closedAdoptions: string[] | undefined;
 	if (sdk?.status === "ready" && scan.kitFolder) {
 		const checked = columns.filter(col => col.checked);
 		if (checked.length) {
-			const cleanup = checkRetained(ompProfile(), new Set(checked.flatMap(col => col.bundles ?? [])), adoptionIds);
+			const cleanup = checkRetained(ompProfile(), new Set(checked.flatMap(col => col.bundles ?? [])), adoptions.ids);
 			notices.push(...cleanup.notices);
-			closedAdoptions = cleanup.closed;
+			for (const id of cleanup.closed) adoptions.closed.add(id);
 		}
 	}
-	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, closedAdoptions,
+	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, closedAdoptions: [...adoptions.closed],
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
@@ -285,16 +301,15 @@ export async function kitReadCli(args: string[]): Promise<number> {
 	const flags = options.filter(option => option !== "--json");
 	let result: unknown;
 	if (op === "scan") {
+		const adoptions = adoptionSnapshot(ompProfile());
 		if (flags[0] === "--refresh") {
 			if (flags.length > 2 || flags[1] && !/^[a-f0-9]{64}$/.test(flags[1])) throw new Usage("Use kit scan --refresh [fingerprint] --json");
-			result = await reach(scanKit({ chezmoi: false }), undefined, flags[1]);
+			result = await reach(scanKit({ chezmoi: false }), adoptions, undefined, flags[1]);
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
-			const adoptionIds = flags.length ? new Set([...entries(localState(ompProfile()))]
-				.filter(j => j.plan.op === "adopt-bundle" && j.phase === "done" && !j.undo).map(j => j.plan.id)) : undefined;
 			const scan = scanKit(), sdk = kitSdkState(scan.home);
 			const { policy, home: _home, baseline: _baseline, ...base } = scan;
-			result = flags.length ? await reach(scan, sdk, undefined, adoptionIds) : { ...base, sdk,
+			result = flags.length ? await reach(scan, adoptions, sdk) : { ...base, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept],
 				policy: policy.present ? { present: true, owner: policy.owner,
 					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 		}

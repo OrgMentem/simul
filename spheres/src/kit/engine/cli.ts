@@ -5,10 +5,10 @@ import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
 import { linkTarget } from "../../paths";
-import { isMap, kitItemName, readSpheresFile } from "../../spheres-file";
+import { isMap, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
 import { checkpoint, entries, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
-import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
+import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
@@ -341,11 +341,14 @@ function shelfUndo(ctx: LocalState, j: Journal) {
 	return { ...j, inverse: j.inverse.map(move), plan: { ...j.plan, access } };
 }
 
+interface ReachProof { policy: Raw; bundles: ReadonlySet<string>; adoptions: ReadonlySet<string>; only?: string; project?: string }
+
 /** A successful reach scan may remove only unchanged originals from completed adoptions. */
-export function checkRetained(profile: string, checkedBundles?: ReadonlySet<string>, checkedAdoptions?: ReadonlySet<string>, only?: string, project?: string) {
+export function checkRetained(profile: string, { policy, bundles, adoptions, only, project }: ReachProof) {
 	const ctx = localState(profile), closed: string[] = [];
 	const notices: { path: string; message: string }[] = [];
 	if (!stat(ctx.dir)) return { notices, closed };
+	let image: string | undefined;
 	try {
 		withJournal(ctx, () => {
 			for (const j of entries(ctx)) {
@@ -357,11 +360,13 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 						if (only) notices.push(...(j.retained ?? []));
 						continue;
 					}
-					if (checkedAdoptions && !checkedAdoptions.has(j.plan.id)) continue;
-					if (checkedBundles && (!j.plan.kitFolder || !checkedBundles.has(j.plan.kitFolder.path))) continue;
+					if (!adoptions.has(j.plan.id) || !j.plan.kitFolder || !bundles.has(j.plan.kitFolder.path)) continue;
 					if (j.reachChecked && !only && (!project || j.checkedProject === project)) continue;
 				}
 				checked(ctx, j, () => {
+					const live = readActivePolicy(ctx.policy, os.homedir(), () => profile).policy;
+					if (!live.present || JSON.stringify(live.raw) !== (image ??= JSON.stringify(policy)))
+						refuse("The spheres file changed. Check reach again.");
 					if (j.reachChecked) {
 						if (project) j.checkedProject = project;
 						if (only) {
@@ -407,7 +412,7 @@ export function checkRetained(profile: string, checkedBundles?: ReadonlySet<stri
 								file => { keep(file); throw changed; }, () => {}, () => checkpoint(`entry-disposed:${i}`));
 						} catch (error) { if (error !== changed) throw error; }
 					}
-					if (checkedAdoptions && j.plan.op === "adopt-bundle") {
+					if (j.plan.op === "adopt-bundle") {
 						j.reachChecked = true;
 						if (project) j.checkedProject = project;
 						if (only) { j.closed = true; delete j.reachProgress; }
@@ -631,7 +636,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
 			if (command === "done") {
 				if (j.phase !== "done" || j.undo || j.parent) refuse(`Operation ${arg} is not ready for Done`);
-				if (j.plan.op === "adopt-bundle" && !j.reachChecked && !j.closed) refuse("Check reach before closing this adoption", "Check reach");
+				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check reach before closing this adoption", "Check reach");
 				j.closed = true;
 				save(journalPath(ctx, arg), j);
 				return show(j);

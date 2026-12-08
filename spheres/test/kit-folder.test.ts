@@ -18,6 +18,15 @@ function adopt(f: ReturnType<typeof layout>) {
 	return f.plan({ op: "adopt-bundle", path: f.own });
 }
 
+function checkOriginals(f: { env: NodeJS.ProcessEnv; policy: string; destination: string }, draft: Reply, crash?: string) {
+	const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
+	const call = `import {checkRetained} from ${JSON.stringify(cli)};
+		const [profile, policy, bundle, id] = JSON.parse(process.argv[1]);
+		console.log(JSON.stringify(checkRetained(profile, { policy, bundles: new Set([bundle]), adoptions: new Set([id]) })));`;
+	return Bun.spawnSync([process.execPath, "-e", call, "--", JSON.stringify([f.env.PI_CODING_AGENT_DIR, JSON.parse(read(f.policy)), f.destination, draft.id])],
+		{ env: { ...f.env, SIMUL_KIT_TEST_CRASH: crash } });
+}
+
 test("Set up keeps Shelf dates and Undo reaches a Shelf entry from before the move", () => {
 	const f = fixture();
 	try {
@@ -213,8 +222,7 @@ test("A successful reach scan keeps a changed open inode and Undo restores the e
 		try {
 			f.applyPlan(draft);
 			fs.writeSync(fd, "saved through an open file\n");
-			const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
-			const cmd = Bun.spawnSync([process.execPath, "-e", `import {checkRetained} from ${JSON.stringify(cli)}; console.log(JSON.stringify(checkRetained(process.env.PI_CODING_AGENT_DIR)));`], { env: f.env });
+			const cmd = checkOriginals(f, draft);
 			expect(cmd.success).toBe(true);
 			expect(JSON.parse(cmd.stdout.toString()).notices).toContainEqual(expect.objectContaining({ message: expect.stringContaining("Original changed") }));
 			expect(read(f.file)).toBe(original);
@@ -232,11 +240,9 @@ test("disposal keeps a later file saved through an open handle after it removed 
 			const draft = adopt(f);
 			f.applyPlan(draft);
 			const hold = draft.steps.findIndex(s => s.type === "hold-original" && s.paths[0] === path.join(f.own, "skills"));
-			const code = `import {checkRetained} from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/engine/cli.ts"))}; console.log(JSON.stringify(checkRetained(process.env.PI_CODING_AGENT_DIR)))`;
-			const scan = (crash?: string) => Bun.spawnSync([process.execPath, "-e", code], { env: { ...f.env, SIMUL_KIT_TEST_CRASH: crash } });
-			expect(scan(`entry-disposed:${hold}`).signalCode).toBe("SIGKILL");
+			expect(checkOriginals(f, draft, `entry-disposed:${hold}`).signalCode).toBe("SIGKILL");
 			fs.writeSync(fd, "saved during disposal\n");
-			const finish = scan();
+			const finish = checkOriginals(f, draft);
 			expect(finish.success).toBe(true);
 			const [kept] = JSON.parse(finish.stdout.toString()).notices;
 			expect(read(kept.path)).toBe(before + "saved during disposal\n");
@@ -713,8 +719,7 @@ test("Undo restores exact bytes after a successful check clears the originals", 
 	try {
 		const draft = adopt(f), before = read(f.policy), content = read(f.file);
 		f.applyPlan(draft);
-		const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
-		const proc = Bun.spawnSync([process.execPath, "-e", `import {checkRetained} from ${JSON.stringify(cli)}; console.log(JSON.stringify(checkRetained(process.env.PI_CODING_AGENT_DIR)));`], { env: f.env });
+		const proc = checkOriginals(f, draft);
 		expect(proc.success).toBe(true);
 		expect(JSON.parse(proc.stdout.toString()).notices).toEqual([]);
 		for (const step of draft.steps.filter(s => s.type === "hold-original")) expect(fs.existsSync(step.paths[1])).toBe(false);
@@ -736,9 +741,7 @@ test("Undo uses the verified copy after an interrupted disposal removes only par
 		const hold = draft.steps.findIndex(step => step.type === "hold-original" && step.paths[0] === skills);
 		expect(hold).toBeGreaterThan(-1);
 		const remnant = `${draft.steps[hold].paths[1]}-dispose`;
-		const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
-		const stopped = Bun.spawnSync([process.execPath, "-e", `import {checkRetained} from ${JSON.stringify(cli)}; checkRetained(process.env.PI_CODING_AGENT_DIR);`],
-			{ env: { ...f.env, SIMUL_KIT_TEST_CRASH: `dispose:${hold}` } });
+		const stopped = checkOriginals(f, draft, `dispose:${hold}`);
 		expect(stopped.signalCode).toBe("SIGKILL");
 		// Model death midway through rm: one file is gone but the tree's inode is unchanged.
 		fs.unlinkSync(path.join(remnant, path.relative(skills, f.file)));

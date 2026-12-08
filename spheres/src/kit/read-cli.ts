@@ -156,10 +156,10 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
-	if (sdk?.status === "ready" && scan.kitFolder) {
+	if (sdk?.status === "ready" && scan.kitFolder && policy.present) {
 		const checked = columns.filter(col => col.checked);
 		if (checked.length) {
-			const cleanup = checkRetained(ompProfile(), new Set(checked.flatMap(col => col.bundles ?? [])), adoptions.ids);
+			const cleanup = checkRetained(ompProfile(), { policy: policy.raw, bundles: new Set(checked.flatMap(col => col.bundles ?? [])), adoptions: adoptions.ids });
 			notices.push(...cleanup.notices);
 			for (const id of cleanup.closed) adoptions.closed.add(id);
 		}
@@ -323,7 +323,8 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string) {
 					continue;
 				}
 				if (!result.bundles.includes(bundle)) continue;
-				const cleanup = checkRetained(profile, new Set(result.bundles), new Set([j.plan.id]), j.plan.id, batch[i]);
+				const cleanup = checkRetained(profile, { policy: scan.policy.raw, bundles: new Set(result.bundles), adoptions: new Set([j.plan.id]),
+					only: j.plan.id, project: batch[i] });
 				if (!cleanup.closed.includes(j.plan.id)) return refused(cleanup.notices[0]?.message ?? "Kit could not close the adoption. Check again.");
 				console.log(JSON.stringify({ ...reply, closed: true, project: batch[i], kept: cleanup.notices.flatMap(notice => notice.path ? [notice.path] : []) }));
 				return 0;
@@ -398,8 +399,8 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		if (!sphere) throw new Usage("--sphere needs a sphere name");
 		const profile = ompProfile(), adoptions = project ? adoptionSnapshot(profile).ids : undefined;
 		const scan = scanKit(), report = await discoverKit(sphere, { project, trust }, scan);
-		if (adoptions?.size && report.project && report.status === "checked" && report.ompVersion === installedOmpVersion(scan.home)) {
-			const cleanup = checkRetained(profile, new Set(report.bundles), adoptions, undefined, report.project);
+		if (adoptions?.size && scan.policy.present && report.project && report.status === "checked" && report.ompVersion === installedOmpVersion(scan.home)) {
+			const cleanup = checkRetained(profile, { policy: scan.policy.raw, bundles: new Set(report.bundles), adoptions, project: report.project });
 			report.notices.push(...cleanup.notices);
 		}
 		result = report;

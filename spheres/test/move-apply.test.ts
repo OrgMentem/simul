@@ -571,6 +571,57 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["original", "cop
 	expect(d.plan().refuse).toBeNull();
 }, 20_000);
 
+test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["Done", "checked Done", "project check", "reach scan"])("%s does not use a policy replaced before cleanup acquires the lock", action => {
+	const d = f = fixture(), kit = kitCommand(d), source = path.join(d.search, "shared");
+	const cached = path.join(d.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);
+	fs.mkdirSync(path.dirname(cached), { recursive: true });
+	fs.symlinkSync(sdk!, cached);
+	const item = skill(source, "last-attachment"), bytes = fs.readFileSync(item);
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: d.from, bundles: [source] }] });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	kit(["consent", "grant", "-", "--yes"], { target: source });
+	const draft = kit(["plan", "-"], { op: "adopt-bundle", path: source });
+	kit(["apply", draft.id, draft.effect, "--yes"]);
+	const project = ["discover", "--sphere", "work", "--project", d.from];
+	const done = ["done", draft.id, "--project", d.from, "--yes"];
+	if (action === "checked Done") expect(kit(project).bundles).toContain(draft.kitFolder.path);
+	const held = draft.steps.find((step: { type: string }) => step.type === "hold-original").paths[1];
+	const receipt = path.join(d.env.XDG_STATE_HOME, "simul/kit-journal", `${draft.id}.json`);
+	const before = fs.readFileSync(receipt), policy = fs.readFileSync(d.spheres, "utf8"), without = JSON.parse(policy);
+	without.spheres[0].bundles = [];
+	const next = path.join(d.root, "edited.json"), editor = path.join(d.bin, "edit-policy");
+	put(next, without); put(editor, '#!/bin/sh\ncat "$KIT_EDITED_POLICY" > "$1"\n', 0o700);
+	const env = { ...d.env, EDITOR: editor, VISUAL: editor, KIT_EDITED_POLICY: next };
+	const script = path.join(d.root, "schedule-edit.ts");
+	// Let an ordinary writer take the lock after real discovery, immediately before the cleanup lock.
+	put(script, `const spawn = Bun.spawnSync.bind(Bun); let edited = false;
+		Bun.spawnSync = (args, options) => {
+			if (!edited && args[2] === "--lock" && args[3] === ${JSON.stringify(`${d.spheres}.lock`)}) {
+				edited = true;
+				const out = spawn([process.execPath, ${JSON.stringify(cli)}, "edit"]);
+				if (!out.success) throw new Error(out.stderr.toString());
+			}
+			return spawn(args, options);
+		};`);
+	const args = action === "project check" ? project : action === "reach scan" ? ["scan", "--reach"] : done;
+	const run = Bun.spawnSync([process.execPath, "--preload", script, cli, "kit", ...args, "--json"], { env });
+	const result = JSON.parse(run.stdout.toString());
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).spheres[0].bundles).toEqual([]);
+	if (args === done) expect(result).toMatchObject({ closed: false, refused: expect.stringMatching(/spheres file changed/i) });
+	else expect(result.notices).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/spheres file changed/i) }));
+	expect(fs.readFileSync(receipt)).toEqual(before);
+	if (action !== "checked Done") expect(fs.readFileSync(path.join(held, "last-attachment/SKILL.md"))).toEqual(bytes);
+	expect(fs.readFileSync(item)).toEqual(bytes);
+	if (action === "Done") {
+		expect(() => kit(done)).toThrow(/No checked project/);
+		put(next, policy);
+		expect(Bun.spawnSync([process.execPath, cli, "edit"], { env }).success).toBe(true);
+		expect(kit(done).closed).toBe(true);
+		expect(fs.existsSync(held)).toBe(false);
+	}
+}, 25_000);
+
 test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done rechecks a nested project that gets the adoption through a marker", () => {
 	const d = f = fixture(), kit = kitCommand(d), source = path.join(d.from, "shared"), project = path.join(d.from, "project");
 	const cached = path.join(d.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);

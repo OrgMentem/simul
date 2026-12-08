@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Usage, takeFlag, takeOpt, noMore } from "../cli-args";
-import { applyMove, busyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan, type Journal, type Result } from "./apply.ts";
+import { applyMove, busyMove, enrollMove, executionId, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan, type Journal, type Result } from "./apply.ts";
 import { checkPlan, makePlan, type PlanSteps } from "./plan.ts";
 import { envPath, type SphereContext } from "./common.ts";
 
@@ -50,6 +50,8 @@ export async function cmdMove(args: string[]): Promise<number> {
 		}
 		case "apply": {
 			const journal = takeOpt(args, "--journal");
+			const request = takeOpt(args, "--request");
+			if (request !== undefined) executionId(request);
 			const id = takeOpt(args, "--exec-id") ?? (journal && path.basename(journal, ".json"));
 			if (!id) throw new Usage("--exec-id is required");
 			if (!enrollMove(id)) {
@@ -71,7 +73,7 @@ export async function cmdMove(args: string[]): Promise<number> {
 			if ((!only.length || context.sphere !== null) &&
 				(context.sphere !== plan.sphere || context.projects_folder !== plan.projects_folder))
 				throw new Usage("The sphere context does not match the move plan");
-			result = report(await applyMove(plan, id, only, journal));
+			result = report(await applyMove(plan, id, only, journal, request));
 			break;
 		}
 		case "check": {
@@ -91,6 +93,8 @@ export async function cmdMove(args: string[]): Promise<number> {
 		case "seal": case "recover": {
 			const id = required("--exec-id");
 			const confirmation = sub === "recover" ? takeOpt(args, "--confirm") : undefined;
+			const request = sub === "recover" ? takeOpt(args, "--request") : undefined;
+			if (request !== undefined) executionId(request);
 			if (confirmation !== undefined && !/^[a-f0-9]{64}$/.test(confirmation))
 				throw new Usage("--confirm needs the recovery evidence digest");
 			noMore(args);
@@ -98,7 +102,7 @@ export async function cmdMove(args: string[]): Promise<number> {
 				const status = sealMove(id);
 				result = { ...status, journal: status.journal && report(status.journal) };
 			} else {
-				const recovered = await recoverMove(id, confirmation);
+				const recovered = await recoverMove(id, confirmation, request);
 				result = "busy" in recovered ? recovered : report(recovered);
 			}
 			break;

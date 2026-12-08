@@ -547,13 +547,14 @@ else {
 		const release = "release:independent", hold = scenario !== "refused rollback";
 		const status = () => f!.json<Answer>(["status", "--exec-id", id]);
 		const recover = () => f!.json<Journal & Answer>(["recover", "--exec-id", id], undefined, { KEEP_HELD: hold ? "yes" : undefined });
-		const retry = () => f!.json<Answer>(["apply", "--exec-id", id, "--only", release]);
+		const retry = () => f!.json<Answer>(["apply", "--exec-id", id, "--only", release, "--request", "release-again"]);
 		const before = status();
 		verdict(before, ["rollback", release, "fence"]);
 		for (let attempt = 0; attempt < 2; attempt++) {
-			const result = recover();
+			const result = f.json<Journal & Answer>(["recover", "--exec-id", id, "--request", `rollback-${attempt}`], undefined, { KEEP_HELD: hold ? "yes" : undefined });
 			expect(result).toMatchObject({ outcome: "refused", kit_bridge: { relayBlocked: blockedId } });
 			expect(result.failed.find(row => row.id === blockedId)?.why).toContain(affected);
+			expect(status()).toMatchObject({ journal: { repairs: { [`rollback-${attempt}`]: { op: "rollback-retry", why: expect.stringContaining(affected) } } } });
 			verdict(result, hold ? [release] : []);
 			verdict(status(), hold ? [release] : []);
 			expect(fs.readFileSync(events, "utf8")).toBe("prepare\nrelease\n");
@@ -588,6 +589,14 @@ else {
 		if (scenario === "refused link first" || scenario === "refused crash between") {
 			verdict(result, [release]);
 			verdict(status(), [release]);
+			if (scenario === "refused link first") {
+				const command = ["apply", "--exec-id", id, "--only", release, "--request", "release-fails"];
+				f.json(command, undefined, { KEEP_HELD: "yes" });
+				const first = fs.readFileSync(events, "utf8");
+				f.json(command);
+				expect(fs.readFileSync(events, "utf8")).toBe(first);
+				expect(status()).toMatchObject({ journal: { repairs: { "release-fails": { op: "retry", change: release, why: expect.any(String) } } } });
+			}
 			if (scenario === "refused crash between") {
 				const crash = f.cmd(["apply", "--exec-id", id, "--only", release], undefined, { SIMUL_MOVE_TEST_CRASH: `after:${release}` });
 				expect(crash.signal).toBe("SIGKILL");
@@ -602,7 +611,7 @@ else {
 		expect(fs.readlinkSync(affected)).toBe(exact.expected);
 		expect(fs.realpathSync(path.join(affected, "relayed/SKILL.md"))).toBe(stored);
 		expect(fs.existsSync(fence)).toBe(false);
-		const releases = scenario === "refused crash between" ? 3 : hold ? 2 : 1;
+		const releases = scenario === "refused crash between" || scenario === "refused link first" ? 3 : hold ? 2 : 1;
 		expect(fs.readFileSync(events, "utf8")).toBe("prepare\n" + "release\n".repeat(releases));
 		expect(f.callsCount()).toBe(2); // The forward move and the refused move.
 		return;

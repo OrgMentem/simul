@@ -914,6 +914,7 @@ local io = {
 	recover = function(r, confirmation, done)
 		local args = { "--exec-id", r.id }
 		if confirmation then table.insert(args, "--confirm"); table.insert(args, confirmation) end
+		if r.request_token then table.insert(args, "--request"); table.insert(args, r.request_token) end
 		move_job("recover", args, nil, provider_job_ms(r, 120000), done)
 	end,
 	preflight = function(r, done)
@@ -927,7 +928,9 @@ local io = {
 		move_job("apply", { "--exec-id", r.id, "--sphere", r.sphere, "--projects-folder", r.home, "--plan", "-" },
 			r.plan_json, provider_job_ms(r, 240000), done)
 	end,
-	retry = function(r, change, done) move_job("apply", { "--exec-id", r.id, "--only", change }, nil, 50000, done) end,
+	retry = function(r, change, done)
+		move_job("apply", { "--exec-id", r.id, "--only", change, "--request", r.request_token }, nil, 50000, done)
+	end,
 	check = function(r, done)
 		move_job("check", { "--exec-id", r.id }, nil, 10000, Window.protect_job(done, function(result, why)
 			done(result, why, result and r.shells ~= nil and shells_done(r))

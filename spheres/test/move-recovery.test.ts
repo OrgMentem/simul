@@ -122,9 +122,12 @@ console.log(to);
 		new: { folders: [{ path: newDir, new: 1, before: 0 }] } } });
 	expect(fs.readlinkSync(link)).toBe(d.from);
 	fs.appendFileSync(late.file, '{"type":"message"}\n');
-	const updated = d.json<Result>([...command, "--confirm", review.recovery!.confirmation!]);
+	const updated = d.json<Result>([...command, "--confirm", review.recovery!.confirmation!, "--request", "stale-confirmation"]);
 	expect(updated.outcome).toBe("unknown");
 	expect(updated.recovery!.confirmation).not.toBe(review.recovery!.confirmation);
+	expect(d.json(["status", "--exec-id", "recovery"])).toMatchObject({ journal: { repairs: { "stale-confirmation": {
+		op: "recover-confirm", confirmation: review.recovery!.confirmation, recovery: updated.recovery, why: updated.recovery!.reason,
+	} } } });
 	expect(fs.readlinkSync(link)).toBe(d.from);
 	expect(d.json([...command, "--confirm", updated.recovery!.confirmation!])).toMatchObject({ outcome: "success", failed: [] });
 	expect(fs.readlinkSync(link)).toBe(d.to);

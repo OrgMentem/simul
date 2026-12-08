@@ -188,6 +188,7 @@ local function harness(controller)
 			log("status")
 			if h.hold_resume_check and r.phase == "resuming" and not r.change then return end
 			if h.hold_retry_status and r.change then return end
+			if h.timeout_retry_status and r.change then h.timeout_retry_status = nil; return done(nil, "status timeout") end
 			if h.hold_rollback and r.op == "rollback-retry" then return end
 			local journal = if h.journals then h.journals[r.id] else h.journal
 			local resume = if journal then journal.resume else allowed
@@ -206,10 +207,18 @@ local function harness(controller)
 			log("recover", r.id, confirmation)
 			if h.recovery_busy then done({ exec_id = r.id, busy = true }); return end
 			local disk = if h.journals then h.journals[r.id] else h.journal
-			if h.recover_decide then return done(copy(h.recover_decide(copy(disk), confirmation))) end
-			if h.recover_journal then disk = h.recover_journal(disk) end
+			if h.recover_decide then disk = h.recover_decide(copy(disk), confirmation)
+			elseif h.recover_journal then disk = h.recover_journal(disk) end
+			if r.request_token then
+				local why = disk.recovery and disk.recovery.reason
+				for _, row in disk.failed or {} do if disk.kit_bridge and row.id == disk.kit_bridge.relayBlocked then why = row.why end end
+				disk.repairs = disk.repairs or {}
+				disk.repairs[r.request_token] = { op = if confirmation then "recover-confirm" else "rollback-retry",
+					confirmation = confirmation, why = why, recovery = disk.recovery }
+			end
 			h.journal = disk
 			if h.journals then h.journals[r.id] = disk end
+			if h.timeout_repair and r.request_token then return done(nil, "repair timeout") end
 			done(copy(disk))
 		end,
 		keys = function(_, done)
@@ -257,6 +266,7 @@ local function harness(controller)
 			h.launch = { pid = 401, started = "retry-" .. tostring(h.count("retry")) }
 			if h.interrupt_retry then
 				h.interrupt_retry(result)
+				for i = #(journal.provider_calls or {}) + 1, #(result.provider_calls or {}) do result.provider_calls[i].request = r.request_token end
 				h.journal = result
 				if h.journals then h.journals[r.id] = result end
 				return
@@ -267,9 +277,18 @@ local function harness(controller)
 			end
 			table.insert(result.done, change)
 			if h.retry_receipt then h.retry_receipt(result) end
+			if r.request_token then
+				result.repairs = result.repairs or {}
+				result.repairs[r.request_token] = { op = "retry", change = change }
+				if h.reject_repair then
+					result.done, result.failed = journal.done, {{ id = change, why = h.reject_repair }}
+				end
+				for _, row in result.failed or {} do if row.id == change then result.repairs[r.request_token].why = row.why end end
+			end
 			h.journal = result
 			if h.journals then h.journals[r.id] = result end
 			if h.lose_retry then return end
+			if h.timeout_repair then return done(nil, "repair timeout") end
 			done(result)
 		end,
 		check = function(r, done) log("check", r.id); done({ id = r.plan.id, found = {} }, nil, h.shells_closed) end,
@@ -386,6 +405,21 @@ for _, scenario in { "receipt", "complete", "mixed", "missing", "keep-old" } do
 	else
 		assert(h.view.records[1].disk.outcome == "success", scenario)
 	end
+end
+
+-- The CLI can write success or refusal before its reply times out.
+-- A timeout reading that journal cannot become a refusal, either.
+for _, why in { false, "The link changed during Retry" } do
+	local h = harness()
+	h.disk_fail = {{ id = "link:x", why = "Review this link" }}
+	h.open(); h.confirm(); h.tick(10)
+	h.timeout_retry_status, h.timeout_repair, h.reject_repair = true, true, why
+	h.ask("retry", { id = h.view.records[1].id, change = "link:x" })
+	h.tick(8)
+	local receipt = h.inbox.get(h.queue_api, h.last_token)
+	assert(h.count("retry") == 1 and receipt.state == (if why then "rejected" else "done"))
+	assert(not why or receipt.reason == why)
+	assert(#h.view.records[1].failed == (if why then 1 else 0))
 end
 
 -- A refusal does not resume stopped panes until the CLI has removed any
@@ -563,6 +597,7 @@ for _, controller in { "Simul", "Spheres" } do
 		h.hold_rollback, h.panes, h.view = nil, nil, {}
 		h.queue_api.kv.set(Move.KEY, nil)
 		if repaired then h.recover_journal = function(d) d.kit_bridge.done, d.failed = true, {}; return d end end
+		h.timeout_repair = true
 		h.reload(); h.tick(10)
 		local request = h.inbox.get(h.queue_api, token)
 		assert(h.count("recover") == before + 1 and h.count("apply") == 1)

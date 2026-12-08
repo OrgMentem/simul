@@ -64,9 +64,10 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		const declared = kitFolderOf(spheresFileFrom(raw, h), h), kitRoot = declared && canonicalPath(declared.path);
 		const kitMoving = kitRoot !== undefined && isUnder(kitRoot, from);
 		const kitLinks: string[] = [];
-		if (kitMoving && declared) {
+		if (declared && kitRoot) {
 			const candidates = [file, declared.path];
 			for (const [name, bundle] of Object.entries(declared.bundles)) {
+				if (!kitMoving && !isUnder(bundle.source, from) && !isUnder(canonicalPath(bundle.source), from)) continue;
 				candidates.push(kitAttachmentPath(kitRoot, name, bundle.source));
 				for (const entry of bundle.entries) candidates.push(path.join(bundle.source, entry));
 			}
@@ -101,7 +102,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 				const value = shifted(add.value);
 				return value === add.value ? add : { ...add, value };
 			}) : sphere.auto_adds;
-			const bundles = kitMoving && Array.isArray(sphere.bundles)
+			const bundles = Array.isArray(sphere.bundles)
 				? sphere.bundles.map(value => typeof value === "string" ? relocatedPath(value, from, to, h) : value)
 				: sphere.bundles;
 			if (projects_folder === sphere.projects_folder && equal(auto_adds, sphere.auto_adds) && equal(bundles, sphere.bundles)) nextSpheres.push(sphere);
@@ -129,12 +130,11 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			for (const [name, record] of Object.entries(raw.editors.simul.adopted_bundles)) {
 				if (!budget.left) { budget.mark(folder); return null; }
 				if (!isMap(record)) { nextRecords[name] = record; continue; }
-				const source = kitMoving && typeof record.source === "string" ? relocatedPath(record.source, from, to, h) : shifted(record.source);
+				const source = typeof record.source === "string" ? relocatedPath(record.source, from, to, h) : record.source;
 				if (source === record.source) { nextRecords[name] = record; continue; }
 				recordsMoved = true;
 				nextRecords[name] = { ...record, source };
 			}
-		if (!movedKeys.size && !names.size && !recordsMoved && !kitMoving) return null;
 		const parsed = canonicalSpheresFile(spheresFileFrom({ ...raw, spheres: nextSpheres, placements: {} }, h));
 		const drops: SpheresChange["drops"] = [];
 		for (const nextKey of movedKeys.values()) {
@@ -159,11 +159,13 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		const expected = operands(raw, from, to, known, names);
 		const desired = operands(nextRaw, from, to, known, names);
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
-		const policy = kitMoving ? evidence(target) : null;
-		const kitStat = kitMoving ? lstat(kitRoot) : null;
-		if (kitMoving && (!policy || !kitStat?.isDirectory())) throw new Error(`The Kit folder changed: ${kitRoot}`);
-		const receipts = kitMoving ? kitMoveReceipts(ctx, { from, to, home: h, policy: target, links: [...links.values()], drops }) : [];
-		const kit = kitMoving && policy && kitStat ? { root: kitRoot,
+		const receipts = declared ? kitMoveReceipts(ctx, { from, to, home: h, policy: target, links: [...links.values()], drops }) : [];
+		const needsKit = kitMoving || receipts.length > 0 || kitLinks.length > 0;
+		if (!movedKeys.size && !names.size && !recordsMoved && !needsKit) return null;
+		const policy = needsKit ? evidence(target) : null;
+		const kitStat = needsKit && kitRoot ? lstat(kitRoot) : null;
+		if (needsKit && (!policy || !kitStat?.isDirectory())) throw new Error(`The Kit folder changed: ${kitRoot}`);
+		const kit = kitRoot && policy && kitStat ? { root: kitRoot,
 			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) }, policy,
 			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort() } : undefined;
 		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,

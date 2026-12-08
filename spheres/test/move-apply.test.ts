@@ -279,6 +279,33 @@ test("Moving Kit preserves Undo for a setup that made the first spheres file", (
 	expect(fs.existsSync(path.join(f.to, "kit"))).toBe(false);
 }, 8000);
 
+test("A source-only move preserves the attachment and the older init Undo", () => {
+	f = fixture();
+	const kit = kitCommand(f);
+	const clone = path.join(f.root, "kit"), alias = path.join(f.config, "simul/linked-kit");
+	const source = path.join(f.from, "shared"), file = skill(path.join(clone, "bundles/shared"), "cloned");
+	const retained = path.join(source, "rules/keep.md");
+	put(retained, "Keep these bytes at the source.\n");
+	fs.mkdirSync(path.join(clone, "shelf"));
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", bundles: [source] }],
+		editors: { simul: { kit_folder: alias, adopted_bundles: { shared: { source, entries: ["skills"],
+			keep_source: true, source_entries: ["rules"] } } } } });
+	const init = kit(["plan", "-"], { op: "init-existing", destination: clone });
+	kit(["apply", init.id, init.effect, "--yes"]);
+	const destination = path.join(f.to, "shared");
+	expect(f.apply(f.plan(), "source-only")).toMatchObject({ outcome: "success", failed: [] });
+	const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+	expect(policy.editors.simul.kit_folder).toBe(alias);
+	expect(policy.spheres[0].bundles).toEqual([destination]);
+	expect(policy.editors.simul.adopted_bundles.shared.source).toBe(destination);
+	expect(fs.realpathSync(path.join(destination, "skills/cloned/SKILL.md"))).toBe(file);
+	kit(["undo", init.id, "--yes"]);
+	expect(fs.existsSync(path.join(destination, "skills"))).toBe(false);
+	expect(fs.existsSync(alias)).toBe(false);
+	expect(fs.readFileSync(path.join(destination, "rules/keep.md"), "utf8")).toBe("Keep these bytes at the source.\n");
+	expect(fs.readFileSync(file, "utf8")).toContain("name: cloned");
+});
+
 const ompVersion = installedOmpVersion(import.meta.dir);
 const sdk = ompVersion && matchingSdk(import.meta.dir, ompVersion,
 	process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.join(import.meta.dir, "../src/kit/discovery-sdk"));

@@ -176,6 +176,32 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 	} catch { budget.mark(folder); return null; }
 }
 
+/** A startup reads the same Kit through its verified physical root or the
+ * move's stable link. Keep portable aliases unchanged in the actual policy. */
+export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, to: string, h: string, bridgeRoot?: string) {
+	const root = change.kit!.root, next = rebase(root, from, to);
+	const before = structuredClone(raw), after = patchMovePolicy(structuredClone(raw), change);
+	function project(view: Raw, activeRoot: string) {
+		if (!isMap(view.editors) || !isMap(view.editors.simul)) return;
+		view.editors.simul.kit_folder = activeRoot;
+		for (const sphere of array(view.spheres)) {
+			if (!isMap(sphere) || !Array.isArray(sphere.bundles)) continue;
+			sphere.bundles = sphere.bundles.map(value => {
+				const local = normalize(value, h);
+				if (!local) return value;
+				const real = canonicalPath(local);
+				if (isUnder(real, root)) return rebase(real, root, activeRoot);
+				if (isUnder(real, next)) return rebase(real, next, activeRoot);
+				return value;
+			});
+		}
+	}
+	project(before, bridgeRoot ?? root);
+	project(after, bridgeRoot ?? next);
+	return { configured: change.file, from, to, before, after };
+}
+
+
 /** Project exactly the approved fields for the live startup reader and the final write. */
 export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 	if (Object.keys(change.expected.placements).length || Object.keys(change.desired.placements).length) {

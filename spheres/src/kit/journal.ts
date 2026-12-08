@@ -24,6 +24,8 @@ export function checkMoveFence(dir: string, move?: string): string | undefined {
 	const { file } = JSON.parse(readText(fence)) as { file: string };
 	if (file === move) return;
 	const j = JSON.parse(readText(file));
+	if (j.kit_bridge && !j.kit_bridge.done)
+		refuse(`Finish the folder move ${j.exec_id} before changing Kit`, "Recover move");
 	const untouched = j.intent && j.from && stat(j.from);
 	if (j.intent && j.outcome !== "refused" && !j.done.includes("spheres") &&
 		(!untouched?.isDirectory() || String(untouched.dev) !== j.intent.source.dev || String(untouched.ino) !== j.intent.source.ino

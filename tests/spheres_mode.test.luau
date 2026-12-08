@@ -173,12 +173,18 @@ do
 		ordered.set(ordered.get(published, "lists"), "unrelated", ordered.obj())
 		ordered.set(links, "other", ordered.decode([[{"sphere":"dev"}]]))
 		local undo = if derived then { kind = "batch", ops = { derived, inverse } } else inverse
+		if child then
+			-- Another window adds an Allow to the parent before the person undoes.
+			ordered.set(Spheres.find(published, "dev"), "allow", ordered.arr({ "private", "audit" }))
+			ordered.set(ordered.get(published, "lists"), "audit", ordered.decode([[{"restricted":true,"items":["skill:audit"]}]]))
+		end
 		local restored, why = Edits.apply(published, undo, home)
 		links = Spheres.based_on(published)
 		check("Undo preserves unrelated lists and links " .. case, restored
 			and ordered.get(ordered.get(published, "lists"), "unrelated") ~= nil and ordered.get(links, "other") ~= nil
 			and ordered.get(ordered.get(links, "clients"), "overrides") == nil
 			and ordered.get(Spheres.find(published, "clients"), "allow").items[1] == "private"
+			and (if child then ordered.get(Spheres.find(published, "dev"), "allow").items[2] == "audit" else true)
 			and ordered.get(Spheres.find(published, "other"), "discover") == nil, why)
 	end
 end

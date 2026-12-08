@@ -99,6 +99,7 @@ local function merge_scan(st, data, light)
 		local source = previous.owner.source
 		if previous.owner.kind == "chezmoi" then
 			if item.resolvedPath ~= previous.resolvedPath and item.owner and item.owner.kind == "stow" then return end
+			item.owner_consented = item.owner and item.owner.kind == "consented"
 			item.owner = previous.owner
 			if item.resolvedPath ~= previous.resolvedPath then item.owner_stale = true; return end
 		elseif not light or not source or not item.owner or item.owner.source ~= source or item.owner.kind ~= previous.owner.kind then

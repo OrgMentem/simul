@@ -490,4 +490,12 @@ tick()
 finish(granted)
 check("the timer uses current consent instead of offering a second grant",
 	not visible(View.sheet(owner_page, cx), "Consent in place…"))
+Kit.act(owner_page, "kit-close")
+Kit.act(owner_page, "kit-row", owner_page.stamp .. ":2")
+local managed_consent = owner_scan("managed-consent", "new source", { kind = "consented", writable = true }, true)
+tick()
+finish(managed_consent)
+sheet = View.sheet(owner_page, cx)
+check("a new grant hides the consent action without hiding the checked template warning",
+	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and not visible(sheet, "Consent in place…"))
 Kit.leave(Kit.get(owner_pane))

@@ -188,6 +188,8 @@ function Cases.run(R)
 		sync = {{ service = "Syncthing", root = "/work", ["end"] = "out", devices = 1 },
 			{ service = "Syncthing", root = "/acme", ["end"] = "into", devices = 2, size = 1.4e9 }},
 	}
+	table.insert(r.plan.changes, { id = "link:kit", kind = "link", path = "/tmp/kit-link",
+		notice = "The link will use an absolute path instead of its old text" })
 	local preview = sheet()
 	has(Fake.by_key(Fake.by_key(preview, "sync-1"), "path"), "/work")
 	has(preview, "1.4 GB goes to 2 other devices")
@@ -195,6 +197,9 @@ function Cases.run(R)
 	has(preview, "cold")
 	has(preview, "Simul changes")
 	has(preview, "You change after")
+	local link_notice = Fake.by_key(preview, "link-notice-" .. #r.plan.changes)
+	has(link_notice, "/tmp/kit-link")
+	has(link_notice, "The link will use an absolute path instead of its old text")
 	local function sheet_row(frame, words)
 		for _, node in Fake.by_class(frame, "ar-mv-item") do
 			if string.find(Fake.text(node), words, 1, true) then return node end

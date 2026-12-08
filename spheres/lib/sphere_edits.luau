@@ -18,7 +18,7 @@ export type Op =
 	| { kind: "also_use", sphere: string, other: string, on: boolean }
 	| { kind: "drop_bundle", sphere: string, path: string }
 	| { kind: "list", sphere: string, list: string, mode: ListMode }
-	| { kind: "member", sphere: string, key: string, name: string, on: boolean, at: number?, guard_key: string?, guard: boolean? }
+	| { kind: "member", sphere: string, key: string, name: string, on: boolean, at: number?, guard_key: string?, empty_at: number? }
 	| { kind: "order", name: string, target: string, seen: { string } }
 	| { kind: "discover", sphere: string, value: string? }
 	| { kind: "hide", path: string, on: boolean }
@@ -26,7 +26,7 @@ export type Op =
 	| Batch
 type Batch = { kind: "batch", ops: { Op } }
 type ResolvePath = (string) -> string?
-type Restore = { kind: "restore", run: (tree: any, home: string, resolve: ResolvePath?) -> (Op?, string?) }
+type Restore = { kind: "restore", run: (tree: any, home: string, resolve: ResolvePath?) -> (Op?, string?), sphere: string?, key: string? }
 
 local function restore(run: (any, string, ResolvePath?) -> (Op?, string?)): Restore
 	return { kind = "restore", run = run }
@@ -140,9 +140,9 @@ end
 -- newer value in that field, but keep other fields from the latest file.
 type Locate = (tree: any) -> any
 type Check = (tree: any, obj: any, slots: { Slot }) -> boolean
-type Fields = { locate: Locate, before: { Slot }, after: { Slot }, check: Check? }
+type Fields = { locate: Locate, before: { Slot }, after: { Slot }, check: Check?, sphere: string? }
 local function field_undo(groups: { Fields }): Op
-	return restore(function(tree)
+	local op = restore(function(tree)
 		local objects = {}
 		for i, group in groups do
 			local obj = group.locate(tree)
@@ -162,31 +162,111 @@ local function field_undo(groups: { Fields }): Op
 				after[j] = slot(obj, entry.key)
 				after[j].value = J.copy(after[j].value)
 			end
-			inverse[i] = { locate = group.locate, before = sort_slots(before), after = after, check = group.check }
+			inverse[i] = { locate = group.locate, before = sort_slots(before), after = after, check = group.check, sphere = group.sphere }
 		end
 		return field_undo(inverse), nil
 	end)
+	if #groups == 1 and #groups[1].before == 1 then
+		op.sphere, op.key = groups[1].sphere, groups[1].before[1].key
+	end
+	return op
 end
 
--- The CLI applies derived fields again at publication. Undo restores only the
--- link entries it changed, then the original edit restores its own fields.
-function Edits.undo_links(draft: any, published: any): Op?
-	local function links(tree: any): any
-		return J.get(editor(tree), "based_on")
+-- Undo one published override against the latest link. Concurrent edits to
+-- other keys and to other members of an add/remove list are independent.
+local function undo_delta(live: any, wanted: any, written: any, depth: number, members_only: boolean): (any, boolean)
+	if same(wanted, written) then return live, true end
+	if same(live, written) then return J.copy(wanted), true end
+	if (wanted == nil or J.is_obj(wanted)) and (written == nil or J.is_obj(written)) and J.is_obj(live) then
+		local out, seen = J.copy(live), {}
+		for _, obj in { written or J.obj(), wanted or J.obj() } do
+			for _, k in obj.keys do
+				if seen[k] then continue end
+				seen[k] = true
+				local value, ok = undo_delta(J.get(live, k), J.get(wanted, k), J.get(written, k), depth + 1,
+					depth == 1 and (k == "add" or k == "remove"))
+				if not ok then return nil, false end
+				if value == nil then J.del(out, k) else J.set(out, k, value) end
+			end
+		end
+		return if #out.keys > 0 or wanted ~= nil then out else nil, true
 	end
-	local old, new = links(draft), links(published)
-	local prior, expected, seen = {}, {}, {}
+	if members_only and J.is_arr(live) and (wanted == nil or J.is_arr(wanted)) and (written == nil or J.is_arr(written)) then
+		local out = table.clone(live.items)
+		local before, after = if wanted then wanted.items else {}, if written then written.items else {}
+		for _, name in after do
+			if table.find(before, name) then continue end
+			local i = table.find(out, name)
+			if not i then return nil, false end
+			table.remove(out, i)
+		end
+		for i, name in before do
+			if table.find(after, name) then continue end
+			if table.find(out, name) then return nil, false end
+			table.insert(out, math.min(i, #out + 1), name)
+		end
+		return if #out > 0 or wanted ~= nil then J.arr(out) else nil, true
+	end
+	return nil, false
+end
+
+-- The resolver publishes inherited fields again. For a linked edit, the
+-- exception is the inverse, not the old value of the effective child field.
+function Edits.published_undo(draft: any, published: any, ordinary: Op): Op
+	local old, new = Spheres.based_on(draft), Spheres.based_on(published)
+	local changes, covered = {}, {}
 	for _, obj in { old or J.obj(), new or J.obj() } do
 		for _, name in obj.keys do
-			if seen[name] then continue end
-			seen[name] = true
-			if not same(J.get(old, name), J.get(new, name)) then
-				table.insert(prior, slot(old, name))
-				table.insert(expected, slot(new, name))
+			if changes[name] then continue end
+			local a, b = J.get(old, name), J.get(new, name)
+			if same(a, b) then continue end
+			local override = J.is_obj(a) and J.is_obj(b) and J.get(a, "sphere") == J.get(b, "sphere")
+				and J.get(a, "detached") == J.get(b, "detached")
+			changes[name] = { before = J.copy(a), after = J.copy(b), override = override }
+			if override then
+				local av, bv = J.get(a, "overrides"), J.get(b, "overrides")
+				local keys = {}
+				for _, fields in { av or J.obj(), bv or J.obj() } do
+					for _, field in fields.keys do keys[field] = not same(J.get(av, field), J.get(bv, field)) end
+				end
+				covered[name] = keys
 			end
 		end
 	end
-	return if #prior == 0 then nil else field_undo({ { locate = links, before = sort_slots(prior), after = expected } })
+	if not next(changes) then return ordinary end
+	local function undo(redo: boolean): Op
+		return restore(function(tree)
+			local links = Spheres.based_on(tree)
+			if not links then return nil, changed end
+			for name, pair in changes do
+				local wanted, expected = pair.before, pair.after
+				if redo then wanted, expected = expected, wanted end
+				local current = J.get(links, name)
+				if pair.override then
+					if not J.is_obj(current) or J.get(current, "sphere") ~= J.get(expected, "sphere")
+						or J.get(current, "detached") ~= J.get(expected, "detached") then return nil, changed end
+					local v, ok = undo_delta(J.get(current, "overrides"), J.get(wanted, "overrides"), J.get(expected, "overrides"), 0, false)
+					if not ok then return nil, changed end
+					if v == nil then J.del(current, "overrides") else J.set(current, "overrides", v) end
+				else
+					if not same(current, expected) then return nil, changed end
+					if wanted == nil then J.del(links, name) else J.set(links, name, J.copy(wanted)) end
+				end
+			end
+			return undo(not redo), nil
+		end)
+	end
+	local ops: { Op } = { undo(false) }
+	local function keep(op: Op)
+		if op.kind == "batch" then
+			for _, step in op.ops do keep(step) end
+		elseif not ((op.kind == "restore" or op.kind == "member") and op.sphere and op.key
+			and covered[op.sphere] and covered[op.sphere][op.key]) then
+			table.insert(ops, op)
+		end
+	end
+	keep(ordinary)
+	return { kind = "batch", ops = ops }
 end
 
 local function sphere_at(name: string): Locate
@@ -201,7 +281,7 @@ local function fields(node: any, locate: Locate, entries: { Slot }, check: Check
 		after[i] = slot(node, entry.key)
 		after[i].value = J.copy(after[i].value)
 	end
-	return { locate = locate, before = sort_slots(before), after = after, check = check }
+	return { locate = locate, before = sort_slots(before), after = after, check = check, sphere = J.get(node, "name") }
 end
 
 local function members(node: any, field: string): { any }
@@ -694,15 +774,16 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 			local live = J.get(J.get(tree, "lists"), op.name)
 			if not J.is_obj(live) or J.get(live, "restricted") ~= true then return nil, changed end
 		end
-		local values, at = members(node, op.key), table.find(members(node, op.key), op.name)
+		local values = members(node, op.key)
+		local at, key_at = table.find(values, op.name), table.find(node.keys, op.key)
 		if (at ~= nil) == op.on then return nil, nil end
 		local out = {}
 		for _, value in values do if value ~= op.name then table.insert(out, value) end end
 		if op.on then table.insert(out, math.min(op.at or (#out + 1), #out + 1), op.name) end
-		-- An emptied list goes away: a key that was absent comes back absent.
-		if #out == 0 then J.del(node, op.key) else J.set(node, op.key, array_value(out)) end
+		if #out == 0 and not op.empty_at then J.del(node, op.key)
+		else put(node, { key = op.key, value = array_value(out), at = op.empty_at }) end
 		return { kind = "member", sphere = op.sphere, key = op.key, name = op.name, on = not op.on, at = at,
-			guard_key = op.guard_key }, nil
+			guard_key = op.guard_key, empty_at = if #values == 0 then key_at else nil }, nil
 	end
 
 	local name = op.sphere
@@ -795,26 +876,22 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 	if op.mode == "allow" and J.get(list, "restricted") ~= true then return nil, "Allow needs a restricted list." end
 	local deny = array_edit(node, "deny", op.list, op.mode == "deny")
 	local allow = array_edit(node, "allow", op.list, op.mode == "allow")
-	local entries = {}
-	if deny then table.insert(entries, deny) end
-	if allow then table.insert(entries, allow) end
-	if #entries == 0 then return nil, nil end
-	local list_name, mode = op.list, op.mode
+	if not deny and not allow then return nil, nil end
+	local list_name = op.list
 	-- Undo changes this list's membership on the side the edit wrote and keeps
 	-- every other entry: a parent may gain another Allow before the person undoes.
 	local ops = {}
 	local function member(entry: Slot, guard_key: string?)
 		local key = entry.key
-		local at = table.find(members(node, key), list_name)
-		fields(node, locate, { entry })
-		-- `on`: the membership to restore, so this op is its own inverse shape.
-		-- `at` puts the name back where it was.
+		local values = members(node, key)
+		local at = table.find(values, list_name)
+		local empty_at = if #values == 0 then table.find(node.keys, key) else nil
+		put(node, entry)
 		table.insert(ops, { kind = "member", sphere = name, key = key, name = list_name,
-			on = at ~= nil, at = at, guard_key = guard_key })
+			on = at ~= nil, at = at, guard_key = guard_key, empty_at = empty_at })
 	end
 	if allow then member(allow, if deny == nil then "deny" else nil) end
 	if deny then member(deny, if allow == nil then "allow" else nil) end
-	if #ops == 0 then return nil, nil end
 	return { kind = "batch", ops = ops }, nil
 end
 

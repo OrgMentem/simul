@@ -169,22 +169,26 @@ do
 		if child then
 			ordered.set(links, "clients", ordered.decode([[{"sphere":"dev","overrides":{"allow":{"remove":["private"]}}}]]))
 		end
-		local derived = Edits.undo_links(draft, published)
+		local undo = Edits.published_undo(draft, published, inverse)
 		ordered.set(ordered.get(published, "lists"), "unrelated", ordered.obj())
 		ordered.set(links, "other", ordered.decode([[{"sphere":"dev"}]]))
-		local undo = if derived then { kind = "batch", ops = { derived, inverse } } else inverse
 		if child then
 			-- Another window adds an Allow to the parent before the person undoes.
 			ordered.set(Spheres.find(published, "dev"), "allow", ordered.arr({ "private", "audit" }))
 			ordered.set(ordered.get(published, "lists"), "audit", ordered.decode([[{"restricted":true,"items":["skill:audit"]}]]))
+			-- The child's stored fields are stale. The writer supplies effective
+			-- fields instead; Undo must not write a grant into those fields.
+			ordered.set(Spheres.find(published, "clients"), "allow", ordered.arr({ "audit" }))
+			ordered.set(ordered.get(ordered.get(links, "clients"), "overrides"), "discover", "folders")
 		end
 		local restored, why = Edits.apply(published, undo, home)
 		links = Spheres.based_on(published)
 		check("Undo preserves unrelated lists and links " .. case, restored
 			and ordered.get(ordered.get(published, "lists"), "unrelated") ~= nil and ordered.get(links, "other") ~= nil
-			and ordered.get(ordered.get(links, "clients"), "overrides") == nil
-			and ordered.get(Spheres.find(published, "clients"), "allow").items[1] == "private"
-			and (if child then ordered.get(Spheres.find(published, "dev"), "allow").items[2] == "audit" else true)
+			and (if child then ordered.get(ordered.get(ordered.get(links, "clients"), "overrides"), "discover") == "folders"
+				and ordered.get(ordered.get(ordered.get(links, "clients"), "overrides"), "allow") == nil
+				and ordered.get(Spheres.find(published, "clients"), "allow").items[1] == "audit"
+				else ordered.get(ordered.get(links, "clients"), "overrides") == nil)
 			and ordered.get(Spheres.find(published, "other"), "discover") == nil, why)
 	end
 end

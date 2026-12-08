@@ -346,80 +346,46 @@ test("Reattaching on purpose takes the new template's policy", () => {
 	} finally { f.close(); }
 });
 
-test("A child's Undo keeps an Allow the parent gained after its edit", () => {
-	const f = fixture();
-	try {
-		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
-			lists: { Private: { restricted: true, items: ["skill:private"] }, Other: { restricted: true, items: ["skill:other"] } } });
-		const cp = f.rel("clients");
-		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: cp, template: "a" }));
-		// The child turns its inherited Allow Off; that edit's Undo is written down.
-		const before = read(f.policy), edited = JSON.parse(before);
-		const child = edited.spheres.find((s: Raw) => s.name === "clients");
-		child.allow = [];
-		const inverse = prepareBasedOn(JSON.parse(before), edited, "effective") as Raw;
-		// Publication derives the exception and records the same inverse.
-		const published = inverse;
-		json(f.policy, published);
-		const withException = JSON.parse(read(f.policy));
-		expect(withException.editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Private"] } });
-		// The parent gains another Allow from another window.
-		withException.spheres[0].allow = ["Private", "Other"];
-		json(f.policy, withException);
-		// Undo removes the child's exception only; the parent's new Allow stays.
-		const undone = JSON.parse(read(f.policy));
-		delete undone.editors.simul.based_on.clients.overrides;
-		undone.spheres.find((s: Raw) => s.name === "clients").allow = ["Private", "Other"];
-		json(f.policy, prepareBasedOn(JSON.parse(read(f.policy)), undone, "effective"));
-		const saved = JSON.parse(read(f.policy));
-		expect(saved.spheres[0].allow).toEqual(["Private", "Other"]);
-		expect(saved.editors.simul.based_on.clients.overrides).toBeUndefined();
-		const file = readSpheresFile(f.policy, f.root);
-		if (!file.present) throw new Error("Missing policy");
-		expect(which(projectFacts(cp), file, f.root).allow).toEqual(["Private", "Other"]);
-	} finally { f.close(); }
-});
-
-test("A child's Undo through the real writer keeps a later parent Allow", () => {
-	const f = fixture();
-	try {
-		skill(path.join(f.b, "skills"), "private-note");
-		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
-			lists: { Private: { restricted: true, items: ["skill:private-note"] }, Audit: { restricted: true, items: ["skill:private-note"] } } });
-		const cp = f.rel("clients");
-		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: cp, template: "a" }));
-		const script = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
-		const resolver = path.resolve(import.meta.dir, "../src/based-on-write.ts");
-		const exe = f.rel(".bun/bin/bun");
-		fs.mkdirSync(path.dirname(exe), { recursive: true });
-		fs.symlinkSync(process.execPath, exe);
-		const publish = (draft: Raw, before: string) => {
-			const pending = json(f.rel(`draft-${Math.random()}.json`), draft);
-			const result = Bun.spawnSync(["/bin/sh", script, f.policy, `${f.policy}.lock`, pending, "present", resolver],
-				{ env: f.env, stdin: Buffer.from(before) });
-			expect(result.stdout.toString()).toBe("");
-			expect(result.exitCode).toBe(0);
-			return JSON.parse(read(f.policy));
-		};
-		// The Edit spheres save: the child turns its inherited Allow Off.
-		const before = read(f.policy), edited = JSON.parse(before);
-		const row = edited.spheres.find((s: Raw) => s.name === "clients");
-		row.allow = [];
-		publish(edited, before);
-		expect(JSON.parse(read(f.policy)).editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Private"] } });
-		// Another window gives the parent a second restricted Allow.
-		const hand = JSON.parse(read(f.policy));
-		hand.spheres[0].allow = ["Private", "Audit"];
-		json(f.policy, hand);
-		// Undo the child's edit through the same writer: it must not compare the array.
-		const undo = JSON.parse(read(f.policy));
-		delete undo.editors.simul.based_on.clients.overrides;
-		undo.spheres.find((s: Raw) => s.name === "clients").allow = ["Private", "Audit"];
-		const saved = publish(undo, read(f.policy));
-		expect(saved.spheres[0].allow).toEqual(["Private", "Audit"]);
-		expect(saved.editors.simul.based_on.clients.overrides).toBeUndefined();
-		const file = readSpheresFile(f.policy, f.root);
-		if (!file.present) throw new Error("Missing policy");
-		expect(which(projectFacts(cp), file, f.root).allow).toEqual(["Private", "Audit"]);
-	} finally { f.close(); }
+test("The sheet undoes only its child exception through the writer after an independent parent or child edit", () => {
+	const resolver = path.resolve(import.meta.dir, "../src/based-on-write.ts");
+	const writer = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
+	const sheet = path.resolve(import.meta.dir, "../../tests/helpers/linked_undo.luau");
+	const run = (args: string[], input?: string, env?: NodeJS.ProcessEnv) => {
+		const result = Bun.spawnSync(args, { stdin: input === undefined ? undefined : Buffer.from(input), env });
+		if (result.exitCode !== 0) throw new Error(`${result.stderr}\n${result.stdout}`);
+		return result.stdout.toString();
+	};
+	for (const keepPrivate of [true, false]) {
+		const f = fixture();
+		try {
+			const parent = { ...f.spheres[0], allow: ["Private", "Closed"] };
+			const lists = Object.fromEntries(["Private", "Audit", "Closed"].map(name => [name, { restricted: true, items: [`skill:${name}`] }]));
+			json(f.policy, { version: 2, owner: "tools", spheres: [parent, f.spheres[1]], lists });
+			const cp = f.rel("clients");
+			f.apply(f.plan({ op: "new-sphere", name: "clients", destination: cp, template: "a" }));
+			const exe = f.rel(".bun/bin/bun");
+			fs.mkdirSync(path.dirname(exe), { recursive: true });
+			fs.symlinkSync(process.execPath, exe);
+			const publish = (draft: string) => {
+				const previous = read(f.policy);
+				const pending = write(f.rel("edit.json"), draft);
+				run(["/bin/sh", writer, f.policy, `${f.policy}.lock`, pending, "present", resolver], previous, f.env);
+				return read(f.policy);
+			};
+			const resolve = [process.execPath, resolver, "--resolve"];
+			const initial = run(resolve, read(f.policy)), edit = [Bun.which("luau")!, sheet, "-a", initial, f.root];
+			const published = publish(run(edit));
+			expect(JSON.parse(published).editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Private"] } });
+			const later = JSON.parse(published);
+			const now = keepPrivate ? ["Private", "Closed", "Audit"] : ["Closed", "Audit"];
+			later.spheres[0].allow = now;
+			later.editors.simul.based_on.clients.overrides.allow.remove.push("Closed");
+			json(f.policy, later);
+			const saved = JSON.parse(publish(run([...edit, published, run(resolve, read(f.policy))])));
+			expect(saved.spheres[0].allow).toEqual(now);
+			expect(saved.editors.simul.based_on.clients.overrides).toEqual({ allow: { remove: ["Closed"] } });
+			const file = readSpheresFile(f.policy, f.root);
+			expect(which(projectFacts(cp), file, f.root).allow).toEqual(keepPrivate ? ["Private", "Audit"] : ["Audit"]);
+		} finally { f.close(); }
+	}
 });

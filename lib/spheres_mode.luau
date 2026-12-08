@@ -847,8 +847,7 @@ local function apply(st, job, confirmed)
 			end
 			if link_result.error then return link_result.error end
 			before, after = Spheres.read(link_result.result.before, st.home), Spheres.read(link_result.result.after, st.home)
-			local links = Edits.undo_links(J.decode(next_bytes), after.tree)
-			if links then inverse = { kind = "batch", ops = { links, inverse } } end
+			inverse = Edits.published_undo(J.decode(next_bytes), after.tree, inverse)
 		end
 		local risky = inverse ~= nil and can_lift(st, before, after)
 		if (not sample and (risky or next(extra) ~= nil))

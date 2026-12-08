@@ -2,7 +2,7 @@ import * as path from "node:path";
 import * as os from "node:os";
 import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
-import { files } from "../../paths";
+import { activePolicyFile, files, policyAddress } from "../../paths";
 import { absolute, equal, exists, KitRefusal, plainPath, readText, real, refuse, stat, under } from "../engine/disk";
 import { kitFolderOf, readSpheresFile } from "../../spheres-file";
 import { checkMoveFence, entries } from "../journal";
@@ -35,7 +35,8 @@ interface Consent { version: 1; host: string; grants: Grant[]; receipts?: Record
 
 export function localState(profile: string, policy?: string, homePath = os.homedir()): LocalState {
 	const f = files(process.env, homePath), base = real(path.dirname(f.focus));
-	const target = path.resolve(policy ?? f.spheresFile), config = real(path.dirname(target));
+	const selected = policy ? activePolicyFile(path.resolve(policy), process.env, homePath) : f.spheresFile;
+	const target = policyAddress(selected, process.env, homePath), config = real(path.dirname(target));
 	const home = real(homePath), declared = kitFolderOf(readSpheresFile(target, home), home);
 	const kit = declared ? real(declared.path) : path.join(config, "kit");
 	const ctx: LocalState = { config, policy: target, kit, shelf: declared || exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),

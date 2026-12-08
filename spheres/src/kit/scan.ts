@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile, projectFacts } from "../anchors.ts";
 import { bundleModules, moduleName } from "../bundle.ts";
 import { ompProfile } from "../move/common.ts";
-import { files, isUnder } from "../paths.ts";
+import { files, isUnder, policyAddress } from "../paths.ts";
 import { planStartup, type PlanInput } from "../plan.ts";
 import { array, isMap, kitFolderOf, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
@@ -49,8 +49,8 @@ export interface ItemSettings {
 
 
 export function kitLocation(home: string) {
-	const config = files(process.env, home).spheresFile;
-	return { policyFile: config, kitFolder: path.join(path.dirname(config), "kit"), stateDir: path.dirname(files(process.env, home).focus) };
+	const { spheresFile, focus } = files(process.env, home);
+	return { policyFile: spheresFile, kitFolder: path.join(path.dirname(policyAddress(spheresFile, process.env, home)), "kit"), stateDir: path.dirname(focus) };
 }
 
 function* directory(dir: string, notices: KitNotice[], budget: { left: number }) {
@@ -186,13 +186,13 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	const { policyFile, kitFolder } = kitLocation(home);
 	const selected = options.policy ? { policy: options.policy, warnings: [] } : readActivePolicy(policyFile, home, () => agentDir);
 	const policy = canonicalSpheresFile(selected.policy);
+	const state = localState(agentDir, policyFile, home);
 	const notices: KitNotice[] = [
-		...policy.problems.map(({ code, at }) => ({ path: policyFile, message: `${code}${at ? ` at ${at}` : ""}` })),
-		...selected.warnings.map(message => ({ path: policyFile, message })),
+		...policy.problems.map(({ code, at }) => ({ path: state.policy, message: `${code}${at ? ` at ${at}` : ""}` })),
+		...selected.warnings.map(message => ({ path: state.policy, message })),
 	];
 	const configured = kitFolderOf(policy, home);
 	const selectedFolder = configured ? canonicalPath(configured.path) : kitFolder;
-	const state = localState(agentDir, policyFile, home);
 	const consent = options.consent;
 	const writable = consent ? (file: string) => consent.find(root => isUnder(file, root)) : plainConsent(state);
 	const localShelf = path.join(path.dirname(kitFolder), "shelf");
@@ -270,7 +270,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	}
 	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
 	const baseline = itemSettings(config);
-	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices, baseline,
+	return { version: KIT_VERSION, home, agentDir, policyFile: state.policy, policy, bundles, items: options.items ?? items, notices, baseline,
 		defaultKitFolder: kitFolder, kitFolder: configured?.path };
 }
 

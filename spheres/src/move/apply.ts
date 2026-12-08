@@ -253,9 +253,6 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 	withJournal(ctx, () => {
 		const owned = lstat(fence) && JSON.parse(readText(fence)).file === file;
 		if (bridge && !bridge.done) {
-			if (!moved && bridge.policy) finishPolicyEntry(bridge.policy, false, {
-				save: () => save(file, journal), hook, publishRoot() {},
-			});
 			if (moved) confirmMoved(plan);
 			finishKitBridge(bridge, moved, {
 				save: () => save(file, journal), hook,
@@ -266,6 +263,9 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 				},
 			});
 		}
+		if (!moved && bridge?.policy) finishPolicyEntry(bridge.policy, false, {
+			save: () => save(file, journal), hook, publishRoot() {},
+		});
 		if (!moved && owned) {
 			fs.unlinkSync(fence);
 			syncFile(ctx.dir);

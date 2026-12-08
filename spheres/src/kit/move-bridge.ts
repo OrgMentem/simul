@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
-import { files, isUnder, policyPaths } from "../paths";
+import { files, isUnder, policyAddress, policyPaths } from "../paths";
 import type { Journal } from "../move/apply";
 import { type Budget, type Identity, type LinkChange, type Plan, digest, dirIdentity, envPath, rebase, requireParent, sameIdentity, text } from "../move/common";
 import { linkChange, linkTargetAfterMove, linkTargetBeforeMove } from "../move/search";
@@ -20,6 +20,8 @@ export interface PolicyEntryMove {
 	parent: Identity;
 	previous: string;
 	next: string;
+	beforeAddress?: string;
+	afterAddress?: string;
 	stage: string;
 	scratch: string;
 	stageId?: Inode;
@@ -324,6 +326,7 @@ function replaceLink(file: string, old: string, next: string, scratch: string, c
 }
 
 export function policyEntryMoves(file: string, target: string, from: string) {
+	file = policyAddress(file);
 	const parentEntry = path.join(canonicalPath(path.dirname(file)), path.basename(file));
 	return isUnder(file, from) || isUnder(parentEntry, from) || isUnder(target, from);
 }
@@ -334,16 +337,18 @@ export function planPolicyEntry(file: string, previous: string, from: string, to
 	const dir = canonicalPath(path.dirname(location)), parent = dirIdentity(dir), id = randomUUID();
 	const entry = path.join(dir, path.basename(location)), origin = path.join(dir, path.basename(marker));
 	if (!parent || isUnder(dir, from) || isUnder(dir, to)) changed(dir);
-	return { configured, entry, origin, parent, previous, next: rebase(previous, from, to),
+	const beforeAddress = policyAddress(file);
+	return { configured, entry, origin, parent, previous, next: rebase(previous, from, to), beforeAddress, afterAddress: rebase(beforeAddress, from, to),
 		stage: `${entry}-${id}.copy`, scratch: `${entry}-${id}.link` };
 }
 
 export function stagePolicyEntry(p: PolicyEntryMove, ops: BridgeOps) {
 	const parent = () => requireParent(p.entry, p.parent);
 	parent();
+	const before = p.beforeAddress ?? p.previous;
 	const published = stat(p.origin);
 	if (published && JSON.parse(readText(p.origin)) !== p.configured) changed(p.origin);
-	if ((published || stat(p.entry)) && !isLink(p.entry, p.previous)) changed(p.entry);
+	if ((published || stat(p.entry)) && !isLink(p.entry, before)) changed(p.entry);
 	const approved = readBytes(p.previous), fd = fs.openSync(p.stage, "wx", 0o400);
 	try {
 		const info = fs.fstatSync(fd, { bigint: true });
@@ -359,22 +364,24 @@ export function stagePolicyEntry(p: PolicyEntryMove, ops: BridgeOps) {
 	if (!stat(p.entry)) {
 		fs.symlinkSync(p.stage, p.entry);
 		sync(path.dirname(p.entry));
-	} else replaceLink(p.entry, p.previous, p.stage, p.scratch, parent, ops, "kit-policy-entry-stage");
+	} else replaceLink(p.entry, before, p.stage, p.scratch, parent, ops, "kit-policy-entry-stage");
 	if (!published) saveKitState(p.origin, p.configured);
 }
 
 export function finishPolicyEntry(p: PolicyEntryMove, moved: boolean, ops: BridgeOps) {
 	if (p.done) return;
 	const target = moved ? p.next : p.previous, parent = () => requireParent(p.entry, p.parent);
+	const address = (moved ? p.afterAddress : p.beforeAddress) ?? target;
 	parent();
 	if (!moved && isLink(p.scratch, p.stage)) {
-		if (!isLink(p.entry, p.previous)) changed(p.entry);
+		if (!isLink(p.entry, address)) changed(p.entry);
 		fs.unlinkSync(p.scratch);
 		sync(path.dirname(p.scratch));
 	}
 	if (moved || stat(p.entry)) {
 		if (!stat(target)?.isFile()) changed(target);
-		replaceLink(p.entry, p.stage, target, p.scratch, parent, ops, "kit-policy-entry-switch");
+		if (canonicalPath(address) !== target) changed(address);
+		replaceLink(p.entry, p.stage, address, p.scratch, parent, ops, "kit-policy-entry-switch");
 	}
 	if (stat(p.stage)) {
 		if (!p.stageId || !sameInode(p.stage, p.stageId) || p.staged && !matches(evidence(p.stage), p.staged)) changed(p.stage);

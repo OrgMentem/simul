@@ -74,6 +74,12 @@ export function activePolicyFile(file: string, env: Record<string, string | unde
 	}
 }
 
+/** Return the configuration entry that Kit owns, not the private move journal's link to it. */
+export function policyAddress(file: string, env = process.env, home = os.homedir()) {
+	const { entry } = policyPaths(env, home);
+	return file === entry ? path.resolve(path.dirname(entry), fs.readlinkSync(entry)) : file;
+}
+
 /** CONTRACT §1 file paths. */
 export function files(env: Record<string, string | undefined> = process.env, home: string = os.homedir()): Files {
 	const { configured } = policyPaths(env, home);

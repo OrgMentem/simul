@@ -2,12 +2,19 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import type { Plan } from "../src/move/common.ts";
-import { fixture, put } from "./move-fixture.ts";
+import { fixture, put, type Fixture } from "./move-fixture.ts";
 
 const reader = path.join(import.meta.dir, "../src/kit/deny-policy.ts");
 const paths = path.join(import.meta.dir, "../src/paths.ts");
 const writer = path.join(import.meta.dir, "../src/write.ts");
 const shells = ["../tools/spheres-write.sh", "../../tools/spheres-write.sh"].map(script => path.join(import.meta.dir, script));
+
+function kitCommand(f: Fixture, args: string[], input?: object) {
+	const proc = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "../../bin/simul"), "kit", ...args, "--json"],
+		{ env: f.env, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore" });
+	if (!proc.success) throw new Error(proc.stdout.toString() || proc.stderr.toString());
+	return JSON.parse(proc.stdout.toString());
+}
 
 test.each(["staged:kit-policy-entry", "after:omp", "published:kit-policy", "after:kit-policy-entry-switch"])(
 	"the configured policy parent can move across %s", point => {
@@ -77,6 +84,53 @@ test.each(["staged:kit-policy-entry", "after:omp", "published:kit-policy", "afte
 		}
 	} finally { f.cleanup(); }
 }, 10_000);
+
+test("Kit can edit the policy and undo its older setup after the configured parent moves", () => {
+	const f = fixture();
+	try {
+		const from = path.dirname(f.spheres), to = f.to;
+		put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+		const kit = (args: string[], input?: object) => kitCommand(f, args, input);
+		const setup = kit(["plan", "-"], { op: "setup-folder" });
+		kit(["apply", setup.id, setup.effect, "--yes"]);
+		const plan = f.json<Plan>(["plan", "--from", from, "--to", to]);
+		expect(f.apply(plan, "kit-policy-parent")).toMatchObject({ outcome: "success", failed: [] });
+		expect(kit(["scan"])).toMatchObject({ policyFile: path.join(to, "spheres.json"), defaultKitFolder: path.join(to, "kit") });
+		const created = kit(["plan", "-"], { op: "new-bundle", name: "after", spheres: ["work"] });
+		kit(["apply", created.id, created.effect, "--yes"]);
+		expect(JSON.parse(fs.readFileSync(path.join(to, "spheres.json"), "utf8")).spheres[0].bundles).toContain(path.join(to, "kit/bundles/after"));
+		kit(["undo", created.id, "--yes"]);
+		kit(["undo", setup.id, "--yes"]);
+		const current = JSON.parse(fs.readFileSync(path.join(to, "spheres.json"), "utf8"));
+		expect(current.editors?.simul?.kit_folder).toBeUndefined();
+		expect(fs.existsSync(from)).toBe(false);
+	} finally { f.cleanup(); }
+});
+
+test("Undo removes the moved policy link, not the unenrolled clone that it opens", () => {
+	const f = fixture();
+	try {
+		const from = path.dirname(f.spheres), to = f.to, clone = path.join(f.home, "shared-kit");
+		fs.mkdirSync(from, { recursive: true });
+		for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(clone, dir), { recursive: true });
+		const remote = path.join(clone, "spheres.json");
+		put(remote, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: clone } } });
+		const bytes = fs.readFileSync(remote);
+		const init = kitCommand(f, ["init", "--existing", clone]);
+		expect(fs.realpathSync(f.spheres)).toBe(remote);
+		const plan = f.json<Plan>(["plan", "--from", from, "--to", to]);
+		expect(f.apply(plan, "refuse-clone-policy")).toMatchObject({ outcome: "refused", refused: `No local consent to change ${remote}` });
+		kitCommand(f, ["consent", "grant", "-", "--yes"], { target: clone });
+		expect(f.apply(plan, "move-clone-policy-link")).toMatchObject({ outcome: "success", failed: [] });
+		const moved = path.join(to, "spheres.json");
+		expect(fs.realpathSync(moved)).toBe(remote);
+		kitCommand(f, ["consent", "revoke", clone, "--yes"]);
+		kitCommand(f, ["undo", init.id, "--yes"]);
+		expect(fs.lstatSync(moved, { throwIfNoEntry: false })).toBeUndefined();
+		expect(fs.readFileSync(remote)).toEqual(bytes);
+		expect(fs.existsSync(from)).toBe(false);
+	} finally { f.cleanup(); }
+});
 
 test("the stable entry keeps a stationary policy readable when its configured link moves", () => {
 	const f = fixture();

@@ -69,7 +69,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			const entry = policyPaths().entry;
 			const stable = path.join(canonicalPath(path.dirname(entry)), path.basename(entry));
 			links.delete(stable);
-			const candidates = [file, declared.path];
+			const candidates = [ctx.policy, declared.path];
 			for (const [name, bundle] of Object.entries(declared.bundles)) {
 				if (!kitMoving && !isUnder(bundle.source, from) && !isUnder(canonicalPath(bundle.source), from)) continue;
 				candidates.push(kitAttachmentPath(kitRoot, name, bundle.attachmentBase ?? bundle.source));

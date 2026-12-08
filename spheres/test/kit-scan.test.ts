@@ -163,6 +163,34 @@ test.if(hasSdk)("omp loads a bundle entry after its atomic swap and before polic
 	kit(["undo", setup.id, "--yes"]);
 	expect(fs.readFileSync(policy, "utf8")).toBe(old);
 }, 16_000);
+test.if(hasSdk).each(["staged:kit-policy-entry", "after:kit-policy-entry-switch"])("a fresh omp session sees Kit while its policy parent moves at %s", async point => {
+	const f = fixture(`policy-alias-${point.split(":")[0]}`), from = f.p("cfg/simul"), to = f.p("relocated");
+	const bundle = path.join(from, "kit/bundles/attached"), file = rule(bundle, "from-kit", "Keep this rule throughout the move.");
+	fs.mkdirSync(path.join(from, "kit/shelf"));
+	put(path.join(bundle, "provider.ts"), `import fs from "node:fs"; export default pi => pi.on("session_start", () => fs.appendFileSync(process.env.KIT_OBSERVER + ".module", "active\\n"));`);
+	put(path.join(from, "spheres.json"), JSON.stringify({ version: 2, owner: "tools", spheres: [
+		{ name: "proof", projects_folder: f.projects, bundles: [bundle], deny: ["blocked"] },
+	], lists: { blocked: { items: ["tool:edit"] } }, editors: { simul: { kit_folder: path.join(from, "kit") } } }));
+	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"),
+		PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH, SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([f.projects]) };
+	const cli = [process.execPath, path.join(repo, "bin/simul"), "move"];
+	const plan = Bun.spawnSync([...cli, "plan", "--from", from, "--to", to, "--json"], { env });
+	expect(plan.success, plan.stderr.toString()).toBe(true);
+	expect(JSON.parse(plan.stdout.toString()).refuse).toBeNull();
+	const id = "rpc-policy-entry";
+	const stop = Bun.spawnSync([...cli, "apply", "--plan", "-", "--exec-id", id, "--json"], { env: { ...env, SIMUL_MOVE_TEST_CRASH: point }, stdin: plan.stdout });
+	expect(stop.signalCode, stop.stdout.toString() + stop.stderr.toString()).toBe("SIGKILL");
+	const observed = await oracle(f, f.projects, "state/alias-cutover", true);
+	expect(observed.tools).not.toContain("edit");
+	expect(observed.rules.map(([name]: [string]) => name)).toContain("from-kit");
+	expect(fs.readFileSync(f.p("state/alias-cutover.json.module"), "utf8")).toBe("active\n");
+	const result = Bun.spawnSync([...cli, "recover", "--exec-id", id, "--json"], { env });
+	expect(result.success, result.stderr.toString()).toBe(true);
+	const moved = point === "after:kit-policy-entry-switch";
+	expect(JSON.parse(result.stdout.toString())).toMatchObject({ outcome: moved ? "success" : "refused", failed: [] });
+	expect(fs.existsSync(moved ? path.join(to, path.relative(from, file)) : file)).toBe(true);
+}, 20_000);
+
 test.if(hasSdk)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
 	const f = fixture("oracle");
 	let connections = 0;

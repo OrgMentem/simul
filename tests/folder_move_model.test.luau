@@ -276,8 +276,21 @@ local function world(pkg, seed, trace, churn)
 					local j = h.adoptions[entry.id]
 					observe(j and p and p.adoption == j, "Kit action used the wrong adoption ID", entry.id)
 					observe(not j.closed and j.phase ~= "undone", "Kit action ran twice", entry.id)
-					if choice == "done" then j.closed = true else j.phase, j.undo = "undone", "undo-" .. j.id end
-					note("write Kit journal " .. j.id .. " " .. choice)
+					if p.kit_refusal then
+						local token = entry.request_token
+						observe(type(token) == "string", "Kit refusal has no request token", entry.id)
+						j.adoptionRefusals = j.adoptionRefusals or {}
+						observe(not j.adoptionRefusals[token], "Kit action ran twice for one token", entry.id)
+						j.adoptionRefusals[token] = { choice = choice, why = p.kit_refusal }
+						note("write Kit refusal " .. j.id .. " " .. choice)
+						return false, p.kit_refusal
+					end
+					if choice == "undo" or j.phase == "undoing" then
+						j.phase, j.undo = "undone", j.undo or "undo-" .. j.id
+					else
+						j.closed = true
+					end
+					note("write Kit journal " .. j.id .. " " .. (if j.phase == "undone" then "undo" else "done"))
 					return true
 				end, done)
 			end,
@@ -796,7 +809,7 @@ local AWAIT_TARGETS = {
 local AWAIT_EDGES = { "before call", "before journal", "after journal", "before reply", "after reply",
 	"before journal", "before reply" }
 local AWAIT_COUNT = #AWAIT_TARGETS * #AWAIT_EDGES
-local AWAIT_SWEEP = 2 * AWAIT_COUNT + 4
+local AWAIT_SWEEP = 2 * AWAIT_COUNT + 12
 local function awaits(h, seed, churn)
 	local slot = (seed - 1) % AWAIT_SWEEP
 	local target = AWAIT_TARGETS[slot % #AWAIT_TARGETS + 1]
@@ -804,9 +817,14 @@ local function awaits(h, seed, churn)
 	local index = math.floor(slot / #AWAIT_TARGETS) % #AWAIT_EDGES + 1
 	local edge, timeout = AWAIT_EDGES[index], index > 5
 	local expected_failure = slot >= AWAIT_COUNT
-	if slot >= 2 * AWAIT_COUNT then
+	local extra = slot - 2 * AWAIT_COUNT
+	if extra >= 4 then
+		family, kind, edge = "done", "Kit action", "before reply"
+		timeout = extra % 2 == 1
+		if extra >= 8 and extra < 10 then family = "undo" end
+	elseif extra >= 0 then
 		family, kind, edge = "release", "provider receipt", "after journal"
-		timeout, expected_failure = slot % 2 == 1, slot - 2 * AWAIT_COUNT >= 2
+		timeout, expected_failure = extra % 2 == 1, extra >= 2
 	end
 	local function arm(id)
 		if has(churn, CUT) then h.fault = { id = id, kind = kind, edge = edge, timeout = timeout } end
@@ -869,17 +887,35 @@ local function awaits(h, seed, churn)
 		local p = h:add(project("adoption", nil, false, false, false))
 		local id = "chosen-adoption"
 		local other = { id = "other-adoption", op = "adopt-bundle", phase = "done" }
-		p.adoption = { id = id, op = "adopt-bundle", phase = "done" }
+		local finish_undo = extra == 4 or extra == 5
+		local paused = extra >= 10
+		local refusal = if paused then "Other manifests still refer to this bundle"
+			elseif extra >= 6 then "The bundle changed after the check" else nil
+		p.kit_refusal = refusal
+		p.adoption = { id = id, op = "adopt-bundle", phase = if finish_undo then "undoing" else "done",
+			undo = if finish_undo then "existing-undo" else nil, remaining = if paused then 2 else nil }
 		h.adoptions[id], h.adoptions[other.id] = p.adoption, other
 		local req = h:adopt(p, family)
 		arm(id)
 		if h.fault and kind == "Kit status" then h.first_timeout = { kind = "Kit action", id = id } end
-		req.journal = function()
-			local row = h.adoptions[id]
-			local complete = if family == "done" then row.closed == true else row.phase == "undone" and row.undo ~= nil
-			return if complete then "done" else "no terminal receipt"
+		local function expect(req, may_refuse)
+			req.journal = function()
+				local row = h.adoptions[id]
+				local failed = row.adoptionRefusals and row.adoptionRefusals[req.token]
+				if failed and failed.choice == family then return "rejected", failed.why end
+				local complete = if family == "undo" or finish_undo then row.phase == "undone" and row.undo ~= nil else row.closed == true
+				return if complete and not may_refuse then "done" else "no terminal receipt"
+			end
+			h:settled(req)
 		end
-		h:settled(req)
+		expect(req, refusal ~= nil)
+		if refusal then
+			check(req.state == "rejected", "Kit action ignored the refusal receipt", id)
+			h:check_page()
+			-- The same adoption ID has an old refusal. A fresh tap can still succeed.
+			p.kit_refusal = nil
+			expect(h:adopt(p, family), false)
+		end
 		check(not other.closed and other.phase == "done", "Kit action changed a different adoption journal", other.id)
 		check(not p.move, "Kit action dispatched a move without fresh consent", id)
 	end

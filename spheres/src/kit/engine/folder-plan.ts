@@ -182,7 +182,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			}
 		}
 	}
-	const providers = providerMoves(source, sourceNames, heldEntries);
+	const providers = providerMoves(source, dest, sourceNames, heldEntries);
 	const held = sourceNames.filter(name => heldEntries.has(name) && (kitItemName(name) || providers.modules.has(name)));
 	const adoptedEntries = sourceNames.filter(name => providers.moving.has(name));
 	for (const name of held) p.warnings.add(`Keep ${path.join(source, name)} for marker ${heldEntries.get(name)}`);

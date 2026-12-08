@@ -18,7 +18,7 @@ function bundle(files: Record<string, string>) {
 function moves(files: Record<string, string>, held = new Map<string, string>()) {
 	const { root, source } = bundle(files);
 	try {
-		const result = providerMoves(source, fs.readdirSync(source).sort(), held);
+		const result = providerMoves(source, path.join(root, "kit/bundles/bundle"), fs.readdirSync(source).sort(), held);
 		return { moving: [...result.moving].sort(), staying: Object.fromEntries(result.staying.map(({ file, why }) => [path.relative(source, file), why])) };
 	} finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
@@ -80,7 +80,7 @@ test("A helper that cannot move keeps every module that imports it", () => {
 	const { root, source } = bundle(at({ "m.ts": "import { h } from './shared/h.ts';\nexport default h;", "shared/h.ts": "export const h = 1;", "skills/s/SKILL.md": "s" }));
 	try {
 		fs.linkSync(path.join(source, "shared/h.ts"), path.join(root, "second-name.ts"));
-		const result = providerMoves(source, fs.readdirSync(source).sort(), new Map());
+		const result = providerMoves(source, path.join(root, "kit/bundles/bundle"), fs.readdirSync(source).sort(), new Map());
 		expect([...result.moving].sort()).toEqual(["skills"]);
 		expect(result.staying).toEqual([{ file: path.join(source, "m.ts"), why: "shared is not a plain file or folder" }]);
 	} finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -103,6 +103,32 @@ test("A staying root index keeps every module file, so the Kit copy loads no new
 test("A child package that names a provider outside the bundle refuses adoption", () => {
 	const { root, source } = bundle({ "project/outside.ts": "export default 1;", ...at({ "pack/package.json": JSON.stringify({ omp: { extensions: ["../../outside.ts"] } }) }) });
 	try {
-		expect(() => providerMoves(source, fs.readdirSync(source).sort(), new Map())).toThrow("A provider manifest names a file outside");
+		expect(() => providerMoves(source, path.join(root, "kit/bundles/bundle"), fs.readdirSync(source).sort(), new Map())).toThrow("A provider manifest names a file outside");
+	} finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("Kit keeps a provider when its relative path leaves and re-enters the source by its old name", () => {
+	expect(moves(at({ "m.ts": "export { h } from '../.agents/support/h';", "support/h.ts": "export const h = 1;",
+		"skills/s/SKILL.md": "s" }))).toEqual({ moving: ["skills"],
+		staying: { "m.ts": "imports ../.agents/support/h, which changes path in the Kit folder" } });
+});
+
+test("Kit keeps a provider that imports through a link or names an absolute file outside its bundle", () => {
+	const { root, source } = bundle({ "project/outside.ts": "export default 1;", ...at({
+		"m.ts": "export { value } from './alias';",
+		"data/actual.ts": "export const value = 1;",
+		"skills/s/SKILL.md": "s",
+	}) });
+	try {
+		fs.symlinkSync("data/actual.ts", path.join(source, "alias.ts"));
+		const outside = path.join(root, "project/outside.ts");
+		fs.writeFileSync(path.join(source, "absolute.ts"), `export { default } from ${JSON.stringify(outside)};`);
+		const result = providerMoves(source, path.join(root, "kit/bundles/bundle"), fs.readdirSync(source).sort(), new Map());
+		expect([...result.moving]).toEqual(["skills"]);
+		expect(result.staying).toEqual([
+			{ file: path.join(source, "absolute.ts"), why: `imports ${outside} from outside the bundle` },
+			{ file: path.join(source, "alias.ts"), why: "is a linked provider" },
+			{ file: path.join(source, "m.ts"), why: "imports ./alias through a link or a package path that changes location" },
+		]);
 	} finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

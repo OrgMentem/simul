@@ -69,7 +69,7 @@ function moduleLike(file: string) {
  * Read one module and report each in-bundle file it imports or reads by a fixed
  * path. Returns why the module cannot leave its folder, if it cannot.
  */
-function follow(file: string, root: string, need: (target: string) => void): string | undefined {
+function follow(file: string, root: string, destination: string, need: (target: string) => void): string | undefined {
 	const loader = LOADERS[path.extname(file)];
 	if (!loader) return;
 	let code: string, imports: { kind: string; path: string }[];
@@ -79,23 +79,49 @@ function follow(file: string, root: string, need: (target: string) => void): str
 		code = transpiler(loader).transformSync(source).replace(PREAMBLE, "");
 	} catch { return "is not readable as a module"; }
 	const dir = path.dirname(file);
+	const next = path.join(destination, path.relative(root, file));
+	const nextDir = path.dirname(next);
+	const sameSlot = (before: string, after: string) =>
+		under(before, root) && under(after, destination) && path.relative(root, before) === path.relative(destination, after);
 	const specifier = (spec: string) => {
 		if (isBuiltin(spec) || spec === "bun" || spec.startsWith("bun:") || HOST_PACKAGE.test(spec)) return;
-		const fixed = spec.startsWith("./") || spec.startsWith("../") || spec === "." || spec === ".." || path.isAbsolute(spec) || spec.startsWith("file:");
-		if (!fixed) return `imports package ${spec}`;
+		const absolute = path.isAbsolute(spec) || spec.startsWith("file:");
+		const relative = spec.startsWith("./") || spec.startsWith("../") || spec === "." || spec === "..";
+		if (!relative && !absolute) return `imports package ${spec}`;
 		let target: string | null;
 		try { target = realOrNull(Bun.resolveSync(spec, dir)); }
 		catch { target = null; }
 		if (!target) return `imports ${spec}, which is missing`;
-		// An absolute path names the same file from either place.
-		if (!under(target, root)) return path.isAbsolute(spec) || spec.startsWith("file:") ? undefined : `imports ${spec} from outside the bundle`;
+		if (!under(target, root)) return `imports ${spec} from outside the bundle`;
+		if (absolute) return `imports ${spec} by an absolute path`;
+		const requested = path.resolve(dir, spec);
+		if (!sameSlot(requested, path.resolve(nextDir, spec))) return `imports ${spec}, which changes path in the Kit folder`;
+		const real = realOrNull(requested);
+		if (real && requested !== real || realOrNull(path.dirname(requested)) !== path.dirname(requested))
+			return `imports ${spec} through a link`;
+		if (target !== requested) {
+			if (stat(requested)?.isDirectory() && under(target, requested)) {
+				// Directory resolution can read its package manifest. Keep the whole
+				// directory, not just the module selected by the resolver.
+				need(requested);
+			} else {
+				// A suffix or a JS-to-TS substitution must land in the same slot.
+				// A realpath from a link to a different slot is not evidence.
+				const ext = path.extname(requested), implicit = !ext && target.slice(0, target.lastIndexOf(".")) === requested;
+				const substitution = /^\.[cm]?jsx?$/.test(ext) && /^\.[cm]?tsx?$/.test(path.extname(target))
+					&& requested.slice(0, -ext.length) === target.slice(0, target.lastIndexOf("."));
+				if (!implicit && !substitution) return `imports ${spec} through a link or a package path that changes location`;
+			}
+		}
 		need(target);
 	};
-	const read = (target: string) => {
+	const read = (target: string, moved: string) => {
 		const shown = path.relative(dir, target) || ".";
 		const actual = realOrNull(target);
 		if (!actual) return `reads ${shown}, which is missing`;
 		if (!under(actual, root)) return `reads ${shown} from outside the bundle`;
+		if (actual !== target) return `reads ${shown} through a link`;
+		if (!sameSlot(target, moved)) return `reads ${shown}, which changes path in the Kit folder`;
 		need(actual);
 	};
 	for (const { path: spec } of imports) {
@@ -108,13 +134,18 @@ function follow(file: string, root: string, need: (target: string) => void): str
 	}
 	const covered: [number, number][] = [];
 	const constructs: [RegExp, (match: RegExpExecArray) => string | undefined][] = [
-		[URL_FILE, match => read(fileURLToPath(new URL(text(match[1]), pathToFileURL(file))))],
+		[URL_FILE, match => {
+			const literal = text(match[1]), original = new URL(literal, pathToFileURL(file));
+			if (original.protocol !== "file:") return `reads ${literal} from outside the bundle`;
+			return read(fileURLToPath(original), fileURLToPath(new URL(literal, pathToFileURL(next))));
+		}],
 		[JOINED, match => {
 			const parts = [...match[2].matchAll(new RegExp(LIT, "g"))].map(part => text(part[0]));
-			return read(match[1] === "resolve" ? path.resolve(dir, ...parts) : path.join(dir, ...parts));
+			const join = match[1] === "resolve" ? path.resolve : path.join;
+			return read(join(dir, ...parts), join(nextDir, ...parts));
 		}],
-		[TEMPLATE, match => read(path.normalize(dir + match[1]))],
-		[ADDED, match => read(path.normalize(dir + text(match[1])))],
+		[TEMPLATE, match => read(path.normalize(dir + match[1]), path.normalize(nextDir + match[1]))],
+		[ADDED, match => read(path.normalize(dir + text(match[1])), path.normalize(nextDir + text(match[1])))],
 		[RESOLVED, match => specifier(text(match[1]))],
 	];
 	for (const [pattern, use] of constructs) for (const match of code.matchAll(pattern)) {
@@ -133,10 +164,10 @@ function follow(file: string, root: string, need: (target: string) => void): str
  * reads by a fixed relative path. It stays when one of those files is outside
  * the bundle, comes from a package lookup, or gets its path at run time.
  */
-export function providerMoves(source: string, names: string[], held: ReadonlyMap<string, string>): ProviderMoves {
+export function providerMoves(source: string, destination: string, names: string[], held: ReadonlyMap<string, string>): ProviderMoves {
 	const root = fs.realpathSync(source);
 	const top = (file: string) => path.relative(root, file).split(path.sep, 1)[0];
-	const modules = bundleModules(source).map(file => fs.realpathSync(file));
+	const modules = bundleModules(source);
 	const needs = new Map<string, Set<string>>(), problems = new Map<string, string>();
 	const queue: string[] = [];
 	const visit = (file: string) => {
@@ -157,13 +188,17 @@ export function providerMoves(source: string, names: string[], held: ReadonlyMap
 		needs.set(pkg, targets);
 	}
 	for (const file of modules) {
-		if (!under(file, root)) refuse(`A provider is outside ${source}: ${file}`, "Open in editor");
+		if (realOrNull(file) !== file) {
+			problems.set(file, "is a linked provider");
+			continue;
+		}
 		visit(file);
 	}
-	for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+	for (let i = 0; i < queue.length; i++) {
+		const file = queue[i];
 		const own = needs.get(file)!;
 		if (needs.size > MAX_PROVIDER_FILES) { problems.set(file, `imports more than ${MAX_PROVIDER_FILES} files`); continue; }
-		const problem = follow(file, root, target => {
+		const problem = follow(file, root, destination, target => {
 			if (target === root) { problems.set(file, "reads the whole bundle"); return; }
 			own.add(target);
 			visit(target);

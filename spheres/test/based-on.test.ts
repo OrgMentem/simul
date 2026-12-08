@@ -395,6 +395,14 @@ test("The sheet undoes only its child exception through the writer after an inde
 			const now = keepPrivate ? ["Private", "Closed", "Audit"] : ["Closed", "Audit"];
 			later.spheres[0].allow = now;
 			later.editors.simul.based_on.clients.overrides.allow.remove.push("Closed");
+			// A hand edit keeps our Allow exception but changes the other half of
+			// this same list's mode. Undo must refuse, even when the parent changed.
+			const conflict = structuredClone(later);
+			conflict.editors.simul.based_on.clients.overrides.deny = { add: ["Private"] };
+			json(f.policy, conflict);
+			const bytes = read(f.policy);
+			expect(() => run([...edit, published, run(resolve, bytes)])).toThrow("List Private changed in clients");
+			expect(read(f.policy)).toBe(bytes);
 			json(f.policy, later);
 			const saved = JSON.parse(publish(run([...edit, published, run(resolve, read(f.policy))])));
 			expect(saved.spheres[0].allow).toEqual(now);

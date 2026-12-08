@@ -294,6 +294,36 @@ do
 		and table.find(member(t, "dev", "allow").items, "other") ~= nil, "Undo keeps another list's newer Allow")
 end
 
+-- All mode transitions, including later hand edits of the same list and of
+-- a neighbouring list on either side. Compare both membership bits together.
+for _, from in { "allow", "deny", "off" } do
+	for _, to in { "allow", "deny", "off" } do
+		if from == to then continue end
+		for _, later in { "allow", "deny", "off", "both" } do
+			local t = tree()
+			local node = sphere(t, "dev")
+			for _, side in { "allow", "deny" } do J.set(node, side, J.arr(if side == from then { "locked" } else {})) end
+			local inverse = run(t, { kind = "list", list = "locked", sphere = "dev", mode = to :: any })
+			for _, side in { "allow", "deny" } do
+				J.set(node, side, J.arr(if side == later or later == "both" then { "other", "locked" } else { "other" }))
+			end
+			local snapshot = J.encode(t)
+			local redo, err = Edits.apply(t, inverse, HOME)
+			if to == later then
+				check(redo ~= nil and err == nil, "Undo accepts a concurrent edit to a different entry")
+				for _, side in { "allow", "deny" } do
+					local values = J.get(node, side).items
+					check(table.find(values, "other") ~= nil and (table.find(values, "locked") ~= nil) == (from == side),
+						"Undo restores its entry and keeps the neighbour")
+				end
+			else
+				check(redo == nil and err ~= nil and err:find("locked", 1, true) ~= nil and err:find("dev", 1, true) ~= nil
+					and J.encode(t) == snapshot, "Undo refuses the named conflict without changing either side")
+			end
+		end
+	end
+end
+
 local invalid: { Edits.Op } = {
 	{ kind = "create", name = "dev" }, { kind = "create", name = "-a" }, { kind = "create", name = "OtHer" },
 	{ kind = "rename", from = "dev", to = "papers" }, { kind = "rename", from = "dev", to = "other" },

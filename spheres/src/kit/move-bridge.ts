@@ -113,6 +113,7 @@ function stageCopy(b: MoveBridge, copy: string) {
 		const entry = entries[i];
 		if (entry.type !== "dir") continue;
 		const file = path.join(copy, entry.name);
+		entry.mode &= ~0o222;
 		fs.chmodSync(file, entry.mode);
 		sync(file);
 	}
@@ -128,7 +129,13 @@ export function planKitBridge(dir: string, root: string, from: string, to: strin
 	const rows: BridgeLink[] = [];
 	let copyRoot = false;
 	for (const change of links) {
-		const target = canonicalPath(change.path);
+		let target: string;
+		try { target = fs.realpathSync(change.path); }
+		catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ENOENT" || code === "ENOTDIR") continue;
+			throw error;
+		}
 		if (!isUnder(target, root)) continue;
 		const movedPath = rebase(change.path, from, to), movedTarget = rebase(target, from, to);
 		if (movedPath === change.path && movedTarget === target) continue;
@@ -149,6 +156,14 @@ export function planKitBridge(dir: string, root: string, from: string, to: strin
 	if (!info?.isDirectory()) changed(root);
 	const source = { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
 	return { workspace, from: root, to: rebase(root, from, to), source, links: rows, copyRoot, policyLock };
+}
+
+function unlockIncompleteCopy(dir: string) {
+	const info = stat(dir);
+	if (!info?.isDirectory()) return;
+	fs.chmodSync(dir, mode(info) | 0o200);
+	for (const child of fs.readdirSync(dir, { withFileTypes: true }))
+		if (child.isDirectory()) unlockIncompleteCopy(path.join(dir, child.name));
 }
 
 /** Prefer the exact old text from the latest completed inverse move. */
@@ -323,16 +338,24 @@ export function finishKitBridge(b: MoveBridge, moved: boolean, ops: BridgeOps) {
 					if (hash(JSON.stringify(entries)) !== b.copy.digest) changed(discard);
 					b.discardEntries = entries;
 					ops.save();
-					ops.hook("deleting:kit-bridge-disposal");
 				}
 				const expected = new Map(b.discardEntries.map(entry => [entry.name, entry]));
-				for (const entry of snapshot(discard))
-					if (!equal(entry, expected.get(entry.name))) changed(path.join(discard, entry.name));
+				const survivors = snapshot(discard);
+				for (const entry of survivors) {
+					const old = expected.get(entry.name);
+					// An interrupted disposal can already have enabled owner writes on this directory.
+					if (entry.type === "dir" && old?.type === "dir" && entry.mode === (old.mode | 0o200)) entry.mode = old.mode;
+					if (!equal(entry, old)) changed(path.join(discard, entry.name));
+				}
+				for (const entry of survivors)
+					if (entry.type === "dir") fs.chmodSync(path.join(discard, entry.name), entry.mode | 0o200);
+				ops.hook("deleting:kit-bridge-disposal");
 				if (!sameInode(discard, b.copy)) changed(discard);
 				fs.rmSync(discard, { recursive: true });
 			}
 		} else if (stat(copy)) {
 			// No link can reference an incomplete, unpublished copy in this private workspace.
+			unlockIncompleteCopy(copy);
 			fs.rmSync(copy, { recursive: true });
 		}
 		fs.rmdirSync(b.workspace);

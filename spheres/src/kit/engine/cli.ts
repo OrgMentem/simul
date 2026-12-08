@@ -99,11 +99,13 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 	checked(ctx, j, (policyFd, verify) => {
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
-		if (j.plan.op === "init-existing" && j.phase === "planned")
-			assertAdoptionUnmanaged(os.homedir(), j.plan.steps.flatMap(step => step.type === "link" ? [step.path] : []));
+		if (j.plan.op === "init-existing")
+			assertAdoptionUnmanaged(os.homedir(), j.plan.steps.slice(j.cursor).flatMap(step => step.type === "link" ? [step.path] : []));
+		const adoption = j.plan.steps.find(step => step.type === "check-staged");
+		const adoptionPaths = adoption && [j.plan.kitFolder!.path, ...adoption.entries.map(entry => entry.source)];
+		if (adoptionPaths) assertAdoptionUnmanaged(os.homedir(), adoptionPaths);
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
-			if (step.type === "check-staged") assertAdoptionUnmanaged(os.homedir(), [j.plan.kitFolder!.path, ...step.entries.map(entry => entry.source)]);
 		}
 		j.phase = "pending";
 		persist();
@@ -112,13 +114,11 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			const i = j.cursor, step = j.plan.steps[i], resumed = j.intent === i;
 			j.intent = i;
 			persist();
-			if (step.type === "check-staged") {
+			if (step.type === "check-staged") verify?.();
+			if (step.type === "publish-bundle" && adoption) {
 				verify?.();
-				assertAdoptionUnmanaged(os.homedir(), [j.plan.kitFolder!.path, ...step.entries.map(entry => entry.source)]);
-			}
-			if (step.type === "publish-bundle" && exists(step.from)) {
-				const guard = j.plan.steps[i - 1];
-				if (guard?.type === "check-staged") runStep(guard, false, "", fds, () => {}, () => {});
+				assertAdoptionUnmanaged(os.homedir(), adoptionPaths!);
+				if (exists(step.from)) runStep(adoption, false, "", fds, () => {}, () => {});
 			}
 			const writingPolicy = step.type === "deploy" || step.type === "patch" && step.format === "policy" && (!step.staged || !sameInode(step.path, step.staged));
 			if (j.plan.op === "adopt-bundle" && writingPolicy) {

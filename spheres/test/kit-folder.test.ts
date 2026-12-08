@@ -328,6 +328,44 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Give to
 	} finally { f.close(); }
 });
 
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Finish rechecks a newly configured chezmoi source before giving a bundle", () => {
+	const f = layout();
+	try {
+		const draft = adopt(f), before = read(f.policy), bytes = read(f.file);
+		const checked = draft.steps.findIndex(step => step.type === "check-staged");
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `receipt:${checked}`).crash).toBe("SIGKILL");
+		write(f.rel("custom-source/ap/dot_agents/skills/item/SKILL.md"), "Owner's copy\n");
+		write(f.rel("config/chezmoi/chezmoi.toml"), `sourceDir = ${JSON.stringify(f.rel("custom-source"))}\n`);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /chezmoi owns/);
+		expect(fs.existsSync(f.destination)).toBe(false);
+		expect(read(f.file)).toBe(bytes);
+		expect(read(f.policy)).toBe(before);
+		f.ok(["recover", draft.id, "put-back", "--yes"]);
+	} finally { f.close(); }
+});
+
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Finish checks ownership of links still to create on a second host", () => {
+	const f = fixture();
+	try {
+		const clone = f.rel("clone"), own = path.join(f.aProject, ".agents");
+		const stored = skill(path.join(clone, "bundles/a"), "cloned");
+		fs.mkdirSync(path.join(clone, "shelf"));
+		fs.mkdirSync(own);
+		const cfg = f.rel("config/simul/kit");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres, editors: { simul: { kit_folder: cfg,
+			adopted_bundles: { a: { source: own, sphere: "a", entries: ["skills"] } } } } });
+		const draft = f.plan({ op: "init-existing", destination: clone });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		write(f.rel("custom/ap/dot_agents/skills/cloned/SKILL.md"), "Owner's copy\n");
+		write(f.rel("config/chezmoi/chezmoi.toml"), `sourceDir = ${JSON.stringify(f.rel("custom"))}\n`);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /chezmoi owns/);
+		expect(fs.existsSync(path.join(own, "skills"))).toBe(false);
+		expect(read(stored)).toContain("cloned");
+		f.ok(["recover", draft.id, "put-back", "--yes"]);
+		expect(fs.existsSync(cfg)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("Undo restores exact bytes after a successful check clears the originals", () => {
 	const f = layout();
 	try {

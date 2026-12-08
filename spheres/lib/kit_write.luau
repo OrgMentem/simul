@@ -165,7 +165,7 @@ function Write.restore(st)
 	if not st.recover_id or st.write_busy then return false end
 	request(st, "recover", { st.recover_id }, nil, function(raw, why)
 		if not why and raw then
-			if raw.phase == "pending" then st.recovery = raw
+			if raw.phase == "pending" or raw.actions and #raw.actions > 0 then st.recovery = raw
 			elseif st.recover_op == "undo" and raw.phase == "done" and type(raw.undo) == "string" and not raw.parent then
 				st.recover_id = raw.undo
 				persist(st)

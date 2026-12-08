@@ -67,7 +67,7 @@ The spheres file stays at its current path.
 4. Use **Switch to Also use** only if Kit offers it. Kit offers it when the check finds no change in reach or attachment order.
 5. Select **Apply**. Kit keeps non-item files in the original folder and puts links at the old item paths.
 
-If an older Undo entry blocks adoption, select **Review journal**. You can undo or close that entry.
+If an older Undo entry blocks **Give to Simul**, select **Review journal**. You can undo or close that entry.
 Kit keeps a provider at its original path when it cannot move the provider with the files it uses.
 
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.

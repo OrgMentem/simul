@@ -122,6 +122,7 @@ test("Recovering Undo keeps an edit saved through an open handle to a discarded 
 			expect(f.cli(["undo", draft.id, "--yes"], undefined, "done").crash).toBe("SIGKILL");
 			fs.writeSync(fd, "saved in the discarded copy\n");
 			const parent = JSON.parse(read(f.rel("state/simul/kit-journal", `${draft.id}.json`)));
+			expect(f.ok(["recover", parent.undo]).actions).toEqual(["finish"]);
 			const undone = f.ok(["recover", parent.undo, "finish", "--yes"]);
 			expect(undone.kept?.map(dir => read(path.join(dir, "item/SKILL.md")))).toEqual([original + "saved in the discarded copy\n"]);
 			expect(read(f.file)).toBe(original);

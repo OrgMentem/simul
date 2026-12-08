@@ -503,6 +503,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			active = arg;
 			if (command === "recover" && !yes) {
 				const actions = j.phase !== "pending" ? [] : j.undo ? ["finish Undo"] : ["finish", "keep"];
+				if (j.phase === "done" && j.plan.steps.some(step => step.type === "drop-copy" && exists(path.join(step.stage, "discard")))) actions.push("finish");
 				if (j.phase === "pending" && !j.undo && (folderOperation(j) || j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j)))
 					actions.push("put-back");
 				return { ...show(j), actions };

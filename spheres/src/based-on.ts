@@ -172,62 +172,56 @@ export function resolveBasedOn(raw: Raw) {
 		? current.get(row.name as string) ?? row : row) }, states, problems, bases };
 }
 
-/** Validate a draft and publish the materialized graph in the same file replacement. */
-/**
- * A sphere renamed in the same save as an inherited edit. The rename moved its
- * link and left its stored fields alone, so the new name has no prior identity
- * to compare against. Pair a vanished sphere with a new one: the same projects
- * folder, or the same link, and only when the match is unique.
- */
-function renamedRows(before: Raw, raw: Raw, priorLinks: Raw, nextLinks: Raw): Map<string, string> {
-	const prior = entries(before), now = entries(raw), out = new Map<string, string>();
-	const vanished = [...prior.keys()].filter(name => !now.has(name) && Object.hasOwn(priorLinks, name) && !Object.hasOwn(nextLinks, name));
-	const fresh = [...now.keys()].filter(name => !prior.has(name) && !Object.hasOwn(priorLinks, name));
-	if (!vanished.length || !fresh.length) return out;
-	const same = (a: string, b: string) => now.get(b)!.projects_folder === prior.get(a)!.projects_folder &&
-		isDeepStrictEqual(priorLinks[a], nextLinks[b]);
-	for (const name of fresh) {
-		const match = vanished.filter(old => same(old, name));
-		if (match.length === 1) out.set(name, match[0]);
-	}
-	return out;
-}
-
 export interface PrepareOptions {
 	/** Spheres the person reattached on purpose; the missing-template rule does not apply to them. */
 	reattach?: readonly string[];
+	/** The identity carried by one Edit spheres save, including when its projects folder changes. */
+	rename?: readonly [from: string, to: string];
 }
 
+/** Validate a draft and publish the materialized graph in the same file replacement. */
 export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored", options: PrepareOptions = {}): Raw {
 	const priorLinks = before && basedOn(before), links = basedOn(raw);
 	if ((!links && !priorLinks) || !Array.isArray(raw.spheres)) return raw;
 	const previous = before && resolveBasedOn(before);
 	const priorRows = previous && entries(previous.raw), stored = before && entries(before);
 	const nextLinks = Object.assign(Object.create(null), links);
-	raw = { ...raw, spheres: raw.spheres.map(row =>
-		map(row) && typeof row.name === "string" && priorLinks && Object.hasOwn(priorLinks, row.name) ? { ...row } : row) };
-	const chosen = entries(raw);
-	const renamed = before && priorLinks ? renamedRows(before, raw, priorLinks, nextLinks) : new Map<string, string>();
+	const chosen = entries(raw), replacements = new Map<Raw, Raw>();
+	const [from, to] = options.rename ?? [];
 	for (const [name, row] of chosen) {
-		// A rename keeps the sphere's identity: compare against the name it had.
-		const was = renamed.get(name) ?? name;
-		const link = nextLinks[name], prior = priorLinks && Object.hasOwn(priorLinks, was) ? priorLinks[was] : undefined;
+		let was = name === to && from !== undefined ? from : name;
+		const link = nextLinks[name];
+		// A text editor supplies no operation. Preserve a moved link only when its
+		// unchanged projects folder and link identify exactly one vanished row.
+		if (!options.rename && input === "stored" && stored && priorLinks && !stored.has(name) &&
+			typeof row.projects_folder === "string" && map(link)) {
+			let match: string | undefined;
+			for (const [other, old] of stored) {
+				if (chosen.has(other) || old.projects_folder !== row.projects_folder || !isDeepStrictEqual(priorLinks[other], link)) continue;
+				if (match !== undefined) { match = undefined; break; }
+				match = other;
+			}
+			if (match !== undefined) was = match;
+		}
+		const prior = priorLinks && Object.hasOwn(priorLinks, was) ? priorLinks[was] : undefined;
 		const baseline = priorRows?.get(was), old = stored?.get(was);
 		if (!baseline || !old || !map(prior)) continue;
 		if (link === undefined) {
 			// A clean break keeps the last effective policy, not stale stored fields.
-			for (const field of fields) if (input === "effective" || isDeepStrictEqual(row[field], old[field])) setField(row, field, baseline[field]);
+			const frozen = { ...row };
+			for (const field of fields) if (input === "effective" || isDeepStrictEqual(row[field], old[field])) setField(frozen, field, baseline[field]);
+			replacements.set(row, frozen);
 		} else if (map(link) && typeof link.sphere === "string" && link.sphere === prior.sphere) {
-			if (link.detached !== true && prior.detached !== true && previous?.states[was]?.state === "missing" && chosen.has(link.sphere)
-				&& !options.reattach?.includes(name)) {
-				// A template that disappeared stays gone: a new sphere that takes its
-				// name is a different sphere, and reattaching is the person's choice.
-				for (const field of fields) setField(row, field, baseline[field]);
-				setField(row, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
-				nextLinks[name] = { ...link, detached: true };
-			} else if (!chosen.has(link.sphere) && previous?.states[was]?.state === "linked") {
-				for (const field of fields) setField(row, field, baseline[field]);
-				setField(row, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
+			const state = previous?.states[was]?.state, present = chosen.has(link.sphere);
+			const deleted = state === "linked" && !present;
+			const reused = state === "missing" && present && !options.reattach?.includes(name)
+				&& link.detached !== true && prior.detached !== true;
+			if (deleted || reused) {
+				// A different sphere cannot take over a missing template's links.
+				const frozen = { ...row };
+				for (const field of fields) setField(frozen, field, baseline[field]);
+				setField(frozen, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
+				replacements.set(row, frozen);
 				nextLinks[name] = { ...link, detached: true };
 			} else if (input !== "published" && link.detached !== true && prior.detached !== true && isDeepStrictEqual(link.overrides, prior.overrides)) {
 				// Do not turn stale fields from a stored row into local exceptions.
@@ -239,6 +233,7 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 			}
 		}
 	}
+	if (replacements.size) raw = { ...raw, spheres: (raw.spheres as Raw[]).map(row => replacements.get(row) ?? row) };
 	for (const name of Object.keys(nextLinks)) if (!chosen.has(name)) delete nextLinks[name];
 	const resolved = resolveBasedOn(links || Object.keys(nextLinks).length ? withLinks(raw, nextLinks) : raw);
 	if (resolved.problems.length) throw new Error(resolved.problems.map(p => `${p.code} at ${p.at}`).join("; "));

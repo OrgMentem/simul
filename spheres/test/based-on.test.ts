@@ -213,17 +213,20 @@ test("A rename in the same save keeps the child's exception", () => {
 	} finally { f.close(); }
 });
 
-test("A rename in the same save keeps the exception through the real writer", () => {
+test("A renamed child can change its folder and keep its exception through review and publication", () => {
 	const f = fixture();
 	try {
 		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
 			lists: { Private: { restricted: true, items: ["skill:private"] } } });
 		const child = { name: "clients", projects_folder: f.rel("clients") };
 		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: child.projects_folder, template: "a" }));
-		const before = read(f.policy), snapshot = before;
+		const before = read(f.policy);
 		const edited = JSON.parse(before);
 		const row = edited.spheres.find((s: Raw) => s.name === "clients");
 		row.name = "customers";
+		const nextFolder = f.rel("customers");
+		fs.mkdirSync(nextFolder);
+		row.projects_folder = nextFolder;
 		row.allow = (row.allow as string[]).filter(name => name !== "Private");
 		edited.editors.simul.based_on.customers = edited.editors.simul.based_on.clients;
 		delete edited.editors.simul.based_on.clients;
@@ -232,24 +235,30 @@ test("A rename in the same save keeps the exception through the real writer", ()
 		const exe = f.rel(".bun/bin/bun");
 		fs.mkdirSync(path.dirname(exe), { recursive: true });
 		fs.symlinkSync(process.execPath, exe);
+		const rename = ["clients", "customers"];
+		const preview = Bun.spawnSync([process.execPath, resolver, "--preview"],
+			{ env: f.env, stdin: Buffer.from(JSON.stringify({ before, after: JSON.stringify(edited), rename })) });
+		if (!preview.success) throw new Error(preview.stdout.toString());
+		const reviewed = JSON.parse(JSON.parse(preview.stdout.toString()).after);
 		const pending = json(f.rel("edit.tmp"), edited);
-		const result = Bun.spawnSync(["/bin/sh", script, f.policy, `${f.policy}.lock`, pending, "present", resolver],
-			{ env: f.env, stdin: Buffer.from(snapshot) });
+		const result = Bun.spawnSync(["/bin/sh", script, f.policy, `${f.policy}.lock`, pending, "present", resolver, ...rename],
+			{ env: f.env, stdin: Buffer.from(before) });
 		expect(result.stdout.toString()).toBe("");
 		expect(result.exitCode).toBe(0);
 		const saved = JSON.parse(read(f.policy));
+		expect(saved).toEqual(reviewed);
 		expect(saved.editors.simul.based_on.customers).toMatchObject({ sphere: "a", overrides: { allow: { remove: ["Private"] } } });
 		expect(saved.spheres.some((s: Raw) => s.name === "clients")).toBe(false);
 		// A later parent edit reaches the renamed child through its new name.
 		const file = readSpheresFile(f.policy, f.root);
 		if (!file.present) throw new Error("Missing policy");
-		expect(which(projectFacts(child.projects_folder), file, f.root).allow).toEqual([]);
+		expect(which(projectFacts(nextFolder), file, f.root).allow).toEqual([]);
 		saved.spheres[0].deny = ["Blocked"];
 		saved.lists.Blocked = { items: ["skill:private"] };
 		json(f.policy, saved);
 		const after = readSpheresFile(f.policy, f.root);
 		if (!after.present) throw new Error("Missing policy");
-		expect(which(projectFacts(child.projects_folder), after, f.root).deny).toEqual(["Blocked"]);
+		expect(which(projectFacts(nextFolder), after, f.root).deny).toEqual(["Blocked"]);
 	} finally { f.close(); }
 });
 
@@ -267,7 +276,7 @@ test("A rename beside a new sphere still finds the renamed child", () => {
 		edited.editors.simul.based_on.customers = edited.editors.simul.based_on.clients;
 		delete edited.editors.simul.based_on.clients;
 		edited.spheres.push({ name: "extra", projects_folder: f.rel("extra") });
-		const published = prepareBasedOn(before, edited);
+		const published = prepareBasedOn(before, edited, "stored", { rename: ["clients", "customers"] });
 		expect(published.editors.simul.based_on.customers).toMatchObject({ sphere: "a", overrides: { allow: { remove: ["Private"] } } });
 		expect(published.editors.simul.based_on.extra).toBeUndefined();
 	} finally { f.close(); }

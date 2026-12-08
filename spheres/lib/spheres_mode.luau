@@ -879,7 +879,7 @@ local function apply(st, job, confirmed)
 				input.result, input.error = result, failure
 				link_result = input
 				tern.timer(0, attempt)
-			end)
+			end, job.rename)
 			return
 		end
 		if request then
@@ -900,7 +900,7 @@ local function apply(st, job, confirmed)
 			if job.control == "undo" then
 				table.remove(st.undo)
 			elseif inverse then
-				push(st, { op = inverse, label = job.label })
+				push(st, { op = inverse, label = job.label, rename = if job.rename then { job.rename[2], job.rename[1] } else nil })
 			end
 			st.sheet = nil
 			if job.back and job.back.field then st.focus("main.app") end
@@ -919,7 +919,7 @@ local function apply(st, job, confirmed)
 		if states[st.ui] == st then st.render() end
 	end
 	function attempt()
-		if states[st.ui] == st then Store.change(st.io, st.entries, st.home, change, complete) end
+		if states[st.ui] == st then Store.change(st.io, st.entries, st.home, change, complete, job.rename) end
 	end
 	attempt()
 end
@@ -1375,7 +1375,7 @@ function Mode.act(st, act, value, ev)
 			suggestions(st)
 			table.remove(st.undo)
 			clear(st)
-		else write(st, { op = latest.op, verb = "Undo", label = latest.label, control = "undo", clear = true }) end
+		else write(st, { op = latest.op, verb = "Undo", label = latest.label, control = "undo", clear = true, rename = latest.rename }) end
 	elseif act == "sph:drop" then drop(st, ev)
 	elseif act == "sph:order" then order(st, ev)
 	end

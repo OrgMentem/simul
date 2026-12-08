@@ -179,9 +179,9 @@ local function link_script(io: Io): string
 	return if io.fs.exists(path) then path else io.plugin_dir .. "/spheres/src/based-on-write.ts"
 end
 
-function Store.preview_links(io: Io, before: string, after: string, done: (any, string?) -> ())
+function Store.preview_links(io: Io, before: string, after: string, done: (any, string?) -> (), rename: { string }?)
 	local args = require("./folder_move").bun_args(link_script(io), { "--preview" })
-	local ok = pcall(io.run, args, { timeout_ms = 3000, stdin = tern.json.encode({ before = before, after = after }) }, function(res: any)
+	local ok = pcall(io.run, args, { timeout_ms = 3000, stdin = tern.json.encode({ before = before, after = after, rename = rename }) }, function(res: any)
 		local read, result = pcall(tern.json.decode, res.stdout or "")
 		if res.status == 0 and read and type(result) == "table" then done(result, nil)
 		else done(nil, string.match(res.stdout or "", "[^\n]+") or "Cannot resolve the sphere links") end
@@ -512,6 +512,7 @@ local function attempt(io: Io, job: any, tries: number)
 	local argv = command(io, paths.spheres_file, paths.lock, tmp, if text == nil then "absent" else "present")
 	if Spheres.based_on(reg.tree) or Spheres.based_on(tree) then
 		table.insert(argv, link_script(io))
+		if job.rename then table.move(job.rename, 1, #job.rename, #argv + 1, argv) end
 	end
 	local started, start_err = pcall(io.run, argv, { stdin = text or "", timeout_ms = 10000 }, function(result: any)
 		local status = result.status
@@ -554,8 +555,8 @@ end
 
 -- Queues a change; `done(ok, why)` runs when it is written or refused.
 -- `entries`: the pending seed (Store.seed_entries).
-function Store.change(io: Io, entries: { any }, home: string, change: (tree: any) -> string?, done: (ok: boolean, why: string?) -> ())
-	local job = { entries = entries, home = home, change = change, done = done }
+function Store.change(io: Io, entries: { any }, home: string, change: (tree: any) -> string?, done: (ok: boolean, why: string?) -> (), rename: { string }?)
+	local job = { entries = entries, home = home, change = change, done = done, rename = rename }
 	if busy then
 		table.insert(queue, job)
 		return

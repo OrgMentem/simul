@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
-import { basedOn, breakBasedOn, prepareBasedOn, resolveBasedOn, stageBasedOn } from "../../based-on";
+import { basedOn, breakBasedOn, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
@@ -303,7 +303,11 @@ class Planner {
 		const before = doc.data;
 		let draft: Raw;
 		if (request.op === "break-link") draft = breakBasedOn(before, name);
-		else {
+		else if (request.op === "relink") {
+			// Reattaching a detached child is the person's choice, never a side effect.
+			if (typeof request.template !== "string") refuse("Choose the sphere to link to");
+			draft = relinkBasedOn(before, name, request.template);
+		} else {
 			const folder = absolute(request.destination);
 			if (folder === "/" || canonicalPath(folder) === canonicalPath(this.scan.home) || /[\x00-\x1f\x7f]/.test(folder))
 				refuse("Choose a projects folder below the home or root folder");
@@ -318,7 +322,7 @@ class Planner {
 				refuse(`A sphere already uses ${folder}`);
 			draft = stageBasedOn(before, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined, request.adjustmentBase as Raw | undefined);
 		}
-		const next = prepareBasedOn(before, draft);
+		const next = prepareBasedOn(before, draft, "stored", { reattach: request.op === "relink" ? [name] : [] });
 		this.setPolicy(next);
 		if (present) this.patch(this.ctx.policy, owner, "policy", changesToGraph(before, next));
 		else {
@@ -355,6 +359,34 @@ function changesToGraph(before: Raw, after: Raw): Edit[] {
 		if (!compare(a, b)) edits.push({ keys: [...root, name], before: a, after: b, parents });
 	}
 	return edits;
+}
+
+/** A sphere and every sphere based on it, linked or pending. */
+function relinkDependants(policy: SpheresFile, name: string): string[] {
+	const out = [name];
+	if (!policy.present) return out;
+	const links = basedOn(policy.raw) ?? {};
+	const seen = new Set(out);
+	let grew = true;
+	while (grew) {
+		grew = false;
+		for (const [child, link] of Object.entries(links)) {
+			if (seen.has(child) || !isMap(link) || typeof link.sphere !== "string" || link.detached === true) continue;
+			if (seen.has(link.sphere)) { seen.add(child); out.push(child); grew = true; }
+		}
+	}
+	return out;
+}
+
+function policyFolders(policy: SpheresFile, names: readonly string[]): string[] {
+	if (!policy.present) return [];
+	const out: string[] = [];
+	for (const name of names) {
+		const sphere = policy.spheres.find(row => row.name === name);
+		const folder = sphere?.projects_folder;
+		if (typeof folder === "string" && folder !== "~") out.push(folder);
+	}
+	return out;
 }
 
 function trash(item: Item, suffix: string, timestamp: Date) {
@@ -463,7 +495,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"];
-	if (op === "new-sphere" || op === "break-link") {
+	if (op === "new-sphere" || op === "break-link" || op === "relink") {
 		p.updateBasedOn(request);
 		destinationLabel = request.destination;
 	} else if (op === "new-bundle") {
@@ -631,8 +663,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	}
 	if (!p.builder.steps.length) refuse("There is no change to apply");
 	const after = scanKit({ policy: p.policy, items: op === "new-sphere" ? undefined : p.preview, chezmoi: false });
-	const linked = op === "new-sphere" || op === "break-link";
-	const paths = linked ? (request.projects ?? (request.destination ? [request.destination] : [])) : targets(p.policy, request.projects);
+	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
+	// Reattaching a sphere changes every sphere based on it. Approve those effects,
+	// not only the one folder the person named.
+	const relinkFolders = op === "relink" ? policyFolders(p.policy, relinkDependants(p.policy, request.name as string)) : [];
+	const paths = relinkFolders.length ? relinkFolders
+		: linked ? (request.projects ?? (request.destination ? [request.destination] : [])) : targets(p.policy, request.projects);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const before = summarize(scan, paths, project);
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });

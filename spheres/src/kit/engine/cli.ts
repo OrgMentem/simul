@@ -268,6 +268,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
 					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustmentBase (required for linked adjustments)"],
 					"break-link": ["name"],
+					"relink": ["name", "template"],
 				},
 				consent: { plain: ["target", "config (optional trusted chezmoi read check)"],
 					chezmoi: ["target", "source", "exact (required for policy)", "config: binary, source, destination, config, state, cache"],

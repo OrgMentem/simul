@@ -262,3 +262,67 @@ test("A rename beside a new sphere still finds the renamed child", () => {
 		expect(published.editors.simul.based_on.extra).toBeUndefined();
 	} finally { f.close(); }
 });
+
+test("A new sphere that reuses a missing template's name stays detached", () => {
+	const f = fixture();
+	try {
+		skill(path.join(f.aProject, ".agents"), "global-note");
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Global"] }, f.spheres[1]],
+			lists: { Global: { items: ["skill:global-note"] } } });
+		const cp = f.rel("clients");
+		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: cp, template: "a" }));
+		const applied = JSON.parse(read(f.policy));
+		expect(applied.spheres.find((s: Raw) => s.name === "clients")?.deny).toEqual(["Global"]);
+		// The template disappears by hand; its child keeps the last policy.
+		const gone = JSON.parse(read(f.policy));
+		gone.spheres = gone.spheres.filter((s: Raw) => s.name !== "a");
+		json(f.policy, gone);
+		// A new, unrelated sphere takes the name.
+		const reused = JSON.parse(read(f.policy));
+		reused.spheres.push({ name: "a", projects_folder: f.rel("other") });
+		const before = read(f.policy), shadow = json(f.rel("shadow.json"), reused);
+		const script = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
+		const resolver = path.resolve(import.meta.dir, "../src/based-on-write.ts");
+		const exe = f.rel(".bun/bin/bun");
+		fs.mkdirSync(path.dirname(exe), { recursive: true });
+		fs.symlinkSync(process.execPath, exe);
+		const result = Bun.spawnSync(["/bin/sh", script, f.policy, `${f.policy}.lock`, shadow, "present", resolver],
+			{ env: f.env, stdin: Buffer.from(before) });
+		expect(result.stdout.toString()).toBe("");
+		const after = JSON.parse(read(f.policy));
+		expect(after.editors.simul.based_on.clients.detached).toBe(true);
+		const file = readSpheresFile(f.policy, f.root);
+		if (!file.present) throw new Error("Missing policy");
+		expect(which(projectFacts(cp), file, f.root).deny).toEqual(["Global"]);
+		// The new sphere has no list of its own.
+		expect(which(projectFacts(f.rel("other")), file, f.root).deny).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("Reattaching on purpose takes the new template's policy", () => {
+	const f = fixture();
+	try {
+		skill(path.join(f.aProject, ".agents"), "global-note");
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Global"] }, f.spheres[1]],
+			lists: { Global: { items: ["skill:global-note"] } } });
+		const cp = f.rel("clients");
+		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: cp, template: "a" }));
+		skill(f.b, "global-note");
+		const gone = JSON.parse(read(f.policy));
+		gone.spheres = gone.spheres.filter((s: Raw) => s.name !== "a");
+		gone.spheres.push({ name: "dev", projects_folder: f.rel("dev"), bundles: [f.b] });
+		json(f.policy, gone);
+		const draft = f.plan({ op: "relink", name: "clients", template: "dev" });
+		// The plan shows the child's folder, where the policy changes.
+		expect(draft.before.projects.map(project => project.path)).toContain(cp);
+		// The plan names the item that opens in the child, not only the new folder.
+		expect(draft.changes).toContainEqual(expect.objectContaining({ project: cp,
+			items: expect.arrayContaining([expect.objectContaining({ name: "global-note", path: path.join(f.b, "skills/global-note/SKILL.md"), after: "on" })]) }));
+		f.apply(draft);
+		const saved = JSON.parse(read(f.policy));
+		expect(saved.editors.simul.based_on.clients).toEqual({ sphere: "dev" });
+		const file = readSpheresFile(f.policy, f.root);
+		if (!file.present) throw new Error("Missing policy");
+		expect(which(projectFacts(cp), file, f.root).deny).toEqual([]);
+	} finally { f.close(); }
+});

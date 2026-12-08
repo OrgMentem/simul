@@ -111,6 +111,11 @@ with the same name from taking its place.
 Use **Break link** in Kit to keep the current policy and bundle paths without
 future changes from the template. The child's own **Also use** links still work.
 
+A new sphere that takes a missing template's name does not reconnect its old
+children. Their links stay `detached`, and they keep the last published policy.
+Link one again with an explicit reattach (`kit plan` with op `relink`). The plan
+then shows the effect on the child and on every sphere based on it.
+
 ### Lists and items
 
 Use list names of one to 64 characters. Each list has an `items` array

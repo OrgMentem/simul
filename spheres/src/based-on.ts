@@ -193,7 +193,12 @@ function renamedRows(before: Raw, raw: Raw, priorLinks: Raw, nextLinks: Raw): Ma
 	return out;
 }
 
-export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored"): Raw {
+export interface PrepareOptions {
+	/** Spheres the person reattached on purpose; the missing-template rule does not apply to them. */
+	reattach?: readonly string[];
+}
+
+export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored", options: PrepareOptions = {}): Raw {
 	const priorLinks = before && basedOn(before), links = basedOn(raw);
 	if ((!links && !priorLinks) || !Array.isArray(raw.spheres)) return raw;
 	const previous = before && resolveBasedOn(before);
@@ -213,7 +218,14 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 			// A clean break keeps the last effective policy, not stale stored fields.
 			for (const field of fields) if (input === "effective" || isDeepStrictEqual(row[field], old[field])) setField(row, field, baseline[field]);
 		} else if (map(link) && typeof link.sphere === "string" && link.sphere === prior.sphere) {
-			if (!chosen.has(link.sphere) && previous?.states[was]?.state === "linked") {
+			if (link.detached !== true && prior.detached !== true && previous?.states[was]?.state === "missing" && chosen.has(link.sphere)
+				&& !options.reattach?.includes(name)) {
+				// A template that disappeared stays gone: a new sphere that takes its
+				// name is a different sphere, and reattaching is the person's choice.
+				for (const field of fields) setField(row, field, baseline[field]);
+				setField(row, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
+				nextLinks[name] = { ...link, detached: true };
+			} else if (!chosen.has(link.sphere) && previous?.states[was]?.state === "linked") {
 				for (const field of fields) setField(row, field, baseline[field]);
 				setField(row, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
 				nextLinks[name] = { ...link, detached: true };
@@ -262,6 +274,20 @@ export function breakBasedOn(raw: Raw, name: string): Raw {
 	if (!links || !Object.hasOwn(links, name)) throw new Error(`${name} has no based on link`);
 	const next = { ...links };
 	delete next[name];
+	return withLinks(raw, next);
+}
+
+/**
+ * Reattach a detached link on purpose. The child adopts the template's policy;
+ * its effect on every sphere based on the child is the plan's to show.
+ */
+export function relinkBasedOn(raw: Raw, name: string, template: string): Raw {
+	const links = basedOn(raw);
+	const link = links && Object.hasOwn(links, name) ? links[name] : undefined;
+	if (!map(link)) throw new Error(`${name} has no based on link`);
+	if (!entries(raw).has(template)) throw new Error(`${template} is not a sphere`);
+	const next = { ...links, [name]: { ...link, sphere: template } };
+	delete (next[name] as Raw).detached;
 	return withLinks(raw, next);
 }
 

@@ -42,8 +42,9 @@ function V.owner(roster)
 end
 
 function V.owned_sheet(owner)
-	local sheet = R.state().sheet
-	return if owner and sheet and sheet.owner == owner then sheet else nil
+	if not owner then return nil end
+	local sheet = R.state(nil, owner).sheet
+	return if sheet and sheet.owner == owner then sheet else nil
 end
 
 function V.bind(page, cwd, selected)

@@ -1090,10 +1090,13 @@ function Move.new(io)
 	return self
 end
 
-function Move.state(api)
+function Move.state(api, sheet_owner)
 	api = api or tern
 	if not api then return { records = {} } end
 	local raw = map(api.kv.get(Move.KEY))
+	-- A roster key checks modal ownership. Do not scan request files for a
+	-- sheet that this roster does not have.
+	if sheet_owner and not ((raw.sheet and raw.sheet.owner == sheet_owner) or (raw.recovery and raw.recovery.owner == sheet_owner)) then return {} end
 	local current, parked = raw.active, api.kv.get(Move.PARKED)
 	if parked and (not current or current.id ~= parked.id or (current.revision or 0) < parked.revision) then current = parked end
 	local pending = if current or (raw.records and #raw.records > 0) then Requests.pending(api) else {}
@@ -1107,9 +1110,7 @@ function Move.state(api)
 		if queued then out.queued, out.offline = queued, not require("./folder_move_window").online(api) end
 		return out
 	end
-	local active, records = public(current, raw.storage_error), {}
-	if active then table.insert(records, active) end
-	for _, r in raw.records or {} do table.insert(records, public(r)) end
+	local active = public(current, raw.storage_error)
 	local sheet = public(raw.sheet, if not active then raw.storage_error else nil)
 	local review = raw.recovery
 	if review and active and active.disk and ((active.phase == "unknown" and active.disk.recovery)
@@ -1118,6 +1119,10 @@ function Move.state(api)
 			controller = active.controller, from = active.from, to = active.to, recovery = active.disk.recovery,
 			rollback = active.disk.rollback, error = active.error, queued = active.queued, offline = active.offline }
 	end
+	if sheet_owner then return { sheet = sheet } end
+	local records = {}
+	if active then table.insert(records, active) end
+	for _, r in raw.records or {} do table.insert(records, public(r)) end
 	return { sheet = sheet, records = records, active = active, rejected = Requests.rejections(api) }
 end
 

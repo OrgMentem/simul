@@ -702,7 +702,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw }; reach: ListReach; refused?: string; draft?: Draft; warnings: string[] };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw }; reach: ListReach; phase: string;
+				actions?: string[]; refused?: string; draft?: Draft; warnings: string[] };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
 			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [newProject]
 				: [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
@@ -798,6 +799,24 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					config: { binary: "/usr/bin/false", directory: p("stow"), package: "project-policy", target: cfgAlias },
 				});
 				let disk = diskSnapshot();
+				if (mode === 27) {
+					// A stopped Create must not force publication over another editor.
+					const probe = await invoke(["plan", "-"], { ...operation, projects: folders });
+					const child = Bun.spawn([process.execPath, cli, "kit", "apply", probe.id, probe.effect, "--yes", "--json"],
+						{ cwd: home, env: { ...env, SIMUL_KIT_TEST_CRASH: bit() ? "pending" : "intent:0" }, stdout: "ignore", stderr: "ignore" });
+					expect(await child.exited).not.toBe(0);
+					const hand = JSON.parse(fs.readFileSync(policyFile, "utf8"));
+					hand.editors.simul.concurrent = index;
+					const bytes = JSON.stringify(hand);
+					put(policyFile, bytes);
+					expect((await invoke(["recover", probe.id, "finish", "--yes"], undefined, 1)).refused).toContain("changed before publication");
+					const choices = await invoke(["recover", probe.id]);
+					expect(choices.actions).toContain("keep");
+					expect((await invoke(["recover", probe.id, "keep", "--yes"])).phase).toBe("kept");
+					expect(fs.readFileSync(policyFile, "utf8")).toBe(bytes);
+					expect((await discover()).map(row => row?.active)).toEqual(before.map(row => row?.active));
+					disk = diskSnapshot();
+				}
 				let draft = await invoke(["plan", "-"], mode === 2 ? operation
 					: { ...operation, projects: mode === 22 ? [checkedProject] : folders });
 				if (mode === 25 && adjusted) draft = await invoke(["plan", "-"], { ...operation, projects: folders, adjusted, adjustFrom: draft.id });

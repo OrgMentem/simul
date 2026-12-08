@@ -5722,6 +5722,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		elseif setup then
 			if act == "bx-folder" and value then Setup.choose_folder(setup, value)
 			elseif act == "bx-template" then Setup.pick(setup, Route.extra(sheet :: C.Sheet).filter.text, value or "")
+			elseif act == "bx-recover" then Setup.recover(setup, value)
 			elseif act == "bx-adjust" then Setup.adjust(setup)
 			elseif act == "bx-once" then Setup.once(setup) end
 			return

@@ -103,6 +103,36 @@ end
 
 do
 	local Setup = require("../lib/project_setup")
+	local finished, records, requests, keep = nil, {}, {}, nil
+	local s = Setup.open({ active = function() return true end, render = function() end,
+		finish = function(folder, name) finished = { folder, name } end,
+		record = function(id, undo) table.insert(records, { id, undo }) end,
+		command = function(cmd, args, _, done)
+			table.insert(requests, table.concat(args, ":"))
+			if cmd == "apply" then done({ phase = "pending", id = "create" }, "Interrupted")
+			elseif not args[2] then done({ phase = "pending", actions = { "finish", "keep" } })
+			elseif args[2] == "finish" then done({ phase = "pending" }, "The spheres file changed before publication")
+			elseif args[2] == "keep" then keep = done end
+		end })
+	s.phase, s.folder, s.name, s.plan = "sphere", "/clients", "clients", { id = "create", effect = "hash", proposal = {} }
+	Setup.submit(s, "clients")
+	check("Recovery reads the journal before offering Keep", requests[2] == "create" and table.find(s.choices, "keep") ~= nil)
+	Setup.recover(s, "put-back")
+	check("Setup cannot run a recovery action that the journal did not offer", #requests == 2)
+	Setup.submit(s, "clients")
+	check("A refused Finish keeps the reason and reads the recovery choices again",
+		s.error == "The spheres file changed before publication" and requests[3] == "create:finish:--yes" and requests[4] == "create")
+	Setup.recover(s, "keep")
+	Setup.once(s)
+	check("Only for this project waits for Keep to finish", not finished and s.recovery == "create" and requests[5] == "create:keep:--yes")
+	keep({ phase = "kept" })
+	check("Keep clears the recovery reference and requires a fresh plan", not s.plan and not s.recovery and #records == 2 and not records[2][1])
+	Setup.once(s)
+	check("Only for this project can continue without creating a sphere", finished[1] == "/clients" and not finished[2])
+end
+
+do
+	local Setup = require("../lib/project_setup")
 	local reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev"}],
 		"lists":{"private":{"restricted":true,"items":["skill:private"]}}}]], home)
 	local shape = [[{"name":"clients","projects_folder":"~/clients","allow":["private"]}]]

@@ -127,6 +127,7 @@ end
 local function setup_act(s, act, value)
 	if act == "bx-next" then Setup.submit(s, s.buffer.text)
 	elseif act == "bx-back" then Setup.cancel(s)
+	elseif act == "bx-recover" then Setup.recover(s, value)
 	elseif act == "bx-template" then Setup.pick(s, s.buffer.text, value or "")
 	elseif act == "bx-adjust" then Setup.adjust(s) end
 end

@@ -115,26 +115,41 @@ function Setup.adjust(s)
 	end, function() s.editor = nil end)
 end
 
+local function recovery_result(s, raw)
+	if raw.phase == "pending" then s.choices = raw.actions; return end
+	s.recovery, s.choices, s.plan = nil, nil, nil
+	if raw.phase == "done" and type(raw.parent) ~= "string" and type(raw.undo) ~= "string" then
+		durable(s, nil, raw.id)
+		s.finish(s.folder, s.name, raw.id)
+	else
+		durable(s, nil)
+		s.error = if raw.phase == "kept" then "Kept the file as it is" else "Review the result and continue"
+	end
+end
+
+local function inspect_recovery(s, reason)
+	s.choices = nil
+	request(s, "recover", { s.recovery }, nil, function(raw, why)
+		s.error = why or reason
+		if raw and not why then recovery_result(s, raw) end
+	end)
+end
+
+function Setup.recover(s, choice)
+	if s.pending or not s.recovery or not table.find(s.choices or {}, choice) then return end
+	s.applying = true
+	request(s, "recover", { s.recovery, if choice == "finish Undo" then "finish" else choice, "--yes" }, nil, function(raw, why)
+		s.applying = nil
+		if raw and not why then recovery_result(s, raw) else inspect_recovery(s, why) end
+	end)
+end
+
 function Setup.submit(s, value)
 	if s.phase == "folder" then Setup.choose_folder(s, value); return end
 	if s.pending then return end
 	if s.recovery then
-		s.applying = true
-		request(s, "recover", { s.recovery, "finish", "--yes" }, nil, function(result, why)
-			if result and result.phase == "planned" then
-				s.recovery = nil
-				durable(s, nil)
-				s.applying = nil
-				s.error = "Review the result and continue"
-				return
-			end
-			s.applying, s.error = nil, why
-			if result and not why and result.phase == "done" then
-				s.recovery = nil
-				s.finish(s.folder, s.name, result.id)
-				durable(s, nil, result.id)
-			end
-		end)
+		local choice = if table.find(s.choices or {}, "finish Undo") then "finish Undo" else "finish"
+		if table.find(s.choices or {}, choice) then Setup.recover(s, choice) else inspect_recovery(s) end
 		return
 	end
 	if not s.plan or not s.plan.proposal or s.name ~= value then Setup.plan(s, value); return end
@@ -149,7 +164,7 @@ function Setup.submit(s, value)
 		elseif why then
 			s.error = why
 			s.recovery = if result and result.phase == "pending" then result.id elseif not result then s.plan.id else nil
-			if not s.recovery then durable(s, nil) end
+			if s.recovery then inspect_recovery(s, why) else durable(s, nil) end
 		elseif result and result.phase == "done" then
 			durable(s, nil, result.id)
 			s.finish(s.folder, s.name, result.id)
@@ -265,7 +280,17 @@ function Setup.body(s, keep)
 			table.insert(templates, button("nothing", "Nothing", "bx-template=", "ar-pnp-chip" .. (if not s.template then " is-on" else ""), true))
 			table.insert(kids, U.div("ar-pnp-templates", templates, "templates"))
 		end
-		if s.recovery then table.insert(kids, U.text("ar-pnp-state", "Continue to recover", "recover")) end
+		if s.recovery then
+			local choices = {}
+			for _, choice in s.choices or {} do
+				if choice == "keep" or choice == "put-back" then
+					table.insert(choices, button(choice, if choice == "keep" then "Keep as is" else "Put back",
+						if s.pending then nil else "bx-recover=" .. choice, "ar-pnp-link"))
+				end
+			end
+			if #choices > 0 then table.insert(kids, U.div("ar-pnp-actions", choices, "recovery"))
+			else table.insert(kids, U.text("ar-pnp-state", "Continue to recover", "recover")) end
+		end
 		if not s.recovery then
 			local buttons = { button("once", "Only for this project", if not s.applying and s.project then "bx-once" else nil, "ar-pnp-link") }
 			if not s.project then table.clear(buttons) end

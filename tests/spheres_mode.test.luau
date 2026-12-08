@@ -213,6 +213,20 @@ end
 
 do
 	local Setup = require("../lib/project_setup")
+	local view, reply, picked = { reg = Spheres.read(nil, home) }, nil, nil
+	local s = Setup.open({ home = home, can_create = true, active = function() return true end, render = function() end,
+		view = function() return view end, name_for = function() return "clients" end, set_name = function() end,
+		finish = function(folder, sphere) picked = { folder, sphere } end,
+		command = function(cmd, _, _, done) assert(cmd == "project-template"); reply = done end })
+	Setup.choose_folder(s, "~/clients")
+	view.reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"consulting","projects_folder":"~/clients"}]}]], home)
+	reply({ projects = {}, templates = {} })
+	check("an outside edit can claim the folder before the first template reply without creating a duplicate",
+		picked[1] == home .. "/clients" and picked[2] == "consulting")
+end
+
+do
+	local Setup = require("../lib/project_setup")
 	local delayed, calls, guarding, request = nil, {}, "Reading sphere links…", nil
 	local ready = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"pending","projects_folder":"~/pending"}]}]], home)
 	local s = Setup.open({ home = home, can_create = true, active = function() return true end, render = function() end,

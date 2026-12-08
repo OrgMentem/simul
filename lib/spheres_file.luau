@@ -349,6 +349,10 @@ function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, marker
 	next_batch()
 end
 
+function Store.forget_text()
+	cache = nil
+end
+
 -- A linked row also depends on filesystem identities, not just policy bytes.
 -- An explicit Refresh discards a completed result even when the text is unchanged.
 function Store.forget()

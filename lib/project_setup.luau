@@ -110,16 +110,26 @@ function Setup.plan(s, name)
 	end)
 end
 
+local function finish_existing(s, view, folder)
+	local row = view and not view.link_issue and Spheres.find_projects_folder(view.reg.tree, folder, s.home)
+	if not row then return false end
+	s.finish(folder, J.get(row, "name"))
+	return true
+end
+
 local function guess(s)
 	local ready, view = review_view(s, true)
 	if not ready then return end
 	local pick_template = s.need_guess == "pick"
-	if pick_template and view then
-		local existing = Spheres.find_projects_folder(view.reg.tree, s.folder, s.home)
-		if existing then s.finish(s.folder, J.get(existing, "name")); return end
-	end
+	if pick_template and finish_existing(s, view, s.folder) then return end
 	request(s, "project-template", { s.folder }, nil, function(result, err)
 		if not result or err then s.error = err; return end
+		if pick_template then
+			-- Another window can claim the folder before the guess returns.
+			Store.forget_text()
+			local current, view = review_view(s, true)
+			if not current or finish_existing(s, view, s.folder) then return end
+		end
 		for _, seed in s.seeds or {} do
 			if not table.find(result.templates, seed.name) then table.insert(result.templates, seed.name) end
 		end
@@ -135,8 +145,7 @@ function Setup.choose_folder(s, value)
 	if not short then s.error = why; return end
 	local folder = Spheres.norm(short, s.home)
 	local view = s.view()
-	local existing = if not view.link_issue then Spheres.find_projects_folder(view.reg.tree, folder, s.home) else nil
-	if existing then s.finish(folder, J.get(existing, "name")); return end
+	if finish_existing(s, view, folder) then return end
 	s.folder, s.phase = folder, "sphere"
 	s.guess, s.plan, s.adjust_from, s.adjusted, s.template = nil, nil, nil, nil, nil
 	s.reviewed, s.gains, s.notice = nil, nil, nil

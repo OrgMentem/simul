@@ -51,10 +51,20 @@ export function relocatedPath(file: string, from: string, to: string, home: stri
 	return file.startsWith("~/") && under(next, home) ? `~/${path.relative(home, next)}` : next;
 }
 
+/** Keep omp's original load name when the source folder changes its basename. */
+export function moveBundleSource(record: Raw, source: string): void {
+	if (typeof record.source !== "string" || record.source === source) return;
+	const base = record.attachment_base ?? path.basename(record.source);
+	record.source = source;
+	if (path.basename(source) === base) delete record.attachment_base;
+	else record.attachment_base = base;
+}
+
 // Migrate only schema paths. User descriptions, list names, commands, item
 // bytes and the text of unmanaged files are never search-and-replace inputs.
 function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: NodeEvidence }) {
 	const at = (file: string) => relocatedPath(file, route.from, route.to, route.home);
+	const bundleSource = (record: unknown) => { if (isMap(record) && typeof record.source === "string") moveBundleSource(record, at(record.source)); };
 	const fields = (obj: unknown, ...keys: string[]) => {
 		if (isMap(obj)) for (const key of keys) if (typeof obj[key] === "string") obj[key] = at(obj[key]);
 	};
@@ -125,7 +135,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		const editor = isMap(raw.editors) ? raw.editors.simul : undefined;
 		if (!isMap(editor)) return;
 		fields(editor, "kit_folder");
-		if (isMap(editor.adopted_bundles)) for (const record of Object.values(editor.adopted_bundles)) fields(record, "source");
+		if (isMap(editor.adopted_bundles)) for (const record of Object.values(editor.adopted_bundles)) bundleSource(record);
 	};
 	const policyText = (text: string) => {
 		const doc = document(text, "policy"), before = JSON.stringify(doc.data);
@@ -166,7 +176,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						const leaf = edit.keys.at(-1);
 						if (leaf === "projects_folder" || leaf === "kit_folder") fields(side, "value");
 						else if (leaf === "bundles") paths(side, "value");
-						else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") fields(side.value, "source");
+						else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
 					}
 					if (step.policyGuard) {
 						const guard = step.policyGuard;

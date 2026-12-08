@@ -151,6 +151,7 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 }
 
 export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" = "item"): Owner {
+	if (use === "policy") file = policyTarget(ctx, file);
 	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p)))
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
 	if (use === "policy" && file !== ctx.policy) refuse(`Not the configured policy: ${file}`);

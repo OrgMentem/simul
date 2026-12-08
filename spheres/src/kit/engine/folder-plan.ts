@@ -166,9 +166,34 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		return /\b(?:import|require|__dirname|__filename|Bun|process)\b|\bfrom\s*["']/.test(text);
 	}));
 	const names = sourceNames.filter(name => kitItemName(name) && !(keepModules && /\.[jt]s$/.test(name)));
-	if (!names.length) refuse(`No independent Kit items to give in ${source}`, "Open source");
-	const outsideModules = modules.filter(file => !names.includes(path.relative(source, file).split(path.sep, 1)[0]));
-	const inputs = names.map(name => path.join(source, name));
+	// A marker auto-add can name a file inside this bundle. An adopted entry
+	// becomes a link outside the project, and omp's marker check accepts only a
+	// path inside the project root. Keep such an entry where it is, and say which
+	// marker holds it, so the session keeps the sphere and its denies.
+	const heldEntries = new Map<string, string>();
+	// A marker is relative to its project root. Adoption happens at a `.agents`
+	// folder inside some project, so any ancestor of this bundle can be that root.
+	const ancestors: string[] = [];
+	for (let dir = path.dirname(source); ; dir = path.dirname(dir)) {
+		ancestors.push(dir);
+		if (dir === path.dirname(dir)) break;
+	}
+	for (const sphere of scan.policy.spheres) {
+		for (const add of sphere.auto_adds) {
+			if (add.kind !== "marker" || add.value.startsWith("kata:")) continue;
+			const markerPath = ancestors.map(root => path.resolve(root, add.value)).find(file => under(file, source) && file !== source);
+			if (!markerPath || !exists(markerPath)) continue;
+			const entry = path.relative(source, markerPath).split(path.sep, 1)[0];
+			if (!names.includes(entry) || heldEntries.has(entry)) continue;
+			heldEntries.set(entry, `${sphere.name}: ${add.value}`);
+		}
+	}
+	const held = names.filter(name => heldEntries.has(name));
+	const adoptedEntries = names.filter(name => !heldEntries.has(name));
+	if (held.length) for (const name of held) p.warnings.add(`Keep ${path.join(source, name)} for marker ${heldEntries.get(name)}`);
+	if (!adoptedEntries.length) refuse(`No independent Kit items to give in ${source}: markers hold ${held.map(name => path.join(source, name)).join(", ")}`, "Open in editor");
+	const outsideModules = modules.filter(file => !adoptedEntries.includes(path.relative(source, file).split(path.sep, 1)[0]));
+	const inputs = adoptedEntries.map(name => path.join(source, name));
 	busy(p, [source, dest]);
 	p.owner(ctx.policy, "policy");
 	if (!["kit", "plain", "git"].includes(p.owner(dest, "create").kind)) refuse(`Another tool manages ${dest}`, "Open source");
@@ -179,12 +204,12 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	const stagedRoot = path.join(path.dirname(dest), `.kit-bundle-${p.reserve()}`);
 	builder.mkdir(stagedRoot);
 	builder.made.add(dest);
-	const entries = names.map(name => {
+	const entries = adoptedEntries.map(name => {
 		const sourcePath = path.join(source, name), copy = path.join(stagedRoot, name), item = evidence(sourcePath)!;
 		builder.steps.push({ type: "stage-tree", from: sourcePath, to: copy, item, stage: path.join(path.dirname(dest), `.kit-${p.reserve()}`) });
 		return { source: sourcePath, copy, item };
 	});
-	builder.steps.push({ type: "check-staged", root: source, stagedRoot, sourceNames, names, entries },
+	builder.steps.push({ type: "check-staged", root: source, stagedRoot, sourceNames, names: adoptedEntries, entries },
 		{ type: "publish-bundle", from: stagedRoot, to: dest });
 	const attachment = kitAttachmentPath(kitPath, name, source);
 	if (attachment !== dest) {
@@ -201,7 +226,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		builder.steps.push({ type: "hold-original", from: source, to: retain, item, copy: published },
 			{ type: "link", path: source, target: path.relative(path.dirname(source), published), create: true });
 	}
-	const adoption = policyEdit(p, [...root, "adopted_bundles", name], { source: portable(source, scan.home), entries: names,
+	const adoption = policyEdit(p, [...root, "adopted_bundles", name], { source: portable(source, scan.home), entries: adoptedEntries,
 		...(own[0] && { sphere: own[0].name }), ...(outsideModules.length && {
 			keep_source: true, source_modules: outsideModules.map(file => path.relative(source, file)),
 		}) }, [0, 1, 2]);
@@ -236,8 +261,8 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		if (item.bundle === source && entries.some(entry => under(item.path, entry.source)))
 			p.preview[i] = { ...item, bundle: dest, path: path.join(dest, path.relative(source, item.path)) };
 	}
-	if (names.includes("prompts")) p.warnings.add("Prompts are not checked");
-	if (names.some(name => /\.[jt]s$/.test(name)) || outsideModules.length) p.warnings.add("Executable providers are not checked");
+	if (adoptedEntries.includes("prompts")) p.warnings.add("Prompts are not checked");
+	if (adoptedEntries.some(name => /\.[jt]s$/.test(name)) || outsideModules.length) p.warnings.add("Executable providers are not checked");
 	for (const file of outsideModules) p.warnings.add(`Keep provider at ${file}`);
 	p.warnings.add("Keep the original files until the next successful reach check");
 	return { source, dest, converts };
@@ -286,6 +311,11 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		for (const entry of record.sourceModules ?? []) {
 			const file = path.join(record.source, entry);
 			if (!stat(file)?.isFile()) missing.push(file);
+		}
+		if (record.keepSource) {
+			// omp loads this bundle's provider from the source folder, with its own
+			// helpers. The links below carry only Kit entries, so name the folder.
+			p.warnings.add(`This host needs the provider files in ${record.source}, including ${(record.sourceModules ?? []).join(", ") || "its helpers"}`);
 		}
 		for (const entry of record.entries) {
 			const target = plainPath(path.join(dest, entry));

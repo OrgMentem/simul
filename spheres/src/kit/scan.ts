@@ -265,6 +265,20 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		});
 	}
 	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
+	// A retained provider keeps its original layout: omp loads it from the
+	// source folder, so Kit lists it there, under the Kit bundle it belongs to.
+	for (const [name, record] of Object.entries(configured?.bundles ?? {})) {
+		if (!record.keepSource) continue;
+		const root = path.join(selectedFolder, "bundles", name);
+		const bundle = roots.get(canonicalPath(root));
+		if (!bundle) continue;
+		for (const entry of record.sourceModules ?? []) {
+			const file = path.join(record.source, entry);
+			if (!fs.existsSync(file)) continue;
+			if (items.length >= MAX_ITEMS) { capped = true; break; }
+			items.push({ kind: "extension", name: moduleName(file), path: file, bundle: root, owner: own(file, root) });
+		}
+	}
 	const baseline = itemSettings(config);
 	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices, baseline,
 		defaultKitFolder: kitFolder, kitFolder: configured?.path };

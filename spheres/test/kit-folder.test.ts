@@ -342,3 +342,58 @@ test("A renamed sphere keeps its adoption record, and an older file resolves it 
 		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.sphere).toBe("a");
 	} finally { f.close(); }
 });
+
+test("Give to Simul keeps an entry that a marker names, and says which marker holds it", () => {
+	const f = layout();
+	try {
+		const held = path.join(f.own, "rules", "gate.md");
+		write(held, "---\nalwaysApply: true\n---\nGate\n");
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres.push({ name: "gated", auto_adds: [{ kind: "marker", value: ".agents/rules/gate.md" }] });
+		json(f.policy, raw);
+		f.applyPlan(f.plan({ op: "setup-folder" }));
+		const draft = f.plan({ op: "adopt-bundle", path: f.own });
+		expect(draft.warnings).toContain(`Keep ${path.join(f.own, "rules")} for marker gated: .agents/rules/gate.md`);
+		f.applyPlan(draft);
+		// The marker's path stays a real file inside the project, not a link to the Kit copy.
+		expect(fs.lstatSync(held).isSymbolicLink()).toBe(false);
+		expect(fs.realpathSync(held)).toBe(held);
+		expect(fs.lstatSync(path.join(f.own, "skills")).isSymbolicLink()).toBe(true);
+		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.entries).toEqual(["extra.ts", "skills"]);
+	} finally { f.close(); }
+});
+
+test("A retained provider stays in Kit at its original path, and the next host is told the layout", () => {
+	const f = layout();
+	try {
+		const helper = path.join(f.own, "helpers", "config.ts");
+		write(helper, "export const number = 1;\n");
+		const provider = path.join(f.own, "provider.ts");
+		write(provider, "import { number } from './helpers/config.ts';\nexport default () => number;\n");
+		const draft = adopt(f);
+		expect(draft.warnings).toContain(`Keep provider at ${provider}`);
+		f.applyPlan(draft);
+		const record = JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a;
+		expect(record.keep_source).toBe(true);
+		expect(record.source_modules).toEqual(["extra.ts", "provider.ts"]);
+		// Kit lists the provider where omp loads it, not in the Kit copy.
+		const reader = path.join(import.meta.dir, "../src/kit/read-cli.ts");
+		const run = Bun.spawnSync([process.execPath, "-e", `import {kitReadCli} from ${JSON.stringify(reader)}; process.exit(await kitReadCli(["scan", "--json"]));`],
+			{ env: f.env, stdout: "pipe", stderr: "pipe" });
+		expect(run.success).toBe(true);
+		const scan = JSON.parse(run.stdout.toString());
+		const cell = scan.items.find((item: { kind: string; path: string }) => item.kind === "extension" && item.path === provider);
+		expect(cell).toMatchObject({ bundle: f.destination });
+		// A second host reads the same record and is told the folder it must keep,
+		// with the files the provider needs there. Its source has no links yet.
+		const raw = JSON.parse(read(f.policy));
+		const kit = f.rel("config/simul/kit"), clone = f.rel("config/simul/clone");
+		for (const entry of ["extra.ts", "provider.ts", "skills"]) fs.rmSync(path.join(f.own, entry), { recursive: true, force: true });
+		fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
+		fs.rmSync(kit, { recursive: true });
+		raw.editors.simul.kit_folder = "~/config/simul/clone";
+		json(f.policy, raw);
+		const linked = f.ok(["plan", "-"], { op: "init-existing", destination: clone });
+		expect(linked.warnings).toContain(`This host needs the provider files in ${f.own}, including extra.ts, provider.ts`);
+	} finally { f.close(); }
+});

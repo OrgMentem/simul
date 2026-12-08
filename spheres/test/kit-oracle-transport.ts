@@ -1,4 +1,6 @@
-import { parentPort, Worker } from "node:worker_threads";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 
 interface Invocation {
 	cmd: string[];
@@ -13,37 +15,35 @@ interface Reply {
 	stderr: string;
 }
 
-if (parentPort) {
-	const port = parentPort;
-	port.on("message", ({ cmd, env, cwd, input }: Invocation) => {
-		const child = Bun.spawnSync(cmd, { env, cwd, stdin: input === undefined ? "ignore" : Buffer.from(input),
-			stdout: "pipe", stderr: "pipe", timeout: 50_000, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024 });
-		port.postMessage({ code: child.exitCode, signal: child.signalCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() } satisfies Reply);
-	});
-}
-
-/** Run the real CLI without sharing Bun's async child signals with the discovery oracle. */
+/**
+ * Run the real CLI and read its result from files, not pipes. A child's pipe
+ * stays open while any grandchild holds it, so a pipe read can outlast the
+ * child; a file has no end-of-file to wait for. A sync wait keeps Bun's async
+ * child notifications for the discovery oracle, and a kill deadline turns a
+ * stuck child into a failed case instead of a stalled run.
+ */
 export class KitOracleTransport {
-	readonly #worker = new Worker(new URL(import.meta.url));
+	readonly #dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-cli-"));
+	#files = 0;
 
 	async run(request: Invocation, command: string): Promise<Reply> {
-		const reply = Promise.withResolvers<Reply>();
-		const failed = (error: unknown) => reply.reject(new Error(`CLI transport failed: ${command}; waiting for child result`, { cause: error }));
-		this.#worker.once("message", reply.resolve);
-		this.#worker.once("error", failed);
-		this.#worker.once("exit", failed);
-		// Fail the integration test if the OS process result cannot reach the test worker.
-		const watchdog = setTimeout(() => failed("No worker reply before the deadline"), 52_000);
+		const base = path.join(this.#dir, String(this.#files++));
+		const out = `${base}.out`, err = `${base}.err`;
+		const outFd = fs.openSync(out, "w"), errFd = fs.openSync(err, "w");
 		try {
-			this.#worker.postMessage(request);
-			return await reply.promise;
+			const child = Bun.spawnSync(request.cmd, { env: request.env, cwd: request.cwd,
+				stdin: request.input === undefined ? "ignore" : Buffer.from(request.input),
+				stdout: outFd, stderr: errFd, timeout: 50_000, killSignal: "SIGKILL" });
+			if (child.exitCode === null && child.signalCode === null)
+				throw new Error(`CLI transport failed: ${command}; no exit within the deadline`);
+			return { code: child.exitCode, signal: child.signalCode, stdout: fs.readFileSync(out, "utf8"), stderr: fs.readFileSync(err, "utf8") };
 		} finally {
-			clearTimeout(watchdog);
-			this.#worker.off("message", reply.resolve);
-			this.#worker.off("error", failed);
-			this.#worker.off("exit", failed);
+			fs.closeSync(outFd);
+			fs.closeSync(errFd);
+			fs.rmSync(out, { force: true });
+			fs.rmSync(err, { force: true });
 		}
 	}
 
-	close() { void this.#worker.terminate(); }
+	close() { fs.rmSync(this.#dir, { recursive: true, force: true }); }
 }

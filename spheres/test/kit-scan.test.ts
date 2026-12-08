@@ -718,7 +718,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const given = mode === 25 ? path.join(a, ".agents") : p("path-bundle");
 			// Adopt under a name the folder does not have: omp then loads the Kit
 			// copy through bundles/.attach/<name>/<basename>.
-			const renamed = adopting && scenario === 10;
+			// A sphere's own bundle takes the sphere's name; give a new name only to a
+			// bundle that no sphere owns.
+			const renamed = adopting && scenario === 10 && mode === 26;
 			const bundleName = renamed ? `adopted-${index}` : undefined;
 			// A marker that names an entry inside the adopted bundle must keep
 			// matching, so the entry stays in the project.

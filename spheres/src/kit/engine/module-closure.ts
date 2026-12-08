@@ -98,10 +98,19 @@ function follow(file: string, root: string, destination: string, importsOf: Impo
 		try { requested = spec.startsWith("file:") ? fileURLToPath(spec) : path.resolve(dir, spec); }
 		catch { importsOf.unchecked = true; return `imports ${spec}, which is not a local file`; }
 		const actual = realOrNull(requested);
-		// Keep the lookup path, including a suffix selected by Bun or a directory's entry point.
-		const lookup = actual && target && under(target, actual) ? path.join(requested, path.relative(actual, target)) : target ?? requested;
+		// Bun returns a real path. Keep the selected lookup entry too: a second
+		// host can have the target but lack the name that the provider imports.
+		let lookup = actual && target && under(target, actual) ? path.join(requested, path.relative(actual, target)) : target ?? requested;
+		if (!actual && target) {
+			const ext = path.extname(requested);
+			const stem = /^\.[cm]?jsx?$/.test(ext) ? requested.slice(0, -ext.length) : requested;
+			if (!ext || stem !== requested) for (const suffix of [".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs", ".mts", ".cts", ".json", ".node"]) {
+				if (realOrNull(stem + suffix) === target) { lookup = stem + suffix; break; }
+			}
+		}
 		importsOf.paths.add(absolute ? lookup : path.relative(dir, lookup) || ".");
 		if (!target) return `imports ${spec}, which is missing`;
+		if (lookup !== target) importsOf.paths.add(absolute ? target : path.relative(dir, target));
 		if (!under(target, root)) return `imports ${spec} from outside the bundle`;
 		if (absolute) return `imports ${spec} by an absolute path`;
 		if (!sameSlot(requested, path.resolve(nextDir, spec))) return `imports ${spec}, which changes path in the Kit folder`;
@@ -183,7 +192,12 @@ export function retainedImports(source: string, modules: string[], known = new M
 			known.set(file, deps = { paths: new Set(), packages: new Set() });
 			const target = realOrNull(file);
 			if (!target) { unchecked.add(name); continue; }
-			if (target !== file) unchecked.add(name);
+			if (target !== file) {
+				const relative = path.isAbsolute(name) ? target : path.relative(source, target);
+				paths.add(relative);
+				pending.add(relative);
+				continue;
+			}
 			follow(target, source, source, deps);
 		}
 		if (deps.unchecked) unchecked.add(name);

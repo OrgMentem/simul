@@ -980,17 +980,22 @@ test("second-host init names each missing import of a present retained provider"
 		const helper = write(path.join(lib, "helper.ts"), "export { text } from './data.ts';\n");
 		const data = write(path.join(lib, "data.ts"), "export const text = 'note';\n");
 		const more = write(path.join(lib, "other.ts"), "export const num = 3;\n");
-		const provider = write(path.join(f.own, "provider.ts"), "import { text } from '../lib/helper.ts'; import { num } from '../lib/other.ts'; export default (name: string) => import(name + text + num);\n");
+		const linked = path.join(f.own, "imports/linked.ts");
+		fs.mkdirSync(path.dirname(linked));
+		fs.symlinkSync(path.relative(path.dirname(linked), helper), linked);
+		const provider = write(path.join(f.own, "provider.ts"), "import { text } from './imports/linked'; import { num } from '../lib/other.ts'; export default (name: string) => import(name + text + num);\n");
 		const draft = adopt(f);
 		f.applyPlan(draft);
+		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.source_imports.paths).toEqual(expect.arrayContaining(["imports/linked.ts", "../lib/helper.ts"]));
 		const kit = f.rel("config/simul/kit"), clone = f.rel("clone");
 		fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
 		fs.rmSync(kit, { recursive: true });
 		for (const name of ["extra.ts", "skills"]) fs.unlinkSync(path.join(f.own, name));
+		fs.unlinkSync(linked);
 		fs.unlinkSync(data);
 		fs.unlinkSync(more);
 		const result = f.ok(["init", "--existing", clone]);
-		expect(result.kitFolder.missing.toSorted()).toEqual([data, more].sort());
+		expect(result.kitFolder.missing.toSorted()).toEqual([linked, data, more].sort());
 		expect(result.warnings).toContain(`Other imports of ${provider} are unchecked`);
 		expect(read(helper)).toContain("data.ts");
 	} finally { f.close(); }

@@ -253,10 +253,8 @@ mode=$4
 [ -f "$tmp" ] || fail 1 "no temp file $tmp"
 reg=$(resolve_path "$1") || fail 1 "could not follow $1"
 fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
-if [ ! -d "${reg%/*}" ]; then
-	[ ! -e "$fence" ] || check_kit_policy
-	mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
-fi
+[ ! -e "$fence" ] || check_kit_policy
+[ -d "${reg%/*}" ] || mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
 lock=$reg.lock
 acquire
 [ "$(resolve_path "$1")" = "$reg" ] || fail 4 ""

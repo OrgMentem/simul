@@ -53,10 +53,10 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: nu
 		try { checkMoveFence(fenceDir, opts.move); }
 		catch (error) { if (error instanceof KitRefusal) throw new Refused("lock-busy", error.message); throw error; }
 	}
-	if (!fs.existsSync(parent)) {
-		checkFence();
-		fs.mkdirSync(parent, { recursive: true });
-	}
+	// A published bridge can point to a sealed copy. Refuse before creating
+	// a lock there or recreating a moved parent; check again under the lock.
+	checkFence();
+	if (!fs.existsSync(parent)) fs.mkdirSync(parent, { recursive: true });
 	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), String(timeout)]);
 	if (acquired.exitCode === 3) {
 		const message = acquired.stdout.toString().trim();

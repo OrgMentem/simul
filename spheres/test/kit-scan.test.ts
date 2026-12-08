@@ -18,6 +18,16 @@ import { spheresFileFrom } from "../src/spheres-file.ts";
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-scan-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
+// A failed crash case can leave a deliberately sealed bridge in this scratch
+// home. Unseal only its directories so cleanup does not hide the original failure.
+function unsealScratchDir(dir: string) {
+	const stat = fs.lstatSync(dir);
+	if (!stat.isDirectory()) return;
+	if ((stat.mode & 0o700) !== 0o700) fs.chmodSync(dir, stat.mode | 0o700);
+	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) if (entry.isDirectory())
+		unsealScratchDir(path.join(dir, entry.name));
+}
+
 function put(file: string, text: string, mode = 0o644): string {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, text, { mode });
@@ -1353,6 +1363,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				throw new Error(`seed=${seed} case=${index} op=${JSON.stringify(operation)}`, { cause: error });
 			} finally {
 				if (inaccessible) fs.chmodSync(path.dirname(inaccessible), 0o700);
+				if (failed && scenario === 12) unsealScratchDir(home);
 				fs.rmSync(home, { recursive: true, force: true });
 			}
 		}

@@ -1,12 +1,16 @@
 import * as fs from "node:fs";
 import { prepareBasedOn, resolveBasedOn } from "./based-on.ts";
+import { parseWriterJson, numericValue } from "./json-text.ts";
+import { isMap } from "./spheres-file.ts";
 import { rawForWrite } from "./write.ts";
 
 // Called by the shell writer after it has compared the starting text under the lock.
 const [, , target, scratch, mode] = process.argv;
 try {
 	if (target === "--resolve") {
-		const base = rawForWrite("Current policy", fs.readFileSync(0, "utf8"));
+		const base = parseWriterJson(fs.readFileSync(0, "utf8"));
+		if (!isMap(base) || numericValue(base.version) !== 2 || !Array.isArray(base.spheres))
+			throw new Error("The current policy is not a version 2 spheres file");
 		const { raw, problems } = resolveBasedOn(base);
 		console.log(JSON.stringify(raw));
 		if (problems.length) {

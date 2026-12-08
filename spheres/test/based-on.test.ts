@@ -78,6 +78,12 @@ test("The shell writer saves child Off for a grant the parent now also gives", (
 		const view = Bun.spawnSync([process.execPath, resolver, "--resolve"], { stdin: Buffer.from(snapshot) });
 		expect(view.exitCode).toBe(0);
 		const effective = JSON.parse(view.stdout.toString());
+		const hand = Bun.spawnSync([process.execPath, resolver, "--resolve"], {
+			stdin: Buffer.from(snapshot.replace('"owner": "tools"', '"owner": "hand", "exact": 9007199254740993')),
+		});
+		expect(hand.exitCode).toBe(0);
+		expect(hand.stdout.toString()).toContain('"exact":9007199254740993');
+		expect(JSON.parse(hand.stdout.toString()).spheres.at(-1)).toMatchObject({ allow: ["Private"], deny: ["Block"] });
 		expect(effective.spheres.at(-1)).toMatchObject({ allow: ["Private"], deny: ["Block"] });
 		delete effective.spheres.at(-1).allow;
 		delete effective.spheres.at(-1).deny;

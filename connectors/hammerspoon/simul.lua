@@ -1,4 +1,4 @@
--- simul.lua: global Hyper+A (⌃⌥⌘A) takes you to the agent that needs you,
+-- simul.lua: global Hyper+A (⌃⌥⌘A) opens Simul at the agent that needs you,
 -- and the kanata agent layer (hold `a`) reaches the other Simul commands.
 --
 -- In ~/.hammerspoon/init.lua, use require("simul") if this folder is on
@@ -14,11 +14,12 @@
 --
 -- Hyper+A outside Tern: read attention.json -> (queue empty: do nothing; stale
 -- or missing: carry on) -> activate Tern -> wait until it is frontmost -> post
--- the head chord, which the plugin binds to its `attention-head` command. When
--- Tern is not running, or does not come forward, an alert says so.
--- Hyper+A inside Tern: post the plugin's own `next-attention` chord, which
--- cycles to the next agent that needs you. The hotkey never has to reach Tern
--- itself, so it stays bound in every app.
+-- the queue chord, which the plugin binds to its `queue-head` command: Simul
+-- with the head card of Needs you open. When Tern is not running, or does not
+-- come forward, an alert says so.
+-- Hyper+A inside Tern: post the same chord at once; the plugin says when
+-- nothing needs you. The hotkey never has to reach Tern itself, so it stays
+-- bound in every app.
 --
 -- The kanata layer sends `push-msg` messages ("agent:prev", ...) to the TCP
 -- clients of kanata's server. This module is one of them: it brings Tern
@@ -34,10 +35,9 @@ local hyper = { "ctrl", "alt", "cmd" }
 -- Shared constants: nothing below spells a chord or a path twice.
 M.config = {
   hotkey = { mods = hyper, key = "a" },
-  -- The plugin's own binds (window.luau ATTENTION_KEY, HEAD_KEY and the
+  -- The plugin's own binds (window.luau's `queue-head` command and the
   -- agent-layer chords).
-  next = { mods = { "alt", "cmd" }, key = "j" },
-  head = { mods = hyper, key = "j" },
+  queue = { mods = hyper, key = "i" },
   -- kanata push-msg -> plugin chord. "agent:next" is Hyper+A's own action.
   messages = {
     ["agent:prev"] = { mods = hyper, key = "k" },
@@ -189,19 +189,14 @@ end
 
 -- The action behind both the hotkey and the URL. `source` is for the log only.
 function M.go(source)
-  if tern_is_frontmost() then
-    -- Tern decides what "next" is, from its live state.
-    post(M.config.next)
-    return true
-  end
-  local state = read_state()
-  if nothing_to_do(state) then
+  -- Inside Tern, Tern decides from its live state; no file is read.
+  if not tern_is_frontmost() and nothing_to_do(read_state()) then
     dbg("%s: queue empty, nothing to do", tostring(source))
     return false
   end
   -- A stale or missing file is unknown, not empty: Tern is brought forward and
-  -- its live state decides what the head chord does.
-  return M.send(M.config.head, source)
+  -- its live state decides what the queue chord does.
+  return M.send(M.config.queue, source)
 end
 
 -- Posts `chord` to Tern, bringing Tern forward first when another app is in

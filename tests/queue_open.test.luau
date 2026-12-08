@@ -1,0 +1,182 @@
+--!nonstrict
+-- Run with: luau tests/queue_open.test.luau
+-- lib/queue_open.luau, the roster's half of Hyper+A: a request opens its card
+-- once, in its own roster, also its crew lead's; waits for a list that holds
+-- the agent; goes stale. A dismissal takes only the open card that needs you,
+-- and not under a sheet.
+local Q = require("../lib/queue_open")
+local T = require("./helpers/check")
+local check = T.check
+
+local function machine()
+	local m = { store = {}, acts = {}, notices = {}, jumps = {}, now = 1000, rosters = {} }
+	Q.reset()
+	Q.wire({
+		rosters = m.rosters,
+		-- As the roster's `row-open`: a listed agent's card opens.
+		perform = function(roster, act, value)
+			table.insert(m.acts, { roster = roster.pane, act = act, value = value })
+			if act == "row-open" and not roster.hides then
+				roster.ui.open = tonumber(value)
+				local crew = nil
+				for _, agent in roster.list.agents do
+					if agent.pane == tonumber(value) then crew = agent.crew end
+				end
+				roster.ui.crew_active = if crew ~= nil then roster.ui.crew_pick[crew] else nil
+			end
+		end,
+		notice = function(_roster, text)
+			table.insert(m.notices, text)
+		end,
+		busy = function(roster)
+			return roster.busy == true
+		end,
+		jump = function(_roster, pane)
+			table.insert(m.jumps, pane)
+		end,
+		get = function(key)
+			return m.store[key]
+		end,
+		set = function(key, value)
+			m.store[key] = value
+		end,
+		now = function()
+			return m.now
+		end,
+	})
+	return m
+end
+
+local function list(...)
+	local agents = {}
+	for _, row in { ... } do
+		table.insert(agents, row)
+	end
+	return { agents = agents }
+end
+local LIST = list({ pane = 4, lane = "needs" }, { pane = 5, lane = "working" })
+
+local function roster(pane, rows)
+	return { pane = pane, list = rows, ui = { view = "agents", cursor = {} } }
+end
+
+local function ask(m, roster_pane, pane, at, time)
+	m.store[Q.KEY] = Q.put(m.store[Q.KEY], roster_pane, { at = at, time = time or m.now, pane = pane }, m.now)
+end
+
+do
+	local m = machine()
+	m.rosters[7] = roster(7, LIST)
+	ask(m, 7, 4, 1)
+	check("a request opens its card", Q.consume() == true and #m.acts == 1 and m.acts[1].act == "row-open" and m.acts[1].value == "4")
+	check("and is taken once", Q.consume() == false and #m.acts == 1 and m.store[Q.SEEN_KEY]["7"] == "1")
+	ask(m, 7, 5, 2)
+	check("the next request acts too", Q.consume() == true and #m.acts == 2 and m.acts[2].value == "5")
+	check("no pane jump when the card opened", #m.jumps == 0)
+end
+
+do
+	local m = machine()
+	m.store[Q.SEEN_KEY] = { ["7"] = "1" }
+	m.rosters[7] = roster(7, LIST)
+	ask(m, 7, 4, 1)
+	check("a reloaded roster half does not act on the request it took", Q.consume() == false and #m.acts == 0)
+end
+
+do
+	local m = machine()
+	ask(m, 7, 4, 1)
+	check("a request waits for its roster to start", Q.consume() == false and m.store[Q.SEEN_KEY] == nil)
+	m.rosters[7] = roster(7, nil)
+	check("and for its first list", Q.consume() == false and m.store[Q.SEEN_KEY] == nil)
+	m.rosters[7].list = list({ pane = 5, lane = "working" })
+	check("and for a list that holds the agent", Q.consume() == false and m.store[Q.SEEN_KEY] == nil)
+	m.rosters[7].list = LIST
+	check("then acts", Q.consume() == true and #m.acts == 1)
+end
+
+do
+	local m = machine()
+	m.rosters[7] = roster(7, LIST)
+	m.rosters[8] = roster(8, LIST)
+	ask(m, 7, 4, 1)
+	ask(m, 8, 5, 2)
+	Q.consume()
+	check("each roster opens its own request", #m.acts == 2 and m.rosters[7].ui.open == 4 and m.rosters[8].ui.open == 5)
+	m.rosters[9] = roster(9, LIST)
+	m.rosters[9].excess = true
+	ask(m, 9, 4, 3)
+	check("a roster past the limit does not", Q.consume() == false and #m.acts == 2)
+end
+
+do
+	local m = machine()
+	m.rosters[7] = roster(7, nil)
+	ask(m, 7, 4, 1, m.now - Q.STALE_S - 1)
+	check("a stale request is taken and does nothing", Q.consume() == false and m.store[Q.SEEN_KEY]["7"] == "1" and #m.acts == 0)
+	m.rosters[7].list = LIST
+	check("also once its list comes", Q.consume() == false and #m.acts == 0)
+	ask(m, 8, 4, 2)
+	check("the window drops a stale request when it stores the next", m.store[Q.KEY]["7"] == nil and m.store[Q.KEY]["8"] ~= nil)
+end
+
+do
+	local m = machine()
+	m.rosters[7] = roster(7, LIST)
+	m.rosters[7].hides = true
+	ask(m, 7, 4, 1)
+	Q.consume()
+	check("a card the roster's Focus hides: its pane instead", #m.jumps == 1 and m.jumps[1] == 4)
+	m.rosters[7].hides, m.rosters[7].busy = false, true
+	ask(m, 7, 5, 2)
+	Q.consume()
+	check("Edit spheres open: its pane, and the editor stays", #m.jumps == 2 and m.jumps[2] == 5 and #m.acts == 1)
+end
+
+do
+	local m = machine()
+	m.rosters[7] = roster(7, list({ pane = 5, lane = "working" }))
+	m.rosters[7].input_rev = 3
+	ask(m, 7, 4, 1)
+	check("waiting for the list", Q.consume() == false)
+	m.rosters[7].input_rev = 4
+	m.rosters[7].list = LIST
+	check("your input meanwhile drops it", Q.consume() == false and #m.acts == 0 and #m.jumps == 0 and m.store[Q.SEEN_KEY]["7"] == "1")
+	ask(m, 7, 4, 2)
+	check("a new request acts", Q.consume() == true and #m.acts == 1)
+end
+
+do
+	local m = machine()
+	local crew = list({ pane = 20, lane = "needs", crew = 20 }, { pane = 21, lane = "needs", crew = 20 })
+	m.rosters[7] = roster(7, crew)
+	m.rosters[7].ui.crew_pick = { [20] = 21 }
+	ask(m, 7, 20, 1)
+	Q.consume()
+	check("the crew's lead is picked over an earlier pick", m.rosters[7].ui.crew_pick[20] == 20 and m.rosters[7].ui.crew_active == 20 and #m.jumps == 0)
+	m.rosters[7].hides = true
+	m.rosters[7].ui.open, m.rosters[7].ui.crew_active = nil, nil
+	ask(m, 7, 21, 2)
+	Q.consume()
+	check("a crew card that does not open keeps the earlier pick", m.rosters[7].ui.crew_pick[20] == 20 and #m.jumps == 1)
+end
+
+do
+	local m = machine()
+	local r = roster(7, LIST)
+	r.ui.open = 4
+	Q.dismiss(r)
+	check("a dismissal takes the open card that needs you", #m.acts == 1 and m.acts[1].act == "dismiss" and m.acts[1].value == "4")
+	r.ui.open = 5
+	Q.dismiss(r)
+	check("a working card stays, with a notice", #m.acts == 1 and #m.notices == 1)
+	r.ui.open = nil
+	Q.dismiss(r)
+	check("no open card: a notice", #m.acts == 1 and #m.notices == 2)
+	r.ui.open = 4
+	r.ui.sheet = { kind = "settings" }
+	Q.dismiss(r)
+	check("not under a sheet", #m.acts == 1 and #m.notices == 2)
+end
+
+T.done()

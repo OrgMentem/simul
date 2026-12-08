@@ -526,6 +526,11 @@ local Cross: {
 	-- list is empty, and a record that names an agent waits for it
 	-- (lib/actions.luau `handle`, `ctx.listed`).
 	listed: boolean?,
+	-- Hyper+A's card in Simul (lib/queue_open.luau): the command, and the
+	-- request and the dismissal it sends a roster.
+	queue_head: (cx: WindowCx) -> (),
+	queue_ask: (cx: WindowCx, roster: number, pane: number) -> (),
+	queue_dismiss: (cx: WindowCx, roster: number) -> (),
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
@@ -2635,19 +2640,21 @@ local function close_old_canvases(cx: WindowCx): boolean
 	return found
 end
 
--- Opens a new roster block in a new tab of the current session.
-local function open_roster(cx: WindowCx)
+-- Opens a new roster block in a new tab of the current session. Returns its
+-- pane, nil when Tern did not open it.
+local function open_roster(cx: WindowCx): number?
 	local from = cx.session:focused()
 	local from_session = cx.sessions:current().id
 	local pane = cx:new_block(ROSTER_KIND, nil, "tab")
 	if pane == nil then
 		cx:toast("error", "Simul could not open", "Run tern plugin list to see why.")
-		return
+		return nil
 	end
 	pcall(publish_rosters, cx, pane)
 	if from ~= nil and from ~= pane then
 		back = { pane = from, session = from_session }
 	end
+	return pane
 end
 
 -- Brings a pane in no tab back as the last tab of the current session, and
@@ -2711,24 +2718,21 @@ end
 -- none is left. A parked roster (no tab, still running: closing its tab or
 -- session can leave it so) comes back as the last tab of the current session;
 -- one that cannot is closed and the next is tried.
-local function show_roster(cx: WindowCx, open: { number }, i: number)
+local function show_roster(cx: WindowCx, open: { number }, i: number): number?
 	local pane = open[i]
 	if pane == nil then
-		open_roster(cx)
-		return
+		return open_roster(cx)
 	end
 	local info = cx.session:pane(pane)
 	if info == nil then
-		show_roster(cx, open, i + 1)
-		return
+		return show_roster(cx, open, i + 1)
 	end
 	if info.parked == true then
 		local tab, err = cx.layout:move_to_new_tab(pane, cx.sessions:current().id)
 		if tab == nil then
 			tern.log.warn("simul: cannot bring back the parked roster", tostring(err))
 			cx.layout:close(pane)
-			show_roster(cx, open, i + 1)
-			return
+			return show_roster(cx, open, i + 1)
 		end
 	else
 		-- The roster always has a tab of its own: one that shares a split moves out first.
@@ -2741,13 +2745,15 @@ local function show_roster(cx: WindowCx, open: { number }, i: number)
 		end
 	end
 	reveal(cx, pane)
+	return pane
 end
 
 -- Opens a roster block, or goes to the one already open in any session.
-local function show(cx: WindowCx)
+-- Returns the roster's pane, nil when none could open.
+local function show(cx: WindowCx): number?
 	poll_if_due(cx)
 	close_old_canvases(cx)
-	show_roster(cx, roster_blocks(), 1)
+	return show_roster(cx, roster_blocks(), 1)
 end
 
 -- Asks every roster block to open its settings sheet. The sheet lives in the
@@ -2827,6 +2833,44 @@ local function jump_head(cx: WindowCx)
 	if target.pane ~= cx.session:focused() then
 		reveal(cx, target.pane, target.session)
 	end
+end
+
+-- Hyper+A (0.360.0): Simul with the head card of Needs you open, from any
+-- app and any pane, Simul included (`⏎` there goes to the pane). Nothing
+-- needs you: a toast, and you stay.
+function Cross.queue_head(cx: WindowCx)
+	poll_if_due(cx)
+	if last_error then
+		return
+	end
+	local target = simul.head(Cross.visible(), os.time())
+	if target == nil then
+		cx:toast("success", "All agents clear")
+		return
+	end
+	local roster = show(cx)
+	if roster ~= nil then
+		Cross.queue_ask(cx, roster, target.pane)
+	end
+end
+
+-- Asks roster pane `roster` to open `pane`'s card (lib/queue_open.luau): the
+-- request in kv, then the block's action, which looks at it now.
+function Cross.queue_ask(cx: WindowCx, roster: number, pane: number)
+	local Q = require("./lib/queue_open")
+	local now = os.time()
+	require("./lib/kv").shared(tern, Q.KEY, Q.put(tern.kv.get(Q.KEY), roster, { at = tern.now(), time = now, pane = pane }, now))
+	pcall(function()
+		cx.session:event(roster, { ev = "action", id = "main.app", act = Q.ACT })
+	end)
+end
+
+-- Asks roster pane `roster`, which has the focus, to dismiss its open card
+-- that needs you: the block's action alone, so it takes the card open now.
+function Cross.queue_dismiss(cx: WindowCx, roster: number)
+	pcall(function()
+		cx.session:event(roster, { ev = "action", id = "main.app", act = require("./lib/queue_open").DISMISS_ACT })
+	end)
 end
 
 -- Focuses the agent that needs the user before the focused one in queue
@@ -2996,23 +3040,25 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 end
 
 -- Takes the queued agent you are on out of the queue until its state changes,
--- then goes to the next agent that needs you.
+-- then opens Simul at the next card that needs you (`Cross.queue_head`). In
+-- Simul it dismisses the open card that needs you, as `d` does there.
 local function dismiss(cx: WindowCx)
 	poll_if_due(cx)
 	if last_error then
 		return
 	end
 	local focused = cx.session:focused()
+	if focused ~= nil and table.find(roster_blocks(), focused) ~= nil then
+		Cross.queue_dismiss(cx, focused)
+		return
+	end
 	local current = if focused ~= nil then Model.by_pane(agents, focused) else nil
 	if current == nil or not simul.needs_you(current) then
 		cx:toast("info", "This pane is not an agent that needs you")
 		return
 	end
-	local after = simul.next_attention(Cross.visible(), focused, os.time())
 	dismiss_pane(cx, current)
-	if after ~= nil and after.pane ~= current.pane then
-		reveal(cx, after.pane, after.session)
-	end
+	Cross.queue_head(cx)
 end
 
 -- Restart
@@ -3213,6 +3259,14 @@ tern.command({
 	icon = "bell",
 	keys = if tern.runtime.os == "macos" then { HEAD_KEY } else {},
 	run = jump_head,
+})
+
+tern.command({
+	id = "queue-head",
+	title = "Open Simul at the agent that needs you most",
+	icon = "bell",
+	keys = if tern.runtime.os == "macos" then { "ctrl+cmd+alt+i" } else {},
+	run = Cross.queue_head,
 })
 
 tern.command({
@@ -5106,7 +5160,7 @@ end)
 -- Simul's widget in the widget bar (lib/widget.luau), offered once; the user
 -- places it (palette › Edit widgets…). No local here: this chunk sits at
 -- Luau's 200-local limit.
-Cross.Widget.init(tern, { head = "plugin." .. ID .. ".attention-head", open = OPEN })
+Cross.Widget.init(tern, { head = "plugin." .. ID .. ".queue-head", open = OPEN })
 require("./lib/runs").init(tern)
 
 -- The timer chains. The action loop starts a step after the poll, so the

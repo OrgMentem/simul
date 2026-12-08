@@ -146,12 +146,36 @@ function T.run(api)
   T.jumps={}; run(cx); assert(#T.jumps==1 and (T.jumps[1]==2 or T.jumps[1]==3),"production jump selects visible agent")
   assert(roster.focus_override==override,"window jump does not change roster override")
  end
- T.jumps={}
- api.dismiss({session={focused=function() return 2 end},toast=cx.toast})
- assert(T.dismissed==2 and T.jumps[1]==3,"dismiss advances only within the view")
- T.jumps={}
- api.dismiss({session={focused=function() return 3 end},toast=cx.toast})
- assert(T.dismissed==3 and T.jumps[1]==2,"dismiss wraps past hidden successor")
+ -- Hyper+A: Simul with the visible head's card open (lib/queue_open.luau);
+ -- no pane jump.
+ local Q=require("../lib/queue_open")
+ local sent={}
+ local function qcx(focused)
+  return {session={focused=function() return focused end,pane=function() return nil end,
+   event=function(_,pane,ev) table.insert(sent,{pane=pane,act=ev.act}) end},toast=cx.toast,window_key=function() return "main" end}
+ end
+ T.jumps={}; T.shown=0
+ T.commands["queue-head"](qcx(99))
+ local req=T.store[Q.KEY]["77"]
+ assert(T.shown==1 and req.pane==2 and #T.jumps==0,"Hyper+A shows the roster and asks it for the visible head's card")
+ assert(#sent==1 and sent[1].pane==77 and sent[1].act==Q.ACT,"the roster looks at the request at once")
+ -- In Simul, ⌃⌥⌘n asks the focused roster to dismiss its own open card.
+ T.store.roster_blocks={panes={77}}
+ T.shown=0
+ local stored=T.store[Q.KEY]
+ api.dismiss(qcx(77))
+ assert(#sent==2 and sent[2].pane==77 and sent[2].act==Q.DISMISS_ACT and T.store[Q.KEY]==stored and T.dismissed==nil and T.shown==0,
+  "in Simul the roster dismisses its open card, with no stored request")
+ T.store.roster_blocks=nil
+ -- From an agent's pane: dismiss it, then Simul at the next visible card.
+ api.dismiss(qcx(2))
+ req=T.store[Q.KEY]["77"]
+ assert(T.dismissed==2 and T.shown==1 and req.pane==3 and #T.jumps==0,"dismiss opens Simul at the next visible card")
+ local notices=T.notices
+ api.dismiss(qcx(3))
+ assert(T.dismissed==3 and T.shown==1 and T.notices==notices+1,"the last dismissal leaves you in the pane with a toast")
+ for _,i in {2,3} do T.agents[i].dismissed=false end
+ R.place(T.agents,100)
  local plan=R.restart_plan
  R.restart_plan=function(rows)
   assert(#rows==2 and rows[1].pane==2 and rows[2].pane==3,"bulk restart receives visible agents")

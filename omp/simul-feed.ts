@@ -137,10 +137,11 @@ interface FeedCtx {
 	setTimeout?(callback: () => void, ms: number): unknown;
 	setInterval?(callback: () => void, ms: number): unknown;
 	clearTimer?(timer: unknown): void;
-	// Set by omp's eval bridge when an eval cell calls the tool (`tool.simul_spawn(…)`):
-	// the id of that `eval` call.
-	programmatic?: unknown;
-	parentToolCallId?: unknown;
+	// The tool call this context serves (omp's `ctx.toolContext`): `toolCall` is the
+	// batch call a direct call or a `bash` tool command runs in, absent for a call
+	// from an eval cell; `parentToolCallId` names the eval or `bash` call that made
+	// a nested call, in an omp that passes it (`outerCall`).
+	toolContext?: unknown;
 }
 
 interface ParameterSchema {
@@ -3697,9 +3698,9 @@ export default function simulFeed(pi: FeedApi) {
 				+ "a busy receiver reads it after its running tool calls, also after an open ask form.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
-			execute: async (_id: string, params: MessageArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) => {
+			execute: async (callId: string, params: MessageArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) => {
 				requireMainAgent("simul_message", ctx);
-				return handed(await deliver(params, undefined, signal), ctx);
+				return handed(await deliver(params, undefined, signal), callId, ctx);
 			},
 		});
 		sendMessage = (params: MessageArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
@@ -3714,7 +3715,7 @@ export default function simulFeed(pi: FeedApi) {
 			parameters: z.object({ prompt: z.string().optional(), resume: z.string().optional(), reports_to: z.enum(["me", "user"]), cwd: z.string().optional(),
 				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional(),
 				keep_open: z.boolean().optional().default(false) }),
-			async execute(_id: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
+			async execute(callId: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
 				requireMainAgent("simul_spawn", ctx);
 				const from = process.env.TERN_PANE;
 				if (!from || !/^[0-9]+$/.test(from)) throw new Error("simul_spawn requires a Tern pane (TERN_PANE is missing).");
@@ -3787,7 +3788,7 @@ export default function simulFeed(pi: FeedApi) {
 						: `${whom}It has not taken its first prompt, message ${id}, within ${SPAWN_TAKE_MS / 1000} s: it may not load Simul's extension. `
 							+ `Check the pane (tern capture ${pane}) before you call simul_spawn again.` }],
 					details: { id, to: pane, expects_reply: toParent, spawn: true, ...(params.resume !== undefined ? { resume: params.resume } : {}),
-						reports_to: lineage.reports_to, delivered: taken } }, ctx);
+						reports_to: lineage.reports_to, delivered: taken } }, callId, ctx);
 			},
 		});
 	}
@@ -3828,20 +3829,40 @@ export default function simulFeed(pi: FeedApi) {
 	let role: "main" | "sub" | "off" | undefined;
 	let feed: Feed | undefined;
 	let subId: string | undefined;
-	// A hand from an eval cell (`tool.simul_spawn(…)`): omp reports only the `eval`
-	// call's end, not the nested tool's, so the tool records the hand itself.
-	// Without it, Simul has no edge to the workers, and the waiting lead lands
-	// in needs you. Only while that same `eval` call still runs in this turn
-	// (`tools` restarts with each turn; omp's bridge names the call in
-	// `parentToolCallId`): work a cell left running can deliver later, where
-	// its hand would pass for a later turn's own (a reply to its lead that
-	// stops that turn's report). A direct call keeps the tool-end path. The
-	// main feed only: a subagent's turn is not visible here.
-	function handed<T>(result: T, ctx: FeedCtx | undefined): T {
-		const cell = ctx?.programmatic === true ? str(ctx.parentToolCallId) : null;
-		if (cell === null || role !== "main" || feed === undefined || feed.closed) return result;
+	// The outer call that made this tool call, when a session tool runs it from
+	// inside another call: an eval cell (`tool.simul_spawn(…)`) or a `bash` tool
+	// command. omp reports only the outer call's end, not the nested tool's.
+	// An omp that passes `toolContext.parentToolCallId` names the outer call.
+	// omp 19.4.8 drops that field for extension tools, so the call is told by
+	// its `toolCall` instead: an eval bridge call has none, and its cell goes
+	// unnamed (any running `eval` row); a `bash` tool command has the batch call
+	// of its `bash` call. Null for a direct call: its `toolCall` is itself.
+	function outerCall(callId: string, ctx: FeedCtx | undefined): ((row: ToolRow) => boolean) | null {
+		const context = obj(ctx?.toolContext);
+		if (context === undefined) return null;
+		const named = str(context.parentToolCallId);
+		if (named !== null) return row => row.id === named;
+		const call = obj(context.toolCall);
+		if (call === undefined) return row => row.name === "eval";
+		const batch = Array.isArray(call.toolCalls) && typeof call.index === "number" ? obj(call.toolCalls[call.index]) : undefined;
+		const own = str(batch?.id);
+		return own !== null && own !== callId ? row => row.id === own : null;
+	}
+
+	// A hand from inside another call (`outerCall`): the tool records the hand
+	// itself, since no tool end of its own does. Without it, Simul has no edge
+	// to the workers, and the waiting lead lands in needs you. Only while that
+	// outer call still runs in this turn (`tools` restarts with each turn):
+	// work a cell left running can deliver later, where its hand would pass for
+	// a later turn's own (a reply to its lead that stops that turn's report).
+	// With the cell unnamed, a later turn's running cell would let such a late
+	// hand pass; the named cell rules it out. A direct call keeps the tool-end
+	// path. The main feed only: a subagent's turn is not visible here.
+	function handed<T>(result: T, callId: string, ctx: FeedCtx | undefined): T {
+		const outer = outerCall(callId, ctx);
+		if (outer === null || role !== "main" || feed === undefined || feed.closed) return result;
 		// A live start, not a row that a replay (`/tree`, a branch) rebuilt from the session with no times.
-		if (!feed.tools.some(t => t.id === cell && t.started_at !== null && t.ended_at === null)) return result;
+		if (!feed.tools.some(t => outer(t) && t.started_at !== null && t.ended_at === null)) return result;
 		feed.recordHand(obj(result)?.details, nowS());
 		feed.dirty();
 		return result;

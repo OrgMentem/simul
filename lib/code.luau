@@ -168,6 +168,55 @@ function Code.paths(text: string, cwd: string?): string
 	end))
 end
 
+-- The positions a path may end with, as Tern's Markdown reads them:
+-- `a.rs:10`, `a.rs:10-20`, `a.rs:3:7`, `a.ts#L4`, `a.ts#L4C2`, `a.ts#L4-L9`.
+local POSITIONS = { ":%d+:%d+$", ":%d+%-%d+$", ":%d+$", "#L%d+C%d+$", "#L%d+%-L%d+$", "#L%d+$" }
+
+-- Whether `text` reads as a file, as Tern's Markdown links a path in prose
+-- or a whole code span: a name with an extension, and a separator or a
+-- position (`src/a.rs`, `keys.rs:12`, `~/x/b.md#L3`; not `ui.now`,
+-- `and/or`, `styles/*.css`, `1.2/3.4`, a folder or a URL).
+function Code.file_ref(text: string): boolean
+	if string.find(text, "[%s%*%?%[%]{}<>|\"'`\\]") ~= nil or string.find(text, "^%a[%w+.%-]*://") ~= nil then
+		return false
+	end
+	local body, position = text, false
+	for _, pattern in POSITIONS do
+		local at = string.find(body, pattern)
+		if at ~= nil and at > 1 then
+			body, position = string.sub(body, 1, at - 1), true
+			break
+		end
+	end
+	local ext = string.match(string.match(body, "[^/]*$") or "", "^[^.].-%.([%w_%-]+)$")
+	return ext ~= nil and string.find(ext, "%a") ~= nil and (position or string.find(body, "/", 1, true) ~= nil)
+end
+
+-- Where a link to `dest` opens for the agent at `cwd`: a URL, a full path or
+-- a `~` path as written; a relative path under `cwd` (`Code.folder`), since
+-- Tern opens a relative one beside the pane that draws it (Simul's). A `%`
+-- is escaped, as Tern reads `%XX` in a path. nil for a `#` anchor, which has
+-- no page of its own in a card, and for a relative path with no folder.
+function Code.href(dest: string, cwd: string?): string?
+	if dest == "" or string.sub(dest, 1, 1) == "#" then
+		return nil
+	end
+	-- A scheme, but not a name and its position (`a.rs:12`).
+	if string.find(dest, "^%a[%w+.%-]*:[^%d]") ~= nil then
+		return dest
+	end
+	local path = dest
+	if string.find(dest, "^[/~]") == nil then
+		if not Code.folder(cwd) then
+			return nil
+		end
+		local dir = cwd :: string
+		-- Not `full_path`: it keeps `a.rs:12` as written, read as a scheme.
+		path = (if string.sub(dir, -1) == "/" then dir else dir .. "/") .. (if string.sub(dest, 1, 2) == "./" then string.sub(dest, 3) else dest)
+	end
+	return (string.gsub(path, "%%", "%%25"))
+end
+
 Code.shell = require("./move_panes").shell
 
 -- What a run types into a new shell (`kind` from `Code.shell`), then Enter:

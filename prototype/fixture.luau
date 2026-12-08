@@ -2061,6 +2061,17 @@ local function askshape(): { Spec }
 		{ quote = "Approve the cut-over window", kind = "decide", need = "Approve the cut-over window", required = true, only_user = true, answer = "yes_no" },
 		{ quote = "Please confirm the new endpoint by Monday.", kind = "contact", need = "Confirm the endpoint to the vendor", required = true, only_user = true, answer = "open" },
 	})
+	-- Links in marked lines (0.363.0): a code span path, a Markdown link, a
+	-- path and a URL in prose, inside a mark and beside it. The last paragraph
+	-- holds no mark, so Tern's Markdown draws the same links there to compare.
+	local links = "The round 2 files are ready.\n\n"
+		.. "To see the motion pieces, open `round-2/designer-2/zoom.html` and the [contact sheet](round-2/contact-sheet.jpg). The notes are in round-2/NOTES.md and at https://example.com/logo-notes. I can close the panes, or keep them for a finalist round.\n\n"
+		.. "Without a mark: `round-2/designer-2/zoom.html`, the [contact sheet](round-2/contact-sheet.jpg), round-2/NOTES.md and https://example.com/logo-notes."
+	add(9511, "LOGO: Round 2 files", "logo-shootout", 5000, links, "I can close the panes, or keep them for a finalist round.", {
+		{ quote = "To see the motion pieces, open `round-2/designer-2/zoom.html` and the [contact sheet](round-2/contact-sheet.jpg).", kind = "check", need = "Look at the motion pieces", required = false, only_user = true, answer = "open" },
+		{ quote = "I can close the panes, or keep them for a finalist round.", kind = "decide", need = "Close the panes or keep them", required = true, only_user = true, answer = "choice",
+			options = { "close them", "keep them" } },
+	})
 	-- More request shapes (0.186.0):
 	-- each card's sentence is its main request's quote, as the host writes it.
 	local function bench(pane: number, title: string, project: string, age: number, lines: { string }, requests: { C.Request })

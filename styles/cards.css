@@ -2809,6 +2809,16 @@
 }
 .ar-mk-block.is-quote{padding-left:calc(1.5 * var(--sf-cw,7.8px));border-left:2px solid var(--omp-mdQuoteBorder,var(--l3));color:var(--omp-mdQuote,var(--t2))}
 .ar-mk-line code,.ar-mk-tbl code{font:12.5px var(--tv-font,var(--mono));padding:0 .3em;border-radius:4px;color:var(--omp-mdCode,var(--t1));background:var(--chip-bg)}
+/* A link in a marked line or cell (0.363.0) as Tern's Markdown draws one
+   (Tern 0.9.43: `.sf-region .md a`, `.sf-link`): the link colour, a pointer
+   and a faint underline. A path is `.sf-md .md .sf-t-path.sf-link`: the name
+   strong, its folders and position quiet, an underline on hover only. */
+:is(.ar-mk-line,.ar-mk-tbl) .ar-mk-href{color:var(--omp-mdLink,var(--accent-ink,var(--sf-c-link)));cursor:pointer;text-decoration:underline;text-decoration-color:rgb(from var(--accent) r g b/45%)}
+:is(.ar-mk-line,.ar-mk-tbl) .ar-mk-href.is-path{color:var(--t1);font-weight:550;text-decoration:none}
+:is(.ar-mk-line,.ar-mk-tbl) .ar-mk-href.is-path:hover{text-decoration:underline}
+:is(.ar-mk-line,.ar-mk-tbl) .ar-mk-dir{color:var(--t3);font-weight:400}
+/* Tern draws a path in a code span in the text's face, on the code chip. */
+:is(.ar-mk-line,.ar-mk-tbl) code.ar-mk-href.is-path{font-family:inherit;font-size:inherit}
 /* A table that holds marks (Asks.layout): the rules of Tern's Markdown table
    (`.sf-md .md .tbl`, `table`, `th`, `td` in Tern 0.9.22's CSS), so it draws
    as the table beside it without marks. Plugin elements cannot carry the

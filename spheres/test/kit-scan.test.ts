@@ -557,6 +557,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const newProject = p("clients"), linked = mode >= 25, missing = mode >= 27;
 			const launch = mode === 25 && index % 2 === 1 ? path.join(newProject, "alpha") : undefined;
 			if (launch) fs.mkdirSync(launch, { recursive: true });
+			const overlapGrant = mode === 28 || mode === 29;
+			if (overlapGrant) put(path.join(newProject, ".accept-model"), "");
 			const layerId = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 			const leaf = p("leaf");
 			const stowPolicy = linked && index % 5 === 0;
@@ -641,6 +643,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
 							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
 					...(inaccessible ? [{ name: "sealed", projects_folder: inaccessible }] : []),
+					...(overlapGrant ? [{ name: "overlap-grant", auto_adds: [{ kind: "marker", value: ".accept-model" }], allow: ["OverlapOnly"] }] : []),
 					...(linked ? Array.from({ length: index % 3 }, (_, i) => {
 						const folder = p(`layer-${i}`);
 						skill(path.join(folder, ".agents"), `from-layer-${i}`, "Skill from another template.");
@@ -651,6 +654,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					[`layer-${i}`, { sphere: i === 0 ? "alpha" : `layer-${i - 1}`, template_id: layerId(i), child_id: layerId(i + 1) }])) } } } : {}),
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*", ...(missing ? ["tool:write"] : [])] },
 					...(missing ? { Stars: { items: ["tool:*\\**"] } } : {}),
+					...(overlapGrant ? { OverlapOnly: { restricted: true, items: ["model:kit-fixture/overlap"] } } : {}),
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
 					...(marker ? { Global: { items: ["skill:global-note"] } } : {}),
 					...(linked ? { Later: { restricted: true, items: ["skill:new-access", "tool:fixture-launch"] } } : {}),
@@ -661,7 +665,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const newSphere = { name: "clients", projects_folder: newProject };
 			if (linked) {
 				raw.spheres[0].allow = ["Private"];
-				raw.spheres[0].deny = ["Mixed", "Quiet"];
+				raw.spheres[0].deny = ["Mixed", "Quiet", ...(overlapGrant ? ["OverlapOnly"] : [])];
 			}
 			const resolved = linked ? prepareBasedOn(null, stageBasedOn(raw, newSphere, template)) : raw;
 			const basis = linked ? (resolved.spheres as { name: string; bundles: string[] }[]).find(row => row.name === "clients")! : undefined;
@@ -795,7 +799,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}).sort(([a], [b]) => a.localeCompare(b));
 			}
 			async function compareRpc(snapshot: WorkerResult, label: string) {
-				const observed = await oracle(rpcFixture, linked ? newProject : mode === 2 ? outside : mode === 22 ? checkedProject : a, label);
+				const observed = await oracle(rpcFixture, linked ? folders[0] : mode === 2 ? outside : mode === 22 ? checkedProject : a, label);
 				if (mode === 1) {
 					expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-before");
 				}
@@ -937,6 +941,16 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					} else {
 						expect(link.template_id).toBe(parent.template_id);
 						expect(typeof link.template_id).toBe("string");
+					}
+					if (overlapGrant) {
+						// The independent omp worker obtains the lists from the active startup plan.
+						expect(before[0]!.allow).toContain("OverlapOnly");
+						expect(before[0]!.deny).toContain("OverlapOnly");
+						expect(after[0]!.allow).toContain("OverlapOnly");
+						expect(after[0]!.deny).not.toContain("OverlapOnly");
+						expect(after[1]!.allow).not.toContain("OverlapOnly");
+						expect(draft.warnings).toContain(`${newProject}: allows model:kit-fixture/overlap`);
+						expect(draft.warnings).not.toContain(`${leaf}: allows model:kit-fixture/overlap`);
 					}
 					for (let i = 0; i < 2; i++) {
 						expect(before[i]!.active.some(item => item.path === global)).toBe(false);

@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { readSpheresFile } from "../src/spheres-file";
+import { prepareBasedOn } from "../src/based-on";
 
 for (const op of ["edit", "rename", "remove", "delete", "replace", "file-in", "mcp-move", "new-bundle", "new-list", "deny", "lift", "other-list"]) {
 	test(`${op} recovers at each effect boundary`, () => {
@@ -58,7 +59,7 @@ for (const op of ["new-sphere", "break-link", "relink"]) {
 					Object.assign(doc.editors.simul.based_on, { client: { sphere: "a", template_id: doc.spheres[0].template_id, child_id: childId,
 						...(op === "relink" && { detached: true }) } });
 				}
-				write(f.policy, JSON.stringify(doc) + "\n");
+				write(f.policy, JSON.stringify(prepareBasedOn(null, doc, "published")) + "\n");
 				skill(f.a, "private");
 				const bytes = read(f.policy);
 				const draft = f.plan({ op, name: "client", destination: dest, template: "a", projects: [dest] });

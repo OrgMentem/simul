@@ -11,7 +11,7 @@ import { projectedRelays } from "./search.ts";
 import { applySpheres, kitStartupViews, protectedStore, sphereContextMatches } from "./spheres.ts";
 import { readForWrite, Refused, withLock } from "../write.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
-import { adoptionInMove, save as saveKitState, withJournal, type OpenAdoption } from "../kit/journal";
+import { adoptionInMove, JournalBusy, save as saveKitState, withJournal, type OpenAdoption } from "../kit/journal";
 import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
@@ -600,7 +600,7 @@ export function storedMovePlan(id: string, allowRelease = false): Plan {
 
 function confirmMoved(plan: Plan) {
 	if (canonicalPath(plan.to) !== plan.to || !sameIdentity(dirIdentity(plan.to), plan.source) || lstat(plan.from) || markerFor(plan))
-		throw new Error("The destination no longer proves this move");
+		throw new Refused("target-changed", "The destination no longer proves this move");
 }
 
 function recoveryPosition(plan: Plan, journal: Journal): RecoveryPosition {
@@ -670,7 +670,11 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 	}, file);
 }
 
-function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>, blockedBridge?: MoveBridge) {
+function lockBusy(error: unknown) {
+	return error instanceof JournalBusy || error instanceof Refused && error.code === "lock-busy";
+}
+
+function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>, blockedBridge?: MoveBridge, request?: string) {
 	const { from, to } = plan, done = new Set(j.done);
 	const failed = new Set(j.failed.map(row => row.id));
 	const at = (p: string) => rebase(p, from, to);
@@ -695,7 +699,10 @@ function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>,
 				else applySpheres(change, from, to, at);
 			});
 			j.done.push(change.id);
-		} catch (e) { j.failed.push({ id: change.id, why: why(e) }); }
+		} catch (e) {
+			if (request && lockBusy(e)) throw e;
+			j.failed.push({ id: change.id, why: why(e) });
+		}
 		save(file, j);
 	}
 	return j;
@@ -708,7 +715,7 @@ async function settle(plan: Plan, file: string, journal: Journal, lease: number,
 	const blockedBridge = (journal.outcome === "success" || journal.outcome === "refused")
 		&& !settleKitBridge(plan, journal, file, journal.outcome === "success") ? journal.kit_bridge : undefined;
 	if (journal.outcome === "success") {
-		repair(plan, file, journal, selected, blockedBridge);
+		repair(plan, file, journal, selected, blockedBridge, request);
 		await phases.apply(selected, () => confirmMoved(plan));
 	}
 	if (journal.outcome !== "unknown" || selected.size) await phases.release(selected);
@@ -723,16 +730,29 @@ function priorRepair(j: Journal, token: string | undefined, scope: RepairScope):
 	if (!equal(scope, prior)) throw new Error("The request belongs to a different repair");
 	return true;
 }
-function recordRepair(file: string, j: Journal, token: string | undefined, scope: RepairScope, result: MoveReply) {
+function recordRepair(file: string, j: Journal, token: string | undefined, scope: RepairScope, result: MoveReply, why?: string) {
 	if (!token) return result;
-	let why: string | undefined;
-	if (scope.op === "retry" && !j.done.includes(scope.change)) why = j.failed.find(row => row.id === scope.change)?.why ?? "The journal does not confirm the repair.";
-	else if (scope.op === "recover-confirm" && j.outcome === "unknown") why = j.recovery?.reason ?? "The session folders still need review.";
-	else if (scope.op === "rollback-retry" && j.kit_bridge && !j.kit_bridge.done)
-		why = j.failed.find(row => row.id === j.kit_bridge!.relayBlocked)?.why ?? "The Kit links still need a check";
+	if (!why) {
+		if (scope.op === "retry" && !j.done.includes(scope.change)) why = j.failed.find(row => row.id === scope.change)?.why ?? "The journal does not confirm the repair.";
+		else if (scope.op === "recover-confirm" && j.outcome === "unknown") why = j.recovery?.reason ?? "The session folders still need review.";
+		else if (scope.op === "rollback-retry" && j.kit_bridge && !j.kit_bridge.done)
+			why = j.failed.find(row => row.id === j.kit_bridge!.relayBlocked)?.why ?? "The Kit links still need a check";
+	}
 	(j.repairs ??= {})[token] = { ...scope, why, recovery: scope.op === "recover-confirm" ? j.recovery : undefined };
 	save(file, j);
 	return { ...result, repairs: j.repairs };
+}
+
+async function settleRequest(plan: Plan, file: string, j: Journal, lease: number, selected: ReadonlySet<string>, token: string | undefined, scope: RepairScope) {
+	let result: MoveReply;
+	try {
+		result = await settle(plan, file, j, lease, selected, token);
+	} catch (error) {
+		// A validation refusal belongs to this tap. A busy writer or a missing reply does not.
+		if (!token || lockBusy(error) || !(error instanceof KitRefusal || error instanceof Refused)) throw error;
+		return recordRepair(file, j, token, scope, reply(file, j), error.message);
+	}
+	return recordRepair(file, j, token, scope, result);
 }
 
 export function recoverMove(id: string, confirmation?: string, token?: string) {
@@ -783,7 +803,7 @@ export function recoverMove(id: string, confirmation?: string, token?: string) {
 			delete j.recovery;
 			save(file, j);
 		}
-		return recordRepair(file, j, token, scope, await settle(plan, file, j, lease, new Set()));
+		return settleRequest(plan, file, j, lease, new Set(), token, scope);
 	}, busy);
 }
 
@@ -834,6 +854,6 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
 			if (j.outcome === "pending") launchOmp(plan, j, file, lock);
 		}
-		return recordRepair(file, j, token, scope, await settle(plan, file, j, lock, selected, token));
+		return settleRequest(plan, file, j, lock, selected, token, scope);
 	}, () => ({ ...fresh, refused: "moves_locked", resume: busyMove(id).resume }));
 }

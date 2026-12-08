@@ -397,3 +397,54 @@ finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells 
 finish(pattern_scan())
 check("Undo also clears the wide project result and keeps the checked path",
 	after_undo.project_result == nil and after_undo.project_pending == nil and after_undo.project.text == "/home/alpha/nested")
+
+local tick, opened
+local owner_api, owner_pane = table.clone(api), {}
+owner_api.timer = function(_, callback) tick = callback end
+local owner_page = Kit.init(owner_pane, owner_api, nil, {
+	render = function() end, focus = function() end, open = function(file) opened = file end,
+})
+local template = "/home/dotfiles/alpha/dot_agents/rules/review.md.tmpl"
+local function owner_scan(fingerprint, stamp, owner, light)
+	local data = scan(20)
+	data.fingerprint, data.ownerSources = fingerprint, { [template] = stamp }
+	data.items[2].owner = owner
+	if light then data.sdk = nil end
+	return data
+end
+local function visible(node, text)
+	if not node then return false end
+	if node.p.title == text or node.p.text == text then return true end
+	for _, child in node.c or {} do if visible(child, text) then return true end end
+	return false
+end
+local checked = { kind = "chezmoi", source = template, reason = "chezmoi template", writable = false }
+local unchecked = { kind = "git", writable = true }
+local cx = { cols = 48, rows = 45 }
+Kit.open(owner_page)
+finish(owner_scan("initial", "original", checked))
+Kit.act(owner_page, "kit-row", owner_page.stamp .. ":2")
+tick()
+check("the timer sends the last checked source stamps to the light scan",
+	requests[1].argv[7] == "--refresh" and requests[1].argv[#requests[1].argv] == "--owner-sources" and inputs.request[template] == "original")
+local unrelated = owner_scan("unrelated", "original", unchecked, true)
+unrelated.items[4].mtime = 21
+finish(unrelated)
+local sheet = View.sheet(owner_page, cx)
+Kit.act(owner_page, "kit-source", owner_page.stamp .. ":2")
+check("an unrelated edit keeps the template warning and Open source",
+	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and opened == template and owner_page.model.items[4].mtime == 21)
+tick()
+finish(owner_scan("unrelated", "new source", unchecked, true))
+sheet = View.sheet(owner_page, cx)
+opened = nil
+Kit.act(owner_page, "kit-source", owner_page.stamp .. ":2")
+check("a source-only change marks the old owner stale and closes its source action",
+	visible(sheet, "chezmoi template") and visible(sheet, "Source changed") and visible(sheet, "Check source")
+		and not visible(sheet, "Open source") and not opened)
+Kit.act(owner_page, "kit-refresh")
+check("Check source runs a full scan from the compact item sheet", requests[1].argv[7] == "--reach")
+finish(owner_scan("unrelated", "new source", checked))
+sheet = View.sheet(owner_page, cx)
+check("a full check refreshes the owner and restores Open source", visible(sheet, "Open source") and not visible(sheet, "Source changed"))
+Kit.leave(owner_page)

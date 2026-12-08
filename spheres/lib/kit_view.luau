@@ -415,6 +415,7 @@ item_detail = function(st, wide, cx)
 	elseif item.description then table.insert(children, note("Description", item.description, "description")) end
 	local owner = Model.owner(item.owner or item.group.owner)
 	if owner then table.insert(children, note("Source owner", owner, "owner")) end
+	if item.owner_stale then table.insert(children, note("Source changed", "Check the source owner again.", "owner-stale")) end
 	if item.notice then table.insert(children, note("Scan notice", item.notice, "notice")) end
 	for _, detail in details do table.insert(children, detail) end
 	if col and model.sdk.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension" then
@@ -433,10 +434,14 @@ item_detail = function(st, wide, cx)
 	local draft = if not wide then Writes.bar(st, button, true) else nil
 	if draft then table.insert(children, draft) end
 	if not editing and item.path:sub(1, 1) == "/" then
-		if (item.owner and item.owner.source) or item.group.kind == "package" then
+		if item.owner_stale then
+			table.insert(foot, button("check-source", "Check source", "kit-refresh"))
+		elseif (item.owner and item.owner.source) or item.group.kind == "package" then
 			table.insert(foot, button("open-source", "Open source", "kit-source=" .. value))
 		else table.insert(foot, button("open-editor", "Open in editor", "kit-open=" .. value)) end
-		if item.owner and item.owner.kind == "chezmoi" then table.insert(foot, button("copy", "Copy chezmoi command", "kit-copy-command=" .. value)) end
+		if not item.owner_stale and item.owner and item.owner.kind == "chezmoi" then
+			table.insert(foot, button("copy", "Copy chezmoi command", "kit-copy-command=" .. value))
+		end
 		if item.kind ~= "extension" then
 			table.insert(foot, button("ask", if st.callbacks.ask then "Ask an agent" else "Copy agent brief", "kit-ask=" .. value))
 		end

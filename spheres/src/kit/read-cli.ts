@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { Usage } from "../cli-args.ts";
+import { isMap } from "../spheres-file.ts";
 import { discoverKit, type KitDiscovery } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
@@ -53,7 +54,18 @@ function bundleFacts(bundle: KitScan["bundles"][number]) {
 	return { ...bundle, exists, other };
 }
 
-async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
+function ownerSourceStamps(paths: Iterable<string>) {
+	return Object.fromEntries([...new Set(paths)].map(file => {
+		try {
+			const stat = fs.statSync(file, { throwIfNoEntry: false });
+			if (stat) return [file, stat.isDirectory() ? `${stat.dev}:${stat.ino}`
+				: `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`];
+		} catch { /* Include missing and inaccessible sources in the result. */ }
+		return [file, ""];
+	}));
+}
+
+async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
 	const items: (KitItem & SourceFacts)[] = [];
 	const identities = new Map<string, number>();
@@ -80,7 +92,9 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
 		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
 		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
-	if (since === fingerprint) return { version: KIT_VERSION, unchanged: true };
+	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
+	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))
+		return { version: KIT_VERSION, unchanged: true };
 	const remoteDependent = policy.present && policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
@@ -119,7 +133,8 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
-	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint,
+	const ownerSources = refreshedSources ?? (sdk && ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : [])));
+	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, ownerSources,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
@@ -212,8 +227,13 @@ export async function kitReadCli(args: string[]): Promise<number> {
 	let result: unknown;
 	if (op === "scan") {
 		if (flags[0] === "--refresh") {
+			const watchOwners = flags.at(-1) === "--owner-sources";
+			if (watchOwners) flags.pop();
 			if (flags.length > 2 || flags[1] && !/^[a-f0-9]{64}$/.test(flags[1])) throw new Usage("Use kit scan --refresh [fingerprint] --json");
-			result = await reach(scanKit({ chezmoi: false }), undefined, flags[1]);
+			const watched: unknown = watchOwners ? await Bun.stdin.json() : undefined;
+			if (watchOwners && (!isMap(watched) || Object.entries(watched).some(([file, stamp]) => !path.isAbsolute(file) || typeof stamp !== "string")))
+				throw new Usage("Expected owner source stamps keyed by absolute path");
+			result = await reach(scanKit({ chezmoi: false }), undefined, flags[1], watched as Record<string, string> | undefined);
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), sdk = kitSdkState(scan.home);

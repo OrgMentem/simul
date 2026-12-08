@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalSpheresFile } from "../anchors.ts";
+import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { kitPlan } from "./scan.ts";
 import { spheresFileFrom } from "../spheres-file.ts";
 import { readMcpCosts } from "./mcp-cost.ts";
@@ -59,6 +59,13 @@ if (mode === "provider") {
 		for (const pair of mappings) {
 			const [from, to] = reverse ? [pair[1], pair[0]] : pair;
 			if (file === from || file.startsWith(from + path.sep)) return to + file.slice(from.length);
+		}
+		// Init can link the Kit path in the policy to a different physical
+		// folder. New attachments in the mirror do not exist at either path yet.
+		if (!reverse && mappings.length && path.isAbsolute(file)) {
+			const physical = canonicalPath(file);
+			if (physical !== file)
+				for (const [from, to] of mappings) if (under(physical, from)) return to + physical.slice(from.length);
 		}
 		return file;
 	}

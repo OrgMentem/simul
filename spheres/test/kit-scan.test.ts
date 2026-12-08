@@ -606,6 +606,23 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 		expect(skills(after, name)).toEqual(skills(before, name));
 		if (name === "a") expect(fs.readFileSync(second.p(`clone-${name}.json.module`), "utf8")).toBe("relative dependency works");
 	}
+	// An attachment created on the clone has only a planned physical path.
+	// omp still reads its declared path, which links into this clone.
+	const sourceRef = second.p("shared/ref");
+	cli(second, ["consent", "grant", "-", "--yes"], { target: clone });
+	cli(second, ["consent", "grant", "-", "--yes"], { target: sourceRef });
+	const linked = cli(second, ["plan", "-"], { op: "adopt-bundle", path: sourceRef, name: "renamed-ref" }, true);
+	const c = linked.after.projects.find(row => row.path === second.p("projects/c"));
+	const ref = path.join(clone, "bundles/renamed-ref/skills/reference/SKILL.md");
+	expect(c.checked).toBe(true);
+	expect(c.cells).toContainEqual(expect.objectContaining({ path: ref, open: true }));
+	const prior = fs.readFileSync(policyPath(second), "utf8"), original = fs.readFileSync(path.join(sourceRef, "skills/reference/SKILL.md"), "utf8");
+	cli(second, ["apply", linked.id, linked.effect, "--yes"], undefined, true);
+	const loadedRef = cli(second, ["discover", "--sphere", "c"]).cells.find(cell => canonicalPath(cell.path) === ref);
+	expect(loadedRef).toMatchObject({ state: "open", loadedAs: c.cells.find(cell => cell.path === ref).loadedAs });
+	cli(second, ["undo", linked.id, "--yes"]);
+	expect(fs.readFileSync(policyPath(second), "utf8")).toBe(prior);
+	expect(fs.readFileSync(path.join(sourceRef, "skills/reference/SKILL.md"), "utf8")).toBe(original);
 	for (const { id, sphere: name } of saved.reverse()) {
 		cli(first, ["undo", id, "--yes"]);
 		expect(fs.existsSync(path.join(kit, "bundles", name))).toBe(false);

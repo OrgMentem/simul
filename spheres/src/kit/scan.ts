@@ -286,7 +286,7 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 	return planStartup({
 		spheresFile: policy, home, anchors: facts.anchors, project: facts,
 		isDir: p => {
-			if (plannedDirs?.has(p)) return true;
+			if (plannedDirs?.size && (plannedDirs.has(p) || plannedDirs.has(canonicalPath(p)))) return true;
 			try { return fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true; }
 			catch { return false; }
 		},

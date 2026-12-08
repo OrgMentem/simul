@@ -94,7 +94,7 @@ export function* entries(ctx: LocalState) {
 export function adoptionInMove(ctx: LocalState, from: string, to: string): OpenAdoption | undefined {
 	for (const j of entries(ctx)) {
 		const source = j.plan.kitFolder?.source;
-		if (!source || j.plan.op !== "adopt-bundle" || j.closed || (j.reachChecked && !j.undo) || (j.phase !== "pending" && j.phase !== "done")) continue;
+		if (!source || j.plan.op !== "adopt-bundle" || j.closed || (j.phase !== "pending" && j.phase !== "done")) continue;
 		if ([source, ...j.plan.steps.flatMap(stepPaths)].some(file => under(file, from) || under(file, to) || under(from, file) || under(to, file))) {
 			return { id: j.plan.id, source, phase: j.undo ? "undoing" : j.phase, undo: j.undo };
 		}

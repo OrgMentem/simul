@@ -581,25 +581,20 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath]))("Done rechecks a neste
 	expect(d.plan().refuse).toBeNull();
 }, 25_000);
 
-test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "scan"])("A real %s reach check releases the move guard", op => {
+test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "undo"])("A reach scan keeps the move blocked until %s", op => {
 	f = fixture();
 	const cached = path.join(f.env.XDG_STATE_HOME, "simul/kit-sdk", ompVersion!);
 	fs.mkdirSync(path.dirname(cached), { recursive: true });
 	fs.symlinkSync(sdk!, cached);
 	const { kit, draft, file, bytes } = beginAdoption(f);
 	const holds = draft.steps.filter(step => step.type === "hold-original");
+	expect(kit(["scan", "--reach"]).closedAdoptions).not.toContain(draft.id);
+	expect(f.plan()).toMatchObject({ refuse: "kit_adoption", adoption: { id: draft.id, phase: "done" } });
 	if (op === "done") {
-		const held = holds[0].paths[1], remainder = path.join(held, "move-adopted/SKILL.md");
-		fs.appendFileSync(remainder, "\nSaved to the original after Apply.\n");
-		expect(kit(["done", draft.id, "--yes"])).toMatchObject({ id: draft.id, closed: true, kept: [held] });
-		expect(kit(["done", draft.id, "--yes"]).kept).toEqual([held]);
-		fs.unlinkSync(cached);
-		expect(kit(["scan", "--reach"])).toMatchObject({ closedAdoptions: [draft.id], notices: expect.arrayContaining([
-			expect.objectContaining({ path: held, message: expect.stringContaining("Original changed") }),
-		]) });
-		expect(fs.readFileSync(remainder, "utf8")).toContain("Saved to the original");
+		expect(kit(["done", draft.id, "--yes"])).toMatchObject({ id: draft.id, closed: true, kept: [] });
+		expect(kit(["scan", "--reach"]).closedAdoptions).toContain(draft.id);
 	} else {
-		expect(kit(["scan", "--reach"]).closedAdoptions).not.toContain(draft.id);
+		expect(kit(["undo", draft.id, "--yes"])).toMatchObject({ phase: "done" });
 		for (const step of holds) expect(fs.existsSync(step.paths[1])).toBe(false);
 	}
 	const next = f.plan();
@@ -607,12 +602,7 @@ test.skipIf(!sdk || !isolatedCommand([process.execPath])).each(["done", "scan"])
 	expect(f.apply(next, "after-reach")).toMatchObject({ outcome: "success", failed: [] });
 	const moved = path.join(f.to, path.relative(f.from, file));
 	expect(fs.readFileSync(moved)).toEqual(bytes);
-	expect(fs.realpathSync(moved)).toBe(path.join(f.config, "simul/kit/bundles/work/skills/move-adopted/SKILL.md"));
-	if (op === "scan") {
-		expect(kit(["undo", draft.id, "--yes"])).toMatchObject({ phase: "done" });
-		expect(fs.realpathSync(moved)).toBe(moved);
-		expect(fs.readFileSync(moved)).toEqual(bytes);
-	}
+	expect(fs.realpathSync(moved)).toBe(op === "done" ? path.join(f.config, "simul/kit/bundles/work/skills/move-adopted/SKILL.md") : moved);
 }, 15_000);
 
 test("edit discovery visits every folder and uses Git records for all three worktree layouts", () => {

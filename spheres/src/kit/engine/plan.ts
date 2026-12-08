@@ -361,32 +361,19 @@ function changesToGraph(before: Raw, after: Raw): Edit[] {
 	return edits;
 }
 
-/** A sphere and every sphere based on it, linked or pending. */
-function relinkDependants(policy: SpheresFile, name: string): string[] {
-	const out = [name];
-	if (!policy.present) return out;
-	const links = basedOn(policy.raw) ?? {};
-	const seen = new Set(out);
-	let grew = true;
-	while (grew) {
-		grew = false;
-		for (const [child, link] of Object.entries(links)) {
-			if (seen.has(child) || !isMap(link) || typeof link.sphere !== "string" || link.detached === true) continue;
-			if (seen.has(link.sphere)) { seen.add(child); out.push(child); grew = true; }
-		}
+/** Name every sphere that inherits the changed template or uses one of its bundles. */
+function relinkDependants(policy: Extract<SpheresFile, { present: true }>, name: string) {
+	const children = new Map<string, string[]>();
+	function uses(child: string, parent: string) {
+		const group = children.get(parent);
+		if (group) group.push(child);
+		else children.set(parent, [child]);
 	}
-	return out;
-}
-
-function policyFolders(policy: SpheresFile, names: readonly string[]): string[] {
-	if (!policy.present) return [];
-	const out: string[] = [];
-	for (const name of names) {
-		const sphere = policy.spheres.find(row => row.name === name);
-		const folder = sphere?.projects_folder;
-		if (typeof folder === "string" && folder !== "~") out.push(folder);
-	}
-	return out;
+	for (const [child, link] of Object.entries(policy.links)) if (link.state === "linked") uses(child, link.sphere);
+	for (const sphere of policy.spheres) for (const other of sphere.also_use) uses(sphere.name, other);
+	const affected = new Set([name]);
+	for (const parent of affected) for (const child of children.get(parent) ?? []) affected.add(child);
+	return affected;
 }
 
 function trash(item: Item, suffix: string, timestamp: Date) {
@@ -666,12 +653,16 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
 	// not only the one folder the person named.
-	const relinkFolders = op === "relink" ? policyFolders(p.policy, relinkDependants(p.policy, request.name as string)) : [];
-	const paths = relinkFolders.length ? relinkFolders
-		: linked ? (request.projects ?? (request.destination ? [request.destination] : [])) : targets(p.policy, request.projects);
+	const paths = !linked || op === "relink" ? targets(p.policy, request.projects)
+		: request.projects ?? (request.destination ? [request.destination] : []);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const before = summarize(scan, paths, project);
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
+	if (op === "relink" && p.policy.present) {
+		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
+		for (const sphere of relinkDependants(p.policy, request.name as string))
+			p.warnings.add(checked.has(sphere) ? `Affected sphere: ${sphere}` : `${sphere}: no project checked`);
+	}
 	const changes = projectChanges(before.projects, projected.projects);
 	if (p.reach) {
 		projectListReach(p.reach, p.policy, before.projects, projected.projects);

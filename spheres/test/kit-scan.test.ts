@@ -498,8 +498,8 @@ test.if(hasSdk)("a Move preview counts the loaded profile rule and names the sha
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 }, 15000);
 
-const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];
-const smokeIndices = [2, 6, 7, 12, 14, 15];
+const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28];
+const smokeIndices = [2, 6, 7, 12, 14, 15, 16];
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
 const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
 test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
@@ -517,7 +517,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
 				return Boolean(state & 1);
 			};
-			const mode = smokeModes[index] ?? state % 27;
+			const mode = smokeModes[index] ?? state % 29;
 			const markerMove = mode === 14 || mode === 20 || mode === 24;
 			const markerRemove = mode === 21 || mode === 23;
 			const marker = markerMove || mode === 19 || markerRemove;
@@ -527,7 +527,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const child = mode === 23 ? p("project/real/kitBundle") : mode === 24 ? p("project/real/nested/kitBundle")
 				: markerMove || markerRemove ? p("project/kitBundle") : path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
 			const a = p("project"), b = bit() ? path.join(a, "overlap") : p("second"), outside = p("outside");
-			const newProject = p("clients"), linked = mode === 25 || mode === 26;
+			const newProject = p("clients"), linked = mode >= 25, missing = mode === 27 || mode === 28;
+			const leaf = p("leaf");
 			const stowPolicy = linked && index % 5 === 0;
 			const cfgAlias = stowPolicy ? p("cfg-alias") : cfg;
 			const replacement = p("replacement");
@@ -560,7 +561,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const native = mode === 18 || mode === 22 ? rule(path.join(mode === 22 ? checkedProject : a, ".omp"), "moving", "Native project rule.") : undefined;
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = linked && (index === 14 || index === 15) || !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
+			const sampleRpc = linked && (index === 14 || index === 15 || !smoke && index === 17)
+				|| !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
 			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
@@ -615,10 +617,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
 					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
 					...(marker ? { Global: { items: ["skill:global-note"] } } : {}),
-					...(linked ? { Quiet: { items: ["skill:always-quiet"] }, NewDeny: { items: ["skill:external-change"] } } : {}),
+					...(linked ? { Quiet: { items: ["skill:always-quiet", ...(missing ? ["skill:global-note"] : [])] }, NewDeny: { items: ["skill:external-change"] } } : {}),
 					Mixed: { items: ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*", "mcp:sample", "skill:private-note", "rule:different"] } },
 			};
-			const template = index % 3 === 0 ? "alpha" : `layer-${index % 3 - 1}`;
+			const template = missing || index % 3 === 0 ? "alpha" : `layer-${index % 3 - 1}`;
 			const newSphere = { name: "clients", projects_folder: newProject };
 			if (linked) {
 				raw.spheres[0].allow = ["Private"];
@@ -635,7 +637,12 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			const adjusted = linked && (index === 14 || index % 2 === 0)
 				? { ...basis, bundles: keepBundles, allow: [], deny: ["Mixed"] } : undefined;
-			const starting = mode === 26 ? resolved : raw;
+			let starting = mode === 26 ? resolved : raw;
+			if (missing) {
+				fs.mkdirSync(leaf);
+				const graph = prepareBasedOn(null, stageBasedOn(resolved, { name: "leaf", projects_folder: leaf }, "clients"));
+				starting = { ...graph, spheres: (graph.spheres as { name: string }[]).filter(row => row.name !== template) };
+			}
 			put(policyFile, `${JSON.stringify(starting, null, 2)}\n`);
 			const stowSource = p("stow", "project-policy", "simul", "spheres.json");
 			if (stowPolicy) {
@@ -665,7 +672,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
 			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach; refused?: string; draft?: Draft; warnings: string[] };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
-			const folders = linked ? [newProject] : [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
+			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [newProject]
+				: [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
 			const discover = (paths = folders) => {
 				const activePolicy = readActivePolicy(policyFile, home, () => agentDir).policy;
@@ -694,6 +702,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
 				: mode === 25 ? { op: "new-sphere", destination: newProject, name: "clients", template, adjusted, adjustmentBase: adjusted ? basis : undefined }
 				: mode === 26 ? { op: "break-link", name: "clients" }
+				: mode === 27 ? { op: "new-sphere", name: template, destination: replacement, template: null }
+				: mode === 28 ? { op: "relink", name: "clients", template: "beta" }
 				: markerRemove ? { op: "remove", path: moved }
 				: { op: "move", path: moved, destination: path.normalize(child) };
 			const ids = (rows: { kind: string; name: string; path: string }[]) =>
@@ -817,7 +827,16 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				await invoke(["apply", draft.id, draft.effect, "--yes"]);
 				const after = await discover();
 				compare(draft.after, after, true);
-				if (linked) {
+				if (missing) {
+					const saved = JSON.parse(fs.readFileSync(policyFile, "utf8"));
+					expect(saved.editors.simul.based_on.clients).toEqual(mode === 27 ? { sphere: template, detached: true } : { sphere: "beta" });
+					for (let i = 0; i < 2; i++) {
+						expect(before[i]!.active.some(item => item.path === global)).toBe(false);
+						expect(after[i]!.active.some(item => item.path === global)).toBe(mode === 28);
+						if (mode === 27) expect(ids(after[i]!.active)).toEqual(ids(before[i]!.active));
+						else expect(draft.warnings).toContain(`Affected sphere: ${i === 0 ? "clients" : "leaf"}`);
+					}
+				} else if (linked) {
 					const policy = JSON.parse(fs.readFileSync(policyFile, "utf8"));
 					const row = policy.spheres.find(row => row.name === "clients");
 					const usesExceptions = mode === 25 && adjusted;

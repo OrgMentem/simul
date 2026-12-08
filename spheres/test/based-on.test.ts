@@ -296,6 +296,14 @@ test("A new sphere that reuses a missing template's name stays detached", () => 
 		const gone = JSON.parse(read(f.policy));
 		gone.spheres = gone.spheres.filter((s: Raw) => s.name !== "a");
 		json(f.policy, gone);
+		const missing = read(f.policy);
+		const newSphere = f.plan({ op: "new-sphere", name: "a", destination: f.rel("other"), template: null });
+		f.apply(newSphere);
+		const reusedByKit = readSpheresFile(f.policy, f.root);
+		expect(which(projectFacts(cp), reusedByKit, f.root).deny).toEqual(["Global"]);
+		expect(JSON.parse(read(f.policy)).editors.simul.based_on.clients.detached).toBe(true);
+		f.undo(newSphere);
+		expect(read(f.policy)).toBe(missing);
 		// A new, unrelated sphere takes the name.
 		const reused = JSON.parse(read(f.policy));
 		reused.spheres.push({ name: "a", projects_folder: f.rel("other") });
@@ -330,10 +338,16 @@ test("Reattaching on purpose takes the new template's policy", () => {
 		const gone = JSON.parse(read(f.policy));
 		gone.spheres = gone.spheres.filter((s: Raw) => s.name !== "a");
 		gone.spheres.push({ name: "dev", projects_folder: f.rel("dev"), bundles: [f.b] });
+		const placed = f.rel("known-project"), matched = f.rel("auto-folder"), explicit = f.rel("requested");
+		gone.spheres.push({ name: "leaf" }, { name: "via-folder", auto_adds: [{ kind: "folder", value: matched }] }, { name: "unmatched" });
+		gone.editors.simul.based_on.leaf = { sphere: "clients" };
+		gone.editors.simul.based_on["via-folder"] = { sphere: "clients" };
+		gone.editors.simul.based_on.unmatched = { sphere: "clients" };
+		gone.placements = { [placed]: "leaf" };
 		json(f.policy, gone);
-		const draft = f.plan({ op: "relink", name: "clients", template: "dev" });
-		// The plan shows the child's folder, where the policy changes.
-		expect(draft.before.projects.map(project => project.path)).toContain(cp);
+		const draft = f.plan({ op: "relink", name: "clients", template: "dev", projects: [explicit] });
+		expect(draft.before.projects.map(project => project.path)).toEqual(expect.arrayContaining([cp, placed, matched, explicit]));
+		expect(draft.warnings).toContain("unmatched: no project checked");
 		// The plan names the item that opens in the child, not only the new folder.
 		expect(draft.changes).toContainEqual(expect.objectContaining({ project: cp,
 			items: expect.arrayContaining([expect.objectContaining({ name: "global-note", path: path.join(f.b, "skills/global-note/SKILL.md"), after: "on" })]) }));
@@ -343,6 +357,7 @@ test("Reattaching on purpose takes the new template's policy", () => {
 		const file = readSpheresFile(f.policy, f.root);
 		if (!file.present) throw new Error("Missing policy");
 		expect(which(projectFacts(cp), file, f.root).deny).toEqual([]);
+		expect(() => f.plan({ op: "relink", name: "clients", template: "b" })).toThrow("already has a live template");
 	} finally { f.close(); }
 });
 

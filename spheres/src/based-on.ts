@@ -280,7 +280,10 @@ export function relinkBasedOn(raw: Raw, name: string, template: string): Raw {
 	const links = basedOn(raw);
 	const link = links && Object.hasOwn(links, name) ? links[name] : undefined;
 	if (!map(link)) throw new Error(`${name} has no based on link`);
-	if (!entries(raw).has(template)) throw new Error(`${template} is not a sphere`);
+	const spheres = entries(raw);
+	if (link.detached !== true && typeof link.sphere === "string" && spheres.has(link.sphere))
+		throw new Error(`${name} already has a live template`);
+	if (!spheres.has(template)) throw new Error(`${template} is not a sphere`);
 	const next = { ...links, [name]: { ...link, sphere: template } };
 	delete (next[name] as Raw).detached;
 	return withLinks(raw, next);

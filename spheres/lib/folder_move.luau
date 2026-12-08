@@ -2,8 +2,9 @@
 -- outcome. This record holds consent, pane intents and a view of that journal.
 local Kv = require("./kv")
 local Keys = require("./move_paths")
+local Requests = require("./move_requests")
 
-local Move = { KEY = "folder_moves_v1", REQUEST = "folder_move_request_v1", NOTES = "folder_move_notes_v1" }
+local Move = { KEY = "folder_moves_v1", NOTES = "folder_move_notes_v1" }
 Move.CANCEL = "folder_move_cancel_v1:"
 Move.PROJECTS = "folder_move_projects_v1:"
 Move.PANES_REQUEST = "folder_move_panes_request_v1"
@@ -911,7 +912,7 @@ function Move.new(io)
 		end
 		if view.retry and (not self.reloading or (view.active and view.active.id == view.retry.id
 			and (view.active.phase == "resume-blocked" or view.active.phase == "rollback-blocked"))) then reconcile_retry(); return end
-		local req = io.receive()
+		local req = if view.retry then nil else io.receive(view.received)
 		if req and req.token ~= view.received then
 			view.received = req.token
 			if req.op == "retry" then
@@ -1088,23 +1089,20 @@ function Move.state(api)
 	api = api or tern
 	if not api then return { records = {} } end
 	local raw = map(api.kv.get(Move.KEY))
+	local current, parked = raw.active, api.kv.get(Move.PARKED)
+	if parked and (not current or current.id ~= parked.id or (current.revision or 0) < parked.revision) then current = parked end
+	local pending = if current or (raw.records and #raw.records > 0) then Requests.pending(api, raw.received) else {}
 	local function public(record, storage_error)
-		if not record or (not record.plan_json and not storage_error) then return record end
+		if not record then return nil end
+		local queued = record.id and pending[record.id]
+		if not queued and not record.plan_json and not storage_error then return record end
 		local out = Kv.shallow(record)
 		out.plan_json, out.costs = nil, nil
 		if storage_error then out.error = storage_error end
+		if queued then out.queued, out.offline = queued, not require("./folder_move_window").online(api) end
 		return out
 	end
-	local current, parked = raw.active, api.kv.get(Move.PARKED)
-	if parked and (not current or current.id ~= parked.id or (current.revision or 0) < parked.revision) then current = parked end
 	local active, records = public(current, raw.storage_error), {}
-	if active and (active.phase == "resume-blocked" or active.phase == "rollback-blocked") then
-		local req = api.kv.get(Move.REQUEST)
-		if req and (req.op == "retry" or req.op == "recover-open") and req.id == active.id and req.token ~= raw.received and not require("./folder_move_window").online(api) then
-			active = Kv.shallow(active)
-			active.queued = req.change or req.op
-		end
-	end
 	if active then table.insert(records, active) end
 	for _, r in raw.records or {} do table.insert(records, public(r)) end
 	local sheet = public(raw.sheet, if not active then raw.storage_error else nil)
@@ -1148,13 +1146,7 @@ function Move.set_costs(values)
 end
 
 local function request(record)
-	local prior = tern.kv.get(Move.REQUEST)
-	if prior and (prior.op == "retry" or prior.op == "recover-open") then
-		local active = Move.state().active
-		if active and active.queued then return end
-	end
-	record.token = tostring(tern.now()) .. ":" .. tostring({})
-	Kv.shared(tern, Move.REQUEST, record)
+	Requests.put(tern, record)
 end
 
 function Move.publish_projects(owner, projects, rows, displayed_costs)

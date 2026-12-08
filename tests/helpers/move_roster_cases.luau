@@ -65,10 +65,11 @@ function Cases.run(R)
 	-- A phone opens Projects before either a roster inventory or a desktop window exists.
 	do
 		local runner, cold = Move.run, R.init(H.cx, nil)
-		local id, change = "phone-project", "release:watcher"
+		local restore_fs = require("./move_request_fs")(H.tern)
+		local id, change, other = "phone-project", "release:watcher", "release:other"
 		local record = { id = id, controller = "Simul", revision = 4, phase = "resume-blocked", project = "ledger-app", from = from, to = to,
-			disk = { outcome = "refused", resume = { state = "blocked", reasons = {{ id = change, why = "Still held" }} } },
-			failed = {{ id = change, kind = "disk", label = "Watcher", why = "Still held" }}, plan = { changes = {} }, shells = {} }
+			disk = { outcome = "refused", resume = { state = "blocked", reasons = {{ id = change, why = "Still held" }, { id = other, why = "Second hold" }} } },
+			failed = {{ id = change, kind = "disk", label = "Watcher", why = "Still held" }, { id = other, kind = "disk", label = "Other", why = "Second hold" }}, plan = { changes = {} }, shells = {} }
 		runner.host_fence(record, nil, H.tern, "Spheres")
 		assert(not runner.state(H.tern).active)
 		runner.host_fence(record, nil, H.tern, "Simul")
@@ -78,16 +79,24 @@ function Cases.run(R)
 		local value = id .. ":failed:" .. change .. ":1"
 		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. value)
 		R.perform(cold, "move-parked-fix", "old:failed:" .. change .. ":1", nil, nil)
-		assert(not H.values[runner.REQUEST])
+		assert(not Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
 		R.perform(cold, "move-parked-fix", value, nil, nil)
-		assert(H.values[runner.REQUEST].id == id and H.values[runner.REQUEST].change == change)
-		local token = H.values[runner.REQUEST].token
-		runner.retry(id, "release:other")
-		assert(H.values[runner.REQUEST].token == token and H.values[runner.REQUEST].change == change)
+		local first = runner.state().active.queued
+		assert(first and first[change] and not first[other], "Only the tapped release is queued")
+		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
+		-- A heartbeat is not an acknowledgement. Neither it nor the second tap can replace the first token.
+		H.values.folder_move_inventory_v1 = { desktop = { at = H.clock } }
+		local next_value = id .. ":failed:" .. other .. ":1"
+		local second_row = Fake.by_key(board(), id .. ":failed:" .. other)
+		assert(Fake.act(Fake.by_key(second_row, "f1")) == "move-parked-fix=" .. next_value)
+		R.perform(cold, "move-parked-fix", next_value, nil, nil)
+		local pending = runner.state().active.queued
+		assert(pending[change] and pending[other] and Fake.text(board()):find("Queued", 1, true))
+		H.values.folder_move_inventory_v1 = nil
 		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
 		runner.host_fence(nil, id, H.tern, "Simul")
 		assert(not Fake.by_key(board(), "parked-move"))
-		H.values[runner.REQUEST] = nil
+		restore_fs()
 	end
 	local roster = R.init(H.cx, nil)
 	R.adopt(roster, sample.list, os.time())

@@ -7,10 +7,11 @@ local Pane = require("./move_panes")
 local Kv = require("./kv")
 local Spheres = require("./spheres")
 local SphereStore = require("./spheres_file")
+local Requests = require("./move_requests")
 
 local Window = { FENCE = "folder_move_host_fence_v1" }
 local INVENTORY, COMMAND, LEADER = "folder_move_inventory_v1", "folder_move_command_v1", "folder_move_leader_v1"
-local second, sent, owner_busy, coordinator, window_name = -math.huge, nil, nil, nil, nil
+local second, owner_busy, coordinator, window_name = -math.huge, nil, nil, nil
 local pane_store
 local standalone = false
 local simul
@@ -767,12 +768,7 @@ local io = {
 	checkpoint = function(record, done) pane_store("checkpoint", record, done) end,
 	retire = function(record, done) pane_store("retire", record, done) end,
 	owns = owns,
-	receive = function()
-		local req = tern.kv.get(Move.REQUEST)
-		if not req or req.token == sent then return nil end
-		sent = req.token
-		return req
-	end,
+	receive = function(received) return Requests.receive(tern, received) end,
 	cancelled = function(generation)
 		return tern.kv.get(Move.CANCEL .. generation) == true
 	end,
@@ -1036,9 +1032,8 @@ function Window.install()
 			tern.timer(200, tick)
 			if not cx then return end
 			Kv.check(tern)
-			local req, view, fence = tern.kv.get(Move.REQUEST), tern.kv.get(Move.KEY) or {}, tern.kv.get(Window.FENCE)
-			if view.sheet or view.active or view.retry or (req and req.token ~= view.received)
-				or (fence and fence.controller == "Spheres") then
+			local view, fence = tern.kv.get(Move.KEY) or {}, tern.kv.get(Window.FENCE)
+			if view.sheet or view.active or view.retry or (fence and fence.controller == "Spheres") or Requests.waiting(tern) then
 				Window.tick(cx)
 			end
 		end

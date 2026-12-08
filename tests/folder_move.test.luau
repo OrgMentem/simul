@@ -23,7 +23,33 @@ end
 
 local function fake_kv()
 	local data = {}
-	return { kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
+	local api = { kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
+	require("./helpers/move_request_fs")(api)
+	return api
+end
+
+-- Two independent VMs can publish at the same time, including while a third
+-- request is still being written. No heartbeat or unrelated receipt consumes one.
+do
+	local a, b = require("../lib/move_requests"), require("../spheres/lib/move_requests")
+	local api = fake_kv()
+	api.now = function() return 100 end
+	local write, incomplete, finish = api.fs.write, true, nil
+	api.fs.write = function(path, text)
+		if not incomplete then write(path, text); return end
+		incomplete = false
+		write(path, text:sub(1, 2))
+		finish = function() write(path, text) end
+	end
+	local one = a.put(api, { op = "open", ctx = { project = "one" } })
+	local two = b.put(api, { op = "retry", id = "two", change = "release:library" })
+	assert(one ~= two and a.receive(api, "unrelated").token == two)
+	finish()
+	assert(b.receive(api, two).ctx.project == "one" and a.waiting(api))
+	api.kv.set("folder_move_request_v1", { op = "recover-open", id = "old", token = "old:tap" })
+	assert(a.receive(api).id == "old" and a.pending(api).old["recover-open"] == "old:tap")
+	assert(b.receive(api, "old:tap").token == one and not b.pending(api).old)
+	assert(not a.receive(api, one) and not b.waiting(api))
 end
 
 local function harness(controller)
@@ -48,7 +74,8 @@ local function harness(controller)
 		controller = controller,
 		load = function() return copy(h.view, h.protected and protected) end,
 		save = function(view) h.view = copy(view) end,
-		receive = function()
+		receive = function(received)
+			if h.inbox then return h.inbox.receive(h.queue_api, received) end
 			local req = h.req
 			h.req = nil
 			return if h.protected then copy(req, protected) else req
@@ -205,7 +232,7 @@ local function harness(controller)
 			done(true)
 		end,
 		retry = function(r, change, done)
-			assert(change == (h.retry_change or "link:x"))
+			assert(change == (h.retry_change or "link:x") or change == h.other_release)
 			log("retry", change)
 			local journal = if h.journals then h.journals[r.id] else h.journal
 			local result = copy(journal)
@@ -508,15 +535,17 @@ for _, controller in { "Simul", "Spheres" } do
 	end
 	-- Remove the window and its KV view. The host still has the durable receipt.
 	local h = harness(if controller == "Spheres" then controller else nil)
-	local change = "release:watcher"
-	h.expect, h.retry_change = "refused", change
-	h.journal_extra = { steps = { change }, provider_calls = {{ phase = "release", provider = "watcher", result = { status = "failed" } }},
-		failed = {{ id = change, why = "The watcher is busy" }}, resume = { state = "blocked", reasons = {{ id = change, why = "The watcher is busy" }} } }
+	local change, other = "release:watcher", "release:other"
+	h.expect, h.retry_change, h.other_release = "refused", change, other
+	h.journal_extra = { steps = { change, other }, provider_calls = {{ phase = "release", provider = "watcher", result = { status = "failed" } },
+		{ phase = "release", provider = "other", result = { status = "failed" } }}, failed = {{ id = change, why = "The watcher is busy" }, { id = other, why = "Other hold" }},
+		resume = { state = "blocked", reasons = {{ id = change, why = "The watcher is busy" }, { id = other, why = "Other hold" }} } }
 	h.open(); h.confirm(); h.tick(12)
 	local id = h.panes.id
 	h.view = {}
 	local api = fake_kv()
 	api.now = function() return h.time end
+	h.inbox, h.queue_api = require("../spheres/lib/move_requests"), api
 	local runner = if controller == "Spheres" then require("../spheres/lib/folder_move") else Move
 	runner.host_fence(h.panes, nil, api, controller)
 	local saved = runner.state(api)
@@ -533,24 +562,36 @@ for _, controller in { "Simul", "Spheres" } do
 		local repair = Fake.by_key(board, "parked-move")
 		assert(repair and Fake.text(repair):find("The watcher is busy", 1, true))
 		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. id .. ":failed:" .. change .. ":1")
-		local req
+		local tokens = {}
 		local retry = runner.retry
-		runner.retry = function(move, step) req = { id = move, change = step, op = "retry", token = "phone" } end
+		runner.retry = function(move, step) table.insert(tokens, h.inbox.put(api, { id = move, change = step, op = "retry" })) end
 		sv.act({ ui = {} }, "move-parked-fix", id .. ":failed:" .. change .. ":1", "phone")
-		api.kv.set(runner.REQUEST, req)
 		ctx.move = runner.state()
 		assert(Fake.text(require("../spheres/lib/standalone_projects").board(st, ctx)):find("Finishes when a desktop window opens", 1, true))
+		sv.act({ ui = {} }, "move-parked-fix", id .. ":failed:" .. other .. ":1", "phone")
+		assert(#tokens == 2 and tokens[1] ~= tokens[2])
 		runner.retry, runner.state = retry, original
+	else
+		h.inbox.put(api, { id = id, change = change, op = "retry" })
+		h.inbox.put(api, { id = id, change = other, op = "retry" })
 	end
-	h.req = api.kv.get(runner.REQUEST) or { id = id, change = change, op = "retry", token = "phone" }
-	h.retry_receipt = function(disk) disk.provider_calls[1].result.status, disk.resume = "released", { state = "allowed" } end
+	local first = h.inbox.receive(api)
+	assert(first.change == change and h.inbox.receive(api).token == first.token)
+	h.retry_receipt = function(disk)
+		local both = table.find(disk.done, other) ~= nil
+		disk.provider_calls[if both then 2 else 1].result.status = "released"
+		disk.resume = if both then { state = "allowed" } else { state = "blocked", reasons = {{ id = other, why = "Other hold" }} }
+	end
 	assert(h.count("retry") == 0 and h.count("resume") == 0)
 	h.hold_retry_status = true
 	h.reload(); h.tick(3)
-	assert(h.view.received == "phone" and h.view.retry.id == id and h.view.retry.change == change and h.count("retry") == 0)
+	assert(h.view.received == first.token and h.view.retry.id == id and h.view.retry.change == change and h.count("retry") == 0)
+	local remaining = h.inbox.pending(api, h.view.received)[id]
+	assert(remaining[other] and not remaining[change] and h.count("resume") == 0)
 	h.hold_retry_status = nil
-	h.reload(); h.tick(16)
-	assert(h.count("retry") == 1 and h.count("apply") == 1 and h.count("resume") == 1 and h.panes == nil, controller)
+	h.reload(); h.tick(30)
+	assert(h.count("retry") == 2 and h.count("apply") == 1 and h.count("resume") == 1 and h.panes == nil, controller)
+	assert(not h.inbox.receive(api, h.view.received))
 	runner.host_fence(nil, id, api, controller)
 	assert(runner.state(api).active == nil)
 end

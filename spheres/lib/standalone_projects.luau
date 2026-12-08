@@ -91,9 +91,9 @@ local function project_card(st, ctx, card)
 					table.insert(controls, U.button("fix-" .. i, fix.label, fix.action))
 				elseif fix.kind ~= "open" and check.id ~= "folder" then
 					local value = fix.action and fix.action:match("^page%-mv%-fix=(.+)$")
-					if value then
+					if value or fix.pending then
 						table.insert(controls, U.button("fix-" .. i,
-							if fix.kind == "move-agent" then "Copy repair steps" else fix.label, "sph:move-fix=" .. value))
+							if fix.kind == "move-agent" then "Copy repair steps" else fix.label, if value then "sph:move-fix=" .. value else nil))
 					end
 				end
 			end

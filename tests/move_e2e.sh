@@ -638,8 +638,6 @@ show_preview() {
 	# Do not include those short-lived processes in the preview's pane scan.
 	wait_for 'the project probe queue is idle' 32 probes_idle
 	shot "$label-check"
-	local prior
-	prior=$(jq -r '.folder_move_request_v1.token // ""' "$kv")
 	local point x y
 	move_button() {
 		t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/$label-buttons.json" &&
@@ -651,11 +649,6 @@ show_preview() {
 		start_probe_for_preview >"$artifacts/$label-active-probe.txt"
 	fi
 	t ctl click "$x" "$y" >"$artifacts/$label-click.json"
-	move_requested() {
-		jq -e --arg prior "$prior" \
-			'.folder_move_request_v1 | .op == "open" and .token != $prior' "$kv" >/dev/null 2>&1
-	}
-	wait_for 'Move folder published a new open request after one click' 8 move_requested
 	wait_for 'move sheet' 8 visible '.ar-mv-body'
 	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
 		probe_gates_preview() {

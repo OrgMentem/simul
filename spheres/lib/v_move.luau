@@ -412,8 +412,10 @@ end
 local function add_check(out, r, id, icon, text, sub, fixes, command)
 	for i, f in fixes do
 		f.action = "page-mv-fix=" .. r.id .. ":" .. id .. ":" .. i
-		if r.queued and (r.queued == f.target or (r.queued == "recover-open" and f.kind == "recover")) then
-			sub = if sub then sub .. "\nFinishes when a desktop window opens" else "Finishes when a desktop window opens"
+		if r.queued and ((f.kind == "retry" and r.queued[f.target]) or (f.kind == "recover" and r.queued["recover-open"])) then
+			f.action, f.pending = nil, true
+			local wait = if r.offline then "Finishes when a desktop window opens" else "Queued"
+			sub = if sub then sub .. "\n" .. wait else wait
 		end
 	end
 	table.insert(out, { id = r.id .. ":" .. id, icon = icon, text = text, sub = sub, fixes = fixes, command = command })
@@ -683,7 +685,7 @@ function V.parked_card(controller, shown, home, state)
 		for i, fix in check.fixes do
 			if not parked_fix(fix.kind) then continue end
 			local value = fix.action and fix.action:match("^page%-mv%-fix=(.+)$")
-			if value then table.insert(actions, U.button("f" .. i, fix.label, if r.queued and fix.kind ~= "copy-release" then nil else "move-parked-fix=" .. value)) end
+			if value or fix.pending then table.insert(actions, U.button("f" .. i, fix.label, if value then "move-parked-fix=" .. value else nil)) end
 		end
 		if #actions > 0 then
 			table.insert(kids, U.div("ar-mv-check", {

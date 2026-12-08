@@ -1030,7 +1030,11 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						// that holds it stays, so the sphere and its denies keep matching.
 						expect(fs.lstatSync(givenRule!).isSymbolicLink()).toBe(false);
 						expect(fs.realpathSync(givenRule!)).toBe(givenRule);
-						expect(after.some(snapshot => snapshot?.active.some(row => row.kind === "rule" && canonicalPath(row.path) === givenRule))).toBe(true);
+						// Another rule of the same name may win the load; the marker only needs
+						// the file to stay inside the project, where its sphere still matches.
+						expect(after[0]?.spheres).toContain("inside-marker");
+						const record = JSON.parse(fs.readFileSync(policyFile, "utf8")).editors.simul.adopted_bundles[mode === 25 ? "alpha" : "path-bundle"];
+						expect(record.entries).not.toContain("rules");
 					}
 					if (scenario === 5) {
 						const other = path.join(path.dirname(home), `clone-${index}`);

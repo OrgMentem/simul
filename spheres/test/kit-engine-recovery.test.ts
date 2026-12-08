@@ -153,6 +153,103 @@ test("Undo reports the retained path when a process adds files through the stage
 	} finally { f.close(); }
 });
 
+test("Put back restores a folder without permission to edit the policy", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(f.cli(["undo", plan.id, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const bytes = read(f.policy).replace('"owner": "tools"', '"owner": "hand"');
+		write(f.policy, bytes);
+		const undo = f.ok(["recover", plan.id]).undo!;
+		f.ok(["recover", undo, "put-back", "--yes"]);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.statSync(destination).isDirectory()).toBe(true);
+	} finally { f.close(); }
+});
+
+test("a refused policy intent does not prevent Put back from restoring the folder", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(f.cli(["undo", plan.id, "--yes"], undefined, "intent:1").crash).toBe("SIGKILL");
+		const doc = JSON.parse(read(f.policy));
+		doc.spheres.at(-1).discover = "folders";
+		json(f.policy, doc);
+		const undo = f.ok(["recover", plan.id]).undo!, bytes = read(f.policy);
+		expect(f.cli(["recover", undo, "finish", "--yes"]).status).toBe(1);
+		expect(f.ok(["recover", undo]).actions).toContain("put-back");
+		f.ok(["recover", undo, "put-back", "--yes"]);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.statSync(destination).isDirectory()).toBe(true);
+	} finally { f.close(); }
+});
+
+test("a replacement folder can block Put back without losing the Undo route", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients"), original = read(f.policy);
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(f.cli(["undo", plan.id, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", plan.id]).undo!;
+		expect(f.cli(["recover", undo, "put-back", "--yes"], undefined, "pending").crash).toBe("SIGKILL");
+		const replacement = write(path.join(destination, "user-file"), "Do not overwrite");
+		f.refuse(["recover", undo, "finish", "--yes"], /disk does not match/);
+		expect(f.ok(["recover", undo]).actions).toContain("cancel-put-back");
+		expect(f.ok(["recover", undo, "cancel-put-back", "--yes"]).actions).toContain("finish");
+		expect(f.ok(["recover", undo, "finish", "--yes"]).phase).toBe("done");
+		expect(read(f.policy)).toBe(original);
+		expect(read(replacement)).toBe("Do not overwrite");
+	} finally { f.close(); }
+});
+
+test("Undo checks new folder references even after staging", () => {
+	for (const point of ["receipt:0", "done"]) {
+		const f = fixture();
+		try {
+			const destination = f.rel("clients");
+			const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+			f.ok(["apply", plan.id, plan.effect, "--yes"]);
+			expect(f.cli(["undo", plan.id, "--yes"], undefined, point).crash).toBe("SIGKILL");
+			const undo = f.ok(["recover", plan.id]).undo!;
+			const staged = f.ok(["recover", undo]).steps[0].paths[1];
+			const doc = JSON.parse(read(f.policy));
+			doc.spheres[0].bundles.push(destination);
+			json(f.policy, doc);
+			const bytes = read(f.policy);
+			if (point === "receipt:0") {
+				f.refuse(["recover", undo, "finish", "--yes"], /a still uses a folder/);
+				f.ok(["recover", undo, "put-back", "--yes"]);
+				expect(fs.statSync(destination).isDirectory()).toBe(true);
+			} else {
+				expect(f.ok(["recover", undo, "finish", "--yes"]).keptFolders).toEqual([staged]);
+				expect(fs.statSync(staged).isDirectory()).toBe(true);
+			}
+			expect(read(f.policy)).toBe(bytes);
+		} finally { f.close(); }
+	}
+});
+
+test("Keep reports held files when it stops an interrupted Put back", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
+		expect(f.cli(["recover", plan.id, "put-back", "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", plan.id]).undo!;
+		const staged = f.ok(["recover", undo]).steps[0].paths[1];
+		const file = write(path.join(staged, "retained"), "User file");
+		expect(f.cli(["recover", plan.id, "keep", "--yes"], undefined, "rollback-kept").crash).toBe("SIGKILL");
+		expect(f.ok(["recover", plan.id, "keep", "--yes"]).keptFolders).toEqual([staged]);
+		expect(read(file)).toBe("User file");
+	} finally { f.close(); }
+});
+
 test("Undo of standalone setup leaves the policy and a now populated folder intact", () => {
 	const f = fixture();
 	try {

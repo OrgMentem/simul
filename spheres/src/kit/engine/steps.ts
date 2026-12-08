@@ -236,9 +236,13 @@ export function checkHeldFolders(step: Extract<Step, { type: "hold-folders" }>, 
 	return true;
 }
 
+export function folderStillHeld(step: Extract<Step, { type: "return-folder" }>) {
+	return folderIdentity(stat(step.from), step.created);
+}
+
 export function checkReturnedFolder(step: Extract<Step, { type: "return-folder" }>) {
 	if (!exists(step.from) && folderIdentity(stat(step.to), step.created)) return false;
-	if (!folderIdentity(stat(step.from), step.created) || exists(step.to)) changed(step.from, step.to);
+	if (!folderStillHeld(step) || exists(step.to)) changed(step.from, step.to);
 	fs.accessSync(path.dirname(step.to), fs.constants.W_OK | fs.constants.X_OK);
 	return true;
 }

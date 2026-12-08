@@ -9,6 +9,7 @@ import { readActivePolicy } from "../src/kit/deny-policy.ts";
 import type { WorkerResult } from "../src/kit/discovery-worker.ts";
 import type { ListReach } from "../src/kit/deny.ts";
 import { patch, type Edit } from "../src/kit/engine/fields";
+import type { Plan } from "../src/kit/engine/steps";
 import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../src/kit/discover-sdk.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
@@ -719,10 +720,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
-			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: { sphere: Raw; seeded?: string[]; gains?: string[];
-				summary?: { skills: number; also?: string[]; unknown?: boolean; unchecked?: string }; estimate?: { skills: number; mcp: string[] };
-				policyChanges?: ListReach["policyChanges"]; patternChanges?: { sphere: string; member: string; added: boolean }[] };
-				reach: ListReach; phase: string; manualEdit?: { edits: Edit[]; reach: ListReach }; actions?: string[]; refused?: string; draft?: Draft; warnings: string[] };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; proposal?: Plan["proposal"];
+				reach: ListReach; phase: string; manualEdit?: { edits: Edit[]; reach: ListReach }; actions?: string[]; refused?: string; draft?: Draft; warnings: string[]; undo?: string };
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
 			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [launch ?? newProject]
 				: [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
@@ -1135,6 +1134,16 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					expect(startup.spheres).toContain("standalone");
 					expect(startup.active.some(item => item.name === "source-order" && item.path === inheritedWinner)).toBe(true);
 					expect(startup.active.some(item => item.path === global)).toBe(true);
+					if (index === 14) {
+						const interrupt = Bun.spawnSync([process.execPath, cli, "kit", "undo", replacement.id, "--yes", "--json"],
+							{ cwd: home, env: { ...env, SIMUL_KIT_TEST_CRASH: "intent:1" }, stdout: "ignore", stderr: "ignore" });
+						expect(interrupt.signalCode).toBe("SIGKILL");
+						const undo = (await invoke(["recover", replacement.id])).undo!;
+						expect((await invoke(["recover", undo])).actions).toContain("put-back");
+						await invoke(["recover", undo, "put-back", "--yes"]);
+						const returned = (await discover([destination]))[0]!;
+						expect(ids(returned.active)).toEqual(ids(startup.active));
+					}
 					await invoke(["undo", replacement.id, "--yes"]);
 					expect(fs.existsSync(destination)).toBe(false);
 					expect(diskSnapshot()).toEqual(saved);

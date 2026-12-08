@@ -50,6 +50,37 @@ test("An outside deny reaches linked spheres in template order and keeps the loc
 	} finally { f.close(); }
 });
 
+test("Deleting the template and editing the child in the same save keeps the new child policy", () => {
+	const f = fixture();
+	try {
+		const origin = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], allow: ["Private"] }, f.spheres[1]],
+			lists: { Private: { restricted: true, items: ["skill:private"] }, Closed: { items: ["skill:closed"] } } };
+		const client = { name: "client", projects_folder: f.rel("client") }, leaf = { name: "leaf", projects_folder: f.rel("leaf") };
+		const first = prepareBasedOn(origin, stageBasedOn(origin, client, "a"));
+		const linked = prepareBasedOn(first, stageBasedOn(first, leaf, "client"));
+		const before = JSON.parse(JSON.stringify(linked));
+		before.spheres[0].deny = ["Closed"]; // New parent policy, not yet present in the stored child.
+		for (const input of ["stored", "effective"] as const) {
+			const shown = structuredClone(input === "effective" ? resolveBasedOn(before).raw : before);
+			shown.spheres = shown.spheres.filter(row => row.name !== "a");
+			const row = shown.spheres.find(s => s.name === "client");
+			delete row.allow;
+			row.also_use = ["b"];
+			row.discover = "folders";
+			const saved = prepareBasedOn(before, shown, input);
+			const policy = resolveBasedOn(saved);
+			expect(policy.states.client.state).toBe("missing");
+			for (const name of ["client", "leaf"]) {
+				const child = (policy.raw.spheres as Raw[]).find(s => s.name === name)!;
+				expect(child.allow).toBeUndefined();
+				expect(child.deny).toEqual(["Closed"]);
+				expect(child.discover).toBe("folders");
+			}
+			expect((policy.raw.spheres as Raw[]).find(s => s.name === "client")?.also_use).toEqual(["b"]);
+		}
+	} finally { f.close(); }
+});
+
 test("The same resolver rejects a cycle in the edit check and at publication", () => {
 	const rows = ["a", "b", "c"].map((name, i) => ({ name, template_id: `00000000-0000-4000-8000-00000000000${i}` }));
 	const raw: Raw = { version: 2, owner: "tools", spheres: rows, editors: { simul: { based_on:

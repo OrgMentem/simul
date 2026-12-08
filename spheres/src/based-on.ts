@@ -210,6 +210,14 @@ export interface PrepareOptions {
 	undoSnapshot?: Raw;
 }
 
+// Keep an explicit edit to the child when its template disappears in the same
+// save. Unedited fields keep the policy the child actually had before the save.
+function freezeChild(row: Raw, shown: Raw, effective: Raw) {
+	const frozen = { ...row };
+	for (const field of fields) if (isDeepStrictEqual(row[field], shown[field])) setField(frozen, field, effective[field]);
+	return frozen;
+}
+
 /** Validate a draft and publish the materialized graph in the same file replacement. */
 export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored", options: PrepareOptions = {}): Raw {
 	const priorLinks = before && basedOn(before), links = basedOn(raw);
@@ -240,20 +248,17 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 		const prior = priorLinks && Object.hasOwn(priorLinks, was) ? priorLinks[was] : undefined;
 		const baseline = priorRows?.get(was), old = stored?.get(was);
 		if (!baseline || !old || !map(prior)) continue;
+		const shown = input === "effective" ? baseline : old;
 		if (link === undefined) {
-			// A clean break keeps the last effective policy, not stale stored fields.
-			const frozen = { ...row };
-			for (const field of fields) if (input === "effective" || isDeepStrictEqual(row[field], old[field])) setField(frozen, field, baseline[field]);
-			replacements.set(row, frozen);
+			replacements.set(row, freezeChild(row, shown, baseline));
 		} else if (map(link) && typeof link.sphere === "string" && link.sphere === prior.sphere) {
 			const previousState = previous?.states[was]?.state;
 			const materialize = !sameTemplate(link, owners) && (previousState === "linked" ||
 				previousState === "missing" && chosen.has(link.sphere) && prior.detached !== true && link.detached !== true);
 			if (materialize) {
 				if (previousState === "linked") {
-					const frozen = { ...row };
-					for (const field of fields) setField(frozen, field, baseline[field]);
-					setField(frozen, "also_use", strings(baseline.also_use).filter(n => chosen.has(n)));
+					const frozen = freezeChild(row, shown, baseline);
+					if (Array.isArray(frozen.also_use)) frozen.also_use = frozen.also_use.filter(name => chosen.has(name));
 					replacements.set(row, frozen);
 				}
 				nextLinks[name] = { ...link, detached: true };

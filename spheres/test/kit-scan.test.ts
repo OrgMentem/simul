@@ -13,6 +13,7 @@ import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom, type Raw } from "../src/spheres-file.ts";
 import { prepareBasedOn, stageBasedOn } from "../src/based-on.ts";
+import { editSpheresFile } from "../src/edit.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-scan-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -926,6 +927,26 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						if (replanning) expect(updated.active.some(item => item.name === "private-check")).toBe(false);
 						if (sampleRpc) await compareRpc(updated, "rpc-mutated");
 					} finally { fs.writeFileSync(policyFile, applied); }
+					if (mode === 25) {
+						// One file save: remove the template and close access in its child.
+						const hand = JSON.parse(applied.toString());
+						hand.spheres = hand.spheres.filter(s => s.name !== template);
+						const local = hand.spheres.find(s => s.name === "clients");
+						delete local.allow;
+						local.deny = ["NewDeny", "Quiet"];
+						const source = p("state/hand.json");
+						put(source, JSON.stringify(hand));
+						try {
+							const errors: string[] = [];
+							const status = editSpheresFile({ file: policyFile, editsDir: p("state/edits"), home,
+								env: { ...env, VISUAL: 'cp "$SOURCE"', SOURCE: source }, out() {}, err(line) { errors.push(line); } });
+							if (status) throw new Error(errors.join("\n"));
+							const detached = (await discover())[0]!;
+							for (const skill of ["private-check", "external-change", "always-quiet"])
+								expect(detached.active.some(item => item.name === skill)).toBe(false);
+							if (sampleRpc) await compareRpc(detached, "rpc-mutated");
+						} finally { fs.writeFileSync(policyFile, applied); }
+					}
 				}
 				if (draft.reach) for (const snapshot of [...before, ...after]) if (snapshot) {
 					for (const row of [...snapshot.active, ...snapshot.candidates])

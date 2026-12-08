@@ -405,10 +405,13 @@ local owner_page = Kit.init(owner_pane, owner_api, nil, {
 	render = function() end, focus = function() end, open = function(file) opened = file end,
 })
 local template = "/home/dotfiles/alpha/dot_agents/rules/review.md.tmpl"
+local package_a, package_b = "/home/stow/A/review.md", "/home/stow/B/review.md"
 local function owner_scan(fingerprint, stamp, owner, light)
 	local data = scan(20)
 	data.fingerprint, data.ownerSources = fingerprint, { [template] = stamp }
 	data.items[2].owner = owner
+	data.items[3].owner, data.items[3].resolvedPath = { kind = "stow", source = package_a }, package_a
+	data.ownerSources[package_a] = "package A"
 	if light then data.sdk = nil end
 	return data
 end
@@ -444,7 +447,24 @@ check("a source-only change marks the old owner stale and closes its source acti
 		and not visible(sheet, "Open source") and not opened)
 Kit.act(owner_page, "kit-refresh")
 check("Check source runs a full scan from the compact item sheet", requests[1].argv[7] == "--reach")
+local failed = owner_scan("unrelated", "new source", unchecked)
+failed.ownerSources[template] = nil
+failed.notices = { { ownerCheckFailed = true, message = "Cannot check owners." } }
+finish(failed)
+sheet = View.sheet(owner_page, cx)
+check("a failed owner check keeps the warning and Check source action",
+	visible(sheet, "chezmoi template") and visible(sheet, "Check source") and not visible(sheet, "Open in editor"))
+Kit.act(owner_page, "kit-refresh")
 finish(owner_scan("unrelated", "new source", checked))
 sheet = View.sheet(owner_page, cx)
 check("a full check refreshes the owner and restores Open source", visible(sheet, "Open source") and not visible(sheet, "Source changed"))
+Kit.act(owner_page, "kit-close")
+Kit.act(owner_page, "kit-row", owner_page.stamp .. ":3")
+local retargeted = owner_scan("retargeted", "new source", unchecked, true)
+retargeted.items[3].owner, retargeted.items[3].resolvedPath = { kind = "stow", source = package_b }, package_b
+retargeted.ownerSources[package_b] = "package B"
+tick()
+finish(retargeted)
+Kit.act(owner_page, "kit-source", owner_page.stamp .. ":3")
+check("Open source follows a retargeted Stow link", opened == package_b)
 Kit.leave(owner_page)

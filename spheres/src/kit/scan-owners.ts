@@ -52,7 +52,7 @@ function managedOwner(row: Managed): KitOwner {
 export function ownerIndex(options: { home: string; kitFolder: string; consent: readonly string[]; chezmoi?: string | false }, notices: KitNotice[]) {
 	const executable = options.chezmoi === false ? undefined : options.chezmoi ?? Bun.which("chezmoi");
 	const managed = executable ? managedPaths(options.home, executable) : undefined;
-	if (managed === null) notices.push({ message: "Cannot check the chezmoi owner map without running outside the sandbox" });
+	if (managed === null) notices.push({ ownerCheckFailed: true, message: "Cannot check the chezmoi owner map without running outside the sandbox" });
 	const managedRoots = new Map<string, Managed>();
 	for (const [target, row] of managed ?? []) {
 		try { if (fs.lstatSync(row.sourceAbsolute).isDirectory()) managedRoots.set(target, row); }

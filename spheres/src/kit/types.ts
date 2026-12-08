@@ -40,4 +40,4 @@ export type KitCell = KitItem & {
 	loadedFrom?: string;
 };
 
-export interface KitNotice { path?: string; message: string }
+export interface KitNotice { path?: string; message: string; ownerCheckFailed?: true }

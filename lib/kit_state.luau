@@ -86,25 +86,38 @@ function Kit.save(st)
 		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, write = st.write }
 end
 
-local function merge_refresh(st, data)
+local function merge_scan(st, data, light)
 	local old = st.model
 	local measured = {}
-	for _, col in old.columns do
-		if col.checked and (not col.estimated or col.remoteDependent) then measured[col.name] = col end
+	if light then
+		for _, col in old.columns do
+			if col.checked and (not col.estimated or col.remoteDependent) then measured[col.name] = col end
+		end
 	end
 	local function keep_owner(item, previous)
-		if not previous or not previous.owner then return end
-		item.owner = previous.owner
+		if not previous or not previous.owner or not light and previous.owner.kind ~= "chezmoi" then return end
 		local source = previous.owner.source
-		item.owner_stale = previous.owner_stale or (source and st.owner_sources and data.ownerSources
-			and st.owner_sources[source] ~= data.ownerSources[source])
+		if item.resolvedPath ~= previous.resolvedPath then
+			if source and (not item.owner or item.owner.kind ~= "stow") then
+				item.owner, item.owner_stale = previous.owner, true
+			end
+			return
+		end
+		item.owner = previous.owner
+		local stamp = source and st.owner_sources and st.owner_sources[source]
+		if not light and stamp and data.ownerSources and data.ownerSources[source] == nil then data.ownerSources[source] = stamp end
+		item.owner_stale = previous.owner_stale or (stamp and data.ownerSources and stamp ~= data.ownerSources[source])
 	end
 	local index, keep = {}, {}
 	for i, item in data.items do
 		local key = Model.key(item)
-		index[key] = i
 		local previous = old.items[old.by_key[key]]
-		if previous and item.mtime == previous.mtime and item.bytes == previous.bytes then keep[key] = true end
+		if light then
+			index[key] = i
+			if previous and item.mtime == previous.mtime and item.bytes == previous.bytes and item.resolvedPath == previous.resolvedPath then
+				keep[key] = true
+			end
+		end
 		keep_owner(item, previous)
 	end
 	local bundles = {}
@@ -188,7 +201,12 @@ local function scan(st, light)
 			and type(data.notices) == "table" and (light or type(data.sdk) == "table") then
 			if not light or st.model then
 				data.sdk = data.sdk or st.model.sdk
-				if light then merge_refresh(st, data) end
+				if light then merge_scan(st, data, true)
+				elseif st.model then
+					for _, notice in data.notices do
+						if notice.ownerCheckFailed then merge_scan(st, data, false); break end
+					end
+				end
 				if light and st.write.plan then st.write.stale = true end
 				receive(st, data)
 			end

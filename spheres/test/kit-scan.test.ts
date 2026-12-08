@@ -373,10 +373,16 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 	const source = put(f.p("data/chezmoi/alpha/dot_agents/rules/timer-template.md.tmpl"), fs.readFileSync(deployed, "utf8"));
 	const bin = path.dirname(put(f.p("light-bin/omp"), `#!/bin/sh\nprintf called > '${f.execMarker}'\n`, 0o755));
 	put(path.join(bin, "chezmoi"), `#!/bin/sh\nprintf called > '${f.ownerMarker}'\n`, 0o755);
-	const scan = (args: string[], stamps?: unknown) => {
+	const linked = f.p("alpha/.agents/rules/stowed.md");
+	const a = put(f.p("stow/A/stowed.md"), fs.readFileSync(deployed, "utf8"));
+	const b = put(f.p("stow/B/stowed.md"), fs.readFileSync(deployed, "utf8"));
+	const mtime = new Date(1_000_000);
+	for (const file of [a, b]) fs.utimesSync(file, mtime, mtime);
+	fs.symlinkSync(a, linked);
+	const scan = (args: string[], stamps?: unknown, fakeTools = Boolean(stamps)) => {
 		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], {
 			env: { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"),
-				PI_CODING_AGENT_DIR: f.agentDir, PATH: stamps ? bin : process.env.PATH },
+				PI_CODING_AGENT_DIR: f.agentDir, PATH: fakeTools ? bin : process.env.PATH },
 			stdin: stamps ? Buffer.from(JSON.stringify(stamps)) : "ignore",
 		});
 		if (!result.success) throw new Error(result.stderr.toString());
@@ -396,6 +402,12 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 	expect(fs.existsSync(f.execMarker)).toBe(false);
 	expect(scan(args, light.ownerSources).unchanged).toBe(true);
 	expect(scan(["--reach"]).ownerSources[source]).toBe(light.ownerSources[source]);
+	expect(scan(["--reach"], undefined, true).notices).toContainEqual(expect.objectContaining({ ownerCheckFailed: true }));
+	fs.unlinkSync(linked);
+	fs.symlinkSync(b, linked);
+	const relinked = scan(args, light.ownerSources);
+	expect(relinked.items.find(item => item.path === linked)).toMatchObject({ resolvedPath: b, owner: { kind: "stow", source: b } });
+	expect(typeof relinked.ownerSources[b]).toBe("string");
 });
 
 test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("chezmoi metadata cannot run the owner template", () => {

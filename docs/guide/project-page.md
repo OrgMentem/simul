@@ -150,6 +150,11 @@ acts. It asks you to review the new plan if:
   Otherwise, check the paths and session counts before you confirm the move.
   Do not retry the move or delete `.project-move-incomplete.json`.
 
+If a provider still holds the folder, the stopped agents wait. Open **Projects**
+in Simul or Spheres to find the check, even before the project list loads.
+On a phone, **Retry** saves your choice. If no desktop window is open, the
+next desktop window runs that repair. It does not repeat the folder move.
+
 The next prompt from each resumed agent's card begins with
 `Note: this project's folder moved from {old path} to {new path}.`
 Simul adds it once, not to dialog answers or slash commands.

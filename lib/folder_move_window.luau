@@ -49,6 +49,10 @@ function Window.elect(inventory, now, incumbent)
 	return lead
 end
 
+function Window.online(api)
+	return Window.elect(api.kv.get(INVENTORY) or {}, api.now(), api.kv.get(LEADER)) ~= nil
+end
+
 local function owns()
 	return window_name ~= nil and Window.elect(tern.kv.get(INVENTORY) or {}, tern.now(), tern.kv.get(LEADER)) == window_name
 end

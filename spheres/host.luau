@@ -258,7 +258,8 @@ local block = {
 		local sheet = MoveView.owned_sheet(owner)
 		if sheet and Info.act(ctx.ui, act, value) then cx:render(); return end
 		if act:sub(1, 5) == "move-" then
-			MoveView.act(ctx, act, value, owner)
+			local copied = MoveView.act(ctx, act, value, owner)
+			if copied then cx:copy(copied) end
 		elseif sheet then return
 		elseif act == "sph:move" then start_move(ctx, st)
 		elseif act == "sph:move-fix" then

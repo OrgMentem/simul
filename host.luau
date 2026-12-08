@@ -3641,11 +3641,11 @@ function Probing.pane_store()
 				if reply.ok then
 					Probing.pane_store_loaded = true
 					if req.op == "discover" then
-						move.host_fence(reply.record)
+						move.host_fence(reply.record, nil, host_api, "Simul")
 					elseif req.op == "checkpoint" then
-						move.host_fence(req.record)
+						move.host_fence(req.record, nil, host_api, "Simul")
 					elseif req.op == "retire" then
-						move.host_fence(nil, req.id)
+						move.host_fence(nil, req.id, host_api, "Simul")
 					end
 				end
 			else reply.why = "Simul cannot read its saved move record" end
@@ -4217,7 +4217,7 @@ primary.protect({
 	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY, Contracts.RECENT_CLOSED_KEY,
 	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
-	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY, Probing.Move.STOP_REPLY,
+	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY, Probing.Move.STOP_REPLY, Probing.Move.PARKED,
 	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
 })
 local was_primary = false

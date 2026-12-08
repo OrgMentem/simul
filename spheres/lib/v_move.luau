@@ -410,7 +410,12 @@ local function manual_brief(m, from, to, base)
 end
 
 local function add_check(out, r, id, icon, text, sub, fixes, command)
-	for i, f in fixes do f.action = "page-mv-fix=" .. r.id .. ":" .. id .. ":" .. i end
+	for i, f in fixes do
+		f.action = "page-mv-fix=" .. r.id .. ":" .. id .. ":" .. i
+		if r.queued and (r.queued == f.target or (r.queued == "recover-open" and f.kind == "recover")) then
+			sub = if sub then sub .. "\nFinishes when a desktop window opens" else "Finishes when a desktop window opens"
+		end
+	end
 	table.insert(out, { id = r.id .. ":" .. id, icon = icon, text = text, sub = sub, fixes = fixes, command = command })
 end
 
@@ -536,7 +541,7 @@ local function followups(r, out, short, ui)
 	end
 end
 
-function V.checks(reg, cwd, project, ui)
+function V.checks(reg, cwd, project, ui, records)
 	local out = {}
 	if not cwd or not project then return out end
 	local short = shortener(if reg then reg.home else "")
@@ -548,7 +553,7 @@ function V.checks(reg, cwd, project, ui)
 	if source and bound_here then bound.source = source end
 	local info
 	local newest, locked, earlier
-	for _, r in R.state().records do
+	for _, r in records or R.state().records do
 		local from, to = canon(r.from), canon(r.to)
 		local from_here = from == cwd or from == source or (bound_here and bound.source == from)
 		local to_here = to == cwd or to == source
@@ -652,7 +657,46 @@ function V.checks(reg, cwd, project, ui)
 	return out, info
 end
 
-function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
+-- A stopped move must stay reachable when the inventory fence hides its project.
+local function parked_target(r)
+	if r and (r.phase == "rollback-blocked" or r.phase == "resume-blocked") and r.disk then
+		return if r.disk.outcome == "success" then r.to else r.from
+	end
+end
+
+local function parked_fix(kind)
+	return kind == "retry" or kind == "recover" or kind == "copy-release"
+end
+
+function V.parked_card(controller, shown, home, state)
+	local r = (state or R.state()).active
+	local cwd = parked_target(r)
+	if not cwd or (r.controller or "Simul") ~= controller or (shown and canon(shown) == canon(cwd)) then return nil end
+	local name = r.project or string.match(cwd, "[^/]+$") or cwd
+	local path = V.short(cwd, home or (tern and Store.home(tern.getenv)) or "")
+	local kids = { U.div("ar-mv-parked-head", {
+		U.text("ar-mv-parked-name", name, "name"),
+		U.el("span", { class = "ar-mv-parked-path", title = cwd, text = path, key = "path" }),
+	}, "project") }
+	for _, check in V.checks(nil, cwd, { name = name }, nil, { r }) do
+		local actions = {}
+		for i, fix in check.fixes do
+			if not parked_fix(fix.kind) then continue end
+			local value = fix.action and fix.action:match("^page%-mv%-fix=(.+)$")
+			if value then table.insert(actions, U.button("f" .. i, fix.label, if r.queued and fix.kind ~= "copy-release" then nil else "move-parked-fix=" .. value)) end
+		end
+		if #actions > 0 then
+			table.insert(kids, U.div("ar-mv-check", {
+				U.div("ar-mv-parked-body", { U.text("ar-mv-parked-label", check.text, "name"),
+					if check.sub then U.text("ar-mv-parked-detail", check.sub, "detail") else nil }, "body"),
+				U.div("ar-mv-parked-actions", actions, "actions"),
+			}, check.id))
+		end
+	end
+	return U.div("ar-mv-parked", kids, "parked-move")
+end
+
+function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner, parked)
 	if act == "page-mv-open" then
 		local bound = ctx.ui.page and pages[ctx.ui.page]
 		local offer = bound and bound.preview
@@ -670,8 +714,10 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 		return
 	end
 	for _, check in V.checks(reg, cwd, project) do
+		if parked and string.match(check.id, "^([^:]+):") ~= parked then continue end
 		for _, fix in check.fixes do
 			if fix.action ~= act .. "=" .. (value or "") then continue end
+			if parked and not parked_fix(fix.kind) then return end
 			if fix.kind == "move-agent" and fix.offer then
 				local o, quote = fix.offer, require("./move_panes").shell_quote
 				local projects = known_projects(ctx, reg)
@@ -1063,7 +1109,13 @@ end
 function V.act(ctx: any, act: string, value: string?, owner: string)
 	local state = R.state()
 	local sheet = state.sheet
-	if act == "move-cancel" then
+	if act == "move-parked-fix" then
+		local r = state.active
+		local cwd = parked_target(r)
+		if cwd and type(value) == "string" and string.match(value, "^([^:]+):") == r.id then
+			return V.page_act(ctx, nil, cwd, { name = r.project }, "page-mv-fix", value, nil, owner, r.id)
+		end
+	elseif act == "move-cancel" then
 		if (sheet and sheet.owner == owner and sheet.generation == value)
 			or (state.active and state.active.phase == "waiting" and state.active.generation == value) then
 			R.cancel(value)

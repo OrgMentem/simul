@@ -62,6 +62,33 @@ function Cases.run(R)
 			home = "/test", placements = { [from] = "acme", [alternate] = "acme" }, spheres = { { name = "acme", projects_folder = "/acme" } },
 		} }
 	end
+	-- A phone opens Projects before either a roster inventory or a desktop window exists.
+	do
+		local runner, cold = Move.run, R.init(H.cx, nil)
+		local id, change = "phone-project", "release:watcher"
+		local record = { id = id, controller = "Simul", revision = 4, phase = "resume-blocked", project = "ledger-app", from = from, to = to,
+			disk = { outcome = "refused", resume = { state = "blocked", reasons = {{ id = change, why = "Still held" }} } },
+			failed = {{ id = change, kind = "disk", label = "Watcher", why = "Still held" }}, plan = { changes = {} }, shells = {} }
+		runner.host_fence(record, nil, H.tern, "Spheres")
+		assert(not runner.state(H.tern).active)
+		runner.host_fence(record, nil, H.tern, "Simul")
+		local function board() return require("../../lib/v_projects").render(R.ctx(cold)) end
+		local repair = Fake.by_key(board(), "parked-move")
+		assert(repair and Fake.text(repair):find("Still held", 1, true) and not H.values[runner.KEY])
+		local value = id .. ":failed:" .. change .. ":1"
+		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. value)
+		R.perform(cold, "move-parked-fix", "old:failed:" .. change .. ":1", nil, nil)
+		assert(not H.values[runner.REQUEST])
+		R.perform(cold, "move-parked-fix", value, nil, nil)
+		assert(H.values[runner.REQUEST].id == id and H.values[runner.REQUEST].change == change)
+		local token = H.values[runner.REQUEST].token
+		runner.retry(id, "release:other")
+		assert(H.values[runner.REQUEST].token == token and H.values[runner.REQUEST].change == change)
+		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
+		runner.host_fence(nil, id, H.tern, "Simul")
+		assert(not Fake.by_key(board(), "parked-move"))
+		H.values[runner.REQUEST] = nil
+	end
 	local roster = R.init(H.cx, nil)
 	R.adopt(roster, sample.list, os.time())
 	roster.ui.page = { name = "ledger-app", passing = true }

@@ -5706,10 +5706,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		require("./lib/v_move").open_from_link(roster, ctx_of(roster), value)
 		return
 	end
-	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run"
+	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run" or act == "move-parked-fix"
 		or act == "move-search-longer" or act == "move-fold" or act == "move-kit-done" or act == "move-kit-undo" then
 		local move = require("./lib/v_move")
-		move.act(ctx_of(roster), act, value, move.owner(roster))
+		local copied = move.act(ctx_of(roster), act, value, move.owner(roster))
+		if copied then roster.cx:copy(copied) end
 		return
 	end
 	if string.sub(act, 1, 5) == "page-" then

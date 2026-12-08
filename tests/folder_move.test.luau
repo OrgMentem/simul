@@ -157,6 +157,7 @@ local function harness(controller)
 		end,
 		status = function(r, done)
 			log("status")
+			if h.hold_retry_status and r.change then return end
 			local journal = if h.journals then h.journals[r.id] else h.journal
 			local resume = if journal then journal.resume else allowed
 			done({ live = h.live, launch = copy(h.launch), journal = copy(journal), resume = copy(resume) })
@@ -505,6 +506,53 @@ for _, controller in { "Simul", "Spheres" } do
 		h.ask("recover-open", { id = h.view.active.id }); h.tick(8)
 		assert(h.count("resume") == 1 and h.panes == nil)
 	end
+	-- Remove the window and its KV view. The host still has the durable receipt.
+	local h = harness(if controller == "Spheres" then controller else nil)
+	local change = "release:watcher"
+	h.expect, h.retry_change = "refused", change
+	h.journal_extra = { steps = { change }, provider_calls = {{ phase = "release", provider = "watcher", result = { status = "failed" } }},
+		failed = {{ id = change, why = "The watcher is busy" }}, resume = { state = "blocked", reasons = {{ id = change, why = "The watcher is busy" }} } }
+	h.open(); h.confirm(); h.tick(12)
+	local id = h.panes.id
+	h.view = {}
+	local api = fake_kv()
+	api.now = function() return h.time end
+	local runner = if controller == "Spheres" then require("../spheres/lib/folder_move") else Move
+	runner.host_fence(h.panes, nil, api, controller)
+	local saved = runner.state(api)
+	assert(saved.active.id == id and saved.active.phase == "resume-blocked" and saved.active.agents == nil)
+	assert(saved.active.failed[1].id == change and not api.kv.get(runner.KEY))
+	if controller == "Spheres" then
+		local Fake = require("./helpers/fake_ui")
+		local sv = require("../spheres/lib/v_move")
+		local original = runner.state
+		runner.state = function() return original(api) end
+		local st = { snap = { cards = {}, reg = { spheres = {} } }, inventory = { gaps = {}, host = "local" }, home = "/test" }
+		local ctx = { move = runner.state(), settings = { discovery = "off" } }
+		local board = require("../spheres/lib/standalone_projects").board(st, ctx)
+		local repair = Fake.by_key(board, "parked-move")
+		assert(repair and Fake.text(repair):find("The watcher is busy", 1, true))
+		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. id .. ":failed:" .. change .. ":1")
+		local req
+		local retry = runner.retry
+		runner.retry = function(move, step) req = { id = move, change = step, op = "retry", token = "phone" } end
+		sv.act({ ui = {} }, "move-parked-fix", id .. ":failed:" .. change .. ":1", "phone")
+		api.kv.set(runner.REQUEST, req)
+		ctx.move = runner.state()
+		assert(Fake.text(require("../spheres/lib/standalone_projects").board(st, ctx)):find("Finishes when a desktop window opens", 1, true))
+		runner.retry, runner.state = retry, original
+	end
+	h.req = api.kv.get(runner.REQUEST) or { id = id, change = change, op = "retry", token = "phone" }
+	h.retry_receipt = function(disk) disk.provider_calls[1].result.status, disk.resume = "released", { state = "allowed" } end
+	assert(h.count("retry") == 0 and h.count("resume") == 0)
+	h.hold_retry_status = true
+	h.reload(); h.tick(3)
+	assert(h.view.received == "phone" and h.view.retry.id == id and h.view.retry.change == change and h.count("retry") == 0)
+	h.hold_retry_status = nil
+	h.reload(); h.tick(16)
+	assert(h.count("retry") == 1 and h.count("apply") == 1 and h.count("resume") == 1 and h.panes == nil, controller)
+	runner.host_fence(nil, id, api, controller)
+	assert(runner.state(api).active == nil)
 end
 
 -- A reload while waiting keeps the consent. Only the named working agent may

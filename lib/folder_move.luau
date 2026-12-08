@@ -8,6 +8,7 @@ Move.CANCEL = "folder_move_cancel_v1:"
 Move.PROJECTS = "folder_move_projects_v1:"
 Move.PANES_REQUEST = "folder_move_panes_request_v1"
 Move.PANES_REPLY = "folder_move_panes_reply_v1"
+Move.PARKED = "folder_move_parked_v1"
 Move.STOP_REQUEST = "folder_move_stop_request_v1"
 Move.STOP_REPLY = "folder_move_stop_reply_v1"
 Move.PROBE_JOBS = "folder_move_probe_job_v1"
@@ -357,7 +358,7 @@ local function compact(r)
 	end
 	return { id = r.id, owner = r.owner, controller = r.controller, project = r.project, from = r.from, to = r.to, phase = "finished",
 		disk = r.disk, failed = r.failed, done = r.done, marked = r.marked or {},
-		manual = r.manual, shells = if #r.shells > 0 then r.shells else nil,
+		manual = r.manual, shells = if r.shells and #r.shells > 0 then r.shells else nil,
 		plan = if plan then { id = plan.id, changes = changes, providers = providers,
 			manual = plan.manual, found = plan.found, inside = plan.inside, searched = plan.searched } else nil }
 end
@@ -853,7 +854,12 @@ function Move.new(io)
 				return old and result and result.exec_id == retry.id and result.id == old.plan.id
 					and result.outcome == old.disk.outcome and retryable(result.outcome, retry.change)
 			end
-			if not same_journal(disk) then return end
+			if not same_journal(disk) then
+				view.retry = nil
+				if view.active then self.reloading = true end
+				save()
+				return
+			end
 			local function settle(result, resume)
 				if old == view.active and old.phase ~= "unknown" then self.reloading = true
 				else merged_disk(old, result, resume) end
@@ -903,10 +909,26 @@ function Move.new(io)
 			view.sheet.adoption_busy, view.sheet.plan, view.sheet.digest, view.sheet.attempted = nil, nil, nil, nil
 			save()
 		end
-		if view.retry and not self.reloading then reconcile_retry(); return end
+		if view.retry and (not self.reloading or (view.active and view.active.id == view.retry.id
+			and (view.active.phase == "resume-blocked" or view.active.phase == "rollback-blocked"))) then reconcile_retry(); return end
 		local req = io.receive()
 		if req and req.token ~= view.received then
 			view.received = req.token
+			if req.op == "retry" then
+				local old = retry_record(req.id, req.change)
+				if old and old.disk and retryable(old.disk.outcome, req.change) then
+					for _, row in old.failed or {} do
+						if row.id == req.change and row.kind == "disk" then
+							view.retry = { id = old.id, change = req.change }
+							break
+						end
+					end
+				end
+				-- Store the selected repair and its acknowledgement together.
+				save()
+				if view.retry then reconcile_retry() end
+				return
+			end
 			save()
 			local r = view.active or view.sheet
 			if req.op == "open" and view.active == nil and (req.ctx.controller or "Simul") == (io.controller or "Simul") then
@@ -975,16 +997,6 @@ function Move.new(io)
 					old.marked[req.change] = true
 					if not open_leftovers(old) then old.shells = nil end
 					save()
-					return
-				end
-			elseif req.op == "retry" then
-				local old = retry_record(req.id, req.change)
-				if not old or not old.disk or not retryable(old.disk.outcome, req.change) then return end
-				for _, row in old.failed do
-					if row.id ~= req.change or row.kind ~= "disk" then continue end
-					view.retry = { id = old.id, change = req.change }
-					save()
-					reconcile_retry()
 					return
 				end
 			end
@@ -1072,9 +1084,10 @@ function Move.new(io)
 	return self
 end
 
-function Move.state()
-	if not tern then return { records = {} } end
-	local raw = map(tern.kv.get(Move.KEY))
+function Move.state(api)
+	api = api or tern
+	if not api then return { records = {} } end
+	local raw = map(api.kv.get(Move.KEY))
 	local function public(record, storage_error)
 		if not record or (not record.plan_json and not storage_error) then return record end
 		local out = Kv.shallow(record)
@@ -1082,7 +1095,16 @@ function Move.state()
 		if storage_error then out.error = storage_error end
 		return out
 	end
-	local active, records = public(raw.active, raw.storage_error), {}
+	local current, parked = raw.active, api.kv.get(Move.PARKED)
+	if parked and (not current or current.id ~= parked.id or (current.revision or 0) < parked.revision) then current = parked end
+	local active, records = public(current, raw.storage_error), {}
+	if active and (active.phase == "resume-blocked" or active.phase == "rollback-blocked") then
+		local req = api.kv.get(Move.REQUEST)
+		if req and (req.op == "retry" or req.op == "recover-open") and req.id == active.id and req.token ~= raw.received and not require("./folder_move_window").online(api) then
+			active = Kv.shallow(active)
+			active.queued = req.change or req.op
+		end
+	end
 	if active then table.insert(records, active) end
 	for _, r in raw.records or {} do table.insert(records, public(r)) end
 	local sheet = public(raw.sheet, if not active then raw.storage_error else nil)
@@ -1126,6 +1148,11 @@ function Move.set_costs(values)
 end
 
 local function request(record)
+	local prior = tern.kv.get(Move.REQUEST)
+	if prior and (prior.op == "retry" or prior.op == "recover-open") then
+		local active = Move.state().active
+		if active and active.queued then return end
+	end
 	record.token = tostring(tern.now()) .. ":" .. tostring({})
 	Kv.shared(tern, Move.REQUEST, record)
 end
@@ -1172,8 +1199,18 @@ end
 function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 
-function Move.host_fence(record, retired)
-	if not retired or (host_record and host_record.id == retired) then host_record = record end
+function Move.host_fence(record, retired, api, controller)
+	if retired and host_record and host_record.id ~= retired then return end
+	host_record = record
+	if not api then return end
+	-- A phone can read the parked receipt before a desktop window has restored its view.
+	local prior = api.kv.get(Move.PARKED)
+	if record and (record.controller or "Simul") == controller and (record.phase == "resume-blocked" or record.phase == "rollback-blocked") then
+		if prior and prior.id == record.id and prior.revision == record.revision then return end
+		local parked = compact(record)
+		parked.phase, parked.revision = record.phase, record.revision
+		Kv.set(api, Move.PARKED, parked)
+	elseif prior then Kv.set(api, Move.PARKED, nil) end
 end
 
 function Move.active_fence()

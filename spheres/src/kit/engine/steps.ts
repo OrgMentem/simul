@@ -207,7 +207,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						const candidate = step.exact && baseline !== undefined && step.exact.digest === hash(baseline)
 							? step.exact.text
 							: step.format === "policy" && (original || basedOn(doc.data))
-								? `${JSON.stringify(prepareBasedOn(original ?? null, doc.data, "published"), null, 2)}\n` : doc.render();
+								? `${JSON.stringify(prepareBasedOn(original ?? null, doc.data, "published", {
+									undoSnapshot: step.exact && document(step.exact.text, "policy").data,
+								}), null, 2)}\n` : doc.render();
 						reverseText = baseline === undefined ? undefined : { digest: hash(candidate), text: baseline };
 						if (step.format === "policy") {
 							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());

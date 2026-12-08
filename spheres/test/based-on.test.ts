@@ -145,6 +145,30 @@ test.each([undefined, "old-invalid-id"])("Undo keeps unrelated sphere edits, lin
 	} finally { f.close(); }
 });
 
+test("Undo restores stored fields but publishes a later template change", () => {
+	const f = fixture();
+	try {
+		const id = "98825183-0cbd-4da4-91c1-a1bef1037449", existing = { name: "existing", projects_folder: f.rel("existing") };
+		const base = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], template_id: id, deny: ["Closed"], discover: "git" }, existing],
+			lists: { Closed: { items: ["skill:private"] } }, editors: { simul: { based_on: {
+				existing: { sphere: "a", template_id: id }, archived: { sphere: "a", template_id: id },
+			} } } };
+		json(f.policy, base);
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" });
+		f.apply(draft);
+		const after = JSON.parse(read(f.policy));
+		expect(after.spheres[1]).toMatchObject({ deny: ["Closed"], discover: "git" });
+		after.spheres[0].discover = "folders";
+		after.editors.simul.based_on.unrelated = { sphere: "b" };
+		json(f.policy, after);
+		f.undo(draft);
+		const undone = JSON.parse(read(f.policy));
+		expect(undone.spheres[1]).toEqual({ ...existing, discover: "folders" });
+		expect(undone.editors.simul.based_on).toEqual({ ...base.editors.simul.based_on, unrelated: { sphere: "b" } });
+		expect((resolveBasedOn(undone).raw.spheres as Raw[])[1]).toMatchObject({ deny: ["Closed"], discover: "folders" });
+	} finally { f.close(); }
+});
+
 test("The resolver uses the first duplicate sphere, like the policy readers", () => {
 	const id = "f31993bb-d9fb-4954-915c-c005ff93746f";
 	const raw = { version: 2, spheres: [{ name: "a", template_id: id, bundles: ["/first"] }, { name: "a", bundles: ["/duplicate"] },

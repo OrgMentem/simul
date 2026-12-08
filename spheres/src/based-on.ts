@@ -206,6 +206,8 @@ export function resolveBasedOn(raw: Raw) {
 export interface PrepareOptions {
 	/** The identity carried by one Edit spheres save, including when its projects folder changes. */
 	rename?: readonly [from: string, to: string];
+	/** Before the journaled edit. Undo restores a stored field when its effective policy still matches. */
+	undoSnapshot?: Raw;
 }
 
 /** Validate a draft and publish the materialized graph in the same file replacement. */
@@ -267,9 +269,22 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 		}
 	}
 	if (replacements.size) raw = { ...raw, spheres: (raw.spheres as Raw[]).map(row => replacements.get(row) ?? row) };
-	for (const name of Object.keys(nextLinks)) if (!chosen.has(name)) delete nextLinks[name];
+	// A journal patch already contains individual link additions and removals.
+	if (input !== "published") for (const name of Object.keys(nextLinks)) if (!chosen.has(name)) delete nextLinks[name];
 	const resolved = resolveBasedOn(links || Object.keys(nextLinks).length ? withLinks(raw, nextLinks) : raw);
 	if (resolved.problems.length) throw new Error(resolved.problems.map(p => `${p.code} at ${p.at}`).join("; "));
+	if (options.undoSnapshot && resolved.bases.size) {
+		const historical = entries(resolveBasedOn(options.undoSnapshot).raw);
+		for (const [name, result] of entries(resolved.raw)) {
+			const saved = historical.get(name);
+			if (!saved || !resolved.bases.has(name)) continue;
+			const restored = chosen.get(name)!;
+			// The journal restored these stored entries. Leave them as they were
+			// unless a later template edit changed what the sphere actually gets.
+			for (const field of fields)
+				if (isDeepStrictEqual(result[field], saved[field])) setField(result, field, restored[field]);
+		}
+	}
 	return resolved.raw;
 }
 

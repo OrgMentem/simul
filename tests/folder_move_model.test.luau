@@ -437,7 +437,7 @@ local function world(pkg, seed, trace, churn)
 					return exchange(w, "pane receipt", r.id, function()
 						for _, saved in pane.agents do
 							if saved.pane ~= entry.pane then continue end
-							if saved.resume ~= "checking" and saved.resume ~= "intent" and saved.resume ~= "launched" then continue end
+							if saved.resume ~= "checking" and saved.resume ~= "intent" and saved.resume ~= "launched" and saved.resume ~= "consumed" then continue end
 							saved.resume = if ok then "done" else "failed"
 							saved.resume_why = if not ok then why else nil
 							pane.revision += 1
@@ -463,7 +463,32 @@ local function world(pkg, seed, trace, churn)
 					end
 				end
 				observe(m and m.allowed_seen and m.policy and not m.hold, "resumed without a CLI allowed verdict", h:label(r.id))
-				if prior then
+				local reclaim
+				local replacement = m.replacement
+				if replacement and Window.resume_observation then
+					local file, cwd = entry.file, r.to
+					local views = {}
+					m.observations = (m.observations or 0) + 1
+					if h.desktop[replacement.window] and (not m.project.hide_evidence or m.observations > 2) then
+						views[replacement.window] = { panes = { {
+							pane = replacement.pane, cwd = cwd, exited = if replacement.alive then nil else 0,
+							omp_session_file = if m.resumes == 1 then file else nil,
+							args = { "start-resume " .. r.id .. " " .. replacement.token },
+						} } }
+					end
+					local evidence, detail = Window.resume_observation(views, entry, r.id, file, cwd, function() return nil end)
+					note("pane evidence " .. evidence)
+					if evidence == "resumed" then
+						observe(m.resumes == 1 and detail == replacement.pane, "recorded resume without an exact native launch", m.project.name)
+						return resolved(true)
+					elseif evidence == "waiting" or evidence == "uncertain" then
+						return exchange(w, "pane observation", r.id, function() return nil, evidence end, done)
+					elseif evidence == "reclaim" then
+						observe(not replacement.alive and views[replacement.window] ~= nil, "reclaimed a pane without proof that its starter exited", m.project.name)
+						reclaim = true
+					end
+				end
+				if prior and not reclaim then
 					note("observe prior pane launch " .. m.project.name)
 					return resolved(m.resumes == 1, "No pane shows the resumed session")
 				end
@@ -472,11 +497,12 @@ local function world(pkg, seed, trace, churn)
 					for _, saved in pane.agents do
 						if saved.pane ~= entry.pane then continue end
 						local available = saved.resume == "checking" or (saved.resume == "intent"
-							and (saved.resume_token ~= nil or entry.resume == "intent"))
+							and (saved.resume_token ~= nil or entry.resume == "intent")) or reclaim
 						observe(available, "pane launch has no owner claim", h:label(r.id))
 						h.serial += 1
 						saved.resume_token = if h.old_claim then nil else "launch-" .. h.serial
 						saved.resume = "intent"
+						saved.replacement, saved.resume_window, saved.resume_starter = nil, nil, nil
 						pane.revision += 1
 						note("save pane claim " .. m.project.name)
 						return true, saved.resume_token
@@ -492,7 +518,7 @@ local function world(pkg, seed, trace, churn)
 							return nil, "The pane claim changed"
 						end
 						if token then
-							saved.resume = "launched"
+							saved.resume = if m.project.modern_consume and Window.resume_observation then "consumed" else "launched"
 							pane.revision += 1
 						end
 						if not m.project.exec_gap then start_omp(m); return true end
@@ -761,12 +787,15 @@ local function world(pkg, seed, trace, churn)
 		if prior then
 			local view = api.kv.get(Move.KEY)
 			view.received = token
-			if prior == "unfinished" then
+			if prior ~= "finished" then
 				view.retry = { id = p.move.id, change = RELEASE, attempt = true,
 					previous_launch = { pid = 401, started = tostring(p.move.launch) } }
 			else
 				view.retry = nil
+			end
+			if prior ~= "unfinished" then
 				p.move.release_attempts += 1
+				p.move.launch += 1
 				table.insert(p.move.releases, { status = "failed", why = "The provider holds the lock" })
 			end
 			api.kv.set(Move.KEY, view)
@@ -1156,11 +1185,15 @@ local function gate12(h, seed, churn)
 	if case <= 4 then
 		local p = h:add(project("pane", 41, false, false, false))
 		p.agent.state = "idle"
-		p.agent.owner = if case == 2 then "right" else "left"
-		p.route_resume = case <= 2
-		p.expected_owner = if case == 2 then "right" else nil
-		if case == 2 then h.desktop.right = true end
-		if case >= 3 then p.exec_gap = if case == 3 then "lives" else "dies" end
+		p.agent.owner = if case == 1 then "left" else "right"
+		p.route_resume = true
+		p.expected_owner = p.agent.owner
+		if case ~= 1 then h.desktop.right = true end
+		if case >= 3 then
+			p.exec_gap = if case == 3 then "lives" else "dies"
+			p.modern_consume = math.floor((seed - 1) / WINDOW_CASES) % 2 == 1
+			p.hide_evidence = case == 4 and seed % 2 == 1
+		end
 		h:consent(p, h:plan(p), "confirm")
 		h:until_(function() return p.move ~= nil end, "fixture did not dispatch", p.name)
 		if case ~= 2 and has(churn, CUT) then
@@ -1172,13 +1205,21 @@ local function gate12(h, seed, churn)
 		local p = h:add(project("upgrade", nil, false, true, false))
 		h:consent(p, h:plan(p), "confirm"); h:finish(p)
 		p.move.unjam_release = true
-		local token = h:legacy_release(p, if case == 5 then "finished" elseif case == 7 then "unfinished" else nil)
+		local has_receipt = case == 7 and math.floor((seed - 1) / WINDOW_CASES) % 2 == 1
+		local prior = if case == 5 then "finished" elseif has_receipt then "unread result" elseif case == 7 then "unfinished" else nil
+		local token = h:legacy_release(p, prior)
 		if case == 5 then
 			for _ = 1, 30 do h:step() end
 			check(p.move.hold and p.move.release_attempts == 1, "upgrade replayed a finished Retry without a fresh tap", p.name)
 			local fresh = h:release(p, "fresh provider Retry", true)
 			h:settled(fresh)
 			check(fresh.state == "done" and not p.move.hold, "fresh Retry did not repair the provider hold", p.name)
+		elseif has_receipt then
+			h:until_(function()
+				local req = h:request(token)
+				return req and req.state == "rejected" and req.reason == "The provider holds the lock"
+			end, "upgraded Retry lost the old native result", p.name)
+			check(p.move.hold and p.move.release_attempts == 1, "upgrade replayed a Retry with an unread receipt", p.name)
 		else
 			h:until_(function() return not p.move.hold end, "upgrade did not dispatch pending legacy Retry", tostring(case))
 			h:until_(function()
@@ -1238,7 +1279,7 @@ if not count_arg then
 	for seed = 1, UPGRADE_CASES do
 		for _, pkg in packages do check_case(upgrade, pkg, seed) end
 	end
-	for seed = 1, WINDOW_CASES do
+	for seed = 1, 2 * WINDOW_CASES do
 		for _, pkg in packages do check_case(gate12, pkg, seed) end
 	end
 end

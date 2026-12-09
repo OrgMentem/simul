@@ -1,4 +1,5 @@
 -- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check|sheet-binding]]].
+-- Run the exact-release upgrade matrix with tests/folder_move_release_upgrade.sh.
 -- The handoff mode also runs against versions that predate durable records.
 -- Use gate11 for the old CLI that cannot store a refusal receipt; upgrade uses the new CLI contract.
 local Fake = require("./helpers/fake_ui")
@@ -10,6 +11,13 @@ local packages: { any } = {
 	{ name = "Spheres", move = Spheres, requests = if Spheres.REQUEST then nil else require("../spheres/lib/move_requests"),
 		window = require("../spheres/lib/folder_move_window"), page = require("../spheres/lib/v_move"), ui = require("../spheres/lib/view_ui") },
 }
+
+local function release_package(name, version)
+	local dir = "../releases/" .. version .. (if name == "Spheres" then "/spheres/lib" else "/lib")
+	return { name = name, move = require(dir .. "/folder_move"), window = require(dir .. "/folder_move_window"),
+		requests = if version == "0.363.1" then nil else require(dir .. "/move_requests"),
+		page = require(dir .. "/v_move"), ui = require(dir .. "/view_ui") }
+end
 
 local PROFILE, OWNER, RELEASE = "/fixture/profile", "phone", "release:watcher"
 local PHASES = { "planned", "waiting", "dispatched", "native", "policy", "done" }
@@ -104,6 +112,12 @@ local function world(pkg, seed, trace, churn)
 		note("crash " .. current.name .. " " .. label)
 		h.desktop[current.name], current = nil, nil
 		h.reopen_at = h.now + 3100 * rand(6)
+	end
+	local function migration_edge(edge)
+		if h.migration_cut ~= edge then return end
+		h.migration_cut, h.migration_hit = nil, edge
+		crash(edge)
+		error(LOST_WINDOW, 0)
 	end
 	local function cut(at, request)
 		if request and request.token == h.cut_token and at == h.cut_at and not h.cut_hit then
@@ -216,7 +230,8 @@ local function world(pkg, seed, trace, churn)
 			elseif m.hold then { state = "blocked", reasons = {{ id = RELEASE, why = "The provider holds the lock" }} }
 			else { state = "allowed" }
 		return { exec_id = m.id, id = "plan-" .. p.name, from = p.from, to = p.to,
-			outcome = if p.rollback then "refused" else "success", refused = if p.rollback then "The folder did not move" else nil,
+			outcome = if m.unknown then "unknown" elseif p.rollback then "refused" else "success",
+			refused = if p.rollback then "The folder did not move" else nil,
 			kit_bridge = if p.rollback then (if m.link then { relayBlocked = p.link } else { done = true }) else nil,
 			steps = if p.release then { RELEASE } else {},
 			done = if p.disk_link and not m.disk_link then { p.link } elseif p.release and not m.hold then { RELEASE } else {}, failed = failed,
@@ -270,13 +285,27 @@ local function world(pkg, seed, trace, churn)
 				return req
 			end,
 			owns = function() return own(w) end,
-			load = function() return api.kv.get(Move.KEY) end,
-			save = function(v) if own(w) then api.kv.set(Move.KEY, v) end end,
+			load = function()
+				local saved_view = api.kv.get(Move.KEY)
+				migration_edge("after migration read")
+				return saved_view
+			end,
+			save = function(v)
+				if own(w) then migration_edge("before projection save"); api.kv.set(Move.KEY, v) end
+			end,
 			discover = function(done) done(true, nil, copy(pane)) end,
+			cancelled = function(generation) return api.kv.get(Move.CANCEL .. generation) == true end,
+			ack_cancel = function(generation) api.kv.set(Move.CANCEL .. generation, nil) end,
 			checkpoint = function(r, done)
 				guard()
 				if pane and pane.id ~= r.id then return done(false, "Another move owns the pane record") end
+				if type(r.id) ~= "string" or not r.id:match("^[A-Za-z0-9][A-Za-z0-9_-]*$") or #r.id > 96 then
+					h.invalid_checkpoint = true
+					note("pane CLI rejects the checkpoint without an execution ID")
+					return done(false, "Invalid move execution id")
+				end
 				saved(r)
+				migration_edge("after first new checkpoint")
 				return done(true)
 			end,
 			retire = function(r, done)
@@ -316,7 +345,10 @@ local function world(pkg, seed, trace, churn)
 				local p = assert(h.projects[r.from])
 				done({ agents = if p.agent and not p.stopped then { copy(p.agent) } else {}, runs = {}, shells = {} })
 			end,
-			offer = function(r, done) done(copy(r)) end,
+			offer = function(r, done)
+				if h.hold_offer then note("old desktop waits for a refreshed preview"); return end
+				done(copy(r))
+			end,
 			plan = function(r, _, done)
 				local p = assert(h.projects[r.from])
 				local journal = p.adoption
@@ -402,6 +434,7 @@ local function world(pkg, seed, trace, churn)
 				end, if token and token.id == r.id and token.state == "running" then token else nil)
 			end,
 			recover = function(r, confirmation, done)
+				if type(confirmation) == "function" then done, confirmation = confirmation, nil end
 				exchange(w, "recover", r.id, function()
 					local m = assert(h.moves[r.id])
 					local token = r.request_token
@@ -907,6 +940,56 @@ local function world(pkg, seed, trace, churn)
 		end
 		error("legacy Retry is not visible before the new desktop starts", 0)
 	end
+	function h:upgrade_release(next_pkg, version, cut_point)
+		self:close(true)
+		table.clear(self.replies)
+		table.clear(self.issued)
+		Move.host_fence(nil, nil, api, pkg.name)
+		pkg = next_pkg
+		Move, Requests, Window, V = pkg.move, pkg.requests, pkg.window, pkg.page
+		legacy = not Requests or not Requests.get
+		bound_actions = Move.retry_resume and debug.info(Move.retry_resume, "a") == 3
+		self.migration_cut = cut_point
+		getfenv(Move.state).tern = api
+		getfenv(V.act).tern = api
+		pkg.ui.use(Fake.ui)
+		if pane then Move.host_fence(pane, nil, api, pkg.name) end
+		note("reload production from release " .. version)
+	end
+	function h:cancel_action(p)
+		for _, row in V.checks(nil, p.from, { name = p.name }, nil, self:view().records) do
+			for _, fix in row.fixes do if fix.kind == "cancel" then return fix.action end end
+		end
+	end
+	function h:migrated_desktop() return current and current.runner.loaded end
+	function h:cancel_wait(action)
+		V.act(self.ctx, "move-cancel", action:match("=(.+)$"), OWNER)
+		note("tap saved wait Cancel")
+	end
+	function h:release_consent(sheet, op, writer)
+		if not writer then
+			return self:tap({ op = op }, "old " .. op, function() Move[op](sheet.digest, sheet.generation) end).token
+		end
+		-- A 0.364.0 phone can write a durable request while a 0.363.1 window
+		-- still owns the ID-less draft. Use that phone's actual writer.
+		getfenv(writer.move.state).tern = api
+		local put, token = writer.requests.put, nil
+		writer.requests.put = function(runtime, action) token = put(runtime, action); return token end
+		local ok, why = pcall(writer.move[op], sheet.digest, sheet.generation)
+		writer.requests.put = put
+		if not ok then error(why, 0) end
+		check(token ~= nil, "0.364.0 phone did not queue consent")
+		note("0.364.0 phone queues " .. op)
+		return token, writer.requests.get(api, token).id
+	end
+	function h:request_state(token)
+		if not legacy then return self:request(token).state end
+		local view = api.kv.get(Move.KEY)
+		return if view and view.received == token then "acknowledged" else "queued"
+	end
+	function h:release_retry(p)
+		return self:tap({ op = "retry", id = p.move.id }, "old Retry", function() Move.retry(p.move.id, RELEASE) end).token
+	end
 	function h:request(token) return token and Requests.get(api, token) end
 	function h:check_pending_rollback(req)
 		check(not self:terminal(req), "transient CLI failure ended the request", req.label)
@@ -1409,16 +1492,196 @@ local function sheet_binding(h, seed)
 	end
 end
 
+local function migrate(h, next_pkg, version, cut_point)
+	h:upgrade_release(next_pkg, version, cut_point)
+	local before = if cut_point then h:view() else nil
+	h:until_(function() return h:migrated_desktop() end, "no desktop reopened after upgrade", version)
+	return before
+end
+
+local function finished_wait(h, p, version)
+	p.agent.state = "idle"
+	h.note("agent becomes idle")
+	h:until_(function() return p.move or h.invalid_checkpoint end, "saved wait did not advance after upgrade", version)
+	check(not h.invalid_checkpoint, "saved wait tried to checkpoint without an execution ID", version)
+	h:finish(p)
+	check(p.move.dispatches == 1, "saved wait repeated the native dispatch", version)
+end
+
+local function release_wait(h, choice, next_pkg, version, cut_point)
+	local p = h:add(project("saved-wait", 41))
+	h:release_consent(h:plan(p), "wait")
+	h:until_(function() local r = h:view().active; return r and r.phase == "waiting" end,
+		"old release did not save Wait and move", version)
+	local saved = h:view().active
+	if version == "0.363.1" then
+		check(saved.id == nil and saved.move_id == nil, "old release did not produce its ID-less wait", version)
+	end
+	local before = migrate(h, next_pkg, version, cut_point)
+	local cancel = h:cancel_action(p)
+	if choice == "cancel-waiting" then
+		check(cancel ~= nil, "saved wait has no Cancel action after upgrade", version)
+		h:cancel_wait(cancel)
+		h:until_(function() return not h:view().active end, "saved wait could not be cancelled", version)
+		check(not p.move, "cancelled wait still dispatched", version)
+	else
+		finished_wait(h, p, version)
+		check(cancel ~= nil, "saved wait lost its Cancel action", version)
+		if before then
+			local projected = before.active
+			check(h.migration_hit and projected and (projected.id or projected.move_id) == p.move.id and projected.generation == saved.generation,
+				"phone projection and restarted desktop disagreed on the saved wait", version)
+		end
+	end
+end
+
+local function release_draft(h, choice, next_pkg, version, cut_point)
+	local wait = choice == "wait-queued" or choice == "wait-running"
+	local stale = choice == "stale-generation" or choice == "stale-digest" or choice == "mixed-stale"
+	local mixed = choice == "mixed-confirm" or choice == "mixed-stale"
+	local running = choice == "confirm-running" or choice == "wait-running"
+	local p = h:add(project("saved-draft", if wait then 41 else nil))
+	local other = if stale then h:plan(h:add(project("other-draft"))) else nil
+	local draft = h:plan(p)
+	local input = copy(draft)
+	if choice == "stale-generation" then input.generation = other.generation
+	elseif stale then input.digest = other.digest end
+	local token, request_id
+	if choice ~= "draft" then
+		token, request_id = h:release_consent(input, if wait then "wait" else "confirm",
+			if mixed then release_package(next_pkg.name, "0.364.0") else nil)
+		check((version ~= "0.363.1" or mixed or token:find(":table:", 1, true)), "release did not write its legacy consent token", version)
+		if running then
+			h.hold_offer = true
+			h:until_(function() return h:request_state(token) ~= "queued" end, "old release did not start the consent", version)
+			h.hold_offer = nil
+		end
+	end
+	local before = migrate(h, next_pkg, version, cut_point)
+	if not token then
+		local next_draft = h:view().sheet
+		check(next_draft and next_draft.generation == draft.generation and next_draft.digest == draft.digest,
+			"upgrade changed the saved draft", version)
+		if before then
+			check(h.migration_hit and before.sheet and before.sheet.move_id == next_draft.move_id and next_draft.move_id ~= nil,
+				"draft ID changed when the desktop restarted before saving", version)
+		end
+		local request = h:tap_sheet(h:sheet_action("go"), "confirm", "approve the saved draft")
+		token = request.token
+	end
+	local receipt
+	h:until_(function()
+		receipt = h:request(token)
+		return receipt and (receipt.state == "done" or receipt.state == "rejected")
+	end, "saved consent never settled after upgrade", choice .. " from " .. version)
+	if stale then
+		check(receipt.state == "rejected" and receipt.reason and not p.move and not h:view().active,
+			"stale release consent took effect", choice .. " from " .. version)
+		local current_sheet = h:view().sheet
+		check(current_sheet and current_sheet.generation == draft.generation and current_sheet.digest == draft.digest,
+			"stale consent changed the current draft", version)
+		if not draft.move_id and request_id then
+			check(current_sheet.move_id ~= request_id, "stale consent donated its ID to another draft", version)
+		end
+		return
+	end
+	check(receipt.state == "done", "upgrade discarded matching saved consent",
+		choice .. " from " .. version .. ": " .. tostring(receipt.reason))
+	if wait then finished_wait(h, p, version) else h:finish(p) end
+	local expected_id = draft.move_id or request_id
+	check(p.move.dispatches == 1 and (not expected_id or p.move.id == expected_id),
+		"upgrade did not preserve the approved execution ID", version)
+end
+
+local function release_native(h, phase, next_pkg, version, cut_point)
+	local p = h:add(project("saved-" .. phase, 41, false, false, true))
+	p.agent.state = "idle"
+	h:release_consent(h:plan(p), "confirm")
+	if phase == "stopping" then
+		h:until_(function() local active = h:view().active; return active and active.phase == "stopping" end,
+			"old release did not save the stopping phase", version)
+		migrate(h, next_pkg, version)
+		h:until_(function() return not h:view().active end, "upgrade could not retire a move that never dispatched", version)
+		check(not p.move and not p.stopped, "upgrade used old consent to dispatch or stop a pane", version)
+		return
+	end
+	h:until_(function() return p.move and p.move.dispatches == 1 end, "old release did not dispatch", version)
+	local move = p.move
+	if phase ~= "dispatched" then move.native = true end
+	if phase ~= "dispatched" and phase ~= "native" then h:policy(p) end
+	if phase == "unknown" then move.unknown = true end
+	if phase == "unknown" or phase == "resuming" then
+		h:until_(function() local active = h:view().active; return active and active.phase == phase end,
+			"old release did not save the selected phase", phase .. " from " .. version)
+	elseif phase == "finished" then h:finish(p) end
+
+	migrate(h, next_pkg, version, cut_point)
+	if phase == "unknown" then
+		h:until_(function() local active = h:view().active; return active and active.phase == "unknown" and active.id == move.id end,
+			"upgrade lost the unresolved move ID", version)
+		check(move.dispatches == 1 and move.resumes == 0, "upgrade acted on an unresolved move", version)
+		return
+	end
+	if not move.native then move.native = true; h.note("CLI native receipt after upgrade") end
+	if not move.policy then
+		check(move.resumes == 0, "upgrade resumed before the policy receipt", version)
+		h:policy(p)
+	end
+	h:finish(p)
+	check(p.move == move and move.dispatches == 1 and move.resumes == 1 and h:record(p).id == move.id,
+		"upgrade lost the move receipt or repeated a native action", phase .. " from " .. version)
+	if cut_point then check(h.migration_hit == cut_point, "upgrade did not reach its first new checkpoint", version) end
+end
+
+local function release_legacy_retry(h, choice, next_pkg, version)
+	local p = h:add(project("saved-retry", nil, false, true))
+	h:release_consent(h:plan(p), "confirm")
+	h:finish(p)
+	p.move.unjam_release = true
+	local token = h:release_retry(p)
+	if choice == "retry-receipt" then
+		h:until_(function() return p.move.release_attempts == 1 and not p.move.hold end,
+			"old Retry did not leave its native receipt", version)
+	end
+	migrate(h, next_pkg, version)
+	local receipt
+	h:until_(function()
+		receipt = h:request(token)
+		return receipt and (receipt.state == "done" or receipt.state == "rejected")
+	end, "saved Retry did not settle", version)
+	check(receipt.state == "done" and not p.move.hold and p.move.release_attempts == 1,
+		"upgrade discarded or repeated a saved Retry", version)
+end
+
+local RELEASE_CASES = {
+	{ release_wait, "waiting" }, { release_wait, "cancel-waiting" },
+	{ release_draft, "draft" }, { release_draft, "confirm-queued" }, { release_draft, "confirm-running" },
+	{ release_draft, "wait-queued" }, { release_draft, "wait-running" }, { release_draft, "stale-generation" },
+	{ release_draft, "stale-digest" }, { release_draft, "mixed-confirm" }, { release_draft, "mixed-stale" },
+	{ release_native, "stopping" }, { release_native, "dispatched" }, { release_native, "native" },
+	{ release_native, "policy" }, { release_native, "resuming" }, { release_native, "unknown" }, { release_native, "finished" },
+	{ release_wait, "waiting", "after migration read" }, { release_draft, "draft", "before projection save" },
+	{ release_native, "native", "after first new checkpoint" },
+	{ release_legacy_retry, "retry-queued" }, { release_legacy_retry, "retry-receipt" },
+}
+
+local function release_upgrade(h, seed, _, next_pkg, version)
+	local spec = RELEASE_CASES[(seed - 1) % #RELEASE_CASES + 1]
+	local check_release, choice, cut_point = spec[1], spec[2], spec[3]
+	check_release(h, choice, next_pkg, version, cut_point)
+end
+
 local count_arg, first_arg, mode = ...
-local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
+local count = if mode == "release-upgrade" and count_arg == "all" then 2 * #RELEASE_CASES else tonumber(count_arg or "96")
+local first = tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
 	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12"
-		or mode == "owner" or mode == "agent-check" or mode == "sheet-binding"),
+		or mode == "owner" or mode == "agent-check" or mode == "sheet-binding" or mode == "release-upgrade"),
 	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check|sheet-binding]]]")
 local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits
 	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 elseif mode == "gate12" then gate12
 	elseif mode == "owner" then owner elseif mode == "agent-check" then agent_check
-	elseif mode == "sheet-binding" then sheet_binding else scenario
+	elseif mode == "sheet-binding" then sheet_binding elseif mode == "release-upgrade" then release_upgrade else scenario
 if test ~= handoff then
 	for _, pkg in packages do
 		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
@@ -1426,8 +1689,11 @@ if test ~= handoff then
 end
 local function run(case, pkg, seed, churn)
 	local trace = {}
-	local h = world(pkg, seed, trace, churn)
-	local ok, err = pcall(case, h, seed, churn)
+	local version = if case == release_upgrade then (if math.floor((seed - 1) / #RELEASE_CASES) % 2 == 0 then "0.363.1" else "0.364.0") else nil
+	local starter = if version then release_package(pkg.name, version) else pkg
+	local h = world(starter, seed, trace, churn)
+	if version then table.insert(trace, "save with " .. version) end
+	local ok, err = pcall(case, h, seed, churn, pkg, version)
 	h:cleanup()
 	return ok, tostring(err), trace
 end

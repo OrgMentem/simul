@@ -2330,10 +2330,8 @@ class Feed {
 		this.#observeCache(message, at);
 		this.writtenAt = at;
 		// The empty aborted message omp writes when it resumes a session whose
-		// process exited is not a turn when nothing ran since the last one. Any
-		// other empty abort is the user's (Esc in a run that a subagent's report
-		// or another message woke), and ends a turn.
-		if (stop === "aborted" && !this.working && isEmpty(message.content) && message.errorMessage === OMP_RESUME_NOTICE) return;
+		// process exited is not a turn.
+		if (stop === "aborted" && !this.working && isEmpty(message.content)) return;
 		this.dialog = null;
 		this.askId = null;
 		let calls = 0;

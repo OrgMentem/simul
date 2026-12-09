@@ -245,7 +245,7 @@ function kitRoute(plan: Plan, change: SpheresChange) {
 function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target: string) {
 	const kit = change.kit!;
 	if (change.conflict) throw new KitRefusal(change.conflict);
-	if (change.target.path !== target || !sameInode(kit.root, kit.identity) || !matches(evidence(target), kit.policy)
+	if (change.target.path !== target || kit.root && !sameInode(kit.root, kit.identity) || !matches(evidence(target), kit.policy)
 		|| !equal(moveParents(plan.from, plan.to), kit.parents))
 		throw new KitRefusal("The Kit folder or spheres file changed since the move plan");
 	readForWrite(target);
@@ -447,8 +447,9 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 		hook("before:omp");
 		if (kit) {
 			proveKitMove(plan, kit, ctx, lockedSphereFile);
-			const policy = planPolicyEntry(kit.file, lockedSphereFile, from, to);
-			const bridge = planKitBridge(ctx.dir, kit.kit!.root, from, to, kitRoute(plan, kit).links, `${lockedSphereFile}.lock`, policy);
+			const root = kit.kit!.root;
+			const policy = root ? planPolicyEntry(kit.file, lockedSphereFile, from, to) : undefined;
+			const bridge = root ? planKitBridge(ctx.dir, root, from, to, kitRoute(plan, kit).links, `${lockedSphereFile}.lock`, policy) : undefined;
 			if (bridge?.copyRoot) throw new KitRefusal(FULL_KIT_COPY);
 			if (bridge) {
 				journal.kit_bridge = bridge;
@@ -617,7 +618,7 @@ function recoveryPosition(plan: Plan, journal: Journal): RecoveryPosition {
 function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journal, at: (p: string) => string) {
 	const kit = change.kit!, ctx = localState(plan.omp_profile), route = kitRoute(plan, change);
 	withJournal(ctx, () => {
-		if (!sameInode(at(kit.root), kit.identity)) throw new Error("The destination no longer proves the Kit folder");
+		if (kit.root && !sameInode(at(kit.root), kit.identity)) throw new Error("The destination no longer proves the Kit folder");
 		if (!sameInode(kit.parents.after.path, kit.parents.after)) throw new Error("The move destination parent changed");
 		for (const row of route.links) if (kit.links.includes(row.id)) {
 			if (!j.done.includes(row.id) || !lstat(at(row.path))?.isSymbolicLink() || fs.readlinkSync(at(row.path)) !== row.desired)

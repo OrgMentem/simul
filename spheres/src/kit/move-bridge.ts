@@ -314,7 +314,7 @@ export function restoreKitLinkText(profile: string, root: string, from: string, 
 	} catch { /* Use normal link text when a receipt cannot be verified. */ }
 	const policy = plan?.changes.find(row => row.kind === "spheres_file");
 	const kit = policy?.kind === "spheres_file" ? policy.kit : undefined;
-	const proved = plan && kit && rebase(kit.root, to, from) === root
+	const proved = plan && kit?.root && rebase(kit.root, to, from) === root
 		&& sameIdentity(dirIdentity(from), plan.source) && sameInode(root, kit.identity)
 		&& sameInode(path.dirname(to), kit.parents.before) && sameInode(path.dirname(from), kit.parents.after);
 	const choices = new Map<string, { normal: LinkChange | null; inverse?: LinkChange; target: string }>();

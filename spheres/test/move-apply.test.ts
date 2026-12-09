@@ -305,15 +305,21 @@ function kitCommand(f: Fixture) {
 	return kit;
 }
 
-test("Move recovery relocates a template exception and the open New Project Undo", () => {
+test.each([
+	{ withKit: true, cut: "after:kit-policy-receipt" },
+	{ withKit: false, cut: "prepared:kit-receipt" },
+	{ withKit: false, cut: "written:kit-receipt" },
+])("Move recovery relocates a template exception and the open New Project Undo (%j)", ({ withKit, cut }) => {
 	const f = fixture();
 	try {
 		const kit = kitCommand(f), destination = path.join(f.from, "clients");
 		const local = path.join(f.from, "local-kit");
-		skill(local, "client-note");
+		const item = skill(local, "client-note"), before = fs.readFileSync(item), inode = fs.statSync(item).ino;
 		put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
-		const setup = kit(["plan", "-"], { op: "setup-folder" });
-		kit(["apply", setup.id, setup.effect, "--yes"]);
+		if (withKit) {
+			const setup = kit(["plan", "-"], { op: "setup-folder" });
+			kit(["apply", setup.id, setup.effect, "--yes"]);
+		}
 		const request = { op: "new-sphere", name: "clients", template: "work", destination, createFolder: true };
 		const base = kit(["plan", "-"], request);
 		const draft = kit(["plan", "-"], { ...request, adjustFrom: base.id,
@@ -321,7 +327,7 @@ test("Move recovery relocates a template exception and the open New Project Undo
 		kit(["apply", draft.id, draft.effect, "--yes"]);
 		const move = f.plan(), id = "move-linked-project";
 		expect(move.refuse).toBeNull();
-		const interrupted = f.cmd(["apply", "--plan", "-", "--exec-id", id], move, { SIMUL_MOVE_TEST_CRASH: "after:kit-policy-receipt" });
+		const interrupted = f.cmd(["apply", "--plan", "-", "--exec-id", id], move, { SIMUL_MOVE_TEST_CRASH: cut });
 		expect(interrupted.signal, interrupted.stdout || interrupted.stderr).toBe("SIGKILL");
 		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
 		const child = path.join(f.to, "clients"), bundle = path.join(f.to, "local-kit");
@@ -331,7 +337,10 @@ test("Move recovery relocates a template exception and the open New Project Undo
 		expect(fs.existsSync(child)).toBe(false);
 		const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
 		expect(policy.spheres).toEqual([{ name: "work", projects_folder: f.to }]);
-		expect(fs.readFileSync(path.join(bundle, "skills/client-note/SKILL.md"), "utf8")).toContain("name: client-note");
+		expect(Boolean(policy.editors?.simul?.kit_folder)).toBe(withKit);
+		const moved = path.join(bundle, "skills/client-note/SKILL.md");
+		expect(fs.readFileSync(moved)).toEqual(before);
+		expect(fs.statSync(moved).ino).toBe(inode);
 	} finally { f.cleanup(); }
 });
 

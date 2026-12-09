@@ -23,16 +23,14 @@ export function moveParents(from: string, to: string): MoveParents {
 	};
 	return { before: anchor(from), after: anchor(to) };
 }
-export interface KitRelocation {
-	root: string;
-	identity: Pick<NodeEvidence, "dev" | "ino" | "birth">;
+export type KitRelocation = {
 	files: string[];
 	links: string[];
 	policy: NodeEvidence;
 	parents: MoveParents;
 	receipts: KitReceipt[];
 	folderPaths?: Record<string, string>;
-}
+} & ({ root: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth"> } | { root?: never; identity?: never });
 
 export const kitReceiptPaths = (ctx: LocalState, receipts: KitReceipt[]) => receipts.map(row =>
 	row.key.startsWith("consent") ? consentFile(ctx, row.key) : journalPath(ctx, row.key));

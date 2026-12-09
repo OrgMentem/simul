@@ -230,15 +230,15 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		const expected = operands(raw, from, to, known, names);
 		const desired = operands(nextRaw, from, to, known, names);
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
-		const parents = declared ? moveParents(from, to) : undefined;
-		const receipts = parents ? kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops, folderPath }) : [];
+		const parents = moveParents(from, to);
+		const receipts = kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops, folderPath });
 		const needsKit = kitMoving || (declared !== undefined && policyEntryMoves(file, target, from)) || receipts.length > 0 || kitLinks.length > 0;
 		if (!movedKeys.size && !names.size && !recordsMoved && !needsKit && !bundlePaths.length) return null;
 		const policy = needsKit ? evidence(target) : null;
 		const kitStat = needsKit && kitRoot ? lstat(kitRoot) : null;
-		if (needsKit && (!policy || !kitStat?.isDirectory())) throw new Error(`The Kit folder changed: ${kitRoot}`);
-		const kit = kitRoot && policy && kitStat && parents ? { root: kitRoot, parents,
-			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) }, policy,
+		if (needsKit && (!policy || kitRoot && !kitStat?.isDirectory())) throw new Error(`The Kit folder or spheres file changed: ${kitRoot ?? target}`);
+		const kit = policy ? { parents, policy,
+			...(kitRoot && kitStat ? { root: kitRoot, identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) } } : {}),
 			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort(),
 			...(Object.keys(folderPaths).length ? { folderPaths } : {}) } : undefined;
 		const change: SpheresChange = { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
@@ -252,8 +252,9 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 /** A startup reads the same Kit through its verified physical root or the
  * move's stable link. Keep portable aliases unchanged in the actual policy. */
 export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, to: string, h: string, bridgeRoot?: string) {
-	const root = change.kit!.root, next = rebase(root, from, to);
-	const before = structuredClone(raw), after = patchMovePolicy(structuredClone(raw), change);
+	const root = change.kit!.root, after = patchMovePolicy(structuredClone(raw), change);
+	if (!root) return { configured: change.file, from, to, before: raw, after };
+	const next = rebase(root, from, to), before = structuredClone(raw);
 	function project(view: Raw, activeRoot: string) {
 		if (!isMap(view.editors) || !isMap(view.editors.simul)) return;
 		view.editors.simul.kit_folder = activeRoot;
@@ -320,7 +321,7 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 			if (typeof record.source === "string") moveBundleSource(current, record.source);
 		}
 	}
-	if (change.kit && isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul.kit_folder = change.desired.kit_folder;
+	if (change.kit?.root && isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul.kit_folder = change.desired.kit_folder;
 	return prepareBasedOn(null, raw);
 }
 

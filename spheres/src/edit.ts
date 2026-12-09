@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { checkSpheresText } from "./spheres-check.ts";
 import { rawForWrite, Refused, withLock, writeTextAtomic } from "./write.ts";
 import { linkTarget } from "./paths.ts";
-import { basedOn, prepareBasedOn } from "./based-on.ts";
+import { hasBasedOnPolicy, prepareBasedOn } from "./based-on.ts";
 import { layoutJson, parseWriterJson } from "./json-text.ts";
 import type { Raw } from "./spheres-file.ts";
 
@@ -94,7 +94,7 @@ export function editSpheresFile(io: EditIo): number {
 		const old = parseWriterJson(start.toString("utf8")) as Raw;
 		// A materialized draft must not hide duplicate keys in the person's text.
 		const input = parseWriterJson(person) as Raw;
-		if (input && typeof input === "object" && Array.isArray(input.spheres) && (basedOn(old) || basedOn(input)) &&
+		if (input && typeof input === "object" && Array.isArray(input.spheres) && (hasBasedOnPolicy(old) || hasBasedOnPolicy(input)) &&
 			layoutJson(person).duplicates.length === 0) {
 			const next = prepareBasedOn(old, input, "stored", { home: io.home });
 			if (JSON.stringify(next) !== JSON.stringify(input))

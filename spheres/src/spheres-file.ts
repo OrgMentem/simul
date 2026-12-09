@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { activePolicyFile, files, normalize } from "./paths.ts";
-import { resolveBasedOn, type BasedOnState } from "./based-on.ts";
+import { resolveBasedOn, type BasedOnState, type BundleRole } from "./based-on.ts";
+import { canonicalPath } from "./anchors.ts";
 
 export type Raw = Record<string, unknown>;
 export type ItemKind = "model" | "provider" | "tool" | "skill" | "rule" | "mcp" | "agent" | "extension";
@@ -15,7 +16,7 @@ export interface Sphere {
 	modes: string[];
 	also_use: string[];
 	bundles: string[];
-	inheritedOwn?: ReadonlySet<string>;
+	bundleRoles?: readonly BundleRole[];
 	allow: string[];
 	deny: string[];
 	settings: Raw;
@@ -72,6 +73,7 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 	const folder = folderPath(editor.kit_folder, home);
 	if (!folder) return;
 	const bundles: KitFolder["bundles"] = Object.create(null);
+	let retainedSources: Set<string> | undefined;
 	if (isMap(editor.adopted_bundles)) for (const [name, record] of Object.entries(editor.adopted_bundles)) {
 		if (!NAME_RE.test(name) || !isMap(record)) continue;
 		const source = folderPath(record.source, home);
@@ -81,10 +83,22 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 		if (!source || !Array.isArray(entries) || !entries.length
 			|| entries.some(entry => typeof entry !== "string" || entry === "" || entry === "." || entry === ".." || /[/\\\0]/.test(entry))) continue;
 		// A reused name does not make that sphere the owner of the old bundle.
+		if (record.sphere !== undefined && typeof record.sphere !== "string") continue;
 		const owner = typeof record.sphere === "string"
 			? file.spheres.find(s => s.projects_folder && path.join(s.projects_folder, ".agents") === source)
 			: undefined;
-		if (record.sphere !== undefined && !owner) continue;
+		if (record.sphere !== undefined && !owner) {
+			// A published own-bundle role can outlive its template's row.
+			if (!retainedSources) {
+				retainedSources = new Set<string>();
+				for (const row of file.spheres) for (const entry of row.bundleRoles ?? []) {
+					if (entry.role !== "own") continue;
+					const dir = folderPath(entry.path, home);
+					if (dir) retainedSources.add(canonicalPath(dir));
+				}
+			}
+			if (!retainedSources.has(canonicalPath(source))) continue;
+		}
 		const modules = Array.isArray(record.source_modules) ? record.source_modules : [];
 		if (modules.some(file => typeof file !== "string" || file.split("/").some(part => part === "" || part === "." || part === ".." || part.includes("\\") || part.includes("\0")))) continue;
 		const retained = record.source_entries ?? [];
@@ -195,9 +209,9 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			report("invalid_bundle", `${base}/bundles/${i}`);
 			return [];
 		});
-		const inheritedOwn = resolved.inheritedOwn.get(name);
+		const bundleRoles = resolved.bundleRoles.get(name);
 		return { name, projects_folder, auto_adds, modes: names(entry.modes), also_use: refs("also_use"), bundles,
-			...(inheritedOwn && { inheritedOwn }), allow: refs("allow"), deny: refs("deny"), settings: isMap(entry.settings) ? entry.settings : {},
+			...(bundleRoles && { bundleRoles }), allow: refs("allow"), deny: refs("deny"), settings: isMap(entry.settings) ? entry.settings : {},
 			from: entry.from === "seed" || entry.from === "pattern" ? entry.from : null };
 	});
 	const placements: Parsed["placements"] = Object.create(null);

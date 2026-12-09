@@ -312,8 +312,10 @@ const repository = path.resolve(import.meta.dir, "../..");
 interface KitRequest { args: string[]; stdin?: string; outside: boolean }
 interface Exchange { ask: KitRequest; result: { status: number | null; stdout: string; stderr: string } }
 
-for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", "claim"]) {
-	test.skipIf(!luau)(`based-on gate oracle: ${flavor} ${outsideEdit === "delete" ? "refreshes an unadjusted draft after template deletion" : "opens its first Adjust after a folder claim"}`, () => runCases(start, 1, (_seed, trace) => {
+for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", "claim", "same"]) {
+	const action = outsideEdit === "delete" ? "refreshes an unadjusted draft after template deletion" :
+		outsideEdit === "claim" ? "opens its first Adjust after a folder claim" : "opens Adjust when another window claimed the folder with the same name";
+	test.skipIf(!luau)(`based-on gate oracle: ${flavor} ${action}`, () => runCases(start, 1, (_seed, trace) => {
 		const f = fixture(), scratch = fs.mkdtempSync(path.join(os.tmpdir(), "simul-setup-route-"));
 		try {
 			const folder = f.rel("clients");
@@ -321,7 +323,7 @@ for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", 
 			const initial = { version: 2, owner: "tools",
 				spheres: [{ ...f.spheres[0], auto_adds: [{ kind: "marker", value: ".template" }] }, f.spheres[1]] };
 			const before = JSON.stringify(initial);
-			const after = JSON.stringify({ ...initial, spheres: outsideEdit === "delete" ? [f.spheres[1]] :
+			let after = JSON.stringify({ ...initial, spheres: outsideEdit === "delete" ? [f.spheres[1]] :
 				[...initial.spheres, { name: "rival", projects_folder: folder }] });
 			write(f.policy, before);
 			for (const dir of ["tests/helpers", "tests/samples"]) {
@@ -361,14 +363,26 @@ for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", 
 				const [command] = ask.args;
 				trace.push(`real Kit ${command}${command === "apply" && replies.some(entry => entry.ask.args[0] === "apply") ? " (same obsolete draft)" : ""}`);
 				const entry = flavor === "simul" ? [simul, "kit"] : [path.join(repository, "spheres/src/kit/read-cli.ts")];
-				const result = Bun.spawnSync([process.execPath, ...entry, ...ask.args], { env: f.env, timeout: 3000,
-					stdin: ask.stdin === undefined ? "ignore" : Buffer.from(ask.stdin) });
+				const cli = (args: string[], stdin?: string) => Bun.spawnSync([process.execPath, ...entry, ...args], {
+					env: f.env, timeout: 3000, stdin: stdin === undefined ? "ignore" : Buffer.from(stdin) });
+				const result = cli(ask.args, ask.stdin);
 				replies.push({ ask, result: { status: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() } });
 				if (command === "plan" && !outsideWritten && result.success) {
 					assert.equal(read(f.policy), before, "Review changed policy");
-					trace.push(outsideEdit === "delete" ? "outside deletes the guessed template; press Create" :
-						"outside assigns the folder to rival; press Create, then first Adjust");
-					write(f.policy, after);
+					if (outsideEdit === "same") {
+						const request = JSON.parse(ask.stdin!);
+						const rival = cli(["plan", "-", "--json"], JSON.stringify({ ...request, template: null }));
+						assert(rival.success, rival.stdout.toString() || rival.stderr.toString());
+						const claim = JSON.parse(rival.stdout.toString()) as Reply;
+						const applied = cli(["apply", claim.id, claim.effect, "--yes", "--json"]);
+						assert(applied.success, applied.stdout.toString() || applied.stderr.toString());
+						after = read(f.policy);
+						trace.push(`another window Creates ${request.name} in the same folder`, "press Create, then first Adjust");
+					} else {
+						trace.push(outsideEdit === "delete" ? "outside deletes the guessed template; press Create" :
+							"outside assigns the folder to rival; press Create, then first Adjust");
+						write(f.policy, after);
+					}
 					outsideWritten = true;
 				}
 			}

@@ -839,7 +839,7 @@ local function apply(st, job, confirmed)
 		local why
 		inverse, why = Edits.apply(tree, job.op, st.home, resolve, st.source.standalone)
 		local after = if inverse then parse(tree, st.home) else before
-		if inverse and (Spheres.based_on(before.tree) or Spheres.based_on(tree)) then
+		if inverse and (Spheres.has_link_graph(before.tree) or Spheres.has_link_graph(tree)) then
 			local next_bytes = J.encode(tree)
 			if not link_result or link_result.before_bytes ~= bytes or link_result.after_bytes ~= next_bytes then
 				link_input = { before_bytes = bytes, after_bytes = next_bytes }
@@ -847,7 +847,7 @@ local function apply(st, job, confirmed)
 			end
 			if link_result.error then return link_result.error end
 			before, after = Spheres.read(link_result.result.before, st.home), Spheres.read(link_result.result.after, st.home)
-			inverse = Edits.published_undo(J.decode(next_bytes), after.tree, inverse)
+			inverse = Edits.published_undo(J.decode(next_bytes), after.tree, inverse, link_result.result.linked)
 		end
 		local risky = inverse ~= nil and can_lift(st, before, after)
 		if (not sample and (risky or next(extra) ~= nil))

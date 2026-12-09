@@ -74,10 +74,12 @@ export function basedOn(raw: Raw): Raw | undefined {
 	return map(links) ? links : undefined;
 }
 
-export function frozenBundleSources(raw: Raw): Raw | undefined {
-	const sources = simulEditor(raw)?.frozen_bundle_sources;
+export function bundleSources(raw: Raw): Raw | undefined {
+	const sources = simulEditor(raw)?.bundle_sources;
 	return map(sources) ? sources : undefined;
 }
+
+export const hasBasedOnPolicy = (raw: Raw) => basedOn(raw) !== undefined || bundleSources(raw) !== undefined;
 
 function withSimulField(raw: Raw, field: string, value: Raw): Raw {
 	const editors = map(raw.editors) ? raw.editors : {};
@@ -105,22 +107,87 @@ function bundleKeys(home: string) {
 }
 const plainKey = (text: string) => text;
 
-function withOverrides(basis: Raw, overrides: Raw, bundleKey: (text: string) => string): Raw {
+export interface BundleRole { path: string; role: "own" | "extra" }
+type BundleKey = (text: string) => string;
+
+const extraRoles = (paths: unknown): BundleRole[] => strings(paths).map(path => ({ path, role: "extra" }));
+const roleEntries = (value: unknown): BundleRole[] => Array.isArray(value) ? value.filter((entry): entry is BundleRole =>
+	map(entry) && typeof entry.path === "string" && (entry.role === "own" || entry.role === "extra")) : [];
+
+function rolePaths(roles: readonly BundleRole[], key: BundleKey) {
+	const paths = new Map<string, string>();
+	for (const source of roles) {
+		const id = key(source.path);
+		if (!paths.has(id)) paths.set(id, source.path);
+	}
+	return paths;
+}
+
+function orderRoles(roles: BundleRole[], first: Iterable<string>, key: BundleKey) {
+	const groups = new Map<string, BundleRole[]>();
+	for (const id of first) if (!groups.has(id)) groups.set(id, []);
+	if (!groups.size) return roles;
+	const rest: BundleRole[] = [];
+	for (const source of roles) (groups.get(key(source.path)) ?? rest).push(source);
+	return [...Array.from(groups.values()).flat(), ...rest];
+}
+
+function bundleOverrides(roles: BundleRole[], delta: unknown, key: BundleKey) {
+	if (!map(delta)) return roles;
+	const removed = new Set(strings(delta.remove).map(key));
+	const kept = roles.filter(source => !removed.has(key(source.path)));
+	const selected = new Set(rolePaths(kept, key).keys());
+	for (const path of strings(delta.add)) {
+		const id = key(path);
+		if (selected.has(id)) continue;
+		selected.add(id);
+		kept.push({ path, role: "extra" });
+	}
+	return orderRoles(kept, strings(delta.order).map(key), key);
+}
+
+/** A hand edit can remove or reorder paths. Keep the recorded roles that still apply. */
+function restoreRoles(paths: unknown, published: unknown, key: BundleKey) {
+	const desired = rolePaths(extraRoles(paths), key);
+	let roles = roleEntries(published).filter(source => desired.has(key(source.path)));
+	const prior = rolePaths(roles, key), overlap = [...desired.keys()].filter(id => prior.has(id));
+	if (!isDeepStrictEqual(overlap, [...prior.keys()])) roles = orderRoles(roles, overlap, key);
+	if (desired.size === prior.size) return roles;
+	// Insert new paths without grouping repeated roles of an unchanged path.
+	let pending: BundleRole[] = [];
+	const insertions = new Map<string, BundleRole[]>();
+	for (const [id, path] of desired) {
+		if (!prior.has(id)) pending.push({ path, role: "extra" });
+		else if (pending.length) { insertions.set(id, pending); pending = []; }
+	}
+	const next: BundleRole[] = [];
+	for (const source of roles) {
+		const id = key(source.path), insert = insertions.get(id);
+		if (insert) { next.push(...insert); insertions.delete(id); }
+		next.push(source);
+	}
+	next.push(...pending);
+	return next;
+}
+
+function withOverrides(basis: Raw, overrides: Raw, bundleKey: BundleKey,
+	bundles = rolePaths(bundleOverrides(extraRoles(basis.bundles), overrides.bundles, bundleKey), bundleKey)) {
 	const out: Raw = {};
 	for (const field of arrays) {
+		if (field === "bundles") {
+			if (bundles.size) out.bundles = [...bundles.values()];
+			continue;
+		}
 		const base = strings(basis[field]);
 		const delta = overrides[field];
 		if (!base.length && !map(delta)) continue;
-		const key = field === "bundles" ? bundleKey : plainKey;
-		const remove = new Set(map(delta) ? strings(delta.remove).map(key) : []);
-		const values = new Map<string, string>();
-		for (const v of base) { const k = key(v); if (!remove.has(k) && !values.has(k)) values.set(k, v); }
-		if (map(delta)) for (const v of strings(delta.add)) { const k = key(v); if (!values.has(k)) values.set(k, v); }
+		const remove = new Set(map(delta) ? strings(delta.remove) : []);
+		const values = new Set(base.filter(value => !remove.has(value)));
+		if (map(delta)) for (const v of strings(delta.add)) values.add(v);
 		if (!values.size) continue;
 		const ordered: string[] = [];
 		if (map(delta)) for (const v of strings(delta.order)) {
-			const k = key(v), entry = values.get(k);
-			if (entry !== undefined) { ordered.push(entry); values.delete(k); }
+			if (values.delete(v)) ordered.push(v);
 		}
 		out[field] = [...ordered, ...values.values()];
 	}
@@ -202,37 +269,30 @@ export interface BasedOnState { sphere: string; state: "linked" | "missing" | "c
 /** Shared by startup, CLI, and validation before publishing a policy (including Sync). */
 export function resolveBasedOn(raw: Raw, home = homedir()) {
 	const links = basedOn(raw), states: Record<string, BasedOnState> = Object.create(null), problems: Problem[] = [];
-	const bases = new Map<string, Raw>(), inheritedOwn = new Map<string, ReadonlySet<string>>();
-	const frozen = frozenBundleSources(raw);
-	if (!Array.isArray(raw.spheres) || !Object.keys(links ?? {}).length && !Object.keys(frozen ?? {}).length)
-		return { raw, states, problems, bases, inheritedOwn };
+	const bases = new Map<string, Raw>(), bundleRoles = new Map<string, BundleRole[]>();
+	const published = bundleSources(raw);
+	if (!Array.isArray(raw.spheres) || !Object.keys(links ?? {}).length && !Object.keys(published ?? {}).length)
+		return { raw, states, problems, bases, bundleRoles };
 	const source = entries(raw), current = new Map<string, Raw>();
 	const owners = templateOwners(source);
 	const bundleKey = bundleKeys(home);
 	const visiting = new Set<string>();
 	const at = (name: string) => `/editors/simul/based_on/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-	function inherit(row: Raw, paths: string[], own: Set<string>) {
+	function inherit(row: Raw, roles: BundleRole[]) {
 		const root = row.projects_folder;
-		if (typeof root === "string" && (root.startsWith("/") || root.startsWith("~/"))) {
-			const attachment = `${root.replace(/\/+$/, "")}/.agents`;
-			paths.push(attachment);
-			own.add(bundleKey(attachment));
-		}
-		for (const attachment of inheritedOwn.get(row.name as string) ?? []) own.add(attachment);
-		paths.push(...strings(row.bundles));
+		if (typeof root === "string" && (root.startsWith("/") || root.startsWith("~/")))
+			roles.push({ path: `${root.replace(/\/+$/, "")}/.agents`, role: "own" });
+		roles.push(...(bundleRoles.get(row.name as string) ?? extraRoles(row.bundles)));
 	}
 	function visit(name: string): Raw | undefined {
 		if (current.has(name)) return current.get(name);
 		const child = source.get(name);
 		if (!child) return;
 		const id = child.template_id;
-		if (frozen && isId(id) && owners.get(id) === name && Object.hasOwn(frozen, id)) {
-			const own = new Set(strings(frozen[id]).map(bundleKey));
-			const selected = strings(child.bundles).map(bundleKey).filter(key => own.has(key));
-			if (selected.length) inheritedOwn.set(name, new Set(selected));
-		}
+		if (published && isId(id) && owners.get(id) === name && Object.hasOwn(published, id))
+			bundleRoles.set(name, restoreRoles(child.bundles, published[id], bundleKey));
 		const link = links && Object.hasOwn(links, name) ? links[name] : undefined;
-		if (link === undefined) return child;
+		if (link === undefined) { current.set(name, child); return child; }
 		if (!map(link) || typeof link.sphere !== "string" || !namePattern.test(link.sphere) ||
 			!validOverrides(link.overrides)) {
 			problems.push({ code: "invalid_based_on", at: at(name) });
@@ -247,12 +307,12 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 		visiting.add(name);
 		const connected = link.detached !== true && sameChild(name, link, owners) && sameTemplate(link, owners);
 		const base = connected ? visit(parent) : undefined;
-		const paths: string[] = [], own = new Set<string>();
+		const roles: BundleRole[] = [];
 		if (base) {
-			inherit(base, paths, own);
+			inherit(base, roles);
 			for (const other of strings(base.also_use)) {
 				const row = visit(other);
-				if (row) inherit(row, paths, own);
+				if (row) inherit(row, roles);
 			}
 		}
 		visiting.delete(name);
@@ -261,28 +321,28 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 		states[name] = { sphere: parent, state, changes: Object.keys(overrides).length };
 		const result = { ...child };
 		if (base && state === "linked") {
-			const basis: Raw = { bundles: [...new Set(paths)], allow: base.allow, deny: base.deny, modes: base.modes,
+			const basis: Raw = { bundles: [...rolePaths(roles, bundleKey).values()], allow: base.allow, deny: base.deny, modes: base.modes,
 				settings: base.settings, discover: base.discover };
 			bases.set(name, basis);
-			const values = withOverrides(basis, overrides, bundleKey);
+			const selected = bundleOverrides(roles, overrides.bundles, bundleKey);
+			const values = withOverrides(basis, overrides, bundleKey, rolePaths(selected, bundleKey));
 			for (const field of fields) setField(result, field, values[field]);
-			const selected = strings(values.bundles).map(bundleKey).filter(key => own.has(key));
-			if (selected.length) inheritedOwn.set(name, new Set(selected));
-			else inheritedOwn.delete(name);
+			bundleRoles.set(name, selected);
 		}
 		current.set(name, result);
 		return result;
 	}
 	for (const name of Object.keys(links ?? {})) visit(name);
-	if (frozen) for (const id of Object.keys(frozen)) {
+	if (published) for (const id of Object.keys(published)) {
 		const name = owners.get(id);
 		if (name !== undefined && name !== null && !current.has(name)) visit(name);
 	}
 	return { raw: { ...raw, spheres: raw.spheres.map(row => map(row) && source.get(row.name as string) === row
-		? current.get(row.name as string) ?? row : row) }, states, problems, bases, inheritedOwn };
+		? current.get(row.name as string) ?? row : row) }, states, problems, bases, bundleRoles };
 }
 
 export interface PrepareOptions {
+	inspect?(states: Readonly<Record<string, BasedOnState>>): void;
 	home?: string;
 	/** The identity carried by one Edit spheres save, including when its projects folder changes. */
 	rename?: readonly [from: string, to: string];
@@ -301,8 +361,8 @@ function freezeChild(row: Raw, shown: Raw, effective: Raw) {
 /** Validate a draft and publish the materialized graph in the same file replacement. */
 export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored", options: PrepareOptions = {}): Raw {
 	const priorLinks = before && basedOn(before), links = basedOn(raw);
-	const frozen = frozenBundleSources(raw);
-	if ((!links && !priorLinks && !frozen) || !Array.isArray(raw.spheres)) return raw;
+	const sources = bundleSources(raw);
+	if ((!links && !priorLinks && !sources) || !Array.isArray(raw.spheres)) return raw;
 	// Journal entries already carry the approved materialized fields. Replaying
 	// an inverse must not freeze the policy it is undoing over those fields.
 	const home = options.home ?? homedir(), bundleKey = bundleKeys(home);
@@ -312,18 +372,14 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	const chosen = entries(raw), replacements = new Map<Raw, Raw>();
 	const owners = templateOwners(chosen), priorOwners = stored && templateOwners(stored);
 	const [from, to] = options.rename ?? [];
-	const nextFrozen: Raw = { ...frozen };
-	let sourcesChanged = false;
-	function recordSources(id: string, selected: string[]) {
-		if (selected.length ? isDeepStrictEqual(nextFrozen[id], selected) : !Object.hasOwn(nextFrozen, id)) return;
-		setField(nextFrozen, id, selected.length ? selected : undefined);
-		sourcesChanged = true;
-	}
+	const nextSources: Raw = { ...sources };
+	let freezing = false;
 	function freeze(name: string, was: string, row: Raw, shown: Raw, baseline: Raw) {
 		const result = freezeChild(row, shown, baseline), id = row.template_id;
-		const own = previous?.inheritedOwn.get(was);
-		if (own && isId(id) && owners.get(id) === name)
-			recordSources(id, strings(result.bundles).filter(p => own.has(bundleKey(p))));
+		if (isId(id) && owners.get(id) === name) {
+			setField(nextSources, id, previous?.bundleRoles.get(was));
+			freezing = true;
+		}
 		return result;
 	}
 	for (const [name, row] of chosen) {
@@ -380,18 +436,17 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	// A journal patch already contains individual link additions and removals.
 	if (input !== "published") for (const name of Object.keys(nextLinks)) if (!chosen.has(name)) delete nextLinks[name];
 	if (links || Object.keys(nextLinks).length) raw = withLinks(raw, nextLinks);
-	if (sourcesChanged) raw = withSimulField(raw, "frozen_bundle_sources", nextFrozen);
+	if (freezing) raw = withSimulField(raw, "bundle_sources", nextSources);
 	const resolved = resolveBasedOn(raw, home);
 	if (resolved.problems.length) throw new Error(resolved.problems.map(p => `${p.code} at ${p.at}`).join("; "));
-	if (previous && Object.keys(nextFrozen).length) {
-		for (const id of Object.keys(nextFrozen)) {
-			const name = owners.get(id), row = name ? chosen.get(name) : undefined;
-			const effective = row && (replacements.get(row) ?? row);
-			const own = name && resolved.states[name]?.state !== "linked" ? resolved.inheritedOwn.get(name) : undefined;
-			recordSources(id, own && effective ? strings(effective.bundles).filter(p => own.has(bundleKey(p))) : []);
-		}
+	options.inspect?.(resolved.states);
+	const published: Raw = {};
+	for (const [name, roles] of resolved.bundleRoles) {
+		const id = chosen.get(name)?.template_id;
+		if (isId(id) && owners.get(id) === name && roles.some(entry => entry.role === "own")) published[id] = roles;
 	}
-	return sourcesChanged ? withSimulField(resolved.raw, "frozen_bundle_sources", nextFrozen) : resolved.raw;
+	return sources || freezing || Object.keys(published).length
+		? withSimulField(resolved.raw, "bundle_sources", published) : resolved.raw;
 }
 
 export interface Adjustment { inherited: Raw; overrides?: Raw }
@@ -400,12 +455,16 @@ export class MissingTemplate extends Error {
 	constructor(readonly sphere: string) { super(`${sphere} is no longer a sphere`); }
 }
 
+export class ClaimedSphereName extends Error {
+	constructor(readonly sphere: string) { super(`${sphere} is a sphere already`); }
+}
+
 /** Stage a new sphere or replace the proposed exceptions without writing the real file. */
 export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: string | null, adjusted?: Raw, review?: Adjustment, reservation?: string, home = homedir()): Raw {
 	const resolved = resolveBasedOn(raw, home);
 	if (resolved.problems.length) throw new Error("Fix the based on links in the spheres file first");
 	const parents = entries(resolved.raw);
-	if (parents.has(sphere.name)) throw new Error(`${sphere.name} is a sphere already`);
+	if (parents.has(sphere.name)) throw new ClaimedSphereName(sphere.name);
 	if (parent !== null && !parents.has(parent)) throw new MissingTemplate(parent);
 	const draft = { ...raw, spheres: [...(raw.spheres as unknown[]), { ...sphere }] };
 	const node = draft.spheres.at(-1) as Raw;

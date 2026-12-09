@@ -330,20 +330,26 @@ export function planStartup(input: PlanInput): Plan {
 			sources.bundles.push({ path: key, sphere: sphere.name, ...(loadPath && loadPath !== p && { loadPath }) });
 			startupSources.push({ setting: "bundles", path: loadPath ?? key });
 		};
+		const attach = (p: string, own: boolean, i?: number) => {
+			const given = adopted.get(input.pathKey(p));
+			const copied = given && input.isDir(given.loadPath);
+			if (!copied || own || given.keepSource) take(p, i);
+			if (copied) take(given.path, i, given.loadPath);
+		};
 		const projects = projectsFolderOf(sphere);
-		if (projects !== null) {
-			const own = path.join(projects, ".agents");
-			take(own);
-			const given = adopted.get(input.pathKey(own));
-			if (given && input.isDir(given.loadPath)) take(given.path, undefined, given.loadPath);
-		}
+		if (projects !== null) attach(path.join(projects, ".agents"), true);
 		const raw = array(spheresFile.raw.spheres)[Number(at.slice("/spheres/".length))];
-		if (isMap(raw)) for (const [i, value] of array(raw.bundles).entries()) {
+		const refs = isMap(raw) ? array(raw.bundles) : [];
+		if (sphere.bundleRoles) {
+			const indices = new Map<string, number>();
+			for (const [i, value] of refs.entries()) if (typeof value === "string") indices.set(value, i);
+			for (const source of sphere.bundleRoles) {
+				const p = folderPath(source.path, home);
+				if (p !== null) attach(p, source.role === "own", indices.get(source.path));
+			}
+		} else for (const [i, value] of refs.entries()) {
 			const p = folderPath(value, home);
-			if (p === null) continue;
-			const key = input.pathKey(p), given = adopted.get(key);
-			if (!given || sphere.inheritedOwn?.has(key) || given.keepSource || !input.isDir(given.loadPath)) take(p, i);
-			if (given && input.isDir(given.loadPath)) take(given.path, i, given.loadPath);
+			if (p !== null) attach(p, false, i);
 		}
 	};
 	for (const name of spheres) {

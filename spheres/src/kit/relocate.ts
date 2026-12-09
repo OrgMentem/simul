@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath } from "../anchors";
-import { basedOn, frozenBundleSources } from "../based-on";
+import { basedOn, bundleSources } from "../based-on";
 import { isMap, type Raw } from "../spheres-file";
 import { normalize } from "../paths";
 import type { LinkChange } from "../move/common";
@@ -60,6 +60,14 @@ export function relocatedPath(file: string, from: string, to: string, home: stri
 export function relocatedFolderPath(file: string, from: string, to: string, home: string): string {
 	const local = normalize(file, home);
 	return relocateNormalizedPath(file, local && (under(local, from) ? local : canonicalPath(local)), from, to, home);
+}
+
+export function relocateBundleRoles(roles: unknown[], move: (file: string) => string) {
+	return roles.map(entry => {
+		if (!isMap(entry) || typeof entry.path !== "string") return entry;
+		const next = move(entry.path);
+		return next === entry.path ? entry : { ...entry, path: next };
+	});
 }
 
 /** Keep omp's original load name when the source folder changes its basename. */
@@ -143,8 +151,9 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 	const policy = (raw: Raw) => {
 		if (Array.isArray(raw.spheres)) for (const sphere of raw.spheres) sphereRow(sphere);
 		for (const entry of Object.values(basedOn(raw) ?? {})) basedOnEntry(entry);
-		const frozen = frozenBundleSources(raw);
-		if (frozen) paths(frozen, ...Object.keys(frozen));
+		const roles = bundleSources(raw);
+		if (roles) for (const [id, list] of Object.entries(roles))
+			if (Array.isArray(list)) roles[id] = relocateBundleRoles(list, at);
 		if (isMap(raw.placements)) {
 			const placements: Raw = Object.create(null);
 			for (const [key, value] of Object.entries(raw.placements)) {
@@ -207,7 +216,8 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						else if (leaf === "bundles") paths(side, "value");
 						else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
 						else if (edit.keys[0] === "editors" && edit.keys[2] === "based_on") basedOnEntry(side.value);
-						else if (edit.keys[0] === "editors" && edit.keys[2] === "frozen_bundle_sources") paths(side, "value");
+						else if (edit.keys[0] === "editors" && edit.keys[2] === "bundle_sources" && Array.isArray(side.value))
+							side.value = relocateBundleRoles(side.value, at);
 						else if (edit.sphere) sphereRow(side.value);
 					}
 					if (step.policyGuard) {
@@ -300,6 +310,10 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		for (const change of plan.proposal?.sourceChanges ?? []) {
 			fields(change, "project");
 			if (change.setting === "bundles") fields(change, "path");
+		}
+		for (const order of plan.proposal?.sourceOrders ?? []) {
+			fields(order, "project");
+			if (order.setting === "bundles") paths(order, "before", "after");
 		}
 		const active = plan.proposal?.summary?.active;
 		if (active) plan.proposal!.summary!.active = active.map(([name, file]) => [name, at(file)] as const);

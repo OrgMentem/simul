@@ -57,7 +57,7 @@ end
 local function show(s, draft, previous)
 	s.plan = draft
 	if not draft then return end
-	s.reviewed = draft
+	s.reviewed, s.name_conflict = draft, nil
 	if not previous then s.gains, s.notice = nil, nil; return end
 	local old, new, labels, seen = {}, {}, {}, {}
 	local function entries(proposal, visit)
@@ -104,7 +104,7 @@ local function review_view(s, seeds)
 end
 
 local function folder_claimed(s, name)
-	s.plan, s.folder_conflict, s.error = nil, true, "Folder belongs to " .. name
+	s.plan, s.folder_conflict, s.error = nil, name, "Folder belongs to " .. name
 end
 
 local function found_existing(s, view, folder, initial)
@@ -132,6 +132,10 @@ local function refresh_refusal(s, result)
 	if not result then return false end
 	if result.folderClaimedBy then
 		folder_claimed(s, result.folderClaimedBy)
+		return true
+	end
+	if result.nameClaimed then
+		s.plan, s.name_conflict, s.error = nil, result.nameClaimed, "A sphere has the name " .. result.nameClaimed
 		return true
 	end
 	if not s.template or result.missingTemplate ~= s.template then return false end
@@ -207,7 +211,7 @@ function Setup.choose_folder(s, value)
 	if found_existing(s, view, folder, true) then return end
 	s.folder, s.phase = folder, "sphere"
 	s.guess, s.plan, s.adjust_from, s.adjusted, s.template = nil, nil, nil, nil, nil
-	s.template_conflict = nil
+	s.template_conflict, s.name_conflict = nil, nil
 	s.reviewed, s.gains, s.notice = nil, nil, nil
 	s.picked_none = false
 	s.name = s.name_for(folder, view.reg)
@@ -242,13 +246,17 @@ function Setup.pick(s, name, template)
 end
 
 function Setup.adjust(s)
-	local shown = s.plan or ((s.folder_conflict or s.template_conflict) and s.reviewed)
+	local shown = s.plan or ((s.folder_conflict or s.template_conflict or s.name_conflict) and s.reviewed)
 	if s.pending or not shown or s.recovery then return end
 	local view = s.view()
 	local tree = J.copy(view.reg.tree or Spheres.fresh())
 	local row = if s.plan then shown.proposal.sphere else s.adjusted or shown.proposal.sphere
 	local proposal = J.decode(tern.json.encode(row))
-	local edited_name = if Spheres.valid_name(s.name) then s.name else J.get(proposal, "name")
+	local taken = {}
+	for _, sphere in view.reg.spheres do taken[sphere.name] = true end
+	if s.folder_conflict then taken[s.folder_conflict] = true end
+	if s.name_conflict then taken[s.name_conflict] = true end
+	local edited_name = Spheres.free_name(if Spheres.valid_name(s.name) then s.name else J.get(proposal, "name"), taken)
 	J.set(proposal, "name", edited_name)
 	local why = Spheres.insert(tree, proposal)
 	if why then s.error = why; return end
@@ -475,6 +483,14 @@ function Setup.body(s, keep)
 				local scope = if other then Spheres.short(change.project, s.home) .. ": " else ""
 				table.insert(kids, U.text("ar-pnp-state", scope .. Model.source_change(change, s.home, other or not unchecked), "source-" .. i))
 			end
+			for i, order in s.plan.proposal.sourceOrders or {} do
+				local other = order.project and order.project ~= (summary and summary.project)
+				local scope = if other then Spheres.short(order.project, s.home) .. ": " else ""
+				local title, before, after = Model.source_order(order, s.home, other or not unchecked)
+				table.insert(kids, U.text("ar-pnp-state", scope .. title, "order-" .. i))
+				table.insert(kids, U.text("ar-pnp-state", before, "before-order-" .. i))
+				table.insert(kids, U.text("ar-pnp-state", after, "after-order-" .. i))
+			end
 			local seeds = s.plan.proposal.seeded
 			if seeds and #seeds > 0 then table.insert(kids, U.text("ar-pnp-state", "Also add: " .. table.concat(seeds, ", "), "seeded")) end
 			for i, change in s.plan.proposal.policyChanges or {} do
@@ -547,7 +563,7 @@ function Setup.body(s, keep)
 		if not s.recovery then
 			local buttons = { button("once", "Only for this project", if not s.applying and s.project then "bx-once" else nil, "ar-pnp-link") }
 			if not s.project then table.clear(buttons) end
-			local can_adjust = s.plan or s.reviewed and (s.folder_conflict or s.template_conflict)
+			local can_adjust = s.plan or s.reviewed and (s.folder_conflict or s.template_conflict or s.name_conflict)
 			table.insert(buttons, button("adjust", "Adjust…", if can_adjust and not s.pending then "bx-adjust" else nil, "ar-pnp-adjust"))
 			table.insert(kids, U.div("ar-pnp-actions", buttons, "actions"))
 		end

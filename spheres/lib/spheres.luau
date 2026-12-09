@@ -803,6 +803,15 @@ function Spheres.based_on(tree: any): any
 	return if J.is_obj(links) and #links.keys > 0 then links else nil
 end
 
+function Spheres.bundle_sources(tree: any): any
+	return J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "bundle_sources")
+end
+
+function Spheres.has_link_graph(tree: any): boolean
+	local sources = Spheres.bundle_sources(tree)
+	return Spheres.based_on(tree) ~= nil or (J.is_obj(sources) and #sources.keys > 0)
+end
+
 -- Sets a key of `editors.simul` (nil removes it).
 function Spheres.set_editor(tree: any, key: string, value: any)
 	local mine = Spheres.editor(tree)

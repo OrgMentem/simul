@@ -142,18 +142,31 @@ function Cases.run(flavor, input)
 	assert(reviewed and reviewed.proposal.link.sphere == "a", "The live CLI did not propose a linked draft: " .. tostring(setup().error))
 	assert(not setup().adjusted)
 	outside = true
-	-- For a folder claim, let Kit see the new policy before the window does.
+	-- A different-name claim first reaches Kit. The same-name race also
+	-- refreshes the other window's registry before the user opens Adjust.
 	if input.outsideEdit ~= "claim" then H.files[input.policy] = input.after end
 	H.clock += 5000
 	next_step()
 	if wait_for_cli() then return end
 	local s = assert(setup(), "The host completed without a new approval")
-	if input.outsideEdit == "claim" then
-		assert(not s.plan and s.folder_conflict and s.error == "Folder belongs to rival", "The claimed folder did not block Create")
+	if input.outsideEdit ~= "delete" then
+		local owner = if input.outsideEdit == "same" then reviewed.proposal.sphere.name else "rival"
+		assert(not s.plan and s.folder_conflict and s.error == "Folder belongs to " .. owner, "The claimed folder did not block Create: " .. tostring(s.error))
 		dispatch({ ev = "action", act = "bx-adjust" })
-		assert(s.editor and s.editor.sheet.name == reviewed.proposal.sphere.name, "Adjust did not open the reviewed row")
+		assert(s.editor, "Adjust did not open after another window claimed the folder and name")
+		if input.outsideEdit == "same" then
+			assert(s.editor.sheet.name ~= owner, "Adjust took the other window's sphere name")
+		else
+			assert(s.editor.sheet.name == reviewed.proposal.sphere.name, "Adjust did not open the reviewed row")
+		end
 		assert(s.folder_conflict, "Adjust hid the conflict before the folder changed")
 		H.files[input.policy] = input.after
+		local prior_bundle
+		if input.outsideEdit == "same" then
+			local bundles = s.editor.sheet.bundles
+			prior_bundle = assert(bundles[#bundles], "The free draft lost the template's bundles")
+			dispatch({ ev = "action", act = "sph:bundle", value = tostring(#bundles) })
+		end
 		local moved = "~/unclaimed"
 		dispatch({ ev = "edit", id = "layer.scrim.sheet.body.inner.folder", from = 0,
 			to = #s.editor.sheet.folder.text, text = moved, cursor = #moved })
@@ -161,6 +174,10 @@ function Cases.run(flavor, input)
 		if wait_for_cli() then return end
 		assert(not s.folder_conflict and s.plan and s.plan.id ~= reviewed.id, "Moving the draft did not offer a fresh review")
 		assert(s.plan.proposal.link.sphere == "a", "Moving the draft lost the chosen template")
+		if input.outsideEdit == "same" then
+			assert(s.plan.proposal.sphere.name ~= owner, "The fresh review would replace the other window's sphere")
+			assert(not table.find(s.plan.proposal.sphere.bundles or {}, prior_bundle), "The moved draft lost its bundle exception")
+		end
 		print(encode({ done = true }))
 		return
 	end

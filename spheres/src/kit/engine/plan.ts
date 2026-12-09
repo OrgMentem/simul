@@ -6,7 +6,7 @@ import { anchorsOfCanonical, canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize, portablePath } from "../../paths";
 import { starPattern } from "../../which";
-import { basedOn, breakBasedOn, frozenBundleSources, isInheritedField, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
+import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
@@ -17,7 +17,7 @@ import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { folderReferences } from "./folders";
-import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SourceChange, type StartupFilters, type Step } from "./steps";
+import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
@@ -320,7 +320,7 @@ class Planner {
 		if (!edits.length) refuse("The policy already has this value");
 		const owner = this.owner(this.ctx.policy, "policy"), doc = document(readText(owner.physical), "policy");
 		const original = doc.data;
-		const linked = basedOn(original) !== undefined;
+		const linked = hasBasedOnPolicy(original);
 		if (linked) guard.locals = [...new Set(edits.flatMap(e => typeof e.keys[1] === "object" ? [e.keys[1].sphere] : []))];
 		const before = policyFootprint(original, guard);
 		const requested = linked ? document(JSON.stringify(resolveBasedOn(original, this.scan.home).raw), "policy").data : original;
@@ -394,7 +394,7 @@ class Planner {
 		const next = prepareBasedOn(before, draft, "stored", { home: this.scan.home, createLink: request.op === "new-sphere" && request.template ? name : undefined });
 		this.setPolicy(next);
 		const links = this.policy.present ? this.policy.links : {};
-		const edits = changesToGraph(before, next).filter(({ keys: [, row, field] }) =>
+		const edits = changesToGraph(before, next, links, request.op === "relink" ? name : undefined).filter(({ keys: [, row, field] }) =>
 			typeof row !== "object" || row.sphere === name || links[row.sphere]?.state !== "linked" || typeof field !== "string" || !isInheritedField(field));
 		const step = this.patch(this.ctx.policy, owner, "policy", edits, !present);
 		if (present) step.templateDigest = hash(bytes);
@@ -431,10 +431,12 @@ function seedProjectRoots(raw: Raw, seeds: unknown, home: string): { raw: Raw; r
 		simul: { ...(isMap(editors.simul) ? editors.simul : {}), seeded: 1 } } } };
 }
 
-function changesToGraph(before: Raw, after: Raw): Edit[] {
+function changesToGraph(before: Raw, after: Raw, links: Readonly<Record<string, { state: string }>>, relink?: string): Edit[] {
 	const edits: Edit[] = [];
 	const sphereRows = (raw: Raw) => new Map((raw.spheres as (Raw & { name: string })[]).map((row, position) => [row.name, { row, position }]));
 	const a = sphereRows(before), b = sphereRows(after);
+	const derived = new Set<unknown>();
+	for (const [name, { row }] of b) if (name !== relink && links[name]?.state === "linked") derived.add(row.template_id);
 	for (const [name, next] of b) {
 		const prior = a.get(name);
 		if (!prior) {
@@ -450,9 +452,10 @@ function changesToGraph(before: Raw, after: Raw): Edit[] {
 	const oldSeed = get(before, seedKey), newSeed = get(after, seedKey);
 	const parents = [0, 1].filter(i => !get(before, seedKey.slice(0, i + 1)).present);
 	if (!compare(oldSeed, newSeed)) edits.push({ keys: seedKey, before: oldSeed, after: newSeed, parents });
-	for (const [field, read] of [["based_on", basedOn], ["frozen_bundle_sources", frozenBundleSources]] as const) {
+	for (const [field, read] of [["based_on", basedOn], ["bundle_sources", bundleSources]] as const) {
 		const prev = read(before), next = read(after);
 		for (const key of new Set([...Object.keys(prev ?? {}), ...Object.keys(next ?? {})])) {
+			if (field === "bundle_sources" && derived.has(key)) continue;
 			const a = prev ? get(prev, [key]) : absent, b = next ? get(next, [key]) : absent;
 			if (!compare(a, b)) edits.push({ keys: ["editors", "simul", field, key], before: a, after: b, parents: prev ? parents : [...parents, 2] });
 		}
@@ -485,7 +488,7 @@ function policyMembershipEdits(before: Raw, after: Raw, requested: Edit[], links
 			if (change) writes.push({ ...change, position: position >= 0 ? position : change.position, omitEmpty: change.omitEmpty || !next.present });
 		}
 	}
-	for (const change of changesToGraph(before, after)) {
+	for (const change of changesToGraph(before, after, links)) {
 		if (change.keys[0] === "editors" && (change.keys[2] !== "based_on" || !local.has(change.keys[3] as string))) writes.push(change);
 		else if (copy) {
 			const [, row, field] = change.keys;
@@ -584,20 +587,43 @@ function changedSources(before: RuntimeScope | undefined, after: RuntimeScope) {
 	return changes;
 }
 
-function setupSourceChanges(base: SourceChange[], git: SourceChange[] | undefined, context: Pick<SourceChange, "sphere" | "project" | "unchecked">) {
-	if (!git) return base.map(({ setting, path, added }) => ({ setting, path, added, ...context }));
-	const signed = (change: SourceChange) => `${sourceKey(change)}\0${change.added}`;
-	const onlyWithGit = new Map(git.map(change => [signed(change), change]));
-	const changes: SourceChange[] = base.map(({ setting, path, added }) => {
-		const change = { setting, path, added };
-		return { ...change, ...context, ...(onlyWithGit.delete(signed(change)) ? {} : { git: "without" as const }) };
+function sourcePaths(scope: RuntimeScope | undefined) {
+	const paths = new Map<StartupSource["setting"], string[]>();
+	for (const source of scope?.sources ?? []) {
+		const group = paths.get(source.setting);
+		if (group) group.push(source.path);
+		else paths.set(source.setting, [source.path]);
+	}
+	return paths;
+}
+
+function changedSourceOrders(before: RuntimeScope | undefined, after: RuntimeScope): SourceOrder[] {
+	if (!before?.sources?.length) return [];
+	const old = sourcePaths(before), orders: SourceOrder[] = [];
+	for (const [setting, next] of sourcePaths(after)) {
+		const prior = old.get(setting);
+		if (!prior || prior.length !== next.length || equal(prior, next)) continue;
+		const names = new Set(prior);
+		if (next.every(file => names.has(file))) orders.push({ setting, before: prior, after: next });
+	}
+	return orders;
+}
+
+function setupSourceRows<T extends SourceScope>(base: T[], git: T[] | undefined, context: SourceScope): T[] {
+	const detail = ({ sphere: _sphere, project: _project, git: _git, unchecked: _unchecked, ...row }: T) => row;
+	if (!git) return base.map(change => ({ ...detail(change), ...context }) as T);
+	const onlyWithGit = new Map(git.map(change => [JSON.stringify(detail(change)), change]));
+	const changes = base.map(entry => {
+		const change = detail(entry);
+		return { ...change, ...context, ...(onlyWithGit.delete(JSON.stringify(change)) ? {} : { git: "without" as const }) } as T;
 	});
-	for (const { setting, path, added } of onlyWithGit.values()) changes.push({ setting, path, added, ...context, git: "with" });
+	for (const entry of onlyWithGit.values()) changes.push({ ...detail(entry), ...context, git: "with" } as T);
 	return changes;
 }
 
 function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set<string>, home: string, startup: boolean) {
 	const policyChanges: ListReach["policyChanges"] = [], patternChanges: PatternChange[] = [], sourceChanges: SourceChange[] = [];
+	const sourceOrders: SourceOrder[] = [];
 	for (const name of names) {
 		const scope = (file: SpheresFile): RuntimeScope => {
 			const row = file.present && file.spheres.find(sphere => sphere.name === name);
@@ -616,10 +642,11 @@ function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set
 		};
 		const old = scope(before), next = scope(after), delta = scopeChanges(name, old, next);
 		for (const change of changedSources(old, next)) sourceChanges.push({ ...change, sphere: name, unchecked: true });
+		for (const order of changedSourceOrders(old, next)) sourceOrders.push({ ...order, sphere: name, unchecked: true });
 		policyChanges.push(...delta.policyChanges);
 		patternChanges.push(...delta.patternChanges);
 	}
-	return { policyChanges, patternChanges, sourceChanges };
+	return { policyChanges, patternChanges, sourceChanges, sourceOrders };
 }
 /** A count of known bundle contents, not a simulation of startup in a missing folder. */
 function setupEstimate(items: readonly Item[], bundles: string[], filters: StartupFilters) {
@@ -658,6 +685,15 @@ function reviewedSources(prior: RuntimeScope, next: RuntimeScope, ...reviews: So
 	return [...changes.values()];
 }
 
+function reviewedOrders(prior: RuntimeScope, next: RuntimeScope, ...reviews: SourceOrder[][]) {
+	const found = new Map(changedSourceOrders(prior, next).map(order => [order.setting, order]));
+	const live = sourcePaths(next);
+	for (const group of reviews) for (const order of group) {
+		if (!order.forecast && !found.has(order.setting) && equal(order.after, live.get(order.setting))) found.set(order.setting, order);
+	}
+	return [...found.values()];
+}
+
 export function compareSetup(plan: Plan, prior: Plan) {
 	const current = plan.proposal, previous = prior.proposal;
 	if (!current?.scope || !previous?.scope || plan.op !== "new-sphere" || prior.op !== "new-sphere") return;
@@ -669,6 +705,10 @@ export function compareSetup(plan: Plan, prior: Plan) {
 	const review = (proposal: NonNullable<Plan["proposal"]>, folder: string | undefined, git: boolean) =>
 		(proposal.sourceChanges ?? []).filter(change => change.project === folder && change.git !== (git ? "without" : "with"));
 	const baseSources = reviewedSources(previous.scope, current.scope, review(current, project, false), review(previous, previousProject, false));
+	const orderReview = (proposal: NonNullable<Plan["proposal"]>, folder: string | undefined, git: boolean) =>
+		(proposal.sourceOrders ?? []).filter(order => order.project === folder && order.git !== (git ? "without" : "with"));
+	const baseOrders = reviewedOrders(previous.scope, current.scope, orderReview(current, project, false), orderReview(previous, previousProject, false));
+	let gitOrders: SourceOrder[] | undefined;
 	let gitSources: SourceChange[] | undefined;
 	if (current.gitScope || previous.gitScope) {
 		current.gitScope ??= current.scope;
@@ -677,12 +717,18 @@ export function compareSetup(plan: Plan, prior: Plan) {
 		current.gitReviewPatterns = git.patterns;
 		gitSources = reviewedSources(previous.gitScope ?? previous.scope, current.gitScope,
 			review(current, project, true), review(previous, previousProject, true));
+		gitOrders = reviewedOrders(previous.gitScope ?? previous.scope, current.gitScope,
+			orderReview(current, project, true), orderReview(previous, previousProject, true));
 	}
-	const context = { sphere: name, project,
-		...((current.summary?.unchecked || previous.summary?.unchecked) && { unchecked: true as const }) };
+	const checked = [current.summary, previous.summary].every(summary => summary?.checked !== false && !summary?.unchecked);
+	const context = { sphere: name, project, ...(!checked && { unchecked: true as const }) };
 	current.sourceChanges = [
 		...(current.sourceChanges?.filter(change => change.project !== project) ?? []),
-		...setupSourceChanges(baseSources, gitSources, context),
+		...setupSourceRows(baseSources, gitSources, context),
+	];
+	current.sourceOrders = [
+		...(current.sourceOrders?.filter(order => order.project !== project || order.forecast) ?? []),
+		...setupSourceRows(baseOrders, gitOrders, context),
 	];
 }
 
@@ -794,7 +840,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		if (!(error instanceof KitRefusal) || !error.actions.includes("Enroll source, target and adapter") ||
 			!p.scan.policy.present || p.scan.policy.owner !== "hand") throw error;
 		const doc = document(readText(real(p.ctx.policy)), "policy");
-		const original = doc.data, linked = basedOn(original) !== undefined;
+		const original = doc.data, linked = hasBasedOnPolicy(original);
 		const shown = linked ? document(JSON.stringify(resolveBasedOn(original, p.scan.home).raw), "policy").data : original;
 		const draft = listEdits(shown, p.scan.policy, req, item);
 		if (!draft.edits.length) refuse("The policy already has this value");
@@ -1022,6 +1068,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const scopes = linked ? new Map<string, { scope: RuntimeScope; checked: boolean }>() : undefined;
 	const projectSources: SourceChange[] = [];
+	const projectOrders: SourceOrder[] = [];
 	const before = summarize(scan, paths, project, undefined, undefined,
 		scopes ? (dir, scope, checked) => { scopes.set(dir, { scope, checked }); } : undefined, lockForecast);
 	let setupScope: RuntimeScope | undefined;
@@ -1033,6 +1080,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			const unchecked = !checked || !old.checked;
 			for (const change of changedSources(old.scope, scope))
 				projectSources.push({ ...change, project: dir, ...(unchecked && { unchecked: true }) });
+			for (const order of changedSourceOrders(old.scope, scope))
+				projectOrders.push({ ...order, project: dir, ...(unchecked && { unchecked: true }) });
 			if (op !== "relink") return;
 			const delta = scopeChanges(dir, old.scope, scope);
 			const note = unchecked ? " · Reach unchecked" : "";
@@ -1063,7 +1112,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		} else if (canCheckAll && p.policy.present) {
 			const previous = p.policy.raw, doc = document(JSON.stringify(previous), "policy");
 			patch(doc.data, converts, ctx.policy);
-			const converted = parseSpheresFile(basedOn(previous)
+			const converted = parseSpheresFile(hasBasedOnPolicy(previous)
 				? JSON.stringify(prepareBasedOn(previous, doc.data, "effective", { home: scan.home }))
 				: doc.render(), scan.home);
 			if (converted.present && !converted.problems.length && sameAttachmentOrder(scan.policy, converted, scan.home, source, dest)) {
@@ -1108,6 +1157,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	// Keep those exact decisions for replacement reviews without claiming a checked launch.
 	let estimate: NonNullable<Plan["proposal"]>["estimate"], gitEstimate: typeof estimate;
 	let gitScope: RuntimeScope | undefined, gitDifference: NonNullable<Plan["proposal"]>["gitDifference"];
+	let forecastOrders: SourceOrder[] = [];
 	let priorSetup = sampleFolder ? scopes?.get(sampleFolder)?.scope : undefined;
 	if (unchecked && sphere && after.policy.present) {
 		const forecast = (candidate: T, mode: "folder" | "init", planned?: ReadonlySet<string>) => {
@@ -1125,7 +1175,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		if (git) {
 			const chosen = setupEstimate(git.items, git.plan.bundles, git.filters);
 			const changes = scopeChanges(request.name!, base.scope, git.scope);
-			if (!equal(estimate, chosen) || changes.policyChanges.length || changes.patternChanges.length || changedSources(base.scope, git.scope).length) {
+			forecastOrders = changedSourceOrders(base.scope, git.scope);
+			if (!equal(estimate, chosen) || changes.policyChanges.length || changes.patternChanges.length ||
+				forecastOrders.length || changedSources(base.scope, git.scope).length) {
 				gitEstimate = chosen;
 				gitDifference = {
 					withGit: changes.policyChanges.filter(item => item.after.open).map(item => item.member),
@@ -1140,17 +1192,24 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
 		active: op === "new-sphere" ? sample.cells.filter(cell => cell.open).map(cell => [`${cell.kind}:${cell.loadedAs ?? cell.name}`, cell.path] as const) : undefined,
-		project: sampleFolder, unknown: unchecked !== undefined, unchecked: sample.unchecked } : undefined;
+		project: sampleFolder, unknown: unchecked !== undefined, checked: sample.checked === true && scopes?.get(sampleFolder!)?.checked === true,
+		unchecked: sample.unchecked } : undefined;
 	const ownFolder = sphere && normalize(sphere.projects_folder, scan.home);
 	const proposal = sphere ? { sphere, link, adjustment, summary, scope: setupScope, ownerWarnings: [...p.ownerWarnings],
 		own: Boolean(ownFolder && stat(path.join(ownFolder, ".agents"))?.isDirectory()) } : undefined;
 	if (proposal && p.policy.present) {
 		const reach = linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string), scan.home, op === "relink");
 		const sourceChanges = [...reach.sourceChanges, ...projectSources];
-		if (setupScope && sampleFolder) sourceChanges.push(...setupSourceChanges(changedSources(priorSetup, setupScope),
-			gitScope && changedSources(priorSetup, gitScope), { sphere: request.name, project: sampleFolder,
-				...(sample?.unchecked && { unchecked: true }) }));
-		Object.assign(proposal, { seeded: p.seeded?.map(row => row.name), ...reach, sourceChanges, estimate, gitScope, gitEstimate, gitDifference });
+		const sourceOrders = [...reach.sourceOrders, ...projectOrders];
+		if (setupScope && sampleFolder) {
+			const context = { sphere: request.name, project: sampleFolder, ...(!summary?.checked && { unchecked: true as const }) };
+			sourceChanges.push(...setupSourceRows(changedSources(priorSetup, setupScope), gitScope && changedSources(priorSetup, gitScope), context));
+			sourceOrders.push(...setupSourceRows(changedSourceOrders(priorSetup, setupScope), gitScope && changedSourceOrders(priorSetup, gitScope), context));
+			for (const order of forecastOrders) if (!sourceOrders.some(entry => entry.project === sampleFolder && entry.git === "with" &&
+				entry.setting === order.setting && equal(entry.before, order.before) && equal(entry.after, order.after)))
+				sourceOrders.push({ ...order, ...context, git: "with", forecast: true });
+		}
+		Object.assign(proposal, { seeded: p.seeded?.map(row => row.name), ...reach, sourceChanges, sourceOrders, estimate, gitScope, gitEstimate, gitDifference });
 	}
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation };

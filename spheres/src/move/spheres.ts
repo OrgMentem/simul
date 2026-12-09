@@ -4,13 +4,13 @@ import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { files, isUnder, linkTarget, normalize, policyPaths } from "../paths.ts";
 import { array, isMap, kitAttachmentPath, kitFolderOf, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
-import { basedOn, frozenBundleSources, prepareBasedOn } from "../based-on.ts";
+import { basedOn, bundleSources, prepareBasedOn } from "../based-on.ts";
 import { readForWrite, withLock, writeJsonAtomic } from "../write.ts";
 import { Budget, type LinkChange, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 import { linkChange } from "./search.ts";
 import { parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
-import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocatedFolderPath, relocatedPath } from "../kit/relocate";
+import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocateBundleRoles, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
 import { policyEntryMoves, restoreKitLinkText, type PolicyEntryMove } from "../kit/move-bridge";
 
@@ -150,21 +150,23 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			if (next !== relocatedPath(file, from, to, h)) folderPaths[file] = next;
 			return next;
 		}
-		const bindings = basedOn(raw), frozen = frozenBundleSources(raw), bundlePaths: NonNullable<SpheresChange["bundlePaths"]> = [];
+		const bindings = basedOn(raw), sources = bundleSources(raw), bundlePaths: NonNullable<SpheresChange["bundlePaths"]> = [];
 		for (const sphere of raw.spheres) {
 			if (!budget.left) { budget.mark(folder); return null; }
 			if (!isMap(sphere) || typeof sphere.name !== "string") { nextSpheres.push(sphere); continue; }
-			if (bindings || frozen) {
+			if (bindings || sources) {
 				const link = bindings?.[sphere.name], delta = isMap(link) && isMap(link.overrides) && link.overrides.bundles;
 				const id = typeof sphere.template_id === "string" ? sphere.template_id : undefined;
-				for (const field of ["bundles", "add", "remove", "order", "frozen_bundle_sources"] as const) {
+				for (const field of ["bundles", "add", "remove", "order", "bundle_sources"] as const) {
 					const expected = field === "bundles" ? sphere.bundles
-						: field === "frozen_bundle_sources" ? id && frozen?.[id] : isMap(delta) ? delta[field] : undefined;
+						: field === "bundle_sources" ? id && sources?.[id] : isMap(delta) ? delta[field] : undefined;
 					if (!Array.isArray(expected)) continue;
-					const desired = expected.map(value => typeof value === "string" ? relocatedPath(value, from, to, h) : value);
+					const relocate = (value: string) => relocatedPath(value, from, to, h);
+					const desired = field === "bundle_sources" ? relocateBundleRoles(expected, relocate)
+						: expected.map(value => typeof value === "string" ? relocate(value) : value);
 					if (!equal(expected, desired)) bundlePaths.push({ sphere: sphere.name, field, expected, desired,
 						...(id !== undefined && { sphereId: id }),
-						...(field !== "bundles" && field !== "frozen_bundle_sources" &&
+						...(field !== "bundles" && field !== "bundle_sources" &&
 							isMap(link) && typeof link.template_id === "string" && { parentId: link.template_id }) });
 				}
 			}
@@ -248,7 +250,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			...(Object.keys(folderPaths).length ? { folderPaths } : {}) }) : undefined;
 		const change: SpheresChange = { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
 			...(kit && { kit }), ...(bundlePaths.length && { bundlePaths }), ...(conflict && { conflict }) };
-		if ((bindings || frozen) && writesPolicy) try { patchMovePolicy(structuredClone(raw), change); }
+		if ((bindings || sources) && writesPolicy) try { patchMovePolicy(structuredClone(raw), change); }
 		catch (error) { budget.mark(file); change.conflict = error instanceof Error ? error.message : String(error); }
 		return change;
 	} catch { budget.mark(folder); return null; }
@@ -290,12 +292,12 @@ function patchBundlePaths(raw: Raw, change: SpheresChange) {
 	for (const edit of change.bundlePaths ?? []) {
 		const row = array(raw.spheres).find(s => isMap(s) && s.name === edit.sphere);
 		const link = basedOn(raw)?.[edit.sphere];
-		const frozen = edit.field === "frozen_bundle_sources";
-		const target = edit.field === "bundles" ? row : frozen ? frozenBundleSources(raw) : isMap(link) && isMap(link.overrides) && link.overrides.bundles;
+		const sources = edit.field === "bundle_sources";
+		const target = edit.field === "bundles" ? row : sources ? bundleSources(raw) : isMap(link) && isMap(link.overrides) && link.overrides.bundles;
 		if (!isMap(row) || row.template_id !== edit.sphereId || !isMap(target) ||
-			(frozen ? !edit.sphereId : edit.field !== "bundles" && (!isMap(link) || link.template_id !== edit.parentId)))
+			(sources ? !edit.sphereId : edit.field !== "bundles" && (!isMap(link) || link.template_id !== edit.parentId)))
 			throw new Error(`${edit.sphere} no longer owns the planned bundle paths`);
-		const key = frozen ? edit.sphereId! : edit.field;
+		const key = sources ? edit.sphereId! : edit.field;
 		if (equal(target[key], edit.desired)) continue;
 		if (!equal(target[key], edit.expected)) throw new Error(`The bundle paths for ${edit.sphere} changed`);
 		target[key] = edit.desired;

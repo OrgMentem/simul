@@ -25,8 +25,11 @@ try {
 	} else if (target === "--preview") {
 		const { before, after, rename } = JSON.parse(fs.readFileSync(0, "utf8"));
 		const base = rawForWrite("Starting policy", before);
-		const next = prepareBasedOn(base, rawForWrite("Proposed policy", after), "effective", { rename });
-		console.log(JSON.stringify({ before: JSON.stringify(resolveBasedOn(base).raw), after: JSON.stringify(next) }));
+		const linked: string[] = [];
+		const next = prepareBasedOn(base, rawForWrite("Proposed policy", after), "effective", { rename, inspect(states) {
+			for (const [name, link] of Object.entries(states)) if (link.state === "linked") linked.push(name);
+		} });
+		console.log(JSON.stringify({ before: JSON.stringify(resolveBasedOn(base).raw), after: JSON.stringify(next), linked }));
 	} else {
 		const before = mode === "absent" ? null : rawForWrite(target, fs.readFileSync(target, "utf8"));
 		const next = prepareBasedOn(before, rawForWrite(scratch, fs.readFileSync(scratch, "utf8")), "effective",

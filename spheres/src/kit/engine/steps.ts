@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type SphereList, type Raw } from "../../spheres-file";
-import { basedOn, isInheritedField, prepareBasedOn, renameBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
+import { basedOn, hasBasedOnPolicy, isInheritedField, prepareBasedOn, renameBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemMatches, type Item, type StartupSource } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
@@ -17,7 +17,9 @@ import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
 export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
-export interface SourceChange extends StartupSource { added: boolean; sphere?: string; project?: string; git?: "with" | "without"; unchecked?: true }
+export interface SourceScope { sphere?: string; project?: string; git?: "with" | "without"; unchecked?: true }
+export interface SourceChange extends StartupSource, SourceScope { added: boolean }
+export interface SourceOrder extends SourceScope { setting: StartupSource["setting"]; before: string[]; after: string[]; forecast?: true }
 export interface RuntimeScope {
 	allow: string[]; deny: string[]; lists: Record<string, SphereList>; startup?: StartupFilters;
 	sources?: StartupSource[];
@@ -33,7 +35,8 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
 		gitScope?: RuntimeScope; gitGains?: string[]; gitReviewPatterns?: PatternChange[];
 		sourceChanges?: SourceChange[];
-		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string };
+		sourceOrders?: SourceOrder[];
+		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; checked?: boolean; unchecked?: string };
 		estimate?: { skills: number; mcp: string[]; tokens: number };
 		gitEstimate?: { skills: number; mcp: string[]; tokens: number };
 		gitDifference?: { withGit: string[]; withoutGit: string[]; patterns: PatternChange[] } };
@@ -332,7 +335,7 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	step = renamedAdoptionUndo(step, doc.data);
 	const guard = step.policyGuard;
 	const footprint = guard && policyFootprint(doc.data, guard);
-	const original = step.format === "policy" && basedOn(doc.data) ? document(baseline!, "policy").data : undefined;
+	const original = step.format === "policy" && hasBasedOnPolicy(doc.data) ? document(baseline!, "policy").data : undefined;
 	const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
 	const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
 	const side = patch(doc.data, owned, step.path);
@@ -473,8 +476,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 					} else {
 						let exact = step.exact && baseline !== undefined && step.exact.digest === hash(baseline) ? step.exact.text : undefined;
 						if (exact !== undefined && previous && basedOn(previous)) {
-							const current = prepareBasedOn(null, previous, "published");
-							if (!compare(value(current), value(previous))) exact = `${JSON.stringify(current, null, 2)}\n`;
+							const effective = resolveBasedOn(previous).raw;
+							if (!compare(value(effective), value(previous)))
+								exact = `${JSON.stringify(prepareBasedOn(null, previous, "published"), null, 2)}\n`;
 						}
 						const undoSnapshot = exact === undefined ? previous : undefined;
 						if (undoSnapshot) {
@@ -489,7 +493,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 								}
 							}
 						}
-						const candidate = exact ?? (step.format === "policy" && (source || basedOn(doc.data))
+						const candidate = exact ?? (step.format === "policy" && (source || hasBasedOnPolicy(doc.data))
 							? `${JSON.stringify(prepareBasedOn(source ?? null, doc.data, "published"), null, 2)}\n`
 							: doc.render());
 						reverseText = baseline !== undefined ? { digest: hash(candidate), text: baseline }

@@ -125,13 +125,17 @@ keeps the explicit edits. Unchanged fields keep their last effective values.
 If the same save edits a child field and an exception, the writer keeps
 independent choices. It refuses conflicting choices for the same field.
 
-**Break link** keeps the bundle paths and their source roles. If a path came
-from a template's own bundle, **Give to Simul** does not remove that path's
-original source. `editors.simul.frozen_bundle_sources` records these paths
-under the child's `template_id`. A save also records them if it removes the
-template. The resolver uses this list only for paths
-still in the child’s `bundles` and only when the child has no live template.
-Older readers ignore this list and use their normal rule for explicit paths.
+The writer records the ordered bundle sources under
+`editors.simul.bundle_sources`, keyed by the child's `template_id`.
+Each entry gives a `path` and a `role` of `own` or `extra`.
+One path can have both roles. Omp expands each role in order and then removes
+duplicate attachments. This keeps the order that decides which item wins
+when two bundles use the same name.
+
+**Break link** keeps the bundle paths and their source roles. The child keeps
+the last published roles if its template disappears. The resolver uses only
+paths that still appear in the child's `bundles`. Older readers ignore this
+list and use their normal rule for explicit paths.
 
 In project setup, **Adjust** changes only the entries you edit. Other entries
 still follow the template. If a new draft opens access, review **Now allowed**
@@ -143,6 +147,7 @@ Simul checks the project folder it will open, not just the sphere's projects
 folder. If that project does not yet exist, the review shows a kit estimate
 and names the unchecked folder.
 If Git initialization can change access, the review shows both choices.
+The review also shows the old and new order if the same source paths change order.
 In Spheres, **Create** makes the projects folder if it does not exist.
 **Open omp** starts a session separately. Simul still makes the project at Send.
 Undo refuses to remove a folder that contains new files or that another

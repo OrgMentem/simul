@@ -239,7 +239,7 @@ end
 -- exception is the inverse, not the old value of the effective child field.
 local function undo_links(old: any, new: any, ordinary: Op, published: any?): Op
 	type Keys = { [string]: boolean }
-	local changes: { [string]: { before: any, after: any, override: boolean, lists: Keys, frozen: any? } } = {}
+	local changes: { [string]: { before: any, after: any, override: boolean, lists: Keys, frozen: any?, frozen_source: any? } } = {}
 	local frozen_fields = { "template_id", "also_use", "bundles", "allow", "deny", "modes", "settings", "discover" }
 	local covered: { [string]: Keys } = {}
 	for _, obj in { old or J.obj(), new or J.obj() } do
@@ -258,6 +258,8 @@ local function undo_links(old: any, new: any, ordinary: Op, published: any?): Op
 					if value ~= nil then J.set(frozen, key, J.copy(value)) end
 				end
 				changes[name].frozen = frozen
+				local id = J.get(frozen, "template_id")
+				if type(id) == "string" then changes[name].frozen_source = J.copy(J.get(Spheres.bundle_sources(published), id)) end
 			end
 			if override then
 				local av, bv = J.get(a, "overrides"), J.get(b, "overrides")
@@ -315,6 +317,8 @@ local function undo_links(old: any, new: any, ordinary: Op, published: any?): Op
 								return nil, "The " .. key .. " value changed in " .. name .. ". Open Edit spheres again."
 							end
 						end
+						local id = J.get(frozen, "template_id")
+						if type(id) == "string" and not same(J.get(Spheres.bundle_sources(tree), id), pair.frozen_source) then return nil, changed end
 					end
 					if wanted == nil then J.del(links, name) else J.set(links, name, J.copy(wanted)) end
 				end
@@ -337,8 +341,42 @@ local function undo_links(old: any, new: any, ordinary: Op, published: any?): Op
 	keep(ordinary)
 	return { kind = "batch", ops = ops }
 end
-function Edits.published_undo(draft: any, published: any, ordinary: Op): Op
-	return undo_links(Spheres.based_on(draft), Spheres.based_on(published), ordinary, published)
+type SourceEdit = { before: any, after: any }
+local function undo_sources(edits: { [string]: SourceEdit }, redo: boolean): Op
+	return restore(function(tree)
+		local entries = Spheres.bundle_sources(tree) or J.obj()
+		if not J.is_obj(entries) then return nil, changed end
+		for id, edit in edits do
+			local expected = if redo then edit.before else edit.after
+			if not same(J.get(entries, id), expected) then return nil, changed end
+		end
+		for id, edit in edits do
+			local wanted = if redo then edit.after else edit.before
+			if wanted == nil then J.del(entries, id) else J.set(entries, id, J.copy(wanted)) end
+		end
+		Spheres.set_editor(tree, "bundle_sources", entries)
+		return undo_sources(edits, not redo), nil
+	end)
+end
+
+function Edits.published_undo(draft: any, published: any, ordinary: Op, linked: { string }?): Op
+	local inverse = undo_links(Spheres.based_on(draft), Spheres.based_on(published), ordinary, published)
+	local old, new = Spheres.bundle_sources(draft), Spheres.bundle_sources(published)
+	if not J.is_obj(old) and not J.is_obj(new) then return inverse end
+	local derived, edits = {}, {}
+	for _, name in linked or {} do
+		local id = J.get(Spheres.find(published, name), "template_id")
+		if type(id) == "string" then derived[id] = true end
+	end
+	for _, entries in { old or J.obj(), new or J.obj() } do
+		if not J.is_obj(entries) then continue end
+		for _, id in entries.keys do
+			if derived[id] or edits[id] then continue end
+			local a, b = J.get(old, id), J.get(new, id)
+			if not same(a, b) then edits[id] = { before = J.copy(a), after = J.copy(b) } end
+		end
+	end
+	return if next(edits) then { kind = "batch", ops = { inverse, undo_sources(edits, false) } } else inverse
 end
 
 -- A saved choice belongs to the child even when the template has just made

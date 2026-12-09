@@ -190,6 +190,13 @@ function V.bar(st, button, detail)
 			local name = if change.project then Model.short(change.project, st.model.home) else change.sphere
 			line((if name then name .. ": " else "") .. Model.source_change(change, st.model.home, true), "kit-strong")
 		end
+		for _, order in (draft.proposal and draft.proposal.sourceOrders) or {} do
+			local scope = if order.project then Model.short(order.project, st.model.home) else order.sphere
+			local title, before, after = Model.source_order(order, st.model.home, true)
+			line((if scope then scope .. ": " else "") .. title, "kit-strong")
+			line(before)
+			line(after)
+		end
 		for _, change in draft.changes or {} do
 			local names = {}
 			for i = 1, math.min(#change.items, 4) do names[i] = change.items[i].name end

@@ -529,7 +529,7 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	local argv = command(io, paths.spheres_file, paths.lock, tmp, if text == nil then "absent" else "present")
-	if Spheres.based_on(reg.tree) or Spheres.based_on(tree) then
+	if Spheres.has_link_graph(reg.tree) or Spheres.has_link_graph(tree) then
 		table.insert(argv, link_script(io))
 		if job.rename then table.move(job.rename, 1, #job.rename, #argv + 1, argv) end
 	end

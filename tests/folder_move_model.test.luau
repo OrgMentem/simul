@@ -228,6 +228,7 @@ local function world(pkg, seed, trace, churn)
 		local resume = if not m.policy and seed % 2 == 0 then nil
 			elseif not m.policy then { state = "blocked", reasons = {{ id = "spheres", why = "Policy verification is pending", action = "recover" }} }
 			elseif m.hold then { state = "blocked", reasons = {{ id = RELEASE, why = "The provider holds the lock" }} }
+			elseif p.agent and m.link then { state = "blocked", reasons = {{ id = p.link, why = "The rollback link changed" }} }
 			else { state = "allowed" }
 		return { exec_id = m.id, id = "plan-" .. p.name, from = p.from, to = p.to,
 			outcome = if m.unknown then "unknown" elseif p.rollback then "refused" else "success",
@@ -310,6 +311,7 @@ local function world(pkg, seed, trace, churn)
 			end,
 			retire = function(r, done)
 				guard()
+				if h.hold_retire then note("old desktop stops before retiring its pane record"); return end
 				local m = h.moves[r.id]
 				local finished_check = m and m.project.agent_check and r.agents[1]
 					and (r.agents[1].resume == "deferred" or r.agents[1].resume == "failed" or r.agents[1].resume == "done")
@@ -319,6 +321,7 @@ local function world(pkg, seed, trace, churn)
 				observe(settled, "fence retired before its move completed", h:label(r.id))
 				observe(pane and pane.id == r.id and pane.finishing, "fence retired before its move completed", h:label(r.id))
 				note("retire " .. h:label(r.id))
+				h.last_retired = pane
 				if m and m.project.agent_check then archive[r.id] = copy(pane) end
 				pane = nil
 				Move.host_fence(nil, r.id, api, pkg.name)
@@ -991,6 +994,7 @@ local function world(pkg, seed, trace, churn)
 		return self:tap({ op = "retry", id = p.move.id }, "old Retry", function() Move.retry(p.move.id, RELEASE) end).token
 	end
 	function h:request(token) return token and Requests.get(api, token) end
+	function h:pane_receipt() return copy(pane) end
 	function h:check_pending_rollback(req)
 		check(not self:terminal(req), "transient CLI failure ended the request", req.label)
 		local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
@@ -1653,6 +1657,92 @@ local function release_legacy_retry(h, choice, next_pkg, version)
 		"upgrade discarded or repeated a saved Retry", version)
 end
 
+local function release_parked(h, phase, next_pkg, version)
+	local rollback = phase == "rollback-blocked"
+	local p = h:add(project("saved-" .. phase, 41, rollback, not rollback))
+	p.agent.state = "idle"
+	h:release_consent(h:plan(p), "confirm")
+	h:until_(function()
+		local active = h:view().active
+		return active and active.phase == phase
+	end, "0.364.0 did not park its move", phase)
+	local old = h:pane_receipt()
+	check(old and old.phase == phase and old.agents[1].stop == "stopped" and p.move.resumes == 0,
+		"old writer did not save a parked stop receipt", phase)
+	local review = if rollback then h:view().sheet else nil
+	migrate(h, next_pkg, version)
+	local saved = h:pane_receipt()
+	check(saved and saved.id == old.id and saved.generation == old.generation
+		and saved.revision == old.revision and saved.checkpoint_token == old.checkpoint_token,
+		"upgrade replaced a parked pane receipt", phase)
+	check(p.move.resumes == 0 and p.move.dispatches == 1, "upgrade acted without permission on a parked move", phase)
+	local repair
+	if rollback then
+		check(review and h:view().sheet and h:view().sheet.generation == review.generation,
+			"upgrade lost the rollback review", phase)
+		p.move.unjam_link = true
+		repair = h:rollback(p, "restore the saved link", true)
+	else
+		p.move.unjam_release = true
+		repair = h:release(p, "release the saved provider hold", true)
+	end
+	h:settled(repair)
+	check(repair.state == "done", "upgrade could not repair the parked move", phase)
+	h:finish(p)
+	check(p.move.id == old.id and p.move.dispatches == 1 and p.move.resumes == 1 and h.last_retired.id == old.id,
+		"upgrade repeated the native move or retired the wrong pane", phase)
+end
+
+local function release_finishing(h, _, next_pkg, version)
+	local p = h:add(project("saved-finishing", 41))
+	p.agent.state = "idle"
+	h.hold_retire = true
+	h:release_consent(h:plan(p), "confirm")
+	local finishing
+	h:until_(function()
+		finishing = h:pane_receipt()
+		return finishing and finishing.finishing
+	end, "0.364.0 did not save the finishing checkpoint", p.name)
+	check(p.move.resumes == 1 and finishing.agents[1].resume == "done" and type(finishing.agents[1].resume_token) == "string",
+		"old finishing receipt did not include the resumed pane", p.name)
+	h.hold_retire = nil
+	migrate(h, next_pkg, version)
+	h:finish(p)
+	local retired = h.last_retired
+	check(p.move.dispatches == 1 and p.move.resumes == 1 and retired.id == finishing.id and retired.revision == finishing.revision
+		and retired.checkpoint_token == finishing.checkpoint_token and retired.agents[1].resume_token == finishing.agents[1].resume_token,
+		"upgrade replaced the finishing checkpoint or repeated a native action", p.name)
+end
+
+local function release_running_kit(h, choice, next_pkg, version)
+	local p = h:add(project("saved-Kit"))
+	local id = "release-adoption"
+	p.adoption = { id = id, op = "adopt-bundle", phase = "done", source = p.from .. "/bundle" }
+	h.adoptions[id] = p.adoption
+	local request = h:adopt(p, choice)
+	if choice == "done" then
+		-- Stop the old window with a durable attempt but before any effect.
+		h.fault = { id = id, kind = "Kit action", edge = "before journal", timeout = true }
+		h:until_(function() return h.fault.hit end, "old Kit Done did not reach the native call", choice)
+		h.fault = nil
+		check(not p.adoption.closed, "running old Kit Done already closed the adoption", choice)
+	else
+		-- The undo effect survives losing the reply and changing the writer.
+		h:until_(function() return p.adoption.phase == "undone" end, "old Kit Undo did not save its effect", choice)
+	end
+	local saved = h:request(request.token)
+	check(saved.state == "running" and saved.attempt and saved.adoption_id == id, "old Kit action did not leave a running receipt", choice)
+	migrate(h, next_pkg, version)
+	local receipt
+	h:until_(function()
+		receipt = h:request(request.token)
+		return receipt and (receipt.state == "done" or receipt.state == "rejected")
+	end, "upgraded Kit action did not settle", choice)
+	check(receipt.state == "done" and receipt.id == saved.id
+		and (if choice == "done" then p.adoption.closed else p.adoption.phase == "undone"),
+		"upgrade lost the running Kit resolution", choice)
+end
+
 local RELEASE_CASES = {
 	{ release_wait, "waiting" }, { release_wait, "cancel-waiting" },
 	{ release_draft, "draft" }, { release_draft, "confirm-queued" }, { release_draft, "confirm-running" },
@@ -1665,14 +1755,27 @@ local RELEASE_CASES = {
 	{ release_legacy_retry, "retry-queued" }, { release_legacy_retry, "retry-receipt" },
 }
 
-local function release_upgrade(h, seed, _, next_pkg, version)
-	local spec = RELEASE_CASES[(seed - 1) % #RELEASE_CASES + 1]
+-- 0.363.1 did not write these parked phases or durable Kit requests.
+local DURABLE_RELEASE_CASES = {
+	{ release_parked, "rollback-blocked" }, { release_parked, "resume-blocked" }, { release_finishing },
+	{ release_running_kit, "done" }, { release_running_kit, "undo" },
+}
+local RELEASE_SWEEP = 2 * #RELEASE_CASES + #DURABLE_RELEASE_CASES
+
+local function release_case(seed)
+	local index = (seed - 1) % RELEASE_SWEEP + 1
+	if index <= #RELEASE_CASES then return RELEASE_CASES[index], "0.363.1" end
+	if index <= 2 * #RELEASE_CASES then return RELEASE_CASES[index - #RELEASE_CASES], "0.364.0" end
+	return DURABLE_RELEASE_CASES[index - 2 * #RELEASE_CASES], "0.364.0"
+end
+
+local function release_upgrade(h, spec, next_pkg, version)
 	local check_release, choice, cut_point = spec[1], spec[2], spec[3]
 	check_release(h, choice, next_pkg, version, cut_point)
 end
 
 local count_arg, first_arg, mode = ...
-local count = if mode == "release-upgrade" and count_arg == "all" then 2 * #RELEASE_CASES else tonumber(count_arg or "96")
+local count = if mode == "release-upgrade" and count_arg == "all" then RELEASE_SWEEP else tonumber(count_arg or "96")
 local first = tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
 	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12"
@@ -1689,13 +1792,14 @@ if test ~= handoff then
 end
 local function run(case, pkg, seed, churn)
 	local trace = {}
-	local version = if case == release_upgrade then (if math.floor((seed - 1) / #RELEASE_CASES) % 2 == 0 then "0.363.1" else "0.364.0") else nil
+	local spec, version
+	if case == release_upgrade then spec, version = release_case(seed) end
 	local starter = if version then release_package(pkg.name, version) else pkg
 	local h = world(starter, seed, trace, churn)
 	local ok, err
 	if version then
 		table.insert(trace, "save with " .. version)
-		ok, err = pcall(case, h, seed, churn, pkg, version)
+		ok, err = pcall(case, h, spec, pkg, version)
 	else
 		ok, err = pcall(case, h, seed, churn)
 	end

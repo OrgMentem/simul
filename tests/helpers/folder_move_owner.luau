@@ -2,7 +2,7 @@
 -- host pane store run in memory; the window chooses when to launch or settle.
 local sha256 = require("./fake_sha256")
 local Restart = require("../../lib/restart")
-local COMMAND, INVENTORY, LEADER = "folder_move_command_v1", "folder_move_inventory_v1", "folder_move_leader_v1"
+local INVENTORY, LEADER = "folder_move_inventory_v1", "folder_move_leader_v1"
 local serial = 0
 local function copy(value)
 	if type(value) ~= "table" then return value end
@@ -126,7 +126,8 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 		process = { run = function(argv, _, done)
 			local script = argv[3]
 			local out
-			if script:find("printf 'I", 1, true) then
+			if argv[2] == "inspect" then out = encode(inspect(window))
+			elseif script:find("printf 'I", 1, true) then
 				if case == "unavailable" and argv[6] == left then return done({ status = 1, stdout = "" }, cx) end
 				out = "I\t" .. encode(inspect(argv[6])) .. "\n"
 			elseif script:find("profile=$1; id=$2", 1, true) then
@@ -142,7 +143,8 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 	if pkg.name == "Spheres" then Window.install(); table.clear(tasks) end
 	Move.host_fence(record, nil, api, pkg.name)
 	local new = Move.new
-	Move.new = function() return { tick = function() end } end
+	local resume
+	Move.new = function(io) resume = io.resume_agent; return { tick = function() end } end
 	kv[INVENTORY], kv[LEADER] = { incumbent = { at = now } }, "incumbent"
 	local ok, why = pcall(Window.tick, cx)
 	kv[INVENTORY], kv[LEADER] = { [window] = { at = now } }, window
@@ -150,10 +152,14 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 	Move.new = new
 	if not ok then error(why, 0) end
 
-	local function issue(attempt)
-		local token = "command-" .. attempt
-		kv[COMMAND] = { op = "resume_agent", move = copy(record), owners = { [window] = true },
-			entry = copy(entry), moved = true, token = token, until_ms = now + 24000 }
+	local function issue()
+		-- Route the coordinator's real command. A scoped check is not a
+		-- folder fence, but the owner still verifies its active revision.
+		kv[Move.KEY] = { active = copy(record), records = {} }
+		local reply
+		resume(copy(record), copy(entry), true, entry.resume == "consumed", function(value, why)
+			reply = { value = value, why = why }
+		end)
 		for _ = 1, 240 do
 			now += 100
 			Window.tick(cx)
@@ -162,15 +168,14 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 				local task = tasks[at]
 				if task.at <= now then table.remove(tasks, at); task.fn(cx) else at += 1 end
 			end
-			local reply = kv["folder_move_owner_v1:" .. window]
-			if reply and reply.token == token and reply.phase == "done" then
+			if reply then
 				note("owner replies " .. tostring(reply.value) .. (if reply.why then ": " .. reply.why else ""))
 				return reply
 			end
 		end
 		error("fixture owner command did not reply", 0)
 	end
-	local reply = issue(1)
+	local reply = issue()
 	if case == "already-open" then
 		assert(splits == 0, "the owner launched a session that was already open")
 		return reply.value, reply.why
@@ -183,7 +188,7 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 	else
 		if case == "timeout" and reply.value ~= true then
 			assert(reply.value ~= false and entry.resume ~= "failed", "owner timeout turned a reclaimable claim into terminal failure")
-			reply = issue(2)
+			reply = issue()
 		end
 		assert(reply.value == true and launches == 1 and entry.resume == "done", "owner did not verify exactly one omp launch")
 		assert(splits == (if case == "timeout" then 2 else 1), "owner claimed the wrong number of replacement panes")

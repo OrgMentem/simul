@@ -237,10 +237,10 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		const policy = needsKit ? evidence(target) : null;
 		const kitStat = needsKit && kitRoot ? lstat(kitRoot) : null;
 		if (needsKit && (!policy || kitRoot && !kitStat?.isDirectory())) throw new Error(`The Kit folder or spheres file changed: ${kitRoot ?? target}`);
-		const kit = policy ? { parents, policy,
-			...(kitRoot && kitStat ? { root: kitRoot, identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) } } : {}),
+		const kit = policy ? Object.assign(kitRoot && kitStat ? { root: kitRoot,
+			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) } } : {}, { parents, policy,
 			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort(),
-			...(Object.keys(folderPaths).length ? { folderPaths } : {}) } : undefined;
+			...(Object.keys(folderPaths).length ? { folderPaths } : {}) }) : undefined;
 		const change: SpheresChange = { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
 			...(kit && { kit }), ...(bundlePaths.length && { bundlePaths }), ...(conflict && { conflict }) };
 		if (bindings) try { patchMovePolicy(structuredClone(raw), change); }

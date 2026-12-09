@@ -146,7 +146,7 @@ test("setup checks the launch folder without placing the sphere at that child fo
 		skill(f.b, "launch-only");
 		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[1], auto_adds: [{ kind: "folder", value: project }] }] });
 		const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, projectFolder: project });
-		expect(plan.proposal?.sphere.projects_folder).toBe(folder);
+		expect(plan.proposal?.sphere.projects_folder).toBe("~/clients");
 		expect(plan.proposal?.summary).toMatchObject({ project, also: ["b"], skills: 1 });
 	} finally { f.close(); }
 });

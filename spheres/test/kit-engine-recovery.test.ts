@@ -55,7 +55,7 @@ test("standalone setup recovers its folder and policy through publication and Un
 			expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
 			expect(f.ok(["recover", plan.id, "finish", "--yes"]).phase).toBe("done");
 			expect(fs.statSync(dest).isDirectory()).toBe(true);
-			expect(JSON.parse(read(f.policy)).spheres.find(row => row.name === "clients").projects_folder).toBe(dest);
+			expect(JSON.parse(read(f.policy)).spheres.find(row => row.name === "clients").projects_folder).toBe("~/clients");
 			f.undo(plan);
 			expect(fs.existsSync(dest)).toBe(false);
 			expect(read(f.policy)).toBe(bytes);

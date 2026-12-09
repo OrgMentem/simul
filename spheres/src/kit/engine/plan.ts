@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { anchorsOfCanonical, canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
-import { normalize } from "../../paths";
+import { normalize, portablePath } from "../../paths";
 import { starPattern } from "../../which";
 import { basedOn, breakBasedOn, isInheritedField, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
@@ -369,7 +369,7 @@ class Planner {
 			if ((baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder))) ||
 				seed.rows?.some(row => canonicalPath(normalize(row.projects_folder, this.scan.home)!) === canonicalPath(folder)))
 				refuse(`A sphere already uses ${folder}`);
-			draft = stageBasedOn(seed.raw, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined,
+			draft = stageBasedOn(seed.raw, { name, projects_folder: portablePath(folder, this.scan.home) }, parent as string | null, request.adjusted as Raw | undefined,
 				review, this.id, this.scan.home);
 			if (request.createFolder === true) {
 				if (request.projectFolder !== undefined) refuse("Create the project folder when you send the message");
@@ -1106,8 +1106,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
 		active: op === "new-sphere" ? sample.cells.filter(cell => cell.open).map(cell => [`${cell.kind}:${cell.loadedAs ?? cell.name}`, cell.path] as const) : undefined,
 		project: launch ?? (unchecked && sampleFolder || undefined), unknown: unchecked !== undefined, unchecked: sample.unchecked } : undefined;
-	const proposal = sphere ? { sphere, link, adjustment, summary, scope: setupScope, ownerWarnings: [...p.ownerWarnings], own: typeof sphere.projects_folder === "string" &&
-		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
+	const ownFolder = sphere && normalize(sphere.projects_folder, scan.home);
+	const proposal = sphere ? { sphere, link, adjustment, summary, scope: setupScope, ownerWarnings: [...p.ownerWarnings],
+		own: Boolean(ownFolder && stat(path.join(ownFolder, ".agents"))?.isDirectory()) } : undefined;
 	if (proposal && p.policy.present) Object.assign(proposal, {
 		seeded: p.seeded?.map(row => row.name),
 		...linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string), scan.home, op === "relink"),

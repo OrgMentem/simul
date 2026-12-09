@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "bun:test";
+import { normalize } from "../src/paths";
 import { cases, cycleSequence, drive, graphSequence, outsideSequence, runCases } from "./based-on-oracle";
 import { json, read, write } from "./kit-engine-fixture";
 
@@ -64,7 +65,7 @@ for (const [operation, boundaries] of [["apply", publish], ["undo", rollback]] a
 				trace.push("choose Finish");
 				f.ok(["recover", target, "finish", "--yes"]);
 				if (operation === "apply") {
-					assert.equal(f.readRow("child").projects_folder, destination);
+					assert.equal(normalize(f.readRow("child").projects_folder, f.root), destination);
 					assert.deepEqual(f.readRow("child").bundles, [f.rel("ap/.agents"), f.a]);
 					assert.equal(fs.existsSync(destination), true);
 					f.ok(["undo", plan.id, "--yes"]);

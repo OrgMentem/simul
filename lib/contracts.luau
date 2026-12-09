@@ -1119,6 +1119,7 @@ export type Agent = {
 	cancelled: { string }?, -- the lead's messages your leave cancelled (Links.edge_key), kept after a join
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text
+	preview: string?, -- `text` without its tables, for a closed card; nil when the same or blank
 	reason: Reason?, -- set for needs-you agents
 	dialog: Dialog?,
 	cache: Cache?,

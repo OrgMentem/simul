@@ -1611,7 +1611,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 		if open then
 			body = needs_text(ctx, agent)
 		elseif need == nil and said ~= nil then
-			table.insert(main_kids, U.text("ar-card-text", said, "text"))
+			table.insert(main_kids, U.text("ar-card-text", agent.preview or said, "text"))
 		end
 	end
 	-- The reason's words lead the need line (Card.head_parts `words`); a card

@@ -313,6 +313,19 @@ do
 	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == nil)
 end
 
+-- A closed card's preview drops tables; `text` keeps them for every other reader.
+do
+	local since = NOW - 1000
+	local reply = "Centrelink accepted it.\n\n| Person | Old |\n|---|---|\n| You | $31 |\n\nReceipt saved."
+	local got = find(build({ finished(1, since, { last_message = reply }) }), 1)
+	check("text keeps the table as one line", got.text == "Centrelink accepted it. Person · Old; You · $31 Receipt saved.", got.text)
+	check("the preview drops it", got.preview == "Centrelink accepted it. Receipt saved.", got.preview)
+	local only = find(build({ finished(1, since, { last_message = "| A | B |\n|---|---|\n| 1 | 2 |" }) }), 1)
+	check("a reply that is only a table keeps it in the preview", only.preview == nil and only.text == "A · B; 1 · 2", only.text)
+	local prose = find(build({ finished(1, since, { last_message = "No table here." }) }), 1)
+	check("no table, no separate preview", prose.preview == nil)
+end
+
 -- Tern's flattened preview is only a fallback for omp's own reply.
 do
 	local since = NOW - 1000

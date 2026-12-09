@@ -59,6 +59,11 @@ const REPLAY_ENTRIES = 4000;
 // Session entries walked back from a later reply to the reply before it.
 const AFTER_WALK = 2000;
 
+// omp's resume notice: the errorMessage of the empty aborted message omp
+// writes when it resumes a session whose process exited (Simul's
+// Contracts.OMP_RESUME_NOTICE). That turn was cut by the exit, not by the user.
+const OMP_RESUME_NOTICE = "Previous OMP process exited before completing the turn.";
+
 // Characters (Unicode code points), as Simul's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
@@ -1471,6 +1476,7 @@ type LastTurn = {
 	at: number;
 	stop: string;
 	error: string | null; // omp's error text of a turn that stopped with "error"
+	resumed: boolean; // an abort that is omp's resume notice (turn.last.resumed)
 	raw: string; // its whole text; cut once, at the first write (the replay folds many turns)
 	view: { text: string | null; final_tail: string | null; final_chars: number } | null;
 	ended_local: number; // when this process saw it end (for the id fallback); 0 when replayed
@@ -2416,6 +2422,7 @@ class Feed {
 			at,
 			stop: stopped,
 			error: stopped === "error" ? str(message.errorMessage) : null,
+			resumed: stopped === "aborted" && message.errorMessage === OMP_RESUME_NOTICE,
 			raw: textOf(message.content),
 			view: null,
 			ended_local: nowS(),
@@ -3343,6 +3350,7 @@ class Feed {
 							stop: last.stop,
 							...(last.view ??= lastView(last.raw)),
 							...(last.after !== null ? { after: last.after } : {}),
+							...(last.resumed ? { resumed: true } : {}),
 						}
 					: null,
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),

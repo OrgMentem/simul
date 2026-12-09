@@ -670,7 +670,10 @@ do
 	local f3 = Transcript.parse(pane, decode(lines, 7, 7), f2, at(14, 6, 5))
 	check("turn: an aborted message ends the next turn; the old reason goes", f3.turn == "t007" and f3.turn_at == at(14, 6, 0) and f3.reason == nil, show(f3))
 	check("stop: aborted, no final text", Transcript.stop(pane) == "aborted" and Transcript.final_text(pane) == nil and Transcript.finished(pane) == true)
-	check("stop: the facts carry the aborted turn's stop for the card", f3.stop == "aborted" and f2.stop == "stop", tostring(f3.stop) .. " " .. tostring(f2.stop))
+	check("stop: the facts carry the aborted turn's stop for the card", f3.stop == "aborted", tostring(f3.stop))
+	check("stop: a prompt clears the ended turn's stop", f2.stop == nil, tostring(f2.stop))
+	local cut = Transcript.parse(pane, { { gap = "user" } }, f3, at(14, 7, 0))
+	check("stop: a prompt the reader cut clears it too", cut.stop == nil and cut.turn == f3.turn, tostring(cut.stop))
 
 	local fraction = Transcript.parse(82, {
 		{ type = "message", id = "z1", timestamp = "2026-10-29T10:00:00.500Z", message = { role = "assistant", content = { { type = "text", text = "hi" } }, stopReason = "stop" } },

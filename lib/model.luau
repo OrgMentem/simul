@@ -536,7 +536,6 @@ local function read_agent(v: any): C.Agent?
 		rewound_card = if bool(t.rewound_card) == true then true else nil,
 		undrawn = if bool(t.undrawn) == true then true else nil,
 		interrupted = num(t.interrupted),
-		interrupted_quiet = if num(t.interrupted) ~= nil and bool(t.interrupted_quiet) == true then true else nil,
 		handing_off = num(t.handing_off),
 		parked = if bool(t.parked) == true then true else nil,
 		window = str(t.window),

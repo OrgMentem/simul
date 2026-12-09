@@ -1521,8 +1521,7 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	-- A cancelled ask's block says how that turn ended already.
 	if agent.interrupted ~= nil and agent.state ~= "waiting_input" and not VCancelled.shows(ctx.detail) then
 		local age = Model.age(math.max(0, ctx.now - agent.interrupted), true)
-		local words = if agent.interrupted_quiet then "Interrupted before it replied · " .. age else "Interrupted · " .. age
-		table.insert(body, U.text("ar-card-note", words, "interrupted"))
+		table.insert(body, U.text("ar-card-note", "Interrupted · " .. age, "interrupted"))
 	end
 	if agent.state == "waiting_input" and agent.undrawn ~= true then
 		table.insert(body, pane_line(ctx, agent))

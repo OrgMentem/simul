@@ -303,9 +303,6 @@ do
 	check("an older aborted turn does not", interrupted_at(since - 61, "aborted") == nil)
 	local next_prompt = find(build({ finished(1, since) }, { [1] = tf({ turn_at = since, stop = "aborted", turn_started = since + 30 }) }), 1)
 	check("a prompt after the abort is a new turn the abort does not label", next_prompt.interrupted == nil)
-	local quiet = find(build({ finished(1, since) }, { [1] = tf({ turn_at = since, stop = "aborted" }) }), 1)
-	local said = find(build({ finished(1, since, { last_message = "An older reply." }) }, { [1] = tf({ turn_at = since, stop = "aborted", text = "Half a reply" }) }), 1)
-	check("a turn with no text of its own is quiet, whatever Tern's last message", quiet.interrupted_quiet == true and said.interrupted_quiet == nil)
 end
 
 -- The turn's own text beats Tern's last message, for the same idle spell only;

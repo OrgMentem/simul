@@ -961,6 +961,7 @@ try {
 	assert.equal(flush().turn.working, false);
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 	assert.equal(record(rawTurn.last).stop, "aborted");
+	assert.equal(record(rawTurn.last).resumed, undefined, "an abort you made is no resume notice");
 	console.log("ok   writer: an abort after a steer that followed a complete reply ends the turn");
 	message("user", "also this", { steering: true });
 	const ownSteer = flush();
@@ -969,6 +970,14 @@ try {
 	assert.deepEqual(ownSteer.turn.hands, []);
 	assert.deepEqual(rawTurn.steers, []);
 	console.log("ok   writer: a steer you type still starts a turn");
+	// omp resumes a session whose process exited mid-turn: its notice ends
+	// the turn, marked so that no card calls it your interruption.
+	message("assistant", [], { stopReason: "aborted", errorMessage: "Previous OMP process exited before completing the turn." });
+	flush();
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.equal(record(rawTurn.last).stop, "aborted");
+	assert.equal(record(rawTurn.last).resumed, true);
+	console.log("ok   writer: omp's resume notice ends the turn as resumed");
 	assert.ok(messageTool);
 	delete process.env.TERN_PANE;
 	await assert.rejects(messageTool.execute("missing", { to: "9", text: "x" }), /TERN_PANE/);

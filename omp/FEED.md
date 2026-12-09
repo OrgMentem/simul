@@ -236,6 +236,7 @@ part of the work, not a kind.
 | `turn.last.id` | S? | Session entry id of the message that ended it. `null` for at most ~5 s after the end, while omp persists the entry; then the entry id, or `"ts:<ms>"` when none was found. A reader must not classify a turn whose id is `null`. | `TurnFacts.turn` |
 | `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |
 | `turn.last.stop` | S | omp `stopReason`: `"stop"`, `"length"`, `"error"` or `"aborted"`. | `Transcript.stop(pane)` |
+| `turn.last.resumed` | B? | `true` when that turn is an `"aborted"` message with omp's resume notice (`Previous OMP process exited before completing the turn.`): an exited process cut it, not the user. Absent otherwise, and from writers before Simul 0.369.4. | `TurnFacts.stop` (nil for it: the card shows no interruption) |
 | `turn.last.text` | S? | Its text (text blocks joined by `\n`) cut at 600; `null` when it wrote none. | `TurnFacts.text` |
 | `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.reply_tail)`. | the last reply of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) |
 | `turn.last.final_chars` | N | Length of the whole text in code points. When `final_chars <= 6000`, `final_tail` is the whole text. | `Transcript.final_text(pane)` for the open card, when `final_chars <= 6000` |

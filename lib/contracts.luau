@@ -1211,8 +1211,6 @@ export type Agent = {
 	-- Its last turn was interrupted (omp's `aborted`): when that turn ended,
 	-- epoch s. The open card says so, as such a turn often has no text.
 	interrupted: number?,
-	-- With `interrupted`: that turn wrote no text of its own.
-	interrupted_quiet: boolean?,
 	-- omp works on a /handoff sent from a roster (lib/handoffs.luau), sent at
 	-- this epoch s: the agent keeps its real state but sits in the working
 	-- lane until the handoff ends. Nil for every other agent.

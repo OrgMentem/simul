@@ -47,6 +47,17 @@ do
 end
 do
 	local value: any = sample()
+	value.turn.last.stop, value.turn.last.resumed = "aborted", true
+	local feed = Feed.validate(value, PATH)
+	check("omp's resume notice is no interruption", feed ~= nil and Feed.facts(feed, NOW).stop == nil)
+	value.turn.last.resumed = nil
+	local cut = Feed.validate(value, PATH)
+	check("an abort you made carries its stop", cut ~= nil and Feed.facts(cut, NOW).stop == "aborted")
+	value.turn.last.resumed = "yes"
+	check("a resumed flag that is not a boolean fails validation", Feed.validate(value, PATH) == nil)
+end
+do
+	local value: any = sample()
 	value.sphere_policy = { state = "degraded", reason = "needs_restart" }
 	local valid = Feed.validate(value, PATH)
 	check("a feed carries the policy state and reason", valid ~= nil

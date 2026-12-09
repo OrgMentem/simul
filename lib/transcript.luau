@@ -1889,6 +1889,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		table.clear(hand_seen)
 		table.clear(memo.pending_hands)
 		facts.turn_started = at
+		-- The ended turn's stop is not this turn's (a prompt the reader cut
+		-- has no time, so `turn_started` alone cannot tell them apart).
+		facts.stop = nil
 		facts.dialog = nil
 		memo.ask = nil
 		asked[pane] = nil

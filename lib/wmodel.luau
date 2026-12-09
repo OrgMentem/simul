@@ -73,7 +73,6 @@ type Derived = {
 	step: C.Step?,
 	dialog: C.Dialog?,
 	interrupted: number?, -- the end of this spell's turn, when omp aborted it
-	interrupted_quiet: boolean?, -- that turn wrote no text
 }
 
 -- C.Agent.role_overrides in the change key, roles sorted.
@@ -202,11 +201,9 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	-- A turn you interrupted often ends with no text: the open card says why.
 	-- A prompt after it starts a new turn, which the old abort never labels.
 	local interrupted: number? = nil
-	local quiet: boolean? = nil
 	if facts ~= nil and facts.stop == "aborted" and of_spell(agent, facts) and type(facts.turn_at) == "number"
 		and (facts.turn_started == nil or facts.turn_at >= facts.turn_started) then
 		interrupted = facts.turn_at
-		quiet = if facts.text == nil or string.find(facts.text, "%S") == nil then true else nil
 	end
 	return {
 		name = agent.name,
@@ -226,7 +223,6 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		step = step,
 		dialog = dialog,
 		interrupted = interrupted,
-		interrupted_quiet = quiet,
 	}
 end
 
@@ -511,7 +507,6 @@ function WModel.build(input: Input): C.List
 			rewound_card = if agent.rewound_card == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
 			interrupted = d.interrupted,
-			interrupted_quiet = d.interrupted_quiet,
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
@@ -691,7 +686,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.interrupted_quiet),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),

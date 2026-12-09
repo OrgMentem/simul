@@ -809,6 +809,51 @@ for _, controller in { "Simul", "Spheres" } do
 	assert(h.count("apply") == 1 and h.count("resume") == 1)
 end
 
+-- 0.363.1 wrote a wait with a generation but no execution ID. The phone
+-- must see the same ID as the first checkpoint, even before a coordinator runs.
+for _, host in { "Simul", "Spheres" } do
+	for _, cancel in { false, true } do
+		local h = harness(host)
+		h.agents[1].state = "working"
+		h.open(); h.confirm("wait")
+		h.view.active.move_id = nil
+		h.queue_api.kv.set(Move.KEY, h.view)
+		local seen = Move.state(h.queue_api).active
+		local id = seen and (seen.id or seen.move_id)
+		assert(id, host .. ": the saved wait must have an action ID before a window opens")
+		if cancel then Move.cancel(seen.generation, h.cancel_api) end
+		h.agents[1].state = "idle"
+		h.reload(); h.tick(12)
+		if cancel then
+			assert(not h.view.active and h.count("apply") == 0 and h.count("stop") == 0)
+		else
+			assert(h.count("apply") == 1 and h.archived.id == id)
+		end
+	end
+end
+
+-- A last tap in the 0.363.1 KV slot can carry over only the consent it names.
+-- In that release, the ack can precede the checkpoint. It is not launch proof.
+for _, phase in { "queued", "acknowledged", "wrong generation", "wrong digest" } do
+	local h, token = harness(), "9385:table: 0x9912"
+	local sheet, api = h.open(), h.queue_api
+	h.view.sheet.move_id = nil
+	if phase == "acknowledged" then h.view.received = token end
+	api.kv.set(Move.KEY, h.view)
+	api.kv.set("folder_move_request_v1", { token = token, op = "confirm",
+		generation = if phase == "wrong generation" then "earlier" else sheet.generation,
+		digest = if phase == "wrong digest" then sheet.digest .. " changed" else sheet.digest })
+	local rendered = Move.state(api).sheet
+	h.reload(); h.tick(12)
+	if phase == "queued" or phase == "acknowledged" then
+		assert(h.count("apply") == 1 and h.archived.id == rendered.move_id, phase)
+		assert(h.inbox.get(api, token).state == "done")
+	else
+		assert(h.count("apply") == 0 and h.count("stop") == 0, phase)
+		assert(h.view.sheet.move_id == rendered.move_id and h.inbox.get(api, token).state == "rejected")
+	end
+end
+
 do
 	local h = harness()
 	h.agents[1].state = "working"

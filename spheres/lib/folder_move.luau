@@ -415,12 +415,9 @@ function Move.new(io)
 	local function loaded()
 		if self.loaded then return true end
 		if self.discover_at and io.now() < self.discover_at then return false end
-		view = map(io.load())
+		view = Requests.upgrade(api, map(io.load()))
 		view.records = view.records or {}
-		if view.sheet then
-			if not view.sheet.move_id then view.sheet.move_id = io.id() end
-			if not view.sheet.plan then view.sheet.attempted = nil end
-		end
+		if view.sheet and not view.sheet.plan then view.sheet.attempted = nil end
 		job("discover", function(ok, why, record)
 			if not ok then
 				local text = why or "Simul cannot read its move records"
@@ -1019,7 +1016,7 @@ function Move.new(io)
 		local current = view.active or view.sheet
 		if current and not DOING[current.phase] and cancelled(current) then return end
 		local advancing = self.advance and Requests.get(api, self.advance)
-		local req = if advancing and advancing.state == "running" then nil else Requests.receive(api, self.request_cursor)
+		local req = if advancing and advancing.state == "running" then nil else Requests.receive(api, self.request_cursor, view)
 		self.advance = false
 		if req then
 			self.request_cursor = req.token
@@ -1285,13 +1282,14 @@ function Move.state(api, sheet_owner)
 	-- A roster key checks modal ownership. Do not scan request files for a
 	-- sheet that this roster does not have.
 	if sheet_owner and not ((raw.sheet and raw.sheet.owner == sheet_owner) or (raw.recovery and raw.recovery.owner == sheet_owner)) then return {} end
+	raw = Requests.upgrade(api, raw)
 	local current, parked = raw.active, api.kv.get(Move.PARKED)
 	if current and current.resume_request then
 		if parked and parked.id == current.id then parked = nil end
 		current = nil
 	end
 	if parked and (not current or current.id ~= parked.id or (current.revision or 0) < parked.revision) then current = parked end
-	local pending = if current or (raw.records and #raw.records > 0) then Requests.pending(api) else {}
+	local pending = if current or (raw.records and #raw.records > 0) then Requests.pending(api, raw) else {}
 	local function public(record, storage_error)
 		if not record then return nil end
 		local queued = record.id and pending[record.id]

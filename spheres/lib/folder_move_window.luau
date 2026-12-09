@@ -222,7 +222,10 @@ local function capture(cx, panes, done, owner)
 				end
 			end
 		end
-		if result.status ~= 0 or not inspect then return done(nil, nil, "Tern could not read the current panes", fresh) end
+		if result.status ~= 0 or not inspect then
+			local gone = not result.timed_out and (result.stderr or ""):find("tern inspect: no window has key ", 1, true) == 1
+			return done(nil, nil, "Tern could not read the current panes", fresh, gone)
+		end
 		done(inspect, procs, nil, fresh)
 	end)
 end
@@ -539,6 +542,8 @@ end
 
 -- Inspect the live windows and the daemon's retained windows that can own
 -- either pane. A closed window's command hook no longer runs.
+local absent_window = { panes = {} }
+
 local function resume_inventory(cx, entry, done)
 	capture(cx, {}, function(info, _, why, fresh)
 		if not info or not fresh then return done(nil, why, fresh) end
@@ -553,7 +558,8 @@ local function resume_inventory(cx, entry, done)
 			local owner = next(remaining)
 			if not owner then return done(views, nil, context) end
 			remaining[owner] = nil
-			capture(context, {}, function(image, _, problem, later)
+			capture(context, {}, function(image, _, problem, later, gone)
+				if gone then image = absent_window end
 				if not image or not later or type(image.panes) ~= "table" then return done(nil, problem, later) end
 				views[owner] = image
 				next_window(later)
@@ -564,14 +570,24 @@ local function resume_inventory(cx, entry, done)
 	end)
 end
 
-local function stopped_pane(info, processes, entry)
+local function pane_in(info, id)
 	for _, row in info.panes or {} do
-		if row.pane ~= entry.pane then continue end
-		if entry.kind ~= "shell" then return row.exited ~= nil end
-		local proc = processes[entry.pane]
-		return proc and proc.child and proc.child.pid == entry.shell and proc.foreground and proc.foreground.pid == entry.shell
+		if row.pane == id then return row end
 	end
-	return false
+end
+
+local function pane_window(views, id)
+	for owner, info in views do
+		if pane_in(info, id) then return owner end
+	end
+end
+
+local resume_exit = "The replacement pane exited before Tern could confirm the session."
+
+local function stopped_pane(row, processes, entry)
+	if entry.kind ~= "shell" then return row.exited ~= nil end
+	local proc = processes[entry.pane]
+	return proc and proc.child and proc.child.pid == entry.shell and proc.foreground and proc.foreground.pid == entry.shell
 end
 
 local function pane_proof(cmd)
@@ -586,7 +602,7 @@ local function resume_agent(cx, cmd, done)
 	local cwd = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
 	if not cwd or not tern.fs.exists(cwd .. "/.") then return done(false, "The old place or new place cannot be verified") end
 	if entry.stop ~= "stopped" then return done(false, "Simul cannot verify that it stopped this agent") end
-	local function look(file, context, until_ms, launched)
+	local function look(file, context, until_ms, launched, reclaiming)
 		if not context then return done(nil, PLACEHOLDER) end
 		resume_inventory(context, entry, function(views, why, fresh)
 			if not live_cmd(cmd) then return done(nil, "The resume expired") end
@@ -610,15 +626,22 @@ local function resume_agent(cx, cmd, done)
 			if state == "waiting" or launched then
 				until_ms = until_ms or clock() + 6000
 				if clock() < until_ms then
-					tern.timer(250, function(later) look(file, later, until_ms, launched) end)
+					tern.timer(250, function(later) look(file, later, until_ms, launched, reclaiming) end)
 				elseif state == "waiting" or pane_alive(views, launched) then
 					done("blocked", "The replacement pane is still running.")
+				elseif reclaiming then
+					done("deferred", resume_exit)
 				else
-					done(false, "No pane shows the resumed session", true)
+					-- This command still has the image from before it claimed the
+					-- pane. Let the coordinator reread the journal before it acts.
+					done(nil)
 				end
 				return
 			end
+			if state == "reclaim" and entry.resume_reclaimed then return done("deferred", resume_exit) end
 			local remote = fresh.session:pane(entry.pane) == nil
+			local original = if remote then pane_window(views, entry.pane) else Pane.window_name(fresh:window_key())
+			if not original then return done(false, "The original pane is gone") end
 			local function launch()
 				directories({ cwd }, function(identity, latest)
 					if not latest or not live_cmd(cmd) then return done(nil, "The resume expired") end
@@ -636,19 +659,25 @@ local function resume_agent(cx, cmd, done)
 						local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane),
 							identity[cwd].path, cmd.omp_env, permit.gate, remote)
 						if not ok or not pane then return done(false, tostring(problem or pane)) end
-						tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
+						tern.timer(250, function(later) look(file, later, clock() + 6000, pane, state == "reclaim" or entry.resume_reclaimed) end)
 					end)
 				end)
 			end
 			local function verify_original(context)
 				if not remote and entry.kind ~= "shell" then return launch() end
 				local panes = if entry.kind == "shell" then { entry.pane } else {}
-				capture(context, panes, function(image, processes, _, latest)
-					if not latest or not image or not stopped_pane(image, processes, entry) then
+				capture(context, panes, function(image, processes, _, latest, gone)
+					if gone then return done(nil) end
+					if not latest or not image or type(image.panes) ~= "table" then
+						return done("blocked", "Open the agent's original Tern window.")
+					end
+					local row = pane_in(image, entry.pane)
+					if not row then return done(nil) end -- The pane changed windows or closed. Read all windows again.
+					if not stopped_pane(row, processes, entry) then
 						return done("blocked", "Open the agent's original Tern window.")
 					end
 					launch()
-				end, entry.owner)
+				end, original)
 			end
 			if state == "reclaim" and not entry.resume_starter then
 				return procs(fresh, cwd, function(found, why, latest)
@@ -681,17 +710,18 @@ local function owner_tick(cx, cmd, name, places)
 		Kv.set(tern, key, { token = cmd.token, phase = phase, value = value, why = why, op = cmd.op,
 			execution = cmd.move.id, pane = cmd.entry and cmd.entry.pane, revision = revision })
 	end
-	local function finish(value, why, require_consumed)
+	local function finish(value, why)
 		local function publish(result, reason, revision, keep_receipt)
 			if owner_busy == cmd then owner_busy = nil end
 			save("done", result, reason, revision, keep_receipt)
 		end
-		if cmd.op == "resume_agent" and (value == true or value == false) then
+		if cmd.op == "resume_agent" and (value == true or value == false or value == "deferred") then
 			local proof = pane_proof(cmd)
-			proof.resume, proof.why = if value then "done" else "failed", why
-			proof.require_consumed = require_consumed
-			return pane_store("verified-resume", proof, function(ok, err, _, _, revision)
-				if ok then publish(value, why, revision) else publish(nil, err) end
+			proof.resume, proof.why = if value == true then "done" elseif value == "deferred" then "deferred" else "failed", why
+			return pane_store("verified-resume", proof, function(ok, err, record, _, revision)
+				if ok then publish(value, why, revision)
+				elseif record and record.waiting then publish("blocked", "The replacement pane is still running.")
+				else publish(nil, err) end
 			end)
 		end
 		if not stopping or value ~= "stopped" then return publish(value, why) end
@@ -816,7 +846,7 @@ local function pane_job(op, r, entry, moved, prior, done)
 		command(op, r, { [owner] = true }, entry, moved, prior, if stopping then 45000 else 24000, function(answers, err)
 			if not answers then return done(if stopping then "uncertain" else nil, err) end
 			local result = answers[owner]
-			done(result.value, result.why, result.revision)
+			done(result.value, result.why, result.revision, result.token)
 		end)
 	end
 	if op == "resume_agent" then
@@ -896,7 +926,7 @@ pane_store = function(op, record, done)
 	local request = { token = token(), op = op }
 	if record then
 		request.id, request.revision = record.id, record.revision
-		if op == "checkpoint" or stop then request.record = record end
+		if op == "checkpoint" or op == "retry-resume" or stop then request.record = record end
 	end
 	Kv.shared(tern, request_key, request)
 	local deadline = clock() + 12000
@@ -918,6 +948,7 @@ local io = {
 	checkpoint = function(record, done) pane_store("checkpoint", record, done) end,
 	retire = function(record, done) pane_store("retire", record, done) end,
 	owns = owns,
+	retry_resume = function(record, done) pane_store("retry-resume", record, done) end,
 	request_api = tern,
 	cancelled = function(generation)
 		return tern.kv.get(Move.CANCEL .. generation) == true

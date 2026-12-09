@@ -251,6 +251,12 @@ local function harness(controller)
 			local receipt
 			for _, a in h.panes.agents do if a.pane == entry.pane then receipt = a end end
 			assert(receipt and receipt.session == entry.session)
+			if h.defer_resume then
+				receipt.resume = "deferred"
+				receipt.resume_why = "The pane exited before Tern could confirm the session."
+				h.panes.revision += 1
+				return done("deferred", receipt.resume_why)
+			end
 			local file = PROFILE .. "/sessions/relocated/" .. entry.file:match("[^/]+$")
 			if prior then
 				-- The old window cannot see the new pane. The daemon still
@@ -319,8 +325,24 @@ local function harness(controller)
 	end
 	io.retire = function(r, done)
 		assert(h.panes.id == r.id and h.panes.revision == r.revision and h.panes.finishing)
-		h.panes = nil
+		h.archived, h.panes = h.panes, nil
+		if h.lose_retire then return end
 		done(true)
+	end
+	io.retry_resume = function(req, done)
+		assert(not h.panes and h.archived and h.archived.id == req.id and h.archived.controller == req.controller)
+		local next_record = copy(h.archived)
+		for _, saved in next_record.agents do
+			if saved.pane ~= req.pane then continue end
+			assert(saved.resume == "deferred")
+			saved.resume, saved.resume_why = "checking", nil
+		end
+		next_record.failed, next_record.finishing = {}, nil
+		next_record.resume_request, next_record.revision = { token = req.token, pane = req.pane }, next_record.revision + 1
+		h.panes = next_record
+		log("retry_resume")
+		if h.lose_resume_check then return end
+		done(true, nil, copy(next_record))
 	end
 	function h.reload() h.coordinator = Move.new(io) end
 	function h.tick(n)
@@ -902,6 +924,41 @@ do
 	assert(observed() == "reclaim")
 	e.resume, e.resume_token, e.replacement = "intent", nil, nil
 	assert(observed() == "uncertain")
+end
+
+-- A finished move can leave a stopped agent for Check again without keeping
+-- the fence. A lost reply must not reopen the move or start the agent twice.
+for _, host in { "Simul", "Spheres" } do
+	for _, outcome in { "success", "refused" } do
+		local h, view = harness(host), require("../spheres/lib/v_move")
+		h.expect, h.defer_resume, h.lose_retire = outcome, true, true
+		h.open(); h.confirm(); h.tick(12)
+		assert(h.panes == nil and h.archived.agents[1].resume == "deferred")
+		local id, api = h.archived.id, h.queue_api
+		h.reload(); h.tick(5)
+		assert(h.view.active == nil and h.count("apply") == 1 and #h.view.records == 1)
+		local parked = view.parked_card(host, nil, nil, Move.state(api))
+		local Fake = require("./helpers/fake_ui")
+		assert(Fake.text(parked):find("The pane exited", 1, true))
+		local action = assert(Fake.act(Fake.by_key(parked, "f1")))
+		local value = assert(action:match("^move%-parked%-fix=(.+)$"))
+		local runner, old_state, old_retry = view.run, view.run.state, view.run.retry_resume
+		runner.state = function() return Move.state(api) end
+		runner.retry_resume = function(move, change)
+			assert(move == id and change == "agent:3")
+			h.ask("retry-resume", { id = move, change = change })
+		end
+		h.defer_resume, h.lose_retire, h.lose_resume_check = false, false, true
+		view.act({ ui = {} }, "move-parked-fix", value, "phone")
+		runner.state, runner.retry_resume = old_state, old_retry
+		assert(h.panes.resume_request.token == h.last_token and h.inbox.get(api, h.last_token).state == "running")
+		local recoveries = h.count("recover")
+		h.reload(); h.tick(12)
+		assert(h.panes == nil and h.view.active == nil and h.archived.agents[1].resume == "done")
+		assert(h.count("apply") == 1 and h.count("retry_resume") == 1 and h.count("resume") == 1)
+		assert(h.count("recover") == recoveries and h.inbox.get(api, h.last_token).state == "done")
+		assert(#h.view.records == 1 and not view.parked_card(host, nil, nil, Move.state(api)))
+	end
 end
 
 -- When a resume callback disappears, adopt the verified replacement instead.

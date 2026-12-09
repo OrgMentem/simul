@@ -879,7 +879,7 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
 // Case 48 once lost a test-runner notification after a completed setup plan.
 const pinnedAdoptions = new Set([48, 50]);
-const smokeIndices = [14, 15, 2, 6, 7, 12, 17, 18, ...pinnedAdoptions];
+const smokeIndices = [14, 15, ...pinnedAdoptions, 18, 2, 6, 7, 12, 17];
 const adoptionRun = process.env.SIMUL_KIT_FUZZ_ADOPTION === "1";
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
 const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
@@ -1127,7 +1127,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					links[template] = { sphere: "beta", template_id: owner.template_id };
 				}
 			}
-			put(policyFile, `${JSON.stringify(starting, null, 2)}\n`);
+			if (scenario !== 12) put(policyFile, `${JSON.stringify(starting, null, 2)}\n`);
 			const stowSource = p("stow", "project-policy", "simul", "spheres.json");
 			if (stowPolicy) {
 				fs.mkdirSync(path.dirname(stowSource), { recursive: true });

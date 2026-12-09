@@ -558,12 +558,22 @@ function scopeChanges(sphere: string, a: RuntimeScope, b: RuntimeScope, extra: r
 	return { policyChanges, patternChanges, open, live };
 }
 
-function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set<string>) {
+function linkedPolicyChanges(before: SpheresFile, after: SpheresFile, names: Set<string>, home: string, startup: boolean) {
 	const policyChanges: ListReach["policyChanges"] = [], patternChanges: PatternChange[] = [];
 	for (const name of names) {
 		const scope = (file: SpheresFile): RuntimeScope => {
 			const row = file.present && file.spheres.find(sphere => sphere.name === name);
-			return { lists: file.present ? file.lists : {}, allow: row ? row.allow : [], deny: row ? row.deny : [] };
+			const base = { lists: file.present ? file.lists : {}, allow: row ? row.allow : [], deny: row ? row.deny : [] };
+			if (!startup || !file.present || !row) return base;
+			// Check the decision for this sphere alone. Remote and marker matches
+			// need not have a local folder, and other matches can change the result.
+			const plan = planStartup({ spheresFile: { ...file, placements: { [home]: name } }, home, anchors: [],
+				project: { anchors: [], project_keys: [home], remotes: [], kata_project: null, markerExists: () => false },
+				isDir: () => false, pathKey: p => p, refuse: () => null,
+				read: id => ["disabledExtensions", "skills.ignoredSkills", "task.disabledAgents"].includes(id) ? { kind: "array", value: [] } : undefined });
+			const filter = (id: string) => (plan.writes.find(write => write.id === id)?.value as string[] | undefined) ?? [];
+			return { ...base, startup: { disabled: filter("disabledExtensions"), ignoredSkills: filter("skills.ignoredSkills"),
+				disabledAgents: filter("task.disabledAgents") } };
 		};
 		const delta = scopeChanges(name, scope(before), scope(after));
 		policyChanges.push(...delta.policyChanges);
@@ -1074,7 +1084,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	if (proposal && p.policy.present) Object.assign(proposal, {
 		seeded: p.seeded?.map(row => row.name),
-		...linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string)),
+		...linkedPolicyChanges(scan.policy, p.policy, relinkDependants(p.policy, request.name as string), scan.home, op === "relink"),
 		estimate,
 		gitScope,
 		gitEstimate,

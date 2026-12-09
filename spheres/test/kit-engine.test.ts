@@ -542,3 +542,19 @@ test("Undo restores exact skill front matter after a rename (seed 741893, case 2
 		expect(read(file)).toBe(original);
 	} finally { f.close(); }
 });
+
+test("Use shows the startup blocks it lifts for a sphere with no project to check", () => {
+	const f = fixture();
+	try {
+		const sphere = { name: "clients", auto_adds: [{ kind: "remote", value: "example.org/clients/*" }],
+			settings: { disabledExtensions: ["mcp:private"], "skills.ignoredSkills": ["audit-*"], "task.disabledAgents": ["writer"] } };
+		json(f.policy, { version: 2, owner: "tools", spheres: [...f.spheres, sphere], lists: {},
+			editors: { simul: { based_on: { clients: { sphere: "gone", detached: true } } } } });
+		const draft = f.plan({ op: "relink", name: "clients", template: "a" });
+		expect(draft.warnings).toContain("clients: no project checked");
+		expect(draft.proposal?.policyChanges).toEqual(expect.arrayContaining(["mcp:private", "agent:writer"].map(member =>
+			expect.objectContaining({ sphere: "clients", member, before: expect.objectContaining({ open: false }), after: expect.objectContaining({ open: true }) }))));
+		expect(draft.proposal?.patternChanges).toContainEqual({ sphere: "clients", list: "skills.ignoredSkills",
+			member: "skill:audit-*", mode: "deny", added: false });
+	} finally { f.close(); }
+});

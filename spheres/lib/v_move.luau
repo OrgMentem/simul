@@ -664,9 +664,9 @@ function V.checks(reg, cwd, project, ui, records)
 		elseif r.phase == "stopping" or r.phase == "moving" or r.phase == "resuming" then
 			if bound then bound.preview = nil end
 			table.insert(out, { id = "folder", icon = "folder",
-				text = if r.resume_request then "Simul checks the stopped agent" else "Its folder moves to " .. short(r.to),
+				text = "Its folder moves to " .. short(r.to),
 				sub = if r.phase == "stopping" then "Simul stops its agents first"
-					elseif r.phase == "resuming" and not r.resume_request then "Simul checks its agents and runs" else nil, fixes = {} })
+					elseif r.phase == "resuming" then "Simul checks its agents and runs" else nil, fixes = {} })
 			locked = true
 		end
 		add_release_checks(r, out)

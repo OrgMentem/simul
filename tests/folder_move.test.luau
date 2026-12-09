@@ -968,15 +968,25 @@ for _, host in { "Simul", "Spheres" } do
 		local token, recoveries = h.last_token, h.count("recover")
 		assert(h.panes.resume_request.token == token and h.inbox.get(api, token).state == "running")
 		assert((h.view.active == nil) == h.lose_resume_check)
-		h.resume_blocked = "The replacement pane is still running."
+		Move.host_fence(h.panes, nil, api, host)
+		assert(not Move.active_fence() and not Move.state(api).active)
+		local conflict = if outcome == "success" then "This session is open in another folder." else nil
+		h.resume_blocked = conflict
+		local draft = h.inbox.put(api, { op = "open", ctx = { from = FROM, to = TO, project = "one", sphere = "work",
+			projects = {}, controller = host } })
 		h.reload(); h.tick(12)
-		assert(h.panes.phase == "resume-blocked")
-		h.resume_blocked = nil
-		h.ask("recover-open", { id = id }); h.tick(12)
-		assert(h.panes == nil and h.view.active == nil and h.archived.agents[1].resume == "done")
-		assert(h.count("apply") == 1 and h.count("retry_resume") == 1 and h.count("resume") == 1)
-		assert(h.count("recover") == recoveries and h.inbox.get(api, token).state == "done")
-		assert(#h.view.records == 1 and not view.parked_card(host, nil, nil, Move.state(api)))
+		assert(h.inbox.get(api, draft).state == "done" and h.view.sheet.phase == "planned")
+		assert(h.panes == nil and h.view.active == nil)
+		assert(h.count("apply") == 1 and h.count("recover") == recoveries and h.count("retry_resume") == 1)
+		local req = h.inbox.get(api, token)
+		if conflict then
+			assert(h.count("resume") == 0 and h.archived.agents[1].resume == "failed")
+			assert(req.state == "rejected" and req.reason == conflict)
+			assert(h.view.records[1].failed[1].id == "agent:3" and h.view.records[1].failed[1].why == conflict)
+		else
+			assert(h.count("resume") == 1 and h.archived.agents[1].resume == "done" and req.state == "done")
+			assert(#h.view.records == 1 and not view.parked_card(host, nil, nil, Move.state(api)))
+		end
 	end
 end
 

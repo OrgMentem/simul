@@ -16,7 +16,13 @@ import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom } from "../src/spheres-file.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-scan-"));
-afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+let stopFuzz: (() => Promise<unknown>) | undefined;
+afterAll(async () => {
+	// Bun can time out the test while an async discovery or RPC still runs.
+	// Keep the scratch tree until that case finishes its own cleanup.
+	await stopFuzz?.();
+	fs.rmSync(root, { recursive: true, force: true });
+}, 30_000);
 
 // A failed crash case can leave a deliberately sealed bridge in this scratch
 // home. Unseal only its directories so cleanup does not hide the original failure.
@@ -829,9 +835,10 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 }, 18_000);
 
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26];
-// Case 48 once lost a test-runner notification after a completed setup plan.
-const pinnedAdoptions = new Set([48, 50]);
-const smokeIndices = [2, 6, 7, 12, ...pinnedAdoptions];
+// Start the long adoption cases first. Other cases can run while they wait
+// for discovery and RPC. Case 48 once lost the notification for a completed plan.
+const pinnedAdoptions = new Set([50, 48]);
+const smokeIndices = [...pinnedAdoptions, 2, 6, 7, 12];
 const adoptionRun = process.env.SIMUL_KIT_FUZZ_ADOPTION === "1";
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
 const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
@@ -845,9 +852,13 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 	const cli = path.join(repo, "bin", "simul");
 	let next = 0, checked = 0, unchecked = 0, done = 0, timeouts = 0, failed = false;
 	const transports = Array.from({ length: workers }, () => new KitOracleTransport());
-	const results = await Promise.allSettled(transports.map(async transport => {
+	let stopping = false;
+	function running() {
+		if (stopping) throw new Error("The seeded Kit oracle stopped");
+	}
+	const batch = Promise.allSettled(transports.map(async transport => {
 		let retry: number | undefined;
-		while (!failed && (retry !== undefined || next < fuzzCases)) {
+		while (!failed && !stopping && (retry !== undefined || next < fuzzCases)) {
 			const position = retry ?? next++;
 			const index = smoke ? smokeIndices[position] : first + position;
 			let checkedHere = 0, uncheckedHere = 0;
@@ -1033,6 +1044,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			type Reply = Draft & { draft?: Draft; refused?: string; phase?: string };
 			const timedOut = (draft: Draft | undefined) => draft && [draft.before, draft.after].some(side => side.projects.some(item => item.unchecked?.startsWith(DISCOVERY_TIMEOUT)));
 			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown) {
+				running();
 				const operation = input && typeof input === "object" && "op" in input ? ` (${input.op})` : "";
 				const command = `${cmd.slice(-5).join(" ")}${operation}`;
 				const { code, signal, stdout, stderr } = await transport.run({ cmd, cwd, env: environment,
@@ -1051,6 +1063,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
 			const discover = async (paths = folders) => {
+				running();
 				const activePolicy = readActivePolicy(policyFile, home, () => agentDir).policy;
 				const policy = activePolicy.present ? activePolicy.raw : null;
 				const results = await Promise.allSettled(paths.map(async cwd => {
@@ -1125,6 +1138,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}).sort(([a], [b]) => a.localeCompare(b));
 			}
 			async function compareRpc(snapshot: WorkerResult, label: string) {
+				running();
 				const report = `cache/${label}`;
 				const observed = await oracle(rpcFixture, mode === 2 ? outside : mode === 22 ? checkedProject : a, report, givenModules.length > 0);
 				if (givenModules.length) {
@@ -1367,6 +1381,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				unchecked += uncheckedHere;
 				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
 			} catch (error) {
+				if (stopping) return;
 				if (error instanceof DiscoveryTimeout) {
 					timeouts++;
 					if (retry === undefined) {
@@ -1381,12 +1396,14 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				throw new Error(`seed=${seed} case=${index} op=${JSON.stringify(operation)}`, { cause: error });
 			} finally {
 				if (inaccessible) fs.chmodSync(path.dirname(inaccessible), 0o700);
-				if (failed && scenario === 12) unsealScratchDir(home);
+				if ((failed || stopping) && scenario === 12) unsealScratchDir(home);
 				fs.rmSync(home, { recursive: true, force: true });
 			}
 		}
-	}));
-	for (const transport of transports) transport.close();
+	})).finally(() => { for (const transport of transports) transport.close(); });
+	stopFuzz = () => { stopping = true; return batch; };
+	const results = await batch;
+	stopFuzz = undefined;
 	console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, ${timeouts} discovery deadlines, seed ${seed}`);
 	for (const result of results) if (result.status === "rejected") throw result.reason;
 }, fuzzCases > smokeIndices.length ? 14_400_000 : 59_000);

@@ -175,6 +175,7 @@ type Roster = {
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
 	input_rev: number, -- input that can change an editor while a send waits
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
+	sub_turn: number?, -- look_subs: this roster's turn among the due files it reads
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
 	scroll_flash: { pane: number, until_ms: number }?, -- the card whose scrollbar a key just showed
@@ -2850,7 +2851,6 @@ local SUB_TAIL_BYTES = 65536
 local SUB_LIST_IDLE_MS = 5000
 local sub_files: { dir: string, files: { [string]: number } }? = nil
 local sub_listing, sub_reading = false, {} :: { [string]: boolean } -- folder -> a tail read runs
-local sub_turn = 0
 -- The folder last listed and when (`tern.now()`).
 local sub_look: { dir: string, at: number } = { dir = "", at = -math.huge }
 -- What the tails read, by the file's full path: its last tool call, whether its
@@ -2931,8 +2931,10 @@ local function look_subs(roster: Roster): boolean
 		end
 	end
 	if #reading > 0 and not sub_reading[here] then
-		sub_turn += 1
-		local pick = reading[(sub_turn - 1) % #reading + 1]
+		-- Its own turn: two windows that read in the same looks each go round.
+		local turn = (roster.sub_turn or 0) + 1
+		roster.sub_turn = turn
+		local pick = reading[(turn - 1) % #reading + 1]
 		local path = pick.path
 		sub_reading[here] = true
 		Subagents.entry(sub_cache, path).tailed = { mtime = pick.mtime, at = os.time() }

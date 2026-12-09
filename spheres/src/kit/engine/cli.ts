@@ -14,7 +14,7 @@ import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
 import { buildPlan, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
-import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
+import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
 
 export const KIT_PROTOCOL = 1;
@@ -358,6 +358,8 @@ function checkCreatedFolders(ctx: LocalState, j: Journal) {
 	const patch = j.plan.steps.findIndex(step => step.type === "patch" && step.format === "policy");
 	const policy = j.plan.steps[patch];
 	if (patch >= j.cursor && policy.type === "patch") checkedPatch(policy, j.intent === patch);
+	const next = j.plan.steps[j.cursor];
+	if (patch < j.cursor && next?.type === "deploy") deploymentBytes(next);
 	for (const [index, step] of j.plan.steps.entries()) {
 		if (step.type !== "hold-folders") continue;
 		if (index >= j.cursor) checkHeldFolders(step, j.intent === index);

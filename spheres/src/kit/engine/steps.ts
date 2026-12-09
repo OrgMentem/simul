@@ -291,6 +291,12 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	return { info, baseline, doc, guard, original, previous, owned, side };
 }
 
+export function deploymentBytes(step: Extract<Step, { type: "deploy" }>) {
+	const source = readBytes(step.source), desired = hash(source), target = hash(readBytes(step.target));
+	if (step.expected !== desired || (target !== step.before && target !== desired)) changed(step.source, step.target);
+	return { source, desired, needsApply: target !== desired };
+}
+
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void, staged: () => void): Step | null {
 	for (const file of stepPaths(step)) plainPath(step.type === "link" ? path.dirname(file) : file);
 	switch (step.type) {
@@ -428,10 +434,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			refuse(`The file keeps changing during Apply: ${step.path}`, "Retry when the other editor is idle");
 		}
 		case "deploy": {
-			const source = readBytes(step.source), target = readBytes(step.target), desired = hash(source);
-			if (step.expected !== desired || plainEntry(step.config, step.target).source !== step.source) changed(step.source, step.target);
-			if (hash(target) !== step.before && hash(target) !== desired) changed(step.source, step.target);
-			if (hash(target) !== desired) {
+			const { source, desired, needsApply } = deploymentBytes(step);
+			if (plainEntry(step.config, step.target).source !== step.source) changed(step.source, step.target);
+			if (needsApply) {
 				lastWrite(step.config, step.target);
 				chez(step.config, applyArgs(step.target), fds);
 			}

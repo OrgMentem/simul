@@ -112,8 +112,8 @@ local function found_existing(s, view, folder, initial)
 	return true
 end
 
-local function keep_adjustments(s, view)
-	if not s.adjusted or not s.template or not view or Spheres.find(view.reg.tree, s.template) then return false end
+local function keep_adjustments(s, view, missing)
+	if not s.adjusted or not s.template or (not missing and (not view or Spheres.find(view.reg.tree, s.template))) then return false end
 	s.plan, s.template_conflict, s.need_guess, s.error = nil, true, nil, "Template gone: " .. s.template
 	return true
 end
@@ -122,6 +122,17 @@ local function review_latest(s, seeds)
 	if s.adjusted then Store.forget_text() end
 	local ready, view = review_view(s, seeds)
 	return ready and not found_existing(s, view, s.folder, false) and not keep_adjustments(s, view)
+end
+
+local guess
+local function refresh_missing_template(s, result)
+	if not s.template or not result or result.missingTemplate ~= s.template then return false end
+	if not keep_adjustments(s, nil, true) then
+		s.plan, s.guess, s.template, s.adjust_from, s.need_guess = nil, nil, nil, nil, "pick"
+		Store.forget_text()
+		guess(s)
+	end
+	return true
 end
 
 function Setup.plan(s, name)
@@ -136,12 +147,12 @@ function Setup.plan(s, name)
 		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
 		show(s, if why then nil else result, previous)
 		s.error = why
-		if why and s.adjusted then review_latest(s, true) end
+		if why and not refresh_missing_template(s, result) and s.adjusted then review_latest(s, true) end
 	end)
 end
 
 
-local function guess(s, retried)
+guess = function(s, retried)
 	local ready, view = review_view(s, true)
 	if not ready then return end
 	local pick_template = s.need_guess == "pick"
@@ -320,7 +331,7 @@ function Setup.submit(s, value)
 			s.recovery = if result and result.phase == "pending" then result.id elseif not result then s.plan.id else nil
 			if s.recovery then inspect_recovery(s, why)
 			elseif not durable(s, nil) then s.recovery, s.choices = attempted, nil
-			elseif s.adjusted then review_latest(s) end
+			elseif not refresh_missing_template(s, result) and s.adjusted then review_latest(s) end
 		elseif result and result.phase == "done" then
 			if durable(s, nil, result.id) then s.finish(s.folder, s.name, result.id)
 			else s.recovery, s.choices = result.id, nil end

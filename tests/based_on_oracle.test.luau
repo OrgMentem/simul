@@ -86,7 +86,7 @@ local function run(host, seed, trace)
 				assert(table.concat(args, ":") == tostring(serial) .. ":approved-" .. serial .. ":--yes", "Apply sent a different approval")
 				if replacement then
 					reg = Spheres.read(without_template, HOME)
-					done({ phase = "planned" }, "The draft changed: review it again. " .. template .. " is no longer a sphere")
+					done({ phase = "planned", missingTemplate = template }, "The draft changed: review it again. " .. template .. " is no longer a sphere")
 				else
 					done({ id = args[1], phase = "done" })
 				end
@@ -95,6 +95,19 @@ local function run(host, seed, trace)
 	})
 	local function event(action, value)
 		Setup.editor_event(s, { ev = "action", act = action, value = value })
+	end
+	if seed % 4 == 0 then
+		at("pick " .. template .. " without Adjust; template disappears during Create")
+		Setup.choose_folder(s, "~/child")
+		replacement = true
+		Setup.submit(s, "child")
+		replacement = nil
+		assert(applied == 1 and not finished, "Create finished without the new approval")
+		assert(s.plan and s.plan.id ~= "1" and request.template ~= template, "Create still uses the deleted template")
+		at("approve the new draft")
+		Setup.submit(s, "child")
+		assert(applied == 2 and finished and finished[1] == HOME .. "/child" and finished[2] == "child")
+		return
 	end
 	at("pick " .. template .. "; Adjust deny " .. denied .. "; Cancel")
 	Setup.choose_folder(s, "~/child")

@@ -336,13 +336,17 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 
 export interface Adjustment { inherited: Raw; overrides?: Raw }
 
+export class MissingTemplate extends Error {
+	constructor(readonly sphere: string) { super(`${sphere} is no longer a sphere`); }
+}
+
 /** Stage a new sphere or replace the proposed exceptions without writing the real file. */
 export function stageBasedOn(raw: Raw, sphere: Raw & { name: string }, parent: string | null, adjusted?: Raw, review?: Adjustment, reservation?: string, home = homedir()): Raw {
 	const resolved = resolveBasedOn(raw, home);
 	if (resolved.problems.length) throw new Error("Fix the based on links in the spheres file first");
 	const parents = entries(resolved.raw);
 	if (parents.has(sphere.name)) throw new Error(`${sphere.name} is a sphere already`);
-	if (parent !== null && !parents.has(parent)) throw new Error(`${parent} is no longer a sphere`);
+	if (parent !== null && !parents.has(parent)) throw new MissingTemplate(parent);
 	const draft = { ...raw, spheres: [...(raw.spheres as unknown[]), { ...sphere }] };
 	const node = draft.spheres.at(-1) as Raw;
 	if (parent === null) {

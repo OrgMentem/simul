@@ -3,6 +3,9 @@ import * as path from "node:path";
 import { checkSpheresText } from "./spheres-check.ts";
 import { rawForWrite, Refused, withLock, writeTextAtomic } from "./write.ts";
 import { linkTarget } from "./paths.ts";
+import { hasBasedOnPolicy, prepareBasedOn } from "./based-on.ts";
+import { layoutJson, parseWriterJson } from "./json-text.ts";
+import type { Raw } from "./spheres-file.ts";
 
 /** The start text when there is no spheres file (CONTRACT §5: a program may create one with `owner: "tools"`). */
 export const EMPTY_SPHERES_FILE = `${JSON.stringify({ version: 2, owner: "tools", spheres: [] }, null, 2)}\n`;
@@ -84,6 +87,21 @@ export function editSpheresFile(io: EditIo): number {
 		person = new TextDecoder("utf-8", { fatal: true }).decode(after);
 	} catch {
 		refused("the text is not UTF-8");
+		keep();
+		return 1;
+	}
+	try {
+		const old = parseWriterJson(start.toString("utf8")) as Raw;
+		// A materialized draft must not hide duplicate keys in the person's text.
+		const input = parseWriterJson(person) as Raw;
+		if (input && typeof input === "object" && Array.isArray(input.spheres) && (hasBasedOnPolicy(old) || hasBasedOnPolicy(input)) &&
+			layoutJson(person).duplicates.length === 0) {
+			const next = prepareBasedOn(old, input, "stored", { home: io.home });
+			if (JSON.stringify(next) !== JSON.stringify(input))
+				person = JSON.stringify(next, null, 2) + "\n";
+		}
+	} catch (e) {
+		refused((e as Error).message);
 		keep();
 		return 1;
 	}

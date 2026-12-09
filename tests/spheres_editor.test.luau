@@ -1,7 +1,7 @@
 --!nonstrict
 -- Run with: luau tests/spheres_editor.test.luau
 -- Settings › Projects and the sphere picker, with a fixture filesystem:
--- the pending seed, "+ folder", the projects folder used last, and Regex.
+-- the pending seed, the projects folder used last, and Regex.
 local Fake = require("./helpers/fake_ui")
 local U = require("../lib/ui")
 local J = require("../lib/ojson")
@@ -138,16 +138,27 @@ local r = B.resolve(ctx, sheet)
 check("no spheres file: the older folder is a projects folder, pending", B.on(ctx) and B.view(ctx).pending.dev == true and r.sphere ~= nil and r.sphere.name == "dev")
 check("a plain name goes under the chosen projects folder", r.cwd == "~/@dev/my-app", tostring(r.cwd))
 local making = B.making(ctx, sheet)
-check("the step shows the spheres as pills, the chosen one on, and + folder", making ~= nil and Fake.has_class(Fake.by_key(making, "b1") :: any, "is-on") and Fake.by_key(making, "add") ~= nil and string.find(Fake.text(making), "~/@dev/my-app", 1, true) ~= nil)
+check("the project name keeps the sphere choices and Other folder", making ~= nil and Fake.has_class(Fake.by_key(making, "b1") :: any, "is-on") and Fake.by_key(making, "add") ~= nil and string.find(Fake.text(making), "~/@dev/my-app", 1, true) ~= nil)
 check("viewing writes nothing", files[REG] == nil and runs == 0)
+do
+	local s = ctx_of("~/@dev")
+	local draft = { kind = "new", step = 1, naming = true, filter = { text = "~/Clients/Alpha", cursor = 8 } }
+	s.ui.sheet = draft
+	B.begin(s.ui)
+	B.state(s.ui).rerender = function() end
+	B.open_setup(s, draft, { pane = 27 })
+	local setup = B.setup(s.ui)
+	assert(setup)
+	require("../lib/project_setup").cancel(setup)
+	check("Cancel restores the exact path and the insertion point", draft.filter.text == "~/Clients/Alpha" and draft.filter.cursor == 8)
+end
 
--- "+ folder": the name field takes a path; ⏎ adds it (with the seed) and chooses it.
-B.S.adding = true
-TextEdit.set(sheet.filter, "~/@research")
-local how = B.finish(ctx, sheet)
-local t1 = tree()
-check("+ folder: ⏎ writes the spheres file with the seed, the marker and the new projects folder", how == "stay" and t1 ~= nil and Spheres.find(t1, "dev") ~= nil and Spheres.find(t1, "research") ~= nil and Spheres.editor_value(t1, "seeded") == 1)
-check("+ folder: the new projects folder is chosen", B.S.sel == "research" and not B.S.adding)
+-- Install a second sphere through the shared writer before choosing it.
+B.write(ctx, nil, function(doc)
+	local _, why = Spheres.add(doc, "~/@research", HOME)
+	return why
+end)
+B.state(ctx.ui).sel = "research"
 TextEdit.set(sheet.filter, "Site")
 local how2, root = B.finish(ctx, sheet)
 check("⏎ on a name: the message step in the chosen projects folder", how2 == "message" and root == "~/@research" and sheet.bx_base == "research")
@@ -276,7 +287,104 @@ check("owner hand: can open a read-only board or the setup composer, but cannot 
 	and Fake.find(hbody, function(n) return Fake.act(n) == "bx-mode=pattern" end) == nil)
 B.act(ctx, nil, "bx-mode", "pattern", function() return true end)
 check("owner hand: an act changes nothing", files[REG] == before)
-check("owner hand: its spheres are still spheres for the step", B.on(ctx) and B.making(ctx, sheet) ~= nil and Fake.by_key(B.making(ctx, sheet), "add") == nil)
+check("a hand owner can review the CLI's setup without making the shell editor writable", B.on(ctx)
+	and Fake.by_key(B.making(ctx, sheet), "add") ~= nil and not B.view(ctx).writable and files[REG] == before)
+
+do
+	local run = io.run
+	local linked = [[{"version":2,"owner":"tools","spheres":[{"name":"pim","projects_folder":"~/@pim"},
+		{"name":"dev","projects_folder":"~/@dev"}],"editors":{"simul":{"seeded":1,"based_on":{"pim":{"sphere":"dev"}}}}}]]
+	for case = 1, 4 do
+		local ready
+		io.run = function(argv, opts, done)
+			assert(argv[6] == "--resolve" and opts.stdin == files[REG])
+			ready = done
+		end
+		local s = ctx_of("~/@dev")
+		B.begin(s.ui)
+		local chosen = if case % 2 == 0 then "dev" else "pim"
+		B.state(s.ui).sel = chosen
+		files[REG] = linked .. string.rep(" ", case)
+		Store.forget()
+		local draft = { filter = { text = "Kept name", cursor = 9 } }
+		check("a linked read cannot lead to the default folder " .. case, B.on(s) and B.finish(s, draft) == "nudge"
+			and B.resolve(s, draft).cwd == nil and B.state(s.ui).sel == chosen)
+		if case == 3 then
+			local now = io.now
+			io.now = function() return clock end
+			ready({ status = 1, timed_out = true, stdout = "", stderr = "" })
+			local stale = B.view(s)
+			check("the timeout has not started a retry yet", stale.link_retryable and not stale.link_pending)
+			B.started(s, { bx_base = "dev", form = { fresh = { name = "atlas" } } })
+			check("a transient resolver failure keeps the sphere and the folder guard", B.on(s) and B.finish(s, draft) == "nudge"
+				and B.resolve(s, draft).cwd == nil and B.state(s.ui).sel == chosen)
+			check("the retry is a new read, not the cached failure",
+				string.find(Fake.text(B.making(s, draft)), "Reading sphere links", 1, true) ~= nil)
+			io.now, io.run = now, run
+			ready({ status = 0, stdout = linked })
+			check("Send records last used when it starts the linked retry", Spheres.editor_value(tree(), "last") == "dev")
+		elseif case == 4 then
+			ready({ status = 1, stdout = linked, stderr = "The resolver crashed\n" })
+			check("a failed linked read blocks creation and shows its error", B.on(s) and B.finish(s, draft) == "nudge"
+				and string.find(Fake.text(B.making(s, draft)), "The resolver crashed", 1, true) ~= nil)
+		elseif case == 2 then
+			ready({ status = 1, stdout = linked, stderr = "based_on_cycle at /editors/simul/based_on/pim\n" })
+			local text = Fake.text(B.making(s, draft))
+			check("a cycle names its state and its pointer, not the resolver code",
+				B.on(s) and B.finish(s, draft) == "nudge" and string.find(text, "Sphere links form a cycle at /editors/simul/based_on/pim", 1, true) ~= nil
+					and string.find(text, "based_on_cycle", 1, true) == nil)
+			local setup = require("../lib/project_setup").open({ home = HOME, active = function() return true end, render = function() end,
+				command = function(_, _, _, done) done({ phase = "kept" }) end })
+			setup.phase, setup.folder, setup.recovery, setup.choices = "sphere", HOME .. "/clients", "pending", { "finish", "keep" }
+			B.state(s.ui).setup = setup
+			check("an invalid policy cannot hide the safe recovery choices", Fake.by_key(B.making(s, draft), "keep") ~= nil)
+			check("Return reaches an active recovery while ordinary creation stays blocked", B.finish(s, draft) == "stay" and not setup.recovery)
+			B.state(s.ui).setup = nil
+		else
+			ready({ status = 0, stdout = linked })
+			local how, path = B.finish(s, draft)
+			check("the selected sphere still supplies the folder after resolution " .. case, how == "message" and path == "~/" .. "@" .. chosen
+				and draft.bx_base == chosen and draft.filter.text == "Kept name")
+			local updated = linked:gsub('"name":"pim"', '"name":"pim","bundles":["/new-target"]')
+			clock += Store.PATH_MS + 1
+			local waiting = B.view(s)
+			check("the pending refresh keeps the registry and inventory key but cannot write", waiting.link_pending and not waiting.writable
+				and waiting.effective_text == linked and waiting.reg.spheres[1].name == "pim")
+			check("a stale resolved alias stops the previous policy from being used", B.finish(s, draft) == "nudge")
+			local now = io.now
+			io.now = function() return clock end
+			ready({ status = -1, timed_out = true, stdout = "" })
+			local timed_out = B.view(s)
+			check("a background timeout keeps the same project inventory but locks writes", timed_out.effective_text == linked
+				and #timed_out.reg.spheres == 2 and not timed_out.writable and not timed_out.link_pending and timed_out.link_issue ~= nil)
+			io.now = now
+			B.view(s)
+			ready({ status = 0, stdout = updated })
+			check("an unchanged file can acquire its newly resolved bundle", B.view(s).reg.spheres[1].bundles[1] == "/new-target")
+			Store.forget()
+			check("Refresh forgets a successful linked result", B.finish(s, draft) == "nudge")
+			ready({ status = 0, stdout = linked })
+			check("the old alias is no longer active after Refresh", #B.view(s).reg.spheres[1].bundles == 0)
+			Store.forget()
+			s.focus_view = { spheres = { "dev" } }
+			B.begin(s.ui, s)
+			s.focus_view.spheres[1] = "pim"
+			check("the first pending read cannot fall back to the last used sphere", B.finish(s, draft) == "nudge")
+			ready({ status = 0, stdout = linked })
+			check("the initial Focus survives both resolution and an outside Focus change", select(2, B.finish(s, draft)) == "~/@dev")
+			Store.forget()
+			check("a fresh linked read starts before Send", B.view(s).link_pending)
+			io.run = run
+			B.started(s, { bx_base = "dev", form = { fresh = { name = "atlas" } } })
+			ready({ status = 0, stdout = linked })
+			check("Send records the chosen sphere through the existing writer after the read completes",
+				Spheres.editor_value(tree(), "last") == "dev")
+		end
+	end
+	io.run = run
+	files[REG] = before
+	Store.forget()
+end
 
 -- A pending regex save stays local to the roster that made it.
 do

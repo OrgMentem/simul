@@ -33,10 +33,17 @@ interface ConsentOutcome extends ConsentReceipt {
 }
 interface Consent { version: 1; host: string; grants: Grant[]; receipts?: Record<string, ConsentOutcome>; undone?: Record<string, string> }
 
+function policyTarget(ctx: LocalState, file: string) {
+	// Resolve the configured directory alias, not the deployed file's own link.
+	return file !== ctx.policy && path.basename(file) === path.basename(ctx.policy) && real(path.dirname(file)) === ctx.config
+		? ctx.policy : file;
+}
+
 export function localState(profile: string, policy?: string, homePath = os.homedir()): LocalState {
 	const f = files(process.env, homePath), base = real(path.dirname(f.focus));
 	const selected = policy ? activePolicyFile(path.resolve(policy), process.env, homePath) : f.spheresFile;
-	const target = policyAddress(selected, process.env, homePath), config = real(path.dirname(target));
+	const location = policyAddress(selected, process.env, homePath), config = real(path.dirname(location));
+	const target = path.join(config, path.basename(location));
 	const home = real(homePath), declared = kitFolderOf(readSpheresFile(target, home), home);
 	const kit = declared ? real(declared.path) : path.join(config, "kit");
 	const ctx: LocalState = { config, policy: target, kit, shelf: declared || exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
@@ -141,7 +148,8 @@ export function undoConsent(ctx: LocalState, receipt: string, save: (file: strin
 }
 
 export function changeConsent(ctx: LocalState, value: Record<string, unknown>, revoke: boolean, save: (file: string, value: unknown) => void) {
-	const target = absolute(value.target);
+	const requested = absolute(value.target);
+	const target = policyTarget(ctx, requested);
 	const state = consent(ctx);
 	const operation = value.operation;
 	if (operation !== undefined) {
@@ -153,8 +161,8 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 			return recorded.result;
 		}
 	}
-	const before = state.grants.find(g => g.enrollment.target === target);
-	state.grants = state.grants.filter(g => g.enrollment.target !== target);
+	const before = state.grants.find(g => policyTarget(ctx, g.enrollment.target) === target);
+	state.grants = state.grants.filter(g => policyTarget(ctx, g.enrollment.target) !== target);
 	if (revoke) { save(ctx.consent, state); return { target, revoked: true }; }
 	if (target === "/" || target === real(os.homedir()) || under(ctx.dir, target) || under(target, ctx.dir)) refuse(`Enroll the exact item folder, not ${target}`);
 	const kind = value.kind ?? "plain", exact = value.exact === true;
@@ -178,7 +186,9 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 	} else if (kind === "stow") {
 		const input = value.config as Partial<StowConfig> | undefined;
 		if (typeof input?.package !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(input.package)) refuse("Choose the Stow package");
-		const config: StowConfig = { binary: absolute(input.binary ?? Bun.which("stow")), directory: absolute(input.directory), target: absolute(input.target), package: input.package };
+		const directory = absolute(input.directory), root = absolute(input.target);
+		const config: StowConfig = { binary: absolute(input.binary ?? Bun.which("stow")), directory,
+			target: target === ctx.policy ? real(root) : root, package: input.package };
 		if (stowBinding(config, target).physical !== source || (target === ctx.policy && (real(target) !== source || !stat(source)?.isFile())))
 			refuse("The enrollment does not match the deployed Stow file");
 		anchors.push(anchor(path.join(config.directory, config.package)), anchor(config.target));
@@ -199,13 +209,25 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 	return result;
 }
 
-export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" = "item"): Owner {
+export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" | "projects-folder" = "item"): Owner {
+	if (use === "policy") file = policyTarget(ctx, file);
 	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p)))
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
+	if (use === "projects-folder" && (under(file, ctx.config) || under(file, ctx.kit) || under(file, ctx.global) || under(file, path.dirname(ctx.dir))))
+		refuse(`Choose a projects folder outside the tool's files: ${file}`);
 	if (use === "policy" && file !== ctx.policy) refuse(`Not the configured policy: ${file}`);
 	if (use === "learned" && (!under(file, ctx.learned) || file === ctx.learned)) refuse(`Not a learned item: ${file}`);
-	if (use === "policy") assertKitPolicyConsent(ctx, real(file));
-	const grant = grantFor(consent(ctx).grants, file), enrolled = grant?.enrollment;
+	const grants = consent(ctx).grants;
+	let grant: Grant | undefined;
+	if (use === "policy") {
+		assertKitPolicyConsent(ctx, real(file));
+		const exact = grants.filter(({ enrollment }) => enrollment.exact && policyTarget(ctx, enrollment.target) === file);
+		if (exact.length > 1) refuse(`The policy has more than one owner enrollment: ${file}`, "Enroll the owner again");
+		grant = exact[0] ?? grantFor(grants, file);
+		if (grant?.enrollment.exact && grant.anchors[0]?.path !== ctx.config)
+			refuse(`The enrolled policy directory changed: ${file}`, "Enroll the owner again");
+	} else grant = grantFor(grants, file);
+	const enrolled = grant?.enrollment;
 	if (grant && !validGrant(grant)) refuse(`An enrolled path changed identity: ${enrolled!.target}`, "Enroll the owner again");
 	if (enrolled?.kind === "git") {
 		const { source, root } = enrolled;
@@ -215,7 +237,8 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	}
 	if (enrolled?.kind === "chezmoi" || enrolled?.kind === "stow") {
 		if (use === "policy" && !enrolled.exact) refuse(`Deploying ${file} needs exact source and target enrollment`, "Enroll the owner", "Open in editor");
-		const physical = enrolled.kind === "stow" ? stowBinding(enrolled.config, file).physical
+		const physical = enrolled.kind === "stow"
+			? stowBinding(use === "policy" ? { ...enrolled.config, target: real(enrolled.config.target) } : enrolled.config, file).physical
 			: enrolled.exact ? enrolled.source : sourceDestination(enrolled.config, file);
 		if (enrolled.exact ? physical !== enrolled.source || (use === "policy" && enrolled.kind === "stow" && real(file) !== physical) : !under(physical, enrolled.source))
 			refuse(`The owner source changed: ${file}`);
@@ -225,7 +248,8 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	if (use === "policy") {
 		const physical = real(file);
 		const raw = exists(physical) ? JSON.parse(readText(physical)) : null;
-		if (raw?.owner !== "tools" || (physical !== path.join(ctx.config, "spheres.json") && physical !== path.join(real(ctx.kit), "spheres.json")))
+		if (raw?.owner !== "tools" && (raw !== null || physical !== file) ||
+			(physical !== path.join(ctx.config, "spheres.json") && physical !== path.join(real(ctx.kit), "spheres.json")))
 			refuse(`The spheres file needs exact owner enrollment: ${file}`, "Open in editor", "Enroll source, target and adapter");
 		return { kind: "policy", base: ctx.config, physical };
 	}
@@ -235,14 +259,16 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	if (under(file, localShelf)) return { kind: "shelf", base: localShelf, physical: file };
 	if (!ctx.kitNeedsConsent && under(file, ctx.shelf)) return { kind: "shelf", base: ctx.shelf, physical: file };
 	if (!ctx.kitNeedsConsent && under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()) return { kind: "kit", base: ctx.kit, physical: file };
-	if (enrolled?.kind !== "plain") throw new ConsentRequired(file);
+	// A directory effect grants no consent to edit that directory's files.
+	if (enrolled?.kind !== "plain" && use !== "projects-folder") throw new ConsentRequired(file);
 	// An installed but unenrolled source can contain executable ignore rules. Do not query it implicitly.
 	const home = real(os.homedir()), data = process.env.XDG_DATA_HOME || path.join(home, ".local", "share");
-	if (enrolled.config) unmanaged(enrolled.config, file);
+	const checkConfig = enrolled?.config;
+	if (checkConfig) unmanaged(checkConfig, file);
 	else if (under(file, home) && exists(path.join(data, "chezmoi")))
 		refuse(`An unenrolled chezmoi source may own ${file}`, "Grant plain consent with the trusted chezmoi config for an ownership check", "Enroll the chezmoi adapter");
 	const git = gitOwner(file);
-	const base = enrolled.target, checkConfig = enrolled.config;
+	const base = enrolled?.target ?? file;
 	return git ? { kind: "git", git, base, physical: file, checkConfig } : { kind: "plain", base, physical: file, checkConfig };
 }
 

@@ -54,6 +54,7 @@ import { cmdMove } from "../spheres/src/move/cli.ts";
 import { ompProfile } from "../spheres/src/move/common.ts";
 import { Usage, takeFlag, takeOpt, noMore } from "../spheres/src/cli-args.ts";
 import { kitReadCli } from "../spheres/src/kit/read-cli.ts";
+import { prepareBasedOn } from "../spheres/src/based-on.ts";
 
 const HOME = os.homedir();
 const F = files();
@@ -123,7 +124,7 @@ function cmdList(args: string[]): number {
 	noMore(args);
 	const reg = loadSpheresFile();
 	const spheres = reg.present ? reg.spheres : [];
-	if (json) console.log(JSON.stringify({ spheres_file: regInfo(reg), spheres }, null, 2));
+	if (json) console.log(JSON.stringify({ spheres_file: regInfo(reg), spheres, ...(reg.present && Object.keys(reg.links).length && { based_on: reg.links }) }, null, 2));
 	else {
 		if (!reg.present) console.log(`no spheres (${F.spheresFile}: ${reg.reason})`);
 		for (const d of spheres) {
@@ -132,6 +133,8 @@ function cmdList(args: string[]): number {
 			if (d.deny.length) line += `  deny: ${d.deny.join(" ")}`;
 			if (d.modes.length) line += `  modes: ${d.modes.map(m => JSON.stringify(m)).join(" ")}`;
 			if (d.from) line += `  from: ${d.from}`;
+			const link = reg.present ? reg.links[d.name] : undefined;
+			if (link) line += `  ${link.state === "linked" ? "based on" : link.state === "missing" ? "template missing:" : "template cycle:"} ${link.sphere}`;
 			console.log(line);
 		}
 	}
@@ -223,7 +226,7 @@ function cmdImport(args: string[]): number {
 	if (dry) {
 		const start = readForWrite(F.spheresFile);
 		const { raw } = seedMerge(start, "import", entries, HOME);
-		console.log(JSON.stringify(raw, null, 2));
+		console.log(JSON.stringify(prepareBasedOn(start, raw), null, 2));
 		return 0;
 	}
 	let changes: ReturnType<typeof seedMerge>["changes"] = [];

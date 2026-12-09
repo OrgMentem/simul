@@ -26,9 +26,7 @@ do
 	assert(B.resolve(ctx, sheet).cwd == "~/dev/app", "stale selected/last non-projects folder is not a target")
 	local how, root = B.finish(ctx, sheet)
 	assert(how == "message" and root == "~/dev", "new folder target is a projects folder")
-	B.state(ctx.ui).adding = true
-	sheet.filter.text = "~/repos/one"
-	assert(B.finish(ctx, sheet) == "nudge" and writes == 0, "+ folder cannot select the no-projects folder sphere")
+	assert(writes == 0, "choosing a project name does not write spheres")
 	assert(table.concat(B.layer_roots(B.view(ctx), "/Users/u"), ":") == "/Users/u/dev:/Users/u/repos/one:/Users/u/repos/two",
 		"Discovery scans folder auto-adds even when the sphere has no projects folder")
 	print("ok   no projects folder: no picker target, but its folder auto-adds still feed Discovery")

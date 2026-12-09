@@ -2,33 +2,76 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { isMap, spheresFileFrom, type Raw } from "../../spheres-file";
-import { itemMatches, type Item } from "../../plan";
+import { isMap, spheresFileFrom, type SphereList, type Raw } from "../../spheres-file";
+import { basedOn, hasBasedOnPolicy, isInheritedField, prepareBasedOn, renameBasedOn, resolveBasedOn, sphereCreations, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
+import { EMPTY_SPHERES_FILE } from "../../edit";
+import { itemMatches, type Item, type StartupSource } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
-import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, type ChezmoiConfig } from "../owners/chezmoi";
+import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, recordedLastWrite, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
-import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
-import { document, patch, type Edit, type Format } from "./fields";
+import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, under, type NodeEvidence } from "./disk";
+import { compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 
-export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
+export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
+export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
+export interface SourceScope { sphere?: string; project?: string; git?: "with" | "without"; unchecked?: true }
+export interface SourceChange extends StartupSource, SourceScope { added: boolean }
+export interface SourceOrder extends SourceScope { setting: StartupSource["setting"]; before: string[]; after: string[]; forecast?: true }
+export interface RuntimeScope {
+	allow: string[]; deny: string[]; lists: Record<string, SphereList>; startup?: StartupFilters;
+	sources?: StartupSource[];
+}
+export interface PatternChange { sphere: string; list: string; member: string; mode: "allow" | "deny" | "restricted"; added: boolean }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
+	folderRefs?: Record<string, string[]>;
 	refreshRename?: { after: number; through: number }; kitFolder?: { path: string; source?: string; portable?: string; convert?: boolean; missing?: string[]; consent?: boolean;
 		identity?: Pick<NodeEvidence, "dev" | "ino" | "birth"> };
 	shelfRelocation?: { from: string; to: string; nodes: { path: string; item: NodeEvidence; copy?: NodeEvidence }[] };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
+	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
+		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
+		gitScope?: RuntimeScope; gitGains?: string[]; gitReviewPatterns?: PatternChange[];
+		sourceChanges?: SourceChange[];
+		sourceOrders?: SourceOrder[];
+		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; checked?: boolean; unchecked?: string };
+		estimate?: { skills: number; mcp: string[]; tokens: number };
+		gitEstimate?: { skills: number; mcp: string[]; tokens: number };
+		gitDifference?: { withGit: string[]; withoutGit: string[]; patterns: PatternChange[] } };
 	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
-export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean }
+export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
+
+function kitFootprint({ spheres, placements, lists, owner, editors }: Raw) {
+	return JSON.stringify([spheres, placements, lists, owner, editors]);
+}
 
 export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "after">) {
 	const { kind, key, item, touchesReferences } = guard;
-	const home = os.homedir(), parsed = draftPolicy(spheresFileFrom(JSON.parse(JSON.stringify(data)), home), home);
+	const home = os.homedir(), file = spheresFileFrom(JSON.parse(JSON.stringify(data)), home);
+	if (!file.present) refuse("The policy is not a version 2 spheres file");
+	if (kind === "kit") return kitFootprint(file.raw);
+	const parsed = draftPolicy(file, home);
 	if (!parsed.present) refuse("The policy is not a version 2 spheres file");
-	if (kind === "kit") return JSON.stringify([data.spheres, data.placements, data.lists, data.owner, data.editors]);
-	if (kind === "bundle") return JSON.stringify(parsed.spheres.filter(sphere => sphere.bundles.includes(key)).map(sphere => sphere.name).sort());
+	const links = basedOn(data);
+	const identities = new Map<string, string>();
+	const locals = guard.locals?.map(name => {
+		const link = links?.[name];
+		if (!isMap(link)) return null;
+		const overrides = isMap(link.overrides) ? link.overrides : {};
+		const live = parsed.links[name]?.state === "linked" && typeof link.template_id === "string" && typeof link.sphere === "string";
+		if (live) identities.set(link.sphere as string, `#${link.template_id}`);
+		return [live ? `#${link.template_id}` : link.sphere, link.template_id, link.child_id, parsed.links[name]?.state, link.detached, ...(kind === "bundle" ? ["bundles"] : ["allow", "deny"]).flatMap(field => {
+			const delta = overrides[field];
+			return ["add", "remove"].map(keyName => isMap(delta) && Array.isArray(delta[keyName]) && delta[keyName].includes(key));
+		})];
+	});
+	if (kind === "bundle") {
+		const names = parsed.spheres.filter(sphere => sphere.bundles.includes(key)).map(sphere => identities.get(sphere.name) ?? sphere.name).sort();
+		return JSON.stringify(locals ? [names, locals] : names);
+	}
 	const list = parsed.lists[key];
 	const relevant = new Set([key]);
 	if (item) for (const [name, list] of Object.entries(parsed.lists))
@@ -37,10 +80,10 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 	const global = listState.some(([, restricted]) => restricted === true);
 	const refs = parsed.spheres.flatMap(({ name, allow, deny, settings }) => {
 		const allowed = allow.filter(n => relevant.has(n)), denied = deny.filter(n => relevant.has(n));
-		return global || allowed.length || denied.length ? [[name, allowed, denied, item?.kind === "rule" &&
+		return global || allowed.length || denied.length ? [[identities.get(name) ?? name, allowed, denied, item?.kind === "rule" &&
 			Array.isArray(settings.disabledExtensions) && settings.disabledExtensions.includes(`rule:${item.id}`)]] : [];
 	});
-	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined]);
+	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined, ...(locals ? [locals] : [])]);
 }
 
 /** The adoption key stays fixed. Edit spheres renames references, not the bundle source. */
@@ -55,23 +98,33 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 	if (own.length !== 1 || own[0].name === record.sphere) return step;
 	const old = record.sphere, name = own[0].name;
 	const rename = (value: unknown) => value === old ? name : value;
-	const footprint = (image: string) => {
-		const parts = JSON.parse(image), [spheres, placements, , , editors] = parts;
+	const savedBefore = JSON.parse(guard.before), savedAfter = JSON.parse(guard.after);
+	const id = savedBefore[0].find((row: Raw) => row.name === old)?.template_id;
+	if (typeof id === "string" && sphereNamesById(data).get(id) !== name) return step;
+	const footprint = (parts: unknown[]) => {
+		const [spheres, placements, , , editors] = parts as [Raw[], unknown, unknown, unknown, Raw | undefined];
 		for (const sphere of spheres) {
 			if (sphere.name === old) { sphere.name = name; delete sphere.from; }
 			if (Array.isArray(sphere.also_use)) sphere.also_use = sphere.also_use.map(rename);
 		}
 		if (isMap(placements)) for (const key of Object.keys(placements)) placements[key] = rename(placements[key]);
+		renameBasedOn({ spheres, editors }, old, name);
 		const editor = editors?.simul;
-		if (editor) {
-			for (const bundle of Object.values(editor.adopted_bundles ?? {})) if (isMap(bundle) && bundle.sphere === old) bundle.sphere = name;
+		if (isMap(editor)) {
+			for (const bundle of Object.values(isMap(editor.adopted_bundles) ? editor.adopted_bundles : {}))
+				if (isMap(bundle) && bundle.sphere === old) bundle.sphere = name;
 			const kept = `pattern-kept:${old}`;
 			if (Object.hasOwn(editor, kept)) { editor[`pattern-kept:${name}`] = editor[kept]; delete editor[kept]; }
 		}
-		return JSON.stringify(parts);
+		return { editors };
 	};
+	const prior = footprint(savedBefore), next = footprint(savedAfter);
 	const edits = step.edits.map(edit => {
 		const keys = edit.keys.map(key => typeof key !== "string" && key.sphere === old ? { sphere: name } : key);
+		if (keys[0] === "editors" && keys[1] === "simul" && keys[2] === "based_on" && typeof keys[3] === "string") {
+			if (keys[3] === old) keys[3] = name;
+			return { ...edit, keys, before: get(prior, keys), after: get(next, keys) };
+		}
 		const side = (v: typeof edit.before) => {
 			if (v.value === record) return { ...v, value: { ...record, sphere: name } };
 			if (keys.at(-1) === "also_use" && Array.isArray(v.value)) return { ...v, value: v.value.map(rename) };
@@ -79,9 +132,10 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 		};
 		return { ...edit, keys, before: side(edit.before), after: side(edit.after) };
 	});
-	return { ...step, edits, policyGuard: { ...guard, before: footprint(guard.before), after: footprint(guard.after) } };
+	return { ...step, edits, policyGuard: { ...guard, before: JSON.stringify(savedBefore), after: JSON.stringify(savedAfter) } };
 }
 interface PatchText { digest: string; text: string }
+type CreatedFolder = { path: string; created: NodeEvidence };
 type Scratch = Pick<NodeEvidence, "dev" | "ino" | "birth">;
 export type Step = FolderStep
 	| ({ type: "move" } & Move)
@@ -89,8 +143,10 @@ export type Step = FolderStep
 	| ({ type: "publish"; stage: string; staged?: NodeEvidence } & Move)
 	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence } & Move)
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
-	| { type: "rmdir"; path: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch }
+	| ({ type: "rmdir" } & CreatedFolder)
+	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
+	| { type: "return-folder"; from: string; to: string; created: NodeEvidence }
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
@@ -127,6 +183,196 @@ export function stepPaths(step: Step): string[] {
 function scratchInode(fd: number): Scratch {
 	const info = fs.fstatSync(fd, { bigint: true });
 	return { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
+}
+
+// A second child can start using an ID after the first child created it.
+// Undo keeps that ID while restoring the first child's entry. Recovery must
+// check the same set of entries before and after publication.
+function ownedTemplateEdits(data: Raw, edits: Edit[], previous: Raw) {
+	const linkEntry = (e: Edit) => e.keys.length === 4 && e.keys[0] === "editors" && e.keys[1] === "simul" && e.keys[2] === "based_on";
+	if (!edits.some(e => linkEntry(e) || e.keys[2] === "template_id" && typeof e.before.value === "string")) return edits;
+	const owners = sphereNamesById(data), links: Raw = Object.assign(Object.create(null), basedOn(data));
+	let historical: Map<string, Raw> | undefined;
+	edits = edits.map(e => {
+		const [root, row, key, child] = e.keys;
+		if (root === "spheres" && typeof row === "object" && key === "template_id" && typeof e.before.value === "string") {
+			const name = owners.get(e.before.value);
+			if (name && name !== row.sphere) return { ...e, keys: [root, { sphere: name }, key] };
+		}
+		if (!linkEntry(e) || typeof child !== "string") return e;
+		let before = e.before, after = e.after;
+		for (const side of ["before", "after"] as const) {
+			const link = e[side].value;
+			if (!isMap(link) || link.detached === true || typeof link.template_id !== "string" || typeof link.child_id !== "string" ||
+				owners.get(link.child_id) !== child) continue;
+			const parent = owners.get(link.template_id);
+			if (!parent || parent === link.sphere) continue;
+			const changed = value({ ...link, sphere: parent });
+			if (side === "before" && compare(get(data, e.keys), changed)) before = changed;
+			if (side === "after" && (historical ??= resolveBasedOn(previous).bases).has(child)) after = changed;
+		}
+		return before === e.before && after === e.after ? e : { ...e, before, after };
+	});
+	for (const e of edits) {
+		const [editors, simul, field, name] = e.keys;
+		if (editors !== "editors" || simul !== "simul" || field !== "based_on" || typeof name !== "string") continue;
+		if (e.after.present) links[name] = e.after.value;
+		else delete links[name];
+	}
+	return edits.filter(e => {
+		const [root, row, key] = e.keys;
+		return root !== "spheres" || typeof row !== "object" || key !== "template_id" || typeof e.before.value !== "string" ||
+			get(data, e.keys).value !== e.before.value ||
+			!Object.values(links).some(link => isMap(link) && link.sphere === row.sphere && link.template_id === e.before.value);
+	});
+}
+
+function referencesTo(data: Raw, removed: Set<string>) {
+	const refs = new Set<string>();
+	const put = (key: string[], target: unknown) => { if (typeof target === "string" && removed.has(target)) refs.add(JSON.stringify([...key, target])); };
+	if (isMap(data.placements)) for (const [folder, name] of Object.entries(data.placements)) put(["placement", folder], name);
+	for (const row of Array.isArray(data.spheres) ? data.spheres : []) if (isMap(row) && typeof row.name === "string" && !removed.has(row.name))
+		for (const target of Array.isArray(row.also_use) ? row.also_use : []) put(["also_use", row.name], target);
+	for (const [child, link] of Object.entries(basedOn(data) ?? {})) if (!removed.has(child) && isMap(link)) {
+		put(["based_on", child], link.sphere);
+		const also = isMap(link.overrides) && link.overrides.also_use;
+		if (isMap(also)) for (const [side, names] of Object.entries(also))
+			if (Array.isArray(names)) for (const target of names) put(["also_use", child, side], target);
+	}
+	return refs;
+}
+
+/** Remove only the spheres the draft added. Concurrent template publication
+ * may change their materialized fields but not their local fields or links. */
+function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) {
+	const removed = new Set(edits.flatMap(e => e.sphere && e.before.present && !e.after.present ? [e.sphere] : []));
+	if (!removed.size) return edits;
+	const known = referencesTo(before, removed);
+	for (const ref of referencesTo(data, removed)) if (!known.has(ref))
+		refuse(`A new reference uses the sphere in ${file}: ${ref}`, "Keep the disk as it is", "Open in editor");
+	const resolved = resolveBasedOn(data);
+	const rows = Array.isArray(data.spheres) ? data.spheres : [];
+	const effective = Array.isArray(resolved.raw.spheres) ? resolved.raw.spheres : [];
+	const created = sphereCreations(data);
+	const result = edits.map(e => {
+		if (!e.sphere || !removed.has(e.sphere)) return e;
+		const name = e.sphere, row = rows.find(row => isMap(row) && row.name === name);
+		if (!row) return e; // A resumed Undo already removed it.
+		const id = isMap(e.before.value) ? e.before.value.template_id : undefined;
+		if (typeof id !== "string" || row.template_id !== id || created?.[id] !== true)
+			refuse(`The sphere ${name} does not match this Create`, "Keep the disk as it is", "Open in editor");
+		const linkKey = ["editors", "simul", "based_on", name];
+		const linkEdit = edits.find(e => e.keys.length === 4 && e.keys.every((k, i) => k === linkKey[i]));
+		if (!compare(get(data, linkKey), linkEdit?.before ?? get(before, linkKey))) changed(file);
+		if (!resolved.bases.has(name) || !isMap(e.before.value)) return e;
+		const actual = effective.find(row => isMap(row) && row.name === name);
+		for (const field of new Set([...Object.keys(e.before.value), ...Object.keys(row)])) {
+			const stored = get(row, [field]);
+			if (!compare(stored, get(e.before.value, [field])) &&
+				(!isInheritedField(field) || !compare(stored, get(actual, [field])))) changed(file);
+		}
+		return { ...e, before: value(row) };
+	});
+	const lastKey = ["editors", "simul", "last"], last = get(data, lastKey);
+	if (typeof last.value === "string" && removed.has(last.value)) {
+		const after = get(before, lastKey);
+		if (!compare(last, after)) result.push({ keys: lastKey, before: last, after,
+			parents: [0, 1].filter(i => !get(before, lastKey.slice(0, i + 1)).present) });
+	}
+	return result;
+}
+
+function folderIdentity(info: fs.BigIntStats | null, created: NodeEvidence): info is fs.BigIntStats {
+	return Boolean(info?.isDirectory() && String(info.dev) === created.dev && String(info.ino) === created.ino &&
+		String(info.birthtimeNs) === created.birth);
+}
+
+function folderMode(info: fs.BigIntStats) {
+	return hash(JSON.stringify([{ name: "", type: "dir", mode: mode(info) }]));
+}
+
+export function checkHeldFolders(step: Extract<Step, { type: "hold-folders" }>, resumed: boolean) {
+	const root = step.folders.at(-1)!;
+	if (resumed && folderIdentity(stat(step.to), root.created)) return false;
+	if (exists(step.to)) changed(step.to);
+	const dirs = new Set(step.folders.map(folder => folder.path));
+	for (const { path: file, created } of step.folders) {
+		const info = stat(file);
+		if (!folderIdentity(info, created) || folderMode(info) !== created.digest ||
+			fs.readdirSync(file).some(name => !dirs.has(path.join(file, name))))
+			refuse(`The new folder is not empty or changed: ${file}`, "Keep the disk as it is", "Open in editor");
+	}
+	fs.accessSync(path.dirname(step.from), fs.constants.W_OK | fs.constants.X_OK);
+	return true;
+}
+
+export function folderStillHeld(step: Extract<Step, { type: "return-folder" }>) {
+	return folderIdentity(stat(step.from), step.created);
+}
+
+export function checkReturnedFolder(step: Extract<Step, { type: "return-folder" }>) {
+	if (!exists(step.from) && folderIdentity(stat(step.to), step.created)) return false;
+	if (!folderStillHeld(step) || exists(step.to)) changed(step.from, step.to);
+	fs.accessSync(path.dirname(step.to), fs.constants.W_OK | fs.constants.X_OK);
+	return true;
+}
+
+export function cleanHeldFolders(step: Extract<Step, { type: "hold-folders" }>) {
+	if (!exists(step.to)) return true;
+	for (const { path: original, created } of step.folders) {
+		const file = path.join(step.to, path.relative(step.from, original));
+		const info = stat(file);
+		if (!folderIdentity(info, created) || folderMode(info) !== created.digest || real(file) !== file) continue;
+		try { fs.rmdirSync(file); sync(path.dirname(file)); }
+		catch (error) {
+			if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+		}
+	}
+	return !exists(step.to);
+}
+
+export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: boolean) {
+	const info = stat(step.path);
+	if (!info && step.remove && resumed) return null;
+	if (!info && !step.create) changed(step.path);
+	const baseline = info ? readText(step.path) : undefined;
+	const doc = document(baseline ?? (step.format === "policy" ? EMPTY_SPHERES_FILE : '{"mcpServers":{}}'), step.format);
+	step = renamedAdoptionUndo(step, doc.data);
+	const guard = step.policyGuard;
+	const footprint = guard && policyFootprint(doc.data, guard);
+	const original = step.format === "policy" && hasBasedOnPolicy(doc.data) ? document(baseline!, "policy").data : undefined;
+	const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
+	const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
+	const side = patch(doc.data, owned, step.path);
+	if (guard && footprint !== (side === "before" ? guard.before : guard.after))
+		refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
+	if (side === "after" && !resumed) changed(step.path);
+	if (step.create && step.format === "policy" && baseline !== undefined &&
+		(side === "before" || !step.staged || !matches(evidence(step.path), step.staged))) changed(step.path);
+	if (side === "before") {
+		if (step.templateDigest && hash(baseline!) !== step.templateDigest)
+			refuse(`The spheres file changed before publication: ${step.path}`, "Keep the disk as it is", "Make a new plan");
+		if (step.sourceRollback) {
+			const { config, target, expected, before } = step.sourceRollback;
+			if (!expected || hash(baseline!) !== expected || plainEntry(config, target).source !== step.path ||
+				stat(target)?.isFile() && hash(readBytes(target)) === expected) changed(step.path, target);
+			const recorded = recordedLastWrite(config, target);
+			if (recorded?.type !== "file" || recorded.contentsSHA256 !== before)
+				refuse("The last deployment changed. Keep the disk as it is", "Open source");
+		}
+		if (step.deploy) {
+			if (plainEntry(step.deploy.config, step.deploy.target).source !== step.path) changed(step.path, step.deploy.target);
+			if (hash(baseline!) !== step.deploy.before) changed(step.path);
+			lastWrite(step.deploy.config, step.deploy.target, Buffer.from(baseline!));
+		}
+	}
+	return { step, info, baseline, doc, guard, original, previous, owned, side };
+}
+
+export function deploymentBytes(step: Extract<Step, { type: "deploy" }>) {
+	const source = readBytes(step.source), desired = hash(source), target = hash(readBytes(step.target));
+	if (step.expected !== desired || (target !== step.before && target !== desired)) changed(step.source, step.target);
+	return { source, desired, needsApply: target !== desired };
 }
 
 export function clearWriteScratch(temp: string, step: Extract<Step, { type: "file" | "patch" }>) {
@@ -190,20 +436,30 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			return inverseMove(step, copied);
 		}
 		case "mkdir": {
-			if (resumed && step.created && matches(evidence(step.path), step.created))
+			const info = stat(step.path);
+			if (resumed && step.created && folderIdentity(info, step.created))
 				return { type: "rmdir", path: step.path, created: step.created };
-			if (exists(step.path)) changed(step.path);
+			if (info) changed(step.path);
 			if (!exists(step.stage)) fs.mkdirSync(step.stage, { mode: 0o700 });
 			else if (!resumed || !stat(step.stage)?.isDirectory() || fs.readdirSync(step.stage).length) changed(step.stage);
 			const created = evidence(step.stage)!;
 			prepare({ ...step, created });
+			staged();
 			renameNew(step.stage, step.path);
 			return { type: "rmdir", path: step.path, created };
+		}
+		case "hold-folders": {
+			if (checkHeldFolders(step, resumed)) renameNew(step.from, step.to);
+			return null;
+		}
+		case "return-folder": {
+			if (checkReturnedFolder(step)) renameNew(step.from, step.to);
+			return null;
 		}
 		case "rmdir": {
 			const current = evidence(step.path);
 			if (current === null && resumed) return null;
-			if (!matches(current, step.created)) refuse(`The new bundle or parent is not empty: ${step.path}`, "Keep the disk as it is", "Open in editor");
+			if (!matches(current, step.created)) refuse(`The new folder is not empty or changed: ${step.path}`, "Keep the disk as it is", "Open in editor");
 			fs.rmdirSync(step.path);
 			sync(path.dirname(step.path));
 			return null;
@@ -211,39 +467,49 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 		case "patch": {
 			const original = step;
 			for (let attempt = 0; attempt < 3; attempt++) {
-				let step = original;
-				const info = stat(step.path);
-				if (!info && step.remove && resumed) return null;
-				if (!info && !step.create) changed(step.path);
-				const baseline = info ? readText(step.path) : undefined;
-				const doc = document(baseline ?? '{"mcpServers":{}}', step.format);
-				step = renamedAdoptionUndo(step, doc.data);
-				const guard = step.policyGuard;
-				const footprint = guard && policyFootprint(doc.data, guard);
-				const side = patch(doc.data, step.edits, step.path);
-				if (guard && footprint !== (side === "before" ? guard.before : guard.after))
-					refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
-				if (side === "after" && !resumed) changed(step.path);
+				const current = checkedPatch(original, resumed);
+				if (current === null) return null;
+				const { step, info, baseline, doc, original: source, previous, owned, side } = current;
+				let { guard } = current;
 				let nextDigest = step.nextDigest;
 				let reverseText = step.reverseText;
 				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);
 				if (side === "before") {
-					if (step.restoreDigest && hash(baseline!) !== step.restoreDigest) changed(step.path);
-					if (step.deploy) {
-						if (plainEntry(step.deploy.config, step.deploy.target).source !== step.path) changed(step.path, step.deploy.target);
-						if (hash(baseline!) !== step.deploy.before) changed(step.path);
-						lastWrite(step.deploy.config, step.deploy.target, Buffer.from(baseline!));
-					}
-					if (step.remove && Object.keys(doc.data).length === 1 && Object.keys(doc.data.mcpServers as object).length === 0) {
+					if (step.remove && (step.format === "policy" ? compare(value(doc.data), value(JSON.parse(EMPTY_SPHERES_FILE))) :
+						Object.keys(doc.data).length === 1 && Object.keys(doc.data.mcpServers as object).length === 0)) {
 						if (readText(step.path) !== baseline) continue;
 						fs.unlinkSync(step.path); sync(path.dirname(step.path));
 					} else {
-						const candidate = step.exact && baseline !== undefined && step.exact.digest === hash(baseline)
-							? step.exact.text : doc.render();
-						reverseText = baseline === undefined ? undefined : { digest: hash(candidate), text: baseline };
+						let exact = step.exact && baseline !== undefined && step.exact.digest === hash(baseline) ? step.exact.text : undefined;
+						if (exact !== undefined && previous && basedOn(previous)) {
+							const effective = resolveBasedOn(previous).raw;
+							if (!compare(value(effective), value(previous)))
+								exact = `${JSON.stringify(prepareBasedOn(null, previous, "published"), null, 2)}\n`;
+						}
+						const undoSnapshot = exact === undefined ? previous : undefined;
+						if (undoSnapshot) {
+							const restored = owned.filter(e => e.keys.length === 4 && e.keys[0] === "editors" && e.keys[1] === "simul" &&
+								e.keys[2] === "based_on" && typeof e.keys[3] === "string" && isMap(e.after.value));
+							if (restored.length) {
+								const old = resolveBasedOn(undoSnapshot).bases, next = resolveBasedOn(doc.data).bases;
+								for (const entry of restored) {
+									const child = entry.keys[3] as string;
+									if (old.has(child) && !next.has(child)) refuse(`Undo cannot restore the template for ${child}`,
+										"Keep the disk as it is", "Open in editor");
+								}
+							}
+						}
+						const candidate = exact ?? (step.format === "policy" && (source || hasBasedOnPolicy(doc.data))
+							? `${JSON.stringify(prepareBasedOn(source ?? null, doc.data, "published"), null, 2)}\n`
+							: doc.render());
+						reverseText = baseline !== undefined ? { digest: hash(candidate), text: baseline }
+							: step.format === "policy" ? { digest: hash(candidate), text: EMPTY_SPHERES_FILE } : undefined;
 						if (step.format === "policy") {
 							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());
 							if (!result.present || result.problems.length) refuse(`The policy edit is invalid: ${step.path}`);
+							// Undo can refresh stale linked rows. Save the footprint of
+							// the policy we publish before recovery can see these rows.
+							if (guard?.kind === "kit") guard = { ...guard, after: kitFootprint(result.raw) };
 							if (guard?.kind === "list") {
 								const issue = ruleOverlayProblem(result, guard.key);
 								if (issue) refuse(issue);
@@ -253,7 +519,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
 							staged("scratch-written");
 							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
-							prepare({ ...step, nextDigest, reverseText, staged: evidence(stagedFile)! });
+							prepare({ ...step, edits: owned, policyGuard: guard, nextDigest, reverseText, staged: evidence(stagedFile)! });
 							staged();
 						}, fd => {
 							staged("scratch-allocated");
@@ -261,18 +527,18 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						})) continue;
 					}
 				}
-				const edits = step.edits.map(e => ({ ...e, before: e.after, after: e.before }));
-				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, scratch: undefined, exact: reverseText, reverseText: undefined,
+				const edits = owned.map(e => ({ ...e, before: e.after, after: e.before }));
+				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, scratch: undefined,
+					templateDigest: undefined, sourceRollback: undefined, exact: reverseText, reverseText: undefined,
 					policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
 					deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
 			}
 			refuse(`The file keeps changing during Apply: ${step.path}`, "Retry when the other editor is idle");
 		}
 		case "deploy": {
-			const source = readBytes(step.source), target = readBytes(step.target), desired = hash(source);
-			if (step.expected !== desired || plainEntry(step.config, step.target).source !== step.source) changed(step.source, step.target);
-			if (hash(target) !== step.before && hash(target) !== desired) changed(step.source, step.target);
-			if (hash(target) !== desired) {
+			const { source, desired, needsApply } = deploymentBytes(step);
+			if (plainEntry(step.config, step.target).source !== step.source) changed(step.source, step.target);
+			if (needsApply) {
 				lastWrite(step.config, step.target);
 				chez(step.config, applyArgs(step.target), fds);
 			}
@@ -337,6 +603,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 					if (!step.scratch || !sameInode(stagedFile, step.scratch)) changed(stagedFile);
 					step = { ...step, created: evidence(stagedFile)! };
 					prepare(step);
+					staged();
+					staged("scratch-written");
 				}, fd => {
 					staged("scratch-allocated");
 					step = { ...step, created: undefined, scratch: scratchInode(fd) };
@@ -369,12 +637,12 @@ export class StepBuilder {
 	readonly steps: Step[] = [];
 	readonly made = new Set<string>();
 	constructor(private readonly reserve: () => string = randomUUID) {}
-	mkdir(dir: string) {
-		if (this.made.has(dir)) return;
+	mkdir(dir: string, lockParent?: string) {
+		if (this.made.has(dir) || (lockParent && under(lockParent, dir))) return;
 		const info = stat(dir);
 		if (info?.isDirectory()) return;
 		if (info) refuse(`Not a directory: ${dir}`);
-		this.mkdir(path.dirname(dir));
+		this.mkdir(path.dirname(dir), lockParent);
 		this.made.add(dir);
 		this.steps.push({ type: "mkdir", path: dir, stage: path.join(path.dirname(dir), `.kit-${this.reserve()}`) });
 	}

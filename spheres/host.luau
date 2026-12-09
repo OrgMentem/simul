@@ -12,6 +12,9 @@ local Nav = require("./lib/navrow")
 local Presence = require("./lib/spheres_presence")
 local Projects = require("./lib/standalone_projects")
 local Store = require("./lib/spheres_file")
+local Setup = require("./lib/project_setup")
+local Text = require("./lib/textedit")
+local Edits = require("./lib/sphere_edits")
 local canon = require("./lib/spheres").place_key
 local U = require("./lib/view_ui")
 local Mode = Editor.mode
@@ -21,7 +24,7 @@ local pages = setmetatable({}, { __mode = "k" })
 local move_guard = require("./lib/standalone_move_host").install(tern, function()
 	for ctx in pages do
 		local st = Mode.get(ctx.ui)
-		if st and st.busy then return true end
+		if (st and st.busy) or (ctx.setup and ctx.setup.applying) then return true end
 	end
 	return false
 end)
@@ -40,7 +43,7 @@ end
 Source.write_guard = move_guard
 function Source.rescan(ui) Inventory.invalidate(ui, true) end
 function Source.home() return Store.home(tern.getenv) end
-function Source.view(_, io, home) return Store.view(io, EMPTY, home) end
+function Source.view(ctx, io, home) return Store.view(io, EMPTY, home, ctx.rerender) end
 function Source.tile(_, name)
 	return U.el("span", { class = "ar-ptile", key = "tile" }, { U.text("ar-ptile-letter", U.initial(name)) })
 end
@@ -70,6 +73,69 @@ local function switch(ctx, st, page)
 	if page == "kit" then Kit.open(Kit.get(ctx.ui)) end
 end
 
+
+local function open_setup(ctx, st)
+	local s
+	local buf = { text = "", cursor = 0 }
+	s = Setup.open({
+		ui = ctx.ui, standalone = true, home = st.home, discovery = st.discovery, can_create = true,
+		write_guard = move_guard,
+		guard = function(view)
+			return if Setup.can_plan(view) then nil else Mode.reason(view)
+		end,
+		view = function() return Source.view(ctx, st.io, st.home) end,
+		name_for = function(path, reg) return Edits.proposal(path:match("([^/]+)$") or "", reg) or "" end,
+		active = function() return ctx.setup == s end,
+		render = ctx.rerender, focus = function(path) ctx.focus = path end, set_name = function(name) Text.set(buf, name) end,
+		outstanding = function()
+			local kit = Kit.get(ctx.ui)
+			return kit.recover_id or kit.write_busy or kit.consent_pending
+		end,
+		record = function(id, undo)
+			return Setup.remember(Kit.get(ctx.ui), id, undo, function() return ctx.cx:save() end)
+		end,
+		close = function() ctx.setup, ctx.focus = nil, "main.app" end,
+		finish = function(folder, name, receipt)
+			ctx.setup, ctx.focus = nil, "main.app"
+			ctx.setup_result = { folder = folder, name = name }
+			Store.forget()
+			Source.rescan(ctx.ui)
+			ctx.cx:save()
+		end,
+	})
+	ctx.setup, s.buffer = s, buf
+	ctx.focus = "layer.scrim.sheet.body.field"
+end
+
+local function setup_layer(ctx)
+	local s = ctx.setup
+	if not s then return nil end
+	local adjusted = Setup.layer(s, ctx)
+	if adjusted then return adjusted end
+	local phone = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
+	return U.node("col", nil, { U.div("ar-sheet-layer sph-view sph-standalone", {
+		U.node("overlay", { key = "sheet", role = "ar.project-setup", head = "Set up project", modal = true,
+			actions = { outside = "bx-back" }, anchor = if phone then nil else "center", side = if phone then "bottom" else nil,
+			size = if phone then 0.85 else "sm", foot = "layer.scrim.sheet.foot" }, {
+			U.div("ar-sheet-b sph-sheet", { Setup.body(s, false),
+				U.node("input", { key = "field", text = s.buffer.text, cursor = Text.cursor16(s.buffer),
+					placeholder = if s.phase == "folder" then "Folder, like ~/clients" else "Sphere name" }) }, "body"),
+			U.div("ar-sheet-f", {
+				U.button("back", if s.phase == "folder" then "Cancel" else "Back", if not s.applying and not s.recovery then "bx-back" else nil),
+				U.button("continue", if s.recovery then "Recover" elseif s.phase == "folder" then "Next" elseif s.plan then "Create" else "Review",
+					if not s.pending then "bx-next" else nil, { class = if s.pending then "is-off" else "is-primary" }),
+			}, "foot"),
+		}),
+	}, "scrim") })
+end
+
+local function setup_act(s, act, value)
+	if act == "bx-next" then Setup.submit(s, s.buffer.text)
+	elseif act == "bx-back" then Setup.cancel(s)
+	elseif act == "bx-recover" then Setup.recover(s, value)
+	elseif act == "bx-template" then Setup.pick(s, s.buffer.text, value or "")
+	elseif act == "bx-adjust" then Setup.adjust(s) end
+end
 local function page_action(page) return "sph:page=" .. page end
 local function start_move(ctx, st)
 	local card = ctx.active and st.snap.by_id[ctx.active]
@@ -217,6 +283,14 @@ local block = {
 			table.insert(controls, U.div("ar-layers", { Nav.arena_button(current, true, false, page_action) }, "layers"))
 			table.insert(controls, U.div("ar-fill ar-row-fill", if is_kit then { KitView.hints(kit) } else {}, "fill"))
 			table.insert(controls, U.ibutton("edit", "globe", "Edit spheres", "sph:page=edit", "ar-row-btn sph-nav-edit"))
+			if ctx.page == "projects" then
+				local action = if Setup.can_plan(st.view) then "sph:setup" else nil
+				table.insert(controls, U.ibutton("setup", "folder-plus", "Set up project", action, "ar-row-btn"))
+				if ctx.setup_result then
+					local cli, why = require("./setup_launch").command(tern, ctx.setup_result.folder, require("./lib/folder_move").fenced)
+					table.insert(controls, U.button("open-omp", why or "Open omp", if cli then "sph:open-omp" else nil))
+				end
+			end
 			bar = Nav.render(open, is_kit and kit.query.text ~= "", controls)
 		end
 		local move_layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx))
@@ -240,13 +314,22 @@ local block = {
 			if ctx.kit_frame then table.insert(ops, ctx.kit_frame); ctx.kit_frame = nil end
 			cx:frame(ops)
 		end
-		local layer = move_layer
+		local layer = move_layer or setup_layer(ctx)
 			or (if ctx.page == "edit" then Editor.layer(st, ctx) elseif ctx.page == "kit" then KitView.sheet(Kit.get(ctx.ui), cx) else nil)
 		return { main = U.node("col", nil, { app }), layer = layer }
 	end,
 	event = function(ctx, ev, cx)
 		ctx.cx = cx
 		local st = Mode.get(ctx.ui)
+		if Setup.editor_event(ctx.setup, ev) then cx:render(); return end
+		if ctx.setup then
+			if ev.ev == "edit" and ev.id == "layer.scrim.sheet.body.field" then
+				if Text.native(ctx.setup.buffer, ev, true) == "submit" then setup_act(ctx.setup, "bx-next") end
+			elseif ev.ev == "action" and type(ev.act) == "string" then
+				if not Info.act(ctx.ui, ev.act, ev.value) then setup_act(ctx.setup, ev.act, ev.value) end
+			end
+			cx:render(); return
+		end
 		if ctx.page == "edit" and Mode.event(st, ev) then cx:render(); return end
 		if ctx.page == "kit" and not MoveView.owned_sheet(MoveView.owner(cx)) and Kit.event(Kit.get(ctx.ui), ev) then
 			cx:render(); cx:save(); return
@@ -270,6 +353,9 @@ local block = {
 			local copied = MoveView.act(ctx, act, value, owner)
 			if copied then cx:copy(copied) end
 		elseif sheet then return
+		elseif act == "sph:setup" and ctx.page == "projects" and Setup.can_plan(st.view) then open_setup(ctx, st)
+		elseif act == "sph:open-omp" and ctx.setup_result then
+			require("./setup_launch").open(tern, cx, ctx.setup_result.folder, require("./lib/folder_move").fenced)
 		elseif act == "sph:move" then start_move(ctx, st)
 		elseif act == "sph:move-fix" then
 			local card = ctx.active and st.snap.by_id[ctx.active]
@@ -321,6 +407,13 @@ local block = {
 	key = function(ctx, key, cx)
 		ctx.cx = cx
 		local st = Mode.get(ctx.ui)
+		if Setup.editor_key(ctx.setup, key) then cx:render(); return true end
+		if ctx.setup and type(key) == "table" then
+			if key.name == "escape" then setup_act(ctx.setup, "bx-back")
+			elseif key.name == "enter" then setup_act(ctx.setup, "bx-next")
+			else Text.key(ctx.setup.buffer, key, false) end
+			cx:render(); return true
+		end
 		local sheet = MoveView.owned_sheet(MoveView.owner(cx))
 		if sheet then
 			if type(key) == "table" and key.name == "escape" then MoveView.run.cancel(sheet.generation); cx:render() end

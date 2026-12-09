@@ -5,6 +5,32 @@ import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 
 const chez = Bun.which("chezmoi"), stow = Bun.which("stow") ?? process.env.SIMUL_KIT_TEST_STOW;
 
+test("a standalone project does not bypass the ownership check for an unenrolled chezmoi source", () => {
+	const f = fixture();
+	try {
+		fs.mkdirSync(f.rel("data", "chezmoi", "exact_owned"), { recursive: true });
+		const destination = f.rel("owned", "clients"), bytes = read(f.policy);
+		f.refuse(["plan", "-"], /unenrolled chezmoi source may own/, { op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(fs.existsSync(destination)).toBe(false);
+		expect(read(f.policy)).toBe(bytes);
+	} finally { f.close(); }
+});
+
+test.skipIf(!chez)("standalone setup honors the enrolled chezmoi owner of an exact parent", () => {
+	const f = fixture();
+	try {
+		const dest = f.rel("owned"), src = f.rel("source"), target = path.join(dest, "managed");
+		fs.mkdirSync(path.join(target, "children"), { recursive: true });
+		fs.mkdirSync(path.join(src, "managed", "exact_children"), { recursive: true });
+		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target, source: path.join(src, "managed"), config });
+		const folder = path.join(target, "children", "project");
+		f.refuse(["plan", "-"], /chezmoi has an exact parent/, { op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		expect(fs.existsSync(folder)).toBe(false);
+	} finally { f.close(); }
+});
+
 test.skipIf(!chez)("chezmoi checks last-write state, edits only the owner source and recovers a partial deployment", () => {
 	const f = fixture();
 	try {
@@ -97,6 +123,123 @@ test.skipIf(!chez)("hand-kept policy requires the exact enrollment; a chezmoi te
 		f.undo(p);
 		expect(JSON.parse(read(f.policy)).lists).toEqual({});
 		expect(JSON.parse(read(source)).editors).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled owner", () => {
+	const f = fixture();
+	let tmpAlias: string | undefined;
+	try {
+		const src = f.rel("chez-source"), dest = f.rel("config");
+		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		const original = { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Block"] }, f.spheres[1]],
+			lists: { Block: { items: ["skill:sample"] } } };
+		const source = json(path.join(src, "simul/spheres.json"), original);
+		const initial = read(source);
+		const init = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+			"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
+		if (!init.success) throw new Error(init.stderr.toString());
+		const alias = f.rel("config-alias");
+		fs.symlinkSync(dest, alias);
+		f.env.XDG_CONFIG_HOME = alias;
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
+		const request = { op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" };
+		const disclosure = {
+			proposal: { ownerWarnings: [expect.stringContaining(src)] },
+			steps: expect.arrayContaining([expect.objectContaining({ type: "deploy", command: expect.arrayContaining(["apply", f.policy]) })]),
+		};
+		if (process.platform === "darwin") {
+			tmpAlias = fs.mkdtempSync("/tmp/simul-policy-alias-");
+			const short = path.join(tmpAlias, "cfg"), long = `/private${short}`;
+			fs.symlinkSync(dest, short);
+			const saved = f.rel("state/simul/kit-consent.json");
+			for (const [grant, configured] of [[short, long], [long, short]]) {
+				f.env.XDG_CONFIG_HOME = configured;
+				const target = path.join(grant, "simul/spheres.json");
+				const response = f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target, source, exact: true, config });
+				expect(response).toMatchObject({ target: f.policy });
+				const old = JSON.parse(read(saved));
+				// Older versions compared this spelling instead of the deployed target.
+				old.grants[0].enrollment.target = target;
+				json(saved, old);
+				expect(f.plan(request)).toMatchObject(disclosure);
+			}
+		}
+		f.env.XDG_CONFIG_HOME = alias;
+		const draft = f.plan(request);
+		expect(draft).toMatchObject(disclosure);
+		expect(read(f.policy)).toBe(initial);
+		f.apply(draft);
+		expect(read(f.policy)).toBe(read(source));
+		expect(JSON.parse(read(source)).spheres.at(-1)).toMatchObject({ name: "clients", deny: ["Block"], bundles: [f.rel("ap/.agents"), f.a] });
+		f.undo(draft);
+		expect(read(f.policy)).toBe(initial);
+		expect(read(source)).toBe(initial);
+		const standalone = f.plan({ ...request, createFolder: true });
+		f.ok(["apply", standalone.id, standalone.effect, "--yes"]);
+		const deployed = read(f.policy);
+		write(f.policy, `${deployed}\n`);
+		f.refuse(["undo", standalone.id, "--yes"], /recorded last write/);
+		expect(fs.statSync(request.destination).isDirectory()).toBe(true);
+		expect(read(f.policy)).toBe(`${deployed}\n`);
+		expect(read(source)).toBe(deployed);
+		write(f.policy, deployed);
+		f.undo(standalone);
+		expect(fs.existsSync(request.destination)).toBe(false);
+		expect(read(f.policy)).toBe(initial);
+		for (const point of ["pending", "prepared:0", "receipt:0", "effect:1", "done"]) {
+			const started = f.plan({ ...request, createFolder: true });
+			f.ok(["apply", started.id, started.effect, "--yes"]);
+			const bytes = read(source), inode = fs.statSync(request.destination).ino;
+			expect(f.cli(["undo", started.id, "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
+			const undo = f.ok(["recover", started.id]).undo!;
+			write(f.policy, `${bytes}\n`);
+			expect(f.cli(["recover", undo, "finish", "--yes"]).status).toBe(1);
+			expect(f.ok(["recover", undo]).actions).toContain("put-back");
+			expect(f.cli(["recover", undo, "put-back", "--yes"], undefined, point).crash).toBe("SIGKILL");
+			f.ok(["recover", undo, "finish", "--yes"]);
+			expect(read(source)).toBe(bytes);
+			expect(read(f.policy)).toBe(`${bytes}\n`);
+			expect(fs.statSync(request.destination).ino).toBe(inode);
+			write(f.policy, bytes);
+			f.undo(started);
+		}
+	} finally {
+		if (tmpAlias) fs.rmSync(tmpAlias, { recursive: true, force: true });
+		f.close();
+	}
+}, 20_000);
+
+test("An exact Stow policy grant uses the real directory and keeps the deployed leaf link", () => {
+	const f = fixture();
+	try {
+		const directory = f.rel("stow"), packageName = "policy";
+		const source = write(path.join(directory, packageName, "simul/spheres.json"), read(f.policy));
+		fs.unlinkSync(f.policy);
+		fs.symlinkSync(source, f.policy);
+		const alias = f.rel("stow-target");
+		fs.symlinkSync(f.env.XDG_CONFIG_HOME, alias);
+		f.env.XDG_CONFIG_HOME = alias;
+		const target = path.join(alias, "simul/spheres.json");
+		const config = { binary: stow ?? "/usr/bin/false", directory, target: alias, package: packageName };
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "stow", target, source, config, exact: true });
+		const request = { op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" };
+		const before = read(source);
+		const first = f.plan(request);
+		expect(first.warnings).toContain("Stow package: policy. Kit writes the package source.");
+		const consentFile = f.rel("state/simul/kit-consent.json");
+		const saved = JSON.parse(read(consentFile));
+		saved.grants[0].enrollment.target = target;
+		saved.grants[0].enrollment.config.target = alias;
+		json(consentFile, saved);
+		const legacy = f.plan(request);
+		f.apply(legacy);
+		expect(fs.readlinkSync(f.policy)).toBe(source);
+		expect(JSON.parse(read(source)).editors.simul.based_on.clients.sphere).toBe("a");
+		f.undo(legacy);
+		expect(read(source)).toBe(before);
+		expect(fs.readlinkSync(f.policy)).toBe(source);
 	} finally { f.close(); }
 });
 

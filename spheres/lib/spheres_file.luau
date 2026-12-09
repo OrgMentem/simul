@@ -10,6 +10,7 @@ local Store = {}
 
 Store.MAX_BYTES = 1024 * 1024
 Store.CACHE_MS = 1500
+Store.RETRY_MS = 2000 -- a transient resolver failure reads again after this
 Store.TRIES = 5
 Store.SCRIPT = "tools/spheres-write.sh"
 
@@ -158,6 +159,10 @@ export type View = {
 	off: string?, -- why the spheres file is off (a sandbox without a temp XDG_CONFIG_HOME)
 	exists: boolean,
 	text: string?, -- the file text before any pending seed; nil when absent or unreadable
+	effective_text: string?,
+	link_issue: string?,
+	link_pending: boolean?,
+	link_retryable: boolean?,
 	reg: Spheres.SpheresFile, -- what the editor shows: the file, plus the pending seed when it may be written
 	writable: boolean,
 	readonly: string?, -- why not, for the person
@@ -169,6 +174,7 @@ export type View = {
 }
 
 local cache: any = nil
+local graph: any = nil
 local resolved: { [string]: string } = {}
 local resolving: { [string]: { (real: string?) -> () } } = {}
 local function safe_read(fs: any, path: string): (boolean, any)
@@ -177,6 +183,64 @@ end
 
 local function command(io: Io, ...: string): { string }
 	return { "/bin/sh", io.plugin_dir .. "/" .. Store.SCRIPT, ... }
+end
+
+local function link_script(io: Io): string
+	local path = io.plugin_dir .. "/src/based-on-write.ts"
+	return if io.fs.exists(path) then path else io.plugin_dir .. "/spheres/src/based-on-write.ts"
+end
+
+function Store.preview_links(io: Io, before: string, after: string, done: (any, string?) -> (), rename: { string }?)
+	local args = require("./folder_move").bun_args(link_script(io), { "--preview" })
+	local ok = pcall(io.run, args, { timeout_ms = 3000, stdin = tern.json.encode({ before = before, after = after, rename = rename }) }, function(res: any)
+		local read, result = pcall(tern.json.decode, res.stdout or "")
+		if res.status == 0 and read and type(result) == "table" then done(result, nil)
+		else done(nil, string.match(res.stdout or "", "[^\n]+") or "Cannot resolve the sphere links") end
+	end)
+	if not ok then done(nil, "Cannot start the sphere link resolver") end
+end
+
+-- A resolver failure in words, for every page that shows it. The pointer stays
+-- so the person can go to it; the resolver's state name never reaches the page.
+function Store.link_text(issue: string): string
+	return (string.gsub(issue, "([%a][%w_]*) at ", function(code)
+		if code == "based_on_cycle" then return "Sphere links form a cycle at " end
+		if code == "invalid_based_on" then return "A sphere link is not valid at " end
+		return code .. " at "
+	end))
+end
+
+-- Keep the raw compare-and-swap bytes separate from the CLI's effective rows.
+-- `force` reads again over a cached transient failure; a read already in flight
+-- is joined, never duplicated.
+local function read_graph(io: Io, text: string, done: (string?, string?) -> (), force: boolean?)
+	if graph and graph.text == text and (graph.waiters ~= nil or not force) then
+		if graph.waiters then table.insert(graph.waiters, done)
+		else done(graph.effective, graph.error) end
+		return
+	end
+	local read: any = { text = text, waiters = { done }, display = if graph and graph.text == text then graph.effective or graph.display else nil }
+	graph, cache = read, nil
+	local args = require("./folder_move").bun_args(link_script(io), { "--resolve" })
+	local function finish(effective: string?, why: string?, temporary: boolean?)
+		read.effective, read.error, read.transient, read.at = effective, why, temporary == true, io.now()
+		local waiters = read.waiters
+		read.waiters = nil
+		cache = nil
+		for _, cb in waiters do pcall(cb, effective, why) end
+	end
+	local started = pcall(io.run, args, { timeout_ms = 3000, stdin = text }, function(res: any)
+		local out = res.stdout or ""
+		if res.timed_out then finish(nil, "The sphere link check timed out", true); return end
+		local result = if string.sub(out, 1, 1) == "{" then J.decode(out) else nil
+		if not J.is_obj(result) or not J.is_arr(J.get(result, "spheres")) then
+			finish(nil, "Cannot read the sphere link result", true)
+		else
+			local why = string.match(res.stderr or "", "[^\n]+") or "Cannot resolve the sphere links"
+			finish(out, if res.status == 0 then nil else why, false)
+		end
+	end)
+	if not started then finish(nil, "Cannot start the sphere link resolver", true) end
 end
 
 local function resolve_link(io: Io, path: string, done: (string?) -> ())
@@ -294,15 +358,21 @@ function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, marker
 	next_batch()
 end
 
--- Forget the cached read: the next view reads the file again.
+function Store.forget_text()
+	cache = nil
+end
+
+-- A linked row also depends on filesystem identities, not just policy bytes.
+-- An explicit Refresh discards a completed result even when the text is unchanged.
 function Store.forget()
 	cache = nil
+	if graph and not graph.waiters and (graph.transient or not graph.error) then graph.expired = true end
 end
 
 -- What the spheres file holds now, for the editor, the pills and the repos
 -- layer. Read again after Store.CACHE_MS, so a change another program made
 -- shows within a moment.
-function Store.view(io: Io, entries: { any }, home: string): View
+function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?): View
 	local now = io.now()
 	local key = J.encode(J.arr(entries))
 	if cache ~= nil and cache.key == key and now - cache.at < Store.CACHE_MS then
@@ -324,8 +394,24 @@ function Store.view(io: Io, entries: { any }, home: string): View
 			view.exists = text ~= nil
 			view.text = text
 			view.reg = Spheres.read(text, home)
-			local writable, why = Spheres.writable(text, view.reg)
-			view.writable, view.readonly = writable, why
+			if text and Spheres.based_on(view.reg.tree) then
+				local stale = graph and not graph.waiters and (graph.expired or (graph.transient and now - graph.at >= Store.RETRY_MS)
+					or (graph.effective and not graph.error and now - graph.at >= Store.PATH_MS))
+				if not graph or graph.text ~= text or stale then
+					read_graph(io, text, function() if changed then changed() end end, stale == true)
+				end
+				view.link_pending = graph.waiters ~= nil
+				view.link_retryable = graph.transient
+				view.effective_text = graph.effective or (if view.link_pending or graph.transient then graph.display else nil)
+				view.link_issue = graph.error or (if not graph.effective then "Reading sphere links…" else nil)
+				view.readonly = view.link_issue
+				if view.effective_text then
+					view.reg = Spheres.read(view.effective_text, home)
+				else
+					view.reg = Spheres.read(nil, home, view.readonly)
+				end
+			end
+			if view.readonly == nil then view.writable, view.readonly = Spheres.writable(text, view.reg) end
 			local tree = view.reg.tree
 			if tree ~= nil then
 				view.seeded = Spheres.editor_value(tree, "seeded") ~= nil
@@ -335,7 +421,7 @@ function Store.view(io: Io, entries: { any }, home: string): View
 				local last = Spheres.editor_value(tree, "last")
 				view.last = if type(last) == "string" then last else nil
 			end
-			if writable and not view.seeded and #entries > 0 then
+			if view.writable and not view.seeded and #entries > 0 then
 				local merged, added = Store.seed(tree, entries, home)
 				if #added > 0 then
 					view.reg = Spheres.read(J.encode(merged), home)
@@ -396,6 +482,22 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	local reg = Spheres.read(text, job.home)
+	if text and Spheres.based_on(reg.tree) then
+		local retry = graph and graph.text == text and graph.transient and not job.retried_graph
+		local fresh = job.checked_graph ~= text
+		if retry then job.retried_graph = true end
+		if fresh or not graph or graph.text ~= text or graph.waiters or retry then
+			read_graph(io, text, function(resolved_text, err)
+				if (resolved_text and not err) or (graph and graph.text == text and graph.transient and not job.retried_graph) then
+					if resolved_text and not err then job.checked_graph = text end
+					attempt_safe(io, job, tries)
+				else finish(false, err) end
+			end, fresh or retry == true)
+			return
+		end
+		if graph.error or not graph.effective then finish(false, graph.error); return end
+		reg = Spheres.read(graph.effective, job.home)
+	end
 	local writable, why = Spheres.writable(text, reg)
 	if not writable then
 		finish(false, why)
@@ -427,6 +529,10 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	local argv = command(io, paths.spheres_file, paths.lock, tmp, if text == nil then "absent" else "present")
+	if Spheres.has_link_graph(reg.tree) or Spheres.has_link_graph(tree) then
+		table.insert(argv, link_script(io))
+		if job.rename then table.move(job.rename, 1, #job.rename, #argv + 1, argv) end
+	end
 	local started, start_err = pcall(io.run, argv, { stdin = text or "", timeout_ms = 10000 }, function(result: any)
 		local status = result.status
 		if status == 0 then
@@ -468,8 +574,8 @@ end
 
 -- Queues a change; `done(ok, why)` runs when it is written or refused.
 -- `entries`: the pending seed (Store.seed_entries).
-function Store.change(io: Io, entries: { any }, home: string, change: (tree: any) -> string?, done: (ok: boolean, why: string?) -> ())
-	local job = { entries = entries, home = home, change = change, done = done }
+function Store.change(io: Io, entries: { any }, home: string, change: (tree: any) -> string?, done: (ok: boolean, why: string?) -> (), rename: { string }?)
+	local job = { entries = entries, home = home, change = change, done = done, rename = rename }
 	if busy then
 		table.insert(queue, job)
 		return
@@ -488,6 +594,7 @@ function Store.reset()
 	queue = {}
 	busy = false
 	cache = nil
+	graph = nil
 	table.clear(resolved)
 	table.clear(resolving)
 end

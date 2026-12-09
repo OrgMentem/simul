@@ -22,6 +22,7 @@ OWNER = (
     "lib/navrow.luau",
     "lib/v_move.luau", "lib/folder_move.luau", "lib/folder_move_window.luau",
     "lib/move_keys.luau", "lib/move_notes.luau", "lib/move_repairs.luau", "lib/move_requests.luau", "lib/move_search.luau",
+    "lib/project_setup.luau", "styles/project-setup.css",
     "lib/move_paths.luau", "lib/move_panes.luau", "styles/move.css",
     "tools/spheres-write.sh", "tools/sphere-signals.sh",
 )

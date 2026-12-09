@@ -330,17 +330,21 @@ do
 	check("new project: and on again", extra.form.fresh.git == true)
 	local outcome = Route.outcome(sheet, ctx.list)
 	check("new project: the start asks the window to make the folder with git", outcome ~= nil and outcome.payload.cwd == "~/@work/demo-app" and outcome.payload.make ~= nil and outcome.payload.make.git == true)
+	extra.bx_folder, extra.bx_base = "~/one-project", nil
 	NewAgent.back(sheet, ctx)
 	check("new project: back returns to the name as typed, git forgotten with the folder", extra.step == 1 and extra.naming == true and extra.searching == true and extra.filter.text == "Demo  App!" and extra.form.fresh == nil)
+	check("Back to the name step cannot launch in a folder the picker no longer shows", not extra.bx_folder)
 	TextEdit.set(extra.filter, "~/work/Client Site/")
 	NewAgent.finish_name(sheet, "~/@work")
 	check("new project: a path is that folder, whatever the root", extra.form.cwd == "~/work/Client Site" and extra.form.fresh.cwd == "~/work/Client Site")
 	NewAgent.back(sheet, ctx)
+	extra.bx_folder, extra.bx_base = "/tmp/previous-projects", "previous"
 	NewAgent.end_name(sheet)
 	check("new project: back from the name is the list, the message kept", extra.naming == nil and extra.step == 1 and extra.filter.text == "" and extra.form.prompt.text == "fix the flaky test" and extra.searching == false)
 	TextEdit.set(extra.filter, "x")
 	NewAgent.begin_name(sheet, ctx)
 	check("new project: the carry runs again from the list", extra.naming == true and extra.form.prompt.text == "fix the flaky test\nx")
+	check("the next project cannot use the one-project folder or sphere from the last name step", not extra.bx_folder and not extra.bx_base)
 	local pending = NewAgent.create(ctx)
 	Route.extra(pending).pending = "id"
 	NewAgent.begin_name(pending, ctx)

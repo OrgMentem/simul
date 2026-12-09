@@ -7,6 +7,7 @@ import { readMcpCosts } from "./mcp-cost.ts";
 import type { KitKind } from "./types.ts";
 import { under } from "./engine/disk.ts";
 import { discoveryEntries } from "./preview-files.ts";
+import type { StartupSource } from "../plan";
 
 export interface WorkerRow {
 	kind: KitKind;
@@ -22,7 +23,10 @@ export interface WorkerResult {
 	active: WorkerRow[];
 	candidates: WorkerRow[];
 	spheres: string[];
+	allow: string[];
+	deny: string[];
 	bundles: string[];
+	startupSources: StartupSource[];
 	warnings: number;
 	removals: { sphere?: string; id: string; value: string; list: string; setting: string }[];
 	disabled: string[];
@@ -222,7 +226,8 @@ if (mode === "provider") {
 					active.push(row("mcp", name, source.path, undefined, source.provider, tokens));
 				}
 			} finally { costs?.close(); }
-			return { active, candidates, spheres: plan.spheres, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
+			return { active, candidates, spheres: plan.spheres, allow: plan.allow, deny: plan.deny, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
+				startupSources: plan.startupSources,
 				removals: rem, disabled: [...new Set([...baseline, ...disabled])], ignoredSkills, disabledAgents } satisfies WorkerResult;
 		}));
 		body = result;

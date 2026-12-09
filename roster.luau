@@ -5769,6 +5769,38 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- Settings › Projects' spheres and the new-project step's spheres (lib/spheres_editor.luau).
 		local SpheresEditor = require("./lib/spheres_editor")
 		SpheresEditor.bind(roster)
+		local sheet = ui.sheet
+		local setup = SpheresEditor.setup(ui)
+		local Setup = require("./lib/project_setup")
+		if act == "bx-add" and sheet ~= nil and sheet.kind == "new" then
+			SpheresEditor.open_setup(ctx_of(roster), Route.extra(sheet), {
+				pane = roster.cx.pane,
+				focus = function(path: string) queue_frame(roster, nil, path) end,
+				outstanding = function()
+					local st = require("./lib/kit_state").get(ui) or (roster :: any).restored_kit_view
+					return st and (st.recover_id or st.write_busy or st.consent_pending)
+				end,
+				record = function(id: string?, undo: string?)
+					local st = require("./lib/kit_state").get(ui)
+					if st == nil then
+						st = (roster :: any).restored_kit_view or {};
+						(roster :: any).restored_kit_view = st
+					end
+					return Setup.remember(st, id, undo, function() return roster.cx:save() end)
+				end,
+				finish = function(path: string, receipt: string?)
+					if New.finish_name(sheet, path) then focus_field(roster, sheet, "prompt") end
+				end,
+			})
+			return
+		elseif setup then
+			if act == "bx-folder" and value then Setup.choose_folder(setup, value)
+			elseif act == "bx-template" then Setup.pick(setup, Route.extra(sheet :: C.Sheet).filter.text, value or "")
+			elseif act == "bx-recover" then Setup.recover(setup, value)
+			elseif act == "bx-adjust" then Setup.adjust(setup)
+			elseif act == "bx-once" then Setup.once(setup) end
+			return
+		end
 		SpheresEditor.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(cwd: string, brief: string)
 			open_sheet(roster, "new", cwd, brief)
 		end)
@@ -6191,8 +6223,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- ⏎, the keyboard's return or the arrow in the name field: the
 				-- message in the folder the name makes; a name that makes none
 				-- shakes its folder line.
-				-- With spheres (lib/spheres_editor.luau), the chosen projects folder is where the name
-				-- goes, and "+ folder" adds a projects folder and stays on the name.
+				-- The sphere picker supplies the projects folder. Other folder
+				-- can also open the setup step before the message.
 				local SpheresEditor = require("./lib/spheres_editor")
 				SpheresEditor.bind(roster)
 				local how, root = "message", extra.root or require("./lib/new_folder").DEFAULT_ROOT
@@ -6307,10 +6339,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "new-name-off" then
 		local sheet = ui.sheet
 		local SpheresEditor = require("./lib/spheres_editor")
-		if sheet ~= nil and sheet.kind == "new" and SpheresEditor.adding(ui) then
-			-- Esc (or ‹) while adding a projects folder goes back to the name.
-			SpheresEditor.state(ui).adding = false
-			TextEdit.set(Route.extra(sheet).filter, "")
+		local setup = SpheresEditor.setup(ui)
+		if setup ~= nil then
+			require("./lib/project_setup").cancel(setup)
 		elseif sheet ~= nil and sheet.kind == "new" then
 			New.end_name(sheet)
 			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, "main.app")
@@ -7954,6 +7985,7 @@ tern.block.define("roster", {
 			or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
+		if layer == nil then layer = require("./lib/project_setup").layer(require("./lib/spheres_editor").setup(ui), ctx) end
 		if layer == nil and ui.view == "projects" and (ui :: any).arena_kit == true then layer = require("./lib/kit_arena").layer(ui, cx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
@@ -8116,6 +8148,10 @@ tern.block.define("roster", {
 				return true
 			end
 		end
+		if require("./lib/project_setup").editor_key(require("./lib/spheres_editor").setup(roster.ui), key) then
+			cx:render()
+			return true
+		end
 		local spheres = SphereView.mode.get(roster.ui)
 		-- A sphere field or sheet keeps its own ⌘Z. Otherwise this chord
 		-- undoes the newest pending agent close; plain `u` stays with the mode.
@@ -8256,6 +8292,10 @@ tern.block.define("roster", {
 		end
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		if require("./lib/project_setup").editor_event(require("./lib/spheres_editor").setup(roster.ui), ev) then
+			cx:render()
+			return
+		end
 		local spheres = SphereView.mode.get(roster.ui)
 		if spheres and SphereView.mode.event(spheres, ev) then
 			cx:render()

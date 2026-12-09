@@ -2,9 +2,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write, type Reply } from "./kit-engine-fixture";
-import { scanKit } from "../src/kit/scan.ts";
+import { kitPlan, scanKit } from "../src/kit/scan.ts";
 import { previewFiles } from "../src/kit/preview-files.ts";
 import { bundleModules } from "../src/bundle";
+import { parseSpheresFile } from "../src/spheres-file.ts";
 
 function layout() {
 	const f = fixture();
@@ -18,6 +19,67 @@ function adopt(f: ReturnType<typeof layout>) {
 	f.applyPlan(f.plan({ op: "setup-folder" }));
 	return f.plan({ op: "adopt-bundle", path: f.own });
 }
+
+test("linked projects keep the template's own source after adoption and respect its removal", () => {
+	const f = layout();
+	try {
+		const data = JSON.parse(read(f.policy));
+		data.spheres[0].projects_folder = "~/ap";
+		json(f.policy, data);
+		const child = { op: "new-sphere", name: "child", destination: f.rel("child"), template: "a", createFolder: true };
+		f.applyPlan(f.plan(child));
+		const without = { ...child, name: "without", destination: f.rel("without") };
+		const basis = f.plan(without);
+		f.applyPlan(f.plan({ ...without, adjustFrom: basis.id, adjusted: { bundles: [f.a] } }));
+		f.applyPlan(adopt(f));
+		const rule = path.join(f.own, "rules", "late.md");
+		write(rule, "New local rule\n");
+		const policy = parseSpheresFile(read(f.policy), f.root);
+		const roots = (folder: string) => kitPlan(policy, f.root, folder, { read: () => undefined, refuse: () => null }).bundles;
+		for (const folder of [f.aProject, child.destination]) {
+			const bundles = roots(folder);
+			expect(bundles).toEqual([f.own, f.destination, f.a]);
+			expect(bundles.filter(root => fs.existsSync(path.join(root, "rules/late.md")))).toEqual([f.own]);
+		}
+		expect(roots(without.destination)).toEqual([f.a]);
+	} finally { f.close(); }
+});
+
+test.each(["prepared:0", "effect:0"])("adoption and its inverse refresh a linked row with a stale stored path (%s)", checkpoint => {
+	const f = fixture();
+	try {
+		const next = f.rel("new-a"), own = path.join(next, ".agents"), file = skill(own, "kept");
+		f.grant(own);
+		const setup = f.plan({ op: "setup-folder" });
+		f.ok(["apply", setup.id, setup.effect, "--yes"]);
+		const child = f.plan({ op: "new-sphere", name: "child", destination: f.rel("child"), template: "a" });
+		f.ok(["apply", child.id, child.effect, "--yes"]);
+		const stale = JSON.parse(read(f.policy));
+		stale.spheres[0].projects_folder = next;
+		json(f.policy, stale);
+		const linked = stale.editors.simul.based_on.child;
+		const draft = f.plan({ op: "adopt-bundle", path: own });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(JSON.parse(read(f.policy)).spheres.find((row: { name: string }) => row.name === "child").bundles).toEqual(["~/new-a/.agents", f.a]);
+		expect(fs.lstatSync(path.dirname(path.dirname(file))).isSymbolicLink()).toBe(true);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, checkpoint).crash).toBe("SIGKILL");
+		if (checkpoint === "effect:0") {
+			const published = read(f.policy), changed = JSON.parse(published);
+			changed.spheres[1].restricted = true;
+			json(f.policy, changed);
+			f.refuse(["recover", draft.id, "finish", "--yes"], /The policy reach changed/);
+			expect(JSON.parse(read(f.policy))).toEqual(changed);
+			write(f.policy, published);
+		}
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		const restored = JSON.parse(read(f.policy));
+		expect(restored.editors.simul.based_on.child).toEqual(linked);
+		expect(restored.spheres[0].projects_folder).toBe(next);
+		expect(restored.spheres.find((row: { name: string }) => row.name === "child").bundles).toEqual([own, f.a]);
+		expect(fs.lstatSync(path.dirname(path.dirname(file))).isDirectory()).toBe(true);
+		expect(read(file)).toContain("name: kept");
+	} finally { f.close(); }
+});
 
 function checkOriginals(f: { env: NodeJS.ProcessEnv; policy: string; destination: string }, draft: Reply, crash?: string) {
 	const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");

@@ -26,7 +26,7 @@ expect_stale() {
 	grep -Fx "Run tools/spheres-copy; stale: $1" <<<"$out"
 }
 
-expect_stale 'styles/move.css, spheres/styles/top.css, spheres/styles/info.css, spheres/styles/view-menu.css, lib/spheres_view_kind.luau, spheres/lib/spheres_view_kind.luau, spheres/plugin.toml'
+expect_stale 'styles/project-setup.css, styles/move.css, spheres/styles/top.css, spheres/styles/info.css, spheres/styles/view-menu.css, lib/spheres_view_kind.luau, spheres/lib/spheres_view_kind.luau, spheres/plugin.toml'
 python3 "$pkg/tools/spheres-copy" --check --staged-css-strip "$strip"
 printf '\n.copy-check-test { color: red; }\n' >> "$pkg/styles/move.css"
 printf '\n.copy-check-test { color: red; }\n' >> "$pkg/styles/top.css"

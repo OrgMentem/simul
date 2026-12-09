@@ -798,6 +798,20 @@ function Spheres.editor_value(tree: any, key: string): any
 	return nil
 end
 
+function Spheres.based_on(tree: any): any
+	local links = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "based_on")
+	return if J.is_obj(links) and #links.keys > 0 then links else nil
+end
+
+function Spheres.bundle_sources(tree: any): any
+	return J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "bundle_sources")
+end
+
+function Spheres.has_link_graph(tree: any): boolean
+	local sources = Spheres.bundle_sources(tree)
+	return Spheres.based_on(tree) ~= nil or (J.is_obj(sources) and #sources.keys > 0)
+end
+
 -- Sets a key of `editors.simul` (nil removes it).
 function Spheres.set_editor(tree: any, key: string, value: any)
 	local mine = Spheres.editor(tree)
@@ -837,13 +851,28 @@ local function rename_editor_references(tree: any, old: string, new: string?)
 		J.del(editor, key)
 		if new then J.set(editor, "pattern-kept:" .. new, value) end
 	end
-	-- An adopted bundle names its sphere. Keep the record valid through a
-	-- rename, and through the rename back that an undo makes.
+	-- Keep the adopted bundle's sphere through a rename or its inverse.
 	local adopted = J.get(editor, "adopted_bundles")
 	for _, name in keys(adopted) do
 		local record = J.get(adopted, name)
 		if J.is_obj(record) and J.get(record, "sphere") == old then
 			if new then J.set(record, "sphere", new) else J.del(record, "sphere") end
+		end
+	end
+	if new == nil then return end
+	local links = J.get(editor, "based_on")
+	if not J.is_obj(links) then return end
+	local link = J.get(links, old)
+	if link then J.del(links, old); J.set(links, new, link) end
+	local template_id = J.get(Spheres.find(tree, old), "template_id")
+	for _, name in links.keys do
+		local child = J.get(links, name)
+		if type(template_id) == "string" and J.get(child, "sphere") == old and J.get(child, "template_id") == template_id
+			and J.get(child, "detached") ~= true then J.set(child, "sphere", new) end
+		local also = J.get(J.get(child, "overrides"), "also_use")
+		for _, verb in { "add", "remove", "order" } do
+			local refs = items(J.get(also, verb))
+			for i, ref in refs do if ref == old then refs[i] = new end end
 		end
 	end
 end

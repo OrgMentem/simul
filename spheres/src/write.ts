@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
 import { numericValue, parseWriterJson } from "./json-text.ts";
+import { prepareBasedOn } from "./based-on.ts";
 import { assertKitPolicyConsent, ConsentRequired, localState } from "./kit/owners/index.ts";
 import { activePolicyFile, files, linkTarget } from "./paths.ts";
 import { checkMoveFence } from "./kit/journal";
@@ -121,7 +122,7 @@ export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw
 		if (linkTarget(activePolicyFile(file)) !== target)
 			throw new Refused("target-changed", `${file} changed destination while taking the lock; nothing written`);
 		const start = readForWrite(target);
-		const next = change(start);
+		const next = prepareBasedOn(start, change(start));
 		const text = JSON.stringify(next, null, 2);
 		rawForWrite(target, text);
 		writeTextAtomic(target, text + "\n");

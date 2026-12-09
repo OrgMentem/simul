@@ -46,14 +46,19 @@ export function plainEntry(c: ChezmoiConfig, target: string, entries = managed(c
 function managedExternal(c: ChezmoiConfig, target: string) {
 	return JSON.parse(chez(c, ["managed", "--path-style=all", "-i", "externals", "--", target]));
 }
+export function recordedLastWrite(c: ChezmoiConfig, target: string) {
+	const raw = chez(c, ["state", "get", "--bucket=entryState", `--key=${target}`]).trim();
+	let record: { type?: string; mode?: number; contentsSHA256?: string } | null = null;
+	try { if (raw) record = JSON.parse(raw); } catch { refuse(`Unrecognized chezmoi last-write evidence for ${target}`); }
+	return record;
+}
+
 export function lastWrite(c: ChezmoiConfig, target: string, baseline?: Buffer) {
 	plainPath(target);
 	const info = stat(target);
 	if (!info?.isFile()) refuse(`The chezmoi destination is not a plain file: ${target}`);
 	const bytes = readBytes(target);
-	const raw = chez(c, ["state", "get", "--bucket=entryState", `--key=${target}`]).trim();
-	let record: { type?: string; mode?: number; contentsSHA256?: string } | null = null;
-	try { if (raw) record = JSON.parse(raw); } catch { refuse(`Unrecognized chezmoi last-write evidence for ${target}`); }
+	const record = recordedLastWrite(c, target);
 	if (!record || record.type !== "file" || record.mode !== mode(info) || record.contentsSHA256 !== hash(bytes))
 		refuse(`The chezmoi destination differs from its recorded last write, or has no record: ${target}`, "Open source", `chezmoi diff ${target}`);
 	if (baseline && !bytes.equals(baseline)) refuse(`The chezmoi source has pending edits for ${target}`, "Open source");

@@ -503,7 +503,7 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 		table.insert(kids, U.el("button", {
 			key = "next",
 			class = "ar-naf-next" .. (if named then " is-on" else ""),
-			title = "Next: the message (⏎)",
+			title = require("./spheres_editor").next_title(extra),
 			attrs = { ["aria-label"] = "Next" },
 		}, next_kids))
 	else

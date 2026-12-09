@@ -46,6 +46,18 @@ local function result(st, res)
 	return raw
 end
 
+function Kit.command(api, cmd, args, input, done)
+	local argv = { cmd, "--json", "--view" }
+	for _, arg in args do table.insert(argv, arg) end
+	local timeout = if cmd == "regex" then 2000 elseif cmd == "plan" or cmd == "apply" then 60000 else 30000
+	local st = { api = api }
+	cli(st, argv, timeout, function(res)
+		local ok, raw = pcall(api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
+		if ok and type(raw) == "table" and raw.version == 1 then done(raw, raw.refused)
+		else local _, why = result(st, res); done(nil, why or "Update the Simul CLI on this host") end
+	end, if input then api.json.encode(input) else nil)
+end
+
 local function mark(st)
 	st.dirty = true
 end
@@ -65,14 +77,7 @@ function Kit.init(ui, api, saved, callbacks)
 	st.write = if type(saved.write) == "table" then saved.write else {}
 	if st.write.plan then st.write.stale = true end
 	st.write_cli = function(cmd, args, input, done)
-		local argv = { cmd, "--json", "--view" }
-		for _, arg in args do table.insert(argv, arg) end
-		local timeout = if cmd == "regex" then 2000 elseif cmd == "plan" or cmd == "apply" then 60000 else 30000
-		cli(st, argv, timeout, function(res)
-			local ok, raw = pcall(st.api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
-			if ok and type(raw) == "table" and raw.version == 1 then done(raw, raw.refused)
-			else local _, why = result(st, res); done(nil, why or "Update the Simul CLI on this host") end
-		end, if input then st.api.json.encode(input) else nil)
+		Kit.command(api, cmd, args, input, done)
 	end
 	states[ui] = st
 	return st

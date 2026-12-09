@@ -14,6 +14,7 @@ local Store = require("./spheres_file")
 local Rx = require("./rx")
 local Walk = require("./walk")
 local OmpAgent = require("./omp_agent")
+local Setup = require("./project_setup")
 
 local B = {}
 
@@ -30,7 +31,8 @@ export type State = {
 	error: any, -- the last write's refusal: { why, row }
 	saving: { [number | string]: number },
 	sel: string?, -- the step's chosen sphere
-	adding: boolean, -- the step's "+ folder"
+	focus_names: { string }?, -- Focus when the step opened, even during a policy read
+	setup: any, -- the other-folder step for this new project
 	draft: string?, -- the pattern field's text, before ⏎
 	rerender: () -> (), -- draws this roster again
 }
@@ -41,7 +43,7 @@ local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 local by_sheet: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 
 local function fresh_state(): State
-	return { field = nil, error = nil, saving = {}, sel = nil, adding = false, draft = nil, rerender = function() end }
+	return { field = nil, error = nil, saving = {}, sel = nil, setup = nil, draft = nil, rerender = function() end }
 end
 
 B.S = fresh_state()
@@ -118,7 +120,8 @@ local function entries(ctx: C.ViewCtx): { any }
 end
 
 function B.view(ctx: C.ViewCtx): Store.View
-	return Store.view(get_io(), entries(ctx), B.home())
+	local s = ctx.ui and B.state(ctx.ui)
+	return Store.view(get_io(), entries(ctx), B.home(), s and s.rerender)
 end
 
 local function short(path: string): string
@@ -380,36 +383,108 @@ end
 
 -- The new-project step -------------------------------------------------------------------
 
+local function chosen(view: Store.View, spheres: { Spheres.Sphere }): Spheres.Sphere?
+	local S = B.S
+	if S.sel == nil and S.focus_names and not view.link_issue then
+		local focused: Spheres.Sphere? = nil
+		for _, sphere in spheres do
+			if table.find(S.focus_names, sphere.name) then
+				if focused then focused = nil; break end
+				focused = sphere
+			end
+		end
+		local choice = focused or default(view, spheres)
+		S.sel = if choice then choice.name else nil
+		S.focus_names = nil
+	end
+	return find(spheres, S.sel) or default(view, spheres)
+end
+
 function B.begin(ui: any, ctx: C.ViewCtx?)
 	local S = B.state(ui)
-	S.sel = nil
-	S.adding = false
+	S.sel, S.focus_names = nil, nil
+	S.setup = nil
 	-- Capture once on entry. Later polls must not change a draft's projects folder.
 	if ctx ~= nil then
 		local names = if ctx.focus_view ~= nil then ctx.focus_view.spheres else nil
 		local view = B.view(ctx)
-		local spheres = B.spheres(view)
-		local focused: Spheres.Sphere? = nil
-		if names ~= nil then
-			for _, sphere in spheres do
-				if table.find(names, sphere.name) ~= nil then
-					if focused ~= nil then focused = nil; break end
-					focused = sphere
-				end
-			end
-		end
-		local chosen = focused or default(view, spheres)
-		if chosen ~= nil then S.sel = chosen.name end
+		S.focus_names = if names then table.clone(names) else {}
+		chosen(view, B.spheres(view))
 	end
 end
 
 function B.adding(ui: any): boolean
-	return B.state(ui).adding
+	return B.state(ui).setup ~= nil
 end
 
-local function chosen(view: Store.View, spheres: { Spheres.Sphere }): Spheres.Sphere?
-	local S = B.S
-	return find(spheres, S.sel) or default(view, spheres)
+function B.setup(ui: any): any
+	if ui.sheet == nil or ui.sheet.kind ~= "new" or ui.sheet.naming ~= true then return nil end
+	return B.state(ui).setup
+end
+
+function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
+	local S = cur(ctx)
+	if S.setup then S.setup.close(); return end
+	local typed, cursor = sheet.filter.text, sheet.filter.cursor
+	local name = NewFolder.slug(trim(typed))
+	if name == "" then
+		S.error = { row = ROW.add, why = "Name the project first" }
+		return
+	end
+	local setup: any
+	local function set_name(text: string)
+		TextEdit.set(sheet.filter, text)
+	end
+	setup = Setup.open({
+		ui = ctx.ui, project = name, home = B.home(), discovery = ctx.settings.discovery,
+		view = function() return B.view(ctx) end,
+		guard = function(view: Store.View)
+			return if Setup.can_plan(view) then nil elseif view.link_issue then Store.link_text(view.link_issue) else view.readonly
+		end,
+		name_for = function(path: string, reg: any)
+			return require("./sphere_edits").proposal(string.match(path, "([^/]+)$") or "", reg) or ""
+		end,
+		folders = (function()
+			local by_folder, reg, home = {}, B.view(ctx).reg, B.home()
+			for _, project in B.projects(ctx) do
+				local parent = string.match(project.cwd, "^(.+)/[^/]+$")
+				if parent and parent ~= home then by_folder[parent] = (by_folder[parent] or 0) + 1 end
+			end
+			local paths = {}
+			for folder in by_folder do
+				if not Spheres.find_projects_folder(reg.tree, folder, home) then table.insert(paths, folder) end
+			end
+			table.sort(paths, function(a, b) return by_folder[a] > by_folder[b] or by_folder[a] == by_folder[b] and a < b end)
+			return table.move(paths, 1, math.min(4, #paths), 1, {})
+		end)(),
+		active = function() return ctx.ui.sheet == sheet and S.setup == setup end,
+		render = S.rerender, focus = opts.focus, set_name = set_name,
+		record = opts.record, outstanding = opts.outstanding,
+		finish = function(path: string, sphere: string?, receipt: string?)
+			S.setup = nil
+			S.sel, S.error = sphere, nil
+			sheet.bx_base = sphere
+			sheet.bx_folder = path
+			Store.forget()
+			set_name(name)
+			opts.finish(path, receipt)
+		end,
+		close = function()
+			S.setup = nil
+			set_name(typed)
+			sheet.filter.cursor = cursor
+		end,
+	})
+	S.setup, S.error = setup, nil
+	set_name("")
+	setup.pending = true
+	require("./spheres_presence").check(t(), opts.pane, function(status: string)
+		if not setup.active() then return end
+		setup.pending = nil
+		setup.can_create = status == "ready"
+		setup.unavailable = if status ~= "ready" then status else nil
+		S.rerender()
+	end)
 end
 
 export type Resolved = { cwd: string?, name: string?, sphere: Spheres.Sphere?, why: string, adding: string? }
@@ -418,13 +493,8 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	local text = trim(extra.filter.text)
-	if S.adding then
-		local p, why = B.valid_path(text)
-		if p == nil then
-			return { why = if text == "" then "Type the folder's path" else why or "" }
-		end
-		return { why = "⏎ adds a sphere with this projects folder (Settings › Projects keeps it) and chooses it", adding = p }
-	end
+	if view.link_issue then return { why = Store.link_text(view.link_issue) } end
+	if S.setup then return { why = "Choose a projects folder" } end
 	if NewFolder.is_path(text) then
 		local cwd, name = NewFolder.resolve(text, "~")
 		return { cwd = cwd, name = name, why = "A path from / or ~ is used as typed" }
@@ -445,55 +515,24 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 	return { cwd = root .. "/" .. name, name = name, sphere = d, why = why }
 end
 
--- Whether the step shows spheres: some sphere can take a new project, or the
--- spheres file may be written (so "+ folder" can add the first).
+-- A pending or failed resolver read is not an empty policy.
 function B.on(ctx: C.ViewCtx): boolean
 	local view = B.view(ctx)
-	return #B.spheres(view) > 0
+	return cur(ctx).setup ~= nil or view.link_issue ~= nil or #B.spheres(view) > 0
 end
 
--- ⏎ in the name field. "stay" (a folder was added: still naming), the projects folder
--- path the name goes under (the caller runs NewAgent.finish_name with it),
--- or "nudge".
+-- Return the projects folder for the message step, keep the setup step open,
+-- or nudge the name field when it cannot lead to a projects folder.
 function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 	local S = cur(ctx)
 	local extra = sheet :: any
 	local view = B.view(ctx)
-	if S.adding then
-		local r = B.resolve(ctx, extra)
-		if r.adding == nil or not view.writable then
-			return "nudge", nil
-		end
-		local path = r.adding :: string
-		local home = B.home()
-		local have = Spheres.find_projects_folder(view.reg.tree, path, home)
-		if have == nil then
-			local folder = Spheres.norm(path, home)
-			for _, sphere in view.reg.spheres do
-				if sphere.projects_folder ~= nil then continue end
-				for _, add in sphere.auto_adds do
-					if add.kind == "folder" and add.value == folder then
-						S.error = { row = ROW.add, why = "Set a projects folder for " .. sphere.name .. " in Edit spheres" }
-						return "nudge", nil
-					end
-				end
-			end
-		end
-		if have ~= nil then
-			S.sel = J.get(have, "name")
-		else
-			B.write(ctx, ROW.add, function(tree: any): string?
-				local name, why = Spheres.add(tree, path, B.home())
-				if name ~= nil then
-					S.sel = name
-				end
-				return why
-			end)
-		end
-		S.adding = false
-		TextEdit.set(extra.filter, "")
+	if view.link_issue and not (S.setup and S.setup.recovery) then return "nudge", nil end
+	if S.setup then
+		Setup.submit(S.setup, trim(extra.filter.text))
 		return "stay", nil
 	end
+	if extra.bx_folder ~= nil then return "message", extra.bx_folder end
 	local d = chosen(view, B.spheres(view))
 	if d == nil then
 		return "nudge", nil
@@ -509,7 +548,7 @@ function B.started(ctx: C.ViewCtx, extra: any)
 		return
 	end
 	local view = B.view(ctx)
-	if not view.writable or view.last == name then
+	if not (view.link_pending or view.link_retryable) and (not view.writable or view.last == name) then
 		return
 	end
 	B.write(ctx, nil, function(tree: any): string?
@@ -525,7 +564,7 @@ function B.next_sphere(ctx: C.ViewCtx, step: number): boolean
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	local spheres = B.spheres(view)
-	if #spheres == 0 or S.adding then
+	if #spheres == 0 or S.setup ~= nil then
 		return false
 	end
 	local cur = chosen(view, spheres)
@@ -541,7 +580,17 @@ end
 
 function B.placeholder(sheet: any): string?
 	local s = by_sheet[sheet]
-	return if s ~= nil and s.adding then "Path of the folder, e.g. ~/work/acme" else nil
+	return if s and s.setup then (if s.setup.phase == "folder" then "Folder, like ~/clients" else "Sphere name") else nil
+end
+
+function B.next_title(sheet: any): string
+	local state = by_sheet[sheet]
+	local setup = state and state.setup
+	if not setup then return "Next: the message (⏎)" end
+	if setup.phase == "folder" then return "Choose the projects folder (⏎)" end
+	if setup.recovery then return "Recover sphere creation (⏎)" end
+	if setup.can_create == false then return "Choose Only for this project" end
+	return if setup.plan then "Create sphere (⏎)" else "Review sphere (⏎)"
 end
 
 local function chip(key: string, label: string, act: string, class: string, title: string): any
@@ -554,34 +603,38 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	local S = cur(ctx)
 	local view = B.view(ctx)
 	local spheres = B.spheres(view)
-	if #spheres == 0 and not S.adding then
+	if view.link_issue and not (S.setup and S.setup.recovery) then
+		return U.div("ar-naf-making ar-bx-making", {
+			U.text("ar-naf-making-h", "New project", "h"),
+			U.text("ar-set-h", Store.link_text(view.link_issue), "why"),
+		}, "making")
+	end
+	if S.setup then return Setup.body(S.setup, true) end
+	if #spheres == 0 and not Setup.can_plan(view) then
 		return nil
 	end
 	local r = B.resolve(ctx, extra)
 	local nudged = extra.nudge ~= nil and U.fresh(ctx.now, extra.nudge_at)
 	local path: string
 	local empty = false
-	if S.adding then
-		path = r.adding or "~/…"
-		empty = r.adding == nil
-	elseif r.cwd ~= nil then
+	if r.cwd ~= nil then
 		path = short(norm(r.cwd :: string) or (r.cwd :: string))
 	else
 		path = (if r.sphere ~= nil then short(norm(projects_folder_of(r.sphere) :: string) :: string) else "~") .. "/name"
 		empty = true
 	end
-	local sel = if S.adding then nil else chosen(view, spheres)
+	local sel = chosen(view, spheres)
 	local kids: { any } = {}
 	for i, d in spheres do
 		local projects_folder = short(norm(projects_folder_of(d) :: string) :: string)
 		local on = sel ~= nil and d.name == sel.name
 		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", projects_folder .. " · " .. #B.held(ctx, projects_folder) .. " projects · ⇥ next"))
 	end
-	if view.mode == "list" and view.writable then
-		table.insert(kids, chip("add", "+ Folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "Add a sphere (Settings › Projects keeps it)"))
+	if view.mode == "list" and Setup.can_plan(view) then
+		table.insert(kids, chip("add", "Other folder…", "bx-add", "is-add", "Choose another projects folder"))
 	end
 	local lines: { any } = {
-		U.text("ar-naf-making-h", if S.adding then "Add a sphere" else "New project", "h"),
+		U.text("ar-naf-making-h", "New project", "h"),
 		U.text("ar-naf-making-path" .. (if empty then " is-empty" else "") .. (if nudged then " is-nudge" else ""), path, if nudged then "path" .. tostring(extra.nudge) else "path"),
 		U.text("ar-set-h", U.sentence(r.why), "why"),
 		U.div("ar-bx-chips", kids, "chips"),
@@ -748,13 +801,8 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 	local view = B.view(ctx)
 	S.field = nil
 	if act == "bx-pick" then
-		S.sel = value
-		S.adding = false
-	elseif act == "bx-add" then
-		S.adding = not S.adding
-		if sheet ~= nil and (sheet :: any).filter ~= nil then
-			TextEdit.set((sheet :: any).filter, "")
-		end
+		S.sel, S.focus_names = value, nil
+		if sheet then sheet.bx_folder = nil end
 	elseif act == "bx-start" then
 		local file = view.path
 		if file == nil then return true end

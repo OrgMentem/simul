@@ -542,3 +542,50 @@ test("Undo restores exact skill front matter after a rename (seed 741893, case 2
 		expect(read(file)).toBe(original);
 	} finally { f.close(); }
 });
+
+test("Use shows the startup blocks it lifts for a sphere with no project to check", () => {
+	const f = fixture();
+	try {
+		const sphere = { name: "clients", auto_adds: [{ kind: "remote", value: "example.org/clients/*" }],
+			settings: { disabledExtensions: ["mcp:private"], "skills.ignoredSkills": ["audit-*"], "task.disabledAgents": ["writer"] } };
+		json(f.policy, { version: 2, owner: "tools", spheres: [...f.spheres, sphere], lists: {},
+			editors: { simul: { based_on: { clients: { sphere: "gone", detached: true } } } } });
+		const draft = f.plan({ op: "relink", name: "clients", template: "a" });
+		expect(draft.warnings).toContain("clients: no project checked");
+		expect(draft.proposal?.policyChanges).toEqual(expect.arrayContaining(["mcp:private", "agent:writer"].map(member =>
+			expect.objectContaining({ sphere: "clients", member, before: expect.objectContaining({ open: false }), after: expect.objectContaining({ open: true }) }))));
+		expect(draft.proposal?.patternChanges).toContainEqual({ sphere: "clients", list: "skills.ignoredSkills",
+			member: "skill:audit-*", mode: "deny", added: false });
+	} finally { f.close(); }
+});
+
+test("a replacement for an unchecked folder names new startup sources until the review removes them", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients");
+		const request = { op: "new-sphere", name: "clients", template: "a", destination: folder, projectFolder: path.join(folder, "future") };
+		const approved = f.plan(request);
+		const policy = JSON.parse(read(f.policy));
+		policy.spheres[0].settings = { "skills.customDirectories": ["~/private-skills", "../relative-skills"], extensions: ["~/private-tools"] };
+		json(f.policy, policy);
+		const replacement = f.cli(["apply", approved.id, approved.effect, "--yes"]);
+		expect(replacement.status).toBe(1);
+		const gains = [
+			{ setting: "skills.customDirectories", path: f.rel("private-skills") },
+			{ setting: "skills.customDirectories", path: f.rel("clients", "relative-skills") },
+			{ setting: "extensions", path: f.rel("private-tools") },
+		];
+		expect(replacement.reply?.draft?.proposal?.summary?.unknown).toBe(true);
+		expect(replacement.reply?.draft?.proposal?.sourceChanges).toEqual(expect.arrayContaining(gains.map(gain =>
+			expect.objectContaining({ ...gain, added: true, unchecked: true }))));
+		expect(fs.existsSync(folder)).toBe(false);
+		policy.spheres[0].settings["skills.customDirectories"] = [f.rel("private-skills")];
+		json(f.policy, policy);
+		const revised = f.plan({ ...request, reviewFrom: replacement.reply!.draft!.id });
+		expect(revised.proposal?.sourceChanges).toEqual(expect.arrayContaining([
+			expect.objectContaining({ ...gains[0], added: true, unchecked: true }),
+			expect.objectContaining({ ...gains[1], added: false, unchecked: true }),
+			expect.objectContaining({ ...gains[2], added: true, unchecked: true }),
+		]));
+	} finally { f.close(); }
+});

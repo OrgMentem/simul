@@ -75,6 +75,8 @@ function Mode.signal_text(add, home)
 end
 
 function Mode.reason(view)
+	-- A link the resolver cannot read says so in words, as the name step does.
+	if view.link_issue then return Store.link_text(view.link_issue) end
 	if not view.writable then return view.readonly or "Cannot write the spheres file" end
 	local invalid = view.reg.problems[1]
 	if invalid then return "The spheres file has an invalid value at " .. invalid.at end
@@ -381,7 +383,7 @@ function Mode.sync(st, ctx)
 	local view = st.source.view(ctx, st.io, st.home)
 	st.view, st.reason = view, Mode.reason(view)
 	st.discovery = ctx.settings.discovery or "off"
-	local projects, evidence, inventory = st.source.projects(ctx, view.reg, st.home, view.text)
+	local projects, evidence, inventory = st.source.projects(ctx, view.reg, st.home, view.effective_text or view.text)
 	st.inventory = inventory
 	local changed = st.raw == nil
 	if changed or st.projects ~= projects or st.evidence ~= evidence or st.entry_changed then
@@ -398,9 +400,11 @@ function Mode.sync(st, ctx)
 		end
 	end
 	local file_changed = st.source_reg ~= view.reg and (st.text ~= view.text or st.file_exists ~= view.exists
-		or st.seed ~= ctx.settings.project_root or st.seed_roots ~= ctx.roots_env or st.source_reg == nil or st.source_reg.present ~= view.reg.present)
+		or st.effective_text ~= view.effective_text or st.seed ~= ctx.settings.project_root or st.seed_roots ~= ctx.roots_env
+		or st.source_reg == nil or st.source_reg.present ~= view.reg.present)
 	if file_changed then
 		st.entries = Store.seed_entries(ctx.settings.project_root, ctx.roots_env, st.home)
+		st.effective_text = view.effective_text
 		st.source_reg, st.seed, st.seed_roots = view.reg, ctx.settings.project_root, ctx.roots_env
 		st.match_reg, st.match_paths = match_registry(view.reg, function(path) return st.real.values[path] or nil end)
 	end
@@ -812,10 +816,11 @@ local function apply(st, job, confirmed)
 	if held then err(st, job.control, held); return end
 	st.busy, st.error = job.control, nil
 	local prepared, inverse, ask, request
+	local link_input, link_result
 	local deadline = st.io.now() + PREFLIGHT_MS
 	local attempt
 	local function change(tree)
-		inverse, ask, request = nil, nil, nil
+		inverse, ask, request, link_input = nil, nil, nil, nil
 		local held_now = guard and guard()
 		if held_now then return held_now end
 		if st.current then Mode.sync(st, st.current()) end
@@ -834,6 +839,16 @@ local function apply(st, job, confirmed)
 		local why
 		inverse, why = Edits.apply(tree, job.op, st.home, resolve, st.source.standalone)
 		local after = if inverse then parse(tree, st.home) else before
+		if inverse and (Spheres.has_link_graph(before.tree) or Spheres.has_link_graph(tree)) then
+			local next_bytes = J.encode(tree)
+			if not link_result or link_result.before_bytes ~= bytes or link_result.after_bytes ~= next_bytes then
+				link_input = { before_bytes = bytes, after_bytes = next_bytes }
+				return "Resolve the linked spheres first"
+			end
+			if link_result.error then return link_result.error end
+			before, after = Spheres.read(link_result.result.before, st.home), Spheres.read(link_result.result.after, st.home)
+			inverse = Edits.published_undo(J.decode(next_bytes), after.tree, inverse, link_result.result.linked)
+		end
 		local risky = inverse ~= nil and can_lift(st, before, after)
 		if (not sample and (risky or next(extra) ~= nil))
 			or (risky and sample and not sample.timed_out and sample.after_bytes ~= J.encode(after.tree)) then
@@ -857,6 +872,15 @@ local function apply(st, job, confirmed)
 		return nil
 	end
 	local function complete(ok, why)
+		if link_input then
+			local input = link_input
+			Store.preview_links(st.io, input.before_bytes, input.after_bytes, function(result, failure)
+				input.result, input.error = result, failure
+				link_result = input
+				tern.timer(0, attempt)
+			end, job.rename)
+			return
+		end
 		if request then
 			prepare(st, request, deadline, function(sample)
 				prepared = sample
@@ -875,7 +899,7 @@ local function apply(st, job, confirmed)
 			if job.control == "undo" then
 				table.remove(st.undo)
 			elseif inverse then
-				push(st, { op = inverse, label = job.label })
+				push(st, { op = inverse, label = job.label, rename = if job.rename then { job.rename[2], job.rename[1] } else nil })
 			end
 			st.sheet = nil
 			if job.back and job.back.field then st.focus("main.app") end
@@ -894,7 +918,7 @@ local function apply(st, job, confirmed)
 		if states[st.ui] == st then st.render() end
 	end
 	function attempt()
-		if states[st.ui] == st then Store.change(st.io, st.entries, st.home, change, complete) end
+		if states[st.ui] == st then Store.change(st.io, st.entries, st.home, change, complete, job.rename) end
 	end
 	attempt()
 end
@@ -986,12 +1010,58 @@ local function list_modes(sphere)
 	return modes
 end
 
+local function edit_sheet(base)
+	return { kind = "edit", name = base.name, base = base, field = buffer(base.name), folder = buffer(base.projects_folder),
+		also = table.clone(base.also_use), bundles = table.clone(base.bundles),
+		modes = list_modes(base), discover = base.discover or "default" }
+end
+
+-- The new-project step uses this same sheet, but Save returns an in-memory sphere.
+function Mode.adjust(options, reg, name, save_draft, cancel)
+	local names = {}
+	for _, sphere in reg.spheres do names[sphere.name] = sphere end
+	local sheet = edit_sheet(names[name])
+	sheet.template = options.template
+	if sheet.base.projects_folder then sheet.folder = buffer(Spheres.short(sheet.base.projects_folder, options.home)) end
+	return { sheet = sheet, snap = { reg = reg, names = names }, source = { standalone = options.standalone },
+		ui = options.ui, home = options.home, focus = options.focus, render = options.render, discovery = options.discovery,
+		save_draft = save_draft, cancel_draft = cancel }
+end
+
+function Mode.dependants(st, name)
+	local links = Spheres.based_on(st.snap.reg.tree)
+	if not J.is_obj(links) then return {} end
+	local children = {}
+	for _, child in links.keys do
+		local row = J.get(links, child)
+		local parent = J.get(row, "sphere")
+		if type(parent) == "string" and J.get(row, "detached") ~= true and st.snap.names[child] then
+			children[parent] = children[parent] or {}
+			table.insert(children[parent], child)
+		end
+	end
+	local seen, found = { [name] = true }, {}
+	local function visit(parent)
+		for _, child in children[parent] or {} do
+			if not seen[child] then
+				seen[child] = true
+				table.insert(found, child)
+				visit(child)
+			end
+		end
+	end
+	visit(name)
+	table.sort(found)
+	return found
+end
+
 function Mode.kit_link(st)
 	local sheet = st.sheet
+	if st.save_draft then return nil end
 	if not sheet or sheet.kind ~= "edit" or st.busy or st.draft or #st.picks > 0 then return nil end
 	local base = sheet.base
 	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (base.projects_folder or "")
-		or sheet.discover ~= (base.discover or "default") or #sheet.also ~= #base.also_use then return nil end
+		or sheet.discover ~= (base.discover or "default") or #sheet.also ~= #base.also_use or #sheet.bundles ~= #base.bundles then return nil end
 	for i, name in base.also_use do if sheet.also[i] ~= name then return nil end end
 	local modes = list_modes(base)
 	for name, mode in sheet.modes do if mode ~= (modes[name] or "off") then return nil end end
@@ -1011,23 +1081,39 @@ local function save(st, sheet)
 	if why then err(st, "folder", why); return end
 	local ops = {}
 	local base = sheet.base
+	local ids = sheet.link and { child = J.get(sheet.link, "child_id"), parent = J.get(sheet.link, "template_id") }
 	-- Save only what the person changed in the form. Other editors may have
 	-- changed the file while the form was open.
 	if name ~= old then table.insert(ops, { kind = "rename", from = old, to = name }) end
 	local before_folder = if base.projects_folder then Spheres.short(Spheres.projects_folder(base, st.home), st.home) else nil
 	if path ~= before_folder then table.insert(ops, { kind = "folder", sphere = name, path = path }) end
 	for _, other in base.also_use do
-		if not table.find(sheet.also, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = false }) end
+		if not table.find(sheet.also, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = false, reviewed = ids }) end
 	end
 	for _, other in sheet.also do
-		if not table.find(base.also_use, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = true }) end
+		if not table.find(base.also_use, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = true, reviewed = ids }) end
+	end
+	for _, bundle in base.bundles do
+		if not table.find(sheet.bundles, bundle) then table.insert(ops, { kind = "drop_bundle", sphere = name, path = bundle,
+			reviewed = if ids then { child = ids.child, parent = ids.parent, bundles = base.bundles } else nil }) end
 	end
 	local modes = list_modes(base)
 	for list, mode in sheet.modes do
-		if (modes[list] or "off") ~= mode then table.insert(ops, { kind = "list", sphere = name, list = list, mode = mode }) end
+		if (modes[list] or "off") ~= mode then
+			table.insert(ops, { kind = "list", sphere = name, list = list, mode = mode,
+				reviewed = if ids then { child = ids.child, parent = ids.parent, allow = table.find(base.allow, list) ~= nil,
+					deny = table.find(base.deny, list) ~= nil } else nil })
+		end
 	end
 	if sheet.discover ~= (base.discover or "default") then
-		table.insert(ops, { kind = "discover", sphere = name, value = if sheet.discover == "default" then nil else sheet.discover })
+		table.insert(ops, { kind = "discover", sphere = name, value = if sheet.discover == "default" then nil else sheet.discover, reviewed = ids })
+	end
+	if st.save_draft then
+		local tree = J.copy(st.snap.reg.tree)
+		local _, err_text = Edits.apply(tree, { kind = "batch", ops = ops }, st.home)
+		if not err_text then err_text = st.save_draft(Spheres.find(tree, name), name, path) end
+		if err_text then err(st, "save", err_text) end
+		return
 	end
 	if #ops == 0 then st.sheet = nil; return end
 	write(st, {
@@ -1138,7 +1224,8 @@ local function tour_end(st)
 end
 
 local SHEET_ACTS = {
-	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:list"] = true, ["sph:discover"] = true },
+	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:bundle"] = true,
+		["sph:list"] = true, ["sph:discover"] = true },
 	targets = { ["sph:to"] = true },
 	new = { ["sph:create"] = true },
 	confirm = { ["sph:confirm"] = true },
@@ -1161,6 +1248,7 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:tour-next" then
 		if st.tour_next then st.tour = st.tour_next else tour_end(st) end
 	elseif act == "sph:cancel" then
+		if st.cancel_draft then st.cancel_draft() end
 		st.sheet = if sheet and sheet.kind == "confirm" then sheet.job.back else nil
 		if st.sheet then st.sheet.focus = nil end
 		st.focus("main.app")
@@ -1195,9 +1283,11 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:checkout" then Mode.choose_checkout(st, v)
 	elseif act == "sph:rescan" and st.source.rescan then st.source.rescan(st.ui)
 	elseif act == "sph:edit" and st.snap.names[v] then
-		local base = st.snap.names[v]
-		form(st, { kind = "edit", name = v, base = base, field = buffer(v), folder = buffer(base.projects_folder),
-			also = table.clone(base.also_use), modes = list_modes(base), discover = base.discover or "default" }, nil)
+		local edited = edit_sheet(st.snap.names[v])
+		local link = J.get(Spheres.based_on(st.snap.reg.tree), v)
+		if J.get(link, "detached") ~= true and type(J.get(link, "child_id")) == "string" then edited.link = J.copy(link) end
+		edited.template = if J.get(link, "detached") ~= true then J.get(link, "sphere") else nil
+		form(st, edited, nil)
 	elseif st.reason then return
 	elseif (act == "sph:hide" or act == "sph:show") and v ~= "" then
 		local name = string.match(v, "([^/]+)$") or v
@@ -1210,12 +1300,16 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:confirm" and sheet and sheet.kind == "confirm" then write(st, sheet.job, sheet)
 	elseif act == "sph:save" and sheet and sheet.kind == "edit" then save(st, sheet)
 	elseif act == "sph:delete" and sheet and sheet.kind == "edit" then
+		if st.save_draft then return end
 		write(st, { op = { kind = "delete", name = sheet.name }, verb = "Delete", label = "Delete " .. sheet.name, control = "delete", back = sheet, clear = true })
 	elseif act == "sph:also-add" and sheet and sheet.kind == "edit" then sheet.adding = not sheet.adding
 	elseif act == "sph:also" and sheet and sheet.kind == "edit" then
 		local at = table.find(sheet.also, v)
 		if at then table.remove(sheet.also, at) elseif st.snap.names[v] and v ~= sheet.name then table.insert(sheet.also, v) end
 		sheet.adding = false
+	elseif act == "sph:bundle" and sheet and sheet.kind == "edit" then
+		local i = tonumber(v)
+		if i and i % 1 == 0 and i >= 1 and i <= #sheet.bundles then table.remove(sheet.bundles, i) end
 	elseif act == "sph:list" and sheet and sheet.kind == "edit" then
 		local mode, list = string.match(v, "^(%a+)|(.+)$")
 		local def = if list then st.snap.reg.lists[list] else nil
@@ -1287,7 +1381,7 @@ function Mode.act(st, act, value, ev)
 			suggestions(st)
 			table.remove(st.undo)
 			clear(st)
-		else write(st, { op = latest.op, verb = "Undo", label = latest.label, control = "undo", clear = true }) end
+		else write(st, { op = latest.op, verb = "Undo", label = latest.label, control = "undo", clear = true, rename = latest.rename }) end
 	elseif act == "sph:drop" then drop(st, ev)
 	elseif act == "sph:order" then order(st, ev)
 	end

@@ -161,6 +161,20 @@ local firstScan = scan(7)
 firstScan.fingerprint = "before"
 Kit.open(writer)
 finish(firstScan)
+do
+	local col = writer.model.columns[writer.column]
+	col.basedOn = { state = "missing", sphere = "beta" }
+	Kit.act(writer, "kit-w-relink", col.name .. ":gone")
+	check("a stale reconnect control cannot choose another template", #requests == 0)
+	Kit.act(writer, "kit-w-relink", col.name .. ":beta")
+	check("Use template asks for the child and parent effects without applying",
+		#requests == 1 and requests[1].argv[6] == "plan" and inputs.request.op == "relink"
+		and inputs.request.name == col.name and inputs.request.template == "beta")
+	finish({ id = "reconnect", effect = "reviewed", phase = "planned" })
+	Kit.act(writer, "kit-w-clear")
+	check("canceling reconnection leaves the detached child alone", requests[1] == nil and writer.write.request == nil)
+	col.basedOn = nil
+end
 Kit.act(writer, "kit-w-pick", writer.stamp .. ":1")
 Kit.act(writer, "kit-w-row-move", writer.stamp .. ":1")
 Kit.act(writer, "kit-w-target", "/home/beta/.agents")
@@ -189,11 +203,32 @@ check("Apply exposes Undo and schedules a fresh scan", writer.undo.id == "move-p
 	and requests[1].argv[6] == "scan" and requests[1].argv[7] == "--reach")
 check("the process callback saves Undo without another click", saved.undo.id == "move-plan" and not saved.recover_id)
 finish(scan(9))
+writer.recover_id, writer.recover_op = "new-sphere", "apply"
+writer.recovery = { id = "new-sphere", phase = "pending" }
+Kit.act(writer, "kit-w-recover-choice", "put-back")
+finish({ version = 1, id = "blocked-inverse", refused = "A new reference uses the sphere" })
+check("A blocked Put back keeps the creation journal on disk", writer.recover_id == "new-sphere" and saved.recover_id == "new-sphere")
+finish(scan(9))
+Kit.act(writer, "kit-w-recover")
+finish({ version = 1, id = "new-sphere", phase = "pending", actions = { "finish Undo", "put-back", "keep" } })
+Kit.act(writer, "kit-w-recover-choice", "keep")
+check("Keep addresses the creation and its rollback together", table.find(requests[1].argv, "new-sphere") ~= nil)
+finish({ version = 1, id = "new-sphere", phase = "kept", keptFolders = { "/home/.kit-held" } })
+check("Keep shows where Undo moved the original folder", saved.write.error == "Kept folder: /home/.kit-held"
+	and saved.undo.id == "move-plan" and not saved.recover_id)
+finish(scan(9))
 writer.recover_id, writer.recover_op = "newer-batch", "apply"
 writer.recovery = { id = "newer-batch", phase = "pending" }
 Kit.act(writer, "kit-w-recover-choice", "put-back")
 finish({ version = 1, id = "inverse-of-batch", parent = "newer-batch", phase = "done" })
 check("putting back a newer batch keeps the earlier Undo", writer.undo.id == "move-plan")
+finish(scan(9))
+writer.recover_id, writer.recover_op = "inverse-of-setup", "undo"
+writer.recovery = { id = "inverse-of-setup", phase = "pending", actions = { "finish" } }
+Kit.act(writer, "kit-w-recover-choice", "finish")
+finish({ version = 1, id = "inverse-of-setup", parent = "setup", phase = "done", keptFolders = { "/home/.kit-held" } })
+check("Kit shows the retained path after it finishes the receipt", saved.write.error == "Kept folder: /home/.kit-held"
+	and not saved.recover_id and writer.undo.id == "move-plan")
 finish(scan(9))
 Kit.act(writer, "kit-w-undo", "move-plan")
 check("Undo uses the applied plan's ID", requests[1].argv[6] == "undo"

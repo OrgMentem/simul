@@ -275,8 +275,9 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 }
 
 export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>,
-	previewMarker?: (file: string, root: string) => boolean | undefined) {
-	const facts = projectFacts(project, undefined, remotes === undefined && policy.present && policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote")));
+	previewMarker?: (file: string, root: string) => boolean | undefined, newRepo = false) {
+	const facts = projectFacts(project, undefined, remotes === undefined && policy.present &&
+		policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote")), newRepo);
 	if (remotes) facts.remotes = remotes;
 	if (previewMarker) {
 		const live = facts.markerExists, root = facts.project_keys[0];
@@ -295,13 +296,13 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 }
 
 /** A draft may supply changed policy and item overlays without writing either. */
-export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[]) {
+export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[], newRepo = false) {
 	const baseline = itemSettings(profileConfig(path.join(project, ".omp"), []), kit.baseline);
 	const plan = kitPlan(kit.policy, kit.home, project, {
 		read: id => id === "extensions" || id === "skills.customDirectories" ? { kind: "array", value: [] }
 			: Object.hasOwn(baseline, id) ? { kind: "array", value: baseline[id as keyof ItemSettings] } : undefined,
 		refuse: () => null,
-	}, remotes, plannedDirs);
+	}, remotes, plannedDirs, undefined, newRepo);
 	const bundles = new Set(plan.bundles);
 	const visible = new Set(kit.bundles.filter(b => b.kind !== "shelf" && b.kind !== "sphere").map(b => b.path));
 	const setting = (id: keyof ItemSettings) => (plan.writes.find(w => w.id === id)?.value as string[] | undefined) ?? baseline[id];

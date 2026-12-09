@@ -9,6 +9,19 @@ interface Status { journal: Journal | null; launch: { pid: number; started: stri
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
 
+test("a new unlinked sphere at the move source invalidates an earlier placement-only repair", () => {
+	f = fixture();
+	const policy = f.spheres;
+	put(policy, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(f.to) }], placements: { [f.from]: "work" } });
+	const plan = f.plan(), changed = JSON.parse(fs.readFileSync(policy, "utf8"));
+	changed.spheres.push({ name: "late", projects_folder: f.from });
+	put(policy, changed);
+	const original = fs.readFileSync(policy);
+	expect(f.apply(plan, "late-sphere")).toMatchObject({ outcome: "refused", moved: false });
+	expect(fs.readFileSync(policy)).toEqual(original);
+	expect(fs.existsSync(f.from)).toBe(true);
+});
+
 test("seal fences an execution when apply dies before it can enroll", () => {
 	f = fixture();
 	const plan = f.plan(), id = "missing-launch";
@@ -97,6 +110,50 @@ test.each(["placement", "projects folder"])("apply refuses a stale %s before lau
 	expect(f.callsCount()).toBe(0);
 	expect(fs.existsSync(f.from)).toBe(true);
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8"))).toEqual(live);
+});
+
+test("a confirmed move rebases a child's bundle exclusion without opening the bundle", () => {
+	f = fixture();
+	const ids = ["1c2fe928-f897-4c08-95d4-624d75ab04fa", "d6192e25-fce4-4df4-b8f9-b5efc57345ed"];
+	const old = path.join(f.from, ".agents"), next = path.join(f.to, ".agents");
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from, template_id: ids[0] },
+		{ name: "clients", template_id: ids[1] }], editors: { simul: { based_on: { clients: { sphere: "work", template_id: ids[0],
+			child_id: ids[1], overrides: { bundles: { remove: [old] } } } } } } });
+	const plan = f.plan();
+	expect(f.apply(plan, "move-template").outcome).toBe("success");
+	const result = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+	expect(result.spheres.find(row => row.name === "work").projects_folder).toBe(f.to);
+	expect(result.editors.simul.based_on.clients.overrides.bundles.remove).toEqual([next]);
+	expect(result.spheres.find(row => row.name === "clients").bundles ?? []).not.toContain(next);
+});
+
+test("a bundle exception added after move review cannot silently stop matching", () => {
+	f = fixture();
+	const parent = "1c2fe928-f897-4c08-95d4-624d75ab04fa", child = "d6192e25-fce4-4df4-b8f9-b5efc57345ed";
+	const raw = { version: 2, owner: "tools", spheres: [{ name: "work", template_id: parent }, { name: "clients", template_id: child }],
+		editors: { simul: { based_on: { clients: { sphere: "work", template_id: parent, child_id: child, overrides: { bundles: { remove: [] as string[] } } } } } } };
+	put(f.spheres, raw);
+	const plan = f.plan();
+	raw.editors.simul.based_on.clients.overrides.bundles.remove.push(path.join(f.from, ".agents"));
+	put(f.spheres, raw);
+	expect(f.apply(plan, "new-exclusion")).toMatchObject({ outcome: "refused", refused: "stale_destination", moved: false });
+	expect(f.callsCount()).toBe(0);
+});
+
+test("a linked policy cycle blocks a folder move during planning and final preflight", () => {
+	f = fixture();
+	const id = "bb6404bf-10ac-4ab4-a329-ba4e61ee37d5";
+	const raw = { version: 2, owner: "tools", spheres: [{ name: "work", template_id: id, deny: ["Private"] }],
+		placements: { [f.from]: "work" }, lists: { Private: { items: ["tool:edit"] } } };
+	put(f.spheres, raw);
+	const approved = f.plan();
+	const cycle = { ...raw, editors: { simul: { based_on: { work: { sphere: "work", template_id: id, child_id: id } } } } };
+	put(f.spheres, cycle);
+	expect(f.plan().refuse).toBe("changes_incomplete");
+	expect(f.apply(approved, "cycle-after-review")).toMatchObject({ outcome: "refused", refused: "stale_destination", moved: false });
+	expect(fs.existsSync(f.from)).toBe(true);
+	expect(f.callsCount()).toBe(0);
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8"))).toEqual(cycle);
 });
 
 test.each(["existing", "existing-xdg", "after-rename"])("the omp sessions marker keeps a move unknown: %s", when => {

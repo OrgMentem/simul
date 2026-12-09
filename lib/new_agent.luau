@@ -550,6 +550,7 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 	end
 	extra.field = "prompt"
 	if fresh ~= nil and fresh.kind == "project" then
+		extra.bx_folder, extra.bx_base = nil, nil
 		extra.naming = true
 		extra.searching = true
 		TextEdit.set(extra.filter, fresh.name)
@@ -634,6 +635,7 @@ function NewAgent.end_name(sheet: C.Sheet)
 	local extra = sheet :: any
 	if extra.naming == true then turn(extra, "back") end
 	extra.naming = nil
+	extra.bx_folder, extra.bx_base = nil, nil
 	extra.searching = false
 	TextEdit.set(extra.filter, "")
 end

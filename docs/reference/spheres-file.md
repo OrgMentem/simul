@@ -71,6 +71,7 @@ Use these keys for each sphere:
 | Key | Meaning |
 | --- | --- |
 | `name` | One to 32 characters: `a-z`, `0-9`, `-`, `_`. Start with a letter or digit. Readers skip invalid names and keep the first sphere of each name. |
+| `template_id` | A UUID that identifies a sphere in a template link or a Kit creation. Keep it when renaming the sphere. Omit it when adding a sphere by hand. |
 | `projects_folder` | Where new projects go. Projects below it join the sphere. Its `.agents` folder supplies the sphere's own bundle if present. Omit or use `null` for no projects folder. |
 | `auto_adds` | Array of `kind` and `value` objects. Readers report and skip unknown kinds or invalid values. See [match order](#3-which-spheres-hold-a-folder). |
 | `modes` | Focus names that show the sphere. Readers match names exactly and keep each nonempty string once. |
@@ -85,6 +86,98 @@ Use these keys for each sphere:
 Use absolute or `~/` paths for folders and placements. Missing arrays
 and `settings` mean no entries. Readers ignore unknown keys. Writers
 keep them unless you edit the whole file.
+
+### Based on
+
+`editors.simul.based_on` maps a sphere name to its template. For example:
+
+```json
+{
+  "clients": {
+    "sphere": "dev",
+    "template_id": "710c2349-7573-4a7a-ba7a-d8e23ce5a774",
+    "child_id": "044023a2-f7a7-4006-b3d9-590aed48c720",
+    "overrides": { "deny": { "add": ["client data"] } }
+  }
+}
+```
+
+The child gets the template's own bundle first, followed by the template's
+extra bundles and the bundles from its **Also use** list. The child gets these
+as ordered paths. It also gets `allow`, `deny`, `modes`, `settings` and `discover`.
+Its projects folder, auto-adds and name stay its own. It can add its own **Also use**
+links.
+List exceptions use `add` and `remove`. Use `order` to put named entries first.
+Bundle exceptions match the resolved path, not its spelling. Moving a folder
+also moves its bundle paths and exceptions in a linked policy.
+Setting exceptions use `set` and `remove`.
+To set `discover` to the default, use `null` as its exception.
+
+Simul, the CLI and omp use the same resolver. A manual change to the template
+also changes its dependants. Tools publish the effective fields for all linked
+spheres in one file replacement. Tools refuse cycles. Each sphere in a link
+has its own `template_id`. The link records the parent’s ID as `template_id`
+and the child’s ID as `child_id`. Both IDs must match unique spheres with
+the recorded names. A missing ID, duplicate ID or replacement sphere keeps
+the child's stored policy until you choose **Use**.
+If one `simul edit` save deletes a template and changes its child, the child
+keeps the explicit edits. Unchanged fields keep their last effective values.
+If the same save edits a child field and an exception, the writer keeps
+independent choices. It refuses conflicting choices for the same field.
+
+The writer records the ordered bundle sources under
+`editors.simul.bundle_sources`, keyed by the child's `template_id`.
+Each entry gives a `path` and a `role` of `own` or `extra`.
+One path can have both roles. Omp expands each role in order and then removes
+duplicate attachments. This keeps the order that decides which item wins
+when two bundles use the same name.
+
+**Break link** keeps the bundle paths and their source roles. The child keeps
+the last published roles if its template disappears. The resolver uses only
+paths that still appear in the child's `bundles`. Older readers ignore this
+list and use their normal rule for explicit paths.
+
+In project setup, **Adjust** changes only the entries you edit. Other entries
+still follow the template. If a new draft opens access, review **Now allowed**
+before you choose **Create**. For a linked sphere, pass the plan ID you saw
+as `adjustFrom` with the `adjusted` row in a `new-sphere` request.
+If the template disappears before **Create**, **Keep edits** reviews an unlinked
+sphere with the edits from **Adjust**. **Discard edits** lets you choose a new template.
+Simul checks the project folder it will open, not just the sphere's projects
+folder. If that project does not yet exist, the review shows a kit estimate
+and names the unchecked folder.
+If Git initialization can change access, the review shows both choices.
+The review also shows the old and new order if the same source paths change order.
+In Spheres, **Create** makes the projects folder if it does not exist.
+**Open omp** starts a session separately. Simul still makes the project at Send.
+Kit records each sphere it creates under `editors.simul.sphere_creations`,
+keyed by its `template_id`. Undo requires the record and the same ID on the row.
+Undo refuses to remove a folder that contains new files or that another
+sphere starts to use after creation. If you interrupt Undo and make a new
+folder at the same path, recovery does not touch the new folder.
+Before Undo writes policy, **Put back** can restore a folder that Undo moved.
+If a new folder blocks **Put back**, **Cancel Put back** returns to Undo.
+Choose **Keep disk as it is** to stop recovery without changing the policy
+or folders. Kit shows the path of each folder that Undo moved and kept.
+
+If creation stops, choose **Keep as is** to leave the file unchanged when the
+journal offers that choice. You can then review a new draft without finishing
+the interrupted change.
+
+Use **Break link** in Kit to keep the current policy and bundle paths without
+future changes from the template. The child's own **Also use** links still work.
+Undo cannot restore a live link to a template that no longer exists.
+Undo leaves later template changes in place. It restores the original file
+bytes if those bytes still contain the current policy. Otherwise, it writes
+the current policy so that a later template loss cannot reopen access.
+
+A new sphere that takes a missing template's name does not reconnect its old
+children. They keep the last published policy even after a direct file edit.
+When Kit shows **Previous template**, choose **Use** beside its name to review
+the link. To choose another template, use `kit plan` with the `relink` operation.
+The plan names the affected spheres and shows what changes in their projects.
+It names added and removed tool, provider and model patterns separately.
+The pattern text does not prove which items exist in a running session.
 
 ### Lists and items
 

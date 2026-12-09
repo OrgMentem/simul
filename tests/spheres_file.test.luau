@@ -552,6 +552,120 @@ do
 end
 
 do
+	Store.reset()
+	local w = world(ENV)
+	local input = [[{"version":2,"owner":"tools","spheres":[{"name":"a"},{"name":"client","deny":["Private"]}],
+		"lists":{"Private":{"items":["skill:private"]}},"editors":{"simul":{"based_on":{"client":{"sphere":"a"}}}}}]]
+	w.files[REG] = input
+	local finish
+	w.io.run = function(argv, opts, done)
+		assert(argv[6] == "--resolve" and opts.stdin == input)
+		finish = done
+	end
+	local refreshed = false
+	local view = Store.view(w.io, {}, HOME, function() refreshed = true end)
+	check("linked rows do not show stale stored policy while the CLI resolves it", not view.writable and not view.reg.present)
+	local effective = J.decode(input)
+	J.del(Spheres.find(effective, "client"), "deny")
+	finish({ status = 0, stdout = J.encode(effective) })
+	view = Store.view(w.io, {}, HOME)
+	check("the view displays the resolved child but keeps the actual file bytes for CAS",
+		refreshed and view.writable and view.text == input and #view.reg.spheres[2].deny == 0)
+end
+
+do
+	-- A write waits out a transient resolver failure instead of refusing the edit.
+	Store.reset()
+	local w = world(ENV)
+	local input = [[{"version":2,"owner":"tools","spheres":[{"name":"a"},{"name":"client"}],
+		"editors":{"simul":{"based_on":{"client":{"sphere":"a"}}}}}]]
+	w.files[REG] = input
+	local resolves, writes = 0, 0
+	local first
+	local disk_run = w.io.run
+	w.io.run = function(argv, opts, done)
+		if argv[6] == "--resolve" then
+			resolves += 1
+			if resolves == 1 then first = done; return end
+			-- Answer with the policy the bytes encode, as the real resolver does.
+			done({ status = 0, stdout = J.encode(J.decode(opts.stdin)) })
+			return
+		end
+		writes += 1
+		disk_run(argv, opts, done)
+	end
+	local result_ok, result_why
+	Store.view(w.io, {}, HOME)
+	Store.change(w.io, {}, HOME, function(tree) return (select(2, Spheres.add(tree, "~/source", HOME))) end,
+		function(ok, why) result_ok, result_why = ok, why end)
+	check("the queued write waits for the active view read", result_ok == nil and writes == 0)
+	first({ status = 1, timed_out = true, stdout = "", stderr = "" })
+	check("the first queued write survives the timeout on identical bytes", result_ok and resolves == 2 and writes == 1
+		and Spheres.find(J.decode(w.files[REG]), "source") ~= nil, tostring(result_why))
+	Store.reset()
+end
+
+do
+	-- A transient resolver failure is not a fact about the policy: the same bytes
+	-- read again and succeed. A policy error stays until the bytes change.
+	local function fresh(kind)
+		Store.reset()
+		local w = world(ENV)
+		local input = [[{"version":2,"owner":"tools","spheres":[{"name":"a"},{"name":"client"}],
+			"editors":{"simul":{"based_on":{"client":{"sphere":"a"}}}}}]]
+		w.files[REG] = input
+		local runs = 0
+		w.runs_ = function() return runs end
+		-- An explicit clock: the outer cache expires at CACHE_MS, the graph retries at RETRY_MS.
+		w.io.now = function(): number return w.clock end
+		w.io.run = function(argv, opts, done)
+			assert(argv[6] == "--resolve" and opts.stdin == input)
+			runs += 1
+			if runs == 1 then
+				if kind == "transient" then done({ status = 1, timed_out = true, stdout = input:sub(1, 20) })
+				elseif kind == "partial" then done({ status = 0, stdout = input:sub(1, 20) })
+				elseif kind == "start" then error("cannot start")
+				-- The resolver prints the policy it read and names the problems on stderr.
+				else done({ status = 1, stdout = input, stderr = "based_on_cycle at /a; invalid_based_on at /b\n" }) end
+				return
+			end
+			done({ status = 0, stdout = input })
+		end
+		return w
+	end
+	local w = fresh("transient")
+	local view = Store.view(w.io, {}, HOME)
+	check("a failed resolver read blocks the view (transient)", not view.writable and view.link_issue ~= nil and w.runs_() == 1)
+	w.clock = w.clock + Store.CACHE_MS + 1
+	view = Store.view(w.io, {}, HOME)
+	check("a transient failure is reused before its retry interval", w.runs_() == 1 and not view.writable)
+	w.clock = w.clock + Store.RETRY_MS
+	view = Store.view(w.io, {}, HOME)
+	check("a transient failure reads again after the interval, on the same bytes", w.runs_() == 2 and view.writable and view.link_issue == nil)
+	-- Refresh reads it again at once, without waiting for the interval.
+	for _, kind in { "transient", "partial", "start" } do
+		w = fresh(kind)
+		view = Store.view(w.io, {}, HOME)
+		check("the view blocks on " .. kind, not view.writable and view.link_issue ~= nil)
+		Store.forget()
+		view = Store.view(w.io, {}, HOME)
+		check("Refresh retries " .. kind .. " on identical bytes", w.runs_() == 2 and view.writable)
+	end
+	w = fresh("policy")
+	view = Store.view(w.io, {}, HOME)
+	check("a policy error blocks the view", not view.writable and view.link_issue ~= nil and w.runs_() == 1)
+	check("every diagnostic uses the page terms", Store.link_text(view.link_issue) == "Sphere links form a cycle at /a; A sphere link is not valid at /b")
+	w.clock = w.clock + Store.CACHE_MS + Store.RETRY_MS + 1
+	view = Store.view(w.io, {}, HOME)
+	check("a policy error is not retried on the same bytes", w.runs_() == 1 and not view.writable)
+	Store.forget()
+	w.clock = w.clock + Store.CACHE_MS + 1
+	view = Store.view(w.io, {}, HOME)
+	check("Refresh does not replace a policy error with a new read", w.runs_() == 1 and not view.writable)
+	Store.reset()
+end
+
+do
 	local at, reply = 0, nil
 	local reads = {}
 	local io = { now = function() return at end, plugin_dir = "/plugin",

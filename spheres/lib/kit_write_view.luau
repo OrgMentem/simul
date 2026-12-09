@@ -163,6 +163,9 @@ function V.bar(st, button, detail)
 	if draft then
 		local verb = ({ move = "Move", ["file-in"] = "File", remove = "Move to the Shelf", delete = "Move to the Trash",
 			edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list" })[draft.op] or label[draft.op]
+		if draft.op == "relink" and draft.proposal and draft.proposal.link then
+			verb = "Use " .. draft.proposal.link.sphere .. " for " .. draft.proposal.sphere.name
+		end
 		local target = draft.destination or (draft.kitFolder and draft.kitFolder.path)
 		if target then for _, b in st.model.bundles do if b.path == target then target = b.label; break end end end
 		local selected = draft.selection or {}
@@ -170,13 +173,28 @@ function V.bar(st, button, detail)
 		line((verb or draft.op) .. (if names then " · " .. names else "")
 			.. (if target then " → " .. Model.short(target, st.model.home) else ""), "kit-strong")
 	end
+	if draft and draft.op == "break-link" then line("Keep the current policy without its template.") end
 	if draft then
 		local attachments = draft.reach and draft.reach.attachments
 		if attachments and #attachments > 0 then line("Attach list " .. draft.reach.list .. " to " .. table.concat(attachments, ", ")) end
-		for _, change in draft.reach and draft.reach.policyChanges or {} do
+		for _, change in (draft.reach and draft.reach.policyChanges) or (draft.proposal and draft.proposal.policyChanges) or {} do
 			local scope = if type(change.sphere) == "string" then change.sphere else "Outside spheres"
 			local action_text = if change.pattern then "adds deny pattern " elseif change.after.open then "policy allows " else "policy denies "
 			line(scope .. ": " .. action_text .. change.member .. " · Effective reach unchecked", "kit-strong")
+		end
+		for _, change in (draft.proposal and draft.proposal.patternChanges) or {} do
+			line(change.sphere .. ": " .. Model.pattern_change(change), "kit-strong")
+		end
+		for _, change in (draft.proposal and draft.proposal.sourceChanges) or {} do
+			local name = if change.project then Model.short(change.project, st.model.home) else change.sphere
+			line((if name then name .. ": " else "") .. Model.source_change(change, st.model.home, true), "kit-strong")
+		end
+		for _, order in (draft.proposal and draft.proposal.sourceOrders) or {} do
+			local scope = if order.project then Model.short(order.project, st.model.home) else order.sphere
+			local title, before, after = Model.source_order(order, st.model.home, true)
+			line((if scope then scope .. ": " else "") .. title, "kit-strong")
+			line(before)
+			line(after)
 		end
 		for _, change in draft.changes or {} do
 			local names = {}
@@ -258,7 +276,7 @@ function V.bar(st, button, detail)
 		end
 	end
 	if st.recovery then
-		local choices = { finish = "Finish", ["finish Undo"] = "Finish Undo", keep = "Keep disk as it is", ["put-back"] = "Put back" }
+		local choices = { finish = "Finish", ["finish Undo"] = "Finish Undo", keep = "Keep disk as it is", ["put-back"] = "Put back", ["cancel-put-back"] = "Cancel Put back" }
 		for _, choice in st.recovery.actions do table.insert(controls, button("recover-" .. choice, choices[choice], "kit-w-recover-choice=" .. choice)) end
 	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
 	if st.consent_pending and not st.write_busy then

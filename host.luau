@@ -1087,9 +1087,17 @@ local function publish_turns()
 		end
 		for _, pane in order do
 			levels[pane] = level
-			total -= sizes[pane]
-			measure(pane)
-			total += sizes[pane]
+			-- Level 1 drops only the interruption mark: a pane without one
+			-- keeps its encoding (no pass of its own over a big value).
+			local facts = facts_of[pane]
+			local feed = (facts :: any).feed
+			local marked = facts.stop ~= nil or (type(feed) == "table" and type(feed.turn) == "table"
+				and type(feed.turn.last) == "table" and feed.turn.last.by_user ~= nil)
+			if level ~= 1 or marked then
+				total -= sizes[pane]
+				measure(pane)
+				total += sizes[pane]
+			end
 			if total <= limit then
 				break
 			end

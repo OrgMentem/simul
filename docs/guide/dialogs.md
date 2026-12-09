@@ -77,6 +77,11 @@ folded card can reopen with the reason.
 An omp deck shows one yes-or-no question at a time. Each choice moves to
 the next card or the tally. The count shows your place, for example `2 of 5`.
 
+On a phone, the card takes the whole lane while the deck is open. The
+headers of the cards above and below it slide away. The card also scrolls to
+the deck when the deck opens and after each answer, so the card and its
+buttons stay in view. When the deck ends, the other cards come back.
+
 - A right swipe answers yes and a left swipe answers no.
 - Use the skip button to skip a card. An upward swipe scrolls Simul.
 - The deck also takes `⌃1` for yes, `⌃2` for no and `⌃3` to skip.

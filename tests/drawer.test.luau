@@ -595,6 +595,24 @@ do
 	local drawn, dialog, agent = drawn_deck()
 	local _, live = Model.live(agent)
 	check("the deck reads back from the list", live ~= nil and live.deck ~= nil and live.deck.at == 1 and live.deck.of == 3 and #dialog.options == 3)
+	-- On a phone the open card with a live deck takes its lane, and its text
+	-- box goes to its end once for each place of the deck (lib/deck_fill.luau).
+	do
+		local DeckFill = require("../lib/deck_fill")
+		local deck_list = list_with(DECK, dialog)
+		local ui = ctx_of(deck_list, DECK).ui
+		check("the open card with a live deck marks the root", DeckFill.root_class(ui, deck_list) == " is-deck-fill")
+		ui.open = nil
+		check("a closed card does not", DeckFill.root_class(ui, deck_list) == "")
+		ui.open = DECK
+		local roster = {}
+		check("a Mac-sized pane keeps its text box where it is", DeckFill.scroll(roster, ui, deck_list) == nil)
+		ui.return_touch = true
+		check("on a phone the text box goes to its end when the deck comes up", DeckFill.scroll(roster, ui, deck_list) == DECK)
+		check("and not again for the same card", DeckFill.scroll(roster, ui, deck_list) == nil)
+		local next_card = Ask.dialog(Ask.read(require("./helpers/json").decode(require("./samples/decks").yes)) :: Ask.Read)
+		check("again once an answer brought the next card", DeckFill.scroll(roster, ui, list_with(DECK, next_card)) == DECK)
+	end
 	local all = if drawn ~= nil then paths(drawn, DECK) else {}
 	local clicks: { [string]: string } = {}
 	local swipe: any = nil

@@ -2381,6 +2381,58 @@
 	}
 }
 
+/* A phone width while omp's swipe deck waits in the open card
+   (lib/deck_fill.luau; user, 2026-12-09: design C of the deck-fill
+   prototype, "deploy UI C"): the card takes its lane down to the foot row,
+   over the headers of the cards before and after it, so a deck's card and
+   its buttons fit without a scroll each. It sticks at the lane's top and
+   above the foot row's room (top.css, 58px), so it fills the lane whatever
+   the lane's scroll, a client that comes back drawing the lane at its top
+   included (the typing layout's lesson, above). The cards around keep their
+   room, so the lane's scroll is the same when the deck ends; they slide away
+   from the card and fade, and the card glides up from its place under the
+   header above it (57px at the carousel's rest; the lane's first card has
+   none). Tern animates only transform and opacity. The lane holds still
+   meanwhile: the card's header and the rail are the ways out. The typing
+   layout wins while a field takes the keys. */
+@media (max-width: 640px) {
+	.sf-region.sf-region .ar-app.is-deck-fill:not(.is-replying) {
+		& .ar-lane .ar-lane-body {
+			overflow-y: hidden;
+			scroll-snap-type: none;
+		}
+		& .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
+			position: sticky;
+			top: 0;
+			bottom: 58px;
+			z-index: 2;
+			height: 100%;
+			min-height: 0;
+			margin: 0;
+			&:not(.is-first) {
+				animation: ar-df 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+			}
+		}
+		& .ar-lane .ar-lane-body > .ar-keep-inner:has(> .ar-card.is-open:not(.is-row)) > :not(.ar-keep-back):not(.is-open) {
+			pointer-events: none;
+			animation: ar-dg 220ms cubic-bezier(0.4, 0, 1, 1) both;
+		}
+		& .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) ~ :not(.ar-keep-back) {
+			animation-name: ar-dh;
+		}
+	}
+}
+@keyframes ar-df {
+	from { transform: translateY(57px); }
+	to { transform: none; }
+}
+@keyframes ar-dg {
+	to { opacity: 0; transform: translateY(-28px) scale(0.9); }
+}
+@keyframes ar-dh {
+	to { opacity: 0; transform: translateY(28px) scale(0.9); }
+}
+
 /* ------------------------------------------------------------------ motion */
 
 /* One-shot motion (user, 2026-11-04: "all of them"). Only fresh changes play (`arrived`, `leaving`, `fresh`), so a reload plays nothing. */

@@ -220,6 +220,8 @@ local block = {
 			if is_kit and kit.display then table.insert(controls, KitView.display(kit, true)) end
 			bar = Nav.render(open, is_kit and kit.query.text ~= "", controls)
 		end
+		local move_layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx))
+		if move_layer and (cx.cols <= 60 or cx.rows <= 22) then bar = nil end
 		local app = U.div("ar-app sph-app sph-view sph-standalone" .. (if ctx.page == "kit" then " is-kit is-barless" else ""), { U.div("ar-body", { content }, "body"), bar }, "app")
 		local reveal = if ctx.page == "edit" then Editor.tour(st, app) else nil
 		if reveal or ctx.focus or ctx.kit_frame then
@@ -229,7 +231,7 @@ local block = {
 			if ctx.kit_frame then table.insert(ops, ctx.kit_frame); ctx.kit_frame = nil end
 			cx:frame(ops)
 		end
-		local layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx))
+		local layer = move_layer
 			or (if ctx.page == "edit" then Editor.layer(st, ctx) elseif ctx.page == "kit" then KitView.sheet(Kit.get(ctx.ui), cx) else nil)
 		return { main = U.node("col", nil, { app }), layer = layer }
 	end,
@@ -256,7 +258,8 @@ local block = {
 		local sheet = MoveView.owned_sheet(owner)
 		if sheet and Info.act(ctx.ui, act, value) then cx:render(); return end
 		if act:sub(1, 5) == "move-" then
-			MoveView.act(ctx, act, value, owner)
+			local copied = MoveView.act(ctx, act, value, owner)
+			if copied then cx:copy(copied) end
 		elseif sheet then return
 		elseif act == "sph:move" then start_move(ctx, st)
 		elseif act == "sph:move-fix" then

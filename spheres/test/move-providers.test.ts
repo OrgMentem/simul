@@ -115,6 +115,27 @@ test("provider and builtin collisions leave all claimants out of the approved wr
 	expect(moves(b, "apply")).toEqual([]);
 });
 
+test("a provider cannot replace a mandatory Kit receipt repair", () => {
+	f = fixture();
+	const kit = path.join(f.home, "stationary-kit");
+	for (const dir of ["bundles", "shelf"]) fs.mkdirSync(path.join(kit, dir), { recursive: true });
+	put(f.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: kit } } });
+	const grant = Bun.spawnSync([process.execPath, cli, "kit", "consent", "grant", "-", "--yes", "--json"], {
+		env: f.env, stdin: Buffer.from(JSON.stringify({ target: f.from })),
+	});
+	expect(grant.exitCode, grant.stderr.toString()).toBe(0);
+	const receipt = path.join(f.env.XDG_STATE_HOME, "simul", "kit-consent.json");
+	const layer = provider(f, "claims-kit", { changes: [change(f, receipt)], holds: true });
+	const p = f.plan();
+	expect(p.refuse).toBe("provider");
+	const repair = p.changes.find(row => row.kind === "spheres_file");
+	expect(repair?.kind === "spheres_file" && repair.kit?.files.includes(receipt)).toBe(true);
+	expect(p.manual.some(row => row.kind === "provider_collision" && row.file === receipt)).toBe(true);
+	expect(f.apply(p)).toMatchObject({ outcome: "refused", refused: "provider" });
+	expect(f.callsCount()).toBe(0);
+	expect(moves(layer, "prepare")).toEqual([]);
+});
+
 test("prepare refusal aborts before omp and releases an earlier hold", () => {
 	f = fixture();
 	const a = provider(f, "a", { holds: true });
@@ -126,6 +147,21 @@ test("prepare refusal aborts before omp and releases an earlier hold", () => {
 	expect(moves(a, "release")[0].request.move).toMatchObject({ id: "refused", outcome: "aborted" });
 	expect(moves(b, "release")).toEqual([]);
 	expect(f.callsCount()).toBe(0);
+});
+
+test("resume requires a release receipt from every provider", () => {
+	f = fixture();
+	const id = "two-holds", hold = `if (move?.phase === "release" && !process.env.RELEASE_OK) process.exit(7);`;
+	const a = provider(f, "a", { holds: true }, hold), b = provider(f, "b", { holds: true }, hold);
+	const why = "The provider exited with status 7";
+	expect(f.apply(f.plan(), id)).toMatchObject({ resume: { state: "blocked", reasons: [{ id: "release:a", why }, { id: "release:b", why }] } });
+	for (const name of ["b", "a"]) {
+		const expected = name === "b" ? { state: "blocked", reasons: [{ id: "release:a", why }] } : { state: "allowed" };
+		expect(f.json(["apply", "--exec-id", id, "--only", `release:${name}`], undefined, { RELEASE_OK: "yes" })).toMatchObject({ resume: expected });
+		expect(status(f, id)).toMatchObject({ resume: expected });
+	}
+	expect(moves(a, "release").length).toBe(2);
+	expect(moves(b, "release").length).toBe(2);
 });
 
 test.each(["fail", "timeout"])("prepare %s keeps the move going and sends a cleanup release", mode => {
@@ -222,8 +258,9 @@ test("recovery releases a hold after a crash before omp, then Retry releases a f
 	const a = provider(f, "a", { holds: true }, `if (move?.phase === "release" && !process.env.RELEASE_OK) process.exit(7);`);
 	const p = f.plan(), id = "aborted";
 	expect(f.cmd(["apply", "--exec-id", id, "--plan", "-"], p, { SIMUL_MOVE_TEST_CRASH: "after:prepare:a" }).signal).toBe("SIGKILL");
-	expect(f.json<Journal>(["recover", "--exec-id", id])).toMatchObject({ outcome: "refused", moved: false, failed: [{ id: "release:a", why: "The provider exited with status 7" }] });
-	expect(f.json<Journal>(["apply", "--exec-id", id, "--only", "release:a"], undefined, { RELEASE_OK: "yes" })).toMatchObject({ outcome: "refused", moved: false, done: ["release:a"], failed: [] });
+	expect(f.json<Journal>(["recover", "--exec-id", id])).toMatchObject({ outcome: "refused", moved: false, failed: [{ id: "release:a", why: "The provider exited with status 7" }],
+		resume: { state: "blocked", reasons: [{ id: "release:a", why: "The provider exited with status 7" }] } });
+	expect(f.json<Journal>(["apply", "--exec-id", id, "--only", "release:a"], undefined, { RELEASE_OK: "yes" })).toMatchObject({ outcome: "refused", moved: false, done: ["release:a"], failed: [], resume: { state: "allowed" } });
 	expect(moves(a, "release").map(e => e.request.move.outcome)).toEqual(["aborted", "aborted"]);
 	expect(f.callsCount()).toBe(0);
 });
@@ -236,7 +273,7 @@ test("a provider release can preserve restore failures and accept a retry", () =
  answer({ failed: ${JSON.stringify(reported)} }); process.exit(0);
 }`);
 	const p = f.plan(), id = "restore-failed";
-	expect(f.apply(p, id)).toMatchObject({ moved: true, failed: [{ id: "release:a", why }] });
+	expect(f.apply(p, id)).toMatchObject({ moved: true, failed: [{ id: "release:a", why }], resume: { state: "blocked", reasons: [{ id: "release:a", why }] } });
 	expect(status(f, id).journal.provider_calls?.at(-1)).toMatchObject({
 		phase: "release", provider: "a", outcome: "moved", result: { status: "failed", why, release_failed: reported },
 	});
@@ -432,7 +469,7 @@ test.each(["gate", "timeout"])("a provider watchdog survives its executor until 
 		executor.kill("SIGKILL");
 		await executor.exited;
 		expect(status(d, id).live).toBe(true);
-		expect(d.json(["recover", "--exec-id", id])).toEqual({ version: 1, exec_id: id, busy: true });
+		expect(d.json(["recover", "--exec-id", id])).toMatchObject({ version: 1, exec_id: id, busy: true, resume: { state: "blocked" } });
 		if (completion === "gate") put(release);
 		while (status(d, id).live && performance.now() < deadline + 1500) await Bun.sleep(10);
 		const recovered = d.json<Journal>(["recover", "--exec-id", id]);

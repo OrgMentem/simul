@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalSpheresFile } from "../anchors.ts";
+import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { kitPlan } from "./scan.ts";
 import { spheresFileFrom } from "../spheres-file.ts";
 import { readMcpCosts } from "./mcp-cost.ts";
@@ -48,15 +48,24 @@ if (mode === "provider") {
 		kind: "command", name, path: file, description: command.description?.slice(0, 1024),
 	}));
 	// Do not report provider callbacks as facts about a real session.
-	process.stdout.write(JSON.stringify(commands));
+	// Write and exit: the SDK can leave timers or sockets that keep the process alive.
+	await Bun.write(Bun.stdout, JSON.stringify(commands));
+	process.exit(0);
 } else if (mode === "declarative") {
 	const [home] = args;
-	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [] } = JSON.parse(await Bun.stdin.text());
+	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [], adopting } = JSON.parse(await Bun.stdin.text());
 	const mappings = (aliases as [string, string][]).sort((a, b) => b[0].length - a[0].length);
 	function relocate(file: string, reverse = false) {
 		for (const pair of mappings) {
 			const [from, to] = reverse ? [pair[1], pair[0]] : pair;
 			if (file === from || file.startsWith(from + path.sep)) return to + file.slice(from.length);
+		}
+		// Init can link the Kit path in the policy to a different physical
+		// folder. New attachments in the mirror do not exist at either path yet.
+		if (!reverse && mappings.length && path.isAbsolute(file)) {
+			const physical = canonicalPath(file);
+			if (physical !== file)
+				for (const [from, to] of mappings) if (under(physical, from)) return to + physical.slice(from.length);
 		}
 		return file;
 	}
@@ -96,6 +105,7 @@ if (mode === "provider") {
 	]);
 	const settings = await settingsApi.Settings.loadReadOnly({ cwd, agentDir });
 	const hold = discovery.initializeWithSettings(settings);
+	let body: WorkerResult;
 	try {
 		const override = (id: string, value: unknown) => config.lookup(id)?.override(settings, value);
 		const get = (id: string) => config.lookup(id)?.get(settings);
@@ -140,7 +150,7 @@ if (mode === "provider") {
 		const ignoredSkills: string[] = get("skills.ignoredSkills") ?? [];
 		const rem = plan.sources.remove;
 		const rootPaths = get("extensions") ?? [];
-		const result = await settingsApi.withActiveSettings(settings, () => roots.withOmpExtensionRootScope(plan.bundles.map(bundle => relocate(bundle)), "merge", async () => {
+		const result = await settingsApi.withActiveSettings(settings, () => roots.withOmpExtensionRootScope(plan.sources.bundles.map(bundle => relocate(bundle.loadPath ?? bundle.path)), "merge", async () => {
 			roots.setInvocationConfiguredExtensions(rootPaths);
 			const skillOptions = ext.cfgSkills.get(settings);
 			const loadCapability = discovery.loadCapability;
@@ -156,6 +166,12 @@ if (mode === "provider") {
 			]);
 			const active: WorkerRow[] = [], candidates: WorkerRow[] = [];
 			function row(kind: KitKind, name: string, file: string, description?: string, provider?: string, tokens?: number): WorkerRow {
+				if (adopting) {
+					// Report the eventual physical item, even if a native project
+					// provider found its old path before scanning the mirror.
+					const projected = relocate(file);
+					try { file = fs.realpathSync(projected); } catch { file = projected; }
+				}
 				return { kind, name, path: relocate(file, true), ...(description && { description: description.slice(0, 1024) }), ...(provider && { provider }), ...(tokens !== undefined && { tokens }) };
 			}
 			for (const skill of skills.skills) active.push(row("skill", skill.name, skill.filePath, skill.description, skill._source?.provider,
@@ -209,6 +225,11 @@ if (mode === "provider") {
 			return { active, candidates, spheres: plan.spheres, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
 				removals: rem, disabled: [...new Set([...baseline, ...disabled])], ignoredSkills, disabledAgents } satisfies WorkerResult;
 		}));
-		process.stdout.write(JSON.stringify(result));
+		body = result;
 	} finally { hold(); }
+	// A discovery child must end once its answer is written. SDK watchers and
+	// timers can keep the event loop alive, which stalled a whole fuzz run.
+	// Bun.write drains the pipe; an early process.exit would cut a pending write short.
+	await Bun.write(Bun.stdout, JSON.stringify(body));
+	process.exit(0);
 }

@@ -1,4 +1,4 @@
-import { refresh, stop, track } from "./procs.ts";
+import { awaitProcessSignals, refresh, stop, track } from "./procs.ts";
 
 // One `omp --mode rpc` session, the RPC client for spheres/ (dev/spheres/design-history.md "See the policy outside a session
 // (brief 4B1)" §3): start omp in a folder with a given environment, negotiate protocol 2, send commands and
@@ -53,7 +53,8 @@ export interface RpcResult extends RpcSeen {
 }
 
 export async function rpcSession(o: RpcOptions): Promise<RpcResult> {
-	const proc = Bun.spawn([o.omp ?? "omp", "--mode", "rpc", ...(o.args ?? [])], {
+	const command = o.omp ?? "omp";
+	const proc = Bun.spawn([command, "--mode", "rpc", ...(o.args ?? [])], {
 		cwd: o.cwd,
 		env: o.env,
 		stdin: "pipe",
@@ -66,8 +67,8 @@ export async function rpcSession(o: RpcOptions): Promise<RpcResult> {
 	try {
 		const r = await talk(proc, o);
 		await stop(proc.pid);
-		const exit = await proc.exited;
-		return { ...r, stderr: await stderr, exit };
+		const finished = await awaitProcessSignals(`${command} --mode rpc`, { exit: proc.exited, stderr }, 5000);
+		return { ...r, ...finished };
 	} finally {
 		await stop(proc.pid);
 	}

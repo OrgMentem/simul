@@ -2,8 +2,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
 import { numericValue, parseWriterJson } from "./json-text.ts";
+import { assertKitPolicyConsent, ConsentRequired, localState } from "./kit/owners/index.ts";
+import { activePolicyFile, files, linkTarget } from "./paths.ts";
+import { checkMoveFence } from "./kit/journal";
+import { KitRefusal } from "./kit/engine/disk";
 
-export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy" | "target-changed";
+export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy" | "target-changed" | "consent";
 
 export class Refused extends Error {
 	constructor(readonly code: RefusedCode, message: string) {
@@ -30,27 +34,6 @@ export function writeTextAtomic(file: string, text: string): void {
 	}
 }
 
-/**
- * The real destination, including when the leaf is missing. Resolve each parent before following its leaf link,
- * so a relative link is interpreted from its physical folder, as in the shell writer.
- */
-export function linkTarget(file: string): string {
-	const resolve = (p: string, depth: number): string => {
-		if (depth >= 40) throw new Error(`${file}: too many symbolic links or missing parents`);
-		const slash = p.lastIndexOf("/");
-		let parent = p.slice(0, slash) || "/";
-		// Like cd -P: keep ".." until the filesystem has followed the preceding links.
-		parent = fs.statSync(parent, { throwIfNoEntry: false })?.isDirectory()
-			? fs.realpathSync.native(parent)
-			: resolve(parent, depth + 1);
-		const target = `${parent.replace(/\/$/, "")}/${p.slice(slash + 1)}`;
-		if (!fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) return target;
-		const next = fs.readlinkSync(target);
-		return resolve(next.startsWith("/") ? next : `${parent.replace(/\/$/, "")}/${next}`, depth + 1);
-	};
-	return resolve(file.startsWith("/") ? file : `${process.cwd()}/${file}`, 0);
-}
-
 export function pidAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
@@ -63,9 +46,17 @@ export function pidAlive(pid: number): boolean {
 const lockHelper = path.resolve(import.meta.dir, "../tools/spheres-write.sh");
 
 /** CONTRACT §5 lock. Use the same atomic owner publication and reaping as the shell writer. */
-export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number } = {}): T {
+export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number; movedTo?: string; move?: string } = {}): T {
 	const timeout = Math.max(0, opts.timeoutMs ?? 2000);
-	fs.mkdirSync(path.dirname(lockDir), { recursive: true });
+	const parent = path.dirname(lockDir), fenceDir = path.join(path.dirname(files().focus), "kit-journal");
+	function checkFence() {
+		try { checkMoveFence(fenceDir, opts.move); }
+		catch (error) { if (error instanceof KitRefusal) throw new Refused("lock-busy", error.message); throw error; }
+	}
+	// A published bridge can point to a sealed copy. Refuse before creating
+	// a lock there or recreating a moved parent; check again under the lock.
+	checkFence();
+	if (!fs.existsSync(parent)) fs.mkdirSync(parent, { recursive: true });
 	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), String(timeout)]);
 	if (acquired.exitCode === 3) {
 		const message = acquired.stdout.toString().trim();
@@ -73,12 +64,19 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: nu
 			: /^\d+$/.test(message) ? `The spheres file is locked by process ${message} (${lockDir})` : message);
 	}
 	if (acquired.exitCode !== 0) throw new Error(acquired.stderr.toString().trim() || `Could not lock ${lockDir}`);
+	const identity = opts.movedTo && fs.lstatSync(lockDir, { bigint: true });
 	try {
+		checkFence();
 		const out = fn();
 		if (out instanceof Promise) throw new TypeError("withLock takes a synchronous function");
 		return out;
 	} finally {
-		fs.rmSync(lockDir, { recursive: true, force: true });
+		for (const file of opts.movedTo ? [lockDir, opts.movedTo] : [lockDir]) {
+			const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+			if (!current || (identity && (current.dev !== identity.dev || current.ino !== identity.ino || current.birthtimeNs !== identity.birthtimeNs))) continue;
+			fs.rmSync(file, { recursive: true, force: true });
+			break;
+		}
 	}
 }
 
@@ -105,14 +103,22 @@ export function rawForWrite(file: string, text: string): Raw {
 	if (!isMap(raw) || numericValue(raw.version) !== 2 || !Array.isArray(raw.spheres))
 		throw new Refused("unreadable", `${file} is not a version 2 spheres file; not writing`);
 	if (raw.owner !== "tools") throw new Refused("owner-hand", `${file} has owner "${raw.owner ?? "hand"}"; programs do not write it`);
+	if (isMap(raw.editors) && isMap(raw.editors.simul) && typeof raw.editors.simul.kit_folder === "string") {
+		const physical = linkTarget(file);
+		try { assertKitPolicyConsent(localState(physical, file), physical); }
+		catch (error) {
+			if (error instanceof ConsentRequired) throw new Refused("consent", error.message);
+			throw error;
+		}
+	}
 	return raw;
 }
 
 /** Update under the target lock, preserving unchanged raw number values. */
 export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw, opts: { timeoutMs?: number } = {}): Raw {
-	const target = linkTarget(file);
+	const target = linkTarget(activePolicyFile(file));
 	return withLock(`${target}.lock`, () => {
-		if (linkTarget(file) !== target)
+		if (linkTarget(activePolicyFile(file)) !== target)
 			throw new Refused("target-changed", `${file} changed destination while taking the lock; nothing written`);
 		const start = readForWrite(target);
 		const next = change(start);

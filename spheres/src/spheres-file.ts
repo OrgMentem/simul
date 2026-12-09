@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
-import { normalize } from "./paths.ts";
+import * as path from "node:path";
+import { activePolicyFile, files, normalize } from "./paths.ts";
 
 export type Raw = Record<string, unknown>;
 export type ItemKind = "model" | "provider" | "tool" | "skill" | "rule" | "mcp" | "agent" | "extension";
@@ -19,7 +20,8 @@ export interface Sphere {
 	from: "seed" | "pattern" | null;
 }
 export interface SphereList { restricted: boolean; items: string[] }
-export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList> }
+export interface MarkerRoots { copy: string; kit: string }
+export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList>; movingKit?: { id: string; markers?: MarkerRoots } }
 export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
 export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; problems: Problem[]; issues: Issue[] })
@@ -39,6 +41,62 @@ export function splitItem(text: string): [ItemKind, string] | null {
 	return i > 0 && i < text.length - 1 && itemKind(kind) ? [kind, text.slice(i + 1)] : null;
 }
 export const folderPath = (value: unknown, home: string) => value === "~" ? null : normalize(value, home);
+
+export const KIT_ITEMS = ["skills", "rules", "agents", "commands", "prompts", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"] as const;
+export const kitItemName = (name: string) => (KIT_ITEMS as readonly string[]).includes(name) || /^[^./\\][^/\\]*\.[jt]s$/.test(name);
+export interface RetainedImports { paths: (string | [string, "file" | "dir"])[]; packages: [string, string][]; unchecked: string[] }
+export interface AdoptedBundle { source: string; attachmentBase?: string; entries: string[]; sphere?: string; keepSource?: true; sourceModules?: string[]; sourceEntries?: string[]; imports?: RetainedImports }
+export interface KitFolder { path: string; bundles: Record<string, AdoptedBundle> }
+
+function isRetainedImports(data: unknown): data is RetainedImports {
+	const name = (v: unknown) => typeof v === "string" && v.length > 0 && !v.includes("\0");
+	return isMap(data) && Array.isArray(data.paths) && data.paths.every(entry => name(entry)
+		|| Array.isArray(entry) && entry.length === 2 && name(entry[0]) && (entry[1] === "file" || entry[1] === "dir"))
+		&& Array.isArray(data.unchecked) && data.unchecked.every(name)
+		&& Array.isArray(data.packages) && data.packages.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(name));
+}
+
+/** omp uses the attachment's basename when it gives a colliding skill a name. */
+export function kitAttachmentPath(folder: string, name: string, source: string) {
+	const base = path.basename(source);
+	return base === name ? path.join(folder, "bundles", name) : path.join(folder, "bundles", ".attach", name, base);
+}
+
+/** These records belong to Simul. Other editors keep their own keys. */
+export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefined {
+	if (!file.present) return;
+	const editor = isMap(file.raw.editors) && file.raw.editors.simul;
+	if (!isMap(editor)) return;
+	const folder = folderPath(editor.kit_folder, home);
+	if (!folder) return;
+	const bundles: KitFolder["bundles"] = Object.create(null);
+	if (isMap(editor.adopted_bundles)) for (const [name, record] of Object.entries(editor.adopted_bundles)) {
+		if (!NAME_RE.test(name) || !isMap(record)) continue;
+		const source = folderPath(record.source, home);
+		// Entries are the top-level names that moved: Kit items, and the files and
+		// folders their providers import.
+		const entries = record.entries;
+		if (!source || !Array.isArray(entries) || !entries.length
+			|| entries.some(entry => typeof entry !== "string" || entry === "" || entry === "." || entry === ".." || /[/\\\0]/.test(entry))) continue;
+		// A reused name does not make that sphere the owner of the old bundle.
+		const owner = typeof record.sphere === "string"
+			? file.spheres.find(s => s.projects_folder && path.join(s.projects_folder, ".agents") === source)
+			: undefined;
+		if (record.sphere !== undefined && !owner) continue;
+		const modules = Array.isArray(record.source_modules) ? record.source_modules : [];
+		if (modules.some(file => typeof file !== "string" || file.split("/").some(part => part === "" || part === "." || part === ".." || part.includes("\\") || part.includes("\0")))) continue;
+		const retained = record.source_entries ?? [];
+		if (!Array.isArray(retained) || retained.some(entry => typeof entry !== "string" || !(KIT_ITEMS as readonly string[]).includes(entry) || entries.includes(entry))) continue;
+		const base = record.attachment_base;
+		if (base !== undefined && (typeof base !== "string" || !base || base === "." || base === ".." || /[/\\\0]/.test(base))) continue;
+		const imports = record.source_imports;
+		if (imports !== undefined && !isRetainedImports(imports)) continue;
+		bundles[name] = { source, ...(typeof base === "string" && { attachmentBase: base }), entries: [...new Set(entries as string[])], ...(owner && { sphere: owner.name }),
+			...(record.keep_source === true || retained.length > 0 ? { keepSource: true, ...(modules.length && { sourceModules: modules as string[] }),
+				...(imports && { imports }), ...(retained.length && { sourceEntries: [...new Set(retained as string[])] }) } : {}) };
+	}
+	return { path: folder, bundles };
+}
 
 function autoAdd(entry: unknown, home: string): AutoAdd | null {
 	if (!isMap(entry) || typeof entry.value !== "string" || !entry.value) return null;
@@ -159,7 +217,54 @@ export function parseSpheresFile(text: string | null, home: string): SpheresFile
 	try { return spheresFileFrom(JSON.parse(text), home); }
 	catch { return unavailable("invalid_file"); }
 }
+/** A linked Kit policy can disappear between the native rename and link repair.
+ * Only the host's configured reader uses the approved snapshot in the move fence.
+ * The directory identity selects the read view; it never confirms a native move. */
+function movingPolicy(file: string, home: string): SpheresFile | undefined {
+	const configured = files(process.env, home);
+	if (configured.spheresFile !== file) return;
+	const fence = path.join(path.dirname(configured.focus), "kit-journal", ".folder-move");
+	let move;
+	try { move = JSON.parse(fs.readFileSync(fence, "utf8")); }
+	catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+	const p = move.policy;
+	if (!p || p.configured !== file) return;
+	const dest = fs.lstatSync(p.to, { bigint: true, throwIfNoEntry: false });
+	const journal = JSON.parse(fs.readFileSync(move.file, "utf8"));
+	const bridging = journal.kit_bridge && !journal.kit_bridge.done;
+	if (!bridging && (journal.outcome === "refused" || journal.done.includes("spheres"))) return;
+	const atDestination = dest?.isDirectory() && String(dest.dev) === p.source.dev && String(dest.ino) === p.source.ino;
+	const image = atDestination ? p.after : p.before;
+	if (image === undefined) return;
+	const policy = spheresFileFrom(image, home);
+	if (!policy.present) return policy;
+	const b = journal.kit_bridge;
+	let markers: MarkerRoots | undefined;
+	if (bridging && b.copy) {
+		const copy = path.join(b.workspace, "copy");
+		const verified = (p: string, identity: { dev: string; ino: string; birth: string }) => {
+			const s = fs.lstatSync(p, { bigint: true, throwIfNoEntry: false });
+			return s?.isDirectory() && String(s.dev) === identity.dev && String(s.ino) === identity.ino && String(s.birthtimeNs) === identity.birth;
+		};
+		if (verified(copy, b.copy)) {
+			// The native rename can land between reading the destination and reading
+			// its Kit directory. Probe the source first, then the destination.
+			const kit = !atDestination && verified(b.from, b.source) ? b.from : verified(b.to, b.source) ? b.to : undefined;
+			if (kit) markers = { copy: path.join(copy, b.copyKit ?? ""), kit };
+		}
+	}
+	return { ...policy, movingKit: { id: journal.exec_id, markers } };
+}
+
 export function readSpheresFile(file: string, home: string): SpheresFile {
-	try { return parseSpheresFile(fs.readFileSync(file, "utf8"), home); }
-	catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? parseSpheresFile(null, home) : unavailable("unreadable"); }
+	try {
+		const active = activePolicyFile(file, process.env, home);
+		return movingPolicy(active, home) ?? parseSpheresFile(fs.readFileSync(active, "utf8"), home);
+	}
+	catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") return unavailable("unreadable");
+		// A move can publish its fence and rename the tree between the two reads.
+		try { return movingPolicy(activePolicyFile(file, process.env, home), home) ?? parseSpheresFile(null, home); }
+		catch { return unavailable("unreadable"); }
+	}
 }

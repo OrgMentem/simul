@@ -64,7 +64,7 @@ end
 local function name(bundle, home)
 	if bundle.kind == "global" then return "Global" end
 	if bundle.kind == "learned" then return "Learned" end
-	if bundle.kind == "shelf" then return "Shelf" end
+	if bundle.kind == "shelf" then return if bundle.localShelf then "Local Shelf" else "Shelf" end
 	if bundle.kind == "external" then return Model.short(bundle.path, home) end
 	return bundle.path:match("/([^/]+)/%.agents$") or bundle.path:match("/([^/]+)$") or bundle.path
 end
@@ -77,6 +77,7 @@ function Model.load(raw)
 	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = raw.notices, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {} }
 	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
+	model.kit_folder, model.default_kit_folder = raw.kitFolder, raw.defaultKitFolder
 	local by_path = {}
 	for _, notice in raw.notices do
 		if notice.path then model.notices_by_path[notice.path] = notice.message end
@@ -121,6 +122,9 @@ function Model.load(raw)
 		for _, path in col.bundles or {} do col.bundles_by_path[Model.short(path, raw.home)] = true end
 		local own = col.project and (col.project:gsub("/+$", "") .. "/.agents")
 		col.own = own and by_path[own]
+		if not col.own then
+			for _, bundle in model.bundles do if bundle.ownSphere == col.name then col.own = bundle; break end end
+		end
 		if col.own and col.own.exists == false then col.own = nil end
 		col.raw_cells, col.cells = col.cells, {}
 		for index, raw_cell in col.raw_cells do

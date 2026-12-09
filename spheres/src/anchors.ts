@@ -163,19 +163,23 @@ export function projectFacts(p: string, cache?: FactsCache, git = true): Project
 			const toml = Bun.TOML.parse(fs.readFileSync(path.join(root, ".kata.toml"), "utf8")) as { project?: { name?: unknown } };
 			if (typeof toml.project?.name === "string") kata_project = toml.project.name;
 		} catch {}
-		const markers = new Map<string, boolean>();
+		const markers = new Map<string, string | null>();
 		facts = {
 			project_keys: worktree ? [root, worktree.primary] : [root],
 			remotes: git && repo ? gitRemotes(repo.common) : [],
 			kata_project,
-			markerExists: relative => {
-				let exists = markers.get(relative);
-				if (exists === undefined) {
+			markerExists: (relative, bridge) => {
+				let target = markers.get(relative);
+				if (target === undefined) {
 					const marker = canonicalExisting(path.resolve(root, relative));
-					exists = marker.exists && isUnder(marker.path, root);
-					markers.set(relative, exists);
+					target = marker.exists ? marker.path : null;
+					markers.set(relative, target);
 				}
-				return exists;
+				if (target === null) return false;
+				// Read the staged bytes, but test containment at the verified Kit location.
+				// A link to that same copy from another project must still fail its test.
+				if (bridge && isUnder(target, bridge.copy)) target = path.join(bridge.kit, path.relative(bridge.copy, target));
+				return isUnder(target, root);
 			},
 		};
 		cache?.set(root, facts);

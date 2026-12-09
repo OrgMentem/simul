@@ -67,8 +67,11 @@ export type Extra = {
 	edit: any?,
 	part: string?,
 	-- The Replies page (lib/v_quick.luau): the action removed last and its
-	-- place, until undo or another removal; whether the edited line's note is open.
+	-- place, until undo or another removal; the list before "Restore
+	-- defaults", while the list is still the defaults; whether the edited
+	-- line's note is open.
 	removed: { a: C.QuickAction, n: number }?,
+	reset: { C.QuickAction }?,
 	info: boolean?,
 	form: Form?,
 	root: string?,

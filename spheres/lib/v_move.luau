@@ -42,8 +42,9 @@ function V.owner(roster)
 end
 
 function V.owned_sheet(owner)
-	local sheet = R.state().sheet
-	return if owner and sheet and sheet.owner == owner then sheet else nil
+	if not owner then return nil end
+	local sheet = R.state(nil, owner).sheet
+	return if sheet and sheet.owner == owner then sheet else nil
 end
 
 function V.bind(page, cwd, selected)
@@ -77,6 +78,13 @@ function V.page_path(page, path)
 	return path
 end
 
+-- A stopped move must stay reachable when the inventory fence hides its project.
+local function parked_target(r)
+	if r and (r.phase == "rollback-blocked" or r.phase == "resume-blocked") and r.disk then
+		return if r.disk.outcome == "success" then r.to else r.from
+	end
+end
+
 function V.poll(roster, on_move, context)
 	local ui = roster.ui
 	local data = views[ui]
@@ -90,7 +98,11 @@ function V.poll(roster, on_move, context)
 		V.publish(ctx, owner, reg)
 	end
 	local visible = ui.page ~= nil or (state.sheet and state.sheet.owner == owner)
-	local signature = if visible then tern.json.encode(state) else nil
+	local active = state.active
+	local signature = if visible or (state.rejected and #state.rejected > 0) then tern.json.encode(state)
+		elseif parked_target(active) then tern.json.encode({ id = active.id, revision = active.revision, phase = active.phase,
+			failed = active.failed, resume = active.disk.resume, queued = active.queued, offline = active.offline })
+		else nil
 	local changed = signature ~= data.signature or path_revision ~= data.path_revision
 	data.signature, data.path_revision = signature, path_revision
 	for i = #state.records, 1, -1 do
@@ -410,7 +422,14 @@ local function manual_brief(m, from, to, base)
 end
 
 local function add_check(out, r, id, icon, text, sub, fixes, command)
-	for i, f in fixes do f.action = "page-mv-fix=" .. r.id .. ":" .. id .. ":" .. i end
+	for i, f in fixes do
+		f.action = "page-mv-fix=" .. r.id .. ":" .. id .. ":" .. i
+		if r.queued and ((f.kind == "retry" and r.queued[f.target]) or (f.kind == "recover" and r.queued["recover-open"])) then
+			f.action, f.pending = nil, true
+			local wait = if r.offline then "Finishes when a desktop window opens" else "Queued"
+			sub = if sub then sub .. "\n" .. wait else wait
+		end
+	end
 	table.insert(out, { id = r.id .. ":" .. id, icon = icon, text = text, sub = sub, fixes = fixes, command = command })
 end
 
@@ -423,7 +442,7 @@ local function release_failure(id)
 end
 
 local function add_release_checks(r, out)
-	if r.phase ~= "finished" and r.phase ~= "unknown" and r.outcome ~= "unknown" then return end
+	if r.phase ~= "finished" and r.phase ~= "unknown" and r.phase ~= "rollback-blocked" and r.phase ~= "resume-blocked" and r.outcome ~= "unknown" then return end
 	for _, f in r.failed or {} do
 		local provider = release_failure(f.id)
 		if f.kind ~= "disk" or not provider then continue end
@@ -467,8 +486,11 @@ local function followups(r, out, short, ui)
 		add_check(out, r, id, icon, text, sub, fixes)
 	end
 	if r.phase == "unknown" or r.outcome == "unknown" then
-		local marker = (r.disk and r.disk.marker) or r.marker or (r.to .. "/.project-move-incomplete.json")
-		add("unknown", "warn", "Simul could not verify the folder move", from .. " → " .. to .. " · " .. short(marker), {})
+		local recovery = r.disk and r.disk.recovery
+		local marker = (r.disk and r.disk.marker) or r.marker
+		add("unknown", "warn", (r.controller or "Simul") .. " could not verify the folder move",
+			if recovery then r.error or recovery.reason else from .. " → " .. to .. (if marker then " · " .. short(marker) else ""),
+			if recovery then {{ kind = "recover", label = "Recover" }} else {})
 		return
 	end
 	for _, f in r.failed or {} do
@@ -533,7 +555,7 @@ local function followups(r, out, short, ui)
 	end
 end
 
-function V.checks(reg, cwd, project, ui)
+function V.checks(reg, cwd, project, ui, records)
 	local out = {}
 	if not cwd or not project then return out end
 	local short = shortener(if reg then reg.home else "")
@@ -545,7 +567,7 @@ function V.checks(reg, cwd, project, ui)
 	if source and bound_here then bound.source = source end
 	local info
 	local newest, locked, earlier
-	for _, r in R.state().records do
+	for _, r in records or R.state().records do
 		local from, to = canon(r.from), canon(r.to)
 		local from_here = from == cwd or from == source or (bound_here and bound.source == from)
 		local to_here = to == cwd or to == source
@@ -570,6 +592,24 @@ function V.checks(reg, cwd, project, ui)
 			table.insert(out, { id = "folder", text = "Its folder moves to " .. short(r.to) .. " when " .. (if #active == 1 then "its agent finishes" else "its agents finish"),
 				sub = if #asking > 0 then "Answer its question first: " .. names(asking) elseif #working > 0 then "Still working: " .. names(working) else nil,
 				fixes = { loss("cancel", "Cancel", "move-cancel=" .. r.generation) } })
+			locked = true
+		elseif r.phase == "rollback-blocked" then
+			if bound then bound.preview = nil end
+			add_check(out, r, "rollback", "warn", "Restore folder links", short(r.disk.rollback.path), {{ kind = "recover", label = "Review" }})
+			locked = true
+		elseif r.phase == "resume-blocked" then
+			if bound then bound.preview = nil end
+			local resume = r.disk and r.disk.resume
+			local reasons = if type(resume) == "table" then resume.reasons else nil
+			if not reasons or #reasons == 0 then
+				add_check(out, r, "resume", "warn", "Agents are stopped", nil, {{ kind = "recover", label = "Check again" }})
+			else
+				if outcome == "success" then followups(r, out, short, ui) end
+				for _, reason in reasons do
+					if release_failure(reason.id) or (outcome == "success" and reason.id == "spheres") then continue end
+					add_check(out, r, "resume:" .. reason.id, "warn", "Agents are stopped", reason.why, {{ kind = "recover", label = "Check again" }})
+				end
+			end
 			locked = true
 		elseif r.phase == "unknown" or r.outcome == "unknown" then
 			if bound then bound.preview = nil end
@@ -623,17 +663,74 @@ function V.checks(reg, cwd, project, ui)
 	if bound then
 		bound.preview, bound.preview_cwd = if enabled then offer else nil, cwd
 	end
-	local brief = "Move " .. from .. " to " .. to .. ": it is in the " .. offer.sphere .. " sphere by hand, and the projects folder of " .. offer.sphere
-		.. " is " .. short(offer.home) .. ". First list what names " .. from .. " outside it: links into or out of it, its git worktrees, and the configs that name it (look in ~/.config, ~/Library/LaunchAgents, the chezmoi source, Syncthing and Obsidian). Show me the list and wait for my go-ahead. Then move it with `omp mv " .. from .. " " .. to
-		.. "`, which moves its omp history too and refuses while an omp session is open in it; run `git worktree repair` in it if it has linked worktrees; change its path in the spheres file (~/.config/simul/spheres.json); and fix each item on the list."
-	local agent = fix_agent("Move folder with agent", offer.home, brief)
+	local agent = fix_agent("Move folder with agent", offer.home)
+	agent.offer = offer
 	agent.action = "page-mv-agent=" .. offer.to
 	table.insert(out, { id = "folder", text = "Its folder is outside the projects folder of " .. offer.sphere, sub = sub,
 		fixes = { loss("open", label, if enabled then "page-mv-open=" .. offer.to else nil), agent } })
 	return out, info
 end
 
-function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
+local function parked_fix(kind)
+	return kind == "retry" or kind == "recover" or kind == "copy-release"
+end
+
+function V.parked_card(controller, shown, home, state)
+	state = state or R.state()
+	local r, rejected = state.active, state.rejected or {}
+	local function notice(req)
+		local name = req.project or req.id
+		local label = if req.op == "retry" then (if req.label then "Retry " .. req.label else "Retry")
+			elseif req.op == "rollback-retry" then "Restore folder links" else "Folder move"
+		return U.div("ar-mv-check", {
+			U.div("ar-mv-parked-body", { U.text("ar-mv-parked-label", name .. " · " .. label, "name"),
+				U.text("ar-mv-parked-detail", req.reason, "reason") }, "body"),
+			U.button("dismiss", "Dismiss", "move-dismiss=" .. req.token),
+		}, req.token)
+	end
+	local cwd = parked_target(r)
+	if not cwd or (r.controller or "Simul") ~= controller or (shown and canon(shown) == canon(cwd)) then
+		if #rejected == 0 then return nil end
+		local notices = {}
+		for _, req in rejected do table.insert(notices, notice(req)) end
+		return U.div("ar-mv-parked", notices, "parked-move")
+	end
+	local name = r.project or string.match(cwd, "[^/]+$") or cwd
+	local path = V.short(cwd, home or (tern and Store.home(tern.getenv)) or "")
+	local kids = { U.div("ar-mv-parked-head", {
+		U.text("ar-mv-parked-name", name, "name"),
+		U.el("span", { class = "ar-mv-parked-path", title = cwd, text = path, key = "path" }),
+	}, "project") }
+	local shown_reason = {}
+	for _, check in V.checks(nil, cwd, { name = name }, nil, { r }) do
+		local actions, detail = {}, check.sub
+		for i, fix in check.fixes do
+			if not parked_fix(fix.kind) then continue end
+			local value = fix.action and fix.action:match("^page%-mv%-fix=(.+)$")
+			if value or fix.pending then table.insert(actions, U.button("f" .. i, fix.label, if value then "move-parked-fix=" .. value else nil)) end
+			if fix.kind == "retry" then
+				for _, req in rejected do
+					if req.id ~= r.id or req.change ~= fix.target then continue end
+					shown_reason[req.token] = true
+					if not detail or not detail:find(req.reason, 1, true) then detail = if detail then detail .. "\n" .. req.reason else req.reason end
+					if not detail:find("Retry failed", 1, true) then detail = "Retry failed · " .. detail end
+					table.insert(actions, U.button(req.token, "Dismiss", "move-dismiss=" .. req.token))
+				end
+			end
+		end
+		if #actions > 0 then
+			table.insert(kids, U.div("ar-mv-check", {
+				U.div("ar-mv-parked-body", { U.text("ar-mv-parked-label", check.text, "name"),
+					if detail then U.text("ar-mv-parked-detail", detail, "detail") else nil }, "body"),
+				U.div("ar-mv-parked-actions", actions, "actions"),
+			}, check.id))
+		end
+	end
+	for _, req in rejected do if not shown_reason[req.token] then table.insert(kids, notice(req)) end end
+	return U.div("ar-mv-parked", kids, "parked-move")
+end
+
+function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner, parked)
 	if act == "page-mv-open" then
 		local bound = ctx.ui.page and pages[ctx.ui.page]
 		local offer = bound and bound.preview
@@ -651,10 +748,24 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 		return
 	end
 	for _, check in V.checks(reg, cwd, project) do
+		if parked and string.match(check.id, "^([^:]+):") ~= parked then continue end
 		for _, fix in check.fixes do
 			if fix.action ~= act .. "=" .. (value or "") then continue end
-			if fix.kind == "move-agent" then open_new(fix.at, fix.brief)
+			if parked and not parked_fix(fix.kind) then return end
+			if fix.kind == "move-agent" and fix.offer then
+				local o, quote = fix.offer, require("./move_panes").shell_quote
+				local projects = known_projects(ctx, reg)
+				local scope = " --sphere " .. quote(o.sphere) .. " --projects-folder " .. quote(o.home)
+				local plan = "printf '%s' " .. quote(tern.json.encode(tern.json.array(projects))) .. " | simul move plan --from " .. quote(o.from)
+					.. " --to " .. quote(o.to) .. scope .. ' --projects - --json > "$plan"'
+				local apply = 'simul move apply --plan "$plan" --exec-id "$id"' .. scope .. " --json"
+				open_new(fix.at, "Review this folder move. Save the plan in a private temporary file:\n\nplan=$(mktemp)\n" .. plan
+					.. "\n\nStop if the plan refuses the move. Show me the changes and unchecked paths. List any other references you find."
+					.. " Keep the plan and wait for my go-ahead. After approval, set id to a fresh UUID and run:\n\n" .. apply
+					.. "\n\nReport the result. Ask before making any further changes.")
+			elseif fix.kind == "move-agent" then open_new(fix.at, fix.brief)
 			elseif fix.kind == "copy-release" then return fix.text, check.id
+			elseif fix.kind == "recover" then R.open_recovery(string.match(check.id, "^([^:]+):"), owner)
 			elseif fix.kind == "retry" or fix.kind == "mark" then
 				local id = string.match(check.id, "^([^:]+):")
 				if fix.kind == "retry" then R.retry(id, fix.target) else R.mark_done(id, fix.target) end
@@ -682,6 +793,7 @@ end
 local function refusal_reason(r, refusal, short)
 	if refusal == "provider" or not (refusal or r.error) then return nil end
 	return if refusal == "exists" then short(r.to) .. " already exists"
+		elseif refusal == "kit_adoption" then "Finish Give to Simul before moving this folder"
 		elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
 		elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
 end
@@ -754,7 +866,10 @@ local function grouped_changes(r, short, folds, out)
 	local provider_rows = {}
 	for i, c in plan.changes or {} do
 		local group = groups[c.kind]
-		if group then
+		if c.kind == "link" and type(c.notice) == "string" and c.notice ~= "" then
+			-- A change to the link text needs review, even when the link list is closed.
+			table.insert(out, grouped_row("link-notice-" .. i, path_text(short(c.path)), nil, c.notice))
+		elseif group then
 			table.insert(group, (change(c)))
 		elseif c.kind == "omp_mv" then
 			table.insert(out, grouped_row("omp", "omp history"))
@@ -853,10 +968,82 @@ local function grouped_followups(r, short, folds, out, warnings)
 	return stop_runs
 end
 
+local function move_panel(ctx, title, route, cancel, body, foot, variant)
+	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
+	local panel = U.node("overlay", {
+		key = "sheet", role = "ar.move-folder", head = title, meta = route, icon = "folder-open",
+		modal = true, actions = { outside = cancel }, anchor = if bottom then nil else "center",
+		side = if bottom then "bottom" else nil, size = "sm", foot = "layer.scrim.sheet.foot",
+	}, { U.div("ar-sheet-b ar-mv-body", body, "body"), foot })
+	local class = "ar-sheet-layer is-move-folder" .. (if bottom then " is-mv-drawer" else "")
+	if variant then class ..= " " .. variant end
+	return U.node("col", nil, { U.div(class, { panel }, "scrim") })
+end
+
+local function recovery_sheet(ctx, r, short)
+	local e = r.recovery
+	local keep = e.choice == "keep-old"
+	local body = { grouped_row("result", e.reason, nil, if e.expected > 0 then
+		e.matched .. " of " .. U.plural(e.expected, "old session", "old sessions") .. " match at the new path" else nil) }
+	for _, side in { "old", "new" } do
+		local group = e[side]
+		table.insert(body, heading(side, if side == "old" then "Old session folders" else "New session folders"))
+		if #group.folders == 0 then
+			table.insert(body, grouped_row(side .. "-none", path_text(short(group.path)), nil,
+				if e.readable then "No session folder found" else "Could not verify this folder"))
+		end
+		for i, folder in group.folders do
+			local now = folder.old + folder.new + folder.unchecked
+			local kinds = {}
+			if folder.old > 0 then table.insert(kinds, folder.old .. " with the old path") end
+			if folder.new > 0 then table.insert(kinds, folder.new .. " with the new path") end
+			if folder.unchecked > 0 then table.insert(kinds, folder.unchecked .. " unverified") end
+			if not folder.readable then table.insert(kinds, "Folder check incomplete") end
+			table.insert(body, grouped_row(side .. "-" .. i, path_text(short(folder.path)), nil,
+				(if e.snapshot then folder.before .. " before · " else "") .. now .. " now"
+					.. (if #kinds > 0 then " · " .. table.concat(kinds, ", ") else "")))
+		end
+	end
+	local cancel = "move-cancel=" .. r.generation
+	local controls = { U.button("cancel", if e.confirmation then "Cancel" else "Close", cancel) }
+	if e.confirmation then
+		table.insert(controls, 1, U.text("ar-mv-sub ar-mv-recovery-note", if keep
+			then "Resume stopped agents at the old path without moving session files."
+			else "Continue the repairs without moving session files.", "consequence"))
+		table.insert(controls, U.button("go", if keep then "Keep old folder" else "Confirm recovery",
+			"move-confirm=" .. r.generation .. ":" .. e.confirmation,
+			{ class = "is-primary" }))
+	end
+	local foot = U.div("ar-sheet-f", controls, "foot")
+	if r.error and r.error ~= e.reason then
+		foot = U.div("ar-mv-footer", { U.text("ar-mv-problem", r.error, "error"), foot }, "foot")
+	end
+	return move_panel(ctx, "Recover folder move", short(r.from) .. " → " .. short(r.to), cancel, body, foot, "is-mv-recover is-mv-evidence")
+end
+
 function V.sheet(ctx, home, owner)
 	local r = V.owned_sheet(owner)
 	if not r then return nil end
 	local short = shortener(home())
+	if r.rollback then
+		local cancel = "move-cancel=" .. r.generation
+		local path, why = r.rollback.path, r.rollback.why
+		if why == "The Kit move bridge changed: " .. path then why = "The link changed" end
+		local body = { grouped_row("conflict", path_text(short(path)), nil, why) }
+		if r.rollback.target then
+			table.insert(body, heading("original", "Original target"))
+			table.insert(body, grouped_row("target", path_text(r.rollback.target)))
+		else
+			table.insert(body, U.text("ar-mv-sub", "Repair the link, then retry.", "repair"))
+		end
+		if r.error then table.insert(body, U.text("ar-mv-problem", r.error, "error")) end
+		local pending = r.queued and r.queued["rollback-retry"]
+		if pending then table.insert(body, U.text("ar-mv-sub", if r.offline then "Finishes when a desktop window opens" else "Queued", "pending")) end
+		local foot = U.div("ar-sheet-f", { U.button("cancel", "Close", cancel),
+			U.button("go", "Retry", if pending then nil else "move-confirm=" .. r.generation .. ":" .. r.id, { class = "is-primary" }) }, "foot")
+		return move_panel(ctx, "Restore folder links", "Still at " .. short(r.from), cancel, body, foot, "is-mv-recover")
+	end
+	if r.recovery then return recovery_sheet(ctx, r, short) end
 	local standalone = r.controller == "Spheres"
 	local body, problems = {}, {}
 	local plan, list = r.plan, r.agents or {}
@@ -930,6 +1117,16 @@ function V.sheet(ctx, home, owner)
 	local go = if plan and r.digest and not r.longer and not r.error and not refusal and #asking == 0 and stop_runs == 0
 		then "move-" .. (if wait then "wait" else "confirm") .. "=" .. r.generation .. ":" .. r.digest else nil
 	local controls = { U.button("cancel", "Cancel", cancel) }
+	local adoption = plan and plan.adoption
+	if adoption then
+		local value = r.generation .. ":" .. adoption.id
+		table.insert(controls, U.button("kit-done", if adoption.phase == "undoing" then "Finish Undo" elseif adoption.remaining then "Continue checks" else "Done",
+			if r.adoption_busy then nil else "move-kit-done=" .. value))
+		if adoption.phase ~= "undoing" then
+			table.insert(controls, U.button("kit-undo", "Undo", if r.adoption_busy then nil else "move-kit-undo=" .. value))
+		end
+		if r.adoption_busy then table.insert(problems, U.wait_spinner(if r.adoption_busy == "undo" then "Putting back the bundle" else "Checking bundle reach")) end
+	end
 	if standalone and (r.error or stop_runs > 0) and (not refusal or refusal == "provider") then
 		table.insert(controls, U.button("maintenance", if r.maintenance then "Check again" else "Maintenance move",
 			"move-maintenance=" .. r.generation, { class = "ar-mv-maintenance" }))
@@ -942,20 +1139,21 @@ function V.sheet(ctx, home, owner)
 	local from_parent, to_parent = parent(r.from), parent(r.to)
 	local route = short(if from_parent and from_parent ~= "" then from_parent else "/")
 		.. " → " .. short(if to_parent and to_parent ~= "" then to_parent else "/")
-	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
-	local panel = U.node("overlay", {
-		key = "sheet", role = "ar.move-folder", head = "Move " .. name, meta = route, icon = "folder-open",
-		modal = true, actions = { outside = cancel }, anchor = if bottom then nil else "center",
-		side = if bottom then "bottom" else nil, size = "sm", foot = "layer.scrim.sheet.foot",
-	}, { U.div("ar-sheet-b ar-mv-body", body, "body"), foot })
-	local class = "ar-sheet-layer is-move-folder" .. (if panel.p.side == "bottom" then " is-mv-drawer" else "")
-	return U.node("col", nil, { U.div(class, { panel }, "scrim") })
+	return move_panel(ctx, "Move " .. name, route, cancel, body, foot)
 end
 
 function V.act(ctx: any, act: string, value: string?, owner: string)
 	local state = R.state()
 	local sheet = state.sheet
-	if act == "move-cancel" then
+	if act == "move-dismiss" and value then
+		R.dismiss_request(value)
+	elseif act == "move-parked-fix" then
+		local r = state.active
+		local cwd = parked_target(r)
+		if cwd and type(value) == "string" and string.match(value, "^([^:]+):") == r.id then
+			return V.page_act(ctx, nil, cwd, { name = r.project }, "page-mv-fix", value, nil, owner, r.id)
+		end
+	elseif act == "move-cancel" then
 		if (sheet and sheet.owner == owner and sheet.generation == value)
 			or (state.active and state.active.phase == "waiting" and state.active.generation == value) then
 			R.cancel(value)
@@ -964,6 +1162,12 @@ function V.act(ctx: any, act: string, value: string?, owner: string)
 		if sheet and sheet.owner == owner and sheet.generation == value then R.search_longer(value) end
 	elseif act == "move-maintenance" then
 		if sheet and sheet.owner == owner and sheet.generation == value then R.maintenance(value) end
+	elseif act == "move-kit-done" or act == "move-kit-undo" then
+		local generation, id = string.match(value or "", "^([^:]+):(.+)$")
+		local adoption = sheet and sheet.plan and sheet.plan.adoption
+		if adoption and sheet.owner == owner and sheet.generation == generation and adoption.id == id and not sheet.adoption_busy then
+			R.resolve_adoption(generation, id, if act == "move-kit-done" then "done" else "undo")
+		end
 	elseif act == "move-fold" then
 		local generation, id = string.match(value or "", "^([^:]+):([%a]+)$")
 		if sheet and sheet.owner == owner and generation == sheet.generation and id then
@@ -984,6 +1188,14 @@ function V.act(ctx: any, act: string, value: string?, owner: string)
 	elseif act == "move-confirm" or act == "move-wait" then
 		local generation, digest = string.match(value or "", "^([^:]+):(.+)$")
 		if sheet and sheet.owner == owner and generation == sheet.generation and digest then
+			if sheet.rollback then
+				if act == "move-confirm" and sheet.id == digest then R.retry_rollback(digest, generation) end
+				return
+			end
+			if sheet.recovery then
+				if act == "move-confirm" and sheet.recovery.confirmation == digest then R.confirm_recovery(digest, generation) end
+				return
+			end
 			V.costs(ctx)
 			if act == "move-confirm" then R.confirm(digest, generation) else R.wait(digest, generation) end
 		end

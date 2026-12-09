@@ -3,11 +3,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Scan, FileProjection } from "./engine/plan";
 import { document, patch } from "./engine/fields";
-import { under } from "./engine/disk";
+import { real, under } from "./engine/disk";
+import { KIT_ITEMS, kitAttachmentPath, kitFolderOf } from "../spheres-file";
 
 export interface PreviewFiles { root: string; aliases: [original: string, preview: string][] }
 
-export const discoveryEntries = ["skills", "rules", "agents", "commands", "mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"];
+export const discoveryEntries: readonly string[] = KIT_ITEMS;
 
 /** Materialize the planned files in a private mirror. Never run an owner adapter for a preview. */
 export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles | string | undefined {
@@ -22,6 +23,8 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			return "The planned change touches a source that discovery cannot mirror";
 		roots.add(root);
 	}
+	const publication = change.steps.find(step => step.type === "publish-bundle");
+	if (publication) roots.add(publication.to);
 	if (!roots.size) return;
 	const changedRoots = [...roots];
 	for (const bundle of bundles) if (changedRoots.some(root => under(root, bundle.path))) roots.add(bundle.path);
@@ -61,6 +64,27 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			aliases.push([original, preview]);
 		}
 		aliases.sort((a, b) => b[0].length - a[0].length);
+		// After adoption a sphere still names the old source path, and omp loads
+		// the Kit copy through the attachment link. Point each of those links at
+		// the mirror, so discovery reads the planned files, not the live copy.
+		const kit = kitFolderOf(scan.policy, scan.home);
+		for (const [name, record] of Object.entries(kit?.bundles ?? {})) {
+			const store = path.join(kit!.path, "bundles", name);
+			const physicalStore = real(store);
+			const alias = aliases.find(([base]) => base === physicalStore);
+			if (!alias) continue;
+			// Startup spells this path from the policy, even when init links that
+			// path to a clone. Match the store by identity, then map that spelling.
+			const attachment = kitAttachmentPath(kit!.path, name, record.attachmentBase ?? record.source);
+			if (!fs.existsSync(attachment) || real(attachment) !== physicalStore) continue;
+			if (aliases.some(([base]) => base === attachment)) continue;
+			const parent = path.join(root, String(aliases.length), "attach");
+			fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+			const preview = path.join(parent, path.basename(attachment));
+			fs.symlinkSync(alias[1], preview);
+			aliases.push([attachment, preview]);
+		}
+		aliases.sort((a, b) => b[0].length - a[0].length);
 		const locate = (file: string) => {
 			const alias = aliases.find(([base]) => under(file, base));
 			if (!alias) return;
@@ -70,7 +94,24 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			return dest;
 		};
 		for (const step of change.steps) {
-			if (step.type === "move" || step.type === "copy") {
+			if (step.type === "stage-tree") {
+				const dest = locate(publication && under(step.to, publication.from) ? publication.to + step.to.slice(publication.from.length) : step.to);
+				if (!dest) throw new Error("The Kit folder is outside the discovery mirror");
+				clone(step.from, dest);
+			} else if (step.type === "link" && step.create && step.attachment) {
+				const dest = locate(path.resolve(path.dirname(step.path), step.target));
+				if (!dest) throw new Error("The attachment points outside the discovery mirror");
+				const parent = path.join(root, String(aliases.length), "attachment");
+				fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+				const preview = path.join(parent, path.basename(step.path));
+				fs.symlinkSync(dest, preview);
+				aliases.push([step.path, preview]);
+			} else if (step.type === "hold-original" && step.link !== undefined) {
+				const from = locate(step.from), to = locate(step.copy);
+				if (!from || !to) throw new Error("A bundle link is outside the discovery mirror");
+				fs.rmSync(from, { recursive: true, force: true });
+				fs.symlinkSync(to, from);
+			} else if (step.type === "move" || step.type === "copy") {
 				const from = locate(step.from), to = locate(step.to);
 				if (!to) { if (from) fs.rmSync(from, { recursive: true }); continue; }
 				fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });

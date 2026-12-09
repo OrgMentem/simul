@@ -4,6 +4,7 @@ local Model = require("./kit_model")
 local Write = {}
 local labels = { move = "Move to…", ["file-in"] = "File in…", remove = "Remove", delete = "Delete", replace = "Replace",
 	edit = "Edit fields", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
+labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Give to Simul", "Use existing Kit folder"
 Write.labels = labels
 
 local function buffer(value)
@@ -158,13 +159,32 @@ local function persist(st)
 	return not st.callbacks.save or st.callbacks.save()
 end
 
+local function kept_notice(st, raw)
+	if not raw or not raw.kept or #raw.kept == 0 then return end
+	st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ")
+	if st.model then
+		for _, file in raw.kept do table.insert(st.model.notices, { path = file, message = "Kit kept the original" }) end
+	end
+end
+
+local function applied(st, raw)
+	if not raw.closed then st.undo = { id = raw.id, op = raw.op }
+	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
+	st.write = {}
+	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
+		st.write.form = fields_sheet("consent")
+		st.write.form.target = raw.kitFolder.path
+		st.write.form.missing = raw.kitFolder.missing
+	end
+end
+
 function Write.restore(st)
 	if st.consent_pending and not st.write_busy then Write.restore_consent(st); return true end
 	if st.write.consent_retry and not st.write_busy then Write.resume_consent_draft(st); return true end
 	if not st.recover_id or st.write_busy then return false end
 	request(st, "recover", { st.recover_id }, nil, function(raw, why)
 		if not why and raw then
-			if raw.phase == "pending" then st.recovery = raw
+			if raw.phase == "pending" or raw.actions and #raw.actions > 0 then st.recovery = raw
 			elseif st.recover_op == "undo" and raw.phase == "done" and type(raw.undo) == "string" and not raw.parent then
 				st.recover_id = raw.undo
 				persist(st)
@@ -172,8 +192,7 @@ function Write.restore(st)
 				return
 			else
 				if raw.phase == "done" and st.recover_op == "apply" and not raw.parent then
-					st.undo = { id = raw.id, op = raw.op }
-					if st.write.plan and st.write.plan.id == raw.id then st.write = {} end
+					applied(st, raw)
 				elseif st.undo and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id) then st.undo = nil end
 				st.recover_id, st.recover_op = nil, nil
 				persist(st)
@@ -197,6 +216,7 @@ local function plan(st, draft)
 	end
 	local write = st.write
 	write.manual = nil
+	write.openUndo = nil
 	write.consentTarget = nil
 	if Write.has_input(write.form) then write.pending = write.form end
 	write.request, write.plan, write.form, write.stale, st.write_focus = draft, nil, nil, nil, nil
@@ -205,10 +225,11 @@ local function plan(st, draft)
 	request(st, "plan", { "-" }, draft, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry = nil end
 		if raw and raw.phase == "planned" then write.plan = raw
-		elseif write.pending and why and not (raw and raw.consentTarget) then
+		elseif write.pending and why and not (raw and (raw.consentTarget or raw.openUndo)) then
 			write.form, write.pending, write.request = write.pending, nil, nil
 		end
 		write.consentTarget = raw and raw.consentTarget
+		write.openUndo = raw and raw.openUndo
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
 		if write.plan and not st.wide then st.selected = nil end
 	end)
@@ -271,15 +292,17 @@ local function change(st, cmd, id, choice)
 		end
 		request(st, cmd, args, nil, function(raw, why)
 			st.project_result, st.project_pending, st.project_error = nil, nil, nil
+			local again = if cmd == "recover" and choice == "put-back" and st.write.stage_again then st.write.request else nil
 			if not why and raw then
-				if raw.phase == "done" and (cmd == "apply" or cmd == "recover" and st.recover_op == "apply" and not raw.parent and choice ~= "put-back") then
-					st.undo = { id = id, op = raw.op }
+				local from_apply = cmd == "apply" or cmd == "recover" and st.recover_op == "apply"
+				if from_apply and raw.phase == "done" and not raw.parent and choice ~= "put-back" then
+					applied(st, raw)
 				elseif st.undo and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id) then st.undo = nil end
-				if cmd == "apply" or cmd == "recover" and st.recover_op == "apply" then
-					st.write = {}
-				end
+				if from_apply and choice == "put-back" then st.write = {} end
 				st.recovery, st.recover_id = nil, nil
 				st.recover_op = nil
+				if raw.kept and #raw.kept > 0 then st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ") end
+				if again then plan(st, again); return end
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review draft") then
 				st.recover_id, st.recover_op = nil, nil
 				st.write.plan, st.write.stale = raw.draft, nil
@@ -287,7 +310,10 @@ local function change(st, cmd, id, choice)
 					st.write.form, st.write.pending, st.write.request = st.write.pending, nil, nil
 				end
 			elseif raw and raw.phase == "planned" then st.recover_id, st.recover_op = nil, nil
-			else st.recover_id = raw and type(raw.id) == "string" and raw.id or id end
+			else
+				st.recover_id = raw and type(raw.id) == "string" and raw.id or id
+				st.write.stage_again = raw and raw.actions and table.find(raw.actions, "Stage again") ~= nil or st.write.stage_again
+			end
 			persist(st)
 			st.write_scan()
 		end)
@@ -317,10 +343,14 @@ local form_actions = {
 	["new-list"] = { ["kit-w-restricted"] = true, ["kit-w-review"] = true },
 	["new-bundle"] = { ["kit-w-sphere"] = true, ["kit-w-review"] = true },
 	consent = { ["kit-w-grant"] = true },
+	["setup-folder"] = { ["kit-w-review"] = true },
+	["init-existing"] = { ["kit-w-review"] = true },
+	journal = { ["kit-w-old-undo"] = true, ["kit-w-old-done"] = true },
+	["adopt-bundle"] = { ["kit-w-folder-pick"] = true, ["kit-w-review"] = true },
 }
 
 function Write.act(st, act, value, row_item)
-	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
+	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" then return true end
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then return true end
 	if st.consent_pending then
@@ -335,7 +365,8 @@ function Write.act(st, act, value, row_item)
 	local write = st.write
 	if not sheet and write.pending and write.request and act ~= "kit-w-clear" and act ~= "kit-w-apply"
 		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit"
-		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
+		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-also-use"
+		and act ~= "kit-w-review-journal" then return true end
 	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
 		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
 	if sheet and act ~= "kit-w-close" and not form_actions[sheet.kind][act] then return true end
@@ -349,6 +380,7 @@ function Write.act(st, act, value, row_item)
 		if sheet and sheet.kind == "consent" then
 			if sheet.retry then st.write = { form = write.pending }; Write.resume_edit(st)
 			else write.form = nil end
+		elseif sheet and sheet.kind == "journal" then write.form = nil
 		elseif Write.has_input(sheet) then st.write = { parked = sheet, picked = write.picked }
 		else st.write = { picked = write.picked } end
 		st.write_focus = nil
@@ -393,7 +425,7 @@ function Write.act(st, act, value, row_item)
 		if #sources > 0 and bundle and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf") then
 			for _, source in sources do if bundle.path == source.group.path then return true end end
 			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else sheet.kind)
-			if bundle.kind ~= "shelf" then draft.destination = bundle.path end
+			draft.destination = bundle.path
 			plan(st, draft)
 		end
 	elseif act == "kit-w-replace" and st.write.request and st.write.request.destination and st.write.error and st.write.error:find("use Replace", 1, true) then
@@ -445,6 +477,31 @@ function Write.act(st, act, value, row_item)
 					elseif raw.pathFilters then "Path filters apply to files from edits and writes, not this text." else "Does not match"
 			end
 		end)
+	elseif act == "kit-w-opens-folder" and st.model.kit_folder then st.callbacks.open(st.model.kit_folder)
+	elseif (act == "kit-w-setup-folder" and st.model.default_kit_folder) or act == "kit-w-init-existing" then
+		local kind = if act == "kit-w-setup-folder" then "setup-folder" else "init-existing"
+		st.write.form = fields_sheet(kind)
+		add_field(st.write.form, "folder", if kind == "setup-folder" then Model.short(st.model.default_kit_folder, st.model.home) else "")
+	elseif act == "kit-w-adopt-folder" and st.model.kit_folder then
+		st.write.form = fields_sheet("adopt-bundle")
+	elseif act == "kit-w-folder-pick" and sheet and sheet.kind == "adopt-bundle" then
+		for _, bundle in st.model.bundles do
+			if bundle.path == value and bundle.adoptable and bundle.exists then
+				if bundle.ownSphere then plan(st, { op = "adopt-bundle", path = bundle.path })
+				else
+					sheet.target = bundle.path
+					local name = bundle.path:match("/([^/]+)$")
+					add_field(sheet, "name", if name and name:match("^[a-z0-9][a-z0-9_%-]*$") then name else "")
+				end
+				break
+			end
+		end
+	elseif act == "kit-w-also-use" and write.plan and write.plan.kitFolder and write.plan.kitFolder.convert and write.request then
+		local draft = table.clone(write.request)
+		draft.alsoUse = not draft.alsoUse
+		plan(st, draft)
+	elseif act == "kit-w-stage-again" and write.stage_again and st.recover_id then
+		change(st, "recover", st.recover_id, "put-back")
 	elseif act == "kit-w-new-bundle" then
 		st.write.form = fields_sheet("new-bundle")
 		add_field(st.write.form, "name", "")
@@ -495,7 +552,15 @@ function Write.act(st, act, value, row_item)
 		if write.consentTarget then st.write.form.retry = st.write.request end
 	elseif act == "kit-w-review" and sheet then
 		local b = sheet.buffers
-		if sheet.kind == "new-bundle" then
+		if sheet.kind == "setup-folder" or sheet.kind == "init-existing" then
+			local folder = b.folder.text
+			if folder:sub(1, 2) == "~/" then folder = st.model.home .. folder:sub(2) end
+			if folder:sub(1, 1) ~= "/" then st.write.error = "Enter an absolute folder path"; return true end
+			plan(st, { op = sheet.kind, destination = folder })
+		elseif sheet.kind == "adopt-bundle" and sheet.target then
+			if b.name.text == "" then st.write.error = "Enter a bundle name"; return true end
+			plan(st, { op = sheet.kind, path = sheet.target, name = b.name.text })
+		elseif sheet.kind == "new-bundle" then
 			local draft = { op = "new-bundle" }
 			if b.path.text ~= "" then draft.destination = b.path.text else draft.name = b.name.text end
 			if draft.destination and draft.destination:sub(1, 2) == "~/" then draft.destination = st.model.home .. draft.destination:sub(2) end
@@ -548,12 +613,41 @@ function Write.act(st, act, value, row_item)
 		end)
 	elseif act == "kit-w-apply" and write.plan and type(write.plan.effect) == "string"
 		and value == write.plan.id .. ":" .. write.plan.effect then change(st, "apply", write.plan.id, write.plan.effect)
+	elseif act == "kit-w-review-journal" and write.openUndo then
+		write.form = fields_sheet("journal")
+		write.form.entry = write.openUndo
+		write.error = nil
+	elseif act == "kit-w-old-undo" and sheet and sheet.kind == "journal" then
+		write.form, write.openUndo = nil, nil
+		change(st, "undo", sheet.entry.id)
+	elseif act == "kit-w-old-done" and sheet and sheet.kind == "journal" then
+		request(st, "done", { sheet.entry.id, "--yes" }, nil, function(raw, why)
+			if raw then
+				sheet.entry.remaining = raw.remaining
+				if st.undo and st.undo.id == sheet.entry.id then st.undo.remaining = raw.remaining end
+			end
+			if why then return end
+			if st.undo and st.undo.id == sheet.entry.id then st.undo = nil end
+			write.form, write.openUndo = nil, nil
+			if write.request then plan(st, write.request) end
+			kept_notice(st, raw)
+		end)
 	elseif act == "kit-w-review-stale" and write.request then plan(st, write.request)
 	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
 		if st.undo.receipt then
 			consent_change(st, { action = "undo", receipt = st.undo.receipt })
 		else change(st, "undo", st.undo.id) end
-	elseif act == "kit-w-done" then st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil; persist(st)
+	elseif act == "kit-w-done" then
+		if st.undo and st.undo.id then
+			request(st, "done", { st.undo.id, "--yes" }, nil, function(raw, why)
+				if raw and st.undo then st.undo.remaining = raw.remaining end
+				if not why then
+					st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil
+					kept_notice(st, raw)
+				end
+			end)
+		else st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil end
+		persist(st)
 	elseif act == "kit-w-recover" and st.recover_id then
 		request(st, "recover", { st.recover_id }, nil, function(raw)
 			if raw and raw.actions and #raw.actions > 0 then st.recovery = raw

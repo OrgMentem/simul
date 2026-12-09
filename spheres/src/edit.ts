@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { checkSpheresText } from "./spheres-check.ts";
-import { linkTarget, rawForWrite, Refused, withLock, writeTextAtomic } from "./write.ts";
+import { rawForWrite, Refused, withLock, writeTextAtomic } from "./write.ts";
+import { linkTarget } from "./paths.ts";
 
 /** The start text when there is no spheres file (CONTRACT §5: a program may create one with `owner: "tools"`). */
 export const EMPTY_SPHERES_FILE = `${JSON.stringify({ version: 2, owner: "tools", spheres: [] }, null, 2)}\n`;
@@ -101,6 +102,7 @@ export function editSpheresFile(io: EditIo): number {
 			const now = readBytes(io.file);
 			if (now === null || before === null ? now !== before : !now.equals(before)) return "changed";
 			if (now !== null && now.equals(Buffer.from(text))) return "same";
+			if (now !== null) rawForWrite(io.file, now.toString("utf8"));
 			writeTextAtomic(io.file, text);
 			return "wrote";
 		});
@@ -112,7 +114,7 @@ export function editSpheresFile(io: EditIo): number {
 		}
 		refused(e.message);
 		keep();
-		return 3;
+		return e.code === "lock-busy" ? 3 : 1;
 	}
 	if (result === "changed") {
 		refused("the spheres file changed during the edit; nothing written; run simul edit again");

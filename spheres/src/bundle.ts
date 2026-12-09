@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-function isFile(p: string): boolean {
-	try {
-		return fs.statSync(p).isFile();
-	} catch {
-		return false;
-	}
+/** Startup follows provider links. Init uses the same check and reports why a file cannot load. */
+export function moduleFileProblem(p: string): string | undefined {
+	try { return fs.statSync(p).isFile() ? undefined : "not-file"; }
+	catch (error) { return (error as NodeJS.ErrnoException).code ?? "unreadable"; }
 }
+
+const isFile = (p: string) => moduleFileProblem(p) === undefined;
 
 function isDir(p: string): boolean {
 	try {
@@ -23,7 +23,7 @@ function index(dir: string): string | null {
 }
 
 /** `package.json` `omp` (or `pi`) `extensions` entries; null when the folder declares none. */
-function manifest(dir: string): string[] | null {
+export function manifest(dir: string, resolved?: (specifier: string, file: string) => void): string[] | null {
 	let pkg: unknown;
 	try {
 		pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
@@ -37,10 +37,8 @@ function manifest(dir: string): string[] | null {
 	for (const entry of entries) {
 		if (typeof entry !== "string") continue;
 		const p = path.resolve(dir, entry);
-		if (isDir(p)) {
-			const i = index(p);
-			if (i) files.push(i);
-		} else if (isFile(p)) files.push(p);
+		const file = isDir(p) ? index(p) : isFile(p) ? p : null;
+		if (file) { files.push(file); resolved?.(entry, file); }
 	}
 	return files;
 }

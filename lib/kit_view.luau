@@ -135,6 +135,9 @@ local function pop_tip(st, phone)
 	else
 		lines = { INFO, "An open dot means Also use or an extra bundle. An empty cell means the bundle does not supply the item.",
 			"A question mark in a context count means Kit has no cached tools for an MCP server." }
+		-- One sphere in view and no inspector: its counts live here, not in a row.
+		local col = (phone or (st.only and not st.wide)) and st.model.columns[st.column]
+		if col then table.insert(lines, 1, col.name .. ": " .. count(col) .. (if col.own then "" else " · no own bundle")) end
 		if #st.model.notices > 0 then action = { label = "Scan notices", act = "kit-notices" } end
 	end
 	return Info.mark({ info = if st.tip then "kit-info" else nil }, "kit-info", "What Kit shows", lines,
@@ -193,6 +196,7 @@ end
 local function headings(st, cols)
 	local col = st.model.columns[st.column]
 	local short = st.only and not st.wide and not st.review
+	local draft = short and col and Writes.project(st, col)
 	local heads = {}
 	for _, c in cols do
 		local on = st.only and c.index == st.column
@@ -202,7 +206,7 @@ local function headings(st, cols)
 		}, { U.text("kit-sh-t", c.name, "name"), U.text("kit-sh-n", if not c.own then "No own bundle" elseif not c.checked then "Unknown" else tostring(c.count), "count") }))
 	end
 	return U.div("kit-r kit-mx-h", {
-		U.div("kit-n", nodes(review(st, short), if short and col then U.text("kit-o kit-sum-c", Writes.project(st, col) or count(col), "total") else nil,
+		U.div("kit-n", nodes(review(st, short), if draft then U.text("kit-o kit-sum-c", draft, "total") else nil,
 			pop_tip(st, false), column_pager(st, cols)), "n"),
 		U.div("kit-cells", heads, "cells"),
 	}, "headings")

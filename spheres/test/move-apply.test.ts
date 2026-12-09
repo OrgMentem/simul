@@ -344,6 +344,53 @@ test.each([
 	} finally { f.cleanup(); }
 });
 
+test("Move keeps a hand-owned policy unchanged when only a consent receipt needs repair", () => {
+	const f = fixture();
+	try {
+		const folder = path.join(f.from, "external"), dest = path.join(f.to, "external");
+		fs.mkdirSync(folder);
+		put(f.spheres, { version: 2, owner: "hand", spheres: [] });
+		const before = fs.readFileSync(f.spheres);
+		const kit = kitCommand(f);
+		const { receipt } = kit(["consent", "grant", "-", "--yes"], { target: folder });
+		expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
+		expect(fs.readFileSync(f.spheres)).toEqual(before);
+		expect(kit(["consent", "undo", receipt, "--yes"])).toMatchObject({ target: dest, undone: true });
+	} finally { f.cleanup(); }
+});
+
+test("Move recovery keeps the original source after Break link", () => {
+	const f = fixture();
+	try {
+		const kit = kitCommand(f), child = path.join(f.root, "clients"), own = path.join(f.from, ".agents");
+		const root = path.join(path.dirname(f.spheres), "kit"), adopted = path.join(root, "bundles/work");
+		skill(adopted, "sample");
+		put(path.join(own, "rules/local.md"), "Only in the original bundle.\n");
+		const alias = path.join(root, "bundles/.attach/work/.agents");
+		fs.mkdirSync(path.dirname(alias), { recursive: true });
+		fs.symlinkSync(path.relative(path.dirname(alias), adopted), alias);
+		put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }],
+			editors: { simul: { kit_folder: root, adopted_bundles: { work: { source: own, entries: ["skills"], sphere: "work" } } } } });
+		const apply = (request: object) => {
+			const draft = kit(["plan", "-"], request);
+			kit(["apply", draft.id, draft.effect, "--yes"]);
+			return draft;
+		};
+		apply({ op: "new-sphere", name: "clients", template: "work", destination: child, createFolder: true });
+		const unlink = apply({ op: "break-link", name: "clients" });
+		const move = f.plan(), id = "move-frozen-bundle";
+		const crashed = f.cmd(["apply", "--plan", "-", "--exec-id", id], move, { SIMUL_MOVE_TEST_CRASH: "written:kit-receipt" });
+		expect(crashed.signal, crashed.stdout || crashed.stderr).toBe("SIGKILL");
+		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+		const start = () => planStartup({ spheresFile: readSpheresFile(f.spheres, f.home), home: f.home, anchors: [child],
+			read: () => ({ kind: "array", value: [] }), refuse: () => null, pathKey: p => path.resolve(p),
+			isDir: p => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true });
+		expect(start().bundles).toEqual([path.join(f.to, ".agents"), adopted]);
+		expect(kit(["undo", unlink.id, "--yes"])).toMatchObject({ phase: "done" });
+		expect(start().bundles).toEqual([path.join(f.to, ".agents"), adopted]);
+	} finally { f.cleanup(); }
+});
+
 test("moving a Kit bundle refuses the full copy bridge before staging but admits ordinary repair", () => {
 	f = fixture();
 	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });

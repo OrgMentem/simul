@@ -4,7 +4,7 @@ import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { files, isUnder, linkTarget, normalize, policyPaths } from "../paths.ts";
 import { array, isMap, kitAttachmentPath, kitFolderOf, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
-import { basedOn, prepareBasedOn } from "../based-on.ts";
+import { basedOn, frozenBundleSources, prepareBasedOn } from "../based-on.ts";
 import { readForWrite, withLock, writeJsonAtomic } from "../write.ts";
 import { Budget, type LinkChange, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 import { linkChange } from "./search.ts";
@@ -150,19 +150,22 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			if (next !== relocatedPath(file, from, to, h)) folderPaths[file] = next;
 			return next;
 		}
-		const bindings = basedOn(raw), bundlePaths: NonNullable<SpheresChange["bundlePaths"]> = [];
+		const bindings = basedOn(raw), frozen = frozenBundleSources(raw), bundlePaths: NonNullable<SpheresChange["bundlePaths"]> = [];
 		for (const sphere of raw.spheres) {
 			if (!budget.left) { budget.mark(folder); return null; }
 			if (!isMap(sphere) || typeof sphere.name !== "string") { nextSpheres.push(sphere); continue; }
-			if (bindings) {
-				const link = bindings[sphere.name], delta = isMap(link) && isMap(link.overrides) && link.overrides.bundles;
-				for (const field of ["bundles", "add", "remove", "order"] as const) {
-					const expected = field === "bundles" ? sphere.bundles : isMap(delta) ? delta[field] : undefined;
+			if (bindings || frozen) {
+				const link = bindings?.[sphere.name], delta = isMap(link) && isMap(link.overrides) && link.overrides.bundles;
+				const id = typeof sphere.template_id === "string" ? sphere.template_id : undefined;
+				for (const field of ["bundles", "add", "remove", "order", "frozen_bundle_sources"] as const) {
+					const expected = field === "bundles" ? sphere.bundles
+						: field === "frozen_bundle_sources" ? id && frozen?.[id] : isMap(delta) ? delta[field] : undefined;
 					if (!Array.isArray(expected)) continue;
 					const desired = expected.map(value => typeof value === "string" ? relocatedPath(value, from, to, h) : value);
 					if (!equal(expected, desired)) bundlePaths.push({ sphere: sphere.name, field, expected, desired,
-						...(typeof sphere.template_id === "string" && { sphereId: sphere.template_id }),
-						...(field !== "bundles" && isMap(link) && typeof link.template_id === "string" && { parentId: link.template_id }) });
+						...(id !== undefined && { sphereId: id }),
+						...(field !== "bundles" && field !== "frozen_bundle_sources" &&
+							isMap(link) && typeof link.template_id === "string" && { parentId: link.template_id }) });
 				}
 			}
 			const projects_folder = typeof sphere.projects_folder === "string" ? folderPath(sphere.projects_folder) : sphere.projects_folder;
@@ -229,21 +232,23 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		}
 		const expected = operands(raw, from, to, known, names);
 		const desired = operands(nextRaw, from, to, known, names);
-		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
+		const writesPolicy = movedKeys.size || names.size || recordsMoved || kitMoving || bundlePaths.length;
+		if (writesPolicy && raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		const parents = moveParents(from, to);
 		const receipts = kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops, folderPath });
 		const needsKit = kitMoving || (declared !== undefined && policyEntryMoves(file, target, from)) || receipts.length > 0 || kitLinks.length > 0;
-		if (!movedKeys.size && !names.size && !recordsMoved && !needsKit && !bundlePaths.length) return null;
+		if (!writesPolicy && !needsKit) return null;
 		const policy = needsKit ? evidence(target) : null;
 		const kitStat = needsKit && kitRoot ? lstat(kitRoot) : null;
 		if (needsKit && (!policy || kitRoot && !kitStat?.isDirectory())) throw new Error(`The Kit folder or spheres file changed: ${kitRoot ?? target}`);
 		const kit = policy ? Object.assign(kitRoot && kitStat ? { root: kitRoot,
 			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) } } : {}, { parents, policy,
 			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort(),
+			...(!writesPolicy && { readOnlyPolicy: true as const }),
 			...(Object.keys(folderPaths).length ? { folderPaths } : {}) }) : undefined;
 		const change: SpheresChange = { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
 			...(kit && { kit }), ...(bundlePaths.length && { bundlePaths }), ...(conflict && { conflict }) };
-		if (bindings) try { patchMovePolicy(structuredClone(raw), change); }
+		if ((bindings || frozen) && writesPolicy) try { patchMovePolicy(structuredClone(raw), change); }
 		catch (error) { budget.mark(file); change.conflict = error instanceof Error ? error.message : String(error); }
 		return change;
 	} catch { budget.mark(folder); return null; }
@@ -252,7 +257,8 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 /** A startup reads the same Kit through its verified physical root or the
  * move's stable link. Keep portable aliases unchanged in the actual policy. */
 export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, to: string, h: string, bridgeRoot?: string) {
-	const root = change.kit!.root, after = patchMovePolicy(structuredClone(raw), change);
+	const root = change.kit!.root;
+	const after = change.kit!.readOnlyPolicy ? structuredClone(raw) : patchMovePolicy(structuredClone(raw), change);
 	if (!root) return { configured: change.file, from, to, before: raw, after };
 	const next = rebase(root, from, to), before = structuredClone(raw);
 	function project(view: Raw, activeRoot: string) {
@@ -284,13 +290,15 @@ function patchBundlePaths(raw: Raw, change: SpheresChange) {
 	for (const edit of change.bundlePaths ?? []) {
 		const row = array(raw.spheres).find(s => isMap(s) && s.name === edit.sphere);
 		const link = basedOn(raw)?.[edit.sphere];
-		const target = edit.field === "bundles" ? row : isMap(link) && isMap(link.overrides) && link.overrides.bundles;
+		const frozen = edit.field === "frozen_bundle_sources";
+		const target = edit.field === "bundles" ? row : frozen ? frozenBundleSources(raw) : isMap(link) && isMap(link.overrides) && link.overrides.bundles;
 		if (!isMap(row) || row.template_id !== edit.sphereId || !isMap(target) ||
-			edit.field !== "bundles" && (!isMap(link) || link.template_id !== edit.parentId))
+			(frozen ? !edit.sphereId : edit.field !== "bundles" && (!isMap(link) || link.template_id !== edit.parentId)))
 			throw new Error(`${edit.sphere} no longer owns the planned bundle paths`);
-		if (equal(target[edit.field], edit.desired)) continue;
-		if (!equal(target[edit.field], edit.expected)) throw new Error(`The bundle paths for ${edit.sphere} changed`);
-		target[edit.field] = edit.desired;
+		const key = frozen ? edit.sphereId! : edit.field;
+		if (equal(target[key], edit.desired)) continue;
+		if (!equal(target[key], edit.expected)) throw new Error(`The bundle paths for ${edit.sphere} changed`);
+		target[key] = edit.desired;
 		changedBundle = true;
 	}
 	return changedBundle;
@@ -339,6 +347,10 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			const current = linkTarget(kit.policyEntry.entry);
 			if (current !== kit.policyEntry.stage && current !== file) throw new Error(`${kit.policyEntry.entry} no longer names the Kit policy`);
 		} else if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
+		if (change.kit?.readOnlyPolicy) {
+			kit!.finish(file);
+			return;
+		}
 		const currentText = kit ? text(file) : null;
 		const raw = kit ? currentText && parseWriterJson(currentText) : readForWrite(file);
 		if (!isMap(raw) || raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);

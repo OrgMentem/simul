@@ -248,7 +248,7 @@ function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target
 	if (change.target.path !== target || kit.root && !sameInode(kit.root, kit.identity) || !matches(evidence(target), kit.policy)
 		|| !equal(moveParents(plan.from, plan.to), kit.parents))
 		throw new KitRefusal("The Kit folder or spheres file changed since the move plan");
-	readForWrite(target);
+	if (!kit.readOnlyPolicy) readForWrite(target);
 	const route = kitRoute(plan, change);
 	for (const [before, after] of Object.entries(kit.folderPaths ?? {}))
 		if (relocatedFolderPath(before, plan.from, plan.to, route.home) !== after)

@@ -17,6 +17,14 @@ function Model.pattern_change(change)
 	return (if change.added then "Add " else "Remove ") .. change.mode .. " pattern " .. change.member .. " · " .. change.list .. " · Reach unchecked"
 end
 
+function Model.source_change(change, home, show_unchecked)
+	local kind = if change.setting == "skills.customDirectories" then "skill"
+		elseif change.setting == "extensions" then "extension" else "bundle"
+	local when = if change.git == "with" then " · With Git" elseif change.git == "without" then " · Without Git" else ""
+	return (if change.added then "New " else "Remove ") .. kind .. " source: " .. Model.short(change.path, home) .. when
+		.. (if show_unchecked and change.unchecked then " · Reach unchecked" else "")
+end
+
 function Model.owner(owner)
 	if not owner or owner.kind == "kit" or owner.kind == "consented" then return nil end
 	return owner.reason or ({ chezmoi = "chezmoi source", stow = "Stow package", git = "Another Git repository", package = "Installed omp package" })[owner.kind]

@@ -15,6 +15,7 @@ export interface Sphere {
 	modes: string[];
 	also_use: string[];
 	bundles: string[];
+	inheritedOwn?: ReadonlySet<string>;
 	allow: string[];
 	deny: string[];
 	settings: Raw;
@@ -194,7 +195,10 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			report("invalid_bundle", `${base}/bundles/${i}`);
 			return [];
 		});
-		return { name, projects_folder, auto_adds, modes: names(entry.modes), also_use: refs("also_use"), bundles, allow: refs("allow"), deny: refs("deny"), settings: isMap(entry.settings) ? entry.settings : {}, from: entry.from === "seed" || entry.from === "pattern" ? entry.from : null };
+		const inheritedOwn = resolved.inheritedOwn.get(name);
+		return { name, projects_folder, auto_adds, modes: names(entry.modes), also_use: refs("also_use"), bundles,
+			...(inheritedOwn && { inheritedOwn }), allow: refs("allow"), deny: refs("deny"), settings: isMap(entry.settings) ? entry.settings : {},
+			from: entry.from === "seed" || entry.from === "pattern" ? entry.from : null };
 	});
 	const placements: Parsed["placements"] = Object.create(null);
 	if (isMap(effective.placements)) for (const [key, value] of Object.entries(effective.placements)) {

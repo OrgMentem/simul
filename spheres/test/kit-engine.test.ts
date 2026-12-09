@@ -575,12 +575,17 @@ test("a replacement for an unchecked folder names new startup sources until the 
 			{ setting: "skills.customDirectories", path: f.rel("clients", "relative-skills") },
 			{ setting: "extensions", path: f.rel("private-tools") },
 		];
-		expect(replacement.reply?.draft?.proposal).toMatchObject({ summary: { unknown: true }, sourceGains: gains, gitSourceGains: gains });
+		expect(replacement.reply?.draft?.proposal?.summary?.unknown).toBe(true);
+		expect(replacement.reply?.draft?.proposal?.sourceChanges).toEqual(expect.arrayContaining(gains.map(gain =>
+			expect.objectContaining({ ...gain, added: true, unchecked: true }))));
 		expect(fs.existsSync(folder)).toBe(false);
 		policy.spheres[0].settings["skills.customDirectories"] = [f.rel("private-skills")];
 		json(f.policy, policy);
 		const revised = f.plan({ ...request, reviewFrom: replacement.reply!.draft!.id });
-		expect(revised.proposal?.sourceGains).toEqual([gains[0], gains[2]]);
-		expect(revised.proposal?.gitSourceGains).toEqual([gains[0], gains[2]]);
+		expect(revised.proposal?.sourceChanges).toEqual(expect.arrayContaining([
+			expect.objectContaining({ ...gains[0], added: true, unchecked: true }),
+			expect.objectContaining({ ...gains[1], added: false, unchecked: true }),
+			expect.objectContaining({ ...gains[2], added: true, unchecked: true }),
+		]));
 	} finally { f.close(); }
 });

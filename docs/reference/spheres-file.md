@@ -125,6 +125,14 @@ keeps the explicit edits. Unchanged fields keep their last effective values.
 If the same save edits a child field and an exception, the writer keeps
 independent choices. It refuses conflicting choices for the same field.
 
+**Break link** keeps the bundle paths and their source roles. If a path came
+from a template's own bundle, **Give to Simul** does not remove that path's
+original source. `editors.simul.frozen_bundle_sources` records these paths
+under the child's `template_id`. A save also records them if it removes the
+template. The resolver uses this list only for paths
+still in the child’s `bundles` and only when the child has no live template.
+Older readers ignore this list and use their normal rule for explicit paths.
+
 In project setup, **Adjust** changes only the entries you edit. Other entries
 still follow the template. If a new draft opens access, review **Now allowed**
 before you choose **Create**. For a linked sphere, pass the plan ID you saw

@@ -3,9 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type SphereList, type Raw } from "../../spheres-file";
-import { basedOn, isInheritedField, prepareBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
+import { basedOn, isInheritedField, prepareBasedOn, renameBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
-import { itemMatches, type Item } from "../../plan";
+import { itemMatches, type Item, type StartupSource } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, recordedLastWrite, type ChezmoiConfig } from "../owners/chezmoi";
@@ -17,7 +17,7 @@ import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
 export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
-export interface StartupSource { setting: "skills.customDirectories" | "extensions"; path: string }
+export interface SourceChange extends StartupSource { added: boolean; sphere?: string; project?: string; git?: "with" | "without"; unchecked?: true }
 export interface RuntimeScope {
 	allow: string[]; deny: string[]; lists: Record<string, SphereList>; startup?: StartupFilters;
 	sources?: StartupSource[];
@@ -32,7 +32,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
 		gitScope?: RuntimeScope; gitGains?: string[]; gitReviewPatterns?: PatternChange[];
-		sourceGains?: StartupSource[]; gitSourceGains?: StartupSource[];
+		sourceChanges?: SourceChange[];
 		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string };
 		estimate?: { skills: number; mcp: string[]; tokens: number };
 		gitEstimate?: { skills: number; mcp: string[]; tokens: number };
@@ -94,23 +94,33 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 	if (own.length !== 1 || own[0].name === record.sphere) return step;
 	const old = record.sphere, name = own[0].name;
 	const rename = (value: unknown) => value === old ? name : value;
-	const footprint = (image: string) => {
-		const parts = JSON.parse(image), [spheres, placements, , , editors] = parts;
+	const savedBefore = JSON.parse(guard.before), savedAfter = JSON.parse(guard.after);
+	const id = savedBefore[0].find((row: Raw) => row.name === old)?.template_id;
+	if (typeof id === "string" && sphereNamesById(data).get(id) !== name) return step;
+	const footprint = (parts: unknown[]) => {
+		const [spheres, placements, , , editors] = parts as [Raw[], unknown, unknown, unknown, Raw | undefined];
 		for (const sphere of spheres) {
 			if (sphere.name === old) { sphere.name = name; delete sphere.from; }
 			if (Array.isArray(sphere.also_use)) sphere.also_use = sphere.also_use.map(rename);
 		}
 		if (isMap(placements)) for (const key of Object.keys(placements)) placements[key] = rename(placements[key]);
+		renameBasedOn({ spheres, editors }, old, name);
 		const editor = editors?.simul;
-		if (editor) {
-			for (const bundle of Object.values(editor.adopted_bundles ?? {})) if (isMap(bundle) && bundle.sphere === old) bundle.sphere = name;
+		if (isMap(editor)) {
+			for (const bundle of Object.values(isMap(editor.adopted_bundles) ? editor.adopted_bundles : {}))
+				if (isMap(bundle) && bundle.sphere === old) bundle.sphere = name;
 			const kept = `pattern-kept:${old}`;
 			if (Object.hasOwn(editor, kept)) { editor[`pattern-kept:${name}`] = editor[kept]; delete editor[kept]; }
 		}
-		return JSON.stringify(parts);
+		return { editors };
 	};
+	const prior = footprint(savedBefore), next = footprint(savedAfter);
 	const edits = step.edits.map(edit => {
 		const keys = edit.keys.map(key => typeof key !== "string" && key.sphere === old ? { sphere: name } : key);
+		if (keys[0] === "editors" && keys[1] === "simul" && keys[2] === "based_on" && typeof keys[3] === "string") {
+			if (keys[3] === old) keys[3] = name;
+			return { ...edit, keys, before: get(prior, keys), after: get(next, keys) };
+		}
 		const side = (v: typeof edit.before) => {
 			if (v.value === record) return { ...v, value: { ...record, sphere: name } };
 			if (keys.at(-1) === "also_use" && Array.isArray(v.value)) return { ...v, value: v.value.map(rename) };
@@ -118,7 +128,7 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 		};
 		return { ...edit, keys, before: side(edit.before), after: side(edit.after) };
 	});
-	return { ...step, edits, policyGuard: { ...guard, before: footprint(guard.before), after: footprint(guard.after) } };
+	return { ...step, edits, policyGuard: { ...guard, before: JSON.stringify(savedBefore), after: JSON.stringify(savedAfter) } };
 }
 interface PatchText { digest: string; text: string }
 type CreatedFolder = { path: string; created: NodeEvidence };

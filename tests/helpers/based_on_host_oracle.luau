@@ -87,7 +87,7 @@ function Cases.run(flavor, input)
 	local function inventory(_, _, _, _)
 		return {}, {}, { gaps = {}, history = {}, host = "test" }
 	end
-	local box, open, choose, next_step, setup, layer
+	local box, open, choose, next_step, setup, layer, dispatch
 	if flavor == "simul" then
 		require("../../lib/inventory_host").read = inventory
 		local R = require("../../roster")
@@ -102,6 +102,7 @@ function Cases.run(flavor, input)
 		local function act(name, value)
 			H.block.event(box, { ev = "action", act = name, value = value }, H.cx)
 		end
+		dispatch = function(ev) H.block.event(box, ev, H.cx) end
 		open = function()
 			act("sheet-new")
 			act("new-project")
@@ -122,6 +123,7 @@ function Cases.run(flavor, input)
 			H.clock += 5000
 		end
 		box = H.block.init(H.cx, { "projects" }, nil)
+		dispatch = function(ev) H.block.event(box, ev, H.cx) end
 		open = function() H.block.event(box, { ev = "action", act = "sph:setup" }, H.cx) end
 		choose = function()
 			H.block.event(box, { ev = "edit", id = "layer.scrim.sheet.body.field", from = 0, to = 0,
@@ -145,6 +147,21 @@ function Cases.run(flavor, input)
 	next_step()
 	if wait_for_cli() then return end
 	local s = assert(setup(), "The host completed without a new approval")
+	if input.outsideEdit == "claim" then
+		assert(not s.plan and s.folder_conflict and s.error == "Folder belongs to rival", "The claimed folder did not block Create")
+		dispatch({ ev = "action", act = "bx-adjust" })
+		assert(s.editor and s.editor.sheet.name == reviewed.proposal.sphere.name, "Adjust did not open the reviewed row")
+		assert(s.folder_conflict, "Adjust hid the conflict before the folder changed")
+		local moved = "~/unclaimed"
+		dispatch({ ev = "edit", id = "layer.scrim.sheet.body.inner.folder", from = 0,
+			to = #s.editor.sheet.folder.text, text = moved, cursor = #moved })
+		dispatch({ ev = "action", act = "sph:save" })
+		if wait_for_cli() then return end
+		assert(not s.folder_conflict and s.plan and s.plan.id ~= reviewed.id, "Moving the draft did not offer a fresh review")
+		assert(s.plan.proposal.link.sphere == "a", "Moving the draft lost the chosen template")
+		print(encode({ done = true }))
+		return
+	end
 	local text = Fake.text(layer())
 	if s.plan and s.plan.id == reviewed.id then
 		-- Prove what the still-visible Create action does, not just its label.

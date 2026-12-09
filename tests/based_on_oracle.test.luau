@@ -109,6 +109,22 @@ local function run(host, seed, trace)
 		assert(applied == 2 and finished and finished[1] == HOME .. "/child" and finished[2] == "child")
 		return
 	end
+	if seed % 8 == 3 then
+		at("review without Adjust; another window claims the folder")
+		Setup.choose_folder(s, "~/child")
+		reg = Spheres.read(doc(parent .. "," .. alternate .. [[,{"name":"rival","projects_folder":"/oracle/child"}]]), HOME)
+		Setup.submit(s, "child")
+		assert(not s.plan and s.error == "Folder belongs to rival" and not s.adjusted and applied == 0)
+		at("Adjust the reviewed row; choose an unclaimed folder")
+		Setup.adjust(s)
+		assert(s.editor and s.error == "Folder belongs to rival")
+		Text.set(s.editor.sheet.folder, "~/another")
+		event("sph:save")
+		assert(serial == 2 and s.plan and request.template == template)
+		Setup.submit(s, "child")
+		assert(finished and finished[1] == HOME .. "/another")
+		return
+	end
 	at("pick " .. template .. "; Adjust deny " .. denied .. "; Cancel")
 	Setup.choose_folder(s, "~/child")
 	Setup.adjust(s)

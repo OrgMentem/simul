@@ -611,8 +611,10 @@ function recoveryView(ctx: LocalState, j: Journal) {
 	if (returnable) return { ...show(j), actions: (returnable.source ? actions : actions.filter(choice => choice !== "keep")).concat("put-back") };
 	if (restoring && canCancelReturn(undo ?? j)) actions.push("cancel-put-back");
 	if (restoring && canKeepReturn(undo ?? j)) actions.push("keep");
+	const next = j.plan.steps[j.intent ?? j.cursor];
 	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" &&
-		(folderOperation(j) || j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j.plan.steps, j))) actions.push("put-back");
+		(folderOperation(j) && j.intent !== undefined ||
+			(next?.type === "deploy" ? deploymentRollback(j.plan.steps, j) : j.intent === undefined || next?.type === "stow-check"))) actions.push("put-back");
 	return { ...show(j), actions };
 }
 
@@ -944,6 +946,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.plan.op === "undo-new-sphere") return returnHeld(ctx, j, fd);
 				if (folderOperation(j)) rewindFolderIntent(ctx, j, fd);
 				const source = deploymentRollback(j.plan.steps, j);
+				if (!source && j.plan.steps[j.intent ?? j.cursor]?.type === "deploy")
+					refuse("Finish the owner deployment before putting it back", "Finish", "Keep the disk as it is");
 				if (!source && j.intent !== undefined && j.plan.steps[j.intent].type !== "stow-check")
 					refuse("The current step has an unconfirmed effect; finish it before putting back the completed steps", "Finish", "Keep the disk as it is");
 				if (j.plan.steps.slice(0, j.cursor).some((step, i) => step.type === "copy" || step.type === "publish" ? j.plan.steps[i + (step.type === "copy" ? 2 : 1)]?.type !== "retire" || j.cursor <= i + (step.type === "copy" ? 2 : 1) : false))

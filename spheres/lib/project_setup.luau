@@ -238,7 +238,8 @@ function Setup.adjust(s)
 	if s.pending or not shown or s.recovery then return end
 	local view = s.view()
 	local tree = J.copy(view.reg.tree or Spheres.fresh())
-	local proposal = J.decode(tern.json.encode(if s.plan then shown.proposal.sphere else s.adjusted))
+	local row = if s.plan then shown.proposal.sphere else s.adjusted or shown.proposal.sphere
+	local proposal = J.decode(tern.json.encode(row))
 	local edited_name = if Spheres.valid_name(s.name) then s.name else J.get(proposal, "name")
 	J.set(proposal, "name", edited_name)
 	local why = Spheres.insert(tree, proposal)
@@ -461,23 +462,10 @@ function Setup.body(s, keep)
 			if s.notice then
 				table.insert(kids, U.text("ar-pnp-state", s.notice .. (if summary and summary.unknown then " · Reach unchecked" else ""), "gains"))
 			end
-			local sources, with_git, without_git_sources = {}, {}, {}
-			for _, source in s.plan.proposal.gitSourceGains or {} do
-				with_git[source.setting .. "\0" .. source.path] = true
-			end
-			for _, source in s.plan.proposal.sourceGains or {} do
-				without_git_sources[source.setting .. "\0" .. source.path] = true
-				table.insert(sources, source)
-			end
-			for _, source in s.plan.proposal.gitSourceGains or {} do
-				if not without_git_sources[source.setting .. "\0" .. source.path] then table.insert(sources, source) end
-			end
-			for i, source in sources do
-				local key = source.setting .. "\0" .. source.path
-				local label = if source.setting == "extensions" then "New extension source: " else "New skill source: "
-				local when = if not without_git_sources[key] then " · With Git"
-					elseif s.plan.proposal.gitScope and not with_git[key] then " · Without Git" else ""
-				table.insert(kids, U.text("ar-pnp-state", label .. Spheres.short(source.path, s.home) .. when, "source-" .. i))
+			for i, change in s.plan.proposal.sourceChanges or {} do
+				local other = change.project and change.project ~= (summary and summary.project)
+				local scope = if other then Spheres.short(change.project, s.home) .. ": " else ""
+				table.insert(kids, U.text("ar-pnp-state", scope .. Model.source_change(change, s.home, other or not unchecked), "source-" .. i))
 			end
 			local seeds = s.plan.proposal.seeded
 			if seeds and #seeds > 0 then table.insert(kids, U.text("ar-pnp-state", "Also add: " .. table.concat(seeds, ", "), "seeded")) end

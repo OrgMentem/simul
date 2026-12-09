@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath } from "../anchors";
-import { basedOn } from "../based-on";
+import { basedOn, frozenBundleSources } from "../based-on";
 import { isMap, type Raw } from "../spheres-file";
 import { normalize } from "../paths";
 import type { LinkChange } from "../move/common";
@@ -29,6 +29,7 @@ export type KitRelocation = {
 	policy: NodeEvidence;
 	parents: MoveParents;
 	receipts: KitReceipt[];
+	readOnlyPolicy?: true;
 	folderPaths?: Record<string, string>;
 } & ({ root: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth"> } | { root?: never; identity?: never });
 
@@ -142,6 +143,8 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 	const policy = (raw: Raw) => {
 		if (Array.isArray(raw.spheres)) for (const sphere of raw.spheres) sphereRow(sphere);
 		for (const entry of Object.values(basedOn(raw) ?? {})) basedOnEntry(entry);
+		const frozen = frozenBundleSources(raw);
+		if (frozen) paths(frozen, ...Object.keys(frozen));
 		if (isMap(raw.placements)) {
 			const placements: Raw = Object.create(null);
 			for (const [key, value] of Object.entries(raw.placements)) {
@@ -204,6 +207,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						else if (leaf === "bundles") paths(side, "value");
 						else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
 						else if (edit.keys[0] === "editors" && edit.keys[2] === "based_on") basedOnEntry(side.value);
+						else if (edit.keys[0] === "editors" && edit.keys[2] === "frozen_bundle_sources") paths(side, "value");
 						else if (edit.sphere) sphereRow(side.value);
 					}
 					if (step.policyGuard) {
@@ -290,6 +294,13 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		sphereRow(plan.proposal?.adjustment?.inherited);
 		paths(plan.proposal?.adjustment?.overrides?.bundles, "add", "remove", "order");
 		fields(plan.proposal?.summary, "project");
+		for (const scope of [plan.proposal?.scope, plan.proposal?.gitScope]) {
+			for (const source of scope?.sources ?? []) if (source.setting === "bundles") fields(source, "path");
+		}
+		for (const change of plan.proposal?.sourceChanges ?? []) {
+			fields(change, "project");
+			if (change.setting === "bundles") fields(change, "path");
+		}
 		const active = plan.proposal?.summary?.active;
 		if (active) plan.proposal!.summary!.active = active.map(([name, file]) => [name, at(file)] as const);
 		fields(plan.kitFolder, "path", "source", "portable");
@@ -337,6 +348,8 @@ function readConsent(file: string) {
 export function kitMoveReceipts(ctx: LocalState, route: Route): KitReceipt[] {
 	const rebase = relocation(route), receipts: KitReceipt[] = [];
 	for (const j of entries(ctx)) {
+		// A review draft has no disk effects. It cannot require a repair during Move.
+		if (j.phase === "planned" && !j.parent) continue;
 		const before = JSON.stringify(j);
 		rebase.journal(j);
 		if (before !== JSON.stringify(j)) receipts.push({ key: j.plan.id, digest: hash(before) });

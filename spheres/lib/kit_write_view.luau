@@ -186,6 +186,10 @@ function V.bar(st, button, detail)
 		for _, change in (draft.proposal and draft.proposal.patternChanges) or {} do
 			line(change.sphere .. ": " .. Model.pattern_change(change), "kit-strong")
 		end
+		for _, change in (draft.proposal and draft.proposal.sourceChanges) or {} do
+			local name = if change.project then Model.short(change.project, st.model.home) else change.sphere
+			line((if name then name .. ": " else "") .. Model.source_change(change, st.model.home, true), "kit-strong")
+		end
 		for _, change in draft.changes or {} do
 			local names = {}
 			for i = 1, math.min(#change.items, 4) do names[i] = change.items[i].name end

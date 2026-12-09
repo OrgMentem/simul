@@ -64,15 +64,28 @@ function bindTemplate(raw: Raw, child: string, link: Raw & { sphere: string }, r
 	return withLinks(raw, { ...basedOn(raw), [child]: link });
 }
 
-export function basedOn(raw: Raw): Raw | undefined {
+function simulEditor(raw: Raw) {
 	const editors = raw.editors;
-	if (!map(editors) || !map(editors.simul)) return;
-	return map(editors.simul.based_on) ? editors.simul.based_on : undefined;
+	return map(editors) && map(editors.simul) ? editors.simul : undefined;
+}
+
+export function basedOn(raw: Raw): Raw | undefined {
+	const links = simulEditor(raw)?.based_on;
+	return map(links) ? links : undefined;
+}
+
+export function frozenBundleSources(raw: Raw): Raw | undefined {
+	const sources = simulEditor(raw)?.frozen_bundle_sources;
+	return map(sources) ? sources : undefined;
+}
+
+function withSimulField(raw: Raw, field: string, value: Raw): Raw {
+	const editors = map(raw.editors) ? raw.editors : {};
+	return { ...raw, editors: { ...editors, simul: { ...simulEditor(raw), [field]: value } } };
 }
 
 function withLinks(raw: Raw, links: Raw): Raw {
-	const editors = map(raw.editors) ? raw.editors : {};
-	return { ...raw, editors: { ...editors, simul: { ...(map(editors.simul) ? editors.simul : {}), based_on: links } } };
+	return withSimulField(raw, "based_on", links);
 }
 
 function setField(target: Raw, field: string, value: unknown) {
@@ -189,25 +202,36 @@ export interface BasedOnState { sphere: string; state: "linked" | "missing" | "c
 /** Shared by startup, CLI, and validation before publishing a policy (including Sync). */
 export function resolveBasedOn(raw: Raw, home = homedir()) {
 	const links = basedOn(raw), states: Record<string, BasedOnState> = Object.create(null), problems: Problem[] = [];
-	const bases = new Map<string, Raw>();
-	if (!links || !Object.keys(links).length || !Array.isArray(raw.spheres)) return { raw, states, problems, bases };
+	const bases = new Map<string, Raw>(), inheritedOwn = new Map<string, ReadonlySet<string>>();
+	const frozen = frozenBundleSources(raw);
+	if (!Array.isArray(raw.spheres) || !Object.keys(links ?? {}).length && !Object.keys(frozen ?? {}).length)
+		return { raw, states, problems, bases, inheritedOwn };
 	const source = entries(raw), current = new Map<string, Raw>();
 	const owners = templateOwners(source);
 	const bundleKey = bundleKeys(home);
 	const visiting = new Set<string>();
 	const at = (name: string) => `/editors/simul/based_on/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`;
-	function bundles(row: Raw) {
-		const paths = strings(row.bundles), root = row.projects_folder;
+	function inherit(row: Raw, paths: string[], own: Set<string>) {
+		const root = row.projects_folder;
 		if (typeof root === "string" && (root.startsWith("/") || root.startsWith("~/"))) {
-			paths.unshift(`${root.replace(/\/+$/, "")}/.agents`);
+			const attachment = `${root.replace(/\/+$/, "")}/.agents`;
+			paths.push(attachment);
+			own.add(bundleKey(attachment));
 		}
-		return paths;
+		for (const attachment of inheritedOwn.get(row.name as string) ?? []) own.add(attachment);
+		paths.push(...strings(row.bundles));
 	}
 	function visit(name: string): Raw | undefined {
 		if (current.has(name)) return current.get(name);
 		const child = source.get(name);
 		if (!child) return;
-		const link = Object.hasOwn(links!, name) ? links![name] : undefined;
+		const id = child.template_id;
+		if (frozen && isId(id) && owners.get(id) === name && Object.hasOwn(frozen, id)) {
+			const own = new Set(strings(frozen[id]).map(bundleKey));
+			const selected = strings(child.bundles).map(bundleKey).filter(key => own.has(key));
+			if (selected.length) inheritedOwn.set(name, new Set(selected));
+		}
+		const link = links && Object.hasOwn(links, name) ? links[name] : undefined;
 		if (link === undefined) return child;
 		if (!map(link) || typeof link.sphere !== "string" || !namePattern.test(link.sphere) ||
 			!validOverrides(link.overrides)) {
@@ -223,28 +247,39 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 		visiting.add(name);
 		const connected = link.detached !== true && sameChild(name, link, owners) && sameTemplate(link, owners);
 		const base = connected ? visit(parent) : undefined;
-		const paths = base ? [...new Set([...bundles(base), ...strings(base.also_use).flatMap(other => {
-			const row = visit(other);
-			return row ? bundles(row) : [];
-		})])] : [];
+		const paths: string[] = [], own = new Set<string>();
+		if (base) {
+			inherit(base, paths, own);
+			for (const other of strings(base.also_use)) {
+				const row = visit(other);
+				if (row) inherit(row, paths, own);
+			}
+		}
 		visiting.delete(name);
 		const state = connected && (states[name]?.state === "cycle" || states[parent]?.state === "cycle")
 			? "cycle" : base ? "linked" : "missing";
 		states[name] = { sphere: parent, state, changes: Object.keys(overrides).length };
 		const result = { ...child };
 		if (base && state === "linked") {
-			const basis: Raw = { bundles: paths, allow: base.allow, deny: base.deny, modes: base.modes,
+			const basis: Raw = { bundles: [...new Set(paths)], allow: base.allow, deny: base.deny, modes: base.modes,
 				settings: base.settings, discover: base.discover };
 			bases.set(name, basis);
 			const values = withOverrides(basis, overrides, bundleKey);
 			for (const field of fields) setField(result, field, values[field]);
+			const selected = strings(values.bundles).map(bundleKey).filter(key => own.has(key));
+			if (selected.length) inheritedOwn.set(name, new Set(selected));
+			else inheritedOwn.delete(name);
 		}
 		current.set(name, result);
 		return result;
 	}
-	for (const name of Object.keys(links)) visit(name);
+	for (const name of Object.keys(links ?? {})) visit(name);
+	if (frozen) for (const id of Object.keys(frozen)) {
+		const name = owners.get(id);
+		if (name !== undefined && name !== null && !current.has(name)) visit(name);
+	}
 	return { raw: { ...raw, spheres: raw.spheres.map(row => map(row) && source.get(row.name as string) === row
-		? current.get(row.name as string) ?? row : row) }, states, problems, bases };
+		? current.get(row.name as string) ?? row : row) }, states, problems, bases, inheritedOwn };
 }
 
 export interface PrepareOptions {
@@ -266,7 +301,8 @@ function freezeChild(row: Raw, shown: Raw, effective: Raw) {
 /** Validate a draft and publish the materialized graph in the same file replacement. */
 export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "effective" | "published" = "stored", options: PrepareOptions = {}): Raw {
 	const priorLinks = before && basedOn(before), links = basedOn(raw);
-	if ((!links && !priorLinks) || !Array.isArray(raw.spheres)) return raw;
+	const frozen = frozenBundleSources(raw);
+	if ((!links && !priorLinks && !frozen) || !Array.isArray(raw.spheres)) return raw;
 	// Journal entries already carry the approved materialized fields. Replaying
 	// an inverse must not freeze the policy it is undoing over those fields.
 	const home = options.home ?? homedir(), bundleKey = bundleKeys(home);
@@ -276,6 +312,20 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	const chosen = entries(raw), replacements = new Map<Raw, Raw>();
 	const owners = templateOwners(chosen), priorOwners = stored && templateOwners(stored);
 	const [from, to] = options.rename ?? [];
+	const nextFrozen: Raw = { ...frozen };
+	let sourcesChanged = false;
+	function recordSources(id: string, selected: string[]) {
+		if (selected.length ? isDeepStrictEqual(nextFrozen[id], selected) : !Object.hasOwn(nextFrozen, id)) return;
+		setField(nextFrozen, id, selected.length ? selected : undefined);
+		sourcesChanged = true;
+	}
+	function freeze(name: string, was: string, row: Raw, shown: Raw, baseline: Raw) {
+		const result = freezeChild(row, shown, baseline), id = row.template_id;
+		const own = previous?.inheritedOwn.get(was);
+		if (own && isId(id) && owners.get(id) === name)
+			recordSources(id, strings(result.bundles).filter(p => own.has(bundleKey(p))));
+		return result;
+	}
 	for (const [name, row] of chosen) {
 		let was = name === to && from !== undefined ? from : name;
 		const link = nextLinks[name];
@@ -294,7 +344,7 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 		if (isId(prior.child_id) && prior.child_id !== row.template_id) continue;
 		const shown = input === "effective" ? baseline : old;
 		if (link === undefined) {
-			replacements.set(row, freezeChild(row, shown, baseline));
+			replacements.set(row, freeze(name, was, row, shown, baseline));
 		} else if (map(link) && typeof link.sphere === "string" && (link.sphere === prior.sphere ||
 			link.template_id === prior.template_id && previous?.states[was]?.state === "linked" && sameTemplate(link, owners))) {
 			const previousState = previous?.states[was]?.state;
@@ -302,7 +352,7 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 				previousState === "missing" && chosen.has(link.sphere) && prior.detached !== true && link.detached !== true);
 			if (materialize) {
 				if (previousState === "linked") {
-					const frozen = freezeChild(row, shown, baseline);
+					const frozen = freeze(name, was, row, shown, baseline);
 					if (Array.isArray(frozen.also_use)) frozen.also_use = frozen.also_use.filter(name => chosen.has(name));
 					replacements.set(row, frozen);
 				}
@@ -329,9 +379,19 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	if (replacements.size) raw = { ...raw, spheres: (raw.spheres as Raw[]).map(row => replacements.get(row) ?? row) };
 	// A journal patch already contains individual link additions and removals.
 	if (input !== "published") for (const name of Object.keys(nextLinks)) if (!chosen.has(name)) delete nextLinks[name];
-	const resolved = resolveBasedOn(links || Object.keys(nextLinks).length ? withLinks(raw, nextLinks) : raw, home);
+	if (links || Object.keys(nextLinks).length) raw = withLinks(raw, nextLinks);
+	if (sourcesChanged) raw = withSimulField(raw, "frozen_bundle_sources", nextFrozen);
+	const resolved = resolveBasedOn(raw, home);
 	if (resolved.problems.length) throw new Error(resolved.problems.map(p => `${p.code} at ${p.at}`).join("; "));
-	return resolved.raw;
+	if (previous && Object.keys(nextFrozen).length) {
+		for (const id of Object.keys(nextFrozen)) {
+			const name = owners.get(id), row = name ? chosen.get(name) : undefined;
+			const effective = row && (replacements.get(row) ?? row);
+			const own = name && resolved.states[name]?.state !== "linked" ? resolved.inheritedOwn.get(name) : undefined;
+			recordSources(id, own && effective ? strings(effective.bundles).filter(p => own.has(bundleKey(p))) : []);
+		}
+	}
+	return sourcesChanged ? withSimulField(resolved.raw, "frozen_bundle_sources", nextFrozen) : resolved.raw;
 }
 
 export interface Adjustment { inherited: Raw; overrides?: Raw }

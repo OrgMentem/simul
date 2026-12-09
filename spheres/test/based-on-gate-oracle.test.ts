@@ -107,7 +107,7 @@ for (const setting of ["skills.customDirectories", "extensions"]) {
 }
 
 for (const keepSource of [false, true]) {
-	test(`based-on gate oracle: adoption preserves a template's own attachment (keep_source=${keepSource})`, () => runCases(start, 1, (_seed, trace) => {
+	test(`based-on gate oracle: adoption and Break link preserve a template's own attachment (keep_source=${keepSource})`, () => runCases(start, 1, async (_seed, trace) => {
 		const f = drive();
 		try {
 			const own = path.join(f.aProject, ".agents"), child = f.rel("clients"), kit = f.rel("config/simul/kit/bundles/a");
@@ -133,6 +133,28 @@ for (const keepSource of [false, true]) {
 			assert.deepEqual(startup(f.policy, f.root, f.aProject).bundles, ordered, "Template's own source must stay first");
 			assert.deepEqual(startup(f.policy, f.root, child).bundles, ordered, "The child lost the template's own source or its attachment order");
 			assert.deepEqual(startup(f.policy, f.root, skip.destination).bundles, [f.a], "Adoption bypassed the child's explicit bundle Off");
+			const before = read(f.policy);
+			const unlink = f.plan({ op: "break-link", name: "clients" });
+			trace.push("Break link must keep the same load set for the child");
+			f.apply(unlink);
+			assert.deepEqual(startup(f.policy, f.root, child).bundles, ordered, "Break link lost the original source");
+			assert(!f.raw().editors.simul.based_on.clients, "Break link left the live link");
+			const previousReader = process.env.SIMUL_KIT_PREVIOUS_READER;
+			if (!keepSource && previousReader) {
+				// The gate extracts the previous release's reader to a temporary path.
+				const { readSpheresFile: readPrevious } = await import(previousReader);
+				const prior = readPrevious(f.policy, f.root);
+				assert(prior.present);
+				assert.deepEqual(prior.problems, [], "The previous reader must accept the frozen policy");
+				assert.deepEqual(prior.spheres.find((row: { name: string }) => row.name === "clients").bundles, [own, f.a]);
+			}
+			f.ok(["undo", unlink.id, "--yes"]);
+			assert.equal(read(f.policy), before, "Break link Undo must restore the exact policy bytes");
+			const replaced = f.raw();
+			trace.push("replace the template identity without changing the adopted bundle's owner path");
+			replaced.spheres.find(row => row.name === "a")!.template_id = uuid(99);
+			assert.equal(f.edit(replaced).status, 0);
+			assert.deepEqual(startup(f.policy, f.root, child).bundles, ordered, "Detaching when the template's ID changed lost the original source");
 		} finally { f.close(); }
 	}), 15_000);
 }
@@ -172,17 +194,20 @@ test("based-on gate oracle: adoption journals against stored rows after an outsi
 }), 15_000);
 
 const chez = Bun.which("chezmoi");
-test.skipIf(!chez)("based-on gate oracle: Put back before the Create deployment intent", () => runCases(start, 1, (_seed, trace) => {
+for (const deployOutside of [false, true]) test.skipIf(!chez)(`based-on gate oracle: Put back before deploy intent (outside deployment=${deployOutside})`, () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
 	try {
 		const root = f.rel("chez-source"), destination = f.rel("config"), folder = f.rel("child");
 		const config = { binary: chez, source: root, destination, config: write(f.rel("chez-conf/config.toml"), ""),
 			state: f.rel("chez-state.db"), cache: f.rel("chez-cache") };
 		const source = json(f.rel("chez-source/simul/spheres.json"), { version: 2, owner: "hand", lists: {}, spheres: f.spheres });
-		const init = Bun.spawnSync([chez!, "-S", root, "-D", destination, "-c", config.config,
-			"--persistent-state", config.state, "--cache", config.cache, "--refresh-externals=never", "--no-tty",
-			"apply", "--error-on-conflict"], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-		assert(init.success, init.stderr.toString());
+		const deploy = () => {
+			const run = Bun.spawnSync([chez!, "-S", root, "-D", destination, "-c", config.config,
+				"--persistent-state", config.state, "--cache", config.cache, "--refresh-externals=never", "--no-tty",
+				"apply", "--error-on-conflict", f.policy], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+			assert(run.success, run.stderr.toString());
+		};
+		deploy();
 		f.ok(["consent", "grant", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
 		const original = read(source), target = fs.statSync(f.policy);
 		const request = { op: "new-sphere", name: "child", destination: folder, template: "a", createFolder: true };
@@ -193,12 +218,26 @@ test.skipIf(!chez)("based-on gate oracle: Put back before the Create deployment 
 		assert.equal(stopped.crash, "SIGKILL", JSON.stringify(stopped.reply));
 		assert.notEqual(read(source), original);
 		assert.equal(read(f.policy), original);
-		trace.push("choose the offered Put back");
-		assert(f.ok(["recover", plan.id]).actions?.includes("put-back"));
-		f.ok(["recover", plan.id, "put-back", "--yes"]);
+		const patched = read(source), folderInode = fs.statSync(folder).ino;
+		if (deployOutside) {
+			trace.push("outside chezmoi deploys the patched source");
+			deploy();
+			assert.equal(read(f.policy), patched);
+		}
+		trace.push("choose Put back");
+		if (!deployOutside) assert(f.ok(["recover", plan.id]).actions?.includes("put-back"));
+		const recovery = f.cli(["recover", plan.id, "put-back", "--yes"]);
+		if (deployOutside && recovery.status !== 0) {
+			assert.match(recovery.reply.refused!, /deploy|source|spheres\.json/i);
+			assert.equal(read(source), patched, "A refusal changed the source");
+			assert.equal(read(f.policy), patched, "A refusal changed the deployed policy");
+			assert.equal(fs.statSync(folder).ino, folderInode, "A refusal changed the created folder");
+			return;
+		}
+		assert.equal(recovery.status, 0, recovery.reply.refused);
 		assert.equal(read(source), original);
-		assert.equal(read(f.policy), original);
-		assert.equal(fs.statSync(f.policy).ino, target.ino, "A deployment replaced the old target");
+		assert.equal(read(f.policy), original, "Put back reported success but left the deployed sphere live");
+		if (!deployOutside) assert.equal(fs.statSync(f.policy).ino, target.ino, "A deployment replaced the old target");
 		assert(!fs.existsSync(folder));
 	} finally { f.close(); }
 }), 15_000);
@@ -273,15 +312,17 @@ const repository = path.resolve(import.meta.dir, "../..");
 interface KitRequest { args: string[]; stdin?: string; outside: boolean }
 interface Exchange { ask: KitRequest; result: { status: number | null; stdout: string; stderr: string } }
 
-for (const flavor of ["simul", "spheres"]) {
-	test.skipIf(!luau)(`based-on gate oracle: ${flavor} host refreshes an unadjusted draft after its template vanishes`, () => runCases(start, 1, (_seed, trace) => {
+for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", "claim"]) {
+	test.skipIf(!luau)(`based-on gate oracle: ${flavor} ${outsideEdit === "delete" ? "refreshes an unadjusted draft after template deletion" : "opens its first Adjust after a folder claim"}`, () => runCases(start, 1, (_seed, trace) => {
 		const f = fixture(), scratch = fs.mkdtempSync(path.join(os.tmpdir(), "simul-setup-route-"));
 		try {
 			const folder = f.rel("clients");
 			write(path.join(folder, ".template"), "");
-			const before = JSON.stringify({ version: 2, owner: "tools",
-				spheres: [{ ...f.spheres[0], auto_adds: [{ kind: "marker", value: ".template" }] }, f.spheres[1]] });
-			const after = JSON.stringify({ version: 2, owner: "tools", spheres: [f.spheres[1]] });
+			const initial = { version: 2, owner: "tools",
+				spheres: [{ ...f.spheres[0], auto_adds: [{ kind: "marker", value: ".template" }] }, f.spheres[1]] };
+			const before = JSON.stringify(initial);
+			const after = JSON.stringify({ ...initial, spheres: outsideEdit === "delete" ? [f.spheres[1]] :
+				[...initial.spheres, { name: "rival", projects_folder: folder }] });
 			write(f.policy, before);
 			for (const dir of ["tests/helpers", "tests/samples"]) {
 				fs.cpSync(path.join(repository, dir), path.join(scratch, dir), { recursive: true });
@@ -299,10 +340,10 @@ for (const flavor of ["simul", "spheres"]) {
 				}
 			}
 			const replies: Exchange[] = [];
-			let deleted = false;
+			let outsideWritten = false;
 			trace.push(`${flavor} host user opens setup and accepts the real template guess, without Adjust`);
 			for (let i = 0; i < 8; i++) {
-				const input = JSON.stringify({ home: f.root, policy: f.policy, folder, before, after, replies });
+				const input = JSON.stringify({ home: f.root, policy: f.policy, folder, before, after, replies, outsideEdit });
 				let delimiter = "=";
 				while (input.includes(`]${delimiter}]`)) delimiter += "=";
 				const main = write(path.join(scratch, "run.luau"),
@@ -311,21 +352,25 @@ for (const flavor of ["simul", "spheres"]) {
 				assert(run.success, run.stderr.toString());
 				const response = JSON.parse(run.stdout.toString()) as { done?: boolean; request?: KitRequest };
 				if (response.done) {
-					if (!deleted) write(f.policy, after);
+					assert(outsideWritten, "The host never reached a review");
 					assert.equal(read(f.policy), after, "The host changed policy without a second approval");
 					return;
 				}
 				const ask = response.request!;
-				if (ask.outside && !deleted) {
-					trace.push("outside deletes the guessed template", "submit from the host");
-					write(f.policy, after); deleted = true;
-				}
+				assert.equal(ask.outside, outsideWritten, "The host changed steps before the outside edit");
 				const [command] = ask.args;
 				trace.push(`real Kit ${command}${command === "apply" && replies.some(entry => entry.ask.args[0] === "apply") ? " (same obsolete draft)" : ""}`);
 				const entry = flavor === "simul" ? [simul, "kit"] : [path.join(repository, "spheres/src/kit/read-cli.ts")];
 				const result = Bun.spawnSync([process.execPath, ...entry, ...ask.args], { env: f.env, timeout: 3000,
 					stdin: ask.stdin === undefined ? "ignore" : Buffer.from(ask.stdin) });
 				replies.push({ ask, result: { status: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() } });
+				if (command === "plan" && !outsideWritten && result.success) {
+					assert.equal(read(f.policy), before, "Review changed policy");
+					trace.push(outsideEdit === "delete" ? "outside deletes the guessed template; press Create" :
+						"outside assigns the folder to rival; press Create, then first Adjust");
+					write(f.policy, after);
+					outsideWritten = true;
+				}
 			}
 			throw new Error("The host did not settle after the outside change");
 		} finally {
@@ -334,3 +379,91 @@ for (const flavor of ["simul", "spheres"]) {
 		}
 	}), 20_000);
 }
+
+test("based-on gate oracle: an explicit adopted path does not act like the template's own bundle", () => runCases(start, 1, (_seed, trace) => {
+	const f = drive();
+	try {
+		const original = path.join(f.aProject, ".agents"), adopted = f.rel("config/simul/kit/bundles/a");
+		skill(original, "sample");
+		json(f.policy, { version: 2, owner: "tools", spheres: [f.spheres[0], { ...f.spheres[1], bundles: [original] }] });
+		const setup = diskKit(f, ["plan", "-"], { op: "setup-folder" });
+		diskKit(f, ["apply", setup.id, setup.effect, "--yes"]);
+		diskKit(f, ["consent", "grant", "-", "--yes"], { target: original });
+		const adoption = diskKit(f, ["plan", "-"], { op: "adopt-bundle", path: original });
+		diskKit(f, ["apply", adoption.id, adoption.effect, "--yes"]);
+		write(path.join(original, "rules/local.md"), "---\nalwaysApply: true\n---\nOwn folder only.\n");
+		trace.push("b uses a/.agents explicitly, without a link", "adopt a/.agents with keep_source false", "add local rule to the original");
+		assert.deepEqual(startup(f.policy, f.root, f.aProject).bundles, [original, adopted, f.a]);
+		assert.deepEqual(startup(f.policy, f.root, f.bProject).bundles, [adopted], "The explicit path leaked the original bundle");
+	} finally { f.close(); }
+}), 15_000);
+
+for (const laterException of [false, true]) test(`based-on gate oracle: Undo adoption follows a renamed template (later link edit=${laterException})`, () => runCases(start, 1, (_seed, trace) => {
+	const f = drive();
+	try {
+		const original = path.join(f.aProject, ".agents"), child = f.rel("child"), adopted = f.rel("config/simul/kit/bundles/a");
+		const item = skill(original, "sample"), bytes = read(item);
+		const created = diskKit(f, ["plan", "-"], { op: "new-sphere", name: "child", template: "a", destination: child, createFolder: true });
+		diskKit(f, ["apply", created.id, created.effect, "--yes"]);
+		const setup = diskKit(f, ["plan", "-"], { op: "setup-folder" });
+		diskKit(f, ["apply", setup.id, setup.effect, "--yes"]);
+		diskKit(f, ["consent", "grant", "-", "--yes"], { target: original });
+		const adoption = diskKit(f, ["plan", "-"], { op: "adopt-bundle", path: original });
+		diskKit(f, ["apply", adoption.id, adoption.effect, "--yes"]);
+		const raw = JSON.parse(read(f.policy)), id = raw.spheres[0].template_id;
+		raw.spheres[0].name = "renamed";
+		raw.editors.simul.based_on.child.sphere = "renamed";
+		raw.editors.simul.adopted_bundles.a.sphere = "renamed";
+		trace.push("create a linked child; adopt the template's own bundle", "rename the template and update its references");
+		const renamed = f.edit(raw);
+		assert.equal(renamed.status, 0, renamed.error);
+		if (laterException) {
+			const competing = f.raw();
+			competing.editors.simul.based_on.child.overrides = { bundles: { remove: [original] } };
+			json(f.policy, competing);
+			trace.push("another window adds a local bundle Off");
+		}
+		const before = read(f.policy);
+		trace.push("Undo adoption");
+		const undo = f.crash(["undo", adoption.id, "--yes"]);
+		if (laterException) {
+			assert.equal(undo.status, 1);
+			assert.match(undo.reply?.refused ?? "", /policy reach changed|spheres\.json/i);
+			assert.equal(read(f.policy), before);
+			assert(fs.statSync(adopted).isDirectory());
+			assert(fs.lstatSync(path.join(original, "skills")).isSymbolicLink());
+		} else {
+			assert.equal(undo.status, 0, undo.reply?.refused);
+			assert(!fs.existsSync(adopted));
+			assert(!fs.lstatSync(path.join(original, "skills")).isSymbolicLink());
+			assert.equal(read(item), bytes);
+			assert.equal(f.readRow("renamed").template_id, id);
+			assert.equal(f.raw().editors.simul.based_on.child.sphere, "renamed");
+			assert.deepEqual(startup(f.policy, f.root, child).bundles, [original, f.a]);
+		}
+	} finally { f.close(); }
+}), 15_000);
+
+test("based-on gate oracle: a canceled Create does not make Move write a hand-owned policy", () => runCases(start, 1, (_seed, trace) => {
+	const f = moveFixture();
+	try {
+		const spheres = [{ name: "template", projects_folder: path.join(f.home, "templates") }];
+		put(f.spheres, { version: 2, owner: "tools", spheres });
+		const request = { op: "new-sphere", name: "child", template: "template", destination: path.join(f.from, "child"), createFolder: true };
+		const review = Bun.spawnSync([process.execPath, simul, "kit", "plan", "-", "--json"], { env: f.env,
+			stdin: Buffer.from(JSON.stringify(request)), timeout: 5000 });
+		assert(review.success, review.stdout.toString() || review.stderr.toString());
+		assert.equal(JSON.parse(review.stdout.toString()).phase, "planned");
+		trace.push("plan linked child inside folder, then cancel without Apply", "outside switches policy owner to hand");
+		put(f.spheres, { version: 2, owner: "hand", spheres });
+		const before = read(f.spheres), inode = fs.statSync(f.from).ino;
+		trace.push("plan and apply the enclosing move");
+		const move = f.plan();
+		assert.equal(move.refuse, null);
+		const result = f.apply(move, "move-after-cancel");
+		assert(result.moved && result.failed.length === 0, JSON.stringify(result));
+		assert.equal(read(f.spheres), before);
+		assert.equal(fs.statSync(f.to).ino, inode);
+		assert(!fs.existsSync(request.destination));
+	} finally { f.cleanup(); }
+}), 15_000);

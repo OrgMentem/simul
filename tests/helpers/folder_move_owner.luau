@@ -15,7 +15,7 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 	local Move, Window = pkg.move, pkg.window
 	serial += 1
 	local window = "new"
-	local left = if case == "timeout" then window else "original"
+	local left = if case == "timeout" or case == "already-open" then window else "original"
 	local from, to, inode = "/fixture/from", "/fixture/to", "1:41"
 	local profile, session = "/fixture/profile", "session-41"
 	local file = profile .. "/sessions/2026_" .. session .. ".jsonl"
@@ -27,6 +27,11 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 	note(if case == "deleted" then "delete stopped original pane" elseif case == "unavailable" then "original window snapshot unavailable"
 		elseif case == "retained" then "close original window with its stopped pane retained" else "leave owner window open")
 	local rows, kv, wire, tasks = {}, { tern = "/fixture/tern" }, {}, {}
+	if case == "already-open" then
+		record.resume_request = { token = "phone-check", pane = entry.pane }
+		rows[29] = { pane = 29, cwd = "/fixture/another-folder", omp_session_file = file }
+		note("session already open in another folder")
+	end
 	local now, messages, splits, launches = serial * 100000, 0, 0, 0
 	local function timer(ms, fn) table.insert(tasks, { at = now + ms, fn = fn }) end
 	local function encode(v)
@@ -166,7 +171,10 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 		error("fixture owner command did not reply", 0)
 	end
 	local reply = issue(1)
-	if case == "deleted" then
+	if case == "already-open" then
+		assert(splits == 0, "the owner launched a session that was already open")
+		return reply.value, reply.why
+	elseif case == "deleted" then
 		assert(reply.value == false and entry.resume == "failed" and entry.resume_why == "The original pane is gone" and splits == 0,
 			"deleted original pane did not reach a terminal failure")
 	elseif case == "unavailable" then

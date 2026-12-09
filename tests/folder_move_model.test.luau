@@ -1,4 +1,4 @@
--- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner]]].
+-- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check]]].
 -- The handoff mode also runs against versions that predate durable records.
 -- Use gate11 for the old CLI that cannot store a refusal receipt; upgrade uses the new CLI contract.
 local Fake = require("./helpers/fake_ui")
@@ -55,7 +55,7 @@ local function world(pkg, seed, trace, churn)
 	local h = { now = 0, projects = {}, moves = {}, issued = {}, replies = {},
 		desktop = { left = true }, inventory = {}, serial = 0, ctx = { ui = {} } }
 	h.adoptions = {}
-	local data, pane, current, in_desktop = {}, nil, nil, nil
+	local data, pane, current, in_desktop, archive = {}, nil, nil, nil, {}
 	local api = { now = function() return h.now end,
 		kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
 	request_fs(api)
@@ -195,7 +195,7 @@ local function world(pkg, seed, trace, churn)
 	end
 	local function disk(m)
 		local p, failed = m.project, {}
-		if m.link then table.insert(failed, { id = p.link, why = "The link changed" }) end
+		if m.link or m.disk_link then table.insert(failed, { id = p.link, why = "The link changed" }) end
 		if m.hold then table.insert(failed, { id = RELEASE, why = "The provider holds the lock" }) end
 		local calls
 		if p.release then
@@ -212,11 +212,12 @@ local function world(pkg, seed, trace, churn)
 		return { exec_id = m.id, id = "plan-" .. p.name, from = p.from, to = p.to,
 			outcome = if p.rollback then "refused" else "success", refused = if p.rollback then "The folder did not move" else nil,
 			kit_bridge = if p.rollback then (if m.link then { relayBlocked = p.link } else { done = true }) else nil,
-			steps = if p.release then { RELEASE } else {}, done = if p.release and not m.hold then { RELEASE } else {}, failed = failed,
+			steps = if p.release then { RELEASE } else {},
+			done = if p.disk_link and not m.disk_link then { p.link } elseif p.release and not m.hold then { RELEASE } else {}, failed = failed,
 			provider_calls = calls, resume = resume, repairs = if next(m.repairs) then copy(m.repairs) else nil }
 	end
 	local function move_for(p, id)
-		local m = { project = p, id = id, link = p.rollback, hold = p.release, launch = 1,
+		local m = { project = p, id = id, link = p.rollback, disk_link = p.disk_link, hold = p.release, launch = 1,
 			dispatches = 0, resumes = 0, link_attempts = 0, release_attempts = 0, repairs = {},
 			releases = if p.release then {{ status = "failed", why = "The provider holds the lock" }} else {} }
 		h.moves[id], p.move = m, m
@@ -275,15 +276,34 @@ local function world(pkg, seed, trace, churn)
 			retire = function(r, done)
 				guard()
 				local m = h.moves[r.id]
+				local finished_check = m and m.project.agent_check and r.agents[1]
+					and (r.agents[1].resume == "deferred" or r.agents[1].resume == "failed" or r.agents[1].resume == "done")
 				local pane_safe = not m or not m.project.stopped or m.resumes == 1
-					or (m.project.pane_error and m.resume_failure == m.project.pane_error)
+					or finished_check or (m.project.pane_error and m.resume_failure == m.project.pane_error)
 				local settled = not m or (m.native and m.policy and not m.link and pane_safe)
 				observe(settled, "fence retired before its move completed", h:label(r.id))
 				observe(pane and pane.id == r.id and pane.finishing, "fence retired before its move completed", h:label(r.id))
 				note("retire " .. h:label(r.id))
+				if m and m.project.agent_check then archive[r.id] = copy(pane) end
 				pane = nil
 				Move.host_fence(nil, r.id, api, pkg.name)
 				done(true)
+			end,
+			retry_resume = function(req, done)
+				observe(not pane and archive[req.id] and archive[req.id].finishing, "check did not use a retired move", req.id)
+				local r = copy(archive[req.id])
+				local a = r.agents[1]
+				observe(a.pane == req.pane and a.resume == "deferred", "check reopened the wrong pane", req.id)
+				r.finishing, r.phase, r.revision = nil, "resuming", r.revision + 1
+				r.resume_request = { token = req.token, pane = req.pane }
+				r.checkpoint_token = req.token
+				a.resume, a.resume_why = "checking", nil
+				for i = #r.failed, 1, -1 do
+					if r.failed[i].id == "agent:" .. a.pane then table.remove(r.failed, i) end
+				end
+				saved(r)
+				note("reopen retired pane " .. a.pane)
+				done(true, nil, copy(r))
 			end,
 			scan = function(r, done)
 				local p = assert(h.projects[r.from])
@@ -297,7 +317,7 @@ local function world(pkg, seed, trace, churn)
 				if review and review.undo then review.phase = "undoing" end
 				done({ id = "plan-" .. p.name, from = r.from, to = r.to, omp_profile = PROFILE, projects = {},
 					refuse = if review then "kit_adoption" else nil, adoption = review,
-					changes = if p.rollback then {{ id = p.link, kind = "link", path = p.from .. "/rules", expected = "../Kit/rules" }} else {},
+					changes = if p.rollback or p.disk_link then {{ id = p.link, kind = "link", path = p.from .. "/rules", expected = "../Kit/rules" }} else {},
 					providers = if p.release then {{ id = "watcher", label = "Watcher", holds = true }} else {} })
 			end,
 			adoption_status = function(id, done)
@@ -407,7 +427,7 @@ local function world(pkg, seed, trace, churn)
 				end, done)
 			end,
 			retry = function(r, change, done)
-				exchange(w, "provider Retry", r.id, function()
+				exchange(w, if change == RELEASE then "provider Retry" else "disk Retry", r.id, function()
 					local m = assert(h.moves[r.id])
 					local token = r.request_token
 					if token and (#token > 96 or not token:match("^[A-Za-z0-9][A-Za-z0-9_-]*$")) then
@@ -415,6 +435,13 @@ local function world(pkg, seed, trace, churn)
 						return nil, "Invalid move execution id"
 					end
 					if token and m.repairs[token] then return disk(m) end
+					if change == m.project.link and m.project.disk_link then
+						observe(m.disk_link and pane and pane.resume_request, "disk Retry did not run during the pane check", m.project.name)
+						m.disk_link = false
+						m.repairs[token] = { op = "retry", change = change }
+						note("disk Retry saves repaired link")
+						return disk(m)
+					end
 					if token then
 						for _, row in m.releases do if row.request == token then return disk(m) end end
 					end
@@ -439,17 +466,35 @@ local function world(pkg, seed, trace, churn)
 						for _, saved in pane.agents do
 							if saved.pane ~= entry.pane then continue end
 							if saved.resume ~= "checking" and saved.resume ~= "intent" and saved.resume ~= "launched" and saved.resume ~= "consumed" then continue end
-							saved.resume = if ok then "done" else "failed"
-							saved.resume_why = if not ok then why else nil
+							saved.resume = if ok == "deferred" then "deferred" elseif ok then "done" else "failed"
+							saved.resume_why = if ok == true then nil else why
 							pane.revision += 1
 							break
 						end
 						if not ok then h.moves[r.id].resume_failure = why end
-						note(if ok then "verify resumed pane " .. h:label(r.id) else "record failed pane: " .. why)
+						note(if ok == "deferred" then "record deferred pane" elseif ok then "verify resumed pane " .. h:label(r.id) else "record failed pane: " .. why)
 						return ok, why
 					end, done)
 				end
 				local m = h.moves[r.id]
+				if m.project.agent_check then
+					if not r.resume_request then return resolved("deferred", "The replacement pane exited.") end
+					if m.project.agent_check == "already-open" then
+						local environment = getfenv(Window.tick)
+						local prior_api = environment.tern
+						local ok, reply, reason = pcall(h.owner_case, "already-open")
+						environment.tern = prior_api
+						getfenv(Move.state).tern = api
+						Move.host_fence(pane, nil, api, pkg.name)
+						if not ok then error(reply, 0) end
+						if reply == false then return resolved(false, reason) end
+						return done(reply, reason)
+					end
+					if not m.project.allow_check then
+						note("owner check reply is pending")
+						return done(nil, "The owner did not reply.")
+					end
+				end
 				local owner
 				if m.project.route_resume then
 					owner = resume_route(entry, r, prior)
@@ -552,6 +597,10 @@ local function world(pkg, seed, trace, churn)
 		for _, p in self.projects do
 			if p.move then check(p.move.dispatches <= 1, "native dispatch ran twice", p.name) end
 			local fenced = pane ~= nil and pane.from == p.from
+			if fenced and pane.resume_request then
+				p.check_took_fence = p.check_took_fence or Move.destructive(p.from) or Move.destructive(p.to)
+				continue
+			end
 			check(Move.destructive(p.from) == fenced and Move.destructive(p.to) == fenced,
 				"fence changed for the wrong move", p.name .. (if fenced then " lost its fence" else " acquired an unrelated fence"))
 		end
@@ -619,6 +668,7 @@ local function world(pkg, seed, trace, churn)
 		for _, r in self:view().records do if r.from == p.from then return r end end
 		return nil
 	end
+	function h:checking_pane() return pane and pane.resume_request end
 	-- Take a real phone request from a historical recovery review, then close
 	-- that review. Only the native journal and the request survive the close.
 	function h:historical_rollback(p)
@@ -750,6 +800,30 @@ local function world(pkg, seed, trace, churn)
 			local act = go and Fake.act(go)
 			check(act and act:match("^move%-confirm="), "rollback Retry missing from the page", p.name)
 			V.act(self.ctx, "move-confirm", act:match("=(.+)$"), OWNER)
+		end)
+	end
+	function h:check_agent(p)
+		local r = assert(self:record(p))
+		return self:tap({ op = "retry-resume", id = r.id, change = "agent:" .. p.agent.pane }, "Check again", function()
+			local card = V.parked_card(pkg.name, nil, "/fixture", self:view())
+			local button = card and Fake.by_key(card, "f1")
+			local action = button and Fake.act(button)
+			check(action and action:match("^move%-parked%-fix="), "Check again missing from finished move", p.name)
+			V.act(self.ctx, "move-parked-fix", action:match("=(.+)$"), OWNER)
+		end)
+	end
+	function h:link_action(p)
+		for _, row in V.checks(nil, p.to, { name = p.name }, nil, self:view().records) do
+			for _, fix in row.fixes do
+				if fix.kind == "retry" and fix.target == p.link then return fix.action end
+			end
+		end
+	end
+	function h:repair_link(p)
+		local value = self:link_action(p)
+		check(value ~= nil, "disk Retry missing from the page", p.name)
+		return self:tap({ op = "retry", id = p.move.id, change = p.link }, "link Retry", function()
+			V.page_act(self.ctx, nil, p.to, { name = p.name }, "page-mv-fix", value:match("=(.+)$"), nil, OWNER)
 		end)
 	end
 	function h:adopt(p, choice)
@@ -1234,14 +1308,44 @@ end
 local OWNER_CASES = { "deleted", "retained", "timeout", "unavailable" }
 local function owner(h, seed) h.owner_case(OWNER_CASES[(seed - 1) % #OWNER_CASES + 1]) end
 
+local function agent_check(h, seed)
+	local link_case = seed % 2 == 0
+	local p = h:add(project("retired", 41))
+	p.agent_check, p.disk_link = if link_case then "disk-race" else "already-open", link_case
+	p.agent.state = "idle"
+	h:settled(h:consent(p, h:plan(p), "confirm"))
+	h:until_(function() return h:record(p) and not h:view().active end, "move did not retire before Check again", p.name)
+	local request = h:check_agent(p)
+	if link_case then
+		-- Use both page actions before the desktop reads either request.
+		h.now += 1
+		local repair = h:repair_link(p)
+		h:settled(repair)
+		check(repair.state == "done" and not p.move.disk_link, "link Retry did not settle during the check", p.name)
+		p.allow_check = true
+	end
+	h:until_(function() return h:terminal(request) and not h:checking_pane() end,
+		"Check again kept the finished move fenced", p.name)
+	if link_case then
+		check(request.state == "done" and p.move.resumes == 1, "successful pane check did not resume exactly once", p.name)
+		check(not h:link_action(p), "the retired pane check brought back a settled disk Retry", p.name)
+	else
+		check(request.state == "rejected" and p.move.resumes == 0, "Check again did not refuse an already-open session", p.name)
+		check(h:request(request.token).reason:find("another folder", 1, true), "Check again lost the owner refusal", p.name)
+	end
+	check(not p.check_took_fence, "Check again fenced a retired move while it ran", p.name)
+	h:check_page()
+end
+
 local count_arg, first_arg, mode = ...
 local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
-	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12" or mode == "owner"),
-	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner]]]")
+	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12"
+		or mode == "owner" or mode == "agent-check"),
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check]]]")
 local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits
 	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 elseif mode == "gate12" then gate12
-	elseif mode == "owner" then owner else scenario
+	elseif mode == "owner" then owner elseif mode == "agent-check" then agent_check else scenario
 if test ~= handoff then
 	for _, pkg in packages do
 		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
@@ -1289,6 +1393,9 @@ if not count_arg then
 	end
 	for seed = 1, #OWNER_CASES do
 		for _, pkg in packages do check_case(owner, pkg, seed) end
+	end
+	for seed = 1, 2 do
+		for _, pkg in packages do check_case(agent_check, pkg, seed) end
 	end
 end
 for seed = first, first + count - 1 do

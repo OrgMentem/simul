@@ -547,7 +547,7 @@ test("The first sphere can recover before publication and Undo removes the new f
 		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
 		expect(fs.existsSync(f.policy)).toBe(false);
 		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
-		expect(JSON.parse(read(f.policy)).spheres).toEqual([{ name: "a", projects_folder: f.aProject }]);
+		expect(JSON.parse(read(f.policy)).spheres).toEqual([{ name: "a", projects_folder: "~/ap" }]);
 		f.undo(draft);
 		expect(fs.existsSync(f.policy)).toBe(false);
 	} finally { f.close(); }

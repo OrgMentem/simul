@@ -47,17 +47,17 @@ do
 end
 do
 	local value: any = sample()
-	value.turn.last.stop, value.turn.last.resumed = "aborted", true
+	value.turn.last.stop, value.turn.last.by_user = "aborted", false
 	local feed = Feed.validate(value, PATH)
-	check("omp's resume notice is no interruption", feed ~= nil and Feed.facts(feed, NOW).stop == nil)
-	value.turn.last.resumed = false
+	check("omp's own abort is no interruption", feed ~= nil and Feed.facts(feed, NOW).stop == nil)
+	value.turn.last.by_user = true
 	local own = Feed.validate(value, PATH)
 	check("an abort you made carries its stop", own ~= nil and Feed.facts(own, NOW).stop == "aborted")
-	value.turn.last.resumed = nil
+	value.turn.last.by_user = nil
 	local legacy = Feed.validate(value, PATH)
-	check("an older writer's abort could be the notice: no stop", legacy ~= nil and Feed.facts(legacy, NOW).stop == nil)
-	value.turn.last.resumed = "yes"
-	check("a resumed flag that is not a boolean fails validation", Feed.validate(value, PATH) == nil)
+	check("an older writer's abort gives no stop", legacy ~= nil and Feed.facts(legacy, NOW).stop == nil)
+	value.turn.last.by_user = "yes"
+	check("a by_user flag that is not a boolean fails validation", Feed.validate(value, PATH) == nil)
 end
 do
 	local value: any = sample()

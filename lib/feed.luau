@@ -284,7 +284,7 @@ function Feed.validate(value: any, path: string): Value?
 			or not integer(last.final_chars) then return nil end
 		if last.stop ~= "stop" and last.stop ~= "length" and last.stop ~= "error" and last.stop ~= "aborted" then return nil end
 		if last.after ~= nil and not kinds(last.after) then return nil end
-		if last.resumed ~= nil and not boolean(last.resumed) then return nil end
+		if last.by_user ~= nil and not boolean(last.by_user) then return nil end
 	end
 	if turn.replies ~= nil and not array(turn.replies, C.LIMIT.replies, reply) then return nil end
 	local dialog = value.dialog
@@ -378,11 +378,10 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	local start_irc = C.read_start_irc(value.turn.start_irc)
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
-		-- An abort counts as yours only when the writer says it is not omp's
-		-- resume notice (FEED.md `turn.last.resumed`); an older writer's abort
-		-- could be that notice, so it gives no stop.
+		-- An abort counts only when the writer says the user made it (FEED.md
+		-- `turn.last.by_user`): omp's own aborts, and an older writer's, give no stop.
 		text = if last then last.text else nil,
-		stop = if last == nil then nil elseif last.stop ~= "aborted" or last.resumed == false then last.stop else nil,
+		stop = if last == nil then nil elseif last.stop ~= "aborted" or last.by_user == true then last.stop else nil,
 		progress = if todo then todo.progress else nil,
 		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, start_irc = start_irc,

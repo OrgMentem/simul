@@ -318,6 +318,10 @@ end
 -- 2026-10-31: an open card "keeps switching between response msg and process
 -- error message"); lib/transcript.luau keeps the turn before it.
 Contracts.OMP_RESUME_NOTICE = "Previous OMP process exited before completing the turn."
+-- omp's errorMessage on a turn the user stopped (Esc, a stop from the UI;
+-- USER_INTERRUPT_LABEL in omp). Other aborts (its resume notice above, a
+-- failed streaming edit preview) are omp's own, never your interruption.
+Contracts.OMP_USER_INTERRUPT = "Interrupted by user"
 
 -- Tern may flatten `omp.turn.usage` into the assistant's text. Match only
 -- omp's final line: `[duration · ]N tok[ · $cost] this turn`.
@@ -1481,7 +1485,9 @@ export type TurnFacts = {
 	lineage: Lineage?,
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
-	-- omp's `stopReason` of `turn` ("stop", "length", "error" or "aborted").
+	-- omp's `stopReason` of `turn` ("stop", "length" or "error"), or "aborted"
+	-- only when the user stopped it (Contracts.OMP_USER_INTERRUPT); nil for
+	-- omp's own aborts and for a turn the next prompt replaced.
 	stop: string?,
 }
 

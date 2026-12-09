@@ -502,8 +502,17 @@ do
 			entry(message),
 		}, nil, 1003).stop
 	end
-	check("stop: an abort mid-work is carried", stop_of({ role = "assistant", stopReason = "aborted", content = {}, timestamp = 1002000 }) == "aborted")
+	local USER_STOP = "Interrupted by user"
+	check("stop: an abort you made mid-work is carried", stop_of({ role = "assistant", stopReason = "aborted", errorMessage = USER_STOP, content = {}, timestamp = 1002000 }) == "aborted")
 	check("stop: omp's resume notice is no interruption", stop_of({ role = "assistant", stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn.", content = {}, timestamp = 1002000 }) == nil)
+	check("stop: omp's own abort (a rule, a failed edit preview) is no interruption", stop_of({ role = "assistant", stopReason = "aborted", errorMessage = "Streaming edit preview failed", content = {}, timestamp = 1002000 }) == nil)
+	local esc = Transcript.parse(5957, {
+		entry({ role = "user", content = "Go", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = "c1", name = "read", arguments = {} } }, timestamp = 1001000 }),
+		entry({ role = "assistant", stopReason = "aborted", errorMessage = USER_STOP, content = {}, timestamp = 1002000 }),
+	}, nil, 1003)
+	local cut = Transcript.parse(5957, { { gap = "user" } }, esc, 1004)
+	check("stop: a prompt the reader cut clears the abort", esc.stop == "aborted" and cut.stop == nil and cut.turn == esc.turn, tostring(cut.stop))
 	check("stop: an unknown stopReason never goes out", stop_of({ role = "assistant", stopReason = string.rep("x", 600), content = { { type = "text", text = "Hi" } }, timestamp = 1002000 }) == nil)
 	-- Simul 0.213.0: a message arrives as an agent's aside (no steering
 	-- flag). While the turn works it joins that turn; with no turn working it
@@ -670,10 +679,8 @@ do
 	local f3 = Transcript.parse(pane, decode(lines, 7, 7), f2, at(14, 6, 5))
 	check("turn: an aborted message ends the next turn; the old reason goes", f3.turn == "t007" and f3.turn_at == at(14, 6, 0) and f3.reason == nil, show(f3))
 	check("stop: aborted, no final text", Transcript.stop(pane) == "aborted" and Transcript.final_text(pane) == nil and Transcript.finished(pane) == true)
-	check("stop: the facts carry the aborted turn's stop for the card", f3.stop == "aborted", tostring(f3.stop))
-	check("stop: a prompt clears the ended turn's stop", f2.stop == nil, tostring(f2.stop))
-	local cut = Transcript.parse(pane, { { gap = "user" } }, f3, at(14, 7, 0))
-	check("stop: a prompt the reader cut clears it too", cut.stop == nil and cut.turn == f3.turn, tostring(cut.stop))
+	check("stop: an abort without omp's user label is omp's own: no stop", f3.stop == nil, tostring(f3.stop))
+	check("stop: a prompt clears the ended turn's stop", f2.stop == nil and f1.stop == "stop", tostring(f2.stop))
 
 	local fraction = Transcript.parse(82, {
 		{ type = "message", id = "z1", timestamp = "2026-10-29T10:00:00.500Z", message = { role = "assistant", content = { { type = "text", text = "hi" } }, stopReason = "stop" } },

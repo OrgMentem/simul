@@ -2222,10 +2222,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = stopped
 				-- Only a stop the reader knows goes out (a junk `stopReason` never
-				-- reaches `turns_v2`), and omp's resume notice is no interruption:
-				-- an exited process cut that turn, not you.
-				local resumed = stopped == "aborted" and message.errorMessage == C.OMP_RESUME_NOTICE
-				facts.stop = if STOPS[stopped] and not resumed then stopped else nil
+				-- reaches `turns_v2`), and an abort only when you made it: omp's own
+				-- aborts (its resume notice, a failed edit preview) are no interruption.
+				local own = stopped == "aborted" and message.errorMessage ~= C.OMP_USER_INTERRUPT
+				facts.stop = if STOPS[stopped] and not own then stopped else nil
 				memo.working = false
 				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length", at)
 				if irc_end ~= nil and facts.turn == irc_end then fold.irc_end = irc_end end

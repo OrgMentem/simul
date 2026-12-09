@@ -961,7 +961,7 @@ try {
 	assert.equal(flush().turn.working, false);
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 	assert.equal(record(rawTurn.last).stop, "aborted");
-	assert.equal(record(rawTurn.last).resumed, false, "an abort you made is no resume notice");
+	assert.equal(record(rawTurn.last).by_user, false, "an abort without omp's user label is omp's own");
 	console.log("ok   writer: an abort after a steer that followed a complete reply ends the turn");
 	message("user", "also this", { steering: true });
 	const ownSteer = flush();
@@ -976,8 +976,14 @@ try {
 	flush();
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 	assert.equal(record(rawTurn.last).stop, "aborted");
-	assert.equal(record(rawTurn.last).resumed, true);
-	console.log("ok   writer: omp's resume notice ends the turn as resumed");
+	assert.equal(record(rawTurn.last).by_user, false);
+	console.log("ok   writer: omp's resume notice ends the turn, not by the user");
+	message("user", "go on", {});
+	message("assistant", [], { stopReason: "aborted", errorMessage: "Interrupted by user" });
+	flush();
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.equal(record(rawTurn.last).by_user, true);
+	console.log("ok   writer: Esc marks the abort as the user's");
 	assert.ok(messageTool);
 	delete process.env.TERN_PANE;
 	await assert.rejects(messageTool.execute("missing", { to: "9", text: "x" }), /TERN_PANE/);

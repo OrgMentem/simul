@@ -7909,14 +7909,14 @@ tern.block.define("roster", {
 			local memory = extra.scroll_memory
 			-- The open card's agent, not `ui.open`: a crew card's text box belongs
 			-- to its picked member (`Contracts.open_pane`), whose body drew it.
-			local prompt_at, shown = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
+			local prompt_at, shown, edge = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
 				return card_path(roster, a)
 			end)
 			if roster.started then roster.view_state.prompt_shown = shown end
 			local box = roster.scroll_box
 			local deck_held = agent ~= nil and require("./lib/deck_fill").holds(roster, agent.pane)
 			if prompt_at ~= nil and not deck_held then
-				roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
+				roster.frame.scroll = { path = prompt_at, edge = edge, pane = (agent :: C.Agent).pane }
 				queue_frame(roster, nil, nil)
 			elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
 				-- A crew's root by its own lane, as its tab draws it (Crew.agent).

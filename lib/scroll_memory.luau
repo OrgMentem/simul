@@ -136,14 +136,22 @@ end
 -- cut and `after` kinds, and each earlier one's. A continuation can repeat
 -- a text under one prompt, with other replies or kinds around it, and the
 -- transcript may drop the oldest, so neither the last text nor the count
--- tells a turn. Replies that show the same keep the place.
+-- tells a turn. Replies that show the same keep the place, as long as the
+-- answers bubble sits after as many of them (lib/v_card.luau open_text).
+local function before_answer(reply: C.Reply, answered: number?): boolean
+	return answered ~= nil and reply.at ~= nil and reply.at < answered
+end
+
 local function same_replies(a: C.Detail, b: C.Detail): boolean
 	if a.text ~= b.text or a.cut ~= b.cut or not same_kinds(a.after, b.after) then return false end
 	local x, y = a.earlier or {}, b.earlier or {}
 	if #x ~= #y then return false end
+	local ax = if a.stream ~= nil then a.stream.answers_at else nil
+	local ay = if b.stream ~= nil then b.stream.answers_at else nil
 	for i, reply in x do
 		local other = y[i]
-		if reply.text ~= other.text or reply.cut ~= other.cut or not same_kinds(reply.after, other.after) then return false end
+		if reply.text ~= other.text or reply.cut ~= other.cut or not same_kinds(reply.after, other.after)
+			or before_answer(reply, ax) ~= before_answer(other, ay) then return false end
 	end
 	return true
 end

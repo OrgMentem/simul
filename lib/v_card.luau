@@ -980,10 +980,11 @@ end
 -- A turn of several replies (a rule check or an advisor made omp go on) shows
 -- them all in order, each later one led by what made omp write it; the
 -- earlier ones are cut (earlier_reply). Replies omp wrote before your newest
--- answer in the turn, and the line that leads the next one, carry
--- `ar-pre-ans`: Prompt.decorate puts the answers bubble after them, where
--- you answered (user, 2026-12-09: "the initial collapsed section here
--- actually occurred prior to the response to the ask shown in the bubble").
+-- answer in the turn carry `ar-pre-ans`: Prompt.decorate puts the answers
+-- bubble after them, where you answered (user, 2026-12-09: "the initial
+-- collapsed section here actually occurred prior to the response to the ask
+-- shown in the bubble"). Each "After …" line stays with the reply it leads:
+-- the card does not know whether its event came before your answer.
 local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local detail = ctx.detail
 	local blank = agent.undrawn == true
@@ -1002,9 +1003,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		local pre = false
 		for i, reply in detail.earlier or {} do
 			if reply.after ~= nil then
-				local line = after_line(reply.after, "after" .. i)
-				if pre then line.p.class ..= " ar-pre-ans" end
-				table.insert(out, line)
+				table.insert(out, after_line(reply.after, "after" .. i))
 			end
 			pre = answered ~= nil and reply.at ~= nil and reply.at < answered
 			local node = earlier_reply(ctx, agent, reply, "reply" .. i)
@@ -1012,9 +1011,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 			table.insert(out, node)
 		end
 		if detail.after ~= nil then
-			local line = after_line(detail.after, "after")
-			if pre then line.p.class ..= " ar-pre-ans" end
-			table.insert(out, line)
+			table.insert(out, after_line(detail.after, "after"))
 		end
 		if detail.text ~= nil and (detail.text ~= "" or cancelled == nil) then
 			-- What it asks, marked where the agent wrote it (lib/v_asks.luau).

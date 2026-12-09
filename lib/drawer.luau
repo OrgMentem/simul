@@ -99,6 +99,73 @@ local function note_target(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.L
 	return nil, 1
 end
 
+-- A swipe deck's Undo and Start over (user, 2026-12-09: "restart (forget
+-- state) and faster undos"). Each Undo is one answer, and each tap sends at
+-- once, without waiting for the one before it to land: the window holds a
+-- queued Undo (`after`) until its own read shows omp drew the one before it
+-- (lib/ask.luau Ask.NOT_YET), so the undos go as fast as omp draws them,
+-- not at the list's one write a second. One Undo per answer, not several
+-- events in one: omp 19.4.9 took only the first of three Undo events sent
+-- together (sandbox, 2026-12-09).
+--
+-- `ui.deck_undo[pane]` remembers the queue while the list has not caught up:
+-- `next`, the card omp shows once the queued undos land. A tap goes on from
+-- there, Start over down to the first card. Verdicts wait for it.
+local UNDO_HOLD_S = 10 -- a queue the list never caught up with (refused undos) is let go
+
+-- The pane's queued undos, while they are still on their way.
+local function undo_queue(roster: any, pane: number, live: C.Live?, ask: string?): { ask: string, next: number, all: boolean?, at: number }?
+	local held = roster.ui.deck_undo
+	local key = tostring(pane)
+	local entry = if held ~= nil then held[key] else nil
+	if held == nil or entry == nil then
+		return nil
+	end
+	local deck = if live ~= nil then live.deck else nil
+	if deck == nil or ask == nil or entry.ask ~= ask or deck.at <= entry.next or os.time() - entry.at > UNDO_HOLD_S then
+		held[key] = nil
+		return nil
+	end
+	return entry
+end
+
+local function ask_of(dialog: C.Dialog?): string?
+	local tree = if dialog ~= nil then dialog.tree else nil
+	return if tree ~= nil then tostring(tree.id) else nil
+end
+
+-- Undo (one card back) or Start over (back to the first card), from where
+-- the queue left omp, else from the list's card; while another answer to
+-- the deck is on its way, from the card it leads to. A deck whose tree the
+-- list does not hold (no `ask`) takes one Undo at a time, as before.
+local function send_undos(roster: any, agent: C.Agent, dialog: C.Dialog, live: C.Live, ask: string?, all: boolean)
+	local deck = live.deck :: C.Deck
+	if ask == nil then
+		if Model.answering(roster.ui, agent) == nil then
+			(hooks :: Hooks).send_answer(roster, agent, dialog, live, { undo = true, at = deck.at }, nil)
+		end
+		return
+	end
+	local queued = undo_queue(roster, agent.pane, live, ask)
+	local behind = queued ~= nil or Model.answering(roster.ui, agent) ~= nil
+	local from = if queued ~= nil then queued.next elseif behind then deck.at + 1 else deck.at
+	local to = if all then 2 else from
+	if from <= 1 or to > from then
+		return
+	end
+	local held = roster.ui.deck_undo or {}
+	roster.ui.deck_undo = held
+	local key = tostring(agent.pane)
+	held[key] = { ask = ask, next = to - 1, all = all or (queued ~= nil and queued.all) or nil, at = os.time() }
+	for at = from, to, -1 do
+		local payload: { [string]: any } = { undo = true, at = at, ask = ask, after = if behind or at < from then true else nil }
+		if not (hooks :: Hooks).send_answer(roster, agent, dialog, live, payload, nil) then
+			held[key] = nil
+			return
+		end
+	end
+end
+
 -- The drawer's acts. True when `act` is one (handled or moot).
 function Drawer.act(roster: any, act: string, value: string?): boolean
 	if hooks == nil then
@@ -169,22 +236,37 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 				end
 			end
 		end
-	elseif act == "drawer-yes" or act == "drawer-no" or act == "drawer-skip" or act == "drawer-undo" then
+	elseif act == "drawer-enter" then
+		-- A tap in the open card's text or deck enters the deck (lib/deck_fill.luau).
+		if live.deck ~= nil then
+			require("./deck_fill").enter(roster, agent, dialog, live, false)
+		end
+	elseif act == "drawer-yes" or act == "drawer-no" or act == "drawer-skip" then
 		-- A swipe deck's verdict on its card on top (a button, or the card
-		-- swiped), or Undo: omp's own, at once (lib/ask.luau `deck_plan`).
-		-- The act names the card and the ask it was drawn for, so a swipe the
-		-- list overtook refuses; and one answer at a time: a second while the
-		-- first is on its way (the same question) does nothing.
-		if live.deck ~= nil and Model.answering(roster.ui, agent) == nil then
-			local verdict = string.sub(act, #"drawer-" + 1)
-			local payload: { [string]: any } = if verdict == "undo" then { undo = true } else { verdict = verdict }
+		-- swiped): omp's own, at once (lib/ask.luau `deck_plan`). The act
+		-- names the card and the ask it was drawn for, so a swipe the list
+		-- overtook refuses; and one answer at a time: a second while the
+		-- first is on its way (the same question), or while undos are
+		-- queued, does nothing. Any act on the deck enters it (lib/deck_fill.luau).
+		if live.deck ~= nil then
+			require("./deck_fill").enter(roster, agent, dialog, live, true)
+		end
+		if live.deck ~= nil and Model.answering(roster.ui, agent) == nil and undo_queue(roster, pane, live, ask_of(dialog)) == nil then
+			local payload: { [string]: any } = { verdict = string.sub(act, #"drawer-" + 1) }
 			payload.at, payload.ask = tonumber(deck_at), deck_ask
 			h.send_answer(roster, agent, dialog, live, payload, nil)
 		end
+	elseif act == "drawer-undo" or act == "drawer-restart" then
+		-- Undo, or Start over (every verdict back), at once (`send_undos`).
+		if live.deck ~= nil then
+			require("./deck_fill").enter(roster, agent, dialog, live, true)
+			send_undos(roster, agent, dialog, live, deck_ask or ask_of(dialog), act == "drawer-restart")
+		end
 	elseif act == "drawer-submit" then
 		if live.deck ~= nil then
-			-- A deck's Submit sends the verdicts so far, at any card.
-			if Model.answering(roster.ui, agent) == nil then
+			-- A deck's Submit sends the verdicts so far, at any card: not while
+			-- undos are on their way, which would leave omp's verdicts unknown.
+			if Model.answering(roster.ui, agent) == nil and undo_queue(roster, pane, live, ask_of(dialog)) == nil then
 				h.send_answer(roster, agent, dialog, live, { submit = true, at = tonumber(deck_at), ask = deck_ask }, nil)
 			end
 		elseif live.form and live.step == "question" and (live.of or 1) > 1 then
@@ -296,7 +378,8 @@ function Drawer.focus(roster: any, id: string): boolean
 	return true
 end
 
--- After any input and each new list: the open card's form shows a tab omp
+-- After any input and each new list: a deck's undo queue the list caught up
+-- with goes (`undo_queue`). And the open card's form shows a tab omp
 -- does not draw, so omp's tab moves to it (a quiet `answer` record: the card
 -- does not wait for it, and a refusal says nothing), and the next read draws
 -- that tab. The record goes again at once when omp's dialog changed since it
@@ -309,6 +392,21 @@ function Drawer.after(roster: any)
 		return
 	end
 	local h = hooks :: Hooks
+	local queues = roster.ui.deck_undo
+	if queues ~= nil then
+		local panes: { number } = {}
+		for key in queues do
+			table.insert(panes, tonumber(key) :: number)
+		end
+		for _, pane in panes do
+			local agent = agent_of(roster, pane)
+			local dialog, live = nil :: C.Dialog?, nil :: C.Live?
+			if agent ~= nil then
+				dialog, live = Model.live(agent)
+			end
+			undo_queue(roster, pane, live, ask_of(dialog))
+		end
+	end
 	local moving: Moves? = moves[roster]
 	-- The moves of agents that no longer show a form are over.
 	if moving ~= nil then

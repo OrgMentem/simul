@@ -6,7 +6,8 @@ import { homedir, hostname } from "node:os";
 const VERSION = 1;
 type Pane = { pane: number; cwd?: string; program?: string; kind?: string; busy?: boolean; parked?: boolean; state?: string; session?: string; window?: string; file?: string };
 type Header = { root: string; cwd: string; at: number; stamp: string };
-type Request = { v: number; panes: Pane[]; gaps?: string[]; fixed: { path: string; explicit: boolean }[]; roots: { path: string; folders: boolean }[]; deep?: boolean; headers?: Record<string, Header> };
+type GitFact = { stamp: string; checked: number; repo: Repo };
+type Request = { v: number; panes: Pane[]; gaps?: string[]; fixed: { path: string; explicit: boolean }[]; roots: { path: string; folders: boolean }[]; deep?: boolean; headers?: Record<string, Header>; git?: Record<string, GitFact> };
 type Source = { path: string; fixed?: boolean; scan?: boolean; folder?: boolean; at?: number; panes?: Pane[] };
 type Tree = { path: string; branch?: string; exists: boolean };
 type Repo = { key: string; root: string; primary?: string; trees: Tree[]; at: number };
@@ -19,7 +20,11 @@ const gaps = new Set(array(request.gaps));
 const deadline = performance.now() + (request.deep ? 5600 : 2800);
 const limit = request.deep ? 960 : 320;
 const headers: Record<string, Header> = Object.create(null);
+const gitFacts: Record<string, GitFact> = Object.create(null);
 const alive = () => performance.now() < deadline;
+// The one gap for a pass that ran out of time. lib/inventory.luau names it
+// as passing: the next pass starts with this pass's caches and goes further.
+const TIME = "Scan time limit";
 const abs = (s: unknown): s is string => typeof s === "string" && s.startsWith("/") && !s.includes("\0");
 function real(dir: string, directory = true) {
 	try { const resolved = fs.realpathSync(dir); return !directory || fs.statSync(resolved).isDirectory() ? resolved : undefined; }
@@ -29,12 +34,13 @@ function real(dir: string, directory = true) {
 }
 function children(dir: string, max: number, gap: string, missing = false) {
 	const out: fs.Dirent[] = [];
-	if (!alive()) { gaps.add(gap); return out; }
+	if (!alive()) { gaps.add(TIME); return out; }
 	try {
 		const entries = fs.opendirSync(dir);
 		try {
 			for (let e = entries.readSync(); e; e = entries.readSync()) {
-				if (out.length === max || !alive()) { gaps.add(gap); break; }
+				if (!alive()) { gaps.add(TIME); break; }
+				if (out.length === max) { gaps.add(gap); break; }
 				out.push(e);
 			}
 		} finally { entries.closeSync(); }
@@ -48,6 +54,13 @@ function run(argv: string[], ms: number, env = process.env) {
 	catch { return undefined; }
 }
 
+// The store that holds an omp session file. omp names each cwd's folder with
+// a leading "-" ("-@dev-simul" below home, "--private-tmp--" elsewhere); any
+// other folder that holds the file is the store itself.
+function storeOf(file: string) {
+	const bucket = path.dirname(file);
+	return path.basename(bucket).startsWith("-") ? path.dirname(bucket) : bucket;
+}
 // The host pane set is authoritative. Inspect only enriches known local pane IDs;
 // another host's session in a desktop window cannot make its paths local.
 const tern = [Bun.which("tern"), "/Applications/Tern.app/Contents/MacOS/tern", path.join(home, ".local/bin/tern")].find(p => p && fs.existsSync(p));
@@ -83,8 +96,7 @@ if (tern && panes.size) {
 				pane.cwd = row.cwd || pane.cwd;
 				if (abs(row.omp_session_file)) {
 					pane.file = row.omp_session_file;
-					const bucket = path.dirname(row.omp_session_file);
-					sessionRoots.add(path.basename(bucket).startsWith("--") ? path.dirname(bucket) : bucket);
+					sessionRoots.add(storeOf(row.omp_session_file));
 				}
 				const args: unknown[] = Array.isArray(row.args) ? row.args : [];
 				for (const [i, arg] of args.entries()) {
@@ -128,12 +140,48 @@ function gitRoot(dir: string) {
 		if (probe === path.dirname(probe)) return undefined;
 	}
 }
+// A checkout's Git facts stay valid while its git folders keep their times:
+// a commit, checkout, fetch or new worktree writes a lock or a file in one of
+// them. An hour bounds any change this misses.
+const GIT_TTL = 3_600_000;
+function mtime(p: string) { try { return fs.statSync(p).mtimeMs; } catch { return 0; } }
+function gitStamp(root: string) {
+	const dot = path.join(root, ".git");
+	let own: string, common: string;
+	try {
+		if (fs.statSync(dot).isDirectory()) own = common = dot;
+		else {
+			const link = /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, "utf8"))?.[1];
+			if (!link) return undefined;
+			own = path.resolve(root, link.trim());
+			common = path.resolve(own, fs.readFileSync(path.join(own, "commondir"), "utf8").trim());
+		}
+	} catch { return undefined; }
+	const linked = path.join(common, "worktrees");
+	const parts: (string | number)[] = [own, mtime(own), common, mtime(common), mtime(path.join(common, "packed-refs")), mtime(linked)];
+	try { for (const name of fs.readdirSync(linked).sort()) parts.push(name, mtime(path.join(linked, name))); } catch {}
+	return parts.join(":");
+}
+function remember(root: string, repo: Repo, checked = Date.now()) {
+	const stamp = gitStamp(root);
+	if (stamp) gitFacts[root] = { stamp, checked, repo: { ...repo, trees: repo.trees.map(t => ({ ...t })) } };
+}
 function repository(dir: string) {
 	const root = gitRoot(dir);
 	if (!root) return undefined;
 	if (checked.has(root)) return checked.get(root) ?? undefined;
+	const known = request.git?.[root];
+	if (known && typeof known.stamp === "string" && typeof known.repo?.key === "string" && Date.now() - known.checked < GIT_TTL && known.stamp === gitStamp(root)) {
+		const repo = repos.get(known.repo.key) ?? known.repo;
+		repos.set(repo.key, repo);
+		gitFacts[root] = known;
+		const checkout = { ...repo, root };
+		checked.set(root, checkout);
+		return checkout;
+	}
+	if (!alive()) return undefined;
 	const result = git(root, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--is-inside-work-tree");
-	if (result?.exitCode !== 0) { gaps.add("Git checkout relationships"); checked.set(root, null); return undefined; }
+	if (result?.exitCode !== 0) { gaps.add(alive() ? "Git checkout relationships" : TIME); checked.set(root, null); return undefined; }
 	const output = result.stdout.toString();
 	if (!output.startsWith(root + "\n") || !output.endsWith("\ntrue\n")) { gaps.add("Git checkout relationships"); return undefined; }
 	const common = output.slice(root.length + 1, -6);
@@ -167,17 +215,19 @@ function repository(dir: string) {
 		if (stamp?.exitCode === 0) for (const time of stamp.stdout.toString().trim().split(/\s+/)) at = Math.max(at, Number(time) || 0);
 		repo = { key, primary, root, trees, at };
 		repos.set(key, repo);
-		if (primary) checked.set(primary, { ...repo, root: primary });
-		for (const tree of trees) if (tree.exists) checked.set(tree.path, { ...repo, root: tree.path });
+		if (primary) { checked.set(primary, { ...repo, root: primary }); remember(primary, repo); }
+		for (const tree of trees) if (tree.exists) { checked.set(tree.path, { ...repo, root: tree.path }); remember(tree.path, repo); }
 	}
 	const checkout = { ...repo, root };
 	checked.set(root, checkout);
+	remember(root, repo);
 	return checkout;
 }
-for (const dir of sources.keys()) { if (!alive()) break; const canonical = real(dir); if (canonical) repository(canonical); }
+for (const dir of sources.keys()) { const canonical = real(dir); if (canonical) repository(canonical); }
 
 function discover(dir: string, depth: number) {
-	if (sources.size >= limit || !alive()) { gaps.add("Discovery scan limit"); return; }
+	if (!alive()) { gaps.add(TIME); return; }
+	if (sources.size >= limit) { gaps.add("Discovery scan limit"); return; }
 	const root = real(dir);
 	if (!root || root === "/" || root === home) return;
 	if (fs.existsSync(path.join(root, ".git"))) { const src = add(dir); if (src) src.scan = true; return; }
@@ -191,7 +241,7 @@ for (const root of array(request.roots)) {
 		if (!child.name.startsWith(".") && child.isDirectory()) { const src = add(path.join(root.path, child.name)); if (src) src.folder = true; }
 	}
 }
-for (const dir of sources.keys()) { if (!alive()) break; const canonical = real(dir); if (canonical) repository(canonical); }
+for (const dir of sources.keys()) { const canonical = real(dir); if (canonical) repository(canonical); }
 
 // Match omp's environment and XDG resolution. Also read all named profiles
 // and exact links from Tern, including links to custom session stores.
@@ -221,20 +271,23 @@ if (activeProfile && activeProfile !== "default") {
 }
 for (const root of (process.env.OMP_SESSION_DIRS ?? "").split(path.delimiter)) if (abs(root)) sessionRoots.add(root);
 
+// Each pass opens at most readLimit files; a header the last pass read costs
+// one stat. Newest first, so a pass that stops leaves out the oldest history.
 let readLimit = request.deep ? 6000 : 2000;
 const scanned = new Set<string>();
 function header(file: string, root: string) {
-	if (!file.endsWith(".jsonl") || !alive() || readLimit <= 0) { if (file.endsWith(".jsonl")) gaps.add("omp history scan limit"); return; }
+	if (!file.endsWith(".jsonl")) return;
 	const exact = real(file, false);
 	if (!exact || scanned.has(exact)) return;
 	scanned.add(exact);
-	readLimit--;
 	try {
 		const stat = fs.statSync(exact);
 		if (!stat.isFile()) return;
 		const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
 		let found = request.headers?.[exact];
 		if (!found || found.stamp !== stamp || found.root !== root) {
+			if (readLimit <= 0) { gaps.add("omp history scan limit"); return; }
+			readLimit--;
 			const fd = fs.openSync(exact, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW);
 			try {
 				const actual = fs.fstatSync(fd);
@@ -245,8 +298,9 @@ function header(file: string, root: string) {
 				const end = bytes.subarray(0, count).indexOf(10);
 				if (end === -1) { gaps.add("Unreadable omp headers"); return; }
 				const first = JSON.parse(bytes.toString("utf8", 0, end));
-				if (first?.type !== "session" || !anchor(first.cwd) || first.parentSession || first.parentSessionId || first.isSubagent) return;
-				found = { cwd: first.cwd, root, stamp, at: Math.floor(stat.mtimeMs / 1000) };
+				// An empty cwd remembers a file that names no project (a subagent's).
+				const own = first?.type === "session" && anchor(first.cwd) && !first.parentSession && !first.parentSessionId && !first.isSubagent;
+				found = { cwd: own ? first.cwd : "", root, stamp, at: Math.floor(stat.mtimeMs / 1000) };
 			} finally { fs.closeSync(fd); }
 		}
 		headers[exact] = found;
@@ -254,19 +308,25 @@ function header(file: string, root: string) {
 		if (src) src.at = Math.max(src.at ?? 0, found.at);
 	} catch { gaps.add("Unreadable omp headers"); }
 }
-for (const pane of panes.values()) if (pane.file) {
-	const bucket = path.dirname(pane.file);
-	header(pane.file, path.basename(bucket).startsWith("--") ? path.dirname(bucket) : bucket);
-}
+for (const pane of panes.values()) if (pane.file) header(pane.file, storeOf(pane.file));
+const history: { file: string; root: string; at: number }[] = [];
+const walked = new Set<string>();
 for (const raw of sessionRoots) {
 	const root = real(raw);
-	if (!root) continue;
-	for (const bucket of children(root, 512, "omp session folder limit")) {
+	if (!root || walked.has(root)) continue;
+	walked.add(root);
+	const listed = (file: string) => { if (file.endsWith(".jsonl")) history.push({ file, root, at: mtime(file) }); };
+	for (const bucket of children(root, 4096, "omp session folder limit")) {
 		if (bucket.isDirectory() && !bucket.name.startsWith(".") && bucket.name !== "subagents") {
-			for (const file of children(path.join(root, bucket.name), 1024, "omp session file limit")) if (file.isFile()) header(path.join(root, bucket.name, file.name), root);
-		} else if (bucket.isFile()) header(path.join(root, bucket.name), root);
-		if (!alive() || readLimit <= 0) { gaps.add("omp history scan limit"); break; }
+			// Each session keeps a folder of the same name beside its file.
+			for (const file of children(path.join(root, bucket.name), 4096, "omp session file limit")) if (file.isFile()) listed(path.join(root, bucket.name, file.name));
+		} else if (bucket.isFile()) listed(path.join(root, bucket.name));
 	}
+}
+history.sort((a, b) => b.at - a.at);
+for (const { file, root } of history) {
+	if (!alive()) { gaps.add(TIME); break; }
+	header(file, root);
 }
 
 const rows = [];
@@ -274,11 +334,11 @@ for (const src of sources.values()) {
 	if (rows.length === limit * 2) { gaps.add("Project evidence limit"); break; }
 	const canonical = real(src.path);
 	const root = canonical && gitRoot(canonical);
-	const repo = root && (checked.get(root) ?? (alive() ? repository(canonical) : undefined));
-	if (root && !repo) gaps.add("Git checkout relationships");
+	const repo = root && (checked.get(root) ?? repository(canonical));
+	if (root && !repo) gaps.add(alive() ? "Git checkout relationships" : TIME);
 	rows.push({ ...src, real: canonical, repo: repo?.key, checkout: repo?.root });
 }
-const answer = { v: VERSION, host: hostname(), at: Date.now(), rows, repos: [...repos.values()], headers, gaps: [...gaps].sort() };
+const answer = { v: VERSION, host: hostname(), at: Date.now(), rows, repos: [...repos.values()], headers, git: gitFacts, gaps: [...gaps].sort() };
 // Tern buffers process output. Keep one fixed upper bound even for a bad tree.
 const output = JSON.stringify(answer);
 if (output.length > 2_000_000) throw new Error("Project inventory output limit");

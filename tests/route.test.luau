@@ -270,13 +270,14 @@ do
 		and verdict(open_only, { name = "backspace" }) == "nil" and verdict(open_only, { name = "tab" }) == "dialog-focus")
 	local open_deck = at(deck, { open = 102, ask_keys = held })
 	check("← → ↑ decide the deck's card on top", verdict(open_deck, { name = "left" }) == "deck:no" and verdict(open_deck, { name = "right" }) == "deck:yes" and verdict(open_deck, { name = "up" }) == "deck:skip")
-	check("⌫ undoes the last card", verdict(open_deck, { name = "backspace" }) == "deck:undo")
+	check("⌫ undoes the last card, ⇧⌫ starts over", verdict(open_deck, { name = "backspace" }) == "deck:undo" and verdict(open_deck, { name = "backspace", shift = true }) == "deck:restart")
 	check("esc gives a deck's keys back", verdict(open_deck, { name = "escape" }) == "dialog-leave")
 	check("⌥← is not a verdict", route(open_deck, { name = "left", alt = true }) == nil)
 	local sending = at(deck, { open = 102, ask_keys = held, answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", done = false, at = 0 } } })
 	check("an answer on its way keeps the arrows on the deck", verdict(sending, { name = "right" }) == "deck:yes")
 	local open_tally = at(tally, { open = 102, ask_keys = held })
-	check("at the tally ⏎ sends and ⌫ undoes", verdict(open_tally, { name = "enter" }) == "dialog-send" and verdict(open_tally, { name = "backspace" }) == "deck:undo")
+	check("at the tally ⏎ sends, ⌫ undoes and ⇧⌫ starts over", verdict(open_tally, { name = "enter" }) == "dialog-send" and verdict(open_tally, { name = "backspace" }) == "deck:undo"
+		and verdict(open_tally, { name = "backspace", shift = true }) == "deck:restart")
 	check("at the tally the arrows decide nothing", verdict(open_tally, { name = "right" }) == "none" and verdict(open_tally, { name = "up" }) == "none")
 	local function labels(ctx)
 		local out = {}

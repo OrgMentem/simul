@@ -1024,9 +1024,10 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = linked && (index === 14 || index === 15 || !smoke && index === 18)
+			const nativeSample = linked && (index === 14 || index === 15 || !smoke && index === 18)
 				|| scenario === 12 || (adoptionRun ? index % 20 === 0 || index % 20 === 11 : !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index)));
-			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
+			const sampleRpc = !smoke && nativeSample;
+			const ruleSupport = nativeSample || mode === 18 || mode === 22 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
 			if (sampleRpc) {
@@ -1172,7 +1173,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			const invoke = (args: string[], input?: unknown, expected = 0) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input, expected);
 			const folders = missing ? [newProject, leaf, ...(mode === 27 ? [replacement] : [])] : linked ? [launch ?? newProject]
-				: [a, b, ...((smoke && !pinnedAdoption) || mode === 2 || mode === 22 ? [] : [outside]),
+				: [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]),
 					...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
 			const discover = async (paths = folders) => {
@@ -1587,7 +1588,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						if (replanning) expect(updated.active.some(item => item.name === "new-access")).toBe(false);
 						if (sampleRpc) await compareRpc(updated, "rpc-mutated");
 					} finally { fs.writeFileSync(policyFile, applied); }
-					if (mode === 25) {
+					if (mode === 25 && !smoke) {
 						try {
 							const target = index % 2 === 0 ? "clients" : "beta", paths = [target === "clients" ? newProject : b];
 							const request = { op: target === "clients" ? "other-list" : "new-list", list: "First attachment", path: global, spheres: [target], projects: paths };
@@ -1618,6 +1619,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 							expect(undone.active.some(row => row.path === clicked)).toBe(false);
 							expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres.find(row => row.name === target).deny).toContain("Other attachment");
 						} finally { fs.writeFileSync(policyFile, applied); }
+					}
+					if (mode === 25) {
 						// Remove or rename the template and change this child's policy in one save.
 						const hand = JSON.parse(applied.toString());
 						if (index % 3 === 0) {
@@ -1677,26 +1680,28 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}
 				if (scenario === 12) {
 					await invoke(["done", draft.id, "--yes"]);
-					const adoptedDisk = diskSnapshot();
-					const remove = await invoke(["plan", "-"], { op: "remove", path: clicked, projects: folders });
-					if (timedOut(remove)) throw new DiscoveryTimeout();
-					await invoke(["apply", remove.id, remove.effect, "--yes"]);
-					const shelved = await discover();
-					compare(remove.after, shelved, true);
-					const source = p("cfg/simul/kit"), target = p(index === 50 ? "cfg/simul/deeper/kit" : "relocated/deeper/kit"), original = fs.readFileSync(policyFile);
-					fs.mkdirSync(path.dirname(target), { recursive: true });
-					const moveEnv = { ...env, XDG_DATA_HOME: p("data"), SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([given]) };
-					const args = [process.execPath, cli, "move"], plan = await run<{ refuse: string | null }>(
-						[...args, "plan", "--from", source, "--to", target, "--projects", "-", "--json"], moveEnv, home, folders);
-					expect(plan).toMatchObject({ refuse: "The spheres file lock must stay outside the move", changes: [] });
-					const result = await run([...args, "apply", "--plan", "-", "--exec-id", "store-stays", "--json"], moveEnv, home, plan);
-					expect(result).toMatchObject({ moved: false, outcome: "refused", refused: plan.refuse });
-					const actual = await discover();
-					expect(actual.map(x => x?.active)).toEqual(shelved.map(x => x?.active));
-					if (sampleRpc) await compareRpc(actual[rpcProject]!, "rpc-refused");
-					await invoke(["undo", remove.id, "--yes"]);
-					expect(fs.readFileSync(policyFile)).toEqual(original);
-					expect(diskSnapshot()).toEqual(adoptedDisk);
+					if (!smoke) {
+						const adoptedDisk = diskSnapshot();
+						const remove = await invoke(["plan", "-"], { op: "remove", path: clicked, projects: folders });
+						if (timedOut(remove)) throw new DiscoveryTimeout();
+						await invoke(["apply", remove.id, remove.effect, "--yes"]);
+						const shelved = await discover();
+						compare(remove.after, shelved, true);
+						const source = p("cfg/simul/kit"), target = p(index === 50 ? "cfg/simul/deeper/kit" : "relocated/deeper/kit"), original = fs.readFileSync(policyFile);
+						fs.mkdirSync(path.dirname(target), { recursive: true });
+						const moveEnv = { ...env, XDG_DATA_HOME: p("data"), SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([given]) };
+						const args = [process.execPath, cli, "move"], plan = await run<{ refuse: string | null }>(
+							[...args, "plan", "--from", source, "--to", target, "--projects", "-", "--json"], moveEnv, home, folders);
+						expect(plan).toMatchObject({ refuse: "The spheres file lock must stay outside the move", changes: [] });
+						const result = await run([...args, "apply", "--plan", "-", "--exec-id", "store-stays", "--json"], moveEnv, home, plan);
+						expect(result).toMatchObject({ moved: false, outcome: "refused", refused: plan.refuse });
+						const actual = await discover();
+						expect(actual.map(x => x?.active)).toEqual(shelved.map(x => x?.active));
+						if (sampleRpc) await compareRpc(actual[rpcProject]!, "rpc-refused");
+						await invoke(["undo", remove.id, "--yes"]);
+						expect(fs.readFileSync(policyFile)).toEqual(original);
+						expect(diskSnapshot()).toEqual(adoptedDisk);
+					}
 				} else if (scenario === 7) {
 					const fd = fs.openSync(givenSkill!, "a");
 					try {

@@ -222,7 +222,10 @@ local function capture(cx, panes, done, owner)
 				end
 			end
 		end
-		if result.status ~= 0 or not inspect then return done(nil, nil, "Tern could not read the current panes", fresh) end
+		if result.status ~= 0 or not inspect then
+			local gone = not result.timed_out and (result.stderr or ""):find("tern inspect: no window has key ", 1, true) == 1
+			return done(nil, nil, "Tern could not read the current panes", fresh, gone)
+		end
 		done(inspect, procs, nil, fresh)
 	end)
 end
@@ -539,6 +542,8 @@ end
 
 -- Inspect the live windows and the daemon's retained windows that can own
 -- either pane. A closed window's command hook no longer runs.
+local absent_window = { panes = {} }
+
 local function resume_inventory(cx, entry, done)
 	capture(cx, {}, function(info, _, why, fresh)
 		if not info or not fresh then return done(nil, why, fresh) end
@@ -553,7 +558,8 @@ local function resume_inventory(cx, entry, done)
 			local owner = next(remaining)
 			if not owner then return done(views, nil, context) end
 			remaining[owner] = nil
-			capture(context, {}, function(image, _, problem, later)
+			capture(context, {}, function(image, _, problem, later, gone)
+				if gone then image = absent_window end
 				if not image or not later or type(image.panes) ~= "table" then return done(nil, problem, later) end
 				views[owner] = image
 				next_window(later)
@@ -564,14 +570,22 @@ local function resume_inventory(cx, entry, done)
 	end)
 end
 
-local function stopped_pane(info, processes, entry)
+local function pane_in(info, id)
 	for _, row in info.panes or {} do
-		if row.pane ~= entry.pane then continue end
-		if entry.kind ~= "shell" then return row.exited ~= nil end
-		local proc = processes[entry.pane]
-		return proc and proc.child and proc.child.pid == entry.shell and proc.foreground and proc.foreground.pid == entry.shell
+		if row.pane == id then return row end
 	end
-	return false
+end
+
+local function pane_window(views, id)
+	for owner, info in views do
+		if pane_in(info, id) then return owner end
+	end
+end
+
+local function stopped_pane(row, processes, entry)
+	if entry.kind ~= "shell" then return row.exited ~= nil end
+	local proc = processes[entry.pane]
+	return proc and proc.child and proc.child.pid == entry.shell and proc.foreground and proc.foreground.pid == entry.shell
 end
 
 local function pane_proof(cmd)
@@ -619,6 +633,8 @@ local function resume_agent(cx, cmd, done)
 				return
 			end
 			local remote = fresh.session:pane(entry.pane) == nil
+			local original = if remote then pane_window(views, entry.pane) else Pane.window_name(fresh:window_key())
+			if not original then return done(false, "The original pane is gone") end
 			local function launch()
 				directories({ cwd }, function(identity, latest)
 					if not latest or not live_cmd(cmd) then return done(nil, "The resume expired") end
@@ -643,12 +659,18 @@ local function resume_agent(cx, cmd, done)
 			local function verify_original(context)
 				if not remote and entry.kind ~= "shell" then return launch() end
 				local panes = if entry.kind == "shell" then { entry.pane } else {}
-				capture(context, panes, function(image, processes, _, latest)
-					if not latest or not image or not stopped_pane(image, processes, entry) then
+				capture(context, panes, function(image, processes, _, latest, gone)
+					if gone then return done(nil) end
+					if not latest or not image or type(image.panes) ~= "table" then
+						return done("blocked", "Open the agent's original Tern window.")
+					end
+					local row = pane_in(image, entry.pane)
+					if not row then return done(nil) end -- The pane changed windows or closed. Read all windows again.
+					if not stopped_pane(row, processes, entry) then
 						return done("blocked", "Open the agent's original Tern window.")
 					end
 					launch()
-				end, entry.owner)
+				end, original)
 			end
 			if state == "reclaim" and not entry.resume_starter then
 				return procs(fresh, cwd, function(found, why, latest)

@@ -595,23 +595,41 @@ do
 	local drawn, dialog, agent = drawn_deck()
 	local _, live = Model.live(agent)
 	check("the deck reads back from the list", live ~= nil and live.deck ~= nil and live.deck.at == 1 and live.deck.of == 3 and #dialog.options == 3)
-	-- On a phone the open card with a live deck takes its lane, and its text
-	-- box goes to its end once for each place of the deck (lib/deck_fill.luau).
+	-- On a phone the open card takes its lane once you entered its deck, not
+	-- before (a pass through the carousel goes on), and the deck's top comes
+	-- into view once on entering and after each answer (lib/deck_fill.luau).
 	do
 		local DeckFill = require("../lib/deck_fill")
 		local deck_list = list_with(DECK, dialog)
+		local deck_agent = Model.by_pane(deck_list.agents, DECK) :: C.Agent
 		local ui = ctx_of(deck_list, DECK).ui
-		check("the open card with a live deck marks the root", DeckFill.root_class(ui, deck_list) == " is-deck-fill")
-		ui.open = nil
-		check("a closed card does not", DeckFill.root_class(ui, deck_list) == "")
-		ui.open = DECK
-		local roster = {}
-		check("a Mac-sized pane keeps its text box where it is", DeckFill.scroll(roster, ui, deck_list) == nil)
 		ui.return_touch = true
-		check("on a phone the text box goes to its end when the deck comes up", DeckFill.scroll(roster, ui, deck_list) == DECK)
-		check("and not again for the same card", DeckFill.scroll(roster, ui, deck_list) == nil)
-		local next_card = Ask.dialog(Ask.read(require("./helpers/json").decode(require("./samples/decks").yes)) :: Ask.Read)
-		check("again once an answer brought the next card", DeckFill.scroll(roster, ui, list_with(DECK, next_card)) == DECK)
+		local roster = {}
+		check("an open deck card keeps the carousel until you enter it", DeckFill.root_class(roster, ui, deck_list) == "" and DeckFill.reveal(roster, ui, deck_list) == nil)
+		local _, deck_live = Model.live(deck_agent)
+		DeckFill.enter(roster, deck_agent, Ask.dialog(read(DECK)), deck_live :: C.Live, false)
+		check("a tap in it takes the lane", DeckFill.root_class(roster, ui, deck_list) == " is-deck-fill")
+		check("and brings the deck's top into view once", DeckFill.reveal(roster, ui, deck_list) == DECK and DeckFill.reveal(roster, ui, deck_list) == nil)
+		-- An answer: its reveal waits for the list to show the next card.
+		DeckFill.enter(roster, deck_agent, Ask.dialog(read(DECK)), deck_live :: C.Live, true)
+		check("an answer's reveal waits while the list shows the card it was given on", DeckFill.reveal(roster, ui, deck_list) == nil)
+		fixture.verbs.event(DECK, { ev = "action", id = "d" .. DECK .. "/body/deck/k0", act = "yes" })
+		local moved_list = list_with(DECK, Ask.dialog(read(DECK)))
+		check("then the deck's top comes into view on the next card, once",
+			DeckFill.root_class(roster, ui, moved_list) == " is-deck-fill" and DeckFill.reveal(roster, ui, moved_list) == DECK and DeckFill.reveal(roster, ui, moved_list) == nil)
+		fixture.verbs.event(DECK, { ev = "action", id = "d" .. DECK .. "/body/buttons/undo", act = "undo" })
+		ui.open = nil
+		check("a closed card lets go, and was no deck that ended", DeckFill.root_class(roster, ui, deck_list) == "" and not DeckFill.ended(roster))
+		ui.open = DECK
+		DeckFill.enter(roster, deck_agent, Ask.dialog(read(DECK)), deck_live :: C.Live, false)
+		local gone = table.clone(deck_agent)
+		gone.dialog = nil
+		check("a deck that ended while its card stays open lets go, and its card goes back to its place",
+			DeckFill.root_class(roster, ui, { agents = { gone } } :: any) == "" and DeckFill.ended(roster) and not DeckFill.ended(roster))
+		local mac_ui = ctx_of(deck_list, DECK).ui
+		DeckFill.enter(roster, deck_agent, Ask.dialog(read(DECK)), deck_live :: C.Live, false)
+		check("a Mac-sized pane gets no reveal", DeckFill.reveal(roster, mac_ui, deck_list) == nil)
+		check("the deck is back on its first card", read(DECK).deck.at == 1)
 	end
 	local all = if drawn ~= nil then paths(drawn, DECK) else {}
 	local clicks: { [string]: string } = {}

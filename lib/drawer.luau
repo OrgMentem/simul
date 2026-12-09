@@ -236,13 +236,21 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 				end
 			end
 		end
+	elseif act == "drawer-enter" then
+		-- A tap in the open card's text or deck enters the deck (lib/deck_fill.luau).
+		if live.deck ~= nil then
+			require("./deck_fill").enter(roster, agent, dialog, live, false)
+		end
 	elseif act == "drawer-yes" or act == "drawer-no" or act == "drawer-skip" then
 		-- A swipe deck's verdict on its card on top (a button, or the card
 		-- swiped): omp's own, at once (lib/ask.luau `deck_plan`). The act
 		-- names the card and the ask it was drawn for, so a swipe the list
 		-- overtook refuses; and one answer at a time: a second while the
 		-- first is on its way (the same question), or while undos are
-		-- queued, does nothing.
+		-- queued, does nothing. Any act on the deck enters it (lib/deck_fill.luau).
+		if live.deck ~= nil then
+			require("./deck_fill").enter(roster, agent, dialog, live, true)
+		end
 		if live.deck ~= nil and Model.answering(roster.ui, agent) == nil and undo_queue(roster, pane, live, ask_of(dialog)) == nil then
 			local payload: { [string]: any } = { verdict = string.sub(act, #"drawer-" + 1) }
 			payload.at, payload.ask = tonumber(deck_at), deck_ask
@@ -251,6 +259,7 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 	elseif act == "drawer-undo" or act == "drawer-restart" then
 		-- Undo, or Start over (every verdict back), at once (`send_undos`).
 		if live.deck ~= nil then
+			require("./deck_fill").enter(roster, agent, dialog, live, true)
 			send_undos(roster, agent, dialog, live, deck_ask or ask_of(dialog), act == "drawer-restart")
 		end
 	elseif act == "drawer-submit" then

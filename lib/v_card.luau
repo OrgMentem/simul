@@ -1645,7 +1645,14 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 			table.insert(scroll, ask)
 		end
 		if #scroll > 0 then
-			table.insert(out, U.div("ar-card-scroll", scroll, "scroll"))
+			local box = U.div("ar-card-scroll", scroll, "scroll")
+			-- A tap in an open card's text or deck enters its live deck: on a
+			-- phone the card then takes its lane (lib/deck_fill.luau). A drag
+			-- (a scroll) sends no click.
+			if open and live ~= nil and live.deck ~= nil then
+				box.p.actions = { click = "drawer-enter=" .. agent.pane }
+			end
+			table.insert(out, box)
 		end
 	elseif #body > 0 then
 		table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))

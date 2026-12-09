@@ -7555,8 +7555,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- Arrival.root_class.
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.active_card_phone == "spot" then " is-spot-ph" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
-	-- The open card with omp's swipe deck takes its lane on a phone (lib/deck_fill.luau).
-	class ..= require("./lib/deck_fill").root_class(ui, ctx.list)
+	-- The open card whose omp swipe deck you entered takes its lane on a
+	-- phone; once its deck ended, it goes back to its place (lib/deck_fill.luau).
+	class ..= require("./lib/deck_fill").root_class(roster, ui, ctx.list)
+	if require("./lib/deck_fill").ended(roster) then place_open(roster) end
 	class = Lanes.root_class(ctx, class)
 	-- A layer whose sheet opened or changed: its card scrolls into view in
 	-- cards by layer, once this render has given it its place.
@@ -7882,13 +7884,11 @@ tern.block.define("roster", {
 				roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if own.lane == "working" then "end" else "start", pane = agent.pane }
 				queue_frame(roster, nil, nil)
 			end
-			-- On a phone the deck stands in view: the open card's text box goes
-			-- to its end when the deck comes up and after each answer
-			-- (lib/deck_fill.luau).
-			local deck_pane = require("./lib/deck_fill").scroll(roster, ui, ctx.list)
-			if deck_pane ~= nil and agent ~= nil and agent.pane == deck_pane and box ~= nil and box.pane == deck_pane then
-				roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = "end", pane = deck_pane }
-				queue_frame(roster, nil, nil)
+			-- On a phone the entered deck's top comes into view once, and after
+			-- each answer (lib/deck_fill.luau): a "start" reveal of the drawer.
+			local deck_pane = require("./lib/deck_fill").reveal(roster, ui, ctx.list)
+			if deck_pane ~= nil and agent ~= nil and agent.pane == deck_pane then
+				queue_frame(roster, { card_path(roster, agent) .. ".scroll.inner.ask" }, nil, "start")
 			end
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is

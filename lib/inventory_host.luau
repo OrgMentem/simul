@@ -87,9 +87,11 @@ function Host.read(api, ctx, reg, home, text)
 		if ctx.inventory_selected then
 			table.insert(fixed, { path = ctx.inventory_selected, explicit = true })
 		end
-		-- A policy edit or a new page invalidates the old request. A callback
-		-- never installs rows into a view; the next read must match its key.
-		state.key = api.json.encode({ home, text or false, fixed, roots, state.deep or false })
+		-- The key names only what the scan reads, so an edit that keeps the
+		-- scanned folders (a Hide, a bundle) projects the cached rows again.
+		-- A callback never installs rows into a view; the next read must match
+		-- its key.
+		state.key = api.json.encode({ home, fixed, roots, state.deep or false })
 		state.text, state.home, state.roots_env, state.seed = text, home, ctx.roots_env, ctx.settings.project_root
 		state.selected = ctx.inventory_selected
 		state.reg, state.fixed, state.roots = reg, fixed, roots
@@ -103,7 +105,20 @@ function Host.read(api, ctx, reg, home, text)
 		pcall(Kv.shared, api, Window.REQUEST, now)
 		start(api, home, { v = Inventory.VERSION, fixed = state.fixed, roots = state.roots, panes = panes, gaps = gaps, deep = state.deep }, key)
 	end
-	local snapshot = cache and cache.snapshot or EMPTY
+	local snapshot = cache and cache.snapshot
+	if snapshot then
+		state.last = snapshot
+	elseif state.last then
+		-- A new request (a placement, a projects folder) keeps the last rows
+		-- until its own scan arrives. The gap keeps edits asking meanwhile.
+		if state.waiting_for ~= state.last then
+			state.waiting = table.clone(state.last)
+			state.waiting.gaps, state.waiting_for = EMPTY.gaps, state.last
+		end
+		snapshot = state.waiting
+	else
+		snapshot = EMPTY
+	end
 	local seconds = math.floor(now / 1000)
 	local period = ctx.settings.discovery or "off"
 	if state.snapshot ~= snapshot or state.period ~= period or state.applied_reg ~= state.reg or (state.expiry and seconds >= state.expiry) then
@@ -117,7 +132,7 @@ function Host.read(api, ctx, reg, home, text)
 		state.cards, state.paths, state.history, state.expiry = cards, paths, history, expiry
 	end
 	return state.cards, state.paths, { host = snapshot.host, at = snapshot.at, gaps = snapshot.gaps,
-		history = state.history, pending = snapshot == EMPTY and pending ~= nil }
+		history = state.history, pending = cache == nil and pending ~= nil }
 end
 
 return Host

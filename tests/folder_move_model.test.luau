@@ -46,11 +46,17 @@ local function project(name, pane, rollback, release, staged)
 			pid = 100 + pane, started = 20, cwd_id = "1:" .. pane, kind = "direct", argv = { "omp" }, user = "fixture" } else nil }
 end
 
+local function move_generation(record)
+	return record.generation or record.id
+end
+
 -- The fixture models the host and CLI, not the coordinator's state machine. A
 -- native receipt, a CLI resume verdict, and delivery to the desktop are separate events.
 local function world(pkg, seed, trace, churn)
 	local Move, Requests, Window, V = pkg.move, pkg.requests, pkg.window, pkg.page
 	local legacy = not Requests or not Requests.get
+	-- Keep the historical reproduction runnable before actions carried a generation.
+	local bound_actions = Move.retry_resume and debug.info(Move.retry_resume, "a") == 3
 	local rand = random(seed)
 	local h = { now = 0, projects = {}, moves = {}, issued = {}, replies = {},
 		desktop = { left = true }, inventory = {}, serial = 0, ctx = { ui = {} } }
@@ -292,6 +298,7 @@ local function world(pkg, seed, trace, churn)
 			retry_resume = function(req, done)
 				observe(not pane and archive[req.id] and archive[req.id].finishing, "check did not use a retired move", req.id)
 				local r = copy(archive[req.id])
+				observe(not bound_actions or req.generation == move_generation(r), "check reopened the wrong move generation", req.id)
 				local a = r.agents[1]
 				observe(a.pane == req.pane and a.resume == "deferred", "check reopened the wrong pane", req.id)
 				r.finishing, r.phase, r.revision = nil, "resuming", r.revision + 1
@@ -613,6 +620,7 @@ local function world(pkg, seed, trace, churn)
 			check(record ~= nil and record.token == issued.token and record.op == issued.op,
 				"request vanished or changed identity", issued.label)
 			if issued.id then check(record.id == issued.id, "request changed its target move", issued.label) end
+			if issued.generation then check(record.generation == issued.generation, "request changed its move generation", issued.label) end
 			local previous, next_state = issued.state, record.state
 			check(next_state == "queued" or next_state == "running" or next_state == "done" or next_state == "rejected",
 				"invalid request state", issued.label)
@@ -658,7 +666,8 @@ local function world(pkg, seed, trace, churn)
 		end
 		check(token ~= nil, "phone tap did not publish a request", label)
 		if not legacy then check(Requests.waiting(api), "phone request cannot wake a desktop window", label) end
-		local issued = { token = token, op = action.op, id = action.id, label = label, state = "queued" }
+		local issued = { token = token, op = action.op, id = action.id, generation = if bound_actions then action.generation else nil,
+			label = label, state = "queued" }
 		table.insert(self.issued, issued)
 		note("tap " .. label)
 		self:verify()
@@ -787,7 +796,7 @@ local function world(pkg, seed, trace, churn)
 	end
 	function h:release(p, label, via_page)
 		local r = assert(self:record(p))
-		local action = { op = "retry", id = r.id, change = RELEASE }
+		local action = { op = "retry", id = r.id, generation = move_generation(r), change = RELEASE }
 		return self:tap(action, label, if not via_page then nil else function()
 			local value
 			for _, row in V.checks(nil, p.from, { name = p.name }, nil, self:view().records) do
@@ -811,12 +820,14 @@ local function world(pkg, seed, trace, churn)
 			local go = panel and Fake.by_key(panel, "go")
 			local act = go and Fake.act(go)
 			check(act and act:match("^move%-confirm="), "rollback Retry missing from the page", p.name)
+			if bound_actions then check(act == "move-confirm=" .. r.id .. ":" .. sheet.generation, "rollback Retry lost its review binding", p.name) end
 			V.act(self.ctx, "move-confirm", act:match("=(.+)$"), OWNER)
 		end)
 	end
 	function h:check_agent(p)
 		local r = assert(self:record(p))
-		return self:tap({ op = "retry-resume", id = r.id, change = "agent:" .. p.agent.pane }, "Check again", function()
+		local action = { op = "retry-resume", id = r.id, generation = move_generation(r), change = "agent:" .. p.agent.pane }
+		return self:tap(action, "Check again", function()
 			local card = V.parked_card(pkg.name, nil, "/fixture", self:view())
 			local button = card and Fake.by_key(card, "f1")
 			local action = button and Fake.act(button)
@@ -834,13 +845,14 @@ local function world(pkg, seed, trace, churn)
 	function h:repair_link(p)
 		local value = self:link_action(p)
 		check(value ~= nil, "disk Retry missing from the page", p.name)
-		return self:tap({ op = "retry", id = p.move.id, change = p.link }, "link Retry", function()
+		local r = assert(self:record(p))
+		return self:tap({ op = "retry", id = r.id, generation = move_generation(r), change = p.link }, "link Retry", function()
 			V.page_act(self.ctx, nil, p.to, { name = p.name }, "page-mv-fix", value:match("=(.+)$"), nil, OWNER)
 		end)
 	end
 	function h:adopt(p, choice)
 		local sheet = self:plan(p)
-		return self:tap({ op = "kit-adoption" }, "Kit " .. choice, function()
+		return self:tap({ op = "kit-adoption", id = sheet.move_id, generation = sheet.generation }, "Kit " .. choice, function()
 			local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
 			local button = panel and Fake.by_key(panel, "kit-" .. choice)
 			local action = button and Fake.act(button)
@@ -945,7 +957,7 @@ local function scenario(h, seed, churn)
 		h.note("interleave at " .. at)
 		local a = h:consent(second, old_second, "confirm", "stale consent second")
 		local b = h:consent(third, old_third, "wait", "stale consent third")
-		local stale = h:tap({ op = "recover-open", id = "missing-move", owner = OWNER }, "reopen missing recovery")
+		local stale = h:tap({ op = "recover-open", id = "missing-move", generation = "missing-generation", owner = OWNER }, "reopen missing recovery")
 		local link, rel
 		local function release() rel = h:release(older, "old release (succeeds)") end
 		local function rollback() link = h:historical_rollback(historical) end
@@ -1112,7 +1124,7 @@ local function awaits(h, seed, churn)
 			h:until_(function()
 				local r = h:record(p)
 				if h.fault.hit and r and r.phase == "resume-blocked" then
-					h:tap({ id = r.id, op = "recover-open", owner = OWNER }, "recheck resume")
+					h:tap({ id = r.id, generation = move_generation(r), op = "recover-open", owner = OWNER }, "recheck resume")
 					return true
 				end
 				return p.move.resumes == 1 and h.fault.hit

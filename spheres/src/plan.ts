@@ -301,7 +301,7 @@ export function planStartup(input: PlanInput): Plan {
 	const kit = kitFolderOf(spheresFile, home);
 	const adopted = new Map(Object.entries(kit?.bundles ?? {}).map(([name, record]) =>
 		[input.pathKey(record.source), { path: path.join(kit!.path, "bundles", name),
-			loadPath: kitAttachmentPath(kit!.path, name, record.attachmentBase ?? record.source), keepSource: record.keepSource }]));
+			loadPath: kitAttachmentPath(kit!.path, name, record.attachmentBase ?? record.source), own: record.sphere !== undefined, keepSource: record.keepSource }]));
 	const takeBundles = (sphere: Sphere) => {
 		const at = spherePointer(spheresFile, sphere.name);
 		const take = (p: string, i?: number, loadPath?: string) => {
@@ -334,7 +334,9 @@ export function planStartup(input: PlanInput): Plan {
 			const p = folderPath(value, home);
 			if (p === null) continue;
 			const given = adopted.get(input.pathKey(p));
-			if (!given || given.keepSource || !input.isDir(given.loadPath)) take(p, i);
+			// A template's own bundle keeps its original source even when the
+			// resolver gives the child that bundle as one of its ordered paths.
+			if (!given || given.own || given.keepSource || !input.isDir(given.loadPath)) take(p, i);
 			if (given && input.isDir(given.loadPath)) take(given.path, i, given.loadPath);
 		}
 	};

@@ -52,7 +52,14 @@ export function sphereContextMatches(plan: Plan, lockedFile: string, ctx: LocalS
 		const budget = new Budget(3000);
 		const links = new Map(plan.changes.flatMap(change => change.kind === "link" ? [[change.path, change] as const] : []));
 		const liveRepair = sphereChange(plan.from, plan.to, budget, ctx, links);
-		if (budget.incomplete.size || !equal(liveRepair, repair ?? null)) return false;
+		if (budget.incomplete.size) return false;
+		if (!equal(liveRepair, repair ?? null)) {
+			// A collision can leave an ordinary policy repair to the user, but
+			// cannot take a required Kit repair out of the approved plan.
+			if (repair || !liveRepair || liveRepair.kit) return false;
+			const manual = rebase(liveRepair.target.path, plan.from, plan.to);
+			if (!plan.manual.some(row => row.kind === "provider_collision" && row.file === manual)) return false;
+		}
 		if (plan.sphere === null) return true;
 		if (plan.projects_folder === null) return false;
 		const live = canonicalSpheresFile(parseSpheresFile(text(lockedFile), home()));

@@ -6,7 +6,7 @@ local Host = {}
 local DISCOVERY = "project_discovery_v1"
 local EMPTY = { v = Inventory.VERSION, host = "local", rows = {}, repos = {}, gaps = { "Project inventory has not finished" } }
 local states = setmetatable({}, { __mode = "k" })
-local pending, headers
+local pending, headers, git
 local cached = {}
 function Host.discovery(api)
 	local ok, value = pcall(api.kv.get, DISCOVERY)
@@ -39,6 +39,9 @@ local function start(api, home, req, key)
 		local next_scan = at + 20000
 		if snapshot then
 			headers, snapshot.headers = snapshot.headers, nil
+			git, snapshot.git = snapshot.git, nil
+			-- A pass that stopped early goes on soon from its caches.
+			if #Inventory.lasting(snapshot.gaps) < #snapshot.gaps then next_scan = at + 3000 end
 		else
 			local old = cached[key]
 			snapshot = table.clone(old and old.snapshot or EMPTY)
@@ -53,7 +56,7 @@ local function start(api, home, req, key)
 			if state.key and state.wake then state.wake() end
 		end
 	end
-	req.headers = headers
+	req.headers, req.git = headers, git
 	local ok = pcall(function()
 		local env = {}
 		for _, key in { "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE", "XDG_DATA_HOME", "OMP_SESSION_DIRS" } do

@@ -33,4 +33,22 @@ jq -e --arg root "$root" '
   any(.repos[]; (.primary | endswith("/projects/demo")) and any(.trees[]; .branch == "linked" and (.path | endswith("/linked"))))
 ' "$root/report" >/dev/null
 if grep -q 'PRIVATE-BODY-TEST' "$root/report"; then echo 'The worker exposed a session body' >&2; exit 1; fi
+
+# A second pass reuses the first pass's Git facts and headers: it reaches the
+# same repositories with no git on PATH, and a commit makes it ask git again.
+mkdir "$root/bin"
+ln -s "$(command -v bun)" "$root/bin/bun"
+again() {
+  jq -c --arg root "$root" --arg p "$p" '{v: 1, panes: [], roots: [{path: ($root + "/projects"), folders: false}],
+    fixed: [{path: ($p + "/nested/demo"), explicit: true}], headers: .headers, git: .git}' "$root/report" |
+    env -i HOME="$HOME" PATH="$root/bin" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
+    "$root/bin/bun" spheres/tools/project-inventory.ts
+}
+again > "$root/warm"
+jq -e '(.gaps | length) == 0 and (.repos | length) == 2 and any(.repos[]; .primary | endswith("/projects/demo"))' "$root/warm" >/dev/null
+sleep 0.05
+git -C "$p" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm Again
+again > "$root/stale"
+jq -e '.gaps == ["Git checkout relationships"]' "$root/stale" >/dev/null
+printf 'ok a later pass reuses Git facts until the checkout changes\n'
 printf 'ok Git and omp headers cross the worker boundary without session bodies\n'

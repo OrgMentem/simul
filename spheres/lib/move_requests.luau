@@ -181,7 +181,7 @@ function Requests.pending(api)
 	for name in names do
 		local r = lookup(api, root, name)
 		if not r or (r.state ~= "queued" and r.state ~= "running") then continue end
-		if r.id and (r.op == "retry" or r.op == "recover-open" or r.op == "rollback-retry" or r.op == "recover-confirm") then
+		if r.id and (r.op == "retry" or r.op == "recover-open" or r.op == "rollback-retry" or r.op == "recover-confirm" or r.op == "retry-resume") then
 			local row = pending[r.id] or {}
 			row[r.change or r.op] = r.token
 			pending[r.id] = row

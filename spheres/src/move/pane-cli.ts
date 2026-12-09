@@ -24,11 +24,13 @@ interface Agent {
 	resume_token?: string;
 	resume_window?: string;
 	resume_starter?: { pid: number; started: string };
+	resume_reclaimed?: boolean;
 	replacement?: number;
 }
 interface Record {
 	id: string;
 	revision: number;
+	controller?: string;
 	checkpoint_token: string;
 	phase: string;
 	finishing?: boolean;
@@ -37,6 +39,9 @@ interface Record {
 	dispatched?: boolean;
 	disk?: { outcome: string };
 	agents?: Agent[];
+	failed?: { id: string; kind?: string; why?: string }[];
+	proof_failed?: boolean;
+	resume_request?: { token: string; pane: number };
 }
 
 function parse(text: string, id: string): Record {
@@ -57,7 +62,11 @@ function current(dir: string): Record | null {
 	}
 	if (!active) return null;
 	const id = executionId(active.slice(0, -SUFFIX.length));
-	const file = path.join(dir, active), info = lstat(file);
+	return readRecord(path.join(dir, active), id);
+}
+
+function readRecord(file: string, id: string): Record {
+	const info = lstat(file);
 	if (!info?.isFile() || info.size > LIMIT) throw new Error("Cannot read the move pane record");
 	return parse(fs.readFileSync(file, "utf8"), id);
 }
@@ -73,23 +82,64 @@ function write(file: string, contents: string) {
 	} finally { fs.rmSync(tmp, { force: true }); }
 }
 
-function allowed(active: Record) {
-	const { journal, resume, live } = statusMove(active.id), outcome = active.disk?.outcome;
+function allowed(active: Record, { journal, resume, live } = statusMove(active.id)) {
+	const outcome = active.disk?.outcome;
 	if (live || resume.state !== "allowed" || (outcome !== "success" && outcome !== "refused")) return false;
 	if (!journal) return outcome === "refused" && !active.dispatched;
 	return journal.outcome === outcome && ((outcome === "refused" && journal.refused === "never_launched")
 		|| active.from === journal.from && active.to === journal.to);
 }
 
+function retryResume(active: Record | null, file: string, terminal: string, id: string, input: string) {
+	const request: { token: string; pane: number; controller: string } = JSON.parse(input);
+	const token = executionId(request?.token ?? ""), pane = request?.pane;
+	if (!Number.isSafeInteger(pane) || pane <= 0 || !["Simul", "Spheres"].includes(request.controller))
+		throw new Error("Invalid request to check a stopped agent");
+	const refuse = (refused: string) => ({ record: { refused } });
+	if (active && active.id !== id) return refuse("Finish the open move before you check this agent again.");
+	const saved = active ?? (lstat(terminal) ? readRecord(terminal, id) : null);
+	if (!saved) return refuse("Could not find the saved move.");
+	if ((saved.controller ?? "Simul") !== request.controller) return refuse("This move belongs to another controller.");
+	const same = saved.resume_request?.token === token && saved.resume_request.pane === pane;
+	if (active) return same ? { record: active } : refuse("Finish the open move before you check this agent again.");
+	if (!saved.finishing) return refuse("Could not verify the finished move.");
+	if (same) {
+		const failure = saved.failed?.find(row => (row.id === `agent:${pane}` && row.kind !== "resume")
+			|| (saved.proof_failed && row.id === "folder-identity"));
+		return failure?.why ? refuse(failure.why) : { record: { done: true } };
+	}
+	const entry = saved.agents?.find(agent => agent.pane === pane && agent.resume === "deferred" && agent.stop === "stopped");
+	if (!entry) return refuse("This agent no longer needs a check.");
+	const status = statusMove(id);
+	if (status.live) return { record: { waiting: true } };
+	if (!allowed(saved, status)) return refuse("Check the folder move before resuming this agent.");
+	saved.resume_request = { token, pane };
+	saved.phase = "resuming";
+	delete saved.finishing;
+	saved.checkpoint_token = token;
+	saved.revision++;
+	saved.failed = saved.failed?.filter(row => row.id !== `agent:${pane}`);
+	entry.resume = entry.replacement === undefined ? "checking" : "consumed";
+	if (entry.resume === "checking") delete entry.resume_token;
+	delete entry.resume_reclaimed;
+	delete entry.resume_why;
+	// Leave the completed receipt in place until this attempt retires. The
+	// active revision is atomic and does not rerun any part of the folder move.
+	write(file, JSON.stringify(saved));
+	return { record: saved };
+}
+
 async function main() {
 	const [op, arg, revisionArg, ...extra] = process.argv.slice(2);
 	const proofOp = op === "verified-stop" || op === "claim-resume" || op === "verified-resume";
 	const starting = op === "start-resume";
-	if (extra.length || (!starting && !proofOp && !["discover", "checkpoint", "retire"].includes(op))) throw new Error("Invalid move pane operation");
+	const retrying = op === "retry-resume";
+	if (extra.length || (!starting && !retrying && !proofOp && !["discover", "checkpoint", "retire"].includes(op)))
+		throw new Error("Invalid move pane operation");
 	const id = op === "discover" ? null : executionId(arg ?? "");
 	const revision = Number(revisionArg);
 	if ((op === "checkpoint" || op === "retire") && (!Number.isSafeInteger(revision) || revision < 1)) throw new Error("Invalid move pane revision");
-	const input = op === "checkpoint" || proofOp ? await Bun.stdin.text() : null;
+	const input = op === "checkpoint" || proofOp || retrying ? await Bun.stdin.text() : null;
 	if (input !== null && Buffer.byteLength(input) > LIMIT) throw new Error("The move pane record is too large");
 	const dir = stateDir();
 	if (op === "discover" && !lstat(dir)) return { record: null };
@@ -100,14 +150,16 @@ async function main() {
 		const active = current(dir);
 		if (id === null) return { record: active };
 		const file = path.join(dir, id + SUFFIX), terminal = file + ".done";
-		const retired = lstat(terminal) !== undefined;
+		if (retrying) return retryResume(active, file, terminal, id, input!);
+		const retired = lstat(terminal) !== undefined && !(active?.id === id && active.resume_request);
 		if (starting) {
 			// The guard shell can still die before exec. Record its identity and
 			// consume the claim, but leave actual launch proof to Tern.
 			const token = executionId(revisionArg ?? ""), pane = Number(process.env.TERN_PANE);
 			const entry = active?.agents?.find(a => a.resume_token === token);
 			if (!Number.isSafeInteger(pane) || pane <= 0 || !entry || active?.id !== id || active.finishing
-				|| active.phase !== "resuming" || entry.stop !== "stopped" || entry.resume !== "intent" || !allowed(active))
+				|| (active.resume_request && active.resume_request.pane !== entry.pane) || active.phase !== "resuming"
+				|| entry.stop !== "stopped" || entry.resume !== "intent" || !allowed(active))
 				throw new Error("The move no longer permits this pane to start");
 			const pid = process.ppid, started = processStart(pid);
 			if (pid <= 1 || !started) throw new Error("Cannot identify the pane that will start this agent");
@@ -121,7 +173,7 @@ async function main() {
 		}
 		if (proofOp) {
 			if (retired || active?.id !== id || active.finishing || !Array.isArray(active.agents)) return { stale: true };
-			const proof: Agent & { revision?: number; why?: string; require_consumed?: boolean; reclaim?: { token: string; pane: number } } = JSON.parse(input!);
+			const proof: Agent & { revision?: number; why?: string; reclaim?: { token: string; pane: number } } = JSON.parse(input!);
 			if (!proof || !Number.isInteger(proof.pane) || !Number.isInteger(proof.pid) || !Number.isFinite(proof.started)
 				|| typeof proof.owner !== "string" || typeof proof.session !== "string" || typeof proof.file !== "string") return { stale: true };
 			const entry = active.agents.find(agent => agent.pane === proof.pane && agent.owner === proof.owner
@@ -132,14 +184,15 @@ async function main() {
 				if (entry.stop !== "intent") return { stale: true };
 				entry.stop = "stopped";
 			} else {
-				if (active.phase !== "resuming" || entry.stop !== "stopped") return { stale: true };
+				if (active.phase !== "resuming" || entry.stop !== "stopped"
+					|| (active.resume_request && active.resume_request.pane !== entry.pane)) return { stale: true };
 				const consumed = entry.resume === "consumed" || entry.resume === "launched";
 				const paired = consumed && entry.resume_token === proof.resume_token && proof.revision === active.revision - 1;
 				if (proof.revision !== active.revision && !paired) return { stale: true };
 				if (op === "claim-resume") {
 					const unspent = entry.resume === "checking" || (entry.resume === "intent" && entry.resume_token);
 					const reclaim = proof.reclaim;
-					if (consumed && (!reclaim || !entry.resume_token || reclaim.token !== entry.resume_token
+					if (consumed && (entry.resume_reclaimed || !reclaim || !entry.resume_token || reclaim.token !== entry.resume_token
 						|| !Number.isSafeInteger(entry.replacement) || reclaim.pane !== entry.replacement)) return { stale: true };
 					if ((!unspent && !consumed) || !allowed(active)) return { stale: true };
 					const starter = entry.resume_starter;
@@ -147,6 +200,7 @@ async function main() {
 					const token = executionId(proof.resume_token ?? "");
 					if (token === entry.resume_token) return { stale: true };
 					entry.resume_token = token;
+					if (consumed) entry.resume_reclaimed = true;
 					entry.resume = "intent";
 					delete entry.replacement;
 					delete entry.resume_window;
@@ -154,10 +208,14 @@ async function main() {
 				} else {
 					if (entry.resume !== "checking" && entry.resume !== "intent" && !consumed) return { stale: true };
 					if (entry.resume_token && proof.resume_token !== entry.resume_token) return { stale: true };
-					if (proof.require_consumed && entry.resume_token && !consumed) return { stale: true };
-					if (proof.resume !== "done" && !(proof.resume === "failed" && typeof proof.why === "string" && proof.why)) return { stale: true };
+					const deferred = proof.resume === "deferred" && entry.resume_reclaimed;
+					if (proof.resume !== "done" && !((proof.resume === "failed" || deferred) && typeof proof.why === "string" && proof.why))
+						return { stale: true };
+					const starter = entry.resume_starter;
+					if (deferred && starter && processStart(starter.pid) === starter.started)
+						return { stale: true, record: { waiting: true } };
 					entry.resume = proof.resume;
-					if (proof.resume === "failed") entry.resume_why = proof.why;
+					if (proof.resume !== "done") entry.resume_why = proof.why;
 				}
 			}
 			active.revision += 1;

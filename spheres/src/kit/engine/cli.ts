@@ -10,7 +10,7 @@ import { checkpoint, entries, JournalBusy, journalPath, load, recordAdoptionRefu
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
-import { applyArgs, addArgs, forgetArgs, recordedLastWrite } from "../owners/chezmoi";
+import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
 import { buildPlan, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
@@ -176,16 +176,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		if (j.plan.op === "restore-new-sphere-folders") {
 			for (const step of j.plan.steps.slice(j.cursor)) if (step.type === "return-folder") checkReturnedFolder(step);
 			const patch = j.plan.steps[0];
-			if (patch?.type === "patch" && !patchHasPublished(j, patch, 0)) {
-				const prior = j.returnFrom!;
-				const rollback = deploymentRollback(prior.steps, prior);
-				if (!rollback) refuse("The source or deployment changed", "Open source");
-				const { config, target, before } = rollback.deployment;
-				const recorded = recordedLastWrite(config, target);
-				if (recorded?.type !== "file" || recorded.contentsSHA256 !== before)
-					refuse("The last deployment changed. Keep the disk as it is", "Open source");
-				checkedPatch(patch, j.intent === 0);
-			}
+			if (patch?.type === "patch" && !patchHasPublished(j, patch, 0)) checkedPatch(patch, j.intent === 0);
 		}
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
@@ -552,7 +543,7 @@ function restorableSetup(j: Journal) {
 	else if (intent && (intent.type !== "patch" || patchHasPublished(j, intent, j.intent!))) return null;
 	const folders = j.plan.steps.slice(0, through);
 	if ((!source && !folders.length) || !folders.every(step => step.type === "hold-folders")) return null;
-	return { folders, source: source?.source };
+	return { folders, source };
 }
 
 function returnHeld(ctx: LocalState, j: Journal, fd: number) {
@@ -691,7 +682,7 @@ function deploymentRollback(steps: Step[], progress: Pick<Journal, "cursor" | "i
 	if (step?.type !== "deploy" || !step.expected || edit?.type !== "patch" || edit.path !== step.source) return undefined;
 	if (!stat(step.source)?.isFile() || hash(readBytes(step.source)) !== step.expected) return undefined;
 	if (stat(step.target)?.isFile() && hash(readBytes(step.target)) === step.expected) return undefined;
-	return { source: { ...edit, deploy: undefined, restoreDigest: step.expected }, deployment: step };
+	return { ...edit, deploy: undefined, sourceRollback: step };
 }
 
 function readArgument(file: string | undefined) {
@@ -951,13 +942,16 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (choice === "put-back") {
 				if (j.plan.op === "undo-new-sphere") return returnHeld(ctx, j, fd);
 				if (folderOperation(j)) rewindFolderIntent(ctx, j, fd);
-				if (j.intent !== undefined && j.plan.steps[j.intent].type !== "stow-check") {
-					const restore = deploymentRollback(j.plan.steps, j);
-					if (!restore) refuse("The current step has an unconfirmed effect; finish it before putting back the completed steps", "Finish", "Keep the disk as it is");
-					j.inverse[j.cursor - 1] = restore.source;
-				}
+				const source = deploymentRollback(j.plan.steps, j);
+				if (!source && j.intent !== undefined && j.plan.steps[j.intent].type !== "stow-check")
+					refuse("The current step has an unconfirmed effect; finish it before putting back the completed steps", "Finish", "Keep the disk as it is");
 				if (j.plan.steps.slice(0, j.cursor).some((step, i) => step.type === "copy" || step.type === "publish" ? j.plan.steps[i + (step.type === "copy" ? 2 : 1)]?.type !== "retire" || j.cursor <= i + (step.type === "copy" ? 2 : 1) : false))
 					refuse("Finish the cross-volume move before putting it back", "Finish", "Keep the disk as it is");
+				if (source) {
+					const inverse = j.inverse.slice();
+					inverse[j.cursor - 1] = source;
+					return beginInverse({ ...j, inverse });
+				}
 				return beginInverse();
 			}
 			return execute(ctx, j, fd);

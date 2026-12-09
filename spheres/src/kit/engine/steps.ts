@@ -8,7 +8,7 @@ import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemMatches, type Item } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
 import { ruleOverlayProblem } from "../deny-policy";
-import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, type ChezmoiConfig } from "../owners/chezmoi";
+import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, recordedLastWrite, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
 import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, under, type NodeEvidence } from "./disk";
@@ -132,7 +132,7 @@ export type Step = FolderStep
 	| ({ type: "rmdir" } & CreatedFolder)
 	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
 	| { type: "return-folder"; from: string; to: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; restoreDigest?: string; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch }
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
@@ -334,7 +334,14 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	if (side === "before") {
 		if (step.templateDigest && hash(baseline!) !== step.templateDigest)
 			refuse(`The spheres file changed before publication: ${step.path}`, "Keep the disk as it is", "Make a new plan");
-		if (step.restoreDigest && hash(baseline!) !== step.restoreDigest) changed(step.path);
+		if (step.sourceRollback) {
+			const { config, target, expected, before } = step.sourceRollback;
+			if (!expected || hash(baseline!) !== expected || plainEntry(config, target).source !== step.path ||
+				stat(target)?.isFile() && hash(readBytes(target)) === expected) changed(step.path, target);
+			const recorded = recordedLastWrite(config, target);
+			if (recorded?.type !== "file" || recorded.contentsSHA256 !== before)
+				refuse("The last deployment changed. Keep the disk as it is", "Open source");
+		}
 		if (step.deploy) {
 			if (plainEntry(step.deploy.config, step.deploy.target).source !== step.path) changed(step.path, step.deploy.target);
 			if (hash(baseline!) !== step.deploy.before) changed(step.path);
@@ -498,7 +505,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 					}
 				}
 				const edits = owned.map(e => ({ ...e, before: e.after, after: e.before }));
-				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, scratch: undefined, templateDigest: undefined, exact: reverseText, reverseText: undefined,
+				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, scratch: undefined,
+					templateDigest: undefined, sourceRollback: undefined, exact: reverseText, reverseText: undefined,
 					policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
 					deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
 			}

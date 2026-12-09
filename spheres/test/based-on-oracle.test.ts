@@ -202,18 +202,47 @@ test("based-on oracle: a competing write leaves an actionable publication confli
 }), 10_000);
 
 const chez = Bun.which("chezmoi");
+
+function enrollPolicy(f: ReturnType<typeof drive>) {
+	const root = f.rel("chez-source"), destination = f.rel("config");
+	const config = { binary: chez, source: root, destination, config: write(f.rel("chez-conf/config.toml"), ""),
+		state: f.rel("chez-state.db"), cache: f.rel("chez-cache") };
+	const source = json(f.rel("chez-source/simul/spheres.json"), { version: 2, owner: "hand", lists: {}, spheres: f.spheres });
+	const init = Bun.spawnSync([chez!, "-S", root, "-D", destination, "-c", config.config,
+		"--persistent-state", config.state, "--cache", config.cache, "--refresh-externals=never", "--no-tty",
+		"apply", "--error-on-conflict"], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+	assert(init.success, init.stderr.toString());
+	f.ok(["consent", "grant", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
+	return source;
+}
+
+for (const cut of ["receipt:1", "intent:2"]) test.skipIf(!chez)(`new sphere Put back restores an undeployed chezmoi source (${cut})`, () => {
+	const f = drive();
+	try {
+		const source = enrollPolicy(f), before = read(source), folder = f.rel("child");
+		const reviewed = f.crash(["plan", "-"], { op: "new-sphere", name: "child", destination: folder, template: "a", createFolder: true });
+		assert.equal(reviewed.status, 0, reviewed.reply?.refused);
+		const plan = reviewed.reply!;
+		assert.deepEqual(plan.steps.map(step => step.type), ["mkdir", "patch", "deploy"]);
+		const stopped = f.crash(["apply", plan.id, plan.effect, "--yes"], undefined, cut);
+		assert.equal(stopped.crash, "SIGKILL", stopped.reply?.refused);
+		assert.notEqual(read(source), before);
+		assert.equal(read(f.policy), before);
+		assert(f.ok(["recover", plan.id]).actions?.includes("put-back"));
+		// Stop the inverse after it publishes the old source, before its receipt.
+		const inverse = f.crash(["recover", plan.id, "put-back", "--yes"], undefined, "effect:1");
+		assert.equal(inverse.crash, "SIGKILL", inverse.reply?.refused);
+		f.ok(["recover", plan.id, "finish", "--yes"]);
+		assert.equal(read(source), before);
+		assert.equal(read(f.policy), before);
+		assert(!fs.existsSync(folder));
+	} finally { f.close(); }
+}, 15_000);
+
 test.skipIf(!chez)("based-on oracle: Put back after a refused chezmoi Undo deploy", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
 	try {
-		const root = f.rel("chez-source"), destination = f.rel("config"), folder = f.rel("child");
-		const config = { binary: chez, source: root, destination, config: write(f.rel("chez-conf/config.toml"), ""),
-			state: f.rel("chez-state.db"), cache: f.rel("chez-cache") };
-		const source = json(f.rel("chez-source/simul/spheres.json"), { version: 2, owner: "hand", lists: {}, spheres: f.spheres });
-		const init = Bun.spawnSync([chez!, "-S", root, "-D", destination, "-c", config.config,
-			"--persistent-state", config.state, "--cache", config.cache, "--refresh-externals=never", "--no-tty",
-			"apply", "--error-on-conflict"], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-		assert(init.success, init.stderr.toString());
-		f.ok(["consent", "grant", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
+		const source = enrollPolicy(f), folder = f.rel("child");
 		const before = read(source);
 		const plan = f.plan({ op: "new-sphere", name: "child", destination: folder, template: "a", createFolder: true });
 		assert.deepEqual(plan.steps.map(step => step.type), ["mkdir", "patch", "deploy"]);

@@ -221,14 +221,14 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						image.digest = digests.get(image.digest) ?? image.digest;
 					}
 					if (step.nextDigest) step.nextDigest = digests.get(step.nextDigest) ?? step.nextDigest;
-					if (step.restoreDigest) step.restoreDigest = digests.get(step.restoreDigest) ?? step.restoreDigest;
 					if (step.templateDigest) step.templateDigest = digests.get(step.templateDigest) ?? step.templateDigest;
 					if (movedPolicy && matches(step.staged ?? null, movedPolicy.before)) step.staged = movedPolicy.after;
 				}
-				if (step.deploy) {
-					fields(step.deploy, "target", "source");
-					config(step.deploy.config);
-					step.deploy.before = digests.get(step.deploy.before) ?? step.deploy.before;
+				for (const deploy of [step.deploy, step.sourceRollback]) if (deploy) {
+					fields(deploy, "target", "source");
+					config(deploy.config);
+					deploy.before = digests.get(deploy.before) ?? deploy.before;
+					if (deploy.expected) deploy.expected = digests.get(deploy.expected) ?? deploy.expected;
 				}
 				break;
 			case "deploy":

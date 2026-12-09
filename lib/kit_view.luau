@@ -147,18 +147,17 @@ local function based_on(st, col)
 	}, "based-on")
 end
 
-local function pager(key, text, prev, next, label)
+-- Six sphere columns fit at a time; the step sits at the right end of the
+-- headings row, so it never takes a row of its own.
+local function column_pager(st, cols)
+	local total = #st.model.columns
+	if total <= Kit.COLUMNS or #cols == 0 then return nil end
+	local start, stop = cols[1].index, cols[#cols].index
 	return U.div("kit-pages", {
-		button("back", "Previous " .. label, prev, "kit-prev", "chev-r"),
-		U.text("kit-o", text, "count"),
-		button("next", "Next " .. label, next, nil, "chev-r"),
-	}, key)
-end
-
-local function row_pages(st)
-	if st.page_count < 2 then return nil end
-	return pager("rows", st.page .. " / " .. st.page_count, if st.page > 1 then "kit-prev" else nil,
-		if st.page < st.page_count then "kit-next" else nil, "rows")
+		button("back", "Previous spheres", if start > 1 then "kit-column-step=" .. (start - st.column - 1) else nil, "kit-prev", "chev-r"),
+		U.text("kit-o", start .. "–" .. stop, "count"),
+		button("next", "Next spheres", if stop < total then "kit-column-step=" .. (stop + 1 - st.column) else nil, nil, "chev-r"),
+	}, "columns")
 end
 
 local function sphere_row(st)
@@ -187,7 +186,7 @@ local function headings(st, cols)
 	end
 	return U.div("kit-r kit-mx-h", {
 		U.div("kit-n", nodes(review(st, short), if short and col then U.text("kit-o kit-sum-c", Writes.project(st, col) or count(col), "total") else nil,
-			pop_tip(st, false)), "n"),
+			pop_tip(st, false), column_pager(st, cols)), "n"),
 		U.div("kit-cells", heads, "cells"),
 	}, "headings")
 end
@@ -340,6 +339,11 @@ local function grid(st, cols)
 		end
 	end
 	finish_group()
+	if st.hidden_rows > 0 then
+		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. st.hidden_rows .. " more rows"
+			else "… Show " .. Kit.ROW_STEP .. " of " .. st.hidden_rows .. " more rows"
+		table.insert(groups, U.div("kit-grp", { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more"))
+	end
 	if #groups == 1 then
 		table.insert(groups, U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches" elseif st.review then "Nothing to review" else "Kit is empty", "t") }, "empty"))
 	end
@@ -388,7 +392,7 @@ end
 function V.body(st, status, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
 	local phone = cx ~= nil and (cx.cols <= 80 or cx.rows <= 25)
-	if phone ~= st.phone then st.phone, st.dirty, st.page = phone, true, 1 end
+	if phone ~= st.phone then st.phone, st.dirty = phone, true end
 	local children = {}
 	if status and status ~= "ready" then
 		table.insert(children, U.div("kit-empty", nodes(U.text("", status, "state"),
@@ -422,12 +426,7 @@ function V.body(st, status, cx)
 			local start = math.floor((st.column - 1) / Kit.COLUMNS) * Kit.COLUMNS + 1
 			for i = start, math.min(#model.columns, start + Kit.COLUMNS - 1) do table.insert(cols, model.columns[i]) end
 			table.insert(children, headings(st, cols))
-			local columns = if #model.columns > Kit.COLUMNS then pager("columns", start .. "–" .. (start + #cols - 1),
-				if start > 1 then "kit-column-step=" .. (start - st.column - 1) else nil,
-				if start + #cols <= #model.columns then "kit-column-step=" .. (start + #cols - st.column) else nil, "spheres") else nil
-			local pages = nodes(columns, row_pages(st))
 			table.insert(children, grid(st, cols))
-			if #pages > 0 then table.insert(children, U.div("kit-page-row", pages, "pages")) end
 		else
 			table.insert(children, grid(st, cols))
 		end
@@ -445,7 +444,6 @@ function V.footer(st)
 	local bar = Writes.bar(st, button, false)
 	local chip = st.phone and review(st, true)
 	return nodes(bar,
-		if st.phone and st.page_count then row_pages(st) else nil,
 		if chip then U.div("kit-row2", { chip }, "rrow") else nil,
 		if st.phone then sphere_row(st) else nil)
 end

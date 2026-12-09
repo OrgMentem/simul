@@ -10,7 +10,7 @@ local SEEN = "kit_reviewed_v1"
 local MAX_OUTPUT = 4 * 1024 * 1024
 local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
-Kit.PAGE_ROWS = 60
+Kit.ROW_STEP = 300
 Kit.COLUMNS = 6
 local WINDOW = 10
 
@@ -69,7 +69,7 @@ function Kit.init(ui, api, saved, callbacks)
 	saved = if type(saved) == "table" then saved else {}
 	local st = { api = api, callbacks = callbacks, query = { text = "", cursor = 0 }, project = { text = "", cursor = 0 },
 		folds = {}, column = 1, column_name = saved.sphere, only = saved.only == true, by_kind = saved.by_kind == true,
-		hide_shelf = saved.hide_shelf == true, restoring = saved.item, cursor_key = saved.cursor, selected = nil, page = 1,
+		hide_shelf = saved.hide_shelf == true, restoring = saved.item, cursor_key = saved.cursor, selected = nil, limit = Kit.ROW_STEP,
 		review = saved.review == true, seen = {}, stamp = 0, visit = 0, dirty = true, review_count = 0 }
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
@@ -314,21 +314,24 @@ function Kit.progress(st)
 			table.insert(flattened, { group = gi })
 		end
 	end
-	st.page_count = math.max(1, math.ceil(#flattened / Kit.PAGE_ROWS))
-	local old
-	if st.cursor_key and st.restore_cursor ~= false then
-		for i, row in flattened do if row.item and row.item.key == st.cursor_key then old = i; break end end
-		if old then st.page = math.ceil(old / Kit.PAGE_ROWS) end
+	-- The matrix is a plain grid, not a virtual list: draw at most `limit`
+	-- rows and end with a row that shows the next step. The rows only grow,
+	-- so the scroll position and the cursor stay where they are.
+	if st.cursor_key then
+		for i, row in flattened do
+			if row.item and row.item.key == st.cursor_key then
+				st.limit = math.max(st.limit, math.ceil(i / Kit.ROW_STEP) * Kit.ROW_STEP)
+				break
+			end
+		end
 	end
-	st.page = math.clamp(st.page, 1, st.page_count)
 	st.rows = {}
-	local start = (st.page - 1) * Kit.PAGE_ROWS + 1
-	for i = start, math.min(#flattened, start + Kit.PAGE_ROWS - 1) do
+	for i = 1, math.min(#flattened, st.limit) do
 		local row = flattened[i]
 		table.insert(st.rows, row)
 		if row.item then table.insert(st.visible, row.item) end
 	end
-	st.restore_cursor = nil
+	st.hidden_rows = #flattened - #st.rows
 	if st.cursor_key then
 		for _, item in st.visible do if item.key == st.cursor_key then return end end
 		st.cursor_key = nil
@@ -408,12 +411,10 @@ local function cursor(st, dir)
 	Kit.progress(st)
 	local i = 0
 	for index, item in st.visible do if item.key == st.cursor_key then i = index; break end end
-	if i > 0 and not st.visible[i + dir] and st.page + dir >= 1 and st.page + dir <= st.page_count then
-		st.page += dir
-		st.restore_cursor = false
+	if i > 0 and dir == 1 and not st.visible[i + 1] and st.hidden_rows > 0 then
+		st.limit += Kit.ROW_STEP
 		mark(st)
 		Kit.progress(st)
-		i = if dir == 1 then 0 else #st.visible + 1
 	end
 	local item = st.visible[if i == 0 then 1 else math.clamp(i + dir, 1, math.max(1, #st.visible))]
 	if not item then return end
@@ -460,7 +461,7 @@ function Kit.act(st, act, value)
 	if act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then st.find = true; st.display = nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")
-	elseif act == "kit-find-clear" then Edit.set(st.query, ""); st.page, st.cursor_key = 1, nil; mark(st); st.callbacks.focus(if st.find then FIND else "main.app")
+	elseif act == "kit-find-clear" then Edit.set(st.query, ""); st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st); st.callbacks.focus(if st.find then FIND else "main.app")
 	elseif act == "kit-display" then
 		if st.find then st.find = nil; st.callbacks.focus("main.app") end
 		st.display = not st.display or nil
@@ -478,7 +479,7 @@ function Kit.act(st, act, value)
 			if bundle.path == value and bundle.other then st.callbacks.open(bundle.path); break end
 		end
 	elseif act == "kit-review" then
-		st.review, st.page, st.cursor_key, st.selected = not st.review, 1, nil, nil
+		st.review, st.limit, st.cursor_key, st.selected = not st.review, Kit.ROW_STEP, nil, nil
 		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
 		mark(st)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
@@ -516,9 +517,7 @@ function Kit.act(st, act, value)
 		local i = st.column + (tonumber(value) or 0)
 		change_column(st, math.clamp(i, 1, math.max(1, #st.model.columns)), true)
 	elseif act == "kit-column-all" then st.only = false; mark(st)
-	elseif act == "kit-next" or act == "kit-prev" then
-		st.page += if act == "kit-next" then 1 else -1; st.cursor_key, st.restore_cursor = nil, false; mark(st)
-		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+	elseif act == "kit-rows-more" then st.limit += Kit.ROW_STEP; mark(st)
 	elseif act == "kit-fold" then
 		Kit.progress(st)
 		local g = st.groups[tonumber(value) or 0]
@@ -560,7 +559,7 @@ function Kit.event(st, ev)
 	if project and ev.ev == "focus" then st.project_focus = true; return true end
 	if ev.ev ~= "edit" or (not project and ev.id ~= FIND) then return false end
 	local buf = if project then st.project else st.query
-	if Edit.native(buf, ev, true) == "changed" and not project then st.page, st.cursor_key = 1, nil; mark(st) end
+	if Edit.native(buf, ev, true) == "changed" and not project then st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st) end
 	return true
 end
 
@@ -591,7 +590,7 @@ function Kit.key(st, key, bound)
 		-- The check always needs the button, not Return from its path field.
 		if name ~= "enter" and #(key.text or "") <= 2048 then
 			local buf = if st.project_focus then st.project else st.query
-			if Edit.key(buf, key) == "changed" and not st.project_focus then st.page, st.cursor_key = 1, nil; mark(st) end
+			if Edit.key(buf, key) == "changed" and not st.project_focus then st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st) end
 		end
 		return true
 	end

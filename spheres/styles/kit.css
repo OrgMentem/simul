@@ -160,9 +160,9 @@
 /* Production states that the prototype's fixture did not need. */
 .kit-mx.is-phone { padding: 0; }
 .kit-a.is-editing > .kit-mx { pointer-events: none; }
-.kit-status, .kit-page-row, .kit-pages { display: flex; flex: none; align-items: center; gap: 8px; }
+.kit-status, .kit-pages { display: flex; flex: none; align-items: center; gap: 8px; }
 .kit-status { padding: 0 8px; }
-.kit-page-row, .kit-pages { justify-content: flex-end; }
+.kit-mx-h .kit-pages { margin-left: auto; }
 .kit-grid-top { flex: none; height: 0; }
 .kit-unknown { max-width: 100%; overflow: hidden; color: var(--t3); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
 .kit-ph-n { overflow: hidden; text-overflow: ellipsis; }

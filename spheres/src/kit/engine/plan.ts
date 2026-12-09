@@ -17,7 +17,7 @@ import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { folderReferences } from "./folders";
-import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type StartupFilters, type Step } from "./steps";
+import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type StartupFilters, type StartupSource, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
@@ -608,6 +608,15 @@ function replacementAccess(name: string, prior: RuntimeScope, next: RuntimeScope
 	return { gains: gains.size ? [...gains] : undefined, patterns: changes.size ? [...changes.values()] : undefined };
 }
 
+function addedStartupSources(prior: RuntimeScope, next: RuntimeScope, unapproved?: StartupSource[]) {
+	if (!next.sources?.length) return undefined;
+	const key = (source: StartupSource) => `${source.setting}\0${source.path}`;
+	const seen = new Set(prior.sources?.map(key));
+	for (const source of unapproved ?? []) seen.delete(key(source));
+	const added = next.sources.filter(source => !seen.has(key(source)));
+	return added.length ? added : undefined;
+}
+
 export function compareSetup(plan: Plan, prior: Plan) {
 	const current = plan.proposal, previous = prior.proposal;
 	if (!current?.scope || !previous?.scope || plan.op !== "new-sphere" || prior.op !== "new-sphere") return;
@@ -615,11 +624,14 @@ export function compareSetup(plan: Plan, prior: Plan) {
 	const base = replacementAccess(name, previous.scope, current.scope, previous.gains, previous.reviewPatterns);
 	current.gains = base.gains;
 	current.reviewPatterns = base.patterns;
+	current.sourceGains = addedStartupSources(previous.scope, current.scope, previous.sourceGains);
 	if (current.gitScope || previous.gitScope) {
 		current.gitScope ??= current.scope;
 		const git = replacementAccess(name, previous.gitScope ?? previous.scope, current.gitScope, previous.gitGains, previous.gitReviewPatterns);
 		current.gitGains = git.gains;
 		current.gitReviewPatterns = git.patterns;
+		current.gitSourceGains = addedStartupSources(previous.gitScope ?? previous.scope, current.gitScope,
+			previous.gitScope ? previous.gitSourceGains : previous.sourceGains);
 	}
 }
 
@@ -1052,9 +1064,22 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	if (unchecked && sphere && after.policy.present) {
 		const listDefinitions = after.policy.lists;
 		const forecast = (mode: "folder" | "init") => {
-			const { plan, items, filters } = project(after, sampleFolder!, p.builder.made, undefined, mode);
-			return { scope: { allow: plan.allow, deny: plan.deny, lists: listDefinitions, startup: filters },
-				plan, items, filters };
+			const folder = sampleFolder!;
+			const { plan, items, filters } = project(after, folder, p.builder.made, undefined, mode);
+			const sources: StartupSource[] = [];
+			const seen = new Set<string>();
+			for (const { id, value } of plan.sources.settings) {
+				if (id !== "extensions" && id !== "skills.customDirectories" || !Array.isArray(value)) continue;
+				for (const entry of value) {
+					if (typeof entry !== "string" || entry === "") continue;
+					const root = canonicalPath(normalize(entry, scan.home) ?? path.resolve(folder, entry));
+					const key = `${id}\0${root}`;
+					if (seen.has(key)) continue;
+					seen.add(key);
+					sources.push({ setting: id, path: root });
+				}
+			}
+			return { scope: { allow: plan.allow, deny: plan.deny, lists: listDefinitions, startup: filters, sources }, plan, items, filters };
 		};
 		const base = forecast("folder");
 		const git = launch ? forecast("init") : undefined;

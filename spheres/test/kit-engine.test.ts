@@ -558,3 +558,29 @@ test("Use shows the startup blocks it lifts for a sphere with no project to chec
 			member: "skill:audit-*", mode: "deny", added: false });
 	} finally { f.close(); }
 });
+
+test("a replacement for an unchecked folder names new startup sources until the review removes them", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients");
+		const request = { op: "new-sphere", name: "clients", template: "a", destination: folder, projectFolder: path.join(folder, "future") };
+		const approved = f.plan(request);
+		const policy = JSON.parse(read(f.policy));
+		policy.spheres[0].settings = { "skills.customDirectories": ["~/private-skills", "../relative-skills"], extensions: ["~/private-tools"] };
+		json(f.policy, policy);
+		const replacement = f.cli(["apply", approved.id, approved.effect, "--yes"]);
+		expect(replacement.status).toBe(1);
+		const gains = [
+			{ setting: "skills.customDirectories", path: f.rel("private-skills") },
+			{ setting: "skills.customDirectories", path: f.rel("clients", "relative-skills") },
+			{ setting: "extensions", path: f.rel("private-tools") },
+		];
+		expect(replacement.reply?.draft?.proposal).toMatchObject({ summary: { unknown: true }, sourceGains: gains, gitSourceGains: gains });
+		expect(fs.existsSync(folder)).toBe(false);
+		policy.spheres[0].settings["skills.customDirectories"] = [f.rel("private-skills")];
+		json(f.policy, policy);
+		const revised = f.plan({ ...request, reviewFrom: replacement.reply!.draft!.id });
+		expect(revised.proposal?.sourceGains).toEqual([gains[0], gains[2]]);
+		expect(revised.proposal?.gitSourceGains).toEqual([gains[0], gains[2]]);
+	} finally { f.close(); }
+});

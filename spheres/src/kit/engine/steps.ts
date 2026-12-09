@@ -17,8 +17,10 @@ import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
 export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
+export interface StartupSource { setting: "skills.customDirectories" | "extensions"; path: string }
 export interface RuntimeScope {
 	allow: string[]; deny: string[]; lists: Record<string, SphereList>; startup?: StartupFilters;
+	sources?: StartupSource[];
 }
 export interface PatternChange { sphere: string; list: string; member: string; mode: "allow" | "deny" | "restricted"; added: boolean }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
@@ -30,6 +32,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
 		gitScope?: RuntimeScope; gitGains?: string[]; gitReviewPatterns?: PatternChange[];
+		sourceGains?: StartupSource[]; gitSourceGains?: StartupSource[];
 		summary?: { skills: number; mcp: string[]; tokens: number; project?: string; attached?: boolean; deny?: string[]; unknown?: boolean; also?: string[]; active?: (readonly [string, string])[]; unchecked?: string };
 		estimate?: { skills: number; mcp: string[]; tokens: number };
 		gitEstimate?: { skills: number; mcp: string[]; tokens: number };

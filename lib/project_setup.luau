@@ -450,6 +450,24 @@ function Setup.body(s, keep)
 			if s.notice then
 				table.insert(kids, U.text("ar-pnp-state", s.notice .. (if summary and summary.unknown then " · Reach unchecked" else ""), "gains"))
 			end
+			local sources, with_git, without_git_sources = {}, {}, {}
+			for _, source in s.plan.proposal.gitSourceGains or {} do
+				with_git[source.setting .. "\0" .. source.path] = true
+			end
+			for _, source in s.plan.proposal.sourceGains or {} do
+				without_git_sources[source.setting .. "\0" .. source.path] = true
+				table.insert(sources, source)
+			end
+			for _, source in s.plan.proposal.gitSourceGains or {} do
+				if not without_git_sources[source.setting .. "\0" .. source.path] then table.insert(sources, source) end
+			end
+			for i, source in sources do
+				local key = source.setting .. "\0" .. source.path
+				local label = if source.setting == "extensions" then "New extension source: " else "New skill source: "
+				local when = if not without_git_sources[key] then " · With Git"
+					elseif s.plan.proposal.gitScope and not with_git[key] then " · Without Git" else ""
+				table.insert(kids, U.text("ar-pnp-state", label .. Spheres.short(source.path, s.home) .. when, "source-" .. i))
+			end
 			local seeds = s.plan.proposal.seeded
 			if seeds and #seeds > 0 then table.insert(kids, U.text("ar-pnp-state", "Also add: " .. table.concat(seeds, ", "), "seeded")) end
 			for i, change in s.plan.proposal.policyChanges or {} do

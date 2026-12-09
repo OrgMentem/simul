@@ -789,6 +789,7 @@ test.each(["tools", "hand"])("A Kit deny attaches to the effective policy under 
 		const linked = prepareBasedOn(origin, stageBasedOn(origin, { name: "clients", projects_folder: cp }, "a"));
 		const hand = JSON.parse(JSON.stringify(linked));
 		delete hand.spheres[0].deny; // The child row still carries yesterday's materialized deny.
+		hand.spheres[0].settings = { disabledExtensions: ["mcp:private"] };
 		json(f.policy, hand);
 		const before = read(f.policy);
 		const request = { op: "other-list", action: "add", path: item, list: "Block", spheres: ["clients"] };
@@ -805,7 +806,9 @@ test.each(["tools", "hand"])("A Kit deny attaches to the effective policy under 
 		const file = readSpheresFile(f.policy, f.root);
 		expect(which(projectFacts(cp), file, f.root).deny).toEqual(["Block"]);
 		expect(which(projectFacts(f.aProject), file, f.root).deny).toEqual([]);
-		expect(JSON.parse(read(f.policy)).editors.simul.based_on.clients.overrides.deny.add).toEqual(["Block"]);
+		const saved = JSON.parse(read(f.policy));
+		expect(saved.editors.simul.based_on.clients.overrides.deny.add).toEqual(["Block"]);
+		expect(saved.spheres.find((row: { name: string }) => row.name === "clients").settings).toEqual(hand.spheres[0].settings);
 	} finally { f.close(); }
 });
 

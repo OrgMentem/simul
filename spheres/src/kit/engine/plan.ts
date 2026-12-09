@@ -454,7 +454,7 @@ function changesToGraph(before: Raw, after: Raw): Edit[] {
 }
 
 /** Journal stored edits and exceptions. The resolver republishes linked fields. */
-function policyMembershipEdits(before: Raw, after: Raw, requested: Edit[], links: Record<string, { state: string }>) {
+function policyMembershipEdits(before: Raw, after: Raw, requested: Edit[], links: Record<string, { state: string }>, copy = false) {
 	const writes: Edit[] = [];
 	const local = new Set<string>();
 	for (const edit of requested) {
@@ -480,6 +480,11 @@ function policyMembershipEdits(before: Raw, after: Raw, requested: Edit[], links
 	}
 	for (const change of changesToGraph(before, after)) {
 		if (change.keys[0] === "editors" && !local.has(change.keys[3] as string)) writes.push(change);
+		else if (copy) {
+			const [, row, field] = change.keys;
+			if (typeof row === "object" && links[row.sphere]?.state === "linked" && typeof field === "string" && isInheritedField(field))
+				writes.push(change);
+		}
 	}
 	return writes;
 }
@@ -759,8 +764,9 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const changed = scanKit({ policy, items: scan.items, chezmoi: false });
 		const folders = targets(policy, req.projects);
 		projectListReach(reach, changed.policy, summarize(scan, folders, project).projects, summarize(changed, folders, project).projects);
-		const graph = linked ? policyMembershipEdits(original, next, draft.edits, candidate.links) : undefined;
-		throw new CopyListEdit(error, { target: p.ctx.policy, edits: graph ? [...graph.writes, ...graph.derived] : draft.edits, reach });
+		// A pasted patch has no journal step to publish materialized fields.
+		const edits = linked ? policyMembershipEdits(original, next, draft.edits, candidate.links, true) : draft.edits;
+		throw new CopyListEdit(error, { target: p.ctx.policy, edits, reach });
 	}
 	const source = document(readText(owner.physical), "policy");
 	const baseline = parseSpheresFile(source.render(), p.scan.home);

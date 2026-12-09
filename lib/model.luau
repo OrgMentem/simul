@@ -478,6 +478,7 @@ local function read_agent(v: any): C.Agent?
 		program = str(t.program),
 		model = str(t.model),
 		text = str(t.text),
+		preview = str(t.preview),
 		reason = read_reason(t.reason),
 		dialog = read_dialog(t.dialog),
 		cache = read_cache(t.cache),

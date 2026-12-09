@@ -26,7 +26,7 @@ OWNER = (
     "tools/spheres-write.sh", "tools/sphere-signals.sh",
 )
 SUPPORT = ("lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit.luau", "lib/inspect.luau", "lib/primary.luau",
-           "styles/top.css")
+           "styles/top.css", "styles/info.css", "styles/view-menu.css")
 
 
 def stripped_css(tool, path, data):

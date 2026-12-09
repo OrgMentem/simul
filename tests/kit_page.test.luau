@@ -90,7 +90,7 @@ end
 check("the Kit page shows the worker deadline with its reach estimate", deadline_visible(View.body(estimates)))
 Kit.leave(estimates)
 Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
-check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.r1")
+check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.g1.r1")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
 verify_children(View.sheet(state, { cols = 140, rows = 45 }))
 Kit.act(state, "kit-close")

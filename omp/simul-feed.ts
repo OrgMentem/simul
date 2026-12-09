@@ -59,6 +59,11 @@ const REPLAY_ENTRIES = 4000;
 // Session entries walked back from a later reply to the reply before it.
 const AFTER_WALK = 2000;
 
+// omp's errorMessage on a turn the user stopped (USER_INTERRUPT_LABEL in omp;
+// Simul's Contracts.OMP_USER_INTERRUPT). Other aborts are omp's own: its resume
+// notice after a process exit, a failed streaming edit preview.
+const OMP_USER_INTERRUPT = "Interrupted by user";
+
 // Characters (Unicode code points), as Simul's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
@@ -1471,6 +1476,7 @@ type LastTurn = {
 	at: number;
 	stop: string;
 	error: string | null; // omp's error text of a turn that stopped with "error"
+	by_user: boolean; // an abort the user made (turn.last.by_user)
 	raw: string; // its whole text; cut once, at the first write (the replay folds many turns)
 	view: { text: string | null; final_tail: string | null; final_chars: number } | null;
 	ended_local: number; // when this process saw it end (for the id fallback); 0 when replayed
@@ -2416,6 +2422,7 @@ class Feed {
 			at,
 			stop: stopped,
 			error: stopped === "error" ? str(message.errorMessage) : null,
+			by_user: stopped === "aborted" && message.errorMessage === OMP_USER_INTERRUPT,
 			raw: textOf(message.content),
 			view: null,
 			ended_local: nowS(),
@@ -3343,6 +3350,7 @@ class Feed {
 							stop: last.stop,
 							...(last.view ??= lastView(last.raw)),
 							...(last.after !== null ? { after: last.after } : {}),
+							...(last.stop === "aborted" ? { by_user: last.by_user } : {}),
 						}
 					: null,
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),
@@ -3423,6 +3431,7 @@ class Feed {
 		let text = JSON.stringify(doc);
 		const cutPrompt = doc.turn.start_irc === undefined ? clipPrompt : clip;
 		const steps: Array<() => void> = [
+			() => { if (doc.turn.last) delete doc.turn.last.by_user; },
 			() => { for (const item of doc.turn.items) delete item.out; },
 			() => { for (const item of doc.turn.items) if (item.k === "think") delete item.text; },
 			() => { for (const item of doc.turn.items) delete item.full; },

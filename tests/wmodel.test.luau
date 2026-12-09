@@ -301,6 +301,8 @@ do
 	check("an aborted turn of the spell marks the card", interrupted_at(since, "aborted") == since)
 	check("a finished turn does not", interrupted_at(since, "stop") == nil)
 	check("an older aborted turn does not", interrupted_at(since - 61, "aborted") == nil)
+	local next_prompt = find(build({ finished(1, since) }, { [1] = tf({ turn_at = since, stop = "aborted", turn_started = since + 30 }) }), 1)
+	check("a prompt after the abort is a new turn the abort does not label", next_prompt.interrupted == nil)
 end
 
 -- The turn's own text beats Tern's last message, for the same idle spell only;

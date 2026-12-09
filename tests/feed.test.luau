@@ -47,6 +47,20 @@ do
 end
 do
 	local value: any = sample()
+	value.turn.last.stop, value.turn.last.by_user = "aborted", false
+	local feed = Feed.validate(value, PATH)
+	check("omp's own abort is no interruption", feed ~= nil and Feed.facts(feed, NOW).stop == nil)
+	value.turn.last.by_user = true
+	local own = Feed.validate(value, PATH)
+	check("an abort you made carries its stop", own ~= nil and Feed.facts(own, NOW).stop == "aborted")
+	value.turn.last.by_user = nil
+	local legacy = Feed.validate(value, PATH)
+	check("an older writer's abort gives no stop", legacy ~= nil and Feed.facts(legacy, NOW).stop == nil)
+	value.turn.last.by_user = "yes"
+	check("a by_user flag that is not a boolean fails validation", Feed.validate(value, PATH) == nil)
+end
+do
+	local value: any = sample()
 	value.sphere_policy = { state = "degraded", reason = "needs_restart" }
 	local valid = Feed.validate(value, PATH)
 	check("a feed carries the policy state and reason", valid ~= nil

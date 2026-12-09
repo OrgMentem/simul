@@ -1824,7 +1824,6 @@ end
 
 -- Fold ------------------------------------------------------------------------
 
-
 -- Folds decoded entries of `pane`'s transcript (oldest first; the host decodes
 -- each line the reader gave with `pcall(tern.json.decode, line)` and drops the
 -- ones that did not decode) into its facts. `prev` is the facts after the
@@ -1887,6 +1886,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		table.clear(hand_seen)
 		table.clear(memo.pending_hands)
 		facts.turn_started = at
+		-- The ended turn's stop is not this turn's (a prompt the reader cut
+		-- has no time, so `turn_started` alone cannot tell them apart).
+		facts.stop = nil
 		facts.dialog = nil
 		memo.ask = nil
 		asked[pane] = nil
@@ -1976,6 +1978,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- An answer the reader left out ends its call's posts, as a read
 				-- one does (the `toolResult` below).
 				if gap == "answer" then posts[pane] = nil end
+				-- A cut entry may be a later turn's end: the user's stop may no
+				-- longer be the last turn's, so the card makes no claim.
+				if gap == "line" then facts.stop = nil end
 			end
 			continue
 		end
@@ -2216,7 +2221,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				r.final_id, r.final = facts.turn, memo.final
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = stopped
-				facts.stop = stopped
+				-- Only the user's abort goes out (the card's interruption note; no
+				-- other stop is worth `turns_v2` bytes): omp's own aborts (its resume
+				-- notice, a failed edit preview) are no interruption.
+				facts.stop = if stopped == "aborted" and message.errorMessage == C.OMP_USER_INTERRUPT then "aborted" else nil
 				memo.working = false
 				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length", at)
 				if irc_end ~= nil and facts.turn == irc_end then fold.irc_end = irc_end end

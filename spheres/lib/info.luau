@@ -19,7 +19,7 @@ local U = require("./view_ui")
 
 local Info = {}
 
-export type Opts = { align: string?, keep: boolean?, class: string?, below: boolean?, action: { label: string, act: string }? }
+export type Opts = { align: string?, keep: boolean?, class: string?, below: boolean?, act: string?, action: { label: string, act: string }? }
 
 function Info.open(ui: any, id: string): boolean
 	return ui.info == id
@@ -48,7 +48,7 @@ end
 function Info.mark(ui: any, id: string, label: string, text: { string }, opts: Opts?): any
 	local o: Opts = opts or {}
 	local open = Info.open(ui, id)
-	local act = "info=" .. id
+	local act = o.act or "info=" .. id
 	local button = U.el("button", {
 		key = "i",
 		class = "ar-info-b" .. (if open then " is-on" else ""),

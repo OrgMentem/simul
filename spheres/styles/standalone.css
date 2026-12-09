@@ -1,11 +1,20 @@
 /* Only the standalone surface needs these defaults. Simul supplies its own. */
-[data-surface='plugin.spheres.page'], .sph-standalone {
+[data-surface^='plugin.spheres.page'], .sph-standalone {
 	--_a: var(--tv-bg, var(--sf-card-bg)); --_b: 10px; --_f: 999px;
 	--_j: rgb(from var(--accent) r g b / 14%); --_m: 14px;
 	--_n: rgb(from var(--accent) r g b / 18%); --_q: 12px;
-	--_fo: color-mix(in srgb, var(--t1) 65%, transparent);
+	--_4: 7px; --_h: color-mix(in srgb, var(--t1) 6%, transparent);
+	--_o: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
+	--_fo: light-dark(color-mix(in srgb, var(--t1) 75%, transparent), color-mix(in srgb, var(--t1) 55%, transparent));
 }
 .sf-main[data-surface='plugin.spheres.page'] { padding-block: 0; }
+.sf-main[data-surface^='plugin.spheres.page']:has(.sph-standalone.is-kit) { padding: 0; font-variant-numeric: tabular-nums; }
+.sf-region[data-surface^='plugin.spheres.page'] :where(.is-kit) button,
+.sf-layer[data-surface^='plugin.spheres.page'] :where([data-role='kit-sheet']) button { border: 0; background: none; margin: 0; padding: 0; font: inherit; color: inherit; }
+div:where(.sf-region[data-surface^='plugin.spheres.page'] .is-kit, .sf-layer[data-surface^='plugin.spheres.page'] [data-role='kit-sheet']) button {
+	display: block; align-items: stretch; justify-content: flex-start; gap: 0; height: auto; border-radius: 0;
+	white-space: normal; letter-spacing: inherit; box-shadow: none; transform: none; transition: none;
+}
 .sph-standalone { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; color: var(--t1); font-family: var(--sans); }
 .sph-standalone .ar-body { display: flex; flex: 1 1 0; min-height: 0; overflow: hidden; }
 .sph-standalone .sph-board { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; }
@@ -22,10 +31,7 @@
 .sph-standalone .ar-ibtn, .sph-standalone .ar-btn { box-shadow: none; }
 .sph-standalone .ar-ibtn { display: inline-flex; padding: 0; }
 .sph-standalone .ar-btn.is-off, .sph-standalone .ar-btn:not([title]).is-off { opacity: .55; }
-.sph-standalone .ar-faint, .sph-standalone .ar-info-b { color: var(--t3); }
-.sph-standalone .ar-info { position: relative; display: inline-flex; }
-.sph-standalone .ar-info-b { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; box-shadow: none; }
-.sph-standalone .ar-info-pop { position: absolute; z-index: 8; top: calc(100% + 7px); width: 320px; align-items: flex-start; flex-direction: column; height: auto; padding: 12px; border-radius: var(--_b); background: var(--pop-bg); color: var(--t1); white-space: normal; text-align: left; }
+.sph-standalone .ar-faint { color: var(--t3); }
 .sph-standalone .ar-grid-sort { position: relative; }
 .sph-standalone .ar-keep-inner { display: flex; flex-direction: column; position: relative; }
 .sph-standalone .ar-keep-back, .sph-standalone .ar-keep-tap { display: none; }

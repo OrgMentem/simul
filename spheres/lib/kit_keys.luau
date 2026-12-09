@@ -15,10 +15,8 @@ Keys.rows = {
 	{ scope = "kit", keys = { "x" }, label = "Move to the Shelf" },
 	{ scope = "kit", keys = { "u" }, label = "Undo last change" },
 } :: { {scope: string, keys: {string}, label: string, act: string?} }
-local function hint(keys: { string }, label: string, act: string?): any
-	local children = { U.keycap({ keys = keys }), U.text("", label, "label") }
-	return if act then U.el("button", { key = label, class = "kit-hint", title = label, actions = { click = act } }, children)
-		else U.div("kit-hint", children, label)
+local function hint(keys: { string }, label: string): any
+	return U.div("ar-hint", { U.keycap({ keys = keys }), U.text("ar-hint-t", label, "label") }, label)
 end
 
 function Keys.hints(): { any }

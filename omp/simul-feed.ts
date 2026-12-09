@@ -3350,7 +3350,7 @@ class Feed {
 							stop: last.stop,
 							...(last.view ??= lastView(last.raw)),
 							...(last.after !== null ? { after: last.after } : {}),
-							...(last.resumed ? { resumed: true } : {}),
+							...(last.stop === "aborted" ? { resumed: last.resumed } : {}),
 						}
 					: null,
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),

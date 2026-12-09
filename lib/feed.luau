@@ -378,8 +378,11 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	local start_irc = C.read_start_irc(value.turn.start_irc)
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
-		-- omp's resume notice is no interruption (FEED.md `turn.last.resumed`).
-		text = if last then last.text else nil, stop = if last and last.resumed ~= true then last.stop else nil,
+		-- An abort counts as yours only when the writer says it is not omp's
+		-- resume notice (FEED.md `turn.last.resumed`); an older writer's abort
+		-- could be that notice, so it gives no stop.
+		text = if last then last.text else nil,
+		stop = if last == nil then nil elseif last.stop ~= "aborted" or last.resumed == false then last.stop else nil,
 		progress = if todo then todo.progress else nil,
 		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, start_irc = start_irc,

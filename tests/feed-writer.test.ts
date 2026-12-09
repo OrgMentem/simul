@@ -961,7 +961,7 @@ try {
 	assert.equal(flush().turn.working, false);
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 	assert.equal(record(rawTurn.last).stop, "aborted");
-	assert.equal(record(rawTurn.last).resumed, undefined, "an abort you made is no resume notice");
+	assert.equal(record(rawTurn.last).resumed, false, "an abort you made is no resume notice");
 	console.log("ok   writer: an abort after a steer that followed a complete reply ends the turn");
 	message("user", "also this", { steering: true });
 	const ownSteer = flush();

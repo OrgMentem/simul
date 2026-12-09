@@ -54,11 +54,19 @@ export function sphereContextMatches(plan: Plan, lockedFile: string, ctx: LocalS
 		const liveRepair = sphereChange(plan.from, plan.to, budget, ctx, links);
 		if (budget.incomplete.size) return false;
 		if (!equal(liveRepair, repair ?? null)) {
-			// A collision can leave an ordinary policy repair to the user, but
-			// cannot take a required Kit repair out of the approved plan.
-			if (repair || !liveRepair || liveRepair.kit) return false;
-			const manual = rebase(liveRepair.target.path, plan.from, plan.to);
-			if (!plan.manual.some(row => row.kind === "provider_collision" && row.file === manual)) return false;
+			if (repair?.kit || liveRepair?.kit) return false;
+			if (repair) {
+				// The policy writer checks changes to already reviewed operands.
+				// Do not start a move that would need a repair of a new operand.
+				if (!equal(liveRepair?.bundlePaths, repair.bundlePaths)) return false;
+				const live = liveRepair?.expected;
+				if (live && (Object.keys(live.folders).some(name => !Object.hasOwn(repair.expected.folders, name)) ||
+					Object.keys(live.placements).some(key => !Object.hasOwn(repair.expected.placements, key)))) return false;
+			} else if (liveRepair) {
+				// A provider collision can make an ordinary repair a manual step.
+				const manual = rebase(liveRepair.target.path, plan.from, plan.to);
+				if (!plan.manual.some(row => row.kind === "provider_collision" && row.file === manual)) return false;
+			}
 		}
 		if (plan.sphere === null) return true;
 		if (plan.projects_folder === null) return false;

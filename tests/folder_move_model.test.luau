@@ -1,10 +1,10 @@
--- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12]]].
+-- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner]]].
 -- The handoff mode also runs against versions that predate durable records.
 -- Use gate11 for the old CLI that cannot store a refusal receipt; upgrade uses the new CLI contract.
 local Fake = require("./helpers/fake_ui")
 local request_fs = require("./helpers/move_request_fs")
 local Simul, Spheres = require("../lib/folder_move"), require("../spheres/lib/folder_move")
-local packages = {
+local packages: { any } = {
 	{ name = "Simul", move = Simul, requests = if Simul.REQUEST then nil else require("../lib/move_requests"),
 		window = require("../lib/folder_move_window"), page = require("../lib/v_move"), ui = require("../lib/view_ui") },
 	{ name = "Spheres", move = Spheres, requests = if Spheres.REQUEST then nil else require("../spheres/lib/move_requests"),
@@ -77,6 +77,7 @@ local function world(pkg, seed, trace, churn)
 		if trace[#trace] ~= text then table.insert(trace, text) end
 	end
 	h.note = note
+	h.owner_case = function(case) return require("./helpers/folder_move_owner")(pkg, seed, case, note) end
 	-- The coordinator can catch an I/O exception. Keep the first violation
 	-- outside its callbacks so it cannot turn into an ordinary job refusal.
 	local function observe(ok, invariant, detail)
@@ -1230,13 +1231,17 @@ local function gate12(h, seed, churn)
 	end
 end
 
+local OWNER_CASES = { "deleted", "retained", "timeout", "unavailable" }
+local function owner(h, seed) h.owner_case(OWNER_CASES[(seed - 1) % #OWNER_CASES + 1]) end
+
 local count_arg, first_arg, mode = ...
 local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
-	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12"),
-	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12]]]")
+	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12" or mode == "owner"),
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner]]]")
 local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits
-	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 elseif mode == "gate12" then gate12 else scenario
+	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 elseif mode == "gate12" then gate12
+	elseif mode == "owner" then owner else scenario
 if test ~= handoff then
 	for _, pkg in packages do
 		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
@@ -1250,7 +1255,7 @@ local function run(case, pkg, seed, churn)
 	return ok, tostring(err), trace
 end
 local failures, attempts, shown = 0, 0, {}
-local function check_case(case, pkg, seed)
+local function check_case(case: any, pkg: any, seed: number)
 	attempts += 1
 	local ok, err, trace = run(case, pkg, seed, CHURN)
 	if ok then return end
@@ -1281,6 +1286,9 @@ if not count_arg then
 	end
 	for seed = 1, 2 * WINDOW_CASES do
 		for _, pkg in packages do check_case(gate12, pkg, seed) end
+	end
+	for seed = 1, #OWNER_CASES do
+		for _, pkg in packages do check_case(owner, pkg, seed) end
 	end
 end
 for seed = first, first + count - 1 do

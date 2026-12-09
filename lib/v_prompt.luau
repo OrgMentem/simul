@@ -265,6 +265,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local resend: C.Resend? = nil
 	-- A cancel the card shows in its question box (lib/v_cancelled.luau)
 	-- leaves your prompt on top.
+	local answered = true
 	if stream.answers_cancelled == true and not VCancelled.shows(detail) then
 		bubble = cancelled_bubble(ctx, stream.answers_at)
 		cuttable = false
@@ -272,6 +273,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
 		cuttable = long and lines_of(bubble.c[1].c, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 	else
+		answered = false
 		local prompt = stream.prompt
 		if prompt == nil or string.find(prompt, "%S") == nil then
 			return
@@ -357,7 +359,18 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		end
 		table.insert(kids, 1, resend_band(agent, stream))
 	end
-	table.insert(kids, 1, bubble)
+	-- Your answers go where you gave them: after the replies omp wrote before
+	-- them (`ar-pre-ans`, lib/v_card.luau open_text); your prompt goes first.
+	local at = 1
+	if answered then
+		for i, kid in kids do
+			if type(kid) == "table" and type(kid.p) == "table" and type(kid.p.class) == "string"
+				and string.find(kid.p.class, "ar-pre-ans", 1, true) ~= nil then
+				at = i + 1
+			end
+		end
+	end
+	table.insert(kids, at, bubble)
 	child.c = kids
 	-- About a box of response opens at its end, the prompt one scroll up.
 	-- The working stream keeps to its end itself (lib/v_card.luau).

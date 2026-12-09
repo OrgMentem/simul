@@ -720,6 +720,7 @@ do
 	local entries = { prompt("p1", "Speed up the reads."), hidden("async-result") }
 	for _, entry in calls("w1") do table.insert(entries, entry) end
 	table.insert(entries, said("a1", reply))
+	entries[#entries].timestamp = "2026-11-22T13:50:00.000Z"
 	table.insert(entries, hidden("ttsr-injection"))
 	table.insert(entries, said("a2", fix))
 	local pane = 91
@@ -730,6 +731,7 @@ do
 	local earlier, after = Transcript.earlier(pane)
 	check("replies: the open card gets the earlier reply and the final one's kinds",
 		texts(earlier) == reply .. "<first>" and after ~= nil and after[1] == "ttsr-injection" and #after == 1)
+	check("replies: an earlier reply carries when omp wrote it", earlier ~= nil and earlier[1].at == 1795355400, show(earlier))
 	check("replies: a hidden message before the first reply is work, not a kind",
 		(Transcript.turn_replies(pane) :: { C.Reply })[1].after == nil)
 

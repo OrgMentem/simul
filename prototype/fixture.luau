@@ -186,7 +186,7 @@ fixture.SCENARIOS = {
 	"askdrawer", -- EXPORT (a form with rich text), FORM, SHIP and GALLERY
 	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)
 	"cancelled", -- MAIL and DEPS: questions you cancelled (lib/v_cancelled.luau)
-	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau)
+	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau), SITE's reply before your answers
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -2448,6 +2448,20 @@ local function askposts(): { Spec }
 		spec.turn_text = table.concat(texts, "\n\n")
 	end
 	panes[9231].text = "Both places can hold the size. The form compares them."
+	-- A finished turn you answered in the middle of (PROTO_ANSWERS): its
+	-- first reply came before your answer, so it shows above your answers.
+	table.insert(specs, {
+		pane = 9250, state = "idle", title = "SITE: Pick the logo direction", project = "pixel-forge", age = 120,
+		model = "Opus 5.5", from = "working", alert = true, session = 2, result = "done", version = LATEST, context = 0.3,
+		earlier = { { text = "The new round is running: 12 variations. The brief is in `logo-round-4/PROMPT.md`.\n\n"
+			.. "**What changed from the last round:** the original mark is back, with four ways to treat it.\n\n"
+			.. "- o1: a faithful refinement\n- o2: the bars alone make the M\n- o3: rebuilt in maroon and green\n- o4: the bars as a system",
+			at = epoch(os.time()) - 2700 } },
+		after = { "async-result" },
+		text = "All 12 are done. You chose all four logos built on your 2025 mark, and none of the other eight.",
+		cache = { age = 600, ttl = 3600 },
+		reason = { kind = "offers", source = "classifier", need = "Pick the form and the colour.", confidence = 0.8 },
+	})
 	return specs
 end
 
@@ -3232,6 +3246,10 @@ local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out
 		{ question = "Announce in", answer = "" },
 	} },
 	[9013] = { ago = 600, cancelled = true, answers = {} },
+	[9250] = { ago = 300, answers = {
+		{ question = "f2 · Abstract symbol: the shared stem", answer = "No" },
+		{ question = "f3 · Own choice: the joined initial", answer = "No" },
+	} },
 }
 
 -- The `cancelled` scenario's asks you cancelled (fixture.cancelled): each

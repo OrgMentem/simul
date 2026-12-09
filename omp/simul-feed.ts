@@ -1478,8 +1478,8 @@ type LastTurn = {
 };
 
 // An earlier complete reply of the current turn (transcript.luau keep_reply),
-// as the file shows it (replyView).
-type EarlierReply = { after: string[] | null; tail: string | null; chars: number };
+// as the file shows it (replyView), and when omp wrote it (epoch s).
+type EarlierReply = { after: string[] | null; at: number | null; tail: string | null; chars: number };
 
 type CacheFacts = {
 	at: number;
@@ -2390,7 +2390,7 @@ class Feed {
 		const stopped = typeof stop === "string" ? stop : "stop";
 		const complete = stopped === "stop" || stopped === "length";
 		if (this.lastInTurn && this.last !== null && this.last.raw !== "") {
-			this.replies.push({ after: this.last.after, ...replyView(this.last.raw) });
+			this.replies.push({ after: this.last.after, at: round3(this.last.at), ...replyView(this.last.raw) });
 			if (this.replies.length > LIMIT.replies) this.replies.splice(1, 1);
 		}
 		// Live, omp appends many hidden messages with no message event (its

@@ -2415,10 +2415,11 @@ function Contracts.has_appearance(settings: any, change: Appearance): boolean
 	return true
 end
 
--- One complete reply of a turn: its text (cut to its end, `cut`) and, for a
+-- One complete reply of a turn: its text (cut to its end, `cut`), when omp
+-- wrote it (`at`, epoch s; nil from a feed writer before 0.367.3) and, for a
 -- reply after the turn's first, the kinds of hidden message that came before
 -- it (Contracts.AFTER; empty when none was seen).
-export type Reply = { text: string, cut: boolean?, after: { string }? }
+export type Reply = { text: string, cut: boolean?, after: { string }?, at: number? }
 
 -- One post an asking card's text is made of (lib/transcript.luau
 -- `Transcript.ask_posts`): a message's text or an `out://` write, when omp

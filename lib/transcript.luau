@@ -747,6 +747,7 @@ type Fold = {
 	final: string?,
 	final_id: string?,
 	complete: boolean?,
+	final_at: number?, -- when omp wrote `final`
 	-- Every visible text block of the turn in order (the classifier's input,
 	-- each with what came just before it), at most LIMIT.classify_text
 	-- characters (`chars`) of them, the end kept. `before` is what came just
@@ -1000,9 +1001,9 @@ end
 -- the oldest after the first goes). This one is a later reply when a
 -- complete reply came before it: what came between is its `after`. An error
 -- or an abort is no reply.
-local function ended_turn(fold: Fold, id: string, text: string?, complete: boolean)
+local function ended_turn(fold: Fold, id: string, text: string?, complete: boolean, at: number)
 	if fold.complete and fold.final ~= nil then
-		table.insert(fold.earlier, { text = fold.final, after = fold.after })
+		table.insert(fold.earlier, { text = fold.final, after = fold.after, at = fold.final_at })
 		if #fold.earlier > C.LIMIT.replies then
 			table.remove(fold.earlier, 2)
 		end
@@ -1012,7 +1013,7 @@ local function ended_turn(fold: Fold, id: string, text: string?, complete: boole
 		fold.replied = true
 		fold.pending = {}
 	end
-	fold.final, fold.final_id, fold.complete = text, id, complete
+	fold.final, fold.final_id, fold.complete, fold.final_at = text, id, complete, at
 end
 
 local function reset_work(memo: Memo, started: number?, complete: boolean)
@@ -1150,7 +1151,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		local cut = partial_reply(reply)
 		whole = whole and not cut
 		if reply.tail ~= nil then
-			table.insert(memo.earlier, { text = reply.tail, cut = if cut then true else nil, after = reply.after })
+			table.insert(memo.earlier, { text = reply.tail, cut = if cut then true else nil, after = reply.after, at = reply.at })
 		elseif reply.chars > 0 then
 			dropped = true
 		end
@@ -1161,6 +1162,14 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		memo.earlier = fold.earlier
 	elseif dropped then
 		memo.missing = true
+	end
+	-- A writer before Simul 0.367.3 sends no reply times: the fold's stand in
+	-- for the same replies, so the card can place them around your answers.
+	if fold ~= nil and memo.earlier ~= fold.earlier and fold.final_id ~= nil and fold.final_id == memo.final_id
+		and #fold.earlier == count and #memo.earlier == count then
+		for i, reply in memo.earlier do
+			if reply.at == nil then reply.at = fold.earlier[i].at end
+		end
 	end
 	-- The feed carries no identity of its prompt that the transcript shares, so only the same
 	-- turn start restores it: a time within a few seconds can be the previous prompt, which a
@@ -2194,7 +2203,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = stopped
 				memo.working = false
-				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length")
+				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length", at)
 				if irc_end ~= nil and facts.turn == irc_end then fold.irc_end = irc_end end
 			else
 				-- A tool call with no prompt before it (omp goes on by itself after

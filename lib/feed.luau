@@ -132,7 +132,7 @@ end
 local function reply(value: any): boolean
 	return type(value) == "table" and integer(value.chars)
 		and (value.tail == nil or bounded(value.tail, C.LIMIT.reply_tail))
-		and (value.after == nil or kinds(value.after))
+		and (value.after == nil or kinds(value.after)) and optional(value.at, number)
 end
 
 local function job(value: any): boolean

@@ -2,6 +2,7 @@
 -- move. The request is the restart record. The CLI journal is the effect proof.
 local Repair = {}
 local Requests = require("./move_requests")
+local Kv = require("./kv")
 
 local function failure(disk, change)
 	for _, row in disk.failed or {} do if row.id == change then return row.why end end
@@ -78,6 +79,12 @@ function Repair.step(c, req)
 				maintenance = req.attempt and c.needs_recovery(disk, true, status.resume)
 				if not maintenance then
 					local problem = failure(disk, change)
+					local attempt = req.attempt
+					if attempt and attempt.legacy and (attempt.returned or not Kv.equal(attempt.previous_launch, status.launch)) then
+						-- An older CLI did not tag its launch with this request. Do
+						-- not run a potentially finished repair again under a new token.
+						return settle(disk, status.resume, problem or "Check the move before you retry.")
+					end
 					if not problem and not (change:match("^release:") and table.find(disk.steps or {}, change)) then return finish("The journal does not list this repair.") end
 					local call = selected_call(disk, req)
 					if call and (call.result or disk.outcome == "unknown") then
@@ -87,8 +94,11 @@ function Repair.step(c, req)
 				end
 			end
 			if not dispatch or (req.attempt and not maintenance and not c.ready(req.token)) then return end
-			if not req.attempt then req.attempt = {}; Requests.update(api, req, "running") end
-			local r = if old then require("./kv").shallow(old) else { id = req.id, plan = { id = disk.id }, from = disk.from, to = disk.to }
+			if not req.attempt or (req.attempt.legacy and not maintenance) then
+				req.attempt = {}
+				Requests.update(api, req, "running")
+			end
+			local r = if old then Kv.shallow(old) else { id = req.id, plan = { id = disk.id }, from = disk.from, to = disk.to }
 			if not maintenance then r.request_token = req.token end
 			-- Never settle from the worker reply. It is only a signal to read the journal.
 			c.job(method, function() read(false) end, r, argument)

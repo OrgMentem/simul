@@ -729,6 +729,37 @@ for _, host in { "Simul", "Spheres" } do
 	assert(not api.kv.get("folder_move_request_v1") and not h.inbox.waiting(api) and h.count("retry") == 1)
 end
 
+-- Old main retained its last tap after it cleared the active Retry. The old
+-- condition can now pass, but only a new tap can authorize another repair.
+for _, host in { "Simul", "Spheres" } do
+	for _, phase in { "settled", "unrelated", "accepted", "enrolled", "not enrolled" } do
+		local h, legacy, change = harness(host), "9330:table: 0x3321", "link:x"
+		h.agents, h.disk_fail = {}, {{ id = change, why = "Changed link" }}
+		h.open(); h.confirm(); h.tick(8)
+		local id, api = h.view.records[1].id, h.queue_api
+		local launch = { pid = 42, started = "first execution" }
+		h.launch = if phase == "enrolled" then { pid = 43, started = "old Retry" } else launch
+		h.view.received = legacy
+		if phase ~= "settled" then
+			h.view.retry = { id = id, change = if phase == "unrelated" then "link:y" else change }
+			if phase == "enrolled" or phase == "not enrolled" then
+				h.view.retry.attempt, h.view.retry.previous_launch = true, launch
+			end
+		end
+		api.kv.set(Move.KEY, h.view)
+		api.kv.set("folder_move_request_v1", { op = "retry", id = id, change = change, token = legacy })
+		h.reload(); h.tick(16)
+		local runs = if phase == "accepted" or phase == "not enrolled" then 1 else 0
+		assert(h.count("retry") == runs, host .. ": old Retry " .. phase)
+		assert(not h.inbox.waiting(api))
+		if runs == 0 then
+			assert(not table.find(h.journal.done, change))
+			h.ask("retry", { id = id, change = change }); h.tick(6)
+			assert(h.count("retry") == 1 and table.find(h.journal.done, change))
+		end
+	end
+end
+
 -- A reload while waiting keeps the consent. Only the named working agent may
 -- become idle. A cancel for the planned generation cannot cancel the wait.
 for _, controller in { "Simul", "Spheres" } do

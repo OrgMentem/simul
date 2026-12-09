@@ -1224,7 +1224,14 @@ local function project_head(ctx: C.ViewCtx, spheres: any?): any
 	return head
 end
 
+local function add_parked_move(children: { any })
+	local repair = require("./v_move").parked_card("Simul")
+	if not repair then return end
+	if #children == 1 and children[1].p.key == "empty" then children[1] = repair else table.insert(children, 1, repair) end
+end
+
 local function project_view(ctx: C.ViewCtx, class: string, children: { any }): any
+	add_parked_move(children)
 	if ctx.list ~= nil or (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
 	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true)
 end
@@ -1418,6 +1425,7 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 		local text = if #cols == 0 then "No layer is on" elseif #boxes == 0 and Search.active(ctx.ui) then "No matching projects" else "No layer has facts about these projects"
 		children = { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }
 	end
+	add_parked_move(children)
 	if (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
 	local class = "ar-projects is-layers" .. (if columns == LayerCards.NARROW_COLUMNS then " is-l2" else "")
 	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true), order

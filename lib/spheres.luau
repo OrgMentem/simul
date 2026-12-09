@@ -842,6 +842,14 @@ local function rename_editor_references(tree: any, old: string, new: string?)
 		J.del(editor, key)
 		if new then J.set(editor, "pattern-kept:" .. new, value) end
 	end
+	-- Keep the adopted bundle's sphere through a rename or its inverse.
+	local adopted = J.get(editor, "adopted_bundles")
+	for _, name in keys(adopted) do
+		local record = J.get(adopted, name)
+		if J.is_obj(record) and J.get(record, "sphere") == old then
+			if new then J.set(record, "sphere", new) else J.del(record, "sphere") end
+		end
+	end
 	if new == nil then return end
 	local links = J.get(editor, "based_on")
 	if not J.is_obj(links) then return end

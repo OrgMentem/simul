@@ -91,9 +91,9 @@ local function project_card(st, ctx, card)
 					table.insert(controls, U.button("fix-" .. i, fix.label, fix.action))
 				elseif fix.kind ~= "open" and check.id ~= "folder" then
 					local value = fix.action and fix.action:match("^page%-mv%-fix=(.+)$")
-					if value then
+					if value or fix.pending then
 						table.insert(controls, U.button("fix-" .. i,
-							if fix.kind == "move-agent" then "Copy repair steps" else fix.label, "sph:move-fix=" .. value))
+							if fix.kind == "move-agent" then "Copy repair steps" else fix.label, if value then "sph:move-fix=" .. value else nil))
 					end
 				end
 			end
@@ -126,6 +126,9 @@ function Projects.board(st, ctx)
 		U.el("h1", { key = "heading", class = "sph-page-title", text = "Projects" }),
 		Projects.tools(st, ctx), Editor.inventory(st, true),
 	}
+	local selected = ctx.active and st.snap.by_id[ctx.active]
+	local repair = Move.parked_card("Spheres", selected and selected.root, st.home, ctx.move)
+	if repair then table.insert(kids, repair) end
 	local function group(name)
 		local cards = by[name]
 		if not cards then return end
@@ -134,7 +137,7 @@ function Projects.board(st, ctx)
 	end
 	for _, sphere in st.snap.reg.spheres do group(sphere.name) end
 	group(Mode.OTHER)
-	if next(by) == nil and not st.inventory.pending then
+	if not repair and next(by) == nil and not st.inventory.pending then
 		table.insert(kids, U.text("sph-empty", "No projects to show. Open a project in Tern or set a projects folder in Edit spheres.", "empty"))
 	end
 	table.insert(kids, U.button("history", "Past folders", "sph:page=history"))

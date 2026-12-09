@@ -28,6 +28,9 @@ export interface KitBundle {
 	kind: "sphere" | "global" | "learned" | "external" | "package" | "shelf";
 	spheres: string[];
 	owner: KitOwner;
+	ownSphere?: string;
+	adoptable?: boolean;
+	localShelf?: true;
 }
 
 export type KitCell = KitItem & {
@@ -40,4 +43,4 @@ export type KitCell = KitItem & {
 	loadedFrom?: string;
 };
 
-export interface KitNotice { path?: string; message: string }
+export interface KitNotice { path?: string; message: string; ownerCheckFailed?: true }

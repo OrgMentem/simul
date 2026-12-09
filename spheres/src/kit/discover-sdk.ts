@@ -65,8 +65,9 @@ function cacheSdkVersion(home: string, version: string): boolean {
 	try {
 		fs.writeFileSync(path.join(stage, "package.json"), '{"private":true}\n', { mode: 0o600 });
 		const env = { ...discoveryEnv(stage), BUN_INSTALL_CACHE_DIR: path.join(stage, ".cache") };
+		// A fresh SDK install fetches about 120 MB without using the host's Bun cache.
 		const result = Bun.spawnSync([process.execPath, "add", "--exact", "--ignore-scripts", "--no-progress", "--registry", "https://registry.npmjs.org", `${PACKAGE}@${version}`], {
-			cwd: stage, env, timeout: 20_000, maxBuffer: 64 * 1024, stdin: "ignore", stdout: "ignore", stderr: "pipe",
+			cwd: stage, env, timeout: 60_000, maxBuffer: 64 * 1024, stdin: "ignore", stderr: "pipe",
 		});
 		if (!result.success || !matchingSdk(home, version, stage)) {
 			console.error(`Kit: the SDK for omp ${version} is unavailable. Discovery will show unchecked cells.`);

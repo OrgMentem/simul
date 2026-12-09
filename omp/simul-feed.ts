@@ -127,6 +127,8 @@ interface FeedCtx {
 		getEntriesView?(): readonly unknown[];
 	};
 	isIdle?(): boolean;
+	// omp 19: a side turn on the session's model and history that leaves the session unchanged.
+	runEphemeralTurn?(options: { promptText: string; purpose?: string; signal?: AbortSignal }): Promise<{ replyText: string }>;
 	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
 	getContextThresholds?(): unknown;
@@ -157,6 +159,7 @@ interface FeedApi {
 	}): void;
 	zod?: { object(shape: Record<string, unknown>): unknown; string(): ParameterSchema; boolean(): ParameterSchema; enum(values: string[]): ParameterSchema };
 	exec?(command: string, args: string[], options?: { signal?: AbortSignal; timeout?: number }): Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
+	setSessionName?(name: string): Promise<void>;
 	getSessionName?(): string | undefined;
 	getCommands?(): unknown;
 	getThinkingLevel?(): unknown;
@@ -266,7 +269,14 @@ function spherePolicyBridge(): SpherePolicyBridge | undefined {
 
 function sphereConfigExists(): boolean {
 	const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-	return fs.existsSync(path.join(config, "simul", "spheres.json"));
+	const configured = path.join(config, "simul", "spheres.json");
+	const state = process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state");
+	const dir = path.join(state, "simul", "kit-journal");
+	try {
+		if (JSON.parse(fs.readFileSync(path.join(dir, ".policy-origin"), "utf8")) === configured)
+			return fs.existsSync(path.join(dir, ".policy-file"));
+	} catch { /* The stock configured path is the default. */ }
+	return fs.existsSync(configured);
 }
 
 // A start on a model (FEED.md §9.1): what `omp --model` and `--thinking` take,
@@ -634,7 +644,10 @@ function ircOpening(message: Obj): { origin: IrcStart; body: string } | undefine
 // in a <simul-message> element whose first line names the author in words, then
 // how to answer. A `</simul-message>` in the body cannot end the element early.
 function messageText(m: InboxMessage): string {
-	const title = clip(m.from_title, 200).replace(/[;\]\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
+	// A task's envelope names no sender title: a spawned omp names itself from
+	// its task (§9), and omp's own retitles read the whole prompt, so the
+	// lead's title there became the child's title.
+	const title = m.kind === "task" ? "" : clip(m.from_title, 200).replace(/[;\]\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
 	const who = `the agent in pane ${m.from_pane}`;
 	const re = m.reply_to;
 	const note = m.kind === "request" ? `A request from ${who}, not from the user.`
@@ -769,6 +782,48 @@ async function inboxReceipt(feedFile: string, file: string, id: string, signal?:
 // rebinds the main session keeps it.
 let inboxTaking = 0;
 let inboxSends = 0;
+// The id of the task message whose prompt names this unnamed session when it lands (§9).
+let namingTask: string | null = null;
+
+// A spawned omp's name (FEED.md §9). omp names a session only from the user's
+// messages, and a task comes from an agent, so the child asks its own model
+// in a side turn for a title in omp's card form, `<icon> <CODE>: <title>`.
+// After omp's title-fork prompt; the icon goes as a codepoint because the
+// Nerd Fonts catalog is omp's alone.
+const TITLE_REQUEST = `<title-request>
+Session UI request, not from the user. Your main reply continues separately; NEVER start on the task here.
+Name this session for a small card: an icon, a short code, then a 3-6 word title for the goal of the task you were given.
+- glyph: the hex codepoint of a Nerd Fonts icon that pictures the subject (e7a8 for nf-dev-rust, eaaf for nf-cod-bug): a language, tool or service by its logo, else the thing worked on. Only a codepoint you are certain of; else omit it.
+- emoji: the same picture as an emoji, for where the icon font is missing; never a generic ✨, 🚀, 🔧, ⚙️ or 🧩.
+- code: 2-6 capital letters or digits, never fewer or more, that name the subject at a glance, made from one word or name in the title: the whole word when it has 6 letters or fewer (SEED, SCOPE, FREEZE, Z3, 404), else cut to its first syllable or leading consonants (PROV for provider, FLBK for fallback). Never initials of several words unless the task writes them so (CTA, SDK), nor a code that passes for an unrelated name.
+- Title: imperative phrase built from the task's own key words: the feature, component, or error it names.
+- No task to name? Answer \`<title/>\`.
+- No quotes, trailing punctuation, or explanation.
+Output exactly one line: \`<title glyph="eaaf" emoji="🐛" code="PARSE">Fix parser crash on empty input</title>\` (your own glyph, emoji, code and title), or \`<title/>\`.
+</title-request>`;
+const TITLE_TIMEOUT_MS = 30_000;
+const TITLE_TAG = /<title(\s[^>]*?)?\s*(?:\/>|>([\s\S]*?)<\/title>)/i;
+const RGI_EMOJI = /^\p{RGI_Emoji}$/v;
+
+// The session name a title reply gives, or null when it names none. The card
+// takes the glyph when its codepoint is in a Nerd Fonts range, else the emoji;
+// without a valid code or icon the title stays plain.
+function taskTitle(reply: string): string | null {
+	const tag = TITLE_TAG.exec(reply);
+	if (!tag || tag[2] === undefined) return null;
+	const attrs: Record<string, string> = {};
+	for (const m of (tag[1] ?? "").matchAll(/(\w+)\s*=\s*"([^"]*)"/g)) attrs[m[1].toLowerCase()] = m[2].trim();
+	const title = tag[2].replace(/\s+/g, " ").trim().replace(/^["']|["']$/g, "").replace(/[.!?]$/, "").trim();
+	const words = title.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+	if (words === 0 || words > 12 || title.length > 80) return null;
+	const point = /^[0-9a-f]{4,5}$/i.test(attrs.glyph ?? "") ? parseInt(attrs.glyph, 16) : NaN;
+	const glyph = (point >= 0xe000 && point <= 0xf8ff) || (point >= 0xf0001 && point <= 0xf1aff) ? String.fromCodePoint(point) : undefined;
+	const emoji = attrs.emoji ?? "";
+	const icon = glyph ?? (RGI_EMOJI.test(emoji) ? emoji : RGI_EMOJI.test(`${emoji}\uFE0F`) ? `${emoji}\uFE0F` : undefined);
+	const code = attrs.code?.toUpperCase() ?? "";
+	// 2 to 6, the codes Simul's tags read (lib/simul.luau): a one-letter code shows as part of the title.
+	return icon !== undefined && /^[A-Z0-9]{2,6}$/.test(code) ? `${icon} ${code}: ${title}` : title;
+}
 
 // Progress.clip: at most `limit` code points; a cut ends in "…". Walks only
 // as far as the cut, so a long text costs no more than a short one.
@@ -3978,6 +4033,7 @@ export default function simulFeed(pi: FeedApi) {
 			}
 			if (typeof message === "string") return;
 			const text = messageText(message);
+			if (message.kind === "task" && !pi.getSessionName?.()) namingTask = message.id;
 			const token = ++inboxSends;
 			inboxTaking = token;
 			void (async () => {
@@ -4477,12 +4533,32 @@ export default function simulFeed(pi: FeedApi) {
 		f.step.ended_at = nowS();
 	});
 
+	// A spawned omp names itself from its task, as omp names a session from the
+	// user's first message (§9): not under omp's --no-title (PI_NO_TITLE), and
+	// not when the session got a name meanwhile (a /rename) or changed (a /new).
+	// The purpose journals the side turn's usage under omp's title fork.
+	const nameFromTask = async (ctx: FeedCtx | undefined) => {
+		if (process.env.PI_NO_TITLE || ctx?.runEphemeralTurn === undefined || pi.setSessionName === undefined || pi.getSessionName?.()) return;
+		const session = ctx.sessionManager?.getSessionId?.();
+		try {
+			const { replyText } = await ctx.runEphemeralTurn({ promptText: TITLE_REQUEST, purpose: "title-fork", signal: AbortSignal.timeout(TITLE_TIMEOUT_MS) });
+			const name = taskTitle(replyText);
+			if (name !== null && !pi.getSessionName?.() && ctx.sessionManager?.getSessionId?.() === session) await pi.setSessionName(name);
+		} catch (err) { report(pi, "task title", err); }
+	};
 	on("message_end", (event, ctx) => {
 		const r = bind(ctx);
 		const message = obj(event.message);
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			if (message) feed.liveMessage(message, nowS());
-			if (message?.role === "user") feed.compactionChanged();
+			if (message?.role === "user") {
+				feed.compactionChanged();
+				// The task's prompt is in the history now: the side turn that names the session sees it.
+				if (namingTask !== null && textOf(message.content).startsWith(`[simul_message id: ${namingTask};`)) {
+					namingTask = null;
+					void nameFromTask(ctx);
+				}
+			}
 			feed.dirty();
 		} else if (r === "sub" && message?.role === "toolResult" && Object.hasOwn(SIMUL_TOOLS, String(message.toolName)) && message.isError !== true) {
 			sub((_row, at) => MAIN?.recordHand(message.details, at));

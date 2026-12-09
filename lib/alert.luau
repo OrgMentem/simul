@@ -8,9 +8,8 @@
 -- 0.9.12 (sandbox with a real omp, 2026-11-05), but NOT on 0.9.44: there the
 -- pane must keep the focus about 60 ms, which shows its tab (probe plugin,
 -- 2026-12-08: 0 to 50 ms left the alert, 60 ms cleared it). So on 0.9.44 this
--- is a no-op. Asked of Tern: a call that clears one pane's alert
--- (~/@dev/tern-plugins/dev/tern-bug-notes.md, issue 23); use it here once
--- it exists.
+-- is a no-op. Tern issue 23 requests a call that clears one pane's alert.
+-- Use it here once it exists.
 --
 -- Window half only; `cx` is the callback's WindowCx.
 

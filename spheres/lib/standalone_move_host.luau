@@ -10,7 +10,7 @@ local Host = {}
 function Host.install(api, busy_editing)
 	if api.runtime.os == "windows" then return function() return false end end
 	local primary = Primary.new(api)
-	primary.protect({ Move.PANES_REPLY, Move.STOP_REPLY, Window.FENCE })
+	primary.protect({ Move.PANES_REPLY, Move.STOP_REPLY, Move.PARKED, Window.FENCE })
 	api.process.run({ "/bin/sh", "-c", 'echo "PPID=$PPID"; ps -o pid=,args= -p $PPID' }, { timeout_ms = 5000 }, function(result)
 		if result.status == 0 then primary.identify(result.stdout) end
 	end)
@@ -27,8 +27,8 @@ function Host.install(api, busy_editing)
 		local input
 		if req.op ~= "discover" then
 			table.insert(args, req.id)
-			if req.op ~= "verified-stop" then table.insert(args, tostring(req.revision)) end
-			if req.op == "checkpoint" or req.op == "verified-stop" then input = api.json.encode(req.record) end
+			if req.op == "checkpoint" or req.op == "retire" then table.insert(args, tostring(req.revision)) end
+			if req.record then input = api.json.encode(req.record) end
 		end
 		if req.op == "checkpoint" and req.record.controller ~= "Spheres" then
 			return publish({ token = req.token, ok = false, why = "Spheres cannot take over another controller's move" })
@@ -45,14 +45,14 @@ function Host.install(api, busy_editing)
 			if not data.stale then
 				if req.op == "discover" then
 					record = if type(data.record) == "table" then data.record else nil
-					Move.host_fence(record)
+					Move.host_fence(record, nil, api, "Spheres")
 					loaded = true
 				elseif req.op == "checkpoint" then
 					record = req.record
-					Move.host_fence(record)
+					Move.host_fence(record, nil, api, "Spheres")
 				elseif req.op == "retire" then
 					record = nil
-					Move.host_fence(nil, req.id)
+					Move.host_fence(nil, req.id, api, "Spheres")
 				end
 			end
 			publish({ token = req.token, ok = data.stale ~= true, stale = data.stale, record = data.record, revision = data.revision })

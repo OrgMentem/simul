@@ -185,6 +185,7 @@ fixture.SCENARIOS = {
 	"tiers",
 	"askdrawer", -- EXPORT (a form with rich text), FORM, SHIP and GALLERY
 	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)
+	"cancelled", -- MAIL and DEPS: questions you cancelled (lib/v_cancelled.luau)
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -2060,6 +2061,17 @@ local function askshape(): { Spec }
 		{ quote = "Approve the cut-over window", kind = "decide", need = "Approve the cut-over window", required = true, only_user = true, answer = "yes_no" },
 		{ quote = "Please confirm the new endpoint by Monday.", kind = "contact", need = "Confirm the endpoint to the vendor", required = true, only_user = true, answer = "open" },
 	})
+	-- Links in marked lines (0.363.0): a code span path, a Markdown link, a
+	-- path and a URL in prose, inside a mark and beside it. The last paragraph
+	-- holds no mark, so Tern's Markdown draws the same links there to compare.
+	local links = "The round 2 files are ready.\n\n"
+		.. "To see the motion pieces, open `round-2/designer-2/zoom.html` and the [contact sheet](round-2/contact-sheet.jpg). The notes are in round-2/NOTES.md and at https://example.com/logo-notes. I can close the panes, or keep them for a finalist round.\n\n"
+		.. "Without a mark: `round-2/designer-2/zoom.html`, the [contact sheet](round-2/contact-sheet.jpg), round-2/NOTES.md and https://example.com/logo-notes."
+	add(9511, "LOGO: Round 2 files", "logo-shootout", 5000, links, "I can close the panes, or keep them for a finalist round.", {
+		{ quote = "To see the motion pieces, open `round-2/designer-2/zoom.html` and the [contact sheet](round-2/contact-sheet.jpg).", kind = "check", need = "Look at the motion pieces", required = false, only_user = true, answer = "open" },
+		{ quote = "I can close the panes, or keep them for a finalist round.", kind = "decide", need = "Close the panes or keep them", required = true, only_user = true, answer = "choice",
+			options = { "close them", "keep them" } },
+	})
 	-- More request shapes (0.186.0):
 	-- each card's sentence is its main request's quote, as the host writes it.
 	local function bench(pane: number, title: string, project: string, age: number, lines: { string }, requests: { C.Request })
@@ -2459,6 +2471,23 @@ local function specs_of(name: string): { Spec }
 				spec.reason, spec.text = { kind = "done", source = "rules" }, "Done. I edited files only."
 			elseif spec.pane == 9004 or spec.pane == 9006 or spec.pane == 9007 then
 				spec.state, spec.title, spec.spawned_by, spec.ask = "idle", "omp", 9003, nil
+			end
+		end
+	elseif name == "cancelled" then
+		-- You cancelled two agents' questions (lib/v_cancelled.luau): omp
+		-- ended each turn at its question, and each card stays in Needs you
+		-- (a wait that ends in idle is a finished turn). MAIL said why it
+		-- asks; DEPS put all of it in its form, as most asks do.
+		built = baseline()
+		for _, spec in built do
+			if spec.pane == 9013 then
+				spec.title, spec.age, spec.from, spec.model, spec.version = "MAIL: Check the mail rules", 600, "waiting_input", "Opus 5.5", LATEST
+				spec.cache = { age = 600, ttl = 3600 }
+				spec.text = "Two rules match mail from billing@northwind.example, so each invoice lands in two folders. The fix needs one decision from you."
+			elseif spec.pane == 9011 then
+				spec.title, spec.age, spec.from, spec.model, spec.version = "DEPS: Update the deps", 120, "waiting_input", "Opus 5.5", LATEST
+				spec.cache = { age = 120, ttl = 3600 }
+				spec.text = nil
 			end
 		end
 	elseif name == "crew-many" then
@@ -3170,14 +3199,60 @@ local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out
 	[9013] = { ago = 600, cancelled = true, answers = {} },
 }
 
+-- The `cancelled` scenario's asks you cancelled (fixture.cancelled): each
+-- form, its turn's prompt, and how long ago you cancelled it (the spec's
+-- age: its idle spell began then).
+local CANCEL_ASKS: { [number]: { ago: number, prompt: string, html: string } } = {
+	[9013] = { ago = 600, prompt = "The mail rules file some mail twice. Find out why and fix it.", html = [[<form>
+<fieldset><legend>Which rule should win for billing@northwind.example?</legend>
+<label><input type="radio" name="rule" value="invoices" checked> Invoices: file it under Finance/Invoices</label>
+<label><input type="radio" name="rule" value="vendors"> Vendors: keep it in the inbox with the Vendor label</label>
+<label><input type="radio" name="rule" value="both"> Keep both rules and accept the duplicates</label>
+</fieldset>
+<fieldset><legend>Old mail</legend>
+<label><input type="checkbox" name="refile" value="yes"> Re-file the 214 messages of the last 90 days</label>
+</fieldset>
+</form>]] },
+	[9011] = { ago = 120, prompt = "Update the deps to their newest versions and run the tests.", html = [[<form>
+<p>Every dependency is on its newest minor version, and the tests pass. Two have a new major version: <code>vite</code> 7 changes the config format, and <code>zod</code> 4 renames three error helpers that <code>src/forms</code> uses.</p>
+<fieldset><legend>What should I do with the two majors?</legend>
+<label><input type="radio" name="majors" value="both" checked> Upgrade both now and fix what breaks</label>
+<label><input type="radio" name="majors" value="vite"> Upgrade vite only, and leave zod on 3</label>
+<label><input type="radio" name="majors" value="none"> Stop here and open an issue for each</label>
+</fieldset>
+<label>Anything to watch for? <textarea name="notes" placeholder="For example: the CI config pins vite"></textarea></label>
+</form>]] },
+}
+local cancel_forms: { [number]: any } = {}
+
+local function cancel_ask(pane: number): { ago: number, prompt: string, html: string }?
+	return if fixture.enabled and fixture.scenario() == "cancelled" then CANCEL_ASKS[pane] else nil
+end
+
+-- What `Transcript.cancelled_ask` gives: in the `cancelled` scenario, the ask
+-- you cancelled at the end of MAIL's and DEPS's turns.
+function fixture.cancelled(pane: number): C.CancelledAsk?
+	local ask = cancel_ask(pane)
+	local spec = spec_of(pane)
+	if ask == nil or spec == nil then
+		return nil
+	end
+	cancel_forms[pane] = cancel_forms[pane] or Form.parse_parts(ask.html)
+	return { said = spec.text, form = cancel_forms[pane], at = epoch(os.time()) - ask.ago }
+end
+
 function fixture.stream(pane: number): C.Stream?
 	local view = working_view(pane)
 	if view == nil then
 		local spec = spec_of(pane)
 		if not fixture.enabled or spec == nil or spec.state == "parked" or spec.state == "exited" then return nil end
 		local answered = PROTO_ANSWERS[pane]
+		local cancelled = cancel_ask(pane)
+		if cancelled ~= nil then
+			answered = { ago = cancelled.ago, cancelled = true, answers = {} }
+		end
 		return { items = {}, omitted = 0, whole = true, started = epoch(os.time()) - spec.age - 240,
-			prompt = spec.prompt or PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")),
+			prompt = if cancelled ~= nil then cancelled.prompt else spec.prompt or PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")),
 			answers = if answered ~= nil then answered.answers else nil,
 			answers_at = if answered ~= nil then epoch(os.time()) - answered.ago else nil,
 			answers_timed_out = if answered ~= nil then answered.timed_out else nil,
@@ -3286,7 +3361,7 @@ end
 -- scenario's head has one over 64 KiB.
 function fixture.final_text(pane: number): string?
 	local spec = spec_of(pane)
-	local text = if spec ~= nil then spec.turn_text or spec.text else nil
+	local text = if spec ~= nil then spec.turn_text or spec.text or (if cancel_ask(pane) ~= nil then "" else nil) else nil
 	if not fixture.enabled or spec == nil or text == nil then
 		return nil
 	end

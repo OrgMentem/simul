@@ -4,18 +4,23 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
-import { isMap, readSpheresFile } from "../../spheres-file";
-import { checkpoint, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
+import { linkTarget } from "../../paths";
+import { isMap, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
+import { checkpoint, entries, JournalBusy, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
-import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
+import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs, recordedLastWrite } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
-import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
+import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
 import { buildPlan, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
-import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
+import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
+import { isLink, sameInode } from "./folder-steps";
+import { assertAdoptionUnmanaged } from "../scan-owners";
+import { OpenFolderUndo } from "./folder-plan";
+import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 
 export const KIT_PROTOCOL = 1;
 
@@ -28,11 +33,13 @@ function viewResult(result: unknown): unknown {
 }
 
 function show(journal: Journal) {
-	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal } = journal.plan;
-	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, undo: journal.undo ?? null, parent: journal.parent,
+	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
+	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
+		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
-			...ownerCommand(step) })) };
+			...(step.type === "link" && { target: path.resolve(path.dirname(step.path), step.target) }),
+			...(step.type === "hold-original" && step.link !== undefined && { target: step.copy }), ...ownerCommand(step) })) };
 }
 
 class ChangedDraft extends KitRefusal {
@@ -49,7 +56,7 @@ function ownerCommand(step: Step) {
 	if (step.type === "link" && step.stow) return { command: stowArgs(step.stow) };
 	return {};
 }
-function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void) {
+function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void, configParents = false) {
 	const foldersOnly = (journal.plan.op === "restore-new-sphere-folders" &&
 		journal.plan.steps.every((step, index) => index < journal.cursor || step.type === "return-folder")) ||
 		(journal.plan.op === "undo-new-sphere" &&
@@ -63,80 +70,108 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 		}
 	};
 	check();
+	if (configParents) { fn(); return; }
 	const policy = journal.plan.access.find(access => access.use === "policy");
-	if (!policy && !journal.request && !foldersOnly) { fn(); return; }
-	const lock = `${real(ctx.policy)}.lock`;
-	withLock(lock, () => withPolicyLease(lock, policyFd => {
+	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
+	if (!policy && !journal.request && !change && !foldersOnly) { fn(); return; }
+	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
+	const target = next ? linkTarget(next) : previous;
+	const lock = `${target}.lock`;
+	const write = () => withLock(lock, () => withPolicyLease(lock, policyFd => {
+		if (linkTarget(ctx.policy) !== previous) refuse("The policy link changed");
 		const verify = () => {
 			check();
-			if (`${real(ctx.policy)}.lock` !== lock) refuse("The policy link changed");
+			const now = linkTarget(ctx.policy);
+			const published = change?.type === "link" && journal.cursor > journal.plan.steps.indexOf(change)
+				&& (change.create ? now === target && isLink(change.path, change.target) : now === entry && !exists(change.path));
+			if (now !== previous && !published || next && linkTarget(next) !== target) refuse("The policy link changed");
 			if (journal.plan.reach?.item.startsWith("rule:")) requireRuleSupport(os.homedir(), ompProfile());
 		};
 		verify();
 		fn(policyFd, verify);
 	}));
+	// Creation and removal switch which lock ordinary writers select. Hold both names during the switch.
+	const entry = change?.type === "link" ? path.join(linkTarget(path.dirname(ctx.policy)), path.basename(ctx.policy)) : target;
+	if (entry !== target) withLock(`${entry}.lock`, write);
+	else write();
 }
 
 function tempFor(j: Journal, step: Step, index: number) {
 	return path.join(path.dirname(stepPaths(step).at(-1)!), `.kit-write-${j.plan.id}-${index}`);
 }
 
-function cleanup(ctx: LocalState, j: Journal) {
+function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
 	if (j.returnFrom) for (const [index, step] of j.returnFrom.steps.entries()) {
 		if (step.type !== "patch" || !step.staged) continue;
 		const temp = tempFor(j, step, index);
 		if (matches(evidence(temp), step.staged)) { fs.unlinkSync(temp); sync(path.dirname(temp)); }
 	}
-	let kept: string[] | undefined;
+	let keptFolders: string[] | undefined;
+	const kept: string[] = [];
 	for (const step of j.plan.steps) {
 		if (step.type === "hold-folders") {
-			kept ??= [];
-			if (exists(step.to) && (holdReferenceConflict(ctx, j, step) || !cleanHeldFolders(step))) kept.push(step.to);
+			keptFolders ??= [];
+			if (exists(step.to) && (holdReferenceConflict(ctx, j, step) || !cleanHeldFolders(step))) keptFolders.push(step.to);
 			continue;
 		}
 		if (step.type !== "retire") continue;
 		if (exists(step.tomb) && matches(evidence(step.tomb), step.item)) { fs.rmSync(step.tomb, { recursive: true }); sync(path.dirname(step.tomb)); }
 		if (stat(step.stage)?.isDirectory() && fs.readdirSync(step.stage).length === 0) fs.rmdirSync(step.stage);
 	}
-	if (!kept || equal(kept, j.keptFolders)) return false;
-	j.keptFolders = kept;
-	return true;
-}
-
-function finishParent(ctx: LocalState, j: Journal) {
-	if (!j.parent) return;
-	const parent = load(ctx, j.parent);
-	if (j.plan.op === "restore-new-sphere-folders") {
-		if (parent.undo !== j.plan.id) return;
-		delete parent.undo;
-		if (j.phase === "kept" && parent.phase === "pending") {
-			parent.phase = "kept";
-			parent.keptFolders = j.keptFolders;
-		}
-	} else {
-		parent.phase = "undone";
-		parent.undo = j.plan.id;
+	if (keptFolders && !equal(keptFolders, j.keptFolders)) {
+		j.keptFolders = keptFolders;
+		persist();
 	}
-	save(journalPath(ctx, parent.plan.id), parent);
+	for (const step of j.plan.steps) {
+		if (step.type !== "drop-copy" && step.type !== "stage-tree" && step.type !== "restore-original") continue;
+		if (step.type === "restore-original" && exists(`${step.from}-dispose`)) kept.push(`${step.from}-dispose`);
+		const scratch = path.join(step.stage, "discard");
+		if (step.type === "drop-copy" && exists(scratch)) {
+			if (!step.disposalEntries) {
+				const entries = originalManifest(scratch, step.item);
+				if (!entries) { kept.push(scratch); continue; }
+				step.disposalEntries = entries;
+				persist();
+			}
+			const changed = {};
+			try {
+				disposeEntries(step.disposalEntries, scratch, i => path.join(scratch, `.kit-${j.plan.id}-${i}`),
+					file => { kept.push(file); throw changed; }, () => {},
+					name => checkpoint(`discarded:${path.join(path.basename(step.path), name)}`));
+			} catch (error) { if (error !== changed) throw error; }
+		}
+		if (stat(step.stage)?.isDirectory() && !fs.readdirSync(step.stage).length) { fs.rmdirSync(step.stage); sync(path.dirname(step.stage)); }
+	}
+	return kept;
 }
 
-function recoverDone(ctx: LocalState, j: Journal) {
-	checked(ctx, j, () => { if (cleanup(ctx, j)) save(journalPath(ctx, j.plan.id), j); });
-	finishParent(ctx, j);
-	return show(j);
-}
-
-function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, index: number) {
-	if (j.cursor > index) return true;
-	if (j.intent !== index) return false;
-	if (step.remove && !exists(step.path)) return true;
-	if (!step.staged || matches(evidence(tempFor(j, step, index)), step.staged)) return false;
-	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
+function checkFolderOwners(steps: readonly Step[]) {
+	const paths = new Set<string>();
+	for (const step of steps) {
+		if (step.type === "check-staged" || step.type === "deploy" || step.type === "patch" && step.format === "policy") continue;
+		for (const file of stepPaths(step)) paths.add(file);
+	}
+	assertAdoptionUnmanaged(os.homedir(), [...paths]);
 }
 
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
-	checked(ctx, j, (policyFd, verify) => {
+	let kept: string[] = [];
+	const steps = j.plan.steps;
+	let first = 0, last = steps.length;
+	// The configured lock lives inside these directories. Create them under
+	// the Kit journal lock first; remove only our own empty directories last.
+	while (first < last) {
+		const step = steps[first];
+		if (step.type !== "mkdir" || !under(ctx.config, step.path)) break;
+		first++;
+	}
+	while (last > first) {
+		const step = steps[last - 1];
+		if (step.type !== "rmdir" || !under(ctx.config, step.path)) break;
+		last--;
+	}
+	const runThrough = (end: number, configParents = false) => checked(ctx, j, (policyFd, verify) => {
 		if (j.plan.op === "undo-new-sphere" && j.cursor < j.plan.steps.length) checkCreatedFolders(ctx, j);
 		if (j.plan.op === "restore-new-sphere-folders") {
 			for (const step of j.plan.steps.slice(j.cursor)) if (step.type === "return-folder") checkReturnedFolder(step);
@@ -154,24 +189,58 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		}
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
+		const folderWrite = folderOperations.includes(j.plan.op.startsWith("undo-") ? j.plan.op.slice(5) : j.plan.op);
+		if (folderWrite) checkFolderOwners(j.plan.steps.slice(j.cursor));
+		const adoption = j.plan.steps.find(step => step.type === "check-staged");
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
 		}
-		j.phase = "pending";
-		persist();
+		if (j.phase === "planned") {
+			j.phase = "pending";
+			persist();
+		}
 		checkpoint("pending");
-		while (j.cursor < j.plan.steps.length) {
+		while (j.cursor < end) {
 			const i = j.cursor, step = j.plan.steps[i], resumed = j.intent === i;
 			j.intent = i;
 			persist();
+			if (step.type === "check-staged") verify?.();
+			if (step.type === "publish-bundle" && adoption) {
+				verify?.();
+				checkFolderOwners(j.plan.steps.slice(j.cursor));
+				if (exists(step.from)) runStep(adoption, false, "", fds, () => {}, () => {});
+			}
+			const writingPolicy = step.type === "deploy" || step.type === "patch" && step.format === "policy" && (!step.staged || !sameInode(step.path, step.staged));
+			if (j.plan.op === "adopt-bundle" && writingPolicy) {
+				for (const prior of j.plan.steps) {
+					if (prior.type === "check-staged" && !equal((prior.sourceNames ? fs.readdirSync(prior.root) : fs.readdirSync(prior.root).filter(kitItemName)).sort(), prior.sourceNames ?? prior.names))
+						refuse(`The bundle changed: ${prior.root}`, "Stage again", "Open in editor");
+					if (prior.type === "hold-original" && (real(prior.from) !== prior.copy || !matches(evidence(prior.to), prior.item) || !matches(evidence(prior.copy), prior.item, true)))
+						refuse(`The bundle changed: ${prior.from}`, "Stage again", "Open in editor");
+				}
+			}
+			if (j.plan.op === "setup-folder" && j.plan.shelfRelocation &&
+				(writingPolicy || step.type === "file" && step.path === ctx.policy && (!step.created || !sameInode(step.path, step.created)))) {
+				const hold = j.plan.steps.find(step => step.type === "hold-original");
+				if (hold?.type === "hold-original" && (exists(hold.from) || !matches(evidence(hold.to), hold.item) || !matches(evidence(hold.copy), hold.item, true)))
+					refuse(`The Shelf changed: kept the original at ${hold.to}`, "Stage again", "Open in editor");
+			}
 			checkpoint(`intent:${i}`);
 			j.inverse[i] = runStep(step, resumed, tempFor(j, step, i), fds, next => {
 				j.plan.steps[i] = next;
 				persist();
-				checkpoint(`prepared:${i}`);
-			}, () => checkpoint(`staged:${i}`));
+				checkpoint(`${(next.type === "file" && !next.created || next.type === "patch" && !next.staged) ? "scratch" : "prepared"}:${i}`);
+			}, point => checkpoint(`${point ?? "staged"}:${i}`));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
+			const shelf = j.plan.shelfRelocation;
+			if (shelf && step.type === "stage-tree" && step.to === shelf.to) {
+				for (const node of shelf.nodes) {
+					const copy = evidence(path.join(shelf.to, path.relative(shelf.from, node.path)));
+					if (!copy || !matches(copy, node.item, true)) refuse(`The staged Shelf differs at ${node.path}`);
+					node.copy = copy;
+				}
+			}
 			if (step.type === "patch" && receipt?.type === "patch" && receipt.deploy && next?.type === "deploy")
 				next.expected = receipt.deploy.before;
 			const rename = j.plan.refreshRename;
@@ -181,7 +250,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				const updated = move && evidence(move.from);
 				if (!updated) refuse("The renamed item disappeared before the move");
 				for (const row of group) {
-					if ("from" in row) row.item = updated;
+					if ("from" in row && "item" in row) row.item = updated;
 					if (row.type === "backup") {
 						const manifest = evidence(row.source);
 						if (!manifest) refuse(`The owner source disappeared: ${row.source}`);
@@ -206,13 +275,230 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			checkpoint(`receipt:${i}`);
 		}
 		verify?.();
+		if (end !== steps.length) return;
 		j.phase = "done";
 		persist();
 		checkpoint("done");
-		if (cleanup(ctx, j)) persist();
-	});
-	finishParent(ctx, j);
-	return show(j);
+		kept = cleanup(ctx, j, persist);
+	}, configParents);
+	if (j.cursor < first) runThrough(first, true);
+	if (j.cursor < last || !steps.length) runThrough(last);
+	if (j.cursor < steps.length) runThrough(steps.length, true);
+	if (j.phase === "pending" && j.cursor === steps.length) runThrough(steps.length, last < steps.length);
+	return completed(ctx, j, kept);
+}
+
+function finishParent(ctx: LocalState, j: Journal, kept: string[] = []) {
+	if (!j.parent) return;
+	const parent = load(ctx, j.parent);
+	if (j.plan.op === "restore-new-sphere-folders") {
+		if (parent.undo !== j.plan.id) return;
+		delete parent.undo;
+		if (j.phase === "kept" && parent.phase === "pending") {
+			parent.phase = "kept";
+			parent.keptFolders = j.keptFolders;
+		}
+	} else {
+		parent.phase = "undone";
+		parent.undo = j.plan.id;
+		if (kept.length && parent.plan.op === "adopt-bundle") parent.retained = kept.map(path => ({ path, message: `Kit kept this file during Undo: ${path}` }));
+	}
+	save(journalPath(ctx, parent.plan.id), parent);
+}
+
+function completed(ctx: LocalState, j: Journal, kept: string[]) {
+	finishParent(ctx, j, kept);
+	return { ...show(j), kept };
+}
+
+function recoverDone(ctx: LocalState, j: Journal) {
+	let kept: string[] = [];
+	if (j.returnFrom || j.plan.steps.some(step => ["hold-folders", "retire", "drop-copy", "restore-original", "stage-tree"].includes(step.type)))
+		checked(ctx, j, () => { kept = cleanup(ctx, j, () => save(journalPath(ctx, j.plan.id), j)); });
+	return completed(ctx, j, kept);
+}
+
+function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, index: number) {
+	if (j.cursor > index) return true;
+	if (j.intent !== index) return false;
+	if (step.remove && !exists(step.path)) return true;
+	if (!step.staged || matches(evidence(tempFor(j, step, index)), step.staged)) return false;
+	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
+}
+
+const folderOperations = ["setup-folder", "adopt-bundle", "init-existing"];
+const folderOperation = (j: Journal) => folderOperations.includes(j.plan.op);
+
+function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
+	const i = j.intent;
+	if (i === undefined) {
+		// A crash after a receipt leaves no intent, but the policy locks can
+		// still occupy the parent that Put back must remove.
+		if (exists(`${ctx.policy}.lock`)) checked(ctx, j, () => {});
+		return;
+	}
+	const step = j.plan.steps[i];
+	if (step.type === "deploy" && deploymentRollback(j.plan.steps, j)) return;
+	checked(ctx, j, policyFd => {
+		const where = stepPaths(step).at(-1)!;
+		const temp = path.join(path.dirname(where), `.kit-write-${j.plan.id}-${i}`);
+		const ran = step.type === "mkdir" ? step.created && sameInode(step.path, step.created)
+			: step.type === "stage-tree" ? step.staged && sameInode(step.to, step.staged)
+			: step.type === "publish-bundle" ? step.staged && sameInode(step.to, step.staged)
+			: step.type === "hold-original" || step.type === "move" ? sameInode(step.to, step.item)
+			: step.type === "link" ? stat(step.path)?.isSymbolicLink() && fs.readlinkSync(step.path) === step.target
+			: step.type === "patch" ? step.staged && sameInode(step.path, step.staged)
+			: step.type === "file" ? step.created && sameInode(step.path, step.created)
+			: step.type === "deploy" ? step.expected !== undefined && stat(step.target)?.isFile() && hash(readBytes(step.target)) === step.expected
+			: step.type === "check-staged" ? false
+			: refuse("Finish the owner step before putting it back", "Finish");
+		if (ran) {
+			checkFolderOwners([step]);
+			j.inverse[i] = runStep(step, true, temp, policyFd === undefined ? [fd] : [fd, policyFd], () => {}, () => {});
+			j.cursor++;
+		} else if (step.type === "hold-original" && step.link !== undefined && exists(step.to)) {
+			plainPath(path.dirname(step.to));
+			if (!isLink(step.to, step.link)) refuse(`The staged link changed: ${step.to}`, "Open in editor");
+			fs.unlinkSync(step.to); sync(path.dirname(step.to));
+		} else if (step.type === "stage-tree" && stat(step.stage)?.isDirectory()) {
+			const scratch = path.join(step.stage, "item");
+			if (exists(scratch)) fs.rmSync(scratch, { recursive: true });
+			fs.rmdirSync(step.stage); sync(path.dirname(step.stage));
+		} else if (step.type === "mkdir" && exists(step.stage)) {
+			fs.rmdirSync(step.stage); sync(path.dirname(step.stage));
+		} else if (step.type === "file" || step.type === "patch") {
+			clearWriteScratch(temp, step);
+		} else if (step.type === "deploy") {
+			refuse("Finish the owner step before putting it back", "Finish");
+		}
+		delete j.intent;
+		save(journalPath(ctx, j.plan.id), j);
+	}, step.type === "mkdir" && under(ctx.config, step.path));
+}
+
+function shelfUndo(ctx: LocalState, j: Journal) {
+	const legacy = path.join(ctx.config, "shelf");
+	if (ctx.shelf === legacy || j.plan.op === "setup-folder") return j;
+	const moved = [...entries(ctx)].find(entry => entry.phase === "done" && entry.plan.op === "setup-folder"
+		&& (!j.createdAt || !entry.createdAt || j.createdAt < entry.createdAt)
+		&& entry.plan.shelfRelocation?.from === legacy && entry.plan.shelfRelocation.to === ctx.shelf)?.plan.shelfRelocation;
+	if (!moved) return j;
+	const relocate = (file: string) => under(file, legacy) ? ctx.shelf + file.slice(legacy.length) : file;
+	const receipts = new Map(moved.nodes.map(node => [node.path, node]));
+	const move = (step: Step | null) => {
+		if (!step) return step;
+		if (step.type === "rmdir" && step.path === legacy) return null;
+		const next = { ...step };
+		if (next.type === "move") {
+			const node = receipts.get(next.from);
+			if (node?.copy && matches(node.item, next.item)) next.item = node.copy;
+		}
+		if (next.type === "file" && next.created) {
+			const node = receipts.get(next.path);
+			if (node?.copy && matches(node.item, next.created)) next.created = node.copy;
+		}
+		if (next.type === "rmdir") {
+			const node = receipts.get(next.path);
+			if (node?.copy && node.item.dev === next.created.dev && node.item.ino === next.created.ino && node.item.birth === next.created.birth)
+				next.created = { ...node.copy, digest: next.created.digest };
+		}
+		if ("from" in next) { next.from = relocate(next.from); next.to = relocate(next.to); }
+		if ("path" in next) next.path = relocate(next.path);
+		if ("stage" in next) next.stage = relocate(next.stage);
+		if ("tomb" in next) next.tomb = relocate(next.tomb);
+		return next;
+	};
+	const access = j.plan.access.map(entry => entry.owner.kind === "shelf" ? { ...entry, path: relocate(entry.path),
+		owner: { ...entry.owner, physical: relocate(entry.owner.physical), base: ctx.shelf } } : entry);
+	return { ...j, inverse: j.inverse.map(move), plan: { ...j.plan, access } };
+}
+
+interface ReachProof { policy: Raw; bundles: ReadonlySet<string>; adoptions: ReadonlySet<string>; only?: string; project?: string }
+
+/** A successful reach scan may remove only unchanged originals from completed adoptions. */
+export function checkRetained(profile: string, { policy, bundles, adoptions, only, project }: ReachProof) {
+	const ctx = localState(profile), closed: string[] = [];
+	const notices: { path: string; message: string }[] = [];
+	if (!stat(ctx.dir)) return { notices, closed };
+	let image: string | undefined;
+	try {
+		withJournal(ctx, () => {
+			for (const j of entries(ctx)) {
+				if (only && j.plan.id !== only) continue;
+				if ((j.plan.op !== "adopt-bundle" && !(j.plan.op === "setup-folder" && j.closed && j.plan.shelfRelocation)) || j.phase !== "done" || j.undo) continue;
+				if (j.plan.op === "adopt-bundle") {
+					if (j.closed) {
+						closed.push(j.plan.id);
+						if (only) notices.push(...(j.retained ?? []));
+						continue;
+					}
+					if (!adoptions.has(j.plan.id) || !j.plan.kitFolder || !bundles.has(j.plan.kitFolder.path)) continue;
+					if (j.reachChecked && !only && (!project || j.checkedProject === project)) continue;
+				}
+				checked(ctx, j, () => {
+					const live = readActivePolicy(ctx.policy, os.homedir(), () => profile).policy;
+					if (!live.present || JSON.stringify(live.raw) !== (image ??= JSON.stringify(policy)))
+						refuse("The spheres file changed. Check reach again.");
+					if (j.reachChecked) {
+						if (project) j.checkedProject = project;
+						if (only) {
+							j.closed = true;
+							delete j.reachProgress;
+							closed.push(j.plan.id);
+							notices.push(...(j.retained ?? []).filter(notice => exists(notice.path)));
+						}
+						save(journalPath(ctx, j.plan.id), j);
+						return;
+					}
+					const firstNotice = notices.length;
+					for (const [i, step] of j.plan.steps.entries()) {
+						if (step.type !== "hold-original") continue;
+						const disposal = `${step.to}-dispose`;
+						let held = exists(step.to) ? step.to : disposal;
+						if (!exists(held)) continue;
+						const restore = j.inverse[i];
+						if (restore?.type !== "restore-original") refuse(`The original has no Undo record: ${held}`);
+						if (restore.disposalStarted && !restore.disposalEntries) {
+							notices.push({ path: held, message: `Original disposal did not finish. Kept at ${held}` });
+							continue;
+						}
+						const verb = j.plan.op === "adopt-bundle" ? "Give to Simul" : "Set up Kit folder";
+						const keep = (file = held) => notices.push({ path: file, message: `Original changed after ${verb}: ${step.from}. Kept at ${file}` });
+						const manifest = restore.disposalEntries ?? originalManifest(held, step.item);
+						if (!manifest) { keep(); continue; }
+						if (!disposalProof(() => (j.plan.op === "adopt-bundle" ? real(step.from) === step.copy : !exists(step.from))
+							&& matches(evidence(step.copy), step.item, true))) {
+							notices.push({ path: held, message: `The Kit copy or its link changed. Kept the original at ${held}` });
+							continue;
+						}
+						if (held !== disposal) { renameNew(held, disposal); held = disposal; }
+						if (!restore.disposalEntries) {
+							restore.disposalStarted = true;
+							restore.disposalEntries = manifest;
+							save(journalPath(ctx, j.plan.id), j);
+							checkpoint(`dispose:${i}`);
+						}
+						const changed = {};
+						try {
+							disposeEntries(restore.disposalEntries, held, index => path.join(held, `.kit-${j.plan.id}-${index}`),
+								file => { keep(file); throw changed; }, () => {}, () => checkpoint(`entry-disposed:${i}`));
+						} catch (error) { if (error !== changed) throw error; }
+					}
+					if (j.plan.op === "adopt-bundle") {
+						j.reachChecked = true;
+						if (project) j.checkedProject = project;
+						if (only) { j.closed = true; delete j.reachProgress; }
+						j.retained = notices.slice(firstNotice);
+						save(journalPath(ctx, j.plan.id), j);
+						if (j.closed) closed.push(j.plan.id);
+					}
+				});
+			}
+		});
+	} catch (error) {
+		if (!(error instanceof JournalBusy)) notices.push({ path: ctx.dir, message: error instanceof Error ? error.message : String(error) });
+	}
+	return { notices, closed };
 }
 
 function inverse(ctx: LocalState, j: Journal) {
@@ -244,7 +530,7 @@ function inverse(ctx: LocalState, j: Journal) {
 	}
 	for (const step of reversed) {
 		if (step.type === "rmdir" && j.plan.op === "new-sphere") continue;
-		if (step.type === "move") b.move(step.from, step.to, step.item);
+		if (step.type === "move") b.move(step.from, step.to, step.item, under(step.from, ctx.shelf) ? ctx.shelf : undefined);
 		else b.steps.push(step);
 	}
 	const reach = j.plan.reach && { ...j.plan.reach, spheres: j.plan.reach.spheres.map(row => ({ ...row, before: row.after, after: row.before })) };
@@ -288,9 +574,7 @@ function cancelReturn(ctx: LocalState, j: Journal) {
 	checked(ctx, j, () => {
 		if (!canCancelReturn(j)) refuse("Finish putting back the folder");
 		for (const [index, step] of j.plan.steps.entries()) {
-			if (step.type !== "patch" || !step.staged) continue;
-			const temp = tempFor(j, step, index);
-			if (matches(evidence(temp), step.staged)) { fs.unlinkSync(temp); sync(path.dirname(temp)); }
+			if (step.type === "patch") clearWriteScratch(tempFor(j, step, index), step);
 		}
 		const { steps, ...progress } = j.returnFrom!;
 		previous = { ...j, ...progress, plan: { ...j.plan, op: "undo-new-sphere", steps }, returnFrom: undefined };
@@ -318,8 +602,11 @@ function recoveryView(ctx: LocalState, j: Journal) {
 		return { ...show(j), phase: "pending", actions: ["finish"] };
 	if (j.phase === "done" && j.keptFolders === undefined && j.plan.steps.some(step => step.type === "hold-folders"))
 		return { ...show(j), phase: "pending", actions: ["finish"] };
-	if (j.phase !== "pending") return { ...show(j), actions: [] };
-	const undo = j.undo ? load(ctx, j.undo) : undefined;
+	const undo = j.undo && (j.phase === "pending" || j.phase === "done") ? load(ctx, j.undo) : undefined;
+	if (j.phase !== "pending" && !undo) {
+		const finish = j.phase === "done" && j.plan.steps.some(step => step.type === "drop-copy" && exists(path.join(step.stage, "discard")));
+		return { ...show(j), actions: finish ? ["finish"] : [] };
+	}
 	const returnable = restorableSetup(undo ?? j);
 	const restoring = (undo ?? j).plan.op === "restore-new-sphere-folders";
 	const actions = restoring ? ["finish"] : !undo ? ["finish", "keep"] : undo.phase === "done" ? ["finish Undo"]
@@ -328,7 +615,7 @@ function recoveryView(ctx: LocalState, j: Journal) {
 	if (restoring && canCancelReturn(undo ?? j)) actions.push("cancel-put-back");
 	if (restoring && canKeepReturn(undo ?? j)) actions.push("keep");
 	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" &&
-		(j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j.plan.steps, j))) actions.push("put-back");
+		(folderOperation(j) || j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j.plan.steps, j))) actions.push("put-back");
 	return { ...show(j), actions };
 }
 
@@ -370,6 +657,18 @@ function checkCreatedFolders(ctx: LocalState, j: Journal) {
 
 function checkBeforeUndo(j: Journal) {
 	const steps = j.inverse.filter((step): step is Step => step !== null);
+	if (j.plan.op === "adopt-bundle") for (const step of j.plan.steps) {
+		if (step.type === "publish-bundle" && (!step.staged || !matches(evidence(step.to), step.staged)))
+			refuse(`The Kit bundle changed since Give to Simul: ${step.to}`, "Keep the disk as it is");
+		if (step.type === "link" && (!stat(step.path)?.isSymbolicLink() || fs.readlinkSync(step.path) !== step.target))
+			refuse(`The bundle link changed: ${step.path}`, "Keep the disk as it is");
+		if (step.type === "hold-original" && step.link !== undefined && !isLink(step.from, step.link))
+			refuse(`The bundle link changed: ${step.from}`, "Keep the disk as it is");
+	}
+	if (j.plan.op === "setup-folder") for (const step of j.plan.steps) {
+		if ((step.type === "move" || step.type === "stage-tree") && !matches(evidence(step.to), step.item, step.type === "stage-tree"))
+			refuse(`The Shelf changed since setup: ${step.to}`, "Keep the disk as it is");
+	}
 	for (const step of steps) {
 		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item))
 			refuse(`The disk does not match the recorded Trash item at ${step.from}`, "Keep the disk as it is");
@@ -402,7 +701,7 @@ function readArgument(file: string | undefined) {
 }
 function print(result: unknown) { console.log(JSON.stringify(result)); }
 
-export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>): number {
+export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>, requestToken?: string): number {
 	const [command, ...flags] = args;
 	let active: string | undefined;
 	let operation: Journal | undefined;
@@ -449,7 +748,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
-					"rule-support", "consent prepare", "consent grant REQUEST.json|- --yes", "consent revoke PATH --yes", "consent undo RECEIPT --yes"],
+					"done PLAN_ID --yes", "init --existing PATH", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
+					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				requests: {
 					"move|file-in|replace": ["path", "destination", "name (for a file with multiple items)"],
 					"remove|delete": ["path", "name (for a file with multiple items)"],
@@ -457,6 +757,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere)", "spheres"],
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
 					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres"],
+					"setup-folder": ["destination (absolute path; optional)"],
+					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional)"],
+					"init-existing": ["destination (absolute path)"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
 					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustFrom (plan ID shown in Adjust for a linked sphere)"],
 					"break-link": ["name"],
@@ -477,7 +780,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
 			return support.supported ? 0 : 1;
 		}
-		const result = withJournal(ctx, fd => {
+		const run = (fd: number) => {
 			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
 				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
 					phase: "planned", cursor: 0, inverse: [], request };
@@ -506,6 +809,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (command === "plan") {
 				const raw = readArgument(arg);
+				if (raw.alsoUse !== undefined && typeof raw.alsoUse !== "boolean") refuse("Also use must be on or off");
 				if (typeof raw.op !== "string" || [raw.fields, raw.expected, raw.expectedPresent].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");
 				if (raw.items !== undefined && (!Array.isArray(raw.items) || raw.items.length < 2 || raw.items.length > 24 ||
@@ -514,12 +818,22 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					refuse("Pick two to twenty-four items for a batch move, filing, removal or deletion");
 				return show(record(raw as Request));
 			}
-			if (!["apply", "undo", "recover"].includes(command) || !arg || rest.length > (command === "undo" ? 1 : 2)) refuse("Use kit plan, apply, undo or recover; see kit --help");
+			if (command === "init" && arg === "--existing" && choice && rest.length === 2) {
+				const j = record({ op: "init-existing", destination: choice });
+				operation = j;
+				active = j.plan.id;
+				return execute(ctx, j, fd);
+			}
+			if (!["apply", "undo", "recover", "done"].includes(command) || !arg || rest.length > (command === "undo" || command === "done" ? 1 : 2)) refuse("Use kit plan, apply, undo or recover; see kit --help");
 			const j = load(ctx, arg);
 			operation = j;
 			active = arg;
-			const beginInverse = () => {
-				const undo = inverse(ctx, j);
+			if (requestToken) {
+				if (j.plan.op !== "adopt-bundle" || j.parent) refuse("The request does not name an adoption");
+				if (j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, requestToken)) refuse(j.adoptionRefusals[requestToken].why);
+			}
+			const beginInverse = (source = j) => {
+				const undo = inverse(ctx, source);
 				return execute(ctx, undo, fd, () => {
 					save(journalPath(ctx, undo.plan.id), undo);
 					j.undo = undo.plan.id;
@@ -529,6 +843,13 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			};
 			if (command === "recover" && !yes) return recoveryView(ctx, j);
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
+			if (command === "done") {
+				if (j.phase !== "done" || j.undo || j.parent) refuse(`Operation ${arg} is not ready for Done`);
+				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check reach before closing this adoption", "Check reach");
+				j.closed = true;
+				save(journalPath(ctx, arg), j);
+				return show(j);
+			}
 			if (command === "apply") {
 				if (!j.effect || choice !== j.effect) refuse("Approve the plan ID and effect hash shown by kit plan");
 				if (j.phase === "done" || j.phase === "undone") return show(j);
@@ -554,7 +875,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (command === "undo") {
 				if (j.phase === "undone") return show(j);
-				if (j.phase !== "done" || j.parent) refuse(`Operation ${arg} is not ready for Undo`);
+				if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
 				if (j.undo) {
 					const previous = load(ctx, j.undo);
 					active = j.undo;
@@ -562,16 +883,17 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (previous.phase === "done") return recoverDone(ctx, previous);
 					if (previous.phase === "planned") return execute(ctx, previous, fd);
 				}
-				checkBeforeUndo(j);
-				return beginInverse();
+				const source = shelfUndo(ctx, j);
+				checkBeforeUndo(source);
+				return beginInverse(source);
 			}
 			if (![undefined, "finish", "put-back", "keep", "cancel-put-back"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
-			if (j.phase === "done") return recoverDone(ctx, j);
 			if (j.phase === "kept" && j.plan.op === "restore-new-sphere-folders") finishParent(ctx, j);
-			if (j.phase !== "pending") return show(j);
+			if (j.phase !== "pending" && j.phase !== "done") return show(j);
 			if (j.plan.op === "restore-new-sphere-folders") {
 				if (choice === "cancel-put-back") return recoveryView(ctx, cancelReturn(ctx, j));
 				if (choice === "keep") return keepReturnedSource(ctx, j);
+				if (j.phase === "done") return recoverDone(ctx, j);
 				return execute(ctx, j, fd);
 			}
 			if (j.undo) {
@@ -611,6 +933,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (rollback.phase === "done") return recoverDone(ctx, rollback);
 				refuse(`Recovery already stopped in ${rollback.plan.id}`, "Keep the disk as it is", "Open in editor");
 			}
+			if (j.phase === "done") return recoverDone(ctx, j);
 			if (choice === "cancel-put-back") refuse("No folder return is in progress");
 			if (choice === "keep") {
 				const returnable = restorableSetup(j);
@@ -622,6 +945,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (choice === "put-back") {
 				if (j.plan.op === "undo-new-sphere") return returnHeld(ctx, j, fd);
+				if (folderOperation(j)) rewindFolderIntent(ctx, j, fd);
 				if (j.intent !== undefined && j.plan.steps[j.intent].type !== "stow-check") {
 					const restore = deploymentRollback(j.plan.steps, j);
 					if (!restore) refuse("The current step has an unconfirmed effect; finish it before putting back the completed steps", "Finish", "Keep the disk as it is");
@@ -632,12 +956,33 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return beginInverse();
 			}
 			return execute(ctx, j, fd);
+		};
+		const result = withJournal(ctx, fd => {
+			try { return run(fd); }
+			catch (error) {
+				if (requestToken && operation?.plan.op === "adopt-bundle" && !(error instanceof JournalBusy)) {
+					const undo = command === "undo" || command === "recover" && (choice === "put-back" || operation.undo);
+					recordAdoptionRefusal(ctx, operation.plan.id, requestToken, undo ? "undo" : "done", error instanceof Error ? error.message : String(error));
+				}
+				throw error;
+			}
 		});
 		print(flags.includes("--view") ? viewResult(result) : result);
+		if (command === "init" && !flags.includes("--json") && process.stdin.isTTY && operation?.plan.kitFolder?.consent) {
+			const target = operation.plan.kitFolder.path;
+			fs.writeSync(2, `Allow Kit on this host to change files in ${target}? [y/N] `);
+			const answer = Buffer.alloc(16);
+			const count = fs.readSync(0, answer, 0, answer.length, null);
+			if (/^y(?:es)?$/i.test(answer.toString("utf8", 0, count).trim())) {
+				const next = localState(profile);
+				print(withJournal(next, () => changeConsent(next, { kind: "plain", target }, false, save)));
+			}
+		}
 		return 0;
 	} catch (error) {
 		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),
 			retryable: error instanceof JournalBusy || undefined,
+			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
 			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });

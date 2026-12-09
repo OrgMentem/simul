@@ -5,18 +5,22 @@ import { Budget, type Change, type LinkChange, type Manual, type Plan, type Prov
 import { remoteFindings, worktreeChanges } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
-import { sphereChange } from "./spheres.ts";
+import { protectedStore, sphereChange } from "./spheres.ts";
 import { syncRows, syncthingConfigs } from "./sync.ts";
 import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./providers.ts";
 import { chezmoiRows } from "./chezmoi.ts";
+import { adoptionInMove } from "../kit/journal";
+import { localState } from "../kit/owners/index";
+import { subtreeCopyRefusal } from "../kit/move-bridge";
 
 const order: Record<Change["kind"], number> = { omp_mv: 0, worktree: 1, link: 2, remote: 3, spheres_file: 4, provider: 5 };
+
 export function executionOrder(a: Change, b: Change) { return order[a.kind] - order[b.kind] || cmp(a.id, b.id); }
 
 function writtenFiles(change: Change) {
 	switch (change.kind) {
 		case "provider": return [change.file];
-		case "spheres_file": return [change.target.path];
+		case "spheres_file": return [change.target.path, ...(change.kit?.files ?? [])];
 		case "link": return [change.path];
 		case "remote": return [change.target.file];
 		case "worktree": return change.target.map(file => file.path);
@@ -35,6 +39,11 @@ function mergeProviders(plan: Plan, reply: ProviderPlan) {
 		if (claims) claims.push(change); else claimed.set(file, [change]);
 	}
 	const collisions = new Set<string>();
+	const mandatory = new Set<string>();
+	for (const change of plan.changes) if (change.kind === "spheres_file" && change.kit) {
+		mandatory.add(change.id);
+		for (const id of change.kit.links) mandatory.add(id);
+	}
 	plan.changes = plan.changes.filter(change => {
 		let keep = true;
 		for (const file of writtenFiles(change)) {
@@ -42,7 +51,10 @@ function mergeProviders(plan: Plan, reply: ProviderPlan) {
 				? path.join(canonicalPath(path.dirname(file)), path.basename(file))
 				: canonicalPath(file);
 			const write = rebase(entry, plan.from, plan.to);
-			if (claimed.has(write)) { collisions.add(write); keep = false; }
+			if (!claimed.has(write)) continue;
+			collisions.add(write);
+			if (mandatory.has(change.id)) plan.refuse ??= "provider";
+			else keep = false;
 		}
 		return keep;
 	});
@@ -102,7 +114,13 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 	const plan: Plan = { version: 1, id: "", ...ends, ...context, omp_profile: omp.dir, omp_sessions: omp.sessions, omp_env: omp.env, projects,
 		change_projects: [], changes_complete: true, needles: ordered([from, envPath(rawFrom)]),
 		sync: [], changes: [], manual: [], found: [], searched: discovery.search([]) };
-	if (!ends.refuse && source && parent) {
+	const ctx = plan.refuse ? undefined : localState(omp.dir);
+	if (ctx) plan.refuse = protectedStore(ctx, from, to);
+	if (ctx && !plan.refuse) {
+		const adoption = adoptionInMove(ctx, from, to);
+		if (adoption) { plan.refuse = "kit_adoption"; plan.adoption = adoption; }
+	}
+	if (!plan.refuse && source && parent && ctx) {
 		let providerNames: string[] = [];
 		try { providerNames = discoverPrograms().map(program => program.id); } catch { /* startProviderPlans names the unreadable folder */ }
 		report({ links: "wait", search: "wait", ...(providerNames.length ? { providers: { names: providerNames, state: "wait" } } : {}) });
@@ -129,7 +147,15 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 			if (otherProjects.some(project => isUnder(dir, project))) venvs.folders.add(dir);
 		}, manifestIndex);
 		plan.changes.push({ id: "omp", kind: "omp_mv", target: to, expected: { source, parent }, desired: { destination: source } });
-		const spheres = sphereChange(from, to, discovery);
+		const spheres = sphereChange(from, to, discovery, ctx, links);
+		const refusal = subtreeCopyRefusal(spheres?.kit?.root, from, links.values());
+		if (refusal) {
+			await providerPlans;
+			plan.refuse = refusal;
+			plan.changes = [];
+			plan.id = digest(plan);
+			return plan;
+		}
 		if (spheres) plan.changes.push(spheres);
 		const worktrees = worktreeChanges(repos, from, to, discovery);
 		const remotes = remoteFindings(projects, from, to, discovery);

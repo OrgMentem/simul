@@ -243,6 +243,20 @@ check "the folder resolver handles archived paths under a symlinked ancestor" $(
 	printf '%s\0' "${folders[@]}" | sh "$SCRIPT" --folders | cmp -s - <(printf '%s\0' "${folder_results[@]}") && echo 0 || echo 1
 )
 
+# A policy file inside its Kit folder needs the host grant, and the grant is
+# checked for the resolved file: here the whole parent folder is the link, so
+# the leaf is not a link, and the write still must ask.
+consentdir=$tmp/consent
+mkdir -p "$consentdir/real" "$consentdir/linked"
+ln -s real "$consentdir/kit"
+rmdir "$consentdir/linked"
+policy='{"version":2,"owner":"tools","spheres":[],"editors":{"simul":{"kit_folder":"'"$consentdir"'/kit"}}}'
+printf '%s\n' "$policy" >"$consentdir/real/spheres.json"
+t=$(newtmp '{"v":9}')
+out=$(sh "$SCRIPT" "$consentdir/kit/spheres.json" "$consentdir/kit/spheres.json.lock" "$t" present <"$consentdir/real/spheres.json" 2>&1)
+rc=$?
+check "a linked parent folder still asks for host consent" $([ "$rc" = 1 ] && [ "$out" = "No local consent to change $consentdir/real/spheres.json" ] && [ "$(cat "$consentdir/real/spheres.json")" = "$policy" ] && echo 0 || echo 1)
+
 # The Luau wrapper holds the shared JSON fixtures, byte for byte.
 check "tests/fixtures/spheres/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/spheres/wrap.sh | cmp -s - tests/fixtures/spheres/fixtures.luau && echo 0 || echo 1)
 

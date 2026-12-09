@@ -21,20 +21,42 @@ end
 -- busy roster that was about half of each render. Tern still reads the view
 -- the block returns. Tests' fake builders (`U.use`) keep building.
 
+-- Tern takes `c` only as a list. Views write `{ a, if x then b else nil, c }`,
+-- and that hole made the wire encoder send `c` as an object, which failed the
+-- whole view ("`c` must be a list", 0.347.2 to 0.361.2: the model picker in
+-- Settings). Returns `children`, or a copy without the holes.
+local function list(children: { any }?): { any }?
+	if children == nil then return nil end
+	local count, top = 0, 0
+	for i in children do
+		count += 1
+		if i > top then top = i end
+	end
+	if count == top then return children end
+	local out = table.create(count)
+	for i = 1, top do
+		local child = children[i]
+		if child ~= nil then table.insert(out, child) end
+	end
+	return out
+end
+
 -- A generic element: `props` takes `class`, `key`, `text`, `title`, `attrs`
 -- and `actions = { click = "<act>" }` (an act of the form "name=value" arrives
 -- in the block's event as `act` and `value`).
 function U.el(tag: string, props: { [string]: any }?, children: { any }?): any
-	if builders ~= nil then return builders.el(tag, props, children) end
+	local c = list(children)
+	if builders ~= nil then return builders.el(tag, props, c) end
 	local p: { [string]: any } = if props ~= nil then table.clone(props) else {}
 	p.tag = tag
-	return { k = "el", p = p, c = children }
+	return { k = "el", p = p, c = c }
 end
 
 -- A Tern node (`icon`, `kbd`, `editor`, …).
 function U.node(kind: string, props: { [string]: any }?, children: { any }?): any
-	if builders ~= nil then return builders.node(kind, props, children) end
-	return { k = kind, p = props or {}, c = children }
+	local c = list(children)
+	if builders ~= nil then return builders.node(kind, props, c) end
+	return { k = kind, p = props or {}, c = c }
 end
 
 function U.div(class: string, children: { any }?, key: string?): any

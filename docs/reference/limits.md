@@ -362,7 +362,7 @@ Use the dialog controls instead of the reply field.
 
 See [Why an agent needs you](../decides/index.md) for how Simul picks a reason.
 
-- The reason does not filter the queue. If the classifier misses a request, you can see **keep going** or lose the card to [**Auto-dismiss reports (experimental)**](../guide/settings.md#classifier).
+- The reason does not filter the queue. If the classifier misses a request, you can see **go** or lose the card to [**Auto-dismiss reports (experimental)**](../guide/settings.md#classifier).
 - A step without words that match the reply has no mark or button.
 - An incomplete or very long transcript can leave out earlier text or text between tool calls.
 - If a quote does not match the reply, the card can show the opening of the last message instead.

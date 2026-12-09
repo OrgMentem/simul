@@ -36,6 +36,7 @@ local Transcript = require("./transcript")
 local Images = require("./images")
 local Resend = require("./resend")
 local Rewound = require("./rewound")
+local VCancelled = require("./v_cancelled")
 
 local Prompt = {}
 
@@ -262,7 +263,9 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local pen: any = nil
 	local edited = false
 	local resend: C.Resend? = nil
-	if stream.answers_cancelled == true then
+	-- A cancel the card shows in its question box (lib/v_cancelled.luau)
+	-- leaves your prompt on top.
+	if stream.answers_cancelled == true and not VCancelled.shows(detail) then
 		bubble = cancelled_bubble(ctx, stream.answers_at)
 		cuttable = false
 	elseif answers ~= nil and #answers > 0 then

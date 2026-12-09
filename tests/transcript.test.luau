@@ -2333,6 +2333,83 @@ do
 	Transcript.forget(pane)
 end
 
+-- An ask you cancel ends omp's turn: its result is the cancel, then an empty
+-- aborted message. The open card shows what the ask said and its form in
+-- place of the final message the turn never wrote (Transcript.cancelled_ask).
+do
+	local pane = 51402
+	local form = '<form><p>Both rules match billing mail.</p><fieldset><legend>Which rule wins?</legend>'
+		.. '<label><input type="radio" name="r" value="a"> Invoices</label><label><input type="radio" name="r" value="b"> Vendors</label></fieldset></form>'
+	local function entry(ts: string, message: any): any
+		return { type = "message", timestamp = "2026-12-08T15:" .. ts .. ".000Z", message = message }
+	end
+	local function asked(ts: string, id: string, text: string?): any
+		local content: { any } = {}
+		if text ~= nil then table.insert(content, { type = "text", text = text }) end
+		table.insert(content, { type = "toolCall", id = id, name = "ask", arguments = { html = form } })
+		return entry(ts, { role = "assistant", stopReason = "toolUse", content = content })
+	end
+	local function result(ts: string, id: string, text: string): any
+		return entry(ts, { role = "toolResult", toolCallId = id, toolName = "ask", isError = true, details = {}, content = { { type = "text", text = text } } })
+	end
+	local function aborted(ts: string): any
+		return entry(ts, { role = "assistant", stopReason = "aborted", content = {} })
+	end
+	local facts = Transcript.parse(pane, {
+		entry("00:00", { role = "user", content = "Fix the mail rules." }),
+		asked("01:00", "q1", "I checked both rules."),
+		result("02:00", "q1", "Ask tool was cancelled by the user"),
+		aborted("02:01"),
+	}, nil, 200)
+	local got = Transcript.cancelled_ask(pane)
+	check("cancelled ask: the finished turn has no final message", Transcript.finished(pane) and Transcript.full_final_text(pane) == nil)
+	check("cancelled ask: it keeps what the ask said and its form",
+		got ~= nil and got.said == "I checked both rules." and got.form ~= nil and got.form.fields[1].question == "Which rule wins?"
+			and #got.form.fields[1].options == 2 and got.form.tabs[1].parts ~= nil and got.at ~= nil, show(got and got.said))
+	facts = Transcript.parse(pane, {
+		entry("03:00", { role = "user", content = "Ask me again." }),
+		asked("04:00", "q2", nil),
+		result("05:00", "q2", "Ask input was cancelled"),
+		aborted("05:01"),
+	}, facts, 300)
+	check("cancelled ask: an ask an omp exit ended is no cancel of yours", Transcript.cancelled_ask(pane) == nil)
+	facts = Transcript.parse(pane, {
+		entry("06:00", { role = "user", content = "Once more." }),
+		asked("07:00", "q3", nil),
+		result("08:00", "q3", "Ask tool was cancelled by the user"),
+		aborted("08:01"),
+	}, facts, 400)
+	got = Transcript.cancelled_ask(pane)
+	check("cancelled ask: an ask that said nothing still gives its form", got ~= nil and got.said == nil and got.form ~= nil)
+	facts = Transcript.parse(pane, { entry("09:00", { role = "user", content = "Pick Invoices." }) }, facts, 500)
+	check("cancelled ask: a new prompt ends it", Transcript.cancelled_ask(pane) == nil)
+	Transcript.parse(pane, {
+		entry("10:00", { role = "assistant", stopReason = "stop", content = { { type = "text", text = "Invoices wins now." } } }),
+	}, facts, 600)
+	check("cancelled ask: a turn that ends in a message has none", Transcript.cancelled_ask(pane) == nil)
+	-- A read that lost the next turn's start never shows the earlier cancel.
+	facts = Transcript.parse(pane, {
+		entry("11:00", { role = "user", content = "Try again." }),
+		asked("12:00", "q4", "Said."),
+		result("13:00", "q4", "Ask tool was cancelled by the user"),
+		aborted("13:01"),
+	}, facts, 700)
+	check("cancelled ask: a cancel shows before a gap", Transcript.cancelled_ask(pane) ~= nil)
+	facts = Transcript.parse(pane, { { gap = "read" }, aborted("14:01") }, nil, 800)
+	check("cancelled ask: a read that lost the turn's start shows none", Transcript.cancelled_ask(pane) == nil)
+	Transcript.forget(pane)
+	-- An ask with nothing the card can draw (a swipe deck) keeps the bubble.
+	Transcript.parse(pane, {
+		entry("15:00", { role = "user", content = "Triage." }),
+		entry("16:00", { role = "assistant", stopReason = "toolUse", content = { { type = "text", text = "Three cards." },
+			{ type = "toolCall", id = "d1", name = "ask", arguments = { html = "<form><booldeck><card name=\"a\"><p>A?</p></card></booldeck></form>" } } } }),
+		result("17:00", "d1", "Ask tool was cancelled by the user"),
+		aborted("17:01"),
+	}, nil, 900)
+	check("cancelled ask: an ask with no form or question to draw gives none", Transcript.cancelled_ask(pane) == nil)
+	Transcript.forget(pane)
+end
+
 -- The feed's form file (FEED.md §4.10) gives the open ask's form before the
 -- transcript does. Its call alone decides when the host reads it again.
 do

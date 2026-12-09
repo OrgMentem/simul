@@ -421,19 +421,29 @@ local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number
 	})
 end
 
--- The page's first line: what the order means and "defaults", or after a
--- removal the action removed and "undo".
-local function head_row(extra: any): any
+-- The page's first line: what the order means and "defaults" (off while the
+-- list is the defaults), or after a removal the action removed and "undo",
+-- or after "defaults" a note and "undo" while the list is still the defaults.
+local function head_row(extra: any, actions: { C.QuickAction }): any
 	local removed = extra.removed
-	if removed ~= nil then
+	local defaults = C.is_default_actions(actions)
+	local note = if removed ~= nil then "“" .. removed.a.label .. "”"
+		elseif extra.reset ~= nil and defaults then "Built-in actions restored"
+		else nil
+	if note ~= nil then
 		return U.el("div", { key = "note", class = "ar-qa-head is-undo" }, {
-			U.text("ar-qa-head-t", "“" .. removed.a.label .. "”", "t"),
-			U.el("button", { key = "undo", class = "ar-qa-link", title = "Restore the removed action", actions = { click = "qa-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
+			U.text("ar-qa-head-t", note, "t"),
+			U.el("button", { key = "undo", class = "ar-qa-link", title = if removed ~= nil then "Restore the removed action" else "Restore the list you had", actions = { click = "qa-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
 		})
 	end
 	return U.el("div", { key = "note", class = "ar-qa-head" }, {
 		U.text("ar-qa-head-t", "Cards show matching actions in list order", "t"),
-		U.el("button", { key = "defaults", class = "ar-qa-link", title = "Replace this list with the built-in actions", actions = { click = "qa-defaults" } }, { U.text("ar-qa-link-t", "Restore defaults", "t") }),
+		U.el("button", {
+			key = "defaults",
+			class = "ar-qa-link" .. (if defaults then " is-off" else ""),
+			title = if defaults then "This list is the built-in actions" else "Replace this list with the built-in actions",
+			actions = if defaults then nil else { click = "qa-defaults" },
+		}, { U.text("ar-qa-link-t", "Restore defaults", "t") }),
 	})
 end
 
@@ -453,7 +463,7 @@ function VQuick.settings_page(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, first:
 	local open = if extra.qa_prev ~= nil then extra.qa_prev == true else not fold
 	-- The send counts, read once for the page (lib/send_counts.luau).
 	local counts = SendCounts.read(tern)
-	local body: { any } = { head_row(extra), preview_block(actions, ctx.settings.classify_model == "off", open, counts) }
+	local body: { any } = { head_row(extra, actions), preview_block(actions, ctx.settings.classify_model == "off", open, counts) }
 	local rows: { any }, after: { any } = {}, {}
 	for n = 1, #actions + 1 do
 		local i = first + n

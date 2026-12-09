@@ -281,6 +281,12 @@ do
 	local snoozed = simul.since(simul.dismiss(held, 10, nil, nil, true))["10"]
 	check("a poll that reads the stored state again sees the held spell's snooze", simul.acted(snoozed).snoozed == true and simul.acted(snoozed).at == 900 and simul.acted(back10["10"]) == back10["10"])
 	check("since reads alerted and held back", simul.since({ ["1"] = { state = "exited", at = 1, alerted = true, held = { state = "idle", at = 0, held = { state = "idle", at = 0 } } } })["1"].held.held == nil)
+	-- A cancelled ask aborts omp's turn: the wait ends in idle with no work
+	-- between. The card stays in the queue at once, not after Tern's alert.
+	local waiting = simul.track({}, { { pane = 11, state = "waiting_input" } }, 1000)
+	local cancelled = simul.track(waiting, { { pane = 11, state = "idle" } }, 1010)
+	check("a wait that ends in idle is a finished turn before any alert",
+		cancelled["11"].from == "waiting_input" and cancelled["11"].alerted == nil and simul.needs_you(card(11, cancelled["11"])))
 end
 
 -- track: remembers the state a pane left, and that a window had it focused.
@@ -383,7 +389,7 @@ do
 		agent(5, "idle", 90, { from = "working" }), -- finished at 90, unseen
 		agent(6, "idle", 80, { from = "working", looked = true }), -- finished and looked at: still queued
 		agent(7, "idle", 60), -- idle since it started: never finished a turn
-		agent(8, "idle", 85, { from = "waiting_input" }), -- answered, not finished
+		agent(8, "idle", 85, { from = "waiting_input" }), -- a wait that ended in idle (a cancelled ask): finished
 		agent(9, "idle", 95, { from = "working", focused = true }), -- the user is looking at it: still queued
 		agent(10, "idle", 40, { alert = true }), -- Tern's alert still stands
 		agent(11, "exited", 99, { from = "working" }),
@@ -393,11 +399,11 @@ do
 		table.insert(order, a.pane)
 	end
 	local text = table.concat(order, ",")
-	check("with no cache facts, waiting comes first, then finished, longest wait first", text == "4,2,10,3,6,5,9", text)
+	check("with no cache facts, waiting comes first, then finished, longest wait first", text == "4,2,10,3,6,8,5,9", text)
 	check("a finished turn stays queued while the user looks at it, and after", simul.needs_you(list[9]) and simul.needs_you(list[6]))
 	check("a finished turn leaves the queue once the agent is prompted again", not simul.needs_you(agent(9, "working", 96, { from = "idle" })))
 	check("a finished turn leaves the queue once the agent exits", not simul.needs_you(list[11]))
-	check("an answered agent that went idle without working is not queued", not simul.needs_you(list[8]) and not simul.needs_you(list[7]))
+	check("a wait that ended in idle is queued as a finished turn; an agent idle since it started is not", simul.needs_you(list[8]) and not simul.needs_you(list[7]))
 	check("an agent the user is on is seen", simul.seen(agent(9, "idle", 95, { from = "working", focused = true })))
 	check("a finish looked at during its spell is seen", simul.seen(agent(6, "idle", 80, { from = "working", looked = true })))
 	check("a finish nobody has looked at is not seen", not simul.seen(agent(5, "idle", 90, { from = "working" })))
@@ -423,7 +429,7 @@ do
 		return table.concat(visited, ",")
 	end
 	local from_working = walk(1, 6)
-	check("next attention starts with the head and cycles", from_working == "4,2,10,3,6,5", from_working)
+	check("next attention starts with the head and cycles", from_working == "4,2,10,3,6,8", from_working)
 	local from_last = walk(9, 2)
 	check("next attention wraps from the last to the first", from_last == "4,2", from_last)
 	local from_unlisted = walk(nil, 1)
@@ -431,7 +437,7 @@ do
 	check("next attention from a waiting agent is the next one", simul.next_attention(list, 4, 200).pane == 2)
 	check("head is the first of the queue", simul.head(list, 200).pane == 4)
 
-	local clear = { agent(1, "working", 0), agent(2, "idle", 5), agent(3, "idle", 6, { from = "waiting_input" }), agent(4, "exited", 7, { from = "working" }) }
+	local clear = { agent(1, "working", 0), agent(2, "idle", 5), agent(3, "idle", 6, { from = "exited" }), agent(4, "exited", 7, { from = "working" }) }
 	check("nothing needs the user: attention is empty", #simul.attention(clear, 200) == 0)
 	check("nothing needs the user: next attention is nil", simul.next_attention(clear, 1, 200) == nil)
 	check("nothing needs the user: no head", simul.head(clear, 200) == nil)

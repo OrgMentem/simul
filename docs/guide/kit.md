@@ -50,6 +50,48 @@ Open an item for its actions, or use the circles beside the rows to pick items f
 
 Read the draft before you select **Apply**. It names the affected projects and shows what changes in each. If Kit cannot check the reach, it labels the result as an estimate or unchecked. After the change, select **Undo** to reverse it.
 
+## Set up a Kit folder
+
+1. Open **Kit display**. Select **Set up Kit folder**.
+2. Review the path. The default is `~/.config/simul/kit`.
+3. Select **Review change**, then **Apply**.
+
+Kit creates `bundles/` and `shelf/`. If you have a Shelf, Kit moves it with its dates and Undo history.
+The spheres file stays at its current path.
+
+## Give one bundle to Simul
+
+1. Open **Kit display**. Select **Give to Simul**.
+2. Choose one bundle. Kit checks for a different owner, occupied paths, links and open Undo entries.
+3. Review what omp can load before and after. Kit names any unchecked reach.
+4. Use **Switch to Also use** only if Kit offers it. Kit offers it when the check finds no change in reach or attachment order.
+5. Select **Apply**. Kit moves the items and the files that their providers import. It keeps other files in the original folder and puts links at the old paths.
+
+If an older Undo entry blocks **Give to Simul**, select **Review journal**. You can undo or close that entry.
+Kit keeps a provider at its original path when it cannot move the provider with the files it uses.
+The draft names that provider and the reason: a file outside the bundle, a package, or a path that the provider builds at run time.
+
+If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
+After a successful reach check, Kit removes an original only if its contents still match.
+If an editor saved to an original after the swap, Kit keeps the file and shows its path.
+
+While **Give to Simul** has an open Undo entry, **Move folder** waits before moving the source.
+Select **Done** to check the moving project first. If Kit needs more time, select **Continue checks**.
+Kit closes the entry when omp confirms that a project gets the bundle. **Undo** stays available until then.
+Review the move again after **Done** or **Undo**.
+At a terminal, use `simul kit done ID --project PATH --yes` to start with a particular project. Repeat the command to continue.
+The Kit folder and the configured spheres file must stay outside the move.
+
+## Use the Kit folder on another host
+
+Copy the spheres file and the Kit folder to that host. Run `simul kit init --existing PATH` with the path to the Kit folder.
+The command makes links and lists the files or folders the host still needs.
+If this host already has a Shelf, Kit shows its items under **Local Shelf**.
+
+On a terminal, it separately asks whether Kit can change files in the folder.
+Until you grant consent, Kit cannot change the cloned files or a spheres file that links into the clone.
+To review the links in Kit, use **Kit display › Use existing Kit folder**.
+
 ## Share a bundle with another person
 
 Share one bundle through its own Git repository. Keep your spheres file, Kit folder and host permissions separate.

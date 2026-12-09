@@ -125,3 +125,25 @@ export function stopAll(): Promise<void> {
 	stopping ??= stop();
 	return stopping;
 }
+
+export class ProcessSignalTimeout extends Error {
+	constructor(command: string, missing: string[]) {
+		super(`${command} did not report ${missing.join(", ")} before the deadline`);
+	}
+}
+
+/** Bound the result separately from the child's lifetime. A dead child can still miss a notification. */
+export async function awaitProcessSignals<S extends Record<string, Promise<unknown>>>(command: string, signals: S, ms: number) {
+	const missing = new Set(Object.keys(signals));
+	const deadline = Promise.withResolvers<never>();
+	const timer = setTimeout(() => deadline.reject(new ProcessSignalTimeout(command, [...missing])), ms);
+	try {
+		const complete = Promise.all(Object.entries(signals).map(async ([name, signal]) => {
+			const value = await signal;
+			missing.delete(name);
+			return [name, value] as const;
+		}));
+		const results = await Promise.race([complete, deadline.promise]);
+		return Object.fromEntries(results) as { [K in keyof S]: Awaited<S[K]> };
+	} finally { clearTimeout(timer); }
+}

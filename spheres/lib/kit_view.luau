@@ -42,7 +42,13 @@ local function textfield(buf, key, placeholder)
 end
 
 function V.display(st, phone)
-	return U.div("kit-pop kit-display-panel" .. (if phone then " is-phone" else ""), {
+	local model = st.model
+	local function folder(key, label, icon, act)
+		return U.el("button", { key = key, class = "kit-shelf kit-folder-action", title = label, actions = { click = act } }, {
+			U.div("kit-checkmark", {}, "check"), U.icon(icon), tag(label, "", "label"),
+		})
+	end
+	return U.div("kit-pop kit-display-panel" .. (if phone then " is-phone" else ""), nodes(
 		U.div("kit-display-group", {
 			tag("Group by:", "kit-muted", "group"),
 			U.el("button", U.slide({ key = "group-toggle", class = "kit-choice", actions = { click = "kit-group" },
@@ -56,7 +62,11 @@ function V.display(st, phone)
 			U.div("kit-checkmark", { if not st.hide_shelf then U.icon("check") else nil }, "check"),
 			U.icon("box"), tag("Show the Shelf", "", "label"),
 		}),
-	}, if phone then "display-phone" else "display-panel")
+		if model and model.kit_folder then folder("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
+			elseif model and model.default_kit_folder then folder("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
+		if model and model.kit_folder then folder("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
+		if model and model.default_kit_folder then folder("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
+	), if phone then "display-phone" else "display-panel")
 end
 
 function V.find(st, cap)
@@ -152,7 +162,8 @@ local function tools(st)
 		table.insert(scope, tag(col.name, "kit-sphere-name", "sphere"))
 		table.insert(scope, button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-next-col", "chev-r"))
 		local draft = Writes.project(st, col)
-		table.insert(scope, tag(draft or count(col), "kit-sphere-text kit-muted" .. (if draft then " is-draft" else ""), "counts"))
+		table.insert(scope, U.el("span", { key = "counts", text = draft or count(col), title = col.reason,
+			class = "kit-sphere-text kit-muted" .. (if draft then " is-draft" else "") }))
 	end
 	table.insert(scope, pop_tip(st, true))
 	return U.div("kit-tools kit-phone", nodes(
@@ -435,6 +446,7 @@ item_detail = function(st, wide, cx)
 	elseif item.description then table.insert(children, note("Description", item.description, "description")) end
 	local owner = Model.owner(item.owner or item.group.owner)
 	if owner then table.insert(children, note("Source owner", owner, "owner")) end
+	if item.owner_stale then table.insert(children, note("Source changed", "Check the source owner again.", "owner-stale")) end
 	if item.notice then table.insert(children, note("Scan notice", item.notice, "notice")) end
 	for _, detail in details do table.insert(children, detail) end
 	if col and model.sdk.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension" then
@@ -453,10 +465,14 @@ item_detail = function(st, wide, cx)
 	local draft = if not wide then Writes.bar(st, button, true) else nil
 	if draft then table.insert(children, draft) end
 	if not editing and item.path:sub(1, 1) == "/" then
-		if (item.owner and item.owner.source) or item.group.kind == "package" then
+		if item.owner_stale then
+			table.insert(foot, button("check-source", "Check source", "kit-refresh"))
+		elseif (item.owner and item.owner.source) or item.group.kind == "package" then
 			table.insert(foot, button("open-source", "Open source", "kit-source=" .. value))
 		else table.insert(foot, button("open-editor", "Open in editor", "kit-open=" .. value)) end
-		if item.owner and item.owner.kind == "chezmoi" then table.insert(foot, button("copy", "Copy chezmoi command", "kit-copy-command=" .. value)) end
+		if not item.owner_stale and item.owner and item.owner.kind == "chezmoi" then
+			table.insert(foot, button("copy", "Copy chezmoi command", "kit-copy-command=" .. value))
+		end
 		if item.kind ~= "extension" then
 			table.insert(foot, button("ask", if st.callbacks.ask then "Ask an agent" else "Copy agent brief", "kit-ask=" .. value))
 		end
@@ -476,7 +492,8 @@ end
 
 function V.sheet(st, cx)
 	if not st.model then return nil end
-	if st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item) then
+	if (st.write.plan and st.write.plan.kitFolder and not st.recover_id)
+		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, cx, button, overlay, textfield)
 	end
 	if st.download then

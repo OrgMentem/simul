@@ -47,6 +47,7 @@
 local AskKeys = require("./ask_keys")
 local Btw = require("./btw")
 local C = require("./contracts")
+local VCancelled = require("./v_cancelled")
 local Carousel = require("./carousel")
 local Arrival = require("./arrival")
 local Keys = require("./keys")
@@ -988,7 +989,10 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		end
 		return {}
 	end
-	if detail.text ~= nil then
+	-- A turn you ended by cancelling its ask: what the agent said with it
+	-- ("" for nothing), then the question (lib/v_cancelled.luau).
+	local cancelled = if VCancelled.shows(detail) then detail.cancelled else nil
+	if detail.text ~= nil or cancelled ~= nil then
 		local out: { any } = {}
 		for i, reply in detail.earlier or {} do
 			if reply.after ~= nil then
@@ -999,10 +1003,16 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		if detail.after ~= nil then
 			table.insert(out, after_line(detail.after, "after"))
 		end
-		-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
-		table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text", agent.cwd, detail.cut))
-		if detail.cut then
-			table.insert(out, U.text("ar-card-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
+		if detail.text ~= nil and (detail.text ~= "" or cancelled == nil) then
+			-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
+			table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text", agent.cwd, detail.cut))
+			if detail.cut then
+				table.insert(out, U.text("ar-card-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
+			end
+		end
+		local box = if cancelled ~= nil then VCancelled.block(ctx, agent, cancelled) else nil
+		if box ~= nil then
+			table.insert(out, box)
 		end
 		return out
 	elseif detail.unavailable then

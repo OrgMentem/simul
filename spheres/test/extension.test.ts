@@ -7,6 +7,7 @@ import { modelAllowed, planPolicy, POLICY_BRIDGE, spheresFileFrom, whyText, type
 import { fakeRoles } from "./roles.ts";
 import { isReport } from "../src/why-cli.ts";
 import { readWorkerStartup, workerStartupPath } from "../extension/worker-startup.ts";
+import { cases, graphSequence, runCases } from "./based-on-oracle.ts";
 
 const pool = ["studio/locked", "studio/open", "local/safe"];
 const models = pool.map(ref => {
@@ -641,3 +642,32 @@ for (const reason of ["plan_failed", "rewrite_failed", "rollback_failed"] as con
 			expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/locked")).toBe(reason !== "rewrite_failed");
 		} finally { await h.emit("session_shutdown"); }
 	}));
+
+test("based-on oracle: omp's extension applies the modeled policy at each step", async () => {
+	const { start, count } = cases("SIMUL_BASED_ON_EXTENSION_CASES", 5);
+	await runCases(start, count, (seed, trace) => graphSequence(seed, trace, async (dir, probes) => {
+		const file = path.join(dir, ".startup-trace");
+		const prior = process.env.SIMUL_SPHERES_TRACE;
+		process.env.SIMUL_SPHERES_TRACE = file;
+		const h = host(dir);
+		try {
+			await h.bind();
+			const observed = fs.readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line)).findLast(entry => entry.role === "main");
+			expect(observed?.status).toBe("applied");
+			const { bundles, allow, deny, spheres } = observed;
+			await h.emit("session_start");
+			const tools: Record<string, boolean> = {};
+			for (const toolName of probes) {
+				const result = await h.emit("tool_call", { toolName, input: {} });
+				tools[toolName] = !(result as { block?: boolean } | undefined)?.block;
+			}
+			return { bundles, allow, deny, spheres, tools };
+		} finally {
+			try { await h.emit("session_shutdown"); }
+			finally {
+				if (prior === undefined) delete process.env.SIMUL_SPHERES_TRACE; else process.env.SIMUL_SPHERES_TRACE = prior;
+				fs.rmSync(file, { force: true });
+			}
+		}
+	}));
+}, 60_000);

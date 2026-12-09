@@ -513,6 +513,12 @@ do
 	}, nil, 1003)
 	local cut = Transcript.parse(5957, { { gap = "user" } }, esc, 1004)
 	check("stop: a prompt the reader cut clears the abort", esc.stop == "aborted" and cut.stop == nil and cut.turn == esc.turn, tostring(cut.stop))
+	local esc3 = Transcript.parse(5960, {
+		entry({ role = "user", content = "Go", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "aborted", errorMessage = USER_STOP, content = {}, timestamp = 1002000 }),
+	}, nil, 1003)
+	local long = Transcript.parse(5960, { { gap = "line" } }, esc3, 1004)
+	check("stop: an entry the reader cut (maybe a later reply) clears the abort", esc3.stop == "aborted" and long.stop == nil, tostring(long.stop))
 	local esc2 = Transcript.parse(5959, {
 		entry({ role = "user", content = "Go", timestamp = 1000000 }),
 		entry({ role = "assistant", stopReason = "aborted", errorMessage = USER_STOP, content = { { type = "text", text = "Half" } }, timestamp = 1002000 }),

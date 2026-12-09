@@ -1978,6 +1978,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- An answer the reader left out ends its call's posts, as a read
 				-- one does (the `toolResult` below).
 				if gap == "answer" then posts[pane] = nil end
+				-- A cut entry may be a later turn's end: the user's stop may no
+				-- longer be the last turn's, so the card makes no claim.
+				if gap == "line" then facts.stop = nil end
 			end
 			continue
 		end

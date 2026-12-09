@@ -142,7 +142,8 @@ function Cases.run(flavor, input)
 	assert(reviewed and reviewed.proposal.link.sphere == "a", "The live CLI did not propose a linked draft: " .. tostring(setup().error))
 	assert(not setup().adjusted)
 	outside = true
-	H.files[input.policy] = input.after
+	-- For a folder claim, let Kit see the new policy before the window does.
+	if input.outsideEdit ~= "claim" then H.files[input.policy] = input.after end
 	H.clock += 5000
 	next_step()
 	if wait_for_cli() then return end
@@ -152,6 +153,7 @@ function Cases.run(flavor, input)
 		dispatch({ ev = "action", act = "bx-adjust" })
 		assert(s.editor and s.editor.sheet.name == reviewed.proposal.sphere.name, "Adjust did not open the reviewed row")
 		assert(s.folder_conflict, "Adjust hid the conflict before the folder changed")
+		H.files[input.policy] = input.after
 		local moved = "~/unclaimed"
 		dispatch({ ev = "edit", id = "layer.scrim.sheet.body.inner.folder", from = 0,
 			to = #s.editor.sheet.folder.text, text = moved, cursor = #moved })

@@ -14,7 +14,7 @@ import { authorize, changeConsent, ConsentRequired, localState, undoConsent, typ
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
-import { buildPlan, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
+import { buildPlan, ClaimedProjectsFolder, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
@@ -987,6 +987,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),
 			retryable: error instanceof JournalBusy || undefined,
 			missingTemplate: error instanceof MissingTemplate ? error.sphere : undefined,
+			folderClaimedBy: error instanceof ClaimedProjectsFolder ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,

@@ -103,12 +103,15 @@ local function review_view(s, seeds)
 	return true, view
 end
 
+local function folder_claimed(s, name)
+	s.plan, s.folder_conflict, s.error = nil, true, "Folder belongs to " .. name
+end
+
 local function found_existing(s, view, folder, initial)
 	local row = view and not view.link_issue and Spheres.find_projects_folder(view.reg.tree, folder, s.home)
 	if not row then s.folder_conflict = nil; return false end
 	local name = J.get(row, "name")
-	if initial then s.finish(folder, name)
-	else s.plan, s.folder_conflict, s.error = nil, true, "Folder belongs to " .. name end
+	if initial then s.finish(folder, name) else folder_claimed(s, name) end
 	return true
 end
 
@@ -125,8 +128,13 @@ local function review_latest(s, seeds)
 end
 
 local guess
-local function refresh_missing_template(s, result)
-	if not s.template or not result or result.missingTemplate ~= s.template then return false end
+local function refresh_refusal(s, result)
+	if not result then return false end
+	if result.folderClaimedBy then
+		folder_claimed(s, result.folderClaimedBy)
+		return true
+	end
+	if not s.template or result.missingTemplate ~= s.template then return false end
 	if not keep_adjustments(s, nil, true) then
 		s.plan, s.guess, s.template, s.adjust_from, s.need_guess = nil, nil, nil, nil, "pick"
 		Store.forget_text()
@@ -147,7 +155,7 @@ function Setup.plan(s, name)
 		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
 		show(s, if why then nil else result, previous)
 		s.error = why
-		if why and not refresh_missing_template(s, result) and s.adjusted then review_latest(s, true) end
+		if why and not refresh_refusal(s, result) and s.adjusted then review_latest(s, true) end
 	end)
 end
 
@@ -332,7 +340,7 @@ function Setup.submit(s, value)
 			s.recovery = if result and result.phase == "pending" then result.id elseif not result then s.plan.id else nil
 			if s.recovery then inspect_recovery(s, why)
 			elseif not durable(s, nil) then s.recovery, s.choices = attempted, nil
-			elseif not refresh_missing_template(s, result) and s.adjusted then review_latest(s) end
+			elseif not refresh_refusal(s, result) and s.adjusted then review_latest(s) end
 		elseif result and result.phase == "done" then
 			if durable(s, nil, result.id) then s.finish(s.folder, s.name, result.id)
 			else s.recovery, s.choices = result.id, nil end
@@ -539,7 +547,8 @@ function Setup.body(s, keep)
 		if not s.recovery then
 			local buttons = { button("once", "Only for this project", if not s.applying and s.project then "bx-once" else nil, "ar-pnp-link") }
 			if not s.project then table.clear(buttons) end
-			table.insert(buttons, button("adjust", "Adjust…", if (s.plan or s.folder_conflict or s.template_conflict) and not s.pending then "bx-adjust" else nil, "ar-pnp-adjust"))
+			local can_adjust = s.plan or s.reviewed and (s.folder_conflict or s.template_conflict)
+			table.insert(buttons, button("adjust", "Adjust…", if can_adjust and not s.pending then "bx-adjust" else nil, "ar-pnp-adjust"))
 			table.insert(kids, U.div("ar-pnp-actions", buttons, "actions"))
 		end
 		table.insert(kids, U.text("ar-pnp-field-label", "Sphere name", "field-label"))

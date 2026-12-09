@@ -41,6 +41,12 @@ export interface Request extends Raw, DenyRequest, ItemRef {
 	destination?: string; projectFolder?: string; createFolder?: true; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
 	alsoUse?: boolean;
 }
+
+export class ClaimedProjectsFolder extends Error {
+	constructor(readonly sphere: string, folder: string) {
+		super(`A sphere already uses ${folder}`);
+	}
+}
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
 
@@ -345,8 +351,8 @@ class Planner {
 			if (typeof request.template !== "string") refuse("Choose the sphere to link to");
 			draft = relinkBasedOn(before, name, request.template, this.id);
 		} else {
-			const folder = absolute(request.destination);
-			if (folder === "/" || canonicalPath(folder) === canonicalPath(this.scan.home) || /[\x00-\x1f\x7f]/.test(folder))
+			const folder = absolute(request.destination), key = canonicalPath(folder);
+			if (folder === "/" || key === canonicalPath(this.scan.home) || /[\x00-\x1f\x7f]/.test(folder))
 				refuse("Choose a projects folder below the home or root folder");
 			const parent = request.template ?? null;
 			if (parent !== null && typeof parent !== "string" || request.adjusted !== undefined && !isMap(request.adjusted))
@@ -362,13 +368,13 @@ class Planner {
 			}
 			const baseline = parseSpheresFile(doc.render(), this.scan.home);
 			const auto = baseline.present && baseline.spheres.find(row => !row.projects_folder && row.auto_adds.some(add => add.kind === "folder" &&
-				canonicalPath(add.value) === canonicalPath(folder)));
+				canonicalPath(add.value) === key));
 			if (auto) refuse(`Set the projects folder for ${auto.name} in Edit spheres`);
 			const seed = seedProjectRoots(before, request.seeds, this.scan.home);
 			this.seeded = seed.rows;
-			if ((baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder))) ||
-				seed.rows?.some(row => canonicalPath(normalize(row.projects_folder, this.scan.home)!) === canonicalPath(folder)))
-				refuse(`A sphere already uses ${folder}`);
+			const claim = baseline.present && baseline.spheres.find(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === key)
+				|| seed.rows?.find(row => canonicalPath(normalize(row.projects_folder, this.scan.home)!) === key);
+			if (claim) throw new ClaimedProjectsFolder(claim.name, folder);
 			draft = stageBasedOn(seed.raw, { name, projects_folder: portablePath(folder, this.scan.home) }, parent as string | null, request.adjusted as Raw | undefined,
 				review, this.id, this.scan.home);
 			if (request.createFolder === true) {

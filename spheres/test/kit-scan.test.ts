@@ -879,10 +879,13 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
 // Case 48 once lost a test-runner notification after a completed setup plan.
 const pinnedAdoptions = new Set([48, 50]);
-const smokeIndices = [14, 15, ...pinnedAdoptions, 18, 2, 6, 7, 12, 17];
+// The default samples setup, adoption, list reach and a move through a link.
+// The other real SDK samples remain in the extended run.
+const smokeIndices = [14, 48, 2, 12];
+const defaultExtendedCases = 10;
 const adoptionRun = process.env.SIMUL_KIT_FUZZ_ADOPTION === "1";
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
-const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
+const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? (smoke ? smokeIndices.length : defaultExtendedCases));
 test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
 	const seed = Number(process.env.SIMUL_KIT_FUZZ_SEED ?? 741893);
 	const first = Number(process.env.SIMUL_KIT_FUZZ_START ?? 0);
@@ -892,7 +895,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 		throw new Error("Kit fuzz bounds must be integers; the worker count must be at least one");
 	const cli = path.join(repo, "bin", "simul");
 	let next = 0, checked = 0, unchecked = 0, done = 0, timeouts = 0, failed = false;
-	const transports = Array.from({ length: workers }, () => new KitOracleTransport());
+	const transports = Array.from({ length: Math.min(workers, fuzzCases) }, () => new KitOracleTransport());
 	const results = await Promise.allSettled(transports.map(async transport => {
 		let retry: number | undefined;
 		while (!failed && (retry !== undefined || next < fuzzCases)) {
@@ -1829,4 +1832,4 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 	for (const transport of transports) transport.close();
 	console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, ${timeouts} discovery deadlines, seed ${seed}`);
 	for (const result of results) if (result.status === "rejected") throw result.reason;
-}, fuzzCases > smokeIndices.length ? 14_400_000 : 59_000);
+}, fuzzCases > defaultExtendedCases ? 14_400_000 : 59_000);

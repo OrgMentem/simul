@@ -594,9 +594,11 @@ function keepRecovery(ctx: LocalState, j: Journal) {
 }
 
 function recoveryView(ctx: LocalState, j: Journal) {
-	if (j.parent && (j.phase === "kept" || j.phase === "done" && j.plan.op === "restore-new-sphere-folders") &&
-		load(ctx, j.parent).undo === j.plan.id)
-		return { ...show(j), phase: "pending", actions: [j.phase === "kept" ? "keep" : "finish"] };
+	if (j.parent && (j.phase === "kept" || j.phase === "done" && j.plan.op === "restore-new-sphere-folders")) {
+		const parent = load(ctx, j.parent);
+		if (parent.undo === j.plan.id && (parent.phase === "pending" || parent.phase === "done"))
+			return { ...show(j), phase: "pending", actions: [j.phase === "kept" ? "keep" : "finish"] };
+	}
 	if (j.phase === "done" && j.keptFolders === undefined && j.plan.steps.some(step => step.type === "hold-folders"))
 		return { ...show(j), phase: "pending", actions: ["finish"] };
 	const undo = j.undo && (j.phase === "pending" || j.phase === "done") ? load(ctx, j.undo) : undefined;

@@ -819,7 +819,7 @@ test("Undo removes a first sphere after normal use, but keeps newer editor metad
 		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients") });
 		f.apply(draft);
 		const later = JSON.parse(read(f.policy));
-		later.editors = { simul: { last: "clients", other: "unchanged" } };
+		Object.assign(later.editors.simul, { last: "clients", other: "unchanged" });
 		json(f.policy, later);
 		f.undo(draft);
 		expect(JSON.parse(read(f.policy))).toEqual({ version: 2, owner: "tools", spheres: [], editors: { simul: { other: "unchanged" } } });
@@ -993,6 +993,7 @@ test("Keep closes an interrupted rollback and its parent without touching a newe
 		expect(f.ok(["recover", draft.id]).actions).toContain("keep");
 		expect(f.cli(["recover", draft.id, "keep", "--yes"], undefined, "rollback-kept").crash).toBe("SIGKILL");
 		expect(f.ok(["recover", draft.id]).actions).toEqual(["keep"]);
+		expect(f.ok(["recover", stopped.reply!.id])).toMatchObject({ phase: "pending", actions: ["keep"] });
 		expect(f.ok(["recover", draft.id, "keep", "--yes"]).phase).toBe("kept");
 		expect(f.ok(["recover", stopped.reply!.id]).phase).toBe("kept");
 		expect(read(f.policy)).toBe(bytes);

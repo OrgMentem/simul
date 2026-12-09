@@ -403,6 +403,39 @@ do
 	setfenv(Setup.adjust, original)
 end
 
+for _, during_apply in { false, true } do
+	local Setup = require("../lib/project_setup")
+	local live = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"dev"}]}]], home)
+	local removed = Spheres.read([[{"version":2,"owner":"tools","spheres":[]}]], home)
+	local row = { name = "clients", projects_folder = home .. "/clients", deny = { "local-block" } }
+	local reference, applied, kept = nil, 0, nil
+	local s = Setup.open({ can_create = true, home = home, active = function() return true end, render = function() end,
+		view = function() return { reg = live } end, finish = function() error("The stale draft cannot finish") end,
+		record = function(id) reference = id; return true end,
+		command = function(cmd, _, input, done)
+			if cmd == "apply" then
+				applied += 1
+				live = removed
+				done({ id = "adjusted", phase = "planned" }, "The draft changed: dev is no longer a sphere")
+			else
+				assert(cmd == "plan")
+				kept = input
+				done({ id = "unlinked", effect = "new effect", proposal = { sphere = row } })
+			end
+		end })
+	s.phase, s.folder, s.name, s.template = "sphere", row.projects_folder, row.name, "dev"
+	s.adjusted = row
+	s.plan = { id = "adjusted", effect = "old effect", proposal = { sphere = row, link = { sphere = "dev" } } }
+	s.reviewed = s.plan
+	if not during_apply then live = removed end
+	Setup.submit(s, row.name)
+	check("Create stops if Adjust's template disappears " .. (if during_apply then "during Apply" else "before Apply"),
+		s.template_conflict and s.plan == nil and reference == nil and applied == (if during_apply then 1 else 0))
+	Setup.pick(s, row.name, "@keep-edits")
+	check("Create's template conflict keeps the local deny in a new review",
+		kept and not kept.template and kept.adjusted.deny[1] == "local-block" and s.plan.id == "unlinked")
+end
+
 do
 	local Edits = require("../lib/sphere_edits")
 	local starting = [[{"version":2,"spheres":[{"name":"dev","allow":["private"]},{"name":"clients","allow":["private"]},{"name":"other"}],

@@ -108,14 +108,20 @@ local function found_existing(s, view, folder, initial)
 	if not row then s.folder_conflict = nil; return false end
 	local name = J.get(row, "name")
 	if initial then s.finish(folder, name)
-	else s.folder_conflict, s.error = true, "Folder belongs to " .. name end
+	else s.plan, s.folder_conflict, s.error = nil, true, "Folder belongs to " .. name end
 	return true
 end
 
 local function keep_adjustments(s, view)
 	if not s.adjusted or not s.template or not view or Spheres.find(view.reg.tree, s.template) then return false end
-	s.template_conflict, s.need_guess, s.error = true, nil, "Template gone: " .. s.template
+	s.plan, s.template_conflict, s.need_guess, s.error = nil, true, nil, "Template gone: " .. s.template
 	return true
+end
+
+local function review_latest(s, seeds)
+	if s.adjusted then Store.forget_text() end
+	local ready, view = review_view(s, seeds)
+	return ready and not found_existing(s, view, s.folder, false) and not keep_adjustments(s, view)
 end
 
 function Setup.plan(s, name)
@@ -123,20 +129,14 @@ function Setup.plan(s, name)
 	s.pending, s.plan = nil, nil
 	s.name = name
 	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
-	if s.adjusted then Store.forget_text() end
-	local ready, view = review_view(s, true)
-	if not ready or found_existing(s, view, s.folder, false) or keep_adjustments(s, view) then return end
+	if not review_latest(s, true) then return end
 	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
 		projectFolder = if s.project then s.folder .. "/" .. s.project else nil,
 		createFolder = if s.standalone then true else nil,
 		template = s.template, adjusted = s.adjusted, adjustFrom = s.adjust_from, reviewFrom = previous and previous.id, seeds = s.seeds }, function(result, why)
 		show(s, if why then nil else result, previous)
 		s.error = why
-		if why and s.adjusted then
-			Store.forget_text()
-			local ready, live = review_view(s, true)
-			if ready and not found_existing(s, live, s.folder, false) then keep_adjustments(s, live) end
-		end
+		if why and s.adjusted then review_latest(s, true) end
 	end)
 end
 
@@ -297,7 +297,7 @@ function Setup.submit(s, value)
 	local blocked = s.write_guard and s.write_guard()
 	if blocked then s.error = blocked; return end
 	if s.need_guess then s.name = value; guess(s); return end
-	if not review_view(s) then return end
+	if not review_latest(s) then return end
 	local p = s.plan and s.plan.proposal
 	if not p or not p.sphere or s.name ~= value or p.sphere.name ~= value
 		or Spheres.norm(p.sphere.projects_folder, s.home) ~= s.folder or (p.link and p.link.sphere) ~= s.template then
@@ -317,7 +317,8 @@ function Setup.submit(s, value)
 			s.error = why
 			s.recovery = if result and result.phase == "pending" then result.id elseif not result then s.plan.id else nil
 			if s.recovery then inspect_recovery(s, why)
-			elseif not durable(s, nil) then s.recovery, s.choices = attempted, nil end
+			elseif not durable(s, nil) then s.recovery, s.choices = attempted, nil
+			elseif s.adjusted then review_latest(s) end
 		elseif result and result.phase == "done" then
 			if durable(s, nil, result.id) then s.finish(s.folder, s.name, result.id)
 			else s.recovery, s.choices = result.id, nil end

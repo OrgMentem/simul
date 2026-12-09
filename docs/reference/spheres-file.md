@@ -122,8 +122,8 @@ In project setup, **Adjust** changes only the entries you edit. Other entries
 still follow the template. If a new draft opens access, review **Now allowed**
 before you choose **Create**. For a linked sphere, pass the plan ID you saw
 as `adjustFrom` with the `adjusted` row in a `new-sphere` request.
-If the template disappears during **Adjust**, **Keep edits** reviews an unlinked
-sphere with those edits. **Discard edits** lets you choose a new template.
+If the template disappears before **Create**, **Keep edits** reviews an unlinked
+sphere with the edits from **Adjust**. **Discard edits** lets you choose a new template.
 Simul checks the project folder it will open, not just the sphere's projects
 folder. If that project does not yet exist, the review shows a kit estimate
 and names the unchecked folder.

@@ -36,8 +36,9 @@ resolve_path() (
 policy_file() {
 	config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 	kit_state=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal
-	if [ ! -f "$kit_state/.policy-origin" ]; then printf '%s\n' "$1"; return; fi
-	perl -MJSON::PP -e '
+	selected=$1
+	[ -f "$kit_state/.policy-origin" ] || return 0
+	selected=$(perl -MJSON::PP -e '
 		sub normal {
 			my ($p) = @_;
 			my @parts;
@@ -57,7 +58,7 @@ policy_file() {
 			$file = "$state/.policy-file" if defined($enrolled) && !ref($enrolled) && $enrolled eq $configured;
 		}
 		print "$file\n";
-	' -- "$1" "$config/simul/spheres.json" "$kit_state"
+	' -- "$1" "$config/simul/spheres.json" "$kit_state")
 }
 
 fail() {
@@ -66,14 +67,11 @@ fail() {
 }
 
 release() {
-	if [ -n "$held" ] && [ "$(pid_in "$lock")" = "$$" ]; then rm -rf "$lock"; fi
+	if [ -n "$held" ] && IFS= read -r lock_owner 2>/dev/null <"$lock/pid" && [ "$lock_owner" = "$$" ]; then
+		rm -rf "$lock"
+	fi
 	[ -z "$tmp" ] || rm -f "$tmp"
 	[ -z "$work" ] || rm -rf "$work"
-}
-
-pid_in() {
-	p=$(cat "$1/pid" 2>/dev/null)
-	case $p in '' | *[!0-9]*) echo ;; *) echo "$p" ;; esac
 }
 
 # The populated directory appears in one exclusive rename. A kernel guard on the parent
@@ -83,6 +81,8 @@ spheres_lock() {
 		use strict;
 		use warnings;
 		my ($lock, $owner, $timeout, $expected) = @ARGV;
+		my $wait_for_progress = !defined($timeout) || $timeout eq "";
+		$timeout = 2000 if $wait_for_progress;
 		my @staging;
 		my $unowned;
 		END { remove_tree($_) for @staging; }
@@ -184,7 +184,8 @@ spheres_lock() {
 		}
 		open my $guard, "<", dirname($lock) or die "lock directory: $!\n";
 		my $until = time() + $timeout / 1000;
-		my $holder;
+		my $limit = $until + 6;
+		my ($holder, $last_holder);
 		while (1) {
 			if (flock($guard, LOCK_EX | LOCK_NB)) {
 				if (defined $expected) {
@@ -196,6 +197,15 @@ spheres_lock() {
 				($holder, $dead, $unowned) = lock_state($lock);
 				exit 0 if $dead && reap($start, $holder) && publish($stage, $lock);
 				flock($guard, LOCK_UN) or die "unlock directory: $!\n";
+				if ($wait_for_progress && defined($holder)) {
+					# A handoff proves that writers are making progress. Do not wait
+					# longer for the same owner, or beyond eight seconds overall.
+					if (defined($last_holder) && $holder ne $last_holder) {
+						my $next = time() + $timeout / 1000;
+						$until = $next < $limit ? $next : $limit;
+					}
+					$last_holder = $holder;
+				}
 			}
 			if (time() >= $until) {
 				print(defined($unowned) ? "The lock $unowned has no recorded owner. Remove it only when no writer runs.\n" : ($holder // "?") . "\n");
@@ -207,7 +217,7 @@ spheres_lock() {
 }
 
 acquire() {
-	result=$(spheres_lock "$lock" "$$" 2000)
+	result=$(spheres_lock "$lock" "$$")
 	status=$?
 	case $status in
 		0) held=1 ;;
@@ -223,7 +233,7 @@ if [ "$1" = --lock ]; then
 fi
 
 if [ "$1" = --resolve ]; then
-	selected=$(policy_file "$2") || exit 1
+	policy_file "$2" || exit 1
 	resolve_path "$selected"
 	exit $?
 fi
@@ -280,15 +290,20 @@ trap 'exit 1' HUP INT TERM
 tmp=$3
 mode=$4
 [ -f "$tmp" ] || fail 1 "no temp file $tmp"
-	selected=$(policy_file "$1") || fail 1 "could not read the stable policy entry"
-	reg=$(resolve_path "$selected") || fail 1 "could not follow $selected"
+policy_file "$1" || fail 1 "could not read the stable policy entry"
+reg=$(resolve_path "$selected") || fail 1 "could not follow $selected"
 fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
 [ ! -e "$fence" ] || check_kit_policy
 [ -d "${reg%/*}" ] || mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
 lock=$reg.lock
 acquire
-	selected=$(policy_file "$1") || fail 4 ""
-	[ "$(resolve_path "$selected")" = "$reg" ] || fail 4 ""
+policy_file "$1" || fail 4 ""
+[ "$(resolve_path "$selected")" = "$reg" ] || fail 4 ""
+if [ "$mode" = absent ]; then
+	[ -e "$reg" ] && fail 4 ""
+else
+	cmp -s - "$reg" || fail 4 ""
+fi
 if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
 	local $/;
 	my $raw = eval { decode_json(<>) };
@@ -298,11 +313,6 @@ if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
 	# The resolved file names a Kit folder: a clone may need its own host grant,
 	# through a linked leaf or a linked parent folder. Check under the write's lock.
 	check_kit_policy
-fi
-if [ "$mode" = absent ]; then
-	[ -e "$reg" ] && fail 4 ""
-else
-	cmp -s - "$reg" || fail 4 ""
 fi
 # A link can put the target on another volume. Rename only in its folder.
 if [ "${tmp%/*}" != "${reg%/*}" ]; then

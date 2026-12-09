@@ -187,7 +187,7 @@ writes nothing unless you change it.
 | `0` | The command wrote the edit or found no change. |
 | `1` | The command refused the edit. If it keeps your text, the last line on standard error names the copy. |
 | `2` | The command had no editor, the editor failed or the command could not complete. |
-| `3` | The lock stayed busy for two seconds. Try again later. |
+| `3` | The lock stayed busy. Try again later. |
 
 If the file's contents differ when `simul edit` tries to save, it keeps
 your text and leaves the file unchanged.

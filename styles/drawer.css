@@ -106,6 +106,22 @@
 	}
 }
 
+/* A deck's Undo or Start over held until the answer on its way lands
+   (lib/drawer.luau `hold_undo`): it fades in place, as a held send does.
+   Start over keeps to the row's left, away from Cancel. Tern's `button`
+   takes no class, so the wrappers carry these (lib/v_drawer.luau). */
+.ar-dw-held,
+.ar-dw-restart {
+	display: flex;
+	flex: none;
+}
+.ar-dw-restart {
+	margin-right: auto;
+}
+.sf-region.sf-region .ar-dw :is(.ar-dw-held, .ar-dw-restart.is-pending) {
+	animation: ar-h 1600ms ease-in-out infinite;
+}
+
 /* Note's tap field lies over the button (base.css `.ar-keep-tap`); the
    wrapper keeps the button's width (a shrunk wrapper let Submit cover Note). */
 .ar-dw-tapped {

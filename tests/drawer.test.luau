@@ -619,10 +619,10 @@ do
 	check("the card on top is omp's, with its title", title == "N+1 queries in /orders", tostring(title))
 	-- Each act names the pane, the card on top and omp's card (the ask) it was drawn for.
 	local one = DECK .. ":1:d" .. DECK
-	check("omp's buttons are the card's acts, each naming card 1 of this ask; Undo off on the first card",
+	check("omp's buttons are the card's acts, each naming card 1 of this ask; Undo off and no Start over on the first card",
 		clicks["♥"] == "drawer-yes=" .. one and clicks["✕"] == "drawer-no=" .. one and clicks["↑"] == "drawer-skip=" .. one
 			and clicks.Submit == "drawer-submit=" .. one and clicks.Cancel == "drawer-cancel=" .. one
-			and clicks["↺"] == "drawer-undo=" .. one and undo_off == "Nothing to undo yet",
+			and clicks["↺"] == "drawer-undo=" .. one and undo_off == "Nothing to undo yet" and clicks["Start over"] == nil,
 		tostring(clicks["♥"]) .. " " .. tostring(undo_off))
 	check("the card swipes right for yes and left for no, not up (the roster scrolls)",
 		swipe ~= nil and swipe.right == "drawer-yes=" .. one and swipe.left == "drawer-no=" .. one and swipe.up == nil)
@@ -707,9 +707,93 @@ do
 		end
 	end
 	local tally = DECK .. ":4:d" .. DECK
-	check("the done card leaves omp's keys out; Undo and Submit stay, naming the tally's place", not keys_shown and clicks["↺"] == "drawer-undo=" .. tally and clicks.Submit == "drawer-submit=" .. tally)
+	check("the done card leaves omp's keys out; Undo, Start over and Submit stay, naming the tally's place",
+		not keys_shown and clicks["↺"] == "drawer-undo=" .. tally and clicks["Start over"] == "drawer-restart=" .. tally and clicks.Submit == "drawer-submit=" .. tally)
+	-- Undo and Start over (user, 2026-12-09: "restart (forget state) and
+	-- faster undos"): each Undo is one answer and goes at once; one queued
+	-- behind another (`after`) names the card omp shows once the one before
+	-- it landed. The fixture's omp moves at once, so each goes through here;
+	-- the window's wait is lib/ask.luau's (tests/ask.test.luau). `fresh` is
+	-- the roster's next list.
+	local function fresh(roster: any)
+		local _, _, now_agent = drawn_deck()
+		roster.list = { agents = { now_agent } }
+	end
+	local function held_of(ui: any): any
+		return if ui.deck_undo ~= nil then ui.deck_undo[tostring(DECK)] else nil
+	end
+	local function roster_now(): any
+		local _, _, now_agent = drawn_deck()
+		local roster_list = { agents = { now_agent } }
+		return { ui = ctx_of(roster_list :: any, DECK).ui, list = roster_list, forms = {} }
+	end
 	act("drawer-undo", 3)
-	check("an Undo drawn on the last card refuses once omp shows the tally", read(DECK).deck.done and sent[#sent] == "the deck moved on", tostring(sent[#sent]))
+	check("an Undo takes back the last verdict, from the card the list shows", read(DECK).deck.at == 3 and sent[#sent].undo == true and sent[#sent].at == 4, tostring(sent[#sent]))
+	-- An Undo while a verdict is on its way goes on the card that verdict leads to.
+	do
+		local roster = roster_now()
+		local question = Ask.dialog(read(DECK)).question
+		Drawer.act(roster, "drawer-yes", DECK .. ":3:d" .. DECK)
+		roster.ui.answers = { [tostring(DECK)] = { id = "r8", question = question, step = "question", done = false, at = 0 } }
+		Drawer.act(roster, "drawer-undo", DECK .. ":3:d" .. DECK)
+		check("an Undo right after a verdict takes that verdict back", read(DECK).deck.at == 3 and sent[#sent].at == 4 and sent[#sent].after == true, tostring(sent[#sent]))
+	end
+	act("drawer-yes")
+	do
+		local roster = roster_now()
+		local ui = roster.ui
+		local before = #sent
+		Drawer.act(roster, "drawer-undo", tally)
+		Drawer.act(roster, "drawer-undo", tally)
+		check("two quick undos go at once, the second queued behind the first: two cards back",
+			read(DECK).deck.at == 2 and #sent == before + 2 and sent[before + 1].at == 4 and sent[before + 1].after == nil
+				and sent[before + 2].at == 3 and sent[before + 2].after == true)
+		local held = held_of(ui)
+		check("while the list has not caught up, the queue says where omp will be", held ~= nil and held.next == 2 and not held.all)
+		local busy_list = roster.list
+		local busy = VDrawer.card(ctx_of(busy_list, DECK, ui), Model.by_pane(busy_list.agents, DECK) :: C.Agent, stub_field)
+		local all_busy = if busy ~= nil then paths(busy, DECK) else {}
+		local undo_node = find(all_busy, function(n: any): boolean return n.k == "button" and n.p.text == "↺" end)
+		local held_wrap = find(all_busy, function(n: any): boolean return n.k == "el" and n.p.class == "ar-dw-held" end)
+		check("meanwhile Undo still takes a tap and fades in place",
+			undo_node ~= nil and undo_node.node.p.actions ~= nil and undo_node.node.p.actions.click == "drawer-undo=" .. tally
+				and held_wrap ~= nil and string.sub(undo_node.path, 1, #held_wrap.path) == held_wrap.path)
+		Drawer.act(roster, "drawer-yes", tally)
+		check("no verdict goes while undos are on their way", #sent == before + 2 and read(DECK).deck.at == 2)
+		Drawer.act(roster, "drawer-submit", tally)
+		check("nor Submit, which would send omp's verdicts while undos are on their way", #sent == before + 2 and read(DECK) ~= nil and read(DECK).deck.at == 2)
+		fresh(roster)
+		Drawer.after(roster)
+		check("once the list caught up, the queue is gone", held_of(ui) == nil)
+	end
+	act("drawer-yes")
+	act("drawer-no")
+	do
+		local roster = roster_now()
+		local before = #sent
+		check("the deck is at its tally again", read(DECK).deck.done)
+		Drawer.act(roster, "drawer-restart", tally)
+		check("Start over sends an Undo for every card at once, each after the one before: the first card is on top",
+			read(DECK).deck.at == 1 and #sent == before + 3 and sent[before + 1].after == nil and sent[before + 3].at == 2 and sent[before + 3].after == true,
+			tostring(#sent - before))
+		check("its queue is Start over's", held_of(roster.ui) ~= nil and held_of(roster.ui).all == true)
+		fresh(roster)
+		Drawer.act(roster, "drawer-restart", DECK .. ":1:d" .. DECK)
+		check("Start over on the first card sends nothing", #sent == before + 3 and held_of(roster.ui) == nil)
+	end
+	-- A deck whose tree the list does not hold (past Ask.tree's node limit):
+	-- ⌫ names only the pane, and one Undo goes from the list's card.
+	act("drawer-yes")
+	do
+		local roster = roster_now()
+		local agent = roster.list.agents[1]
+		agent.dialog = table.clone(agent.dialog)
+		agent.dialog.tree = nil
+		local before = #sent
+		Drawer.act(roster, "drawer-undo", tostring(DECK))
+		check("an Undo on a deck with no tree in the list still goes, one at a time",
+			#sent == before + 1 and sent[#sent].undo == true and sent[#sent].after == nil and read(DECK).deck.at == 1 and held_of(roster.ui) == nil)
+	end
 	act("drawer-submit")
 	check("Submit sends the deck: the agent works", Ask.read(fixture.verbs.dialog(DECK)) == nil and sent[#sent].submit == true)
 end

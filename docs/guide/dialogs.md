@@ -80,7 +80,12 @@ the next card or the tally. The count shows your place, for example `2 of 5`.
 - A right swipe answers yes and a left swipe answers no.
 - Use the skip button to skip a card. An upward swipe scrolls Simul.
 - The deck also takes `⌃1` for yes, `⌃2` for no and `⌃3` to skip.
-- Undo returns to the previous card and takes back your last answer.
+- Undo returns to the previous card and takes back your last answer. You
+  can tap it again at once to go back more cards: each tap goes without a
+  wait for the one before it. Undo fades in place until the card shows the
+  result.
+- **Start over** takes back every answer and shows the first card again.
+  It shows after your first answer. On the Mac, `⇧⌫` does the same.
 - **Submit** sends the answers from the tally or earlier. An early
   submission counts all remaining cards as skipped.
 

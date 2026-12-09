@@ -1275,8 +1275,15 @@ function Ask.signature(read: Read): string
 	return table.concat(parts, "\n")
 end
 
+-- Why a deck's queued Undo waits: the answer before it has not reached omp's
+-- pane yet (lib/actions.luau `act_answer` reads the pane again soon).
+Ask.NOT_YET = "the deck has not moved yet"
+
 -- A deck takes a verdict (yes, no or skip), a pick by number, Undo, Cancel
--- or Submit. `at` names the card on top; `ask` names the deck's root id.
+-- or Submit. `at` names the card on top; `ask` names the deck's root id. An
+-- Undo queued behind another answer to the deck (`after`) waits while omp
+-- still shows a later card than its `at`: omp 19.4.9 dropped an Undo sent
+-- before it drew the one before it (sandbox, 2026-12-09).
 local function deck_plan(read: Read, payload: any): ({ Event }?, string?)
 	local deck = read.deck :: C.Deck
 	if payload.ask ~= nil and read.root ~= nil and payload.ask ~= tostring(read.root.id) then
@@ -1285,6 +1292,9 @@ local function deck_plan(read: Read, payload: any): ({ Event }?, string?)
 	if payload.cancel == true then
 		local cancel = action(read, "cancel")
 		return if cancel ~= nil then { cancel } else nil, if cancel == nil then "the deck cannot be cancelled now" else nil
+	end
+	if payload.after == true and payload.undo == true and payload.at ~= nil and deck.at > payload.at then
+		return nil, Ask.NOT_YET
 	end
 	if payload.at ~= nil and payload.at ~= deck.at then
 		return nil, "the deck moved on"
@@ -1328,7 +1338,11 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	if type(payload) ~= "table" then
 		return nil, "nothing to answer"
 	end
-	if not Ask.same(read, payload.question, payload.step) then
+	-- A deck's queued Undo was made before the answers ahead of it moved the
+	-- deck, so its question is an older card's: the deck's own id (`ask`,
+	-- checked in deck_plan) and its card (`at`) name what it is for.
+	local queued = read.deck ~= nil and payload.after == true and payload.undo == true and payload.ask ~= nil
+	if not queued and not Ask.same(read, payload.question, payload.step) then
 		return nil, "the question changed"
 	end
 	if read.deck ~= nil then

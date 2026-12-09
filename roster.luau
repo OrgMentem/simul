@@ -2001,11 +2001,19 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			local key = tostring(record.pane)
 			local answer = if answers ~= nil then answers[key] else nil
 			if answers ~= nil and answer ~= nil and answer.id == id then
-				if status == "done" then
+				if status == "done" and not (record.payload ~= nil and record.payload.undo == true) then
 					answer.done, answer.at = true, os.time()
 				else
+					-- An Undo that went frees the card at once: it can bring the
+					-- deck back to the card the list still shows, which the
+					-- list's question would never tell apart (the queue in
+					-- lib/drawer.luau holds verdicts while undos are on their way).
 					answers[key] = nil
 				end
+			end
+			-- A deck's Undo that did not go ends the undos queued behind it.
+			if status ~= "done" and record.payload ~= nil and record.payload.undo == true and ui.deck_undo ~= nil then
+				ui.deck_undo[key] = nil
 			end
 			if record.pane ~= nil then
 				require("./lib/saving").on_ack(ui, roster.list, find_agent, record.pane, id, status, os.time())
@@ -6983,10 +6991,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "answer-go" then
 		answer_go(roster, value)
 	elseif act == "deck" then
-		-- ← ↑ → ⌫ on an open card's swipe deck: omp's drawer act for its card
-		-- on top (lib/drawer.luau), as a button or a swipe sends it.
+		-- ← ↑ → ⌫ ⇧⌫ on an open card's swipe deck: omp's drawer act for its
+		-- card on top (lib/drawer.luau), as a button or a swipe sends it.
 		local pane = target_pane(roster, nil)
-		if pane ~= nil and (value == "yes" or value == "no" or value == "skip" or value == "undo") then
+		if pane ~= nil and (value == "yes" or value == "no" or value == "skip" or value == "undo" or value == "restart") then
 			require("./lib/drawer").act(roster, "drawer-" .. value, tostring(pane))
 		end
 	elseif act == "answer-other" then

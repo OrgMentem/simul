@@ -990,6 +990,37 @@ for _, host in { "Simul", "Spheres" } do
 	end
 end
 
+-- A link repair and an archived check have independent terminal receipts.
+for _, host in { "Simul", "Spheres" } do
+	local h = harness(host)
+	h.defer_resume = true
+	h.disk_fail = {{ id = "link:x", why = "The link changed" }, { id = "link:y", why = "Another link changed" }}
+	h.open(); h.confirm(); h.tick(12)
+	assert(not h.panes and #h.view.records[1].failed == 3)
+	h.defer_resume, h.timeout_repair = false, host == "Spheres"
+	local id, api = h.archived.id, h.queue_api
+	local check = h.inbox.put(api, { op = "retry-resume", id = id, change = "agent:3" })
+	local retry = h.inbox.put(api, { op = "retry", id = id, change = "link:x" })
+	if host == "Spheres" then
+		h.tick()
+		h.view.records = {}
+		api.kv.set(Move.KEY, h.view)
+		h.reload()
+	end
+	for _ = 1, 10 do
+		if h.inbox.get(api, retry).state == "done" then break end
+		h.tick()
+	end
+	assert(h.inbox.get(api, retry).state == "done" and h.panes.resume_request.token == check)
+	if host == "Spheres" then h.reload() end
+	h.tick(12)
+	assert(h.inbox.get(api, check).state == "done" and not h.panes)
+	local r = assert(Move.state(api).records[1])
+	assert(r.phase == "finished" and table.find(r.done, "link:x"))
+	assert(#r.failed == 1 and r.failed[1].id == "link:y")
+	assert(h.count("apply") == 1 and h.count("retry") == 1 and h.count("resume") == 1)
+end
+
 -- When a resume callback disappears, adopt the verified replacement instead.
 do
 	local h = harness()

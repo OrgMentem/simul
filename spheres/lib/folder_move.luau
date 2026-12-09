@@ -966,7 +966,8 @@ function Move.new(io)
 	end
 
 	local function find_move(id)
-		if view.active and view.active.id == id then return view.active end
+		local active = view.active
+		if active and not active.resume_request and active.id == id then return active end
 		for _, row in view.records do if row.id == id then return row end end
 	end
 
@@ -980,7 +981,13 @@ function Move.new(io)
 	end
 	repairs.merge = function(req, disk, resume)
 		local old = find_move(req.id)
-		if not old then return end
+		if not old then
+			local check = view.active
+			if not check or not check.resume_request or check.id ~= req.id then return end
+			-- A cold window can lose the finished view, but not the disk receipt.
+			old = compact(check)
+			table.insert(view.records, 1, old)
+		end
 		merged_disk(old, disk, resume)
 		if old == view.active then
 			self.reloading = nil

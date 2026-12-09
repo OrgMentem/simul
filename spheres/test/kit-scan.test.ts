@@ -1790,7 +1790,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const startup = (await discover([projectFolder]))[0]!;
 					expect(startup.spheres).toContain("git-overlap");
 					expect(startup.active.some(item => item.path === global)).toBe(true);
-					const independent = await oracle(rpcFixture, projectFolder, "rpc-mutated");
+					const independent = await oracle(rpcFixture, projectFolder, "cache/rpc-mutated");
 					expect(independent.skills).toContainEqual(["global-note", global]);
 					await invoke(["undo", replacement.id, "--yes"]);
 					fs.rmSync(destination, { recursive: true });

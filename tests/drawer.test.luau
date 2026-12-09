@@ -610,6 +610,7 @@ do
 		DeckFill.enter(roster, deck_agent, Ask.dialog(read(DECK)), deck_live :: C.Live, false)
 		check("a tap in it takes the lane", DeckFill.root_class(roster, ui, deck_list) == " is-deck-fill")
 		check("and brings the deck's top into view once", DeckFill.reveal(roster, ui, deck_list) == DECK and DeckFill.reveal(roster, ui, deck_list) == nil)
+		check("the entered deck's box is the user's: the card's own end scroll stays away", DeckFill.holds(roster, DECK) and not DeckFill.holds(roster, DECK + 1))
 		-- An answer: its reveal waits for the list to show the next card.
 		DeckFill.enter(roster, deck_agent, Ask.dialog(read(DECK)), deck_live :: C.Live, true)
 		check("an answer's reveal waits while the list shows the card it was given on", DeckFill.reveal(roster, ui, deck_list) == nil)

@@ -7875,7 +7875,8 @@ tern.block.define("roster", {
 			end)
 			if roster.started then roster.view_state.prompt_shown = shown end
 			local box = roster.scroll_box
-			if prompt_at ~= nil then
+			local deck_held = agent ~= nil and require("./lib/deck_fill").holds(roster, agent.pane)
+			if prompt_at ~= nil and not deck_held then
 				roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
 				queue_frame(roster, nil, nil)
 			elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
@@ -7888,6 +7889,8 @@ tern.block.define("roster", {
 			-- each answer (lib/deck_fill.luau): a "start" reveal of the drawer.
 			local deck_pane = require("./lib/deck_fill").reveal(roster, ui, ctx.list)
 			if deck_pane ~= nil and agent ~= nil and agent.pane == deck_pane then
+				-- An end scroll still queued for this box would undo it.
+				if roster.frame.scroll ~= nil and roster.frame.scroll.pane == deck_pane then roster.frame.scroll = nil end
 				queue_frame(roster, { card_path(roster, agent) .. ".scroll.inner.ask" }, nil, "start")
 			end
 		end

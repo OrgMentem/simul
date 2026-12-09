@@ -1849,6 +1849,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.omp_session, facts.forked_from, facts.lineage = prev.omp_session, prev.forked_from, prev.lineage
 		facts.dialog = prev.dialog
 		facts.text = prev.text
+		facts.stop = prev.stop
 		memo = memos[pane] or memo
 		fold = folds[pane] or fold
 	else
@@ -1921,6 +1922,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.turn = nil
 				facts.turn_at = nil
 				facts.text = nil
+				facts.stop = nil
 				facts.handoffs = nil
 				table.clear(hand_seen)
 				facts.turn_started = nil
@@ -2202,6 +2204,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				r.final_id, r.final = facts.turn, memo.final
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = stopped
+				facts.stop = stopped
 				memo.working = false
 				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length", at)
 				if irc_end ~= nil and facts.turn == irc_end then fold.irc_end = irc_end end

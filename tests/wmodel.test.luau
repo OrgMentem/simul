@@ -291,6 +291,18 @@ do
 	check("a need sentence loses its markdown marks", reason_of(marked, 1).need == "Ledger: push ledger-v2 to origin?", tostring(reason_of(marked, 1).need))
 end
 
+-- An interrupted turn of the spell marks the card (user, 2026-12-09: a card
+-- with no reply looked as if the agent never answered); an older one does not.
+do
+	local since = NOW - 1000
+	local function interrupted_at(turn_at: number, stop: string): number?
+		return find(build({ finished(1, since) }, { [1] = tf({ turn_at = turn_at, stop = stop }) }), 1).interrupted
+	end
+	check("an aborted turn of the spell marks the card", interrupted_at(since, "aborted") == since)
+	check("a finished turn does not", interrupted_at(since, "stop") == nil)
+	check("an older aborted turn does not", interrupted_at(since - 61, "aborted") == nil)
+end
+
 -- The turn's own text beats Tern's last message, for the same idle spell only;
 -- omp's resume notice is never the agent's text (user, 2026-10-31: a card kept
 -- switching between the answer and the notice).

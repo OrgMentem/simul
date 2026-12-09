@@ -495,6 +495,16 @@ do
 		entry({ role = "assistant", stopReason = "aborted", content = {}, timestamp = 1013000 }),
 	}, nil, 1013)
 	check("an abort after a steer that followed a complete reply ends the turn", aborted.turn_at == 1013 and aborted.turn_started == 1000)
+	local function stop_of(message: { [string]: any }): string?
+		return Transcript.parse(5957, {
+			entry({ role = "user", content = "Go", timestamp = 1000000 }),
+			entry({ role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = "c1", name = "read", arguments = {} } }, timestamp = 1001000 }),
+			entry(message),
+		}, nil, 1003).stop
+	end
+	check("stop: an abort mid-work is carried", stop_of({ role = "assistant", stopReason = "aborted", content = {}, timestamp = 1002000 }) == "aborted")
+	check("stop: omp's resume notice is no interruption", stop_of({ role = "assistant", stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn.", content = {}, timestamp = 1002000 }) == nil)
+	check("stop: an unknown stopReason never goes out", stop_of({ role = "assistant", stopReason = string.rep("x", 600), content = { { type = "text", text = "Hi" } }, timestamp = 1002000 }) == nil)
 	-- Simul 0.213.0: a message arrives as an agent's aside (no steering
 	-- flag). While the turn works it joins that turn; with no turn working it
 	-- starts one. An agent's message without an envelope stays hidden.

@@ -1824,6 +1824,8 @@ end
 
 -- Fold ------------------------------------------------------------------------
 
+-- The `stopReason`s a finished turn's facts carry (TurnFacts.stop).
+local STOPS: { [string]: boolean } = { stop = true, length = true, error = true, aborted = true }
 
 -- Folds decoded entries of `pane`'s transcript (oldest first; the host decodes
 -- each line the reader gave with `pcall(tern.json.decode, line)` and drops the
@@ -2216,7 +2218,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				r.final_id, r.final = facts.turn, memo.final
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = stopped
-				facts.stop = stopped
+				-- Only a stop the reader knows goes out (a junk `stopReason` never
+				-- reaches `turns_v2`), and omp's resume notice is no interruption:
+				-- an exited process cut that turn, not you.
+				local resumed = stopped == "aborted" and message.errorMessage == C.OMP_RESUME_NOTICE
+				facts.stop = if STOPS[stopped] and not resumed then stopped else nil
 				memo.working = false
 				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length", at)
 				if irc_end ~= nil and facts.turn == irc_end then fold.irc_end = irc_end end

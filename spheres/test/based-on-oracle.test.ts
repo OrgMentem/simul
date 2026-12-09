@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "bun:test";
 import { cases, cycleSequence, drive, graphSequence, outsideSequence, runCases } from "./based-on-oracle";
-import { json, read } from "./kit-engine-fixture";
+import { json, read, write } from "./kit-engine-fixture";
 
 const { start, count } = cases(undefined, 10);
 test("based-on oracle: seeded graph and policy operations", () => runCases(start, count, graphSequence), 600_000);
@@ -200,3 +200,52 @@ test("based-on oracle: a competing write leaves an actionable publication confli
 		assert.equal(f.ok(["recover", plan.id]).phase, "kept");
 	} finally { f.close(); }
 }), 10_000);
+
+const chez = Bun.which("chezmoi");
+test.skipIf(!chez)("based-on oracle: Put back after a refused chezmoi Undo deploy", () => runCases(start, 1, (_seed, trace) => {
+	const f = drive();
+	try {
+		const root = f.rel("chez-source"), destination = f.rel("config"), folder = f.rel("child");
+		const config = { binary: chez, source: root, destination, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("chez-state.db"), cache: f.rel("chez-cache") };
+		const source = json(f.rel("chez-source/simul/spheres.json"), { version: 2, owner: "hand", lists: {}, spheres: f.spheres });
+		const init = Bun.spawnSync([chez!, "-S", root, "-D", destination, "-c", config.config,
+			"--persistent-state", config.state, "--cache", config.cache, "--refresh-externals=never", "--no-tty",
+			"apply", "--error-on-conflict"], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		assert(init.success, init.stderr.toString());
+		f.ok(["consent", "grant", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
+		const before = read(source);
+		const plan = f.plan({ op: "new-sphere", name: "child", destination: folder, template: "a", createFolder: true });
+		assert.deepEqual(plan.steps.map(step => step.type), ["mkdir", "patch", "deploy"]);
+		f.apply(plan);
+		const approved = read(f.policy), inode = fs.statSync(folder).ino;
+		assert.equal(read(source), approved);
+		trace.push("create linked child through chezmoi", "kill Undo after inverse source patch");
+		const stopped = f.crash(["undo", plan.id, "--yes"], undefined, "receipt:1");
+		assert.equal(stopped.crash, "SIGKILL", JSON.stringify(stopped.reply));
+		const id = f.ok(["recover", plan.id]).undo!;
+		assert.equal(read(source), before);
+		assert.equal(read(f.policy), approved);
+		assert(!fs.existsSync(folder), "Undo has not staged the folder");
+
+		const outside = `${approved}\n`;
+		write(f.policy, outside);
+		trace.push("edit only deployed policy", "Finish refuses to overwrite deployed policy");
+		const failed = f.cli(["recover", id, "finish", "--yes"]);
+		assert.equal(failed.status, 1);
+		assert.match(failed.reply.refused!, /spheres\.json/);
+		assert.equal(read(f.policy), outside);
+		assert.equal(read(source), before);
+
+		trace.push("choose Put back");
+		const actions = f.ok(["recover", id]).actions;
+		const rollback = f.cli(["recover", id, "put-back", "--yes"]);
+		assert(actions?.includes("put-back"),
+			`The journal offers ${JSON.stringify(actions)}; Put back says: ${rollback.reply.refused}`);
+		assert.equal(rollback.status, 0, rollback.reply.refused);
+		assert.equal(read(source), approved, "Put back did not restore the chezmoi source");
+		assert.equal(read(f.policy), outside, "Put back overwrote the deployed edit");
+		assert.equal(fs.statSync(folder).ino, inode, "Put back did not return the original folder");
+		assert.deepEqual(fs.readdirSync(f.root).filter(name => name.startsWith(".kit-held-")), []);
+	} finally { f.close(); }
+}), 15_000);

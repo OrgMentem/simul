@@ -114,6 +114,7 @@ local function run(host, seed, trace)
 	at("save Adjust")
 	event("sph:save")
 	local intended = HOME .. "/child"
+	local intended_name = "child"
 	if deletion == 1 then
 		replacement = seed % 2 == 0
 		if replacement then
@@ -143,8 +144,17 @@ local function run(host, seed, trace)
 			event("sph:save")
 			assert(not s.plan and s.error == "Folder belongs to rival", "The later folder claim did not stop review")
 			assert(s.adjusted and table.find(s.adjusted.deny or {}, denied), "The folder claim removed the local Deny")
+			if seed % 4 == 1 then
+				intended_name = "renamed-child"
+				at("change the proposed name while the folder conflict is open")
+				Setup.submit(s, intended_name)
+				assert(not finished and not s.plan, "A name change approved the conflicting folder")
+			end
+			at("reopen Adjust with the local Deny")
 			Setup.adjust(s)
 			assert(s.editor, "There is no way to change the conflicting folder")
+			assert(s.editor.sheet.modes[denied] == "deny", "Reopening Adjust lost the local Deny")
+			Text.set(s.editor.sheet.field, intended_name)
 			Text.set(s.editor.sheet.folder, "~/another")
 			event("sph:save")
 			intended = HOME .. "/another"
@@ -157,8 +167,8 @@ local function run(host, seed, trace)
 		if denied == "private" then assert(not request.adjusted.allow, "Deny left the Allow on the same list") end
 	end
 	at("approve the reviewed row")
-	Setup.submit(s, "child")
-	assert(finished and finished[1] == intended and finished[2] == "child")
+	Setup.submit(s, intended_name)
+	assert(finished and finished[1] == intended and finished[2] == intended_name)
 end
 
 local function edit(host, seed, trace)

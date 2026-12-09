@@ -217,12 +217,21 @@ local block = {
 			table.insert(controls, U.div("ar-layers", { Nav.arena_button(current, true, false, page_action) }, "layers"))
 			table.insert(controls, U.div("ar-fill ar-row-fill", if is_kit then { KitView.hints(kit) } else {}, "fill"))
 			table.insert(controls, U.ibutton("edit", "globe", "Edit spheres", "sph:page=edit", "ar-row-btn sph-nav-edit"))
-			if is_kit and kit.display then table.insert(controls, KitView.display(kit, true)) end
 			bar = Nav.render(open, is_kit and kit.query.text ~= "", controls)
 		end
 		local move_layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx))
 		if move_layer and (cx.cols <= 60 or cx.rows <= 22) then bar = nil end
-		local app = U.div("ar-app sph-app sph-view sph-standalone" .. (if ctx.page == "kit" then " is-kit is-barless" else ""), { U.div("ar-body", { content }, "body"), bar }, "app")
+		local body = U.div("ar-body", { content }, "body")
+		local children = { body }
+		if ctx.page == "kit" and not move_layer then
+			for _, node in KitView.footer(Kit.get(ctx.ui)) do table.insert(children, node) end
+		end
+		if bar then table.insert(children, bar) end
+		if ctx.page == "kit" and not move_layer then
+			local display = KitView.floating(Kit.get(ctx.ui))
+			if display then table.insert(children, display) end
+		end
+		local app = U.div("ar-app sph-app sph-view sph-standalone" .. (if ctx.page == "kit" then " is-kit is-barless" else ""), children, "app")
 		local reveal = if ctx.page == "edit" then Editor.tour(st, app) else nil
 		if reveal or ctx.focus or ctx.kit_frame then
 			local ops = {}

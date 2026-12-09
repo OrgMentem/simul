@@ -1,5 +1,22 @@
 # Simul and Spheres changelog
 
+## Changes in 0.369.6
+
+- Kit looks like its design again: standard buttons and chips, tighter spacing on every size.
+
+## Changes in 0.369.5
+
+- **The interrupted note shows only when you stopped the turn.** The card
+  says "Interrupted · 3m ago" when you pressed Esc. It no longer shows for
+  turns that omp ended itself, such as a restart after its process exited
+  or a rule that stopped the agent. A new prompt after your stop also
+  clears the note.
+
+## Changes in 0.369.4
+
+- **Crew tabs drop the "· 1".** A crew member that needs you shows its
+  reason's icon on its tab. The "· 1" after its name said the same thing.
+
 ## Changes in 0.369.3
 
 - **Concurrent edits to the spheres file wait for each other.** A writer

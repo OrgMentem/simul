@@ -210,7 +210,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 					U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"),
 					U.text("", name, "name"),
 				}
-				if needs or member.loose then table.insert(label, U.text("is-n", if needs then "· 1" else "· loose", "n")) end
+				if member.loose and not needs then table.insert(label, U.text("is-n", "· loose", "n")) end
 				if line ~= nil then
 					table.insert(label, U.el("i", { key = "ttl", class = "ar-crew-ttl" .. (if line.tone == "expiring" then " is-expiring" else "") }, {
 						U.el("i", { key = "f", class = Model.width_class(line.value) }),

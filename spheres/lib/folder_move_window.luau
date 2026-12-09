@@ -388,6 +388,15 @@ local function live_cmd(cmd)
 		local view = tern.kv.get(Move.KEY)
 		return view and view.sheet and not view.active and view.sheet.generation == cmd.move.generation
 	end
+	local check = cmd.move.resume_request
+	if check then
+		-- An archived check can claim only its pane. It does not hold a folder fence.
+		local view = tern.kv.get(Move.KEY)
+		local r = view and view.active
+		return cmd.op == "resume_agent" and not Move.active_fence() and r and r.phase == "resuming" and not r.finishing
+			and r.id == cmd.move.id and r.revision == cmd.move.revision and r.resume_request and r.resume_request.token == check.token
+			and r.resume_request.pane == cmd.entry.pane
+	end
 	local phase = if cmd.op:sub(1, 5) == "stop_" then "stopping"
 		elseif cmd.op:sub(1, 7) == "resume_" or cmd.op == "places" then "resuming" else nil
 	if not phase then return true end
@@ -765,7 +774,8 @@ end
 
 local function command(op, r, owners, entry, moved, prior, timeout, done)
 	if not owns() then return done(nil, "The Simul window that runs this move changed") end
-	local cmd = { op = op, move = { id = r.id, from = r.from, to = r.to, generation = r.generation, revision = r.revision }, owners = owners, token = token(),
+	local cmd = { op = op, move = { id = r.id, from = r.from, to = r.to, generation = r.generation, revision = r.revision,
+		resume_request = r.resume_request }, owners = owners, token = token(),
 		entry = entry, moved = moved, prior = prior, until_ms = clock() + timeout }
 	if op == "resume_agent" and r.plan then cmd.omp_env = r.plan.omp_env end
 	Kv.shared(tern, COMMAND, cmd)

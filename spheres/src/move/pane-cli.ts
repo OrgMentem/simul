@@ -40,7 +40,6 @@ interface Record {
 	disk?: { outcome: string };
 	agents?: Agent[];
 	failed?: { id: string; kind?: string; why?: string }[];
-	proof_failed?: boolean;
 	resume_request?: { token: string; pane: number };
 }
 
@@ -104,8 +103,7 @@ function retryResume(active: Record | null, file: string, terminal: string, id: 
 	if (active) return same ? { record: active } : refuse("Finish the open move before you check this agent again.");
 	if (!saved.finishing) return refuse("Could not verify the finished move.");
 	if (same) {
-		const failure = saved.failed?.find(row => (row.id === `agent:${pane}` && row.kind !== "resume")
-			|| (saved.proof_failed && row.id === "folder-identity"));
+		const failure = saved.failed?.find(row => row.id === `agent:${pane}` && row.kind !== "resume");
 		return failure?.why ? refuse(failure.why) : { record: { done: true } };
 	}
 	const entry = saved.agents?.find(agent => agent.pane === pane && agent.resume === "deferred" && agent.stop === "stopped");

@@ -431,12 +431,15 @@ function Move.new(io)
 			end
 			self.loaded, view.storage_error = true, nil
 			if record then
-				if record.phase ~= "rollback-blocked" or not view.active or view.active.id ~= record.id then view.recovery = nil end
-				self.reloading = not record.resume_request
-				if record.resume_request then self.proved = nil end
-				-- A command from the previous window cannot stop another agent.
-				if record.phase == "stopping" then record.phase = "moving" end
-				view.active, view.sheet = record, nil
+				if record.resume_request then
+					view.active = record
+					self.reloading, self.proved = nil, nil
+				else
+					if record.phase ~= "rollback-blocked" or not view.active or view.active.id ~= record.id then view.recovery = nil end
+					self.reloading, view.active, view.sheet = true, record, nil
+					-- A command from the previous window cannot stop another agent.
+					if record.phase == "stopping" then record.phase = "moving" end
+				end
 			elseif view.active and view.active.phase ~= "waiting" then
 				view.active = nil
 			end
@@ -492,7 +495,7 @@ function Move.new(io)
 				completed.failed = {}
 				for _, row in old.failed or {} do if row.id ~= id then table.insert(completed.failed, row) end end
 				for _, row in r.failed do
-					if row.id == id or (r.proof_failed and row.id == "folder-identity") then table.insert(completed.failed, row) end
+					if row.id == id then table.insert(completed.failed, row) end
 				end
 				view.records[i] = completed
 			else
@@ -526,13 +529,13 @@ function Move.new(io)
 			return
 		end
 		save()
-		if io.release then io.release(r) end
+		if io.release and not r.resume_request then io.release(r) end
 		if r.resume_request then
 			local req = Requests.get(api, r.resume_request.token)
 			if not req then return end
 			local why
 			for _, row in r.failed do
-				if (row.id == req.change and row.kind ~= "resume") or (r.proof_failed and row.id == "folder-identity") then
+				if row.id == req.change and row.kind ~= "resume" then
 					why = row.why
 					break
 				end
@@ -840,6 +843,12 @@ function Move.new(io)
 		checkpoint(r, save)
 	end
 
+	local function refuse_agent_check(r, entry, why)
+		entry.resume, entry.resume_why = "failed", nil
+		failed(r, "agent:" .. tostring(entry.pane), why or "Tern cannot verify this session.", entry.cwd, "recovery", nil, entry.title)
+		finish(r)
+	end
+
 	local function resuming(r)
 		local moved = r.disk and r.disk.outcome == "success"
 		local entry
@@ -857,8 +866,9 @@ function Move.new(io)
 				break
 			end
 		end
+		if not entry and r.resume_request then return finish(r) end
 		local permission = r.disk and r.disk.resume
-		if entry and (type(permission) ~= "table" or permission.state ~= "allowed") then
+		if entry and not r.resume_request and (type(permission) ~= "table" or permission.state ~= "allowed") then
 			-- Keep the stop receipt. Retry must read a fresh CLI permission.
 			r.phase = if r.disk and r.disk.rollback then "rollback-blocked" else "resume-blocked"
 			checkpoint(r, save)
@@ -867,6 +877,7 @@ function Move.new(io)
 		if io.prove and not self.proved and (moved or #r.agents > 0) then
 			job("prove", function(ok, why)
 				if ok then self.proved = true; return end
+				if r.resume_request and entry then return refuse_agent_check(r, entry, why) end
 				r.proof_failed = true
 				failed(r, "folder-identity", why or "The original folder cannot be verified", if moved then r.to else r.from, "recovery")
 				settle_panes(r)
@@ -902,6 +913,10 @@ function Move.new(io)
 			local prior = entry.resume == "consumed" or entry.resume == "launched" or (entry.resume == "intent" and not entry.resume_token)
 			if not entry.resume then entry.resume = "checking" end
 			local function park(verdict)
+				if r.resume_request then
+					local reason = verdict.reasons and verdict.reasons[1]
+					return refuse_agent_check(r, entry, reason and reason.why)
+				end
 				r.disk.resume = verdict
 				r.phase = if r.disk.rollback then "rollback-blocked" else "resume-blocked"
 				checkpoint(r, save)
@@ -920,9 +935,10 @@ function Move.new(io)
 								return
 							end
 							view.active = record
-							if result == "blocked" or result == "exited" then
+							if result == "blocked" or result == "exited" or (result == nil and record.resume_request) then
 								for _, saved in record.agents do
 									if saved.pane ~= entry.pane then continue end
+									if result == nil and record.revision ~= r.revision and saved.resume ~= "intent" then break end
 									if result == "exited" then
 										-- A consumed claim needs a fresh inventory and a reclaim.
 										-- Only an unspent claim from this command can fail here.
@@ -931,6 +947,7 @@ function Move.new(io)
 									else
 										if (saved.resume_token ~= entry.resume_token and saved.resume_token ~= owner_token)
 											or saved.resume == "done" or saved.resume == "failed" or saved.resume == "deferred" then break end
+										if record.resume_request then return refuse_agent_check(record, saved, why) end
 										record.phase = "resume-blocked"
 										record.disk.resume = { state = "blocked", reasons = {{ id = "pane:" .. tostring(saved.pane), why = why }} }
 									end
@@ -1006,7 +1023,8 @@ function Move.new(io)
 			if req.op == "retry-resume" then
 				local active = view.active
 				if active then
-					if active.id == req.id and active.resume_request and active.resume_request.token == req.token then
+					if active.resume_request then
+						if req.state == "queued" then Requests.update(api, req, "running") end
 						self.advance = req.token
 						return
 					end
@@ -1023,7 +1041,7 @@ function Move.new(io)
 						return complete("The saved move does not match this check.")
 					end
 					self.proved, self.reloading = nil, nil
-					view.active, view.sheet = record, nil
+					view.active = record
 					save()
 					self.advance = req.token
 				end, { id = req.id, pane = pane, token = req.token, controller = io.controller or "Simul" })
@@ -1091,6 +1109,13 @@ function Move.new(io)
 				read(true)
 				return
 			end
+			-- Keep sheet requests queued until the pane writer is free. Disk
+			-- repairs are independent and use their own receipts above.
+			if view.active and view.active.resume_request and req.op ~= "mark" and req.op ~= "recover-open" then
+				if req.state == "queued" then Requests.update(api, req, "running") end
+				self.advance = req.token
+				return
+			end
 			local r = view.active or view.sheet
 			local was_running = req.state == "running"
 			if not was_running then Requests.update(api, req, "running") end
@@ -1138,19 +1163,7 @@ function Move.new(io)
 				save(); complete()
 				return
 			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id and (r.phase == "unknown" or r.phase == "resume-blocked") then
-				if r.resume_request then
-					job("status", function(status, err)
-						local moved = r.disk.outcome == "success"
-						local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
-						r.disk.resume = verdict
-						if verdict.state == "allowed" then
-							self.proved = nil
-							r.phase, r.error = "resuming", nil
-						end
-						checkpoint(r, function() save(); complete() end)
-					end, r)
-					return
-				end
+				if r.resume_request then return complete("This move has already finished.") end
 				self.advance = req.token
 				reconcile(r, { id = r.id, owner = req.owner, generation = io.id() }, nil, complete)
 				return
@@ -1259,6 +1272,10 @@ function Move.state(api, sheet_owner)
 	-- sheet that this roster does not have.
 	if sheet_owner and not ((raw.sheet and raw.sheet.owner == sheet_owner) or (raw.recovery and raw.recovery.owner == sheet_owner)) then return {} end
 	local current, parked = raw.active, api.kv.get(Move.PARKED)
+	if current and current.resume_request then
+		if parked and parked.id == current.id then parked = nil end
+		current = nil
+	end
 	if parked and (not current or current.id ~= parked.id or (current.revision or 0) < parked.revision) then current = parked end
 	local pending = if current or (raw.records and #raw.records > 0) then Requests.pending(api) else {}
 	local function public(record, storage_error)
@@ -1366,6 +1383,7 @@ function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} e
 
 function Move.host_fence(record, retired, api, controller)
 	if retired and host_record and host_record.id ~= retired then return end
+	if record and record.resume_request then record = nil end
 	host_record = record
 	if not api then return end
 	-- A phone can read the parked receipt before a desktop window has restored its view.
@@ -1380,6 +1398,7 @@ end
 
 function Move.active_fence()
 	local r = if tern then map(tern.kv.get(Move.KEY)).active else nil
+	if r and r.resume_request then r = nil end
 	if host_record and (not r or not DOING[r.phase] or r.id ~= host_record.id) then return host_record end
 	return if r and DOING[r.phase] then r else nil
 end

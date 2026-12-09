@@ -479,12 +479,12 @@ check("reply: a marked table draws as a table, its mark where the path says, in 
 
 -- Marked lines: inline Markdown, nested lists, task boxes, quotes ---------------------
 
-local function marked_reply(text: string, quotes: { string }): (Asks.Layout?, any)
+local function marked_reply(text: string, quotes: { string }, cwd: string?): (Asks.Layout?, any)
 	local reqs = {}
 	for _, q in quotes do
 		table.insert(reqs, { quote = q, kind = "decide", need = "decide", required = true, only_user = true })
 	end
-	local a = agent_of({ text = text, reason = { kind = "asks", source = "classifier", requests = reqs } })
+	local a = agent_of({ text = text, cwd = cwd or "/w", reason = { kind = "asks", source = "classifier", requests = reqs } })
 	local d = Reply.draft({ drafts = {}, gen = "g", counter = 0 } :: any, a, 100)
 	local c = { ui = { view = "agents", lane = "needs", cursor = {}, open = 7, drafts = { ["7"] = d }, gen = "g", counter = 0 }, settings = {}, now = 200, detail = { pane = 7, text = text } }
 	return Asks.layout(Asks.items(a), text), VAsks.reply(c :: any, a, "text")
@@ -563,6 +563,54 @@ local QUOTE = "> Please confirm the deploy.\n> It runs at 02:00.\n> > - a quoted
 local qlist = Asks.layout(Asks.items(agent_of({ text = QUOTE, reason = { kind = "asks", source = "classifier", requests = { { quote = "a quoted item", kind = "decide" } } } })), QUOTE)
 check("layout: a list in a quote, under nested quote marks, keeps its item",
 	qlist ~= nil and qlist.parts[1].quote == true and qlist.parts[1].lines[3].item and qlist.parts[1].lines[3].runs[1].mark == 1)
+
+-- Links in marked lines (0.363.0): what Tern's Markdown links stays a link to
+-- the agent's files, and takes its own click inside a mark.
+
+local function flat(root: any): string
+	local parts = {}
+	Fake.walk(root, function(node)
+		if type(node.p.text) == "string" then table.insert(parts, node.p.text) end
+	end)
+	return table.concat(parts)
+end
+local function links_of(root: any): string
+	local out = {}
+	for _, n in Fake.all(root, function(n) return n.p.href ~= nil end) do
+		table.insert(out, flat(n) .. "=" .. n.p.href)
+	end
+	return table.concat(out, "|")
+end
+do
+	local ask = "Open `round-2/zoom.html:12` and the [contact sheet](round-2/sheet.jpg \"Sheet\")."
+	local text = ask .. " Read (notes/a.md), https://example.com/a_(b). and <https://x.io/y>, mail a@b.io,"
+		.. " not `make preview`, and/or, ui.now, *see docs/b.md* or [top](#top)."
+	local _, view = marked_reply(text, { ask })
+	local mark = Fake.by_key(view, "m1")
+	check("reply: a marked line links code span paths, Markdown links, prose paths, URLs and emails as Tern's Markdown does, paths under the agent's folder",
+		links_of(view) == "round-2/zoom.html:12=/w/round-2/zoom.html:12|contact sheet=/w/round-2/sheet.jpg|notes/a.md=/w/notes/a.md"
+			.. "|https://example.com/a_(b)=https://example.com/a_(b)|https://x.io/y=https://x.io/y|a@b.io=mailto:a@b.io|docs/b.md=/w/docs/b.md",
+		links_of(view))
+	check("reply: a command, words with a slash or a dot and an anchor stay text",
+		string.find(flat(view), "not make preview, and/or, ui.now, see docs/b.md or top.", 1, true) ~= nil, flat(view))
+	local links = Fake.all(mark, function(n) return n.p.href ~= nil end)
+	check("reply: a link inside a mark takes its own click (Tern opens it); the mark keeps its tap",
+		mark ~= nil and Fake.act(mark) == "ask-open=7:1" and #links == 2 and Fake.act(links[1]) == "open" and Fake.act(links[2]) == "open"
+			and links[1].p.title == "/w/round-2/zoom.html:12")
+	local code = links[1]
+	local parts = Fake.all(code, function(n) return Fake.has_class(n, "ar-mk-dir") or Fake.has_class(n, "ar-mk-name") end)
+	check("reply: a path draws as Tern's Markdown draws one, in its code chip: folders and position quiet, the name strong",
+		code.p.tag == "code" and Fake.has_class(code, "is-path") and not Fake.has_class(links[2], "is-path") and #parts == 3
+			and parts[1].p.text == "round-2/" and Fake.has_class(parts[2], "ar-mk-name") and parts[2].p.text == "zoom.html" and parts[3].p.text == ":12")
+end
+do
+	local _, view = marked_reply("Approve it. [See src/a.rs and **docs**](https://d.io) now.", { "Approve it." })
+	check("reply: text inside a Markdown link keeps to that link, emphasis and paths in it included",
+		links_of(view) == "See src/a.rs and =https://d.io|docs=https://d.io", links_of(view))
+	local _, loose = marked_reply("Approve it. Read notes/a.md or https://d.io.", { "Approve it." }, "rel")
+	check("reply: with no folder for the agent, a relative path stays text and a URL still links",
+		links_of(loose) == "https://d.io=https://d.io", links_of(loose))
+end
 
 -- What the classifier gives ----------------------------------------------------------
 

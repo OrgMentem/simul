@@ -58,15 +58,15 @@ do
 	check("a long reply that asks: yes, no, explain, then the fallbacks go and recap, in list order", labels(Quick.items(list, ask)) == "yes|no|explain|go|recap", labels(Quick.items(list, ask)))
 	check("with two or more requests, yes and no stay off; explain (long) stays", labels(Quick.items(list, ask, true)) == "explain|go|recap", labels(Quick.items(list, ask, true)))
 	local keys = Quick.keys(ask, Quick.items(list, ask))
-	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[12] == 3 and keys[17] == 4 and keys[18] == nil)
-	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 12 and Quick.at_key(list, ask, true, 1) == 12 and Quick.at_key(list, ask, false, 5) == nil)
+	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[11] == 3 and keys[16] == 4 and keys[17] == nil)
+	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 11 and Quick.at_key(list, ask, true, 1) == 11 and Quick.at_key(list, ask, false, 5) == nil)
 	local working = agent({ state = "working", context = 0.7 })
 	check("a working card: hand off at 60 % context, then the working actions; no keys", labels(Quick.items(list, working)) == "hand off|status|wrap up|test" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
 	local function row_of(a: C.Agent): string
 		return labels(Quick.items(list, a, Quick.no_plain(a)))
 	end
 	check("a report: its next steps lead, in order, ⌃1 sends review", row_of(agent({ reason = { kind = "done", source = "classifier" } })) == "review|show|ship|next?|recap")
-	check("an offer: keep going, then ship", row_of(agent({ reason = asks("I can also do x.", { { quote = "Run the release.", kind = "run", required = false } }) })) == "keep going|ship|go|recap")
+	check("an offer: ship, then go", row_of(agent({ reason = asks("I can also do x.", { { quote = "Run the release.", kind = "run", required = false } }) })) == "ship|go|recap")
 	check("a failed turn: retry leads, go comes after the specific actions", row_of(agent({ reason = { kind = "failed", source = "signal" } })) == "retry|unblock|go|recap")
 	check("a short ask does not offer explain", not Quick.holds("long", agent({ reason = asks("Ship it?"), text = "Ship it?" })))
 end
@@ -138,7 +138,7 @@ do
 		{ quote = "Try A.", kind = "check", required = false, only_user = true },
 		{ quote = "Compare B.", kind = "check", required = false, only_user = true },
 	}) })
-	check("only steps: keep going, and no yes or no", string.find(row(steps), "keep going", 1, true) ~= nil and string.find(row(steps), "yes", 1, true) == nil, row(steps))
+	check("only steps: go, and no yes or no", string.find(row(steps), "go", 1, true) ~= nil and string.find(row(steps), "yes", 1, true) == nil, row(steps))
 end
 
 -- Chips ---------------------------------------------------------------------------------
@@ -204,8 +204,8 @@ do
 		return table.concat(out, "|")
 	end
 	check("the preview shows what a card in each state shows, in card order", mini("working") == "status|wrap up|test" and mini("failed") == "retry|unblock|go|recap", mini("working") .. " / " .. mini("failed"))
-	check("a line per action and the add line after the last", Fake.by_key(root, "row-38") ~= nil and Fake.has_class(Fake.by_key(root, "row-39") :: Fake.Node, "is-add") and Fake.by_key(root, "row-40") == nil)
-	check("the actions' lines drag by a grip, with no arrows", Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "grip") ~= nil and Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") == nil and Fake.by_key(Fake.by_key(root, "row-39") :: Fake.Node, "grip") == nil)
+	check("a line per action and the add line after the last", Fake.by_key(root, "row-37") ~= nil and Fake.has_class(Fake.by_key(root, "row-38") :: Fake.Node, "is-add") and Fake.by_key(root, "row-39") == nil)
+	check("the actions' lines drag by a grip, with no arrows", Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "grip") ~= nil and Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") == nil and Fake.by_key(Fake.by_key(root, "row-38") :: Fake.Node, "grip") == nil)
 	local off = page(ctx_of({ classify_model = "off" }))
 	check("with the classifier off the page says the rules decide asks, offers and done", #Fake.by_class(Fake.by_key(off, "prev") :: Fake.Node, "is-ruled") == 3)
 	local no_turn = page(ctx_of({ actions = { { label = "go", prompt = "go", when = { "asks" } } } }))
@@ -224,7 +224,7 @@ do
 		check("each condition changes on click and only restores focus from its overlay", Fake.act(n) == "qa-when=1:" .. n.p.key and Fake.by_key(n, "keep-stay") ~= nil)
 	end
 	check("the edited line ticks its states", table.concat(on, ",") == "working,turn", table.concat(on, ","))
-	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "Same button text as line 17", 1, true) ~= nil and string.find(Fake.text(line), "No agent lists /hanfoff", 1, true) ~= nil)
+	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "Same button text as line 16", 1, true) ~= nil and string.find(Fake.text(line), "No agent lists /hanfoff", 1, true) ~= nil)
 	check("a command has no choice of how it goes to a working agent", Fake.by_key(line, "mode") == nil)
 	local plain = page(ctx_of(), 21, { field = "quick", edit = { label = { text = "x", cursor = 0 }, prompt = { text = "Go on.", cursor = 0 }, when = {}, mode = "after" }, part = "label" })
 	local mode = Fake.by_key(Fake.by_key(plain, "row-21") :: Fake.Node, "mode") :: Fake.Node
@@ -240,6 +240,14 @@ do
 	check("badge help uses a plain button with no active field", Fake.act(inactive_info) == "info=quick-edit" and Fake.by_key(inactive_info, "keep-info=quick-edit") == nil)
 	local undo = page(ctx_of(), nil, { removed = { a = C.ACTIONS[2], n = 2 } })
 	check("after a removal the first line names the action and offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and Fake.by_key(Fake.by_key(undo, "note"), "t").p.text == "“no”")
+	local off = Fake.by_key(Fake.by_key(page(ctx_of()), "note"), "defaults") :: Fake.Node
+	check("on the built-in list, restore defaults is off and does nothing", Fake.has_class(off, "is-off") and Fake.act(off) == nil)
+	local custom = C.default_actions()
+	table.remove(custom, 3)
+	check("on another list, restore defaults acts", Fake.act(Fake.by_key(Fake.by_key(page(ctx_of({ actions = custom })), "note"), "defaults") :: Fake.Node) == "qa-defaults")
+	local restored = page(ctx_of(), nil, { reset = custom })
+	check("after a restore the first line says so and offers undo", Fake.act(Fake.by_key(restored, "undo") :: Fake.Node) == "qa-undo" and Fake.by_key(Fake.by_key(restored, "note"), "t").p.text == "Built-in actions restored")
+	check("once the list changes again, the restore note goes", Fake.by_key(page(ctx_of({ actions = custom }), nil, { reset = custom }), "undo") == nil)
 end
 
 T.done()

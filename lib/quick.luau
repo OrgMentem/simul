@@ -115,7 +115,7 @@ function Quick.holds(when: C.When, agent: C.Agent): boolean
 		-- The classifier says asks for every request, offers included: on a
 		-- classified turn asks holds while it asks anything (decide, tell,
 		-- sign in) and offers while it asks nothing (only steps and waits:
-		-- "keep going"). The phrase rules say asks or offers themselves.
+		-- "go"). The phrase rules say asks or offers themselves.
 		local asks = if k == "asks" then asks_of(agent) else nil
 		if asks ~= nil then
 			return #asks > 0

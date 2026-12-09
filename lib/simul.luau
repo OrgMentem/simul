@@ -691,7 +691,7 @@ function simul.move_spell(since: Since, old: number, new: number, mark: Mark?, n
 	end
 	local turn = if mark ~= nil then mark.turn == true
 		elseif spell.restarted then spell.turn == true
-		else spell.from == "working" or spell.alerted == true
+		else spell.from == "working" or spell.from == "waiting_input" or spell.alerted == true
 	local moved = table.clone(spell)
 	moved.held, moved.returned = nil, nil
 	moved.seen = now
@@ -898,11 +898,16 @@ function simul.activity(agent: Agent): string
 end
 
 -- A finished turn the agent has not been given a new prompt for: the agent is
--- idle and was working before, or Tern alerted it during this spell (its alert
--- stands, or `alerted` kept it through a Tern restart). It stays so while the
--- user looks at it, and ends when the agent works again or exits, or its pane
--- closes. The idle after a restart is one only when the restart came during a
--- finished turn (`turn`). A parked agent counts by its activity (0.133.0).
+-- idle and was working or waiting for your answer before, or Tern alerted it
+-- during this spell (its alert stands, or `alerted` kept it through a Tern
+-- restart). A wait that ends in idle is a turn you ended at its question (a
+-- cancelled `ask` aborts omp's turn): its card stays in the queue rather than
+-- leaving until Tern's alert brings it back as a new arrival (user,
+-- 2026-12-08: "the card disappears and re-enters the queue"). It stays so
+-- while the user looks at it, and ends when the agent works again or exits,
+-- or its pane closes. The idle after a restart is one only when the restart
+-- came during a finished turn (`turn`). A parked agent counts by its
+-- activity (0.133.0).
 function simul.finished(agent: Agent): boolean
 	if simul.activity(agent) ~= "idle" then
 		return false
@@ -910,7 +915,7 @@ function simul.finished(agent: Agent): boolean
 	if agent.restarted then
 		return agent.turn == true
 	end
-	return agent.from == "working" or agent.alert or agent.alerted == true
+	return agent.from == "working" or agent.from == "waiting_input" or agent.alert or agent.alerted == true
 end
 
 -- Placement decides attention before the queue and roster count agents.

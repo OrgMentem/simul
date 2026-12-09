@@ -17,6 +17,9 @@ If the card says **by rules**, the reply has no marks.
 - An underline marks a step for you to do. If a step has no mark, you can
   answer it in the reply field.
 - A request to wait has no mark.
+- Links and file paths in a marked paragraph stay links. A click or a tap on
+  one opens it, and a click on the rest of a mark opens the mark's answers. A
+  relative path opens from the agent's folder.
 
 --8<-- "docs/assets/diagrams/marks.svg"
 

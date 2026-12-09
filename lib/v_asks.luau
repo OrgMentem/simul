@@ -6,6 +6,7 @@
 local Asks = require("./asks")
 local Bubble = require("./ask_bubble")
 local C = require("./contracts")
+local Code = require("./code")
 local Palette = require("./palette")
 local Reply = require("./reply")
 local U = require("./ui")
@@ -61,13 +62,24 @@ function VAsks.placeholder(agent: C.Agent): string?
 end
 
 -- Inline Markdown in a marked line or cell (0.138.0): code, ***both***,
--- **strong** (also __strong__), ~~strike~~, *em* (also _em_), a link as its
--- text and a backslash escape. A span's content is read again, so marks
--- nest (`**bold _em_ inside**`). Each rule's pattern captures its content's
--- first byte, the content and the byte after it. `ok` refuses a match that
--- GFM would not read as emphasis: content that starts or ends with white
--- space (`2 * 3 * 4`), or `_` inside a word (`snake_case_name`).
-type Rule = { pat: string, tags: { string }, flat: boolean?, ok: ((src: string, s: number, e: number, c: string) -> boolean)? }
+-- **strong** (also __strong__), ~~strike~~, *em* (also _em_), a link, an
+-- image as its alt text and a backslash escape. A span's content is read
+-- again, so marks nest (`**bold _em_ inside**`). Each rule's pattern captures
+-- its content's first byte, the content and the byte after it. `ok` refuses
+-- a match that GFM would not read as emphasis: content that starts or ends
+-- with white space (`2 * 3 * 4`), or `_` inside a word (`snake_case_name`).
+--
+-- What Tern's Markdown links stays a link: a `[text](dest)`, a `<url>`, a
+-- bare URL or email, and a file path in prose or as a whole code span
+-- (`Code.file_ref`). `href` gives a match's target (nil: none) and whether
+-- it is a path; `fit` gives a bare token's end with its trailing punctuation
+-- cut, or nil to refuse it.
+type Rule = {
+	pat: string, tags: { string }, flat: boolean?,
+	ok: ((src: string, s: number, e: number, c: string) -> boolean)?,
+	fit: ((src: string, s: number, e: number) -> number?)?,
+	href: ((src: string, s: number, e: number, c: string, cwd: string?) -> (string?, boolean?))?,
+}
 
 local function flank(_src: string, _s: number, _e: number, c: string): boolean
 	return string.match(c, "^%s") == nil and string.match(c, "%s$") == nil
@@ -77,80 +89,193 @@ local function word_edge(src: string, s: number, e: number, c: string): boolean
 	return flank(src, s, e, c) and string.match(string.sub(src, s - 1, s - 1), "%w") == nil and string.match(string.sub(src, e + 1, e + 1), "%w") == nil
 end
 
+-- A link's or an image's destination, from `](` to its `)`: the `<…>` form
+-- or the first word (a title after it is not part of it). Tern draws a
+-- Markdown link as a link, a path in it too.
+local function dest_href(src: string, s: number, e: number, _c: string, cwd: string?): (string?, boolean?)
+	-- The text holds no `]`, so the first `](` after the start ends it.
+	local open = string.find(src, "](", s, true) :: number
+	local raw = string.match(string.sub(src, open + 2, e - 1), "^%s*(.-)%s*$") :: string
+	local dest = if string.sub(raw, 1, 1) == "<" then string.match(raw, "^<([^>]*)>") else string.match(raw, "^%S+")
+	return Code.href(dest or "", cwd), false
+end
+
+-- A bare URL, `www.` address, email or file path, as Tern's Markdown links
+-- one in prose, and whether it is a path; nil for any other word.
+local function token_href(t: string, cwd: string?): (string?, boolean)
+	if string.find(t, "^https?://[^/]") ~= nil or string.find(t, "^file://") ~= nil then
+		return t, false
+	elseif string.find(t, "^www%.[%w%-]") ~= nil then
+		return "http://" .. t, false
+	elseif string.find(t, "^[%w%._%+%-]+@[%w%-]+%.[%w%.%-]*%w$") ~= nil then
+		return "mailto:" .. t, false
+	elseif Code.file_ref(t) then
+		return Code.href(t, cwd), true
+	end
+	return nil, false
+end
+
+-- A bare token starts a word (after a space, an opening bracket or quote, or
+-- emphasis) and loses its trailing punctuation, and a `)` or `]` it does not
+-- open (`(see src/a.rs).` links `src/a.rs`). A word with no `/`, `:` or `@`
+-- and no `www.` start links nothing, so it costs one search.
+local function token_end(src: string, s: number, e: number): number?
+	local word = string.sub(src, s, e)
+	if string.find(word, "[/:@]") == nil and string.sub(word, 1, 4) ~= "www." then
+		return nil
+	end
+	if s > 1 and string.find(string.sub(src, s - 1, s - 1), "^[%s%(%[{\"'%*_~]") == nil then
+		return nil
+	end
+	while e >= s do
+		local last = string.sub(src, e, e)
+		local unopened = false
+		if last == ")" or last == "]" then
+			local t = string.sub(src, s, e)
+			local open = if last == ")" then "%(" else "%["
+			unopened = select(2, string.gsub(t, "%" .. last, "")) > select(2, string.gsub(t, open, ""))
+		end
+		if unopened or string.find(last, "[%.,;:!%?\"']") ~= nil then
+			e -= 1
+		else
+			break
+		end
+	end
+	return if e >= s then e else nil
+end
+
 local INLINE: { Rule } = {
 	{ pat = "\\()(%p)()", tags = {}, flat = true },
-	{ pat = "`+()([^`]+)()`+", tags = { "code" }, flat = true },
+	{ pat = "`+()([^`]+)()`+", tags = { "code" }, flat = true, href = function(_src, _s, _e, c, cwd)
+		if Code.file_ref(c) then
+			return Code.href(c, cwd), true
+		end
+		return nil, false
+	end },
+	{ pat = "<()(%a[%w+.%-]*:[^%s<>]+)()>", tags = {}, flat = true, href = function(_src, _s, _e, c, _cwd)
+		return c, false
+	end },
 	{ pat = "%*%*%*()([^%*\n]+)()%*%*%*", tags = { "strong", "em" }, ok = flank },
 	{ pat = "%*%*()(.-)()%*%*", tags = { "strong" }, ok = flank },
 	{ pat = "__()([^_\n]+)()__", tags = { "strong" }, ok = word_edge },
 	{ pat = "~~()(.-)()~~", tags = { "s" }, ok = flank },
 	{ pat = "%*()([^%*\n]+)()%*", tags = { "em" }, ok = flank },
 	{ pat = "_()([^_\n]+)()_", tags = { "em" }, ok = word_edge },
-	{ pat = "%[()([^%]]+)()%]%b()", tags = {} },
+	{ pat = "!%[()([^%]]+)()%]%b()", tags = {}, href = dest_href },
+	{ pat = "%[()([^%]]+)()%]%b()", tags = {}, href = dest_href },
+	-- Last, so emphasis around a token wins a tie and the token is read inside it.
+	{ pat = "()([%w~/%.][^%s<>%*`]*)()", tags = {}, flat = true, fit = token_end, href = function(src, s, e, _c, cwd)
+		return token_href(string.sub(src, s, e), cwd)
+	end },
 }
 
 -- A piece of a line's text as drawn: bytes `s` to `e` of the source, inside
--- the elements `tags` (outermost first).
-type Seg = { s: number, e: number, tags: { string } }
+-- the elements `tags` (outermost first), a link to `href` when it has one,
+-- drawn as a file's path when `path`.
+type Seg = { s: number, e: number, tags: { string }, href: string?, path: boolean? }
+type Match = { s: number, e: number, cs: number, ce: number, rule: Rule, href: string?, path: boolean }
 
 -- The visible pieces of bytes `from` to `to` of `src`, in order; the
--- Markdown marks themselves are in no piece.
-local function parse(src: string, from: number, to: number, tags: { string }, out: { Seg })
+-- Markdown marks themselves are in no piece. Text inside a link keeps to
+-- that link (`href`), as in Tern's Markdown: no bare word in it links.
+local function parse(src: string, from: number, to: number, tags: { string }, out: { Seg }, cwd: string?, href: string?)
 	local i = from
 	while i <= to do
-		local best: { s: number, e: number, cs: number, ce: number, rule: Rule }? = nil
+		local best: Match? = nil
 		for _, rule in INLINE do
-			local at = i
+			local fit = rule.fit
+			local at = if fit ~= nil and href ~= nil then to + 1 else i
 			while true do
 				local s, e, cs, c, ce = string.find(src, rule.pat, at)
-				if s == nil or (e :: number) > to then
+				if s == nil or (e :: number) > to or (best ~= nil and (s :: number) >= best.s) then
 					break
 				end
-				if c ~= "" and (rule.ok == nil or (rule.ok :: any)(src, s, e, c)) then
-					if best == nil or s < best.s then
-						best = { s = s :: number, e = e :: number, cs = (cs :: any) :: number, ce = (ce :: any) - 1, rule = rule }
+				local cut = if fit ~= nil then fit(src, s :: number, e :: number) else e
+				if cut ~= nil and c ~= "" and (rule.ok == nil or (rule.ok :: any)(src, s, e, c)) then
+					local link, path = href, false
+					if link == nil and rule.href ~= nil then
+						link, path = (rule.href :: any)(src, s, cut, c, cwd)
 					end
-					break
+					-- A bare token is one only as a link.
+					if fit == nil or link ~= nil then
+						if fit ~= nil then
+							best = { s = s :: number, e = cut :: number, cs = s :: number, ce = cut :: number, rule = rule, href = link, path = path == true }
+						else
+							best = { s = s :: number, e = e :: number, cs = (cs :: any) :: number, ce = (ce :: any) - 1, rule = rule, href = link, path = path == true }
+						end
+						break
+					end
 				end
-				at = (s :: number) + 1
+				-- A refused token is skipped whole: no word starts inside it.
+				at = if fit ~= nil then (e :: number) + 1 else (s :: number) + 1
 			end
 		end
 		if best == nil then
 			break
 		end
-		local b = best :: { s: number, e: number, cs: number, ce: number, rule: Rule }
+		local b = best :: Match
 		if b.s > i then
-			table.insert(out, { s = i, e = b.s - 1, tags = tags })
+			table.insert(out, { s = i, e = b.s - 1, tags = tags, href = href })
 		end
 		local inner = table.clone(tags)
 		for _, t in b.rule.tags do
 			table.insert(inner, t)
 		end
 		if b.rule.flat then
-			table.insert(out, { s = b.cs, e = b.ce, tags = inner })
+			table.insert(out, { s = b.cs, e = b.ce, tags = inner, href = b.href, path = b.path })
 		else
-			parse(src, b.cs, b.ce, inner, out)
+			parse(src, b.cs, b.ce, inner, out, cwd, b.href)
 		end
 		i = b.e + 1
 	end
 	if i <= to then
-		table.insert(out, { s = i, e = to, tags = tags })
+		table.insert(out, { s = i, e = to, tags = tags, href = href })
 	end
 end
 
--- `text` inside the elements `tags` (a plain span with none). Tern draws an
--- `s` element as a block with no line, so strike is a span with a class.
-local function styled(text: string, tags: { string }): any
-	local function el(tag: string, props: { [string]: any }, kids: { any }?): any
-		if tag == "s" then
-			props.class = "ar-mk-strike"
-			return U.el("span", props, kids)
+-- A path's text as Tern's Markdown draws a path: its folders and its
+-- position (`:12`, `#L3`) quiet, the name strong.
+local function path_parts(text: string): { any }
+	local dir, rest = string.match(text, "^(.*/)(.*)$")
+	local name, at = string.match(rest or text, "^(.-)([:#]L?%d[%d:%-LC]*)$")
+	local parts: { any } = {}
+	if dir ~= nil and dir ~= "" then
+		table.insert(parts, U.el("span", { class = "ar-mk-dir", text = dir }))
+	end
+	table.insert(parts, U.el("span", { class = "ar-mk-name", text = name or rest or text }))
+	if at ~= nil then
+		table.insert(parts, U.el("span", { class = "ar-mk-dir", text = at }))
+	end
+	return parts
+end
+
+-- `text` inside the elements `tags` (a plain span with none), the outermost
+-- a link to `href` when it has one. The link takes its own click, Tern's
+-- `open` action, which opens the `href` as a Markdown link opens: a click on
+-- the Mac and a tap on the phone open it, and the mark around it keeps every
+-- other tap. An `href` alone opened only on a ⌘-click, and a tap on the phone
+-- did nothing (Tern 0.9.43 sandbox and phone shell, 2026-12-09). Tern draws
+-- an `s` element as a block with no line, so strike is a span with a class.
+local function styled(text: string, tags: { string }, href: string?, path: boolean?): any
+	local function el(k: number, props: { [string]: any }, kids: { any }?): any
+		local tag = tags[k] or "span"
+		local classes: { string } = {}
+		if k == 1 and href ~= nil then
+			props.href, props.title = href, href
+			props.actions = { click = "open" }
+			table.insert(classes, if path then "ar-mk-href is-path" else "ar-mk-href")
 		end
+		if tag == "s" then
+			table.insert(classes, "ar-mk-strike")
+			tag = "span"
+		end
+		props.class = if #classes > 0 then table.concat(classes, " ") else nil
 		return U.el(tag, props, kids)
 	end
-	local node = el(tags[#tags] or "span", { text = text })
-	for k = #tags - 1, 1, -1 do
-		node = el(tags[k], {}, { node })
+	local n = math.max(#tags, 1)
+	local node = if path and href ~= nil then el(n, {}, path_parts(text)) else el(n, { text = text })
+	for k = n - 1, 1, -1 do
+		node = el(k, {}, { node })
 	end
 	return node
 end
@@ -194,9 +319,9 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 			return nil
 		end
 		local segs: { Seg } = {}
-		parse(src, 1, #src, {}, segs)
+		parse(src, 1, #src, {}, segs, agent.cwd)
 		-- Each piece split where a mark starts or ends.
-		local pieces: { { text: string, tags: { string }, mark: number? } } = {}
+		local pieces: { { text: string, tags: { string }, href: string?, path: boolean?, mark: number? } } = {}
 		for _, sg in segs do
 			local a = sg.s
 			while a <= sg.e do
@@ -205,7 +330,7 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 				while z < sg.e and mark_at(z + 1) == m do
 					z += 1
 				end
-				table.insert(pieces, { text = string.sub(src, a, z), tags = sg.tags, mark = m })
+				table.insert(pieces, { text = string.sub(src, a, z), tags = sg.tags, href = sg.href, path = sg.path, mark = m })
 				a = z + 1
 			end
 		end
@@ -213,12 +338,12 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 		while i <= #pieces do
 			local m = pieces[i].mark
 			if m == nil then
-				table.insert(out, styled(pieces[i].text, pieces[i].tags))
+				table.insert(out, styled(pieces[i].text, pieces[i].tags, pieces[i].href, pieces[i].path))
 				i += 1
 			else
 				local marked: { any } = {}
 				while i <= #pieces and pieces[i].mark == m do
-					table.insert(marked, styled(pieces[i].text, pieces[i].tags))
+					table.insert(marked, styled(pieces[i].text, pieces[i].tags, pieces[i].href, pieces[i].path))
 					i += 1
 				end
 				local it = items[m :: number]

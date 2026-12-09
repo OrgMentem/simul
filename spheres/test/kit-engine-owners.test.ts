@@ -188,11 +188,28 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 		f.undo(standalone);
 		expect(fs.existsSync(request.destination)).toBe(false);
 		expect(read(f.policy)).toBe(initial);
+		for (const point of ["pending", "prepared:0", "receipt:0", "effect:1", "done"]) {
+			const started = f.plan({ ...request, createFolder: true });
+			f.ok(["apply", started.id, started.effect, "--yes"]);
+			const bytes = read(source), inode = fs.statSync(request.destination).ino;
+			expect(f.cli(["undo", started.id, "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
+			const undo = f.ok(["recover", started.id]).undo!;
+			write(f.policy, `${bytes}\n`);
+			expect(f.cli(["recover", undo, "finish", "--yes"]).status).toBe(1);
+			expect(f.ok(["recover", undo]).actions).toContain("put-back");
+			expect(f.cli(["recover", undo, "put-back", "--yes"], undefined, point).crash).toBe("SIGKILL");
+			f.ok(["recover", undo, "finish", "--yes"]);
+			expect(read(source)).toBe(bytes);
+			expect(read(f.policy)).toBe(`${bytes}\n`);
+			expect(fs.statSync(request.destination).ino).toBe(inode);
+			write(f.policy, bytes);
+			f.undo(started);
+		}
 	} finally {
 		if (tmpAlias) fs.rmSync(tmpAlias, { recursive: true, force: true });
 		f.close();
 	}
-});
+}, 20_000);
 
 test("An exact Stow policy grant uses the real directory and keeps the deployed leaf link", () => {
 	const f = fixture();

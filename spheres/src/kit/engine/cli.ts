@@ -9,7 +9,7 @@ import { checkpoint, JournalBusy, journalPath, load, save, withJournal, withPoli
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
-import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
+import { applyArgs, addArgs, forgetArgs, recordedLastWrite } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
 import { buildPlan, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
@@ -50,7 +50,8 @@ function ownerCommand(step: Step) {
 	return {};
 }
 function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void) {
-	const foldersOnly = journal.plan.op === "restore-new-sphere-folders" ||
+	const foldersOnly = (journal.plan.op === "restore-new-sphere-folders" &&
+		journal.plan.steps.every((step, index) => index < journal.cursor || step.type === "return-folder")) ||
 		(journal.plan.op === "undo-new-sphere" &&
 			(journal.cursor >= journal.plan.steps.length || journal.plan.steps.every(step => step.type === "hold-folders")));
 	const check = () => {
@@ -108,6 +109,10 @@ function finishParent(ctx: LocalState, j: Journal) {
 	if (j.plan.op === "restore-new-sphere-folders") {
 		if (parent.undo !== j.plan.id) return;
 		delete parent.undo;
+		if (j.phase === "kept" && parent.phase === "pending") {
+			parent.phase = "kept";
+			parent.keptFolders = j.keptFolders;
+		}
 	} else {
 		parent.phase = "undone";
 		parent.undo = j.plan.id;
@@ -133,8 +138,20 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	checked(ctx, j, (policyFd, verify) => {
 		if (j.plan.op === "undo-new-sphere" && j.cursor < j.plan.steps.length) checkCreatedFolders(ctx, j);
-		if (j.plan.op === "restore-new-sphere-folders") for (const step of j.plan.steps.slice(j.cursor))
-			if (step.type === "return-folder") checkReturnedFolder(step);
+		if (j.plan.op === "restore-new-sphere-folders") {
+			for (const step of j.plan.steps.slice(j.cursor)) if (step.type === "return-folder") checkReturnedFolder(step);
+			const patch = j.plan.steps[0];
+			if (patch?.type === "patch" && !patchHasPublished(j, patch, 0)) {
+				const prior = j.returnFrom!;
+				const rollback = deploymentRollback(prior.steps, prior);
+				if (!rollback) refuse("The source or deployment changed", "Open source");
+				const { config, target, before } = rollback.deployment;
+				const recorded = recordedLastWrite(config, target);
+				if (recorded?.type !== "file" || recorded.contentsSHA256 !== before)
+					refuse("The last deployment changed. Keep the disk as it is", "Open source");
+				checkedPatch(patch, j.intent === 0);
+			}
+		}
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		if (j.phase === "planned") for (const step of j.plan.steps) {
@@ -234,20 +251,24 @@ function inverse(ctx: LocalState, j: Journal) {
 	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, reach, steps: b.steps, refreshRename: undefined }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };
 	return undo;
 }
-function restorableFolders(j: Journal) {
+function restorableSetup(j: Journal) {
 	if (j.plan.op !== "undo-new-sphere" || j.phase !== "pending") return null;
+	const source = deploymentRollback(j.plan.steps, j);
 	const intent = j.intent === undefined ? undefined : j.plan.steps[j.intent];
 	let through = j.cursor;
-	if (intent?.type === "hold-folders") through++;
+	if (source) through--;
+	else if (intent?.type === "hold-folders") through++;
 	else if (intent && (intent.type !== "patch" || patchHasPublished(j, intent, j.intent!))) return null;
-	const started = j.plan.steps.slice(0, through);
-	return started.length && started.every(step => step.type === "hold-folders") ? started : null;
+	const folders = j.plan.steps.slice(0, through);
+	if ((!source && !folders.length) || !folders.every(step => step.type === "hold-folders")) return null;
+	return { folders, source: source?.source };
 }
 
 function returnHeld(ctx: LocalState, j: Journal, fd: number) {
-	const folders = restorableFolders(j);
-	if (!folders) refuse("Finish Undo or keep the disk as it is");
-	const steps: Step[] = folders.map(step => ({ type: "return-folder", from: step.to, to: step.from, created: step.folders.at(-1)!.created }));
+	const safe = restorableSetup(j);
+	if (!safe) refuse("Finish Undo or keep the disk as it is");
+	const steps: Step[] = safe.folders.map(step => ({ type: "return-folder", from: step.to, to: step.from, created: step.folders.at(-1)!.created }));
+	if (safe.source) steps.unshift(safe.source);
 	const restore: Journal = { ...j, plan: { ...j.plan, op: "restore-new-sphere-folders", steps },
 		phase: "planned", cursor: 0, intent: undefined, inverse: [],
 		returnFrom: { steps: j.plan.steps, cursor: j.cursor, intent: j.intent, inverse: j.inverse } };
@@ -258,6 +279,7 @@ function canCancelReturn(j: Journal) {
 	if (!j.returnFrom || j.cursor > 0 || j.phase !== "pending") return false;
 	if (j.intent === undefined) return true;
 	const step = j.plan.steps[j.intent];
+	if (step.type === "patch") return !patchHasPublished(j, step, j.intent);
 	return step.type === "return-folder" && folderStillHeld(step);
 }
 
@@ -265,6 +287,11 @@ function cancelReturn(ctx: LocalState, j: Journal) {
 	let previous: Journal | undefined;
 	checked(ctx, j, () => {
 		if (!canCancelReturn(j)) refuse("Finish putting back the folder");
+		for (const [index, step] of j.plan.steps.entries()) {
+			if (step.type !== "patch" || !step.staged) continue;
+			const temp = tempFor(j, step, index);
+			if (matches(evidence(temp), step.staged)) { fs.unlinkSync(temp); sync(path.dirname(temp)); }
+		}
 		const { steps, ...progress } = j.returnFrom!;
 		previous = { ...j, ...progress, plan: { ...j.plan, op: "undo-new-sphere", steps }, returnFrom: undefined };
 		save(journalPath(ctx, j.plan.id), previous);
@@ -272,21 +299,36 @@ function cancelReturn(ctx: LocalState, j: Journal) {
 	return previous!;
 }
 
+function canKeepReturn(j: Journal) {
+	const step = j.plan.steps[0];
+	return j.phase === "pending" && step?.type === "patch" && patchHasPublished(j, step, 0);
+}
+
+function keepReturnedSource(ctx: LocalState, j: Journal) {
+	if (!canKeepReturn(j)) refuse("Finish putting back the folder");
+	j.keptFolders = j.plan.steps.flatMap(step => step.type === "return-folder" && exists(step.from) ? [step.from] : []);
+	j.phase = "kept";
+	save(journalPath(ctx, j.plan.id), j);
+	finishParent(ctx, j);
+	return show(j);
+}
+
 function recoveryView(ctx: LocalState, j: Journal) {
-	if (j.phase === "done" && j.plan.op === "restore-new-sphere-folders" && j.parent && load(ctx, j.parent).undo === j.plan.id)
+	if ((j.phase === "done" || j.phase === "kept") && j.plan.op === "restore-new-sphere-folders" && j.parent && load(ctx, j.parent).undo === j.plan.id)
 		return { ...show(j), phase: "pending", actions: ["finish"] };
 	if (j.phase === "done" && j.keptFolders === undefined && j.plan.steps.some(step => step.type === "hold-folders"))
 		return { ...show(j), phase: "pending", actions: ["finish"] };
 	if (j.phase !== "pending") return { ...show(j), actions: [] };
 	const undo = j.undo ? load(ctx, j.undo) : undefined;
-	const canReturn = restorableFolders(undo ?? j);
+	const returnable = restorableSetup(undo ?? j);
 	const restoring = (undo ?? j).plan.op === "restore-new-sphere-folders";
 	const actions = restoring ? ["finish"] : !undo ? ["finish", "keep"] : undo.phase === "done" ? ["finish Undo"]
 		: undo.phase === "kept" ? ["keep"] : ["finish Undo", "keep"];
-	if (canReturn) return { ...show(j), actions: actions.filter(choice => choice !== "keep").concat("put-back") };
+	if (returnable) return { ...show(j), actions: (returnable.source ? actions : actions.filter(choice => choice !== "keep")).concat("put-back") };
 	if (restoring && canCancelReturn(undo ?? j)) actions.push("cancel-put-back");
+	if (restoring && canKeepReturn(undo ?? j)) actions.push("keep");
 	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" &&
-		(j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j))) actions.push("put-back");
+		(j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j.plan.steps, j))) actions.push("put-back");
 	return { ...show(j), actions };
 }
 
@@ -338,13 +380,12 @@ function checkBeforeUndo(j: Journal) {
 		}
 	}
 }
-function deploymentRollback(j: Journal) {
-	if (j.intent === undefined) return undefined;
-	const step = j.plan.steps[j.intent], edit = j.inverse[j.cursor - 1];
-	if (step.type !== "deploy" || !step.expected || edit?.type !== "patch" || edit.path !== step.source) return undefined;
+function deploymentRollback(steps: Step[], progress: Pick<Journal, "cursor" | "intent" | "inverse">) {
+	const step = steps[progress.intent ?? progress.cursor], edit = progress.inverse[progress.cursor - 1];
+	if (step?.type !== "deploy" || !step.expected || edit?.type !== "patch" || edit.path !== step.source) return undefined;
 	if (!stat(step.source)?.isFile() || hash(readBytes(step.source)) !== step.expected) return undefined;
 	if (stat(step.target)?.isFile() && hash(readBytes(step.target)) === step.expected) return undefined;
-	return { ...edit, deploy: undefined, restoreDigest: step.expected };
+	return { source: { ...edit, deploy: undefined, restoreDigest: step.expected }, deployment: step };
 }
 
 function readArgument(file: string | undefined) {
@@ -524,10 +565,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (![undefined, "finish", "put-back", "keep", "cancel-put-back"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
 			if (j.phase === "done") return recoverDone(ctx, j);
+			if (j.phase === "kept" && j.plan.op === "restore-new-sphere-folders") finishParent(ctx, j);
 			if (j.phase !== "pending") return show(j);
 			if (j.plan.op === "restore-new-sphere-folders") {
 				if (choice === "cancel-put-back") return recoveryView(ctx, cancelReturn(ctx, j));
-				if (choice === "keep") refuse("Finish putting back the folder");
+				if (choice === "keep") return keepReturnedSource(ctx, j);
 				return execute(ctx, j, fd);
 			}
 			if (j.undo) {
@@ -538,13 +580,16 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 						cancelReturn(ctx, rollback);
 						return recoveryView(ctx, j);
 					}
-					if (choice === "keep") refuse("Finish putting back the folder");
-					if (rollback.phase === "done") recoverDone(ctx, rollback); else execute(ctx, rollback, fd);
+					if (choice === "keep") keepReturnedSource(ctx, rollback);
+					else if (rollback.phase === "done") recoverDone(ctx, rollback);
+					else if (rollback.phase === "kept") finishParent(ctx, rollback);
+					else execute(ctx, rollback, fd);
 					return recoveryView(ctx, load(ctx, arg));
 				}
 				if (choice === "cancel-put-back") refuse("No folder return is in progress");
-				if (restorableFolders(rollback)) {
-					if (choice === "keep") refuse("Choose Finish Undo or Put back");
+				const returnable = restorableSetup(rollback);
+				if (returnable) {
+					if (choice === "keep" && !returnable.source) refuse("Choose Finish Undo or Put back");
 					if (choice === "put-back") {
 						returnHeld(ctx, rollback, fd);
 						return recoveryView(ctx, load(ctx, arg));
@@ -566,7 +611,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (choice === "cancel-put-back") refuse("No folder return is in progress");
 			if (choice === "keep") {
-				if (restorableFolders(j)) refuse("Choose Finish Undo or Put back");
+				const returnable = restorableSetup(j);
+				if (returnable && !returnable.source) refuse("Choose Finish Undo or Put back");
 				j.phase = "kept";
 				j.keptFolders = j.plan.steps.flatMap(step => step.type === "hold-folders" && exists(step.to) ? [step.to] : []);
 				save(journalPath(ctx, arg), j);
@@ -575,9 +621,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (choice === "put-back") {
 				if (j.plan.op === "undo-new-sphere") return returnHeld(ctx, j, fd);
 				if (j.intent !== undefined && j.plan.steps[j.intent].type !== "stow-check") {
-					const restore = deploymentRollback(j);
+					const restore = deploymentRollback(j.plan.steps, j);
 					if (!restore) refuse("The current step has an unconfirmed effect; finish it before putting back the completed steps", "Finish", "Keep the disk as it is");
-					j.inverse[j.cursor - 1] = restore;
+					j.inverse[j.cursor - 1] = restore.source;
 				}
 				if (j.plan.steps.slice(0, j.cursor).some((step, i) => step.type === "copy" || step.type === "publish" ? j.plan.steps[i + (step.type === "copy" ? 2 : 1)]?.type !== "retire" || j.cursor <= i + (step.type === "copy" ? 2 : 1) : false))
 					refuse("Finish the cross-volume move before putting it back", "Finish", "Keep the disk as it is");

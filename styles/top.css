@@ -1,5 +1,76 @@
 /* The one row (lib/v_row.luau), at the foot at every size (0.197.0; on top on a wide window from 0.93.0); the other-window note; project layers. */
 
+/* The same compact actions in Arena and the standalone Kit. */
+:is(.sf-region[data-surface='plugin.simul.roster'], .sf-region[data-surface^='plugin.spheres.page'] :where(.is-kit), .sf-layer.sf-layer :where([data-role='kit-sheet'])) {
+	& .ar-btn, & .ar-ibtn { display: inline-flex; align-items: center; flex: none; box-shadow: none; }
+	& .ar-btn {
+		gap: 6px;
+		min-height: 30px;
+		padding: 0 10px;
+		border: 0;
+		border-radius: var(--_f);
+		background: var(--chip-bg);
+		white-space: nowrap;
+		&.is-on { background: var(--_n); color: var(--sf-c-accent); }
+		&.is-danger { color: var(--sf-c-error); }
+		&.is-off { opacity: 0.45; }
+		&:hover { background: var(--sf-shade); }
+		&.is-primary {
+			border: 0; background: var(--accent-fill); color: var(--on-accent, white);
+			&:hover { background: rgb(from var(--accent-fill) r g b / 85%); }
+			&.is-off { background: var(--chip-bg); color: inherit; }
+			& .kbds { color: inherit; }
+			& .kbd { border-color: rgb(from var(--on-accent, white) r g b / 45%); background: rgb(from var(--on-accent, white) r g b / 16%); color: inherit; }
+		}
+	}
+	& .ar-ibtn { justify-content: center; width: 32px; height: 32px; border-radius: var(--_f); color: var(--t2); }
+}
+
+/* The native sheet frame leaves the foot row visible on the Mac. */
+:is(.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer, .sf-layer[data-surface^='plugin.spheres.page'] .ar-sheet-layer:where(.kit-layer)) {
+	position: absolute;
+	inset: 0 0 56px;
+	font-family: var(--sans);
+	& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
+	& .sf-ov-card { background: var(--modal-bg); font-family: var(--sans); color: var(--t1); }
+	& .sf-ov-head { flex-wrap: wrap; padding: 12px 16px; gap: 8px; }
+	& .sf-ov-meta { flex-basis: 100%; white-space: normal; }
+	& .sf-ov-body { padding: 0; overflow: hidden; }
+	& .ar-sheet-f { padding: 0; border: 0; width: 100%; }
+}
+
+/* Notice gives way first; hints scroll; low-priority hints go at 1100px. */
+.ar-hints {
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	flex: 0 1 auto;
+	min-width: 0;
+	gap: 16px;
+	overflow-x: auto;
+}
+
+.ar-hint {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	gap: 6px;
+	white-space: nowrap;
+}
+.ar-hint-t {
+	font: 12px/1 var(--sans);
+	color: var(--t2);
+}
+.sf-region.sf-region {
+& .ar-hint.is-tap {
+	border-radius: 6px;
+	cursor: pointer;
+}
+& .ar-hint.is-tap:hover .ar-hint-t {
+	color: var(--t1);
+}
+}
+
 /* A toggle's lit pill (U.pill): the lit segment's first child, under its
    words, in the segment's shape. The toggle's layout transition glides it
    to the segment a tap lights, so the light slides across rather than
@@ -310,6 +381,8 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		& .ar-row.is-find-idle {
 			& > .ar-row-find { flex: none; width: 44px; }
 			& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
+			& > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
+			& .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
 			& .ar-row-ph { display: none; }
 			& > .ar-row-fill { display: flex; flex: 1; margin-left: -8px; }
 		}
@@ -330,6 +403,8 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		& .ar-row.is-find-idle {
 			& > .ar-row-find { flex: none; width: 44px; }
 			& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
+			& > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
+			& .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
 			& .ar-row-ph { display: none; }
 			& > .ar-row-fill { display: flex; flex: 1; margin-left: -8px; }
 		}

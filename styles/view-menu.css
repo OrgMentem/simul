@@ -96,6 +96,7 @@
 	& .ar-vm-row.ar-vm-row { display: flex; flex: auto; align-items: center; gap: 10px; min-width: 0; height: 40px; padding: 0 10px; border: 0; border-radius: var(--_b); background: none; color: var(--t2); font: 400 14px/1 var(--sans); text-align: left; }
 	& .ar-vm-row.is-on { color: var(--t1); }
 }
+.ar-fc-check { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--accent); }
 .ar-vm-row {
 	& > .sf-icon { flex: none; width: 15px; height: 15px; color: var(--t3); }
 	&.is-on > .sf-icon { color: var(--t2); }

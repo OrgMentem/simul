@@ -12,7 +12,7 @@ field_labels.folder = "Kit folder"
 function V.pick(st, item)
 	if not Write.can_move(item) then return nil end
 	local on = st.write.picked and table.find(st.write.picked, item.key) ~= nil or false
-	return U.el("button", { key = "pick", class = "kit-pick" .. (if on then " is-on" else ""), title = "Pick " .. item.name,
+	return U.el("button", { key = "pick", class = "sph-pick kit-pick" .. (if on then " is-on" else ""), title = "Pick " .. item.name,
 		attrs = { ["aria-pressed"] = tostring(on) }, actions = { click = "kit-w-pick=" .. st.stamp .. ":" .. item.index },
 	}, if on then { U.icon("check") } else {})
 end
@@ -28,7 +28,7 @@ function V.mark(st, item)
 	if not involved then return nil end
 	local name = Model.short(target, st.model.home)
 	for _, b in st.model.bundles do if b.path == target then name = b.label; break end end
-	return U.div("kit-badge kit-draft-mark", { U.icon("arrow-right"), U.text("", name, "label") }, "change")
+	return U.div("kit-tag kit-draft-mark", { U.icon("arrow-right"), U.text("", name, "label") }, "change")
 end
 
 function V.deny_mark(st, item, col)
@@ -161,7 +161,6 @@ function V.bar(st, button, detail)
 	if changed then line(st.write.error, "kit-write-error") end
 	if req or #items > 0 then table.insert(kids, button("clear", "Cancel draft", if action then "kit-w-clear" else nil, "kit-bar-x", "x")) end
 	if draft then
-		table.insert(kids, U.icon("pen"))
 		local verb = ({ move = "Move", ["file-in"] = "File", remove = "Move to the Shelf", delete = "Move to the Trash",
 			edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list" })[draft.op] or label[draft.op]
 		local target = draft.destination or (draft.kitFolder and draft.kitFolder.path)
@@ -270,9 +269,12 @@ function V.bar(st, button, detail)
 		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
 		if not req then table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Done", if action then "kit-w-done" else nil)) end -- c11-ok: ends Undo.
 	end
-	if #lines > 0 then table.insert(kids, U.div("kit-draft", lines, "draft")) end
+	if #lines > 0 then
+		table.insert(kids, U.div("kit-draft", if draft then { U.icon("pen"), U.div("kit-draft-lines", lines, "lines") }
+			else { U.div("kit-draft-lines", lines, "lines") }, "draft"))
+	end
 	if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
-	table.insert(kids, U.div("kit-write-controls", controls, "controls"))
+	for _, control in controls do table.insert(kids, control) end
 	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else ""), kids, "kbar")
 end
 
@@ -289,8 +291,9 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	local kids, foot = {}, { button("cancel", close_text, "kit-w-close") }
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
 	local function choice(key, text, act, icon, hint)
-		table.insert(kids, U.el("button", { key = key, title = text, class = "kit-choice kit-write-choice", actions = act and { click = act } or nil },
-			{ U.icon(icon), U.text("kit-name", text, "title"), U.text("kit-muted", hint or "", "hint") }))
+		table.insert(kids, U.el("button", { key = key, title = text, class = "sph-choice-row" .. (if act then "" else " is-current"),
+			actions = act and { click = act } or nil }, { U.icon(icon), U.text("sph-value", text, "title"),
+				U.text("kit-o kit-to-w", hint or "", "hint") }))
 	end
 	if kind == "move" or kind == "file-in" then
 		local sources = {}
@@ -343,7 +346,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		table.insert(foot, button("done", if sheet.entry.remaining then "Continue checks" else "Done", if not st.write_busy then "kit-w-old-done" else nil, "is-primary")) -- c11-ok: ends Undo.
 	elseif kind == "consent" then
 		add("Allow Kit on this host to change files in this folder.", "consent")
-		add(sheet.target, "path", "kit-path kit-consent-path")
+		add(sheet.target, "path", "kit-folder-path")
 		if sheet.missing and #sheet.missing > 0 then
 			add("This host still needs", "needs", "kit-strong")
 			for i, path in sheet.missing do add(Model.short(path, st.model.home), "need" .. i, "kit-folder-path") end
@@ -354,47 +357,53 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	else
 		local missing = (kind == "edit" or kind == "new-list") and not item
 		if missing then add("Kit cannot find this item. Copy your text before you cancel.", "missing", "kit-write-error") end
-		if kind == "adopt-bundle" and sheet.target then add(Model.short(sheet.target, st.model.home), "source", "kit-path") end
+		if kind == "adopt-bundle" and sheet.target then add(Model.short(sheet.target, st.model.home), "source", "kit-folder-path") end
 		for _, name in sheet.order do
 			if name ~= "try" then
-				table.insert(kids, U.div("kit-write-field", {
-					U.text("kit-muted", field_labels[name], "label"), field(sheet.buffers[name], "editor", field_labels[name]),
+				table.insert(kids, U.div("kit-field", {
+					U.text("kit-fl", field_labels[name], "label"),
+					field(sheet.buffers[name], "editor", field_labels[name], name == "folder" or name == "path" or name == "scope"),
 				}, "field-" .. name))
 			end
 			if name == "try" then
-				add("Condition", "condition", "kit-muted")
+				add("Condition", "condition", "kit-fl")
 				for _, key in sheet.conditions do
 					local bad = sheet.bad_regex and sheet.bad_regex[key]
 					local path_filter = sheet.path_filters and sheet.path_filters[key]
-					table.insert(kids, U.div("kit-write-regex" .. (if bad then " is-bad" else ""), {
-						field(sheet.buffers[key], "editor", if path_filter then "Path filter" else "Regular expression"),
-						button("drop", "Remove regular expression", "kit-w-drop-regex=" .. key, nil, "x"),
+					table.insert(kids, U.div("kit-cond-l" .. (if bad then " is-bad" else ""), {
+						field(sheet.buffers[key], "editor", if path_filter then "Path filter" else "Regular expression", true),
+						button("drop", "Remove regular expression", "kit-w-drop-regex=" .. key, "kit-cond-x", "x"),
 					}, "field-" .. key))
 					if bad then add("This regular expression does not compile.", "bad-" .. key, "kit-write-error") end
 					if path_filter then add("Path filter for edits and writes", "path-filter-" .. key) end
 				end
-				table.insert(kids, button("add-regex", "Add a regex", "kit-w-add-regex"))
-				table.insert(kids, button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil))
-				table.insert(kids, U.div("kit-write-field", { field(sheet.buffers.try, "editor", "Text to check") }, "field-try"))
+				table.insert(kids, U.div("kit-seg", {
+					button("add-regex", "Add a regex", "kit-w-add-regex", "kit-quiet"),
+					button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil),
+				}, "regex-actions"))
+				table.insert(kids, U.div("kit-field", { field(sheet.buffers.try, "editor", "Text to check") }, "field-try"))
 				if sheet.test then add(sheet.test, "match") end
 			end
 		end
 		if kind == "new-bundle" then
-			add("Who gets it", "reach")
+			add("Who gets it", "reach", "kit-fl")
+			local spheres = {}
 			for i, col in st.model.columns do
-				table.insert(kids, button("s" .. i, col.name, "kit-w-sphere=" .. col.name, "kit-reach-chip", nil, sheet.spheres[col.name] == true))
+				table.insert(spheres, button("s" .. i, col.name, "kit-w-sphere=" .. col.name, nil, nil, sheet.spheres[col.name] == true))
 			end
+			table.insert(kids, U.div("kit-seg", spheres, "spheres"))
 		elseif kind == "new-list" then
-			table.insert(kids, button("restricted", "Restricted", "kit-w-restricted", nil, nil, sheet.restricted == true))
+			table.insert(kids, U.div("kit-seg", { button("restricted", "Restricted", "kit-w-restricted", nil, nil, sheet.restricted == true) }, "restriction"))
 		end
 		table.insert(foot, button("review", "Review change", if not st.write_busy and #sheet.order > 0 and not missing
 			and not (sheet.bad_regex and next(sheet.bad_regex) and Write.conditions_changed(sheet)) then "kit-w-review" else nil, "is-primary"))
 	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if st.write.error then add(st.write.error, "error", "kit-write-error") end
-	if inline then return U.div("kit-write-form", kids, "kit-write"), foot end
+	local form = U.div("kit-ib", kids, "kit-write")
+	if inline then return form, foot end
 	return overlay(cx, "kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Consent in place"),
-		if kind == "move" or kind == "file-in" then "arrow-right" else "pen", "kit-w-close", kids, foot,
+		if kind == "move" or kind == "file-in" then "arrow-right" else "pen", "kit-w-close", { form }, foot,
 		kind == "move" or kind == "file-in" or kind == "cell")
 end
 

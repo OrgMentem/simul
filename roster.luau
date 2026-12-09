@@ -7577,9 +7577,16 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		table.insert(children, NewView.form(ctx))
 		require("./lib/slow_render").mark("form")
 	end
+	if kit and not new_form then
+		for _, node in require("./lib/kit_view").footer(require("./lib/kit_state").get(ui)) do table.insert(children, node) end
+	end
 	local Row = require("./lib/v_row")
 	ui.recent = Row.note_open(ui.recent, ui.open)
 	table.insert(children, Row.render(ctx))
+	if kit and not new_form then
+		local display = require("./lib/kit_view").floating(require("./lib/kit_state").get(ui))
+		if display then table.insert(children, display) end
+	end
 	-- A phone's view menu, or a layer's sheet in its place (lib/view_menu.luau).
 	for _, node in require("./lib/v_layer_sheet").floating(ctx) do
 		table.insert(children, node)

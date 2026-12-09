@@ -411,14 +411,23 @@ local function cursor(st, dir)
 		i = if dir == 1 then 0 else #st.visible + 1
 	end
 	local item = st.visible[if i == 0 then 1 else math.clamp(i + dir, 1, math.max(1, #st.visible))]
-	if item then st.cursor_key = item.key; st.callbacks.reveal("main.app.body.kit.matrix.grid.r" .. item.index) end
+	if not item then return end
+	st.cursor_key = item.key
+	for _, row in st.rows do
+		if row.item == item then
+			st.callbacks.reveal("main.app.body.kit.matrix.grid.g" .. row.group .. ".r" .. item.index)
+			break
+		end
+	end
 end
 
 function Kit.act(st, act, value)
+	if act == "kit-display-stay" then return true end
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" then
 		st.display = nil
 		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
 			["kit-w-opens-folder"] = true, ["kit-w-setup-folder"] = true, ["kit-w-adopt-folder"] = true, ["kit-w-init-existing"] = true,
+			["kit-w-new-bundle"] = true,
 		})[act] then return true end
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
@@ -542,7 +551,7 @@ function Kit.event(st, ev)
 	if ev.ev == "focus" and ev.id == "main.app.row.kit-find.x.keep-kit-find-clear.editor" then return Kit.act(st, "kit-find-clear") end
 	if type(ev.id) ~= "string" then return false end
 	if Write.event(st, ev) then return true end
-	local project = ev.id:match("%.kit%-item%.project$") ~= nil or ev.id:match("%.kit%-item%.body%.project$") ~= nil
+	local project = ev.id:match("%.project%-field%.project$") ~= nil
 	if project and ev.ev == "focus" then st.project_focus = true; return true end
 	if ev.ev ~= "edit" or (not project and ev.id ~= FIND) then return false end
 	local buf = if project then st.project else st.query

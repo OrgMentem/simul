@@ -535,7 +535,6 @@ function Row.render(ctx: C.ViewCtx): any
 	local update = Row.update_notice(ctx)
 	table.insert(kids, U.ibutton("cfg", "sliders", if update ~= nil then "Settings (,) · " .. update.label else "Settings (,)",
 		if update ~= nil then update.id else "sheet-settings", "ar-row-btn ar-row-cfg" .. (if update ~= nil then " has-dot" else "")))
-	if kit and kit.display then table.insert(kids, require("./kit_view").display(kit, true)) end
 	return Nav.render(open, if kit then kit.query.text ~= "" else Search.active(ui), kids)
 end
 

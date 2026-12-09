@@ -44,14 +44,15 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
 
+function kitFootprint({ spheres, placements, lists, owner, editors }: Raw) {
+	return JSON.stringify([spheres, placements, lists, owner, editors]);
+}
+
 export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "after">) {
 	const { kind, key, item, touchesReferences } = guard;
 	const home = os.homedir(), file = spheresFileFrom(JSON.parse(JSON.stringify(data)), home);
 	if (!file.present) refuse("The policy is not a version 2 spheres file");
-	if (kind === "kit") {
-		const { spheres, placements, lists, owner, editors } = file.raw;
-		return JSON.stringify([spheres, placements, lists, owner, editors]);
-	}
+	if (kind === "kit") return kitFootprint(file.raw);
 	const parsed = draftPolicy(file, home);
 	if (!parsed.present) refuse("The policy is not a version 2 spheres file");
 	const links = basedOn(data);
@@ -464,7 +465,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			for (let attempt = 0; attempt < 3; attempt++) {
 				const current = checkedPatch(original, resumed);
 				if (current === null) return null;
-				const { step, info, baseline, doc, guard, original: source, previous, owned, side } = current;
+				const { step, info, baseline, doc, original: source, previous, owned, side } = current;
+				let { guard } = current;
 				let nextDigest = step.nextDigest;
 				let reverseText = step.reverseText;
 				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);
@@ -501,6 +503,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (step.format === "policy") {
 							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());
 							if (!result.present || result.problems.length) refuse(`The policy edit is invalid: ${step.path}`);
+							// Undo can refresh stale linked rows. Save the footprint of
+							// the policy we publish before recovery can see these rows.
+							if (guard?.kind === "kit") guard = { ...guard, after: kitFootprint(result.raw) };
 							if (guard?.kind === "list") {
 								const issue = ruleOverlayProblem(result, guard.key);
 								if (issue) refuse(issue);
@@ -510,7 +515,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
 							staged("scratch-written");
 							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
-							prepare({ ...step, edits: owned, nextDigest, reverseText, staged: evidence(stagedFile)! });
+							prepare({ ...step, edits: owned, policyGuard: guard, nextDigest, reverseText, staged: evidence(stagedFile)! });
 							staged();
 						}, fd => {
 							staged("scratch-allocated");

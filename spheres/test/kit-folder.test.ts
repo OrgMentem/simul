@@ -45,7 +45,7 @@ test("linked projects keep the template's own source after adoption and respect 
 	} finally { f.close(); }
 });
 
-test("adoption and its inverse refresh a linked row with a stale stored path", () => {
+test.each(["prepared:0", "effect:0"])("adoption and its inverse refresh a linked row with a stale stored path (%s)", checkpoint => {
 	const f = fixture();
 	try {
 		const next = f.rel("new-a"), own = path.join(next, ".agents"), file = skill(own, "kept");
@@ -62,7 +62,15 @@ test("adoption and its inverse refresh a linked row with a stale stored path", (
 		f.ok(["apply", draft.id, draft.effect, "--yes"]);
 		expect(JSON.parse(read(f.policy)).spheres.find((row: { name: string }) => row.name === "child").bundles).toEqual(["~/new-a/.agents", f.a]);
 		expect(fs.lstatSync(path.dirname(path.dirname(file))).isSymbolicLink()).toBe(true);
-		expect(f.cli(["undo", draft.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, checkpoint).crash).toBe("SIGKILL");
+		if (checkpoint === "effect:0") {
+			const published = read(f.policy), changed = JSON.parse(published);
+			changed.spheres[1].restricted = true;
+			json(f.policy, changed);
+			f.refuse(["recover", draft.id, "finish", "--yes"], /The policy reach changed/);
+			expect(JSON.parse(read(f.policy))).toEqual(changed);
+			write(f.policy, published);
+		}
 		f.ok(["recover", draft.id, "finish", "--yes"]);
 		const restored = JSON.parse(read(f.policy));
 		expect(restored.editors.simul.based_on.child).toEqual(linked);

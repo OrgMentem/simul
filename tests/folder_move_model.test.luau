@@ -1,4 +1,4 @@
--- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check]]].
+-- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check|sheet-binding]]].
 -- The handoff mode also runs against versions that predate durable records.
 -- Use gate11 for the old CLI that cannot store a refusal receipt; upgrade uses the new CLI contract.
 local Fake = require("./helpers/fake_ui")
@@ -632,7 +632,7 @@ local function world(pkg, seed, trace, churn)
 			end
 		end
 	end
-	function h:tap(action, label, via)
+	function h:tap(action, label, via, expect_ignored)
 		local token
 		if not Requests then
 			if via then via()
@@ -651,6 +651,11 @@ local function world(pkg, seed, trace, churn)
 			Requests.put = put
 			if not ok then error(why, 0) end
 		else token = Requests.put(api, action) end
+		if expect_ignored then
+			check(token == nil, "stale sheet action queued a request", label)
+			note("ignore " .. label)
+			return
+		end
 		check(token ~= nil, "phone tap did not publish a request", label)
 		if not legacy then check(Requests.waiting(api), "phone request cannot wake a desktop window", label) end
 		local issued = { token = token, op = action.op, id = action.id, label = label, state = "queued" }
@@ -756,7 +761,18 @@ local function world(pkg, seed, trace, churn)
 		return sheet
 	end
 	function h:consent(p, sheet, op, label)
-		return self:tap({ op = op, digest = sheet.digest, generation = sheet.generation }, label or op .. " " .. p.name)
+		return self:tap({ op = op, id = sheet.move_id, digest = sheet.digest, generation = sheet.generation }, label or op .. " " .. p.name)
+	end
+	function h:sheet_action(key)
+		local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
+		local button = panel and Fake.by_key(panel, key)
+		local action = button and Fake.act(button)
+		check(action ~= nil, "move preview did not offer the action", key)
+		return action
+	end
+	function h:tap_sheet(action, op, label, expect_ignored)
+		local act, value = action:match("^([^=]+)=(.+)$")
+		return self:tap({ op = op }, label, function() V.act(self.ctx, act, value, OWNER) end, expect_ignored)
 	end
 	function h:policy(p)
 		p.move.policy = true; note("CLI policy receipt " .. p.name)
@@ -1335,15 +1351,62 @@ local function agent_check(h, seed)
 	h:check_page()
 end
 
+local SHEET_CASES = { "confirm", "wait", "done", "undo", "stale" }
+local function sheet_binding(h, seed)
+	local choice = SHEET_CASES[(seed - 1) % #SHEET_CASES + 1]
+	local a = h:add(project("archived-A", 41))
+	a.agent_check, a.agent.state = "already-open", "idle"
+	h:settled(h:consent(a, h:plan(a), "confirm"))
+	h:until_(function() return h:record(a) and not h:view().active end, "move A did not retire before Check again", a.name)
+
+	local kit = choice == "done" or choice == "undo"
+	local p = h:add(project("preview-B", if choice == "wait" then 42 else nil))
+	if kit then
+		p.adoption = { id = "adoption-B", op = "adopt-bundle", source = p.from .. "/bundle", phase = "done" }
+		h.adoptions[p.adoption.id] = p.adoption
+	end
+	local sheet = h:plan(p)
+	local action = h:sheet_action(if kit then "kit-" .. choice else "go")
+	local stale
+	if choice == "stale" then
+		stale = action
+		p = h:add(project("preview-C"))
+		sheet = h:plan(p)
+		action = h:sheet_action("go")
+	end
+	local again = h:check_agent(a)
+	h:until_(function() return h:checking_pane() end, "Check again did not acquire the retired pane receipt", a.name)
+	if stale then h:tap_sheet(stale, "confirm", "stale confirm from B", true) end
+	local op = if kit then "kit-adoption" elseif choice == "wait" then "wait" else "confirm"
+	local consent = h:tap_sheet(action, op, choice .. " " .. p.name)
+	local stored = assert(h:request(consent.token))
+	local owner = if stored.id == a.move.id then "archived A" else stored.id
+	h.note("sheet action binds " .. (if stored.id == sheet.move_id then p.name else owner))
+	check(stored.id == sheet.move_id and stored.generation == sheet.generation,
+		"sheet action selected a different move", p.name .. " picked " .. owner)
+
+	h:settled(again)
+	h:settled(consent)
+	check(consent.state == "done" and a.move.dispatches == 1, "correctly bound sheet action could not settle", p.name)
+	if kit then
+		check(if choice == "done" then p.adoption.closed else p.adoption.phase == "undone", "Kit action changed the wrong adoption", p.name)
+	else
+		if p.agent then p.agent.state = "idle" end
+		h:finish(p)
+		check(p.move.id == sheet.move_id, "native move did not use the preview ID", p.name)
+	end
+end
+
 local count_arg, first_arg, mode = ...
 local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
 	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12"
-		or mode == "owner" or mode == "agent-check"),
-	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check]]]")
+		or mode == "owner" or mode == "agent-check" or mode == "sheet-binding"),
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check|sheet-binding]]]")
 local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits
 	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 elseif mode == "gate12" then gate12
-	elseif mode == "owner" then owner elseif mode == "agent-check" then agent_check else scenario
+	elseif mode == "owner" then owner elseif mode == "agent-check" then agent_check
+	elseif mode == "sheet-binding" then sheet_binding else scenario
 if test ~= handoff then
 	for _, pkg in packages do
 		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
@@ -1394,6 +1457,9 @@ if not count_arg then
 	end
 	for seed = 1, 2 do
 		for _, pkg in packages do check_case(agent_check, pkg, seed) end
+	end
+	for seed = 1, #SHEET_CASES do
+		for _, pkg in packages do check_case(sheet_binding, pkg, seed) end
 	end
 end
 for seed = first, first + count - 1 do

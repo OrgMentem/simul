@@ -1186,6 +1186,11 @@ do
 	check("last_tool: a session closed mid-call ended too", cut_ended == true and cut ~= nil and cut.name == "bash")
 	local _, again = Transcript.last_tool({ reply, closed, busy })
 	check("last_tool: a reply after session_exit runs again", again == false)
+	local message = { type = "custom_message", customType = "irc:incoming" }
+	local _, reopened, reopened_at = Transcript.last_tool({ reply, closed, message })
+	check("last_tool: a message after session_exit reopens it: it runs before its first reply", reopened == false and reopened_at == nil)
+	local _, prompted = Transcript.last_tool({ reply, msg("user", "and one more thing") })
+	check("last_tool: a prompt after its last reply runs", prompted == false)
 end
 
 do

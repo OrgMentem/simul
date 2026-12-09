@@ -2840,14 +2840,16 @@ local btw_cached = 0
 -- look while the card's agent works, else every SUB_LIST_IDLE_MS (an agent at
 -- rest starts no subagent; a background one still shows its change then); the
 -- tail of one agent's file per look gives its last tool call and whether its
--- turn ended. The files take turns: those no tail has read (they show no row
--- until then) and those the listing shows changed since their read (an mtime
--- in whole seconds: a tail taken within a second of the change may have missed
--- its end, so that one is read again). Returns whether the rows changed.
+-- turn ended. The files take turns, those no tail has read first (they show no
+-- row until then), then those the listing shows changed since their read (an
+-- mtime in whole seconds: a tail taken within a second of the change may have
+-- missed its end, so that one is read again). Each folder has its own read
+-- slot, so one card's reads never hold up another's. Returns whether the rows
+-- changed.
 local SUB_TAIL_BYTES = 65536
 local SUB_LIST_IDLE_MS = 5000
 local sub_files: { dir: string, files: { [string]: number } }? = nil
-local sub_listing, sub_reading = false, false
+local sub_listing, sub_reading = false, {} :: { [string]: boolean } -- folder -> a tail read runs
 local sub_turn = 0
 -- The folder last listed and when (`tern.now()`).
 local sub_look: { dir: string, at: number } = { dir = "", at = -math.huge }
@@ -2873,9 +2875,6 @@ local function look_subs(roster: Roster): boolean
 	end
 	local here = dir :: string
 	local ms = tern.now()
-	if sub_look.dir ~= here then
-		Subagents.forget_reads(sub_cache)
-	end
 	if not sub_listing and (agent.state == "working" or sub_look.dir ~= here or ms - sub_look.at >= SUB_LIST_IDLE_MS) then
 		sub_listing = true
 		sub_look.dir, sub_look.at = here, ms
@@ -2924,29 +2923,37 @@ local function look_subs(roster: Roster): boolean
 		rows = Subagents.merge_feed(feed, rows, listed)
 	end
 	roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
-	-- One tail per look, in turn, among the due files the feed does not cover.
+	-- One tail per look, in turn, among the due files the feed does not cover:
+	-- the unread ones while there are any.
 	local reading: { { path: string, mtime: number } } = {}
+	local unread = 0
 	for _, file in due do
 		if not fed[file.path] then
 			table.insert(reading, { path = here .. "/" .. file.path, mtime = file.mtime })
+			if file.unread then
+				unread += 1
+			end
 		end
 	end
-	if #reading > 0 and not sub_reading then
+	if #reading > 0 and not sub_reading[here] then
 		sub_turn += 1
-		local pick = reading[(sub_turn - 1) % #reading + 1]
+		local pick = reading[(sub_turn - 1) % (if unread > 0 then unread else #reading) + 1]
 		local path = pick.path
-		sub_reading = true
+		sub_reading[here] = true
 		Subagents.entry(sub_cache, path).tailed = { mtime = pick.mtime, at = os.time() }
 		local started = pcall(tern.process.run, { "/usr/bin/tail", "-c", tostring(SUB_TAIL_BYTES), path }, { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
-			sub_reading = false
+			sub_reading[here] = nil
 			if result.status ~= 0 then
 				Subagents.read_failed(sub_cache, path)
 				return
 			end
 			local entries: { any } = {}
 			for line in string.gmatch(result.stdout, "[^\n]+") do
-				-- Its replies, and omp's `session_exit` once it closed the session.
-				if string.find(line, '"role":"assistant"', 1, true) or string.find(line, '"customType":"session_exit"', 1, true) then
+				-- Its replies, what it was given since (a prompt, a message, a
+				-- job's result: a session reopened after its exit runs) and
+				-- omp's `session_exit` once it closed the session.
+				if string.find(line, '"role":"assistant"', 1, true) or string.find(line, '"role":"user"', 1, true)
+					or string.find(line, '"type":"custom_message"', 1, true) or string.find(line, '"customType":"session_exit"', 1, true) then
 					local ok, value = pcall(tern.json.decode, line)
 					if ok then
 						table.insert(entries, value)
@@ -2963,7 +2970,7 @@ local function look_subs(roster: Roster): boolean
 			held.read = true
 		end)
 		if not started then
-			sub_reading = false
+			sub_reading[here] = nil
 			Subagents.read_failed(sub_cache, path)
 		end
 	end
@@ -7868,7 +7875,8 @@ tern.block.define("roster", {
 			end)
 			if roster.started then roster.view_state.prompt_shown = shown end
 			local box = roster.scroll_box
-			if prompt_at ~= nil then
+			local deck_held = agent ~= nil and require("./lib/deck_fill").holds(roster, agent.pane)
+			if prompt_at ~= nil and not deck_held then
 				roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
 				queue_frame(roster, nil, nil)
 			elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
@@ -7881,6 +7889,8 @@ tern.block.define("roster", {
 			-- each answer (lib/deck_fill.luau): a "start" reveal of the drawer.
 			local deck_pane = require("./lib/deck_fill").reveal(roster, ui, ctx.list)
 			if deck_pane ~= nil and agent ~= nil and agent.pane == deck_pane then
+				-- An end scroll still queued for this box would undo it.
+				if roster.frame.scroll ~= nil and roster.frame.scroll.pane == deck_pane then roster.frame.scroll = nil end
 				queue_frame(roster, { card_path(roster, agent) .. ".scroll.inner.ask" }, nil, "start")
 			end
 		end

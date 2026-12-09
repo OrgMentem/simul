@@ -227,18 +227,6 @@ function Subagents.entry(cache: Cache, path: string): Entry
 	return made
 end
 
--- Drops the record of the tails (the card went to another folder: every file is
--- read again) and keeps what they read. An entry that held only a record goes.
-function Subagents.forget_reads(cache: Cache)
-	for key, held in cache.entries do
-		held.tailed = nil
-		if not held.read then
-			cache.entries[key] = nil
-			cache.count -= 1
-		end
-	end
-end
-
 -- The read of `path` failed: its record goes, so it is read again at the next
 -- look. An entry that held only that record goes.
 function Subagents.read_failed(cache: Cache, path: string)
@@ -262,17 +250,18 @@ export type Look = {
 	reads: { [string]: Entry }?, -- path -> what its tail read (Subagents.lookup)
 }
 
--- A file whose tail is due: never read (its state is not known), or changed
--- since its last read.
-export type Due = { path: string, mtime: number }
+-- A file whose tail is due: never read (`unread`: its state is not known), or
+-- changed since its last read.
+export type Due = { path: string, mtime: number, unread: boolean }
 
 -- The rows: the agents of the parent's current turn (while it works) and any
 -- agent whose file changed in the last RECENT_S. Running first, then the
 -- newest; at most LIMIT.subagents. A row is done once its .md is as new as its
 -- file, or its tail says its turn ended; a done row stays KEEP_S after its last
--- reply. A file whose state no tail has read yet shows no row: it is due,
--- with the files that changed since their read (the second result, never read
--- first, each part newest first), so a row never shows a guess.
+-- reply (the .md's time when the tail held no reply, else the file's). A file
+-- whose state no tail has read yet shows no row: it is due, with the files
+-- that changed since their read (the second result: the unread first, each
+-- part newest first), so a row never shows a guess.
 function Subagents.rows(look: Look): ({ C.Subagent }, { Due })
 	type Pick = { row: C.Subagent, at: number, running: boolean, path: string }
 	local picked: { Pick } = {}
@@ -291,16 +280,16 @@ function Subagents.rows(look: Look): ({ C.Subagent }, { Due })
 		local held = if look.reads ~= nil then look.reads[path] else nil
 		local read = held ~= nil and held.read == true
 		if not read and not by_md then
-			table.insert(unknown, { path = path, mtime = mtime })
+			table.insert(unknown, { path = path, mtime = mtime, unread = true })
 			continue
 		end
 		local tailed = if held ~= nil then held.tailed else nil
 		if read and (tailed == nil or tailed.mtime ~= mtime or tailed.at <= mtime + 1) then
-			table.insert(changed, { path = path, mtime = mtime })
+			table.insert(changed, { path = path, mtime = mtime, unread = false })
 		end
 		local ended_read = read and held ~= nil and held.ended == true
 		local done = by_md or ended_read
-		local end_at = if ended_read and held ~= nil and held.end_at ~= nil then held.end_at elseif by_md then md :: number else mtime
+		local end_at = if ended_read and held ~= nil and held.end_at ~= nil then held.end_at elseif md ~= nil then md else mtime
 		if done and (not this_turn or look.now - end_at > Subagents.KEEP_S) then
 			continue
 		end

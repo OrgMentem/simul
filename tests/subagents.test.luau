@@ -95,7 +95,7 @@ do
 	for _, file in due do
 		table.insert(order, file.path)
 	end
-	check("rows: due are the unread files newest first, then the changed ones", table.concat(order, ",") == "New.jsonl,Old.jsonl,Read.jsonl", table.concat(order, ","))
+	check("rows: due are the unread files newest first, then the changed ones", table.concat(order, ",") == "New.jsonl,Old.jsonl,Read.jsonl" and due[1].unread and due[2].unread and not due[3].unread, table.concat(order, ","))
 	reads["Read.jsonl"].tailed = { mtime = 1150, at = 1160 }
 	local _, settled = Subagents.rows({ files = { ["Read.jsonl"] = 1150 }, now = 1200, started = 900, working = true, reads = reads })
 	check("rows: a file unchanged since its read is not due", #settled == 0)
@@ -110,6 +110,11 @@ do
 	check("rows: a finished row stays KEEP_S after its last reply, with that end", names(kept) == "Gate:done" and kept[1].ended == 1000, names(kept))
 	look.now += 1
 	check("rows: then it leaves", #Subagents.rows(look) == 0)
+	-- A last reply longer than the tail: the exit says it ended but no reply
+	-- time came with it, so the .md's time counts, not the exit's.
+	reads["Gate.jsonl"] = seen({ ended = true, tailed = { mtime = 1420, at = 1430 } })
+	look.now = 1000 + Subagents.KEEP_S + 1
+	check("rows: with no reply time, a finished row leaves KEEP_S after its .md", #Subagents.rows(look) == 0)
 end
 local later = Subagents.rows({ files = files, now = 1220 + Subagents.RECENT_S + 60, started = 900, working = false })
 check("rows: an agent quiet past RECENT_S leaves an idle card", #later == 0)
@@ -242,19 +247,14 @@ do
 	check("a lookup of a file nobody stored makes no entry, so no listing fills the map", cache.count == 3 and held_count(cache) == 3 and cache.entries["H"] ~= nil)
 end
 
--- The record of the tails goes with a folder change or a failed read; what the
--- tails read stays, and an entry that held only a record goes.
+-- A failed read drops the record of its tail and keeps what earlier tails
+-- read; an entry that held only that record goes.
 do
 	local cache = Subagents.cache(10)
 	local done = Subagents.entry(cache, "/s/a/Done.jsonl")
-	done.ended, done.tool, done.read, done.tailed = true, tool("x"), true, { mtime = 1000, at = 1005 }
-	Subagents.entry(cache, "/s/a/Only.jsonl").tailed = { mtime = 1000, at = 1005 }
-	Subagents.forget_reads(cache)
-	check("forget_reads drops the records and keeps what the tails read", done.tailed == nil and done.ended == true and done.tool ~= nil and cache.entries["/s/a/Done.jsonl"] == done)
-	check("and an entry that held only a record", cache.entries["/s/a/Only.jsonl"] == nil and cache.count == 1 and held_count(cache) == 1)
-	done.tailed = { mtime = 1010, at = 1011 }
+	done.ended, done.tool, done.read, done.tailed = true, tool("x"), true, { mtime = 1010, at = 1011 }
 	Subagents.read_failed(cache, "/s/a/Done.jsonl")
-	check("a failed read drops its record and keeps the result", done.tailed == nil and done.ended == true and cache.count == 1)
+	check("a failed read drops its record and keeps the result", done.tailed == nil and done.ended == true and done.tool ~= nil and cache.count == 1)
 	Subagents.entry(cache, "/s/a/Fresh.jsonl").tailed = { mtime = 1000, at = 1005 }
 	Subagents.read_failed(cache, "/s/a/Fresh.jsonl")
 	check("and an entry that held only that record", cache.entries["/s/a/Fresh.jsonl"] == nil and cache.count == 1 and held_count(cache) == 1)

@@ -104,6 +104,17 @@ function DeckFill.ended(roster: any): boolean
 	return was
 end
 
+-- Whether `pane`'s deck is the one you entered: its text box is yours to
+-- scroll, so the card's own scroll to its end (lib/v_prompt.luau `peek`,
+-- which a new answer in the transcript or a resize starts again) does not
+-- go. On the iPhone the deck's top did not stay in view after an answer
+-- (user, 2026-12-09); an end scroll riding with the reveal's frame is the
+-- likely cause (inferred: the fixture sandbox did not show it).
+function DeckFill.holds(roster: any, pane: number): boolean
+	local state = entered[roster]
+	return state ~= nil and state.pane == pane
+end
+
 -- The pane whose deck's top comes into view now, on a touch-sized pane
 -- (`ui.return_touch`, the phone's), or nil.
 function DeckFill.reveal(roster: any, ui: C.Ui, list: C.List?): number?

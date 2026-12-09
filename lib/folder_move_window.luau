@@ -485,6 +485,43 @@ local function pending_launch(info, id, token)
 	return nil
 end
 
+-- Inspect the live windows and the daemon's retained windows that can own
+-- either pane. A closed window's command hook no longer runs.
+local function resume_inventory(cx, entry, done)
+	capture(cx, {}, function(info, _, why, fresh)
+		if not info or not fresh then return done(nil, why, fresh) end
+		local current, open = Pane.window_name(fresh:window_key()), Pane.open_windows(info)
+		if not open then return done(nil, "Tern cannot list its windows", fresh) end
+		local views, remaining = { [current] = info }, {}
+		for key in open do remaining[Pane.window_name(key)] = true end
+		remaining[entry.owner] = true
+		if entry.resume_window then remaining[entry.resume_window] = true end
+		remaining[current] = nil
+		local function next_window(context)
+			local owner = next(remaining)
+			if not owner then return done(views, nil, context) end
+			remaining[owner] = nil
+			capture(context, {}, function(image, _, problem, later)
+				if not image or not later or type(image.panes) ~= "table" then return done(nil, problem, later) end
+				views[owner] = image
+				next_window(later)
+			end, owner)
+		end
+		if type(info.panes) ~= "table" then return done(nil, "Tern cannot list its panes", fresh) end
+		next_window(fresh)
+	end)
+end
+
+local function stopped_pane(info, processes, entry)
+	for _, row in info.panes or {} do
+		if row.pane ~= entry.pane then continue end
+		if entry.kind ~= "shell" then return row.exited ~= nil end
+		local proc = processes[entry.pane]
+		return proc and proc.child and proc.child.pid == entry.shell and proc.foreground and proc.foreground.pid == entry.shell
+	end
+	return false
+end
+
 local function pane_proof(cmd)
 	local entry = cmd.entry
 	return { id = cmd.move.id, revision = cmd.resume_revision or cmd.move.revision, pane = entry.pane, owner = entry.owner,
@@ -500,11 +537,15 @@ local function resume_agent(cx, cmd, done)
 	local observing = cmd.prior
 	local function look(file, context, until_ms, launched)
 		if not context then return done(nil, PLACEHOLDER) end
-		capture(context, {}, function(info, _, why, fresh)
-			if not info or not fresh then return done(nil, why or PLACEHOLDER) end
+		resume_inventory(context, entry, function(views, why, fresh)
 			if not live_cmd(cmd) then return done(nil, "The resume expired") end
-			local candidate, conflict = Window.resumed_pane(info, function(pane) return fresh.session:pane(pane) end, file, cwd)
-			if conflict then return done(false, conflict) end
+			if not views or not fresh then return done("blocked", why or "Tern cannot check the original window.") end
+			local candidate
+			for _, image in views do
+				local seen, conflict = Window.resumed_pane(image, function(pane) return fresh.session:pane(pane) end, file, cwd)
+				if conflict or (seen and candidate and candidate ~= seen) then return done(false, "More than one pane uses this session") end
+				candidate = seen or candidate
+			end
 			if candidate then
 				if not standalone then simul.restart.record_move(entry.pane, candidate, entry.session) end
 				if moved then
@@ -519,8 +560,10 @@ local function resume_agent(cx, cmd, done)
 				return done(true)
 			end
 			if not until_ms then
-				launched = pending_launch(info, r.id, entry.resume_token)
-				if launched then until_ms = clock() + 6000 end
+				for _, image in views do
+					launched = pending_launch(image, r.id, entry.resume_token)
+					if launched then until_ms = clock() + 6000; break end
+				end
 			end
 			if until_ms then
 				if clock() >= until_ms then
@@ -529,9 +572,8 @@ local function resume_agent(cx, cmd, done)
 				tern.timer(250, function(later) look(file, later, until_ms, launched) end)
 				return
 			end
-			local old = fresh.session:pane(entry.pane)
-			if not old then return done(false, "The original pane is gone") end
-			local function launch(_latest)
+			local remote = fresh.session:pane(entry.pane) == nil
+			local function launch()
 				directories({ cwd }, function(identity, latest)
 					if not latest or not live_cmd(cmd) then return done(nil, "The resume expired") end
 					if not Window.directory_proof(cwd, entry.cwd_id, identity and identity[cwd]) then
@@ -542,22 +584,23 @@ local function resume_agent(cx, cmd, done)
 					pane_store("claim-resume", proof, function(claimed, err, permit, _, revision, fresh)
 						if not claimed or not fresh or not live_cmd(cmd) or owner_busy ~= cmd then return done(nil, err) end
 						cmd.resume_revision, cmd.resume_token = revision, cmd.token
-						local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane), identity[cwd].path, cmd.omp_env, permit.gate)
+						local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane),
+							identity[cwd].path, cmd.omp_env, permit.gate, remote)
 						if not ok or not pane then return done(false, tostring(problem or pane)) end
 						tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
 					end)
 				end)
 			end
-			if entry.kind == "shell" then
-				capture(fresh, { entry.pane }, function(_, by_pane, err, latest)
-					local proc = by_pane and by_pane[entry.pane]
-					if not proc or not proc.child or proc.child.pid ~= entry.shell or not proc.foreground or proc.foreground.pid ~= entry.shell then
-						return done(false, err or "The original shell cannot be verified")
+			if remote or entry.kind == "shell" then
+				local panes = if entry.kind == "shell" then { entry.pane } else {}
+				capture(fresh, panes, function(image, processes, _, latest)
+					if not latest or not image or not stopped_pane(image, processes, entry) then
+						return done("blocked", "Open the agent's original Tern window.")
 					end
-					launch(latest)
-				end)
-			else launch(fresh) end
-		end, if observing then entry.owner else nil)
+					launch()
+				end, entry.owner)
+			else launch() end
+		end)
 	end
 	session_file(entry, cwd, moved, function(file, fresh)
 		if not file then return done(false, "Simul cannot locate this exact session at the expected folder") end
@@ -706,16 +749,26 @@ local function scan(r, done)
 	end))
 end
 
+function Window.resume_route(open, current, entry)
+	return if open[entry.owner] then entry.owner else current
+end
+
 local function pane_job(op, r, entry, moved, prior, done)
 	local stopping = op == "stop_agent" or op == "recover_agent"
-	-- A prior resume only reads the daemon's inventory. It does not need
-	-- the pane's old window, and cannot launch a replacement.
-	local owner = if op == "resume_agent" and prior then window_name else entry.owner
-	command(op, r, { [owner] = true }, entry, moved, prior, if stopping then 45000 else 24000, function(answers, err)
-		if not answers then return done(if stopping then "uncertain" else false, err) end
-		local result = answers[owner]
-		done(result.value, result.why, result.revision)
-	end)
+	local function run(owner)
+		command(op, r, { [owner] = true }, entry, moved, prior, if stopping then 45000 else 24000, function(answers, err)
+			if not answers then return done(if stopping then "uncertain" else nil, err) end
+			local result = answers[owner]
+			done(result.value, result.why, result.revision)
+		end)
+	end
+	if op == "resume_agent" then
+		return windows(function(open, why)
+			if not open then return done("blocked", why or "Tern cannot list its windows.") end
+			run(Window.resume_route(open, window_name, entry))
+		end)
+	end
+	run(entry.owner)
 end
 
 local ROOT_ID = [==[

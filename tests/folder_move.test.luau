@@ -245,6 +245,7 @@ local function harness(controller)
 		resume_agent = function(r, entry, moved, prior, done)
 			assert(entry.stop == "stopped")
 			assert(h.view.active.phase == "resuming")
+			if h.resume_blocked then return done("blocked", h.resume_blocked) end
 			if h.broken_keys then assert(h.view.active.failed[1].id == "simul-state") end
 			local target = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
 			local receipt
@@ -853,6 +854,28 @@ for _, host in { "Simul", "Spheres" } do
 	h.reload(); h.tick(8)
 	assert(h.count("resume") == 1 and h.count("adopt") == 0 and h.panes == nil)
 	assert(#h.view.records[1].failed == 0)
+end
+
+-- A closed owner cannot service the launch. Use a live window, and keep an
+-- uncertain original pane on the durable card so the user can check it again.
+do
+	local entry = agent(4)
+	entry.owner, entry.stop, entry.resume, entry.resume_token = "2", "stopped", "intent", "unspent"
+	assert(Window.resume_route({ main = true }, "main", entry) == "main")
+	assert(Window.resume_route({ main = true, ["2"] = true }, "main", entry) == "2")
+end
+for _, host in { "Simul", "Spheres" } do
+	local h = harness(host)
+	h.resume_blocked = "Open the agent's original Tern window."
+	h.open(); h.confirm(); h.tick(12)
+	local id = h.panes.id
+	assert(h.panes.phase == "resume-blocked" and h.count("resume") == 0)
+	assert(h.view.active.disk.resume.reasons[1].why == h.resume_blocked)
+	h.reload(); h.tick(6)
+	assert(h.count("resume") == 0 and h.panes.id == id)
+	h.resume_blocked = nil
+	h.ask("recover-open", { id = id }); h.tick(10)
+	assert(h.count("resume") == 1 and h.count("apply") == 1 and h.panes == nil)
 end
 
 -- When a resume callback disappears, adopt the verified replacement instead.

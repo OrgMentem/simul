@@ -22,6 +22,7 @@ interface Agent {
 	resume?: string;
 	resume_why?: string;
 	resume_token?: string;
+	resume_window?: string;
 	replacement?: number;
 }
 interface Record {
@@ -108,6 +109,7 @@ async function main() {
 				|| active.phase !== "resuming" || entry.stop !== "stopped" || entry.resume !== "intent" || !allowed(active))
 				throw new Error("The move no longer permits this pane to start");
 			entry.replacement = pane;
+			entry.resume_window = process.env.TERN_WINDOW_KEY === undefined ? entry.owner : process.env.TERN_WINDOW_KEY || "main";
 			entry.resume = "launched";
 			active.revision++;
 			write(file, JSON.stringify(active));

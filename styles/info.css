@@ -6,7 +6,7 @@
 .ar-info.is-open { z-index: 30; }
 /* Every box that holds an open ⓘ rises over its siblings so the tip can
    cover nearby settings rows or Focus table columns. */
-:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] {
+:is(.sf-region, .sf-layer):is([data-surface='plugin.simul.roster'], [data-surface^='plugin.spheres.page']) {
 	& :has(.ar-info.is-open) { z-index: 30; }
 	& .ar-info-b {
 		position: relative;
@@ -102,7 +102,7 @@
 	to { opacity: 1; transform: none; }
 }
 @media (max-width: 520px) {
-	:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-b { width: 44px; height: 44px; border-radius: 22px; }
+	:is(.sf-region, .sf-layer):is([data-surface='plugin.simul.roster'], [data-surface^='plugin.spheres.page']) .ar-info-b { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-info-b .sf-icon { width: 17px; height: 17px; }
-	:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-pop { width: min(320px, calc(100vw - 40px)); font-size: 14px; }
+	:is(.sf-region, .sf-layer):is([data-surface='plugin.simul.roster'], [data-surface^='plugin.spheres.page']) .ar-info-pop { width: min(320px, calc(100vw - 40px)); font-size: 14px; }
 }

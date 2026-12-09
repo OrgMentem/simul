@@ -76,7 +76,7 @@ function Cases.run(flavor, input)
 		end
 		-- The test isolates the setup commands. Supply a host identity and an
 		-- idle move controller; no project setup response comes from this fixture.
-		if argv[3] and argv[3]:find("PPID", 1, true) then done({ status = 0, stdout = "PPID=100\buildbox tern daemon" })
+		if argv[3] and argv[3]:find("PPID", 1, true) then done({ status = 0, stdout = "PPID=4242\n4242 tern daemon" })
 		else done({ status = 0, stdout = "{}", stderr = "" }) end
 	end
 	local function wait_for_cli()

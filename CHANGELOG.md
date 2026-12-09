@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.370.0
+
+- **New project:** Simul suggests a sphere to base the project on and shows what
+  agents will load. **Adjust** keeps the link with your changes. **Break link**
+  and **Use** change it later, with a draft and **Undo**.
+- **Known limits:** **Use** does not show an order change among remaining bundles
+  when bundles are also added or removed. The Git forecast can miss markers inside
+  `.git`, such as `.git/refs/heads`.
+
 ## Changes in 0.369.6
 
 - Kit looks like its design again: standard buttons and chips, tighter spacing on every size.

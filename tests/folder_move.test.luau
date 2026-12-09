@@ -962,11 +962,12 @@ for _, host in { "Simul", "Spheres" } do
 			assert(move == id and change == "agent:3")
 			h.ask("retry-resume", { id = move, change = change })
 		end
-		h.defer_resume, h.lose_retire, h.lose_resume_check = false, false, true
+		h.defer_resume, h.lose_retire, h.lose_resume_check = false, false, outcome == "success"
 		view.act({ ui = {} }, "move-parked-fix", value, "phone")
 		runner.state, runner.retry_resume = old_state, old_retry
 		local token, recoveries = h.last_token, h.count("recover")
 		assert(h.panes.resume_request.token == token and h.inbox.get(api, token).state == "running")
+		assert((h.view.active == nil) == h.lose_resume_check)
 		h.resume_blocked = "The replacement pane is still running."
 		h.reload(); h.tick(12)
 		assert(h.panes.phase == "resume-blocked")

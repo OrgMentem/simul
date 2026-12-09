@@ -1016,9 +1016,10 @@ function Move.new(io)
 				if not pane then return complete("Could not find this stopped agent.") end
 				if req.state == "queued" then Requests.update(api, req, "running") end
 				job("retry_resume", function(ok, _, record)
-					if not ok or not record or record.waiting then return end
-					if record.refused or record.done then return complete(record.refused) end
-					if record.id ~= req.id or not record.resume_request or record.resume_request.token ~= req.token then
+					if not ok or not record or record.waiting == true then return end
+					if record.refused or record.done == true then return complete(record.refused) end
+					local check = record.resume_request
+					if record.id ~= req.id or not check or check.token ~= req.token or check.pane ~= pane then
 						return complete("The saved move does not match this check.")
 					end
 					self.proved, self.reloading = nil, nil

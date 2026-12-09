@@ -43,9 +43,14 @@ export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; bef
 
 export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "after">) {
 	const { kind, key, item, touchesReferences } = guard;
-	const home = os.homedir(), parsed = draftPolicy(spheresFileFrom(JSON.parse(JSON.stringify(data)), home), home);
+	const home = os.homedir(), file = spheresFileFrom(JSON.parse(JSON.stringify(data)), home);
+	if (!file.present) refuse("The policy is not a version 2 spheres file");
+	if (kind === "kit") {
+		const { spheres, placements, lists, owner, editors } = file.raw;
+		return JSON.stringify([spheres, placements, lists, owner, editors]);
+	}
+	const parsed = draftPolicy(file, home);
 	if (!parsed.present) refuse("The policy is not a version 2 spheres file");
-	if (kind === "kit") return JSON.stringify([data.spheres, data.placements, data.lists, data.owner, data.editors]);
 	const links = basedOn(data);
 	const identities = new Map<string, string>();
 	const locals = guard.locals?.map(name => {

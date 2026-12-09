@@ -191,6 +191,11 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		const folderWrite = folderOperations.includes(j.plan.op.startsWith("undo-") ? j.plan.op.slice(5) : j.plan.op);
 		if (folderWrite) checkFolderOwners(j.plan.steps.slice(j.cursor));
+		if (j.plan.op === "adopt-bundle" || j.plan.op === "undo-adopt-bundle") {
+			const index = steps.findIndex((step, i) => i >= j.cursor && step.type === "patch" && step.format === "policy");
+			const policy = steps[index];
+			if (policy?.type === "patch") checkedPatch(policy, j.intent === index);
+		}
 		const adoption = j.plan.steps.find(step => step.type === "check-staged");
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);

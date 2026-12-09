@@ -45,6 +45,34 @@ test("linked projects keep the template's own source after adoption and respect 
 	} finally { f.close(); }
 });
 
+test("adoption and its inverse refresh a linked row with a stale stored path", () => {
+	const f = fixture();
+	try {
+		const next = f.rel("new-a"), own = path.join(next, ".agents"), file = skill(own, "kept");
+		f.grant(own);
+		const setup = f.plan({ op: "setup-folder" });
+		f.ok(["apply", setup.id, setup.effect, "--yes"]);
+		const child = f.plan({ op: "new-sphere", name: "child", destination: f.rel("child"), template: "a" });
+		f.ok(["apply", child.id, child.effect, "--yes"]);
+		const stale = JSON.parse(read(f.policy));
+		stale.spheres[0].projects_folder = next;
+		json(f.policy, stale);
+		const linked = stale.editors.simul.based_on.child;
+		const draft = f.plan({ op: "adopt-bundle", path: own });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(JSON.parse(read(f.policy)).spheres.find((row: { name: string }) => row.name === "child").bundles).toEqual(["~/new-a/.agents", f.a]);
+		expect(fs.lstatSync(path.dirname(path.dirname(file))).isSymbolicLink()).toBe(true);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		const restored = JSON.parse(read(f.policy));
+		expect(restored.editors.simul.based_on.child).toEqual(linked);
+		expect(restored.spheres[0].projects_folder).toBe(next);
+		expect(restored.spheres.find((row: { name: string }) => row.name === "child").bundles).toEqual([own, f.a]);
+		expect(fs.lstatSync(path.dirname(path.dirname(file))).isDirectory()).toBe(true);
+		expect(read(file)).toContain("name: kept");
+	} finally { f.close(); }
+});
+
 function checkOriginals(f: { env: NodeJS.ProcessEnv; policy: string; destination: string }, draft: Reply, crash?: string) {
 	const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
 	const call = `import {checkRetained} from ${JSON.stringify(cli)};

@@ -42,7 +42,7 @@ Select an item to see its source, reach and startup context. Wide windows show t
 
 **Source owner** shows who controls a source. Kit asks for consent before it changes a bundle that needs it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
-The review control shows learned skills and faults. Select **Leave as it is** on a learned skill to clear its review entry. It returns to the review when its source file changes.
+The review control shows learned skills and faults. On the Mac it sits in the headings row. On the phone it is the round button in the sphere row, and its badge shows how many items wait. Select **Leave as it is** on a learned skill to clear its review entry. It returns to the review when its source file changes.
 
 ## Change a bundle
 

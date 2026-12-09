@@ -111,6 +111,19 @@ local function review(st, short)
 		actions = { click = "kit-review" } }, { U.icon(if st.new > 0 then "brain" else "warn"), U.text("", label, "t") })
 end
 
+-- On a phone the review is a round button in the sphere row, its count a
+-- badge on the corner, so it never takes a row of its own.
+local function review_badge(st)
+	if st.review_count == 0 and not st.review then return nil end
+	local what = if st.new == 0 then U.plural(st.review_count, "item", "items") .. " to review"
+		else tostring(st.new) .. " learned to file" .. (if st.faults > 0 then " · " .. U.plural(st.faults, "fault", "faults") else "")
+	local label = if st.review then "Show all items" else "Show items to review: " .. what
+	return U.el("button", { key = "review", class = "kit-ph-b kit-rv" .. (if st.review then " is-on" else ""),
+		title = label, attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(st.review) },
+		actions = { click = "kit-review" } }, nodes(U.icon(if st.new > 0 then "brain" else "warn"),
+		if st.review_count > 0 then U.text("kit-rv-n", if st.review_count > 99 then "99+" else tostring(st.review_count), "n") else nil))
+end
+
 local function pop_tip(st, phone)
 	local lines, action
 	if st.tip == "kit-notices" then
@@ -164,13 +177,16 @@ local function sphere_row(st)
 	local col = st.model.columns[st.column]
 	if not col then return nil end
 	local draft = Writes.project(st, col)
-	return U.div("kit-srow", {
+	local counts = if st.review then U.plural(st.review_count, "item", "items") .. " to review"
+		else count(col) .. (if col.own then "" else " · no own bundle")
+	return U.div("kit-srow", nodes(
 		button("prev", "Previous sphere", if st.column > 1 then "kit-column-step=-1" else nil, "kit-ph-b kit-prev", "chev-r"),
 		U.text("kit-ph-t", col.name, "sphere"),
 		button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-ph-b", "chev-r"),
-		U.el("span", { key = "counts", text = draft or (count(col) .. (if col.own then "" else " · no own bundle")), title = col.reason, class = "kit-ph-n" }),
-		pop_tip(st, true),
-	}, "srow")
+		U.el("span", { key = "counts", text = draft or counts, title = col.reason, class = "kit-ph-n" }),
+		review_badge(st),
+		pop_tip(st, true)
+	), "srow")
 end
 
 local function headings(st, cols)
@@ -442,10 +458,7 @@ end
 function V.footer(st)
 	if not st.model then return {} end
 	local bar = Writes.bar(st, button, false)
-	local chip = st.phone and review(st, true)
-	return nodes(bar,
-		if chip then U.div("kit-row2", { chip }, "rrow") else nil,
-		if st.phone then sphere_row(st) else nil)
+	return nodes(bar, if st.phone then sphere_row(st) else nil)
 end
 
 function V.floating(st)

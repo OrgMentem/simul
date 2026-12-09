@@ -96,6 +96,12 @@
 .sf-region.sf-region .kit-ph-b { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--l2); border-radius: 20px; background: var(--_a); color: var(--t2); }
 .kit-ph-b .sf-icon { width: 14px; height: 14px; }
 .kit-ph-n { flex: 1 1 0; min-width: 0; margin-left: 2px; color: var(--t3); font-size: 12.5px; }
+/* The review on a phone: a round button in the sphere row, its count a
+   badge on the top right corner, as the roster's phone counts
+   (view-menu.css). */
+.sf-region.sf-region .kit-ph-b.kit-rv { position: relative; overflow: visible; color: var(--sf-c-accent); }
+.sf-region.sf-region .kit-ph-b.kit-rv.is-on { border-color: transparent; background: var(--_n); }
+.kit-rv-n { position: absolute; top: -3px; right: -3px; min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; border: 2px solid var(--_a); border-radius: 9px; background: var(--sf-c-accent); color: var(--_a); font: 700 10px/13px var(--sans); text-align: center; }
 .sf-region.sf-region .kit-st { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 48px; height: 30px; margin-left: 6px; padding: 0 10px; box-sizing: border-box; border-radius: var(--_f); background: none; color: var(--t3); font: 12.5px/1 var(--sans); }
 .sf-region.sf-region .kit-st.is-tap { box-shadow: inset 0 0 0 1px var(--l3); color: var(--t2); }
 .sf-region.sf-region .kit-st:is(.is-off,.is-locked,.is-lost,.is-ns,.is-file) { color: var(--t1); }
@@ -234,7 +240,6 @@
 	.kit-acts .ar-btn { min-height: 40px; }
 	.ar-app > .kit-vm.is-phone { display: flex; }
 	.kit-find > .kit-vm, .ar-app.is-kit > .ar-row.is-open > .sph-nav-edit { display: none; }
-	.sf-region.sf-region .kit-row2 button.kit-tag { height: 36px; padding: 0 12px; font-size: 13px; }
 	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { height: 40px; font-size: 14.5px; }
 	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { height: 40px; font-size: 13px; }
 	.sf-layer .ar-sheet-layer.kit-layer { bottom: 0; }
@@ -256,7 +261,6 @@
 	.kit-acts .ar-btn { min-height: 40px; }
 	.ar-app > .kit-vm.is-phone { display: flex; }
 	.kit-find > .kit-vm, .ar-app.is-kit > .ar-row.is-open > .sph-nav-edit { display: none; }
-	.sf-region.sf-region .kit-row2 button.kit-tag { height: 36px; padding: 0 12px; font-size: 13px; }
 	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { height: 40px; font-size: 14.5px; }
 	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { height: 40px; font-size: 13px; }
 	.sf-layer .ar-sheet-layer.kit-layer { bottom: 0; }

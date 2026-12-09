@@ -1,5 +1,5 @@
 -- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check|sheet-binding]]].
--- Run the exact-release upgrade matrix with tests/folder_move_release_upgrade.sh.
+-- Run the exact-release upgrade matrix with tests/folder_move_release_upgrade.test.sh.
 -- The handoff mode also runs against versions that predate durable records.
 -- Use gate11 for the old CLI that cannot store a refusal receipt; upgrade uses the new CLI contract.
 local Fake = require("./helpers/fake_ui")

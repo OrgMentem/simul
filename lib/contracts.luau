@@ -1787,6 +1787,11 @@ export type Ui = {
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.
 	answers: { [string]: Answering }?,
+	-- A swipe deck's undos on their way, by pane, while the list has not
+	-- caught up (lib/drawer.luau `send_undos`): the ask (its root id), the
+	-- card omp shows once they land (`next`), Start over's (`all`), and when
+	-- the last tap went (`at`, epoch s). Not saved.
+	deck_undo: { [string]: { ask: string, next: number, all: boolean?, at: number } }?,
 	-- The tapped dialog field keeps its key while omp changes dialog steps.
 	-- One active field is enough: the roster has one text cursor. Saved.
 	-- `before`: the options step the field opened from (a note or Other…).

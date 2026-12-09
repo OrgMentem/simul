@@ -1,5 +1,62 @@
 # Simul and Spheres changelog
 
+## Changes in 0.364.0
+
+- **Kit can keep your bundles in one Kit folder.** Select **Set up Kit folder**,
+  then **Give to Simul** to move a bundle in. The draft shows what agents will
+  load. **Undo** reverses the move. Kit moves a provider with the files it imports.
+  Another host can join with `simul kit init --existing`.
+- **Known limits:** If a window closes as Simul relaunches an agent after a folder
+  move, the agent can stay stopped. The page shows it so you can relaunch it
+  by hand. After an upgrade, a folder-move **Retry** that failed before the upgrade
+  can run once without a new tap.
+
+## Changes in 0.363.1
+
+- When two crew members have the same tag, their tabs no longer mix a word
+  and a number, as in `HOME 1` and `HOME stunning`. If one member's title has
+  no word of its own, all members with that tag get a number in pane order:
+  `HOME 1`, `HOME 2`.
+
+## Changes in 0.363.0
+
+- **Links work in a reply with marks.** When the classifier marks an ask in a
+  paragraph, Simul draws that paragraph itself, and its file paths, links and
+  web addresses showed as plain text. They are links again, drawn as in the
+  rest of the reply. A click or a tap opens one, also inside a mark; a click
+  on the rest of the mark opens its answers. A relative path opens from the
+  agent's folder.
+
+## Changes in 0.362.0
+
+- **A question you cancel keeps its card and its context.** When you cancel
+  an agent's question, omp ends its turn. The card used to leave Needs you
+  and come back a moment later with only “Question cancelled”. It now stays
+  in place. Under what the agent said, a dashed box shows the question you
+  cancelled, with its options, so you can answer it in the reply field.
+  Your prompt stays on top of the card.
+
+## Changes in 0.361.5
+
+- When you step through a crew's members with `;` and `'`, the tab row now
+  scrolls to keep the picked tab in view, also when it wraps from the last
+  member to the first. A tapped tab that is partly hidden scrolls into view
+  too.
+
+## Changes in 0.361.4
+
+- The built-in quick replies no longer include **keep going**. A turn with
+  only steps or waits offers **ship** and **go**. A saved list keeps
+  **keep going** until you change or reset it.
+- **Restore defaults** in Settings › Replies now says “Built-in actions
+  restored” and offers **Undo**. It is off while the list is already the
+  built-in one.
+
+## Changes in 0.361.3
+
+- Settings opens again when the classifier model is not an omp role. Before,
+  the roster showed "roster.view failed: … `c` must be a list".
+
 ## Changes in 0.361.2
 
 - Kit keeps a checked source and its warning when it refreshes; a changed

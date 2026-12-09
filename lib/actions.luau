@@ -1289,7 +1289,10 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		events, why = Ask.plan(read, record.payload)
 	end
 	if events == nil then
-		if record.payload ~= nil and type(record.payload.text) == "string" then
+		-- A text answer whose field omp has not drawn yet, or a deck's Undo
+		-- queued behind one omp has not drawn yet (Ask.NOT_YET): the pane is
+		-- read again soon, up to WAIT_S.
+		if record.payload ~= nil and (type(record.payload.text) == "string" or why == Ask.NOT_YET) then
 			local first = waits[record.id] or ctx.now
 			waits[record.id] = first
 			if ctx.now - first < Actions.WAIT_S then

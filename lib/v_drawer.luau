@@ -638,7 +638,8 @@ local BUTTON_ACT: { [string]: string } = {
 }
 
 -- A swipe deck's buttons (lib/ask.luau `read_deck`): its verdicts, Undo,
--- Cancel and Submit, each at once in the pane (lib/drawer.luau).
+-- Cancel and Submit, each at once in the pane (lib/drawer.luau), and the
+-- card's own Start over (`restart_button`).
 local DECK_ACT: { [string]: string } = {
 	yes = "drawer-yes",
 	no = "drawer-no",
@@ -647,6 +648,37 @@ local DECK_ACT: { [string]: string } = {
 	cancel = "drawer-cancel",
 	submit = "drawer-submit",
 }
+
+-- The deck's undos on their way that the list has not caught up with
+-- (lib/drawer.luau `send_undos`), or nil.
+local function deck_undo(m: Ctx): { ask: string, next: number, all: boolean?, at: number }?
+	local held = m.ctx.ui.deck_undo
+	local entry = if held ~= nil then held[tostring(m.pane)] else nil
+	local deck = m.live.deck
+	local tree = m.dialog.tree
+	if entry == nil or deck == nil or tree == nil or entry.ask ~= tostring(tree.id) or deck.at <= entry.next then
+		return nil
+	end
+	return entry
+end
+
+-- Start over: every card's verdict taken back, the first card on top again
+-- (user, 2026-12-09: "restart (forget state)"). Only once a card has a
+-- verdict, or one is on its way; it waits for that one as Undo does, so it
+-- takes a tap while busy too. Tern's `button` takes no class: the wrapper
+-- holds it to the row's left, away from Cancel, and fades it while it waits.
+local function restart_button(m: Ctx): any
+	local held = deck_undo(m)
+	return U.div("ar-dw-restart" .. (if held ~= nil and held.all then " is-pending" else ""), {
+		U.node("button", {
+			key = "b",
+			role = "omp.btn",
+			text = "Start over",
+			title = "Take back every card's answer and start from the first card",
+			actions = { click = "drawer-restart=" .. m.pane .. deck_tail(m) },
+		}),
+	}, "restart")
+end
 
 local function button_node(node: any, m: Ctx): any?
 	local p = table.clone(node.p or {})
@@ -692,6 +724,22 @@ local function button_node(node: any, m: Ctx): any?
 		p.icon = "eye-off"
 	end
 	-- A deck's act names the card and the ask it was drawn for (lib/drawer.luau).
+	-- Undo takes a tap while an answer is on its way, even on the card it
+	-- went from (omp's Undo is off there): the taps wait for it and go as
+	-- one (lib/drawer.luau), so quick undos do not need a wait each
+	-- (user, 2026-12-09: "faster undos").
+	if m.live.deck ~= nil and click == "undo" then
+		if m.busy then
+			p.disabled = nil
+		end
+		p.actions = { click = mapped .. "=" .. m.pane .. deck_tail(m) }
+		local held = deck_undo(m)
+		if held ~= nil and not held.all then
+			-- Held taps: the button fades in place (drawer.css `ar-dw-held`).
+			return U.div("ar-dw-held", { U.node("button", p) }, key)
+		end
+		return U.node("button", p)
+	end
 	p.actions = act(m, mapped .. "=" .. m.pane .. deck_tail(m))
 	return U.node("button", p)
 end
@@ -1094,6 +1142,16 @@ convert = function(node: any, m: Ctx, path: string, key: string?): any?
 	elseif role == "omp.swipe.done.keys" then
 		-- omp's keys (⏎ sends, ↺ changes the last one): the pane's, not the card's.
 		return nil
+	elseif role == "omp.actions" and m.live.deck ~= nil then
+		-- The deck's Cancel and Submit, after Start over once a card has a verdict.
+		local own = key or V.key(node.id)
+		local p = table.clone(node.p or {})
+		p.key = own
+		local kids = kids_of(node, m, path .. "." .. own)
+		if (m.live.deck :: C.Deck).at > 1 or m.busy then
+			table.insert(kids, 1, restart_button(m))
+		end
+		return U.node(node.k, p, kids)
 	elseif node.k == "tabs" and role == "omp.ask.questions" then
 		return tabs_node(node, m, path)
 	elseif role == "omp.ask.field" then

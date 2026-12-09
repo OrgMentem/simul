@@ -140,6 +140,7 @@ local KEYS: { Key } = {
 	-- omp's swipe deck (lib/ask.luau `read_deck`), as omp's own deck takes it.
 	{ scope = "answer", keys = { "←", "↑", "→" }, label = "No, skip or yes on the deck's card", when = "deck-card" },
 	{ scope = "answer", keys = { "⌫" }, label = "Undo the last card", when = "deck" },
+	{ scope = "answer", keys = { "⇧", "⌫" }, label = "Start the deck over", when = "deck" },
 	{ scope = "answer", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "Send the answer", act = "dialog-send", when = "asking-send" },
 	{ scope = "answer", keys = { "esc" }, label = "Leave the options", act = "dialog-leave", when = "asking" },
 

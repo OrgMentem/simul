@@ -1,4 +1,4 @@
--- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11]]].
+-- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12]]].
 -- The handoff mode also runs against versions that predate durable records.
 -- Use gate11 for the old CLI that cannot store a refusal receipt; upgrade uses the new CLI contract.
 local Fake = require("./helpers/fake_ui")
@@ -83,6 +83,11 @@ local function world(pkg, seed, trace, churn)
 		if ok then return end
 		h.violation = h.violation or invariant .. " | " .. detail
 		error(h.violation, 0)
+	end
+	local function start_omp(m)
+		m.resumes += 1
+		observe(m.resumes == 1, "resumed the same agent twice", m.project.name)
+		note("launch omp " .. m.project.name)
 	end
 	local function guard()
 		if in_desktop and in_desktop ~= current then error(LOST_WINDOW, 0) end
@@ -220,6 +225,31 @@ local function world(pkg, seed, trace, churn)
 		local function saved(r)
 			pane = copy(r)
 			Move.host_fence(pane, nil, api, pkg.name)
+		end
+		local function resume_route(entry, r, prior)
+			if Window.resume_route then return Window.resume_route(h.desktop, w.name, entry) end
+			-- The historical adapter has no pure selector. Capture the real
+			-- command it publishes, without running any Tern timer or pane job.
+			local command = "folder_move_command_v1"
+			getfenv(Window.tick).tern = api
+			api.runtime = { os = "macos" }
+			local function noop() end
+			api.getenv, api.timer, api.on = noop, noop, noop
+			local function empty() return {} end
+			local cx = { window_key = function() return w.name end, session = { panes = empty },
+				hosts = { list = empty }, agents = { list = empty } }
+			if not pkg.old_pane_job then
+				if pkg.name == "Spheres" then Window.install() end
+				local new = Move.new
+				Move.new = function(opts) pkg.old_pane_job = opts.resume_agent; return { tick = noop } end
+				local ok, why = pcall(Window.tick, cx)
+				Move.new = new
+				if not ok then error(why, 0) end
+			else Window.tick(cx) end
+			pkg.old_pane_job(r, entry, true, prior, noop)
+			local sent = api.kv.get(command)
+			api.kv.set(command, nil)
+			return sent and next(sent.owners)
 		end
 		return {
 			controller = pkg.name, request_api = api, now = api.now, hash = function(s) return s end,
@@ -419,6 +449,19 @@ local function world(pkg, seed, trace, churn)
 					end, done)
 				end
 				local m = h.moves[r.id]
+				local owner
+				if m.project.route_resume then
+					owner = resume_route(entry, r, prior)
+					note("route resume to " .. tostring(owner))
+					if m.project.expected_owner and h.desktop[m.project.expected_owner] then
+						observe(owner == m.project.expected_owner, "resume bypassed the live original owner", tostring(owner))
+					end
+					if not owner or not h.desktop[owner] then
+						return exchange(w, "owner reply", r.id, function()
+							return nil, "The owning window did not verify its panes"
+						end, done)
+					end
+				end
 				observe(m and m.allowed_seen and m.policy and not m.hold, "resumed without a CLI allowed verdict", h:label(r.id))
 				if prior then
 					note("observe prior pane launch " .. m.project.name)
@@ -452,10 +495,22 @@ local function world(pkg, seed, trace, churn)
 							saved.resume = "launched"
 							pane.revision += 1
 						end
-						m.resumes += 1
-						observe(m.resumes == 1, "resumed the same agent twice", h:label(r.id))
-						note("launch pane " .. m.project.name)
-						return true
+						if not m.project.exec_gap then start_omp(m); return true end
+						local replacement = { move = m, pane = 600 + pane.revision, window = owner or w.name,
+							token = token, alive = true }
+						m.replacement = replacement
+						saved.replacement, saved.resume_window = replacement.pane, replacement.window
+						saved.resume_starter = { pid = replacement.pane, started = "starter-" .. replacement.pane }
+						note("consume resume token")
+						if m.project.exec_gap == "dies" and not m.dead_starter then
+							m.dead_starter, replacement.alive = true, false
+							note("replacement exits before omp")
+						else
+							replacement.exec_at = h.now + 62000
+							h.pending_starter = replacement
+						end
+						fault_at("pane consume", r.id, "after journal")
+						return nil, "The replacement has not started omp"
 					end, resolved)
 				end)
 			end,
@@ -559,6 +614,11 @@ local function world(pkg, seed, trace, churn)
 	end
 	function h:step()
 		self.now += 3100
+		local starter = self.pending_starter
+		if starter and self.now >= starter.exec_at then
+			self.pending_starter = nil
+			if starter.alive then start_omp(starter.move) end
+		end
 		-- The dead window's last heartbeat can still win the election. The
 		-- new window must wait for it to expire, even if the phone is online.
 		if not next(self.desktop) and self.now >= (self.reopen_at or 0) then
@@ -693,14 +753,29 @@ local function world(pkg, seed, trace, churn)
 			end
 		end
 	end
-	function h:legacy_release(p)
+	function h:legacy_release(p, prior)
 		self:close(true)
 		-- The old phone writes this shape to shared KV before the new window starts.
 		local token = tostring(self.now) .. ":table: 0x" .. string.format("%x", seed)
 		api.kv.set("folder_move_request_v1", { token = token, op = "retry", id = p.move.id, change = RELEASE })
+		if prior then
+			local view = api.kv.get(Move.KEY)
+			view.received = token
+			if prior == "unfinished" then
+				view.retry = { id = p.move.id, change = RELEASE, attempt = true,
+					previous_launch = { pid = 401, started = tostring(p.move.launch) } }
+			else
+				view.retry = nil
+				p.move.release_attempts += 1
+				table.insert(p.move.releases, { status = "failed", why = "The provider holds the lock" })
+			end
+			api.kv.set(Move.KEY, view)
+			note("old desktop left " .. prior .. " Retry in KV")
+			if prior == "finished" then return token end
+		end
 		note("old phone queues Retry with colon token")
 		for _, row in V.checks(nil, p.from, { name = p.name }, nil, self:view().records) do
-			for _, fix in row.fixes do if fix.kind == "retry" and fix.target == RELEASE and fix.pending then return end end
+			for _, fix in row.fixes do if fix.kind == "retry" and fix.target == RELEASE and fix.pending then return token end end
 		end
 		error("legacy Retry is not visible before the new desktop starts", 0)
 	end
@@ -1075,13 +1150,52 @@ end
 -- The original validator returns an error before it can persist a receipt.
 local function gate11(h, seed, churn) return upgrade(h, seed, churn, true) end
 
+local WINDOW_CASES = 7
+local function gate12(h, seed, churn)
+	local case = (seed - 1) % WINDOW_CASES + 1
+	if case <= 4 then
+		local p = h:add(project("pane", 41, false, false, false))
+		p.agent.state = "idle"
+		p.agent.owner = if case == 2 then "right" else "left"
+		p.route_resume = case <= 2
+		p.expected_owner = if case == 2 then "right" else nil
+		if case == 2 then h.desktop.right = true end
+		if case >= 3 then p.exec_gap = if case == 3 then "lives" else "dies" end
+		h:consent(p, h:plan(p), "confirm")
+		h:until_(function() return p.move ~= nil end, "fixture did not dispatch", p.name)
+		if case ~= 2 and has(churn, CUT) then
+			h.fault = { id = p.move.id, kind = if case == 1 then "pane claim" else "pane consume", edge = "after journal" }
+		end
+		h:finish(p)
+		check(not h.fault or h.fault.hit, "scheduled window fault did not occur", tostring(case))
+	else
+		local p = h:add(project("upgrade", nil, false, true, false))
+		h:consent(p, h:plan(p), "confirm"); h:finish(p)
+		p.move.unjam_release = true
+		local token = h:legacy_release(p, if case == 5 then "finished" elseif case == 7 then "unfinished" else nil)
+		if case == 5 then
+			for _ = 1, 30 do h:step() end
+			check(p.move.hold and p.move.release_attempts == 1, "upgrade replayed a finished Retry without a fresh tap", p.name)
+			local fresh = h:release(p, "fresh provider Retry", true)
+			h:settled(fresh)
+			check(fresh.state == "done" and not p.move.hold, "fresh Retry did not repair the provider hold", p.name)
+		else
+			h:until_(function() return not p.move.hold end, "upgrade did not dispatch pending legacy Retry", tostring(case))
+			h:until_(function()
+				local req = h:request(p.move.release_request or token)
+				return req and req.state == "done"
+			end, "upgraded Retry has no terminal receipt", p.name)
+		end
+	end
+end
+
 local count_arg, first_arg, mode = ...
 local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
-	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11"),
-	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11]]]")
+	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12"),
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12]]]")
 local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits
-	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 else scenario
+	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 elseif mode == "gate12" then gate12 else scenario
 if test ~= handoff then
 	for _, pkg in packages do
 		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
@@ -1123,6 +1237,9 @@ if not count_arg then
 	end
 	for seed = 1, UPGRADE_CASES do
 		for _, pkg in packages do check_case(upgrade, pkg, seed) end
+	end
+	for seed = 1, WINDOW_CASES do
+		for _, pkg in packages do check_case(gate12, pkg, seed) end
 	end
 end
 for seed = first, first + count - 1 do

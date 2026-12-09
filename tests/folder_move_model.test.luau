@@ -306,6 +306,11 @@ local function world(pkg, seed, trace, churn)
 					return done(false, "Invalid move execution id")
 				end
 				saved(r)
+				if h.lose_park_ack and (r.phase == "rollback-blocked" or r.phase == "resume-blocked") then
+					h.park_ack_lost = true
+					note("old host keeps the parked checkpoint; desktop misses its reply")
+					return
+				end
 				migration_edge("after first new checkpoint")
 				return done(true)
 			end,
@@ -943,11 +948,11 @@ local function world(pkg, seed, trace, churn)
 		end
 		error("legacy Retry is not visible before the new desktop starts", 0)
 	end
-	function h:upgrade_release(next_pkg, version, cut_point)
+	function h:upgrade_release(next_pkg, version, cut_point, phone_first)
 		self:close(true)
 		table.clear(self.replies)
 		table.clear(self.issued)
-		Move.host_fence(nil, nil, api, pkg.name)
+		Move.host_fence(nil, nil, if phone_first then nil else api, pkg.name)
 		pkg = next_pkg
 		Move, Requests, Window, V = pkg.move, pkg.requests, pkg.window, pkg.page
 		legacy = not Requests or not Requests.get
@@ -956,7 +961,7 @@ local function world(pkg, seed, trace, churn)
 		getfenv(Move.state).tern = api
 		getfenv(V.act).tern = api
 		pkg.ui.use(Fake.ui)
-		if pane then Move.host_fence(pane, nil, api, pkg.name) end
+		if pane then Move.host_fence(pane, nil, if phone_first then nil else api, pkg.name) end
 		note("reload production from release " .. version)
 	end
 	function h:cancel_action(p)
@@ -995,6 +1000,24 @@ local function world(pkg, seed, trace, churn)
 	end
 	function h:request(token) return token and Requests.get(api, token) end
 	function h:pane_receipt() return copy(pane) end
+	function h:phone_parked() return api.kv.get(Move.PARKED) end
+	function h:change_parked_revision()
+		pane.revision += 1
+		pane.checkpoint_token = "newer-native-checkpoint"
+		note("native pane checkpoint advances while the phone is offline")
+	end
+	function h:tap_parked(label, op, id, owner)
+		local card = V.parked_card(pkg.name, nil, "/fixture", self:view())
+		local button = Fake.find(card, function(node)
+			local act = Fake.act(node)
+			return act and act:match("^move%-parked%-fix=") and Fake.text(node) == label
+		end)
+		local action = button and Fake.act(button)
+		check(action ~= nil, "upgraded phone did not render the parked action", label)
+		return self:tap({ op = op, id = id }, label .. " from the parked phone card", function()
+			V.act(self.ctx, "move-parked-fix", action:match("=(.+)$"), owner)
+		end)
+	end
 	function h:check_pending_rollback(req)
 		check(not self:terminal(req), "transient CLI failure ended the request", req.label)
 		local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
@@ -1743,6 +1766,64 @@ local function release_running_kit(h, choice, next_pkg, version)
 		"upgrade lost the running Kit resolution", choice)
 end
 
+local function release_parked_phone(h, choice, next_pkg, version)
+	local review = choice:match("^review") ~= nil
+	local mismatch = choice:match("mismatch$") ~= nil
+	local restart = choice:match("restart") ~= nil
+	local p = h:add(project("parked-phone", 41, review, not review))
+	local owner = "upgraded-phone"
+	p.agent.state = "idle"
+	h.lose_park_ack = true
+	h:release_consent(h:plan(p), "confirm")
+	h:until_(function() return h.park_ack_lost end, "old host did not publish a parked checkpoint", choice)
+	h.lose_park_ack = nil
+	local old = h:pane_receipt()
+	local compact = h:phone_parked()
+	check(compact and compact.id == old.id and compact.revision == old.revision and compact.generation == nil,
+		"0.364.0 did not leave the old compact parked record", choice)
+	h:upgrade_release(next_pkg, version, nil, true)
+	check(not h:migrated_desktop() and h:view().active.revision == compact.revision,
+		"phone did not start from the old parked record", choice)
+	local request = h:tap_parked(if review then "Review" else "Retry", if review then "recover-open" else "retry", old.id, owner)
+	if not review then p.move.unjam_release = true end
+	if restart then
+		h.cut_token, h.cut_at = request.token, "after running"
+		h:until_(function() return h.cut_hit end, "Retry did not reach its durable running state", choice)
+		local saved = h:request(request.token)
+		check(saved.state == "running" and saved.id == old.id and p.move.release_attempts == 0,
+			"restart did not preserve the already migrated request before its effect", choice)
+		h.note("restart with migrated Retry still running")
+	elseif choice == "retry-receipt" then
+		h:until_(function() return p.move.release_attempts == 1 or h:terminal(request) end,
+			"Retry did not leave a native receipt", choice)
+		check(p.move.repairs[request.token] and not h:terminal(request), "Retry failed before writing a native receipt", choice)
+		h:close(true)
+	end
+	if mismatch or choice == "retry-receipt" then h:change_parked_revision() end
+
+	h:settled(request)
+	local sheet = h:view().sheet
+	if mismatch then
+		local receipt = h:request(request.token)
+		check(receipt.state == "rejected" and receipt.reason == "The move changed. Open it again.",
+			"mismatched parked tap did not report the changed move", choice .. ": " .. tostring(receipt.reason))
+		check(p.move.release_attempts == 0 and p.move.resumes == 0 and (not sheet or sheet.owner ~= owner),
+			"mismatched parked tap repaired a move or opened a review", choice)
+		h:check_page()
+		return
+	end
+	check(request.state == "done", "phone tap against the unchanged parked record did not settle",
+		choice .. ": " .. tostring(h:request(request.token).reason))
+	if review then
+		check(sheet and sheet.id == old.id and sheet.owner == owner and sheet.rollback and p.move.link,
+			"Review did not open the selected parked move", choice)
+	else
+		h:finish(p)
+		check(p.move.release_attempts == 1 and p.move.dispatches == 1 and p.move.resumes == 1,
+			"phone Retry did not repair and resume exactly once", choice)
+	end
+end
+
 local RELEASE_CASES = {
 	{ release_wait, "waiting" }, { release_wait, "cancel-waiting" },
 	{ release_draft, "draft" }, { release_draft, "confirm-queued" }, { release_draft, "confirm-running" },
@@ -1759,6 +1840,10 @@ local RELEASE_CASES = {
 local DURABLE_RELEASE_CASES = {
 	{ release_parked, "rollback-blocked" }, { release_parked, "resume-blocked" }, { release_finishing },
 	{ release_running_kit, "done" }, { release_running_kit, "undo" },
+	{ release_parked_phone, "retry" }, { release_parked_phone, "review" },
+	{ release_parked_phone, "retry-mismatch" }, { release_parked_phone, "review-mismatch" },
+	{ release_parked_phone, "retry-restart" }, { release_parked_phone, "retry-restart-mismatch" },
+	{ release_parked_phone, "retry-receipt" },
 }
 local RELEASE_SWEEP = 2 * #RELEASE_CASES + #DURABLE_RELEASE_CASES
 

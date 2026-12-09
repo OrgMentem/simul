@@ -1,4 +1,4 @@
--- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check]]].
+-- Run with Luau. After -a, pass [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check|sheet-binding]]].
 -- The handoff mode also runs against versions that predate durable records.
 -- Use gate11 for the old CLI that cannot store a refusal receipt; upgrade uses the new CLI contract.
 local Fake = require("./helpers/fake_ui")
@@ -46,11 +46,17 @@ local function project(name, pane, rollback, release, staged)
 			pid = 100 + pane, started = 20, cwd_id = "1:" .. pane, kind = "direct", argv = { "omp" }, user = "fixture" } else nil }
 end
 
+local function move_generation(record)
+	return record.generation or record.id
+end
+
 -- The fixture models the host and CLI, not the coordinator's state machine. A
 -- native receipt, a CLI resume verdict, and delivery to the desktop are separate events.
 local function world(pkg, seed, trace, churn)
 	local Move, Requests, Window, V = pkg.move, pkg.requests, pkg.window, pkg.page
 	local legacy = not Requests or not Requests.get
+	-- Keep the historical reproduction runnable before actions carried a generation.
+	local bound_actions = Move.retry_resume and debug.info(Move.retry_resume, "a") == 3
 	local rand = random(seed)
 	local h = { now = 0, projects = {}, moves = {}, issued = {}, replies = {},
 		desktop = { left = true }, inventory = {}, serial = 0, ctx = { ui = {} } }
@@ -292,6 +298,7 @@ local function world(pkg, seed, trace, churn)
 			retry_resume = function(req, done)
 				observe(not pane and archive[req.id] and archive[req.id].finishing, "check did not use a retired move", req.id)
 				local r = copy(archive[req.id])
+				observe(not bound_actions or req.generation == move_generation(r), "check reopened the wrong move generation", req.id)
 				local a = r.agents[1]
 				observe(a.pane == req.pane and a.resume == "deferred", "check reopened the wrong pane", req.id)
 				r.finishing, r.phase, r.revision = nil, "resuming", r.revision + 1
@@ -613,6 +620,7 @@ local function world(pkg, seed, trace, churn)
 			check(record ~= nil and record.token == issued.token and record.op == issued.op,
 				"request vanished or changed identity", issued.label)
 			if issued.id then check(record.id == issued.id, "request changed its target move", issued.label) end
+			if issued.generation then check(record.generation == issued.generation, "request changed its move generation", issued.label) end
 			local previous, next_state = issued.state, record.state
 			check(next_state == "queued" or next_state == "running" or next_state == "done" or next_state == "rejected",
 				"invalid request state", issued.label)
@@ -632,7 +640,7 @@ local function world(pkg, seed, trace, churn)
 			end
 		end
 	end
-	function h:tap(action, label, via)
+	function h:tap(action, label, via, expect_ignored)
 		local token
 		if not Requests then
 			if via then via()
@@ -651,9 +659,15 @@ local function world(pkg, seed, trace, churn)
 			Requests.put = put
 			if not ok then error(why, 0) end
 		else token = Requests.put(api, action) end
+		if expect_ignored then
+			check(token == nil, "stale sheet action queued a request", label)
+			note("ignore " .. label)
+			return
+		end
 		check(token ~= nil, "phone tap did not publish a request", label)
 		if not legacy then check(Requests.waiting(api), "phone request cannot wake a desktop window", label) end
-		local issued = { token = token, op = action.op, id = action.id, label = label, state = "queued" }
+		local issued = { token = token, op = action.op, id = action.id, generation = if bound_actions then action.generation else nil,
+			label = label, state = "queued" }
 		table.insert(self.issued, issued)
 		note("tap " .. label)
 		self:verify()
@@ -756,7 +770,18 @@ local function world(pkg, seed, trace, churn)
 		return sheet
 	end
 	function h:consent(p, sheet, op, label)
-		return self:tap({ op = op, digest = sheet.digest, generation = sheet.generation }, label or op .. " " .. p.name)
+		return self:tap({ op = op, id = sheet.move_id, digest = sheet.digest, generation = sheet.generation }, label or op .. " " .. p.name)
+	end
+	function h:sheet_action(key)
+		local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
+		local button = panel and Fake.by_key(panel, key)
+		local action = button and Fake.act(button)
+		check(action ~= nil, "move preview did not offer the action", key)
+		return action
+	end
+	function h:tap_sheet(action, op, label, expect_ignored)
+		local act, value = action:match("^([^=]+)=(.+)$")
+		return self:tap({ op = op }, label, function() V.act(self.ctx, act, value, OWNER) end, expect_ignored)
 	end
 	function h:policy(p)
 		p.move.policy = true; note("CLI policy receipt " .. p.name)
@@ -771,7 +796,7 @@ local function world(pkg, seed, trace, churn)
 	end
 	function h:release(p, label, via_page)
 		local r = assert(self:record(p))
-		local action = { op = "retry", id = r.id, change = RELEASE }
+		local action = { op = "retry", id = r.id, generation = move_generation(r), change = RELEASE }
 		return self:tap(action, label, if not via_page then nil else function()
 			local value
 			for _, row in V.checks(nil, p.from, { name = p.name }, nil, self:view().records) do
@@ -795,12 +820,14 @@ local function world(pkg, seed, trace, churn)
 			local go = panel and Fake.by_key(panel, "go")
 			local act = go and Fake.act(go)
 			check(act and act:match("^move%-confirm="), "rollback Retry missing from the page", p.name)
+			if bound_actions then check(act == "move-confirm=" .. r.id .. ":" .. sheet.generation, "rollback Retry lost its review binding", p.name) end
 			V.act(self.ctx, "move-confirm", act:match("=(.+)$"), OWNER)
 		end)
 	end
 	function h:check_agent(p)
 		local r = assert(self:record(p))
-		return self:tap({ op = "retry-resume", id = r.id, change = "agent:" .. p.agent.pane }, "Check again", function()
+		local action = { op = "retry-resume", id = r.id, generation = move_generation(r), change = "agent:" .. p.agent.pane }
+		return self:tap(action, "Check again", function()
 			local card = V.parked_card(pkg.name, nil, "/fixture", self:view())
 			local button = card and Fake.by_key(card, "f1")
 			local action = button and Fake.act(button)
@@ -818,13 +845,14 @@ local function world(pkg, seed, trace, churn)
 	function h:repair_link(p)
 		local value = self:link_action(p)
 		check(value ~= nil, "disk Retry missing from the page", p.name)
-		return self:tap({ op = "retry", id = p.move.id, change = p.link }, "link Retry", function()
+		local r = assert(self:record(p))
+		return self:tap({ op = "retry", id = r.id, generation = move_generation(r), change = p.link }, "link Retry", function()
 			V.page_act(self.ctx, nil, p.to, { name = p.name }, "page-mv-fix", value:match("=(.+)$"), nil, OWNER)
 		end)
 	end
 	function h:adopt(p, choice)
 		local sheet = self:plan(p)
-		return self:tap({ op = "kit-adoption" }, "Kit " .. choice, function()
+		return self:tap({ op = "kit-adoption", id = sheet.move_id, generation = sheet.generation }, "Kit " .. choice, function()
 			local panel = V.sheet(self.ctx, function() return "/fixture" end, OWNER)
 			local button = panel and Fake.by_key(panel, "kit-" .. choice)
 			local action = button and Fake.act(button)
@@ -929,7 +957,7 @@ local function scenario(h, seed, churn)
 		h.note("interleave at " .. at)
 		local a = h:consent(second, old_second, "confirm", "stale consent second")
 		local b = h:consent(third, old_third, "wait", "stale consent third")
-		local stale = h:tap({ op = "recover-open", id = "missing-move", owner = OWNER }, "reopen missing recovery")
+		local stale = h:tap({ op = "recover-open", id = "missing-move", generation = "missing-generation", owner = OWNER }, "reopen missing recovery")
 		local link, rel
 		local function release() rel = h:release(older, "old release (succeeds)") end
 		local function rollback() link = h:historical_rollback(historical) end
@@ -1096,7 +1124,7 @@ local function awaits(h, seed, churn)
 			h:until_(function()
 				local r = h:record(p)
 				if h.fault.hit and r and r.phase == "resume-blocked" then
-					h:tap({ id = r.id, op = "recover-open", owner = OWNER }, "recheck resume")
+					h:tap({ id = r.id, generation = move_generation(r), op = "recover-open", owner = OWNER }, "recheck resume")
 					return true
 				end
 				return p.move.resumes == 1 and h.fault.hit
@@ -1335,15 +1363,62 @@ local function agent_check(h, seed)
 	h:check_page()
 end
 
+local SHEET_CASES = { "confirm", "wait", "done", "undo", "stale" }
+local function sheet_binding(h, seed)
+	local choice = SHEET_CASES[(seed - 1) % #SHEET_CASES + 1]
+	local a = h:add(project("archived-A", 41))
+	a.agent_check, a.agent.state = "already-open", "idle"
+	h:settled(h:consent(a, h:plan(a), "confirm"))
+	h:until_(function() return h:record(a) and not h:view().active end, "move A did not retire before Check again", a.name)
+
+	local kit = choice == "done" or choice == "undo"
+	local p = h:add(project("preview-B", if choice == "wait" then 42 else nil))
+	if kit then
+		p.adoption = { id = "adoption-B", op = "adopt-bundle", source = p.from .. "/bundle", phase = "done" }
+		h.adoptions[p.adoption.id] = p.adoption
+	end
+	local sheet = h:plan(p)
+	local action = h:sheet_action(if kit then "kit-" .. choice else "go")
+	local stale
+	if choice == "stale" then
+		stale = action
+		p = h:add(project("preview-C"))
+		sheet = h:plan(p)
+		action = h:sheet_action("go")
+	end
+	local again = h:check_agent(a)
+	h:until_(function() return h:checking_pane() end, "Check again did not acquire the retired pane receipt", a.name)
+	if stale then h:tap_sheet(stale, "confirm", "stale confirm from B", true) end
+	local op = if kit then "kit-adoption" elseif choice == "wait" then "wait" else "confirm"
+	local consent = h:tap_sheet(action, op, choice .. " " .. p.name)
+	local stored = assert(h:request(consent.token))
+	local owner = if stored.id == a.move.id then "archived A" else stored.id
+	h.note("sheet action binds " .. (if stored.id == sheet.move_id then p.name else owner))
+	check(stored.id == sheet.move_id and stored.generation == sheet.generation,
+		"sheet action selected a different move", p.name .. " picked " .. owner)
+
+	h:settled(again)
+	h:settled(consent)
+	check(consent.state == "done" and a.move.dispatches == 1, "correctly bound sheet action could not settle", p.name)
+	if kit then
+		check(if choice == "done" then p.adoption.closed else p.adoption.phase == "undone", "Kit action changed the wrong adoption", p.name)
+	else
+		if p.agent then p.agent.state = "idle" end
+		h:finish(p)
+		check(p.move.id == sheet.move_id, "native move did not use the preview ID", p.name)
+	end
+end
+
 local count_arg, first_arg, mode = ...
 local count, first = tonumber(count_arg or "96"), tonumber(first_arg or "1")
 assert(count and count >= 1 and count % 1 == 0 and first and first >= 1 and first % 1 == 0
 	and (mode == nil or mode == "handoff" or mode == "awaits" or mode == "upgrade" or mode == "gate11" or mode == "gate12"
-		or mode == "owner" or mode == "agent-check"),
-	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check]]]")
+		or mode == "owner" or mode == "agent-check" or mode == "sheet-binding"),
+	"usage: luau tests/folder_move_model.test.luau -a [count [first-seed [handoff|awaits|upgrade|gate11|gate12|owner|agent-check|sheet-binding]]]")
 local test = if mode == "handoff" then handoff elseif mode == "awaits" then awaits
 	elseif mode == "upgrade" then upgrade elseif mode == "gate11" then gate11 elseif mode == "gate12" then gate12
-	elseif mode == "owner" then owner elseif mode == "agent-check" then agent_check else scenario
+	elseif mode == "owner" then owner elseif mode == "agent-check" then agent_check
+	elseif mode == "sheet-binding" then sheet_binding else scenario
 if test ~= handoff then
 	for _, pkg in packages do
 		assert(pkg.requests and pkg.requests.get, "Use the handoff mode for historical request stores")
@@ -1394,6 +1469,9 @@ if not count_arg then
 	end
 	for seed = 1, 2 do
 		for _, pkg in packages do check_case(agent_check, pkg, seed) end
+	end
+	for seed = 1, #SHEET_CASES do
+		for _, pkg in packages do check_case(sheet_binding, pkg, seed) end
 	end
 end
 for seed = first, first + count - 1 do

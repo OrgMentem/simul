@@ -41,7 +41,12 @@ RecentClosed.EXIT_S = 30 -- a pane with no running omp on its file this long clo
 RecentClosed.LIVE_MAX = 400 -- the most live sessions kept: a guard on the value's size
 local TITLE_MAX = 160
 
-export type Row = { id: number, file: string, title: string, cwd: string, at: number }
+-- `landing` and `pane`: a row this roster draws for its own close before the
+-- host's rows have it (RecentClosed.merge; id 0, so no mark counts it).
+export type Row = { id: number, file: string, title: string, cwd: string, at: number, landing: LandingState?, pane: number? }
+-- A close this roster made, from the close to the host's row (RecentClosed.land).
+export type LandingState = "held" | "sent" | "closed"
+export type Landing = { file: string, title: string, cwd: string, pane: number, at: number, state: LandingState, cleared: boolean?, hosted: boolean? }
 -- `window`: the closed window it ran in, when the background look saw it last
 -- (nil: an open window's inspect did).
 export type Live = { pane: number, title: string, cwd: string, idle_at: number?, window: string? }
@@ -324,6 +329,118 @@ function RecentClosed.lookup(raw: any, file: string, now: number): Row?
 		end
 	end
 	return nil
+end
+
+-- Landings --------------------------------------------------------------------
+-- The host finds a close only when two settled looks miss its pane, 10 to
+-- 30 s after the window closed it, and a close with an undo goes only when its
+-- undo time ends (lib/close_undo.luau). The user, 2026-12-09: "When I close a
+-- card it takes a while before the line appears under the closed section of
+-- the idle line. It would be nice if it appeared immediately with an
+-- animation". So the roster draws its own close as a row (a landing) from
+-- the moment of the close (roster.luau `sheet_confirm`), until the host's
+-- rows have its file:
+--   * `held`: the close waits for its undo time; a tap on the row undoes it.
+--   * `sent`: the close went to the window; the row waits with a spinner.
+--   * `closed`: the window closed it; a tap resumes it (roster.luau
+--     `resume_session` finds the landing).
+-- A landing goes when the close comes back (an undo, a refusal: `landed`),
+-- when the host's rows have its file, when its session runs again in another
+-- pane (a resume), or LAND_S after the close when the host's rows never have
+-- it. Clear takes the landings that are no longer held: each then hides its
+-- host row in this roster (`cleared`) while the host keeps it.
+RecentClosed.LAND_S = 120
+
+-- A landing for the close of `pane` (`state`): its file from the agent's feed
+-- (`agent.session_file`), else the host's live session of that pane in `raw`
+-- (a background agent); its title and folder as the host's row will have them
+-- when the host knows the file. A close the roster lands already only moves
+-- on to `state`. Whether a landing came (false: an update, or no file known).
+function RecentClosed.land(lands: { [string]: Landing }, raw: any, pane: number, agent: any?, state: LandingState, now: number): boolean
+	for _, l in lands do
+		if l.pane == pane and not l.cleared then
+			l.state = state
+			return false
+		end
+	end
+	local file = if agent ~= nil then str(agent.session_file) else nil
+	local live = if type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.live) == "table" then raw.live else {}
+	local found: any = nil
+	for _, k in live do
+		if type(k) == "table" and str(k.file) ~= nil and (if file ~= nil then k.file == file else k.pane == pane) then
+			found = k
+			break
+		end
+	end
+	local path = file or (if found ~= nil then str(found.file) else nil)
+	if path == nil or path == "" then
+		return false
+	end
+	local title = str(found and found.title, TITLE_MAX) or str(agent and agent.title, TITLE_MAX) or ""
+	local cwd = str(found and found.cwd) or str(agent and agent.cwd) or ""
+	lands[path] = { file = path, title = title, cwd = cwd, pane = pane, at = now, state = state }
+	return true
+end
+
+-- The close of `pane` moved on to `state`, or came back (nil: its landing goes).
+function RecentClosed.landed(lands: { [string]: Landing }, pane: number, state: LandingState?)
+	for file, l in lands do
+		if l.pane == pane and not l.cleared then
+			if state == nil then
+				lands[file] = nil
+			else
+				l.state = state
+			end
+		end
+	end
+end
+
+-- Clear: the landings that are no longer held hide from now on.
+function RecentClosed.clear(lands: { [string]: Landing })
+	for _, l in lands do
+		if l.state ~= "held" then
+			l.cleared = true
+		end
+	end
+end
+
+-- A landing's closed session, for its resume (nil: none).
+function RecentClosed.landing(lands: { [string]: Landing }, file: string): Landing?
+	local l = lands[file]
+	return if l ~= nil and l.state == "closed" and not l.cleared then l else nil
+end
+
+-- The rows the line draws at `now`: the landings, newest first, then the
+-- host's `rows` (newest first) less the files a landing has. `runs`: the
+-- listed agents' session files, each with its pane. Prunes `lands` as the
+-- comment above says.
+function RecentClosed.merge(lands: { [string]: Landing }, rows: { Row }, now: number, runs: { [string]: number }): { Row }
+	local hosted: { [string]: boolean } = {}
+	for _, r in rows do
+		hosted[r.file] = true
+	end
+	local out: { Row } = {}
+	for file, l in lands do
+		if l.state ~= "held" and hosted[file] and not l.cleared then
+			lands[file] = nil
+		elseif l.state ~= "held" and not hosted[file] and (l.hosted or now - l.at > RecentClosed.LAND_S or (runs[file] ~= nil and runs[file] ~= l.pane)) then
+			lands[file] = nil
+		else
+			l.hosted = l.hosted or hosted[file]
+			if not l.cleared then
+				table.insert(out, { id = 0, file = file, title = l.title, cwd = l.cwd, at = l.at, landing = l.state, pane = l.pane })
+			end
+		end
+	end
+	table.sort(out, function(a: Row, b: Row): boolean
+		return if a.at ~= b.at then a.at > b.at else a.file < b.file
+	end)
+	for _, r in rows do
+		if lands[r.file] == nil then
+			table.insert(out, r)
+		end
+	end
+	return out
 end
 
 return RecentClosed

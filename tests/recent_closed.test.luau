@@ -199,4 +199,58 @@ RecentClosed.restore({ schema = -1, rows = { { id = 1, file = "/s/1", title = "t
 check("another schema restores nothing", #RecentClosed.value().rows == 0)
 check("a resume finds a row's session", RecentClosed.lookup(raw, "/s/ok", 10) ~= nil and RecentClosed.lookup(raw, "/s/no", 10) == nil)
 
+-- Landings: a close of this roster is a row at once, before the host's rows
+-- have it, through its undo time, its send and its close.
+local function names(rows)
+	local out = {}
+	for _, r in rows do table.insert(out, r.file .. (if r.landing then ":" .. r.landing else "")) end
+	return table.concat(out, ",")
+end
+local host = { schema = raw.schema, rows = {}, live = { { file = "/s/bg", pane = 9, title = "Host title", cwd = "/w/bg" } } }
+local lands = {}
+local agent = { pane = 4, session_file = "/s/a", title = "Agent title", cwd = "/w/a" }
+check("a held close lands", RecentClosed.land(lands, host, 4, agent, "held", 100))
+local old = { { id = 3, file = "/s/old", title = "o", cwd = "/", at = 50 } }
+local merged = RecentClosed.merge(lands, old, 101, { ["/s/a"] = 4 })
+check("the landing comes first, with id 0 and its pane", names(merged) == "/s/a:held,/s/old" and merged[1].id == 0 and merged[1].pane == 4 and merged[1].title == "Agent title", names(merged))
+check("a landing leaves the marks alone", RecentClosed.top(merged, #merged) == 3)
+check("its send moves it on, not a second landing", not RecentClosed.land(lands, host, 4, agent, "sent", 106) and names(RecentClosed.merge(lands, old, 106, {})) == "/s/a:sent,/s/old")
+RecentClosed.landed(lands, 4, "closed")
+check("the window's close makes it resumable", RecentClosed.landing(lands, "/s/a") ~= nil and RecentClosed.landing(lands, "/s/old") == nil)
+local hosted = { { id = 4, file = "/s/a", title = "Host", cwd = "/w/a", at = 120 }, old[1] }
+check("the host's row takes its place", names(RecentClosed.merge(lands, hosted, 120, {})) == "/s/a,/s/old" and lands["/s/a"] == nil)
+
+-- A background agent: the host's live session of its pane.
+lands = {}
+check("a close with no feed lands from the host's live session", RecentClosed.land(lands, host, 9, nil, "sent", 100) and lands["/s/bg"].title == "Host title" and lands["/s/bg"].cwd == "/w/bg")
+check("a close with no file known lands nothing", not RecentClosed.land(lands, host, 77, nil, "sent", 100))
+
+-- An undo or a refusal takes it away; one the host never shows goes after
+-- LAND_S; a held one stays.
+lands = {}
+RecentClosed.land(lands, nil, 4, agent, "held", 100)
+RecentClosed.landed(lands, 4, nil)
+check("an undo takes the landing away", next(lands) == nil)
+RecentClosed.land(lands, nil, 4, agent, "sent", 100)
+RecentClosed.land(lands, nil, 5, { session_file = "/s/b", title = "b", cwd = "/" }, "held", 100)
+check("a landing waits LAND_S for the host", names(RecentClosed.merge(lands, {}, 100 + RecentClosed.LAND_S, {})) == "/s/a:sent,/s/b:held")
+check("then goes; a held one stays", names(RecentClosed.merge(lands, {}, 101 + RecentClosed.LAND_S, {})) == "/s/b:held")
+
+-- Its session running again in another pane (a resume) takes it away.
+lands = {}
+RecentClosed.land(lands, nil, 4, agent, "closed", 100)
+check("a landing whose pane still runs it stays", names(RecentClosed.merge(lands, {}, 101, { ["/s/a"] = 4 })) == "/s/a:closed")
+check("a resume in another pane takes it away", names(RecentClosed.merge(lands, {}, 102, { ["/s/a"] = 8 })) == "")
+
+-- Clear hides a landing that is no longer held, and its host row when it
+-- comes, in this roster; a held one stays.
+lands = {}
+RecentClosed.land(lands, nil, 4, agent, "closed", 100)
+RecentClosed.land(lands, nil, 5, { session_file = "/s/b", title = "b", cwd = "/" }, "held", 101)
+RecentClosed.clear(lands)
+check("Clear takes the closed landing, not the held one", names(RecentClosed.merge(lands, {}, 102, {})) == "/s/b:held" and RecentClosed.landing(lands, "/s/a") == nil)
+hosted = { { id = 4, file = "/s/a", title = "Host", cwd = "/w/a", at = 120 } }
+check("its host row stays hidden", names(RecentClosed.merge(lands, hosted, 120, {})) == "/s/b:held")
+check("until the host drops it", names(RecentClosed.merge(lands, {}, 130, {})) == "/s/b:held" and lands["/s/a"] == nil)
+
 T.done()

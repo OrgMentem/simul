@@ -137,8 +137,9 @@ function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): bo
 end
 
 -- Takes a held close back, the newest without a pane: nothing was sent, and
--- the others wait a whole undo time again. The pane taken back (the caller
--- puts it back in the lane's order and opens it), or nil with none.
+-- the others wait a whole undo time again; its row in the idle lane's closed
+-- sessions goes (lib/recent_closed.luau, landings). The pane taken back (the
+-- caller puts it back in the lane's order and opens it), or nil with none.
 function CloseUndo.undo(roster: any, pane: number?, hooks: Hooks): number?
 	local s = state_of(roster)
 	local p = pane or s.order[#s.order]
@@ -147,6 +148,7 @@ function CloseUndo.undo(roster: any, pane: number?, hooks: Hooks): number?
 	end
 	forget(s, p)
 	roster.leaving_at[p], roster.leaving_from[p] = nil, nil
+	require("./recent_closed").landed(roster.rc_landing, p, nil)
 	restart(roster, hooks)
 	return p
 end

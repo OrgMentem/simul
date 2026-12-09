@@ -98,6 +98,7 @@ type Roster = {
 	seq: number, -- creation order: the first LIMIT.roster_blocks are served
 	excess: boolean,
 	rc_key: string?, -- the idle lane's closed sessions as last drawn (lib/recent_closed.luau)
+	rc_landing: { [string]: any }, -- this roster's closes before the host's rows have them (RecentClosed.land), by file
 	-- Cards by project ⇄ cards by layer replace most of the body. The render
 	-- after the tap keeps the body it last drew (`body`) so the phone gets a
 	-- small patch and lights the toggle at once; the next draws the new cards
@@ -706,8 +707,19 @@ local function ctx_of(roster: Roster): C.ViewCtx
 			local ok_rows, raw = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
 			local marks = RecentClosed.read_marks(tern)
 			local rows = RecentClosed.rows(if ok_rows then raw else nil, marks, now)
-			return { rows = rows, new = RecentClosed.top(rows, #rows) > marks.seen,
-				open = roster.ui.closed_fold == true, all = roster.ui.closed_all == true }
+			local new = RecentClosed.top(rows, #rows) > marks.seen
+			-- This roster's own closes first, from the moment of the close
+			-- (landings); one is new while the fold is shut.
+			local runs: { [string]: number } = {}
+			for _, agent in (if roster.list ~= nil then roster.list.agents else {}) do
+				if agent.session_file ~= nil then
+					runs[agent.session_file] = agent.pane
+				end
+			end
+			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs)
+			local open = roster.ui.closed_fold == true
+			return { rows = rows, new = new or (not open and rows[1] ~= nil and rows[1].landing ~= nil),
+				open = open, all = roster.ui.closed_all == true }
 		end)(),
 		-- The card's answers to forms (omp's drawer in the open card), and the
 		-- roster's own `ui`, which a crew member's view copies.
@@ -2056,9 +2068,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					roster.leaving_at[pane] = tern.now() :: number
 					require("./lib/fx").render_later(roster, LEAVING_MS + 50)
 				end
+				-- Its row in the idle lane's closed sessions resumes it now.
+				require("./lib/recent_closed").landed(roster.rc_landing, pane, "closed")
 			elseif pane ~= nil then
-				-- Not closed: the folded card shows again.
+				-- Not closed: the folded card shows again, and its closed row goes.
 				roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
+				require("./lib/recent_closed").landed(roster.rc_landing, pane, nil)
 			end
 		elseif record.act == "start" then
 			-- A completed start closes the form; a failure keeps its project
@@ -3370,6 +3385,12 @@ local function resume_session(roster: Roster, file: string?, text: string?): boo
 		return false
 	end
 	local session, cwd = past_session(file)
+	-- A close of this roster that the host's rows do not have yet
+	-- (lib/recent_closed.luau, landings).
+	local landing = if session == nil then require("./lib/recent_closed").landing(roster.rc_landing, file) else nil
+	if landing ~= nil and landing.cwd ~= "" then
+		session, cwd = { file = landing.file, title = landing.title, at = landing.at }, landing.cwd
+	end
 	if session == nil or cwd == nil then
 		return false
 	end
@@ -4185,6 +4206,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		-- close has no sheet left: its card comes back.
 		if held ~= nil and outcome.pane ~= nil then
 			roster.leaving_at[outcome.pane], roster.leaving_from[outcome.pane] = nil, nil
+			require("./lib/recent_closed").landed(roster.rc_landing, outcome.pane, nil)
 		end
 		return
 	end
@@ -4213,6 +4235,15 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
 			hand_to = fold_out(roster, closed)
+		end
+		-- Its row in the idle lane's closed sessions comes at once, and the
+		-- line there lights (lib/recent_closed.luau, landings; user,
+		-- 2026-12-09: "it would be nice if it appeared immediately with an
+		-- animation").
+		local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
+		if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
+			roster.bumped_at.closed = tern.now() :: number
+			require("./lib/fx").render_later(roster, BUMPED_MS + 100)
 		end
 	elseif outcome.act == "start" then
 		-- The sheet stays open until the window answers: `done` closes it, a
@@ -7441,6 +7472,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		arrived_at = {},
 		arrival = require("./lib/arrival").new(),
 		bumped_at = {},
+		rc_landing = {},
 		leaving_at = {},
 		leaving_from = {},
 		attached_at = {},
@@ -8244,6 +8276,9 @@ tern.block.define("roster", {
 				local seen = math.max(ui.closed_drawn or 0, top or 0)
 				if seen > 0 then
 					RecentClosed.mark(tern, C.RECENT_CLOSED_SEEN_KEY, seen)
+				end
+				if top ~= nil then
+					RecentClosed.clear(roster.rc_landing)
 				end
 				ui.closed_fold = if ev.act == "rc-fold" and not ui.closed_fold then true else nil
 				ui.closed_all, ui.closed_drawn = nil, nil

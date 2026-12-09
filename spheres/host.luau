@@ -283,6 +283,14 @@ local block = {
 			table.insert(controls, U.div("ar-layers", { Nav.arena_button(current, true, false, page_action) }, "layers"))
 			table.insert(controls, U.div("ar-fill ar-row-fill", if is_kit then { KitView.hints(kit) } else {}, "fill"))
 			table.insert(controls, U.ibutton("edit", "globe", "Edit spheres", "sph:page=edit", "ar-row-btn sph-nav-edit"))
+			if ctx.page == "projects" then
+				local action = if Setup.can_plan(st.view) then "sph:setup" else nil
+				table.insert(controls, U.ibutton("setup", "folder-plus", "Set up project", action, "ar-row-btn"))
+				if ctx.setup_result then
+					local cli, why = require("./setup_launch").command(tern, ctx.setup_result.folder, require("./lib/folder_move").fenced)
+					table.insert(controls, U.button("open-omp", why or "Open omp", if cli then "sph:open-omp" else nil))
+				end
+			end
 			bar = Nav.render(open, is_kit and kit.query.text ~= "", controls)
 		end
 		local move_layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx))

@@ -129,6 +129,24 @@ local function pop_tip(st, phone)
 			act = st.tip or "kit-info" })
 end
 
+local function based_on(st, col)
+	local link = col and col.basedOn
+	if not link then return nil end
+	local parent = Write.returned_template(st, col)
+	local state = if link.state == "linked" then "Based on " .. link.sphere
+		elseif parent then "Previous template: " .. parent
+		elseif link.state == "missing" then "Template missing: " .. link.sphere
+		else "Template cycle: " .. link.sphere
+	local ready = not st.write.request and not st.write.form and not st.write_busy and not st.recover_id
+	return U.div("kit-row2 kit-based-on", {
+		U.text("kit-o", state, "template"),
+		U.div("kit-acts", nodes(
+			if parent then button("relink", "Use " .. parent, if ready then "kit-w-relink=" .. col.name .. ":" .. parent else nil) else nil,
+			button("break", "Break link", if ready then "kit-w-break-link=" .. col.name else nil)
+		), "actions"),
+	}, "based-on")
+end
+
 local function pager(key, text, prev, next, label)
 	return U.div("kit-pages", {
 		button("back", "Previous " .. label, prev, "kit-prev", "chev-r"),
@@ -413,6 +431,8 @@ function V.body(st, status, cx)
 		else
 			table.insert(children, grid(st, cols))
 		end
+		local link = not st.review and based_on(st, model.columns[st.column])
+		if link then table.insert(children, link) end
 	end
 	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true, cx) else sphere_inspector(st)) else nil
 	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else ""),

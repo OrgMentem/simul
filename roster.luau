@@ -2840,12 +2840,12 @@ local btw_cached = 0
 -- look while the card's agent works, else every SUB_LIST_IDLE_MS (an agent at
 -- rest starts no subagent; a background one still shows its change then); the
 -- tail of one agent's file per look gives its last tool call and whether its
--- turn ended. The files take turns, those no tail has read first (they show no
--- row until then), then those the listing shows changed since their read (an
+-- turn ended. The due files take turns: those no tail has read (they show no
+-- row until then) and those the listing shows changed since their read (an
 -- mtime in whole seconds: a tail taken within a second of the change may have
--- missed its end, so that one is read again). Each folder has its own read
--- slot, so one card's reads never hold up another's. Returns whether the rows
--- changed.
+-- missed its end, so that one is read again). A file that cannot be read waits
+-- its turn like the others. Each folder has its own read slot, so one card's
+-- reads never hold up another's. Returns whether the rows changed.
 local SUB_TAIL_BYTES = 65536
 local SUB_LIST_IDLE_MS = 5000
 local sub_files: { dir: string, files: { [string]: number } }? = nil
@@ -2923,21 +2923,16 @@ local function look_subs(roster: Roster): boolean
 		rows = Subagents.merge_feed(feed, rows, listed)
 	end
 	roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
-	-- One tail per look, in turn, among the due files the feed does not cover:
-	-- the unread ones while there are any.
+	-- One tail per look, in turn, among the due files the feed does not cover.
 	local reading: { { path: string, mtime: number } } = {}
-	local unread = 0
 	for _, file in due do
 		if not fed[file.path] then
 			table.insert(reading, { path = here .. "/" .. file.path, mtime = file.mtime })
-			if file.unread then
-				unread += 1
-			end
 		end
 	end
 	if #reading > 0 and not sub_reading[here] then
 		sub_turn += 1
-		local pick = reading[(sub_turn - 1) % (if unread > 0 then unread else #reading) + 1]
+		local pick = reading[(sub_turn - 1) % #reading + 1]
 		local path = pick.path
 		sub_reading[here] = true
 		Subagents.entry(sub_cache, path).tailed = { mtime = pick.mtime, at = os.time() }

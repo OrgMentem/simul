@@ -182,6 +182,7 @@ export type Entry = {
 	tailed: { mtime: number, at: number }?,
 	used: number,
 }
+export type Cache = { entries: { [string]: Entry }, count: number, clock: number, cap: number }
 
 Subagents.CACHE_CAP = 2000
 
@@ -250,9 +251,9 @@ export type Look = {
 	reads: { [string]: Entry }?, -- path -> what its tail read (Subagents.lookup)
 }
 
--- A file whose tail is due: never read (`unread`: its state is not known), or
--- changed since its last read.
-export type Due = { path: string, mtime: number, unread: boolean }
+-- A file whose tail is due: never read (its state is not known), or changed
+-- since its last read.
+export type Due = { path: string, mtime: number }
 
 -- The rows: the agents of the parent's current turn (while it works) and any
 -- agent whose file changed in the last RECENT_S. Running first, then the
@@ -280,12 +281,12 @@ function Subagents.rows(look: Look): ({ C.Subagent }, { Due })
 		local held = if look.reads ~= nil then look.reads[path] else nil
 		local read = held ~= nil and held.read == true
 		if not read and not by_md then
-			table.insert(unknown, { path = path, mtime = mtime, unread = true })
+			table.insert(unknown, { path = path, mtime = mtime })
 			continue
 		end
 		local tailed = if held ~= nil then held.tailed else nil
 		if read and (tailed == nil or tailed.mtime ~= mtime or tailed.at <= mtime + 1) then
-			table.insert(changed, { path = path, mtime = mtime, unread = false })
+			table.insert(changed, { path = path, mtime = mtime })
 		end
 		local ended_read = read and held ~= nil and held.ended == true
 		local done = by_md or ended_read

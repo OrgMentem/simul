@@ -29,6 +29,8 @@ local JOB_WAIT_MS = 65000
 local LONGER_SEARCH_MS = 15000
 local costs = {}
 local DOING = { stopping = true, moving = true, resuming = true, unknown = true, ["rollback-blocked"] = true, ["resume-blocked"] = true }
+local REVIEWABLE = { ["rollback-blocked"] = true, ["resume-blocked"] = true, unknown = true }
+local CHANGED_MOVE = "The move changed. Open it again."
 local host_record
 
 function Move.bun_args(script, args)
@@ -571,7 +573,7 @@ function Move.new(io)
 		save()
 	end
 
-	local function reconcile(r, review, confirmation, complete)
+	local function reconcile(r, review, confirmation, complete, verify)
 		local function matches(disk)
 			return disk.exec_id == r.id and disk.id == r.plan.id and disk.from == r.plan.from and disk.to == r.plan.to
 		end
@@ -665,7 +667,11 @@ function Move.new(io)
 				end, r)
 			end
 		end
-		job("status", inspect, r)
+		job("status", function(status, why)
+			if verify and status and not status.live then
+				verify(function() inspect(status, why) end)
+			else inspect(status, why) end
+		end, r)
 	end
 
 	local function cancelled(r)
@@ -973,8 +979,55 @@ function Move.new(io)
 		for _, row in view.records do if row.id == id then return row end end
 	end
 
+	local function verify_parked(req, finish, after)
+		job("discover", function(ok, _, record)
+			if not ok then return end
+			if not record or record.resume_request or not REVIEWABLE[record.phase]
+				or (record.controller or "Simul") ~= (io.controller or "Simul")
+				or not Requests.matches(record, req) then return finish(CHANGED_MOVE) end
+			local _, generation = Requests.identity(record)
+			if req.state == "queued" or not req.generation then
+				-- Keep the original revision, including on restart before an effect.
+				req.generation = generation
+				local saved = Requests.update(api, req, "running")
+				if not saved or saved.state ~= "running" then return end
+			end
+			after(record)
+		end)
+	end
+
+	local function open_recovery(req, complete)
+		local function open(r)
+			if r.phase == "rollback-blocked" then
+				view.recovery = { id = r.id, owner = req.owner, generation = io.id() }
+				save(); complete()
+				return
+			end
+			self.advance = req.token
+			local verify = if req.revision then function(after) verify_parked(req, complete, after) end else nil
+			reconcile(r, { id = r.id, owner = req.owner, generation = io.id() }, nil, complete, verify)
+		end
+		if req.revision then
+			return verify_parked(req, complete, function(record)
+				local current = view.active
+				if not Requests.matches(current, req) or current.phase ~= record.phase then
+					view.active, view.sheet, view.recovery = record, nil, nil
+					self.reloading = true
+				end
+				open(view.active)
+			end)
+		end
+		local r = view.active
+		if not r or r.id ~= req.id or not REVIEWABLE[r.phase] or (req.generation and not Requests.matches(r, req)) then
+			return complete("The move sheet changed. Open it again.")
+		end
+		if r.resume_request then return complete("This move has already finished.") end
+		if req.state == "queued" then Requests.update(api, req, "running") end
+		open(r)
+	end
+
 	local repairs = { api = api, job = job, lookup = find_move, review = function() return view.recovery end,
-		needs_recovery = needs_recovery, conflict = rollback_conflict, retryable = retryable }
+		needs_recovery = needs_recovery, conflict = rollback_conflict, retryable = retryable, verify_parked = verify_parked }
 	local dispatch_after = {}
 	repairs.ready = function(token)
 		local now = io.now()
@@ -1030,6 +1083,7 @@ function Move.new(io)
 				require("./move_repairs").step(repairs, req)
 				return
 			end
+			if req.op == "recover-open" then return open_recovery(req, complete) end
 			if req.op == "retry-resume" then
 				local active = view.active
 				if active then
@@ -1119,7 +1173,7 @@ function Move.new(io)
 			end
 			-- Keep sheet requests queued until the pane writer is free. Disk
 			-- repairs are independent and use their own receipts above.
-			if view.active and view.active.resume_request and req.op ~= "mark" and req.op ~= "recover-open" then
+			if view.active and view.active.resume_request and req.op ~= "mark" then
 				if req.state == "queued" then Requests.update(api, req, "running") end
 				self.advance = req.token
 				return
@@ -1166,17 +1220,6 @@ function Move.new(io)
 					return
 				end
 				complete("The selected run is no longer on this sheet.")
-			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id
-				and (bound or not req.generation) and r.phase == "rollback-blocked" then
-				view.recovery = { id = r.id, owner = req.owner, generation = io.id() }
-				save(); complete()
-				return
-			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id
-				and (bound or not req.generation) and (r.phase == "unknown" or r.phase == "resume-blocked") then
-				if r.resume_request then return complete("This move has already finished.") end
-				self.advance = req.token
-				reconcile(r, { id = r.id, owner = req.owner, generation = io.id() }, nil, complete)
-				return
 			elseif req.op == "mark" then
 				for _, old in view.records do
 					if old.id ~= req.id or not old.disk or old.disk.outcome ~= "success" then continue end
@@ -1375,13 +1418,17 @@ end
 
 function Move.confirm(id, generation, digest) request({ op = "confirm", id = id, generation = generation, digest = digest, costs = costs }) end
 function Move.wait(id, generation, digest) request({ op = "wait", id = id, generation = generation, digest = digest, costs = costs }) end
-function Move.open_recovery(id, generation, owner) request({ op = "recover-open", id = id, generation = generation, owner = owner }) end
+function Move.open_recovery(id, generation, owner, revision)
+	request({ op = "recover-open", id = id, generation = generation, revision = revision, owner = owner })
+end
 function Move.confirm_recovery(id, generation, digest) request({ op = "recover-confirm", id = id, generation = generation, digest = digest }) end
 function Move.retry_rollback(id, generation) request({ op = "rollback-retry", id = id, generation = generation }) end
 function Move.cancel(generation, api)
 	if type(generation) == "string" then Kv.shared(api or tern, Move.CANCEL .. generation, true) end
 end
-function Move.retry(id, generation, change) request({ op = "retry", id = id, generation = generation, change = change }) end
+function Move.retry(id, generation, change, revision)
+	request({ op = "retry", id = id, generation = generation, revision = revision, change = change })
+end
 function Move.retry_resume(id, generation, change) request({ op = "retry-resume", id = id, generation = generation, change = change }) end
 function Move.stop_run(id, generation, run) request({ op = "stop-run", id = id, generation = generation, run = run }) end
 function Move.search_longer(id, generation) request({ op = "longer", id = id, generation = generation }) end

@@ -76,7 +76,7 @@ function Cases.run(R)
 		local function board() return require("../../lib/v_projects").render(R.ctx(cold)) end
 		local repair = Fake.by_key(board(), "parked-move")
 		assert(repair and Fake.text(repair):find("Still held", 1, true) and not H.values[runner.KEY])
-		local value = id .. ":" .. id .. ":failed:" .. change .. ":1"
+		local value = id .. ":@4:failed:" .. change .. ":1"
 		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. value)
 		R.perform(cold, "move-parked-fix", "old:old:failed:" .. change .. ":1", nil, nil)
 		assert(not Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
@@ -89,9 +89,12 @@ function Cases.run(R)
 		H.values.folder_move_inventory_v1 = { desktop = { at = H.clock + 360000, seen_s = os.time() } }
 		assert(Move.poll(cold, function() end), "A new desktop heartbeat must update the open Projects board without another tap")
 		assert(not Move.poll(cold, function() end), "The same pending receipt must not repaint the board")
-		local next_value = id .. ":" .. id .. ":failed:" .. other .. ":1"
+		local next_value = id .. ":@4:failed:" .. other .. ":1"
 		local second_row = Fake.by_key(board(), id .. ":failed:" .. other)
 		assert(Fake.act(Fake.by_key(second_row, "f1")) == "move-parked-fix=" .. next_value)
+		-- A phone can still be showing the old action when the host learns the generation.
+		record.generation = "native-generation"
+		runner.host_fence(record, nil, H.tern, "Simul")
 		R.perform(cold, "move-parked-fix", next_value, nil, nil)
 		local pending = runner.state().active.queued
 		assert(pending[change] and pending[other] and Fake.text(board()):find("Queued", 1, true))
@@ -99,6 +102,10 @@ function Cases.run(R)
 		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
 		H.values.folder_move_inventory_v1 = nil
 		local inbox = require("../../lib/move_requests")
+		for _, token in pending do
+			local request = inbox.get(H.tern, token)
+			assert(request.id == id and request.revision == record.revision and not request.generation)
+		end
 		inbox.update(H.tern, inbox.get(H.tern, pending[change]), "rejected", "Provider changed")
 		inbox.update(H.tern, inbox.get(H.tern, pending[other]), "rejected", "Still busy")
 		local notice = Fake.by_key(board(), pending[change])

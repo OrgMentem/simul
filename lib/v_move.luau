@@ -14,13 +14,18 @@ local root_facts = { home = "", markers = {} }
 local paths, path_batch, path_revision = Store.path_cache(), {}, 0
 local move_folds = setmetatable({}, { __mode = "k" })
 
-local function bound_action(op, record, detail)
+local function bound_action(op, record, detail, parked)
 	local id, generation = Requests.identity(record)
-	if id then return op .. "=" .. id .. ":" .. generation .. (if detail then ":" .. detail else "") end
+	if not id then return nil end
+	-- Older parked cards omit the generation but name the native revision.
+	local binding = if parked and not record.generation and record.revision then "@" .. record.revision else generation
+	return op .. "=" .. id .. ":" .. binding .. (if detail then ":" .. detail else "")
 end
 
 local function action_target(value)
-	return string.match(value or "", "^([^:]+):([^:]+):?(.*)$")
+	local id, binding, detail = string.match(value or "", "^([^:]+):([^:]+):?(.*)$")
+	local revision = binding and tonumber(binding:match("^@(%d+)$"))
+	return id, if revision then nil else binding, detail, revision
 end
 
 local function resolved_folder(path)
@@ -456,14 +461,14 @@ end
 
 local function add_check(out, r, id, icon, text, sub, fixes, command)
 	for i, f in fixes do
-		f.action = bound_action("page-mv-fix", r, id .. ":" .. i)
+		f.action = bound_action("page-mv-fix", r, id .. ":" .. i, f.kind == "retry" or f.kind == "recover")
 		if r.queued and (((f.kind == "retry" or f.kind == "resume") and r.queued[f.target]) or (f.kind == "recover" and r.queued["recover-open"])) then
 			f.action, f.pending = nil, true
 			local wait = if r.offline then "Finishes when a desktop window opens" else "Queued"
 			sub = if sub then sub .. "\n" .. wait else wait
 		end
 	end
-	table.insert(out, { id = r.id .. ":" .. id, icon = icon, text = text, sub = sub, fixes = fixes, command = command })
+	table.insert(out, { id = r.id .. ":" .. id, revision = r.revision, icon = icon, text = text, sub = sub, fixes = fixes, command = command })
 end
 
 local function add_resume_check(out, r, f)
@@ -793,10 +798,17 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner, parked)
 		R.open(offer)
 		return
 	end
-	local id, generation = action_target(value)
+	local id, generation, detail, revision = action_target(value)
+	local action = act .. "=" .. (value or "")
 	for _, check in V.checks(reg, cwd, project, nil, if parked then { parked } else nil) do
 		for _, fix in check.fixes do
-			if fix.action ~= act .. "=" .. (value or "") then continue end
+			if fix.action ~= action then
+				-- The card may load its generation after drawing the tap.
+				if not revision or revision ~= check.revision or not fix.action or act ~= "page-mv-fix"
+					or (fix.kind ~= "retry" and fix.kind ~= "recover") then continue end
+				local actual, _, suffix = action_target(fix.action:match("^page%-mv%-fix=(.+)$"))
+				if id ~= actual or detail ~= suffix then continue end
+			end
 			if parked and not parked_fix(fix.kind) then return end
 			if fix.kind == "move-agent" and fix.offer then
 				local o, quote = fix.offer, require("./move_panes").shell_quote
@@ -811,9 +823,9 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner, parked)
 					.. "\n\nReport the result. Ask before making any further changes.")
 			elseif fix.kind == "move-agent" then open_new(fix.at, fix.brief)
 			elseif fix.kind == "copy-release" then return fix.text, check.id
-			elseif fix.kind == "recover" then R.open_recovery(id, generation, owner)
+			elseif fix.kind == "recover" then R.open_recovery(id, generation, owner, revision)
 			elseif fix.kind == "resume" then R.retry_resume(id, generation, fix.target)
-			elseif fix.kind == "retry" then R.retry(id, generation, fix.target)
+			elseif fix.kind == "retry" then R.retry(id, generation, fix.target, revision)
 			elseif fix.kind == "mark" then R.mark_done(id, generation, fix.target) end
 			return
 		end
@@ -1190,8 +1202,8 @@ end
 function V.act(ctx: any, act: string, value: string?, owner: string)
 	if act == "move-dismiss" and value then return R.dismiss_request(value) end
 	local state = R.state()
-	local id, generation, detail = action_target(value)
-	local target = { id = id, generation = generation }
+	local id, generation, detail, revision = action_target(value)
+	local target = { id = id, generation = generation, revision = revision }
 	if act == "move-parked-fix" then
 		for _, r in parked_records(state) do
 			if Requests.matches(r, target) then

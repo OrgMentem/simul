@@ -46,7 +46,11 @@ end
 
 function Requests.matches(record, request)
 	local id, generation = Requests.identity(record)
-	return id ~= nil and request.id == id and request.generation == generation
+	if not id or request.id ~= id then return false end
+	if request.revision then
+		return record.revision == request.revision and (not request.generation or request.generation == generation)
+	end
+	return request.generation == generation
 end
 
 local function capture(api, r, view)
@@ -61,7 +65,7 @@ local function capture(api, r, view)
 	local function matches(row)
 		if not row or row.resume_request then return false end
 		if recovery then return row.id == r.id and Requests.matches(view.recovery, r) end
-		return Requests.matches(row, r) or (r.op == "retry" and not r.generation and row.id == r.id)
+		return Requests.matches(row, r) or (r.op == "retry" and not r.generation and not r.revision and row.id == r.id)
 	end
 	local parked = api.kv.get("folder_move_parked_v1")
 	local matched = if matches(sheet) then sheet elseif matches(view.active) then view.active elseif matches(parked) then parked else nil
@@ -203,7 +207,7 @@ local function upgrade_action(api, r, legacy, view)
 			and (r.op ~= "kit-adoption" or (adoption and adoption.id == r.adoption_id)) then
 			r.id = Requests.identity(target)
 		end
-	elseif r.id and not r.generation and (r.op == "retry" or r.op == "recover-open" or r.op == "mark") then
+	elseif r.id and not r.generation and not r.revision and (r.op == "retry" or r.op == "recover-open" or r.op == "mark") then
 		local function matches(row) return row and row.id == r.id and not row.resume_request end
 		local target = view.active
 		if not matches(target) then target = api.kv.get("folder_move_parked_v1") end
@@ -245,7 +249,7 @@ function Requests.update(api, r, state, reason)
 	if prior.state == "queued" and state ~= "running" then Requests.update(api, r, "running") end
 	r.state, r.reason, r.binding_version = state, reason, 1
 	local text = api.json.encode(if state == "running" then r else {
-		token = r.token, id = r.id, generation = r.generation, op = r.op, change = r.change,
+		token = r.token, id = r.id, generation = r.generation, revision = r.revision, op = r.op, change = r.change,
 		state = state, reason = reason, project = r.project, label = r.label,
 	})
 	if state == "running" and prior.state == "running" then

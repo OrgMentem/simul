@@ -1692,8 +1692,13 @@ local function run(case, pkg, seed, churn)
 	local version = if case == release_upgrade then (if math.floor((seed - 1) / #RELEASE_CASES) % 2 == 0 then "0.363.1" else "0.364.0") else nil
 	local starter = if version then release_package(pkg.name, version) else pkg
 	local h = world(starter, seed, trace, churn)
-	if version then table.insert(trace, "save with " .. version) end
-	local ok, err = pcall(case, h, seed, churn, pkg, version)
+	local ok, err
+	if version then
+		table.insert(trace, "save with " .. version)
+		ok, err = pcall(case, h, seed, churn, pkg, version)
+	else
+		ok, err = pcall(case, h, seed, churn)
+	end
 	h:cleanup()
 	return ok, tostring(err), trace
 end

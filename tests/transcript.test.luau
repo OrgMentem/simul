@@ -1191,6 +1191,9 @@ do
 	check("last_tool: a message after session_exit reopens it: it runs before its first reply", reopened == false and reopened_at == nil)
 	local _, prompted = Transcript.last_tool({ reply, msg("user", "and one more thing") })
 	check("last_tool: a prompt after its last reply runs", prompted == false)
+	local shown_only = { type = "custom_message", customType = "tools", excludeFromContext = true }
+	local _, quiet = Transcript.last_tool({ reply, shown_only })
+	check("last_tool: an entry kept from the model (display only) starts no turn", quiet == true)
 end
 
 do

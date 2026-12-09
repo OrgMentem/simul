@@ -1716,10 +1716,10 @@ end
 -- like `facts.tool`, nil when there is none), whether its turn ended (its
 -- newest assistant message stopped with no tool call, as `parse` reads a
 -- turn's end, or omp closed its session after it: `session_exit`; input newer
--- than both, a prompt or a `custom_message` such as a message or a job's
--- result, means it runs, in a session reopened after its exit too) and, when
--- it ended, the time of its newest assistant message (epoch s; nil when
--- unknown).
+-- than both, a prompt or a `custom_message` that reaches the model such as a
+-- message or a job's result, means it runs, in a session reopened after its
+-- exit too) and, when it ended, the time of its newest assistant message
+-- (epoch s; nil when unknown).
 function Transcript.last_tool(entries: { any }): (C.Tool?, boolean, number?)
 	local ended: boolean? = nil
 	local at: number? = nil
@@ -1733,7 +1733,7 @@ function Transcript.last_tool(entries: { any }): (C.Tool?, boolean, number?)
 			continue
 		end
 		local message = entry.message
-		if ended == nil and (entry.type == "custom_message" or (type(message) == "table" and message.role == "user")) then
+		if ended == nil and ((entry.type == "custom_message" and entry.excludeFromContext ~= true) or (type(message) == "table" and message.role == "user")) then
 			ended = false
 		end
 		if type(message) == "table" and message.role == "assistant" and type(message.content) == "table" then

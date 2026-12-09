@@ -228,11 +228,13 @@ function Setup.adjust(s)
 	local view = s.view()
 	local tree = J.copy(view.reg.tree or Spheres.fresh())
 	local proposal = J.decode(tern.json.encode(if s.plan then shown.proposal.sphere else s.adjusted))
+	local edited_name = if Spheres.valid_name(s.name) then s.name else J.get(proposal, "name")
+	J.set(proposal, "name", edited_name)
 	local why = Spheres.insert(tree, proposal)
 	if why then s.error = why; return end
 	s.focus("main.app")
 	s.editor = Mode.adjust({ ui = s.ui, home = s.home, render = s.render, focus = s.focus,
-		standalone = s.standalone, discovery = s.discovery, template = s.template }, Spheres.read(J.encode(tree), s.home), s.name, function(node, name, folder)
+		standalone = s.standalone, discovery = s.discovery, template = s.template }, Spheres.read(J.encode(tree), s.home), edited_name, function(node, name, folder)
 		local normalized = Spheres.norm(folder, s.home)
 		if not normalized then return "Choose a projects folder" end
 		s.editor = nil
@@ -297,7 +299,7 @@ function Setup.submit(s, value)
 	local blocked = s.write_guard and s.write_guard()
 	if blocked then s.error = blocked; return end
 	if s.need_guess then s.name = value; guess(s); return end
-	if not review_latest(s) then return end
+	if not review_latest(s) then s.name = value; return end
 	local p = s.plan and s.plan.proposal
 	if not p or not p.sphere or s.name ~= value or p.sphere.name ~= value
 		or Spheres.norm(p.sphere.projects_folder, s.home) ~= s.folder or (p.link and p.link.sphere) ~= s.template then

@@ -384,7 +384,10 @@ do
 	Setup.editor_event(setup, { ev = "action", act = "sph:save" })
 	check("saving Adjust in the same folder also preserves edits on a folder conflict",
 		not finished and not setup.plan and setup.adjusted ~= nil and setup.error == "Folder belongs to research")
+	Setup.submit(setup, "clients-renamed")
 	Setup.adjust(setup)
+	check("Adjust opens the renamed draft after the folder conflict", setup.editor.sheet.field.text == "clients-renamed")
+	Text.set(setup.editor.sheet.field, "clients")
 	reg = old
 	Text.set(setup.editor.sheet.folder, "~/template-gone")
 	Setup.editor_event(setup, { ev = "action", act = "sph:list", value = "deny|private" })

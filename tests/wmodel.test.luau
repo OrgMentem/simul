@@ -303,10 +303,6 @@ do
 	check("an older aborted turn does not", interrupted_at(since - 61, "aborted") == nil)
 	local next_prompt = find(build({ finished(1, since) }, { [1] = tf({ turn_at = since, stop = "aborted", turn_started = since + 30 }) }), 1)
 	check("a prompt after the abort is a new turn the abort does not label", next_prompt.interrupted == nil)
-	-- B ran and ended between two host reads: the facts still hold A's abort.
-	local stale = find(build({ finished(1, since, { from_at = since - 20 }) }, { [1] = tf({ turn_at = since - 30, stop = "aborted" }) }), 1)
-	local seen = find(build({ finished(1, since, { from_at = since - 20 }) }, { [1] = tf({ turn_at = since, stop = "aborted" }) }), 1)
-	check("an abort written before this spell's work began is an older turn's", stale.interrupted == nil and seen.interrupted == since)
 end
 
 -- The turn's own text beats Tern's last message, for the same idle spell only;

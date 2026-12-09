@@ -3431,6 +3431,7 @@ class Feed {
 		let text = JSON.stringify(doc);
 		const cutPrompt = doc.turn.start_irc === undefined ? clipPrompt : clip;
 		const steps: Array<() => void> = [
+			() => { if (doc.turn.last) delete doc.turn.last.by_user; },
 			() => { for (const item of doc.turn.items) delete item.out; },
 			() => { for (const item of doc.turn.items) if (item.k === "think") delete item.text; },
 			() => { for (const item of doc.turn.items) delete item.full; },

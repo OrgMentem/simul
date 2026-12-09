@@ -952,41 +952,56 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 		end
 	end
 	if level >= 1 then
-		-- The interruption note goes with the text, never in its place.
-		out.text = nil
+		-- The interruption mark goes first, also from the embedded feed: it
+		-- never displaces older facts.
 		out.stop = nil
+		local feed = out.feed
+		local last = if type(feed) == "table" and type(feed.turn) == "table" then feed.turn.last else nil
+		if type(last) == "table" and last.by_user ~= nil then
+			local Kv = require("./lib/kv")
+			local turn = Kv.shallow(feed.turn)
+			local cut = Kv.shallow(last)
+			cut.by_user = nil
+			turn.last = cut
+			local copy = Kv.shallow(feed)
+			copy.turn = turn
+			out.feed = copy
+		end
 	end
 	if level >= 2 then
+		out.text = nil
+	end
+	if level >= 3 then
 		out.tool = nil
 		out.step = nil
 	end
-	if level >= 3 and out.progress ~= nil then
+	if level >= 4 and out.progress ~= nil then
 		out.progress = { done = out.progress.done, total = out.progress.total, unavailable = out.progress.unavailable }
 	end
-	if out.dialog ~= nil and (level >= 4 or #out.dialog.options == 0) then
+	if out.dialog ~= nil and (level >= 5 or #out.dialog.options == 0) then
 		out.dialog = { question = out.dialog.question, options = tern.json.array({}) :: { string } }
 	end
-	if level >= 5 and out.reason ~= nil then
+	if level >= 6 and out.reason ~= nil then
 		local reason = require("./lib/kv").shallow(out.reason)
 		reason.need = nil
 		reason.earlier = nil
 		out.reason = reason
 	end
-	if level >= 6 then
+	if level >= 7 then
 		out.prompt_from = nil
 	end
-	if level >= 7 then
+	if level >= 8 then
 		out.progress = nil
 	end
 	return out
 end
 
-local TRIM_LEVELS = 7
+local TRIM_LEVELS = 8
 
 -- Stores `turns_v2` when the facts changed, at most every TICK_MS, under
 -- LIMIT.turns_bytes. When the encoded value is over it, the least useful facts
 -- go first, one level at a time over the panes whose transcript changed longest
--- ago: the message times and the turn's text (cards then show Tern's last
+-- ago: the interruption mark, the message times and the turn's text (cards then show Tern's last
 -- message), the last tool, the to-do detail (the counts stay), the dialog's
 -- options, the reason's sentence, the prompt prefix, the progress. The turn,
 -- its time, the message, the dialog's question and the reason's kind stay. A

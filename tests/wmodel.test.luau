@@ -291,6 +291,18 @@ do
 	check("a need sentence loses its markdown marks", reason_of(marked, 1).need == "Ledger: push ledger-v2 to origin?", tostring(reason_of(marked, 1).need))
 end
 
+-- An interrupted turn of the spell marks the card (user, 2026-12-09: a card
+-- with no reply looked as if the agent never answered); an older one does not.
+do
+	local since = NOW - 1000
+	local function interrupted_at(turn_at: number, stop: string): number?
+		return find(build({ finished(1, since) }, { [1] = tf({ turn_at = turn_at, stop = stop }) }), 1).interrupted
+	end
+	check("an aborted turn of the spell marks the card", interrupted_at(since, "aborted") == since)
+	check("a finished turn does not", interrupted_at(since, "stop") == nil)
+	check("an older aborted turn does not", interrupted_at(since - 61, "aborted") == nil)
+end
+
 -- The turn's own text beats Tern's last message, for the same idle spell only;
 -- omp's resume notice is never the agent's text (user, 2026-10-31: a card kept
 -- switching between the answer and the notice).
@@ -311,6 +323,19 @@ do
 	check("the memo follows the spell", find(build({ a }, facts), 1).text == "Done.")
 	a.since = since + 500
 	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == nil)
+end
+
+-- A closed card's preview drops tables; `text` keeps them for every other reader.
+do
+	local since = NOW - 1000
+	local reply = "Centrelink accepted it.\n\n| Person | Old |\n|---|---|\n| You | $31 |\n\nReceipt saved."
+	local got = find(build({ finished(1, since, { last_message = reply }) }), 1)
+	check("text keeps the table as one line", got.text == "Centrelink accepted it. Person · Old; You · $31 Receipt saved.", got.text)
+	check("the preview drops it", got.preview == "Centrelink accepted it. Receipt saved.", got.preview)
+	local only = find(build({ finished(1, since, { last_message = "| A | B |\n|---|---|\n| 1 | 2 |" }) }), 1)
+	check("a reply that is only a table keeps it in the preview", only.preview == nil and only.text == "A · B; 1 · 2", only.text)
+	local prose = find(build({ finished(1, since, { last_message = "No table here." }) }), 1)
+	check("no table, no separate preview", prose.preview == nil)
 end
 
 -- Tern's flattened preview is only a fallback for omp's own reply.

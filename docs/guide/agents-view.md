@@ -50,12 +50,14 @@ seconds. `⌘Z` also works if no field or sheet takes the keys. Each eligible
 close or undo restarts the clock.
 
 A closed agent then shows in one line at the foot of **Idle**, for example
-"3 closed · 4m". The line is bold while it holds a close that you have not
-seen. Tap the line to see the sessions closed in the last 24 hours, and tap a
-session to resume it in a new tab. **N more** shows all of them, and
-**Clear** empties the line. This includes panes that you close in Tern, omps
-that exit and the sessions of every window. During a search, Find's History
-lists them instead.
+"3 closed · 4m". A close you make in Simul joins the line at once: the line
+lights up and its count pops, so you see where the session went. The line is
+bold while it holds a close that you have not seen. Tap the line to see the
+sessions closed in the last 24 hours, and tap a session to resume it in a new
+tab. While a close waits for its undo time, its row there undoes it instead.
+**N more** shows all of them, and **Clear** empties the line. This includes
+panes that you close in Tern, omps that exit and the sessions of every
+window. During a search, Find's History lists them instead.
 
 The question in an [omp dialog](dialogs.md) follows the message. The answer
 bubble hides passwords. **Timed out** means omp submitted preset answers;

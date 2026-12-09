@@ -43,7 +43,7 @@ function Host.install(api, busy_editing)
 				return publish({ token = req.token, ok = false, why = (result.stderr or ""):match("^%s*(.-)%s*$") })
 			end
 			if not data.stale then
-				if req.op == "discover" then
+				if req.op == "discover" or (req.op == "retry-resume" and type(data.record) == "table" and data.record.id == req.id) then
 					record = if type(data.record) == "table" then data.record else nil
 					Move.host_fence(record, nil, api, "Spheres")
 					loaded = true

@@ -1,0 +1,29 @@
+#!/bin/bash
+# Write the host records that these releases leave before an upgrade.
+set -euo pipefail
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/simul-move-upgrade.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/tests" "$work/spheres"
+
+archive_release() {
+	local version=$1 release=$2
+	# These releases predate private version tags. Use the exact release commits.
+	local path="$work/releases/$version"
+	mkdir -p "$path"
+	git -C "$root" archive "$release" plugin.toml lib spheres/plugin.toml spheres/lib | tar -xf - -C "$path"
+	for manifest in "$path/plugin.toml" "$path/spheres/plugin.toml"; do
+		grep -Fx "version = \"$version\"" "$manifest" >/dev/null
+	done
+}
+archive_release 0.363.1 f4a60865
+archive_release 0.364.0 ef4bd82a
+cp -R "$root/lib" "$work/"
+cp -R "$root/spheres/lib" "$work/spheres/"
+cp -R "$root/tests/helpers" "$work/tests/"
+cp "$root/tests/folder_move_model.test.luau" "$work/tests/"
+(cd "$work" && luau tests/folder_move_model.test.luau -a all 1 capture-release) > "$work/records.luau" || {
+	grep '^FAIL' "$work/records.luau" >&2 || true
+	exit 1
+}
+mv "$work/records.luau" "$root/tests/fixtures/folder_move_upgrade.luau"

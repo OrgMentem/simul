@@ -66,11 +66,13 @@ type Derived = {
 	title: string,
 	project_cut: string,
 	text: string?,
+	preview: string?, -- `text` without its tables, when that differs and keeps words
 	need: string?,
 	progress: C.Progress?,
 	tool: C.Tool?,
 	step: C.Step?,
 	dialog: C.Dialog?,
+	interrupted: number?, -- the end of this spell's turn, when omp aborted it
 }
 
 -- C.Agent.role_overrides in the change key, roles sorted.
@@ -133,6 +135,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	-- The card shows the session title as omp names it, icon and tag included.
 	local title = agent.name
 	local text: string? = nil
+	local preview: string? = nil
 	local message = agent.last_message
 	-- The turn's own text from the transcript comes first: Tern's last message
 	-- can be a notice omp wrote when it resumed the session, which is never
@@ -150,6 +153,10 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		local plain = simul.clip(simul.plain(source), LIMIT.text)
 		if plain ~= "" then
 			text = plain
+			local prose = simul.clip(simul.plain(source, true), LIMIT.text)
+			if prose ~= plain and string.find(prose, "%S") ~= nil then
+				preview = prose
+			end
 		end
 	end
 	local need: string? = nil
@@ -191,6 +198,11 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 			dialog = cut_dialog(facts.dialog)
 		end
 	end
+	-- A turn you interrupted often ends with no text: the open card says why.
+	local interrupted: number? = nil
+	if facts ~= nil and facts.stop == "aborted" and of_spell(agent, facts) then
+		interrupted = facts.turn_at
+	end
 	return {
 		name = agent.name,
 		project = agent.project,
@@ -202,11 +214,13 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		title = simul.clip(title, LIMIT.title),
 		project_cut = simul.clip(agent.project, LIMIT.project),
 		text = text,
+		preview = preview,
 		need = need,
 		progress = progress,
 		tool = tool,
 		step = step,
 		dialog = dialog,
+		interrupted = interrupted,
 	}
 end
 
@@ -453,6 +467,7 @@ function WModel.build(input: Input): C.List
 			program = agent.program,
 			model = agent.model,
 			text = d.text,
+			preview = d.preview,
 			cache = cache_of(agent, now),
 			-- A handoff in progress is the card's step: the last turn's to-dos
 			-- and call are behind it.
@@ -489,6 +504,7 @@ function WModel.build(input: Input): C.List
 			rewound_in = agent.rewound_in,
 			rewound_card = if agent.rewound_card == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
+			interrupted = d.interrupted,
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
@@ -667,8 +683,8 @@ function WModel.key(list: C.List): string
 		local thresholds = agent.context_thresholds
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
-			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn),
+			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),

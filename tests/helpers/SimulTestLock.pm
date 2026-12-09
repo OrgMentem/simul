@@ -8,7 +8,22 @@ my $ms = 0;
 if ($ENV{SIMUL_TEST_SLEEP_LOG}) {
     no warnings 'redefine';
     my $time = sub () { $ms / 1000 };
-    my $sleep = sub (;@) { $ms += int(1000 * $_[0] + 0.5) };
+    my @handoffs = split /,/, ($ENV{SIMUL_TEST_LOCK_HANDOFFS} // "");
+    my $lock = $ENV{SIMUL_TEST_LOCK_PATH};
+    my $next = 750;
+    my $sleep = sub (;@) {
+        $ms += int(1000 * $_[0] + 0.5);
+        return unless @handoffs && $ms >= $next;
+        $next += 750;
+        if (my $pid = shift @handoffs) {
+            open my $file, '>', "$lock/pid" or die $!;
+            print {$file} "$pid\n";
+            close $file or die $!;
+        } else {
+            unlink "$lock/pid" or die $!;
+            rmdir $lock or die $!;
+        }
+    };
     *main::time = *Time::HiRes::time = $time;
     *main::sleep = *Time::HiRes::sleep = $sleep;
 }

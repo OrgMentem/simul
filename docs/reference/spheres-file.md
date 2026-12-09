@@ -194,14 +194,12 @@ Kit can write through an enrolled owner without changing `owner: "hand"`.
 See [Kit list commands](../guide/spheres-in-omp.md#kit-list-commands).
 
 1. Follow symbolic links to select the real file and its lock path.
-2. Create the lock folder with an atomic `mkdir`. If it exists, retry for up to two seconds.
-3. While you retry, break a lock only if its `pid` names a dead process:
-    1. Create `<lock>.break` with an atomic `mkdir`. If it already exists,
-       remove it only if `<lock>.break/pid` names a dead process. Then return to step 2.
-    2. Write your process ID to `<lock>.break/pid`.
-    3. Remove the main lock only if its `pid` still names the same dead process.
-    4. Remove `<lock>.break`.
-4. Once the main `mkdir` succeeds, write your process ID to its `pid`.
+2. Put your process ID and start time in a temporary lock folder. Publish it with an exclusive rename.
+3. If the lock exists, wait up to two seconds for a change of owner.
+   While owners change, keep waiting for up to eight seconds in total.
+4. Break a lock only if its recorded process no longer exists.
+   Use `<lock>.break` to stop others from removing the same lock at the same time.
+   Leave a lock with no recorded owner in place.
 5. Read the file under the lock. For an edit you prepared earlier,
    compare the bytes with the original. Stop if they differ.
 6. Change only your own keys.

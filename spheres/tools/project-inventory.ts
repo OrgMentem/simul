@@ -1,12 +1,21 @@
-// Read-only Spheres inventory worker. No session body crosses this boundary.
+// Spheres inventory worker. It reads projects, Git and omp session headers,
+// and writes only its own cache file. No session body crosses this boundary.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 
 const VERSION = 1;
 type Pane = { pane: number; cwd?: string; program?: string; kind?: string; busy?: boolean; parked?: boolean; state?: string; session?: string; window?: string; file?: string };
-type Header = { root: string; cwd: string; at: number; stamp: string };
-type Request = { v: number; panes: Pane[]; gaps?: string[]; fixed: { path: string; explicit: boolean }[]; roots: { path: string; folders: boolean }[]; deep?: boolean; headers?: Record<string, Header> };
+// A header remembers a session file's project folder ("" for none) by the
+// file's identity: the folder an omp session started in never changes.
+type Header = { cwd: string; stamp: string };
+// Git facts are kept per repository (its shared git folders' stamp) and per
+// checkout (its own git folder's stamp), so a repository with many checkouts
+// is stored and stamped once.
+type GitRepo = { stamp: string; checked: number; repo: Repo };
+type GitCheckout = { key: string; stamp: string };
+// `deep` widens the budgets; `fresh` (one Scan again) also rereads what the cache holds.
+type Request = { v: number; panes: Pane[]; gaps?: string[]; fixed: { path: string; explicit: boolean }[]; roots: { path: string; folders: boolean }[]; deep?: boolean; fresh?: boolean };
 type Source = { path: string; fixed?: boolean; scan?: boolean; folder?: boolean; at?: number; panes?: Pane[] };
 type Tree = { path: string; branch?: string; exists: boolean };
 type Repo = { key: string; root: string; primary?: string; trees: Tree[]; at: number };
@@ -18,8 +27,27 @@ const home = homedir();
 const gaps = new Set(array(request.gaps));
 const deadline = performance.now() + (request.deep ? 5600 : 2800);
 const limit = request.deep ? 960 : 320;
-const headers: Record<string, Header> = Object.create(null);
+// What the last passes learned, so a pass reads only what changed and a
+// reload starts warm. Simul's and Spheres' workers share the file; each
+// writes under a lock only what it learned or dropped itself.
+const cacheFile = path.join(process.env.XDG_CACHE_HOME || path.join(home, ".cache"), "simul", "project-inventory.json");
+type Cache = { headers: Record<string, Header>; checkouts: Record<string, GitCheckout>; repos: Record<string, GitRepo> };
+const CACHE_V = 2;
+function loadCache(): Cache | undefined {
+	try {
+		const saved = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+		if (saved?.v === CACHE_V && saved.headers && saved.checkouts && saved.repos) return saved;
+	} catch {}
+}
+const cache: Cache = loadCache() ?? { headers: {}, checkouts: {}, repos: {} };
+const { headers, checkouts } = cache;
+const gitRepos = cache.repos;
+// What this pass changed, for the merge under the lock.
+const touched = { headers: new Set<string>(), pruned: new Set<string>(), checkouts: new Set<string>(), repos: new Set<string>() };
 const alive = () => performance.now() < deadline;
+// The one gap for a pass that ran out of time. lib/inventory.luau names it
+// as passing: the next pass starts with this pass's caches and goes further.
+const TIME = "Scan time limit";
 const abs = (s: unknown): s is string => typeof s === "string" && s.startsWith("/") && !s.includes("\0");
 function real(dir: string, directory = true) {
 	try { const resolved = fs.realpathSync(dir); return !directory || fs.statSync(resolved).isDirectory() ? resolved : undefined; }
@@ -29,12 +57,13 @@ function real(dir: string, directory = true) {
 }
 function children(dir: string, max: number, gap: string, missing = false) {
 	const out: fs.Dirent[] = [];
-	if (!alive()) { gaps.add(gap); return out; }
+	if (!alive()) { gaps.add(TIME); return out; }
 	try {
 		const entries = fs.opendirSync(dir);
 		try {
 			for (let e = entries.readSync(); e; e = entries.readSync()) {
-				if (out.length === max || !alive()) { gaps.add(gap); break; }
+				if (!alive()) { gaps.add(TIME); break; }
+				if (out.length === max) { gaps.add(gap); break; }
 				out.push(e);
 			}
 		} finally { entries.closeSync(); }
@@ -48,12 +77,30 @@ function run(argv: string[], ms: number, env = process.env) {
 	catch { return undefined; }
 }
 
+// The store that holds an omp session file. omp keeps each cwd's sessions in
+// a folder named for it inside the store (as src/move/session_recovery.ts
+// names them): "-tmp-…" below the temp folder, "-…" below home ("-" for home),
+// and pi's "--…--" for the whole path or its macOS alias (/tmp for
+// /private/tmp). A folder that does not name the session's cwd is the store.
+const tmpRoot = real(tmpdir());
+function storeOf(file: string, cwd: unknown) {
+	const bucket = path.dirname(file);
+	if (!abs(cwd)) return bucket;
+	const flat = (p: string) => p.replace(/[:/\\]/g, "-");
+	const names = [`--${flat(cwd.slice(1))}--`];
+	if (tmpRoot && (cwd === tmpRoot || cwd.startsWith(tmpRoot + "/"))) names.push(cwd === tmpRoot ? "-tmp" : `-tmp-${flat(path.relative(tmpRoot, cwd))}`);
+	if (cwd === home || cwd.startsWith(home + "/")) names.push(cwd === home ? "-" : `-${flat(path.relative(home, cwd))}`);
+	if (process.platform === "darwin" && /^\/private\/(?:tmp|var|etc)(?:\/|$)/.test(cwd)) names.push(`--${flat(cwd.slice(9))}--`);
+	return names.includes(path.basename(bucket)) ? path.dirname(bucket) : bucket;
+}
 // The host pane set is authoritative. Inspect only enriches known local pane IDs;
 // another host's session in a desktop window cannot make its paths local.
 const tern = [Bun.which("tern"), "/Applications/Tern.app/Contents/MacOS/tern", path.join(home, ".local/bin/tern")].find(p => p && fs.existsSync(p));
 const panes = new Map(array(request.panes).map(p => [p.pane, p]));
 const native: Readonly<Record<string, true>> = { plugin: true, browser: true, file: true, git: true, database: true, notebook: true, board: true, canvas: true, procs: true, screen: true, profile: true, carly: true, workplane: true };
 const sessionRoots = new Set<string>();
+// Live panes' session files whose store comes from their session's folder.
+const storeless = new Set<string>();
 const windowKeys = new Set<string>([""]);
 const inspected = new Set<number>();
 const checkoutHeads = /^HEAD ([a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -81,16 +128,20 @@ if (tern && panes.size) {
 				pane.session = tab?.name ?? pane.session;
 				pane.state = row.exited != null || tab?.live === false ? "exited" : pane.state ?? (row.working ? "working" : "idle");
 				pane.cwd = row.cwd || pane.cwd;
+				const args: unknown[] = Array.isArray(row.args) ? row.args : [];
+				let flag: unknown;
+				for (const [i, arg] of args.entries()) {
+					flag = arg === "--session-dir" ? args[i + 1]
+						: typeof arg === "string" && arg.startsWith("--session-dir=") ? arg.slice(14) : flag;
+				}
+				// omp reads a relative --session-dir from the folder it started in.
+				const custom = abs(flag) ? flag : typeof flag === "string" && flag && abs(pane.cwd) ? path.resolve(pane.cwd, flag) : undefined;
+				if (custom) sessionRoots.add(custom);
 				if (abs(row.omp_session_file)) {
 					pane.file = row.omp_session_file;
-					const bucket = path.dirname(row.omp_session_file);
-					sessionRoots.add(path.basename(bucket).startsWith("--") ? path.dirname(bucket) : bucket);
-				}
-				const args: unknown[] = Array.isArray(row.args) ? row.args : [];
-				for (const [i, arg] of args.entries()) {
-					const custom = arg === "--session-dir" ? args[i + 1]
-						: typeof arg === "string" && arg.startsWith("--session-dir=") ? arg.slice(14) : undefined;
-					if (abs(custom)) sessionRoots.add(custom);
+					// A resumed file can sit in another store than the flag names; its
+					// store follows from its session's folder (read below).
+					if (!custom || !row.omp_session_file.startsWith(custom + "/")) storeless.add(row.omp_session_file);
 				}
 			}
 		} catch { gaps.add("Tern session details"); }
@@ -128,12 +179,66 @@ function gitRoot(dir: string) {
 		if (probe === path.dirname(probe)) return undefined;
 	}
 }
+// Git facts stay valid while the git folders keep their times: a commit,
+// checkout, fetch, ref update or worktree add/move writes a lock or a file in
+// one of them. An hour bounds any change this misses; Scan again (deep) asks Git.
+const GIT_TTL = 3_600_000;
+for (const [key, fact] of Object.entries(gitRepos)) if (!(Date.now() - fact?.checked < GIT_TTL)) delete gitRepos[key];
+function mtime(p: string) { try { return fs.statSync(p).mtimeMs; } catch { return 0; } }
+// A checkout's own git folder and the repository's shared one (the same for
+// the primary checkout).
+function gitDirs(root: string) {
+	const dot = path.join(root, ".git");
+	try {
+		if (fs.statSync(dot).isDirectory()) return { own: dot, common: dot };
+		const link = /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, "utf8"))?.[1];
+		if (!link) return undefined;
+		const own = path.resolve(root, link.trim());
+		return { own, common: path.resolve(own, fs.readFileSync(path.join(own, "commondir"), "utf8").trim()) };
+	} catch { return undefined; }
+}
+function ownStamp(own: string) {
+	return [own, mtime(own), mtime(path.join(own, "logs", "HEAD"))].join(":");
+}
+// The shared folders: ref stores (files, packed, reftable) and every linked
+// checkout's admin folder, whose `gitdir` file a worktree move rewrites.
+function sharedStamp(common: string) {
+	const linked = path.join(common, "worktrees");
+	const parts: (string | number)[] = [common, mtime(common), mtime(path.join(common, "packed-refs")), mtime(path.join(common, "refs", "heads")),
+		mtime(path.join(common, "reftable")), mtime(linked)];
+	try { for (const name of fs.readdirSync(linked).sort()) parts.push(name, mtime(path.join(linked, name)), mtime(path.join(linked, name, "gitdir"))); } catch {}
+	return parts.join(":");
+}
+// One shared stamp per repository per pass for cache checks.
+const sharedSeen = new Map<string, string>();
 function repository(dir: string) {
 	const root = gitRoot(dir);
 	if (!root) return undefined;
 	if (checked.has(root)) return checked.get(root) ?? undefined;
+	const dirs = gitDirs(root);
+	const mine = request.fresh || !dirs ? undefined : checkouts[root];
+	const known = mine && gitRepos[mine.key];
+	if (dirs && known && Array.isArray(known.repo?.trees) && mine.stamp === ownStamp(dirs.own)) {
+		let shared = sharedSeen.get(dirs.common);
+		if (shared === undefined) { shared = sharedStamp(dirs.common); sharedSeen.set(dirs.common, shared); }
+		if (known.stamp === shared) {
+			let repo = repos.get(known.repo.key);
+			if (!repo) {
+				// A checkout can go without a write in the git folders (mv, rm -r).
+				const trees = known.repo.trees.map(t => { const actual = real(t.path); return { ...t, path: actual ?? t.path, exists: !!actual }; });
+				const primary = trees.some(t => t.exists && t.path === known.repo.primary) ? known.repo.primary : undefined;
+				repo = { ...known.repo, primary, trees };
+				repos.set(repo.key, repo);
+			}
+			const checkout = { ...repo, root };
+			checked.set(root, checkout);
+			return checkout;
+		}
+	}
+	if (!alive()) return undefined;
+	const before = dirs && `${ownStamp(dirs.own)}\n${sharedStamp(dirs.common)}`;
 	const result = git(root, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--is-inside-work-tree");
-	if (result?.exitCode !== 0) { gaps.add("Git checkout relationships"); checked.set(root, null); return undefined; }
+	if (result?.exitCode !== 0) { gaps.add(alive() ? "Git checkout relationships" : TIME); checked.set(root, null); return undefined; }
 	const output = result.stdout.toString();
 	if (!output.startsWith(root + "\n") || !output.endsWith("\ntrue\n")) { gaps.add("Git checkout relationships"); return undefined; }
 	const common = output.slice(root.length + 1, -6);
@@ -144,6 +249,7 @@ function repository(dir: string) {
 		const list = git(root, "worktree", "list", "--porcelain", "-z");
 		const trees: Tree[] = [];
 		const heads = new Set<string>();
+		let unborn = false;
 		if (list?.exitCode === 0) {
 			for (const record of list.stdout.toString().split("\0\0")) {
 				const fields = record.split("\0");
@@ -151,7 +257,8 @@ function repository(dir: string) {
 				if (!abs(spelling) || fields.includes("bare")) continue;
 				for (const field of fields) {
 					const head = checkoutHeads.exec(field)?.[1];
-					if (head) heads.add(head);
+					if (head && /^0+$/.test(head)) unborn = true;
+					else if (head) heads.add(head);
 				}
 				const actual = real(spelling);
 				const branch = fields.find(f => f.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "");
@@ -162,22 +269,40 @@ function repository(dir: string) {
 		// A bare common directory has no primary checkout. Do not mistake its
 		// first linked checkout for a primary merely because the bare row is skipped.
 		const primary = first?.exists && list && !list.stdout.toString().split("\0\0", 1)[0].split("\0").includes("bare") ? first.path : undefined;
-		const stamp = heads.size > 0 ? git(root, "show", "-s", "--format=%ct", ...heads) : git(root, "log", "-1", "--format=%ct");
+		// Checkouts on unborn branches only: no commit, so no time to ask Git for.
+		const stamp = heads.size > 0 ? git(root, "show", "-s", "--format=%ct", ...heads) : unborn ? undefined : git(root, "log", "-1", "--format=%ct");
 		let at = 0;
 		if (stamp?.exitCode === 0) for (const time of stamp.stdout.toString().trim().split(/\s+/)) at = Math.max(at, Number(time) || 0);
 		repo = { key, primary, root, trees, at };
 		repos.set(key, repo);
-		if (primary) checked.set(primary, { ...repo, root: primary });
 		for (const tree of trees) if (tree.exists) checked.set(tree.path, { ...repo, root: tree.path });
+		// A failed Git command keeps nothing, so the next pass asks again. Each
+		// checkout's own stamp is taken now, then the root's stamps again: when
+		// they equal those from before rev-parse, nothing changed while Git
+		// answered (the shared stamp covers every checkout's admin folder) and
+		// these stamps describe the answer. Otherwise (a branch switch) keep nothing.
+		const complete = list?.exitCode === 0 && (stamp?.exitCode === 0 || (unborn && heads.size === 0));
+		const owns = new Map<string, string>();
+		if (complete) for (const tree of trees) {
+			const own = tree.exists ? gitDirs(tree.path)?.own : undefined;
+			if (own) owns.set(tree.path, ownStamp(own));
+		}
+		const shared = complete && dirs ? sharedStamp(dirs.common) : undefined;
+		if (dirs && shared && before === `${ownStamp(dirs.own)}\n${shared}`) {
+			gitRepos[key] = { stamp: shared, checked: Date.now(), repo: { ...repo, trees: trees.map(t => ({ ...t })) } };
+			touched.repos.add(key);
+			for (const [place, own] of owns) { checkouts[place] = { key, stamp: own }; touched.checkouts.add(place); }
+		}
 	}
 	const checkout = { ...repo, root };
 	checked.set(root, checkout);
 	return checkout;
 }
-for (const dir of sources.keys()) { if (!alive()) break; const canonical = real(dir); if (canonical) repository(canonical); }
+for (const dir of sources.keys()) { const canonical = real(dir); if (canonical) repository(canonical); }
 
 function discover(dir: string, depth: number) {
-	if (sources.size >= limit || !alive()) { gaps.add("Discovery scan limit"); return; }
+	if (!alive()) { gaps.add(TIME); return; }
+	if (sources.size >= limit) { gaps.add("Discovery scan limit"); return; }
 	const root = real(dir);
 	if (!root || root === "/" || root === home) return;
 	if (fs.existsSync(path.join(root, ".git"))) { const src = add(dir); if (src) src.scan = true; return; }
@@ -191,7 +316,7 @@ for (const root of array(request.roots)) {
 		if (!child.name.startsWith(".") && child.isDirectory()) { const src = add(path.join(root.path, child.name)); if (src) src.folder = true; }
 	}
 }
-for (const dir of sources.keys()) { if (!alive()) break; const canonical = real(dir); if (canonical) repository(canonical); }
+for (const dir of sources.keys()) { const canonical = real(dir); if (canonical) repository(canonical); }
 
 // Match omp's environment and XDG resolution. Also read all named profiles
 // and exact links from Tern, including links to custom session stores.
@@ -221,51 +346,92 @@ if (activeProfile && activeProfile !== "default") {
 }
 for (const root of (process.env.OMP_SESSION_DIRS ?? "").split(path.delimiter)) if (abs(root)) sessionRoots.add(root);
 
+// Each pass opens at most readLimit files; a header a past pass read costs one
+// stat. Newest folder first and newest file first in it, so a pass that stops
+// leaves out the oldest history and the next pass goes on from the cache.
 let readLimit = request.deep ? 6000 : 2000;
 const scanned = new Set<string>();
-function header(file: string, root: string) {
-	if (!file.endsWith(".jsonl") || !alive() || readLimit <= 0) { if (file.endsWith(".jsonl")) gaps.add("omp history scan limit"); return; }
+function header(file: string): string | undefined {
 	const exact = real(file, false);
 	if (!exact || scanned.has(exact)) return;
 	scanned.add(exact);
-	readLimit--;
 	try {
 		const stat = fs.statSync(exact);
 		if (!stat.isFile()) return;
+		// Size and time too: a folder move repairs session files in place.
 		const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
-		let found = request.headers?.[exact];
-		if (!found || found.stamp !== stamp || found.root !== root) {
+		let cwd = !request.fresh && headers[exact]?.stamp === stamp ? headers[exact].cwd : undefined;
+		if (typeof cwd !== "string") {
+			if (readLimit <= 0) { gaps.add("omp history scan limit"); return; }
+			readLimit--;
 			const fd = fs.openSync(exact, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW);
 			try {
 				const actual = fs.fstatSync(fd);
 				if (!actual.isFile() || actual.ino !== stat.ino || actual.dev !== stat.dev) { gaps.add("Changed omp session files"); return; }
-				// Stop at the first newline. Never parse or retain subsequent records.
+				// Read the session record and a title record omp may put before it.
+				// Never parse or retain later records.
 				const bytes = Buffer.allocUnsafe(8192);
 				const count = fs.readSync(fd, bytes, 0, bytes.length, 0);
-				const end = bytes.subarray(0, count).indexOf(10);
-				if (end === -1) { gaps.add("Unreadable omp headers"); return; }
-				const first = JSON.parse(bytes.toString("utf8", 0, end));
-				if (first?.type !== "session" || !anchor(first.cwd) || first.parentSession || first.parentSessionId || first.isSubagent) return;
-				found = { cwd: first.cwd, root, stamp, at: Math.floor(stat.mtimeMs / 1000) };
+				const lines = bytes.toString("utf8", 0, count).split("\n", 3);
+				let first = lines.length > 1 ? JSON.parse(lines[0]) : undefined;
+				if (first?.type === "title") first = lines.length > 2 ? JSON.parse(lines[1]) : undefined;
+				if (!first) { gaps.add("Unreadable omp headers"); return; }
+				// "" remembers a file of no session of its own (a subagent's). A home
+				// or root cwd is kept: add() skips it, and it still names its store.
+				const own = first.type === "session" && abs(first.cwd) && !first.parentSession && !first.parentSessionId && !first.isSubagent;
+				cwd = own ? first.cwd as string : "";
+				headers[exact] = { cwd, stamp };
+				touched.headers.add(exact);
 			} finally { fs.closeSync(fd); }
 		}
-		headers[exact] = found;
-		const src = add(found.cwd);
-		if (src) src.at = Math.max(src.at ?? 0, found.at);
+		const src = add(cwd);
+		if (src) src.at = Math.max(src.at ?? 0, Math.floor(stat.mtimeMs / 1000));
+		return cwd;
 	} catch { gaps.add("Unreadable omp headers"); }
 }
 for (const pane of panes.values()) if (pane.file) {
-	const bucket = path.dirname(pane.file);
-	header(pane.file, path.basename(bucket).startsWith("--") ? path.dirname(bucket) : bucket);
+	const cwd = header(pane.file);
+	if (storeless.has(pane.file)) sessionRoots.add(storeOf(pane.file, cwd || pane.cwd));
 }
-for (const raw of sessionRoots) {
+// A store's entries, newest first: its folders (when `folders`) and its files.
+function newest(dir: string, folders: boolean, gap: string) {
+	const out: { file: string; folder: boolean; at: number }[] = [];
+	for (const entry of children(dir, 4096, gap)) {
+		const file = path.join(dir, entry.name);
+		if (folders && entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "subagents") out.push({ file, folder: true, at: mtime(file) });
+		else if (entry.isFile() && entry.name.endsWith(".jsonl")) out.push({ file, folder: false, at: mtime(file) });
+	}
+	return out.sort((a, b) => b.at - a.at);
+}
+const walked = new Set<string>();
+walk: for (const raw of sessionRoots) {
 	const root = real(raw);
-	if (!root) continue;
-	for (const bucket of children(root, 512, "omp session folder limit")) {
-		if (bucket.isDirectory() && !bucket.name.startsWith(".") && bucket.name !== "subagents") {
-			for (const file of children(path.join(root, bucket.name), 1024, "omp session file limit")) if (file.isFile()) header(path.join(root, bucket.name, file.name), root);
-		} else if (bucket.isFile()) header(path.join(root, bucket.name), root);
-		if (!alive() || readLimit <= 0) { gaps.add("omp history scan limit"); break; }
+	if (!root || walked.has(root)) continue;
+	walked.add(root);
+	// A store that starts with a second or more and gets to no file will not
+	// get further next pass: say so, which keeps Scan again.
+	const from = performance.now();
+	let visited = 0;
+	for (const top of newest(root, true, "omp session folder limit")) {
+		// A cwd's folder also holds one folder per session, which it skips.
+		for (const item of top.folder ? newest(top.file, false, "omp session file limit") : [top]) {
+			if (!alive()) {
+				gaps.add(TIME);
+				if (visited === 0 && deadline - from > 1000) gaps.add("omp history scan too slow");
+				break walk;
+			}
+			visited++;
+			header(item.file);
+		}
+	}
+	if (!alive() && visited === 0 && deadline - from > 1000) { gaps.add(TIME); gaps.add("omp history scan too slow"); break; }
+}
+// A whole walk drops the headers of files that are gone from the stores it walked.
+if (![TIME, "omp history scan limit", "omp session folder limit", "omp session file limit"].some(gap => gaps.has(gap))) {
+	const stores = [...walked].map(root => root + "/");
+	// A header of a file outside these stores goes once the file is gone.
+	for (const file of Object.keys(headers)) {
+		if (!scanned.has(file) && (stores.some(store => file.startsWith(store)) || !fs.existsSync(file))) { delete headers[file]; touched.pruned.add(file); }
 	}
 }
 
@@ -274,11 +440,44 @@ for (const src of sources.values()) {
 	if (rows.length === limit * 2) { gaps.add("Project evidence limit"); break; }
 	const canonical = real(src.path);
 	const root = canonical && gitRoot(canonical);
-	const repo = root && (checked.get(root) ?? (alive() ? repository(canonical) : undefined));
-	if (root && !repo) gaps.add("Git checkout relationships");
+	const repo = root && (checked.get(root) ?? repository(canonical));
+	if (root && !repo) gaps.add(alive() ? "Git checkout relationships" : TIME);
 	rows.push({ ...src, real: canonical, repo: repo?.key, checkout: repo?.root });
 }
-const answer = { v: VERSION, host: hostname(), at: Date.now(), rows, repos: [...repos.values()], headers, gaps: [...gaps].sort() };
+if (Object.values(touched).some(set => set.size > 0)) {
+	// Without the file each pass starts cold, so a long history may never be
+	// read whole: keep Scan again. Under the lock, a worker applies only what
+	// it learned or dropped to the file as it is now, so it never undoes
+	// another worker's newer entries.
+	const lock = `${cacheFile}.lock`;
+	let held = false;
+	try {
+		fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+		for (let i = 0; i < 50 && !held; i++) {
+			try { fs.closeSync(fs.openSync(lock, "wx", 0o600)); held = true; }
+			catch (err) {
+				if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+				if (Date.now() - mtime(lock) > 5000) fs.rmSync(lock, { force: true }); else Bun.sleepSync(10);
+			}
+		}
+		// Another worker writing for this long: its file stands, and this pass's
+		// headers come back on the next pass.
+		if (!held) throw new Error("busy");
+		const now = loadCache() ?? cache;
+		for (const file of touched.headers) now.headers[file] = headers[file];
+		for (const file of touched.pruned) delete now.headers[file];
+		for (const place of touched.checkouts) now.checkouts[place] = checkouts[place];
+		for (const key of touched.repos) if (!(now.repos[key]?.checked > gitRepos[key].checked)) now.repos[key] = gitRepos[key];
+		for (const [key, fact] of Object.entries(now.repos)) if (!(Date.now() - fact?.checked < GIT_TTL)) delete now.repos[key];
+		for (const [place, entry] of Object.entries(now.checkouts)) if (!now.repos[entry?.key]) delete now.checkouts[place];
+		const temp = `${cacheFile}.${process.pid}`;
+		fs.writeFileSync(temp, JSON.stringify({ v: CACHE_V, ...now }), { mode: 0o600 });
+		fs.renameSync(temp, cacheFile);
+	} catch (err) { if ((err as Error).message !== "busy") gaps.add("Project inventory cache"); }
+	finally { if (held) fs.rmSync(lock, { force: true }); }
+}
+
+const answer = { v: VERSION, host: hostname(), at: Date.now(), rows, repos: [...repos.values()], gaps: [...gaps].sort() };
 // Tern buffers process output. Keep one fixed upper bound even for a bad tree.
 const output = JSON.stringify(answer);
 if (output.length > 2_000_000) throw new Error("Project inventory output limit");

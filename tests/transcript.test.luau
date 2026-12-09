@@ -660,6 +660,7 @@ do
 	local f3 = Transcript.parse(pane, decode(lines, 7, 7), f2, at(14, 6, 5))
 	check("turn: an aborted message ends the next turn; the old reason goes", f3.turn == "t007" and f3.turn_at == at(14, 6, 0) and f3.reason == nil, show(f3))
 	check("stop: aborted, no final text", Transcript.stop(pane) == "aborted" and Transcript.final_text(pane) == nil and Transcript.finished(pane) == true)
+	check("stop: the facts carry the aborted turn's stop for the card", f3.stop == "aborted" and f2.stop == "stop", tostring(f3.stop) .. " " .. tostring(f2.stop))
 
 	local fraction = Transcript.parse(82, {
 		{ type = "message", id = "z1", timestamp = "2026-10-29T10:00:00.500Z", message = { role = "assistant", content = { { type = "text", text = "hi" } }, stopReason = "stop" } },
@@ -720,6 +721,7 @@ do
 	local entries = { prompt("p1", "Speed up the reads."), hidden("async-result") }
 	for _, entry in calls("w1") do table.insert(entries, entry) end
 	table.insert(entries, said("a1", reply))
+	entries[#entries].timestamp = "2026-11-22T13:50:00.000Z"
 	table.insert(entries, hidden("ttsr-injection"))
 	table.insert(entries, said("a2", fix))
 	local pane = 91
@@ -730,6 +732,7 @@ do
 	local earlier, after = Transcript.earlier(pane)
 	check("replies: the open card gets the earlier reply and the final one's kinds",
 		texts(earlier) == reply .. "<first>" and after ~= nil and after[1] == "ttsr-injection" and #after == 1)
+	check("replies: an earlier reply carries when omp wrote it", earlier ~= nil and earlier[1].at == 1795355400, show(earlier))
 	check("replies: a hidden message before the first reply is work, not a kind",
 		(Transcript.turn_replies(pane) :: { C.Reply })[1].after == nil)
 
@@ -1134,6 +1137,41 @@ do
 		replies ~= nil and #replies == 2 and replies[1].text == first and replies[2].text == last)
 end
 
+-- A feed writer before 0.367.3 sends no reply times: the transcript's own
+-- read of the same reply gives it one when both saw the turn from its
+-- prompt; a different reply in the same place, or a feed that began
+-- mid-turn (the writer replays fewer entries), gets none.
+do
+	local function run(pane: number, tail: string, whole: boolean, gap: string?): number?
+		local first, last = "First reply.", "Last reply."
+		local entries = {
+			if gap == "user" then { gap = "user" } else { type = "message", message = { role = "user", content = "Go." } },
+			{ type = "message", id = "r1", timestamp = "2026-11-22T13:50:00.000Z", message = { role = "assistant", stopReason = "stop", content = first } },
+			{ type = "custom_message", customType = "async-result" },
+			{ type = "message", id = "r2", message = { role = "assistant", stopReason = "stop", content = last } },
+		}
+		if gap == "line" then table.insert(entries, 3, { gap = "line" }) end
+		Transcript.parse(pane, entries, nil, 1795355500)
+		Transcript.adopt_feed(pane, {
+			pid = 7, bound_at = 99, rev = 1, tools = {}, subagents = {},
+			run = { started_at = 100, ended_at = 104, will_continue = false },
+			turn = {
+				started_at = 100, working = false, prompt = "Go.", items_whole = whole,
+				last = { id = "r2", at = 1795355500, stop = "stop", final_tail = last, final_chars = #last },
+				replies = { { tail = tail, chars = #tail } },
+			},
+		}, true)
+		local earlier = Transcript.earlier(pane)
+		return if earlier ~= nil and earlier[1] ~= nil then earlier[1].at else -1
+	end
+	check("replies: an old feed's reply takes its time from the transcript's same reply", run(5102, "First reply.", true) == 1795355400)
+	check("replies: an old feed's other reply takes no time from the transcript", run(5103, "Another reply.", true) == nil)
+	check("replies: an old feed that began mid-turn takes no time from the transcript", run(5104, "First reply.", false) == nil)
+	check("replies: a prompt the reader cut still lets the same reply take its time", run(5105, "First reply.", true, "user") == 1795355400)
+	check("replies: a capped line in the turn (a large tool call) keeps the same reply's time", run(5106, "First reply.", true, "line") == 1795355400)
+	for p = 5102, 5106 do Transcript.forget(p) end
+end
+
 -- The open working card: what omp said, failed calls and subagents ----------
 
 do
@@ -1176,6 +1214,24 @@ do
 		{ type = "custom" },
 	})
 	check("last_tool: the newest call in a subagent's tail", last ~= nil and last.name == "bash" and last.target == "cd /x && ls", show(last))
+	local closed = { type = "custom", customType = "session_exit" }
+	local reply = msg("assistant", { { type = "text", text = "Done." } }, { stopReason = "stop" })
+	reply.timestamp = "2026-12-09T04:16:46.250Z"
+	local _, ended, at = Transcript.last_tool({ reply, closed })
+	check("last_tool: a reply before omp closed the session ended, at the reply's time", ended == true and at == 1796789806.25, tostring(at))
+	local busy = msg("assistant", { { type = "toolCall", name = "bash", arguments = { command = "make" } } }, { stopReason = "toolUse" })
+	local cut, cut_ended = Transcript.last_tool({ busy, closed })
+	check("last_tool: a session closed mid-call ended too", cut_ended == true and cut ~= nil and cut.name == "bash")
+	local _, again = Transcript.last_tool({ reply, closed, busy })
+	check("last_tool: a reply after session_exit runs again", again == false)
+	local message = { type = "custom_message", customType = "irc:incoming" }
+	local _, reopened, reopened_at = Transcript.last_tool({ reply, closed, message })
+	check("last_tool: a message after session_exit reopens it: it runs before its first reply", reopened == false and reopened_at == nil)
+	local _, prompted = Transcript.last_tool({ reply, msg("user", "and one more thing") })
+	check("last_tool: a prompt after its last reply runs", prompted == false)
+	local shown_only = { type = "custom_message", customType = "tools", excludeFromContext = true }
+	local _, quiet = Transcript.last_tool({ reply, shown_only })
+	check("last_tool: an entry kept from the model (display only) starts no turn", quiet == true)
 end
 
 do
@@ -2142,12 +2198,18 @@ do
 	check("ask posts: an answered call's post does not come back with the next", Transcript.ask_text(pane) == "One more choice.", show(Transcript.ask_text(pane)))
 	facts = Transcript.parse(pane, {
 		res("a2", "ask"),
-		msg({ call("w3", "write", { path = "out://gate-2.md", content = "Second post." }) }), res("w3", "write"),
+		{ type = "message", timestamp = "2026-11-22T13:51:00.000Z", message = { role = "assistant", stopReason = "toolUse",
+			content = { call("w3", "write", { path = "out://gate-2.md", content = "Second post." }) } } }, res("w3", "write"),
 		msg({ { type = "text", text = "See the post." }, call("a3", "ask", { html = form }) }),
 	}, facts, 102)
 	check("ask posts: the post comes first, then the ask's own text", Transcript.ask_text(pane) == "Second post.\n\nSee the post.", show(Transcript.ask_text(pane)))
+	local posts = Transcript.ask_posts(pane) or {}
+	check("ask posts: the same text as its posts, each with its time, the ask's own message last",
+		#posts == 2 and posts[1].text == "Second post." and posts[1].at == 1795355460 and posts[1].own == nil
+		and posts[2].text == "See the post." and posts[2].own == true, show(posts))
 	facts = Transcript.parse(pane, { res("a3", "ask") }, facts, 103)
 	check("ask posts: an answered call shows nothing", Transcript.ask_text(pane) == nil)
+	check("ask posts: an answered call has no posts", Transcript.ask_posts(pane) == nil)
 	facts = Transcript.parse(pane, {
 		msg({ call("w4", "write", { path = "out://old.md", content = "Old turn." }) }), res("w4", "write"),
 		{ type = "message", message = { role = "user", content = "Next." } },
@@ -2167,6 +2229,10 @@ do
 	check("ask posts: long posts leave the ask's own text whole, under the card's byte limit",
 		string.sub(clipped, -#"…\n\nPick one of the two.") == "…\n\nPick one of the two." and #clipped < C.LIMIT.full_text
 		and utf8.len(clipped) ~= nil, show(#clipped))
+	local cut = Transcript.ask_posts(pane) or {}
+	check("ask posts: the post the cut falls in ends in an ellipsis, the ask's own post stays whole",
+		#cut == 3 and cut[1].text == big and string.sub(cut[2].text, -#"…") == "…" and cut[3].text == "Pick one of the two."
+		and cut[3].own == true, show(#cut))
 	Transcript.forget(pane)
 end
 

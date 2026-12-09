@@ -1388,15 +1388,56 @@ function simul.short_title(title: string): string
 	return tag or simul.clip(rest, 14)
 end
 
+-- A markdown table's delimiter row: `| --- | :-: |`.
+local function table_rule(line: string): boolean
+	return string.find(line, "|", 1, true) ~= nil and string.find(line, "-", 1, true) ~= nil and string.match(line, "^[%s|:%-]+$") ~= nil
+end
+
+-- A table row's cells with words, joined by " · ".
+local function table_cells(line: string): string
+	local inner = string.match(line, "^%s*|?(.-)|?%s*$") or line
+	local cells: { string } = {}
+	for _, cell in string.split(inner, "|") do
+		local words = string.match(cell, "^%s*(.-)%s*$") or cell
+		if words ~= "" then
+			table.insert(cells, words)
+		end
+	end
+	return table.concat(cells, " · ")
+end
+
 -- `text` without the markdown marks that read as noise on one line: headings,
--- quote and list markers, and the inline marks Contracts.unmark drops.
-function simul.plain(text: string): string
+-- quote and list markers, code fences, the inline marks Contracts.unmark
+-- drops, and table pipes: a table is one line, its rows joined by "; " and
+-- its cells by " · ", since a closed card runs its lines together. `prose`:
+-- tables go whole (a closed card's preview tells what happened; the open card
+-- shows the table).
+function simul.plain(text: string, prose: boolean?): string
+	local source = string.split(text, "\n")
 	local lines: { string } = {}
-	for _, line in string.split(text, "\n") do
-		line = string.gsub(line, "^%s*#+%s+", "")
-		line = string.gsub(line, "^%s*>%s?", "")
-		line = string.gsub(line, "^%s*[%-%*+]%s+", "")
-		table.insert(lines, line)
+	local i = 1
+	while i <= #source do
+		local line = source[i]
+		local rule = source[i + 1]
+		if rule ~= nil and table_rule(rule) and string.find(line, "|", 1, true) ~= nil then
+			local rows = { table_cells(line) }
+			i += 2
+			while i <= #source and string.find(source[i], "|", 1, true) ~= nil do
+				table.insert(rows, table_cells(source[i]))
+				i += 1
+			end
+			if not prose then
+				table.insert(lines, table.concat(rows, "; "))
+			end
+		else
+			if string.match(line, "^%s*```") == nil and string.match(line, "^%s*~~~") == nil then
+				line = string.gsub(line, "^%s*#+%s+", "")
+				line = string.gsub(line, "^%s*>%s?", "")
+				line = string.gsub(line, "^%s*[%-%*+]%s+", "")
+				table.insert(lines, line)
+			end
+			i += 1
+		end
 	end
 	return Contracts.unmark(table.concat(lines, "\n"))
 end

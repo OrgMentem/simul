@@ -66,3 +66,49 @@ for _, candidate in { hidden, shown } do
 	end
 end
 print("ok inventory joins checkouts and keeps Discovery separate from access")
+
+-- An open editor keeps its cards across a policy edit: a Hide projects the
+-- cached scan again, and a new request shows the last rows until its scan.
+local Host = require("../spheres/lib/inventory_host")
+local function encode(value)
+	if type(value) ~= "table" then return tostring(value) end
+	local keys = {}
+	for k in value do table.insert(keys, tostring(k)) end
+	table.sort(keys)
+	local parts = {}
+	for _, k in keys do table.insert(parts, k .. "=" .. encode(value[k] or value[tonumber(k)])) end
+	return "{" .. table.concat(parts, ",") .. "}"
+end
+local runs, payloads = {}, {}
+local api = {
+	now = function() return now * 1000 end, getenv = function() return nil end, timer = function() end,
+	plugin = { dir = "/plugin" }, fs = { exists = function() return false end },
+	pane = { list = function() return {} end }, kv = { get = function() return nil end, set = function() end },
+	json = { encode = encode, decode = function(s) return payloads[s] end },
+	process = { run = function(_, _, done) table.insert(runs, done) end },
+}
+local function finish(i)
+	local snapshot = table.clone(input)
+	snapshot.v, snapshot.gaps = Inventory.VERSION, {}
+	payloads["scan" .. i] = snapshot
+	runs[i]({ status = 0, stdout = "scan" .. i })
+end
+local ctx = { ui = {}, now_ms = now * 1000, settings = { discovery = "30" } }
+local hide_tree = J.copy(reg.tree)
+assert(Edits.apply(hide_tree, { kind = "hide", path = "/clone/demo", on = true }, home))
+local hide_bytes = J.encode(hide_tree)
+local place_bytes = string.gsub(bytes, '"/explicit":null', '"/explicit":null,"/other":null')
+local first, _, info = Host.read(api, ctx, reg, home, bytes)
+assert(#first == 0 and info.pending and #runs == 1)
+finish(1)
+local scanned = by_dir((Host.read(api, ctx, reg, home, bytes)))
+assert(scanned["/clone/demo"] and scanned["/src/demo"])
+local after_hide, _, hide_info = Host.read(api, ctx, Spheres.read(hide_bytes, home), home, hide_bytes)
+local kept = by_dir(after_hide)
+assert(not kept["/clone/demo"] and kept["/src/demo"] and #hide_info.gaps == 0 and #runs == 1)
+local placed, _, place_info = Host.read(api, ctx, Spheres.read(place_bytes, home), home, place_bytes)
+assert(by_dir(placed)["/src/demo"] and place_info.pending and #place_info.gaps == 1 and #runs == 2)
+finish(2)
+local _, _, done_info = Host.read(api, ctx, Spheres.read(place_bytes, home), home, place_bytes)
+assert(not done_info.pending and #done_info.gaps == 0)
+print("ok inventory keeps its cards across a policy edit")

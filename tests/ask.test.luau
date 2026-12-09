@@ -240,6 +240,16 @@ do
 	check("the review's Submit", ev == "action main/10/actions/submit submit", ev)
 	ev = plan(done, asked(done, { undo = true }))
 	check("undo from the review takes the last card back", ev == "action main/10/body/buttons/undo undo", ev)
+	-- An Undo queued behind another answer (`after`) waits while omp still
+	-- shows a later card, goes on its own card, and refuses past it.
+	ev, why = plan(yes, asked(yes, { undo = true, at = 1, after = true }))
+	check("a queued Undo waits while omp has not drawn the one before it", ev == "nil" and why == Ask.NOT_YET, tostring(why))
+	ev = plan(yes, asked(yes, { undo = true, at = 2, after = true }))
+	check("a queued Undo goes once omp shows its card", ev == "action main/10/body/buttons/undo undo", ev)
+	ev, why = plan(yes, asked(yes, { undo = true, at = 3, after = true }))
+	check("a queued Undo that omp went past refuses", ev == "nil" and why == "the deck moved on", tostring(why))
+	ev, why = plan(yes, asked(yes, { verdict = "yes", at = 1, after = true }))
+	check("only an Undo waits", ev == "nil" and why == "the deck moved on", tostring(why))
 	ev, why = plan(yes, asked(start, { verdict = "yes" }))
 	check("an answer to another card's question refuses", ev == "nil" and why == "the question changed", tostring(why))
 	check("a form card is still a form", Ask.read(json.decode(require("./samples/cards").start)).deck == nil)

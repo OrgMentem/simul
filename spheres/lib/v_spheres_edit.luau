@@ -1,5 +1,6 @@
 --!nonstrict
 local Info = require("./info")
+local Inventory = require("./inventory")
 local Mode = require("./spheres_mode")
 local Spheres = require("./spheres")
 local Text = require("./textedit")
@@ -159,9 +160,13 @@ function V.inventory(st, can_scan)
 	if info.pending then
 		table.insert(kids, U.text("", "Reading projects on this host…", "state"))
 	else
-		local text = if #info.gaps > 0 then "Partial inventory: " .. table.concat(info.gaps, ", ") else "Projects on " .. info.host
+		-- A pass that stopped early goes on by itself; only a lasting gap
+		-- needs words and a deeper scan.
+		local lasting = Inventory.lasting(info.gaps)
+		local text = if #lasting > 0 then "Partial inventory: " .. table.concat(lasting, ", ")
+			elseif #info.gaps > 0 then "Finding older projects…" else "Projects on " .. info.host
 		table.insert(kids, U.text("", text, "status"))
-		if can_scan and #info.gaps > 0 then table.insert(kids, U.button("rescan", "Scan again", "sph:rescan")) end
+		if can_scan and #lasting > 0 then table.insert(kids, U.button("rescan", "Scan again", "sph:rescan")) end
 	end
 	return U.div("sph-inventory", kids, "inventory")
 end

@@ -2,10 +2,10 @@
 -- What the tails of the open cards' subagents read (roster.luau look_subs) is
 -- one bounded map by the file's full path, the least recently used out first.
 -- The daemon lives for days, and every subagent file of every card ever opened
--- used to leave an entry for good. The reads, the one read slot and the rows
--- are as before: a subagent that has no .md result shows as running until its
--- tail says its turn ended, and a result that was kept shows it at once. A
--- small cap lets a few files fill the map through the real look loop.
+-- used to leave an entry for good. A subagent that has no .md result shows no
+-- row until its tail is read (its state would be a guess), and a file whose
+-- read was kept is not read again. A small cap lets a few files fill the map
+-- through the real look loop.
 local H = require("./focus_runtime")
 local json = require("./json")
 local Subagents = require("../../lib/subagents")
@@ -88,11 +88,11 @@ function Cases.run(R)
 		return reads[dir .. "/Done.jsonl"] or 0
 	end
 
-	-- Not yet read, a subagent with no .md result shows as running; once its tail
-	-- said its turn ended, it does not.
-	check("a subagent no tail was read for shows as running, as before", visit(K) == "Done:running")
+	-- Not yet read, a subagent with no .md result shows no row: its tail is read
+	-- at the card's first look, and it said its turn ended.
+	check("a subagent no tail was read for shows no guess; its tail is read at once", visit(K) == "" and read(K) == 1, shown())
 	cycle()
-	check("then its tail says it finished", shown() == "" and read(K) == 1, shown())
+	check("then its tail said it finished: it is not read again", shown() == "" and read(K) == 1, shown())
 	visit(F1)
 	cycle()
 	check("a card that comes back shows its finished subagent at once", visit(K) == "" and read(K) == 1)
@@ -113,10 +113,10 @@ function Cases.run(R)
 	check("an entry used since the others survives the files that came after", visit(K) == "" and read(K) == 1)
 	check("the newest entries stay", visit(F3) == "" and visit(F4) == "" and read(F3) == 1 and read(F4) == 1)
 	-- The oldest went first: those files are read again, as an uncached one is.
-	check("a file whose entry went shows as running again until its tail is read", visit(F1) == "Done:running", shown())
+	check("a file whose entry went is read again at the card's first look, with no guess meanwhile", visit(F1) == "" and read(F1) == 2, tostring(read(F1)))
 	cycle()
-	check("and is read again", shown() == "" and read(F1) == 2, tostring(read(F1)))
-	check("so does the next one that went", visit(F2) == "Done:running", shown())
+	check("and only once", shown() == "" and read(F1) == 2, tostring(read(F1)))
+	check("so is the next one that went", visit(F2) == "" and read(F2) == 2, tostring(read(F2)))
 end
 
 return Cases

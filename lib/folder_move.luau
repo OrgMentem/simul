@@ -920,12 +920,20 @@ function Move.new(io)
 								return
 							end
 							view.active = record
-							if result == "blocked" then
+							if result == "blocked" or result == "exited" then
 								for _, saved in record.agents do
-									if saved.pane ~= entry.pane or (saved.resume_token ~= entry.resume_token and saved.resume_token ~= owner_token)
-										or saved.resume == "done" or saved.resume == "failed" or saved.resume == "deferred" then continue end
-									record.phase = "resume-blocked"
-									record.disk.resume = { state = "blocked", reasons = {{ id = "pane:" .. tostring(saved.pane), why = why }} }
+									if saved.pane ~= entry.pane then continue end
+									if result == "exited" then
+										-- A consumed claim needs a fresh inventory and a reclaim.
+										-- Only an unspent claim from this command can fail here.
+										if not owner_token or saved.resume_token ~= owner_token or saved.resume ~= "intent" then break end
+										saved.resume, saved.resume_why = "failed", why
+									else
+										if (saved.resume_token ~= entry.resume_token and saved.resume_token ~= owner_token)
+											or saved.resume == "done" or saved.resume == "failed" or saved.resume == "deferred" then break end
+										record.phase = "resume-blocked"
+										record.disk.resume = { state = "blocked", reasons = {{ id = "pane:" .. tostring(saved.pane), why = why }} }
+									end
 									checkpoint(record, save)
 									return
 								end
@@ -1129,6 +1137,19 @@ function Move.new(io)
 				save(); complete()
 				return
 			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id and (r.phase == "unknown" or r.phase == "resume-blocked") then
+				if r.resume_request then
+					job("status", function(status, err)
+						local moved = r.disk.outcome == "success"
+						local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
+						r.disk.resume = verdict
+						if verdict.state == "allowed" then
+							self.proved = nil
+							r.phase, r.error = "resuming", nil
+						end
+						checkpoint(r, function() save(); complete() end)
+					end, r)
+					return
+				end
 				self.advance = req.token
 				reconcile(r, { id = r.id, owner = req.owner, generation = io.id() }, nil, complete)
 				return

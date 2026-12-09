@@ -632,9 +632,9 @@ local function resume_agent(cx, cmd, done)
 				elseif reclaiming then
 					done("deferred", resume_exit)
 				else
-					-- This command still has the image from before it claimed the
-					-- pane. Let the coordinator reread the journal before it acts.
-					done(nil)
+					-- Report the observation, not a verdict on the claim this
+					-- command does not have. The coordinator reads it afresh.
+					done("exited", resume_exit)
 				end
 				return
 			end

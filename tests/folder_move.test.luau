@@ -268,6 +268,10 @@ local function harness(controller)
 				receipt.resume = "intent"
 				h.panes.revision += 1
 				log("resume", target, entry.session)
+				if h.unspent_resume then
+					receipt.resume_token = "unspent"
+					return done("exited", "The replacement pane exited.", nil, receipt.resume_token)
+				end
 				if h.lose_resume then
 					h.adopted = { panes = { { pane = 60, cwd = target, omp_session_file = file },
 						{ pane = 61, cwd = FROM, omp_session_file = file },
@@ -926,6 +930,16 @@ do
 	assert(observed() == "uncertain")
 end
 
+-- A pane that exits before it consumes the claim must not launch forever.
+do
+	local h = harness()
+	h.unspent_resume = true
+	h.open(); h.confirm(); h.tick(12)
+	assert(not h.panes and h.count("resume") == 1)
+	assert(h.archived.agents[1].resume == "failed")
+	assert(h.view.records[1].failed[1].why == "The replacement pane exited.")
+end
+
 -- A finished move can leave a stopped agent for Check again without keeping
 -- the fence. A lost reply must not reopen the move or start the agent twice.
 for _, host in { "Simul", "Spheres" } do
@@ -951,12 +965,16 @@ for _, host in { "Simul", "Spheres" } do
 		h.defer_resume, h.lose_retire, h.lose_resume_check = false, false, true
 		view.act({ ui = {} }, "move-parked-fix", value, "phone")
 		runner.state, runner.retry_resume = old_state, old_retry
-		assert(h.panes.resume_request.token == h.last_token and h.inbox.get(api, h.last_token).state == "running")
-		local recoveries = h.count("recover")
+		local token, recoveries = h.last_token, h.count("recover")
+		assert(h.panes.resume_request.token == token and h.inbox.get(api, token).state == "running")
+		h.resume_blocked = "The replacement pane is still running."
 		h.reload(); h.tick(12)
+		assert(h.panes.phase == "resume-blocked")
+		h.resume_blocked = nil
+		h.ask("recover-open", { id = id }); h.tick(12)
 		assert(h.panes == nil and h.view.active == nil and h.archived.agents[1].resume == "done")
 		assert(h.count("apply") == 1 and h.count("retry_resume") == 1 and h.count("resume") == 1)
-		assert(h.count("recover") == recoveries and h.inbox.get(api, h.last_token).state == "done")
+		assert(h.count("recover") == recoveries and h.inbox.get(api, token).state == "done")
 		assert(#h.view.records == 1 and not view.parked_card(host, nil, nil, Move.state(api)))
 	end
 end

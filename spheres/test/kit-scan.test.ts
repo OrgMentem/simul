@@ -125,7 +125,7 @@ async function oracle(f: { p: (...parts: string[]) => string; home: string; agen
 	commands: [{ id: "state", type: "get_state" }, { id: "commands", type: "get_available_commands" }],
 	until: () => fs.existsSync(output) && (!module || fs.existsSync(`${output}.module`)), timeoutMs: 10_000, settleMs: 0 });
 	if (rpc.timedOut || !fs.existsSync(output) || module && !fs.existsSync(`${output}.module`) || !rpc.responses.state || !rpc.responses.commands)
-		throw new Error(`Scratch omp ${label} did not finish (ready=${rpc.ready}, exit=${rpc.exit}): ${rpc.stderr}`);
+		throw new Error(`Scratch omp ${label} did not finish (ready=${rpc.ready}, deadline=${rpc.timedOut}, responses=${Object.keys(rpc.responses)}, exit=${rpc.exit}): ${rpc.stderr}`);
 	return { ...JSON.parse(fs.readFileSync(output, "utf8")), responses: rpc.responses };
 }
 
@@ -1821,7 +1821,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 		}
 	}));
-	for (const transport of transports) transport.close();
+	await Promise.all(transports.map(transport => transport.close()));
 	console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, ${timeouts} discovery deadlines, seed ${seed}`);
 	for (const result of results) if (result.status === "rejected") throw result.reason;
 }, fuzzCases > smokeIndices.length ? 14_400_000 : 59_000);

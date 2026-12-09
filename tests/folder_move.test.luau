@@ -245,6 +245,7 @@ local function harness(controller)
 		resume_agent = function(r, entry, moved, prior, done)
 			assert(entry.stop == "stopped")
 			assert(h.view.active.phase == "resuming")
+			if h.resume_blocked then return done("blocked", h.resume_blocked) end
 			if h.broken_keys then assert(h.view.active.failed[1].id == "simul-state") end
 			local target = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
 			local receipt
@@ -729,6 +730,37 @@ for _, host in { "Simul", "Spheres" } do
 	assert(not api.kv.get("folder_move_request_v1") and not h.inbox.waiting(api) and h.count("retry") == 1)
 end
 
+-- Old main retained its last tap after it cleared the active Retry. The old
+-- condition can now pass, but only a new tap can authorize another repair.
+for _, host in { "Simul", "Spheres" } do
+	for _, phase in { "settled", "unrelated", "accepted", "enrolled", "not enrolled" } do
+		local h, legacy, change = harness(host), "9330:table: 0x3321", "link:x"
+		h.agents, h.disk_fail = {}, {{ id = change, why = "Changed link" }}
+		h.open(); h.confirm(); h.tick(8)
+		local id, api = h.view.records[1].id, h.queue_api
+		local launch = { pid = 42, started = "first execution" }
+		h.launch = if phase == "enrolled" then { pid = 43, started = "old Retry" } else launch
+		h.view.received = legacy
+		if phase ~= "settled" then
+			h.view.retry = { id = id, change = if phase == "unrelated" then "link:y" else change }
+			if phase == "enrolled" or phase == "not enrolled" then
+				h.view.retry.attempt, h.view.retry.previous_launch = true, launch
+			end
+		end
+		api.kv.set(Move.KEY, h.view)
+		api.kv.set("folder_move_request_v1", { op = "retry", id = id, change = change, token = legacy })
+		h.reload(); h.tick(16)
+		local runs = if phase == "accepted" or phase == "not enrolled" then 1 else 0
+		assert(h.count("retry") == runs, host .. ": old Retry " .. phase)
+		assert(not h.inbox.waiting(api))
+		if runs == 0 then
+			assert(not table.find(h.journal.done, change))
+			h.ask("retry", { id = id, change = change }); h.tick(6)
+			assert(h.count("retry") == 1 and table.find(h.journal.done, change))
+		end
+	end
+end
+
 -- A reload while waiting keeps the consent. Only the named working agent may
 -- become idle. A cancel for the planned generation cannot cancel the wait.
 for _, controller in { "Simul", "Spheres" } do
@@ -822,6 +854,28 @@ for _, host in { "Simul", "Spheres" } do
 	h.reload(); h.tick(8)
 	assert(h.count("resume") == 1 and h.count("adopt") == 0 and h.panes == nil)
 	assert(#h.view.records[1].failed == 0)
+end
+
+-- A closed owner cannot service the launch. Use a live window, and keep an
+-- uncertain original pane on the durable card so the user can check it again.
+do
+	local entry = agent(4)
+	entry.owner, entry.stop, entry.resume, entry.resume_token = "2", "stopped", "intent", "unspent"
+	assert(Window.resume_route({ main = true }, "main", entry) == "main")
+	assert(Window.resume_route({ main = true, ["2"] = true }, "main", entry) == "2")
+end
+for _, host in { "Simul", "Spheres" } do
+	local h = harness(host)
+	h.resume_blocked = "Open the agent's original Tern window."
+	h.open(); h.confirm(); h.tick(12)
+	local id = h.panes.id
+	assert(h.panes.phase == "resume-blocked" and h.count("resume") == 0)
+	assert(h.view.active.disk.resume.reasons[1].why == h.resume_blocked)
+	h.reload(); h.tick(6)
+	assert(h.count("resume") == 0 and h.panes.id == id)
+	h.resume_blocked = nil
+	h.ask("recover-open", { id = id }); h.tick(10)
+	assert(h.count("resume") == 1 and h.count("apply") == 1 and h.panes == nil)
 end
 
 -- When a resume callback disappears, adopt the verified replacement instead.

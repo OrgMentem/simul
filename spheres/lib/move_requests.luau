@@ -35,8 +35,8 @@ local function publish(api, root, state, name, text)
 	api.fs.write(folder .. "/" .. name, #text .. "\n" .. text)
 end
 
-local function capture(api, r)
-	local view = api.kv.get("folder_moves_v1") or {}
+local function capture(api, r, view)
+	view = view or api.kv.get("folder_moves_v1") or {}
 	local current = view.active or view.sheet
 	if r.op == "kit-adoption" and not r.adoption_id then r.adoption_id, r.id = r.id, nil end
 	if r.op == "kit-adoption" then
@@ -88,8 +88,19 @@ local function lookup(api, root, name)
 	if r then r.token, r.state = name, "queued"; return r end
 	local old = api.kv.get(LEGACY)
 	if old and key(api, old.token) == name then
-		local queued = capture(api, require("./kv").shallow(old))
+		local view = api.kv.get("folder_moves_v1") or {}
+		local queued = capture(api, require("./kv").shallow(old), view)
 		queued.token, queued.id, queued.state = name, queued.id or name, "queued"
+		if old.op == "retry" and view.received == old.token then
+			-- Main saved the ack before starting Retry and left the tap in KV
+			-- after it cleared the active Retry. Only that active Retry can carry on.
+			local retry = view.retry
+			if not retry or retry.id ~= old.id or retry.change ~= old.change then
+				queued.state, queued.legacy_settled = "done", true
+			elseif retry.attempt then
+				queued.attempt = { legacy = true, previous_launch = retry.previous_launch, returned = retry.returned }
+			end
+		end
 		return queued
 	end
 end
@@ -144,7 +155,15 @@ function Requests.receive(api, after)
 	for name in names do
 		local r = lookup(api, root, name)
 		if not r then continue end
-		if r.state == "done" or r.state == "rejected" then retire(api, root, name, r.state); continue end
+		if r.state == "done" or r.state == "rejected" then
+			if r.legacy_settled then
+				publish(api, root, "done", name, api.json.encode({
+					token = name, id = r.id, op = r.op, change = r.change, state = "done",
+				}))
+			end
+			retire(api, root, name, r.state)
+			continue
+		end
 		if not first or r.token < first.token then first = r end
 		if after and r.token > after and (not next_row or r.token < next_row.token) then next_row = r end
 	end

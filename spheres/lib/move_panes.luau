@@ -381,10 +381,14 @@ function Pane.stop(cx, entry, current, now)
 	return ok and signal.signaled == true, if ok then nil else tostring(signal)
 end
 
-function Pane.resume(cx, entry, file, cwd, info, physical, profile_env, gate)
+function Pane.resume(cx, entry, file, cwd, info, physical, profile_env, gate, new_tab)
 	local launch = Kv.shallow(entry)
 	launch.file, launch.cwd = file, cwd
-	if entry.kind == "shell" then
+	if new_tab then
+		-- The caller has verified the stopped pane through the daemon. Only
+		-- a guarded move claim may start its replacement in another window.
+		if not physical or not gate then return nil, "The resume has no move claim" end
+	elseif entry.kind == "shell" then
 		-- A prompt says nothing about unsubmitted input. Leave that shell
 		-- alone and start the same session in its replacement pane.
 		if not info or not info.at_prompt or info.running or info.busy or info.exited then return nil, "The agent's shell is not at its prompt" end
@@ -435,7 +439,9 @@ fi
 		end
 		command = "/bin/sh -c " .. quote(guard .. 'exec "$@"') .. " sh " .. quote(physical) .. " " .. quote(entry.cwd_id) .. " " .. command
 	end
-	return cx.layout:split(entry.pane, "right", { cwd = cwd, command = command }, { focus = false })
+	local options, display = { cwd = cwd, command = command }, { focus = false }
+	if new_tab then return cx.layout:new_tab(options, display) end
+	return cx.layout:split(entry.pane, "right", options, display)
 end
 
 function Pane.session_id(path: string): string?

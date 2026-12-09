@@ -864,7 +864,7 @@ function Move.new(io)
 				job("status", function(status, err)
 					local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
 					if verdict.state ~= "allowed" then return park(verdict) end
-					job("resume_agent", function()
+					job("resume_agent", function(result, why)
 						-- The owner's reply can arrive after a native receipt, or never arrive.
 						-- Read the pane journal after success, refusal, or timeout alike.
 						job("discover", function(read, _, record)
@@ -873,6 +873,16 @@ function Move.new(io)
 								return
 							end
 							view.active = record
+							if result == "blocked" then
+								for _, saved in record.agents do
+									if saved.pane ~= entry.pane or saved.resume_token ~= entry.resume_token
+										or saved.resume == "done" or saved.resume == "failed" then continue end
+									record.phase = "resume-blocked"
+									record.disk.resume = { state = "blocked", reasons = {{ id = "pane:" .. tostring(saved.pane), why = why }} }
+									checkpoint(record, save)
+									return
+								end
+							end
 							save()
 						end)
 					end, r, entry, moved == true, prior)

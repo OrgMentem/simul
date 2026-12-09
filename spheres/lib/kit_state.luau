@@ -12,7 +12,9 @@ local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
 Kit.COLUMNS = 6
-local WINDOW = 10
+-- A group folds only when it is long: past FOLD_OVER skills (or rows, for a
+-- group without a bundle) it shows FOLD_SHOW and folds the rest.
+local FOLD_OVER, FOLD_SHOW = 20, 12
 
 local function argv(api, args)
 	local dir = api.plugin.dir
@@ -289,14 +291,21 @@ function Kit.progress(st)
 		local fold = st.folds[group.source.path]
 		local collapse = Kit.folded(st, group.source)
 		local split_skills = group.source.kind ~= nil and group.source.kind ~= "rest" and group.source.kind ~= "review" and st.query.text == ""
-		local limit = if st.query.text ~= "" then math.huge else WINDOW
+		local long
+		if split_skills then
+			local total = 0
+			for _, item in group.rows do if item.kind == "skill" then total += 1 end end
+			long = total > FOLD_OVER
+		else
+			long = st.query.text == "" and #group.rows > FOLD_OVER
+		end
 		local shown, skills, hidden, more_at = 0, 0, 0, nil
 		for _, item in group.rows do
 			if item.kind == "skill" then skills += 1 end
 			if collapse then
 				hidden = #group.rows
 				break
-			elseif not fold and (if split_skills then item.kind == "skill" and skills > 5 else shown >= limit) then
+			elseif not fold and long and (if split_skills then item.kind == "skill" and skills > FOLD_SHOW else shown >= FOLD_SHOW) then
 				hidden += 1
 				more_at = more_at or #flattened + 1
 			else
@@ -308,7 +317,7 @@ function Kit.progress(st)
 		-- A whole-group fold uses its heading; a partial fold sits between kinds.
 		if hidden > 0 and not collapse then
 			table.insert(flattened, more_at, { group = gi, more = hidden })
-		elseif fold == true and group.source.kind ~= "rest" then
+		elseif fold == true and long and group.source.kind ~= "rest" then
 			table.insert(flattened, { group = gi, more = 0, full = true })
 		elseif collapse then
 			table.insert(flattened, { group = gi })

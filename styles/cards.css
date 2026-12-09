@@ -2463,6 +2463,37 @@
 		& .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) ~ :not(.ar-keep-back) {
 			animation-name: ar-dh;
 		}
+		/* The deck fits its card: the drawer is as tall as the card's text
+		   box and the deck's card (omp's swipe card, 400px) gives way, so the
+		   question, the card, its buttons and Submit all show once the box is
+		   at the deck's top, with no scroll and no cut card (user,
+		   2026-12-09, on the iPhone: "the bottom edge of the card is just
+		   cut, and the scroll works but is janky and sudden"). The text above
+		   the deck stays one scroll up. */
+		/* The view scrolls, so it is as tall as its box: the drawer's 100%
+		   is then the box's height, not the view's last content height. The
+		   deck's reveals glide there rather than jump. */
+		& .ar-card.is-open > .ar-card-scroll > .sf-scroll > .sf-scroll-view {
+			height: 100%;
+			scroll-behavior: smooth;
+		}
+		& .ar-card.is-open > .ar-card-scroll > .sf-scroll > .sf-scroll-view > .ar-dw {
+			flex: none;
+			height: 100%;
+			margin: 0;
+			& > [data-role='omp.ask.card'],
+			& [data-role='omp.ask.card.body'] {
+				flex: 1 1 0;
+				min-height: 0;
+			}
+			/* Tern's deck is a grid whose one row is at least 400px tall
+			   (`minmax(400px, auto)`); here the row takes what is left. */
+			& [data-role='omp.swipe.deck'] {
+				flex: 1 1 0;
+				min-height: 140px;
+				grid-template-rows: minmax(0, 1fr);
+			}
+		}
 	}
 }
 @keyframes ar-df {

@@ -84,10 +84,11 @@ the next card or the tally. The count shows your place, for example `2 of 5`.
 On a phone, the card takes the whole lane once you enter the deck: tap in
 the card's text or deck, or answer. The headers of the cards above and below
 it slide away. Until then the other cards stay, so you can pass through them
-by their headers. Each time you enter and after each answer, the card shows
-the top of the deck once; you can scroll from there. After the last card's
-answer it scrolls down to **Submit** instead. When the deck ends, the other
-cards come back.
+by their headers. Each time you enter and after each answer, the card glides
+to the top of the deck once. The deck's card then shrinks or grows so that
+the question, the card, its buttons and **Submit** all fit on the screen; the
+text above the deck is one scroll up. After the last card's answer the card
+scrolls down to **Submit**. When the deck ends, the other cards come back.
 
 - A right swipe answers yes and a left swipe answers no.
 - Use the skip button to skip a card. An upward swipe scrolls Simul.

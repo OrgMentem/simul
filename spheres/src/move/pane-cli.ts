@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { executionId, stateDir, statusMove } from "./apply";
+import { executionId, processStart, stateDir, statusMove } from "./apply";
 import { home, lstat, syncFile } from "./common";
 
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
@@ -23,6 +23,7 @@ interface Agent {
 	resume_why?: string;
 	resume_token?: string;
 	resume_window?: string;
+	resume_starter?: { pid: number; started: string };
 	replacement?: number;
 }
 interface Record {
@@ -101,23 +102,26 @@ async function main() {
 		const file = path.join(dir, id + SUFFIX), terminal = file + ".done";
 		const retired = lstat(terminal) !== undefined;
 		if (starting) {
-			// Only the pane that consumes the still-current claim can exec omp. A lost
-			// host reply leaves an unspent token, not evidence that Tern split a pane.
+			// The guard shell can still die before exec. Record its identity and
+			// consume the claim, but leave actual launch proof to Tern.
 			const token = executionId(revisionArg ?? ""), pane = Number(process.env.TERN_PANE);
 			const entry = active?.agents?.find(a => a.resume_token === token);
 			if (!Number.isSafeInteger(pane) || pane <= 0 || !entry || active?.id !== id || active.finishing
 				|| active.phase !== "resuming" || entry.stop !== "stopped" || entry.resume !== "intent" || !allowed(active))
 				throw new Error("The move no longer permits this pane to start");
+			const pid = process.ppid, started = processStart(pid);
+			if (pid <= 1 || !started) throw new Error("Cannot identify the pane that will start this agent");
 			entry.replacement = pane;
 			entry.resume_window = process.env.TERN_WINDOW_KEY === undefined ? entry.owner : process.env.TERN_WINDOW_KEY || "main";
-			entry.resume = "launched";
+			entry.resume_starter = { pid, started };
+			entry.resume = "consumed";
 			active.revision++;
 			write(file, JSON.stringify(active));
 			return {};
 		}
 		if (proofOp) {
 			if (retired || active?.id !== id || active.finishing || !Array.isArray(active.agents)) return { stale: true };
-			const proof: Agent & { revision?: number; why?: string; require_launch?: boolean } = JSON.parse(input!);
+			const proof: Agent & { revision?: number; why?: string; require_consumed?: boolean; reclaim?: { token: string; pane: number } } = JSON.parse(input!);
 			if (!proof || !Number.isInteger(proof.pane) || !Number.isInteger(proof.pid) || !Number.isFinite(proof.started)
 				|| typeof proof.owner !== "string" || typeof proof.session !== "string" || typeof proof.file !== "string") return { stale: true };
 			const entry = active.agents.find(agent => agent.pane === proof.pane && agent.owner === proof.owner
@@ -129,16 +133,28 @@ async function main() {
 				entry.stop = "stopped";
 			} else {
 				if (active.phase !== "resuming" || entry.stop !== "stopped") return { stale: true };
-				const paired = entry.resume === "launched" && entry.resume_token === proof.resume_token && proof.revision === active.revision - 1;
+				const consumed = entry.resume === "consumed" || entry.resume === "launched";
+				const paired = consumed && entry.resume_token === proof.resume_token && proof.revision === active.revision - 1;
 				if (proof.revision !== active.revision && !paired) return { stale: true };
 				if (op === "claim-resume") {
-					if ((entry.resume !== "checking" && !(entry.resume === "intent" && entry.resume_token)) || !allowed(active)) return { stale: true };
-					entry.resume_token = executionId(proof.resume_token ?? "");
+					const unspent = entry.resume === "checking" || (entry.resume === "intent" && entry.resume_token);
+					const reclaim = proof.reclaim;
+					if (consumed && (!reclaim || !entry.resume_token || reclaim.token !== entry.resume_token
+						|| !Number.isSafeInteger(entry.replacement) || reclaim.pane !== entry.replacement)) return { stale: true };
+					if ((!unspent && !consumed) || !allowed(active)) return { stale: true };
+					const starter = entry.resume_starter;
+					if (starter && processStart(starter.pid) === starter.started) return { stale: true, record: { waiting: true } };
+					const token = executionId(proof.resume_token ?? "");
+					if (token === entry.resume_token) return { stale: true };
+					entry.resume_token = token;
 					entry.resume = "intent";
+					delete entry.replacement;
+					delete entry.resume_window;
+					delete entry.resume_starter;
 				} else {
-					if (!["checking", "intent", "launched"].includes(entry.resume ?? "")) return { stale: true };
+					if (entry.resume !== "checking" && entry.resume !== "intent" && !consumed) return { stale: true };
 					if (entry.resume_token && proof.resume_token !== entry.resume_token) return { stale: true };
-					if (proof.require_launch && entry.resume_token && entry.resume !== "launched") return { stale: true };
+					if (proof.require_consumed && entry.resume_token && !consumed) return { stale: true };
 					if (proof.resume !== "done" && !(proof.resume === "failed" && typeof proof.why === "string" && proof.why)) return { stale: true };
 					entry.resume = proof.resume;
 					if (proof.resume === "failed") entry.resume_why = proof.why;

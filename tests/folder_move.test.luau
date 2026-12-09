@@ -878,6 +878,32 @@ for _, host in { "Simul", "Spheres" } do
 	assert(h.count("resume") == 1 and h.count("apply") == 1 and h.panes == nil)
 end
 
+-- Consumption does not prove that omp started. The live starter blocks
+-- another claim. Only a complete snapshot can prove that its pane is gone.
+do
+	local e = agent(4)
+	local id = "move-a"
+	e.resume, e.resume_token, e.resume_window, e.replacement = "consumed", "claim", "3", 65
+	local views = { main = { panes = {} }, ["3"] = { panes = {{ pane = 65 }} } }
+	local function observed() return Window.resume_observation(views, e, id, e.file, e.cwd) end
+	local state, pane = observed()
+	assert(state == "waiting" and pane == 65)
+	views["3"].panes[1].omp_session_file, views["3"].panes[1].cwd = e.file, e.cwd
+	state, pane = observed()
+	assert(state == "resumed" and pane == 65)
+	views["3"].panes[1].cwd = TO
+	assert(observed() == "uncertain")
+	views["3"].panes[1].exited = 1
+	state, pane = observed()
+	assert(state == "reclaim" and pane == 65)
+	views["3"] = nil
+	assert(observed() == "uncertain")
+	views["3"] = { panes = {} }
+	assert(observed() == "reclaim")
+	e.resume, e.resume_token, e.replacement = "intent", nil, nil
+	assert(observed() == "uncertain")
+end
+
 -- When a resume callback disappears, adopt the verified replacement instead.
 do
 	local h = harness()

@@ -485,6 +485,58 @@ local function pending_launch(info, id, token)
 	return nil
 end
 
+local function pane_alive(views, pane)
+	if not pane then return false end
+	for _, image in views do
+		for _, row in image.panes or {} do
+			if row.pane == pane and row.exited == nil then return true end
+		end
+	end
+	return false
+end
+
+local function no_pane() return nil end
+
+function Window.resume_observation(views, entry, id, file, cwd, attached)
+	local candidate, pending, wrong_folder
+	for _, image in views do
+		local seen, conflict = Window.resumed_pane(image, attached or no_pane, file, cwd)
+		if conflict or (seen and candidate and candidate ~= seen) then return "uncertain", "More than one pane uses this session." end
+		candidate = seen or candidate
+		pending = pending or pending_launch(image, id, entry.resume_token)
+		for _, row in image.panes or {} do
+			if not seen and row.exited == nil and row.omp_session_file == file then wrong_folder = true; break end
+		end
+	end
+	if wrong_folder then return "uncertain", "This session is open in another folder." end
+	if candidate then return "resumed", candidate end
+	if pending then return "waiting", pending end
+	if entry.resume == "consumed" or entry.resume == "launched" then
+		if pane_alive(views, entry.replacement) then return "waiting", entry.replacement end
+		local owner = views[entry.resume_window or entry.owner]
+		if owner and type(owner.panes) == "table" and entry.replacement then return "reclaim", entry.replacement end
+		return "uncertain", "Tern cannot check the replacement pane."
+	end
+	if entry.resume == "intent" and not entry.resume_token then
+		return "uncertain", "Simul cannot verify whether this agent already resumed."
+	end
+	return "ready"
+end
+
+-- An old receipt has no starter stamp. Look for its guard shell or omp
+-- command before replacing a consumed claim whose pane has disappeared.
+local function old_starter_alive(found, id, token, file)
+	local marker = "start-resume " .. id .. " " .. token
+	for _, proc in found do
+		local previous
+		for _, arg in proc.command or {} do
+			if arg:find(marker, 1, true) or ((previous == "--resume" or previous == "--restore") and arg == file) then return true end
+			previous = arg
+		end
+	end
+	return false
+end
+
 -- Inspect the live windows and the daemon's retained windows that can own
 -- either pane. A closed window's command hook no longer runs.
 local function resume_inventory(cx, entry, done)
@@ -534,19 +586,14 @@ local function resume_agent(cx, cmd, done)
 	local cwd = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
 	if not cwd or not tern.fs.exists(cwd .. "/.") then return done(false, "The old place or new place cannot be verified") end
 	if entry.stop ~= "stopped" then return done(false, "Simul cannot verify that it stopped this agent") end
-	local observing = cmd.prior
 	local function look(file, context, until_ms, launched)
 		if not context then return done(nil, PLACEHOLDER) end
 		resume_inventory(context, entry, function(views, why, fresh)
 			if not live_cmd(cmd) then return done(nil, "The resume expired") end
 			if not views or not fresh then return done("blocked", why or "Tern cannot check the original window.") end
-			local candidate
-			for _, image in views do
-				local seen, conflict = Window.resumed_pane(image, function(pane) return fresh.session:pane(pane) end, file, cwd)
-				if conflict or (seen and candidate and candidate ~= seen) then return done(false, "More than one pane uses this session") end
-				candidate = seen or candidate
-			end
-			if candidate then
+			local state, detail = Window.resume_observation(views, entry, r.id, file, cwd, function(pane) return fresh.session:pane(pane) end)
+			if state == "resumed" then
+				local candidate = detail
 				if not standalone then simul.restart.record_move(entry.pane, candidate, entry.session) end
 				if moved then
 					local notes = Move.notes()
@@ -559,17 +606,16 @@ local function resume_agent(cx, cmd, done)
 				end
 				return done(true)
 			end
-			if not until_ms then
-				for _, image in views do
-					launched = pending_launch(image, r.id, entry.resume_token)
-					if launched then until_ms = clock() + 6000; break end
+			if state == "uncertain" then return done("blocked", detail) end
+			if state == "waiting" or launched then
+				until_ms = until_ms or clock() + 6000
+				if clock() < until_ms then
+					tern.timer(250, function(later) look(file, later, until_ms, launched) end)
+				elseif state == "waiting" or pane_alive(views, launched) then
+					done("blocked", "The replacement pane is still running.")
+				else
+					done(false, "No pane shows the resumed session", true)
 				end
-			end
-			if until_ms then
-				if clock() >= until_ms then
-					return done(false, if observing then "Simul cannot verify whether this agent already resumed" else "No pane shows the resumed session", true)
-				end
-				tern.timer(250, function(later) look(file, later, until_ms, launched) end)
 				return
 			end
 			local remote = fresh.session:pane(entry.pane) == nil
@@ -581,8 +627,11 @@ local function resume_agent(cx, cmd, done)
 					end
 					local proof = pane_proof(cmd)
 					proof.resume_token = cmd.token
+					if state == "reclaim" then proof.reclaim = { pane = detail, token = entry.resume_token } end
 					pane_store("claim-resume", proof, function(claimed, err, permit, _, revision, fresh)
-						if not claimed or not fresh or not live_cmd(cmd) or owner_busy ~= cmd then return done(nil, err) end
+						if not fresh or not live_cmd(cmd) or owner_busy ~= cmd then return done(nil, err) end
+						if permit and permit.waiting then return done("blocked", "The replacement pane is still running.") end
+						if not claimed then return done(nil, err) end
 						cmd.resume_revision, cmd.resume_token = revision, cmd.token
 						local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane),
 							identity[cwd].path, cmd.omp_env, permit.gate, remote)
@@ -591,21 +640,29 @@ local function resume_agent(cx, cmd, done)
 					end)
 				end)
 			end
-			if remote or entry.kind == "shell" then
+			local function verify_original(context)
+				if not remote and entry.kind ~= "shell" then return launch() end
 				local panes = if entry.kind == "shell" then { entry.pane } else {}
-				capture(fresh, panes, function(image, processes, _, latest)
+				capture(context, panes, function(image, processes, _, latest)
 					if not latest or not image or not stopped_pane(image, processes, entry) then
 						return done("blocked", "Open the agent's original Tern window.")
 					end
 					launch()
 				end, entry.owner)
-			else launch() end
+			end
+			if state == "reclaim" and not entry.resume_starter then
+				return procs(fresh, cwd, function(found, why, latest)
+					if not found or not latest then return done("blocked", why or "Simul cannot check the original launch.") end
+					if old_starter_alive(found, r.id, entry.resume_token, file) then return done("blocked", "The replacement pane is still running.") end
+					verify_original(latest)
+				end)
+			end
+			verify_original(fresh)
 		end)
 	end
 	session_file(entry, cwd, moved, function(file, fresh)
 		if not file then return done(false, "Simul cannot locate this exact session at the expected folder") end
-		-- Only an actual launch or a legacy intent without a ticket is observe-only.
-		look(file, fresh, if observing then clock() + 6000 else nil, nil)
+		look(file, fresh)
 	end)
 end
 
@@ -624,7 +681,7 @@ local function owner_tick(cx, cmd, name, places)
 		Kv.set(tern, key, { token = cmd.token, phase = phase, value = value, why = why, op = cmd.op,
 			execution = cmd.move.id, pane = cmd.entry and cmd.entry.pane, revision = revision })
 	end
-	local function finish(value, why, require_launch)
+	local function finish(value, why, require_consumed)
 		local function publish(result, reason, revision, keep_receipt)
 			if owner_busy == cmd then owner_busy = nil end
 			save("done", result, reason, revision, keep_receipt)
@@ -632,7 +689,7 @@ local function owner_tick(cx, cmd, name, places)
 		if cmd.op == "resume_agent" and (value == true or value == false) then
 			local proof = pane_proof(cmd)
 			proof.resume, proof.why = if value then "done" else "failed", why
-			proof.require_launch = require_launch
+			proof.require_consumed = require_consumed
 			return pane_store("verified-resume", proof, function(ok, err, _, _, revision)
 				if ok then publish(value, why, revision) else publish(nil, err) end
 			end)

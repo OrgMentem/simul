@@ -886,7 +886,7 @@ const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length
 test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
 	const seed = Number(process.env.SIMUL_KIT_FUZZ_SEED ?? 741893);
 	const first = Number(process.env.SIMUL_KIT_FUZZ_START ?? 0);
-	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? 2);
+	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? (smoke ? 5 : 2));
 	if (Number.isInteger(first) === false || first < 0 || Number.isInteger(fuzzCases) === false || fuzzCases < 1
 		|| Number.isInteger(workers) === false || workers < 1)
 		throw new Error("Kit fuzz bounds must be integers; the worker count must be at least one");
@@ -1821,7 +1821,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 		}
 	}));
-	await Promise.all(transports.map(transport => transport.close()));
+	for (const transport of transports) transport.close();
 	console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, ${timeouts} discovery deadlines, seed ${seed}`);
 	for (const result of results) if (result.status === "rejected") throw result.reason;
 }, fuzzCases > smokeIndices.length ? 14_400_000 : 59_000);

@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { parentPort, Worker } from "node:worker_threads";
 
 interface Invocation {
 	cmd: string[];
@@ -16,11 +15,11 @@ interface Reply {
 	stderr: string;
 }
 
-interface Call { request: Invocation; command: string; base: string }
+interface Call { request: Invocation; command: string }
 
-// A file does not wait for a grandchild to close a pipe. The worker can
-// wait synchronously for the CLI without blocking an independent omp RPC.
-function invoke({ request, command, base }: Call): Reply {
+// A file does not wait for a grandchild to close a pipe. A separate process
+// waits for the CLI without blocking the RPC that the test is reading.
+function invoke({ request, command }: Call, base: string): Reply {
 	const out = `${base}.out`, err = `${base}.err`;
 	const outFd = fs.openSync(out, "w"), errFd = fs.openSync(err, "w");
 	try {
@@ -38,43 +37,43 @@ function invoke({ request, command, base }: Call): Reply {
 	}
 }
 
-const port = parentPort;
-port?.on("message", (call: Call) => {
-	try { port.postMessage(invoke(call)); }
-	catch (error) { port.postMessage({ error: String(error) }); }
-});
+if (import.meta.main) {
+	const base = process.argv[2];
+	let result: Reply | { error: string };
+	try { result = invoke(JSON.parse(fs.readFileSync(`${base}.request`, "utf8")), base); }
+	catch (error) { result = { error: String(error) }; }
+	fs.writeFileSync(`${base}.writing`, JSON.stringify(result));
+	fs.renameSync(`${base}.writing`, `${base}.result`);
+	process.exit(0);
+}
 
 export class KitOracleTransport {
 	readonly #dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-cli-"));
-	readonly #worker = new Worker(import.meta.path);
 	#count = 0;
-	#pending?: PromiseWithResolvers<Reply>;
-	#failed?: Error;
-
-	constructor() {
-		this.#worker.on("message", (reply: Reply | { error: string }) => {
-			if ("error" in reply) this.#pending?.reject(new Error(reply.error));
-			else this.#pending?.resolve(reply);
-		});
-		const fail = (error: Error) => {
-			this.#failed = error;
-			this.#pending?.reject(error);
-		};
-		this.#worker.once("error", fail);
-		this.#worker.once("exit", code => fail(new Error(`Kit CLI worker exited: ${code}`)));
-	}
 
 	async run(request: Invocation, command: string): Promise<Reply> {
-		if (this.#failed) throw this.#failed;
-		const pending = this.#pending = Promise.withResolvers<Reply>();
+		const base = path.join(this.#dir, String(this.#count++)), reply = `${base}.result`;
+		fs.writeFileSync(`${base}.request`, JSON.stringify({ request, command } satisfies Call));
+		const child = Bun.spawn([process.execPath, import.meta.path, base], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+		child.unref();
+		const deadline = performance.now() + 55_000;
 		try {
-			this.#worker.postMessage({ request, command, base: path.join(this.#dir, String(this.#count++)) } satisfies Call);
-			return await pending.promise;
-		} finally { this.#pending = undefined; }
+			// Read the runner's atomic receipt even if Bun misses its exit event.
+			while (!fs.existsSync(reply)) {
+				if (child.exitCode !== null || performance.now() >= deadline) {
+					if (child.exitCode === null) child.kill("SIGKILL");
+					throw new Error(`CLI transport failed: ${command}; no result from its runner`);
+				}
+				await Bun.sleep(25);
+			}
+			const result: Reply | { error: string } = JSON.parse(fs.readFileSync(reply, "utf8"));
+			if ("error" in result) throw new Error(result.error);
+			return result;
+		} finally {
+			fs.rmSync(`${base}.request`, { force: true });
+			fs.rmSync(reply, { force: true });
+		}
 	}
 
-	async close() {
-		await this.#worker.terminate();
-		fs.rmSync(this.#dir, { recursive: true, force: true });
-	}
+	close() { fs.rmSync(this.#dir, { recursive: true, force: true }); }
 }

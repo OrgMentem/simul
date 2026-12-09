@@ -30,6 +30,7 @@ interface Agent {
 interface Record {
 	id: string;
 	revision: number;
+	generation?: string;
 	controller?: string;
 	checkpoint_token: string;
 	phase: string;
@@ -90,7 +91,7 @@ function allowed(active: Record, { journal, resume, live } = statusMove(active.i
 }
 
 function retryResume(active: Record | null, file: string, terminal: string, id: string, input: string) {
-	const request: { token: string; pane: number; controller: string } = JSON.parse(input);
+	const request: { token: string; generation: string; pane: number; controller: string } = JSON.parse(input);
 	const token = executionId(request?.token ?? ""), pane = request?.pane;
 	if (!Number.isSafeInteger(pane) || pane <= 0 || !["Simul", "Spheres"].includes(request.controller))
 		throw new Error("Invalid request to check a stopped agent");
@@ -99,6 +100,7 @@ function retryResume(active: Record | null, file: string, terminal: string, id: 
 	const saved = active ?? (lstat(terminal) ? readRecord(terminal, id) : null);
 	if (!saved) return refuse("Could not find the saved move.");
 	if ((saved.controller ?? "Simul") !== request.controller) return refuse("This move belongs to another controller.");
+	if ((saved.generation ?? id) !== request.generation) return refuse("The saved move changed. Check this agent again.");
 	const same = saved.resume_request?.token === token && saved.resume_request.pane === pane;
 	if (active) return same ? { record: active } : refuse("Finish the open move before you check this agent again.");
 	if (!saved.finishing) return refuse("Could not verify the finished move.");

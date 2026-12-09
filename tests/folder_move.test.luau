@@ -335,6 +335,7 @@ local function harness(controller)
 	end
 	io.retry_resume = function(req, done)
 		assert(not h.panes and h.archived and h.archived.id == req.id and h.archived.controller == req.controller)
+		assert(req.generation == (h.archived.generation or h.archived.id))
 		local next_record = copy(h.archived)
 		for _, saved in next_record.agents do
 			if saved.pane ~= req.pane then continue end
@@ -365,7 +366,8 @@ local function harness(controller)
 		return h.view.sheet
 	end
 	function h.confirm(op)
-		h.ask(op or "confirm", { digest = h.view.sheet.digest, generation = h.view.sheet.generation, costs = h.confirm_costs })
+		local sheet = h.view.sheet
+		h.ask(op or "confirm", { id = sheet.move_id, digest = sheet.digest, generation = sheet.generation, costs = h.confirm_costs })
 	end
 	function h.count(name)
 		local n = 0
@@ -434,11 +436,11 @@ for _, scenario in { "receipt", "complete", "mixed", "missing", "keep-old" } do
 		assert(h.view.recovery == nil, "the CLI must inspect the disk before the user reviews it")
 		h.ask("recover-open", { id = active.id, owner = "roster" })
 		local generation = h.view.recovery.generation
-		h.ask("recover-confirm", { generation = "old-sheet", digest = "first" })
+		h.ask("recover-confirm", { id = active.id, generation = "old-sheet", digest = "first" })
 		assert(approvals == 0)
-		h.ask("recover-confirm", { generation = generation, digest = "first" })
+		h.ask("recover-confirm", { id = active.id, generation = generation, digest = "first" })
 		assert(approvals == 1 and h.count("resume") == 0 and h.view.active.disk.recovery.confirmation == "current")
-		h.ask("recover-confirm", { generation = generation, digest = "current" })
+		h.ask("recover-confirm", { id = active.id, generation = generation, digest = "current" })
 		h.tick(8)
 		assert(approvals == 2 and h.view.recovery == nil and h.path("resume") == (if keep then FROM else TO) .. "/sub")
 	end
@@ -702,14 +704,17 @@ for _, controller in { "Simul", "Spheres" } do
 		local board = require("../spheres/lib/standalone_projects").board(st, ctx)
 		local repair = Fake.by_key(board, "parked-move")
 		assert(repair and Fake.text(repair):find("The watcher is busy", 1, true))
-		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. id .. ":failed:" .. change .. ":1")
+		local prefix = id .. ":" .. saved.active.generation .. ":failed:"
+		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. prefix .. change .. ":1")
 		local tokens = {}
 		local retry = runner.retry
-		runner.retry = function(move, step) table.insert(tokens, h.inbox.put(api, { id = move, change = step, op = "retry" })) end
-		sv.act({ ui = {} }, "move-parked-fix", id .. ":failed:" .. change .. ":1", "phone")
+		runner.retry = function(move, generation, step)
+			table.insert(tokens, h.inbox.put(api, { id = move, generation = generation, change = step, op = "retry" }))
+		end
+		sv.act({ ui = {} }, "move-parked-fix", prefix .. change .. ":1", "phone")
 		ctx.move = runner.state()
 		assert(Fake.text(require("../spheres/lib/standalone_projects").board(st, ctx)):find("Finishes when a desktop window opens", 1, true))
-		sv.act({ ui = {} }, "move-parked-fix", id .. ":failed:" .. other .. ":1", "phone")
+		sv.act({ ui = {} }, "move-parked-fix", prefix .. other .. ":1", "phone")
 		assert(#tokens == 2 and tokens[1] ~= tokens[2])
 		runner.retry, runner.state = retry, original
 	else
@@ -958,9 +963,9 @@ for _, host in { "Simul", "Spheres" } do
 		local value = assert(action:match("^move%-parked%-fix=(.+)$"))
 		local runner, old_state, old_retry = view.run, view.run.state, view.run.retry_resume
 		runner.state = function() return Move.state(api) end
-		runner.retry_resume = function(move, change)
-			assert(move == id and change == "agent:3")
-			h.ask("retry-resume", { id = move, change = change })
+		runner.retry_resume = function(move, generation, change)
+			assert(move == id and generation == h.archived.generation and change == "agent:3")
+			h.ask("retry-resume", { id = move, generation = generation, change = change })
 		end
 		h.defer_resume, h.lose_retire, h.lose_resume_check = false, false, outcome == "success"
 		view.act({ ui = {} }, "move-parked-fix", value, "phone")
@@ -999,8 +1004,8 @@ for _, host in { "Simul", "Spheres" } do
 	assert(not h.panes and #h.view.records[1].failed == 3)
 	h.defer_resume, h.timeout_repair = false, host == "Spheres"
 	local id, api = h.archived.id, h.queue_api
-	local check = h.inbox.put(api, { op = "retry-resume", id = id, change = "agent:3" })
-	local retry = h.inbox.put(api, { op = "retry", id = id, change = "link:x" })
+	local check = h.inbox.put(api, { op = "retry-resume", id = id, generation = h.archived.generation, change = "agent:3" })
+	local retry = h.inbox.put(api, { op = "retry", id = id, generation = h.archived.generation, change = "link:x" })
 	if host == "Spheres" then
 		h.tick()
 		h.view.records = {}
@@ -1019,6 +1024,29 @@ for _, host in { "Simul", "Spheres" } do
 	assert(r.phase == "finished" and table.find(r.done, "link:x"))
 	assert(#r.failed == 1 and r.failed[1].id == "link:y")
 	assert(h.count("apply") == 1 and h.count("retry") == 1 and h.count("resume") == 1)
+end
+
+-- A pane check on A cannot lend its ID to a confirmation of B's preview.
+for _, host in { "Simul", "Spheres" } do
+	local h = harness(host)
+	h.defer_resume = true
+	h.open(); h.confirm(); h.tick(12)
+	local a, api = h.archived, h.queue_api
+	h.ask("open", { ctx = { from = FROM .. "-second", to = TO .. "-second", project = "two", controller = host, projects = {} } })
+	local b = h.view.sheet
+	h.defer_resume = false
+	h.ask("retry-resume", { id = a.id, generation = a.generation, change = "agent:3" })
+	assert(h.panes.id == a.id and h.panes.resume_request and b.move_id ~= a.id)
+	local unbound = h.inbox.put(api, { op = "confirm", generation = b.generation, digest = b.digest })
+	assert(h.inbox.get(api, unbound).id == nil, "the store must not bind an incomplete tap to the active pane")
+	local wrong_move = h.inbox.put(api, { op = "confirm", id = a.id, generation = b.generation, digest = b.digest })
+	local stale = h.inbox.put(api, { op = "confirm", id = b.move_id, generation = "old-preview", digest = b.digest })
+	local confirm = h.inbox.put(api, { op = "confirm", id = b.move_id, generation = b.generation, digest = b.digest })
+	h.tick(24)
+	assert(h.inbox.get(api, unbound).state == "rejected")
+	assert(h.inbox.get(api, wrong_move).state == "rejected" and h.inbox.get(api, stale).state == "rejected")
+	assert(h.inbox.get(api, confirm).state == "done" and h.view.records[1].id == b.move_id)
+	assert(h.count("apply") == 2 and h.count("retry_resume") == 1)
 end
 
 -- When a resume callback disappears, adopt the verified replacement instead.
@@ -1094,9 +1122,9 @@ do
 	assert(sheet.error and sheet.manual[1].todo == "Stop Docs yourself" and sheet.manual[1].run == "docs")
 	h.confirm(); h.tick()
 	assert(not h.view.active and h.count("apply") == 0 and h.count("stop") == 0)
-	h.ask("stop-run", { generation = "old", run = "docs" })
+	h.ask("stop-run", { id = sheet.move_id, generation = "old", run = "docs" })
 	assert(h.count("manual_stop") == 0)
-	h.ask("stop-run", { generation = h.view.sheet.generation, run = "docs" })
+	h.ask("stop-run", { id = h.view.sheet.move_id, generation = h.view.sheet.generation, run = "docs" })
 	h.tick()
 	assert(h.count("manual_stop") == 1 and not h.view.sheet.error and #h.view.sheet.manual == 0)
 	h.confirm(); h.tick(9)
@@ -1955,10 +1983,10 @@ do
 	assert(h.steps_seen and h.steps_seen.links == "done" and h.steps_seen.search == "wait")
 	local p = h.view.sheet
 	assert(p.plan and p.steps == nil and p.search_ms == nil and h.plan_search_ms == nil)
-	h.ask("longer", { generation = p.generation })
+	h.ask("longer", { id = p.move_id, generation = p.generation })
 	local q = h.view.sheet
 	assert(h.plan_search_ms == 15000 and q.search_ms == 15000 and not q.longer and q.plan and q.generation == p.generation)
-	h.ask("longer", { generation = q.generation })
+	h.ask("longer", { id = q.move_id, generation = q.generation })
 	assert(h.count("plan") == 2)
 	h.confirm()
 	h.tick(10)
@@ -1970,10 +1998,10 @@ do
 	local h = harness("Spheres")
 	h.plan_extra = { refuse = "kit_adoption", adoption = { id = "kit-doomed", phase = "done" } }
 	local blocked = h.open()
-	h.ask("kit-adoption", { generation = "old", id = "kit-doomed", choice = "undo" })
-	h.ask("kit-adoption", { generation = blocked.generation, id = "other", choice = "done" })
+	h.ask("kit-adoption", { id = blocked.move_id, generation = "old", adoption_id = "kit-doomed", choice = "undo" })
+	h.ask("kit-adoption", { id = blocked.move_id, generation = blocked.generation, adoption_id = "other", choice = "done" })
 	assert(h.count("kit_adoption") == 0)
-	h.ask("kit-adoption", { generation = blocked.generation, id = "kit-doomed", choice = "undo" })
+	h.ask("kit-adoption", { id = blocked.move_id, generation = blocked.generation, adoption_id = "kit-doomed", choice = "undo" })
 	assert(h.count("kit_adoption") == 1 and h.view.sheet.adoption_busy == "undo")
 	h.finish_adoption()
 	local next = h.view.sheet
@@ -1992,7 +2020,7 @@ for _, host in { "Simul", "Spheres" } do
 			h.plan_extra = { refuse = "kit_adoption", adoption = { id = "original", source = FROM .. "/bundle", phase = "done" } }
 			local blocked = h.open()
 			h.hold_kit_status = crash == "before CLI"
-			h.ask("kit-adoption", { generation = blocked.generation, id = "original", choice = choice })
+			h.ask("kit-adoption", { id = blocked.move_id, generation = blocked.generation, adoption_id = "original", choice = choice })
 			local token = h.last_token
 			if crash ~= "before CLI" then h.timeout_kit = true; h.finish_adoption(crash == "after CLI") end
 			if crash == "after CLI" then h.adoption_journal.source = TO .. "/bundle" end -- A later move rebased the settled entry.
@@ -2012,11 +2040,11 @@ for _, host in { "Simul", "Spheres" } do
 	local h = harness(host)
 	h.plan_extra = { refuse = "kit_adoption", adoption = { id = "split", phase = "done" } }
 	local blocked = h.open()
-	h.ask("kit-adoption", { generation = blocked.generation, id = "split", choice = "done" })
+	h.ask("kit-adoption", { id = blocked.move_id, generation = blocked.generation, adoption_id = "split", choice = "done" })
 	assert(h.adoption_project == FROM)
 	h.pause_checks(4)
 	assert(h.view.sheet.plan.adoption.remaining == 4 and h.count("apply") == 0)
-	h.ask("kit-adoption", { generation = h.view.sheet.generation, id = "split", choice = "done" })
+	h.ask("kit-adoption", { id = h.view.sheet.move_id, generation = h.view.sheet.generation, adoption_id = "split", choice = "done" })
 	h.finish_adoption()
 	assert(h.view.sheet.plan.id == "after-kit" and h.count("apply") == 0)
 end
@@ -2028,12 +2056,12 @@ do
 	h.run = { id = "runner", pane = 6, owner = "main", cwd = FROM, label = "Run" }
 	local blocked = h.open()
 	assert(blocked.error == "Stop its runs before you move the folder")
-	h.ask("maintenance", { generation = blocked.generation })
+	h.ask("maintenance", { id = blocked.move_id, generation = blocked.generation })
 	assert(h.view.sheet.maintenance and h.view.sheet.error == blocked.error)
 	h.confirm()
 	assert(h.count("stop") == 0 and h.count("apply") == 0)
 	h.run = nil
-	h.ask("maintenance", { generation = h.view.sheet.generation })
+	h.ask("maintenance", { id = h.view.sheet.move_id, generation = h.view.sheet.generation })
 	assert(h.view.sheet.maintenance and not h.view.sheet.error)
 	h.confirm()
 	h.tick(10)

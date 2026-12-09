@@ -35,33 +35,45 @@ local function publish(api, root, state, name, text)
 	api.fs.write(folder .. "/" .. name, #text .. "\n" .. text)
 end
 
+function Requests.identity(record)
+	if not record then return nil end
+	local id = record.id or record.move_id
+	-- Older finished receipts have no generation. Their execution ID is immutable.
+	return id, record.generation or id
+end
+
+function Requests.matches(record, request)
+	local id, generation = Requests.identity(record)
+	return id ~= nil and request.id == id and request.generation == generation
+end
+
 local function capture(api, r, view)
+	if not r.id then return r end
 	view = view or api.kv.get("folder_moves_v1") or {}
-	local current = view.active or view.sheet
-	if r.op == "kit-adoption" and not r.adoption_id then r.adoption_id, r.id = r.id, nil end
+	local sheet = view.sheet
 	if r.op == "kit-adoption" then
-		local a = not view.active and current and current.plan and current.plan.adoption
-		if a and a.id == r.adoption_id and r.generation == current.generation then
-			r.adoption = { project = current.from, source = a.source }
-			if a.phase == "undoing" then r.choice = "undo" end
-		end
+		local a = Requests.matches(sheet, r) and sheet.plan and sheet.plan.adoption
+		if a and a.id == r.adoption_id then r.adoption = { project = sheet.from, source = a.source } end
 	end
-	if not r.id and current and r.op ~= "open" then r.id = current.id or current.move_id end
-	local matched = if current and current.id == r.id then current else api.kv.get("folder_move_parked_v1")
-	if not matched or matched.id ~= r.id then
-		matched = nil
-		for _, row in view.records or {} do if row.id == r.id then matched = row; break end end
+	local recovery = r.op == "rollback-retry" or r.op == "recover-confirm"
+	local function matches(row)
+		if not row or row.resume_request then return false end
+		if recovery then return row.id == r.id and Requests.matches(view.recovery, r) end
+		return Requests.matches(row, r) or (r.op == "retry" and not r.generation and row.id == r.id)
+	end
+	local parked = api.kv.get("folder_move_parked_v1")
+	local matched = if matches(sheet) then sheet elseif matches(view.active) then view.active elseif matches(parked) then parked else nil
+	if not matched then
+		for _, row in view.records or {} do if matches(row) then matched = row; break end end
 	end
 	if matched and matched.plan then
 		for _, row in matched.failed or {} do if row.id == r.change then r.label = row.label; break end end
 		r.target = { plan = matched.plan.id, from = matched.from, to = matched.to, project = matched.project,
 			outcome = matched.disk and matched.disk.outcome }
-		if view.recovery and view.recovery.generation == r.generation and (not view.recovery.id or view.recovery.id == r.id) then
-			if r.op == "rollback-retry" then r.target.rollback = matched.disk and matched.disk.rollback
-			elseif r.op == "recover-confirm" then r.target.confirmation = matched.disk and matched.disk.recovery and matched.disk.recovery.confirmation end
-		end
+		if r.op == "rollback-retry" then r.target.rollback = matched.disk and matched.disk.rollback
+		elseif r.op == "recover-confirm" then r.target.confirmation = matched.disk and matched.disk.recovery and matched.disk.recovery.confirmation end
 	end
-	if not r.project then r.project = (r.target or r.ctx or current or {}).project end
+	if not r.project then r.project = (matched or r.ctx or {}).project end
 	return r
 end
 
@@ -70,7 +82,8 @@ function Requests.put(api, action)
 	writer = writer or api.sha256(tostring({}) .. tostring(api.now()) .. tostring(math.random())):sub(1, 32)
 	serial += 1
 	local base = string.format("%010d-%017.0f-%s-%08x", os.time(), api.now() * 1000, writer, serial)
-	r.id, r.state = r.id or base, "queued"
+	if r.op == "open" and not r.id then r.id = base end
+	r.state = "queued"
 	local text, root = api.json.encode(r), dir(api)
 	local token = base .. "-" .. #text
 	api.fs.mkdir(root)
@@ -90,7 +103,8 @@ local function lookup(api, root, name)
 	if old and key(api, old.token) == name then
 		local view = api.kv.get("folder_moves_v1") or {}
 		local queued = capture(api, require("./kv").shallow(old), view)
-		queued.token, queued.id, queued.state = name, queued.id or name, "queued"
+		if queued.op == "open" and not queued.id then queued.id = name end
+		queued.token, queued.state = name, "queued"
 		if old.op == "retry" and view.received == old.token then
 			-- Main saved the ack before starting Retry and left the tap in KV
 			-- after it cleared the active Retry. Only that active Retry can carry on.
@@ -127,7 +141,8 @@ function Requests.update(api, r, state, reason)
 	if prior.state == "queued" and state ~= "running" then Requests.update(api, r, "running") end
 	r.state, r.reason = state, reason
 	local text = api.json.encode(if state == "running" then r else {
-		token = r.token, id = r.id, op = r.op, change = r.change, state = state, reason = reason, project = r.project, label = r.label,
+		token = r.token, id = r.id, generation = r.generation, op = r.op, change = r.change,
+		state = state, reason = reason, project = r.project, label = r.label,
 	})
 	if state == "running" and prior.state == "running" then
 		-- Tern has no rename. Restore any complete redo image before reusing its slot.

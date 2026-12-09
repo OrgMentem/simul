@@ -26,11 +26,14 @@ function Repair.step(c, req)
 	local api, old = c.api, c.lookup(req.id)
 	local rollback, confirm = req.op == "rollback-retry", req.op == "recover-confirm"
 	local function finish(why) Requests.update(api, req, if why then "rejected" else "done", why) end
+	if req.op == "retry" and req.generation and ((old and not Requests.matches(old, req)) or (not old and not req.target)) then
+		return finish("The move changed. Open it again.")
+	end
 	if req.state == "queued" then
 		if not req.target and old and old.plan then req.target = { plan = old.plan.id, from = old.from, to = old.to, project = old.project } end
 		if rollback and not (req.target and req.target.rollback) then
 			local review = c.review()
-			if not (review and review.generation == req.generation and old and old.disk and old.disk.rollback) then
+			if not (Requests.matches(review, req) and old and old.disk and old.disk.rollback) then
 				return finish("The rollback check changed. Open Recover again.")
 			end
 			req.target.rollback = old.disk.rollback

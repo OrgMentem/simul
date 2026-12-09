@@ -139,7 +139,7 @@ test("pane claims survive handoff without starting the agent twice", async () =>
 
 		// A second unconfirmed exit must not keep the move active. Only a new
 		// request can reopen the archived receipt, and it names just that pane.
-		const deferred = { ...checking, id: "deferred", controller: "Simul", revision: 1,
+		const deferred = { ...checking, id: "deferred", generation: "deferred-preview", controller: "Simul", revision: 1,
 			agents: [{ ...proof, stop: "stopped", resume: "intent", resume_reclaimed: true, resume_token: "not-started" }],
 			failed: [] };
 		const deferredJournal = path.join(dir, "deferred.json");
@@ -153,10 +153,11 @@ test("pane claims survive handoff without starting the agent twice", async () =>
 			failed: [{ id: "agent:4", kind: "resume", why: reason }] });
 		run(["retire", "deferred", "3"]);
 		expect(run(["discover"])).toEqual({ record: null });
-		const retry = (token: string, pane = 4, controller = "Simul") =>
-			run(["retry-resume", "deferred"], { token, pane, controller }).record;
+		const retry = (token: string, pane = 4, controller = "Simul", generation = deferred.generation) =>
+			run(["retry-resume", "deferred"], { token, pane, controller, generation }).record;
 		expect(retry("wrong-controller", 4, "Spheres").refused).toBeTruthy();
 		expect(retry("wrong-pane", 5).refused).toBeTruthy();
+		expect(retry("wrong-preview", 4, "Simul", "old-preview").refused).toBeTruthy();
 		fs.writeFileSync(deferredJournal, JSON.stringify({ ...savedMove, steps: ["release:watcher"] }));
 		expect(retry("held").refused).toBeTruthy();
 		expect(run(["discover"])).toEqual({ record: null });

@@ -369,7 +369,8 @@ local function compact(r)
 		providers = {}
 		for _, p in plan.providers do table.insert(providers, { id = p.id, label = p.label }) end
 	end
-	return { id = r.id, owner = r.owner, controller = r.controller, project = r.project, from = r.from, to = r.to, phase = "finished",
+	return { id = r.id, generation = r.generation, owner = r.owner, controller = r.controller,
+		project = r.project, from = r.from, to = r.to, phase = "finished",
 		disk = r.disk, failed = r.failed, done = r.done, marked = r.marked or {},
 		manual = r.manual, shells = if r.shells and #r.shells > 0 then r.shells else nil,
 		plan = if plan then { id = plan.id, changes = changes, providers = providers,
@@ -416,7 +417,10 @@ function Move.new(io)
 		if self.discover_at and io.now() < self.discover_at then return false end
 		view = map(io.load())
 		view.records = view.records or {}
-		if view.sheet and not view.sheet.plan then view.sheet.attempted = nil end
+		if view.sheet then
+			if not view.sheet.move_id then view.sheet.move_id = io.id() end
+			if not view.sheet.plan then view.sheet.attempted = nil end
+		end
 		job("discover", function(ok, why, record)
 			if not ok then
 				local text = why or "Simul cannot read its move records"
@@ -478,6 +482,7 @@ function Move.new(io)
 
 	local function sheet(r, message)
 		r.phase, r.generation, r.message = "planned", io.id(), message
+		r.move_id = r.move_id or io.id()
 		r.id, r.waiting, r.deadline = nil, nil, nil
 		r.cost_anchor = nil
 		r.failed, r.done = {}, {}
@@ -763,7 +768,7 @@ function Move.new(io)
 					view.sheet, view.active = nil, fresh
 					save(); if complete then complete() end; return
 				end
-				fresh.id, fresh.phase = fresh.move_id or io.id(), "stopping"
+				fresh.id, fresh.phase = fresh.move_id, "stopping"
 				self.proved, self.preflight = nil, nil
 				fresh.done, fresh.failed, fresh.marked = {}, {}, {}
 				for _, a in fresh.agents do a.stop = "planned" end
@@ -1022,6 +1027,7 @@ function Move.new(io)
 				Requests.update(api, req, if why then "rejected" else "done", why)
 				dispatch_after[req.token] = nil
 			end
+			if not req.id then return complete("The move sheet changed. Open it again.") end
 			if req.op == "retry" or req.op == "rollback-retry" or req.op == "recover-confirm" then
 				self.advance = view.active and req.token
 				require("./move_repairs").step(repairs, req)
@@ -1051,19 +1057,17 @@ function Move.new(io)
 					view.active = record
 					save()
 					self.advance = req.token
-				end, { id = req.id, pane = pane, token = req.token, controller = io.controller or "Simul" })
+				end, { id = req.id, generation = req.generation, pane = pane, token = req.token, controller = io.controller or "Simul" })
 				return
 			end
 			if req.op == "kit-adoption" then
 				local sheet = view.sheet
-				local match = sheet and sheet.generation == req.generation and sheet.move_id == req.id
+				local match = Requests.matches(sheet, req)
 				local a = match and sheet.plan and sheet.plan.adoption
 				local running = req.state == "running"
-				if not req.adoption and a and a.id == req.adoption_id then
-					req.adoption = { project = sheet.from, source = a.source }
-					if a.phase == "undoing" then req.choice = "undo" end
-				end
-				if not req.adoption_id or (not req.adoption and not running) or (req.choice ~= "done" and req.choice ~= "undo") then
+				if not req.adoption and a and a.id == req.adoption_id then req.adoption = { project = sheet.from, source = a.source } end
+				if not req.adoption_id or not req.adoption or (not running and (not a or a.id ~= req.adoption_id))
+					or (req.choice ~= "done" and req.choice ~= "undo") then
 					complete("The move sheet changed. Open it again."); return
 				end
 				if not running then Requests.update(api, req, "running") end
@@ -1124,6 +1128,7 @@ function Move.new(io)
 				return
 			end
 			local r = view.active or view.sheet
+			local bound = Requests.matches(r, req)
 			local was_running = req.state == "running"
 			if not was_running then Requests.update(api, req, "running") end
 			if was_running and (req.op == "confirm" or req.op == "wait") then
@@ -1136,25 +1141,24 @@ function Move.new(io)
 				ctx.costs, ctx.move_id = req.costs, req.id
 				sheet(ctx)
 				complete()
-			elseif req.op == "cancel" and r and r.generation == req.generation and not DOING[r.phase] then
+			elseif req.op == "cancel" and bound and not DOING[r.phase] then
 				view.active, view.sheet = nil, nil; save(); complete(); return
-			elseif req.op == "maintenance" and r and r.controller == "Spheres" and r.phase == "planned" and r.generation == req.generation then
+			elseif req.op == "maintenance" and bound and r.controller == "Spheres" and r.phase == "planned" then
 				r.maintenance, r.plan, r.digest, r.attempted, r.error = true, nil, nil, nil, nil
 				save(); complete()
-			elseif req.op == "longer" and view.active == nil and r and r.phase == "planned" and r.generation == req.generation
+			elseif req.op == "longer" and bound and view.active == nil and r.phase == "planned"
 				and r.plan and not r.longer and (r.search_ms or 0) < LONGER_SEARCH_MS then
 				local again = Kv.shallow(r)
 				again.search_ms, again.longer = LONGER_SEARCH_MS, true
 				view.sheet = again
 				save()
 				scan_preview(again, "open", complete); return
-			elseif r and r.phase == "planned" and r.digest == req.digest and r.generation == req.generation
-				and r.digest and (req.op == "confirm" or req.op == "wait") then
+			elseif bound and r.phase == "planned" and r.digest == req.digest and r.digest and (req.op == "confirm" or req.op == "wait") then
 				local consent = Kv.shallow(r)
-				consent.costs, consent.consent_token, consent.move_id = req.costs or r.costs, req.token, req.id
+				consent.costs, consent.consent_token = req.costs or r.costs, req.token
 				view.sheet = consent
 				preview(consent, req.op, complete); return
-			elseif req.op == "stop-run" and r and r.phase == "planned" and r.generation == req.generation then
+			elseif req.op == "stop-run" and bound and r.phase == "planned" then
 				for _, run in r.runs or {} do
 					if run.id ~= req.run then continue end
 					job("manual_stop", function(ok, why)
@@ -1165,11 +1169,13 @@ function Move.new(io)
 					return
 				end
 				complete("The selected run is no longer on this sheet.")
-			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id and r.phase == "rollback-blocked" then
+			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id
+				and (bound or not req.generation) and r.phase == "rollback-blocked" then
 				view.recovery = { id = r.id, owner = req.owner, generation = io.id() }
 				save(); complete()
 				return
-			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id and (r.phase == "unknown" or r.phase == "resume-blocked") then
+			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id
+				and (bound or not req.generation) and (r.phase == "unknown" or r.phase == "resume-blocked") then
 				if r.resume_request then return complete("This move has already finished.") end
 				self.advance = req.token
 				reconcile(r, { id = r.id, owner = req.owner, generation = io.id() }, nil, complete)
@@ -1177,6 +1183,7 @@ function Move.new(io)
 			elseif req.op == "mark" then
 				for _, old in view.records do
 					if old.id ~= req.id or not old.disk or old.disk.outcome ~= "success" then continue end
+					if req.generation and not Requests.matches(old, req) then break end
 					old.marked[req.change] = true
 					if not open_leftovers(old) then old.shells = nil end
 					save(); complete()
@@ -1298,7 +1305,7 @@ function Move.state(api, sheet_owner)
 	local active = public(current, raw.storage_error)
 	local sheet = public(raw.sheet, if not active then raw.storage_error else nil)
 	local review = raw.recovery
-	if review and active and active.disk and ((active.phase == "unknown" and active.disk.recovery)
+	if review and active and review.id == active.id and active.disk and ((active.phase == "unknown" and active.disk.recovery)
 		or (active.phase == "rollback-blocked" and active.disk.rollback)) then
 		sheet = { id = active.id, owner = review.owner, generation = review.generation, project = active.project,
 			controller = active.controller, from = active.from, to = active.to, recovery = active.disk.recovery,
@@ -1368,23 +1375,23 @@ function Move.open(offer)
 		aliases = offer.aliases, agents = offer.agents }, costs = costs })
 end
 
-function Move.confirm(digest, generation) request({ op = "confirm", digest = digest, generation = generation, costs = costs }) end
-function Move.wait(digest, generation) request({ op = "wait", digest = digest, generation = generation, costs = costs }) end
-function Move.open_recovery(id, owner) request({ op = "recover-open", id = id, owner = owner }) end
-function Move.confirm_recovery(digest, generation) request({ op = "recover-confirm", digest = digest, generation = generation }) end
+function Move.confirm(id, generation, digest) request({ op = "confirm", id = id, generation = generation, digest = digest, costs = costs }) end
+function Move.wait(id, generation, digest) request({ op = "wait", id = id, generation = generation, digest = digest, costs = costs }) end
+function Move.open_recovery(id, generation, owner) request({ op = "recover-open", id = id, generation = generation, owner = owner }) end
+function Move.confirm_recovery(id, generation, digest) request({ op = "recover-confirm", id = id, generation = generation, digest = digest }) end
 function Move.retry_rollback(id, generation) request({ op = "rollback-retry", id = id, generation = generation }) end
 function Move.cancel(generation, api)
 	if type(generation) == "string" then Kv.shared(api or tern, Move.CANCEL .. generation, true) end
 end
-function Move.retry(id, change) request({ op = "retry", id = id, change = change }) end
-function Move.retry_resume(id, change) request({ op = "retry-resume", id = id, change = change }) end
-function Move.stop_run(generation, run) request({ op = "stop-run", generation = generation, run = run }) end
-function Move.search_longer(generation) request({ op = "longer", generation = generation }) end
-function Move.maintenance(generation) request({ op = "maintenance", generation = generation }) end
-function Move.resolve_adoption(generation, id, choice)
-	request({ op = "kit-adoption", generation = generation, id = id, choice = choice })
+function Move.retry(id, generation, change) request({ op = "retry", id = id, generation = generation, change = change }) end
+function Move.retry_resume(id, generation, change) request({ op = "retry-resume", id = id, generation = generation, change = change }) end
+function Move.stop_run(id, generation, run) request({ op = "stop-run", id = id, generation = generation, run = run }) end
+function Move.search_longer(id, generation) request({ op = "longer", id = id, generation = generation }) end
+function Move.maintenance(id, generation) request({ op = "maintenance", id = id, generation = generation }) end
+function Move.resolve_adoption(id, generation, adoption_id, choice)
+	request({ op = "kit-adoption", id = id, generation = generation, adoption_id = adoption_id, choice = choice })
 end
-function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
+function Move.mark_done(id, generation, leftover) request({ op = "mark", id = id, generation = generation, change = leftover }) end
 function Move.dismiss_request(token) Requests.dismiss(tern, token) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 
@@ -1396,7 +1403,7 @@ function Move.host_fence(record, retired, api, controller)
 	-- A phone can read the parked receipt before a desktop window has restored its view.
 	local prior = api.kv.get(Move.PARKED)
 	if record and (record.controller or "Simul") == controller and (record.phase == "resume-blocked" or record.phase == "rollback-blocked") then
-		if prior and prior.id == record.id and prior.revision == record.revision then return end
+		if prior and prior.id == record.id and prior.revision == record.revision and prior.generation == record.generation then return end
 		local parked = compact(record)
 		parked.phase, parked.revision = record.phase, record.revision
 		Kv.set(api, Move.PARKED, parked)

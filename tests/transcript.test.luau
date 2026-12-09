@@ -660,6 +660,7 @@ do
 	local f3 = Transcript.parse(pane, decode(lines, 7, 7), f2, at(14, 6, 5))
 	check("turn: an aborted message ends the next turn; the old reason goes", f3.turn == "t007" and f3.turn_at == at(14, 6, 0) and f3.reason == nil, show(f3))
 	check("stop: aborted, no final text", Transcript.stop(pane) == "aborted" and Transcript.final_text(pane) == nil and Transcript.finished(pane) == true)
+	check("stop: the facts carry the aborted turn's stop for the card", f3.stop == "aborted" and f2.stop == "stop", tostring(f3.stop) .. " " .. tostring(f2.stop))
 
 	local fraction = Transcript.parse(82, {
 		{ type = "message", id = "z1", timestamp = "2026-10-29T10:00:00.500Z", message = { role = "assistant", content = { { type = "text", text = "hi" } }, stopReason = "stop" } },
@@ -1134,6 +1135,41 @@ do
 	local replies = Transcript.turn_replies(pane)
 	check("asides read before the final revision keep both IRC replies",
 		replies ~= nil and #replies == 2 and replies[1].text == first and replies[2].text == last)
+end
+
+-- A feed writer before 0.367.3 sends no reply times: the transcript's own
+-- read of the same reply gives it one when both saw the turn from its
+-- prompt; a different reply in the same place, or a feed that began
+-- mid-turn (the writer replays fewer entries), gets none.
+do
+	local function run(pane: number, tail: string, whole: boolean, gap: string?): number?
+		local first, last = "First reply.", "Last reply."
+		local entries = {
+			if gap == "user" then { gap = "user" } else { type = "message", message = { role = "user", content = "Go." } },
+			{ type = "message", id = "r1", timestamp = "2026-11-22T13:50:00.000Z", message = { role = "assistant", stopReason = "stop", content = first } },
+			{ type = "custom_message", customType = "async-result" },
+			{ type = "message", id = "r2", message = { role = "assistant", stopReason = "stop", content = last } },
+		}
+		if gap == "line" then table.insert(entries, 3, { gap = "line" }) end
+		Transcript.parse(pane, entries, nil, 1795355500)
+		Transcript.adopt_feed(pane, {
+			pid = 7, bound_at = 99, rev = 1, tools = {}, subagents = {},
+			run = { started_at = 100, ended_at = 104, will_continue = false },
+			turn = {
+				started_at = 100, working = false, prompt = "Go.", items_whole = whole,
+				last = { id = "r2", at = 1795355500, stop = "stop", final_tail = last, final_chars = #last },
+				replies = { { tail = tail, chars = #tail } },
+			},
+		}, true)
+		local earlier = Transcript.earlier(pane)
+		return if earlier ~= nil and earlier[1] ~= nil then earlier[1].at else -1
+	end
+	check("replies: an old feed's reply takes its time from the transcript's same reply", run(5102, "First reply.", true) == 1795355400)
+	check("replies: an old feed's other reply takes no time from the transcript", run(5103, "Another reply.", true) == nil)
+	check("replies: an old feed that began mid-turn takes no time from the transcript", run(5104, "First reply.", false) == nil)
+	check("replies: a prompt the reader cut still lets the same reply take its time", run(5105, "First reply.", true, "user") == 1795355400)
+	check("replies: a capped line in the turn (a large tool call) keeps the same reply's time", run(5106, "First reply.", true, "line") == 1795355400)
+	for p = 5102, 5106 do Transcript.forget(p) end
 end
 
 -- The open working card: what omp said, failed calls and subagents ----------

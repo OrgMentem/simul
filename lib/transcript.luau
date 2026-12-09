@@ -759,6 +759,9 @@ type Fold = {
 	-- The fold saw the turn's prompt, so `blocks` is the whole turn (a read that
 	-- began mid-turn, or a fold started again from a later offset, is not).
 	opened: boolean?,
+	-- The fold saw where the turn began (its prompt, even one the reader cut),
+	-- so its `earlier` starts with the turn's first reply.
+	bounded: boolean?,
 	start_irc: string?, -- the live opener seen by this fold, if any
 	irc_end: string?, -- the feed's final reply seen after that opener
 	chars: number,
@@ -1165,10 +1168,17 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	end
 	-- A writer before Simul 0.367.3 sends no reply times: the fold's stand in
 	-- for the same replies, so the card can place them around your answers.
-	if fold ~= nil and memo.earlier ~= fold.earlier and fold.final_id ~= nil and fold.final_id == memo.final_id
-		and #fold.earlier == count and #memo.earlier == count then
+	-- The fold must know the whole turn (`bounded`) and the feed must have seen
+	-- its prompt (the writer replays fewer entries than the reader reads, so
+	-- their first replies can differ), and each reply must end the fold's reply
+	-- at its place.
+	if fold ~= nil and fold.bounded == true and turn.items_whole == true and memo.earlier ~= fold.earlier
+		and fold.final_id ~= nil and fold.final_id == memo.final_id and #fold.earlier == count and #memo.earlier == count then
 		for i, reply in memo.earlier do
-			if reply.at == nil then reply.at = fold.earlier[i].at end
+			local own = fold.earlier[i]
+			if reply.at == nil and #own.text >= #reply.text and string.sub(own.text, -#reply.text) == reply.text then
+				reply.at = own.at
+			end
 		end
 	end
 	-- The feed carries no identity of its prompt that the transcript shares, so only the same
@@ -1849,6 +1859,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.omp_session, facts.forked_from, facts.lineage = prev.omp_session, prev.forked_from, prev.lineage
 		facts.dialog = prev.dialog
 		facts.text = prev.text
+		facts.stop = prev.stop
 		memo = memos[pane] or memo
 		fold = folds[pane] or fold
 	else
@@ -1889,6 +1900,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.subs = {}
 		fold = new_fold()
 		fold.opened = text ~= nil
+		-- It knows where the turn began, even when the reader cut its prompt.
+		fold.bounded = true
 		fold.start_irc = if irc ~= nil then irc.id else nil
 		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
 		facts.prompt_from = if text ~= nil and irc == nil then Transcript.prefix(text) else nil
@@ -1921,6 +1934,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.turn = nil
 				facts.turn_at = nil
 				facts.text = nil
+				facts.stop = nil
 				facts.handoffs = nil
 				table.clear(hand_seen)
 				facts.turn_started = nil
@@ -2202,6 +2216,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				r.final_id, r.final = facts.turn, memo.final
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = stopped
+				facts.stop = stopped
 				memo.working = false
 				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length", at)
 				if irc_end ~= nil and facts.turn == irc_end then fold.irc_end = irc_end end

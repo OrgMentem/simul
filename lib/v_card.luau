@@ -980,10 +980,11 @@ end
 -- A turn of several replies (a rule check or an advisor made omp go on) shows
 -- them all in order, each later one led by what made omp write it; the
 -- earlier ones are cut (earlier_reply). Replies omp wrote before your newest
--- answer in the turn, and the line that leads the next one, carry
--- `ar-pre-ans`: Prompt.decorate puts the answers bubble after them, where
--- you answered (user, 2026-12-09: "the initial collapsed section here
--- actually occurred prior to the response to the ask shown in the bubble").
+-- answer in the turn carry `ar-pre-ans`: Prompt.decorate puts the answers
+-- bubble after them, where you answered (user, 2026-12-09: "the initial
+-- collapsed section here actually occurred prior to the response to the ask
+-- shown in the bubble"). Each "After …" line stays with the reply it leads:
+-- the card does not know whether its event came before your answer.
 local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local detail = ctx.detail
 	local blank = agent.undrawn == true
@@ -1002,9 +1003,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		local pre = false
 		for i, reply in detail.earlier or {} do
 			if reply.after ~= nil then
-				local line = after_line(reply.after, "after" .. i)
-				if pre then line.p.class ..= " ar-pre-ans" end
-				table.insert(out, line)
+				table.insert(out, after_line(reply.after, "after" .. i))
 			end
 			pre = answered ~= nil and reply.at ~= nil and reply.at < answered
 			local node = earlier_reply(ctx, agent, reply, "reply" .. i)
@@ -1012,9 +1011,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 			table.insert(out, node)
 		end
 		if detail.after ~= nil then
-			local line = after_line(detail.after, "after")
-			if pre then line.p.class ..= " ar-pre-ans" end
-			table.insert(out, line)
+			table.insert(out, after_line(detail.after, "after"))
 		end
 		if detail.text ~= nil and (detail.text ~= "" or cancelled == nil) then
 			-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
@@ -1517,6 +1514,14 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	-- is not blank (its current to-do is in the header already).
 	if #body == 0 and agent.undrawn == true and said ~= nil then
 		table.insert(body, U.text("ar-card-text", said, "text"))
+	end
+	-- omp aborted the turn (Esc in the pane, or a stop): say so, as the
+	-- turn often has no text and the card would look as if it never replied
+	-- (user, 2026-12-09: "why is this card in needs you with no response?").
+	if agent.interrupted ~= nil and agent.state ~= "waiting_input" then
+		local age = Model.age(math.max(0, ctx.now - agent.interrupted), true)
+		local words = if said == nil then "Interrupted before it replied · " .. age else "Interrupted · " .. age
+		table.insert(body, U.text("ar-card-note", words, "interrupted"))
 	end
 	if agent.state == "waiting_input" and agent.undrawn ~= true then
 		table.insert(body, pane_line(ctx, agent))

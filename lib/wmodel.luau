@@ -72,6 +72,7 @@ type Derived = {
 	tool: C.Tool?,
 	step: C.Step?,
 	dialog: C.Dialog?,
+	interrupted: number?, -- the end of this spell's turn, when omp aborted it
 }
 
 -- C.Agent.role_overrides in the change key, roles sorted.
@@ -197,6 +198,11 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 			dialog = cut_dialog(facts.dialog)
 		end
 	end
+	-- A turn you interrupted often ends with no text: the open card says why.
+	local interrupted: number? = nil
+	if facts ~= nil and facts.stop == "aborted" and of_spell(agent, facts) then
+		interrupted = facts.turn_at
+	end
 	return {
 		name = agent.name,
 		project = agent.project,
@@ -214,6 +220,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		tool = tool,
 		step = step,
 		dialog = dialog,
+		interrupted = interrupted,
 	}
 end
 
@@ -497,6 +504,7 @@ function WModel.build(input: Input): C.List
 			rewound_in = agent.rewound_in,
 			rewound_card = if agent.rewound_card == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
+			interrupted = d.interrupted,
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
@@ -676,7 +684,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),

@@ -3447,7 +3447,11 @@ class Feed {
 				}
 			},
 			() => {
-				for (const reply of doc.turn.replies ?? []) reply.tail = null;
+				// A reply without its text needs no time: the reader drops it.
+				for (const reply of doc.turn.replies ?? []) {
+					reply.tail = null;
+					delete reply.at;
+				}
 			},
 			() => {
 				if (doc.turn.last) doc.turn.last.final_tail = null;
@@ -3500,7 +3504,7 @@ type FeedDoc = {
 	tools_full_omitted: boolean;
 	turn: {
 		last: { final_tail: string | null } | null;
-		replies?: Array<{ tail: string | null }>;
+		replies?: Array<{ tail: string | null; at?: number | null }>;
 		items: StreamItem[];
 		items_omitted: number;
 		hands?: Array<{ to: number; at: number }>;

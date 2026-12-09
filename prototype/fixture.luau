@@ -187,6 +187,7 @@ fixture.SCENARIOS = {
 	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)
 	"cancelled", -- MAIL and DEPS: questions you cancelled (lib/v_cancelled.luau)
 	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau), SITE's reply before your answers
+	"interrupted", -- baseline; LEDGER's turn was interrupted before it replied (Esc): its card says so
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -1289,6 +1290,7 @@ type Spec = {
 	dismissed: boolean?,
 	alert: boolean?,
 	prompt: string?, -- the last prompt in this scenario
+	stop: string?, -- omp's stopReason of its last turn ("aborted": you interrupted it)
 	text: string?, -- the last message, as Tern reports it
 	turn_text: string?, -- the turn's text in the transcript, when Tern's last message is another (omp's resume notice)
 	-- A turn of several replies: its complete replies before the final one
@@ -1519,6 +1521,16 @@ local function form(): { Spec }
 		context = 0.31,
 		form_html = FORM_HTML,
 	})
+	return specs
+end
+
+-- The baseline with the queue head interrupted before it wrote a word: the
+-- card shows your prompt and says the turn was interrupted.
+local function interrupted(): { Spec }
+	local specs = baseline()
+	local head = by_pane(specs)[9001]
+	head.text, head.turn_text, head.stop, head.reason, head.prediction = "", "", "aborted", nil, nil
+	head.prompt = "Should we fix the misleading proof hint too? And if safe, remove the extra passkey."
 	return specs
 end
 
@@ -2602,6 +2614,8 @@ local function specs_of(name: string): { Spec }
 		built = askdrawer()
 	elseif name == "askposts" then
 		built = askposts()
+	elseif name == "interrupted" then
+		built = interrupted()
 	elseif name == "deck" then
 		built = deck()
 	else
@@ -3036,6 +3050,7 @@ function fixture.turns(now: number): C.Turns
 			facts.turn = "turn-" .. tostring(spec.pane)
 			facts.turn_at = view.since
 			facts.text = spec.turn_text or spec.text
+			facts.stop = spec.stop
 		end
 		if same then
 			facts.reason = spec.reason

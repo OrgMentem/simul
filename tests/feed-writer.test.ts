@@ -837,7 +837,7 @@ try {
 	message("assistant", [{ type: "text", text: "The rest of my previous reply is still correct." }], { stopReason: "stop" });
 	turn = turnOf();
 	const firstAt = record((turn.replies as unknown[])[0]).at;
-	assert.ok(typeof firstAt === "number" && firstAt > 1e9, "an earlier reply carries when omp wrote it");
+	assert.ok(typeof firstAt === "number" && Math.abs(firstAt - Date.now() / 1000) < 120, "an earlier reply carries when omp wrote it, in epoch seconds");
 	assert.deepEqual(turn.replies, [{ after: null, at: firstAt, tail: offer, chars: offer.length }]);
 	assert.deepEqual(record(turn.last).after, ["ttsr-injection"]);
 	assert.equal(currentDocument().tools_full_omitted, false, "a document the size guard left whole says so");

@@ -2488,12 +2488,16 @@
 				flex: 1 0 auto;
 			}
 			/* Tern's deck is a grid whose one row is at least 400px tall
-			   (`minmax(400px, auto)`); here the row is at least its card's
-			   text and takes what is left. */
+			   (`minmax(400px, auto)`); here the row has no floor, grows to
+			   its card's text (`auto`) and stretches to what is left. The
+			   same form as Tern's own rule: the iPhone app clipped a long
+			   card under `minmax(max-content, 1fr)` (0.368.2), which the
+			   Mac's Tern 0.9.45 drew in full. */
 			& [data-role='omp.swipe.deck'] {
 				flex: 1 0 auto;
 				min-height: 140px;
-				grid-template-rows: minmax(max-content, 1fr);
+				grid-template-rows: minmax(0, auto);
+				align-content: stretch;
 			}
 		}
 	}

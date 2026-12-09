@@ -1208,6 +1208,9 @@ export type Agent = {
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
+	-- Its last turn was interrupted (omp's `aborted`): when that turn ended,
+	-- epoch s. The open card says so, as such a turn often has no text.
+	interrupted: number?,
 	-- omp works on a /handoff sent from a roster (lib/handoffs.luau), sent at
 	-- this epoch s: the agent keeps its real state but sits in the working
 	-- lane until the handoff ends. Nil for every other agent.
@@ -1478,6 +1481,8 @@ export type TurnFacts = {
 	lineage: Lineage?,
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
+	-- omp's `stopReason` of `turn` ("stop", "length", "error" or "aborted").
+	stop: string?,
 }
 
 -- `sessions`: a window's view of `turns_v2` adds every omp session it names,

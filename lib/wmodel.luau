@@ -199,11 +199,15 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		end
 	end
 	-- A turn you interrupted often ends with no text: the open card says why.
-	-- A prompt after it starts a new turn, which the old abort never labels.
+	-- A prompt after it starts a new turn, which the old abort never labels;
+	-- and when a window saw this spell's work begin, an abort written before
+	-- that is an older turn's (the host may not have read the newer one yet).
 	local interrupted: number? = nil
-	if facts ~= nil and facts.stop == "aborted" and of_spell(agent, facts) and type(facts.turn_at) == "number"
-		and (facts.turn_started == nil or facts.turn_at >= facts.turn_started) then
-		interrupted = facts.turn_at
+	local written = if facts ~= nil then facts.turn_at else nil
+	if facts ~= nil and facts.stop == "aborted" and of_spell(agent, facts) and type(written) == "number"
+		and (facts.turn_started == nil or written >= facts.turn_started)
+		and (agent.from_at == nil or written >= agent.from_at) then
+		interrupted = written
 	end
 	return {
 		name = agent.name,

@@ -378,10 +378,10 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	local start_irc = C.read_start_irc(value.turn.start_irc)
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
-		-- An abort counts only when the writer says the user made it (FEED.md
-		-- `turn.last.by_user`): omp's own aborts, and an older writer's, give no stop.
+		-- Only the user's abort gives a stop (FEED.md `turn.last.by_user`):
+		-- omp's own aborts, an older writer's and every other stop give none.
 		text = if last then last.text else nil,
-		stop = if last == nil then nil elseif last.stop ~= "aborted" or last.by_user == true then last.stop else nil,
+		stop = if last ~= nil and last.stop == "aborted" and last.by_user == true then "aborted" else nil,
 		progress = if todo then todo.progress else nil,
 		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, start_irc = start_irc,

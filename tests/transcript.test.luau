@@ -513,6 +513,13 @@ do
 	}, nil, 1003)
 	local cut = Transcript.parse(5957, { { gap = "user" } }, esc, 1004)
 	check("stop: a prompt the reader cut clears the abort", esc.stop == "aborted" and cut.stop == nil and cut.turn == esc.turn, tostring(cut.stop))
+	local esc2 = Transcript.parse(5959, {
+		entry({ role = "user", content = "Go", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "aborted", errorMessage = USER_STOP, content = { { type = "text", text = "Half" } }, timestamp = 1002000 }),
+	}, nil, 1003)
+	local next_turn = Transcript.parse(5959, { entry({ role = "user", content = "Next", timestamp = 1004000 }) }, esc2, 1005)
+	check("stop: a prompt clears the ended turn's abort", esc2.stop == "aborted" and next_turn.stop == nil, tostring(next_turn.stop))
+	check("stop: a turn that finished gives no stop", stop_of({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Hi" } }, timestamp = 1002000 }) == nil)
 	check("stop: an unknown stopReason never goes out", stop_of({ role = "assistant", stopReason = string.rep("x", 600), content = { { type = "text", text = "Hi" } }, timestamp = 1002000 }) == nil)
 	-- Simul 0.213.0: a message arrives as an agent's aside (no steering
 	-- flag). While the turn works it joins that turn; with no turn working it
@@ -680,7 +687,6 @@ do
 	check("turn: an aborted message ends the next turn; the old reason goes", f3.turn == "t007" and f3.turn_at == at(14, 6, 0) and f3.reason == nil, show(f3))
 	check("stop: aborted, no final text", Transcript.stop(pane) == "aborted" and Transcript.final_text(pane) == nil and Transcript.finished(pane) == true)
 	check("stop: an abort without omp's user label is omp's own: no stop", f3.stop == nil, tostring(f3.stop))
-	check("stop: a prompt clears the ended turn's stop", f2.stop == nil and f1.stop == "stop", tostring(f2.stop))
 
 	local fraction = Transcript.parse(82, {
 		{ type = "message", id = "z1", timestamp = "2026-10-29T10:00:00.500Z", message = { role = "assistant", content = { { type = "text", text = "hi" } }, stopReason = "stop" } },

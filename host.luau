@@ -952,7 +952,9 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 		end
 	end
 	if level >= 1 then
+		-- The interruption note goes with the text, never in its place.
 		out.text = nil
+		out.stop = nil
 	end
 	if level >= 2 then
 		out.tool = nil

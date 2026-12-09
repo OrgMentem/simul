@@ -1485,9 +1485,9 @@ export type TurnFacts = {
 	lineage: Lineage?,
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
-	-- omp's `stopReason` of `turn` ("stop", "length" or "error"), or "aborted"
-	-- only when the user stopped it (Contracts.OMP_USER_INTERRUPT); nil for
-	-- omp's own aborts and for a turn the next prompt replaced.
+	-- "aborted" when the user stopped `turn` (omp's errorMessage
+	-- Contracts.OMP_USER_INTERRUPT), else nil: omp's own aborts, other stops and
+	-- a turn the next prompt replaced carry none.
 	stop: string?,
 }
 

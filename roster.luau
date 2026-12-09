@@ -2839,11 +2839,11 @@ local btw_cached = 0
 -- subagents and `/tan` background agents), listed by one `stat` process per
 -- look while the card's agent works, else every SUB_LIST_IDLE_MS (an agent at
 -- rest starts no subagent; a background one still shows its change then); the
--- tail of one running agent's file per look gives its last tool call and
--- whether its turn ended, and is read again only when the listing shows the
--- file changed since (an mtime in whole seconds: a tail taken within a second
--- of the change may have missed its end, so that one is read again). Returns
--- whether the rows changed.
+-- tail of one agent's file per look gives its last tool call and whether its
+-- turn ended. The files take turns: those no tail has read (they show no row
+-- until then) and those the listing shows changed since their read (an mtime
+-- in whole seconds: a tail taken within a second of the change may have missed
+-- its end, so that one is read again). Returns whether the rows changed.
 local SUB_TAIL_BYTES = 65536
 local SUB_LIST_IDLE_MS = 5000
 local sub_files: { dir: string, files: { [string]: number } }? = nil
@@ -2898,24 +2898,21 @@ local function look_subs(roster: Roster): boolean
 			tasks[sub.name] = sub.task
 		end
 	end
-	local ended: { [string]: boolean } = {}
-	local tools: { [string]: C.Tool } = {}
+	local reads: { [string]: Subagents.Entry } = {}
 	for path in listed do
 		local held = Subagents.lookup(sub_cache, here .. "/" .. path)
 		if held ~= nil then
-			ended[path] = held.ended
-			tools[path] = held.tool
+			reads[path] = held
 		end
 	end
-	local rows = Subagents.rows({
+	local rows, due = Subagents.rows({
 		files = listed,
 		now = os.time(),
 		started = Transcript.turn_start(pane),
 		working = agent.state == "working",
 		tasks = tasks,
 		tans = Transcript.tan_paths(pane, here),
-		ended = ended,
-		tools = tools,
+		reads = reads,
 	})
 	local fed: { [string]: boolean } = {}
 	if feed ~= nil then
@@ -2927,23 +2924,16 @@ local function look_subs(roster: Roster): boolean
 		rows = Subagents.merge_feed(feed, rows, listed)
 	end
 	roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
-	-- One running agent's tail per look, in turn, among those whose file
-	-- changed since their last tail.
-	local running: { { path: string, mtime: number } } = {}
-	for _, row in rows do
-		local mtime = if row.path ~= nil then listed[row.path] else nil
-		if row.state == "running" and row.path ~= nil and mtime ~= nil and not fed[row.path] then
-			local full = here .. "/" .. row.path
-			local held = Subagents.lookup(sub_cache, full)
-			local last = if held ~= nil then held.tailed else nil
-			if last == nil or last.mtime ~= mtime or last.at <= mtime + 1 then
-				table.insert(running, { path = full, mtime = mtime })
-			end
+	-- One tail per look, in turn, among the due files the feed does not cover.
+	local reading: { { path: string, mtime: number } } = {}
+	for _, file in due do
+		if not fed[file.path] then
+			table.insert(reading, { path = here .. "/" .. file.path, mtime = file.mtime })
 		end
 	end
-	if #running > 0 and not sub_reading then
+	if #reading > 0 and not sub_reading then
 		sub_turn += 1
-		local pick = running[(sub_turn - 1) % #running + 1]
+		local pick = reading[(sub_turn - 1) % #reading + 1]
 		local path = pick.path
 		sub_reading = true
 		Subagents.entry(sub_cache, path).tailed = { mtime = pick.mtime, at = os.time() }
@@ -2955,19 +2945,22 @@ local function look_subs(roster: Roster): boolean
 			end
 			local entries: { any } = {}
 			for line in string.gmatch(result.stdout, "[^\n]+") do
-				if string.find(line, '"role":"assistant"', 1, true) then
+				-- Its replies, and omp's `session_exit` once it closed the session.
+				if string.find(line, '"role":"assistant"', 1, true) or string.find(line, '"customType":"session_exit"', 1, true) then
 					local ok, value = pcall(tern.json.decode, line)
 					if ok then
 						table.insert(entries, value)
 					end
 				end
 			end
-			local tool, done = Transcript.last_tool(entries)
+			local tool, done, end_at = Transcript.last_tool(entries)
 			local held = Subagents.entry(sub_cache, path)
 			if tool ~= nil then
 				held.tool = tool
 			end
 			held.ended = done or nil
+			held.end_at = end_at
+			held.read = true
 		end)
 		if not started then
 			sub_reading = false

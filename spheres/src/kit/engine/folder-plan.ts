@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalExisting } from "../../anchors";
 import { moduleFileProblem } from "../../bundle";
-import { linkTarget } from "../../paths";
+import { linkTarget, portablePath } from "../../paths";
 import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
 import { entries as journals } from "../journal";
 import { assertAdoptionUnmanaged } from "../scan-owners";
@@ -25,7 +25,6 @@ interface FolderPlanner {
 
 const root = ["editors", "simul"];
 const disk = (file: string) => stat(file)?.isDirectory() === true;
-const portable = (file: string, home: string) => under(file, home) && file !== home ? `~/${path.relative(home, file)}` : file;
 const overlap = (a: string, b: string) => under(a, b) || under(b, a);
 const strictDirectory = (file: string) => {
 	plainPath(file);
@@ -139,10 +138,10 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	if (!scan.policy.present && scan.policy.reason === "no file") {
 		const file = plainPath(ctx.policy);
 		assertAdoptionUnmanaged(scan.home, [file]);
-		const text = JSON.stringify({ version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portable(dest, scan.home) } } }, null, 2) + "\n";
+		const text = JSON.stringify({ version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portablePath(dest, scan.home) } } }, null, 2) + "\n";
 		builder.steps.push({ type: "file", path: file, text, create: true });
 		p.policy = parseSpheresFile(text, scan.home);
-	} else p.policyEdit([policyEdit(p, [...root, "kit_folder"], portable(dest, scan.home), [0, 1])], { kind: "kit", key: dest });
+	} else p.policyEdit([policyEdit(p, [...root, "kit_folder"], portablePath(dest, scan.home), [0, 1])], { kind: "kit", key: dest });
 	return { path: dest, ...(current && { identity: { dev: String(current.dev), ino: String(current.ino), birth: String(current.birthtimeNs) } }) };
 }
 
@@ -230,7 +229,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			link: path.relative(path.dirname(source), published) });
 	}
 	const retained = sourceNames.filter(name => !providers.moving.has(name) && (KIT_ITEMS as readonly string[]).includes(name));
-	const adoption = policyEdit(p, [...root, "adopted_bundles", name], { source: portable(source, scan.home), entries: adoptedEntries,
+	const adoption = policyEdit(p, [...root, "adopted_bundles", name], { source: portablePath(source, scan.home), entries: adoptedEntries,
 		...(own[0] && { sphere: own[0].name }),
 		...(providers.staying.length || retained.length ? { keep_source: true } : {}),
 		...(providers.staying.length && { source_modules: providers.staying.map(({ file }) => path.relative(source, file)) }),
@@ -240,7 +239,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	for (const sphere of scan.policy.spheres) {
 		const keys = ["spheres", { sphere: sphere.name }];
 		if (sphere === own[0] && sphere.projects_folder) {
-			const folder = portable(sphere.projects_folder, scan.home), field = [...keys, "projects_folder"];
+			const folder = portablePath(sphere.projects_folder, scan.home), field = [...keys, "projects_folder"];
 			if (get(scan.policy.raw, field).value !== folder) common.push(policyEdit(p, field, folder));
 		}
 		const field = [...keys, "bundles"], previous = array(get(scan.policy.raw, field).value);
@@ -248,7 +247,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			const folder = folderPath(entry, scan.home);
 			return folder !== null && real(folder) === source;
 		};
-		const normalized = previous.map(entry => attaches(entry) ? portable(source, scan.home) : entry);
+		const normalized = previous.map(entry => attaches(entry) ? portablePath(source, scan.home) : entry);
 		const rewritten = normalized.some((entry, i) => entry !== previous[i]);
 		if (rewritten) paths.push(policyEdit(p, field, normalized));
 		const kept = previous.filter(entry => !attaches(entry));

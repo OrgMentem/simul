@@ -499,6 +499,10 @@ local function edit_body(st, sheet, body)
 	local s, ro = sheet.base, st.reason ~= nil
 	local rendered_name = if ro then row("name", s.name, "pen") else input("field", sheet.field, "Sphere name", "sph-name")
 	table.insert(body, rendered_name)
+	if not st.save_draft then
+		local children = Mode.dependants(st, s.name)
+		if #children > 0 then table.insert(body, U.text("sph-item-text", "Also changes " .. table.concat(children, ", "), "dependants")) end
+	end
 	local e = error_node(st, "name")
 	if e then table.insert(body, e) end
 	table.insert(body, heading("folder-label", "Projects folder", "folder-plus", Info.mark(st.ui, "spheres-folder", "Projects folder", {
@@ -533,9 +537,20 @@ local function edit_body(st, sheet, body)
 	table.insert(body, heading("bundles", "Bundle", "box", if kit then U.button("kit", "View in Kit", "sph:kit", { class = "sph-kit-link" }) else nil))
 	local proposed = Spheres.norm(sheet.folder.text, st.home)
 	if proposed then table.insert(body, row("own", Spheres.short(proposed .. "/.agents", st.home), nil, nil, " is-path")) end
-	for i, path in s.bundles do table.insert(body, row("bundle-" .. i, Spheres.short(path, st.home), nil, nil, " is-path")) end
-	if not proposed and #s.bundles == 0 then table.insert(body, U.text("ar-faint", "No bundle", "no-bundle")) end
 	local also = {}
+	local template = sheet.template and st.snap.names[sheet.template]
+	local template_folder = template and Spheres.projects_folder(template, st.home)
+	for i, path in sheet.bundles do
+		local label = Spheres.short(path, st.home)
+		local mark = if ro then nil else U.ibutton("remove", "x", "Stop using " .. label, "sph:bundle=" .. i)
+		if sheet.template then
+			table.insert(also, row("bundle-" .. i, if template_folder and path == template_folder .. "/.agents" then sheet.template else label,
+				"box", mark, " sph-bundle-chip"))
+		else
+			table.insert(body, row("bundle-" .. i, label, nil, mark, " is-path"))
+		end
+	end
+	if not proposed and #sheet.bundles == 0 then table.insert(body, U.text("ar-faint", "No bundle", "no-bundle")) end
 	for _, name in sheet.also do
 		local mark = if ro then nil else U.ibutton("remove", "x", "Stop using the bundle of " .. name, "sph:also=" .. name)
 		table.insert(also, row("also-" .. name, name, "box", mark, " sph-bundle-chip"))
@@ -602,7 +617,8 @@ function V.layer(st, ctx)
 	if sheet.kind == "edit" then
 		title, icon = sheet.name, ""
 		edit_body(st, sheet, body)
-		controls = if st.reason then { cancel } else { commit("delete", "Delete", true), cancel, commit("save", "Save") }
+		controls = if st.reason then { cancel } elseif st.save_draft then { cancel, commit("save", "Save") }
+			else { commit("delete", "Delete", true), cancel, commit("save", "Save") }
 	elseif sheet.kind == "new" then
 		title, icon = "New sphere", "plus"
 		table.insert(body, input("field", sheet.field, "Sphere name", "sph-name"))

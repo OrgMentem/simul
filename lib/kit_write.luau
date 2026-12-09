@@ -4,6 +4,9 @@ local Model = require("./kit_model")
 local Write = {}
 local labels = { move = "Move to…", ["file-in"] = "File in…", remove = "Remove", delete = "Delete", replace = "Replace",
 	edit = "Edit fields", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
+labels["break-link"] = "Break link"
+labels.relink = "Use template"
+labels["new-sphere"] = "Set up project"
 labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Give to Simul", "Use existing Kit folder"
 Write.labels = labels
 
@@ -159,6 +162,16 @@ local function persist(st)
 	return not st.callbacks.save or st.callbacks.save()
 end
 
+local function show_kept_folders(st, raw)
+	if raw.keptFolders and #raw.keptFolders > 0 then
+		st.write.error = "Kept folder: " .. table.concat(raw.keptFolders, " · ")
+	end
+end
+
+local function kept_closes_undo(raw, id)
+	return id ~= nil and raw.phase == "kept" and (raw.id == id or raw.parent == id)
+end
+
 local function kept_notice(st, raw)
 	if not raw or not raw.kept or #raw.kept == 0 then return end
 	st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ")
@@ -193,8 +206,11 @@ function Write.restore(st)
 			else
 				if raw.phase == "done" and st.recover_op == "apply" and not raw.parent then
 					applied(st, raw)
-				elseif st.undo and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id) then st.undo = nil end
+				elseif st.undo and (kept_closes_undo(raw, st.undo.id) or raw.op ~= "restore-new-sphere-folders"
+					and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id)) then st.undo = nil end
 				st.recover_id, st.recover_op = nil, nil
+				kept_notice(st, raw)
+				show_kept_folders(st, raw)
 				persist(st)
 			end
 		end
@@ -293,15 +309,19 @@ local function change(st, cmd, id, choice)
 		request(st, cmd, args, nil, function(raw, why)
 			st.project_result, st.project_pending, st.project_error = nil, nil, nil
 			local again = if cmd == "recover" and choice == "put-back" and st.write.stage_again then st.write.request else nil
-			if not why and raw then
+			if not why and raw and raw.phase == "pending" then
+				st.recovery, st.recover_id = raw, raw.id
+			elseif not why and raw then
 				local from_apply = cmd == "apply" or cmd == "recover" and st.recover_op == "apply"
 				if from_apply and raw.phase == "done" and not raw.parent and choice ~= "put-back" then
 					applied(st, raw)
-				elseif st.undo and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id) then st.undo = nil end
+				elseif st.undo and (kept_closes_undo(raw, st.undo.id) or raw.op ~= "restore-new-sphere-folders"
+					and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id)) then st.undo = nil end
 				if from_apply and choice == "put-back" then st.write = {} end
 				st.recovery, st.recover_id = nil, nil
 				st.recover_op = nil
-				if raw.kept and #raw.kept > 0 then st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ") end
+				kept_notice(st, raw)
+				show_kept_folders(st, raw)
 				if again then plan(st, again); return end
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review draft") then
 				st.recover_id, st.recover_op = nil, nil
@@ -311,7 +331,7 @@ local function change(st, cmd, id, choice)
 				end
 			elseif raw and raw.phase == "planned" then st.recover_id, st.recover_op = nil, nil
 			else
-				st.recover_id = raw and type(raw.id) == "string" and raw.id or id
+				st.recover_id = if cmd == "recover" and not st.write.stage_again then id else raw and type(raw.id) == "string" and raw.id or id
 				st.write.stage_again = raw and raw.actions and table.find(raw.actions, "Stage again") ~= nil or st.write.stage_again
 			end
 			persist(st)
@@ -348,6 +368,14 @@ local form_actions = {
 	journal = { ["kit-w-old-undo"] = true, ["kit-w-old-done"] = true },
 	["adopt-bundle"] = { ["kit-w-folder-pick"] = true, ["kit-w-review"] = true },
 }
+-- A sphere with the old name is a candidate, never an automatic reconnection.
+function Write.returned_template(st, col)
+	local link = col and col.basedOn
+	if link and link.state == "missing" then
+		for _, other in st.model.columns do if other.name == link.sphere then return other.name end end
+	end
+	return nil
+end
 
 function Write.act(st, act, value, row_item)
 	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" then return true end
@@ -371,7 +399,18 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
 	if sheet and act ~= "kit-w-close" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
-	if act == "kit-w-clear" then
+	if act == "kit-w-break-link" or act == "kit-w-relink" then
+		local col = st.model and st.model.columns[st.column]
+		if col and col.basedOn and not write.request and not sheet then
+			local parent = Write.returned_template(st, col)
+			local projects = if col.project then { col.project } else nil
+			if act == "kit-w-break-link" and value == col.name then
+				plan(st, { op = "break-link", name = col.name, projects = projects })
+			elseif act == "kit-w-relink" and parent and value == col.name .. ":" .. parent then
+				plan(st, { op = "relink", name = col.name, template = parent, projects = projects })
+			end
+		end
+	elseif act == "kit-w-clear" then
 		st.write = { form = write.pending }
 		st.write_focus = nil
 		Write.resume_edit(st)

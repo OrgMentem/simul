@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { array, folderPath, kitAttachmentPath, kitFolderOf, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SpheresFile } from "./spheres-file.ts";
+import { array, folderPath, kitAttachmentPath, kitFolderOf, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SphereList, type SpheresFile } from "./spheres-file.ts";
 import { starPattern, tied, whichExplain, type Explained, type ProjectFacts } from "./which.ts";
 import { hasSkippedDeny, policyState, type PolicyState } from "./policy-state.ts";
 
@@ -58,6 +58,7 @@ export interface SpheresChange {
 }
 
 export interface StartupRemoval { sphere?: string; list: string; id: string; setting: string; value: string }
+export interface StartupSource { setting: "bundles" | "skills.customDirectories" | "extensions"; path: string }
 
 /** Which sphere gave each entry that the attach plan took (dev/spheres/design-history.md "See the policy" §2). */
 export interface AttachSources {
@@ -83,6 +84,8 @@ export interface Plan {
 	/** The `SIMUL_SPHERES` change; null when the variable is unset or empty. */
 	envSpheres: SpheresChange | null;
 	sources: AttachSources;
+	/** Paths the spheres supply to startup, before executable providers run. */
+	startupSources: StartupSource[];
 	/** Each deny of `deny`, with every sphere that gives it. */
 	denySpheres: Record<string, string[]>;
 	/** Attach and `settings` block overrides, in write order; only those whose value changes. */
@@ -112,7 +115,7 @@ export function reservedSetting(id: string): boolean {
 const ATTACH_IDS = ["extensions", "disabledExtensions", "skills.ignoredSkills", "task.disabledAgents", "skills.customDirectories"];
 /** The model policy settings, in write order: deny, then allow. Only allow and deny write them. */
 export const POLICY_IDS: readonly string[] = ["disabledProviders", "modelRoles", "retry.fallbackChains"];
-const PATH_IDS: Record<string, true> = { extensions: true, "skills.customDirectories": true };
+const pathSetting = (id: string): id is Exclude<StartupSource["setting"], "bundles"> => id === "extensions" || id === "skills.customDirectories";
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
@@ -190,7 +193,7 @@ export function parseEnvSpheres(text: string | undefined, start: string[], known
 }
 
 /** Union of `add` into `base`, each entry once by `key`, base order first. */
-function unite(base: unknown[], add: unknown[], key: (x: unknown) => string): unknown[] {
+function unite(base: unknown[], add: unknown[], key: (x: unknown) => string, added?: (x: unknown, key: string) => void): unknown[] {
 	const out = [...base];
 	const seen = new Set(out.map(key));
 	for (const x of add) {
@@ -198,6 +201,7 @@ function unite(base: unknown[], add: unknown[], key: (x: unknown) => string): un
 		if (seen.has(k)) continue;
 		seen.add(k);
 		out.push(x);
+		added?.(x, k);
 	}
 	return out;
 }
@@ -208,7 +212,7 @@ export function planStartup(input: PlanInput): Plan {
 	const problems = [...spheresFile.problems];
 	const warnings = problems.map(({ code, at }) => `${code}${at ? ` at ${at}` : ""}`);
 	const start = whichExplain(input.project ?? input.anchors, spheresFile, home);
-	const empty: Plan = { start, spheres: [], allow: [], deny: [], bundles: [], envSpheres: null, sources: { bundles: [], remove: [], settings: [] }, denySpheres: {}, writes: [], policy: [], warnings, problems, policyState: policyState(spheresFile), startOnly: new Set() };
+	const empty: Plan = { start, spheres: [], allow: [], deny: [], bundles: [], envSpheres: null, sources: { bundles: [], remove: [], settings: [] }, startupSources: [], denySpheres: {}, writes: [], policy: [], warnings, problems, policyState: policyState(spheresFile), startOnly: new Set() };
 	if (!spheresFile.present) return empty;
 
 	const byName = new Map<string, Sphere>(spheresFile.spheres.map(d => [d.name, d]));
@@ -234,17 +238,20 @@ export function planStartup(input: PlanInput): Plan {
 	const text = input.envSpheres?.trim() ?? "";
 	const envSpheres: SpheresChange | null = text ? { text, start: natural, added, dropped: natural.filter(n => !isMember(n)), warnings: override.warnings } : null;
 	const sources: AttachSources = { bundles: [], remove: [], settings: [] };
+	const startupSources: StartupSource[] = [];
 
 	const keyOf = (id: string) =>
-		PATH_IDS[id]
+		pathSetting(id)
 			? (x: unknown) => (typeof x === "string" ? input.pathKey(x) : JSON.stringify(x))
 			: (x: unknown) => (typeof x === "string" ? x : JSON.stringify(x));
 
 	const { next, order, slot, writes } = slots(input.read);
-	const addAll = (id: string, entries: unknown[]) => {
+	const addAll = (id: string, entries: unknown[], explicit = false) => {
 		const s = slot(id);
 		if (!s || !entries.length) return;
-		s.value = unite(s.value as unknown[], entries, keyOf(id));
+		s.value = unite(s.value as unknown[], entries, keyOf(id), explicit && pathSetting(id) ? (entry, key) => {
+			if (typeof entry === "string" && entry) startupSources.push({ setting: id, path: key });
+		} : undefined);
 	};
 
 	// 1. settings blocks, in session order.
@@ -274,7 +281,7 @@ export function planStartup(input: PlanInput): Plan {
 			}
 			const s = slot(id)!;
 			if (s.kind === "array") {
-				addAll(id, value as unknown[]);
+				addAll(id, value as unknown[], true);
 				sources.settings.push({ sphere: name, id, value });
 			} else if (s.kind === "record") {
 				const set = recordKeysSet.get(id) ?? new Set<string>();
@@ -321,21 +328,28 @@ export function planStartup(input: PlanInput): Plan {
 			bundleKeys.add(key);
 			bundles.push(key);
 			sources.bundles.push({ path: key, sphere: sphere.name, ...(loadPath && loadPath !== p && { loadPath }) });
+			startupSources.push({ setting: "bundles", path: loadPath ?? key });
+		};
+		const attach = (p: string, own: boolean, i?: number) => {
+			const given = adopted.get(input.pathKey(p));
+			const copied = given && input.isDir(given.loadPath);
+			if (!copied || own || given.keepSource) take(p, i);
+			if (copied) take(given.path, i, given.loadPath);
 		};
 		const projects = projectsFolderOf(sphere);
-		if (projects !== null) {
-			const own = path.join(projects, ".agents");
-			take(own);
-			const given = adopted.get(input.pathKey(own));
-			if (given && input.isDir(given.loadPath)) take(given.path, undefined, given.loadPath);
-		}
+		if (projects !== null) attach(path.join(projects, ".agents"), true);
 		const raw = array(spheresFile.raw.spheres)[Number(at.slice("/spheres/".length))];
-		if (isMap(raw)) for (const [i, value] of array(raw.bundles).entries()) {
+		const refs = isMap(raw) ? array(raw.bundles) : [];
+		if (sphere.bundleRoles) {
+			const indices = new Map<string, number>();
+			for (const [i, value] of refs.entries()) if (typeof value === "string") indices.set(value, i);
+			for (const source of sphere.bundleRoles) {
+				const p = folderPath(source.path, home);
+				if (p !== null) attach(p, source.role === "own", indices.get(source.path));
+			}
+		} else for (const [i, value] of refs.entries()) {
 			const p = folderPath(value, home);
-			if (p === null) continue;
-			const given = adopted.get(input.pathKey(p));
-			if (!given || given.keepSource || !input.isDir(given.loadPath)) take(p, i);
-			if (given && input.isDir(given.loadPath)) take(given.path, i, given.loadPath);
+			if (p !== null) attach(p, false, i);
 		}
 	};
 	for (const name of spheres) {
@@ -373,6 +387,7 @@ export function planStartup(input: PlanInput): Plan {
 		bundles,
 		envSpheres,
 		sources,
+		startupSources,
 		denySpheres,
 		writes: writes([...ATTACH_IDS.filter(id => next.has(id)), ...order.filter(id => !ATTACH_IDS.includes(id))]),
 		policy: policy.writes,
@@ -572,7 +587,7 @@ export function itemMatches(text: string, item: Item): boolean {
 	return pat === item.id;
 }
 
-export function itemDecision(file: SpheresFile, allow: readonly string[], deny: readonly string[], item: Item): ItemDecision {
+export function itemDecision(file: { present: false } | { present: true; lists: Record<string, SphereList> }, allow: readonly string[], deny: readonly string[], item: Item): ItemDecision {
 	if (file.present) {
 		const takes = (name: string) => file.lists[name]?.items.some(text => itemMatches(text, item));
 		const denied = deny.find(takes);

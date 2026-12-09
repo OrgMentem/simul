@@ -15,6 +15,7 @@ import { KitRefusal, under } from "./engine/disk.ts";
 import { checkRetained, kitWriteCli } from "./engine/cli.ts";
 import { ompProfile } from "../move/common";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
+import { projectTemplate } from "./project-template.ts";
 import { checkpoint, entries, journalPath, load, recordAdoptionRefusal, save, withJournal, type Journal } from "./journal";
 import { localState } from "./owners/index";
 
@@ -152,6 +153,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 				: sdk.status === "omp_unavailable" ? "Kit cannot read the installed omp version"
 				: `Kit does not have the check for omp ${sdk.installedVersion}`);
 			columns.push({ name: sphere.name, project: report?.project ?? sphere.projects_folder, checked,
+				basedOn: policy.present ? policy.links[sphere.name] : undefined,
 				estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 		}
 	}
@@ -179,13 +181,15 @@ function effectiveProjection() {
 	let worker: string[] | null | undefined, env: Record<string, string>;
 	const snapshots = new WeakMap<KitScan, Map<string, WorkerResult | string>>();
 	const temporary = new Set<string>();
-	const project: ProjectKit<KitScan> = (scan, folder, plannedDirs) => {
+	const project: ProjectKit<KitScan> = (scan, folder, plannedDirs, _files, forecast) => {
+		if (forecast) return projectKit(scan, folder, plannedDirs, undefined, forecast === "init");
 		const result = snapshots.get(scan)?.get(folder);
 		if (!result || typeof result === "string") return { ...projectKit(scan, folder, plannedDirs),
 			unchecked: result ?? "The isolated omp discovery check did not complete" };
 		const bundles = new Set(result.bundles);
 		const visible = new Set(scan.bundles.filter(bundle => bundle.kind !== "shelf" && bundle.kind !== "sphere").map(bundle => bundle.path));
-		return { plan: { spheres: result.spheres, bundles: result.bundles, sources: { bundles: [], remove: result.removals, settings: [] } },
+		return { plan: { spheres: result.spheres, allow: result.allow, deny: result.deny, bundles: result.bundles,
+			startupSources: result.startupSources, sources: { bundles: [], remove: result.removals, settings: [] } },
 			items: scan.items.filter(item => !item.bundle || visible.has(item.bundle) || bundles.has(canonicalPath(item.bundle))),
 			filters: { disabled: result.disabled, ignoredSkills: result.ignoredSkills, disabledAgents: result.disabledAgents }, discovery: result };
 	};
@@ -383,7 +387,11 @@ export async function kitReadCli(args: string[]): Promise<number> {
 	if (!options.includes("--json")) throw new Usage("Kit scan and discover require --json");
 	const flags = options.filter(option => option !== "--json");
 	let result: unknown;
-	if (op === "scan") {
+	if (op === "project-template") {
+		const operands = flags.filter(flag => flag !== "--view");
+		if (operands.length !== 1) throw new Usage("Use kit project-template FOLDER --json");
+		result = projectTemplate(operands[0]);
+	} else if (op === "scan") {
 		const adoptions = adoptionSnapshot(ompProfile());
 		if (flags[0] === "--refresh") {
 			const watchOwners = flags.at(-1) === "--owner-sources";

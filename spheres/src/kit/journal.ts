@@ -10,7 +10,9 @@ import type { LocalState } from "./owners/index";
 export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true;
 	reachChecked?: true; checkedProject?: string; retained?: { path: string; message: string }[];
 	adoptionRefusals?: Record<string, { choice: "done" | "undo"; why: string }>;
-	reachProgress?: { key: string; remaining: number; unchecked: { path: string; message: string }[] } }
+	reachProgress?: { key: string; remaining: number; unchecked: { path: string; message: string }[] };
+	keptFolders?: string[]; returnFrom?: FolderReturn }
+interface FolderReturn { steps: Step[]; cursor: number; intent?: number; inverse: (Step | null)[] }
 
 export interface OpenAdoption { id: string; source: string; phase: "pending" | "done" | "undoing"; undo?: string; remaining?: number }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });

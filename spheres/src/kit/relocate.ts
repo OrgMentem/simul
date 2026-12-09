@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath } from "../anchors";
+import { basedOn, bundleSources } from "../based-on";
 import { isMap, type Raw } from "../spheres-file";
 import { normalize } from "../paths";
 import type { LinkChange } from "../move/common";
@@ -22,16 +23,15 @@ export function moveParents(from: string, to: string): MoveParents {
 	};
 	return { before: anchor(from), after: anchor(to) };
 }
-export interface KitRelocation {
-	root: string;
-	identity: Pick<NodeEvidence, "dev" | "ino" | "birth">;
+export type KitRelocation = {
 	files: string[];
 	links: string[];
 	policy: NodeEvidence;
 	parents: MoveParents;
 	receipts: KitReceipt[];
+	readOnlyPolicy?: true;
 	folderPaths?: Record<string, string>;
-}
+} & ({ root: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth"> } | { root?: never; identity?: never });
 
 export const kitReceiptPaths = (ctx: LocalState, receipts: KitReceipt[]) => receipts.map(row =>
 	row.key.startsWith("consent") ? consentFile(ctx, row.key) : journalPath(ctx, row.key));
@@ -60,6 +60,14 @@ export function relocatedPath(file: string, from: string, to: string, home: stri
 export function relocatedFolderPath(file: string, from: string, to: string, home: string): string {
 	const local = normalize(file, home);
 	return relocateNormalizedPath(file, local && (under(local, from) ? local : canonicalPath(local)), from, to, home);
+}
+
+export function relocateBundleRoles(roles: unknown[], move: (file: string) => string) {
+	return roles.map(entry => {
+		if (!isMap(entry) || typeof entry.path !== "string") return entry;
+		const next = move(entry.path);
+		return next === entry.path ? entry : { ...entry, path: next };
+	});
 }
 
 /** Keep omp's original load name when the source folder changes its basename. */
@@ -131,13 +139,21 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		fields(value, "target"); // consent-<id>.json receipts
 		grant(value.before);
 	};
+	const basedOnEntry = (entry: unknown) => {
+		if (isMap(entry) && isMap(entry.overrides)) paths(entry.overrides.bundles, "add", "remove", "order");
+	};
+	const sphereRow = (sphere: unknown) => {
+		if (!isMap(sphere)) return;
+		if (typeof sphere.projects_folder === "string") sphere.projects_folder = folder(sphere.projects_folder);
+		paths(sphere, "bundles");
+		folderRules(sphere.auto_adds);
+	};
 	const policy = (raw: Raw) => {
-		if (Array.isArray(raw.spheres)) for (const sphere of raw.spheres) {
-			if (!isMap(sphere)) continue;
-			if (typeof sphere.projects_folder === "string") sphere.projects_folder = folder(sphere.projects_folder);
-			paths(sphere, "bundles");
-			folderRules(sphere.auto_adds);
-		}
+		if (Array.isArray(raw.spheres)) for (const sphere of raw.spheres) sphereRow(sphere);
+		for (const entry of Object.values(basedOn(raw) ?? {})) basedOnEntry(entry);
+		const roles = bundleSources(raw);
+		if (roles) for (const [id, list] of Object.entries(roles))
+			if (Array.isArray(list)) roles[id] = relocateBundleRoles(list, at);
 		if (isMap(raw.placements)) {
 			const placements: Raw = Object.create(null);
 			for (const [key, value] of Object.entries(raw.placements)) {
@@ -177,6 +193,11 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 				for (const entry of step.entries) fields(entry, "source", "copy");
 				break;
 			case "drop-copy": case "mkdir": case "rmdir": fields(step, "path", "stage"); break;
+			case "hold-folders":
+				fields(step, "from", "to");
+				for (const folder of step.folders) fields(folder, "path");
+				break;
+			case "return-folder": fields(step, "from", "to"); break;
 			case "file":
 				if (step.path === route.policy) {
 					step.text = policyText(step.text);
@@ -194,6 +215,10 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						else if (leaf === "kit_folder") fields(side, "value");
 						else if (leaf === "bundles") paths(side, "value");
 						else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
+						else if (edit.keys[0] === "editors" && edit.keys[2] === "based_on") basedOnEntry(side.value);
+						else if (edit.keys[0] === "editors" && edit.keys[2] === "bundle_sources" && Array.isArray(side.value))
+							side.value = relocateBundleRoles(side.value, at);
+						else if (edit.sphere) sphereRow(side.value);
 					}
 					if (step.policyGuard) {
 						const guard = step.policyGuard;
@@ -208,13 +233,14 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						image.digest = digests.get(image.digest) ?? image.digest;
 					}
 					if (step.nextDigest) step.nextDigest = digests.get(step.nextDigest) ?? step.nextDigest;
-					if (step.restoreDigest) step.restoreDigest = digests.get(step.restoreDigest) ?? step.restoreDigest;
+					if (step.templateDigest) step.templateDigest = digests.get(step.templateDigest) ?? step.templateDigest;
 					if (movedPolicy && matches(step.staged ?? null, movedPolicy.before)) step.staged = movedPolicy.after;
 				}
-				if (step.deploy) {
-					fields(step.deploy, "target", "source");
-					config(step.deploy.config);
-					step.deploy.before = digests.get(step.deploy.before) ?? step.deploy.before;
+				for (const deploy of [step.deploy, step.sourceRollback]) if (deploy) {
+					fields(deploy, "target", "source");
+					config(deploy.config);
+					deploy.before = digests.get(deploy.before) ?? deploy.before;
+					if (deploy.expected) deploy.expected = digests.get(deploy.expected) ?? deploy.expected;
 				}
 				break;
 			case "deploy":
@@ -251,14 +277,15 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 	};
 	const journal = (j: Journal) => {
 		const { plan } = j, digests = new Map<string, string>();
+		const steps = [...plan.steps, ...j.inverse];
+		if (j.returnFrom) steps.push(...j.returnFrom.steps, ...j.returnFrom.inverse);
 		// The two receipts carry the exact policy images. Derive digests from
 		// those images, never from an unproved live policy after the move.
-		for (const step of [...plan.steps, ...j.inverse]) {
+		for (const step of steps) {
 			if (step?.type !== "patch" || step.format !== "policy") continue;
 			for (const image of [step.exact, step.reverseText]) if (image) digests.set(hash(image.text), hash(policyText(image.text)));
 		}
-		for (const step of plan.steps) effect(step, digests);
-		for (const step of j.inverse) if (step) effect(step, digests);
+		for (const step of steps) if (step) effect(step, digests);
 		for (const access of plan.access) {
 			fields(access, "path");
 			const { owner } = access;
@@ -267,6 +294,29 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 			else config(owner.checkConfig);
 		}
 		fields(plan, "destination");
+		if (plan.folderRefs) {
+			plan.folderRefs = Object.fromEntries(Object.entries(plan.folderRefs).map(([root, refs]) => [at(root), refs.map(ref => {
+				const [a, b, c] = JSON.parse(ref);
+				return JSON.stringify(a === "placement" ? [a, folder(b), c] : [a, b, folder(c)]);
+			})]));
+		}
+		sphereRow(plan.proposal?.sphere);
+		sphereRow(plan.proposal?.adjustment?.inherited);
+		paths(plan.proposal?.adjustment?.overrides?.bundles, "add", "remove", "order");
+		fields(plan.proposal?.summary, "project");
+		for (const scope of [plan.proposal?.scope, plan.proposal?.gitScope]) {
+			for (const source of scope?.sources ?? []) if (source.setting === "bundles") fields(source, "path");
+		}
+		for (const change of plan.proposal?.sourceChanges ?? []) {
+			fields(change, "project");
+			if (change.setting === "bundles") fields(change, "path");
+		}
+		for (const order of plan.proposal?.sourceOrders ?? []) {
+			fields(order, "project");
+			if (order.setting === "bundles") paths(order, "before", "after");
+		}
+		const active = plan.proposal?.summary?.active;
+		if (active) plan.proposal!.summary!.active = active.map(([name, file]) => [name, at(file)] as const);
 		fields(plan.kitFolder, "path", "source", "portable");
 		paths(plan.kitFolder, "missing");
 		fields(plan.shelfRelocation, "from", "to");
@@ -283,7 +333,10 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		}
 		summary(plan.before);
 		summary(plan.after);
-		fields(j.request, "path", "destination");
+		fields(j.request, "path", "destination", "projectFolder");
+		sphereRow(j.request?.adjusted);
+		if (Array.isArray(j.request?.seeds)) for (const sphere of j.request.seeds) sphereRow(sphere);
+		paths(j, "keptFolders");
 		paths(j.request, "projects");
 		for (const item of j.request?.items ?? []) fields(item, "path");
 		fields(j, "checkedProject");
@@ -309,6 +362,8 @@ function readConsent(file: string) {
 export function kitMoveReceipts(ctx: LocalState, route: Route): KitReceipt[] {
 	const rebase = relocation(route), receipts: KitReceipt[] = [];
 	for (const j of entries(ctx)) {
+		// A review draft has no disk effects. It cannot require a repair during Move.
+		if (j.phase === "planned" && !j.parent) continue;
 		const before = JSON.stringify(j);
 		rebase.journal(j);
 		if (before !== JSON.stringify(j)) receipts.push({ key: j.plan.id, digest: hash(before) });

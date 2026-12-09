@@ -45,6 +45,11 @@ export function isUnder(p: string, folder: string): boolean {
 	return p === folder || p.startsWith(folder + "/");
 }
 
+/** Keep paths below the home folder portable across hosts. */
+export function portablePath(file: string, home: string): string {
+	return file !== home && isUnder(file, home) ? `~/${path.relative(home, file)}` : file;
+}
+
 /** Number of segments of a normal path; "/" has 0. */
 export function depth(p: string): number {
 	return p === "/" ? 0 : p.split("/").length - 1;

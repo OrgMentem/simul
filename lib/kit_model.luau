@@ -13,6 +13,36 @@ function Model.short(path, home)
 	return path
 end
 
+function Model.pattern_change(change)
+	return (if change.added then "Add " else "Remove ") .. change.mode .. " pattern " .. change.member .. " · " .. change.list .. " · Reach unchecked"
+end
+
+local function source_kind(setting)
+	return if setting == "skills.customDirectories" then "skill" elseif setting == "extensions" then "extension" else "bundle"
+end
+
+local function source_scope(change, show_unchecked)
+	local when = if change.forecast then "" elseif change.git == "with" then " · With Git" elseif change.git == "without" then " · Without Git" else ""
+	return when .. (if show_unchecked and change.unchecked then " · Reach unchecked" else "")
+end
+
+function Model.source_change(change, home, show_unchecked)
+	return (if change.added then "New " else "Remove ") .. source_kind(change.setting) .. " source: "
+		.. Model.short(change.path, home) .. source_scope(change, show_unchecked)
+end
+
+function Model.source_order(order, home, show_unchecked)
+	local function paths(files)
+		local short = {}
+		for i, file in files do short[i] = Model.short(file, home) end
+		return table.concat(short, " → ")
+	end
+	local kind = source_kind(order.setting)
+	return kind:sub(1, 1):upper() .. kind:sub(2) .. " source order" .. source_scope(order, show_unchecked),
+		(if order.forecast then "Without Git: " else "Before: ") .. paths(order.before),
+		(if order.forecast then "With Git: " else "After: ") .. paths(order.after)
+end
+
 function Model.owner(owner)
 	if not owner or owner.kind == "kit" or owner.kind == "consented" then return nil end
 	return owner.reason or ({ chezmoi = "chezmoi source", stow = "Stow package", git = "Another Git repository", package = "Installed omp package" })[owner.kind]

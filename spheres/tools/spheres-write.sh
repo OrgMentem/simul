@@ -1,6 +1,6 @@
 #!/bin/sh
 # The shell and Bun writer use the same directory lock implementation.
-# Usage: spheres-write.sh REG LOCK TMP present|absent (stdin: prior text)
+# Usage: spheres-write.sh REG LOCK TMP present|absent [RESOLVER [FROM TO]] (stdin: prior text)
 #        spheres-write.sh --folders|--markers (stdin: NUL-separated paths)
 # Exit: 0 complete; 3 held (stdout: pid); 4 changed; 1 error (stdout: cause).
 PATH=/usr/bin:/bin
@@ -321,6 +321,10 @@ if [ "${tmp%/*}" != "${reg%/*}" ]; then
 	candidate=$work/new
 else
 	candidate=$tmp
+fi
+if [ -n "$5" ]; then
+	PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" \
+		bun "$5" "$reg" "$candidate" "$mode" "${6-}" "${7-}" || fail 1 "Could not resolve the sphere links"
 fi
 mv -f "$candidate" "$reg" || fail 1 "could not rename $candidate over $reg"
 exit 0

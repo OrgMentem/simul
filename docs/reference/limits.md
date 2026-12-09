@@ -87,7 +87,8 @@ and [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file) for lists.
 
 - The line keeps a session for 24 hours, and at most 20 sessions. Older
   closes are in Find's History.
-- A closed session shows in the line within about 20 seconds. One that
+- A close you make in Simul shows in its line at once. Other Simul panes, and
+  closes made outside Simul, show it within about 20 seconds. One that
   closes while Simul reloads or Tern restarts shows as long after Simul runs
   again, with that moment as its close time.
 - If omp exits and its pane stays open, the session shows about 30 seconds

@@ -186,6 +186,8 @@ fixture.SCENARIOS = {
 	"askdrawer", -- EXPORT (a form with rich text), FORM, SHIP and GALLERY
 	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)
 	"cancelled", -- MAIL and DEPS: questions you cancelled (lib/v_cancelled.luau)
+	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau), SITE's reply before your answers
+	"interrupted", -- baseline; LEDGER's turn was interrupted before it replied (Esc): its card says so
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -1288,6 +1290,7 @@ type Spec = {
 	dismissed: boolean?,
 	alert: boolean?,
 	prompt: string?, -- the last prompt in this scenario
+	stop: string?, -- omp's stopReason of its last turn ("aborted": you interrupted it)
 	text: string?, -- the last message, as Tern reports it
 	turn_text: string?, -- the turn's text in the transcript, when Tern's last message is another (omp's resume notice)
 	-- A turn of several replies: its complete replies before the final one
@@ -1327,6 +1330,10 @@ type Spec = {
 	form_html: string?,
 	-- An omp 19.4 swipe deck (`<booldeck>` cards; waiting_input only).
 	deck: DeckSpec?,
+	-- What an asking card's text is made of (`fixture.ask_posts`, the
+	-- `askposts` scenario): each post's text, how long ago omp wrote it, and
+	-- `own` for the message that holds the ask call.
+	posts: { { text: string, ago: number, own: boolean? } }?,
 	-- The `landing` scenario: the agent works until this many seconds after
 	-- the scenario began, then takes the spec's own state (its turn ends then).
 	finish_after: number?,
@@ -1514,6 +1521,16 @@ local function form(): { Spec }
 		context = 0.31,
 		form_html = FORM_HTML,
 	})
+	return specs
+end
+
+-- The baseline with the queue head interrupted before it wrote a word: the
+-- card shows your prompt and says the turn was interrupted.
+local function interrupted(): { Spec }
+	local specs = baseline()
+	local head = by_pane(specs)[9001]
+	head.text, head.turn_text, head.stop, head.reason, head.prediction = "", "", "aborted", nil, nil
+	head.prompt = "Should we fix the misleading proof hint too? And if safe, remove the extra passkey."
 	return specs
 end
 
@@ -2418,6 +2435,48 @@ local function askdrawer(): { Spec }
 	return specs
 end
 
+-- askdrawer's cards, with the asking text of two of them as posts
+-- (lib/v_ask_posts.luau): EXPORT's form says enough of its own, so all three
+-- of its messages fold; SHIP asks with no html, so its own message stays open
+-- under the fold of the one before it.
+local function askposts(): { Spec }
+	local specs = askdrawer()
+	local panes = by_pane(specs)
+	panes[9231].posts = {
+		{ ago = 1500, text = "I read `src/gallery/export.ts` and `src/gallery/select.ts`. The selection lives in `localStorage`; the size and the format live only in the page state." },
+		{ ago = 900, text = "**The export tests pass:** 48 cases, 0 failures.\n\n- The ZIP matches the reference for all three sizes.\n- The format menu keeps PNG, JPEG and WebP." },
+		{ ago = 220, own = true, text = "Both places can hold the size. The form compares them.\n\n| Option | Files | Risk |\n| --- | --- | --- |\n| Gallery | 2 | low |\n| Export page | 3 | medium |" },
+	}
+	local ship = panes[9205]
+	ship.posts = {
+		{ ago = 1800, text = "The release build is running on all three platforms. I check the beta crash report while it runs." },
+		{ ago = 600, own = true, text = ship.turn_text :: string },
+	}
+	for _, spec in { panes[9231], ship } do
+		local texts: { string } = {}
+		for _, post in spec.posts :: { { text: string, ago: number, own: boolean? } } do
+			table.insert(texts, post.text)
+		end
+		spec.turn_text = table.concat(texts, "\n\n")
+	end
+	panes[9231].text = "Both places can hold the size. The form compares them."
+	-- A finished turn you answered in the middle of (PROTO_ANSWERS): its
+	-- first reply came before your answer, so it shows above your answers.
+	table.insert(specs, {
+		pane = 9250, state = "idle", title = "SITE: Pick the logo direction", project = "pixel-forge", age = 120,
+		model = "Opus 5.5", from = "working", alert = true, session = 2, result = "done", version = LATEST, context = 0.3,
+		earlier = { { text = "The new round is running: 12 variations. The brief is in `logo-round-4/PROMPT.md`.\n\n"
+			.. "**What changed from the last round:** the original mark is back, with four ways to treat it.\n\n"
+			.. "- o1: a faithful refinement\n- o2: the bars alone make the M\n- o3: rebuilt in maroon and green\n- o4: the bars as a system",
+			at = epoch(os.time()) - 2700 } },
+		after = { "async-result" },
+		text = "All 12 are done. You chose all four logos built on your 2025 mark, and none of the other eight.",
+		cache = { age = 600, ttl = 3600 },
+		reason = { kind = "offers", source = "classifier", need = "Pick the form and the colour.", confidence = 0.8 },
+	})
+	return specs
+end
+
 local memo: { [string]: { Spec } } = {}
 
 local function specs_of(name: string): { Spec }
@@ -2553,6 +2612,10 @@ local function specs_of(name: string): { Spec }
 		built = idle_compact_done()
 	elseif name == "askdrawer" then
 		built = askdrawer()
+	elseif name == "askposts" then
+		built = askposts()
+	elseif name == "interrupted" then
+		built = interrupted()
 	elseif name == "deck" then
 		built = deck()
 	else
@@ -2987,6 +3050,7 @@ function fixture.turns(now: number): C.Turns
 			facts.turn = "turn-" .. tostring(spec.pane)
 			facts.turn_at = view.since
 			facts.text = spec.turn_text or spec.text
+			facts.stop = spec.stop
 		end
 		if same then
 			facts.reason = spec.reason
@@ -3197,6 +3261,10 @@ local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out
 		{ question = "Announce in", answer = "" },
 	} },
 	[9013] = { ago = 600, cancelled = true, answers = {} },
+	[9250] = { ago = 300, answers = {
+		{ question = "f2 · Abstract symbol: the shared stem", answer = "No" },
+		{ question = "f3 · Own choice: the joined initial", answer = "No" },
+	} },
 }
 
 -- The `cancelled` scenario's asks you cancelled (fixture.cancelled): each
@@ -3354,6 +3422,20 @@ function fixture.earlier(pane: number): ({ C.Reply }?, { string }?)
 		return nil, nil
 	end
 	return spec.earlier, spec.after
+end
+
+-- What `Transcript.ask_posts` gives: an asking spec's posts (`askposts`).
+function fixture.ask_posts(pane: number): { C.AskPost }?
+	local spec = spec_of(pane)
+	if not fixture.enabled or spec == nil or spec.posts == nil then
+		return nil
+	end
+	local now = epoch(os.time())
+	local out: { C.AskPost } = {}
+	for _, post in spec.posts do
+		table.insert(out, { text = post.text, at = now - post.ago, own = post.own })
+	end
+	return out
 end
 
 -- What `Transcript.final_text` gives: the whole final message of an agent's

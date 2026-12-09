@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const tool = fileURLToPath(new URL("../tools/folder-move-panes.ts", import.meta.url));
 const command = fileURLToPath(new URL("./helpers/move_resume_command.luau", import.meta.url));
 
-test("the host can discover a pending pane record, and stale writes cannot replace or reopen it", () => {
+test("pane claims survive handoff without starting the agent twice", async () => {
 	const root = fs.mkdtempSync("/tmp/simul-move-panes-");
 	const dir = path.join(root, "journal-override");
 	const env = { ...process.env, SIMUL_MOVES_DIR: dir, XDG_STATE_HOME: root };
@@ -63,7 +63,8 @@ test("the host can discover a pending pane record, and stale writes cannot repla
 			from: "/old", to: "/new", dispatched: true, disk: { outcome: "success" },
 			agents: [{ ...proof, stop: "stopped", resume: "checking" }] };
 		run(["checkpoint", "receipt", "3"], checking);
-		const claim = (revision: number, token: string) => run(["claim-resume", "receipt"], { ...proof, revision, resume_token: token });
+		const claim = (revision: number, token: string, reclaim?: { token: string; pane: number }) =>
+			run(["claim-resume", "receipt"], { ...proof, revision, resume_token: token, reclaim });
 		expect(claim(2, "old")).toEqual({ stale: true });
 		// A new hold or a changed outcome between the window's check and the native claim cannot start a pane.
 		const journal = path.join(dir, "receipt.json");
@@ -88,28 +89,90 @@ test("the host can discover a pending pane record, and stale writes cannot repla
 			return gen.stdout.toString().trim();
 		};
 		// Tern starts the command in the pane, not in the host's environment.
-		const split = (text: string) => Bun.spawnSync(["/bin/sh", "-c", text], {
-			cwd: root, env: { HOME: root, PATH: "/usr/bin:/bin", TERN_PANE: "33" },
-		}).exitCode;
+		const paneEnv = { HOME: root, PATH: "/usr/bin:/bin", TERN_PANE: "33", TERN_WINDOW_KEY: "7" };
+		const split = (text: string) => Bun.spawnSync(["/bin/sh", "-c", text], { cwd: root, env: paneEnv }).exitCode;
 		const launch = pane(next.record.gate);
 		expect(split(pane(firstGate))).not.toBe(0);
 		fs.writeFileSync(journal, JSON.stringify({ ...moved, steps: ["release:watcher"] }));
 		expect(split(launch)).not.toBe(0);
 		expect(fs.existsSync(file)).toBe(false);
 		fs.writeFileSync(journal, JSON.stringify(moved));
-		expect(split(launch)).toBe(0);
+		const starter = Bun.spawn(["/bin/sh", "-ec", '"$@" >/dev/null; printf committed; read line',
+			"sh", ...next.record.gate], { cwd: root, env: paneEnv, stdin: "pipe", stdout: "pipe" });
+		const previous = { token: "next-owner", pane: 33 };
+		try {
+			const ready = await starter.stdout.getReader().read();
+			expect(Buffer.from(ready.value ?? []).toString()).toBe("committed");
+			expect(run(["discover"]).record.agents[0]).toMatchObject({
+				resume: "consumed", replacement: 33, resume_window: "7", resume_starter: { pid: starter.pid },
+			});
+			expect(claim(6, "still-live", previous)).toEqual({ stale: true, record: { waiting: true } });
+			expect(fs.existsSync(file)).toBe(false);
+		} finally {
+			if (starter.exitCode === null) starter.kill();
+			await starter.exited;
+		}
+		expect(claim(6, "unproved")).toEqual({ stale: true });
+		expect(claim(6, "wrong-pane", { ...previous, pane: 34 })).toEqual({ stale: true });
+		expect(claim(6, "wrong-token", { ...previous, token: "first-owner" })).toEqual({ stale: true });
+		fs.writeFileSync(journal, JSON.stringify({ ...moved, steps: ["release:watcher"] }));
+		expect(claim(6, "held", previous)).toEqual({ stale: true });
+		fs.writeFileSync(journal, JSON.stringify(moved));
+		const replacement = claim(6, "replacement", previous);
+		expect(replacement.revision).toBe(7);
+		const recovered = pane(replacement.record.gate);
 		expect(split(launch)).not.toBe(0);
+		expect(split(recovered)).toBe(0);
+		expect(split(recovered)).not.toBe(0);
 		expect(fs.readFileSync(file, "utf8")).toBe(`--resume ${proof.file}\n`);
-		expect(run(["discover"]).record.agents[0]).toMatchObject({ resume: "launched", replacement: 33 });
-		expect(claim(6, "late")).toEqual({ stale: true });
-		expect(run(["verified-resume", "receipt"], { ...proof, revision: 5, resume_token: "first-owner", resume: "failed", why: "old owner" })).toEqual({ stale: true });
-		expect(run(["verified-resume", "receipt"], { ...proof, revision: 5, resume_token: "next-owner", resume: "done" })).toEqual({ revision: 7 });
+		expect(run(["discover"]).record.agents[0]).toMatchObject({ resume: "consumed", replacement: 33, resume_token: "replacement" });
+		expect(claim(8, "excess", { pane: 33, token: "replacement" })).toEqual({ stale: true });
+		expect(run(["verified-resume", "receipt"], { ...proof, revision: 7, resume_token: "next-owner", resume: "failed", why: "old owner" })).toEqual({ stale: true });
+		expect(run(["verified-resume", "receipt"], { ...proof, revision: 7, resume_token: "replacement", resume: "done" })).toEqual({ revision: 9 });
 		const complete = run(["discover"]).record;
-		run(["checkpoint", "receipt", "8"], { ...complete, revision: 8, checkpoint_token: "finished", finishing: true });
-		run(["retire", "receipt", "8"]);
-		expect(split(launch)).not.toBe(0);
-		for (const reopen of ["--restore", "--resume", "--fork"]) expect(split(`${launch} ${reopen} '${proof.file}'`)).toBe(0);
-		expect(split(`${launch} --debug extra`)).not.toBe(0);
+		run(["checkpoint", "receipt", "10"], { ...complete, revision: 10, checkpoint_token: "finished", finishing: true });
+		run(["retire", "receipt", "10"]);
+		expect(split(recovered)).not.toBe(0);
+		for (const reopen of ["--restore", "--resume", "--fork"]) expect(split(`${recovered} ${reopen} '${proof.file}'`)).toBe(0);
+		expect(split(`${recovered} --debug extra`)).not.toBe(0);
 		expect(fs.readFileSync(file, "utf8").trim().split("\n")).toHaveLength(4);
+
+		// A second unconfirmed exit must not keep the move active. Only a new
+		// request can reopen the archived receipt, and it names just that pane.
+		const deferred = { ...checking, id: "deferred", generation: "deferred-preview", controller: "Simul", revision: 1,
+			agents: [{ ...proof, stop: "stopped", resume: "intent", resume_reclaimed: true, resume_token: "not-started" }],
+			failed: [] };
+		const deferredJournal = path.join(dir, "deferred.json");
+		const savedMove = { ...moved, exec_id: "deferred" };
+		fs.writeFileSync(deferredJournal, JSON.stringify(savedMove));
+		run(["checkpoint", "deferred", "1"], deferred);
+		const reason = "The replacement pane exited before Tern could confirm the session.";
+		expect(run(["verified-resume", "deferred"], { ...proof, revision: 1, resume_token: "not-started", resume: "deferred", why: reason })).toEqual({ revision: 2 });
+		const parkedAgent = run(["discover"]).record;
+		run(["checkpoint", "deferred", "3"], { ...parkedAgent, revision: 3, finishing: true,
+			failed: [{ id: "agent:4", kind: "resume", why: reason }] });
+		run(["retire", "deferred", "3"]);
+		expect(run(["discover"])).toEqual({ record: null });
+		const retry = (token: string, pane = 4, controller = "Simul", generation = deferred.generation) =>
+			run(["retry-resume", "deferred"], { token, pane, controller, generation }).record;
+		expect(retry("wrong-controller", 4, "Spheres").refused).toBeTruthy();
+		expect(retry("wrong-pane", 5).refused).toBeTruthy();
+		expect(retry("wrong-preview", 4, "Simul", "old-preview").refused).toBeTruthy();
+		fs.writeFileSync(deferredJournal, JSON.stringify({ ...savedMove, steps: ["release:watcher"] }));
+		expect(retry("held").refused).toBeTruthy();
+		expect(run(["discover"])).toEqual({ record: null });
+		fs.writeFileSync(deferredJournal, JSON.stringify(savedMove));
+		const checkingAgain = retry("check-again");
+		expect(checkingAgain).toMatchObject({ phase: "resuming", revision: 4, failed: [], resume_request: { token: "check-again", pane: 4 } });
+		expect(checkingAgain.agents[0].resume).toBe("checking");
+		expect(retry("check-again")).toEqual(checkingAgain);
+		expect(run(["verified-resume", "deferred"], { ...proof, revision: 4, resume: "done" })).toEqual({ revision: 5 });
+		const settledAgain = run(["discover"]).record;
+		run(["checkpoint", "deferred", "6"], { ...settledAgain, revision: 6, finishing: true });
+		run(["retire", "deferred", "6"]);
+		expect(run(["discover"])).toEqual({ record: null });
+		expect(retry("check-again")).toEqual({ done: true });
+		expect(retry("later").refused).toBeTruthy();
+		expect(fs.readFileSync(deferredJournal, "utf8")).toBe(JSON.stringify(savedMove));
 	} finally { fs.rmSync(root, { force: true, recursive: true }); }
 });

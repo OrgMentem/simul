@@ -176,4 +176,47 @@ do
 		and string.find(Fake.text(box), "You · 1m", 1, true) ~= nil, Fake.text(box))
 end
 
+-- Replies omp wrote before your newest answer come before the answers
+-- bubble; the "After …" line stays with the reply it leads, and the reply
+-- after the answer follows it. A reply with no time keeps the bubble on top.
+-- Answers between replies open the card at its top, not its end, so the
+-- reply above them is not scrolled out of view.
+do
+	local Card = require("../lib/v_card")
+	local a = { pane = 11, lane = "idle", state = "idle", cwd = "/repo", text = "Done.", since = NOW - 30, title = "SITE" }
+	local function draw(earlier_at: number?, answers: { any }?): (string, string?, any)
+		local ctx = ctx_for(11, "Make the logos.")
+		ctx.detail.text = "All 12 are done."
+		ctx.detail.earlier = { { text = "The new round is running.", at = earlier_at } }
+		ctx.detail.after = { "async-result" }
+		ctx.detail.stream.answers = answers or { { question = "f2", answer = "No" } }
+		ctx.detail.stream.answers_at = NOW - 60
+		Prompt.begin()
+		local box = Card.kept_box(ctx, a, ctx.detail, "kept")
+		local at, _, edge = Prompt.peek(ctx, a, nil, path_of)
+		return Fake.text(box), if at ~= nil then edge else nil, box
+	end
+	local function order(earlier_at: number?): (number?, number?, number?, number?)
+		local text = draw(earlier_at)
+		return string.find(text, "The new round is running.", 1, true), string.find(text, "After", 1, true),
+			string.find(text, "You answered", 1, true), string.find(text, "All 12 are done.", 1, true)
+	end
+	local reply, line, bubble, final = order(NOW - 600)
+	check("a reply from before your answer comes first, then your answers, what woke omp and the last reply",
+		reply ~= nil and line ~= nil and bubble ~= nil and final ~= nil and reply < bubble and bubble < line and line < final,
+		tostring(reply) .. " " .. tostring(line) .. " " .. tostring(bubble) .. " " .. tostring(final))
+	reply, line, bubble, final = order(NOW - 30)
+	check("a reply from after your answer follows your answers",
+		bubble ~= nil and reply ~= nil and final ~= nil and bubble < reply and reply < final, tostring(bubble) .. " " .. tostring(reply))
+	reply, line, bubble = order(nil)
+	check("a reply with no time leaves your answers on top", bubble ~= nil and reply ~= nil and bubble < reply)
+	local short_qa = { { question = "f2", answer = "No" }, { question = "f3", answer = "No" } }
+	local _, between, box = draw(NOW - 600, short_qa)
+	local _, on_top = draw(nil, short_qa)
+	check("answers between replies scroll the card to its top once; answers on top scroll it to its end",
+		between == "start" and on_top == "end", tostring(between) .. " " .. tostring(on_top))
+	local bubble_node = Fake.by_key(box, "p-prompt")
+	check("short answers between replies that fit stay whole", bubble_node ~= nil and not Fake.has_class(bubble_node, "is-cut"))
+end
+
 T.done()

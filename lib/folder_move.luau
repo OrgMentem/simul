@@ -29,7 +29,13 @@ local JOB_WAIT_MS = 65000
 local LONGER_SEARCH_MS = 15000
 local costs = {}
 local DOING = { stopping = true, moving = true, resuming = true, unknown = true, ["rollback-blocked"] = true, ["resume-blocked"] = true }
+local PARKED = { ["rollback-blocked"] = true, ["resume-blocked"] = true }
+local CHANGED_MOVE = "The move changed. Open it again."
 local host_record
+
+local function reviewable(phase)
+	return PARKED[phase] or phase == "unknown"
+end
 
 function Move.bun_args(script, args)
 	local argv = { "/bin/sh", "-c", 'PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; exec bun "$@"', "sh", script }
@@ -58,11 +64,11 @@ end
 
 -- Sort map keys and frame strings with their length. Hash the result, not the
 -- encoder's table order. The three lists use stable identity, not display order.
-local function encode(value, parts)
+local function encode(value, parts, omit)
 	local kind = type(value)
 	if kind == "table" then
 		local keys = {}
-		for key in value do table.insert(keys, key) end
+		for key in value do if not omit or not omit[key] then table.insert(keys, key) end end
 		table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
 		table.insert(parts, "{")
 		for _, key in keys do encode(key, parts); encode(value[key], parts) end
@@ -71,6 +77,13 @@ local function encode(value, parts)
 		local text = tostring(value)
 		table.insert(parts, string.sub(kind, 1, 1) .. #text .. ":" .. text)
 	end
+end
+
+local CHECKPOINT_FIELDS = { revision = true, checkpoint_token = true, plan_json = true }
+local function parked_digest(record, hash)
+	local parts = {}
+	encode(record, parts, CHECKPOINT_FIELDS)
+	return hash(table.concat(parts))
 end
 
 local function estimate(cost)
@@ -369,7 +382,8 @@ local function compact(r)
 		providers = {}
 		for _, p in plan.providers do table.insert(providers, { id = p.id, label = p.label }) end
 	end
-	return { id = r.id, owner = r.owner, controller = r.controller, project = r.project, from = r.from, to = r.to, phase = "finished",
+	return { id = r.id, generation = r.generation, owner = r.owner, controller = r.controller,
+		project = r.project, from = r.from, to = r.to, phase = "finished",
 		disk = r.disk, failed = r.failed, done = r.done, marked = r.marked or {},
 		manual = r.manual, shells = if r.shells and #r.shells > 0 then r.shells else nil,
 		plan = if plan then { id = plan.id, changes = changes, providers = providers,
@@ -382,6 +396,14 @@ function Move.new(io)
 	local self = { busy = false, loaded = false, checked_at = 0 }
 	local api = io.request_api
 	local view
+	local saved_parked
+	local function remember_parked(record, digest)
+		saved_parked = if record and PARKED[record.phase] then {
+			id = record.id, revision = record.revision, token = record.checkpoint_token,
+			digest = digest or parked_digest(record, io.hash),
+		} else nil
+	end
+
 	local function save()
 		if #view.records > 20 then view.records = prune(view.records) end
 		io.save(view)
@@ -414,7 +436,7 @@ function Move.new(io)
 	local function loaded()
 		if self.loaded then return true end
 		if self.discover_at and io.now() < self.discover_at then return false end
-		view = map(io.load())
+		view = Requests.upgrade(api, map(io.load()))
 		view.records = view.records or {}
 		if view.sheet and not view.sheet.plan then view.sheet.attempted = nil end
 		job("discover", function(ok, why, record)
@@ -430,12 +452,17 @@ function Move.new(io)
 				return
 			end
 			self.loaded, view.storage_error = true, nil
+			remember_parked(record)
 			if record then
-				if record.phase ~= "rollback-blocked" or not view.active or view.active.id ~= record.id then view.recovery = nil end
-				self.reloading = true
-				-- A command from the previous window cannot stop another agent.
-				if record.phase == "stopping" then record.phase = "moving" end
-				view.active, view.sheet = record, nil
+				if record.resume_request then
+					view.active = record
+					self.reloading, self.proved = nil, nil
+				else
+					if record.phase ~= "rollback-blocked" or not view.active or view.active.id ~= record.id then view.recovery = nil end
+					self.reloading, view.active, view.sheet = true, record, nil
+					-- A command from the previous window cannot stop another agent.
+					if record.phase == "stopping" then record.phase = "moving" end
+				end
 			elseif view.active and view.active.phase ~= "waiting" then
 				view.active = nil
 			end
@@ -459,21 +486,32 @@ function Move.new(io)
 				return
 			end
 			self.pending, view.storage_error = nil, nil
+			remember_parked(if pending.op == "checkpoint" then pending.record else nil, pending.parked_digest)
 			pending.after()
 		end, pending.record)
 	end
 
 	local function checkpoint(r, after)
+		local digest
+		if PARKED[r.phase] then
+			digest = parked_digest(r, io.hash)
+			-- Recovery can pass through resuming in memory and find the
+			-- exact same blocker and pane proofs. Keep the native revision.
+			local prior = saved_parked
+			if prior and prior.id == r.id and prior.revision == r.revision
+				and prior.token == r.checkpoint_token and prior.digest == digest then return after() end
+		end
 		r.revision, r.checkpoint_token = (r.revision or 0) + 1, io.id()
 		local record = Kv.shallow(r)
 		-- On reload Simul uses the CLI journal. It never dispatches this plan again.
 		record.plan_json = nil
-		self.pending = { op = "checkpoint", record = record, after = after }
+		self.pending = { op = "checkpoint", record = record, after = after, parked_digest = digest }
 		flush()
 	end
 
 	local function sheet(r, message)
 		r.phase, r.generation, r.message = "planned", io.id(), message
+		r.move_id = r.move_id or io.id()
 		r.id, r.waiting, r.deadline = nil, nil, nil
 		r.cost_anchor = nil
 		r.failed, r.done = {}, {}
@@ -481,7 +519,30 @@ function Move.new(io)
 		save()
 	end
 
-	local function publish_finished(r)
+	local function remember_finished(r)
+		for i, old in view.records do
+			if old.id ~= r.id then continue end
+			if r.resume_request then
+				-- A check only updates its pane. A disk repair may have updated
+				-- the finished move since the pane receipt went to the archive.
+				local completed, id = Kv.shallow(old), "agent:" .. tostring(r.resume_request.pane)
+				completed.failed = {}
+				for _, row in old.failed or {} do if row.id ~= id then table.insert(completed.failed, row) end end
+				for _, row in r.failed do
+					if row.id == id then table.insert(completed.failed, row) end
+				end
+				view.records[i] = completed
+			else
+				local completed = compact(r)
+				completed.marked = old.marked
+				view.records[i] = completed
+			end
+			return
+		end
+		table.insert(view.records, 1, compact(r))
+	end
+
+	local function publish_finished(r, remembered)
 		view.active = nil
 		if r.cancelled then
 			view.sheet = nil
@@ -489,11 +550,11 @@ function Move.new(io)
 			if io.ack_cancel then io.ack_cancel(r.generation) end
 			return
 		end
-		if r.disk and r.disk.outcome == "success" then
-			table.insert(view.records, 1, compact(r))
+		if r.resume_request or (r.disk and r.disk.outcome == "success") then
+			if not remembered then remember_finished(r) end
 		else
-			if #r.failed > 0 then
-				table.insert(view.records, 1, compact(r))
+			if not remembered and #r.failed > 0 then
+				remember_finished(r)
 			end
 			-- Obtain fresh consent. Do not let the old pane facts authorize a stop.
 			sheet({ from = r.from, to = r.to, sphere = r.sphere, home = r.home, owner = r.owner, controller = r.controller,
@@ -502,13 +563,32 @@ function Move.new(io)
 			return
 		end
 		save()
-		if io.release then io.release(r) end
+		if io.release and not r.resume_request then io.release(r) end
+		if r.resume_request then
+			local req = Requests.get(api, r.resume_request.token)
+			if not req then return end
+			local why
+			for _, row in r.failed do
+				if row.id == req.change and row.kind ~= "resume" then
+					why = row.why
+					break
+				end
+			end
+			Requests.update(api, req, if why then "rejected" else "done", why)
+			return
+		end
 		if io.finished and not r.proof_failed then io.finished(r) end
 	end
 
 	local function finish(r)
 		local function retire()
-			self.pending = { op = "retire", record = r, after = function() publish_finished(r) end }
+			local remembered = r.resume_request ~= nil
+			for _, row in r.failed do
+				if row.kind == "resume" then remembered = true; break end
+			end
+			-- Make Check again visible even if the host loses its retire reply.
+			if remembered then remember_finished(r); save() end
+			self.pending = { op = "retire", record = r, after = function() publish_finished(r, remembered) end }
 			flush()
 		end
 		if r.finishing then return retire() end
@@ -523,7 +603,7 @@ function Move.new(io)
 		save()
 	end
 
-	local function reconcile(r, review, confirmation, complete)
+	local function reconcile(r, review, confirmation, complete, verify)
 		local function matches(disk)
 			return disk.exec_id == r.id and disk.id == r.plan.id and disk.from == r.plan.from and disk.to == r.plan.to
 		end
@@ -617,7 +697,11 @@ function Move.new(io)
 				end, r)
 			end
 		end
-		job("status", inspect, r)
+		job("status", function(status, why)
+			if verify and status and not status.live then
+				verify(function() inspect(status, why) end)
+			else inspect(status, why) end
+		end, r)
 	end
 
 	local function cancelled(r)
@@ -717,7 +801,7 @@ function Move.new(io)
 					view.sheet, view.active = nil, fresh
 					save(); if complete then complete() end; return
 				end
-				fresh.id, fresh.phase = fresh.move_id or io.id(), "stopping"
+				fresh.id, fresh.phase = fresh.move_id, "stopping"
 				self.proved, self.preflight = nil, nil
 				fresh.done, fresh.failed, fresh.marked = {}, {}, {}
 				for _, a in fresh.agents do a.stop = "planned" end
@@ -797,21 +881,32 @@ function Move.new(io)
 		checkpoint(r, save)
 	end
 
+	local function refuse_agent_check(r, entry, why)
+		entry.resume, entry.resume_why = "failed", nil
+		failed(r, "agent:" .. tostring(entry.pane), why or "Tern cannot verify this session.", entry.cwd, "recovery", nil, entry.title)
+		finish(r)
+	end
+
 	local function resuming(r)
 		local moved = r.disk and r.disk.outcome == "success"
 		local entry
 		for _, candidate in r.agents do
-			if candidate.resume == "failed" and candidate.resume_why then
-				failed(r, "agent:" .. tostring(candidate.pane), candidate.resume_why, candidate.cwd, "recovery")
+			if r.resume_request and r.resume_request.pane ~= candidate.pane then continue end
+			local deferred = candidate.resume == "deferred"
+			if (candidate.resume == "failed" or deferred) and candidate.resume_why then
+				failed(r, "agent:" .. tostring(candidate.pane), candidate.resume_why, candidate.cwd,
+					if deferred then "resume" else "recovery", nil, candidate.title)
 				candidate.resume_why = nil
 			end
-			if candidate.resume ~= "done" and candidate.resume ~= "failed" and candidate.stop ~= "planned" and candidate.stop ~= "refused" then
+			if not deferred and candidate.resume ~= "done" and candidate.resume ~= "failed"
+				and candidate.stop ~= "planned" and candidate.stop ~= "refused" then
 				entry = candidate
 				break
 			end
 		end
+		if not entry and r.resume_request then return finish(r) end
 		local permission = r.disk and r.disk.resume
-		if entry and (type(permission) ~= "table" or permission.state ~= "allowed") then
+		if entry and not r.resume_request and (type(permission) ~= "table" or permission.state ~= "allowed") then
 			-- Keep the stop receipt. Retry must read a fresh CLI permission.
 			r.phase = if r.disk and r.disk.rollback then "rollback-blocked" else "resume-blocked"
 			checkpoint(r, save)
@@ -820,13 +915,14 @@ function Move.new(io)
 		if io.prove and not self.proved and (moved or #r.agents > 0) then
 			job("prove", function(ok, why)
 				if ok then self.proved = true; return end
+				if r.resume_request and entry then return refuse_agent_check(r, entry, why) end
 				r.proof_failed = true
 				failed(r, "folder-identity", why or "The original folder cannot be verified", if moved then r.to else r.from, "recovery")
 				settle_panes(r)
 			end, r, moved == true)
 			return
 		end
-		if moved and io.keys and not r.keys and not r.keys_error then
+		if moved and not r.resume_request and io.keys and not r.keys and not r.keys_error then
 			job("keys", function(issues, why)
 				if type(issues) ~= "table" then
 					r.keys_error = true
@@ -852,9 +948,13 @@ function Move.new(io)
 				end, r, entry)
 				return
 			end
-			local prior = entry.resume == "launched" or (entry.resume == "intent" and not entry.resume_token)
+			local prior = entry.resume == "consumed" or entry.resume == "launched" or (entry.resume == "intent" and not entry.resume_token)
 			if not entry.resume then entry.resume = "checking" end
 			local function park(verdict)
+				if r.resume_request then
+					local reason = verdict.reasons and verdict.reasons[1]
+					return refuse_agent_check(r, entry, reason and reason.why)
+				end
 				r.disk.resume = verdict
 				r.phase = if r.disk.rollback then "rollback-blocked" else "resume-blocked"
 				checkpoint(r, save)
@@ -864,7 +964,7 @@ function Move.new(io)
 				job("status", function(status, err)
 					local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
 					if verdict.state ~= "allowed" then return park(verdict) end
-					job("resume_agent", function()
+					job("resume_agent", function(result, why, _, owner_token)
 						-- The owner's reply can arrive after a native receipt, or never arrive.
 						-- Read the pane journal after success, refusal, or timeout alike.
 						job("discover", function(read, _, record)
@@ -873,6 +973,26 @@ function Move.new(io)
 								return
 							end
 							view.active = record
+							if result == "blocked" or result == "exited" or (result == nil and record.resume_request) then
+								for _, saved in record.agents do
+									if saved.pane ~= entry.pane then continue end
+									if result == nil and record.revision ~= r.revision and saved.resume ~= "intent" then break end
+									if result == "exited" then
+										-- A consumed claim needs a fresh inventory and a reclaim.
+										-- Only an unspent claim from this command can fail here.
+										if not owner_token or saved.resume_token ~= owner_token or saved.resume ~= "intent" then break end
+										saved.resume, saved.resume_why = "failed", why
+									else
+										if (saved.resume_token ~= entry.resume_token and saved.resume_token ~= owner_token)
+											or saved.resume == "done" or saved.resume == "failed" or saved.resume == "deferred" then break end
+										if record.resume_request then return refuse_agent_check(record, saved, why) end
+										record.phase = "resume-blocked"
+										record.disk.resume = { state = "blocked", reasons = {{ id = "pane:" .. tostring(saved.pane), why = why }} }
+									end
+									checkpoint(record, save)
+									return
+								end
+							end
 							save()
 						end)
 					end, r, entry, moved == true, prior)
@@ -884,12 +1004,61 @@ function Move.new(io)
 	end
 
 	local function find_move(id)
-		if view.active and view.active.id == id then return view.active end
+		local active = view.active
+		if active and not active.resume_request and active.id == id then return active end
 		for _, row in view.records do if row.id == id then return row end end
 	end
 
+	local function verify_parked(req, finish, after)
+		job("discover", function(ok, _, record)
+			if not ok then return end
+			if not record or record.resume_request or not reviewable(record.phase)
+				or (record.controller or "Simul") ~= (io.controller or "Simul")
+				or not Requests.matches(record, req) then return finish(CHANGED_MOVE) end
+			local _, generation = Requests.identity(record)
+			if req.state == "queued" or not req.generation then
+				-- Keep the original revision, including on restart before an effect.
+				req.generation = generation
+				local saved = Requests.update(api, req, "running")
+				if not saved or saved.state ~= "running" then return end
+			end
+			after(record)
+		end)
+	end
+
+	local function open_recovery(req, complete)
+		local function open(r)
+			if r.phase == "rollback-blocked" then
+				view.recovery = { id = r.id, owner = req.owner, generation = io.id() }
+				save(); complete()
+				return
+			end
+			self.advance = req.token
+			local verify = if req.revision then function(after) verify_parked(req, complete, after) end else nil
+			reconcile(r, { id = r.id, owner = req.owner, generation = io.id() }, nil, complete, verify)
+		end
+		if req.revision then
+			return verify_parked(req, complete, function(record)
+				local current = view.active
+				if not Requests.matches(current, req) or current.phase ~= record.phase then
+					remember_parked(record)
+					view.active, view.sheet, view.recovery = record, nil, nil
+					self.reloading = true
+				end
+				open(view.active)
+			end)
+		end
+		local r = view.active
+		if not r or r.id ~= req.id or not reviewable(r.phase) or (req.generation and not Requests.matches(r, req)) then
+			return complete("The move sheet changed. Open it again.")
+		end
+		if r.resume_request then return complete("This move has already finished.") end
+		if req.state == "queued" then Requests.update(api, req, "running") end
+		open(r)
+	end
+
 	local repairs = { api = api, job = job, lookup = find_move, review = function() return view.recovery end,
-		needs_recovery = needs_recovery, conflict = rollback_conflict, retryable = retryable }
+		needs_recovery = needs_recovery, conflict = rollback_conflict, retryable = retryable, verify_parked = verify_parked }
 	local dispatch_after = {}
 	repairs.ready = function(token)
 		local now = io.now()
@@ -898,7 +1067,13 @@ function Move.new(io)
 	end
 	repairs.merge = function(req, disk, resume)
 		local old = find_move(req.id)
-		if not old then return end
+		if not old then
+			local check = view.active
+			if not check or not check.resume_request or check.id ~= req.id then return end
+			-- A cold window can lose the finished view, but not the disk receipt.
+			old = compact(check)
+			table.insert(view.records, 1, old)
+		end
 		merged_disk(old, disk, resume)
 		if old == view.active then
 			self.reloading = nil
@@ -925,7 +1100,7 @@ function Move.new(io)
 		local current = view.active or view.sheet
 		if current and not DOING[current.phase] and cancelled(current) then return end
 		local advancing = self.advance and Requests.get(api, self.advance)
-		local req = if advancing and advancing.state == "running" then nil else Requests.receive(api, self.request_cursor)
+		local req = if advancing and advancing.state == "running" then nil else Requests.receive(api, self.request_cursor, view)
 		self.advance = false
 		if req then
 			self.request_cursor = req.token
@@ -933,21 +1108,48 @@ function Move.new(io)
 				Requests.update(api, req, if why then "rejected" else "done", why)
 				dispatch_after[req.token] = nil
 			end
+			if not req.id then return complete("The move sheet changed. Open it again.") end
 			if req.op == "retry" or req.op == "rollback-retry" or req.op == "recover-confirm" then
 				self.advance = view.active and req.token
 				require("./move_repairs").step(repairs, req)
 				return
 			end
+			if req.op == "recover-open" then return open_recovery(req, complete) end
+			if req.op == "retry-resume" then
+				local active = view.active
+				if active then
+					if active.resume_request then
+						if req.state == "queued" then Requests.update(api, req, "running") end
+						self.advance = req.token
+						return
+					end
+					return complete("Finish the open move before you check this agent again.")
+				end
+				local pane = if type(req.change) == "string" then tonumber(req.change:match("^agent:(%d+)$")) else nil
+				if not pane then return complete("Could not find this stopped agent.") end
+				if req.state == "queued" then Requests.update(api, req, "running") end
+				job("retry_resume", function(ok, _, record)
+					if not ok or not record or record.waiting == true then return end
+					if record.refused or record.done == true then return complete(record.refused) end
+					local check = record.resume_request
+					if record.id ~= req.id or not check or check.token ~= req.token or check.pane ~= pane then
+						return complete("The saved move does not match this check.")
+					end
+					self.proved, self.reloading = nil, nil
+					view.active = record
+					save()
+					self.advance = req.token
+				end, { id = req.id, generation = req.generation, pane = pane, token = req.token, controller = io.controller or "Simul" })
+				return
+			end
 			if req.op == "kit-adoption" then
 				local sheet = view.sheet
-				local match = sheet and sheet.generation == req.generation and sheet.move_id == req.id
+				local match = Requests.matches(sheet, req)
 				local a = match and sheet.plan and sheet.plan.adoption
 				local running = req.state == "running"
-				if not req.adoption and a and a.id == req.adoption_id then
-					req.adoption = { project = sheet.from, source = a.source }
-					if a.phase == "undoing" then req.choice = "undo" end
-				end
-				if not req.adoption_id or (not req.adoption and not running) or (req.choice ~= "done" and req.choice ~= "undo") then
+				if not req.adoption and a and a.id == req.adoption_id then req.adoption = { project = sheet.from, source = a.source } end
+				if not req.adoption_id or not req.adoption or (not running and (not a or a.id ~= req.adoption_id))
+					or (req.choice ~= "done" and req.choice ~= "undo") then
 					complete("The move sheet changed. Open it again."); return
 				end
 				if not running then Requests.update(api, req, "running") end
@@ -1000,7 +1202,15 @@ function Move.new(io)
 				read(true)
 				return
 			end
+			-- Keep sheet requests queued until the pane writer is free. Disk
+			-- repairs are independent and use their own receipts above.
+			if view.active and view.active.resume_request and req.op ~= "mark" then
+				if req.state == "queued" then Requests.update(api, req, "running") end
+				self.advance = req.token
+				return
+			end
 			local r = view.active or view.sheet
+			local bound = Requests.matches(r, req)
 			local was_running = req.state == "running"
 			if not was_running then Requests.update(api, req, "running") end
 			if was_running and (req.op == "confirm" or req.op == "wait") then
@@ -1013,25 +1223,24 @@ function Move.new(io)
 				ctx.costs, ctx.move_id = req.costs, req.id
 				sheet(ctx)
 				complete()
-			elseif req.op == "cancel" and r and r.generation == req.generation and not DOING[r.phase] then
+			elseif req.op == "cancel" and bound and not DOING[r.phase] then
 				view.active, view.sheet = nil, nil; save(); complete(); return
-			elseif req.op == "maintenance" and r and r.controller == "Spheres" and r.phase == "planned" and r.generation == req.generation then
+			elseif req.op == "maintenance" and bound and r.controller == "Spheres" and r.phase == "planned" then
 				r.maintenance, r.plan, r.digest, r.attempted, r.error = true, nil, nil, nil, nil
 				save(); complete()
-			elseif req.op == "longer" and view.active == nil and r and r.phase == "planned" and r.generation == req.generation
+			elseif req.op == "longer" and bound and view.active == nil and r.phase == "planned"
 				and r.plan and not r.longer and (r.search_ms or 0) < LONGER_SEARCH_MS then
 				local again = Kv.shallow(r)
 				again.search_ms, again.longer = LONGER_SEARCH_MS, true
 				view.sheet = again
 				save()
 				scan_preview(again, "open", complete); return
-			elseif r and r.phase == "planned" and r.digest == req.digest and r.generation == req.generation
-				and r.digest and (req.op == "confirm" or req.op == "wait") then
+			elseif bound and r.phase == "planned" and r.digest == req.digest and r.digest and (req.op == "confirm" or req.op == "wait") then
 				local consent = Kv.shallow(r)
-				consent.costs, consent.consent_token, consent.move_id = req.costs or r.costs, req.token, req.id
+				consent.costs, consent.consent_token = req.costs or r.costs, req.token
 				view.sheet = consent
 				preview(consent, req.op, complete); return
-			elseif req.op == "stop-run" and r and r.phase == "planned" and r.generation == req.generation then
+			elseif req.op == "stop-run" and bound and r.phase == "planned" then
 				for _, run in r.runs or {} do
 					if run.id ~= req.run then continue end
 					job("manual_stop", function(ok, why)
@@ -1042,17 +1251,10 @@ function Move.new(io)
 					return
 				end
 				complete("The selected run is no longer on this sheet.")
-			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id and r.phase == "rollback-blocked" then
-				view.recovery = { id = r.id, owner = req.owner, generation = io.id() }
-				save(); complete()
-				return
-			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id and (r.phase == "unknown" or r.phase == "resume-blocked") then
-				self.advance = req.token
-				reconcile(r, { id = r.id, owner = req.owner, generation = io.id() }, nil, complete)
-				return
 			elseif req.op == "mark" then
 				for _, old in view.records do
 					if old.id ~= req.id or not old.disk or old.disk.outcome ~= "success" then continue end
+					if req.generation and not Requests.matches(old, req) then break end
 					old.marked[req.change] = true
 					if not open_leftovers(old) then old.shells = nil end
 					save(); complete()
@@ -1154,9 +1356,14 @@ function Move.state(api, sheet_owner)
 	-- A roster key checks modal ownership. Do not scan request files for a
 	-- sheet that this roster does not have.
 	if sheet_owner and not ((raw.sheet and raw.sheet.owner == sheet_owner) or (raw.recovery and raw.recovery.owner == sheet_owner)) then return {} end
+	raw = Requests.upgrade(api, raw)
 	local current, parked = raw.active, api.kv.get(Move.PARKED)
+	if current and current.resume_request then
+		if parked and parked.id == current.id then parked = nil end
+		current = nil
+	end
 	if parked and (not current or current.id ~= parked.id or (current.revision or 0) < parked.revision) then current = parked end
-	local pending = if current or (raw.records and #raw.records > 0) then Requests.pending(api) else {}
+	local pending = if current or (raw.records and #raw.records > 0) then Requests.pending(api, raw) else {}
 	local function public(record, storage_error)
 		if not record then return nil end
 		local queued = record.id and pending[record.id]
@@ -1170,7 +1377,7 @@ function Move.state(api, sheet_owner)
 	local active = public(current, raw.storage_error)
 	local sheet = public(raw.sheet, if not active then raw.storage_error else nil)
 	local review = raw.recovery
-	if review and active and active.disk and ((active.phase == "unknown" and active.disk.recovery)
+	if review and active and review.id == active.id and active.disk and ((active.phase == "unknown" and active.disk.recovery)
 		or (active.phase == "rollback-blocked" and active.disk.rollback)) then
 		sheet = { id = active.id, owner = review.owner, generation = review.generation, project = active.project,
 			controller = active.controller, from = active.from, to = active.to, recovery = active.disk.recovery,
@@ -1179,7 +1386,7 @@ function Move.state(api, sheet_owner)
 	if sheet_owner then return { sheet = sheet } end
 	local records = {}
 	if active then table.insert(records, active) end
-	for _, r in raw.records or {} do table.insert(records, public(r)) end
+	for _, r in raw.records or {} do if not active or r.id ~= active.id then table.insert(records, public(r)) end end
 	return { sheet = sheet, records = records, active = active, rejected = Requests.rejections(api) }
 end
 
@@ -1240,33 +1447,39 @@ function Move.open(offer)
 		aliases = offer.aliases, agents = offer.agents }, costs = costs })
 end
 
-function Move.confirm(digest, generation) request({ op = "confirm", digest = digest, generation = generation, costs = costs }) end
-function Move.wait(digest, generation) request({ op = "wait", digest = digest, generation = generation, costs = costs }) end
-function Move.open_recovery(id, owner) request({ op = "recover-open", id = id, owner = owner }) end
-function Move.confirm_recovery(digest, generation) request({ op = "recover-confirm", digest = digest, generation = generation }) end
+function Move.confirm(id, generation, digest) request({ op = "confirm", id = id, generation = generation, digest = digest, costs = costs }) end
+function Move.wait(id, generation, digest) request({ op = "wait", id = id, generation = generation, digest = digest, costs = costs }) end
+function Move.open_recovery(id, generation, owner, revision)
+	request({ op = "recover-open", id = id, generation = generation, revision = revision, owner = owner })
+end
+function Move.confirm_recovery(id, generation, digest) request({ op = "recover-confirm", id = id, generation = generation, digest = digest }) end
 function Move.retry_rollback(id, generation) request({ op = "rollback-retry", id = id, generation = generation }) end
 function Move.cancel(generation, api)
 	if type(generation) == "string" then Kv.shared(api or tern, Move.CANCEL .. generation, true) end
 end
-function Move.retry(id, change) request({ op = "retry", id = id, change = change }) end
-function Move.stop_run(generation, run) request({ op = "stop-run", generation = generation, run = run }) end
-function Move.search_longer(generation) request({ op = "longer", generation = generation }) end
-function Move.maintenance(generation) request({ op = "maintenance", generation = generation }) end
-function Move.resolve_adoption(generation, id, choice)
-	request({ op = "kit-adoption", generation = generation, id = id, choice = choice })
+function Move.retry(id, generation, change, revision)
+	request({ op = "retry", id = id, generation = generation, revision = revision, change = change })
 end
-function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
+function Move.retry_resume(id, generation, change) request({ op = "retry-resume", id = id, generation = generation, change = change }) end
+function Move.stop_run(id, generation, run) request({ op = "stop-run", id = id, generation = generation, run = run }) end
+function Move.search_longer(id, generation) request({ op = "longer", id = id, generation = generation }) end
+function Move.maintenance(id, generation) request({ op = "maintenance", id = id, generation = generation }) end
+function Move.resolve_adoption(id, generation, adoption_id, choice)
+	request({ op = "kit-adoption", id = id, generation = generation, adoption_id = adoption_id, choice = choice })
+end
+function Move.mark_done(id, generation, leftover) request({ op = "mark", id = id, generation = generation, change = leftover }) end
 function Move.dismiss_request(token) Requests.dismiss(tern, token) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 
 function Move.host_fence(record, retired, api, controller)
 	if retired and host_record and host_record.id ~= retired then return end
+	if record and record.resume_request then record = nil end
 	host_record = record
 	if not api then return end
 	-- A phone can read the parked receipt before a desktop window has restored its view.
 	local prior = api.kv.get(Move.PARKED)
-	if record and (record.controller or "Simul") == controller and (record.phase == "resume-blocked" or record.phase == "rollback-blocked") then
-		if prior and prior.id == record.id and prior.revision == record.revision then return end
+	if record and (record.controller or "Simul") == controller and PARKED[record.phase] then
+		if prior and prior.id == record.id and prior.revision == record.revision and prior.generation == record.generation then return end
 		local parked = compact(record)
 		parked.phase, parked.revision = record.phase, record.revision
 		Kv.set(api, Move.PARKED, parked)
@@ -1275,6 +1488,7 @@ end
 
 function Move.active_fence()
 	local r = if tern then map(tern.kv.get(Move.KEY)).active else nil
+	if r and r.resume_request then r = nil end
 	if host_record and (not r or not DOING[r.phase] or r.id ~= host_record.id) then return host_record end
 	return if r and DOING[r.phase] then r else nil
 end

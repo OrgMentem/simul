@@ -104,25 +104,39 @@ function DeckFill.ended(roster: any): boolean
 	return was
 end
 
--- The pane whose deck's top comes into view now, on a touch-sized pane
--- (`ui.return_touch`, the phone's), or nil.
-function DeckFill.reveal(roster: any, ui: C.Ui, list: C.List?): number?
+-- Whether `pane`'s deck is the one you entered: its text box is yours to
+-- scroll, so the card's own scroll to its end (lib/v_prompt.luau `peek`,
+-- which a new answer in the transcript or a resize starts again) does not
+-- go. On the iPhone the deck's top did not stay in view after an answer
+-- (user, 2026-12-09); an end scroll riding with the reveal's frame is the
+-- likely cause (inferred: the fixture sandbox did not show it).
+function DeckFill.holds(roster: any, pane: number): boolean
+	local state = entered[roster]
+	return state ~= nil and state.pane == pane
+end
+
+-- The pane whose deck comes into view now, on a touch-sized pane
+-- (`ui.return_touch`, the phone's), or nil; and whether its every card has
+-- an answer (`done`): then the box goes to its end once, where the tally's
+-- Submit is, not to the deck's top (user, 2026-12-09: "after the last card
+-- i have to scroll down to submit").
+function DeckFill.reveal(roster: any, ui: C.Ui, list: C.List?): (number?, boolean)
 	local state = entered[roster]
 	if state == nil or not state.reveal then
-		return nil
+		return nil, false
 	end
 	local agent, deck = open_deck(ui, list)
 	if agent == nil or deck == nil or agent.pane ~= state.pane then
-		return nil
+		return nil, false
 	end
 	if state.from ~= nil and place(agent, deck) == state.from then
 		if os.time() - state.at > MOVE_S then
 			state.reveal = false
 		end
-		return nil
+		return nil, false
 	end
 	state.reveal = false
-	return if ui.return_touch == true then agent.pane else nil
+	return if ui.return_touch == true then agent.pane else nil, deck.done
 end
 
 return DeckFill

@@ -1509,6 +1509,11 @@ do
 	local text = "## Summary\n**Warning first:** the `/` disk is full. See [the log](https://x.y/z).\n- item one\n> quoted\nkeep __init__ and a_b * c"
 	local got = simul.plain(text)
 	check("headings, bold, code, links, list and quote marks go", got == "Summary\nWarning first: the / disk is full. See the log.\nitem one\nquoted\nkeep init and a_b * c", got)
+	local tabled = simul.plain("I updated it.\n\n| Person | Old | New |\n|---|:--:|---:|\n| You | $31 | $26 |\n| **Sam** | $57 | $58 |\n\nReceipt saved.")
+	check("a table is one line: rows by \"; \", cells by \" · \"", tabled == "I updated it.\n\nPerson · Old · New; You · $31 · $26; Sam · $57 · $58\n\nReceipt saved.", tabled)
+	local fenced = simul.plain("Run:\n```bash\nmake test\n```\nDone.")
+	check("code fences go, their lines stay", fenced == "Run:\nmake test\nDone.", fenced)
+	check("a lone pipe or rule is no table", simul.plain("a | b\n---\nc") == "a | b\n---\nc")
 end
 
 -- written: the newest entry's own time, the end of the last turn.

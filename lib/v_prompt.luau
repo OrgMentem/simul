@@ -106,13 +106,16 @@ local function lines_of(nodes: { any }, width: number): number
 end
 
 -- Which scroller of each pane is to open at its end in the render under
--- way: a roster calls Prompt.begin before its render and Prompt.peek right
--- after it, in the same call, so two rosters never see each other's. What
--- was scrolled lives on each roster (`view_state.prompt_shown`).
+-- way (`top`: at its top instead): a roster calls Prompt.begin before its
+-- render and Prompt.peek right after it, in the same call, so two rosters
+-- never see each other's. What was scrolled lives on each roster
+-- (`view_state.prompt_shown`).
 local where: { [number]: string } = {}
+local top: { [number]: boolean } = {}
 
 function Prompt.begin()
 	where = {}
+	top = {}
 end
 
 local function ago(ctx: C.ViewCtx, at: number?): string
@@ -255,6 +258,15 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		child.c = kids
 	end
 	local long = lines_of(kids, LINE_CHARS) > Prompt.LONG_LINES
+	-- Your answers go where you gave them: after the replies omp wrote before
+	-- them (`ar-pre-ans`, lib/v_card.luau open_text); your prompt goes first.
+	local pre_at = 1
+	for i, kid in kids do
+		if type(kid) == "table" and type(kid.p) == "table" and type(kid.p.class) == "string"
+			and string.find(kid.p.class, "ar-pre-ans", 1, true) ~= nil then
+			pre_at = i + 1
+		end
+	end
 	local bubble: any
 	local id = "p" .. tostring(stream.answers_at or stream.started or 0)
 	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
@@ -265,6 +277,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local resend: C.Resend? = nil
 	-- A cancel the card shows in its question box (lib/v_cancelled.luau)
 	-- leaves your prompt on top.
+	local answered = true
 	if stream.answers_cancelled == true and not VCancelled.shows(detail) then
 		bubble = cancelled_bubble(ctx, stream.answers_at)
 		cuttable = false
@@ -272,6 +285,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
 		cuttable = long and lines_of(bubble.c[1].c, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 	else
+		answered = false
 		local prompt = stream.prompt
 		if prompt == nil or string.find(prompt, "%S") == nil then
 			return
@@ -357,17 +371,22 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		end
 		table.insert(kids, 1, resend_band(agent, stream))
 	end
-	table.insert(kids, 1, bubble)
+	table.insert(kids, if answered then pre_at else 1, bubble)
 	child.c = kids
 	-- About a box of response opens at its end, the prompt one scroll up.
-	-- The working stream keeps to its end itself (lib/v_card.luau).
+	-- The working stream keeps to its end itself (lib/v_card.luau). Answers
+	-- between replies open it at its top instead: the reply above them would
+	-- sit past the top edge, out of view. A long box has no peek either way,
+	-- so the place you left it in stays (lib/scroll_memory.luau).
 	if not long and string.find(child.p.class, "ar-s-body", 1, true) == nil then
 		where[agent.pane] = child.p.key
+		if answered and pre_at > 1 then top[agent.pane] = true end
 	end
 end
 
 -- After the roster's render: the dot path of the open card's text box to
--- scroll to its end when the card opened, its turn or lane changed, its box
+-- scroll to its end (or its top, the third value) when the card opened, its
+-- turn or lane changed, its box
 -- moved to another place in the agents view (a crew that formed, broke up
 -- or changed lanes: Tern's node is new; the projects view draws no crew, and
 -- its paths cost a layout), the view changed or the window resized (the
@@ -377,18 +396,19 @@ end
 -- that keeps the one peek. Only a box this render marked counts; a card
 -- without one (no prompt, a long response, held closed by a lane move)
 -- keeps nothing.
-function Prompt.peek(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of: (C.Agent) -> string): (string?, string?)
+function Prompt.peek(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of: (C.Agent) -> string): (string?, string?, string)
 	local detail = ctx.detail
 	local box = if agent ~= nil then where[agent.pane] else nil
 	if agent == nil or box == nil or detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
-		return nil, nil
+		return nil, nil, "end"
 	end
+	local edge = if top[agent.pane] then "start" else "end"
 	local place = if ctx.ui.view == "agents" then path_of(agent) .. (if box == "body" or box == "scroll" then "" else "." .. box) else nil
-	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), tostring(detail.stream.answers_at or 0), ctx.ui.view, place or "" }, ":")
+	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), tostring(detail.stream.answers_at or 0), ctx.ui.view, place or "", edge }, ":")
 	if key == shown then
-		return nil, shown
+		return nil, shown, edge
 	end
-	return path_of(agent) .. "." .. box .. ".inner", key
+	return path_of(agent) .. "." .. box .. ".inner", key, edge
 end
 
 return Prompt

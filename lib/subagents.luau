@@ -9,9 +9,13 @@
 --   <name>.jsonl                     a named `/tan` clone (no .md); its
 --                                    parent records the path at dispatch.
 --                                    Older clones used Tan-<hex id>.jsonl.
+-- omp keeps its own files there too (Subagents.RESERVED): `changes.jsonl`,
+-- its journal of every edit, is no agent. omp also adds `session_exit` to an
+-- agent's file 420 s after its last reply (omp 19.4.9), so a file newer than
+-- its .md is no sign that the agent runs again: only its tail says.
 -- So the folder, not the `task` calls, says which agents there are. The
 -- roster lists the folder with one `stat` process (`Subagents.ARGV`) and
--- reads the tail of a running one's file for its last tool call and whether
+-- reads the tail of one file per look for its last tool call and whether
 -- its turn ended. Pure: no `tern` here.
 
 local C = require("./contracts")
@@ -22,6 +26,32 @@ local Subagents = {}
 -- it began before the current turn (a background agent outlives the turn
 -- that started it).
 Subagents.RECENT_S = 180
+
+-- A finished row stays this long after its last reply, as the feed keeps one
+-- (omp/simul-feed.ts LIMIT.sub_keep_s): a row that leaves the feed does not
+-- come back from the folder.
+Subagents.KEEP_S = 600
+
+-- The names omp keeps for its own entries in the session folder, which no
+-- agent can take (omp 19.4.9 RESERVED_AGENT_IDS).
+Subagents.RESERVED = {
+	changes = true,
+	["btw-history"] = true,
+	["annotation-drafts"] = true,
+	mcp = true,
+	["url-search"] = true,
+} :: { [string]: boolean }
+
+-- Whether `path` (relative to the session folder) is an agent's file:
+-- `<name>.jsonl` that is not omp's own, or `<parent>/<parent>.<name>.jsonl`.
+function Subagents.agent_file(path: string): boolean
+	local top = string.match(path, "^([^/]+)%.jsonl$")
+	if top ~= nil then
+		return not Subagents.RESERVED[top]
+	end
+	local parent, base = string.match(path, "^([^/]+)/([^/]+)%.jsonl$")
+	return parent ~= nil and base ~= nil and string.sub(base, 1, #parent + 1) == parent .. "."
+end
 
 -- Lists the session folder's agent files that changed in the last `$2`
 -- minutes, one `<mtime> <path>` line each. Use `find` to keep old files out
@@ -136,16 +166,19 @@ function Subagents.merge_feed(value: any, rows: { C.Subagent }, files: { [string
 end
 
 -- What the tails of subagent files read, by the file's full path: its last tool
--- call, whether its turn ended, and the record of its last tail (the file's
--- mtime then, and when the read began). The daemon lives for days, and every
--- subagent file of every card ever opened used to leave an entry for good, so
--- the map is bounded: past CACHE_CAP entries the least recently used go first.
--- Storing an entry and looking one up both count as using it. The cap is far
--- above any listing (the files of a card that changed in the last minutes), so
--- a card's own entries are used at every look and never pushed out by it.
+-- call, whether its turn ended and when, whether a tail was read at all, and the
+-- record of its last tail (the file's mtime then, and when the read began). The
+-- daemon lives for days, and every subagent file of every card ever opened used
+-- to leave an entry for good, so the map is bounded: past CACHE_CAP entries the
+-- least recently used go first. Storing an entry and looking one up both count
+-- as using it. The cap is far above any listing (the files of a card that
+-- changed in the turn), so a card's own entries are used at every look and
+-- never pushed out by it.
 export type Entry = {
 	tool: C.Tool?,
 	ended: boolean?,
+	end_at: number?, -- its last reply (epoch s), once its turn ended
+	read: boolean?, -- a tail was read: tool, ended and end_at say what it showed
 	tailed: { mtime: number, at: number }?,
 	used: number,
 }
@@ -195,25 +228,13 @@ function Subagents.entry(cache: Cache, path: string): Entry
 	return made
 end
 
--- Drops the record of the tails (the card went to another folder: every file is
--- read again) and keeps what they read. An entry that held only a record goes.
-function Subagents.forget_reads(cache: Cache)
-	for key, held in cache.entries do
-		held.tailed = nil
-		if held.tool == nil and held.ended == nil then
-			cache.entries[key] = nil
-			cache.count -= 1
-		end
-	end
-end
-
 -- The read of `path` failed: its record goes, so it is read again at the next
 -- look. An entry that held only that record goes.
 function Subagents.read_failed(cache: Cache, path: string)
 	local held = cache.entries[path]
 	if held ~= nil then
 		held.tailed = nil
-		if held.tool == nil and held.ended == nil then
+		if not held.read then
 			cache.entries[path] = nil
 			cache.count -= 1
 		end
@@ -227,27 +248,50 @@ export type Look = {
 	working: boolean, -- the parent works now
 	tasks: { [string]: string }?, -- name -> what a `task` call asked of it
 	tans: { [string]: boolean }?, -- listed paths confirmed by the parent's dispatch
-	ended: { [string]: boolean }?, -- path -> its turn ended (from its tail)
-	tools: { [string]: C.Tool }?, -- path -> its last tool call (from its tail)
+	reads: { [string]: Entry }?, -- path -> what its tail read (Subagents.lookup)
 }
+
+-- A file whose tail is due: never read (its state is not known), or changed
+-- since its last read.
+export type Due = { path: string, mtime: number }
 
 -- The rows: the agents of the parent's current turn (while it works) and any
 -- agent whose file changed in the last RECENT_S. Running first, then the
--- newest; at most LIMIT.subagents. A row is done once its .md is as new as
--- its file, or its own turn ended.
-function Subagents.rows(look: Look): { C.Subagent }
-	type Pick = { row: C.Subagent, mtime: number, running: boolean, path: string }
+-- newest; at most LIMIT.subagents. A row is done once its .md is as new as its
+-- file, or its tail says its turn ended; a done row stays KEEP_S after its last
+-- reply (the .md's time when the tail held no reply, else the file's). A file
+-- whose state no tail has read yet shows no row: it is due, with the files
+-- that changed since their read (the second result: the unread first, each
+-- part newest first), so a row never shows a guess.
+function Subagents.rows(look: Look): ({ C.Subagent }, { Due })
+	type Pick = { row: C.Subagent, at: number, running: boolean, path: string }
 	local picked: { Pick } = {}
+	local unknown: { Due }, changed: { Due } = {}, {}
 	for path, mtime in look.files do
-		if string.sub(path, -6) ~= ".jsonl" then
+		if string.sub(path, -6) ~= ".jsonl" or not Subagents.agent_file(path) then
 			continue
 		end
-		local stem = string.sub(path, 1, -7)
-		local md = look.files[stem .. ".md"]
-		local done = (md ~= nil and md >= mtime - 5) or (look.ended ~= nil and look.ended[path] == true)
 		local recent = look.now - mtime <= Subagents.RECENT_S
 		local this_turn = look.working and look.started ~= nil and mtime >= look.started
-		if not (this_turn or (recent and not done)) then
+		if not (this_turn or recent) then
+			continue
+		end
+		local md = look.files[string.sub(path, 1, -7) .. ".md"]
+		local by_md = md ~= nil and md >= mtime - 5
+		local held = if look.reads ~= nil then look.reads[path] else nil
+		local read = held ~= nil and held.read == true
+		if not read and not by_md then
+			table.insert(unknown, { path = path, mtime = mtime })
+			continue
+		end
+		local tailed = if held ~= nil then held.tailed else nil
+		if read and (tailed == nil or tailed.mtime ~= mtime or tailed.at <= mtime + 1) then
+			table.insert(changed, { path = path, mtime = mtime })
+		end
+		local ended_read = read and held ~= nil and held.ended == true
+		local done = by_md or ended_read
+		local end_at = if ended_read and held ~= nil and held.end_at ~= nil then held.end_at elseif md ~= nil then md else mtime
+		if done and (not this_turn or look.now - end_at > Subagents.KEEP_S) then
 			continue
 		end
 		local agent = if look.tans and look.tans[path] then "tan" else nil
@@ -258,16 +302,17 @@ function Subagents.rows(look: Look): { C.Subagent }
 			path = path,
 			state = if done then "done" else "running",
 			task = if look.tasks ~= nil and kind == "agent" then look.tasks[name] else nil,
-			tool = if not done and look.tools ~= nil then look.tools[path] else nil,
+			tool = if not done and held ~= nil then held.tool else nil,
+			ended = if done then end_at else nil,
 		}
-		table.insert(picked, { row = row, mtime = mtime, running = not done, path = path })
+		table.insert(picked, { row = row, at = if done then end_at else mtime, running = not done, path = path })
 	end
 	table.sort(picked, function(a: Pick, b: Pick): boolean
 		if a.running ~= b.running then
 			return a.running
 		end
-		if a.mtime ~= b.mtime then
-			return a.mtime > b.mtime
+		if a.at ~= b.at then
+			return a.at > b.at
 		end
 		return a.path < b.path
 	end)
@@ -275,7 +320,16 @@ function Subagents.rows(look: Look): { C.Subagent }
 	for i = 1, math.min(#picked, C.LIMIT.subagents) do
 		table.insert(out, picked[i].row)
 	end
-	return out
+	local function newest(a: Due, b: Due): boolean
+		if a.mtime ~= b.mtime then
+			return a.mtime > b.mtime
+		end
+		return a.path < b.path
+	end
+	table.sort(unknown, newest)
+	table.sort(changed, newest)
+	table.move(changed, 1, #changed, #unknown + 1, unknown)
+	return out, unknown
 end
 
 return Subagents

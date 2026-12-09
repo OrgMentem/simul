@@ -1743,4 +1743,40 @@ function Form.parse_parts(html: string): Spec?
 	return parse(html, true)
 end
 
+-- How many bytes of prose a form needs before it counts as holding its own
+-- context: a `<p>Pick one.</p>` does not, `<p>Sessions live in memory and
+-- are lost on restart.</p>` does.
+local CONTEXT_BYTES = 40
+
+local function has_block(leads: { Lead }): boolean
+	for _, block in leads do
+		if block.kind ~= "text" and block.kind ~= "list" then
+			return true
+		end
+	end
+	return false
+end
+
+-- Whether `spec` (Form.parse) says more than its questions: its tabs' text
+-- lines (paragraphs, headings, list items) reach CONTEXT_BYTES, or a field
+-- has a table, a `<pre>`, a diagram or a picture above or below it. The
+-- asking card then folds the agent's text before the ask (lib/v_ask_posts.luau).
+function Form.has_context(spec: Spec): boolean
+	local bytes = 0
+	for _, tab in spec.tabs do
+		for _, line in tab.texts do
+			bytes += #line
+		end
+	end
+	if bytes >= CONTEXT_BYTES then
+		return true
+	end
+	for _, field in spec.fields do
+		if has_block(field.lead) or has_block(field.after) then
+			return true
+		end
+	end
+	return false
+end
+
 return Form

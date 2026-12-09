@@ -63,7 +63,7 @@ const darwin = process.platform === "darwin" ? dlopen("/usr/lib/libSystem.B.dyli
 	proc_pidinfo: { args: ["i32", "i32", "u64", "ptr", "i32"], returns: "i32" },
 }) : null;
 
-function processStart(pid: number): string | null {
+export function processStart(pid: number): string | null {
 	if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fff_ffff) return null;
 	if (darwin) {
 		// Darwin's proc_bsdinfo has the start seconds and microseconds in its last 16 bytes.

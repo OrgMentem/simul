@@ -41,6 +41,7 @@ local function roster()
 		list = { agents = { agent(1, "needs"), agent(2, "needs"), agent(3, "idle"), agent(4, "working") } },
 		ui = { view = "agents" },
 		leaving_at = {},
+		rc_landing = {},
 		leaving_from = {},
 		cx = { render = function() end },
 	}
@@ -186,6 +187,17 @@ do
 	check("claim of a card that is not held changes nothing", CloseUndo.held(r, 2))
 	advance(60000)
 	check("the clock still sends the rest, not the claimed card", #sent == 1 and sent[1] == 2, table.concat(sent, ","))
+end
+
+-- An undo takes the close's row in the idle lane's closed sessions away.
+do
+	timers, clock = {}, 0
+	local r = roster()
+	local h = hooks({}, {})
+	r.rc_landing["/s/1"] = { file = "/s/1", title = "a", cwd = "/", pane = 1, at = 0, state = "held" }
+	hold(r, h, 1)
+	CloseUndo.undo(r, 1, h)
+	check("an undo takes the close's landing away", next(r.rc_landing) == nil)
 end
 
 T.done()

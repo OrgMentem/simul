@@ -1,10 +1,14 @@
 # Answer a dialog
 
 With omp 19 or later, you can answer a dialog on the agent's card in the
-[Agents view](agents-view.md), on the Mac or phone. The question follows the
-agent's message. The card can show earlier messages and notes from the turn,
-oldest first, starting after your last answer. Simul sends selector picks
-at once. A form keeps edits on the card until you submit it.
+[Agents view](agents-view.md), on the Mac or phone. Simul sends selector
+picks at once. A form keeps edits on the card until you submit it.
+
+Above the question, one line folds what the agent wrote since your last
+answer. It shows how many messages there are and the first sentence of the
+newest. Click or tap the line to read them, each with its time. When the
+question has little context of its own, the agent's last message stays open
+under the line.
 
 ![An open card with omp's question and options](../assets/screenshots/dialog-drawer.png)
 
@@ -80,9 +84,13 @@ the next card or the tally. The count shows your place, for example `2 of 5`.
 On a phone, the card takes the whole lane once you enter the deck: tap in
 the card's text or deck, or answer. The headers of the cards above and below
 it slide away. Until then the other cards stay, so you can pass through them
-by their headers. Each time you enter and after each answer, the card shows
-the top of the deck once; you can scroll from there. When the deck ends, the
-other cards come back.
+by their headers. Each time you enter and after each answer, the card glides
+to the top of the deck once. The deck's card then shrinks or grows so that
+the question, the card, its buttons and **Submit** all fit on the screen. A
+card with more text grows to show all of it, and you scroll down to the
+buttons. The text above the deck is one scroll up.
+After the last card's answer the card scrolls down to **Submit**. When the
+deck ends, the other cards come back.
 
 - A right swipe answers yes and a left swipe answers no.
 - Use the skip button to skip a card. An upward swipe scrolls Simul.

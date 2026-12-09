@@ -12,6 +12,12 @@
 -- window): the line is louder (`is-new`) while a row waits that came after
 -- the last open fold; the open fold shows SHOWN rows, then "N more" (all of
 -- them), and Clear.
+--
+-- 0.368.0 (lib/recent_closed.luau, landings): a close of this roster is a row
+-- from the moment of the close, before the host's rows have it. Its tap
+-- undoes a close in its undo time, waits while the close goes, then resumes.
+-- The line lights and its count pops when one lands (`ctx.bumped.closed`;
+-- lanes.css `.ar-rc-fold.is-up`), and the open fold's row drops in.
 
 local C = require("./contracts")
 local Card = require("./v_card")
@@ -23,28 +29,33 @@ local U = require("./ui")
 local V = {}
 
 -- A row whose session a resume claimed, from this pane or another (Past.claim
--- in roster.luau `resume_session`), waits with a spinner and takes no tap.
+-- in roster.luau `resume_session`), waits with a spinner and takes no tap, as
+-- a close on its way does. A close in its undo time undoes on a tap.
 local function row(ctx: C.ViewCtx, entry: any): any
 	local resumes = ctx.ui.resumes
-	local busy = (resumes ~= nil and resumes[entry.file] ~= nil) or Past.claimed(entry.file, ctx.now)
+	local held = entry.landing == "held"
+	local busy = entry.landing == "sent" or (resumes ~= nil and resumes[entry.file] ~= nil) or Past.claimed(entry.file, ctx.now)
 	local project = string.match(entry.cwd, "([^/]+)/*$") or ""
 	local lead: { any } = {}
 	if busy then
-		table.insert(lead, U.wait_spinner("Resuming", "icon"))
+		table.insert(lead, U.wait_spinner(if entry.landing == "sent" then "Closing" else "Resuming", "icon"))
 	else
 		local tile = U.tile(project, ctx.logos, C.project_label(ctx.settings, project), ctx.settings)
 		if tile ~= nil then
 			table.insert(lead, U.el("span", { key = "mark", class = "ar-rc-tile", title = "Project: " .. project }, { tile }))
 		end
 	end
-	-- The rewind glyph shows on hover alone (lanes.css `.ar-rc-go`).
+	-- The rewind glyph (the undo glyph in the undo time) shows on hover alone
+	-- (lanes.css `.ar-rc-go`).
 	local trail = {
 		U.text("ar-card-time", Model.age(math.max(0, ctx.now - entry.at)), "time"),
-		U.el("span", { key = "go", class = "ar-rc-go" }, { U.icon("history") }),
+		U.el("span", { key = "go", class = "ar-rc-go" }, { U.icon(if held then "undo" else "history") }),
 	}
-	return U.el("div", { key = "rc:" .. entry.file, class = "ar-card is-row is-closed is-recent" }, {
-		Card.head_row({ key = "main", class = "ar-card-main is-row", title = "Resume this session",
-			actions = if busy then nil else { click = "resume=" .. entry.file } },
+	local act = if busy then nil elseif held then "close-undo=" .. tostring(entry.pane) else "resume=" .. entry.file
+	-- One class through a landing's states, so its drop-in plays once.
+	return U.el("div", { key = "rc:" .. entry.file, class = "ar-card is-row is-closed is-recent" .. (if entry.landing ~= nil then " is-land" else "") }, {
+		Card.head_row({ key = "main", class = "ar-card-main is-row", title = if held then "Undo this close" else "Resume this session",
+			actions = if act ~= nil then { click = act } else nil },
 			U.text("ar-card-title", entry.title, "title"), nil, lead, trail, "button"),
 	})
 end
@@ -63,11 +74,18 @@ function V.nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 		return {}
 	end
 	local list = rc.rows
+	-- A close that just landed lights the line and pops its count; the
+	-- parity class restarts the pop for the next one (top.css `ar-a`, `ar-b`).
+	local up = ctx.bumped ~= nil and ctx.bumped.closed == true
+	local pop = if up then " is-up" .. (if #list % 2 == 0 then " is-even" else "") else ""
 	local out: { any } = { U.el("button", { key = "rc-fold",
-		class = "ar-rc-fold" .. (if rc.open then " is-open" else "") .. (if rc.new then " is-new" else ""),
+		class = "ar-rc-fold" .. (if rc.open then " is-open" else "") .. (if rc.new then " is-new" else "") .. pop,
 		title = if rc.open then "Fold the closed sessions" else "Show the sessions closed in the last 24 hours",
 		actions = { click = "rc-fold" } }, {
-		U.text("ar-rc-fold-t", tostring(#list) .. " closed", "t"),
+		U.el("span", { key = "t", class = "ar-rc-fold-t" }, {
+			U.text("ar-rc-fold-n" .. pop, tostring(#list), "n"),
+			U.text("ar-rc-fold-w", "closed", "w"),
+		}),
 		U.text("ar-rc-fold-age", Model.age(math.max(0, ctx.now - list[1].at)), "age"),
 		U.el("span", { key = "chev", class = "ar-rc-fold-chev" }, { U.icon("chev") }),
 	}) }

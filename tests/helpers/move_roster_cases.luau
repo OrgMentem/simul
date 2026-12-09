@@ -76,9 +76,9 @@ function Cases.run(R)
 		local function board() return require("../../lib/v_projects").render(R.ctx(cold)) end
 		local repair = Fake.by_key(board(), "parked-move")
 		assert(repair and Fake.text(repair):find("Still held", 1, true) and not H.values[runner.KEY])
-		local value = id .. ":failed:" .. change .. ":1"
+		local value = id .. ":@4:failed:" .. change .. ":1"
 		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. value)
-		R.perform(cold, "move-parked-fix", "old:failed:" .. change .. ":1", nil, nil)
+		R.perform(cold, "move-parked-fix", "old:old:failed:" .. change .. ":1", nil, nil)
 		assert(not Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
 		R.perform(cold, "move-parked-fix", value, nil, nil)
 		local first = runner.state().active.queued
@@ -89,9 +89,12 @@ function Cases.run(R)
 		H.values.folder_move_inventory_v1 = { desktop = { at = H.clock + 360000, seen_s = os.time() } }
 		assert(Move.poll(cold, function() end), "A new desktop heartbeat must update the open Projects board without another tap")
 		assert(not Move.poll(cold, function() end), "The same pending receipt must not repaint the board")
-		local next_value = id .. ":failed:" .. other .. ":1"
+		local next_value = id .. ":@4:failed:" .. other .. ":1"
 		local second_row = Fake.by_key(board(), id .. ":failed:" .. other)
 		assert(Fake.act(Fake.by_key(second_row, "f1")) == "move-parked-fix=" .. next_value)
+		-- A phone can still be showing the old action when the host learns the generation.
+		record.generation = "native-generation"
+		runner.host_fence(record, nil, H.tern, "Simul")
 		R.perform(cold, "move-parked-fix", next_value, nil, nil)
 		local pending = runner.state().active.queued
 		assert(pending[change] and pending[other] and Fake.text(board()):find("Queued", 1, true))
@@ -99,6 +102,10 @@ function Cases.run(R)
 		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
 		H.values.folder_move_inventory_v1 = nil
 		local inbox = require("../../lib/move_requests")
+		for _, token in pending do
+			local request = inbox.get(H.tern, token)
+			assert(request.id == id and request.revision == record.revision and not request.generation)
+		end
 		inbox.update(H.tern, inbox.get(H.tern, pending[change]), "rejected", "Provider changed")
 		inbox.update(H.tern, inbox.get(H.tern, pending[other]), "rejected", "Still busy")
 		local notice = Fake.by_key(board(), pending[change])
@@ -120,7 +127,7 @@ function Cases.run(R)
 	Move.run.state = function() return state end
 	Move.run.open = function(offer)
 		state.sheet = { from = offer.from, to = offer.to, owner = offer.owner, project = offer.project,
-			phase = "planned", generation = "preview", agents = list }
+			phase = "planned", move_id = "draft", generation = "preview", agents = list }
 	end
 	local function page() return settled(function() return Page.render(R.ctx(roster)) end) end
 	local function has(root, words) assert(string.find(Fake.text(root), words, 1, true), words) end
@@ -177,8 +184,8 @@ function Cases.run(R)
 	assert(Move.sheet(R.ctx(reopened), Editor.home, Move.owner(reopened)), "reload keeps this roster's sheet")
 	assert(Move.sheet(R.ctx(roster), Editor.home, "other-roster") == nil, "U6: only the owner sees the sheet")
 	local confirmed
-	Move.run.confirm = function(digest, generation) confirmed = digest .. ":" .. generation end
-	Move.act(R.ctx(roster), "move-confirm", "preview:plan", "other-roster")
+	Move.run.confirm = function(id, generation, digest) confirmed = id .. ":" .. generation .. ":" .. digest end
+	Move.act(R.ctx(roster), "move-confirm", "draft:preview:plan", "other-roster")
 	assert(not confirmed, "U6: a different roster cannot confirm")
 	local loading = sheet()
 	assert(Fake.by_key(loading, "sheet").p.head == "Move ledger-app")
@@ -260,9 +267,9 @@ function Cases.run(R)
 	local remote_at = assert(string.find(ptext, "1 remote", 1, true))
 	local provider_at = assert(string.find(ptext, "rumen/config.yaml", 1, true))
 	assert(link_at < worktree_at and worktree_at < remote_at and remote_at < provider_at)
-	has_button(Fake.by_key(preview, "link"), "toggle", "move-fold=preview:link")
+	has_button(Fake.by_key(preview, "link"), "toggle", "move-fold=draft:preview:link")
 	assert(not string.find(ptext, "/tmp/link", 1, true), "a closed fold does not show its paths")
-	tap("move-fold", "preview:link")
+	tap("move-fold", "draft:preview:link")
 	has(Fake.by_key(sheet(), "link"), "/tmp/link")
 	has(sheet_row(preview, "rumen/config.yaml"), "Rumen holds its runs")
 	has(preview, "rumen/other.yaml")
@@ -283,39 +290,42 @@ function Cases.run(R)
 	assert(not string.find(ptext, "/work/other-checkout", 1, true))
 	local inside = Fake.by_key(preview, "inside")
 	has(inside, "51 files inside ledger-app name the old path")
-	has_button(inside, "toggle", "move-fold=preview:inside")
+	has_button(inside, "toggle", "move-fold=draft:preview:inside")
 	assert(not string.find(Fake.text(inside), "notes/design.md", 1, true))
-	tap("move-fold", "preview:inside")
+	tap("move-fold", "draft:preview:inside")
 	inside = Fake.by_key(sheet(), "inside")
 	has(inside, from .. "/notes/design.md")
 	has(inside, "50 more not listed")
-	tap("move-fold", "preview:inside")
+	tap("move-fold", "draft:preview:inside")
 	assert(not string.find(Fake.text(Fake.by_key(sheet(), "inside")), "notes/design.md", 1, true))
 	local searched_longer
-	Move.run.search_longer = function(generation) searched_longer = generation end
-	has_button(preview, "longer", "move-search-longer=preview")
-	Move.act(R.ctx(roster), "move-search-longer", "preview", "other-roster")
-	tap("move-search-longer", "old-generation")
+	Move.run.search_longer = function(id, generation) searched_longer = id .. ":" .. generation end
+	has_button(preview, "longer", "move-search-longer=draft:preview")
+	Move.act(R.ctx(roster), "move-search-longer", "draft:preview", "other-roster")
+	tap("move-search-longer", "draft:old-generation")
 	assert(searched_longer == nil, "only the owner of the current sheet can search longer")
-	tap("move-search-longer", "preview")
-	assert(searched_longer == "preview")
+	tap("move-search-longer", "draft:preview")
+	assert(searched_longer == "draft:preview")
 	r.search_ms, r.longer = 15000, true
 	has_button(sheet(), "longer", nil)
 	r.longer = nil
 	assert(not Fake.by_key(sheet(), "longer"), "only one longer search is available")
 	r.search_ms = nil
 	local resolved_adoption
-	Move.run.resolve_adoption = function(_, id, choice) resolved_adoption = id .. ":" .. choice end
+	Move.run.resolve_adoption = function(id, generation, adoption_id, choice)
+		resolved_adoption = id .. ":" .. generation .. ":" .. adoption_id .. ":" .. choice
+	end
 	r.plan.refuse, r.plan.adoption = "kit_adoption", { id = "test-adoption", phase = "done" }
 	local adoption = sheet()
-	has_button(adoption, "kit-done", "move-kit-done=preview:test-adoption")
-	has_button(adoption, "kit-undo", "move-kit-undo=preview:test-adoption")
+	has_button(adoption, "kit-done", "move-kit-done=draft:preview:test-adoption")
+	has_button(adoption, "kit-undo", "move-kit-undo=draft:preview:test-adoption")
 	has_button(adoption, "go", nil)
-	Move.act(R.ctx(roster), "move-kit-done", "preview:test-adoption", "other-roster")
-	tap("move-kit-undo", "old-generation:test-adoption")
+	Move.act(R.ctx(roster), "move-kit-done", "draft:preview:test-adoption", "other-roster")
+	tap("move-kit-undo", "draft:old-generation:test-adoption")
+	tap("move-kit-done", "other-move:preview:test-adoption")
 	assert(resolved_adoption == nil)
-	tap("move-kit-undo", "preview:test-adoption")
-	assert(resolved_adoption == "test-adoption:undo")
+	tap("move-kit-undo", "draft:preview:test-adoption")
+	assert(resolved_adoption == "draft:preview:test-adoption:undo")
 	r.plan.refuse, r.plan.adoption = nil, nil
 	has_button(Fake.by_key(preview, "info-move-searched"), "i", "info=move-searched")
 	tap("info", "move-searched")
@@ -326,17 +336,21 @@ function Cases.run(R)
 	has(preview, "Start it again in " .. to .. "/api")
 	assert(not string.find(Fake.text(preview), "Simul stops it", 1, true))
 	has_button(preview, "go", nil)
-	has_button(Fake.by_key(preview, "stop-run-1"), "stop", "move-stop-run=preview:serve")
+	has_button(Fake.by_key(preview, "stop-run-1"), "stop", "move-stop-run=draft:preview:serve")
 	local stopped
-	Move.run.stop_run = function(generation, id) stopped = generation .. ":" .. id end
-	Move.act(R.ctx(roster), "move-stop-run", "preview:serve", "other-roster")
-	tap("move-stop-run", "old-generation:serve")
-	tap("move-stop-run", "preview:other")
+	Move.run.stop_run = function(id, generation, run) stopped = id .. ":" .. generation .. ":" .. run end
+	Move.act(R.ctx(roster), "move-stop-run", "draft:preview:serve", "other-roster")
+	tap("move-stop-run", "draft:old-generation:serve")
+	tap("move-stop-run", "draft:preview:other")
 	assert(stopped == nil)
-	tap("move-stop-run", "preview:serve")
-	assert(stopped == "preview:serve")
+	tap("move-stop-run", "draft:preview:serve")
+	assert(stopped == "draft:preview:serve")
 	r.manual, r.runs = nil, nil
-	has_button(sheet(), "go", "move-confirm=preview:plan")
+	has_button(sheet(), "go", "move-confirm=draft:preview:plan")
+	tap("move-confirm", "other-move:preview:plan")
+	assert(confirmed == nil)
+	tap("move-confirm", "draft:preview:plan")
+	assert(confirmed == "draft:preview:plan")
 	r.plan.refuse, provider.refuse, r.message = "provider", "a run works in this folder", "provider"
 	local held = sheet()
 	has(held, "Rumen holds the move: a run works in this folder")
@@ -350,7 +364,7 @@ function Cases.run(R)
 	r.plan.refuse, r.plan.refuse_at, r.plan.changes_complete = nil, nil, true
 	list[1].state = "working"
 	has(page(), "Move folder when it finishes")
-	has_button(sheet(), "go", "move-wait=preview:plan")
+	has_button(sheet(), "go", "move-wait=draft:preview:plan")
 	state.sheet, state.active, r.phase = nil, r, "waiting"
 	state.records = { r }
 	local fresh = table.clone(sample.list)
@@ -375,17 +389,17 @@ function Cases.run(R)
 	poll_wait()
 	assert(refreshed, "the same pane owns the wait after a reload")
 	has(page(), "Its folder moves to " .. to .. " when its agent finishes")
-	has_button(page(), "f1", "move-cancel=preview")
+	has_button(page(), "f1", "move-cancel=draft:preview")
 	local cancelled
 	Move.run.cancel = function(generation) cancelled = generation end
-	tap("move-cancel", "preview")
+	tap("move-cancel", "draft:preview")
 	assert(cancelled == "preview")
 	r.id, r.phase, r.marker = "move", "unknown", "/acme/recovery-marker"
 	has(page(), "Simul could not verify the folder move")
 	has(page(), from .. " → " .. to .. " · " .. r.marker)
 	local opened_recovery, confirmed_recovery
-	Move.run.open_recovery = function(id, owner) opened_recovery = id .. ":" .. owner end
-	Move.run.confirm_recovery = function(digest, generation) confirmed_recovery = generation .. ":" .. digest end
+	Move.run.open_recovery = function(id, generation, owner) opened_recovery = id .. ":" .. generation .. ":" .. owner end
+	Move.run.confirm_recovery = function(id, generation, digest) confirmed_recovery = id .. ":" .. generation .. ":" .. digest end
 	for _, evidence in { "mixed", "missing", "keep-old" } do
 		local mixed, keep = evidence ~= "missing", evidence == "keep-old"
 		local reason = if keep then "The original folder is still at the old path"
@@ -399,10 +413,10 @@ function Cases.run(R)
 				{ path = "/sessions/new", before = 0, old = 0, new = 1, unchecked = 0, readable = true },
 			} else {} } }
 		r.disk = { outcome = "unknown", recovery = recovery }
-		has_button(Fake.by_key(page(), "mv-move:unknown"), "f1", "page-mv-fix=move:unknown:1")
-		tap("page-mv-fix", "move:unknown:1")
-		assert(opened_recovery == "move:" .. r.owner)
-		state.sheet = { owner = r.owner, generation = evidence, from = from, to = to, recovery = recovery }
+		has_button(Fake.by_key(page(), "mv-move:unknown"), "f1", "page-mv-fix=move:preview:unknown:1")
+		tap("page-mv-fix", "move:preview:unknown:1")
+		assert(opened_recovery == "move:preview:" .. r.owner)
+		state.sheet = { id = r.id, owner = r.owner, generation = evidence, from = from, to = to, recovery = recovery }
 		local recover = sheet()
 		has(recover, reason)
 		has(recover, "Old session folders")
@@ -410,39 +424,39 @@ function Cases.run(R)
 		has(recover, "/sessions/old")
 		has(recover, "/sessions/new")
 		has(recover, if mixed then "2 before · 1 now · 1 with the old path" else "No session folder found")
-		has_button(recover, "go", "move-confirm=" .. evidence .. ":proof")
+		has_button(recover, "go", "move-confirm=move:" .. evidence .. ":proof")
 		has(Fake.by_key(recover, "go"), if keep then "Keep old folder" else "Confirm recovery")
 		if keep then has(recover, "Resume stopped agents at the old path without moving session files.") end
 		confirmed_recovery = nil
-		Move.act(R.ctx(roster), "move-confirm", evidence .. ":proof", "other-roster")
-		tap("move-confirm", evidence .. ":stale")
+		Move.act(R.ctx(roster), "move-confirm", "move:" .. evidence .. ":proof", "other-roster")
+		tap("move-confirm", "move:" .. evidence .. ":stale")
 		assert(confirmed_recovery == nil)
-		tap("move-confirm", evidence .. ":proof")
-		assert(confirmed_recovery == evidence .. ":proof")
+		tap("move-confirm", "move:" .. evidence .. ":proof")
+		assert(confirmed_recovery == "move:" .. evidence .. ":proof")
 		state.sheet = nil
 	end
 	local path = from .. "/.agents/skills"
 	r.phase, r.disk = "rollback-blocked", { outcome = "refused", rollback = { path = path, why = "The link changed", target = "../Kit/skills" } }
 	local block = Fake.by_key(page(), "mv-move:rollback")
 	has(block, path)
-	has_button(block, "f1", "page-mv-fix=move:rollback:1")
+	has_button(block, "f1", "page-mv-fix=move:preview:rollback:1")
 	opened_recovery = nil
-	tap("page-mv-fix", "move:rollback:1")
-	assert(opened_recovery == "move:" .. r.owner)
+	tap("page-mv-fix", "move:preview:rollback:1")
+	assert(opened_recovery == "move:preview:" .. r.owner)
 	state.sheet = { id = r.id, owner = r.owner, generation = "link-check", from = from, to = to, rollback = r.disk.rollback }
 	local blocked_sheet, retried = sheet(), nil
 	has(blocked_sheet, path)
 	has(blocked_sheet, "The link changed")
 	has(blocked_sheet, "Original target")
 	has(blocked_sheet, "../Kit/skills")
-	has_button(blocked_sheet, "go", "move-confirm=link-check:move")
+	has_button(blocked_sheet, "go", "move-confirm=move:link-check")
 	has(Fake.by_key(blocked_sheet, "go"), "Retry")
 	Move.run.retry_rollback = function(id, generation) retried = generation .. ":" .. id end
-	Move.act(R.ctx(roster), "move-confirm", "link-check:move", "other-roster")
-	tap("move-confirm", "link-check:another-id")
-	tap("move-confirm", "old-sheet:move")
+	Move.act(R.ctx(roster), "move-confirm", "move:link-check", "other-roster")
+	tap("move-confirm", "another-id:link-check")
+	tap("move-confirm", "move:old-sheet")
 	assert(retried == nil)
-	tap("move-confirm", "link-check:move")
+	tap("move-confirm", "move:link-check")
 	assert(retried == "link-check:move")
 	r.phase, state.sheet = "unknown", nil
 	r.disk = nil
@@ -453,16 +467,16 @@ function Cases.run(R)
 		failed = {{ id = "release:rumen", kind = "disk", label = "Rumen", why = "Unrelated release timed out" }} }
 	state.records = { r, prior, other }
 	local release_retried
-	Move.run.retry = function(id, change) release_retried = id .. ":" .. change end
+	Move.run.retry = function(id, generation, change) release_retried = id .. ":" .. generation .. ":" .. change end
 	local release_text = "Simul could not confirm that Rumen released its hold"
-	local release_act = "page-mv-fix=move:failed:release:rumen:1"
+	local release_act = "page-mv-fix=move:preview:failed:release:rumen:1"
 	r.phase, r.disk = "resume-blocked", { outcome = "refused", resume = { state = "blocked", reasons = { release } } }
 	local held = Fake.by_key(page(), "mv-move:failed:release:rumen")
 	has(held, release_text)
 	has_button(held, "f1", release_act)
 	assert(not Fake.by_key(page(), "mv-move:rollback"))
-	tap("page-mv-fix", "move:failed:release:rumen:1")
-	assert(release_retried == "move:release:rumen")
+	tap("page-mv-fix", "move:preview:failed:release:rumen:1")
+	assert(release_retried == "move:preview:release:rumen")
 	r.phase, r.disk, release_retried = "unknown", nil, nil
 	local unknown_release = Fake.by_key(page(), "mv-move:failed:release:rumen")
 	has(unknown_release, release_text)
@@ -477,20 +491,20 @@ function Cases.run(R)
 	local command_text = Fake.text(with_command)
 	local _, ending = string.find(command_text, command, 1, true)
 	assert(ending and not string.find(command_text, command, ending + 1, true), "show the manual command only once")
-	has_button(with_command, "f2", "page-mv-fix=move:failed:release:rumen:2")
+	has_button(with_command, "f2", "page-mv-fix=move:preview:failed:release:rumen:2")
 	assert(copied == nil, "showing a manual command does not copy or run it")
-	tap("page-mv-fix", "move:failed:release:rumen:2")
+	tap("page-mv-fix", "move:preview:failed:release:rumen:2")
 	assert(copied == command, "Copy must put only the provider's exact command on the clipboard")
 	H.cx.copy, release.why = old_copy, reason
 	assert(release_retried == nil, "rendering an unknown result never retries a release")
-	tap("page-mv-fix", "move:failed:release:rumen:1")
-	assert(release_retried == "move:release:rumen", "an unknown outcome still offers an explicit release")
+	tap("page-mv-fix", "move:preview:failed:release:rumen:1")
+	assert(release_retried == "move:preview:release:rumen", "an unknown outcome still offers an explicit release")
 	local older_release = Fake.by_key(page(), "mv-prior:failed:release:rumen")
 	has(older_release, "Older release timed out")
-	has_button(older_release, "f1", "page-mv-fix=prior:failed:release:rumen:1")
+	has_button(older_release, "f1", "page-mv-fix=prior:prior:failed:release:rumen:1")
 	assert(not Fake.by_key(older_release, "f2"), "a release without manual instructions only offers Retry")
-	tap("page-mv-fix", "prior:failed:release:rumen:1")
-	assert(release_retried == "prior:release:rumen", "Retry must target the older record even during an unknown result")
+	tap("page-mv-fix", "prior:prior:failed:release:rumen:1")
+	assert(release_retried == "prior:prior:release:rumen", "Retry must target the older record even during an unknown result")
 	r.phase = "finished"
 	r.failed = {{ id = "run-stop:serve", kind = "recovery", file = "Stop Dev server yourself", why = "Simul cannot verify that the run stopped" }}
 	has(page(), "Stop Dev server yourself")
@@ -504,8 +518,8 @@ function Cases.run(R)
 	has(refused_release, release_text)
 	has(refused_release, release.why)
 	has_button(refused_release, "f1", release_act)
-	tap("page-mv-fix", "move:failed:release:rumen:1")
-	assert(release_retried == "move:release:rumen")
+	tap("page-mv-fix", "move:preview:failed:release:rumen:1")
+	assert(release_retried == "move:preview:release:rumen")
 	r.disk = nil
 	r.phase, r.failed = "unknown", nil
 	local undos = 0
@@ -532,18 +546,18 @@ function Cases.run(R)
 	local edit_check = Fake.by_key(after, "mv-move:failed:" .. edit.id)
 	has(edit_check, "Rumen did not change ~/.config/rumen/config.yaml")
 	has(edit_check, "The project value changed")
-	has_button(edit_check, "f1", "page-mv-fix=move:failed:" .. edit.id .. ":1")
-	has_button(edit_check, "f2", "page-mv-fix=move:failed:" .. edit.id .. ":2")
+	has_button(edit_check, "f1", "page-mv-fix=move:preview:failed:" .. edit.id .. ":1")
+	has_button(edit_check, "f2", "page-mv-fix=move:preview:failed:" .. edit.id .. ":2")
 	local held_after = Fake.by_key(after, "mv-move:failed:release:rumen")
 	has(held_after, release_text)
 	has(held_after, release.why)
 	has_button(held_after, "f1", release_act)
 	has(held_after, command)
-	has_button(held_after, "f2", "page-mv-fix=move:failed:release:rumen:2")
+	has_button(held_after, "f2", "page-mv-fix=move:preview:failed:release:rumen:2")
 	assert(not string.find(Fake.text(held_after), "stay paused", 1, true))
 	local past_release = Fake.by_key(after, "mv-prior:failed:release:rumen")
 	has(past_release, "Older release timed out")
-	has_button(past_release, "f1", "page-mv-fix=prior:failed:release:rumen:1")
+	has_button(past_release, "f1", "page-mv-fix=prior:prior:failed:release:rumen:1")
 	assert(not Fake.by_key(after, "mv-unrelated:failed:release:rumen"), "an unrelated release stays off this page")
 	assert(not string.find(Fake.text(after), "~/.config/rumen/other.yaml", 1, true), "the successful provider edit shows no check")
 	has(after, "Simul did not finish searching /tmp")
@@ -575,12 +589,12 @@ function Cases.run(R)
 	has(quiet_tip, "Skipped: Python virtual environments, node_modules")
 	r.check, r.failed = saved_check, saved_failed
 	local retried, marked
-	Move.run.retry = function(id, change) retried = id .. ":" .. change end
-	Move.run.mark_done = function(id, change) marked = id .. ":" .. change end
-	tap("page-mv-fix", "move:failed:" .. edit.id .. ":1")
-	assert(retried == "move:" .. edit.id)
+	Move.run.retry = function(id, generation, change) retried = id .. ":" .. generation .. ":" .. change end
+	Move.run.mark_done = function(id, generation, change) marked = id .. ":" .. generation .. ":" .. change end
+	tap("page-mv-fix", "move:preview:failed:" .. edit.id .. ":1")
+	assert(retried == "move:preview:" .. edit.id)
 	local previous_page = roster.ui.page
-	tap("page-mv-fix", "move:failed:" .. edit.id .. ":2")
+	tap("page-mv-fix", "move:preview:failed:" .. edit.id .. ":2")
 	local brief = roster.ui.sheet.form.prompt.text
 	assert(string.find(brief, "Simul asked Rumen for these edits:", 1, true))
 	assert(string.find(brief, config, 1, true))
@@ -588,10 +602,10 @@ function Cases.run(R)
 		assert(string.find(brief, change.key .. ": `" .. change.from .. "` → `" .. change.to .. "`", 1, true))
 	end
 	roster.ui.sheet, roster.ui.page = nil, previous_page
-	tap("page-mv-fix", "move:failed:link:1")
-	tap("page-mv-fix", "move:manual:venv:2")
-	assert(retried == "move:link" and marked == "move:venv")
-	tap("page-mv-fix", "move:failed:wt:2")
+	tap("page-mv-fix", "move:preview:failed:link:1")
+	tap("page-mv-fix", "move:preview:manual:venv:2")
+	assert(retried == "move:preview:link" and marked == "move:preview:venv")
+	tap("page-mv-fix", "move:preview:failed:wt:2")
 	assert(string.find(roster.ui.sheet.form.prompt.text, "git worktree repair did not change /work/ledger-test", 1, true))
 	roster.ui.sheet = nil
 	roster.ui.page = { name = "ledger-app", passing = true }
@@ -811,7 +825,7 @@ function Cases.run(R)
 		end
 		local fake_state = Move.run.state
 		H.values[Move.run.KEY] = { sheet = {
-			phase = "planned", owner = Move.owner(roster), generation = "cli", digest = "disk-consent",
+			phase = "planned", owner = Move.owner(roster), move_id = "cli-preview", generation = "cli", digest = "disk-consent",
 			from = from, to = to,
 			agents = decoded({ { pane = 33, title = "Write docs", state = "idle" } }),
 			plan = decoded({
@@ -830,7 +844,7 @@ function Cases.run(R)
 		has(decoded_preview, "omp history")
 		has(decoded_preview, "1 worktree")
 		has(decoded_preview, "Write docs")
-		has_button(decoded_preview, "go", "move-confirm=cli:disk-consent")
+		has_button(decoded_preview, "go", "move-confirm=cli-preview:cli:disk-consent")
 		has(decoded_preview, "Nothing else names the folder in the places Simul searched.")
 		assert(not string.find(Fake.text(decoded_preview), "Python virtual environments", 1, true))
 		tap("info", "move-searched")

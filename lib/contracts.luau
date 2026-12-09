@@ -2420,16 +2420,27 @@ end
 -- it (Contracts.AFTER; empty when none was seen).
 export type Reply = { text: string, cut: boolean?, after: { string }? }
 
+-- One post an asking card's text is made of (lib/transcript.luau
+-- `Transcript.ask_posts`): a message's text or an `out://` write, when omp
+-- wrote it (epoch s; nil when unknown), and `own` for the message that holds
+-- the ask call.
+export type AskPost = { text: string, at: number?, own: boolean? }
+
 -- What the open card shows beyond the list (the block fills it for `ui.open`):
 -- the whole final message (cut at LIMIT.full_text: `cut`), the whole to-do list
 -- and the last tool calls. `unavailable`: the text could not be read.
 -- `earlier`: the turn's complete replies before that message, oldest first;
 -- `after`: what made omp write that message when it is a later reply.
+-- `posts`: an asking card's text as its posts (`text` joins them), and
+-- `form_context` whether the open ask's form holds prose of its own
+-- (Form.has_context), so the card folds all of them (lib/v_ask_posts.luau).
 export type Detail = {
 	pane: number,
 	earlier: { Reply }?,
 	after: { string }?,
 	text: string?,
+	posts: { AskPost }?,
+	form_context: boolean?,
 	cut: boolean,
 	unavailable: boolean,
 	pending: boolean, -- a full-text request is on its way to the home window

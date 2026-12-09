@@ -2160,12 +2160,18 @@ do
 	check("ask posts: an answered call's post does not come back with the next", Transcript.ask_text(pane) == "One more choice.", show(Transcript.ask_text(pane)))
 	facts = Transcript.parse(pane, {
 		res("a2", "ask"),
-		msg({ call("w3", "write", { path = "out://gate-2.md", content = "Second post." }) }), res("w3", "write"),
+		{ type = "message", timestamp = "2026-11-22T13:51:00.000Z", message = { role = "assistant", stopReason = "toolUse",
+			content = { call("w3", "write", { path = "out://gate-2.md", content = "Second post." }) } } }, res("w3", "write"),
 		msg({ { type = "text", text = "See the post." }, call("a3", "ask", { html = form }) }),
 	}, facts, 102)
 	check("ask posts: the post comes first, then the ask's own text", Transcript.ask_text(pane) == "Second post.\n\nSee the post.", show(Transcript.ask_text(pane)))
+	local posts = Transcript.ask_posts(pane) or {}
+	check("ask posts: the same text as its posts, each with its time, the ask's own message last",
+		#posts == 2 and posts[1].text == "Second post." and posts[1].at == 1795355460 and posts[1].own == nil
+		and posts[2].text == "See the post." and posts[2].own == true, show(posts))
 	facts = Transcript.parse(pane, { res("a3", "ask") }, facts, 103)
 	check("ask posts: an answered call shows nothing", Transcript.ask_text(pane) == nil)
+	check("ask posts: an answered call has no posts", Transcript.ask_posts(pane) == nil)
 	facts = Transcript.parse(pane, {
 		msg({ call("w4", "write", { path = "out://old.md", content = "Old turn." }) }), res("w4", "write"),
 		{ type = "message", message = { role = "user", content = "Next." } },
@@ -2185,6 +2191,10 @@ do
 	check("ask posts: long posts leave the ask's own text whole, under the card's byte limit",
 		string.sub(clipped, -#"…\n\nPick one of the two.") == "…\n\nPick one of the two." and #clipped < C.LIMIT.full_text
 		and utf8.len(clipped) ~= nil, show(#clipped))
+	local cut = Transcript.ask_posts(pane) or {}
+	check("ask posts: the post the cut falls in ends in an ellipsis, the ask's own post stays whole",
+		#cut == 3 and cut[1].text == big and string.sub(cut[2].text, -#"…") == "…" and cut[3].text == "Pick one of the two."
+		and cut[3].own == true, show(#cut))
 	Transcript.forget(pane)
 end
 

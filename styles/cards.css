@@ -381,6 +381,49 @@
 }
 .ar-earlier.is-cut > .ar-earlier-chev { margin-top: 0; }
 .ar-earlier.is-cuttable:hover > .ar-earlier-chev { color: var(--t1); border-color: var(--t3); }
+/* The agent's text before an open ask (lib/v_ask_posts.luau): one line with
+   the earlier chevron, the count and the newest post's first sentence; a tap
+   opens the posts, each under its time and a hairline. */
+.ar-aposts {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+.ar-aposts-h {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	font-size: 12px;
+	color: var(--t3);
+	cursor: pointer;
+}
+.ar-aposts-chev { flex: none; margin-top: 0; }
+.ar-aposts-n { flex: none; }
+.ar-aposts-lead {
+	flex: auto;
+	min-width: 0;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	color: var(--t2);
+	line-height: 1.45;
+}
+.ar-aposts-h:hover :is(.ar-aposts-lead, .ar-aposts-n, .ar-aposts-chev) { color: var(--t1); }
+.ar-apost {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	padding-top: 6px;
+	border-top: 1px solid var(--l1);
+}
+.ar-aposts-at {
+	font-size: 11.5px;
+	color: var(--t3);
+}
 .ar-card-progress {
 	font-size: 11.5px;
 }

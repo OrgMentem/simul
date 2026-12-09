@@ -1773,26 +1773,30 @@ end
 -- read yet, so it does not count (TIME.ask_text_s). Nil sends the card to the
 -- window's read. A turn you ended by cancelling its ask has no final
 -- message: what the ask showed stands in ("" for nothing), as the card shows
--- the question under it (Transcript.cancelled_ask).
-local function local_text(pane: number, asking: C.Agent?): string?
+-- the question under it (Transcript.cancelled_ask). For `asking`, the text's
+-- posts come second (Transcript.ask_posts).
+local function local_text(pane: number, asking: C.Agent?): (string?, { C.AskPost }?)
 	if fixture.enabled then
-		return fixture.final_text(pane)
+		return fixture.final_text(pane), if asking ~= nil then fixture.ask_posts(pane) else nil
 	end
 	if Transcript.finished(pane) then
 		local text = Transcript.full_final_text(pane)
 		if text == nil and asking == nil then
 			local cancelled = Transcript.cancelled_ask(pane)
 			if cancelled ~= nil then
-				return cancelled.said or ""
+				return cancelled.said or "", nil
 			end
 		end
-		return text
+		return text, nil
 	end
 	if asking == nil then
-		return nil
+		return nil, nil
 	end
 	local said, at = Transcript.ask_text(pane)
-	return if said ~= nil and at ~= nil and asking.since <= at + C.TIME.ask_text_s then said else nil
+	if said ~= nil and at ~= nil and asking.since <= at + C.TIME.ask_text_s then
+		return said, Transcript.ask_posts(pane)
+	end
+	return nil, nil
 end
 
 -- Applies one new or changed ack. Returns whether the view changes.
@@ -2345,10 +2349,11 @@ local function build_detail(roster: Roster): C.Detail?
 	end
 	local pane = agent.pane
 	local text: string? = nil
+	local posts: { C.AskPost }? = nil
 	local earlier: { C.Reply }?, after: { string }? = nil, nil
 	local pending, unavailable, window_cut = false, false, false
 	if shows_full(agent) then
-		text = local_text(pane, if agent.state == "waiting_input" then agent else nil)
+		text, posts = local_text(pane, if agent.state == "waiting_input" then agent else nil)
 		if fixture.enabled then
 			earlier, after = fixture.earlier(pane)
 		elseif Transcript.finished(pane) then
@@ -2382,9 +2387,14 @@ local function build_detail(roster: Roster): C.Detail?
 	if tools == nil and fixture.enabled and agent.tool ~= nil then
 		tools = { agent.tool }
 	end
+	-- The open ask's form, when it says what the agent's text before it said
+	-- (lib/v_ask_posts.luau folds that text then).
+	local form = if posts ~= nil then require("./lib/form_answers").source(pane) else nil
 	return {
 		pane = pane,
 		text = text,
+		posts = posts,
+		form_context = if form ~= nil then require("./lib/form").has_context(form) else nil,
 		cut = cut,
 		earlier = earlier,
 		after = after,

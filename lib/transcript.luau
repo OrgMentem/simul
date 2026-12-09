@@ -778,6 +778,7 @@ local folds: { [number]: Fold } = {}
 -- after its result: a resumed omp ends the call ("Ask input was cancelled")
 -- and then runs the same call again (`tool_start`), which opens it again.
 -- `said`: what the newest ask call showed with its form (`Transcript.ask_text`),
+-- `posts`: the same text as its posts, each with its time (`Transcript.ask_posts`),
 -- `said_at`: when omp wrote that call. `file`: for an ask made from an
 -- `eval` cell (`eval_ask`), the file the cell read its form from, read into
 -- `html` once the card asks for the form.
@@ -794,6 +795,7 @@ type Asked = {
 	-- `form`: its parse for a cancelled ask (Transcript.cancelled_ask; false: none).
 	last: { call: string, html: string?, file: string?, dialog: C.Dialog?, form: any? }?,
 	said: string?,
+	posts: { C.AskPost }?,
 	said_at: number?,
 }
 local asked: { [number]: Asked } = {}
@@ -843,7 +845,7 @@ end
 -- Keep the newest LIMIT.posts of each kind. A message cannot displace an
 -- `out://` post that the form refers to. If the card runs out of space,
 -- drop message text before post text.
-type Post = { id: string?, text: string, said: boolean? }
+type Post = { id: string?, text: string, said: boolean?, at: number? }
 local posts: { [number]: { Post } } = {}
 
 -- `said` stays under the roster's cut (roster.luau `cut_text` marks a text of
@@ -888,10 +890,10 @@ local function add_post(pane: number, post: Post)
 	end
 end
 
--- `pane`'s posts as an ask's card shows them, oldest first and apart by a
--- blank line, in at most `room` bytes (4 or more): the oldest message texts
--- go until the rest fits, then the end is cut.
-local function posts_text(pane: number, room: number): string
+-- `pane`'s posts as an ask's card shows them, oldest first, in at most `room`
+-- bytes (4 or more) once joined by a blank line: the oldest message texts go
+-- until the rest fits, then the end is cut (the post it falls in ends in "…").
+local function fit_posts(pane: number, room: number): { C.AskPost }
 	local list = table.clone(posts[pane] or {})
 	local size = 0
 	for i, item in list do size += #item.text + (if i > 1 then 2 else 0) end
@@ -901,9 +903,21 @@ local function posts_text(pane: number, room: number): string
 		size -= #list[drop].text + (if #list > 1 then 2 else 0)
 		table.remove(list, drop)
 	end
-	local shown: { string } = {}
-	for _, item in list do table.insert(shown, item.text) end
-	return clip_bytes(table.concat(shown, "\n\n"), room)
+	local out: { C.AskPost } = {}
+	local left = room
+	for i, item in list do
+		local gap = if i > 1 then 2 else 0
+		if #item.text + gap <= left then
+			table.insert(out, { text = item.text, at = item.at })
+			left -= #item.text + gap
+		else
+			if left - gap >= 4 then
+				table.insert(out, { text = clip_bytes(item.text, left - gap), at = item.at })
+			end
+			break
+		end
+	end
+	return out
 end
 
 local memos: { [number]: Memo } = {}
@@ -1418,6 +1432,14 @@ function Transcript.ask_text(pane: number): (string?, number?)
 		return nil, nil
 	end
 	return seen.said, seen.said_at
+end
+
+-- `Transcript.ask_text` as its posts, oldest first, each with its time (nil
+-- when the entry had none); the message that holds the call, when it has
+-- text, is last and `own`. Nil when there is no open call or it showed nothing.
+function Transcript.ask_posts(pane: number): { C.AskPost }?
+	local seen = asked[pane]
+	return if seen ~= nil and seen.call ~= nil then seen.posts else nil
 end
 
 -- The final message of `pane`'s last finished turn (at most
@@ -2053,7 +2075,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			if not asks then
 				local said = text_of(message.content)
 				if string.find(said, "%S") ~= nil then
-					add_post(pane, { text = clip_bytes(said, SAID_BYTES), said = true })
+					add_post(pane, { text = clip_bytes(said, SAID_BYTES), said = true, at = stamped })
 				end
 			end
 			if type(message.content) == "string" and message.content ~= "" then
@@ -2109,7 +2131,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							and string.sub(part.arguments.path, 1, 6) == "out://" and type(part.arguments.content) == "string"
 							and string.find(part.arguments.content, "%S") ~= nil then
 							add_post(pane, { id = if type(part.id) == "string" then part.id else nil,
-								text = clip_bytes(part.arguments.content, SAID_BYTES) })
+								text = clip_bytes(part.arguments.content, SAID_BYTES), at = stamped })
 						elseif name == "ask" or eval_ask(name, part.arguments) ~= nil then
 							local args = if name == "ask" then part.arguments else eval_ask(name, part.arguments)
 							local dialog = dialog_of(args)
@@ -2126,15 +2148,18 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 								-- The call's own text stays whole; the posts take the room left.
 								local own = text_of(message.content)
 								own = if string.find(own, "%S") ~= nil then clip_bytes(own, SAID_BYTES) else ""
-								local said = ""
+								local shown: { C.AskPost }
 								if own ~= "" then
 									local room = SAID_BYTES - #own - 2
-									said = if room > 3 then posts_text(pane, room) else ""
-									said = if said ~= "" then said .. "\n\n" .. own else own
+									shown = if room > 3 then fit_posts(pane, room) else {}
+									table.insert(shown, { text = own, at = stamped, own = true })
 								else
-									said = posts_text(pane, SAID_BYTES)
+									shown = fit_posts(pane, SAID_BYTES)
 								end
-								asked[pane].said = if said ~= "" then said else nil
+								local texts: { string } = {}
+								for _, post in shown do table.insert(texts, post.text) end
+								asked[pane].said = if #texts > 0 then table.concat(texts, "\n\n") else nil
+								asked[pane].posts = if #shown > 0 then shown else nil
 								asked[pane].said_at = stamped
 							end
 							if dialog ~= nil then

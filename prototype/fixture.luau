@@ -186,6 +186,7 @@ fixture.SCENARIOS = {
 	"askdrawer", -- EXPORT (a form with rich text), FORM, SHIP and GALLERY
 	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)
 	"cancelled", -- MAIL and DEPS: questions you cancelled (lib/v_cancelled.luau)
+	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau)
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -1327,6 +1328,10 @@ type Spec = {
 	form_html: string?,
 	-- An omp 19.4 swipe deck (`<booldeck>` cards; waiting_input only).
 	deck: DeckSpec?,
+	-- What an asking card's text is made of (`fixture.ask_posts`, the
+	-- `askposts` scenario): each post's text, how long ago omp wrote it, and
+	-- `own` for the message that holds the ask call.
+	posts: { { text: string, ago: number, own: boolean? } }?,
 	-- The `landing` scenario: the agent works until this many seconds after
 	-- the scenario began, then takes the spec's own state (its turn ends then).
 	finish_after: number?,
@@ -2418,6 +2423,34 @@ local function askdrawer(): { Spec }
 	return specs
 end
 
+-- askdrawer's cards, with the asking text of two of them as posts
+-- (lib/v_ask_posts.luau): EXPORT's form says enough of its own, so all three
+-- of its messages fold; SHIP asks with no html, so its own message stays open
+-- under the fold of the one before it.
+local function askposts(): { Spec }
+	local specs = askdrawer()
+	local panes = by_pane(specs)
+	panes[9231].posts = {
+		{ ago = 1500, text = "I read `src/gallery/export.ts` and `src/gallery/select.ts`. The selection lives in `localStorage`; the size and the format live only in the page state." },
+		{ ago = 900, text = "**The export tests pass:** 48 cases, 0 failures.\n\n- The ZIP matches the reference for all three sizes.\n- The format menu keeps PNG, JPEG and WebP." },
+		{ ago = 220, own = true, text = "Both places can hold the size. The form compares them.\n\n| Option | Files | Risk |\n| --- | --- | --- |\n| Gallery | 2 | low |\n| Export page | 3 | medium |" },
+	}
+	local ship = panes[9205]
+	ship.posts = {
+		{ ago = 1800, text = "The release build is running on all three platforms. I check the beta crash report while it runs." },
+		{ ago = 600, own = true, text = ship.turn_text :: string },
+	}
+	for _, spec in { panes[9231], ship } do
+		local texts: { string } = {}
+		for _, post in spec.posts :: { { text: string, ago: number, own: boolean? } } do
+			table.insert(texts, post.text)
+		end
+		spec.turn_text = table.concat(texts, "\n\n")
+	end
+	panes[9231].text = "Both places can hold the size. The form compares them."
+	return specs
+end
+
 local memo: { [string]: { Spec } } = {}
 
 local function specs_of(name: string): { Spec }
@@ -2553,6 +2586,8 @@ local function specs_of(name: string): { Spec }
 		built = idle_compact_done()
 	elseif name == "askdrawer" then
 		built = askdrawer()
+	elseif name == "askposts" then
+		built = askposts()
 	elseif name == "deck" then
 		built = deck()
 	else
@@ -3354,6 +3389,20 @@ function fixture.earlier(pane: number): ({ C.Reply }?, { string }?)
 		return nil, nil
 	end
 	return spec.earlier, spec.after
+end
+
+-- What `Transcript.ask_posts` gives: an asking spec's posts (`askposts`).
+function fixture.ask_posts(pane: number): { C.AskPost }?
+	local spec = spec_of(pane)
+	if not fixture.enabled or spec == nil or spec.posts == nil then
+		return nil
+	end
+	local now = epoch(os.time())
+	local out: { C.AskPost } = {}
+	for _, post in spec.posts do
+		table.insert(out, { text = post.text, at = now - post.ago, own = post.own })
+	end
+	return out
 end
 
 -- What `Transcript.final_text` gives: the whole final message of an agent's

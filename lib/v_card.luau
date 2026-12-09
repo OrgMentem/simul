@@ -1026,13 +1026,14 @@ end
 -- The message an agent that waits on a dialog wrote with its question (the
 -- text before its ask call), from the detail the block read for the open
 -- card. Nothing until it is read: the list's text is Tern's last message,
--- which can be an older turn's.
+-- which can be an older turn's. Read from the transcript, it comes as its
+-- posts, folded (lib/v_ask_posts.luau).
 local function said_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local detail = ctx.detail
 	if detail == nil or detail.pane ~= agent.pane or detail.text == nil or detail.text == "" then
 		return {}
 	end
-	return open_text(ctx, agent)
+	return require("./v_ask_posts").nodes(ctx, agent, detail) or open_text(ctx, agent)
 end
 
 -- The to-do marks of the open working card: Tern's icons, as the stream's

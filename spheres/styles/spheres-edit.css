@@ -86,8 +86,8 @@
 	& .sph-bar {
 		& .ar-btn { min-height: 34px; padding: 0 12px; }
 		& .ar-ibtn { width: 34px; height: 34px; }
-		& :is(.sph-target,.sph-undo,.sph-clear) { border: 1px solid var(--l2); background: var(--_a); }
-		& :is(.sph-target,.sph-undo,.sph-clear):hover { background: var(--sf-shade); }
+		& :is(.sph-target,.sph-undo,.sph-clear,.sph-done) { border: 1px solid var(--l2); background: var(--_a); }
+		& :is(.sph-target,.sph-undo,.sph-clear,.sph-done):hover { background: var(--sf-shade); }
 		& .sph-target:is(.is-off,.is-current) { background: var(--_a); cursor: default; }
 		& .sph-target.is-current { border-style: dashed; opacity: 1; color: var(--t3); }
 		& .sph-target:is(.is-on,.sf-drop-at) { border-color: var(--accent); background: var(--_j); color: var(--t1); box-shadow: none; opacity: 1; }

@@ -76,6 +76,19 @@ local function verify_children(node)
 	end
 end
 verify_children(View.body(state))
+local unchecked = scan(0)
+local deadline = "Estimate · Not checked with omp 9.9.9: The isolated omp discovery check timed out"
+unchecked.columns[1].checked, unchecked.columns[1].estimated, unchecked.columns[1].reason = false, true, deadline
+local estimates = Kit.init({}, api, nil, { render = function() end, focus = function() end })
+Kit.open(estimates)
+finish(unchecked)
+local function deadline_visible(node)
+	if node.p and node.p.title == deadline then return true end
+	for _, child in node.c or {} do if deadline_visible(child) then return true end end
+	return false
+end
+check("the Kit page shows the worker deadline with its reach estimate", deadline_visible(View.body(estimates)))
+Kit.leave(estimates)
 Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
 check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.r1")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
@@ -126,6 +139,21 @@ api.json.encode = function(value)
 	inputs.request = value
 	return "request"
 end
+do
+	local pick = Kit.init({}, api, nil, { render = function() end, focus = function() end })
+	Kit.open(pick)
+	local shelves = scan(7)
+	table.insert(shelves.bundles, { kind = "shelf", path = "/home/clone/shelf" })
+	table.insert(shelves.bundles, { kind = "shelf", path = "/home/config/shelf", localShelf = true })
+	finish(shelves)
+	Kit.act(pick, "kit-w-row-move", pick.stamp .. ":1")
+	Kit.act(pick, "kit-w-target", "/home/config/shelf")
+	check("Move to Local Shelf sends that Shelf, not the clone", inputs.request.op == "remove" and inputs.request.destination == "/home/config/shelf")
+	finish({ version = 1, id = "local", effect = "picked", phase = "planned" })
+	Kit.leave(pick)
+	table.remove(timers, 1).callback()
+end
+
 local saved
 local writer = Kit.init(pane, api, nil, { render = function() end, focus = function() end,
 	save = function() saved = Kit.save(Kit.get(pane)); return true end })
@@ -174,6 +202,21 @@ Kit.leave(writer)
 finish({ version = 1, id = "inverse", op = "move", phase = "done" })
 table.remove(timers, 1).callback()
 check("leaving Kit stops ten-second scans", #requests == 0 and #timers == 0)
+
+local clone = Kit.init({}, api, { recover_id = "cloned", recover_op = "apply" }, { render = function() end, focus = function() end })
+Kit.open(clone)
+Kit.leave(clone)
+finish({ version = 1, id = "cloned", op = "init-existing", phase = "done",
+	kitFolder = { path = "/home/cloned", consent = true, missing = { "/home/extra/.agents" } } })
+local linked_clone = Kit.save(clone)
+clone = Kit.init({}, api, linked_clone, { render = function() end, focus = function() end })
+Kit.open(clone)
+finish(scan(7))
+check("reopening after linking a clone offers consent and names missing bundles",
+	clone.undo.id == "cloned" and clone.write.form.kind == "consent" and clone.write.form.target == "/home/cloned"
+		and clone.write.form.missing[1] == "/home/extra/.agents")
+Kit.leave(clone)
+table.remove(timers, 1).callback()
 
 local reloadedPane = {}
 local reloaded = Kit.init(reloadedPane, api, { recover_id = "saved-plan", recover_op = "apply" },
@@ -372,6 +415,43 @@ finish({ version = 1, undone = true })
 finish(pattern_scan())
 check("a recovered consent Undo clears the old receipt", Kit.save(after_undo).undo == nil and Kit.save(after_undo).consent_pending == nil)
 
+-- An older Undo entry keeps its buttons: Undo runs that entry's plan, Done
+-- ends it, and neither one can run while a write is in flight.
+table.clear(requests)
+local older = Kit.init({}, api, { undo = { id = "old-plan", op = "adopt-bundle" } }, callbacks)
+Kit.open(older)
+finish(pattern_scan())
+older.write.openUndo = { id = "old-plan", op = "adopt-bundle" }
+Kit.act(older, "kit-w-review-journal")
+check("the older journal sheet names its entry", older.write.form ~= nil and older.write.form.entry.id == "old-plan")
+Kit.act(older, "kit-w-old-undo")
+check("the older Undo sends that entry's plan", requests[1].argv[6] == "undo"
+	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
+finish({ version = 1, phase = "done", id = "old-plan", op = "adopt-bundle" })
+finish(pattern_scan())
+check("a finished older Undo clears the older block", Kit.save(older).undo == nil)
+older.undo = { id = "old-plan", op = "adopt-bundle" }
+older.write.openUndo = { id = "old-plan", op = "adopt-bundle" }
+Kit.act(older, "kit-w-review-journal")
+Kit.act(older, "kit-w-old-done")
+check("the older Done sends done for that entry", requests[1].argv[6] == "done"
+	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
+finish({ version = 1, phase = "done", id = "old-plan", closed = false, remaining = 3, refused = "3 projects left to check" })
+check("an unfinished Done keeps the older journal and its Undo", older.write.form.entry.remaining == 3 and Kit.save(older).undo.id == "old-plan")
+Kit.act(older, "kit-w-old-done")
+finish({ version = 1, phase = "done", id = "old-plan", kept = { "/kept-original" } })
+check("a finished older Done clears the block and names the original",
+	Kit.save(older).undo == nil and older.model.notices[#older.model.notices].path == "/kept-original")
+older.undo = { id = "current-adoption", op = "adopt-bundle" }
+Kit.act(older, "kit-w-done")
+finish({ version = 1, phase = "done", id = "current-adoption", closed = false, remaining = 2, refused = "2 projects left to check" })
+check("a partial Done keeps Undo available after a reload", Kit.save(older).undo.remaining == 2)
+Kit.act(older, "kit-w-done")
+finish({ version = 1, phase = "done", id = "current-adoption", kept = { "/kept-current" } })
+check("Done shows the saved path of a kept original",
+	Kit.save(older).undo == nil and older.write.error == "Kept changed files at /kept-current")
+Kit.leave(older)
+
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
 after_undo.project.text = "/home/alpha/nested"
 Kit.act(after_undo, "kit-check")
@@ -397,6 +477,14 @@ finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells 
 finish(pattern_scan())
 check("Undo also clears the wide project result and keeps the checked path",
 	after_undo.project_result == nil and after_undo.project_pending == nil and after_undo.project.text == "/home/alpha/nested")
+
+local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end })
+Kit.open(adopted)
+local adoption_scan = scan(10)
+adoption_scan.closedAdoptions = { "adopted" }
+finish(adoption_scan)
+check("Done on another page closes the matching adoption's Undo", Kit.save(adopted).undo == nil)
+Kit.leave(adopted)
 
 local tick, opened
 local owner_api, owner_pane = table.clone(api), {}

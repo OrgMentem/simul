@@ -62,6 +62,54 @@ function Cases.run(R)
 			home = "/test", placements = { [from] = "acme", [alternate] = "acme" }, spheres = { { name = "acme", projects_folder = "/acme" } },
 		} }
 	end
+	-- A phone opens Projects before either a roster inventory or a desktop window exists.
+	do
+		local runner, cold = Move.run, R.init(H.cx, nil)
+		local restore_fs = require("./move_request_fs")(H.tern)
+		local id, change, other = "phone-project", "release:watcher", "release:other"
+		local record = { id = id, controller = "Simul", revision = 4, phase = "resume-blocked", project = "ledger-app", from = from, to = to,
+			disk = { outcome = "refused", resume = { state = "blocked", reasons = {{ id = change, why = "Still held" }, { id = other, why = "Second hold" }} } },
+			failed = {{ id = change, kind = "disk", label = "Watcher", why = "Still held" }, { id = other, kind = "disk", label = "Other", why = "Second hold" }}, plan = { changes = {} }, shells = {} }
+		runner.host_fence(record, nil, H.tern, "Spheres")
+		assert(not runner.state(H.tern).active)
+		runner.host_fence(record, nil, H.tern, "Simul")
+		local function board() return require("../../lib/v_projects").render(R.ctx(cold)) end
+		local repair = Fake.by_key(board(), "parked-move")
+		assert(repair and Fake.text(repair):find("Still held", 1, true) and not H.values[runner.KEY])
+		local value = id .. ":failed:" .. change .. ":1"
+		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. value)
+		R.perform(cold, "move-parked-fix", "old:failed:" .. change .. ":1", nil, nil)
+		assert(not Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
+		R.perform(cold, "move-parked-fix", value, nil, nil)
+		local first = runner.state().active.queued
+		assert(first and first[change] and not first[other], "Only the tapped release is queued")
+		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
+		-- A heartbeat is not an acknowledgement. Neither it nor the second tap can replace the first token.
+		Move.poll(cold, function() end)
+		H.values.folder_move_inventory_v1 = { desktop = { at = H.clock + 360000, seen_s = os.time() } }
+		assert(Move.poll(cold, function() end), "A new desktop heartbeat must update the open Projects board without another tap")
+		assert(not Move.poll(cold, function() end), "The same pending receipt must not repaint the board")
+		local next_value = id .. ":failed:" .. other .. ":1"
+		local second_row = Fake.by_key(board(), id .. ":failed:" .. other)
+		assert(Fake.act(Fake.by_key(second_row, "f1")) == "move-parked-fix=" .. next_value)
+		R.perform(cold, "move-parked-fix", next_value, nil, nil)
+		local pending = runner.state().active.queued
+		assert(pending[change] and pending[other] and Fake.text(board()):find("Queued", 1, true))
+		H.values.folder_move_inventory_v1 = { desktop = { at = H.clock, seen_s = os.time() - 20 } }
+		assert(Fake.text(board()):find("Finishes when a desktop window opens", 1, true))
+		H.values.folder_move_inventory_v1 = nil
+		local inbox = require("../../lib/move_requests")
+		inbox.update(H.tern, inbox.get(H.tern, pending[change]), "rejected", "Provider changed")
+		inbox.update(H.tern, inbox.get(H.tern, pending[other]), "rejected", "Still busy")
+		local notice = Fake.by_key(board(), pending[change])
+		assert(Fake.act(notice) == "move-dismiss=" .. pending[change] and Fake.text(board()):find("Provider changed", 1, true))
+		R.perform(cold, "move-dismiss", pending[change], nil, nil)
+		assert(not Fake.text(board()):find("Provider changed", 1, true) and Fake.text(board()):find("Still busy", 1, true))
+		R.perform(cold, "move-dismiss", pending[other], nil, nil)
+		runner.host_fence(nil, id, H.tern, "Simul")
+		assert(not Fake.by_key(board(), "parked-move"))
+		restore_fs()
+	end
 	local roster = R.init(H.cx, nil)
 	R.adopt(roster, sample.list, os.time())
 	roster.ui.page = { name = "ledger-app", passing = true }
@@ -188,6 +236,8 @@ function Cases.run(R)
 		sync = {{ service = "Syncthing", root = "/work", ["end"] = "out", devices = 1 },
 			{ service = "Syncthing", root = "/acme", ["end"] = "into", devices = 2, size = 1.4e9 }},
 	}
+	table.insert(r.plan.changes, { id = "link:kit", kind = "link", path = "/tmp/kit-link",
+		notice = "The link will use an absolute path instead of its old text" })
 	local preview = sheet()
 	has(Fake.by_key(Fake.by_key(preview, "sync-1"), "path"), "/work")
 	has(preview, "1.4 GB goes to 2 other devices")
@@ -195,6 +245,9 @@ function Cases.run(R)
 	has(preview, "cold")
 	has(preview, "Simul changes")
 	has(preview, "You change after")
+	local link_notice = Fake.by_key(preview, "link-notice-" .. #r.plan.changes)
+	has(link_notice, "/tmp/kit-link")
+	has(link_notice, "The link will use an absolute path instead of its old text")
 	local function sheet_row(frame, words)
 		for _, node in Fake.by_class(frame, "ar-mv-item") do
 			if string.find(Fake.text(node), words, 1, true) then return node end
@@ -251,6 +304,19 @@ function Cases.run(R)
 	r.longer = nil
 	assert(not Fake.by_key(sheet(), "longer"), "only one longer search is available")
 	r.search_ms = nil
+	local resolved_adoption
+	Move.run.resolve_adoption = function(_, id, choice) resolved_adoption = id .. ":" .. choice end
+	r.plan.refuse, r.plan.adoption = "kit_adoption", { id = "test-adoption", phase = "done" }
+	local adoption = sheet()
+	has_button(adoption, "kit-done", "move-kit-done=preview:test-adoption")
+	has_button(adoption, "kit-undo", "move-kit-undo=preview:test-adoption")
+	has_button(adoption, "go", nil)
+	Move.act(R.ctx(roster), "move-kit-done", "preview:test-adoption", "other-roster")
+	tap("move-kit-undo", "old-generation:test-adoption")
+	assert(resolved_adoption == nil)
+	tap("move-kit-undo", "preview:test-adoption")
+	assert(resolved_adoption == "test-adoption:undo")
+	r.plan.refuse, r.plan.adoption = nil, nil
 	has_button(Fake.by_key(preview, "info-move-searched"), "i", "info=move-searched")
 	tap("info", "move-searched")
 	local tip = Fake.by_key(Fake.by_key(sheet(), "info-move-searched"), "pop")
@@ -317,6 +383,69 @@ function Cases.run(R)
 	r.id, r.phase, r.marker = "move", "unknown", "/acme/recovery-marker"
 	has(page(), "Simul could not verify the folder move")
 	has(page(), from .. " → " .. to .. " · " .. r.marker)
+	local opened_recovery, confirmed_recovery
+	Move.run.open_recovery = function(id, owner) opened_recovery = id .. ":" .. owner end
+	Move.run.confirm_recovery = function(digest, generation) confirmed_recovery = generation .. ":" .. digest end
+	for _, evidence in { "mixed", "missing", "keep-old" } do
+		local mixed, keep = evidence ~= "missing", evidence == "keep-old"
+		local reason = if keep then "The original folder is still at the old path"
+			elseif mixed then "The session folders differ from the pre-move list" else "No pre-move session list"
+		local recovery = { state = evidence, reason = reason, snapshot = mixed, readable = true, matched = if mixed then 1 else 0,
+			expected = if mixed then 2 else 0, confirmation = "proof", choice = if keep then "keep-old" else "finish-move",
+			old = { path = "/sessions/old", folders = if mixed then {
+				{ path = "/sessions/old", before = 2, old = 1, new = 0, unchecked = 0, readable = true },
+			} else {} },
+			new = { path = "/sessions/new", folders = if mixed then {
+				{ path = "/sessions/new", before = 0, old = 0, new = 1, unchecked = 0, readable = true },
+			} else {} } }
+		r.disk = { outcome = "unknown", recovery = recovery }
+		has_button(Fake.by_key(page(), "mv-move:unknown"), "f1", "page-mv-fix=move:unknown:1")
+		tap("page-mv-fix", "move:unknown:1")
+		assert(opened_recovery == "move:" .. r.owner)
+		state.sheet = { owner = r.owner, generation = evidence, from = from, to = to, recovery = recovery }
+		local recover = sheet()
+		has(recover, reason)
+		has(recover, "Old session folders")
+		has(recover, "New session folders")
+		has(recover, "/sessions/old")
+		has(recover, "/sessions/new")
+		has(recover, if mixed then "2 before · 1 now · 1 with the old path" else "No session folder found")
+		has_button(recover, "go", "move-confirm=" .. evidence .. ":proof")
+		has(Fake.by_key(recover, "go"), if keep then "Keep old folder" else "Confirm recovery")
+		if keep then has(recover, "Resume stopped agents at the old path without moving session files.") end
+		confirmed_recovery = nil
+		Move.act(R.ctx(roster), "move-confirm", evidence .. ":proof", "other-roster")
+		tap("move-confirm", evidence .. ":stale")
+		assert(confirmed_recovery == nil)
+		tap("move-confirm", evidence .. ":proof")
+		assert(confirmed_recovery == evidence .. ":proof")
+		state.sheet = nil
+	end
+	local path = from .. "/.agents/skills"
+	r.phase, r.disk = "rollback-blocked", { outcome = "refused", rollback = { path = path, why = "The link changed", target = "../Kit/skills" } }
+	local block = Fake.by_key(page(), "mv-move:rollback")
+	has(block, path)
+	has_button(block, "f1", "page-mv-fix=move:rollback:1")
+	opened_recovery = nil
+	tap("page-mv-fix", "move:rollback:1")
+	assert(opened_recovery == "move:" .. r.owner)
+	state.sheet = { id = r.id, owner = r.owner, generation = "link-check", from = from, to = to, rollback = r.disk.rollback }
+	local blocked_sheet, retried = sheet(), nil
+	has(blocked_sheet, path)
+	has(blocked_sheet, "The link changed")
+	has(blocked_sheet, "Original target")
+	has(blocked_sheet, "../Kit/skills")
+	has_button(blocked_sheet, "go", "move-confirm=link-check:move")
+	has(Fake.by_key(blocked_sheet, "go"), "Retry")
+	Move.run.retry_rollback = function(id, generation) retried = generation .. ":" .. id end
+	Move.act(R.ctx(roster), "move-confirm", "link-check:move", "other-roster")
+	tap("move-confirm", "link-check:another-id")
+	tap("move-confirm", "old-sheet:move")
+	assert(retried == nil)
+	tap("move-confirm", "link-check:move")
+	assert(retried == "link-check:move")
+	r.phase, state.sheet = "unknown", nil
+	r.disk = nil
 	r.failed = { release }
 	local prior = { id = "prior", phase = "finished", from = "/old/ledger-app", to = from, disk = { outcome = "success" },
 		failed = {{ id = "release:rumen", kind = "disk", label = "Rumen", why = "Older release timed out" }} }
@@ -327,6 +456,14 @@ function Cases.run(R)
 	Move.run.retry = function(id, change) release_retried = id .. ":" .. change end
 	local release_text = "Simul could not confirm that Rumen released its hold"
 	local release_act = "page-mv-fix=move:failed:release:rumen:1"
+	r.phase, r.disk = "resume-blocked", { outcome = "refused", resume = { state = "blocked", reasons = { release } } }
+	local held = Fake.by_key(page(), "mv-move:failed:release:rumen")
+	has(held, release_text)
+	has_button(held, "f1", release_act)
+	assert(not Fake.by_key(page(), "mv-move:rollback"))
+	tap("page-mv-fix", "move:failed:release:rumen:1")
+	assert(release_retried == "move:release:rumen")
+	r.phase, r.disk, release_retried = "unknown", nil, nil
 	local unknown_release = Fake.by_key(page(), "mv-move:failed:release:rumen")
 	has(unknown_release, release_text)
 	has(unknown_release, release.why)
@@ -464,7 +601,12 @@ function Cases.run(R)
 	tap("page-mv-agent", to)
 	assert(roster.ui.sheet and roster.ui.sheet.kind == "new", "the agent fix must open the form")
 	assert(roster.ui.sheet.form.cwd == "/acme")
-	assert(string.find(roster.ui.sheet.form.prompt.text, "Show me the list and wait for my go-ahead.", 1, true))
+	local move_brief = roster.ui.sheet.form.prompt.text
+	local scope = "--sphere acme --projects-folder /acme"
+	assert(string.find(move_brief, "simul move plan --from " .. from .. " --to " .. to .. " " .. scope, 1, true))
+	assert(string.find(move_brief, 'simul move apply --plan "$plan" --exec-id "$id" ' .. scope, 1, true))
+	assert(string.find(move_brief, "wait for my go-ahead", 1, true))
+	assert(not string.find(move_brief, "omp mv", 1, true) and not string.find(move_brief, "git worktree repair", 1, true))
 	roster.ui.sheet = nil
 	list = {}
 	local ls = table.clone(sample.list)

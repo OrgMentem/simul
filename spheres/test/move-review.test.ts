@@ -14,8 +14,8 @@ test("seal fences an execution when apply dies before it can enroll", () => {
 	const plan = f.plan(), id = "missing-launch";
 	const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: "before:enroll" });
 	expect(stopped.signal).toBe("SIGKILL");
-	expect(f.json<Status>(["status", "--exec-id", id])).toEqual({ journal: null, launch: null, live: false });
-	expect(f.json<Status>(["seal", "--exec-id", id])).toMatchObject({ live: false, journal: { outcome: "refused", refused: "never_launched", id: null } });
+	expect(f.json<Status>(["status", "--exec-id", id])).toEqual({ journal: null, launch: null, live: false, resume: { state: "allowed" } });
+	expect(f.json<Status>(["seal", "--exec-id", id])).toMatchObject({ live: false, journal: { outcome: "refused", refused: "never_launched", id: null }, resume: { state: "allowed" } });
 	expect(f.apply(plan, id)).toMatchObject({ outcome: "refused", refused: "never_launched", moved: false });
 	expect(fs.existsSync(f.from)).toBe(true);
 	expect(f.callsCount()).toBe(0);
@@ -31,7 +31,7 @@ test("status sees an enrolled process before it reads stdin or takes the moves l
 		const deadline = performance.now() + 2000;
 		while (!fs.existsSync(file) && performance.now() < deadline) await Bun.sleep(10);
 		const active = fixtureData.json<Status>(["status", "--exec-id", id]);
-		expect(active).toMatchObject({ journal: null, live: true, launch: { pid: child.pid, started: expect.any(String) } });
+		expect(active).toMatchObject({ journal: null, live: true, launch: { pid: child.pid, started: expect.any(String) }, resume: { state: "blocked" } });
 		expect(fixtureData.json<Status>(["seal", "--exec-id", id]).live).toBe(true);
 		child.kill("SIGKILL");
 		await child.exited;
@@ -52,7 +52,8 @@ test("recover uses the saved plan and leaves recorded failures for explicit Retr
 	const a = path.join(f.search, "a"), b = path.join(f.search, "b"), id = "recovery";
 	fs.symlinkSync(f.from, a); fs.symlinkSync(f.from, b);
 	const plan = f.plan();
-	expect(f.cmd(["recover", "--exec-id", id]).stderr).toContain("confirmed omp move");
+	expect(f.cmd(["recover", "--exec-id", id]).status).toBeGreaterThan(0);
+	expect(f.json<Status>(["status", "--exec-id", id])).toEqual({ journal: null, launch: null, live: false, resume: { state: "allowed" } });
 	fs.unlinkSync(a); fs.symlinkSync("unrelated", a);
 	const crash = f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: `after:link:${b}` });
 	expect(crash.signal).toBe("SIGKILL");

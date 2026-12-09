@@ -77,13 +77,24 @@ function isDir(p: string): boolean {
 	}
 }
 
-async function bind(pi: ExtensionAPI, modules: readonly string[], cwd: string): Promise<void> {
-	for (const file of modules) {
+async function bind(pi: ExtensionAPI, modules: string[], cwd: string, missing: (error: string) => boolean): Promise<string[]> {
+	let kept: string[] | undefined;
+	for (let i = 0; i < modules.length; i++) {
+		const file = modules[i];
 		// omp's own module loader: it rewrites `@oh-my-pi/*` imports in the module graph as for any extension.
-		const prepared = await importExtensionModule(file, cwd);
-		if (!prepared.factory) throw new Error(`simul-spheres: bundle module ${file}: ${prepared.error}`);
-		await prepared.factory(pi);
+		try {
+			const prepared = await importExtensionModule(file, cwd);
+			if (!prepared.factory) throw new Error(prepared.error);
+			await prepared.factory(pi);
+			kept?.push(file);
+		} catch (error) {
+			const message = `simul-spheres: bundle module ${file}: ${error}`;
+			if (!missing(message)) throw new Error(message, { cause: error });
+			// Do not publish a failed module to children. Keep the parent's list intact.
+			kept ??= modules.slice(0, i);
+		}
 	}
+	return kept ?? modules;
 }
 
 export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
@@ -175,7 +186,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		const disabledWrite = p.writes.find(w => w.id === "disabledExtensions")?.value;
 		const disabled = new Set(Array.isArray(disabledWrite) ? disabledWrite : ((handle("disabledExtensions")?.get(settings) as string[] | undefined) ?? []));
 		const out: string[] = [];
-		for (const m of p.bundles.flatMap(bundleModules)) {
+		for (const m of p.sources.bundles.flatMap(bundle => bundleModules(bundle.loadPath ?? bundle.path))) {
 			const real = canonicalPath(m);
 			if (seen.has(real) || disabled.has(`extension-module:${moduleName(m)}`)) continue;
 			seen.add(real);
@@ -194,6 +205,16 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	if (role !== "main") {
 		// A child writes no setting: the root's overrides already reach it, and a later narrowing
 		// (brief 3) must not be put back.
+		// A worker can start after its parent but before the move finishes.
+		// Only consult the fence on failure; keep its inherited denies in force.
+		const missing = (message: string) => {
+			const { policy } = readActivePolicy(files().spheresFile, HOME, getAgentDir, handle("disabledExtensions")?.type === "array");
+			if (!policy.present || !policy.movingKit) return false;
+			const warning = `Folder move ${policy.movingKit.id}: ${message}`;
+			pi.logger.warn(warning);
+			trace({ role, cwd, start, warning });
+			return true;
+		};
 		if (role === "worker") {
 			if (isolated) {
 				const fixed = plan();
@@ -209,7 +230,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			if (!snapshot && status === "applied") try {
 				modules = JSON.parse(process.env.SIMUL_SPHERES_MODULES ?? "[]");
 			} catch { /* No modules to bind. */ }
-			await bind(pi, modules, cwd);
+			modules = await bind(pi, modules, cwd, missing);
 			if (status !== "failed" && status !== "no spheres file") {
 				const toolFile = () => tools && spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME);
 				let file = toolFile();
@@ -227,8 +248,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			trace({ role, cwd, start, status, wrote: [], bound: modules });
 			return;
 		}
-		const modules = prior!.status === "applied" && role === "child" ? prior!.modules : [];
-		await bind(pi, modules, cwd);
+		const modules = await bind(pi, prior!.status === "applied" && role === "child" ? prior!.modules : [], cwd, missing);
 		const fixed = role === "isolated-child" ? plan() : null;
 		if (fixed?.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
 		trace({ role, cwd, start, status: prior!.status, wrote: [], bound: modules, ...(fixed?.plan ? { spheres: fixed.plan.start.spheres } : {}) });
@@ -371,7 +391,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			state.policyState = next;
 			if (changed || published !== tree.state) publish(tree);
 		};
-		const modules = newModules(p, handle("extensions")?.get(settings));
+		let modules = newModules(p, handle("extensions")?.get(settings));
 		// Capture before any write: the policy set takes all three policy settings, also those this plan leaves alone.
 		attach = new Overrides(settings, handle, p.writes.map(w => w.id));
 		policy = policyOverrides(settings, handle);
@@ -426,12 +446,20 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		tree.modelPolicy = !noModelPolicy(tree);
 		if (fault === "after-first-write" && policy.written.length) throw new Error("simul-spheres: test fault after the first write");
 		if (fault === "after-all-writes") throw new Error("simul-spheres: test fault after every write");
-		await bind(pi, modules, cwd);
+		modules = await bind(pi, modules, cwd, message => {
+			if (!spheresFile.present || !spheresFile.movingKit) return false;
+			const warning = `Folder move ${spheresFile.movingKit.id}: ${message}`;
+			state.warnings.push(warning);
+			p.warnings.push(warning);
+			pi.logger.warn(warning);
+			update(undefined, "needs_restart");
+			return true;
+		});
 		// omp reads the rules again at each prompt and at `/new` (sdk.ts, rediscoverRules), outside the startup
 		// discovery scope: it then takes extension packages from its CLI roots and the config on disk, not from the
 		// `extensions` override, and a bundle's rules drop out. The bundles join the CLI roots (dev/spheres/design-history.md "Bundles and
 		// `remove`"). Process state, and never undone: the attach set stays for the life of the process.
-		injectOmpExtensionCliRoots(p.bundles, HOME, settingsCwd);
+		injectOmpExtensionCliRoots(p.sources.bundles.map(bundle => bundle.loadPath ?? bundle.path), HOME, settingsCwd);
 		state.modules = modules;
 		state.status = "applied";
 		process.env.SIMUL_SPHERES_STARTUP = "applied";

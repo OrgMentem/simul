@@ -15,6 +15,13 @@ Find the files at these paths:
 | Spheres file lock | The real spheres file path plus `.lock`. The lock folder holds a `pid` file. |
 | Unsaved `simul edit` text | `${XDG_STATE_HOME:-$HOME/.local/state}/simul/edits/` |
 
+Simul and omp normally use the configured spheres file from the table.
+If a Kit move takes that file or its folder to a new path, Simul saves a stable entry in the host state.
+The entry applies only to the original configured path.
+Readers use that entry before the configured path.
+The move keeps a verified policy available until the entry points to the repaired file.
+Writers wait for the move to finish before they write the policy.
+
 ## 2. The spheres file
 
 Use this structure to define spheres, placements and lists:
@@ -205,6 +212,38 @@ See [Kit list commands](../guide/spheres-in-omp.md#kit-list-commands).
 With [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file),
 you can edit the whole text. The command keeps the keys and values
 in your text, including unknown keys. It does not restore deleted keys.
+
+### Kit folder records
+
+Simul keeps two optional keys under `editors.simul`.
+
+| Key | Meaning |
+| --- | --- |
+| `kit_folder` | Absolute or `~/` path to the Kit folder. The spheres file stays at its current path. |
+| `adopted_bundles` | Maps bundle names to records. Kit keeps the files for each name in `bundles/<name>/` inside the Kit folder. |
+
+Each record has a `source` path and an `entries` array of the names at that path
+that moved into the Kit folder: Kit items, and the files and folders that their providers import.
+For an own bundle, `sphere` names its sphere. A record with `keep_source: true` keeps
+the original attachment when it still supplies items outside the Kit folder.
+
+The `source_entries` array names item files and folders that stay there.
+The `source_modules` array names providers that stay there.
+The second host reports any of these paths it cannot find.
+The `source_imports.paths` array lists fixed paths that the providers import or read.
+Each `[path, "file"]` or `[path, "dir"]` pair records what the first host supplied.
+The second host checks the type at that path, including any link that init will create.
+A path without a type means Kit could not verify the type. Older records use this form too.
+Relative paths start at `source`. Absolute paths stay absolute.
+Each `packages` entry names an importing file and a package.
+The `unchecked` array names files with imports that Kit cannot determine without running code.
+
+A relative link under `bundles/.attach/` keeps the original bundle name when
+it differs from the store name. Omp uses that name for skills with a name conflict.
+If a move renames the source folder, `attachment_base` keeps its old basename.
+Simul omits this field when the source folder has that name again.
+
+These records describe the files and links. They do not grant consent on another host.
 
 ## 6. Seeding and import
 

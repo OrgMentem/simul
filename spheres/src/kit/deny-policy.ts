@@ -99,7 +99,7 @@ export function selectRulePolicy(root: SpheresFile, home: string, check: () => R
 		} else if (list.items.some(isRule)) lists[name] = { ...definition, items: items.filter(item => !isRule(item)) };
 	}
 	const policy = spheresFileFrom({ ...root.raw, lists }, home);
-	return { policy: policy.present ? { ...policy, problems: root.problems, issues: root.issues } : policy, warnings };
+	return { policy: policy.present ? { ...policy, ...(root.movingKit && { movingKit: root.movingKit }), problems: root.problems, issues: root.issues } : policy, warnings };
 }
 
 /** Validate newly written overlay entries against the candidate root, without changing the compatible policy. */

@@ -791,7 +791,8 @@ type Asked = {
 	html: string?,
 	file: string?,
 	form: any?,
-	last: { call: string, html: string?, file: string?, dialog: C.Dialog? }?,
+	-- `form`: its parse for a cancelled ask (Transcript.cancelled_ask; false: none).
+	last: { call: string, html: string?, file: string?, dialog: C.Dialog?, form: any? }?,
 	said: string?,
 	said_at: number?,
 }
@@ -1294,6 +1295,22 @@ function Transcript.feed_ask(pane: number, call: string?, html: string?, now: nu
 	fed_asks[pane] = if call ~= nil then { call = call, cell = cell, html = html, at = now } else nil
 end
 
+-- The html of an `eval` cell's ask, from the file it read its form from
+-- (`file`): omp keeps a session's `local://` files beside its file, in
+-- `local/`. `known` is false when the name does not resolve yet (no session
+-- path), so the caller tries again later.
+local function file_html(pane: number, file: string): (string?, boolean)
+	local name = string.match(file, "^local://(.+)$")
+	local dir = Transcript.sub_dir(Transcript.session(pane))
+	local path = if name ~= nil then (if dir ~= nil and string.find(name, "..", 1, true) == nil then dir .. "/local/" .. name else nil)
+		elseif string.sub(file, 1, 1) == "/" then file
+		else nil
+	if path == nil and name ~= nil then
+		return nil, false
+	end
+	return if path ~= nil then Transcript.read_file(path) else nil, true
+end
+
 -- The whole form of `pane`'s newest ask call that has no answer yet, parsed
 -- once; nil when there is none or it does not parse: the feed's form file's
 -- (`Transcript.feed_ask`) unless the transcript already holds a newer open
@@ -1318,15 +1335,10 @@ function Transcript.ask_form(pane: number): any?
 		end
 	end
 	if seen ~= nil and seen.call ~= nil and seen.html == nil and seen.file ~= nil then
-		-- omp keeps a session's `local://` files beside its file, in `local/`.
-		local name = string.match(seen.file, "^local://(.+)$")
-		local dir = Transcript.sub_dir(Transcript.session(pane))
-		local path = if name ~= nil then (if dir ~= nil and string.find(name, "..", 1, true) == nil then dir .. "/local/" .. name else nil)
-			elseif string.sub(seen.file, 1, 1) == "/" then seen.file
-			else nil
-		if path ~= nil or name == nil then
+		local html, known = file_html(pane, seen.file)
+		if known then
 			seen.file = nil
-			seen.html = if path ~= nil then Transcript.read_file(path) else nil
+			seen.html = html
 		end
 	end
 	if seen == nil or seen.html == nil then
@@ -1337,6 +1349,49 @@ function Transcript.ask_form(pane: number): any?
 		seen.form = if ok and form ~= nil then form else false
 	end
 	return if seen.form == false then nil else seen.form
+end
+
+-- The ask you cancelled at the end of `pane`'s finished turn. omp aborts the
+-- turn at a cancel, so the turn has no final message, and the card shows
+-- this in its place: what the call showed with its form (`said`, as
+-- Transcript.ask_text), the form with its sections and fields
+-- (Form.parse_parts, parsed once; nil when the call has no html or it does
+-- not parse), the first question of an ask without html (`dialog`), and when
+-- you cancelled it. Nil for any other turn, for an ask with no form or
+-- question to draw, and while the read does not hold the turn's start.
+function Transcript.cancelled_ask(pane: number): C.CancelledAsk?
+	local memo, seen = memos[pane], asked[pane]
+	if memo == nil or memo.working or memo.final ~= nil or seen == nil or seen.cancelled ~= true or seen.call ~= nil then
+		return nil
+	end
+	-- A read that lost the turn's start (a gap) cannot tell this turn's cancel
+	-- from an earlier turn's.
+	if memo.started == nil or seen.at == nil or seen.at < memo.started then
+		return nil
+	end
+	local last = seen.last
+	if last == nil then
+		return nil
+	end
+	if last.form == nil then
+		local html, known = last.html, true
+		if html == nil and last.file ~= nil then
+			html, known = file_html(pane, last.file)
+		end
+		if known then
+			local ok, form = false, nil
+			if html ~= nil then
+				ok, form = pcall(require("./form").parse_parts, html)
+			end
+			last.form = if ok and form ~= nil then form else false
+		end
+	end
+	local form = if type(last.form) == "table" then last.form else nil
+	-- An ask the card cannot draw (a swipe deck) keeps the cancelled bubble.
+	if form == nil and last.dialog == nil then
+		return nil
+	end
+	return { said = seen.said, form = form, dialog = last.dialog, at = seen.at }
 end
 
 -- A file's text, at most ASK_FILE_BYTES; nil when it cannot be read. Tests

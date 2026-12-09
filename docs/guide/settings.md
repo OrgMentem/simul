@@ -109,7 +109,8 @@ starts folded on the phone and in small panes.
 - If either **Button text** or **Message or /command** is empty, Simul uses
   the other for both. Saving with both empty removes the action, as does
   the trash button. **Undo** restores it. **Restore defaults** replaces the
-  list with the built-in actions.
+  list with the built-in actions, and **Undo** puts your list back. The
+  button is off while the list is the built-in one.
 - A card shows an action if any of its selected states match. If none of
   the actions use **any turn**, a card can have no buttons when the reason
   is missing or late. The preview marks states that use local phrase rules

@@ -3,8 +3,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { executionId, stateDir } from "./apply";
-import { lstat, syncFile } from "./common";
+import { executionId, stateDir, statusMove } from "./apply";
+import { home, lstat, syncFile } from "./common";
 
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
 	flock: { args: ["i32", "i32"], returns: "i32" },
@@ -19,6 +19,10 @@ interface Agent {
 	session: string;
 	file: string;
 	stop: string;
+	resume?: string;
+	resume_why?: string;
+	resume_token?: string;
+	replacement?: number;
 }
 interface Record {
 	id: string;
@@ -26,13 +30,17 @@ interface Record {
 	checkpoint_token: string;
 	phase: string;
 	finishing?: boolean;
+	from?: string;
+	to?: string;
+	dispatched?: boolean;
+	disk?: { outcome: string };
 	agents?: Agent[];
 }
 
 function parse(text: string, id: string): Record {
 	const data: Record = JSON.parse(text);
 	if (data?.id !== id || !Number.isSafeInteger(data.revision) || data.revision < 1
-		|| typeof data.checkpoint_token !== "string" || !["stopping", "moving", "resuming", "unknown"].includes(data.phase)) {
+		|| typeof data.checkpoint_token !== "string" || !["stopping", "moving", "resuming", "unknown", "rollback-blocked", "resume-blocked"].includes(data.phase)) {
 		throw new Error("Invalid move pane record");
 	}
 	return data;
@@ -63,37 +71,84 @@ function write(file: string, contents: string) {
 	} finally { fs.rmSync(tmp, { force: true }); }
 }
 
+function allowed(active: Record) {
+	const { journal, resume, live } = statusMove(active.id), outcome = active.disk?.outcome;
+	if (live || resume.state !== "allowed" || (outcome !== "success" && outcome !== "refused")) return false;
+	if (!journal) return outcome === "refused" && !active.dispatched;
+	return journal.outcome === outcome && ((outcome === "refused" && journal.refused === "never_launched")
+		|| active.from === journal.from && active.to === journal.to);
+}
+
 async function main() {
 	const [op, arg, revisionArg, ...extra] = process.argv.slice(2);
-	if (extra.length || !["discover", "checkpoint", "retire", "verified-stop"].includes(op)) throw new Error("Invalid move pane operation");
+	const proofOp = op === "verified-stop" || op === "claim-resume" || op === "verified-resume";
+	const starting = op === "start-resume";
+	if (extra.length || (!starting && !proofOp && !["discover", "checkpoint", "retire"].includes(op))) throw new Error("Invalid move pane operation");
 	const id = op === "discover" ? null : executionId(arg ?? "");
 	const revision = Number(revisionArg);
 	if ((op === "checkpoint" || op === "retire") && (!Number.isSafeInteger(revision) || revision < 1)) throw new Error("Invalid move pane revision");
-	const input = op === "checkpoint" || op === "verified-stop" ? await Bun.stdin.text() : null;
+	const input = op === "checkpoint" || proofOp ? await Bun.stdin.text() : null;
 	if (input !== null && Buffer.byteLength(input) > LIMIT) throw new Error("The move pane record is too large");
 	const dir = stateDir();
 	if (op === "discover" && !lstat(dir)) return { record: null };
 	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const lock = fs.openSync(path.join(dir, ".panes.lock"), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
 	try {
-		if (kernel.symbols.flock(lock, 2 | 4) !== 0) throw new Error("The move pane record is busy");
+		if (kernel.symbols.flock(lock, starting ? 2 : 2 | 4) !== 0) throw new Error("The move pane record is busy");
 		const active = current(dir);
 		if (id === null) return { record: active };
 		const file = path.join(dir, id + SUFFIX), terminal = file + ".done";
 		const retired = lstat(terminal) !== undefined;
-		if (op === "verified-stop") {
+		if (starting) {
+			// Only the pane that consumes the still-current claim can exec omp. A lost
+			// host reply leaves an unspent token, not evidence that Tern split a pane.
+			const token = executionId(revisionArg ?? ""), pane = Number(process.env.TERN_PANE);
+			const entry = active?.agents?.find(a => a.resume_token === token);
+			if (!Number.isSafeInteger(pane) || pane <= 0 || !entry || active?.id !== id || active.finishing
+				|| active.phase !== "resuming" || entry.stop !== "stopped" || entry.resume !== "intent" || !allowed(active))
+				throw new Error("The move no longer permits this pane to start");
+			entry.replacement = pane;
+			entry.resume = "launched";
+			active.revision++;
+			write(file, JSON.stringify(active));
+			return {};
+		}
+		if (proofOp) {
 			if (retired || active?.id !== id || active.finishing || !Array.isArray(active.agents)) return { stale: true };
-			const proof: Agent = JSON.parse(input!);
+			const proof: Agent & { revision?: number; why?: string; require_launch?: boolean } = JSON.parse(input!);
 			if (!proof || !Number.isInteger(proof.pane) || !Number.isInteger(proof.pid) || !Number.isFinite(proof.started)
 				|| typeof proof.owner !== "string" || typeof proof.session !== "string" || typeof proof.file !== "string") return { stale: true };
 			const entry = active.agents.find(agent => agent.pane === proof.pane && agent.owner === proof.owner
 				&& agent.pid === proof.pid && agent.started === proof.started && agent.session === proof.session && agent.file === proof.file);
 			if (!entry) return { stale: true };
-			if (entry.stop === "stopped") { syncFile(dir); return { revision: active.revision }; }
-			if (entry.stop !== "intent") return { stale: true };
-			entry.stop = "stopped";
+			if (op === "verified-stop") {
+				if (entry.stop === "stopped") { syncFile(dir); return { revision: active.revision }; }
+				if (entry.stop !== "intent") return { stale: true };
+				entry.stop = "stopped";
+			} else {
+				if (active.phase !== "resuming" || entry.stop !== "stopped") return { stale: true };
+				const paired = entry.resume === "launched" && entry.resume_token === proof.resume_token && proof.revision === active.revision - 1;
+				if (proof.revision !== active.revision && !paired) return { stale: true };
+				if (op === "claim-resume") {
+					if ((entry.resume !== "checking" && !(entry.resume === "intent" && entry.resume_token)) || !allowed(active)) return { stale: true };
+					entry.resume_token = executionId(proof.resume_token ?? "");
+					entry.resume = "intent";
+				} else {
+					if (!["checking", "intent", "launched"].includes(entry.resume ?? "")) return { stale: true };
+					if (entry.resume_token && proof.resume_token !== entry.resume_token) return { stale: true };
+					if (proof.require_launch && entry.resume_token && entry.resume !== "launched") return { stale: true };
+					if (proof.resume !== "done" && !(proof.resume === "failed" && typeof proof.why === "string" && proof.why)) return { stale: true };
+					entry.resume = proof.resume;
+					if (proof.resume === "failed") entry.resume_why = proof.why;
+				}
+			}
 			active.revision += 1;
 			write(file, JSON.stringify(active));
+			if (op === "claim-resume") {
+				const gate = ["/usr/bin/env", `HOME=${home()}`, `SIMUL_MOVES_DIR=${dir}`, `XDG_CONFIG_HOME=${process.env.XDG_CONFIG_HOME ?? ""}`,
+					`XDG_STATE_HOME=${process.env.XDG_STATE_HOME ?? ""}`, process.execPath, process.argv[1], "start-resume", id, entry.resume_token!];
+				return { revision: active.revision, record: { gate } };
+			}
 			return { revision: active.revision };
 		}
 		if (op === "retire") {

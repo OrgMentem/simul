@@ -152,6 +152,10 @@ end
 
 local function receive(st, data)
 	st.model = Model.load(data)
+	if st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
+		st.undo = nil
+		if st.callbacks.save then st.callbacks.save() end
+	end
 	st.fingerprint, st.lists = data.fingerprint, data.lists or {}
 	st.owner_sources = {}
 	if data.ownerSources then
@@ -378,7 +382,7 @@ local function download(st)
 	local ver = st.download
 	if not ver or st.installing or st.pending or st.model.sdk.installedVersion ~= ver then return end
 	st.download, st.installing, st.error = nil, true, nil
-	cli(st, { "install-sdk", "--omp-version", ver }, 30000, function(res)
+	cli(st, { "install-sdk", "--omp-version", ver }, 65000, function(res)
 		st.installing = nil
 		if not st.active then return end
 		if res.status == 0 then scan(st)
@@ -413,7 +417,9 @@ end
 function Kit.act(st, act, value)
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" then
 		st.display = nil
-		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") then return true end
+		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
+			["kit-w-opens-folder"] = true, ["kit-w-setup-folder"] = true, ["kit-w-adopt-folder"] = true, ["kit-w-init-existing"] = true,
+		})[act] then return true end
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
 	if st.download and act ~= "kit-download-ok" and act ~= "kit-download-cancel" then return true end

@@ -63,12 +63,14 @@ sphere but its folder is outside that sphere's projects folder. The move
 keeps the folder name. An existing destination blocks the move, as does an
 agent that needs an answer. Answer the agent first.
 
-**Wait and move** lets working agents finish first. **Stop N and move**
-stops agents that are ready to move, so their sessions can resume at the
-new path. **Cancel** leaves the folder in place. **Move folder with agent**
-drafts a request in **New agent** outside the folder to move, in the
-sphere's projects folder. The draft asks the agent to review the move
-and wait for your approval.
+Choose how to handle the agents:
+
+- **Wait and move** lets the working agents finish first.
+- **Stop N and move** stops the agents that can resume their sessions at the new path.
+- **Cancel** leaves the folder in place.
+- **Move folder with agent** opens a draft in **New agent**. The draft uses the sphere's
+  projects folder, outside the folder you want to move. It asks the agent to review
+  the move and wait for your approval.
 
 ##### Read the preview
 
@@ -76,11 +78,12 @@ The sync warning shows what copies other devices receive when the folder
 enters a synced folder, and what copies they remove when it leaves. A move
 between two different synced folders shows both effects.
 
-Agent chips identify the affected agents and show the extra cost of the
-next turn when Simul can estimate it. Their jobs stop, but each agent
-resumes its session in its pane at the new path and keeps its subfolder.
-A run in the folder blocks the move until you stop it. Restart the run
-in the folder that **You change after** names.
+Each agent chip names an affected agent. It shows the extra cost of the next
+turn when Simul can estimate it. After the job ends, the agent resumes its
+session in the same pane at the new path. It keeps its subfolder.
+
+A run in the folder blocks the move. Stop the run first. Restart it in the
+folder under **You change after**.
 
 A provider can hold the move. The sheet names the provider and the reason.
 Clear the cause before you try again. If a provider refuses just before
@@ -91,12 +94,16 @@ provider that **did not answer** does not block the move; check its files.
 [layer providers](../reference/layer-providers.md) update. It also shows
 provider holds on runs and the paths behind link, worktree and remote counts.
 
+If the moved folder contains the Kit folder, Simul updates its policy and Undo paths.
+A second move back restores the paths. Kit keeps its earlier Undo entries.
+
 **You change after** gives the work that remains and why. The list includes
 settings and manifests inside the folder. Files that name the old path have
 a line count. If more than five files name it, the list starts folded
-behind a selectable count. The separate count for files inside the folder
-shows up to 50 other files, such as notes and logs. Simul leaves these files
-alone. Update any listed chezmoi sources
+behind a selectable count.
+
+A separate count shows up to 50 other files in the folder, such as notes and
+logs. Simul leaves these files alone. Update any listed chezmoi sources
 before `chezmoi apply`, so they do not restore the old path.
 
 **Where Simul searched** covers `~/.config`, `~/Library/LaunchAgents`,
@@ -137,11 +144,16 @@ acts. It asks you to review the new plan if:
 - **Fix with agent** drafts a message for a failed change or work you need
   to do, including files that still name the old path. **Mark done** clears
   manual work you finish. A check also passes if it no longer applies.
-- If **Simul could not verify the folder move** appears, inspect both
-  paths, the `.project-move-incomplete.json` marker if present, and the omp
-  sessions before any action. The check gives the marker's location. Do
-  not retry the move or delete the marker. Simul does not resume agents or
-  make further changes in this case.
+- If **Simul could not verify the folder move** appears, choose **Recover**.
+  Simul compares the old and new session folders with the saved session records.
+  If every session matches, Simul finishes the move without asking.
+  Otherwise, check the paths and session counts before you confirm the move.
+  Do not retry the move or delete `.project-move-incomplete.json`.
+
+If a provider still holds the folder, the stopped agents wait. Open **Projects**
+in Simul or Spheres to find the check, even before the project list loads.
+On a phone, **Retry** saves your choice. If no desktop window is open, the
+next desktop window runs that repair. It does not repeat the folder move.
 
 The next prompt from each resumed agent's card begins with
 `Note: this project's folder moved from {old path} to {new path}.`

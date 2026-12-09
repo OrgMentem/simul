@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { array, folderPath, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SpheresFile } from "./spheres-file.ts";
+import { array, folderPath, kitAttachmentPath, kitFolderOf, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SpheresFile } from "./spheres-file.ts";
 import { starPattern, tied, whichExplain, type Explained, type ProjectFacts } from "./which.ts";
 import { hasSkippedDeny, policyState, type PolicyState } from "./policy-state.ts";
 
@@ -62,7 +62,7 @@ export interface StartupRemoval { sphere?: string; list: string; id: string; set
 /** Which sphere gave each entry that the attach plan took (dev/spheres/design-history.md "See the policy" §2). */
 export interface AttachSources {
 	/** Each bundle of `Plan.bundles`, with the first sphere in session order that gave it. */
-	bundles: { path: string; sphere: string }[];
+	bundles: { path: string; sphere: string; loadPath?: string }[];
 	/** Each start-only item and the setting that enforces it. */
 	remove: StartupRemoval[];
 	/**
@@ -298,9 +298,13 @@ export function planStartup(input: PlanInput): Plan {
 	const bundles: string[] = [];
 	const bundleKeys = new Set<string>();
 	const missingBundles = new Set<string>();
+	const kit = kitFolderOf(spheresFile, home);
+	const adopted = new Map(Object.entries(kit?.bundles ?? {}).map(([name, record]) =>
+		[input.pathKey(record.source), { path: path.join(kit!.path, "bundles", name),
+			loadPath: kitAttachmentPath(kit!.path, name, record.attachmentBase ?? record.source), keepSource: record.keepSource }]));
 	const takeBundles = (sphere: Sphere) => {
 		const at = spherePointer(spheresFile, sphere.name);
-		const take = (p: string, i?: number) => {
+		const take = (p: string, i?: number, loadPath?: string) => {
 			if (!input.isDir(p)) {
 				if (i !== undefined) {
 					const loc = `${at}/bundles/${i}`;
@@ -316,14 +320,22 @@ export function planStartup(input: PlanInput): Plan {
 			if (bundleKeys.has(key)) return;
 			bundleKeys.add(key);
 			bundles.push(key);
-			sources.bundles.push({ path: key, sphere: sphere.name });
+			sources.bundles.push({ path: key, sphere: sphere.name, ...(loadPath && loadPath !== p && { loadPath }) });
 		};
 		const projects = projectsFolderOf(sphere);
-		if (projects !== null) take(path.join(projects, ".agents"));
+		if (projects !== null) {
+			const own = path.join(projects, ".agents");
+			take(own);
+			const given = adopted.get(input.pathKey(own));
+			if (given && input.isDir(given.loadPath)) take(given.path, undefined, given.loadPath);
+		}
 		const raw = array(spheresFile.raw.spheres)[Number(at.slice("/spheres/".length))];
 		if (isMap(raw)) for (const [i, value] of array(raw.bundles).entries()) {
 			const p = folderPath(value, home);
-			if (p !== null) take(p, i);
+			if (p === null) continue;
+			const given = adopted.get(input.pathKey(p));
+			if (!given || given.keepSource || !input.isDir(given.loadPath)) take(p, i);
+			if (given && input.isDir(given.loadPath)) take(given.path, i, given.loadPath);
 		}
 	};
 	for (const name of spheres) {
@@ -345,7 +357,7 @@ export function planStartup(input: PlanInput): Plan {
 		(setting === "task.disabledAgents" ? removeAgents : setting === "skills.ignoredSkills" ? removeIgnored : removeDisabled).push(value);
 		sources.remove.push({ sphere: denySpheres[list]?.[0], list, id, setting, value });
 	}
-	addAll("extensions", bundles);
+	addAll("extensions", sources.bundles.map(root => root.loadPath ?? root.path));
 	addAll("skills.customDirectories", bundles.map(b => path.join(b, "skills")).filter(input.isDir).map(input.pathKey));
 	addAll("disabledExtensions", removeDisabled);
 	addAll("skills.ignoredSkills", removeIgnored);

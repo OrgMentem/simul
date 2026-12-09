@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { linkTarget } from "../../write";
+import { linkTarget } from "../../paths";
 
 export class KitRefusal extends Error {
 	constructor(message: string, readonly actions: string[] = []) { super(message); }
@@ -91,10 +91,25 @@ export function renameNew(from: string, to: string) {
 	sync(path.dirname(to));
 	if (path.dirname(to) !== path.dirname(from)) sync(path.dirname(from));
 }
-export function publishText(file: string, temp: string, text: string, expected: string | undefined, perms: number, staged?: (path: string) => void) {
-	const fd = fs.openSync(temp, "wx", perms);
-	try { fs.fchmodSync(fd, perms); fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+
+/** Swap entries on one file system without making either path disappear. */
+export function exchange(from: string, to: string) {
+	const a = Buffer.from(`${from}\0`), b = Buffer.from(`${to}\0`);
+	const result = "renamex_np" in libc.symbols ? libc.symbols.renamex_np(a, b, 2) : libc.symbols.renameat2(-100, a, -100, b, 2);
+	if (result !== 0) refuse(`Could not exchange ${from} and ${to} on this file system`);
+	sync(path.dirname(to));
+	if (path.dirname(to) !== path.dirname(from)) sync(path.dirname(from));
+}
+export function publishText(file: string, temp: string, text: string, expected: string | undefined, perms: number, staged?: (path: string) => void,
+	allocated?: (fd: number) => void) {
+	const fd = fs.openSync(temp, "wx", 0o600);
 	try {
+		try {
+			allocated?.(fd);
+			fs.fchmodSync(fd, perms);
+			fs.writeFileSync(fd, text);
+			fs.fsyncSync(fd);
+		} finally { fs.closeSync(fd); }
 		staged?.(temp);
 		if (expected === undefined) renameNew(temp, file);
 		else {
@@ -105,18 +120,26 @@ export function publishText(file: string, temp: string, text: string, expected: 
 		return true;
 	} finally { fs.rmSync(temp, { force: true }); }
 }
-export function copyTree(from: string, to: string) {
+export function copyTree(from: string, to: string, preserveDates = false) {
 	const entries = tree(from);
 	for (const entry of entries) {
 		const a = path.join(from, entry.name), b = path.join(to, entry.name);
 		if (entry.type === "dir") { fs.mkdirSync(b, { mode: entry.mode | 0o700 }); continue; }
 		fs.copyFileSync(a, b, fs.constants.COPYFILE_EXCL);
 		fs.chmodSync(b, entry.mode);
+		if (preserveDates) {
+			const date = stat(a)!;
+			fs.utimesSync(b, Number(date.atimeNs) / 1e9, Number(date.mtimeNs) / 1e9);
+		}
 		sync(b);
 	}
 	for (const entry of entries.reverse()) if (entry.type === "dir") {
 		const dir = path.join(to, entry.name);
 		fs.chmodSync(dir, entry.mode);
+		if (preserveDates) {
+			const date = stat(path.join(from, entry.name))!;
+			fs.utimesSync(dir, Number(date.atimeNs) / 1e9, Number(date.mtimeNs) / 1e9);
+		}
 		sync(dir);
 	}
 	sync(path.dirname(to));

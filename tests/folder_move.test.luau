@@ -23,21 +23,56 @@ end
 
 local function fake_kv()
 	local data = {}
-	return { kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
+	local api = { kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
+	require("./helpers/move_request_fs")(api)
+	return api
+end
+
+-- Two independent VMs can publish at the same time, including while a third
+-- request is still being written. No heartbeat or unrelated receipt consumes one.
+do
+	local a, b = require("../lib/move_requests"), require("../spheres/lib/move_requests")
+	local api = fake_kv()
+	api.now = function() return 100 end
+	local write, incomplete, finish = api.fs.write, true, nil
+	api.fs.write = function(path, text)
+		if not incomplete then write(path, text); return end
+		incomplete = false
+		write(path, text:sub(1, 2))
+		finish = function() write(path, text) end
+	end
+	local one = a.put(api, { op = "open", ctx = { project = "one" } })
+	local two = b.put(api, { op = "retry", id = "two", change = "release:library" })
+	assert(one ~= two and a.receive(api).token == two)
+	finish()
+	local second = b.get(api, two)
+	assert(second.state == "queued" and second.id == "two")
+	b.update(api, second, "running")
+	assert(a.get(api, two).state == "running" and a.pending(api).two["release:library"] == two)
+	b.update(api, second, "rejected", "The provider changed")
+	assert(a.get(api, two).reason == "The provider changed" and not a.pending(api).two)
+	local first = b.receive(api)
+	assert(first.token == one and first.ctx.project == "one")
+	b.update(api, first, "running"); b.update(api, first, "done")
+	assert(a.get(api, one).state == "done" and not b.waiting(api))
 end
 
 local function harness(controller)
 	local h = { time = 0, serial = 0, agents = { agent(3) }, calls = {}, plan_id = "disk-sha", expect = "success" }
 	if controller == "Spheres" then h.agents[1].user = "fixture" end
+	h.inbox, h.queue_api = require("../spheres/lib/move_requests"), fake_kv()
+	h.queue_api.now = function() return h.time end
 	h.cancel_api = fake_kv()
 	h.cancel_api.fs = { exists = function() return false end }
 	local function log(name, ...)
 		table.insert(h.calls, { name, ... })
 	end
 	local function id() h.serial += 1; return tostring(h.serial) end
+	local allowed = { state = "allowed" }
 	local function jobs(r)
 		local result = { exec_id = r.id, id = r.plan.id, from = r.plan.from, to = r.plan.to,
 			outcome = h.expect, done = if h.expect == "success" then { "omp" } else {},
+			resume = allowed,
 			marker = TO .. "/.project-move-incomplete.json", failed = h.disk_fail }
 		for k, value in h.journal_extra or {} do result[k] = copy(value) end
 		return result
@@ -45,14 +80,10 @@ local function harness(controller)
 	local io = {
 		controller = controller,
 		load = function() return copy(h.view, h.protected and protected) end,
-		save = function(view) h.view = copy(view) end,
-		receive = function()
-			local req = h.req
-			h.req = nil
-			return if h.protected then copy(req, protected) else req
-		end,
+		save = function(view) h.view = copy(view); h.queue_api.kv.set(Move.KEY, h.view) end,
+		request_api = h.queue_api,
 		cancelled = function(gen)
-			return h.cancel_api.kv.get(Move.CANCEL .. gen) == true or (h.req and h.req.op == "cancel" and h.req.generation == gen)
+			return h.cancel_api.kv.get(Move.CANCEL .. gen) == true
 		end,
 		ack_cancel = function(gen) h.cancel_api.kv.set(Move.CANCEL .. gen, nil) end,
 		now = function() return h.time end,
@@ -88,6 +119,34 @@ local function harness(controller)
 				changes_complete = h.changes_complete, searched = { ms = h.search_ms } }
 			for k, value in h.plan_extra or {} do result[k] = copy(value) end
 			done(result, nil, nil, "test wire")
+		end,
+		adoption_status = function(id, done)
+			if h.hold_kit_status then return end
+			local entry = h.adoption_journal
+			if not entry and h.plan_extra and h.plan_extra.adoption then
+				entry = copy(h.plan_extra.adoption)
+				entry.op = "adopt-bundle"
+				h.adoption_journal = entry
+			end
+			done(if entry and entry.id == id then copy(entry) else { id = id, missing = true })
+		end,
+		kit_adoption = function(adoption, choice, project, done)
+			log("kit_adoption", adoption.id, choice, project)
+			h.adoption_project = project
+			h.pause_checks = function(left)
+				h.plan_extra.adoption.remaining = left
+				h.adoption_journal.remaining = left
+				h.adoption_journal.adoptionRefusals = { [adoption.request_token] = { choice = choice, why = tostring(left) .. " projects left to check" } }
+				done(false, tostring(left) .. " projects left to check")
+			end
+			h.finish_adoption = function(lost)
+				if choice == "undo" then h.adoption_journal.phase, h.adoption_journal.undo = "undone", "child"
+				else h.adoption_journal.closed = true end
+				h.plan_id, h.plan_extra = "after-kit", nil
+				if lost then return end
+				if h.timeout_kit then return done(false, "The reply timed out") end
+				done(true)
+			end
 		end,
 		fenced = function() return not h.probe and h.no_fence ~= true end,
 		stop_agent = function(r, entry, done)
@@ -143,22 +202,40 @@ local function harness(controller)
 		end,
 		status = function(r, done)
 			log("status")
+			if h.hold_resume_check and r.phase == "resuming" and not r.change then return end
+			if h.hold_retry_status and r.change then return end
+			if h.timeout_retry_status and r.change then h.timeout_retry_status = nil; return done(nil, "status timeout") end
+			if h.hold_rollback and r.op == "rollback-retry" then return end
 			local journal = if h.journals then h.journals[r.id] else h.journal
-			done({ live = h.live, launch = copy(h.launch), journal = copy(journal) })
+			local resume = if journal then journal.resume else allowed
+			done({ live = h.live, launch = copy(h.launch), journal = copy(journal), resume = copy(resume) })
 		end,
 		seal = function(r, done)
 			log("seal", r.id)
 			if h.seal_journal then
 				h.journal = h.seal_journal(h.journal)
-				return done({ journal = copy(h.journal) })
+				return done({ journal = copy(h.journal), resume = copy(h.journal.resume) })
 			end
-			done({ journal = { exec_id = r.id, outcome = "refused", refused = "never_launched" } })
+			h.journal = { exec_id = r.id, outcome = "refused", refused = "never_launched", resume = allowed }
+			done({ journal = copy(h.journal), resume = allowed })
 		end,
-		recover = function(r, done)
-			log("recover", r.id)
+		recover = function(r, confirmation, done)
+			log("recover", r.id, confirmation)
 			if h.recovery_busy then done({ exec_id = r.id, busy = true }); return end
-			if h.recover_journal then h.journal = h.recover_journal(h.journal) end
-			done(copy(h.journal))
+			local disk = if h.journals then h.journals[r.id] else h.journal
+			if h.recover_decide then disk = h.recover_decide(copy(disk), confirmation)
+			elseif h.recover_journal then disk = h.recover_journal(disk) end
+			if r.request_token then
+				local why = disk.recovery and disk.recovery.reason
+				for _, row in disk.failed or {} do if disk.kit_bridge and row.id == disk.kit_bridge.relayBlocked then why = row.why end end
+				disk.repairs = disk.repairs or {}
+				disk.repairs[r.request_token] = { op = if confirmation then "recover-confirm" else "rollback-retry",
+					confirmation = confirmation, why = why, recovery = disk.recovery }
+			end
+			h.journal = disk
+			if h.journals then h.journals[r.id] = disk end
+			if h.timeout_repair and r.request_token then return done(nil, "repair timeout") end
+			done(copy(disk))
 		end,
 		keys = function(_, done)
 			log("keys")
@@ -170,6 +247,9 @@ local function harness(controller)
 			assert(h.view.active.phase == "resuming")
 			if h.broken_keys then assert(h.view.active.failed[1].id == "simul-state") end
 			local target = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
+			local receipt
+			for _, a in h.panes.agents do if a.pane == entry.pane then receipt = a end end
+			assert(receipt and receipt.session == entry.session)
 			local file = PROFILE .. "/sessions/relocated/" .. entry.file:match("[^/]+$")
 			if prior then
 				-- The old window cannot see the new pane. The daemon still
@@ -177,6 +257,9 @@ local function harness(controller)
 				assert(Window.resumed_pane(h.adopted, function() return nil end, file, target) == 60)
 				log("adopt", target, entry.session)
 			else
+				assert(receipt.resume == "checking")
+				receipt.resume = "intent"
+				h.panes.revision += 1
 				log("resume", target, entry.session)
 				if h.lose_resume then
 					h.adopted = { panes = { { pane = 60, cwd = target, omp_session_file = file },
@@ -185,16 +268,21 @@ local function harness(controller)
 					return
 				end
 			end
+			receipt.resume = "done"
+			h.panes.revision += 1
+			if h.timeout_resume then return done(nil, "The owner reply timed out") end
 			done(true)
 		end,
 		retry = function(r, change, done)
-			assert(change == (h.retry_change or "link:x"))
+			assert(change == (h.retry_change or "link:x") or change == h.other_release)
+			if h.hold_before_retry then return end
 			log("retry", change)
 			local journal = if h.journals then h.journals[r.id] else h.journal
 			local result = copy(journal)
 			h.launch = { pid = 401, started = "retry-" .. tostring(h.count("retry")) }
 			if h.interrupt_retry then
 				h.interrupt_retry(result)
+				for i = #(journal.provider_calls or {}) + 1, #(result.provider_calls or {}) do result.provider_calls[i].request = r.request_token end
 				h.journal = result
 				if h.journals then h.journals[r.id] = result end
 				return
@@ -205,9 +293,18 @@ local function harness(controller)
 			end
 			table.insert(result.done, change)
 			if h.retry_receipt then h.retry_receipt(result) end
+			if r.request_token then
+				result.repairs = result.repairs or {}
+				result.repairs[r.request_token] = { op = "retry", change = change }
+				if h.reject_repair then
+					result.done, result.failed = journal.done, {{ id = change, why = h.reject_repair }}
+				end
+				for _, row in result.failed or {} do if row.id == change then result.repairs[r.request_token].why = row.why end end
+			end
 			h.journal = result
 			if h.journals then h.journals[r.id] = result end
 			if h.lose_retry then return end
+			if h.timeout_repair then return done(nil, "repair timeout") end
 			done(result)
 		end,
 		check = function(r, done) log("check", r.id); done({ id = r.plan.id, found = {} }, nil, h.shells_closed) end,
@@ -230,8 +327,9 @@ local function harness(controller)
 	end
 	function h.ask(op, payload)
 		local req = copy(payload or {})
-		req.op, req.token = op, id()
-		h.req = req
+		req.op = op
+		if op == "cancel" then Move.cancel(req.generation, h.cancel_api)
+		else h.last_token = h.inbox.put(h.queue_api, req) end
 		h.tick()
 	end
 	function h.open()
@@ -272,6 +370,363 @@ do
 	h.reload()
 	h.tick(3)
 	assert(h.count("apply") == 1 and h.count("resume") == 1)
+end
+
+-- The coordinator resumes at the verified path. A normal receipt never asks.
+for _, scenario in { "receipt", "complete", "mixed", "missing", "keep-old" } do
+	local h = harness()
+	local automatic = scenario == "receipt" or scenario == "complete"
+	local keep = scenario == "keep-old"
+	local reason = if keep then "The original folder is still at the old path"
+		elseif scenario == "mixed" then "The session folders differ from the pre-move list" else "No pre-move session list"
+	h.worker_died = true
+	if scenario ~= "receipt" then
+		h.expect, h.journal_extra = "unknown", { intent = {} }
+	end
+	local approvals = 0
+	h.recover_decide = function(disk, confirmation)
+		if confirmation then approvals += 1 end
+		if automatic or confirmation == "current" then
+			disk.outcome, disk.recovery, disk.done = if keep then "refused" else "success", nil, if keep then {} else { "omp" }
+			if keep then disk.refused = "The move stopped before the folder moved" end
+			h.journal = disk
+		else
+			disk.recovery = { state = scenario, reason = reason, choice = if keep then "keep-old" else "finish-move",
+				confirmation = if confirmation then "current" else "first" }
+		end
+		return disk
+	end
+	h.open()
+	h.confirm()
+	h.tick(12)
+	if automatic then
+		assert(approvals == 0 and h.view.recovery == nil and h.path("resume") == TO .. "/sub", scenario)
+	else
+		local active = h.view.active
+		assert(active.phase == "unknown" and active.error == reason and h.count("resume") == 0)
+		assert(h.view.recovery == nil, "the CLI must inspect the disk before the user reviews it")
+		h.ask("recover-open", { id = active.id, owner = "roster" })
+		local generation = h.view.recovery.generation
+		h.ask("recover-confirm", { generation = "old-sheet", digest = "first" })
+		assert(approvals == 0)
+		h.ask("recover-confirm", { generation = generation, digest = "first" })
+		assert(approvals == 1 and h.count("resume") == 0 and h.view.active.disk.recovery.confirmation == "current")
+		h.ask("recover-confirm", { generation = generation, digest = "current" })
+		h.tick(8)
+		assert(approvals == 2 and h.view.recovery == nil and h.path("resume") == (if keep then FROM else TO) .. "/sub")
+	end
+	assert(h.count("apply") == 1, scenario)
+	if keep then
+		assert(h.view.active == nil and h.view.sheet.message == "The move stopped before the folder moved" and h.count("keys") == 0)
+	else
+		assert(h.view.records[1].disk.outcome == "success", scenario)
+	end
+end
+
+-- The CLI can write success or refusal before its reply times out.
+-- A timeout reading that journal cannot become a refusal, either.
+for _, why in { false, "The link changed during Retry" } do
+	local h = harness()
+	h.disk_fail = {{ id = "link:x", why = "Review this link" }}
+	h.open(); h.confirm(); h.tick(10)
+	h.timeout_retry_status, h.timeout_repair, h.reject_repair = true, true, why
+	h.ask("retry", { id = h.view.records[1].id, change = "link:x" })
+	h.tick(8)
+	local receipt = h.inbox.get(h.queue_api, h.last_token)
+	assert(h.count("retry") == 1 and receipt.state == (if why then "rejected" else "done"))
+	assert(not why or receipt.reason == why)
+	assert(#h.view.records[1].failed == (if why then 1 else 0))
+end
+
+-- A refusal does not resume stopped panes until the CLI has removed any
+-- temporary Kit paths and the startup fence, even after the bridge receipt.
+for _, stage in { "unknown intent", "sealed bridge", "sealed bridge receipt", "sealed fence only" } do
+	local h = harness()
+	h.worker_died = true
+	if stage == "unknown intent" then
+		h.expect, h.journal_extra = "unknown", { intent = {}, kit_bridge = {} }
+	else
+		h.expect = "pending"
+		h.seal_journal = function(disk)
+			disk.outcome, disk.refused = "refused", "The folder move did not start"
+			if stage ~= "sealed fence only" then disk.kit_bridge = { done = stage == "sealed bridge receipt" } end
+			if stage ~= "sealed bridge" then
+				disk.resume = { state = "blocked", reasons = {{ id = "fence", why = "The Kit policy is still in use", action = "recover" }} }
+			end
+			return disk
+		end
+	end
+	h.recover_journal = function(disk)
+		assert(h.count("resume") == 0 and h.view.active.phase == "moving", stage)
+		disk.outcome, disk.refused = "refused", "The move stopped before the folder moved"
+		if disk.kit_bridge then disk.kit_bridge.done = true end
+		disk.resume = { state = "allowed" }
+		return disk
+	end
+	h.open()
+	h.confirm()
+	h.tick(14)
+	assert(h.count("recover") == 1 and h.count("apply") == 1, stage)
+	assert(h.path("resume") == FROM .. "/sub" and h.count("keys") == 0, stage)
+	assert(h.view.sheet and h.view.sheet.message == "The move stopped before the folder moved", stage)
+end
+
+-- A refused rollback releases its provider holds, resumes the old panes once,
+-- and keeps the repair available without running recovery on every frame.
+for _, controller in { "Simul", "Spheres" } do
+	local h = harness(if controller == "Spheres" then controller else nil)
+	local path = FROM .. "/.agents/skills"
+	local blocked = "link:" .. path
+	h.expect = "refused"
+	h.plan_extra = { changes = {{ kind = "link", id = blocked, path = path, expected = "../Kit/skills" }} }
+	h.journal_extra = { kit_bridge = { relayBlocked = blocked }, refused = "The folder did not move",
+		failed = {{ id = blocked, why = "The link changed" }}, steps = { "release:independent" } }
+	local repaired = false
+	h.recover_journal = function(disk)
+		if not table.find(disk.done, "release:independent") then
+			assert(h.count("resume") == 0)
+			table.insert(disk.done, "release:independent")
+		end
+		if repaired then disk.kit_bridge, disk.failed = { done = true }, {} end
+		return disk
+	end
+	h.open(); h.confirm(); h.tick(14)
+	local r = h.view.active
+	assert(r and r.phase == "rollback-blocked", string.format("%s: phase=%s error=%s sheet=%s apply=%d recover=%d resume=%d",
+		controller, tostring(r and r.phase), tostring(r and r.error), tostring(h.view.sheet and h.view.sheet.message),
+		h.count("apply"), h.count("recover"), h.count("resume")))
+	assert(r.disk.rollback.path == path and r.disk.rollback.why == "The link changed")
+	assert(r.disk.rollback.target == "../Kit/skills")
+	assert(h.count("recover") == 1 and h.path("resume") == FROM .. "/sub" and h.count("keys") == 0)
+	assert(h.panes.phase == "rollback-blocked" and h.panes.agents[1].resume == "done")
+	local first = h.view.recovery.generation
+	Move.cancel(first, h.cancel_api)
+	h.tick(2)
+	assert(not h.view.recovery and h.view.active.id == r.id)
+	h.reload(); h.tick(3)
+	assert(h.count("recover") == 1 and h.count("resume") == 1)
+	h.ask("recover-open", { id = r.id, owner = "reviewer" })
+	local gen = h.view.recovery.generation
+	assert(h.view.recovery.owner == "reviewer")
+	h.ask("rollback-retry", { generation = first, id = r.id })
+	assert(h.count("recover") == 1)
+	h.ask("rollback-retry", { generation = gen, id = r.id })
+	h.tick(6)
+	assert(h.count("recover") == 2 and h.view.active.disk.rollback.path == path and h.view.recovery.owner == "reviewer")
+	repaired = true
+	h.ask("rollback-retry", { generation = h.view.recovery.generation, id = r.id })
+	h.tick(8)
+	assert(h.panes == nil and h.view.active == nil and h.view.recovery == nil)
+	assert(h.view.sheet.message == "The folder did not move")
+	assert(h.count("recover") == 3 and h.count("apply") == 1 and h.count("stop") == 1 and h.count("resume") == 1)
+end
+
+do
+	local h, path = harness(), FROM .. "/rules"
+	local blocked, release = "link:" .. path, "release:watcher"
+	h.expect, h.retry_change = "refused", release
+	h.journal_extra = { kit_bridge = { relayBlocked = blocked }, steps = { release },
+		resume = { state = "blocked", reasons = {{ id = release, why = "Still held" }} },
+		provider_calls = {{ phase = "release", provider = "watcher", result = { status = "failed" } }},
+		failed = {{ id = blocked, why = "Changed" }, { id = release, why = "Still held" }} }
+	h.retry_receipt = function(disk)
+		disk.provider_calls[1].result.status = "released"
+		disk.resume = { state = "allowed" }
+	end
+	h.open(); h.confirm(); h.tick(10)
+	local r = h.view.active
+	assert(r.phase == "rollback-blocked" and h.count("resume") == 0 and h.panes)
+	h.ask("retry", { id = r.id, change = release }); h.tick(12)
+	assert(h.count("retry") == 1 and h.view.active.phase == "rollback-blocked")
+	assert(h.path("resume") == FROM .. "/sub" and h.count("resume") == 1 and h.count("apply") == 1)
+end
+
+-- The CLI permission, not the presence of a link row or the order of the
+-- repairs, controls a stopped pane in both hosts, including after a reload.
+for _, controller in { "Simul", "Spheres" } do
+	for _, order in { "link first", "provider first", "both", "neither", "crash between", "crash before release" } do
+		local h = harness(if controller == "Spheres" then controller else nil)
+		local link, release = "link:" .. FROM .. "/rules", "release:watcher"
+		h.expect, h.retry_change = "refused", release
+		h.journal_extra = { kit_bridge = { relayBlocked = link }, steps = { release },
+			failed = {{ id = link, why = "Changed" }, { id = release, why = "Still held" }},
+			resume = { state = "blocked", reasons = {{ id = release, why = "Still held" }} },
+			provider_calls = {{ provider = "watcher", phase = "release", result = { status = "failed" } }} }
+		local function fixed_link(disk)
+			disk.kit_bridge = { done = true }
+			for i, row in disk.failed do if row.id == link then table.remove(disk.failed, i); break end end
+			return disk
+		end
+		h.retry_receipt = function(disk)
+			disk.provider_calls[1].result.status = "released"
+			disk.resume = { state = "allowed" }
+			if order == "both" then fixed_link(disk) end
+		end
+		h.open(); h.confirm(); h.tick(10)
+		local id = h.view.active.id
+		assert(h.panes.phase == "rollback-blocked" and h.count("resume") == 0, order)
+		if order == "link first" or order == "crash between" or order == "crash before release" then
+			h.recover_journal = fixed_link
+			h.ask("rollback-retry", { generation = h.view.recovery.generation, id = id }); h.tick(8)
+			assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked" and not h.view.active.disk.rollback, order)
+			if order == "crash between" then
+				h.reload(); h.tick(8)
+				assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked")
+				h.lose_retry = true
+			end
+			h.hold_before_retry = order == "crash before release"
+		end
+		if order ~= "neither" then
+			h.ask("retry", { id = id, change = release })
+			if h.lose_retry or h.hold_before_retry then
+				h.hold_before_retry = nil
+				h.reload()
+			end
+			h.tick(14)
+			if order == "crash before release" then assert(h.count("retry") == 1 and h.count("recover") == 1) end
+			assert(h.path("resume") == FROM .. "/sub" and h.count("resume") == 1, order)
+			if order == "provider first" then
+				assert(h.panes.phase == "rollback-blocked")
+				h.recover_journal = fixed_link
+				h.ask("rollback-retry", { generation = h.view.recovery.generation, id = id }); h.tick(8)
+			end
+			assert(h.panes == nil and h.view.active == nil and h.count("resume") == 1, order)
+		else
+			h.reload(); h.tick(8)
+			assert(h.panes.phase == "rollback-blocked" and h.count("resume") == 0)
+		end
+		assert(h.count("apply") == 1 and h.count("keys") == 0)
+	end
+	-- A shutdown after claiming a rollback cannot consume it. Its own disk
+	-- journal is enough to finish or explain the refusal without a cached card.
+	for _, repaired in { true, false } do
+		local h, link = harness(controller), "link:" .. FROM .. "/rules"
+		h.expect, h.agents = "refused", {}
+		h.journal_extra = { kit_bridge = { relayBlocked = link }, failed = {{ id = link, why = "Changed link" }} }
+		h.open(); h.confirm(); h.tick(12)
+		local id, generation = h.panes.id, h.view.recovery.generation
+		h.hold_rollback = true
+		h.ask("rollback-retry", { generation = generation, id = id })
+		local token = h.last_token
+		assert(h.inbox.get(h.queue_api, token).state == "running")
+		local before = h.count("recover")
+		h.hold_rollback, h.panes, h.view = nil, nil, {}
+		h.queue_api.kv.set(Move.KEY, nil)
+		if repaired then h.recover_journal = function(d) d.kit_bridge.done, d.failed = true, {}; return d end end
+		h.timeout_repair = true
+		h.reload(); h.tick(10)
+		local request = h.inbox.get(h.queue_api, token)
+		assert(h.count("recover") == before + 1 and h.count("apply") == 1)
+		assert(request.state == (if repaired then "done" else "rejected") and request.id == id)
+		if not repaired then
+			local state = Move.state(h.queue_api)
+			assert(request.reason == "Changed link" and state.rejected[1].token == token)
+			local card = require("../lib/v_move").parked_card(controller, nil, nil, state)
+			assert(require("./helpers/fake_ui").text(card):find(request.reason, 1, true))
+		end
+	end
+	-- No local row can turn a missing verdict or an independent fence into permission.
+	do
+		local h = harness(controller)
+		h.open(); h.confirm()
+		for _ = 1, 12 do if h.view.active and h.view.active.phase == "resuming" then break end; h.tick() end
+		assert(h.count("resume") == 0 and h.journal.resume.state == "allowed")
+		h.journal.resume = { state = "blocked", reasons = {{ id = "fence", why = "Another move holds the folder" }} }
+		h.tick(12)
+		assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked", "An old allowance cannot authorize a new agent")
+		h.journal.resume = { state = "allowed" }
+		h.ask("recover-open", { id = h.panes.id }); h.tick(10)
+		assert(h.count("resume") == 1 and h.count("apply") == 1)
+	end
+	for _, state in { "missing", "blocked" } do
+		local h = harness(if controller == "Spheres" then controller else nil)
+		h.expect = "refused"
+		h.journal_extra = { resume = if state == "missing" then false else { state = "blocked", reasons = {{ id = "fence", why = "Check the policy" }} } }
+		h.open(); h.confirm(); h.tick(10)
+		assert(h.count("resume") == 0 and h.panes.phase == "resume-blocked")
+		h.journal.resume = { state = "allowed" }
+		h.ask("recover-open", { id = h.view.active.id }); h.tick(8)
+		assert(h.count("resume") == 1 and h.panes == nil)
+	end
+	-- Remove the window and its KV view. The host still has the durable receipt.
+	local h = harness(if controller == "Spheres" then controller else nil)
+	local change, other = "release:watcher", "release:other"
+	h.expect, h.retry_change, h.other_release = "refused", change, other
+	h.journal_extra = { steps = { change, other }, provider_calls = {{ phase = "release", provider = "watcher", result = { status = "failed" } },
+		{ phase = "release", provider = "other", result = { status = "failed" } }}, failed = {{ id = change, why = "The watcher is busy" }, { id = other, why = "Other hold" }},
+		resume = { state = "blocked", reasons = {{ id = change, why = "The watcher is busy" }, { id = other, why = "Other hold" }} } }
+	h.open(); h.confirm(); h.tick(12)
+	local id = h.panes.id
+	h.view = {}
+	local api = h.queue_api
+	api.kv.set(Move.KEY, nil)
+	local runner = if controller == "Spheres" then require("../spheres/lib/folder_move") else Move
+	runner.host_fence(h.panes, nil, api, controller)
+	local saved = runner.state(api)
+	assert(saved.active.id == id and saved.active.phase == "resume-blocked" and saved.active.agents == nil)
+	assert(saved.active.failed[1].id == change and not api.kv.get(runner.KEY))
+	if controller == "Spheres" then
+		local Fake = require("./helpers/fake_ui")
+		local sv = require("../spheres/lib/v_move")
+		local original = runner.state
+		runner.state = function() return original(api) end
+		local st = { snap = { cards = {}, reg = { spheres = {} } }, inventory = { gaps = {}, host = "local" }, home = "/test" }
+		local ctx = { move = runner.state(), settings = { discovery = "off" } }
+		local board = require("../spheres/lib/standalone_projects").board(st, ctx)
+		local repair = Fake.by_key(board, "parked-move")
+		assert(repair and Fake.text(repair):find("The watcher is busy", 1, true))
+		assert(Fake.act(Fake.by_key(repair, "f1")) == "move-parked-fix=" .. id .. ":failed:" .. change .. ":1")
+		local tokens = {}
+		local retry = runner.retry
+		runner.retry = function(move, step) table.insert(tokens, h.inbox.put(api, { id = move, change = step, op = "retry" })) end
+		sv.act({ ui = {} }, "move-parked-fix", id .. ":failed:" .. change .. ":1", "phone")
+		ctx.move = runner.state()
+		assert(Fake.text(require("../spheres/lib/standalone_projects").board(st, ctx)):find("Finishes when a desktop window opens", 1, true))
+		sv.act({ ui = {} }, "move-parked-fix", id .. ":failed:" .. other .. ":1", "phone")
+		assert(#tokens == 2 and tokens[1] ~= tokens[2])
+		runner.retry, runner.state = retry, original
+	else
+		h.inbox.put(api, { id = id, change = change, op = "retry" })
+		h.inbox.put(api, { id = id, change = other, op = "retry" })
+	end
+	local first = h.inbox.receive(api)
+	assert(first.change == change and h.inbox.receive(api).token == first.token)
+	h.retry_receipt = function(disk)
+		local both = table.find(disk.done, other) ~= nil
+		disk.provider_calls[if both then 2 else 1].result.status = "released"
+		disk.resume = if both then { state = "allowed" } else { state = "blocked", reasons = {{ id = other, why = "Other hold" }} }
+	end
+	assert(h.count("retry") == 0 and h.count("resume") == 0)
+	h.hold_retry_status = true
+	h.reload(); h.tick(3)
+	assert(h.inbox.get(api, first.token).state == "running" and h.count("retry") == 0)
+	local remaining = h.inbox.pending(api)[id]
+	assert(remaining[other] and remaining[change] and h.count("resume") == 0)
+	h.hold_retry_status = nil
+	h.reload(); h.tick(30)
+	assert(h.count("retry") == 2 and h.count("apply") == 1 and h.count("resume") == 1 and h.panes == nil, controller)
+	assert(not h.inbox.waiting(api) and h.inbox.get(api, first.token).state == "done")
+	runner.host_fence(nil, id, api, controller)
+	assert(runner.state(api).active == nil)
+end
+
+-- Main wrote this shape to one KV slot. The imported tap and its native receipt
+-- must share one CLI-safe token, including after a lost reply and a cold start.
+for _, host in { "Simul", "Spheres" } do
+	local h, legacy = harness(host), "9310.25:table: 0x010203"
+	h.agents, h.disk_fail = {}, {{ id = "link:x", why = "Changed link" }}
+	h.open(); h.confirm(); h.tick(8)
+	local id, api = h.view.records[1].id, h.queue_api
+	api.kv.set("folder_move_request_v1", { op = "retry", id = id, change = "link:x", token = legacy })
+	local token = h.inbox.receive(api).token
+	assert(token:match("^[%w_-]+$") and #token <= 96 and h.inbox.get(api, token).id == id)
+	h.lose_retry = true
+	h.tick(3)
+	assert(h.journal.repairs[token] and not h.journal.repairs[legacy] and h.count("retry") == 1)
+	h.view = {}; api.kv.set(Move.KEY, nil)
+	h.reload(); h.tick(10)
+	assert(h.inbox.get(api, legacy).state == "done" and h.inbox.get(api, token).state == "done")
+	assert(not api.kv.get("folder_move_request_v1") and not h.inbox.waiting(api) and h.count("retry") == 1)
 end
 
 -- A reload while waiting keeps the consent. Only the named working agent may
@@ -355,6 +810,18 @@ do
 	h.live = false
 	h.tick(5)
 	assert(h.count("resume") == 1 and h.count("status") >= 2)
+end
+
+-- No window can have launched a pane while its permission check is outstanding.
+for _, host in { "Simul", "Spheres" } do
+	local h = harness(host)
+	h.hold_resume_check = true
+	h.open(); h.confirm(); h.tick(9)
+	assert(h.panes.phase == "resuming" and h.panes.agents[1].resume == "checking" and h.count("resume") == 0)
+	h.hold_resume_check, h.timeout_resume = false, true
+	h.reload(); h.tick(8)
+	assert(h.count("resume") == 1 and h.count("adopt") == 0 and h.panes == nil)
+	assert(#h.view.records[1].failed == 0)
 end
 
 -- When a resume callback disappears, adopt the verified replacement instead.
@@ -569,10 +1036,10 @@ do
 	h.ask("retry", { id = h.view.records[1].id, change = "link:x" })
 	h.live = true
 	h.reload(); h.tick(4)
-	assert(h.view.retry and h.count("retry") == 1)
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "running" and h.count("retry") == 1)
 	h.live = false
 	h.tick()
-	assert(not h.view.retry and #h.view.records[1].failed == 0 and h.count("apply") == 1)
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "done" and #h.view.records[1].failed == 0 and h.count("apply") == 1)
 end
 
 -- R9: a preparation has no child to wait for. A launched removal must
@@ -1051,7 +1518,8 @@ do
 	local h = harness()
 	h.plan_extra = { providers = { provider }, changes = { provider_change } }
 	h.disk_fail = { { id = provider_id, why = "the file changed" }, { id = release_id, why = "the lock is held" } }
-	h.journal_extra = { steps = { provider_id, release_id },
+	h.agents = {} -- No stopped pane needs to wait for this historical file retry.
+	h.journal_extra = { steps = { provider_id, release_id }, resume = { state = "blocked", reasons = {{ id = release_id, why = "The lock is held" }} },
 		provider_calls = { apply_call(apply_error), release_call("moved", release_error) } }
 	h.open(); h.confirm(); h.tick(8)
 	local old = h.view.records[1]
@@ -1082,7 +1550,7 @@ do
 	local before = h.count("recover")
 	h.recovery_busy = true
 	h.reload(); h.tick(3)
-	assert(h.count("recover") > before and h.view.retry.change == provider_id and #h.view.records[1].failed == 1)
+	assert(h.count("recover") > before and h.inbox.get(h.queue_api, h.last_token).state == "running" and #h.view.records[1].failed == 1)
 	h.recovery_busy = false
 	h.recover_journal = function(disk)
 		assert(disk.provider_calls[2].files[1] == provider_file and disk.provider_calls[2].result == nil)
@@ -1092,34 +1560,39 @@ do
 		return disk
 	end
 	h.tick(2)
-	assert(h.view.retry == nil and #h.view.records[1].failed == 0 and h.count("retry") == 1)
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "done" and #h.view.records[1].failed == 0 and h.count("retry") == 1)
 end
 
 local undo_hold = "Enable the paused project in Rumen."
 
--- A late refusal rolls agents back and keeps a failed release actionable.
+-- A late refusal keeps stopped panes until the last hold releases.
 do
 	local h = harness()
 	h.plan_extra = { providers = { provider, { id = "other", label = "Other", holds = true } } }
 	h.expect = "refused"
 	h.disk_fail = { { id = release_id, why = "the lock is held" } }
 	h.journal_extra = { prepare_refusal = { provider = "other", label = "Other", why = "run 21 started" },
+		resume = { state = "blocked", reasons = {{ id = release_id, why = "The lock is held" }} },
 		steps = { release_id }, provider_calls = {
 			{ phase = "prepare", provider = "rumen", result = { status = "held", undo = undo_hold } },
 			{ phase = "prepare", provider = "other", result = { status = "refused", why = "run 21 started" } },
 			release_call("aborted", release_error),
 		} }
 	h.open(); h.confirm(); h.tick(8)
-	assert(h.path("resume") == FROM .. "/sub" and h.count("keys") == 0)
-	assert(h.view.sheet.message == "Other holds the move: run 21 started")
-	local old = h.view.records[1]
+	assert(h.count("resume") == 0 and h.count("keys") == 0 and h.panes.phase == "resume-blocked")
+	local old = h.view.active
 	assert(old.disk.prepare_refusal.provider == "other" and old.failed[1].label == "Rumen")
 	assert(old.failed[1].release_failed[1].why == "the lock is held")
 	assert(old.failed[1].undo == undo_hold and old.disk.provider_calls[1].undo == undo_hold)
 	h.retry_change = release_id
+	h.retry_receipt = function(disk)
+		disk.provider_calls[3].result = { status = "released" }
+		disk.resume = { state = "allowed" }
+	end
 	h.ask("retry", { id = old.id, change = release_id })
-	h.tick()
-	assert(h.path("retry") == release_id and #h.view.records[1].failed == 0 and h.count("resume") == 1)
+	h.tick(12)
+	assert(h.path("retry") == release_id and h.view.sheet.message == "Other holds the move: run 21 started")
+	assert(h.path("resume") == FROM .. "/sub" and h.panes == nil and h.count("resume") == 1)
 end
 
 -- Only confirmed outcomes wait for the CLI to settle an owed release.
@@ -1180,7 +1653,7 @@ do
 	end
 	h.ask("retry", { id = unknown.id, change = release_id })
 	h.reload(); h.tick(8)
-	assert(h.view.retry == nil and h.view.active.failed[1].id == release_id and h.count("retry") == 1)
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "rejected" and h.view.active.failed[1].id == release_id and h.count("retry") == 1)
 	assert(h.view.active.disk.provider_calls[2].pending and h.view.active.disk.provider_calls[2].program_changed)
 	assert(h.count("recover") == 0)
 	h.interrupt_retry = nil
@@ -1194,7 +1667,7 @@ do
 	h.ask("retry", { id = unknown.id, change = release_id })
 	h.tick(3)
 	local active = h.view.active
-	assert(active.phase == "unknown" and #active.failed == 1 and h.view.retry == nil)
+	assert(active.phase == "unknown" and #active.failed == 1 and h.inbox.get(h.queue_api, h.last_token).reason == active.failed[1].why)
 	assert(active.failed[1].unconfirmed and active.failed[1].program_changed)
 	assert(active.failed[1].why == "Rumen changed while Simul ran it")
 	assert(active.failed[1].undo == undo_hold)
@@ -1209,13 +1682,24 @@ do
 	h.plan_extra = { providers = { provider } }
 	h.expect = "refused"
 	h.disk_fail = { { id = release_id, why = release_error.why } }
-	h.journal_extra = { steps = { release_id }, provider_calls = { release_call("aborted", release_error) } }
+	h.agents = {}
+	h.journal_extra = { steps = { release_id }, resume = { state = "blocked", reasons = {{ id = release_id, why = release_error.why }} },
+		provider_calls = { release_call("aborted", release_error) } }
 	h.open(); h.confirm(); h.tick(8)
 	local first = h.view.records[1].id
-	h.agents = { agent(3) }
+	h.agents = {}
 	h.open(); h.confirm(); h.tick(8)
 	local second = h.view.records[1].id
 	assert(first ~= second and h.view.records[2].id == first and h.view.records[2].failed[1].id == release_id)
+	h.agents, h.retry_change = { agent(5, "working") }, release_id
+	h.open(); h.confirm("wait")
+	assert(h.view.active.phase == "waiting")
+	h.ask("retry", { id = first, change = release_id })
+	assert(h.inbox.get(h.queue_api, h.last_token).state == "done" and h.view.active.phase == "waiting")
+	assert(#h.view.records[2].failed == 0 and h.view.records[1].failed[1].id == release_id)
+	h.ask("cancel", { generation = h.view.active.generation })
+	-- For the next independent tap, the provider reports a new hold for A.
+	h.journals[first].done, h.journals[first].failed = {}, copy(h.journals[second].failed)
 	h.agents, h.expect, h.disk_fail = { agent(3) }, "unknown", {}
 	h.journal_extra = { steps = { release_id } }
 	h.open(); h.confirm(); h.tick(8)
@@ -1226,11 +1710,11 @@ do
 	h.reload(); h.tick(8)
 	assert(h.view.active.id == third and h.view.active.failed[1].id == release_id)
 	assert(h.view.records[1].id == second and h.view.records[1].failed[1].id == release_id)
-	assert(h.view.records[2].id == first and #h.view.records[2].failed == 0 and h.count("retry") == 1)
+	assert(h.view.records[2].id == first and #h.view.records[2].failed == 0 and h.count("retry") == 2)
 	h.lose_retry = nil
 	h.ask("retry", { id = second, change = release_id })
 	h.tick(3)
-	assert(#h.view.records[1].failed == 0 and h.view.active.failed[1].id == release_id and h.count("retry") == 2)
+	assert(#h.view.records[1].failed == 0 and h.view.active.failed[1].id == release_id and h.count("retry") == 3)
 end
 
 -- A prepare that never acquired a hold uses the normal seal, not recovery.
@@ -1284,6 +1768,62 @@ do
 	assert(h.count("apply") == 1 and h.count("resume") == 1)
 end
 
+-- Resolving Kit recovers the disk first. The move still needs fresh consent.
+do
+	local h = harness("Spheres")
+	h.plan_extra = { refuse = "kit_adoption", adoption = { id = "kit-doomed", phase = "done" } }
+	local blocked = h.open()
+	h.ask("kit-adoption", { generation = "old", id = "kit-doomed", choice = "undo" })
+	h.ask("kit-adoption", { generation = blocked.generation, id = "other", choice = "done" })
+	assert(h.count("kit_adoption") == 0)
+	h.ask("kit-adoption", { generation = blocked.generation, id = "kit-doomed", choice = "undo" })
+	assert(h.count("kit_adoption") == 1 and h.view.sheet.adoption_busy == "undo")
+	h.finish_adoption()
+	local next = h.view.sheet
+	assert(next.generation ~= blocked.generation and next.plan.id == "after-kit" and not next.error)
+	assert(h.count("apply") == 0)
+	h.confirm()
+	h.tick(10)
+	assert(h.count("apply") == 1)
+end
+
+-- A new desktop uses the adoption entry even when the original sheet has gone.
+for _, host in { "Simul", "Spheres" } do
+	for _, choice in { "done", "undo" } do
+		for _, crash in { "before CLI", "after CLI", "timeout" } do
+			local h = harness(host)
+			h.plan_extra = { refuse = "kit_adoption", adoption = { id = "original", source = FROM .. "/bundle", phase = "done" } }
+			local blocked = h.open()
+			h.hold_kit_status = crash == "before CLI"
+			h.ask("kit-adoption", { generation = blocked.generation, id = "original", choice = choice })
+			local token = h.last_token
+			if crash ~= "before CLI" then h.timeout_kit = true; h.finish_adoption(crash == "after CLI") end
+			if crash == "after CLI" then h.adoption_journal.source = TO .. "/bundle" end -- A later move rebased the settled entry.
+			if crash ~= "timeout" then
+				h.view = {}; h.queue_api.kv.set(Move.KEY, nil)
+				h.hold_kit_status = false; h.reload(); h.tick(5)
+				if crash == "before CLI" then h.finish_adoption() end
+			end
+			h.tick(5)
+			assert(h.inbox.get(h.queue_api, token).state == "done", host .. ": " .. choice .. " " .. crash)
+			assert(h.count("kit_adoption") == 1 and h.adoption_project == FROM and h.count("apply") == 0)
+		end
+	end
+end
+
+for _, host in { "Simul", "Spheres" } do
+	local h = harness(host)
+	h.plan_extra = { refuse = "kit_adoption", adoption = { id = "split", phase = "done" } }
+	local blocked = h.open()
+	h.ask("kit-adoption", { generation = blocked.generation, id = "split", choice = "done" })
+	assert(h.adoption_project == FROM)
+	h.pause_checks(4)
+	assert(h.view.sheet.plan.adoption.remaining == 4 and h.count("apply") == 0)
+	h.ask("kit-adoption", { generation = h.view.sheet.generation, id = "split", choice = "done" })
+	h.finish_adoption()
+	assert(h.view.sheet.plan.id == "after-kit" and h.count("apply") == 0)
+end
+
 -- Maintenance does not bypass a Tern run. Retry the scan and take fresh
 -- consent before stopping the idle omp or moving anything.
 do
@@ -1316,11 +1856,16 @@ end
 do
 	local h = harness("Spheres")
 	h.disk_fail = { { id = "spheres", why = "The spheres file changed" } }
+	h.journal_extra = { steps = { "spheres" }, resume = { state = "blocked", reasons = {{ id = "spheres", why = "The spheres file changed" }} } }
 	h.open()
 	h.confirm()
 	h.tick(10)
 	assert(h.count("apply") == 1 and h.count("resume") == 0)
-	assert(h.view.records[1].failed[2].why:find(h.agents[1].file, 1, true))
+	assert(h.view.active.disk.resume.reasons[1].why == "The spheres file changed" and h.panes.phase == "resume-blocked")
+	h.retry_change = "spheres"
+	h.retry_receipt = function(disk) disk.resume = { state = "allowed" } end
+	h.ask("retry", { id = h.view.active.id, change = "spheres" }); h.tick(12)
+	assert(h.count("resume") == 1 and h.path("resume") == TO .. "/sub" and h.panes == nil)
 end
 
 -- A missed pane inside a known alias or the destination never passes the

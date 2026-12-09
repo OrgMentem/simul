@@ -1,0 +1,114 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { expect, test } from "bun:test";
+import { finishKitBridge, planKitBridge, stageKitBridge } from "../src/kit/move-bridge";
+import { dirIdentity, type LinkChange } from "../src/move/common.ts";
+import { fixture, put } from "./move-fixture.ts";
+
+test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s", edited => {
+	const f = fixture();
+	try {
+		const kit = path.join(f.from, "kit"), provider = path.join(kit, "provider.ts"), link = path.join(f.search, "kit");
+		const removable = path.join(kit, "nested", "other.ts");
+		put(provider, "original provider", 0o755);
+		put(removable, "already removed in the interrupted disposal");
+		fs.linkSync(provider, path.join(f.root, "other-hard-link"));
+		const optional = "./optional-not-installed/";
+		fs.symlinkSync(optional, path.join(kit, "optional"));
+		fs.symlinkSync(kit, link);
+		fs.mkdirSync(f.moves);
+		const desired = path.join(f.to, "kit");
+		const row: LinkChange = { id: `link:${link}`, kind: "link", path: link, target: { path: link, parent: dirIdentity(f.search)! },
+			old: kit, expected: kit, new: desired, desired };
+		let bridge = planKitBridge(f.moves, kit, f.from, f.to, [row], `${f.spheres}.lock`)!;
+		let receipt = JSON.stringify(bridge), stop = true;
+		const ops = {
+			save() { receipt = JSON.stringify(bridge); },
+			hook(point: string) { if (stop && point === "after:kit-bridge-entry-disposal") throw new Error("interrupted disposal"); },
+			publishRoot() {},
+		};
+		stageKitBridge(bridge, ops);
+		const staged = path.join(bridge.workspace, "copy", "provider.ts");
+		expect(fs.readFileSync(staged, "utf8")).toBe("original provider");
+		expect(fs.lstatSync(staged).nlink).toBe(1);
+		expect(fs.lstatSync(provider).nlink).toBe(2);
+		expect(fs.lstatSync(staged).mode & 0o777).toBe(0o555);
+		expect(fs.readlinkSync(path.join(link, "optional"))).toBe(optional);
+		expect(() => fs.closeSync(fs.openSync(path.join(link, "provider.ts"), "r+"))).toThrow(/EACCES|EPERM/);
+		expect(() => fs.closeSync(fs.openSync(path.join(link, "nested", "new.ts"), "wx"))).toThrow(/EACCES|EPERM/);
+		const substitute = path.join(f.search, "substitute");
+		put(substitute, "replacement");
+		expect(() => fs.renameSync(substitute, path.join(link, "nested", "other.ts"))).toThrow(/EACCES|EPERM/);
+		// Deliberately undo the seal long enough to model a writer that already has a descriptor.
+		fs.chmodSync(staged, 0o755);
+		const copyFd = fs.openSync(staged, "r+");
+		try {
+			fs.fchmodSync(copyFd, 0o555);
+			fs.renameSync(f.from, f.to);
+			expect(() => finishKitBridge(bridge, true, ops)).toThrow("interrupted disposal");
+			const discard = path.join(bridge.workspace, "discard");
+			if (edited) fs.writeSync(copyFd, "modified", 0, "utf8");
+			bridge = JSON.parse(receipt);
+			stop = false;
+			if (edited) {
+				const index = bridge.discardEntries!.findIndex(entry => entry.name === "provider.ts");
+				const retained = path.join(bridge.workspace, `discard-${index}`);
+				expect(() => finishKitBridge(bridge, true, ops)).toThrow(retained);
+				expect(fs.readFileSync(retained, "utf8")).toBe("modified provider");
+			} else {
+				finishKitBridge(bridge, true, ops);
+				expect(fs.existsSync(discard)).toBe(false);
+			}
+			expect(fs.readFileSync(path.join(link, "provider.ts"), "utf8")).toBe("original provider");
+		} finally { fs.closeSync(copyFd); }
+	} finally { f.cleanup(); }
+});
+
+test.each([false, true])("keeps files saved from a process cwd during disposal (replace: %s)", replace => {
+	const f = fixture();
+	const kit = path.join(f.from, "kit"), link = path.join(f.search, "kit"), desired = path.join(f.to, "kit");
+	const ready = path.join(f.root, "ready"), go = path.join(f.root, "go"), done = path.join(f.root, "done");
+	const waitCell = new Int32Array(new SharedArrayBuffer(4));
+	const waitFor = (file: string) => {
+		const end = Date.now() + 2000;
+		while (!fs.existsSync(file) && Date.now() < end) Atomics.wait(waitCell, 0, 0, 10);
+		if (!fs.existsSync(file)) throw new Error(`The writer did not reach ${file}`);
+	};
+	let writer: { kill(): void } | undefined;
+	try {
+		put(path.join(kit, "nested", "existing"), "same bytes");
+		fs.symlinkSync(kit, link);
+		fs.mkdirSync(f.moves);
+		const row: LinkChange = { id: `link:${link}`, kind: "link", path: link, target: { path: link, parent: dirIdentity(f.search)! },
+			old: kit, expected: kit, new: desired, desired };
+		const bridge = planKitBridge(f.moves, kit, f.from, f.to, [row], `${f.spheres}.lock`)!;
+		const ops = {
+			save() {},
+			publishRoot() {},
+			hook(point: string) {
+				if (point !== "unsealed:kit-bridge-directory") return;
+				put(go);
+				waitFor(done);
+			},
+		};
+		stageKitBridge(bridge, ops);
+		writer = Bun.spawn(["/bin/sh", "-ec", `
+			touch "$1"
+			while [ ! -e "$2" ]; do sleep .01; done
+			printf '%s' 'same bytes' > fresh
+			if [ "$4" = true ]; then chmod 444 fresh; mv -f fresh existing; fi
+			touch "$3"
+		`, "kit-cwd-writer", ready, go, done, String(replace)], { cwd: path.join(link, "nested"), stderr: "inherit" });
+		waitFor(ready);
+		fs.renameSync(f.from, f.to);
+		const index = 1; // The first child of the sealed root is the nested directory.
+		const retained = path.join(bridge.workspace, `discard-${index}`, replace ? "existing" : "fresh");
+		expect(() => finishKitBridge(bridge, true, ops)).toThrow(retained);
+		expect(fs.readFileSync(retained, "utf8")).toBe("same bytes");
+		expect(() => finishKitBridge(bridge, true, ops)).toThrow(retained);
+		expect(fs.readFileSync(path.join(link, "nested", "existing"), "utf8")).toBe("same bytes");
+	} finally {
+		writer?.kill();
+		f.cleanup();
+	}
+});

@@ -64,4 +64,23 @@ check("a folder with a space takes the angle form; no folder changes nothing",
 		and Code.paths("![a](x.png)", nil) == "![a](x.png)" and Code.paths("![a](x.png)", "rel") == "![a](x.png)")
 check("a cut card still resolves its paths", U.md("[a](x.md)", nil, "/repo", true).c[1].p.text == "[a](/repo/x.md)")
 
+local function all(list: { string }, pred: (string) -> boolean): boolean
+	for _, s in list do
+		if not pred(s) then return false end
+	end
+	return true
+end
+check("file_ref: a name with an extension and a separator or a position, as Tern's Markdown links one",
+	all({ "src/a.rs", "keys.rs:12", "a.rs:10-20", "./b.md:3:7", "src/a.ts#L4", "~/x/b.md#L3-L9", "/abs/a.tar.gz", "round-2/contact-sheet.jpg" }, Code.file_ref))
+check("file_ref: no file, a glob, a folder, a URL, numbers or a hidden name alone",
+	all({ "ui.now", "and/or", "styles/*.css", "1.2/3.4", "round-2/", "https://a.io/x.md", "a b/c.md", "README.md", "src/.env", "" },
+		function(s) return not Code.file_ref(s) end))
+check("href: a relative path under the agent's folder, a full or ~ path and a URL as written, a % escaped",
+	Code.href("a.rs:12", "/w") == "/w/a.rs:12" and Code.href("./b/c.md", "/w/") == "/w/b/c.md"
+		and Code.href("/x/y.md", nil) == "/x/y.md" and Code.href("~/y.md", nil) == "~/y.md"
+		and Code.href("https://a.io/x", nil) == "https://a.io/x" and Code.href("mailto:a@b.io", nil) == "mailto:a@b.io"
+		and Code.href("100%/a.md", "/w") == "/w/100%25/a.md")
+check("href: none for an anchor, or a relative path with no folder to put it under",
+	Code.href("#setup", "/w") == nil and Code.href("a.md", nil) == nil and Code.href("a.md", "rel") == nil and Code.href("", "/w") == nil)
+
 T.done()

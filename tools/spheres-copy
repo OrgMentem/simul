@@ -21,7 +21,7 @@ OWNER = (
     "lib/kit_write.luau", "lib/kit_write_view.luau",
     "lib/navrow.luau",
     "lib/v_move.luau", "lib/folder_move.luau", "lib/folder_move_window.luau",
-    "lib/move_keys.luau", "lib/move_notes.luau", "lib/move_search.luau",
+    "lib/move_keys.luau", "lib/move_notes.luau", "lib/move_repairs.luau", "lib/move_requests.luau", "lib/move_search.luau",
     "lib/move_paths.luau", "lib/move_panes.luau", "styles/move.css",
     "tools/spheres-write.sh", "tools/sphere-signals.sh",
 )

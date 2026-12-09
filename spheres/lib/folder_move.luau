@@ -2,12 +2,14 @@
 -- outcome. This record holds consent, pane intents and a view of that journal.
 local Kv = require("./kv")
 local Keys = require("./move_paths")
+local Requests = require("./move_requests")
 
-local Move = { KEY = "folder_moves_v1", REQUEST = "folder_move_request_v1", NOTES = "folder_move_notes_v1" }
+local Move = { KEY = "folder_moves_v1", NOTES = "folder_move_notes_v1" }
 Move.CANCEL = "folder_move_cancel_v1:"
 Move.PROJECTS = "folder_move_projects_v1:"
 Move.PANES_REQUEST = "folder_move_panes_request_v1"
 Move.PANES_REPLY = "folder_move_panes_reply_v1"
+Move.PARKED = "folder_move_parked_v1"
 Move.STOP_REQUEST = "folder_move_stop_request_v1"
 Move.STOP_REPLY = "folder_move_stop_reply_v1"
 Move.PROBE_JOBS = "folder_move_probe_job_v1"
@@ -26,7 +28,7 @@ local JOB_WAIT_MS = 65000
 -- Search longer on the sheet: the file search's budget in ms (the CLI's own default is 3000).
 local LONGER_SEARCH_MS = 15000
 local costs = {}
-local DOING = { stopping = true, moving = true, resuming = true, unknown = true }
+local DOING = { stopping = true, moving = true, resuming = true, unknown = true, ["rollback-blocked"] = true, ["resume-blocked"] = true }
 local host_record
 
 function Move.bun_args(script, args)
@@ -177,6 +179,18 @@ local function retryable(outcome, id)
 	return (outcome == "refused" or outcome == "unknown") and release_provider(id) ~= nil
 end
 
+function Move.resume_verdict(status, id, from, to, moved, dispatched, why)
+	if status then
+		if status.resume and status.resume.state == "blocked" then return status.resume end
+		local j = status.journal
+		local match = if j then j.exec_id == id and j.outcome == (if moved then "success" else "refused")
+			and ((j.from == from and j.to == to) or (not moved and j.refused == "never_launched"))
+			else not moved and not dispatched
+		if not status.live and match and status.resume and status.resume.state == "allowed" then return status.resume end
+	end
+	return { state = "blocked", reasons = {{ id = "move", why = why or "Check this move before resuming the agent" }} }
+end
+
 local function pending_release(disk, status)
 	local calls = disk.provider_calls or {}
 	local seen = {}
@@ -202,8 +216,25 @@ local function pending_release(disk, status)
 	return false
 end
 
-local function needs_recovery(disk, status)
+local function rollback_conflict(disk)
+	if disk.outcome ~= "refused" or not disk.kit_bridge or disk.kit_bridge.done then return nil end
+	local id = disk.kit_bridge.relayBlocked
+	local path = id and string.match(id, "^link:(/.+)$")
+	if path then
+		for _, row in disk.failed or {} do
+			if row.id == id then return path, row.why end
+		end
+	end
+	return nil
+end
+
+local function needs_recovery(disk, status, resume)
 	if disk.outcome == "unknown" then return false end
+	if status and disk.outcome == "refused" and type(resume) == "table" then
+		for _, reason in resume.reasons or {} do if reason.action == "recover" then return true end end
+	end
+	-- A completed bridge needs no rollback. Only its own remaining fence needs recovery.
+	if disk.outcome == "refused" and disk.kit_bridge and not disk.kit_bridge.done and not rollback_conflict(disk) then return true end
 	if disk.outcome == "success" then
 		for _, call in disk.provider_calls or {} do
 			if call.phase == "apply" and call.result == nil then return true end
@@ -212,7 +243,7 @@ local function needs_recovery(disk, status)
 	return pending_release(disk, status)
 end
 
-local function merged_disk(r, disk)
+local function merged_disk(r, disk, resume)
 	local calls, receipts, undo_by_provider
 	if disk.provider_calls then
 		calls = {}
@@ -233,8 +264,10 @@ local function merged_disk(r, disk)
 				unconfirmed = receipt and receipt.unconfirmed, undo = undo })
 		end
 	end
-	r.disk = { outcome = disk.outcome, marker = disk.marker, prepare_refusal = disk.prepare_refusal,
-		steps = disk.steps, provider_calls = calls }
+	local path, why = rollback_conflict(disk)
+	r.disk = { outcome = disk.outcome, marker = disk.marker, prepare_refusal = disk.prepare_refusal, resume = resume,
+		rollback = if path then { path = path, why = why } else nil,
+		steps = disk.steps, provider_calls = calls, recovery = disk.recovery or (disk.outcome == "unknown" and r.disk and r.disk.recovery) or nil }
 	r.done = disk.done or {}
 	local keep = {}
 	for _, row in r.failed or {} do if row.kind ~= "disk" then table.insert(keep, row) end end
@@ -254,6 +287,7 @@ local function merged_disk(r, disk)
 	for _, provider in r.plan.providers or {} do labels[provider.id] = provider.label end
 	for _, row in rows do
 		local change = changes[row.id]
+		if path and row.id == disk.kit_bridge.relayBlocked and change then r.disk.rollback.target = change.expected end
 		local release = release_provider(row.id)
 		local provider = if change then change.provider else release
 		local label = (change and change.label) or (provider and labels[provider])
@@ -337,7 +371,7 @@ local function compact(r)
 	end
 	return { id = r.id, owner = r.owner, controller = r.controller, project = r.project, from = r.from, to = r.to, phase = "finished",
 		disk = r.disk, failed = r.failed, done = r.done, marked = r.marked or {},
-		manual = r.manual, shells = if #r.shells > 0 then r.shells else nil,
+		manual = r.manual, shells = if r.shells and #r.shells > 0 then r.shells else nil,
 		plan = if plan then { id = plan.id, changes = changes, providers = providers,
 			manual = plan.manual, found = plan.found, inside = plan.inside, searched = plan.searched } else nil }
 end
@@ -346,6 +380,7 @@ end
 -- never authorizes another apply, signal, start or close.
 function Move.new(io)
 	local self = { busy = false, loaded = false, checked_at = 0 }
+	local api = io.request_api
 	local view
 	local function save()
 		if #view.records > 20 then view.records = prune(view.records) end
@@ -396,6 +431,7 @@ function Move.new(io)
 			end
 			self.loaded, view.storage_error = true, nil
 			if record then
+				if record.phase ~= "rollback-blocked" or not view.active or view.active.id ~= record.id then view.recovery = nil end
 				self.reloading = true
 				-- A command from the previous window cannot stop another agent.
 				if record.phase == "stopping" then record.phase = "moving" end
@@ -481,64 +517,98 @@ function Move.new(io)
 	end
 
 	local function abort(r, why)
-		r.phase, r.error = "resuming", why
+		r.error = why
+		if r.disk then r.phase = "resuming"
+		else r.phase, r.dispatched = "moving", nil end -- Check the CLI before undoing a local stop.
 		save()
 	end
 
-	local function reconcile(r)
+	local function reconcile(r, review, confirmation, complete)
 		local function matches(disk)
 			return disk.exec_id == r.id and disk.id == r.plan.id and disk.from == r.plan.from and disk.to == r.plan.to
 		end
-		local function resolved(disk)
+		local function resolved(disk, resume)
 			self.reloading = nil
-			if disk.outcome ~= "unknown" then view.retry = nil end
-			merged_disk(r, disk)
+			local parked = r.phase == "rollback-blocked"
+			merged_disk(r, disk, resume)
+			if r.disk.rollback then
+				if review or not parked then
+					view.recovery = { id = r.id, owner = if review then review.owner else r.owner, generation = io.id() }
+				end
+				r.phase, r.error = "resuming", nil
+				save()
+				if complete then complete() end
+				return
+			end
+			if disk.outcome ~= "unknown" then view.recovery = nil
+			elseif review and disk.recovery then view.recovery = review end
 			if disk.outcome == "success" then
 				r.phase, r.error = "resuming", nil
 			elseif disk.outcome == "refused" then
 				local refusal = disk.prepare_refusal
-				return abort(r, if refusal then hold_message(refusal.label, refusal.why) else disk.refused or r.error)
+				if complete then complete() end
+				return abort(r, if refusal then hold_message(refusal.label, refusal.why)
+					elseif disk.refused == "kit_adoption" then "Give to Simul started after the move check"
+					else disk.refused or r.error)
 			else
-				r.phase, r.error = "unknown", "Simul cannot verify the outcome of omp mv"
+				r.phase, r.error = "unknown", disk.recovery and disk.recovery.reason or "Simul cannot verify the outcome of omp mv"
 			end
 			save()
+			if complete then complete() end
 		end
 		local function recover(disk)
 			job("recover", function(result, why)
-				if result and result.busy == true then return end
-				local expected = result and (if disk.outcome == "pending" then result.outcome == "refused" or result.outcome == "unknown"
-					else result.outcome == disk.outcome)
-				if not expected or not matches(result) or needs_recovery(result) then
-					r.error = why or "Simul cannot verify the recovered journal"; save(); return
+				if result and result.busy == true then
+					if review then r.error = "Another process holds the moves lock"; save() end
+					return
 				end
-				resolved(result)
-			end, r)
+				job("status", function(status, err)
+					if not status or status.live then return end
+					local recorded = status.journal
+					if not recorded or not matches(recorded) then
+						r.error = "The move journal does not match this execution"; save(); if complete then complete(r.error) end; return
+					end
+					if recorded.outcome == "pending" or (recorded.outcome == "unknown" and recorded.intent and not recorded.recovery)
+						or needs_recovery(recorded, true, status.resume) then
+						r.error = err or why or "Simul cannot verify the recovered journal"; save(); return
+					end
+					resolved(recorded, status.resume)
+				end, r)
+			end, r, confirmation)
 		end
 		local function inspect(status, why)
 			if not status then r.error = why; save(); return end
-			if status.live then self.absent_since = nil; return end
+			if status.live then
+				self.absent_since = nil
+				if review then r.error = "Another process holds the moves lock"; save() end
+				return
+			end
 			local disk = status.journal
 			if disk then
 				local tombstone = disk.exec_id == r.id and disk.outcome == "refused" and disk.refused == "never_launched"
 					and disk.id == nil and disk.from == nil and disk.to == nil
 				if tombstone then
-					self.reloading, view.retry = nil, nil
+					self.reloading = nil
+					merged_disk(r, disk, status.resume)
 					return abort(r, "The move process did not start")
 				elseif not matches(disk) then
-					self.reloading, view.retry = nil, nil
+					self.reloading = nil
 					r.phase, r.error = "unknown", "The move journal does not match this execution"
 					save()
+					if complete then complete(r.error) end
 					return
-				elseif disk.outcome == "success" or needs_recovery(disk, true) then
-					-- Only the CLI can settle an interrupted prepare, apply or release.
+				elseif disk.outcome == "success" or (disk.outcome == "unknown" and disk.intent) or needs_recovery(disk, true, status.resume)
+					or (review and r.phase == "rollback-blocked" and rollback_conflict(disk)) then
+					-- The CLI verifies session evidence and settles interrupted repairs.
 					return recover(disk)
 				elseif disk.outcome ~= "pending" then
-					return resolved(disk)
+					return resolved(disk, status.resume)
 				end
 			end
 			self.absent_since = self.absent_since or io.now()
 			if not r.dispatched and not status.launch and not disk then
 				self.reloading = nil
+				r.disk = { outcome = "refused", resume = status.resume }
 				abort(r, r.error or "The move stopped before omp mv")
 			elseif io.seal and io.now() - self.absent_since >= GRACE_MS then
 				job("seal", function(sealed, err)
@@ -558,18 +628,19 @@ function Move.new(io)
 		return true
 	end
 
-	local function scan_preview(r, action)
+	local function scan_preview(r, action, complete)
 		job("scan", function(inventory, why)
 			if not inventory and r.controller == "Spheres" and not r.longer then
 				inventory = { agents = {}, runs = {}, shells = {}, blocker = why or "Spheres cannot verify the current panes" }
 			end
-			if cancelled(r) then return end
+			if cancelled(r) then if complete then complete("The move was cancelled.") end; return end
 			if not inventory then
 				-- A longer search that fails keeps the plan the sheet already shows.
-				if r.longer then r.longer, r.message = nil, why; save(); return end
+				if r.longer then r.longer, r.message = nil, why; save(); if complete then complete(why or "The longer search did not finish.") end; return end
 				r.error = why
 				if action ~= "open" then r.digest = nil end
 				save()
+				if complete then complete(why or "Could not check the project.") end
 				return
 			end
 			if action == "open" and not r.plan and inventory.probe and not inventory.blocker then
@@ -591,11 +662,12 @@ function Move.new(io)
 				save()
 			end else nil
 			job("plan", function(plan, err, _cx, wire)
-				if cancelled(r) then return end
+				if cancelled(r) then if complete then complete("The move was cancelled.") end; return end
 				if not plan or Keys.canon(plan.from) ~= Keys.canon(r.from) or Keys.canon(plan.to) ~= Keys.canon(r.to) or type(plan.id) ~= "string" then
-					if r.longer then r.longer, r.message = nil, err or "The longer search did not finish"; save(); return end
+					if r.longer then r.longer, r.message = nil, err or "The longer search did not finish"; save(); if complete then complete(r.message) end; return end
 					r.error, r.digest = err or "The folder plan does not match these paths", nil
 					save()
+					if complete then complete(r.error) end
 					return
 				end
 				local fresh = Kv.shallow(r)
@@ -614,7 +686,7 @@ function Move.new(io)
 				fresh.error = blocked(fresh)
 				if action == "open" then
 					fresh.message = r.message
-					view.sheet = fresh; save(); return
+					view.sheet = fresh; save(); if complete then complete() end; return
 				end
 				local allowed = if action == "settle" then r.waiting else nil
 				local reversal = false
@@ -630,11 +702,12 @@ function Move.new(io)
 				if reversal or fresh.error or costs_changed(fresh.agents, approved)
 					or signature(fresh, allowed, io.hash, approved) ~= r.digest then
 					sheet(fresh, fresh.error or "The move plan changed. Review it again.")
+					if complete then complete(fresh.error or "The move plan changed. Review it again.") end
 					return
 				end
 				local working = next(stages(fresh)) ~= nil
 				if working and action == "confirm" then
-					sheet(fresh, "An agent is still working"); return
+					sheet(fresh, "An agent is still working"); if complete then complete(fresh.message) end; return
 				end
 				if action == "wait" or working then
 					if r.phase ~= "waiting" then
@@ -642,9 +715,9 @@ function Move.new(io)
 					end
 					fresh.digest, fresh.cost_anchor = r.digest, approved
 					view.sheet, view.active = nil, fresh
-					save(); return
+					save(); if complete then complete() end; return
 				end
-				fresh.id, fresh.phase = io.id(), "stopping"
+				fresh.id, fresh.phase = fresh.move_id or io.id(), "stopping"
 				self.proved, self.preflight = nil, nil
 				fresh.done, fresh.failed, fresh.marked = {}, {}, {}
 				for _, a in fresh.agents do a.stop = "planned" end
@@ -654,20 +727,22 @@ function Move.new(io)
 						fresh.cancelled = true
 						finish(fresh)
 					else save() end
+					if complete then complete(if fresh.cancelled then "The move was cancelled." else nil) end
 				end)
 			end, r, progress)
 		end, r)
 	end
 
-	local function preview(r, action)
+	local function preview(r, action, complete)
 		local waiting = action == "settle"
-		if not io.offer then return scan_preview(r, action) end
+		if not io.offer then return scan_preview(r, action, complete) end
 		job("offer", function(offer, why)
-			if cancelled(r) then return end
+			if cancelled(r) then if complete then complete("The move was cancelled.") end; return end
 			if not offer then
 				local stale = Kv.shallow(r)
 				stale.error, stale.digest, stale.attempted = why or "The project no longer offers a folder move", nil, true
 				sheet(stale, "The move plan changed. Review it again.")
+				if complete then complete(stale.error) end
 				return
 			end
 			local fresh = Kv.shallow(r)
@@ -677,10 +752,11 @@ function Move.new(io)
 			if action ~= "open" and not same_destination(r, fresh) then
 				fresh.plan, fresh.digest = nil, nil
 				sheet(fresh, "The move plan changed. Review it again.")
+				if complete then complete("The destination changed. Review it again."); complete = nil end
 				action = "open"
 			end
 			if view.active then view.active = fresh else view.sheet = fresh end
-			scan_preview(fresh, action)
+			scan_preview(fresh, action, complete)
 		end, r)
 	end
 
@@ -714,28 +790,39 @@ function Move.new(io)
 		return false
 	end
 
+	local function settle_panes(r)
+		if not (r.disk and r.disk.rollback) then finish(r); return end
+		-- The CLI owns the policy fence. Keep the pane receipts for the next retry.
+		r.phase = "rollback-blocked"
+		checkpoint(r, save)
+	end
+
 	local function resuming(r)
 		local moved = r.disk and r.disk.outcome == "success"
-		if moved and r.controller == "Spheres" then
-			for _, row in r.failed do
-				if row.id == "spheres" and row.kind == "disk" then
-					for _, entry in r.agents do
-						if entry.stop ~= "stopped" or entry.resume == "done" or entry.resume == "failed" then continue end
-						entry.resume = "failed"
-						failed(r, "agent:" .. tostring(entry.pane), "Repair the spheres file before you resume this session: " .. entry.file,
-							entry.title, "recovery")
-					end
-					finish(r)
-					return
-				end
+		local entry
+		for _, candidate in r.agents do
+			if candidate.resume == "failed" and candidate.resume_why then
+				failed(r, "agent:" .. tostring(candidate.pane), candidate.resume_why, candidate.cwd, "recovery")
+				candidate.resume_why = nil
 			end
+			if candidate.resume ~= "done" and candidate.resume ~= "failed" and candidate.stop ~= "planned" and candidate.stop ~= "refused" then
+				entry = candidate
+				break
+			end
+		end
+		local permission = r.disk and r.disk.resume
+		if entry and (type(permission) ~= "table" or permission.state ~= "allowed") then
+			-- Keep the stop receipt. Retry must read a fresh CLI permission.
+			r.phase = if r.disk and r.disk.rollback then "rollback-blocked" else "resume-blocked"
+			checkpoint(r, save)
+			return
 		end
 		if io.prove and not self.proved and (moved or #r.agents > 0) then
 			job("prove", function(ok, why)
 				if ok then self.proved = true; return end
 				r.proof_failed = true
 				failed(r, "folder-identity", why or "The original folder cannot be verified", if moved then r.to else r.from, "recovery")
-				finish(r)
+				settle_panes(r)
 			end, r, moved == true)
 			return
 		end
@@ -752,8 +839,7 @@ function Move.new(io)
 			end, r)
 			return
 		end
-		for _, entry in r.agents do
-			if entry.resume == "done" or entry.resume == "failed" or entry.stop == "planned" or entry.stop == "refused" then continue end
+		if entry then
 			if entry.stop == "intent" then
 				job("recover_stop", function(result, why, revision)
 					if not accept_stop(r, result, revision) then return end
@@ -766,69 +852,63 @@ function Move.new(io)
 				end, r, entry)
 				return
 			end
-			local prior = entry.resume
-			entry.resume = "intent"
+			local prior = entry.resume == "launched" or (entry.resume == "intent" and not entry.resume_token)
+			if not entry.resume then entry.resume = "checking" end
+			local function park(verdict)
+				r.disk.resume = verdict
+				r.phase = if r.disk.rollback then "rollback-blocked" else "resume-blocked"
+				checkpoint(r, save)
+			end
 			checkpoint(r, function()
 				save()
-				job("resume_agent", function(ok, why)
-					entry.resume = if ok then "done" else "failed"
-					if not ok then failed(r, "agent:" .. tostring(entry.pane), why or "Check the pane before you resume it", entry.cwd, "recovery") end
-					save()
-				end, r, entry, moved == true, prior == "intent")
+				job("status", function(status, err)
+					local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
+					if verdict.state ~= "allowed" then return park(verdict) end
+					job("resume_agent", function()
+						-- The owner's reply can arrive after a native receipt, or never arrive.
+						-- Read the pane journal after success, refusal, or timeout alike.
+						job("discover", function(read, _, record)
+							if not read or not record or record.id ~= r.id or record.phase ~= "resuming" then
+								self.loaded = false
+								return
+							end
+							view.active = record
+							save()
+						end)
+					end, r, entry, moved == true, prior)
+				end, r)
 			end)
 			return
 		end
-		finish(r)
+		settle_panes(r)
 	end
 
-	local function retry_record(id, change)
-		local active = view.active
-		if active then
-			if active.phase ~= "unknown" or not release_provider(change) then return nil end
-			if active.id == id then return active end
+	local function find_move(id)
+		if view.active and view.active.id == id then return view.active end
+		for _, row in view.records do if row.id == id then return row end end
+	end
+
+	local repairs = { api = api, job = job, lookup = find_move, review = function() return view.recovery end,
+		needs_recovery = needs_recovery, conflict = rollback_conflict, retryable = retryable }
+	local dispatch_after = {}
+	repairs.ready = function(token)
+		local now = io.now()
+		if not dispatch_after[token] then dispatch_after[token] = now + GRACE_MS end
+		return now >= dispatch_after[token]
+	end
+	repairs.merge = function(req, disk, resume)
+		local old = find_move(req.id)
+		if not old then return end
+		merged_disk(old, disk, resume)
+		if old == view.active then
+			self.reloading = nil
+			if disk.outcome ~= "unknown" then
+				old.phase, old.error = "resuming", disk.refused or old.error
+				if disk.outcome == "refused" and not old.error and not old.disk.rollback then old.error = "The folder did not move" end
+				if not old.disk.rollback then view.recovery = nil end
+			end
 		end
-		for _, record in view.records do if record.id == id then return record end end
-	end
-
-	local function reconcile_retry()
-		local retry = view.retry
-		job("status", function(status)
-			if not status or status.live then self.retry_gap = nil; return end
-			local disk = status.journal
-			local old = retry_record(retry.id, retry.change)
-			local function same_journal(result)
-				return old and result and result.exec_id == retry.id and result.id == old.plan.id
-					and result.outcome == old.disk.outcome and retryable(result.outcome, retry.change)
-			end
-			if not same_journal(disk) then return end
-			local function settle(result)
-				merged_disk(old, result)
-				view.retry, self.retry_gap = nil, nil
-				save()
-			end
-			if retry.attempt and needs_recovery(disk, true) then
-				job("recover", function(result)
-					if same_journal(result) and not needs_recovery(result) then settle(result) end
-				end, old)
-				return
-			end
-			if retry.attempt and (retry.returned or not Kv.equal(retry.previous_launch, status.launch)
-				or table.find(disk.done or {}, retry.change)) then
-				settle(disk)
-				return
-			end
-			self.retry_gap = self.retry_gap or io.now()
-			if retry.attempt and io.now() - self.retry_gap < GRACE_MS then return end
-			-- Only this change can run again. The CLI lock and its expected and
-			-- desired operands protect against another late attempt.
-			retry.attempt, retry.previous_launch, self.retry_gap = true, status.launch, nil
-			save()
-			job("retry", function(result)
-				if result and (result.busy or (result.outcome == "pending" and result.refused == "moves_locked")) then return end
-				retry.returned = true
-				save()
-			end, old, retry.change)
-		end, retry)
+		save()
 	end
 
 	function self.tick()
@@ -836,70 +916,159 @@ function Move.new(io)
 		if self.busy then return end
 		if self.pending then flush(); return end
 		if not loaded() then return end
+		if view.recovery and io.cancelled and io.cancelled(view.recovery.generation) then
+			if io.ack_cancel then io.ack_cancel(view.recovery.generation) end
+			view.recovery = nil
+			save()
+			return
+		end
 		local current = view.active or view.sheet
 		if current and not DOING[current.phase] and cancelled(current) then return end
-		if view.retry and not self.reloading then reconcile_retry(); return end
-		local req = io.receive()
-		if req and req.token ~= view.received then
-			view.received = req.token
-			save()
+		local advancing = self.advance and Requests.get(api, self.advance)
+		local req = if advancing and advancing.state == "running" then nil else Requests.receive(api, self.request_cursor)
+		self.advance = false
+		if req then
+			self.request_cursor = req.token
+			local function complete(why)
+				Requests.update(api, req, if why then "rejected" else "done", why)
+				dispatch_after[req.token] = nil
+			end
+			if req.op == "retry" or req.op == "rollback-retry" or req.op == "recover-confirm" then
+				self.advance = view.active and req.token
+				require("./move_repairs").step(repairs, req)
+				return
+			end
+			if req.op == "kit-adoption" then
+				local sheet = view.sheet
+				local match = sheet and sheet.generation == req.generation and sheet.move_id == req.id
+				local a = match and sheet.plan and sheet.plan.adoption
+				local running = req.state == "running"
+				if not req.adoption and a and a.id == req.adoption_id then
+					req.adoption = { project = sheet.from, source = a.source }
+					if a.phase == "undoing" then req.choice = "undo" end
+				end
+				if not req.adoption_id or (not req.adoption and not running) or (req.choice ~= "done" and req.choice ~= "undo") then
+					complete("The move sheet changed. Open it again."); return
+				end
+				if not running then Requests.update(api, req, "running") end
+				if match and a and a.id == req.adoption_id and sheet.adoption_busy ~= req.choice then
+					sheet.adoption_busy, sheet.message = req.choice, nil; save()
+				end
+				self.advance = view.active and req.token
+				local function settle(why, message)
+					local refresh = match and view.sheet == sheet and sheet.generation == req.generation
+					if refresh then
+						sheet.adoption_busy, sheet.message = nil, message or why
+						sheet.plan, sheet.digest, sheet.error, sheet.attempted = nil, nil, nil, nil
+						sheet.generation = io.id()
+						save()
+					end
+					complete(why)
+					if refresh then scan_preview(sheet, "open") end
+				end
+				local read
+				read = function(dispatch)
+					job("adoption_status", function(j, err)
+						if not j then
+							if match and err and sheet.message ~= err then sheet.message = err; save() end
+							return
+						end
+						if j.id ~= req.adoption_id or j.missing or j.op ~= "adopt-bundle" then
+							return settle("The Kit journal does not match this bundle.")
+						end
+						local refusal = j.adoptionRefusals and j.adoptionRefusals[req.token]
+						if refusal then return settle(if refusal.choice == req.choice then refusal.why else "The Kit receipt belongs to another action.") end
+						if j.phase == "undone" or j.closed then
+							if (req.choice == "undo") ~= (j.phase == "undone") then
+								return settle(if j.closed then "Kit already closed this entry." else "Kit already put this bundle back.")
+							end
+							return settle(nil, if #(j.kept or {}) > 0 then "Kept files at " .. table.concat(j.kept, ", ") else nil)
+						end
+						-- A later move may rebase a completed entry. Only a new write needs the original source.
+						if req.adoption and req.adoption.source and j.source ~= req.adoption.source then
+							return settle("The Kit journal does not match this bundle.")
+						end
+						if not req.adoption or (j.phase ~= "pending" and j.phase ~= "done") or (j.undo and req.choice ~= "undo") then
+							return settle("Review Give to Simul in Kit.")
+						end
+						if not dispatch or (req.attempt and not repairs.ready(req.token)) then return end
+						if not req.attempt then req.attempt = true; Requests.update(api, req, "running") end
+						job("kit_adoption", function() read(false) end, { id = j.id, phase = if j.undo then "undoing" else j.phase,
+							undo = j.undo, request_token = req.token }, req.choice, req.adoption.project)
+					end, req.adoption_id)
+				end
+				read(true)
+				return
+			end
 			local r = view.active or view.sheet
-			if req.op == "open" and view.active == nil and (req.ctx.controller or "Simul") == (io.controller or "Simul") then
+			local was_running = req.state == "running"
+			if not was_running then Requests.update(api, req, "running") end
+			if was_running and (req.op == "confirm" or req.op == "wait") then
+				local prior = find_move(req.id) or (view.active and view.active.move_id == req.id and view.active)
+				if prior and prior.consent_token == req.token then complete(); return end
+			end
+			if req.op == "open" and not view.active and (req.ctx.controller or "Simul") == (io.controller or "Simul") then
+				if view.sheet and view.sheet.move_id == req.id then complete(); return end
 				local ctx = Kv.shallow(req.ctx)
-				ctx.costs = req.costs
+				ctx.costs, ctx.move_id = req.costs, req.id
 				sheet(ctx)
+				complete()
 			elseif req.op == "cancel" and r and r.generation == req.generation and not DOING[r.phase] then
-				view.active, view.sheet = nil, nil; save(); return
+				view.active, view.sheet = nil, nil; save(); complete(); return
 			elseif req.op == "maintenance" and r and r.controller == "Spheres" and r.phase == "planned" and r.generation == req.generation then
 				r.maintenance, r.plan, r.digest, r.attempted, r.error = true, nil, nil, nil, nil
-				save()
+				save(); complete()
 			elseif req.op == "longer" and view.active == nil and r and r.phase == "planned" and r.generation == req.generation
 				and r.plan and not r.longer and (r.search_ms or 0) < LONGER_SEARCH_MS then
 				local again = Kv.shallow(r)
 				again.search_ms, again.longer = LONGER_SEARCH_MS, true
 				view.sheet = again
 				save()
-				scan_preview(again, "open"); return
+				scan_preview(again, "open", complete); return
 			elseif r and r.phase == "planned" and r.digest == req.digest and r.generation == req.generation
 				and r.digest and (req.op == "confirm" or req.op == "wait") then
 				local consent = Kv.shallow(r)
-				consent.costs = req.costs or r.costs
+				consent.costs, consent.consent_token, consent.move_id = req.costs or r.costs, req.token, req.id
 				view.sheet = consent
-				preview(consent, req.op); return
+				preview(consent, req.op, complete); return
 			elseif req.op == "stop-run" and r and r.phase == "planned" and r.generation == req.generation then
 				for _, run in r.runs or {} do
 					if run.id ~= req.run then continue end
 					job("manual_stop", function(ok, why)
 						if not ok then r.message = why or "Simul could not stop the run"; save() end
+						complete(if ok == "stopped" or ok == true then nil else why or "Could not confirm that the run stopped.")
 						self.run_check_at = 0
 					end, r, run)
 					return
 				end
+				complete("The selected run is no longer on this sheet.")
+			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id and r.phase == "rollback-blocked" then
+				view.recovery = { id = r.id, owner = req.owner, generation = io.id() }
+				save(); complete()
+				return
+			elseif req.op == "recover-open" and r and r == view.active and r.id == req.id and (r.phase == "unknown" or r.phase == "resume-blocked") then
+				self.advance = req.token
+				reconcile(r, { id = r.id, owner = req.owner, generation = io.id() }, nil, complete)
+				return
 			elseif req.op == "mark" then
 				for _, old in view.records do
 					if old.id ~= req.id or not old.disk or old.disk.outcome ~= "success" then continue end
 					old.marked[req.change] = true
 					if not open_leftovers(old) then old.shells = nil end
-					save()
+					save(); complete()
 					return
 				end
-			elseif req.op == "retry" then
-				local old = retry_record(req.id, req.change)
-				if not old or not old.disk or not retryable(old.disk.outcome, req.change) then return end
-				for _, row in old.failed do
-					if row.id ~= req.change or row.kind ~= "disk" then continue end
-					view.retry = { id = old.id, change = req.change }
-					save()
-					reconcile_retry()
-					return
-				end
+				complete("The move no longer has this item.")
+			else
+				complete(if req.op == "open" and view.active then "Finish the open move before opening another."
+					else "The move sheet changed. Open it again.")
 			end
 		end
 		local r = view.active
 		if r then
 			if r.finishing then finish(r); return end
-			if r.phase == "unknown" then return end
 			if self.reloading or r.phase == "moving" then reconcile(r); return end
+			if r.phase == "unknown" then return end
 			if r.phase == "waiting" then
 				if io.now() >= self.checked_at then self.checked_at = io.now() + 3000; preview(r, "settle") end
 			elseif r.phase == "stopping" then
@@ -978,20 +1147,40 @@ function Move.new(io)
 	return self
 end
 
-function Move.state()
-	if not tern then return { records = {} } end
-	local raw = map(tern.kv.get(Move.KEY))
+function Move.state(api, sheet_owner)
+	api = api or tern
+	if not api then return { records = {} } end
+	local raw = map(api.kv.get(Move.KEY))
+	-- A roster key checks modal ownership. Do not scan request files for a
+	-- sheet that this roster does not have.
+	if sheet_owner and not ((raw.sheet and raw.sheet.owner == sheet_owner) or (raw.recovery and raw.recovery.owner == sheet_owner)) then return {} end
+	local current, parked = raw.active, api.kv.get(Move.PARKED)
+	if parked and (not current or current.id ~= parked.id or (current.revision or 0) < parked.revision) then current = parked end
+	local pending = if current or (raw.records and #raw.records > 0) then Requests.pending(api) else {}
 	local function public(record, storage_error)
-		if not record or (not record.plan_json and not storage_error) then return record end
+		if not record then return nil end
+		local queued = record.id and pending[record.id]
+		if not queued and not record.plan_json and not storage_error then return record end
 		local out = Kv.shallow(record)
 		out.plan_json, out.costs = nil, nil
 		if storage_error then out.error = storage_error end
+		if queued then out.queued, out.offline = queued, not require("./folder_move_window").online(api) end
 		return out
 	end
-	local active, records = public(raw.active, raw.storage_error), {}
+	local active = public(current, raw.storage_error)
+	local sheet = public(raw.sheet, if not active then raw.storage_error else nil)
+	local review = raw.recovery
+	if review and active and active.disk and ((active.phase == "unknown" and active.disk.recovery)
+		or (active.phase == "rollback-blocked" and active.disk.rollback)) then
+		sheet = { id = active.id, owner = review.owner, generation = review.generation, project = active.project,
+			controller = active.controller, from = active.from, to = active.to, recovery = active.disk.recovery,
+			rollback = active.disk.rollback, error = active.error, queued = active.queued, offline = active.offline }
+	end
+	if sheet_owner then return { sheet = sheet } end
+	local records = {}
 	if active then table.insert(records, active) end
 	for _, r in raw.records or {} do table.insert(records, public(r)) end
-	return { sheet = public(raw.sheet, if not active then raw.storage_error else nil), records = records, active = active }
+	return { sheet = sheet, records = records, active = active, rejected = Requests.rejections(api) }
 end
 
 function Move.offer(ctx)
@@ -1024,8 +1213,7 @@ function Move.set_costs(values)
 end
 
 local function request(record)
-	record.token = tostring(tern.now()) .. ":" .. tostring({})
-	Kv.shared(tern, Move.REQUEST, record)
+	Requests.put(tern, record)
 end
 
 function Move.publish_projects(owner, projects, rows, displayed_costs)
@@ -1054,6 +1242,9 @@ end
 
 function Move.confirm(digest, generation) request({ op = "confirm", digest = digest, generation = generation, costs = costs }) end
 function Move.wait(digest, generation) request({ op = "wait", digest = digest, generation = generation, costs = costs }) end
+function Move.open_recovery(id, owner) request({ op = "recover-open", id = id, owner = owner }) end
+function Move.confirm_recovery(digest, generation) request({ op = "recover-confirm", digest = digest, generation = generation }) end
+function Move.retry_rollback(id, generation) request({ op = "rollback-retry", id = id, generation = generation }) end
 function Move.cancel(generation, api)
 	if type(generation) == "string" then Kv.shared(api or tern, Move.CANCEL .. generation, true) end
 end
@@ -1061,11 +1252,25 @@ function Move.retry(id, change) request({ op = "retry", id = id, change = change
 function Move.stop_run(generation, run) request({ op = "stop-run", generation = generation, run = run }) end
 function Move.search_longer(generation) request({ op = "longer", generation = generation }) end
 function Move.maintenance(generation) request({ op = "maintenance", generation = generation }) end
+function Move.resolve_adoption(generation, id, choice)
+	request({ op = "kit-adoption", generation = generation, id = id, choice = choice })
+end
 function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
+function Move.dismiss_request(token) Requests.dismiss(tern, token) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 
-function Move.host_fence(record, retired)
-	if not retired or (host_record and host_record.id == retired) then host_record = record end
+function Move.host_fence(record, retired, api, controller)
+	if retired and host_record and host_record.id ~= retired then return end
+	host_record = record
+	if not api then return end
+	-- A phone can read the parked receipt before a desktop window has restored its view.
+	local prior = api.kv.get(Move.PARKED)
+	if record and (record.controller or "Simul") == controller and (record.phase == "resume-blocked" or record.phase == "rollback-blocked") then
+		if prior and prior.id == record.id and prior.revision == record.revision then return end
+		local parked = compact(record)
+		parked.phase, parked.revision = record.phase, record.revision
+		Kv.set(api, Move.PARKED, parked)
+	elseif prior and (not retired or prior.id == retired) then Kv.set(api, Move.PARKED, nil) end
 end
 
 function Move.active_fence()

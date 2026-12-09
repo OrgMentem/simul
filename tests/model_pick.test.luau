@@ -182,4 +182,14 @@ do
 	getfenv(Pick.prefetch).tern = nil
 end
 
+do
+	-- A model that no role resolves to has no `to` line: the chip's children
+	-- must still reach Tern as a list (0.361.2 failed the whole view with
+	-- "`c` must be a list").
+	local row = Pick.row({ ui = {}, settings = { classify_model = "anthropic/claude-sonnet-5-5" }, model_roles = {} }, { kind = "settings", sel = 1 }, 19, "Model", "")
+	local chip = row.c[2].c[1].c[1].c[1]
+	check("a chip without a role target sends its children as a list",
+		chip.p.key == "preview" and #chip.c == 2 and chip.c[2].k == "icon" and next(chip.c, 2) == nil)
+end
+
 T.done()

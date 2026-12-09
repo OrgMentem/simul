@@ -5,15 +5,19 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
+import type { OpenAdoption } from "../kit/journal";
+import type { KitRelocation } from "../kit/relocate";
 
 export interface Identity { dev: string; ino: string }
-export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider";
+export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider" | "kit_adoption"
+	| "The spheres file lock must stay outside the move" | "The Kit folder must stay outside the move";
 export interface Operand<T, V> { target: T; expected: V; desired: V }
 export interface OmpChange extends Operand<string, { source: Identity; parent: Identity } | { destination: Identity }> {
 	id: "omp"; kind: "omp_mv";
 }
 export interface LinkChange extends Operand<{ path: string; parent: Identity }, string> {
 	id: string; kind: "link"; path: string; old: string; new: string;
+	notice?: string;
 }
 export interface WorktreeFile { path: string; parent: Identity; slot: "gitfile" | "gitdir" }
 export interface WorktreeChange extends Operand<WorktreeFile[], string[]> {
@@ -22,10 +26,13 @@ export interface WorktreeChange extends Operand<WorktreeFile[], string[]> {
 export interface RemoteChange extends Operand<{ file: string; parent: Identity; key: string }, string[]> {
 	id: string; kind: "remote"; repo: string; name: string; dir: "fetch" | "push"; old: string; new: string;
 }
-export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown }> }
+export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown; bundles?: unknown }>;
+	/** Each adopted bundle's source, before and after, keyed by bundle name. */
+	adopted?: Record<string, { source?: unknown; attachment_base?: unknown }>; kit_folder?: string }
 export interface SpheresChange extends Operand<{ path: string; parent: Identity }, SphereOperands> {
 	id: "spheres"; kind: "spheres_file"; file: string; conflict?: string;
 	drops: { path: string; sphere: string }[];
+	kit?: KitRelocation;
 }
 export interface ProviderEdit { key: string; from: string; to: string }
 export interface ProviderChange {
@@ -70,6 +77,7 @@ export interface Plan extends SphereContext {
 	version: 1; id: string; from: string; to: string; refuse: Refusal | null; omp_profile: string;
 	omp_sessions?: string; omp_env?: OmpEnv;
 	refuse_at?: string;
+	adoption?: OpenAdoption;
 	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
 	change_projects: string[]; changes_complete: boolean;
 	providers?: MoveProvider[];
@@ -124,6 +132,7 @@ export function digest(plan: Plan): string {
 	const obligations = plan.manual.filter(layerManual).sort(byId);
 	return createHash("sha256").update(canonicalJSON({
 		version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile, omp_sessions, omp_env,
+		adoption: plan.adoption,
 		change_projects: ordered(change_projects), changes: [...changes].sort(byId),
 		...(plan.providers?.length ? { providers: [...plan.providers].sort(byId) } : {}),
 		...(obligations.length ? { obligations } : {}),

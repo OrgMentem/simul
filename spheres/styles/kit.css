@@ -281,6 +281,10 @@
 .kit-write-regex > .sf-editor { flex: 1 1 0; min-width: 0; }
 .kit-write-error { color: var(--sf-c-error); }
 .kit-write-choice { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; text-align: left; }
+:is([data-role='kit-sheet'] .sf-ov-body, .kit-write-form):has(> .kit-write-choice) { gap: 4px; }
+.sf-layer [data-role='kit-sheet'] button.kit-write-choice { border-radius: 8px; }
+.kit-folder-path { color: var(--t2); font: 11.5px/1.4 var(--mono); overflow-wrap: anywhere; white-space: normal; }
+.kit-folder-reach { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--l1); padding: 8px 0 2px; }
 .kit-write-choice .kit-muted { flex: 1 1 0; text-align: right; }
 .sf-region.sf-region .kit-bar .kit-btn.is-primary { background: var(--accent-fill); color: var(--on-accent, white); }
 .sf-region.sf-region .kit-bar .kit-undo { border: 1px solid var(--l2); }

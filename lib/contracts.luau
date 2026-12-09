@@ -1047,6 +1047,13 @@ export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, p
 -- `Other: …`, "" when left empty, a password masked).
 export type Answer = { question: string, answer: string }
 
+-- An `ask` you cancelled at the end of a finished turn (Transcript.cancelled_ask):
+-- what the agent showed with it (`said`, its text and `out://` posts since the
+-- last answer), its form with sections (lib/form.luau Spec from `parse_parts`;
+-- nil without html), the first question of an ask without html, and when you
+-- cancelled it (epoch s).
+export type CancelledAsk = { said: string?, form: any?, dialog: Dialog?, at: number? }
+
 -- One of omp's background jobs (its async job manager, through the feed):
 -- id (`bg_3`), kind (omp's job type: "bash", "task", …), label, command,
 -- status "running" | "completed" | "failed" | "cancelled", caption (omp's
@@ -2100,7 +2107,6 @@ Contracts.ACTIONS = {
 	{ label = "advise", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
 	{ label = "retry", prompt = "/retry", when = { "failed" } },
 	{ label = "unblock", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "failed", "blocked" } },
-	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
 	{ label = "review", prompt = "Have a task subagent review the change against the base. Fix real findings, then re-review. Report when it is clean.", when = { "done" } },
 	{ label = "show", prompt = "Show me the change where I can see it: a sandbox, a preview, or screenshots in this chat. Tell me what to check.", when = { "done" } },
 	{ label = "ship", prompt = "Ship it: commit this work and release it the way this project does.", when = { "offers", "done" } },
@@ -2197,6 +2203,23 @@ end
 -- A copy of the default actions, for "defaults" in the settings.
 function Contracts.default_actions(): { QuickAction }
 	return Contracts.copy_actions(Contracts.ACTIONS)
+end
+
+-- Whether two action lists hold the same actions in the same order.
+function Contracts.same_actions(a: { QuickAction }, b: { QuickAction }): boolean
+	if #a ~= #b then return false end
+	for i, x in a do
+		local y = b[i]
+		if x.label ~= y.label or x.prompt ~= y.prompt or x.mode ~= y.mode or table.concat(x.when, ",") ~= table.concat(y.when, ",") then
+			return false
+		end
+	end
+	return true
+end
+
+-- Whether `list` is the built-in list ("Restore defaults" has nothing to do).
+function Contracts.is_default_actions(list: { QuickAction }): boolean
+	return Contracts.same_actions(list, Contracts.ACTIONS)
 end
 
 local function project_key(name: any): boolean
@@ -2411,6 +2434,7 @@ export type Detail = {
 	work: Work?, -- the turn's calls counted (the stream's line for the items it left out)
 	stream: Stream?, -- the turn as a stream (working cards)
 	jobs: { Job }?, -- omp's background jobs, running first, then recent ones
+	cancelled: CancelledAsk?, -- the ask you cancelled, when it ended the turn (idle only)
 }
 
 -- The current turn's calls, folded as Tern folds them ("Read ×2 · Bash ×3 ·

@@ -1770,13 +1770,22 @@ end
 -- read can trail the pane: a call written
 -- well before this waiting began is an earlier one whose answer it has not
 -- read yet, so it does not count (TIME.ask_text_s). Nil sends the card to the
--- window's read.
+-- window's read. A turn you ended by cancelling its ask has no final
+-- message: what the ask showed stands in ("" for nothing), as the card shows
+-- the question under it (Transcript.cancelled_ask).
 local function local_text(pane: number, asking: C.Agent?): string?
 	if fixture.enabled then
 		return fixture.final_text(pane)
 	end
 	if Transcript.finished(pane) then
-		return Transcript.full_final_text(pane)
+		local text = Transcript.full_final_text(pane)
+		if text == nil and asking == nil then
+			local cancelled = Transcript.cancelled_ask(pane)
+			if cancelled ~= nil then
+				return cancelled.said or ""
+			end
+		end
+		return text
 	end
 	if asking == nil then
 		return nil
@@ -2349,6 +2358,12 @@ local function build_detail(roster: Roster): C.Detail?
 			unavailable = true
 		end
 	end
+	-- A turn you ended by cancelling its ask: the question shows under what
+	-- it said (lib/v_cancelled.luau).
+	local cancelled: C.CancelledAsk? = nil
+	if agent.state == "idle" then
+		cancelled = if fixture.enabled then fixture.cancelled(pane) else Transcript.cancelled_ask(pane)
+	end
 	local cut = false
 	if text ~= nil then
 		text, cut = cut_text(text)
@@ -2373,6 +2388,7 @@ local function build_detail(roster: Roster): C.Detail?
 		work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane),
 		stream = if fixture.enabled then fixture.stream(pane) else Transcript.stream(pane),
 		jobs = if fixture.enabled then fixture.jobs(pane) else Transcript.jobs(pane),
+		cancelled = cancelled,
 	}
 end
 
@@ -3645,7 +3661,7 @@ local function commit_quick(roster: Roster): boolean
 			local removed = list[n]
 			table.remove(list, n)
 			if not save_actions(roster, list) then return false end
-			extra.removed = { a = removed, n = n }
+			extra.removed, extra.reset = { a = removed, n = n }, nil
 		end
 		close()
 		return true
@@ -3744,20 +3760,30 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 		if n == nil or list[n] == nil then
 			return
 		end
-		extra.removed = { a = list[n], n = n }
+		extra.removed, extra.reset = { a = list[n], n = n }, nil
 		table.remove(list, n)
 		save_actions(roster, list)
 	elseif act == "qa-undo" then
-		local removed = extra.removed
+		-- Undo puts back the removed action, or the list "Restore defaults"
+		-- replaced while the list is still the defaults.
+		local removed, reset = extra.removed, extra.reset
+		extra.removed, extra.reset = nil, nil
+		if reset ~= nil and C.is_default_actions(list) then
+			save_actions(roster, reset)
+			return
+		end
 		if removed == nil or #list >= C.LIMIT.actions then
 			return
 		end
 		table.insert(list, math.min(removed.n, #list + 1), removed.a)
-		extra.removed = nil
 		save_actions(roster, list)
 	elseif act == "qa-defaults" then
-		extra.removed = nil
-		save_actions(roster, C.default_actions())
+		if C.is_default_actions(list) then
+			return
+		end
+		if save_actions(roster, C.default_actions()) then
+			extra.removed, extra.reset = nil, list
+		end
 	elseif act == "qa-edit" then
 		if n ~= nil then begin_quick(roster, n, nil, roster.ui.return_touch) end
 	end
@@ -5706,10 +5732,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		require("./lib/v_move").open_from_link(roster, ctx_of(roster), value)
 		return
 	end
-	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run"
-		or act == "move-search-longer" or act == "move-fold" then
+	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run" or act == "move-parked-fix" or act == "move-dismiss"
+		or act == "move-search-longer" or act == "move-fold" or act == "move-kit-done" or act == "move-kit-undo" then
 		local move = require("./lib/v_move")
-		move.act(ctx_of(roster), act, value, move.owner(roster))
+		local copied = move.act(ctx_of(roster), act, value, move.owner(roster))
+		if copied then roster.cx:copy(copied) end
 		return
 	end
 	if string.sub(act, 1, 5) == "page-" then
@@ -5838,6 +5865,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if pick ~= nil and Route.Crew.choose(ui, list, crew.root, pick) then
 				leave_editor(roster)
 				queue_frame(roster, reveal_paths(roster), nil, "start")
+				-- The picked tab after the card, so the tab row scrolls to it
+				-- (lib/v_crew.luau `crew-tabs`).
+				queue_frame(roster, { C.path_card(crew.lane, crew.root) .. ".crew-tabs.t" .. pick }, nil, "nearest")
 			end
 		end
 	elseif act == "search" then
@@ -6314,7 +6344,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local text: string? = nil
 			local shortened = false
 			if agent.state == "idle" then
-				text = local_text(agent.pane)
+				-- The last message only: never a cancelled ask's posts.
+				text = if fixture.enabled then local_text(agent.pane)
+					elseif Transcript.finished(agent.pane) then Transcript.full_final_text(agent.pane) else nil
 				if text == nil and ui.full ~= nil and ui.full.pane == agent.pane then
 					text = ui.full.text
 				end

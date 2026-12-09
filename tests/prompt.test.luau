@@ -141,4 +141,39 @@ local gone = prompt_with("@" .. IMG .. " why is this cut?", nil)
 check("an image that no longer reads keeps its path",
 	Fake.find(gone, function(n) return n.k == "image" end) == nil and string.find(Fake.text(Fake.by_key(gone, "b")), IMG, 1, true) ~= nil)
 
+-- A question you cancelled (lib/v_cancelled.luau): the card keeps your
+-- prompt on top, and the box under the agent's text holds the question and
+-- its options in the form's order.
+do
+	local VCancelled = require("../lib/v_cancelled")
+	local Form = require("../lib/form")
+	local form = Form.parse_parts('<form><p>Both rules match <code>billing@x</code> mail.</p><fieldset><legend>Which rule wins?</legend>'
+		.. '<label><input type="radio" name="r" value="a"> Invoices</label><label><input type="radio" name="r" value="b"> Vendors *new*</label></fieldset>'
+		.. '<label>Notes <textarea name="n" placeholder="Anything else"></textarea></label></form>')
+	local function cancelled_ctx(): any
+		local ctx = ctx_for(8, "Fix the mail rules.")
+		ctx.detail.stream.answers, ctx.detail.stream.answers_cancelled, ctx.detail.stream.answers_at = {}, true, NOW - 60
+		ctx.detail.cancelled = { said = "I checked both rules.", form = form, at = NOW - 60 }
+		return ctx
+	end
+	Prompt.begin()
+	local ctx = cancelled_ctx()
+	local body = body_of("I checked both rules.")
+	Prompt.decorate(ctx, agent(8), body)
+	local top = Fake.by_key(body, "p-prompt")
+	check("a cancel the box shows keeps your prompt on top",
+		top ~= nil and not Fake.has_class(top, "is-cancelled") and string.find(Fake.text(top), "Fix the mail rules.", 1, true) ~= nil)
+	local box = VCancelled.block(ctx, agent(8), ctx.detail.cancelled)
+	local md = Fake.find(box, function(n) return n.k == "md" end)
+	local text = if md ~= nil then md.p.text else ""
+	local intro, question, first, second, notes = string.find(text, "Both rules match `billing@x` mail.", 1, true),
+		string.find(text, "**Which rule wins?**", 1, true), string.find(text, "- Invoices", 1, true),
+		string.find(text, "- Vendors \\*new\\*", 1, true), string.find(text, "*Anything else*", 1, true)
+	check("the box holds the form's text, its question and options in order, and a text field's hint",
+		intro ~= nil and question ~= nil and first ~= nil and second ~= nil and notes ~= nil
+			and intro < question and question < first and first < second and second < notes, text)
+	check("the box's head says the cancel and when", string.find(Fake.text(box), "Question cancelled", 1, true) ~= nil
+		and string.find(Fake.text(box), "You · 1m", 1, true) ~= nil, Fake.text(box))
+end
+
 T.done()

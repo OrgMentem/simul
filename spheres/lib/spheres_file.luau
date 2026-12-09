@@ -24,7 +24,7 @@ export type Io = {
 export type Paths = { spheres_file: string, lock: string, dir: string }
 
 -- The spheres file's path from the environment (§1), or nil and why it is off.
-function Store.paths(getenv: (string) -> string?): (Paths?, string?)
+function Store.paths(getenv: (string) -> string?, fs: any?): (Paths?, string?)
 	local home = getenv("HOME") or ""
 	local config = getenv("XDG_CONFIG_HOME")
 	if getenv("SIMUL_FIXTURE") ~= nil then
@@ -41,6 +41,15 @@ function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 	end
 	local dir = (config :: string) .. "/simul"
 	local file = dir .. "/spheres.json"
+	local state = getenv("XDG_STATE_HOME")
+	if state == nil or state == "" then state = if home ~= "" then home .. "/.local/state" else nil end
+	if fs ~= nil and state ~= nil then
+		local journal = state .. "/simul/kit-journal"
+		local ok, origin = pcall(function() return J.decode(fs.read(journal .. "/.policy-origin", 16384)) end)
+		if ok and origin == (Spheres.norm(file, home) or file) then
+			dir, file = journal, journal .. "/.policy-file"
+		end
+	end
 	return { spheres_file = file, lock = file .. ".lock", dir = dir }, nil
 end
 
@@ -299,7 +308,7 @@ function Store.view(io: Io, entries: { any }, home: string): View
 	if cache ~= nil and cache.key == key and now - cache.at < Store.CACHE_MS then
 		return cache.view
 	end
-	local paths, off = Store.paths(io.getenv)
+	local paths, off = Store.paths(io.getenv, io.fs)
 	local view: View = {
 		path = if paths ~= nil then paths.spheres_file else nil, off = off, exists = false, reg = Spheres.read(nil, home),
 		writable = false, readonly = off, pending = {}, seeded = false, mode = "list", pattern = "", last = nil,
@@ -363,7 +372,7 @@ local function attempt(io: Io, job: any, tries: number)
 			attempt_safe(io, next_job, 1)
 		end
 	end
-	local paths, off = Store.paths(io.getenv)
+	local paths, off = Store.paths(io.getenv, io.fs)
 	if paths == nil then
 		finish(false, off)
 		return

@@ -2,18 +2,21 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
-import { Usage } from "../cli-args.ts";
+import { takeOpt, Usage } from "../cli-args.ts";
 import { isMap } from "../spheres-file.ts";
-import { discoverKit, type KitDiscovery } from "./discover.ts";
+import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
-import { discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
+import { discoveryEnv, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
 import { previewFiles } from "./preview-files.ts";
 import type { WorkerResult } from "./discovery-worker.ts";
-import { under } from "./engine/disk.ts";
-import { kitWriteCli } from "./engine/cli.ts";
+import { KitRefusal, under } from "./engine/disk.ts";
+import { checkRetained, kitWriteCli } from "./engine/cli.ts";
+import { ompProfile } from "../move/common";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
+import { checkpoint, entries, journalPath, load, recordAdoptionRefusal, save, withJournal, type Journal } from "./journal";
+import { localState } from "./owners/index";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
@@ -54,6 +57,20 @@ function bundleFacts(bundle: KitScan["bundles"][number]) {
 	return { ...bundle, exists, other };
 }
 
+interface AdoptionSnapshot { ids: Set<string>; closed: Set<string>; kept: NonNullable<Journal["retained"]> }
+
+function adoptionSnapshot(profile: string): AdoptionSnapshot {
+	const ids = new Set<string>(), closed = new Set<string>();
+	const kept: AdoptionSnapshot["kept"] = [];
+	for (const j of entries(localState(profile))) {
+		if (j.plan.op !== "adopt-bundle" || j.phase !== "done" || j.undo) continue;
+		if (j.closed) closed.add(j.plan.id);
+		else ids.add(j.plan.id);
+		for (const notice of j.retained ?? []) if (fs.existsSync(notice.path)) kept.push(notice);
+	}
+	return { ids, closed, kept };
+}
+
 function ownerSourceStamps(paths: Iterable<string>, stamps: Record<string, string> = {}) {
 	for (const file of paths) {
 		if (Object.hasOwn(stamps, file)) continue;
@@ -67,8 +84,9 @@ function ownerSourceStamps(paths: Iterable<string>, stamps: Record<string, strin
 	return stamps;
 }
 
-async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, watched?: Record<string, string>) {
+async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkState, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
+	notices.push(...adoptions.kept);
 	const items: (KitItem & SourceFacts)[] = [];
 	const identities = new Map<string, number>();
 	const facts = new Map<string, SourceFacts>();
@@ -92,6 +110,7 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, watched?:
 	}));
 	const fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
+		[...adoptions.closed], adoptions.kept,
 		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
 		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
 	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
@@ -101,16 +120,18 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, watched?:
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
 	for (let i = 0; i < spheres.length; i += 2) {
-		const results: (KitDiscovery | null)[] = await Promise.all(spheres.slice(i, i + 2).map(sphere => sdk?.status === "ready"
-			? discoverKit(sphere.name, {}, scan).catch(() => null) : null));
+		const results = await Promise.all(spheres.slice(i, i + 2).map(sphere => sdk?.status === "ready"
+			? discoverKit(sphere.name, {}, scan).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : null));
 		for (const [offset, result] of results.entries()) {
-			const sphere = spheres[i + offset];
+			const sphere = spheres[i + offset], failure = result instanceof Error ? discoveryFailure(sdk?.installedVersion ?? null, result)
+				: result?.status === "unchecked" ? result.notices.at(-1)?.message : undefined;
+			const report = result instanceof Error ? null : result;
 			const cells: Record<number, CellFacts> = {};
-			for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of result?.cells ?? []) {
+			for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of report?.cells ?? []) {
 				const index = add(item, true);
 				if (index !== undefined) cells[index + 1] = { state, list, reason, policyClose, loadedAs, loadedFrom, tokens: item.tokens };
 			}
-			const checked = result?.status === "checked" && result.ompVersion === sdk?.installedVersion;
+			const checked = report?.status === "checked" && report.ompVersion === sdk?.installedVersion;
 			const folder = sphere.projects_folder;
 			const needsRemote = !sdk && remoteDependent;
 			const estimate = !needsRemote && !checked && folder && projects.has(folder)
@@ -124,25 +145,37 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string, watched?:
 					policyClose: cell.member ? { reason: cell.reason === "restricted" ? "restricted" : "deny", member: cell.member } : undefined,
 					tokens: cell.tokens ?? undefined };
 			}
-			const reason = checked ? undefined : estimate ? "Reach estimate from the files; omp has not checked it" :
-				needsRemote ? "Check reach to read this project's Git remote" :
-				!sdk ? "Varies by project; choose an existing project folder" :
-				result?.status === "unchecked" ? result.notices.at(-1)?.message : sdk.status === "ready" ? "The check did not complete for this sphere"
+			const reason = checked ? undefined : estimate ? "Estimate · " + (failure ?? "omp has not checked reach")
+				: needsRemote ? "Check reach to read this project's Git remote"
+				: failure ?? (!sdk ? "Varies by project; choose an existing project folder"
+				: sdk.status === "ready" ? "The check did not complete for this sphere"
 				: sdk.status === "omp_unavailable" ? "Kit cannot read the installed omp version"
-				: `Kit does not have the check for omp ${sdk.installedVersion}`;
-			columns.push({ name: sphere.name, project: result?.project ?? sphere.projects_folder, checked,
-				estimated: !!estimate, remoteDependent, reason, bundles: result?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
+				: `Kit does not have the check for omp ${sdk.installedVersion}`);
+			columns.push({ name: sphere.name, project: report?.project ?? sphere.projects_folder, checked,
+				estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
+	if (sdk?.status === "ready" && scan.kitFolder && policy.present) {
+		const checked = columns.filter(col => col.checked);
+		if (checked.length) {
+			const cleanup = checkRetained(ompProfile(), { policy: policy.raw, bundles: new Set(checked.flatMap(col => col.bundles ?? [])), adoptions: adoptions.ids });
+			notices.push(...cleanup.notices);
+			for (const id of cleanup.closed) adoptions.closed.add(id);
+		}
+	}
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
-	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, ownerSources,
+	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
+		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
 }
 
 function effectiveProjection() {
+	// Leave time for policy planning, journal writes and the reply within the page's 60 s limit.
+	const shortened = Number(process.env.SIMUL_KIT_TEST_DRAFT_MS);
+	const deadline = performance.now() + (Number.isSafeInteger(shortened) && shortened > 0 ? Math.min(36_000, shortened) : 36_000);
 	let worker: string[] | null | undefined, env: Record<string, string>;
 	const snapshots = new WeakMap<KitScan, Map<string, WorkerResult | string>>();
 	const temporary = new Set<string>();
@@ -157,6 +190,14 @@ function effectiveProjection() {
 			filters: { disabled: result.disabled, ignoredSkills: result.ignoredSkills, disabledAgents: result.disabledAgents }, discovery: result };
 	};
 	project.prepare = (scan, folders, files) => {
+		if (!folders.length) return;
+		const expired = `${DISCOVERY_TIMEOUT}: no time remained in this draft`;
+		const map = new Map<string, WorkerResult | string>();
+		snapshots.set(scan, map);
+		if (performance.now() >= deadline) {
+			for (const folder of folders) map.set(folder, expired);
+			return;
+		}
 		if (worker === undefined) {
 			const version = installedOmpVersion(scan.home);
 			const sdk = version && matchingSdk(scan.home, version);
@@ -165,8 +206,6 @@ function effectiveProjection() {
 			env = discoveryEnv(scan.home, scan.agentDir);
 			if (process.env.PI_CONFIG_FILES) env.PI_CONFIG_FILES = process.env.PI_CONFIG_FILES;
 		}
-		const map = new Map<string, WorkerResult | string>();
-		snapshots.set(scan, map);
 		if (!worker) {
 			for (const folder of folders) map.set(folder, "The matching omp SDK or read-only sandbox is unavailable");
 			return;
@@ -177,7 +216,10 @@ function effectiveProjection() {
 			return;
 		}
 		if (mirror) temporary.add(mirror.root);
-		const plannedDirs = files?.steps.flatMap(step => step.type === "mkdir" ? [step.path] : []);
+		const plannedDirs = files?.steps.flatMap(step => step.type === "mkdir" ? [step.path] : step.type === "publish-bundle" ? [step.to]
+			: step.type === "link" && step.attachment ? [step.path]
+			: step.type === "hold-original" && step.item.type === "dir" ? [step.copy] : []);
+		const adopting = files?.steps.some(step => step.type === "hold-original");
 		const remote = scan.policy.present && scan.policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 		const policy = scan.policy.present ? scan.policy.raw : null;
 		const jobs = folders.flatMap(folder => {
@@ -192,31 +234,145 @@ function effectiveProjection() {
 				map.set(folder, "This projects folder is not accessible");
 				return [];
 			}
-			if (mirror?.aliases.some(([original]) =>
+			if (!adopting && mirror?.aliases.some(([original]) =>
 				[".agents", ".agent", ".omp", ".claude", ".cursor", ".codex"].includes(path.basename(original)) && under(folder, path.dirname(original)))) {
 				map.set(folder, "The planned change touches a native project source");
 				return [];
 			}
-			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs }) }];
+			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting }) }];
 		});
 		if (!jobs.length) return;
+		const started = performance.now(), timeout = Math.min(24_000, Math.floor(deadline - started));
+		if (timeout < 1) {
+			for (const { folder } of jobs) map.set(folder, expired);
+			return;
+		}
+		const budget = Math.max(1, timeout - Math.min(1500, Math.ceil(timeout / 8)));
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
-			env, stdin: Buffer.from(JSON.stringify({ worker, jobs })), stdout: "pipe", stderr: "ignore", timeout: 24_000, maxBuffer: 16 * 1024 * 1024,
+			env, stdin: Buffer.from(JSON.stringify({ worker, jobs, budget })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
 		});
-		if (!run.success) return;
+		// Keep the child's own reason when it gives one; never report a missing result as checked.
+		if (!run.success) {
+			const failure = run.signalCode === "SIGKILL" && performance.now() - started >= timeout
+				? `${DISCOVERY_TIMEOUT}: the preview runner did not finish`
+				: `The isolated omp discovery runner failed (${run.signalCode ?? run.exitCode})`;
+			for (const { folder } of jobs) map.set(folder, failure);
+			return;
+		}
 		try {
-			const results = JSON.parse(run.stdout.toString()) as (WorkerResult | null)[];
+			const results = JSON.parse(run.stdout.toString()) as (WorkerResult | string | null)[];
 			for (const [i, result] of results.entries()) if (result) map.set(jobs[i].folder, result);
-		} catch { /* Do not treat missing results as checked. */ }
+				else map.set(jobs[i].folder, "The isolated omp discovery check did not report a result");
+		} catch {
+			for (const { folder } of jobs) map.set(folder, "The isolated omp discovery check did not report a result");
+		}
 	};
 	return { project, cleanup: () => { for (const root of temporary) fs.rmSync(root, { recursive: true, force: true }); } };
 }
 
+async function finishAdoption(profile: string, j: Journal, preferred?: string, request?: string) {
+	// Both sheets allow 30 seconds. Leave time to close the journal after the final worker.
+	const deadline = performance.now() + 22_000;
+	const scan = scanKit({ chezmoi: false }), bundle = j.plan.kitFolder!.path;
+	const sphere = scan.policy.present ? scan.policy.spheres[0] : undefined;
+	const projects = new Set<string>(preferred ? [preferred] : []);
+	if (j.checkedProject) projects.add(j.checkedProject);
+	if (isMap(j.plan.after) && Array.isArray(j.plan.after.projects))
+		for (const row of j.plan.after.projects) if (isMap(row) && typeof row.path === "string") projects.add(row.path);
+	if (scan.policy.present)
+		for (const row of scan.policy.spheres) if (row.projects_folder) projects.add(row.projects_folder);
+	const sdk = kitSdkState(scan.home);
+	const ctx = localState(profile), reply = { version: KIT_VERSION, id: j.plan.id, op: j.plan.op, phase: j.phase };
+	const refused = (message: string, extra?: object) => {
+		if (request) withJournal(ctx, () => recordAdoptionRefusal(ctx, j.plan.id, request, "done", message));
+		console.log(JSON.stringify({ ...reply, closed: false, refused: message, ...extra }));
+		return 1;
+	};
+	if (request && j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, request)) return refused(j.adoptionRefusals[request].why);
+	if (!scan.policy.present || !sphere || sdk.status !== "ready") return refused("Kit needs a matching omp check before Done");
+	const dirs = [...projects];
+	const key = createHash("sha256").update(JSON.stringify([sdk.installedVersion, bundle, dirs, scan.policy.raw])).digest("hex");
+	const previous = j.reachProgress?.key === key ? j.reachProgress : undefined;
+	const unchecked = previous?.unchecked ?? [];
+	let next = previous ? dirs.length - previous.remaining : 0;
+	// Only negative attempts cross calls. Closing always needs a fresh, positive omp result.
+	const record = () => withJournal(ctx, () => {
+		const live = load(ctx, j.plan.id);
+		if (live.closed || live.undo || live.phase !== "done") throw new KitRefusal("The adoption changed. Check it again.");
+		const remaining = dirs.length - next;
+		if (remaining) {
+			if (live.reachProgress?.key === key && live.reachProgress.remaining <= remaining) return;
+			live.reachProgress = { key, remaining, unchecked };
+		} else {
+			if (!live.reachProgress) return;
+			delete live.reachProgress;
+		}
+		save(journalPath(ctx, j.plan.id), live);
+		checkpoint("reach-progress");
+	});
+	try {
+		while (next < dirs.length) {
+			if (performance.now() + DISCOVERY_WORKER_MS > deadline) {
+				record();
+				const remaining = dirs.length - next;
+				return refused(`${remaining} ${remaining === 1 ? "project" : "projects"} left to check`, { remaining, unchecked });
+			}
+			const batch = dirs.slice(next, next + (next === 0 && preferred ? 1 : 2));
+			const results = await Promise.all(batch.map(project => discoverKit(sphere.name, { project }, scan)));
+			for (const [i, result] of results.entries()) {
+				if (result.status !== "checked" || result.ompVersion !== sdk.installedVersion) {
+					unchecked.push({ path: batch[i], message: result.notices.at(-1)?.message ?? "omp could not check this project" });
+					continue;
+				}
+				if (!result.bundles.includes(bundle)) continue;
+				const cleanup = checkRetained(profile, { policy: scan.policy.raw, bundles: new Set(result.bundles), adoptions: new Set([j.plan.id]),
+					only: j.plan.id, project: batch[i] });
+				if (!cleanup.closed.includes(j.plan.id)) return refused(cleanup.notices[0]?.message ?? "Kit could not close the adoption. Check again.");
+				console.log(JSON.stringify({ ...reply, closed: true, project: batch[i], kept: cleanup.notices.flatMap(notice => notice.path ? [notice.path] : []) }));
+				return 0;
+			}
+			next += batch.length;
+			record();
+		}
+	} catch (error) {
+		if (error instanceof KitRefusal) return refused(error.message);
+		throw error;
+	}
+	return refused(unchecked[0]?.message ?? "No checked project gets this bundle. Check another project or use Undo.", { unchecked });
+}
+
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
-	if (["--version", "--help", "plan", "apply", "undo", "recover", "consent", "rule-support", "fields", "regex"].includes(op)) {
+	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init"].includes(op)) {
+		const request = takeOpt(options, "--request");
+		if (request !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request) || !["done", "undo", "recover"].includes(op) || !options.includes("--yes")))
+			throw new Usage("--request needs a confirmed adoption action and its request ID");
+		if (request !== undefined) args = [op, ...options];
+		if (op === "recover" && options.includes("--status")) {
+			const operands = options.filter(flag => flag !== "--json" && flag !== "--status");
+			if (operands.length !== 1 || request) throw new Usage("Use kit recover PLAN_ID --status");
+			const id = operands[0], ctx = localState(ompProfile());
+			if (!fs.lstatSync(journalPath(ctx, id), { throwIfNoEntry: false })) { console.log(JSON.stringify({ id, missing: true })); return 0; }
+			const j = load(ctx, id);
+			console.log(JSON.stringify({ id, op: j.plan.op, phase: j.phase, closed: j.closed, undo: j.undo, source: j.plan.kitFolder?.source,
+				remaining: j.reachProgress?.remaining, kept: j.retained?.map(row => row.path), adoptionRefusals: j.adoptionRefusals }));
+			return 0;
+		}
+		if (op === "done" && options.includes("--yes")) {
+			const preferred = takeOpt(options, "--project");
+			if (preferred !== undefined && !path.isAbsolute(preferred)) throw new Usage("--project needs an absolute folder path");
+			args = [op, ...options];
+			const operands = options.filter(flag => flag !== "--yes" && flag !== "--json" && flag !== "--view");
+			if (operands.length === 1) {
+				const profile = ompProfile();
+				let j: Journal | undefined;
+				try { j = load(localState(profile), operands[0]); }
+				catch (error) { if (!(error instanceof KitRefusal)) throw error; }
+				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j, preferred, request);
+			}
+		}
 		const { project, cleanup } = effectiveProjection();
-		try { return kitWriteCli(args, scanKit, project); } finally { cleanup(); }
+		try { return kitWriteCli(args, scanKit, project, request); } finally { cleanup(); }
 	}
 	if (op === "install-sdk") {
 		if (!options.length) return installKitSdk() ? 0 : 1;
@@ -228,6 +384,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 	const flags = options.filter(option => option !== "--json");
 	let result: unknown;
 	if (op === "scan") {
+		const adoptions = adoptionSnapshot(ompProfile());
 		if (flags[0] === "--refresh") {
 			const watchOwners = flags.at(-1) === "--owner-sources";
 			if (watchOwners) flags.pop();
@@ -235,12 +392,12 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			const watched: unknown = watchOwners ? await Bun.stdin.json() : undefined;
 			if (watchOwners && (!isMap(watched) || Object.entries(watched).some(([file, stamp]) => !path.isAbsolute(file) || typeof stamp !== "string")))
 				throw new Usage("Expected owner source stamps keyed by absolute path");
-			result = await reach(scanKit({ chezmoi: false }), undefined, flags[1], watched as Record<string, string> | undefined);
+			result = await reach(scanKit({ chezmoi: false }), adoptions, undefined, flags[1], watched as Record<string, string> | undefined);
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), sdk = kitSdkState(scan.home);
 			const { policy, home: _home, baseline: _baseline, ...base } = scan;
-			result = flags.length ? await reach(scan, sdk) : { ...base, sdk,
+			result = flags.length ? await reach(scan, adoptions, sdk) : { ...base, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept],
 				policy: policy.present ? { present: true, owner: policy.owner,
 					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 		}
@@ -256,7 +413,13 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			else throw new Usage(`Unexpected argument: ${flag}`);
 		}
 		if (!sphere) throw new Usage("--sphere needs a sphere name");
-		result = await discoverKit(sphere, { project, trust });
+		const profile = ompProfile(), adoptions = project ? adoptionSnapshot(profile).ids : undefined;
+		const scan = scanKit(), report = await discoverKit(sphere, { project, trust }, scan);
+		if (adoptions?.size && scan.policy.present && report.project && report.status === "checked" && report.ompVersion === installedOmpVersion(scan.home)) {
+			const cleanup = checkRetained(profile, { policy: scan.policy.raw, bundles: new Set(report.bundles), adoptions, project: report.project });
+			report.notices.push(...cleanup.notices);
+		}
+		result = report;
 	} else throw new Usage("Kit scan|discover|install-sdk|plan|apply|undo|recover|consent|rule-support");
 	const text = JSON.stringify(result);
 	if (Buffer.byteLength(text) > OUTPUT_LIMIT) throw new Error("Kit output exceeds the limit");

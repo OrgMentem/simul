@@ -21,13 +21,15 @@ export interface ProviderCall {
 	files?: string[];
 	outcome?: "moved" | "aborted";
 	token?: string;
+	request?: string;
 	result?: Receipt;
 }
 
 export class ProviderPhases {
 	constructor(private plan: Plan, private journal: Journal, private lease: number, private journalFile: string,
-		private save: () => void, private checkpoint: (point: string) => void) {}
+		private save: () => void, private checkpoint: (point: string) => void, private request?: string) {}
 	private intent(call: ProviderCall) {
+		if (this.request) call.request = this.request;
 		(this.journal.provider_calls ??= []).push(call);
 		this.save();
 	}

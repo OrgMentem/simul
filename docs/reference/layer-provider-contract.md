@@ -278,6 +278,7 @@ If you cannot restore everything, return `failed` and exit with status `0`:
 
 Simul shows no check for success. If the release fails, Simul shows a check with the reason and **Retry** for that release.
 The check also shows the `undo` instructions if the provider supplied them.
+Simul and Spheres keep the agents they stopped until every provider confirms release. Repairing a folder link does not end a provider’s hold.
 Make `prepare`, `apply` and `release` idempotent: Simul can repeat an unanswered call during recovery.
 
 ### Bounds and checks

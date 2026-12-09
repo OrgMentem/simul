@@ -978,6 +978,17 @@ try {
 	assert.equal(record(rawTurn.last).stop, "aborted");
 	assert.equal(record(rawTurn.last).resumed, true);
 	console.log("ok   writer: omp's resume notice ends the turn as resumed");
+	// After that, omp's notice again with nothing run is no turn; your Esc in a
+	// run a subagent's report woke (no prompt, no tool call) is one.
+	message("assistant", [], { stopReason: "aborted" });
+	flush();
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.equal(record(rawTurn.last).resumed, false, "an empty abort with no notice ends a turn of its own");
+	message("assistant", [], { stopReason: "aborted", errorMessage: "Previous OMP process exited before completing the turn." });
+	flush();
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.equal(record(rawTurn.last).resumed, false, "omp's notice with nothing run since is no turn");
+	console.log("ok   writer: an empty abort is a turn unless it is omp's resume notice after an ended turn");
 	assert.ok(messageTool);
 	delete process.env.TERN_PANE;
 	await assert.rejects(messageTool.execute("missing", { to: "9", text: "x" }), /TERN_PANE/);

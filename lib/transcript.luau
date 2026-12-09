@@ -2082,8 +2082,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- turn."), also when the last turn had ended and only a compaction or
 			-- a notice came after it. With no prompt and no tool call since that
 			-- turn, nothing was cut: the entry is not a turn, and the turn before
-			-- keeps its text and its reason.
-			if stop == "aborted" and not memo.working and empty(message.content) then
+			-- keeps its text and its reason. Any other empty abort is yours (Esc in
+			-- a run that a subagent's report or another message woke): it ends a
+			-- turn, so the card says it was interrupted.
+			if stop == "aborted" and not memo.working and empty(message.content)
+				and message.errorMessage == C.OMP_RESUME_NOTICE then
 				continue
 			end
 			local work = work_of(memo)

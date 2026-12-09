@@ -505,6 +505,19 @@ do
 	check("stop: an abort mid-work is carried", stop_of({ role = "assistant", stopReason = "aborted", content = {}, timestamp = 1002000 }) == "aborted")
 	check("stop: omp's resume notice is no interruption", stop_of({ role = "assistant", stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn.", content = {}, timestamp = 1002000 }) == nil)
 	check("stop: an unknown stopReason never goes out", stop_of({ role = "assistant", stopReason = string.rep("x", 600), content = { { type = "text", text = "Hi" } }, timestamp = 1002000 }) == nil)
+	-- After an ended turn, an empty abort with no notice is your Esc in a run
+	-- that something other than a prompt woke: it ends a turn; omp's notice does not.
+	local function after_reply(message: { [string]: any }): C.TurnFacts
+		return Transcript.parse(5958, {
+			entry({ role = "user", content = "Go", timestamp = 1000000 }),
+			entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1001000 }),
+			entry(message),
+		}, nil, 1003)
+	end
+	local woke = after_reply({ role = "assistant", stopReason = "aborted", content = {}, timestamp = 1002000 })
+	check("stop: an empty Esc after an ended turn ends a turn", woke.stop == "aborted" and woke.turn_at == 1002, tostring(woke.stop))
+	local notice = after_reply({ role = "assistant", stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn.", content = {}, timestamp = 1002000 })
+	check("stop: omp's notice after an ended turn is no turn", notice.stop == "stop" and notice.turn_at == 1001 and notice.text == "Done", tostring(notice.stop))
 	-- Simul 0.213.0: a message arrives as an agent's aside (no steering
 	-- flag). While the turn works it joins that turn; with no turn working it
 	-- starts one. An agent's message without an envelope stays hidden.

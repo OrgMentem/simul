@@ -1176,6 +1176,21 @@ do
 		{ type = "custom" },
 	})
 	check("last_tool: the newest call in a subagent's tail", last ~= nil and last.name == "bash" and last.target == "cd /x && ls", show(last))
+	local closed = { type = "custom", customType = "session_exit" }
+	local reply = msg("assistant", { { type = "text", text = "Done." } }, { stopReason = "stop" })
+	reply.timestamp = "2026-12-09T04:16:46.250Z"
+	local _, ended, at = Transcript.last_tool({ reply, closed })
+	check("last_tool: a reply before omp closed the session ended, at the reply's time", ended == true and at == 1796789806.25, tostring(at))
+	local busy = msg("assistant", { { type = "toolCall", name = "bash", arguments = { command = "make" } } }, { stopReason = "toolUse" })
+	local cut, cut_ended = Transcript.last_tool({ busy, closed })
+	check("last_tool: a session closed mid-call ended too", cut_ended == true and cut ~= nil and cut.name == "bash")
+	local _, again = Transcript.last_tool({ reply, closed, busy })
+	check("last_tool: a reply after session_exit runs again", again == false)
+	local message = { type = "custom_message", customType = "irc:incoming" }
+	local _, reopened, reopened_at = Transcript.last_tool({ reply, closed, message })
+	check("last_tool: a message after session_exit reopens it: it runs before its first reply", reopened == false and reopened_at == nil)
+	local _, prompted = Transcript.last_tool({ reply, msg("user", "and one more thing") })
+	check("last_tool: a prompt after its last reply runs", prompted == false)
 end
 
 do

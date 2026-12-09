@@ -1713,20 +1713,38 @@ function Transcript.sub_dir(session: string?): string?
 end
 
 -- From decoded entries of a subagent's file tail: its last tool call (built
--- like `facts.tool`, nil when there is none) and whether its turn ended (its
+-- like `facts.tool`, nil when there is none), whether its turn ended (its
 -- newest assistant message stopped with no tool call, as `parse` reads a
--- turn's end).
-function Transcript.last_tool(entries: { any }): (C.Tool?, boolean)
+-- turn's end, or omp closed its session after it: `session_exit`; input newer
+-- than both, a prompt or a `custom_message` such as a message or a job's
+-- result, means it runs, in a session reopened after its exit too) and, when
+-- it ended, the time of its newest assistant message (epoch s; nil when
+-- unknown).
+function Transcript.last_tool(entries: { any }): (C.Tool?, boolean, number?)
 	local ended: boolean? = nil
+	local at: number? = nil
 	for i = #entries, 1, -1 do
 		local entry = entries[i]
-		local message = if type(entry) == "table" then entry.message else nil
+		if type(entry) ~= "table" then
+			continue
+		end
+		if ended == nil and entry.type == "custom" and entry.customType == "session_exit" then
+			ended = true
+			continue
+		end
+		local message = entry.message
+		if ended == nil and (entry.type == "custom_message" or (type(message) == "table" and message.role == "user")) then
+			ended = false
+		end
 		if type(message) == "table" and message.role == "assistant" and type(message.content) == "table" then
+			if at == nil then
+				at = entry_time(entry, message)
+			end
 			local stop = message.stopReason
 			for k = #message.content, 1, -1 do
 				local part = message.content[k]
 				if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
-					return { name = Progress.line(part.name, C.LIMIT.tool), target = target_of(part.arguments), full = full_of(part.arguments) }, ended == true
+					return { name = Progress.line(part.name, C.LIMIT.tool), target = target_of(part.arguments), full = full_of(part.arguments) }, ended == true, if ended == true then at else nil
 				end
 			end
 			if ended == nil then
@@ -1734,7 +1752,7 @@ function Transcript.last_tool(entries: { any }): (C.Tool?, boolean)
 			end
 		end
 	end
-	return nil, ended == true
+	return nil, ended == true, if ended == true then at else nil
 end
 
 -- The omp session file of each linked pane, set by the host half whenever it

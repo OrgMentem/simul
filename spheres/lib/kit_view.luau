@@ -177,13 +177,14 @@ local function sphere_row(st)
 	local col = st.model.columns[st.column]
 	if not col then return nil end
 	local draft = Writes.project(st, col)
-	local counts = if st.review then U.plural(st.review_count, "item", "items") .. " to review"
-		else count(col) .. (if col.own then "" else " · no own bundle")
+	-- Only a pending draft has words here; the span otherwise pushes the
+	-- review and the tip to the end, and the counts sit in its title.
+	local counts = count(col) .. (if col.own then "" else " · no own bundle")
 	return U.div("kit-srow", nodes(
 		button("prev", "Previous sphere", if st.column > 1 then "kit-column-step=-1" else nil, "kit-ph-b kit-prev", "chev-r"),
 		U.text("kit-ph-t", col.name, "sphere"),
 		button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-ph-b", "chev-r"),
-		U.el("span", { key = "counts", text = draft or counts, title = col.reason, class = "kit-ph-n" }),
+		U.el("span", { key = "counts", text = draft or "", title = col.reason or counts, class = "kit-ph-n" }),
 		review_badge(st),
 		pop_tip(st, true)
 	), "srow")

@@ -95,7 +95,7 @@
 .kit-ph-t { flex: none; max-width: 130px; overflow: hidden; font: 600 17px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .sf-region.sf-region .kit-ph-b { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--l2); border-radius: 20px; background: var(--_a); color: var(--t2); }
 .kit-ph-b .sf-icon { width: 14px; height: 14px; }
-.kit-ph-n { flex: 1 1 0; min-width: 0; margin-left: 2px; color: var(--t3); font-size: 12.5px; }
+.kit-ph-n { flex: 1 1 0; min-width: 0; margin-left: 2px; color: var(--t3); font-size: 12.5px; white-space: nowrap; }
 /* The review on a phone: a round button in the sphere row, its count a
    badge on the top right corner, as the roster's phone counts
    (view-menu.css). */

@@ -54,6 +54,13 @@ function run(argv: string[], ms: number, env = process.env) {
 	catch { return undefined; }
 }
 
+// The store that holds an omp session file. omp names each cwd's folder with
+// a leading "-" ("-@dev-simul" below home, "--private-tmp--" elsewhere); any
+// other folder that holds the file is the store itself.
+function storeOf(file: string) {
+	const bucket = path.dirname(file);
+	return path.basename(bucket).startsWith("-") ? path.dirname(bucket) : bucket;
+}
 // The host pane set is authoritative. Inspect only enriches known local pane IDs;
 // another host's session in a desktop window cannot make its paths local.
 const tern = [Bun.which("tern"), "/Applications/Tern.app/Contents/MacOS/tern", path.join(home, ".local/bin/tern")].find(p => p && fs.existsSync(p));
@@ -89,8 +96,7 @@ if (tern && panes.size) {
 				pane.cwd = row.cwd || pane.cwd;
 				if (abs(row.omp_session_file)) {
 					pane.file = row.omp_session_file;
-					const bucket = path.dirname(row.omp_session_file);
-					sessionRoots.add(path.basename(bucket).startsWith("--") ? path.dirname(bucket) : bucket);
+					sessionRoots.add(storeOf(row.omp_session_file));
 				}
 				const args: unknown[] = Array.isArray(row.args) ? row.args : [];
 				for (const [i, arg] of args.entries()) {
@@ -302,16 +308,15 @@ function header(file: string, root: string) {
 		if (src) src.at = Math.max(src.at ?? 0, found.at);
 	} catch { gaps.add("Unreadable omp headers"); }
 }
-for (const pane of panes.values()) if (pane.file) {
-	const bucket = path.dirname(pane.file);
-	header(pane.file, path.basename(bucket).startsWith("--") ? path.dirname(bucket) : bucket);
-}
+for (const pane of panes.values()) if (pane.file) header(pane.file, storeOf(pane.file));
 const history: { file: string; root: string; at: number }[] = [];
+const walked = new Set<string>();
 for (const raw of sessionRoots) {
 	const root = real(raw);
-	if (!root) continue;
+	if (!root || walked.has(root)) continue;
+	walked.add(root);
 	const listed = (file: string) => { if (file.endsWith(".jsonl")) history.push({ file, root, at: mtime(file) }); };
-	for (const bucket of children(root, 512, "omp session folder limit")) {
+	for (const bucket of children(root, 4096, "omp session folder limit")) {
 		if (bucket.isDirectory() && !bucket.name.startsWith(".") && bucket.name !== "subagents") {
 			// Each session keeps a folder of the same name beside its file.
 			for (const file of children(path.join(root, bucket.name), 4096, "omp session file limit")) if (file.isFile()) listed(path.join(root, bucket.name, file.name));

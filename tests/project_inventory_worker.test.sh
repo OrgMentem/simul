@@ -51,4 +51,22 @@ git -C "$p" -c user.name=Fixture -c user.email=fixture@example.invalid commit --
 again > "$root/stale"
 jq -e '.gaps == ["Git checkout relationships"]' "$root/stale" >/dev/null
 printf 'ok a later pass reuses Git facts until the checkout changes\n'
+
+# A live pane's session file names its store. omp keeps each cwd's sessions in
+# a "-…" folder inside the store, so the walk lists the store, not that folder.
+mkdir -p "$root/stub" "$root/found" "$root/away/sessions/-demo"
+mkdir "$root/away/sessions/-demo/s"{1..600}
+printf '{"type":"session","cwd":"%s"}\n' "$p" > "$root/away/sessions/-demo/live.jsonl"
+printf '{"type":"session","cwd":"%s"}\n' "$root/found" > "$root/away/sessions/-demo/older.jsonl"
+cat > "$root/stub/tern" <<STUB
+#!/bin/sh
+printf '%s\n' '{"clients":[],"sessions":[{"name":"Default","tabs":[{"blocks":[{"id":7,"live":true}]}]}],"panes":[{"pane":7,"cwd":"$p","omp_session_file":"$root/away/sessions/-demo/live.jsonl","args":[]}]}'
+STUB
+chmod +x "$root/stub/tern"
+env -i HOME="$HOME" PATH="$root/stub:$PATH" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
+  bun spheres/tools/project-inventory.ts > "$root/live" <<JSON
+{"v":1,"panes":[{"pane":7,"cwd":"$p","program":"omp"}],"roots":[],"fixed":[]}
+JSON
+jq -e --arg root "$root" '.gaps == [] and any(.rows[]; .path == ($root + "/found"))' "$root/live" >/dev/null
+printf 'ok a live pane names its session store, not its cwd folder\n'
 printf 'ok Git and omp headers cross the worker boundary without session bodies\n'

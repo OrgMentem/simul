@@ -490,10 +490,6 @@ local function world(pkg, seed, trace, churn)
 						if reply == false then return resolved(false, reason) end
 						return done(reply, reason)
 					end
-					if not m.project.allow_check then
-						note("owner check reply is pending")
-						return done(nil, "The owner did not reply.")
-					end
 				end
 				local owner
 				if m.project.route_resume then
@@ -1319,10 +1315,12 @@ local function agent_check(h, seed)
 	if link_case then
 		-- Use both page actions before the desktop reads either request.
 		h.now += 1
+		-- The owner starts the agent but loses its reply. The pane receipt
+		-- survives, and the link Retry can settle before rediscovery.
+		h.first_timeout = { kind = "pane launch", id = p.move.id }
 		local repair = h:repair_link(p)
 		h:settled(repair)
 		check(repair.state == "done" and not p.move.disk_link, "link Retry did not settle during the check", p.name)
-		p.allow_check = true
 	end
 	h:until_(function() return h:terminal(request) and not h:checking_pane() end,
 		"Check again kept the finished move fenced", p.name)

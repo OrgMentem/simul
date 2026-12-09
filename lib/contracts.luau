@@ -1119,6 +1119,7 @@ export type Agent = {
 	cancelled: { string }?, -- the lead's messages your leave cancelled (Links.edge_key), kept after a join
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text
+	preview: string?, -- `text` without its tables, for a closed card; nil when the same or blank
 	reason: Reason?, -- set for needs-you agents
 	dialog: Dialog?,
 	cache: Cache?,
@@ -1207,6 +1208,9 @@ export type Agent = {
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
+	-- Its last turn was interrupted (omp's `aborted`): when that turn ended,
+	-- epoch s. The open card says so, as such a turn often has no text.
+	interrupted: number?,
 	-- omp works on a /handoff sent from a roster (lib/handoffs.luau), sent at
 	-- this epoch s: the agent keeps its real state but sits in the working
 	-- lane until the handoff ends. Nil for every other agent.
@@ -1477,6 +1481,8 @@ export type TurnFacts = {
 	lineage: Lineage?,
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
+	-- omp's `stopReason` of `turn` ("stop", "length", "error" or "aborted").
+	stop: string?,
 }
 
 -- `sessions`: a window's view of `turns_v2` adds every omp session it names,
@@ -1787,6 +1793,11 @@ export type Ui = {
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.
 	answers: { [string]: Answering }?,
+	-- A swipe deck's undos on their way, by pane, while the list has not
+	-- caught up (lib/drawer.luau `send_undos`): the ask (its root id), the
+	-- card omp shows once they land (`next`), Start over's (`all`), and when
+	-- the last tap went (`at`, epoch s). Not saved.
+	deck_undo: { [string]: { ask: string, next: number, all: boolean?, at: number } }?,
 	-- The tapped dialog field keeps its key while omp changes dialog steps.
 	-- One active field is enough: the roster has one text cursor. Saved.
 	-- `before`: the options step the field opened from (a note or Other…).
@@ -2409,21 +2420,33 @@ function Contracts.has_appearance(settings: any, change: Appearance): boolean
 	return true
 end
 
--- One complete reply of a turn: its text (cut to its end, `cut`) and, for a
+-- One complete reply of a turn: its text (cut to its end, `cut`), when omp
+-- wrote it (`at`, epoch s; nil from a feed writer before 0.367.3) and, for a
 -- reply after the turn's first, the kinds of hidden message that came before
 -- it (Contracts.AFTER; empty when none was seen).
-export type Reply = { text: string, cut: boolean?, after: { string }? }
+export type Reply = { text: string, cut: boolean?, after: { string }?, at: number? }
+
+-- One post an asking card's text is made of (lib/transcript.luau
+-- `Transcript.ask_posts`): a message's text or an `out://` write, when omp
+-- wrote it (epoch s; nil when unknown), and `own` for the message that holds
+-- the ask call.
+export type AskPost = { text: string, at: number?, own: boolean? }
 
 -- What the open card shows beyond the list (the block fills it for `ui.open`):
 -- the whole final message (cut at LIMIT.full_text: `cut`), the whole to-do list
 -- and the last tool calls. `unavailable`: the text could not be read.
 -- `earlier`: the turn's complete replies before that message, oldest first;
 -- `after`: what made omp write that message when it is a later reply.
+-- `posts`: an asking card's text as its posts (`text` joins them), and
+-- `form_context` whether the open ask's form holds prose of its own
+-- (Form.has_context), so the card folds all of them (lib/v_ask_posts.luau).
 export type Detail = {
 	pane: number,
 	earlier: { Reply }?,
 	after: { string }?,
 	text: string?,
+	posts: { AskPost }?,
+	form_context: boolean?,
 	cut: boolean,
 	unavailable: boolean,
 	pending: boolean, -- a full-text request is on its way to the home window

@@ -5,6 +5,17 @@ local Choices = require("./sphere_choices")
 local Spheres = require("./spheres")
 local Inventory = { VERSION = 1, DEFAULT = "30" }
 
+-- Gaps the next pass closes by itself: it starts from this pass's header and
+-- Git caches (tools/project-inventory.ts) and goes further.
+local PASSING = { ["Scan time limit"] = true, ["omp history scan limit"] = true, ["Project inventory has not finished"] = true }
+
+-- The gaps a person should see: those no later pass closes by itself.
+function Inventory.lasting(gaps)
+	local out = {}
+	for _, gap in gaps do if not PASSING[gap] then table.insert(out, gap) end end
+	return out
+end
+
 local function first(t)
 	return string.match(t, "([^/]+)$") or t
 end

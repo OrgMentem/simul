@@ -47,7 +47,7 @@ const lockHelper = path.resolve(import.meta.dir, "../tools/spheres-write.sh");
 
 /** CONTRACT §5 lock. Use the same atomic owner publication and reaping as the shell writer. */
 export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number; movedTo?: string; move?: string } = {}): T {
-	const timeout = Math.max(0, opts.timeoutMs ?? 2000);
+	const timeout = opts.timeoutMs === undefined ? "" : String(Math.max(0, opts.timeoutMs));
 	const parent = path.dirname(lockDir), fenceDir = path.join(path.dirname(files().focus), "kit-journal");
 	function checkFence() {
 		try { checkMoveFence(fenceDir, opts.move); }
@@ -57,7 +57,7 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: nu
 	// a lock there or recreating a moved parent; check again under the lock.
 	checkFence();
 	if (!fs.existsSync(parent)) fs.mkdirSync(parent, { recursive: true });
-	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), String(timeout)]);
+	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), timeout]);
 	if (acquired.exitCode === 3) {
 		const message = acquired.stdout.toString().trim();
 		throw new Refused("lock-busy", !message || message === "?" ? `The spheres file lock ${lockDir} is busy`

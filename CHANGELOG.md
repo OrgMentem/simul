@@ -1,5 +1,181 @@
 # Simul and Spheres changelog
 
+## Changes in 0.369.3
+
+- **Concurrent edits to the spheres file wait for each other.** A writer
+  waits longer while other writers finish. It still stops if one writer
+  holds the lock for two seconds.
+
+## Changes in 0.369.2
+
+- **Answers between replies, refined.** An "After …" line stays with the
+  reply it leads. A card with your answers between replies opens at its top,
+  so the earlier reply stays in view; a long one keeps the place you left it.
+  Simul no longer gives an agent's reply the time of a different reply, and
+  a card you come back to keeps its place only when the order did not change.
+
+## Changes in 0.369.1
+
+- **A long deck card shows all its text on the iPhone.** The fix in 0.368.2
+  worked on a Mac but still cut the text on the iPhone. The card now grows to
+  show all of it there too, and you scroll down to its buttons.
+
+## Changes in 0.369.0
+
+- **A card says when you interrupted its turn.** When a turn ends because
+  you interrupted it (Esc in the pane), the open card shows
+  "Interrupted · 3m ago", or "Interrupted before it replied" when the agent
+  wrote no text. Before, such a card showed your message and nothing else.
+
+## Changes in 0.368.2
+
+- **A long deck card shows all its text.** On a phone, a deck card with more
+  text than fits now grows to show it, and you scroll down to its buttons.
+  In 0.368.1 the rest of the text was cut off.
+
+## Changes in 0.368.1
+
+- **A deck fits the phone's screen.** Once you enter a deck on a phone, its
+  card shrinks or grows so that the question, the card, its buttons and
+  Submit all show at once. Before, the bottom of the card was cut off.
+- **A deck glides into view.** After each answer the card scrolls smoothly
+  to the deck, rather than jumping.
+
+## Changes in 0.368.0
+
+- **A close joins the closed line at once.** When you close a card, its
+  session shows in the closed line at the foot of Idle right away, instead of
+  10 to 30 seconds later. The line lights up and its count pops, so you can
+  see where to find the session after the undo time. In the open line, the
+  new row slides in; while the close can still be undone, a tap on that row
+  undoes it.
+
+## Changes in 0.367.5
+
+- A folder move recovers its agents when a window closes at the wrong moment,
+  and a **Retry** that finished before an upgrade does not run again.
+  The known limits of 0.364.0 are fixed.
+
+## Changes in 0.367.4
+
+- **Submit comes into view after the last card.** On a phone, once every
+  card of a deck has an answer, the card scrolls down to Submit, so you can
+  send without a scroll.
+
+## Changes in 0.367.3
+
+- **Your answers sit where you gave them.** In a finished turn where you
+  answered a question partway through, the replies the agent wrote before
+  your answer now show above your answers, not below them. Agents that
+  started before this version show the new order once Simul has read their
+  session.
+
+## Changes in 0.367.2
+
+- **Agents: tables in closed cards, fixed.** The change in 0.366.8 did not
+  reach the cards: a closed card still showed the table on one line. It now
+  shows the words of the reply without its tables.
+
+## Changes in 0.367.0
+
+- **Less to read before a question.** The messages an agent wrote since your
+  last answer now fold into one line above its question: how many there are
+  and the first sentence of the newest. Click or tap the line to read them,
+  each with its time. When the question says little of its own, the agent's
+  last message stays open under the line.
+
+## Changes in 0.366.9
+
+- **Subagents & jobs in two windows.** When two windows show the list for
+  different agents, each now reads its own agent's subagent files in turn, so
+  neither list waits on the other.
+
+## Changes in 0.366.8
+
+- **Agents: tables in closed cards.** A closed card shows the words of the
+  agent's reply and leaves out its tables, so the preview no longer fills with
+  table pipes and dashes. A reply that is only a table shows it on one line,
+  its cells separated by dots. The open card still shows every table.
+
+## Changes in 0.366.7
+
+- **Subagents & jobs: two more cases.** A display-only entry in a finished
+  subagent's session, such as the output of `/tools`, no longer shows that
+  subagent as running. A subagent file that Simul cannot read no longer stops
+  it from reading the other files in that folder.
+
+## Changes in 0.366.6
+
+- **The deck's top shows after each answer on a phone.** Once you entered a
+  deck, the card no longer scrolls its text to the end by itself, so the
+  next card's top stays in view.
+
+## Changes in 0.366.5
+
+- **Edit spheres finds named sessions.** Projects whose omp sessions have a
+  title now show up. Before, the scan skipped those sessions.
+- **Faster, steadier project scans.** The scan keeps what it learned in a cache
+  file, so it stays quick after a reload and with long histories.
+
+## Changes in 0.366.4
+
+- **Subagents & jobs holds still.** In a long turn, Simul also lists the
+  subagents it finds in the session folder. It took omp's record of edits
+  there for a subagent called **changes** that never ended, and it showed
+  each finished subagent as running until it had read that subagent's file,
+  so names came and went as you watched. Simul now skips omp's own files,
+  shows a row only once it knows the subagent's state, and keeps a finished
+  subagent for 10 minutes, as it does for the subagents it follows live.
+
+## Changes in 0.366.3
+
+- **No more "omp session folder limit".** Edit spheres read the session folder
+  of a running agent as if it held every session, and stopped at a limit. It
+  now reads the folder that holds all of them.
+
+## Changes in 0.366.2
+
+- **The deck's top stays in view on a phone.** After you enter a deck and
+  after each answer, the card shows the top of the deck once. You can scroll
+  from there; the card no longer pulls you back down.
+- **Pass through the cards first.** A deck's card takes the whole lane only
+  once you enter the deck: tap in the card's text or deck, or answer. Until
+  then the headers of the other cards stay, so a pass by their headers goes on.
+
+## Changes in 0.366.1
+
+- **Edit spheres finds all your projects.** The project scan now remembers what
+  it learned, so it reads your whole omp history within a few seconds. While it
+  works, Edit spheres says **Finding older projects…**. **Partial inventory**
+  and **Scan again** show only for a problem that another scan cannot fix.
+
+## Changes in 0.366.0
+
+- **A deck gets the whole lane on a phone.** While an omp deck is open, its
+  card fills the lane and the headers of the cards around it slide away. The
+  card scrolls to the deck when it opens and after each answer, so the card
+  and its buttons fit without a scroll each.
+
+## Changes in 0.365.2
+
+- **Done matches the other buttons.** In Edit spheres, the Done button now has
+  the same solid fill and border as the Find field next to it.
+
+## Changes in 0.365.1
+
+- **Hide keeps your projects on screen.** In Edit spheres, a Hide removes only
+  that card. The other projects no longer disappear for a few seconds. A move
+  into a sphere also keeps the cards on screen while Spheres checks the folders.
+
+## Changes in 0.365.0
+
+- **Start over in a deck.** After your first answer, a deck shows
+  **Start over**. It takes back every answer and shows the first card again.
+  On the Mac, `⇧⌫` does the same.
+- **Quicker undos in a deck.** You can tap Undo again at once to go back
+  more cards. Each tap goes without a wait for the one before it, and Undo
+  fades in place until the card shows the result.
+
 ## Changes in 0.364.0
 
 - **Kit can keep your bundles in one Kit folder.** Select **Set up Kit folder**,

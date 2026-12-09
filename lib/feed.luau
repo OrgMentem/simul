@@ -132,7 +132,7 @@ end
 local function reply(value: any): boolean
 	return type(value) == "table" and integer(value.chars)
 		and (value.tail == nil or bounded(value.tail, C.LIMIT.reply_tail))
-		and (value.after == nil or kinds(value.after))
+		and (value.after == nil or kinds(value.after)) and optional(value.at, number)
 end
 
 local function job(value: any): boolean
@@ -377,7 +377,8 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	local start_irc = C.read_start_irc(value.turn.start_irc)
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
-		text = if last then last.text else nil, progress = if todo then todo.progress else nil,
+		text = if last then last.text else nil, stop = if last then last.stop else nil,
+		progress = if todo then todo.progress else nil,
 		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, start_irc = start_irc,
 		prompt_env = value.turn.start_env,

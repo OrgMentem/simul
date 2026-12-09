@@ -6,7 +6,7 @@ local Host = {}
 local DISCOVERY = "project_discovery_v1"
 local EMPTY = { v = Inventory.VERSION, host = "local", rows = {}, repos = {}, gaps = { "Project inventory has not finished" } }
 local states = setmetatable({}, { __mode = "k" })
-local pending, headers
+local pending
 local cached = {}
 function Host.discovery(api)
 	local ok, value = pcall(api.kv.get, DISCOVERY)
@@ -22,7 +22,8 @@ function Host.invalidate(ui, deep)
 	local state = states[ui]
 	if not state then return end
 	state.key, state.deep = nil, deep or state.deep
-	state.force = true
+	-- The next scan alone rereads what the worker cached; later passes reuse it.
+	state.force, state.fresh = true, deep or state.fresh
 end
 
 local function start(api, home, req, key)
@@ -38,7 +39,9 @@ local function start(api, home, req, key)
 		local at = api.now()
 		local next_scan = at + 20000
 		if snapshot then
-			headers, snapshot.headers = snapshot.headers, nil
+			-- A pass that stopped early goes on soon from the worker's cache; one
+			-- that could not save it would only repeat itself.
+			if #Inventory.lasting(snapshot.gaps) < #snapshot.gaps and not table.find(snapshot.gaps, "Project inventory cache") then next_scan = at + 3000 end
 		else
 			local old = cached[key]
 			snapshot = table.clone(old and old.snapshot or EMPTY)
@@ -53,10 +56,9 @@ local function start(api, home, req, key)
 			if state.key and state.wake then state.wake() end
 		end
 	end
-	req.headers = headers
 	local ok = pcall(function()
 		local env = {}
-		for _, key in { "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE", "XDG_DATA_HOME", "OMP_SESSION_DIRS" } do
+		for _, key in { "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE", "XDG_DATA_HOME", "XDG_CACHE_HOME", "OMP_SESSION_DIRS" } do
 			env[key] = api.getenv(key)
 		end
 		api.process.run({ bun, api.plugin.dir .. "/tools/project-inventory.ts" }, {
@@ -87,9 +89,11 @@ function Host.read(api, ctx, reg, home, text)
 		if ctx.inventory_selected then
 			table.insert(fixed, { path = ctx.inventory_selected, explicit = true })
 		end
-		-- A policy edit or a new page invalidates the old request. A callback
-		-- never installs rows into a view; the next read must match its key.
-		state.key = api.json.encode({ home, text or false, fixed, roots, state.deep or false })
+		-- The key names only what the scan reads, so an edit that keeps the
+		-- scanned folders (a Hide, a bundle) projects the cached rows again.
+		-- A callback never installs rows into a view; the next read must match
+		-- its key.
+		state.key = api.json.encode({ home, fixed, roots, state.deep or false })
 		state.text, state.home, state.roots_env, state.seed = text, home, ctx.roots_env, ctx.settings.project_root
 		state.selected = ctx.inventory_selected
 		state.reg, state.fixed, state.roots = reg, fixed, roots
@@ -101,9 +105,23 @@ function Host.read(api, ctx, reg, home, text)
 		local panes, gaps = Inventory.panes(api)
 		Window.merge(api, panes, if state.deep then 16 else 5)
 		pcall(Kv.shared, api, Window.REQUEST, now)
-		start(api, home, { v = Inventory.VERSION, fixed = state.fixed, roots = state.roots, panes = panes, gaps = gaps, deep = state.deep }, key)
+		start(api, home, { v = Inventory.VERSION, fixed = state.fixed, roots = state.roots, panes = panes, gaps = gaps, deep = state.deep, fresh = state.fresh }, key)
+		state.fresh = nil
 	end
-	local snapshot = cache and cache.snapshot or EMPTY
+	local snapshot = cache and cache.snapshot
+	if snapshot then
+		state.last = snapshot
+	elseif state.last then
+		-- A new request (a placement, a projects folder) keeps the last rows
+		-- until its own scan arrives. The gap keeps edits asking meanwhile.
+		if state.waiting_for ~= state.last then
+			state.waiting = table.clone(state.last)
+			state.waiting.gaps, state.waiting_for = EMPTY.gaps, state.last
+		end
+		snapshot = state.waiting
+	else
+		snapshot = EMPTY
+	end
 	local seconds = math.floor(now / 1000)
 	local period = ctx.settings.discovery or "off"
 	if state.snapshot ~= snapshot or state.period ~= period or state.applied_reg ~= state.reg or (state.expiry and seconds >= state.expiry) then
@@ -117,7 +135,7 @@ function Host.read(api, ctx, reg, home, text)
 		state.cards, state.paths, state.history, state.expiry = cards, paths, history, expiry
 	end
 	return state.cards, state.paths, { host = snapshot.host, at = snapshot.at, gaps = snapshot.gaps,
-		history = state.history, pending = snapshot == EMPTY and pending ~= nil }
+		history = state.history, pending = cache == nil and pending ~= nil }
 end
 
 return Host

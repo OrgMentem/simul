@@ -475,9 +475,10 @@ test.each(["ordinary", "after:kit-policy-receipt", "fence:kit"])("A source-only 
 	expect(fs.readFileSync(file, "utf8")).toContain("name: cloned");
 });
 
-test.each(["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission",
-	"foreign active fence", "foreign completed fence", "refused rollback", "refused replaced store", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])(
-	"settles an outside relay before restoring its dependent Kit link (%s)", scenario => {
+// The link-first case makes two extra Retry calls and verifies a saved failure.
+for (const scenario of ["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission",
+	"foreign active fence", "foreign completed fence", "refused rollback", "refused replaced store", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])
+test(`settles an outside relay before restoring its dependent Kit link (${scenario})`, () => {
 	f = fixture();
 	const kit = kitCommand(f), clone = path.join(f.root, "kit"), source = path.join(f.from, ".agents");
 	const stored = skill(path.join(clone, "bundles/shared"), "relayed");
@@ -692,7 +693,7 @@ else {
 	expect(fs.readlinkSync(relay)).toBe(originalRelay);
 	expect(fs.readlinkSync(dependent)).toBe(original);
 	expect(fs.realpathSync(path.join(dependent, "relayed/SKILL.md"))).toBe(stored);
-});
+}, scenario === "refused link first" ? 12000 : undefined);
 
 test.each(["simul edit", "shell writer"])("%s waits for an interrupted policy and receipt repair", writer => {
 	f = fixture();

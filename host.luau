@@ -3640,7 +3640,7 @@ function Probing.pane_store()
 				reply.revision = data.revision
 				if reply.ok then
 					Probing.pane_store_loaded = true
-					if req.op == "discover" then
+					if req.op == "discover" or (req.op == "retry-resume" and reply.record and reply.record.id == req.id) then
 						move.host_fence(reply.record, nil, host_api, "Simul")
 					elseif req.op == "checkpoint" then
 						move.host_fence(req.record, nil, host_api, "Simul")

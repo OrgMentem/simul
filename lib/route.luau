@@ -1116,14 +1116,15 @@ function Route.key(state: State, key: any): Command?
 		return nil
 	end
 	-- A deck with the dialog keys takes omp's own: ← no, ↑ skip, → yes on the
-	-- card on top, ⌫ undo; ⏎ (the dialog's send, below) sends the answers
-	-- once every card is decided. The drawer refuses a verdict while another
-	-- is on its way.
+	-- card on top, ⌫ undo, and the card's own ⇧⌫ start over; ⏎ (the dialog's
+	-- send, below) sends the answers once every card is decided. The drawer
+	-- refuses a verdict while another is on its way, and holds an undo.
 	if state.deck and plain(key) then
 		local name = key.name
-		local verdict = if name == "left" then "no" elseif name == "right" then "yes" elseif name == "up" then "skip" elseif name == "backspace" then "undo" else nil
+		local back = if key.shift == true then "restart" else "undo"
+		local verdict = if name == "left" then "no" elseif name == "right" then "yes" elseif name == "up" then "skip" elseif name == "backspace" then back else nil
 		if verdict ~= nil then
-			if state.deck_done and verdict ~= "undo" then
+			if state.deck_done and verdict ~= "undo" and verdict ~= "restart" then
 				return none()
 			end
 			return { act = "deck", value = verdict }

@@ -979,7 +979,12 @@ end
 -- agent Tern no longer draws has a blank pane: the notes never send you there.
 -- A turn of several replies (a rule check or an advisor made omp go on) shows
 -- them all in order, each later one led by what made omp write it; the
--- earlier ones are cut (earlier_reply).
+-- earlier ones are cut (earlier_reply). Replies omp wrote before your newest
+-- answer in the turn carry `ar-pre-ans`: Prompt.decorate puts the answers
+-- bubble after them, where you answered (user, 2026-12-09: "the initial
+-- collapsed section here actually occurred prior to the response to the ask
+-- shown in the bubble"). Each "After …" line stays with the reply it leads:
+-- the card does not know whether its event came before your answer.
 local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local detail = ctx.detail
 	local blank = agent.undrawn == true
@@ -994,11 +999,16 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local cancelled = if VCancelled.shows(detail) then detail.cancelled else nil
 	if detail.text ~= nil or cancelled ~= nil then
 		local out: { any } = {}
+		local answered = if detail.stream ~= nil then detail.stream.answers_at else nil
+		local pre = false
 		for i, reply in detail.earlier or {} do
 			if reply.after ~= nil then
 				table.insert(out, after_line(reply.after, "after" .. i))
 			end
-			table.insert(out, earlier_reply(ctx, agent, reply, "reply" .. i))
+			pre = answered ~= nil and reply.at ~= nil and reply.at < answered
+			local node = earlier_reply(ctx, agent, reply, "reply" .. i)
+			if pre then node.p.class ..= " ar-pre-ans" end
+			table.insert(out, node)
 		end
 		if detail.after ~= nil then
 			table.insert(out, after_line(detail.after, "after"))
@@ -1026,13 +1036,14 @@ end
 -- The message an agent that waits on a dialog wrote with its question (the
 -- text before its ask call), from the detail the block read for the open
 -- card. Nothing until it is read: the list's text is Tern's last message,
--- which can be an older turn's.
+-- which can be an older turn's. Read from the transcript, it comes as its
+-- posts, folded (lib/v_ask_posts.luau).
 local function said_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local detail = ctx.detail
 	if detail == nil or detail.pane ~= agent.pane or detail.text == nil or detail.text == "" then
 		return {}
 	end
-	return open_text(ctx, agent)
+	return require("./v_ask_posts").nodes(ctx, agent, detail) or open_text(ctx, agent)
 end
 
 -- The to-do marks of the open working card: Tern's icons, as the stream's
@@ -1504,6 +1515,14 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	if #body == 0 and agent.undrawn == true and said ~= nil then
 		table.insert(body, U.text("ar-card-text", said, "text"))
 	end
+	-- omp aborted the turn (Esc in the pane, or a stop): say so, as the
+	-- turn often has no text and the card would look as if it never replied
+	-- (user, 2026-12-09: "why is this card in needs you with no response?").
+	if agent.interrupted ~= nil and agent.state ~= "waiting_input" then
+		local age = Model.age(math.max(0, ctx.now - agent.interrupted), true)
+		local words = if said == nil then "Interrupted before it replied · " .. age else "Interrupted · " .. age
+		table.insert(body, U.text("ar-card-note", words, "interrupted"))
+	end
 	if agent.state == "waiting_input" and agent.undrawn ~= true then
 		table.insert(body, pane_line(ctx, agent))
 	end
@@ -1611,7 +1630,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 		if open then
 			body = needs_text(ctx, agent)
 		elseif need == nil and said ~= nil then
-			table.insert(main_kids, U.text("ar-card-text", said, "text"))
+			table.insert(main_kids, U.text("ar-card-text", agent.preview or said, "text"))
 		end
 	end
 	-- The reason's words lead the need line (Card.head_parts `words`); a card
@@ -1645,7 +1664,14 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 			table.insert(scroll, ask)
 		end
 		if #scroll > 0 then
-			table.insert(out, U.div("ar-card-scroll", scroll, "scroll"))
+			local box = U.div("ar-card-scroll", scroll, "scroll")
+			-- A tap in an open card's text or deck enters its live deck: on a
+			-- phone the card then takes its lane (lib/deck_fill.luau). A drag
+			-- (a scroll) sends no click.
+			if open and live ~= nil and live.deck ~= nil then
+				box.p.actions = { click = "drawer-enter=" .. agent.pane }
+			end
+			table.insert(out, box)
 		end
 	elseif #body > 0 then
 		table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))

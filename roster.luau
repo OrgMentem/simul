@@ -98,6 +98,7 @@ type Roster = {
 	seq: number, -- creation order: the first LIMIT.roster_blocks are served
 	excess: boolean,
 	rc_key: string?, -- the idle lane's closed sessions as last drawn (lib/recent_closed.luau)
+	rc_landing: { [string]: any }, -- this roster's closes before the host's rows have them (RecentClosed.land), by file
 	-- Cards by project ⇄ cards by layer replace most of the body. The render
 	-- after the tap keeps the body it last drew (`body`) so the phone gets a
 	-- small patch and lights the toggle at once; the next draws the new cards
@@ -175,6 +176,7 @@ type Roster = {
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
 	input_rev: number, -- input that can change an editor while a send waits
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
+	sub_turn: number?, -- look_subs: this roster's turn among the due files it reads
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
 	scroll_flash: { pane: number, until_ms: number }?, -- the card whose scrollbar a key just showed
@@ -705,8 +707,19 @@ local function ctx_of(roster: Roster): C.ViewCtx
 			local ok_rows, raw = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
 			local marks = RecentClosed.read_marks(tern)
 			local rows = RecentClosed.rows(if ok_rows then raw else nil, marks, now)
-			return { rows = rows, new = RecentClosed.top(rows, #rows) > marks.seen,
-				open = roster.ui.closed_fold == true, all = roster.ui.closed_all == true }
+			local new = RecentClosed.top(rows, #rows) > marks.seen
+			-- This roster's own closes first, from the moment of the close
+			-- (landings); one is new while the fold is shut.
+			local runs: { [string]: number } = {}
+			for _, agent in (if roster.list ~= nil then roster.list.agents else {}) do
+				if agent.session_file ~= nil then
+					runs[agent.session_file] = agent.pane
+				end
+			end
+			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs)
+			local open = roster.ui.closed_fold == true
+			return { rows = rows, new = new or (not open and rows[1] ~= nil and rows[1].landing ~= nil),
+				open = open, all = roster.ui.closed_all == true }
 		end)(),
 		-- The card's answers to forms (omp's drawer in the open card), and the
 		-- roster's own `ui`, which a crew member's view copies.
@@ -1772,26 +1785,30 @@ end
 -- read yet, so it does not count (TIME.ask_text_s). Nil sends the card to the
 -- window's read. A turn you ended by cancelling its ask has no final
 -- message: what the ask showed stands in ("" for nothing), as the card shows
--- the question under it (Transcript.cancelled_ask).
-local function local_text(pane: number, asking: C.Agent?): string?
+-- the question under it (Transcript.cancelled_ask). For `asking`, the text's
+-- posts come second (Transcript.ask_posts).
+local function local_text(pane: number, asking: C.Agent?): (string?, { C.AskPost }?)
 	if fixture.enabled then
-		return fixture.final_text(pane)
+		return fixture.final_text(pane), if asking ~= nil then fixture.ask_posts(pane) else nil
 	end
 	if Transcript.finished(pane) then
 		local text = Transcript.full_final_text(pane)
 		if text == nil and asking == nil then
 			local cancelled = Transcript.cancelled_ask(pane)
 			if cancelled ~= nil then
-				return cancelled.said or ""
+				return cancelled.said or "", nil
 			end
 		end
-		return text
+		return text, nil
 	end
 	if asking == nil then
-		return nil
+		return nil, nil
 	end
 	local said, at = Transcript.ask_text(pane)
-	return if said ~= nil and at ~= nil and asking.since <= at + C.TIME.ask_text_s then said else nil
+	if said ~= nil and at ~= nil and asking.since <= at + C.TIME.ask_text_s then
+		return said, Transcript.ask_posts(pane)
+	end
+	return nil, nil
 end
 
 -- Applies one new or changed ack. Returns whether the view changes.
@@ -2001,11 +2018,19 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			local key = tostring(record.pane)
 			local answer = if answers ~= nil then answers[key] else nil
 			if answers ~= nil and answer ~= nil and answer.id == id then
-				if status == "done" then
+				if status == "done" and not (record.payload ~= nil and record.payload.undo == true) then
 					answer.done, answer.at = true, os.time()
 				else
+					-- An Undo that went frees the card at once: it can bring the
+					-- deck back to the card the list still shows, which the
+					-- list's question would never tell apart (the queue in
+					-- lib/drawer.luau holds verdicts while undos are on their way).
 					answers[key] = nil
 				end
+			end
+			-- A deck's Undo that did not go ends the undos queued behind it.
+			if status ~= "done" and record.payload ~= nil and record.payload.undo == true and ui.deck_undo ~= nil then
+				ui.deck_undo[key] = nil
 			end
 			if record.pane ~= nil then
 				require("./lib/saving").on_ack(ui, roster.list, find_agent, record.pane, id, status, os.time())
@@ -2043,9 +2068,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					roster.leaving_at[pane] = tern.now() :: number
 					require("./lib/fx").render_later(roster, LEAVING_MS + 50)
 				end
+				-- Its row in the idle lane's closed sessions resumes it now.
+				require("./lib/recent_closed").landed(roster.rc_landing, pane, "closed")
 			elseif pane ~= nil then
-				-- Not closed: the folded card shows again.
+				-- Not closed: the folded card shows again, and its closed row goes.
 				roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
+				require("./lib/recent_closed").landed(roster.rc_landing, pane, nil)
 			end
 		elseif record.act == "start" then
 			-- A completed start closes the form; a failure keeps its project
@@ -2336,10 +2364,11 @@ local function build_detail(roster: Roster): C.Detail?
 	end
 	local pane = agent.pane
 	local text: string? = nil
+	local posts: { C.AskPost }? = nil
 	local earlier: { C.Reply }?, after: { string }? = nil, nil
 	local pending, unavailable, window_cut = false, false, false
 	if shows_full(agent) then
-		text = local_text(pane, if agent.state == "waiting_input" then agent else nil)
+		text, posts = local_text(pane, if agent.state == "waiting_input" then agent else nil)
 		if fixture.enabled then
 			earlier, after = fixture.earlier(pane)
 		elseif Transcript.finished(pane) then
@@ -2373,9 +2402,14 @@ local function build_detail(roster: Roster): C.Detail?
 	if tools == nil and fixture.enabled and agent.tool ~= nil then
 		tools = { agent.tool }
 	end
+	-- The open ask's form, when it says what the agent's text before it said
+	-- (lib/v_ask_posts.luau folds that text then).
+	local form = if posts ~= nil then require("./lib/form_answers").source(pane) else nil
 	return {
 		pane = pane,
 		text = text,
+		posts = posts,
+		form_context = if form ~= nil then require("./lib/form").has_context(form) else nil,
 		cut = cut,
 		earlier = earlier,
 		after = after,
@@ -2831,16 +2865,17 @@ local btw_cached = 0
 -- subagents and `/tan` background agents), listed by one `stat` process per
 -- look while the card's agent works, else every SUB_LIST_IDLE_MS (an agent at
 -- rest starts no subagent; a background one still shows its change then); the
--- tail of one running agent's file per look gives its last tool call and
--- whether its turn ended, and is read again only when the listing shows the
--- file changed since (an mtime in whole seconds: a tail taken within a second
--- of the change may have missed its end, so that one is read again). Returns
--- whether the rows changed.
+-- tail of one agent's file per look gives its last tool call and whether its
+-- turn ended. The due files take turns: those no tail has read (they show no
+-- row until then) and those the listing shows changed since their read (an
+-- mtime in whole seconds: a tail taken within a second of the change may have
+-- missed its end, so that one is read again). A file that cannot be read waits
+-- its turn like the others. Each folder has its own read slot, so one card's
+-- reads never hold up another's. Returns whether the rows changed.
 local SUB_TAIL_BYTES = 65536
 local SUB_LIST_IDLE_MS = 5000
 local sub_files: { dir: string, files: { [string]: number } }? = nil
-local sub_listing, sub_reading = false, false
-local sub_turn = 0
+local sub_listing, sub_reading = false, {} :: { [string]: boolean } -- folder -> a tail read runs
 -- The folder last listed and when (`tern.now()`).
 local sub_look: { dir: string, at: number } = { dir = "", at = -math.huge }
 -- What the tails read, by the file's full path: its last tool call, whether its
@@ -2865,9 +2900,6 @@ local function look_subs(roster: Roster): boolean
 	end
 	local here = dir :: string
 	local ms = tern.now()
-	if sub_look.dir ~= here then
-		Subagents.forget_reads(sub_cache)
-	end
 	if not sub_listing and (agent.state == "working" or sub_look.dir ~= here or ms - sub_look.at >= SUB_LIST_IDLE_MS) then
 		sub_listing = true
 		sub_look.dir, sub_look.at = here, ms
@@ -2890,24 +2922,21 @@ local function look_subs(roster: Roster): boolean
 			tasks[sub.name] = sub.task
 		end
 	end
-	local ended: { [string]: boolean } = {}
-	local tools: { [string]: C.Tool } = {}
+	local reads: { [string]: Subagents.Entry } = {}
 	for path in listed do
 		local held = Subagents.lookup(sub_cache, here .. "/" .. path)
 		if held ~= nil then
-			ended[path] = held.ended
-			tools[path] = held.tool
+			reads[path] = held
 		end
 	end
-	local rows = Subagents.rows({
+	local rows, due = Subagents.rows({
 		files = listed,
 		now = os.time(),
 		started = Transcript.turn_start(pane),
 		working = agent.state == "working",
 		tasks = tasks,
 		tans = Transcript.tan_paths(pane, here),
-		ended = ended,
-		tools = tools,
+		reads = reads,
 	})
 	local fed: { [string]: boolean } = {}
 	if feed ~= nil then
@@ -2919,50 +2948,51 @@ local function look_subs(roster: Roster): boolean
 		rows = Subagents.merge_feed(feed, rows, listed)
 	end
 	roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
-	-- One running agent's tail per look, in turn, among those whose file
-	-- changed since their last tail.
-	local running: { { path: string, mtime: number } } = {}
-	for _, row in rows do
-		local mtime = if row.path ~= nil then listed[row.path] else nil
-		if row.state == "running" and row.path ~= nil and mtime ~= nil and not fed[row.path] then
-			local full = here .. "/" .. row.path
-			local held = Subagents.lookup(sub_cache, full)
-			local last = if held ~= nil then held.tailed else nil
-			if last == nil or last.mtime ~= mtime or last.at <= mtime + 1 then
-				table.insert(running, { path = full, mtime = mtime })
-			end
+	-- One tail per look, in turn, among the due files the feed does not cover.
+	local reading: { { path: string, mtime: number } } = {}
+	for _, file in due do
+		if not fed[file.path] then
+			table.insert(reading, { path = here .. "/" .. file.path, mtime = file.mtime })
 		end
 	end
-	if #running > 0 and not sub_reading then
-		sub_turn += 1
-		local pick = running[(sub_turn - 1) % #running + 1]
+	if #reading > 0 and not sub_reading[here] then
+		-- Its own turn: two windows that read in the same looks each go round.
+		local turn = (roster.sub_turn or 0) + 1
+		roster.sub_turn = turn
+		local pick = reading[(turn - 1) % #reading + 1]
 		local path = pick.path
-		sub_reading = true
+		sub_reading[here] = true
 		Subagents.entry(sub_cache, path).tailed = { mtime = pick.mtime, at = os.time() }
 		local started = pcall(tern.process.run, { "/usr/bin/tail", "-c", tostring(SUB_TAIL_BYTES), path }, { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
-			sub_reading = false
+			sub_reading[here] = nil
 			if result.status ~= 0 then
 				Subagents.read_failed(sub_cache, path)
 				return
 			end
 			local entries: { any } = {}
 			for line in string.gmatch(result.stdout, "[^\n]+") do
-				if string.find(line, '"role":"assistant"', 1, true) then
+				-- Its replies, what it was given since (a prompt, a message, a
+				-- job's result: a session reopened after its exit runs) and
+				-- omp's `session_exit` once it closed the session.
+				if string.find(line, '"role":"assistant"', 1, true) or string.find(line, '"role":"user"', 1, true)
+					or string.find(line, '"type":"custom_message"', 1, true) or string.find(line, '"customType":"session_exit"', 1, true) then
 					local ok, value = pcall(tern.json.decode, line)
 					if ok then
 						table.insert(entries, value)
 					end
 				end
 			end
-			local tool, done = Transcript.last_tool(entries)
+			local tool, done, end_at = Transcript.last_tool(entries)
 			local held = Subagents.entry(sub_cache, path)
 			if tool ~= nil then
 				held.tool = tool
 			end
 			held.ended = done or nil
+			held.end_at = end_at
+			held.read = true
 		end)
 		if not started then
-			sub_reading = false
+			sub_reading[here] = nil
 			Subagents.read_failed(sub_cache, path)
 		end
 	end
@@ -3355,6 +3385,12 @@ local function resume_session(roster: Roster, file: string?, text: string?): boo
 		return false
 	end
 	local session, cwd = past_session(file)
+	-- A close of this roster that the host's rows do not have yet
+	-- (lib/recent_closed.luau, landings).
+	local landing = if session == nil then require("./lib/recent_closed").landing(roster.rc_landing, file) else nil
+	if landing ~= nil and landing.cwd ~= "" then
+		session, cwd = { file = landing.file, title = landing.title, at = landing.at }, landing.cwd
+	end
 	if session == nil or cwd == nil then
 		return false
 	end
@@ -4170,6 +4206,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		-- close has no sheet left: its card comes back.
 		if held ~= nil and outcome.pane ~= nil then
 			roster.leaving_at[outcome.pane], roster.leaving_from[outcome.pane] = nil, nil
+			require("./lib/recent_closed").landed(roster.rc_landing, outcome.pane, nil)
 		end
 		return
 	end
@@ -4198,6 +4235,15 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
 			hand_to = fold_out(roster, closed)
+		end
+		-- Its row in the idle lane's closed sessions comes at once, and the
+		-- line there lights (lib/recent_closed.luau, landings; user,
+		-- 2026-12-09: "it would be nice if it appeared immediately with an
+		-- animation").
+		local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
+		if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
+			roster.bumped_at.closed = tern.now() :: number
+			require("./lib/fx").render_later(roster, BUMPED_MS + 100)
 		end
 	elseif outcome.act == "start" then
 		-- The sheet stays open until the window answers: `done` closes it, a
@@ -6983,10 +7029,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "answer-go" then
 		answer_go(roster, value)
 	elseif act == "deck" then
-		-- ← ↑ → ⌫ on an open card's swipe deck: omp's drawer act for its card
-		-- on top (lib/drawer.luau), as a button or a swipe sends it.
+		-- ← ↑ → ⌫ ⇧⌫ on an open card's swipe deck: omp's drawer act for its
+		-- card on top (lib/drawer.luau), as a button or a swipe sends it.
 		local pane = target_pane(roster, nil)
-		if pane ~= nil and (value == "yes" or value == "no" or value == "skip" or value == "undo") then
+		if pane ~= nil and (value == "yes" or value == "no" or value == "skip" or value == "undo" or value == "restart") then
 			require("./lib/drawer").act(roster, "drawer-" .. value, tostring(pane))
 		end
 	elseif act == "answer-other" then
@@ -7426,6 +7472,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		arrived_at = {},
 		arrival = require("./lib/arrival").new(),
 		bumped_at = {},
+		rc_landing = {},
 		leaving_at = {},
 		leaving_from = {},
 		attached_at = {},
@@ -7547,6 +7594,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- Arrival.root_class.
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.active_card_phone == "spot" then " is-spot-ph" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
+	-- The open card whose omp swipe deck you entered takes its lane on a
+	-- phone; once its deck ended, it goes back to its place (lib/deck_fill.luau).
+	class ..= require("./lib/deck_fill").root_class(roster, ui, ctx.list)
+	if require("./lib/deck_fill").ended(roster) then place_open(roster) end
 	class = Lanes.root_class(ctx, class)
 	-- A layer whose sheet opened or changed: its card scrolls into view in
 	-- cards by layer, once this render has given it its place.
@@ -7858,19 +7909,34 @@ tern.block.define("roster", {
 			local memory = extra.scroll_memory
 			-- The open card's agent, not `ui.open`: a crew card's text box belongs
 			-- to its picked member (`Contracts.open_pane`), whose body drew it.
-			local prompt_at, shown = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
+			local prompt_at, shown, edge = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
 				return card_path(roster, a)
 			end)
 			if roster.started then roster.view_state.prompt_shown = shown end
 			local box = roster.scroll_box
-			if prompt_at ~= nil then
-				roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
+			local deck_held = agent ~= nil and require("./lib/deck_fill").holds(roster, agent.pane)
+			if prompt_at ~= nil and not deck_held then
+				roster.frame.scroll = { path = prompt_at, edge = edge, pane = (agent :: C.Agent).pane }
 				queue_frame(roster, nil, nil)
 			elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
 				-- A crew's root by its own lane, as its tab draws it (Crew.agent).
 				local own = Route.Crew.agent(ctx.list, agent.pane) or agent
 				roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if own.lane == "working" then "end" else "start", pane = agent.pane }
 				queue_frame(roster, nil, nil)
+			end
+			-- On a phone the entered deck's top comes into view once, and after
+			-- each answer (lib/deck_fill.luau): a "start" reveal of the drawer.
+			local deck_pane, deck_done = require("./lib/deck_fill").reveal(roster, ui, ctx.list)
+			if deck_pane ~= nil and agent ~= nil and agent.pane == deck_pane then
+				if deck_done and box ~= nil and box.pane == deck_pane then
+					-- Every card answered: the tally's Submit at the box's end.
+					roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = "end", pane = deck_pane }
+					queue_frame(roster, nil, nil)
+				else
+					-- An end scroll still queued for this box would undo it.
+					if roster.frame.scroll ~= nil and roster.frame.scroll.pane == deck_pane then roster.frame.scroll = nil end
+					queue_frame(roster, { card_path(roster, agent) .. ".scroll.inner.ask" }, nil, "start")
+				end
 			end
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
@@ -8210,6 +8276,9 @@ tern.block.define("roster", {
 				local seen = math.max(ui.closed_drawn or 0, top or 0)
 				if seen > 0 then
 					RecentClosed.mark(tern, C.RECENT_CLOSED_SEEN_KEY, seen)
+				end
+				if top ~= nil then
+					RecentClosed.clear(roster.rc_landing)
 				end
 				ui.closed_fold = if ev.act == "rc-fold" and not ui.closed_fold then true else nil
 				ui.closed_all, ui.closed_drawn = nil, nil

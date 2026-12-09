@@ -294,7 +294,13 @@ local function world(pkg, seed, trace, churn)
 			save = function(v)
 				if own(w) then migration_edge("before projection save"); api.kv.set(Move.KEY, v) end
 			end,
-			discover = function(done) done(true, nil, copy(pane)) end,
+			discover = function(done)
+				if h.native_owner_changed then
+					Move.host_fence(pane, nil, api, pkg.name)
+					h.native_owner_changed = nil
+				end
+				done(true, nil, copy(pane))
+			end,
 			cancelled = function(generation) return api.kv.get(Move.CANCEL .. generation) == true end,
 			ack_cancel = function(generation) api.kv.set(Move.CANCEL .. generation, nil) end,
 			checkpoint = function(r, done)
@@ -1005,6 +1011,15 @@ local function world(pkg, seed, trace, churn)
 		pane.revision += 1
 		pane.checkpoint_token = "newer-native-checkpoint"
 		note("native pane checkpoint advances while the phone is offline")
+	end
+	function h:replace_native_pane(record, project)
+		check(not current and record.id ~= pane.id and record.revision == pane.revision,
+			"fixture did not replace the native owner at the same revision", project.name)
+		self:add(project)
+		self.moves[record.id] = project.move
+		pane, self.native_owner_changed = record, true
+		Move.host_fence(pane, nil, nil, pkg.name)
+		note("reconnect finds another native execution at the same revision")
 	end
 	function h:tap_parked(label, op, id, owner)
 		local card = V.parked_card(pkg.name, nil, "/fixture", self:view())
@@ -1766,18 +1781,22 @@ local function release_running_kit(h, choice, next_pkg, version)
 		"upgrade lost the running Kit resolution", choice)
 end
 
+local function leave_old_parked(h, p, label)
+	p.agent.state = "idle"
+	h.lose_park_ack = true
+	h:release_consent(h:plan(p), "confirm")
+	h:until_(function() return h.park_ack_lost end, "old host did not publish a parked checkpoint", label)
+	h.lose_park_ack = nil
+	return h:pane_receipt()
+end
+
 local function release_parked_phone(h, choice, next_pkg, version)
 	local review = choice:match("^review") ~= nil
 	local mismatch = choice:match("mismatch$") ~= nil
 	local restart = choice:match("restart") ~= nil
 	local p = h:add(project("parked-phone", 41, review, not review))
 	local owner = "upgraded-phone"
-	p.agent.state = "idle"
-	h.lose_park_ack = true
-	h:release_consent(h:plan(p), "confirm")
-	h:until_(function() return h.park_ack_lost end, "old host did not publish a parked checkpoint", choice)
-	h.lose_park_ack = nil
-	local old = h:pane_receipt()
+	local old = leave_old_parked(h, p, choice)
 	local compact = h:phone_parked()
 	check(compact and compact.id == old.id and compact.revision == old.revision and compact.generation == nil,
 		"0.364.0 did not leave the old compact parked record", choice)
@@ -1790,7 +1809,8 @@ local function release_parked_phone(h, choice, next_pkg, version)
 		h.cut_token, h.cut_at = request.token, "after running"
 		h:until_(function() return h.cut_hit end, "Retry did not reach its durable running state", choice)
 		local saved = h:request(request.token)
-		check(saved.state == "running" and saved.id == old.id and p.move.release_attempts == 0,
+		check(saved.state == "running" and saved.id == old.id and saved.generation == old.generation
+			and saved.revision == compact.revision and p.move.release_attempts == 0,
 			"restart did not preserve the already migrated request before its effect", choice)
 		h.note("restart with migrated Retry still running")
 	elseif choice == "retry-receipt" then
@@ -1799,7 +1819,18 @@ local function release_parked_phone(h, choice, next_pkg, version)
 		check(p.move.repairs[request.token] and not h:terminal(request), "Retry failed before writing a native receipt", choice)
 		h:close(true)
 	end
-	if mismatch or choice == "retry-receipt" then h:change_parked_revision() end
+	local replacement
+	if choice == "retry-id-mismatch" then
+		-- Generate another valid native checkpoint with the old writer.
+		-- Keep the first execution's CLI journal in the reconnecting host.
+		local other_host = world(release_package(next_pkg.name, version), 1, {}, 0)
+		replacement = other_host:add(project("other-native-owner", 42, false, true))
+		local newer = leave_old_parked(other_host, replacement, choice)
+		other_host:cleanup()
+		h:replace_native_pane(newer, replacement)
+	elseif mismatch or choice == "retry-receipt" then
+		h:change_parked_revision()
+	end
 
 	h:settled(request)
 	local sheet = h:view().sheet
@@ -1809,6 +1840,12 @@ local function release_parked_phone(h, choice, next_pkg, version)
 			"mismatched parked tap did not report the changed move", choice .. ": " .. tostring(receipt.reason))
 		check(p.move.release_attempts == 0 and p.move.resumes == 0 and (not sheet or sheet.owner ~= owner),
 			"mismatched parked tap repaired a move or opened a review", choice)
+		if replacement then
+			local active = h:pane_receipt()
+			check(active and active.id == replacement.move.id and p.move.native and p.move.hold
+				and replacement.move.hold and replacement.move.release_attempts == 0 and replacement.move.resumes == 0,
+				"mismatched Retry changed either native execution", choice)
+		end
 		h:check_page()
 		return
 	end
@@ -1844,6 +1881,7 @@ local DURABLE_RELEASE_CASES = {
 	{ release_parked_phone, "retry-mismatch" }, { release_parked_phone, "review-mismatch" },
 	{ release_parked_phone, "retry-restart" }, { release_parked_phone, "retry-restart-mismatch" },
 	{ release_parked_phone, "retry-receipt" },
+	{ release_parked_phone, "retry-id-mismatch" },
 }
 local RELEASE_SWEEP = 2 * #RELEASE_CASES + #DURABLE_RELEASE_CASES
 

@@ -29,9 +29,13 @@ local JOB_WAIT_MS = 65000
 local LONGER_SEARCH_MS = 15000
 local costs = {}
 local DOING = { stopping = true, moving = true, resuming = true, unknown = true, ["rollback-blocked"] = true, ["resume-blocked"] = true }
-local REVIEWABLE = { ["rollback-blocked"] = true, ["resume-blocked"] = true, unknown = true }
+local PARKED = { ["rollback-blocked"] = true, ["resume-blocked"] = true }
 local CHANGED_MOVE = "The move changed. Open it again."
 local host_record
+
+local function reviewable(phase)
+	return PARKED[phase] or phase == "unknown"
+end
 
 function Move.bun_args(script, args)
 	local argv = { "/bin/sh", "-c", 'PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; exec bun "$@"', "sh", script }
@@ -60,11 +64,11 @@ end
 
 -- Sort map keys and frame strings with their length. Hash the result, not the
 -- encoder's table order. The three lists use stable identity, not display order.
-local function encode(value, parts)
+local function encode(value, parts, omit)
 	local kind = type(value)
 	if kind == "table" then
 		local keys = {}
-		for key in value do table.insert(keys, key) end
+		for key in value do if not omit or not omit[key] then table.insert(keys, key) end end
 		table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
 		table.insert(parts, "{")
 		for _, key in keys do encode(key, parts); encode(value[key], parts) end
@@ -73,6 +77,13 @@ local function encode(value, parts)
 		local text = tostring(value)
 		table.insert(parts, string.sub(kind, 1, 1) .. #text .. ":" .. text)
 	end
+end
+
+local CHECKPOINT_FIELDS = { revision = true, checkpoint_token = true, plan_json = true }
+local function parked_digest(record, hash)
+	local parts = {}
+	encode(record, parts, CHECKPOINT_FIELDS)
+	return hash(table.concat(parts))
 end
 
 local function estimate(cost)
@@ -385,6 +396,14 @@ function Move.new(io)
 	local self = { busy = false, loaded = false, checked_at = 0 }
 	local api = io.request_api
 	local view
+	local saved_parked
+	local function remember_parked(record, digest)
+		saved_parked = if record and PARKED[record.phase] then {
+			id = record.id, revision = record.revision, token = record.checkpoint_token,
+			digest = digest or parked_digest(record, io.hash),
+		} else nil
+	end
+
 	local function save()
 		if #view.records > 20 then view.records = prune(view.records) end
 		io.save(view)
@@ -433,6 +452,7 @@ function Move.new(io)
 				return
 			end
 			self.loaded, view.storage_error = true, nil
+			remember_parked(record)
 			if record then
 				if record.resume_request then
 					view.active = record
@@ -466,16 +486,26 @@ function Move.new(io)
 				return
 			end
 			self.pending, view.storage_error = nil, nil
+			remember_parked(if pending.op == "checkpoint" then pending.record else nil, pending.parked_digest)
 			pending.after()
 		end, pending.record)
 	end
 
 	local function checkpoint(r, after)
+		local digest
+		if PARKED[r.phase] then
+			digest = parked_digest(r, io.hash)
+			-- Recovery can pass through resuming in memory and find the
+			-- exact same blocker and pane proofs. Keep the native revision.
+			local prior = saved_parked
+			if prior and prior.id == r.id and prior.revision == r.revision
+				and prior.token == r.checkpoint_token and prior.digest == digest then return after() end
+		end
 		r.revision, r.checkpoint_token = (r.revision or 0) + 1, io.id()
 		local record = Kv.shallow(r)
 		-- On reload Simul uses the CLI journal. It never dispatches this plan again.
 		record.plan_json = nil
-		self.pending = { op = "checkpoint", record = record, after = after }
+		self.pending = { op = "checkpoint", record = record, after = after, parked_digest = digest }
 		flush()
 	end
 
@@ -982,7 +1012,7 @@ function Move.new(io)
 	local function verify_parked(req, finish, after)
 		job("discover", function(ok, _, record)
 			if not ok then return end
-			if not record or record.resume_request or not REVIEWABLE[record.phase]
+			if not record or record.resume_request or not reviewable(record.phase)
 				or (record.controller or "Simul") ~= (io.controller or "Simul")
 				or not Requests.matches(record, req) then return finish(CHANGED_MOVE) end
 			local _, generation = Requests.identity(record)
@@ -1011,6 +1041,7 @@ function Move.new(io)
 			return verify_parked(req, complete, function(record)
 				local current = view.active
 				if not Requests.matches(current, req) or current.phase ~= record.phase then
+					remember_parked(record)
 					view.active, view.sheet, view.recovery = record, nil, nil
 					self.reloading = true
 				end
@@ -1018,7 +1049,7 @@ function Move.new(io)
 			end)
 		end
 		local r = view.active
-		if not r or r.id ~= req.id or not REVIEWABLE[r.phase] or (req.generation and not Requests.matches(r, req)) then
+		if not r or r.id ~= req.id or not reviewable(r.phase) or (req.generation and not Requests.matches(r, req)) then
 			return complete("The move sheet changed. Open it again.")
 		end
 		if r.resume_request then return complete("This move has already finished.") end
@@ -1447,7 +1478,7 @@ function Move.host_fence(record, retired, api, controller)
 	if not api then return end
 	-- A phone can read the parked receipt before a desktop window has restored its view.
 	local prior = api.kv.get(Move.PARKED)
-	if record and (record.controller or "Simul") == controller and (record.phase == "resume-blocked" or record.phase == "rollback-blocked") then
+	if record and (record.controller or "Simul") == controller and PARKED[record.phase] then
 		if prior and prior.id == record.id and prior.revision == record.revision and prior.generation == record.generation then return end
 		local parked = compact(record)
 		parked.phase, parked.revision = record.phase, record.revision

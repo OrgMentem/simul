@@ -621,8 +621,10 @@ for _, controller in { "Simul", "Spheres" } do
 			end
 			assert(h.panes == nil and h.view.active == nil and h.count("resume") == 1, order)
 		else
+			local parked = h.panes
 			h.reload(); h.tick(8)
 			assert(h.panes.phase == "rollback-blocked" and h.count("resume") == 0)
+			assert(h.panes.revision == parked.revision and h.panes.checkpoint_token == parked.checkpoint_token, "An unchanged rollback keeps its revision")
 		end
 		assert(h.count("apply") == 1 and h.count("keys") == 0)
 	end

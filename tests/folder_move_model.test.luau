@@ -153,8 +153,12 @@ local function world(pkg, seed, trace, churn)
 			return
 		end
 		persist(key, value)
-		local after = before and before.state == "queued" and watched_request()
-		if after and after.state == "running" then cut("after running", after) end
+		local attempt_cut = before and h.cut_at == "after attempt save" and not before.attempt
+		local after = before and (before.state == "queued" or attempt_cut) and watched_request()
+		if after and after.state == "running" then
+			if attempt_cut and after.attempt then cut("after attempt save", after) end
+			cut("after running", after)
+		end
 	end
 	fs.write = function(path, text) saving(write, path, text) end
 	fs.remove = function(path) guard(); remove(path) end
@@ -216,7 +220,8 @@ local function world(pkg, seed, trace, churn)
 	local function disk(m)
 		local p, failed = m.project, {}
 		if m.link or m.disk_link then table.insert(failed, { id = p.link, why = "The link changed" }) end
-		if m.hold then table.insert(failed, { id = RELEASE, why = "The provider holds the lock" }) end
+		local hold_why = m.hold_why or "The provider holds the lock"
+		if m.hold then table.insert(failed, { id = RELEASE, why = hold_why }) end
 		local calls
 		if p.release then
 			calls = {}
@@ -227,7 +232,7 @@ local function world(pkg, seed, trace, churn)
 		end
 		local resume = if not m.policy and seed % 2 == 0 then nil
 			elseif not m.policy then { state = "blocked", reasons = {{ id = "spheres", why = "Policy verification is pending", action = "recover" }} }
-			elseif m.hold then { state = "blocked", reasons = {{ id = RELEASE, why = "The provider holds the lock" }} }
+			elseif m.hold then { state = "blocked", reasons = {{ id = RELEASE, why = hold_why }} }
 			elseif p.agent and m.link then { state = "blocked", reasons = {{ id = p.link, why = "The rollback link changed" }} }
 			else { state = "allowed" }
 		return { exec_id = m.id, id = "plan-" .. p.name, from = p.from, to = p.to,
@@ -292,7 +297,16 @@ local function world(pkg, seed, trace, churn)
 				return saved_view
 			end,
 			save = function(v)
-				if own(w) then migration_edge("before projection save"); api.kv.set(Move.KEY, v) end
+				if not own(w) then return end
+				migration_edge("before projection save")
+				api.kv.set(Move.KEY, v)
+				local probe, r = h.repark_probe, v.active
+				if probe and not probe.record and r and r.id == probe.move.id and r.phase == "resume-blocked"
+					and (probe.move.recover_calls or 0) > probe.recoveries then
+					probe.record = copy(r)
+					probe.native_revision, probe.native_checkpoint = pane.revision, pane.checkpoint_token
+					note("startup republishes the provider blocker at native revision " .. pane.revision)
+				end
 			end,
 			discover = function(done)
 				if h.native_owner_changed then
@@ -481,6 +495,7 @@ local function world(pkg, seed, trace, churn)
 				end, done)
 			end,
 			retry = function(r, change, done)
+				h.retry_starts = (h.retry_starts or 0) + 1
 				exchange(w, if change == RELEASE then "provider Retry" else "disk Retry", r.id, function()
 					local m = assert(h.moves[r.id])
 					local token = r.request_token
@@ -747,7 +762,7 @@ local function world(pkg, seed, trace, churn)
 		return issued
 	end
 	function h:step()
-		self.now += 3100
+		self.now += self.tick_ms or 3100
 		local starter = self.pending_starter
 		if starter and self.now >= starter.exec_at then
 			self.pending_starter = nil
@@ -1011,6 +1026,14 @@ local function world(pkg, seed, trace, churn)
 		pane.revision += 1
 		pane.checkpoint_token = "newer-native-checkpoint"
 		note("native pane checkpoint advances while the phone is offline")
+	end
+	function h:watch_repark(move)
+		-- Let the old heartbeat expire before measuring the new window's
+		-- grace period. Keep its reply and tick events below that period.
+		self.now = math.max(self.reopen_at, self.now + 12000)
+		self.tick_ms = 200
+		self.repark_probe = { move = move, recoveries = move.recover_calls or 0 }
+		return self.repark_probe
 	end
 	function h:replace_native_pane(record, project)
 		check(not current and record.id ~= pane.id and record.revision == pane.revision,
@@ -1790,10 +1813,7 @@ local function leave_old_parked(h, p, label)
 	return h:pane_receipt()
 end
 
-local function release_parked_phone(h, choice, next_pkg, version)
-	local review = choice:match("^review") ~= nil
-	local mismatch = choice:match("mismatch$") ~= nil
-	local restart = choice:match("restart") ~= nil
+local function begin_parked_phone(h, choice, next_pkg, version, review)
 	local p = h:add(project("parked-phone", 41, review, not review))
 	local owner = "upgraded-phone"
 	local old = leave_old_parked(h, p, choice)
@@ -1804,6 +1824,14 @@ local function release_parked_phone(h, choice, next_pkg, version)
 	check(not h:migrated_desktop() and h:view().active.revision == compact.revision,
 		"phone did not start from the old parked record", choice)
 	local request = h:tap_parked(if review then "Review" else "Retry", if review then "recover-open" else "retry", old.id, owner)
+	return p, request, old, compact, owner
+end
+
+local function release_parked_phone(h, choice, next_pkg, version)
+	local review = choice:match("^review") ~= nil
+	local mismatch = choice:match("mismatch$") ~= nil
+	local restart = choice:match("restart") ~= nil
+	local p, request, old, compact, owner = begin_parked_phone(h, choice, next_pkg, version, review)
 	if not review then p.move.unjam_release = true end
 	if restart then
 		h.cut_token, h.cut_at = request.token, "after running"
@@ -1861,6 +1889,45 @@ local function release_parked_phone(h, choice, next_pkg, version)
 	end
 end
 
+local function release_retry_repark(h, choice, next_pkg, version)
+	local p, request, old, compact = begin_parked_phone(h, choice, next_pkg, version, false)
+	local move = p.move
+	local changed = choice == "changed"
+	h.cut_token, h.cut_at = request.token, "after attempt save"
+	h:until_(function() return h.cut_hit end, "Retry did not save its attempt before the CLI call", choice)
+	local saved = h:request(request.token)
+	check(saved.state == "running" and saved.attempt and saved.id == old.id and saved.generation == old.generation
+		and saved.revision == compact.revision and not h.retry_starts and move.release_attempts == 0,
+		"restart did not capture a durable attempt before dispatch", choice)
+	if changed then
+		move.hold_why = "A different provider run now holds the folder"
+		table.insert(move.releases, { status = "failed", why = move.hold_why })
+		h.note("native provider journal records a different blocker")
+	end
+	move.unjam_release = true
+	local probe = h:watch_repark(move)
+	h:until_(function() return probe.record end, "startup did not republish the blocker while Retry waited", choice)
+	local reason = probe.record.disk.resume.reasons[1].why
+	check(reason == (move.hold_why or "The provider holds the lock") and request.state == "running" and not h.retry_starts,
+		"fixture did not observe repark before the resumed Retry", choice)
+
+	h:settled(request)
+	local result = h:request(request.token)
+	if changed then
+		check(result.state == "rejected" and result.reason == "The move changed. Open it again."
+			and probe.native_revision > compact.revision and probe.native_checkpoint ~= old.checkpoint_token
+			and move.release_attempts == 0 and move.resumes == 0 and not h.retry_starts,
+			"Retry ran or ignored the new blocker", choice)
+		h:check_page()
+	else
+		check(result.state == "done", "unchanged startup repark discarded the saved Retry", tostring(result.reason))
+		h:finish(p)
+		check(probe.native_revision == compact.revision and probe.native_checkpoint == old.checkpoint_token
+			and move.release_attempts == 1 and move.dispatches == 1 and move.resumes == 1,
+			"unchanged repark changed the receipt or repeated an effect", choice)
+	end
+end
+
 local RELEASE_CASES = {
 	{ release_wait, "waiting" }, { release_wait, "cancel-waiting" },
 	{ release_draft, "draft" }, { release_draft, "confirm-queued" }, { release_draft, "confirm-running" },
@@ -1882,6 +1949,7 @@ local DURABLE_RELEASE_CASES = {
 	{ release_parked_phone, "retry-restart" }, { release_parked_phone, "retry-restart-mismatch" },
 	{ release_parked_phone, "retry-receipt" },
 	{ release_parked_phone, "retry-id-mismatch" },
+	{ release_retry_repark, "unchanged" }, { release_retry_repark, "changed" },
 }
 local RELEASE_SWEEP = 2 * #RELEASE_CASES + #DURABLE_RELEASE_CASES
 

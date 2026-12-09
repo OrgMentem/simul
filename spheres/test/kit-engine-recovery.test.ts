@@ -234,6 +234,44 @@ test("Undo checks new folder references even after staging", () => {
 	}
 });
 
+test("Undo cleanup preserves the held folder if a new sphere reuses the removed name", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients"), setup = { op: "new-sphere", name: "clients", destination, createFolder: true, template: "a" };
+		const plan = f.plan(setup);
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(f.cli(["undo", plan.id, "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", plan.id]).undo!;
+		const staged = f.ok(["recover", undo]).steps[0].paths[1];
+		const doc = JSON.parse(read(f.policy));
+		doc.spheres.push({ name: "clients", projects_folder: destination });
+		json(f.policy, doc);
+		const bytes = read(f.policy);
+		const finished = f.ok(["recover", undo, "finish", "--yes"]);
+		expect(finished.phase).toBe("done");
+		expect(finished.keptFolders).toEqual([staged]);
+		expect(fs.statSync(staged).isDirectory()).toBe(true);
+		expect(read(f.policy)).toBe(bytes);
+	} finally { f.close(); }
+});
+
+test("Finish checks and removes the held folder after policy writes end and the owner changes", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients"), setup = { op: "new-sphere", name: "clients", destination, createFolder: true, template: "a" };
+		const plan = f.plan(setup);
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		expect(f.cli(["undo", plan.id, "--yes"], undefined, "done").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", plan.id]).undo!;
+		const staged = f.ok(["recover", undo]).steps[0].paths[1];
+		const bytes = read(f.policy).replace('"owner": "tools"', '"owner": "hand"');
+		write(f.policy, bytes);
+		expect(f.ok(["recover", undo, "finish", "--yes"]).phase).toBe("done");
+		expect(fs.existsSync(staged)).toBe(false);
+		expect(read(f.policy)).toBe(bytes);
+	} finally { f.close(); }
+});
+
 test("Keep reports held files when it stops an interrupted Put back", () => {
 	const f = fixture();
 	try {

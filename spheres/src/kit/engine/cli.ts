@@ -51,7 +51,8 @@ function ownerCommand(step: Step) {
 }
 function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void) {
 	const foldersOnly = journal.plan.op === "restore-new-sphere-folders" ||
-		(journal.plan.op === "undo-new-sphere" && journal.plan.steps.every(step => step.type === "hold-folders"));
+		(journal.plan.op === "undo-new-sphere" &&
+			(journal.cursor >= journal.plan.steps.length || journal.plan.steps.every(step => step.type === "hold-folders")));
 	const check = () => {
 		for (const entry of journal.plan.access) {
 			if (foldersOnly && entry.use === "policy") continue;
@@ -119,10 +120,19 @@ function recoverDone(ctx: LocalState, j: Journal) {
 	finishParent(ctx, j);
 	return show(j);
 }
+
+function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, index: number) {
+	if (j.cursor > index) return true;
+	if (j.intent !== index) return false;
+	if (step.remove && !exists(step.path)) return true;
+	if (!step.staged || matches(evidence(tempFor(j, step, index)), step.staged)) return false;
+	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
+}
+
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	checked(ctx, j, (policyFd, verify) => {
-		if (j.plan.op === "undo-new-sphere") checkCreatedFolders(ctx, j);
+		if (j.plan.op === "undo-new-sphere" && j.cursor < j.plan.steps.length) checkCreatedFolders(ctx, j);
 		if (j.plan.op === "restore-new-sphere-folders") for (const step of j.plan.steps.slice(j.cursor))
 			if (step.type === "return-folder") checkReturnedFolder(step);
 		if (j.phase === "planned") recheck?.();
@@ -229,13 +239,7 @@ function restorableFolders(j: Journal) {
 	const intent = j.intent === undefined ? undefined : j.plan.steps[j.intent];
 	let through = j.cursor;
 	if (intent?.type === "hold-folders") through++;
-	else if (intent) {
-		if (intent.type !== "patch" || (intent.remove && !exists(intent.path))) return null;
-		// Require proof that the old file is still in place or that the
-		// prepared inode has not left the temporary path.
-		if (intent.staged && !matches(evidence(tempFor(j, intent, j.intent!)), intent.staged) &&
-			(!intent.reverseText || !exists(intent.path) || readText(intent.path) !== intent.reverseText.text)) return null;
-	}
+	else if (intent && (intent.type !== "patch" || patchHasPublished(j, intent, j.intent!))) return null;
 	const started = j.plan.steps.slice(0, through);
 	return started.length && started.every(step => step.type === "hold-folders") ? started : null;
 }
@@ -288,12 +292,18 @@ function recoveryView(ctx: LocalState, j: Journal) {
 
 // Check every directory and every policy side before saving the first inverse.
 function holdReferenceConflict(ctx: LocalState, j: Journal, hold: Extract<Step, { type: "hold-folders" }>) {
-	const patch = j.plan.steps.find(step => step.type === "patch" && step.format === "policy");
-	const removed = new Set(patch?.type === "patch" ? patch.edits.flatMap(edit =>
+	const index = j.plan.steps.findIndex(step => step.type === "patch" && step.format === "policy");
+	const patch = j.plan.steps[index];
+	const removing = new Set(patch?.type === "patch" ? patch.edits.flatMap(edit =>
 		edit.sphere && edit.before.present && !edit.after.present ? [edit.sphere] : []) : []);
 	const home = os.homedir(), before = new Set(j.plan.folderRefs?.[hold.from]);
 	for (const file of new Set([real(ctx.policy), ...(patch?.type === "patch" ? [patch.path] : [])])) {
 		if (!exists(file)) continue;
+		// Once the inverse has removed its row, the same name no longer identifies it.
+		const deploy = patch?.type === "patch" && patch.deploy?.target === file ? j.plan.steps[index + 1] : undefined;
+		const willRemove = patch?.type === "patch" && (file === patch.path ? !patchHasPublished(j, patch, index)
+			: deploy?.type === "deploy" && index + 1 >= j.cursor && hash(readBytes(file)) === deploy.before);
+		const removed = willRemove ? removing : undefined;
 		const live = readSpheresFile(file, home);
 		if (!live.present || live.problems.length) return `Cannot check the current sphere folders: ${file}`;
 		for (const [key, message] of folderReferences(live, home, hold.from, removed)) if (!before.has(key)) return message;
@@ -302,18 +312,16 @@ function holdReferenceConflict(ctx: LocalState, j: Journal, hold: Extract<Step, 
 }
 
 function checkCreatedFolders(ctx: LocalState, j: Journal) {
-	let held = false;
+	if (!j.plan.steps.some(step => step.type === "hold-folders")) return;
+	const patch = j.plan.steps.findIndex(step => step.type === "patch" && step.format === "policy");
+	const policy = j.plan.steps[patch];
+	if (patch >= j.cursor && policy.type === "patch") checkedPatch(policy, j.intent === patch);
 	for (const [index, step] of j.plan.steps.entries()) {
 		if (step.type !== "hold-folders") continue;
 		if (index >= j.cursor) checkHeldFolders(step, j.intent === index);
 		const conflict = holdReferenceConflict(ctx, j, step);
 		if (conflict) refuse(conflict, "Keep the disk as it is");
-		held = true;
 	}
-	if (!held) return;
-	const patch = j.plan.steps.findIndex(step => step.type === "patch" && step.format === "policy");
-	const step = j.plan.steps[patch];
-	if (patch >= j.cursor && step.type === "patch") checkedPatch(step, j.intent === patch);
 }
 
 function checkBeforeUndo(j: Journal) {

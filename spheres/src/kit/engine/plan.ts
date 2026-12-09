@@ -6,7 +6,7 @@ import { anchorsOfCanonical, canonicalPath } from "../../anchors";
 import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize, portablePath } from "../../paths";
 import { starPattern } from "../../which";
-import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, relinkBasedOn, resolveBasedOn, stageBasedOn, type Adjustment } from "../../based-on";
+import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, recordSphereCreations, relinkBasedOn, resolveBasedOn, sphereCreations, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
@@ -377,6 +377,7 @@ class Planner {
 			if (claim) throw new ClaimedProjectsFolder(claim.name, folder);
 			draft = stageBasedOn(seed.raw, { name, projects_folder: portablePath(folder, this.scan.home) }, parent as string | null, request.adjusted as Raw | undefined,
 				review, this.id, this.scan.home);
+			draft = recordSphereCreations(draft, new Set([name, ...(seed.rows ?? []).map(row => row.name)]), this.id);
 			if (request.createFolder === true) {
 				if (request.projectFolder !== undefined) refuse("Create the project folder when you send the message");
 				const target = fs.statSync(folder, { throwIfNoEntry: false });
@@ -452,7 +453,7 @@ function changesToGraph(before: Raw, after: Raw, links: Readonly<Record<string, 
 	const oldSeed = get(before, seedKey), newSeed = get(after, seedKey);
 	const parents = [0, 1].filter(i => !get(before, seedKey.slice(0, i + 1)).present);
 	if (!compare(oldSeed, newSeed)) edits.push({ keys: seedKey, before: oldSeed, after: newSeed, parents });
-	for (const [field, read] of [["based_on", basedOn], ["bundle_sources", bundleSources]] as const) {
+	for (const [field, read] of [["based_on", basedOn], ["bundle_sources", bundleSources], ["sphere_creations", sphereCreations]] as const) {
 		const prev = read(before), next = read(after);
 		for (const key of new Set([...Object.keys(prev ?? {}), ...Object.keys(next ?? {})])) {
 			if (field === "bundle_sources" && derived.has(key)) continue;

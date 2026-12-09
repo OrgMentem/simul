@@ -168,6 +168,10 @@ local function show_kept_folders(st, raw)
 	end
 end
 
+local function kept_closes_undo(raw, id)
+	return id ~= nil and raw.phase == "kept" and (raw.id == id or raw.parent == id)
+end
+
 local function kept_notice(st, raw)
 	if not raw or not raw.kept or #raw.kept == 0 then return end
 	st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ")
@@ -202,8 +206,8 @@ function Write.restore(st)
 			else
 				if raw.phase == "done" and st.recover_op == "apply" and not raw.parent then
 					applied(st, raw)
-				elseif st.undo and raw.op ~= "restore-new-sphere-folders"
-					and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id) then st.undo = nil end
+				elseif st.undo and (kept_closes_undo(raw, st.undo.id) or raw.op ~= "restore-new-sphere-folders"
+					and (raw.phase == "undone" and raw.id == st.undo.id or raw.phase == "done" and raw.parent == st.undo.id)) then st.undo = nil end
 				st.recover_id, st.recover_op = nil, nil
 				kept_notice(st, raw)
 				show_kept_folders(st, raw)
@@ -311,8 +315,8 @@ local function change(st, cmd, id, choice)
 				local from_apply = cmd == "apply" or cmd == "recover" and st.recover_op == "apply"
 				if from_apply and raw.phase == "done" and not raw.parent and choice ~= "put-back" then
 					applied(st, raw)
-				elseif st.undo and raw.op ~= "restore-new-sphere-folders"
-					and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id) then st.undo = nil end
+				elseif st.undo and (kept_closes_undo(raw, st.undo.id) or raw.op ~= "restore-new-sphere-folders"
+					and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id)) then st.undo = nil end
 				if from_apply and choice == "put-back" then st.write = {} end
 				st.recovery, st.recover_id = nil, nil
 				st.recover_op = nil

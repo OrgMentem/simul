@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { canonicalPath } from "./anchors.ts";
 import { normalize } from "./paths.ts";
@@ -79,11 +79,36 @@ export function bundleSources(raw: Raw): Raw | undefined {
 	return map(sources) ? sources : undefined;
 }
 
+export function sphereCreations(raw: Raw): Raw | undefined {
+	const created = simulEditor(raw)?.sphere_creations;
+	return map(created) ? created : undefined;
+}
+
 export const hasBasedOnPolicy = (raw: Raw) => basedOn(raw) !== undefined || bundleSources(raw) !== undefined;
 
 function withSimulField(raw: Raw, field: string, value: Raw): Raw {
 	const editors = map(raw.editors) ? raw.editors : {};
 	return { ...raw, editors: { ...editors, simul: { ...simulEditor(raw), [field]: value } } };
+}
+
+/** Bind a creation receipt to the row's stable ID, not to its name or path. */
+export function recordSphereCreations(raw: Raw, names: ReadonlySet<string>, reservation: string): Raw {
+	const created = { ...sphereCreations(raw) }, owners = templateOwners(entries(raw));
+	const spheres = (raw.spheres as Raw[]).map(row => {
+		if (typeof row.name !== "string" || !names.has(row.name)) return row;
+		let id = row.template_id;
+		if (!isId(id)) {
+			// Reserve a distinct UUID for each row, including the pending roots.
+			const h = createHash("sha256").update(`${reservation}:${row.name}`).digest("hex");
+			id = `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+		}
+		if (owners.has(id) && owners.get(id) !== row.name || Object.hasOwn(created, id))
+			throw new Error("The sphere ID is in use; make a new plan");
+		owners.set(id, row.name);
+		created[id] = true;
+		return id === row.template_id ? row : { ...row, template_id: id };
+	});
+	return withSimulField({ ...raw, spheres }, "sphere_creations", created);
 }
 
 function withLinks(raw: Raw, links: Raw): Raw {

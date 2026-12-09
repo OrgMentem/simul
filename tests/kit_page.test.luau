@@ -210,10 +210,12 @@ finish({ version = 1, id = "blocked-inverse", refused = "A new reference uses th
 check("A blocked Put back keeps the creation journal on disk", writer.recover_id == "new-sphere" and saved.recover_id == "new-sphere")
 finish(scan(9))
 Kit.act(writer, "kit-w-recover")
-finish({ version = 1, id = "new-sphere", phase = "pending", actions = { "finish Undo", "keep" } })
+finish({ version = 1, id = "new-sphere", phase = "pending", actions = { "finish Undo", "put-back", "keep" } })
 Kit.act(writer, "kit-w-recover-choice", "keep")
 check("Keep addresses the creation and its rollback together", table.find(requests[1].argv, "new-sphere") ~= nil)
-finish({ version = 1, id = "new-sphere", phase = "kept" })
+finish({ version = 1, id = "new-sphere", phase = "kept", keptFolders = { "/home/.kit-held" } })
+check("Keep shows where Undo moved the original folder", saved.write.error == "Kept folder: /home/.kit-held"
+	and saved.undo.id == "move-plan" and not saved.recover_id)
 finish(scan(9))
 writer.recover_id, writer.recover_op = "newer-batch", "apply"
 writer.recovery = { id = "newer-batch", phase = "pending" }

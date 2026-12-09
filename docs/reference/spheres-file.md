@@ -71,7 +71,7 @@ Use these keys for each sphere:
 | Key | Meaning |
 | --- | --- |
 | `name` | One to 32 characters: `a-z`, `0-9`, `-`, `_`. Start with a letter or digit. Readers skip invalid names and keep the first sphere of each name. |
-| `template_id` | A UUID that identifies this sphere when another sphere uses it as a template. Kit assigns it on the first link. Keep it when renaming the sphere. Omit it on a new sphere. |
+| `template_id` | A UUID that identifies a sphere in a template link or a Kit creation. Keep it when renaming the sphere. Omit it when adding a sphere by hand. |
 | `projects_folder` | Where new projects go. Projects below it join the sphere. Its `.agents` folder supplies the sphere's own bundle if present. Omit or use `null` for no projects folder. |
 | `auto_adds` | Array of `kind` and `value` objects. Readers report and skip unknown kinds or invalid values. See [match order](#3-which-spheres-hold-a-folder). |
 | `modes` | Focus names that show the sphere. Readers match names exactly and keep each nonempty string once. |
@@ -150,12 +150,15 @@ If Git initialization can change access, the review shows both choices.
 The review also shows the old and new order if the same source paths change order.
 In Spheres, **Create** makes the projects folder if it does not exist.
 **Open omp** starts a session separately. Simul still makes the project at Send.
+Kit records each sphere it creates under `editors.simul.sphere_creations`,
+keyed by its `template_id`. Undo requires the record and the same ID on the row.
 Undo refuses to remove a folder that contains new files or that another
 sphere starts to use after creation. If you interrupt Undo and make a new
 folder at the same path, recovery does not touch the new folder.
 Before Undo writes policy, **Put back** can restore a folder that Undo moved.
 If a new folder blocks **Put back**, **Cancel Put back** returns to Undo.
-If Undo keeps files in a folder it moved, Kit shows the path.
+Choose **Keep disk as it is** to stop recovery without changing the policy
+or folders. Kit shows the path of each folder that Undo moved and kept.
 
 If creation stops, choose **Keep as is** to leave the file unchanged when the
 journal offers that choice. You can then review a new draft without finishing

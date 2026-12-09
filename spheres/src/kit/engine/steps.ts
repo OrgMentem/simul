@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type SphereList, type Raw } from "../../spheres-file";
-import { basedOn, hasBasedOnPolicy, isInheritedField, prepareBasedOn, renameBasedOn, resolveBasedOn, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
+import { basedOn, hasBasedOnPolicy, isInheritedField, prepareBasedOn, renameBasedOn, resolveBasedOn, sphereCreations, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemMatches, type Item, type StartupSource } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
@@ -253,10 +253,14 @@ function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) 
 	const resolved = resolveBasedOn(data);
 	const rows = Array.isArray(data.spheres) ? data.spheres : [];
 	const effective = Array.isArray(resolved.raw.spheres) ? resolved.raw.spheres : [];
+	const created = sphereCreations(data);
 	const result = edits.map(e => {
 		if (!e.sphere || !removed.has(e.sphere)) return e;
 		const name = e.sphere, row = rows.find(row => isMap(row) && row.name === name);
 		if (!row) return e; // A resumed Undo already removed it.
+		const id = isMap(e.before.value) ? e.before.value.template_id : undefined;
+		if (typeof id !== "string" || row.template_id !== id || created?.[id] !== true)
+			refuse(`The sphere ${name} does not match this Create`, "Keep the disk as it is", "Open in editor");
 		const linkKey = ["editors", "simul", "based_on", name];
 		const linkEdit = edits.find(e => e.keys.length === 4 && e.keys.every((k, i) => k === linkKey[i]));
 		if (!compare(get(data, linkKey), linkEdit?.before ?? get(before, linkKey))) changed(file);

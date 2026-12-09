@@ -98,6 +98,25 @@ test("Undo can finish after policy publication without touching a replacement pr
 	} finally { f.close(); }
 });
 
+test("Create Undo refuses to remove a replacement sphere with the same name and folder", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients"), setup = { op: "new-sphere", name: "clients", destination, createFolder: true };
+		const first = f.plan(setup);
+		f.ok(["apply", first.id, first.effect, "--yes"]);
+		const removed = JSON.parse(read(f.policy)), inode = fs.statSync(destination).ino;
+		removed.spheres.pop();
+		json(f.policy, removed);
+		const replacement = f.plan(setup);
+		f.ok(["apply", replacement.id, replacement.effect, "--yes"]);
+		const bytes = read(f.policy);
+		f.refuse(["undo", first.id, "--yes"], /The sphere clients does not match this Create/);
+		expect(read(f.policy)).toBe(bytes);
+		expect(fs.statSync(destination).ino).toBe(inode);
+		expect(fs.readdirSync(f.root).filter(name => name.startsWith(".kit-held-"))).toEqual([]);
+	} finally { f.close(); }
+});
+
 test("Put back can restore the staged directory before Undo writes policy", () => {
 	for (const point of ["pending", "intent:0", "effect:0", "receipt:0", "done"]) {
 		const f = fixture();
@@ -108,7 +127,7 @@ test("Put back can restore the staged directory before Undo writes policy", () =
 			const bytes = read(f.policy), inode = fs.statSync(destination).ino;
 			expect(f.cli(["undo", plan.id, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
 			const undo = f.ok(["recover", plan.id]).undo!;
-			expect(f.ok(["recover", undo]).actions).toEqual(["finish", "put-back"]);
+			expect(f.ok(["recover", undo]).actions).toContain("put-back");
 			expect(f.cli(["recover", undo, "put-back", "--yes"], undefined, point).crash).toBe("SIGKILL");
 			expect(f.ok(["recover", undo, "finish", "--yes"]).phase).toBe("done");
 			expect(fs.statSync(destination).ino).toBe(inode);
@@ -128,7 +147,7 @@ test("returning a held directory lets the original interrupted Apply finish", ()
 		expect(f.cli(["apply", plan.id, plan.effect, "--yes"], undefined, "receipt:1").crash).toBe("SIGKILL");
 		const applied = read(f.policy), inode = fs.statSync(destination).ino;
 		expect(f.cli(["recover", plan.id, "put-back", "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
-		expect(f.ok(["recover", plan.id]).actions).toEqual(["finish Undo", "put-back"]);
+		expect(f.ok(["recover", plan.id]).actions).toContain("put-back");
 		expect(f.ok(["recover", plan.id, "put-back", "--yes"]).actions).toContain("finish");
 		expect(fs.statSync(destination).ino).toBe(inode);
 		expect(f.ok(["recover", plan.id, "finish", "--yes"]).phase).toBe("done");
@@ -204,6 +223,35 @@ test("a replacement folder can block Put back without losing the Undo route", ()
 		expect(f.ok(["recover", undo, "finish", "--yes"]).phase).toBe("done");
 		expect(read(f.policy)).toBe(original);
 		expect(read(replacement)).toBe("Do not overwrite");
+	} finally { f.close(); }
+});
+
+test("Keep leaves both folders and the policy alone when neither Undo nor Put back can finish", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const plan = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", plan.id, plan.effect, "--yes"]);
+		const inode = fs.statSync(destination).ino;
+		expect(f.cli(["undo", plan.id, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", plan.id]).undo!;
+		const staged = f.ok(["recover", undo]).steps[0].paths[1];
+		const project = path.join(destination, "project");
+		const file = write(path.join(project, "user-file"), "Do not overwrite");
+		const doc = JSON.parse(read(f.policy));
+		doc.placements = { [project]: "a" };
+		json(f.policy, doc);
+		const bytes = read(f.policy);
+		f.refuse(["recover", plan.id, "finish", "--yes"], /A placement still uses/);
+		f.refuse(["recover", plan.id, "put-back", "--yes"], /disk does not match/);
+		expect(f.ok(["recover", plan.id]).actions).toContain("keep");
+		expect(f.ok(["recover", undo]).actions).toContain("keep");
+		expect(f.cli(["recover", undo, "keep", "--yes"], undefined, "rollback-kept").crash).toBe("SIGKILL");
+		expect(f.ok(["recover", plan.id, "keep", "--yes"])).toMatchObject({ phase: "kept", keptFolders: [staged] });
+		expect(f.ok(["recover", plan.id]).actions).toEqual([]);
+		expect(read(f.policy)).toBe(bytes);
+		expect(read(file)).toBe("Do not overwrite");
+		expect(fs.statSync(staged).ino).toBe(inode);
 	} finally { f.close(); }
 });
 

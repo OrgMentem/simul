@@ -7894,11 +7894,17 @@ tern.block.define("roster", {
 			end
 			-- On a phone the entered deck's top comes into view once, and after
 			-- each answer (lib/deck_fill.luau): a "start" reveal of the drawer.
-			local deck_pane = require("./lib/deck_fill").reveal(roster, ui, ctx.list)
+			local deck_pane, deck_done = require("./lib/deck_fill").reveal(roster, ui, ctx.list)
 			if deck_pane ~= nil and agent ~= nil and agent.pane == deck_pane then
-				-- An end scroll still queued for this box would undo it.
-				if roster.frame.scroll ~= nil and roster.frame.scroll.pane == deck_pane then roster.frame.scroll = nil end
-				queue_frame(roster, { card_path(roster, agent) .. ".scroll.inner.ask" }, nil, "start")
+				if deck_done and box ~= nil and box.pane == deck_pane then
+					-- Every card answered: the tally's Submit at the box's end.
+					roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = "end", pane = deck_pane }
+					queue_frame(roster, nil, nil)
+				else
+					-- An end scroll still queued for this box would undo it.
+					if roster.frame.scroll ~= nil and roster.frame.scroll.pane == deck_pane then roster.frame.scroll = nil end
+					queue_frame(roster, { card_path(roster, agent) .. ".scroll.inner.ask" }, nil, "start")
+				end
 			end
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is

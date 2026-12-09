@@ -618,6 +618,17 @@ do
 		local moved_list = list_with(DECK, Ask.dialog(read(DECK)))
 		check("then the deck's top comes into view on the next card, once",
 			DeckFill.root_class(roster, ui, moved_list) == " is-deck-fill" and DeckFill.reveal(roster, ui, moved_list) == DECK and DeckFill.reveal(roster, ui, moved_list) == nil)
+		-- The last card's answer: the box goes to its end, where Submit is.
+		local at2 = Model.by_pane(moved_list.agents, DECK) :: C.Agent
+		local _, at2_live = Model.live(at2)
+		fixture.verbs.event(DECK, { ev = "action", id = "d" .. DECK .. "/body/deck/k1", act = "yes" })
+		DeckFill.enter(roster, at2, Ask.dialog(read(DECK)), at2_live :: C.Live, true)
+		fixture.verbs.event(DECK, { ev = "action", id = "d" .. DECK .. "/body/deck/k2", act = "yes" })
+		local done_list = list_with(DECK, Ask.dialog(read(DECK)))
+		local done_pane, done = DeckFill.reveal(roster, ui, done_list)
+		check("after the last card's answer the box goes to the tally's Submit, once", read(DECK).deck.done and done_pane == DECK and done == true and DeckFill.reveal(roster, ui, done_list) == nil)
+		fixture.verbs.event(DECK, { ev = "action", id = "d" .. DECK .. "/body/buttons/undo", act = "undo" })
+		fixture.verbs.event(DECK, { ev = "action", id = "d" .. DECK .. "/body/buttons/undo", act = "undo" })
 		fixture.verbs.event(DECK, { ev = "action", id = "d" .. DECK .. "/body/buttons/undo", act = "undo" })
 		ui.open = nil
 		check("a closed card lets go, and was no deck that ended", DeckFill.root_class(roster, ui, deck_list) == "" and not DeckFill.ended(roster))

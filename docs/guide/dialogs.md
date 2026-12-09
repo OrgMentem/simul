@@ -85,8 +85,9 @@ On a phone, the card takes the whole lane once you enter the deck: tap in
 the card's text or deck, or answer. The headers of the cards above and below
 it slide away. Until then the other cards stay, so you can pass through them
 by their headers. Each time you enter and after each answer, the card shows
-the top of the deck once; you can scroll from there. When the deck ends, the
-other cards come back.
+the top of the deck once; you can scroll from there. After the last card's
+answer it scrolls down to **Submit** instead. When the deck ends, the other
+cards come back.
 
 - A right swipe answers yes and a left swipe answers no.
 - Use the skip button to skip a card. An upward swipe scrolls Simul.

@@ -5,7 +5,9 @@ import { expect } from "bun:test";
 
 import type { Plan } from "../src/kit/engine/steps";
 import type { CopyListEdit } from "../src/kit/deny";
+import type { ChezmoiOwner } from "../src/kit/scan-owners";
 export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; before: unknown;
+	chezmoiOwner?: ChezmoiOwner;
 	keptFolders?: string[]; kept?: string[]; openUndo?: { id: string; op: string };
 	proposal?: Plan["proposal"]; manualEdit?: CopyListEdit["manualEdit"]; actions?: string[];
 	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; steps: { type: string; paths: string[]; target?: string }[] };
@@ -23,7 +25,8 @@ export function skill(bundle: string, name: string, description = "A short descr
 export function fixture() {
 	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-engine-")));
 	const rel = (...p: string[]) => path.join(root, ...p);
-	const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: rel("config"), XDG_STATE_HOME: rel("state"), XDG_DATA_HOME: rel("data"), OMP_PROFILE: "", PI_CODING_AGENT_DIR: rel("omp") };
+	const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: rel("config"), XDG_CONFIG_DIRS: rel("config-dirs"), XDG_STATE_HOME: rel("state"),
+		XDG_DATA_HOME: rel("data"), XDG_DATA_DIRS: rel("data-dirs"), XDG_CACHE_HOME: rel("cache"), OMP_PROFILE: "", PI_CODING_AGENT_DIR: rel("omp") };
 	const a = rel("a"), b = rel("b"), aProject = rel("ap"), bProject = rel("bp"), shelf = rel("config/simul/shelf"), policy = rel("config/simul/spheres.json");
 	for (const dir of [a, b, aProject, bProject, env.PI_CODING_AGENT_DIR, rel(".Trash")]) fs.mkdirSync(dir, { recursive: true });
 	const spheres = [{ name: "a", projects_folder: aProject, bundles: [a] }, { name: "b", projects_folder: bProject, bundles: [b] }];

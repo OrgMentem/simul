@@ -2,12 +2,15 @@
 local Edit = require("./textedit")
 local Model = require("./kit_model")
 local Write = {}
-local labels = { move = "Move to…", ["file-in"] = "File in…", remove = "Remove", delete = "Delete", replace = "Replace",
+local labels = { move = "Move to…", remove = "Remove", delete = "Delete", replace = "Replace",
 	edit = "Edit fields", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
+labels["file-in"] = labels.move -- Old journal entries can still be undone.
 labels["break-link"] = "Break link"
 labels.relink = "Use template"
 labels["new-sphere"] = "Set up project"
 labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Give to Simul", "Use existing Kit folder"
+labels["source-add"], labels["source-adopt"], labels["source-update"], labels["source-remove"], labels["source-clash"] =
+	"Add source", "Move to Kit", "Update source", "Remove source", "Change skill order"
 Write.labels = labels
 
 local function buffer(value)
@@ -24,20 +27,18 @@ function Write.picks(st)
 	local items = {}
 	for _, key in st.write.picked or {} do
 		local item = Write.item(st, key)
-		if item then table.insert(items, item) end
+		if item and Write.can_move(item) then table.insert(items, item) end
 	end
 	return items
 end
 
-function Write.pick_set(items)
+function Write.pick_actions(items)
 	local learned, shelf = 0, 0
 	for _, item in items do
 		if item.group.kind == "learned" then learned += 1 end
 		if item.group.kind == "shelf" then shelf += 1 end
 	end
-	local count = #items
-	return if learned == count then "file-in" elseif learned == 0 then "move" else nil,
-		shelf == count, learned == 0 and shelf == 0
+	return shelf == #items, learned == 0 and shelf == 0
 end
 
 function Write.pick_token(st, items)
@@ -53,11 +54,45 @@ end
 
 function Write.can_move(item)
 	local kind = item.group.kind
-	return Write.can_item(item) and (kind == "shelf" or kind == "sphere" or kind == "global" or kind == "learned")
+	return not item.group.managedSource and Write.can_item(item)
+		and (kind == "shelf" or kind == "sphere" or kind == "global" or kind == "learned")
 end
 
 function Write.can_deny(item)
 	return Write.can_item(item) and item.group.kind ~= "shelf"
+end
+
+local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf", delete = "Move to the Trash",
+	edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list", ["other-list"] = "Other list" }
+
+-- A change in one line: what it does, to which items, and where. A draft
+-- starts with it and, after Apply, the line beside Undo repeats it.
+function Write.summary(st, draft)
+	local verb = verbs[draft.op] or labels[draft.op] or draft.op or "Change"
+	if draft.source then return verb .. " · " .. draft.source.name end
+	if draft.op == "relink" and draft.proposal and draft.proposal.link then
+		verb = "Use " .. draft.proposal.link.sphere .. " for " .. draft.proposal.sphere.name
+	end
+	local target = draft.destination or (draft.kitFolder and draft.kitFolder.path)
+	if target then for _, b in st.model.bundles do if b.path == target then target = b.label; break end end end
+	local selected = draft.selection or {}
+	local names = if #selected > 1 then tostring(#selected) .. " items" elseif selected[1] then selected[1].name else nil
+	local reach = draft.reach
+	local where
+	if reach and not target then
+		if not names and type(reach.item) == "string" then names = reach.item:match("^[^:]+:(.*)$") or reach.item end
+		-- Only the spheres whose reach the change turns: a list can stay on another.
+		local spheres = {}
+		for _, change in reach.spheres or {} do
+			local before, after = change.before, change.after
+			if type(change.sphere) == "string" and (not before or not after or before.open ~= after.open) then
+				table.insert(spheres, change.sphere)
+			end
+		end
+		if names and #spheres > 0 then where = table.concat(spheres, ", ") end
+	end
+	return verb .. (if names then " · " .. names else "")
+		.. (if target then " → " .. Model.short(target, st.model.home) elseif where then " in " .. where else "")
 end
 
 local function item_request(item, op)
@@ -146,12 +181,53 @@ function Write.resume_edit(st)
 	if sheet and sheet.rule then validate_regex(st, sheet) end
 end
 
+function Write.owner_result(st)
+	local owner = st.write.owner_result
+	return owner and st.write.error == owner.reason and owner or nil
+end
+
+function Write.owner_source(st)
+	local open = st.owner_open
+	return not st.write_busy and open and open.result == Write.owner_result(st) and open.path or nil
+end
+
+function Write.owner_draft(st)
+	local write, owner = st.write, Write.owner_result(st)
+	return owner and owner.replan and not (st.recover_id or st.recovery or st.consent_pending or write.form or write.plan or write.openUndo)
+		and write.request or nil
+end
+
+-- An edit to the chezmoi source can change a managed answer. Of the unknown
+-- causes, only a timeout can pass without a change on the host.
+function Write.owner_recheck(owner)
+	return owner ~= nil and (owner.status == "managed" or owner.cause == "timeout")
+end
+
+-- The host verifies the file and its mode. Restrict the native opener to
+-- ordinary text paths, not a scheme, a file location suffix or a program.
+local text_suffixes = { conf = true, ini = true, json = true, jsonc = true, md = true, tmpl = true,
+	toml = true, txt = true, yaml = true, yml = true }
+
 local function request(st, cmd, args, input, done)
 	if st.write_busy then return end
-	st.write_busy, st.write.error = true, nil
+	local write, visit = st.write, st.visit
+	st.write_busy, write.error, write.owner_result, st.owner_open = true, nil, nil, nil
 	st.write_cli(cmd, args, input, function(raw, why)
 		st.write_busy = nil
-		st.write.error = why
+		if st.write ~= write then return end
+		write.error = why
+		local evidence = why and raw and raw.chezmoiOwner
+		if type(evidence) == "table" and (evidence.status == "managed" or evidence.status == "unknown") and type(evidence.path) == "string" then
+			local owner = { status = evidence.status, path = evidence.path, reason = why, replan = cmd == "plan",
+				cause = if type(evidence.cause) == "string" then evidence.cause else nil }
+			write.owner_result = owner
+			local source = evidence.source
+			if st.active and st.visit == visit and owner.status == "managed" and type(source) == "string"
+				and source:match("^/[^/]") and not source:find("[:#?%%\\%c]")
+				and text_suffixes[(source:match("%.([^./]+)$") or ""):lower()] then
+				st.owner_open = { result = owner, path = source }
+			end
+		end
 		done(raw, why)
 		if st.callbacks.save then st.callbacks.save() end
 		if st.active then st.callbacks.render() end
@@ -181,9 +257,11 @@ local function kept_notice(st, raw)
 end
 
 local function applied(st, raw)
-	if not raw.closed then st.undo = { id = raw.id, op = raw.op }
+	local plan = st.write.plan
+	if not raw.closed then st.undo = { id = raw.id, op = raw.op,
+		what = if not st.write.source_only and plan and plan.id == raw.id and st.model then Write.summary(st, plan) else nil }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
-	st.write = {}
+	st.write = { source_only = st.write.source_only }
 	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
 		st.write.form = fields_sheet("consent")
 		st.write.form.target = raw.kitFolder.path
@@ -219,41 +297,89 @@ function Write.restore(st)
 	return true
 end
 
-local function plan(st, draft)
+local function cell_choices(st, item, col, cell)
+	local form = fields_sheet("cell", item)
+	form.column, form.list = col.name, cell.list
+	form.limits = if cell.manual then cell.reason else nil
+	st.write.form = form
+end
+
+local function restore_pending(st)
+	local write = st.write
+	write.form, write.pending, write.request = write.pending, nil, nil
+	if st.model and write.form and write.form.kind == "edit" and Write.item(st, write.form.item) then
+		st.selected = write.form.item
+	end
+end
+
+local function plan(st, draft, quick_cell)
+	local write = st.write
+	local form = write.form
+	-- Keep requested project scope with the form, not the old check result.
+	draft.projects = draft.projects or (form and form.projects)
 	local result = st.project_result
 	if result and result.checked then
 		for _, ref in draft.items or { draft } do
 			if ref.path == result.item_path and ref.kind == result.kind and ref.name == result.name then
-				draft.projects = draft.projects or {}
-				if not table.find(draft.projects, result.path) then table.insert(draft.projects, result.path) end
+				if not draft.projects or not table.find(draft.projects, result.path) then
+					draft.projects = if draft.projects then table.clone(draft.projects) else {}
+					table.insert(draft.projects, result.path)
+				end
 				break
 			end
 		end
 	end
-	local write = st.write
 	write.manual = nil
 	write.openUndo = nil
 	write.consentTarget = nil
-	if Write.has_input(write.form) then write.pending = write.form end
+	write.quick_cell = quick_cell
+	if Write.has_input(form) then
+		form.projects, write.pending = draft.projects, form
+	end
 	write.request, write.plan, write.form, write.stale, st.write_focus = draft, nil, nil, nil, nil
 	persist(st)
 	st.callbacks.focus("main.app")
 	request(st, "plan", { "-" }, draft, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry = nil end
-		if raw and raw.phase == "planned" then write.plan = raw
+		if raw and not why and raw.phase == "planned" then
+			write.plan, write.quick_cell = raw, nil
 		elseif write.pending and why and not (raw and (raw.consentTarget or raw.openUndo)) then
-			write.form, write.pending, write.request = write.pending, nil, nil
+			restore_pending(st)
 		end
+		if Write.owner_result(st) then return end
 		write.consentTarget = raw and raw.consentTarget
 		write.openUndo = raw and raw.openUndo
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
 		if write.plan and not st.wide then st.selected = nil end
+		if write.plan or write.form or st.write ~= write then return end
+		-- The first change to a plain folder asks once (decision 20.2): the
+		-- refusal opens the question, and the answer plans this draft again.
+		-- Not over a recovery or the download question, which own the page:
+		-- there the bar keeps the refusal and its button.
+		if write.consentTarget then
+			if not st.recover_id and not st.recovery and not st.download then
+				write.form = fields_sheet("consent")
+				write.form.target, write.form.retry = write.consentTarget, draft
+				write.error = nil
+			end
+		elseif quick_cell and why and not write.openUndo then
+			-- A restricted default list sends the original cell back to its choices.
+			local item = Write.item(st, quick_cell.item)
+			if not item then return end
+			for _, col in st.model.columns do
+				if col.name == quick_cell.column then
+					write.request, write.quick_cell = nil, nil
+					cell_choices(st, item, col, Model.cell(item, col))
+					break
+				end
+			end
+		end
 	end)
 end
 
 function Write.resume_consent_draft(st)
 	st.write_scan()
-	plan(st, st.write.consent_retry)
+	plan(st, st.write.consent_retry, st.write.quick_cell)
 end
 
 function Write.restore_consent(st)
@@ -267,8 +393,14 @@ function Write.restore_consent(st)
 		st.consent_pending = nil
 		if grant then
 			if why or not raw.receipt then
-				st.write.form, st.write.pending, st.write.request = st.write.pending, nil, nil
-				Write.resume_edit(st)
+				local owner = Write.owner_result(st)
+				if not owner or st.write.pending then
+					restore_pending(st)
+					Write.resume_edit(st)
+				else
+					st.write.form, st.write.request = nil, pending.retry
+					owner.replan = pending.retry ~= nil
+				end
 			else
 				st.write.form = nil
 				st.undo = { target = pending.target, op = "consent", receipt = raw.receipt }
@@ -292,23 +424,34 @@ local function consent_change(st, pending)
 	end
 end
 
-local function change(st, cmd, id, choice)
+local function change(st, cmd, id, choice, open_undo, complete)
 	local args = { id }
 	if choice then table.insert(args, choice) end
 	table.insert(args, "--yes")
+	local write, visit = st.write, st.visit
+	local function current()
+		if st.active and st.write == write and st.visit == visit then return true end
+		st.write_busy = nil
+		if st.active then st.write_scan(); st.callbacks.render() end
+		return false
+	end
 	local function perform()
 		st.visit += 1
 		st.recover_id = id
 		st.recover_op = if cmd == "recover" then st.recover_op else cmd
+		if open_undo then write.openUndo = nil end
 		if not persist(st) then
 			st.recover_id, st.recover_op = nil, nil
+			if open_undo then write.openUndo = open_undo end
 			st.write.error = "Kit cannot save the journal reference"
+			if complete then complete(nil, st.write.error) end
 			st.callbacks.render()
 			return
 		end
 		request(st, cmd, args, nil, function(raw, why)
 			st.project_result, st.project_pending, st.project_error = nil, nil, nil
 			local again = if cmd == "recover" and choice == "put-back" and st.write.stage_again then st.write.request else nil
+			local owner = Write.owner_result(st)
 			if not why and raw and raw.phase == "pending" then
 				st.recovery, st.recover_id = raw, raw.id
 			elseif not why and raw then
@@ -317,23 +460,31 @@ local function change(st, cmd, id, choice)
 					applied(st, raw)
 				elseif st.undo and (kept_closes_undo(raw, st.undo.id) or raw.op ~= "restore-new-sphere-folders"
 					and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id)) then st.undo = nil end
-				if from_apply and choice == "put-back" then st.write = {} end
+				if from_apply and choice == "put-back" then st.write = { source_only = write.source_only } end
 				st.recovery, st.recover_id = nil, nil
 				st.recover_op = nil
 				kept_notice(st, raw)
 				show_kept_folders(st, raw)
 				if again then plan(st, again); return end
+			elseif owner and cmd == "apply" and raw.phase == "planned" then
+				st.recover_id, st.recover_op = nil, nil
+				write.plan, write.stale = nil, nil
+				if write.pending then restore_pending(st) end
+				owner.replan = true
+			elseif owner and cmd == "undo" and (raw.phase == "planned" or raw.phase == "done" and raw.id == id) then
+				-- No unfinished write. Keep the original Undo available.
+				st.recover_id, st.recover_op = nil, nil
+				if open_undo then write.openUndo = open_undo end
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review draft") then
 				st.recover_id, st.recover_op = nil, nil
 				st.write.plan, st.write.stale = raw.draft, nil
-				if not raw.draft and st.write.pending then
-					st.write.form, st.write.pending, st.write.request = st.write.pending, nil, nil
-				end
+				if not raw.draft and st.write.pending then restore_pending(st) end
 			elseif raw and raw.phase == "planned" then st.recover_id, st.recover_op = nil, nil
 			else
 				st.recover_id = if cmd == "recover" and not st.write.stage_again then id else raw and type(raw.id) == "string" and raw.id or id
 				st.write.stage_again = raw and raw.actions and table.find(raw.actions, "Stage again") ~= nil or st.write.stage_again
 			end
+			if complete then complete(raw, why) end
 			persist(st)
 			st.write_scan()
 		end)
@@ -341,24 +492,118 @@ local function change(st, cmd, id, choice)
 	if not st.callbacks.check_write then perform(); return end
 	st.write_busy = true
 	st.callbacks.check_write(function(status)
-		if not st.active or status ~= "ready" then
-			st.write_busy = nil
-			if st.active then st.write.error = status; st.callbacks.render() end
+		if not current() then
+			if complete then complete(nil, nil) end
+			return
+		end
+		if status ~= "ready" then
+			st.write_busy, write.error = nil, status
+			if complete then complete(nil, status) end
+			st.callbacks.render()
 			return
 		end
 		st.write_cli("--version", {}, nil, function(raw, why)
+			if not current() then
+				if complete then complete(nil, nil) end
+				return
+			end
 			st.write_busy = nil
-			if not st.active then return end
 			if raw and not why then perform()
-			else st.write.error = why or "Update the Simul CLI on this host"; st.callbacks.render() end
+			else
+				st.write.error = why or "Update the Simul CLI on this host"
+				if complete then complete(nil, st.write.error) end
+				st.callbacks.render()
+			end
 		end)
 	end)
+end
+
+function Write.apply_source(st, draft, complete)
+	st.write = { source_only = true }
+	change(st, "apply", draft.id, draft.effect, nil, complete)
+end
+
+function Write.undo_source(st, id, complete)
+	st.write = { source_only = true }
+	change(st, "undo", id, nil, nil, complete)
+end
+
+function Write.recover_source(st, id)
+	st.write = { source_only = true }
+	st.recover_id, st.recover_op = id, "apply"
+	persist(st)
+	return Write.restore(st)
+end
+
+local function source_op(op)
+	return type(op) == "string" and op:match("^source%-") ~= nil
+end
+
+local function move_target(bundle, learned)
+	return not bundle.managedSource and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf" and not learned)
+end
+
+function Write.can_replace(st)
+	local req, why = st.write.request, st.write.error
+	if not req or not req.destination or req.items or Write.owner_result(st)
+		or (req.op ~= "move" and req.op ~= "file-in") or not (why and why:find("use Replace", 1, true)) then return false end
+	for _, bundle in st.model.bundles do
+		if bundle.path == req.destination and bundle.managedSource then return false end
+	end
+	local item = if req.path and req.kind and req.name then Write.item(st, Model.key(req)) else nil
+	return not item or not item.group.managedSource
+end
+
+-- The rows of a sheet that offers a choice: where an item moves, which bundle
+-- to give, what a cell does. A row with no `act` is the current place. The
+-- view draws them and the keys walk them, so both read one list.
+function Write.choices(st, sheet)
+	local out = {}
+	local function choice(key, text, act, icon, hint)
+		table.insert(out, { key = key, text = text, act = act, icon = icon, hint = hint })
+	end
+	local kind = sheet.kind
+	if kind == "move" or kind == "file-in" then
+		local sources, learned = {}, false
+		for _, key in sheet.items or { sheet.item } do
+			local source = Write.item(st, key)
+			if source then
+				sources[source.group.path] = true
+				learned = learned or source.group.kind == "learned"
+			end
+		end
+		for i, bundle in st.model.bundles do
+			if not move_target(bundle, learned) then continue end
+			local current = sources[bundle.path]
+			local who = if current then "Current" elseif bundle.kind == "global" then "Every agent on this host"
+				elseif bundle.kind == "shelf" then "No sphere" elseif bundle.exists == false then "Makes " .. Model.short(bundle.path, st.model.home)
+				elseif bundle.spheres and #bundle.spheres > 0 then table.concat(bundle.spheres, " + ") else "No sphere"
+			choice("to" .. i, bundle.label, if current then nil else "kit-w-target=" .. bundle.path, if bundle.kind == "global" then "laptop" else "box", who)
+		end
+		choice("new", labels["new-bundle"], "kit-w-new-bundle", "plus")
+	elseif kind == "adopt-bundle" and not sheet.target then
+		for _, bundle in st.model.bundles do
+			if not bundle.managedSource and bundle.adoptable and bundle.exists then
+				choice("give" .. (#out + 1), bundle.ownSphere or bundle.label, "kit-w-folder-pick=" .. bundle.path, "box", Model.short(bundle.path, st.model.home))
+			end
+		end
+	elseif kind == "cell" and Write.item(st, sheet.item) then
+		if sheet.limits then
+			choice("limits", "Edit restriction in spheres…", st.model.policy_path and "kit-w-edit-limits", "pen")
+		elseif sheet.list then choice("deny", labels.lift, "kit-w-lift", "undo")
+		else choice("deny", labels.deny, "kit-w-deny", "slash-circle") end
+		for i, list in st.lists do
+			if sheet.limits and list == sheet.list then continue end
+			choice("list" .. i, list, "kit-w-other-list=" .. list, "list", "Other list…")
+		end
+		choice("new-list", labels["new-list"], "kit-w-new-list", "plus")
+	end
+	return out
 end
 
 local form_actions = {
 	edit = { ["kit-w-add-regex"] = true, ["kit-w-drop-regex"] = true, ["kit-w-try"] = true, ["kit-w-review"] = true },
 	move = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
-	["file-in"] = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
 	cell = { ["kit-w-deny"] = true, ["kit-w-lift"] = true, ["kit-w-edit-limits"] = true, ["kit-w-new-list"] = true, ["kit-w-other-list"] = true },
 	["new-list"] = { ["kit-w-restricted"] = true, ["kit-w-review"] = true },
 	["new-bundle"] = { ["kit-w-sphere"] = true, ["kit-w-review"] = true },
@@ -389,10 +634,15 @@ function Write.act(st, act, value, row_item)
 		end
 		return true
 	end
+	-- Source failures stay visible until the next ordinary write. They must
+	-- not become part of a durable draft when that next write starts.
+	if st.write.source_only and not st.recover_id then st.write = {} end
 	local sheet = st.write.form
+	if sheet and sheet.kind == "file-in" then sheet.kind = "move" end
 	local write = st.write
 	if not sheet and write.pending and write.request and act ~= "kit-w-clear" and act ~= "kit-w-apply"
 		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit"
+		and act ~= "kit-w-owner-retry"
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-also-use"
 		and act ~= "kit-w-review-journal" then return true end
 	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
@@ -439,14 +689,14 @@ function Write.act(st, act, value, row_item)
 		local items = Write.picks(st)
 		if #items == 0 then return true end
 		if #items ~= #st.write.picked then st.write.error = "A picked item is no longer in Kit"; return true end
-		local op, delete, remove = Write.pick_set(items)
-		if act == "kit-w-picks-move" and op then
-			st.write.form = fields_sheet(op)
+		local delete, remove = Write.pick_actions(items)
+		if act == "kit-w-picks-move" then
+			st.write.form = fields_sheet("move")
 			st.write.form.items = table.clone(st.write.picked)
 		elseif act == "kit-w-picks-delete" and delete and value == Write.pick_token(st, items) then plan(st, picks_request(items, "delete"))
 		elseif act == "kit-w-picks-remove" and remove then plan(st, picks_request(items, "remove")) end
 	elseif act == "kit-w-move" and item and Write.can_move(item) then
-		st.write.form = fields_sheet(if item.group.kind == "learned" then "file-in" else "move", item)
+		st.write.form = fields_sheet("move", item)
 	elseif act == "kit-w-target" and sheet then
 		local sources = {}
 		if sheet.items then
@@ -461,19 +711,22 @@ function Write.act(st, act, value, row_item)
 		end
 		local bundle
 		for _, b in st.model.bundles do if b.path == value then bundle = b; break end end
-		if #sources > 0 and bundle and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf") then
-			for _, source in sources do if bundle.path == source.group.path then return true end end
-			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else sheet.kind)
+		if #sources > 0 and bundle then
+			for _, source in sources do
+				if not Write.can_move(source) or bundle.path == source.group.path or not move_target(bundle, source.group.kind == "learned") then return true end
+			end
+			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else "move")
 			draft.destination = bundle.path
 			plan(st, draft)
 		end
-	elseif act == "kit-w-replace" and st.write.request and st.write.request.destination and st.write.error and st.write.error:find("use Replace", 1, true) then
-		local draft = table.clone(st.write.request)
-		if draft.op == "file-in" then draft.replace = true else draft.op = "replace" end
+	elseif act == "kit-w-replace" and Write.can_replace(st) then
+		local draft = table.clone(write.request)
+		draft.op = "replace"
+		draft.replace = nil
 		plan(st, draft)
 	elseif act == "kit-w-delete" and row_item and row_item.group.kind == "shelf" then
 		plan(st, item_request(row_item, "delete"))
-	elseif act == "kit-w-remove" and item and Write.can_move(item) then
+	elseif act == "kit-w-remove" and item and Write.can_move(item) and (item.group.kind == "sphere" or item.group.kind == "global") then
 		plan(st, item_request(item, "remove"))
 	elseif act == "kit-w-edit" and item and Write.can_move(item) then
 		st.selected, st.cursor_key = item.key, item.key
@@ -525,7 +778,7 @@ function Write.act(st, act, value, row_item)
 		st.write.form = fields_sheet("adopt-bundle")
 	elseif act == "kit-w-folder-pick" and sheet and sheet.kind == "adopt-bundle" then
 		for _, bundle in st.model.bundles do
-			if bundle.path == value and bundle.adoptable and bundle.exists then
+			if bundle.path == value and not bundle.managedSource and bundle.adoptable and bundle.exists then
 				if bundle.ownSphere then plan(st, { op = "adopt-bundle", path = bundle.path })
 				else
 					sheet.target = bundle.path
@@ -545,14 +798,26 @@ function Write.act(st, act, value, row_item)
 		st.write.form = fields_sheet("new-bundle")
 		add_field(st.write.form, "name", "")
 		add_field(st.write.form, "path", "")
-	elseif act == "kit-w-cell" and item and Write.can_deny(item) then
+	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick") and item and Write.can_deny(item) then
 		local col = st.model.columns[tonumber(value) or 0]
 		if not col then return true end
-		st.write.form = fields_sheet("cell", item)
-		st.write.form.column = col.name
 		local cell = Model.cell(item, col)
-		st.write.form.list = cell.list
-		st.write.form.limits = if cell.manual then cell.reason else nil
+		local lift = cell.tone == "deny" and cell.list ~= nil
+		local waiting = write.request
+		if act == "kit-w-cell-quick" and waiting and (waiting.op == "deny" or waiting.op == "lift") and waiting.path == item.path
+			and waiting.name == item.name and waiting.kind == item.kind and waiting.spheres and waiting.spheres[1] == col.name then
+			-- A second click on the cell takes its draft back. The picks stay.
+			st.write = { picked = write.picked }
+			st.write_focus = nil
+		elseif act == "kit-w-cell-quick" and not waiting and not cell.manual and (cell.tone == "open" or lift) then
+			local draft = item_request(item, if lift then "lift" else "deny")
+			draft.spheres = { col.name }
+			if lift then draft.list = cell.list end
+			plan(st, draft, { item = item.key, column = col.name })
+		else
+			-- Another draft waits, or the cell needs a choice: a click replaces nothing.
+			cell_choices(st, item, col, cell)
+		end
 	elseif (act == "kit-w-deny" or act == "kit-w-lift") and sheet then
 		local source = Write.item(st, sheet.item)
 		if not source then return true end
@@ -578,7 +843,7 @@ function Write.act(st, act, value, row_item)
 		add_field(sheet, "name", "")
 	elseif act == "kit-w-restricted" and sheet then sheet.restricted = not sheet.restricted
 	elseif act == "kit-w-sphere" and sheet then sheet.spheres[value] = not sheet.spheres[value] or nil
-	elseif act == "kit-w-consent" then
+	elseif act == "kit-w-consent" and not Write.owner_result(st) then
 		local target = if item and Write.can_move(item) then item.group.path else nil
 		if write.consentTarget then
 			if value ~= write.consentTarget then return true end
@@ -650,15 +915,18 @@ function Write.act(st, act, value, row_item)
 			if why or not raw or type(raw.operation) ~= "string" then return end
 			consent_change(st, { action = "grant", operation = raw.operation, target = sheet.target, retry = sheet.retry })
 		end)
-	elseif act == "kit-w-apply" and write.plan and type(write.plan.effect) == "string"
+	elseif act == "kit-w-owner-retry" then
+		local draft = Write.owner_draft(st)
+		if draft and Write.owner_recheck(Write.owner_result(st)) then plan(st, draft, write.quick_cell) end
+	elseif act == "kit-w-apply" and not Write.owner_result(st) and write.plan and type(write.plan.effect) == "string"
 		and value == write.plan.id .. ":" .. write.plan.effect then change(st, "apply", write.plan.id, write.plan.effect)
 	elseif act == "kit-w-review-journal" and write.openUndo then
 		write.form = fields_sheet("journal")
 		write.form.entry = write.openUndo
 		write.error = nil
 	elseif act == "kit-w-old-undo" and sheet and sheet.kind == "journal" then
-		write.form, write.openUndo = nil, nil
-		change(st, "undo", sheet.entry.id)
+		write.form = nil
+		change(st, "undo", sheet.entry.id, nil, sheet.entry)
 	elseif act == "kit-w-old-done" and sheet and sheet.kind == "journal" then
 		request(st, "done", { sheet.entry.id, "--yes" }, nil, function(raw, why)
 			if raw then
@@ -675,9 +943,11 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
 		if st.undo.receipt then
 			consent_change(st, { action = "undo", receipt = st.undo.receipt })
+		elseif source_op(st.undo.op) then Write.undo_source(st, st.undo.id)
 		else change(st, "undo", st.undo.id) end
 	elseif act == "kit-w-done" then
 		if st.undo and st.undo.id then
+			if source_op(st.undo.op) then st.write = { source_only = true } end
 			request(st, "done", { st.undo.id, "--yes" }, nil, function(raw, why)
 				if raw and st.undo then st.undo.remaining = raw.remaining end
 				if not why then
@@ -737,6 +1007,29 @@ function Write.key(st, key, item)
 				st.write.form.test, st.write.error = nil, nil
 				if st.write_focus:match("^regex%-") then validate_regex(st, st.write.form) end
 				persist(st)
+			end
+		end
+		-- A sheet of choices has no field: the arrows walk its rows and Return takes one.
+		if not buf and plain then
+			local form = st.write.form
+			local rows = Write.choices(st, form)
+			local name = key.name or key.text
+			local step = if name == "down" or name == "j" then 1 elseif name == "up" or name == "k" then -1 else nil
+			-- The cursor is the choice itself (`form.choice`, its act), not its
+			-- place: a scan can add a bundle above it between two keys.
+			local at = 0
+			for i, row in rows do if row.act and row.act == form.choice then at = i; break end end
+			if step and #rows > 0 then
+				local i = if at > 0 then at elseif step == 1 then 0 else #rows + 1
+				for _ = 1, #rows do
+					i = (i + step - 1) % #rows + 1
+					if rows[i].act then form.choice = rows[i].act; break end
+				end
+				persist(st)
+			elseif name == "enter" then
+				if at == 0 then form.choice = nil; return plain end
+				local act, value = form.choice:match("^([^=]+)=(.*)$")
+				return Write.act(st, act or form.choice, value)
 			end
 		end
 		return plain

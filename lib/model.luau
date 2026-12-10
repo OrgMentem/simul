@@ -536,6 +536,8 @@ local function read_agent(v: any): C.Agent?
 		rewound_card = if bool(t.rewound_card) == true then true else nil,
 		undrawn = if bool(t.undrawn) == true then true else nil,
 		interrupted = num(t.interrupted),
+		failed = num(t.failed),
+		failure = str(t.failure),
 		handing_off = num(t.handing_off),
 		parked = if bool(t.parked) == true then true else nil,
 		window = str(t.window),
@@ -1284,15 +1286,36 @@ function Model.named_repos(list: C.List, repos: { C.LayerRepo }): { C.LayerRepo 
 	if #repos == 0 then return repos end
 	local taken: { [string]: boolean } = {}
 	local folders: { [string]: boolean } = {}
+	-- Folders that agents and places of each project run in: an agent in a
+	-- subfolder of a repository names its project after the repository root.
+	local inside: { [string]: { string } } = {}
+	local function hold(name: string, cwd: string)
+		folders[cwd] = true
+		local cwds = inside[name]
+		if cwds == nil then
+			cwds = {}
+			inside[name] = cwds
+		end
+		table.insert(cwds, cwd)
+	end
 	for _, agent in list.agents do
 		taken[agent.project] = true
 		if agent.project ~= "" then
-			folders[agent.cwd] = true
-			if agent.home then folders[agent.home] = true end
+			hold(agent.project, agent.cwd)
+			if agent.home then hold(agent.project, agent.home) end
 		end
 	end
 	for _, place in list.places or {} do
-		taken[place.name], folders[place.cwd] = true, true
+		taken[place.name] = true
+		hold(place.name, place.cwd)
+	end
+	-- The repository is that project's own root when one of its folders is in it.
+	local function holds(repo: C.LayerRepo): boolean
+		local prefix = repo.c .. "/"
+		for _, cwd in inside[repo.n] or {} do
+			if string.sub(cwd, 1, #prefix) == prefix then return true end
+		end
+		return false
 	end
 
 	-- Folder order, not sphere or discovery order, decides who keeps a shared name.
@@ -1303,7 +1326,7 @@ function Model.named_repos(list: C.List, repos: { C.LayerRepo }): { C.LayerRepo 
 	local named: { C.LayerRepo } = {}
 	local clashes: { C.LayerRepo } = {}
 	for _, repo in ordered do
-		if folders[repo.c] then continue end
+		if folders[repo.c] or holds(repo) then continue end
 		folders[repo.c] = true
 		if taken[repo.n] then
 			table.insert(clashes, repo)

@@ -21,6 +21,11 @@ import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChang
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
+import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
+import type { KitBundle } from "../types";
+import { managedSourceAt } from "../../source-generation";
+
+type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource">;
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
@@ -65,6 +70,7 @@ function bundleAt(scan: Scan, item: Item) {
 	const bundle = scan.bundles.find(bundle => bundle.path === item.bundle);
 	if (!bundle || !["sphere", "global", "learned", "shelf"].includes(bundle.kind) || !under(item.path, bundle.path))
 		refuse(`${item.name} is managed elsewhere`, "Open source", "Ask an agent");
+	if (bundle.managedSource) refuse("Kit manages this skill through its Git source", "Open source");
 	if (!allowedMoves.includes(item.kind)) refuse(`Kit cannot move or edit ${item.kind} items`, "Open source");
 	return bundle;
 }
@@ -76,6 +82,7 @@ function destination(scan: Scan, file: unknown, shelf = false) {
 		return bundle;
 	}
 	if (!bundle || !["sphere", "global"].includes(bundle.kind)) refuse(`Kit does not write to this bundle: ${root}`, "Open source");
+	if (bundle.managedSource) refuse("Kit manages this bundle through its Git source", "Open source");
 	return bundle;
 }
 function targetOf(item: Item, from: Bundle, to: string) {
@@ -193,13 +200,25 @@ class Planner {
 	folderFromLock = false;
 	policy: SpheresFile;
 	shelfRelocation?: Plan["shelfRelocation"];
-	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string) {
+	readonly chezmoiPaths = new Set<string>();
+	readonly chezmoiThrough = new Set<string>();
+	readonly checkChezmoi: HostOwnerCheck = (files, through = []) => {
+		for (const file of files) this.chezmoiPaths.add(file);
+		for (const file of through) this.chezmoiThrough.add(file);
+	};
+	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string, private readonly folderAuthorization: boolean) {
 		this.preview = scan.items.slice();
 		this.policy = scan.policy;
 		this.builder = new StepBuilder(this.reserve);
 	}
 	owner(file: string, use: Access["use"] = "item") {
-		const owner = authorize(this.ctx, file, use);
+		if (use === "item" && under(file, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
+		const physical = use !== "policy" ? real(file) : undefined;
+		if (physical && managedSourceAt(physical)) refuse("Kit manages this path through its Git source", "Open source");
+		const owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi);
+		if (physical && owner.physical !== physical && managedSourceAt(owner.physical))
+			refuse("Kit manages this path through its Git source", "Open source");
+		if (use === "item" && under(owner.physical, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
 		if (!this.access.some(x => x.path === file && x.use === use)) this.access.push({ path: file, use, owner });
 		const warning = owner.kind === "git" ? `Git: ${owner.git}. Kit leaves changes uncommitted.`
 			: owner.kind === "chezmoi" ? `chezmoi: ${owner.enrollment.source}. Kit runs targeted apply, add or forget as shown in the steps.`
@@ -267,6 +286,11 @@ class Planner {
 		const srcChez = source.kind === "chezmoi" ? source.enrollment.config : null;
 		const dstChez = dest.kind === "chezmoi" ? dest.enrollment.config : null;
 		const fromDisk = srcChez || stagedItem ? from : source.physical, toDisk = dstChez ? to : dest.physical;
+		// A link can put the target inside the source on disk even when the paths differ.
+		if (fromDisk === toDisk || under(toDisk, fromDisk)) refuse(`The target is inside the source: ${to}`);
+		// Moving the file behind a link would leave the link pointing at nothing.
+		if ((source.kind === "plain" || source.kind === "git") && !stagedItem && stat(from)?.isSymbolicLink())
+			refuse(`${from} is a link. Change the folder that it reaches instead.`, "Open source");
 		const item = stagedItem ?? evidence(plainPath(fromDisk));
 		if (!item) refuse(`The source no longer exists: ${from}`);
 		let forget: Step | undefined;
@@ -405,6 +429,12 @@ class Planner {
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
 	}
+}
+
+export function sourcePolicySteps(ctx: LocalState, scan: Scan, id: string, edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
+	const plan = new Planner(ctx, scan, id);
+	plan.policyEdit(edits, guard);
+	return { steps: plan.builder.steps, access: plan.access, warnings: [...plan.warnings] };
 }
 
 /** Include the pending roots the projects page shows in its first write. */
@@ -733,14 +763,14 @@ export function compareSetup(plan: Plan, prior: Plan) {
 	];
 }
 
-function trash(item: Item, suffix: string, timestamp: Date) {
+export function trash(file: string, suffix: string, timestamp: Date) {
 	const mac = process.platform === "darwin", home = real(os.homedir());
 	const dir = mac ? path.join(home, ".Trash") : path.join(real(process.env.XDG_DATA_HOME || path.join(home, ".local/share")), "Trash");
-	const name = `${path.basename(itemRoot(item))}-${suffix}`;
+	const name = `${path.basename(file)}-${suffix}`;
 	const target = path.join(dir, ...(mac ? [] : ["files"]), name);
 	const info = mac ? null : path.join(dir, "info", `${name}.trashinfo`);
 	const local = new Date(timestamp.getTime() - timestamp.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
-	return { target, info, text: `[Trash Info]\nPath=${encodeURIComponent(itemRoot(item)).replaceAll("%2F", "/")}\nDeletionDate=${local}\n` };
+	return { target, info, text: `[Trash Info]\nPath=${encodeURIComponent(file).replaceAll("%2F", "/")}\nDeletionDate=${local}\n` };
 }
 
 interface ProjectCell {
@@ -869,9 +899,37 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	p.listLift = !draft.adding;
 }
 
+export const folderOwnerChecks = (op: string) => ["setup-folder", "init-existing", "adopt-bundle"].includes(op.replace(/^undo-/, ""));
+
+export function checkExtraOwners(check: HostOwnerCheck, ctx: LocalState, op: string, access: readonly Access[], steps: readonly Step[]) {
+	const files = new Set<string>();
+	if (folderOwnerChecks(op)) {
+		for (const step of steps) {
+			if (step.type === "check-staged" || step.type === "deploy" || step.type === "patch" && step.format === "policy") continue;
+			for (const file of stepPaths(step)) files.add(file);
+		}
+	} else {
+		const explicit = access.filter(({ owner, use }) => owner.kind === "chezmoi" || owner.kind === "stow" ||
+			"checkConfig" in owner && owner.checkConfig || use === "policy");
+		for (const step of steps) {
+			// Access already covers the main item paths. These effects can write
+			// other paths without granting permission to edit items there.
+			const extra = step.type === "hold-folders" || step.type === "return-folder" || step.type === "mkdir" || step.type === "rmdir"
+				|| (op === "delete" || op === "undo-delete") && (step.type === "file" || step.type === "move" || step.type === "copy" || step.type === "publish" || step.type === "retire");
+			if (!extra) continue;
+			for (const file of stepPaths(step)) {
+				if (under(ctx.config, file) || explicit.some(({ path, owner }) => under(file, path) || under(file, owner.physical) ||
+					"checkConfig" in owner && owner.checkConfig && under(file, owner.base))) continue;
+				files.add(file);
+			}
+		}
+	}
+	check([...files]);
+}
+
 export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,
 	id = randomUUID(), createdAt = Date.now()): Plan {
-	const p = new Planner(ctx, scan, id), op = request.op;
+	const op = request.op, p = new Planner(ctx, scan, id, folderOwnerChecks(op));
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"];
@@ -930,10 +988,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			else {
 				const from = bundleAt(scan, item);
 				const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
-				if (from.kind === "learned" && op !== "file-in") refuse("Use File in to move an item out of Learned");
-				if (op === "file-in" && from.kind !== "learned") refuse("File in only moves items out of Learned");
+				const learned = from.kind === "learned";
+				if (learned && op !== "move" && op !== "replace" && op !== "file-in") refuse("Learned skills can only move to a bundle");
+				// Keep the old request readable so an approved draft can still be rebuilt.
+				if (op === "file-in" && !learned) refuse("This legacy operation only moves items out of Learned");
 				if (op === "delete" && from.kind !== "shelf") refuse("Delete only moves items from the Shelf to the Trash");
-				const src = p.owner(sourcePath, from.kind === "learned" ? "learned" : "item");
+				const src = p.owner(sourcePath, learned ? "learned" : "item");
 				if (op === "edit" || op === "rename") {
 					if (from.kind === "shelf") refuse("Move the item out of the Shelf before editing");
 					const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : "markdown";
@@ -976,7 +1036,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					if (from.kind === "global") p.warnings.add("Every agent on this host gets this");
 				} else if (op === "delete") {
 					destinationLabel = "Trash";
-					const t = trash(item, p.reserve(), new Date(createdAt));
+					const t = trash(itemRoot(item), p.reserve(), new Date(createdAt));
 					p.warnings.add(`Move ${item.name} to the Trash at ${t.target}`);
 					if (t.info) { p.builder.mkdir(path.dirname(t.info)); p.builder.steps.push({ type: "file", path: t.info, text: t.text, create: true }); }
 					if (item.kind === "mcp") {
@@ -984,7 +1044,11 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 						p.builder.mkdir(path.dirname(t.target));
 						p.builder.steps.push({ type: "file", path: t.target, text: JSON.stringify({ mcpServers: { [item.name]: field.value } }) + "\n", create: true });
 						p.patch(item.path, src, "mcp", [{ keys, before: field, after: absent }]);
-					} else p.builder.move(src.physical, t.target, evidence(src.physical)!);
+					} else {
+						// A Shelf that needs consent can hold an item that is itself a link. Trash would leave it pointing at nothing.
+						if (stat(sourcePath)?.isSymbolicLink()) refuse(`${sourcePath} is a link. Change the folder that it reaches instead.`, "Open source");
+						p.builder.move(src.physical, t.target, evidence(src.physical)!);
+					}
 					p.preview.splice(p.preview.indexOf(item), 1);
 				} else if (["move", "remove", "file-in", "replace"].includes(op)) {
 					const defaultShelf = op === "remove" && request.destination === undefined;
@@ -1000,9 +1064,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);
 					const dst = p.owner(to);
 					if (dest.kind === "global") p.warnings.add("Every agent on this host gets this");
-					if (op === "file-in") p.warnings.add("This leaves Learned. Every sphere that did not deny it had it.");
+					if (learned) p.warnings.add(op === "file-in" ? "This leaves Learned. Every sphere that did not deny it had it."
+						: "New sessions that do not use this bundle may lose the moved Learned skills.");
 					if (conflict) {
 						const fromShelf = from.kind === "shelf";
+						const onShelf = !fromShelf && p.preview.find(other => other.bundle === ctx.shelf && other.kind === item.kind && other.name === item.name);
+						if (onShelf) refuse(`The Shelf already has ${item.name} at ${onShelf.path}. Move or delete that copy first.`);
 						const shelved = fromShelf ? sourcePath : targetOf(conflict, dest as Bundle, ctx.shelf), shelvedOwner = p.owner(shelved);
 						p.warnings.add(`Replace moves ${conflict.path} to the Shelf`);
 						if (item.kind === "mcp") {
@@ -1051,6 +1118,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		}
 	}
 	if (!p.builder.steps.length && op !== "init-existing") refuse("There is no change to apply");
+	checkExtraOwners(p.checkChezmoi, ctx, op, p.access, p.builder.steps);
+	checkHostOwners(scan.home, [...p.chezmoiPaths], [...p.chezmoiThrough]);
 	const after = scanKit({ policy: p.policy, items: op === "new-sphere" ? undefined : p.preview, chezmoi: false });
 	const launch = op === "new-sphere" && request.projectFolder !== undefined ? absolute(request.projectFolder) : undefined;
 	if (launch && path.dirname(launch) !== absolute(request.destination)) refuse("Choose a project directly inside the projects folder");

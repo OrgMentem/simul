@@ -3,6 +3,7 @@
 -- sizing and link and image paths for the agent's folder.
 
 local C = require("./contracts")
+local Fence = require("./md_fence")
 
 local Code = {}
 
@@ -133,6 +134,61 @@ local function line_paths(line: string, base: string): string
 		end
 	end
 	table.insert(out, prose_paths(string.sub(line, at), base))
+	return table.concat(out)
+end
+
+-- Tern offers its native Run action for shell fences. For a plain fence,
+-- infer shell only from one literal invocation by path: the path, then
+-- plain arguments. Each character stands for itself in `sh`: no quotes,
+-- substitutions, globs, pipes, redirects or comments. The path itself takes
+-- no `:`, `,` or `=`, so `/usr/bin/ld: cannot find -lx` stays text. No file
+-- access at render time.
+local function path_command(line: string, at: number): boolean
+	local path, args = string.match(line, "^ *([~%w_./@+%-]+)([ %w_./@+,:=~%-]*)\r?$", at)
+	return path ~= nil and args ~= nil and (args == "" or string.sub(args, 1, 1) == " ")
+		and (string.find(path, "^/") or string.find(path, "^~/") or string.find(path, "^%.%.?/")) ~= nil
+		and string.find(path, "[^/.]$") ~= nil
+end
+
+function Code.path_runs(text: string): string
+	if (not string.find(text, "```", 1, true) and not string.find(text, "~~~", 1, true))
+		or not string.find(text, "/", 1, true) then return text end
+	local fence: string?, containers: { number }?, label: string?
+	local body_is_path, indented = false, false
+	local info, body_count, copied = 0, 0, 1
+	local out: { string }? = nil
+	for pos, raw in string.gmatch(text, "()([^\n]*)\n?") do
+		local line = raw :: string
+		if fence then
+			local at = Fence.body(line, containers)
+			if at then
+				if Fence.closes(line, at, fence, indented) then
+					if label and body_count == 1 and body_is_path then
+						out = out or {}
+						table.insert(out, string.sub(text, copied, info - 1))
+						table.insert(out, "sh")
+						copied = info + #label
+					end
+					fence = nil
+				else
+					body_count += 1
+					body_is_path = label ~= nil and body_count == 1 and path_command(line, at)
+				end
+				continue
+			end
+		end
+		local run, parents, after = Fence.open(line)
+		fence, containers, label, indented = run, parents, nil, after == nil
+		if after then
+			local start, word = string.match(line, "^ *()([%a]*) *\r?$", after)
+			local lang = if word then string.lower(word) else nil
+			if start and (lang == "" or lang == "text" or lang == "plaintext") then
+				info, label, body_count = (pos :: number) + (start :: number) - 1, word, 0
+			end
+		end
+	end
+	if not out then return text end
+	table.insert(out, string.sub(text, copied))
 	return table.concat(out)
 end
 

@@ -45,6 +45,10 @@ end
 
 function Model.owner(owner)
 	if not owner or owner.kind == "kit" or owner.kind == "consented" then return nil end
+	-- A plain folder with no other owner: the first change asks (decision 20.2).
+	if owner.kind == "unmanaged" and (owner.reason == nil or owner.reason == "No consent on this host") then
+		return "Kit asks before its first change here"
+	end
 	return owner.reason or ({ chezmoi = "chezmoi source", stow = "Stow package", git = "Another Git repository", package = "Installed omp package" })[owner.kind]
 		or "Kit cannot verify the owner"
 end
@@ -83,7 +87,7 @@ local function display(item, raw)
 		return { label = "Denied", reason = detail, tone = "deny", list = raw.list, manual = pattern }
 	end
 	if item.disabled or reason == "Off in its source file" then
-		return { label = "Off in file", reason = "The source file turns this item off", tone = "off", fault = true }
+		return { label = "Off in file", reason = "The source file turns this item off", tone = "off", fault = true, file = true }
 	end
 	if reason and reason:sub(1, 12) == "Shadowed by " then
 		return { label = "Lost", reason = reason, tone = "lost", fault = true }
@@ -199,24 +203,47 @@ function Model.project_cell(model, item, result)
 	return { label = "Unknown", reason = notice and notice.message, tone = "unknown" }
 end
 
-function Model.review(model, seen)
-	local new, faults = 0, #model.notices
-	for _, item in model.items do
-		if item.group.kind == "learned" and item.mtime and seen[item.path] ~= item.mtime then new += 1 end
-		if item.fault or item.disabled then faults += 1 end
-	end
-	return new, faults
+-- Keep a dismissal for each server, since one MCP file can hold several.
+-- New learned skills keep a separate record by path in `st.seen`.
+function Model.seen_key(item)
+	return item.kind .. "\t" .. item.name .. "\t" .. item.path
 end
 
 function Model.is_new(st, item)
 	return item.group.kind == "learned" and item.mtime ~= nil and st.seen[item.path] ~= item.mtime
 end
 
+-- A file that Kit cannot read stays a fault until it is fixed. A state that
+-- a file sets on purpose (off in file, a namespace, a loss) can be left as it
+-- is, and returns when the file changes.
+function Model.is_fault(st, item)
+	if item.notice then return true end
+	if not (item.fault or item.disabled) then return false end
+	return not (item.mtime ~= nil and st.left ~= nil and st.left[Model.seen_key(item)] == item.mtime)
+end
+
+-- Each fault has one row: an item or a scan notice with no item.
+function Model.review(model, seen, left)
+	local st = { seen = seen, left = left }
+	local new, faults, paths = 0, 0, {}
+	for _, item in model.items do
+		paths[item.path] = true
+		if Model.is_new(st, item) then new += 1 end
+		if Model.is_fault(st, item) then faults += 1 end
+	end
+	model.orphans = {}
+	for _, notice in model.notices do
+		if not (notice.path and paths[notice.path]) then table.insert(model.orphans, notice) end
+	end
+	return new, faults + #model.orphans
+end
+
 function Model.groups(st)
 	local model = st.model
 	local sources = model.bundles
 	if st.review then
-		sources = { { path = "@review", label = "To review", kind = "review", rows = model.items } }
+		sources = { { path = "@review", kind = "review", rows = model.items,
+			label = if st.review == "fault" then "Faults" else "New learned skills" } }
 	elseif st.by_kind then
 		sources = {}
 		for _, kind in ORDER do table.insert(sources, model.kinds[kind]) end
@@ -231,10 +258,15 @@ function Model.groups(st)
 		for _, item in source.rows do
 			if st.hide_shelf and item.group.kind == "shelf" then continue end
 			if query ~= "" and not item.find:find(query, 1, true) then continue end
-			if st.review and not (item.fault or item.disabled or item.notice or Model.is_new(st, item)) then continue end
+			if st.review == "fault" and not Model.is_fault(st, item) then continue end
+			if st.review and st.review ~= "fault" and not Model.is_new(st, item) then continue end
 			if col and col.checked and Model.cell(item, col) == CLOSED then table.insert(rest, item) else table.insert(rows, item) end
 		end
-		if #rows > 0 or (not st.by_kind and not st.review and query == "" and (#source.rows == 0 or source.kind == "shelf")) then
+		-- A bundle with no items shows only when its folder exists: a new
+		-- bundle, or one that holds only other files. The Shelf always shows
+		-- while it is on: it is where Remove sends an item.
+		if #rows > 0 or (not st.by_kind and not st.review and query == "" and (source.kind == "shelf"
+			or (#source.rows == 0 and (source.other or (source.kind == "sphere" and source.exists == true))))) then
 			table.insert(groups, { source = source, rows = rows })
 		end
 	end

@@ -237,6 +237,7 @@ part of the work, not a kind.
 | `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |
 | `turn.last.stop` | S | omp `stopReason`: `"stop"`, `"length"`, `"error"` or `"aborted"`. | `Transcript.stop(pane)` |
 | `turn.last.by_user` | B? | Present on every `"aborted"` turn: `true` when the user stopped it (omp's errorMessage `Interrupted by user`), else `false` (omp's own aborts: its resume notice after a process exit, a failed streaming edit preview). Absent for other stops, and from writers before Simul 0.369.5. | `TurnFacts.stop`: `"aborted"` only for `true` (the card's interruption note) |
+| `turn.last.error` | S? | Present on an `"error"` turn when omp gave an errorMessage: that text cut at 2 000 code points (a provider's error, a quota or sign-in failure, a refusal such as `Refusal (cyber): …`; omp keeps no assistant message for a refusal, only a `provider_refusal` entry, but the writer sees the message at `message_end`, and a replay of the session reads that entry). Absent for other stops, and from writers before Simul 0.375.0. A reader treats a value over the cap as absent. | `TurnFacts.stop` `"error"` and `TurnFacts.error` (the card's failure note, `lib/failure.luau`) |
 | `turn.last.text` | S? | Its text (text blocks joined by `\n`) cut at 600; `null` when it wrote none. | `TurnFacts.text` |
 | `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.reply_tail)`. | the last reply of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) |
 | `turn.last.final_chars` | N | Length of the whole text in code points. When `final_chars <= 6000`, `final_tail` is the whole text. | `Transcript.final_text(pane)` for the open card, when `final_chars <= 6000` |
@@ -597,6 +598,57 @@ transcript holds a newer open call or the end of this one; the transcript
 knows an `eval` cell's ask by the cell's call (`cell`). The transcript is
 still read while an ask is open: the text the agent wrote before the form
 and the masked answers come only from there.
+
+### 4.11 Receipts of submissions
+
+`sends` is an array of at most 16 receipts, oldest first. Each receipt has
+`{ fp: S, at: T, state: "held" | "taken" | "back", done_at?: T }`. Older
+writers omit `sends`. The schema stays at 1.
+
+The writer removes ASCII whitespace (space, tab, line feed, vertical tab,
+form feed, and carriage return) from both ends of each main binding's
+`input` text. It records one receipt for each nonempty result, including
+slash commands. The receipt starts in `held`, with `at` set to the input
+time. `fp` has the form `<bytes>:<hex16>`. The first part is the UTF-8 byte
+length of the trimmed text. The second part is the first 16 lowercase hex
+digits of its SHA-256 hash. For example, `continue` gives `8:e256ee8e7aff6957`.
+The receipt does not contain the text.
+
+Simul matches a send by `fp` and an `at` no earlier than the time of the send.
+Simul claims each matching receipt only once.
+
+- `held`: omp has the text in its queue or is about to take it. The receipt
+  has no `done_at` yet.
+- `taken`: omp put the message in the conversation, or omp is free and
+  its composer does not hold the text. The writer takes the oldest held
+  receipt that exactly matches the text of a user
+  `message_start` in the main binding. It joins text parts with `\n` and
+  applies JavaScript `trim()` to both texts. It takes one receipt per
+  message and ignores messages with `attribution: "agent"`.
+- `back`: omp's composer holds the text. This can happen after Alt+Up or
+  Esc, or when omp refuses a prompt and restores it.
+
+On each 250 ms inbox poll, the writer checks held receipts at least 1 s
+old, even while omp works. It reads `ctx.ui.getEditorText()` once if any
+receipt is old enough. It applies JavaScript `trim()` to the receipt text
+and the composer text. It marks the receipt `back` if the text matches the
+whole composer or a whole block in it. A whole block starts at the
+beginning or after `\n\n` and ends at the end or before `\n\n`.
+A missing editor method or a read that throws counts as an empty composer.
+
+The writer marks the remaining held receipts at least 1 s old `taken`
+when omp is free. On two checks at least 0.5 s apart, `ctx.isIdle()` must
+return `true` and `ctx.hasPendingMessages()` must return `false`.
+Neither compaction nor a retry can be in progress. A failed check resets
+the wait. A missing queue method cannot prove omp is free. Omp may have
+changed the text, or an input hook may have handled it.
+
+The writer sets `done_at` when it marks a receipt `taken` or `back`.
+It drops receipts more than 600 s after `done_at`. At the 16-receipt limit,
+it drops the oldest `taken` or `back` receipt first. If all receipts are
+`held`, it drops the oldest `held` receipt. Receipts carry over when the
+process switches sessions. Changes to `sends` follow the usual 250 ms
+write interval. The size guard keeps `sends`.
 
 
 ## 5. Mapping to Simul, by consumer

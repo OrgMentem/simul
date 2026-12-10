@@ -1290,7 +1290,8 @@ type Spec = {
 	dismissed: boolean?,
 	alert: boolean?,
 	prompt: string?, -- the last prompt in this scenario
-	stop: string?, -- omp's stopReason of its last turn ("aborted": you interrupted it)
+	stop: string?, -- omp's stopReason of its last turn ("aborted": you interrupted it; "error": it failed)
+	error: string?, -- with stop "error": why, as lib/failure.luau puts omp's errorMessage
 	text: string?, -- the last message, as Tern reports it
 	turn_text: string?, -- the turn's text in the transcript, when Tern's last message is another (omp's resume notice)
 	-- A turn of several replies: its complete replies before the final one
@@ -1469,6 +1470,7 @@ local function busy3(): { Spec }
 			pane = 9211, state = "idle", title = "Rebuild the search index", project = "ledger-app", age = 3600,
 			model = "Sonnet 5.5", from = "working", alert = true, session = 3, result = "failed", nocache = true,
 			text = "The index build failed: the disk is full.", context = 0.52, version = LATEST,
+			stop = "error", error = "429: You've reached your 5-hour usage limit for your plan. Your limit resets at 11:14.",
 		},
 		{
 			pane = 9212, state = "idle", title = "Review the inbox rules", project = "ledger-app", age = 420,
@@ -2576,7 +2578,7 @@ local function specs_of(name: string): { Spec }
 		built = baseline()
 		local head = built[1]
 		head.title = "LEDGER: Check the export format"
-		head.text = "The staging export keeps four decimal places. Compare the old and new formats:\n\n```sh\nprintf 'Old: %.2f\\nNew: %.4f\\n' 12.3456 12.3456\n```"
+		head.text = "The staging export keeps four decimal places. Compare the old and new formats:\n\n```text\n./compare-exports 12.3456\n```"
 		head.prediction, head.reason, head.progress = nil, nil, nil
 	elseif name == "calm" then
 		built = calm()
@@ -3051,6 +3053,7 @@ function fixture.turns(now: number): C.Turns
 			facts.turn_at = view.since
 			facts.text = spec.turn_text or spec.text
 			facts.stop = spec.stop
+			facts.error = spec.error
 		end
 		if same then
 			facts.reason = spec.reason

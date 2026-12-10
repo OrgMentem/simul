@@ -34,6 +34,8 @@ export interface PlanInput {
 	isDir(p: string): boolean;
 	/** Compare key of an `extensions` or `skills.customDirectories` entry: `~` expanded, symlinks resolved. */
 	pathKey(p: string): string;
+	/** Resolve a managed bundle's active skill generation for this start. */
+	sourceSkills?(bundle: string, spheres: readonly string[]): string | null | undefined;
 	loadedExtensions?: ReadonlySet<string>;
 }
 
@@ -372,7 +374,10 @@ export function planStartup(input: PlanInput): Plan {
 		sources.remove.push({ sphere: denySpheres[list]?.[0], list, id, setting, value });
 	}
 	addAll("extensions", sources.bundles.map(root => root.loadPath ?? root.path));
-	addAll("skills.customDirectories", bundles.map(b => path.join(b, "skills")).filter(input.isDir).map(input.pathKey));
+	addAll("skills.customDirectories", bundles.map(b => {
+		const generation = input.sourceSkills?.(b, spheres);
+		return generation === undefined ? path.join(b, "skills") : generation;
+	}).filter((p): p is string => p !== null && input.isDir(p)).map(input.pathKey));
 	addAll("disabledExtensions", removeDisabled);
 	addAll("skills.ignoredSkills", removeIgnored);
 	addAll("task.disabledAgents", removeAgents);

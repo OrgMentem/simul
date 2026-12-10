@@ -16,7 +16,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const SCHEMA = 1;
 const WRITER = "tern-radar-feed";
@@ -33,6 +33,11 @@ const INBOX_VERSION = 2; // the feed's `inbox`: this writer takes messages from 
 const SPAWN_INBOX = path.join(INBOX_DIR, ".spawn"); // a spawned omp's first prompt waits here, named by its spawn id
 const INBOX_POLL_MS = 250;
 const INBOX_MAX_BYTES = 1 << 20;
+// Submission receipts (FEED.md §4.11).
+const SENDS_MAX = 16;
+const SEND_KEEP_S = 600;
+const SEND_MIN_HELD_S = 1;
+const SEND_FREE_S = 0.5;
 // The open ask's form file beside the feed file (FEED.md §4.10), at most this
 // many bytes (the host reads no more).
 const ASK_FILE_BYTES = 262144;
@@ -67,6 +72,7 @@ const OMP_USER_INTERRUPT = "Interrupted by user";
 // Characters (Unicode code points), as Simul's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
+	error: 2000, // turn.last.error (LIMIT.failure_raw)
 	report: 6000, // a worker's automatic report to its parent (the rest stays in its pane)
 	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of each earlier reply
 	guard_tail: 1500, // a later earlier reply's tail when the size guard needs room (LIMIT.reply_later)
@@ -113,6 +119,8 @@ type Obj = Record<string, unknown>;
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
 
+type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number };
+
 interface FeedCtx {
 	mode?: unknown;
 	cwd?: unknown;
@@ -137,7 +145,10 @@ interface FeedCtx {
 	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
 	getContextThresholds?(): unknown;
-	ui?: { notify(message: string, type?: "info" | "warning" | "error"): void };
+	ui?: {
+		notify(message: string, type?: "info" | "warning" | "error"): void;
+		getEditorText?(): string;
+	};
 	navigateTree?(targetId: string, options: { summarize: boolean }): Promise<{ cancelled: boolean }>;
 	compact?(options: { mode: "snapcompact" }): Promise<void>;
 	getAsyncJobSnapshot?(): unknown;
@@ -224,6 +235,9 @@ const SPAWN_ENV = "SIMUL_SPAWN";
 const LINEAGE = "tern-radar-lineage";
 // A worker's report answered this request (`reply_to`): a replay keeps it answered.
 const REPORTED = "simul-answered";
+// omp's session entry for a refused message (omp 19.4.10 PROVIDER_REFUSAL_CUSTOM_TYPE):
+// it keeps no assistant message for it.
+const PROVIDER_REFUSAL = "provider_refusal";
 type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
 function lineageOf(value: unknown): Lineage | null {
 	const v = obj(value);
@@ -896,6 +910,20 @@ function textOf(content: unknown): string {
 		}
 	}
 	return parts.join("\n");
+}
+
+// Whether omp's composer holds `text` as one of its blocks: omp joins the
+// messages it gives back with blank lines, and marks a follow-up with a short
+// sign before it (`=> `, omp 19.4.11 after Alt+Up on a queued follow-up).
+function composerHolds(composer: string, text: string): boolean {
+	if (text === "") return false;
+	for (let at = composer.indexOf(text); at !== -1; at = composer.indexOf(text, at + 1)) {
+		const block = at === 0 ? -1 : composer.lastIndexOf("\n\n", at - 1);
+		const lead = composer.slice(block < 0 ? 0 : block + 2, at);
+		const end = at + text.length;
+		if (/^(?:[^\p{L}\p{N}\s]{1,3} ?)?$/u.test(lead) && (end === composer.length || composer.startsWith("\n\n", end))) return true;
+	}
+	return false;
 }
 
 // omp's `ask` result when you cancelled the question (Esc, or the drawer's
@@ -1710,6 +1738,10 @@ class Feed {
 	#jobTimer: unknown = undefined;
 	#watchTimer: unknown = undefined;
 	#inboxTimer: unknown = undefined;
+	#sends: SendReceipt[] = [];
+	// Keep the full text only while matching it to a prompt. Never write it in a receipt.
+	#heldSends = new Map<SendReceipt, string>();
+	#sendFreeSince: number | undefined;
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
 	#needsReplay = true;
@@ -1919,9 +1951,79 @@ class Feed {
 		}, ms);
 	}
 
-	// The inbox check (FEED.md §9), every INBOX_POLL_MS; it stops with this feed.
+	// Poll the inbox (FEED.md §9) and the submission receipts on the same timer.
 	listen(callback: () => void): void {
-		this.#inboxTimer = this.ctx.setInterval?.(callback, INBOX_POLL_MS);
+		this.#inboxTimer = this.ctx.setInterval?.(() => {
+			try {
+				this.#pollSends();
+			} catch (err) {
+				this.#sendFreeSince = undefined;
+				report(this.pi, "submission receipts", err);
+			}
+			callback();
+		}, INBOX_POLL_MS);
+	}
+
+	recordSend(text: string): void {
+		const at = round3(nowS())!;
+		const fp = `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
+		const receipt: SendReceipt = { fp, at, state: "held" };
+		this.#sends.push(receipt);
+		this.#heldSends.set(receipt, text.trim());
+		if (this.#sends.length > SENDS_MAX) {
+			const done = this.#sends.findIndex(send => send.state !== "held");
+			const [oldest] = this.#sends.splice(done < 0 ? 0 : done, 1);
+			this.#heldSends.delete(oldest);
+		}
+		this.dirty();
+	}
+
+	takeSend(content: unknown): void {
+		if (this.#heldSends.size === 0) return;
+		const text = textOf(content).trim();
+		for (const [receipt, held] of this.#heldSends) {
+			if (held !== text) continue;
+			this.#completeSend(receipt, "taken", nowS());
+			break;
+		}
+	}
+
+	#completeSend(receipt: SendReceipt, state: "taken" | "back", now: number): void {
+		this.#heldSends.delete(receipt);
+		if (this.#heldSends.size === 0) this.#sendFreeSince = undefined;
+		receipt.state = state;
+		receipt.done_at = round3(now)!;
+		this.dirty();
+	}
+
+	#pollSends(): void {
+		if (this.closed || this.#sends.length === 0) return;
+		const now = nowS();
+		for (let i = this.#sends.length - 1; i >= 0; i--) {
+			const done = this.#sends[i].done_at;
+			if (done === undefined || now <= done + SEND_KEEP_S) continue;
+			this.#sends.splice(i, 1);
+			this.dirty();
+		}
+		let composer: string | undefined;
+		for (const [receipt, text] of this.#heldSends) {
+			if (now < receipt.at + SEND_MIN_HELD_S) continue;
+			if (composer === undefined) {
+				try { composer = this.ctx.ui?.getEditorText?.().trim() ?? ""; }
+				catch { composer = ""; }
+			}
+			if (composerHolds(composer, text)) this.#completeSend(receipt, "back", now);
+		}
+		if (this.#heldSends.size === 0 || this.compacting || this.retrying
+			|| this.ctx.isIdle?.() !== true || this.ctx.hasPendingMessages?.() !== false) {
+			this.#sendFreeSince = undefined;
+			return;
+		}
+		const since = this.#sendFreeSince ??= now;
+		if (now < since + SEND_FREE_S || composer === undefined) return;
+		for (const receipt of this.#heldSends.keys()) {
+			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "taken", now);
+		}
 	}
 
 	// Coalesce changes: the first change arms one FLUSH_MS timer; later changes
@@ -3202,6 +3304,16 @@ class Feed {
 			} else if (entry.type === "model_change") {
 				owners.clear();
 				this.modelChange(str(entry.model), at);
+			} else if (entry.type === "custom" && entry.customType === PROVIDER_REFUSAL) {
+				// omp keeps a refused message only as this entry (live, the
+				// writer saw the message itself at `message_end`): it ended the
+				// turn with an error. Its id is the one a live turn gets, from
+				// the refused message's time.
+				owners.clear();
+				const data = obj(entry.data);
+				const ts = num(data?.timestamp);
+				this.foldMessage({ role: "assistant", stopReason: "error", errorMessage: data?.errorMessage, content: [], timestamp: ts },
+					at, ts !== null ? `ts:${ts}` : str(entry.id));
 			} else if (entry.type === "custom" && entry.customType === REPORTED) {
 				const data = obj(entry.data);
 				const answered = str(data?.reply_to);
@@ -3311,6 +3423,7 @@ class Feed {
 			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since) } : null,
 			compacting: this.compacting,
 			retrying: this.retrying,
+			sends: this.#sends,
 			run: {
 				started_at: round3(this.run.started_at),
 				ended_at: round3(this.run.ended_at),
@@ -3351,6 +3464,7 @@ class Feed {
 							...(last.view ??= lastView(last.raw)),
 							...(last.after !== null ? { after: last.after } : {}),
 							...(last.stop === "aborted" ? { by_user: last.by_user } : {}),
+							...(last.stop === "error" && last.error !== null ? { error: clip(last.error, LIMIT.error) } : {}),
 						}
 					: null,
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),
@@ -4500,12 +4614,14 @@ export default function simulFeed(pi: FeedApi) {
 	// continuation, never typed) bring none. `typed` holds what you submitted
 	// and its turn has not started yet (a queued message waits there).
 	const typed: string[] = [];
-	pi.on("input", (event, ctx) => {
-		const text = str(obj(event)?.text)?.trim() ?? "";
-		if (bind(ctx) !== "main" || text === "" || text.startsWith("/")) return undefined;
-		typed.push(text);
+	on("input", (event, ctx) => {
+		if (bind(ctx) !== "main") return;
+		const text = str(event.text)?.replace(/^[\t-\r ]+|[\t-\r ]+$/g, "") ?? "";
+		if (text !== "" && feed !== undefined && !feed.closed) feed.recordSend(text);
+		const reminder = text.trim();
+		if (reminder === "" || reminder.startsWith("/")) return;
+		typed.push(reminder);
 		if (typed.length > 8) typed.shift();
-		return undefined;
 	});
 	pi.on("before_agent_start", async (event, ctx) => {
 		try {
@@ -4559,6 +4675,11 @@ export default function simulFeed(pi: FeedApi) {
 			if (name !== null && !pi.getSessionName?.() && ctx.sessionManager?.getSessionId?.() === session) await pi.setSessionName(name);
 		} catch (err) { report(pi, "task title", err); }
 	};
+	on("message_start", (event, ctx) => {
+		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
+		const message = obj(event.message);
+		if (message?.role === "user" && message.attribution !== "agent") feed.takeSend(message.content);
+	});
 	on("message_end", (event, ctx) => {
 		const r = bind(ctx);
 		const message = obj(event.message);

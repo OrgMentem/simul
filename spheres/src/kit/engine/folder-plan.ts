@@ -5,7 +5,7 @@ import { moduleFileProblem } from "../../bundle";
 import { linkTarget, portablePath } from "../../paths";
 import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
 import { entries as journals } from "../journal";
-import { assertAdoptionUnmanaged } from "../scan-owners";
+import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
 import { absolute, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, stat, under } from "./disk";
 import { get, value, type Edit, type Key } from "./fields";
@@ -16,6 +16,7 @@ import { providerMoves, providerPathType, retainedImports } from "./module-closu
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
+	checkChezmoi: HostOwnerCheck;
 	owner(file: string, use?: "item" | "policy" | "create"): Owner;
 	policyEdit(edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">): void;
 	shelfRelocation?: Plan["shelfRelocation"];
@@ -93,7 +94,7 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	busy(p, [shelf, dest], true);
 	const current = stat(dest);
 	if (current && !current.isDirectory()) refuse(`The Kit folder path is occupied: ${dest}`);
-	assertAdoptionUnmanaged(scan.home, [dest, shelf]);
+	p.checkChezmoi([dest, shelf]);
 	if (exists(nextShelf) && (exists(shelf) || !disk(nextShelf))) refuse(`The Shelf path is occupied: ${nextShelf}`);
 	if (!scan.policy.present) builder.mkdir(ctx.config);
 	builder.mkdir(path.join(dest, "bundles", ".attach"));
@@ -137,7 +138,7 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	} else builder.mkdir(nextShelf);
 	if (!scan.policy.present && scan.policy.reason === "no file") {
 		const file = plainPath(ctx.policy);
-		assertAdoptionUnmanaged(scan.home, [file]);
+		p.checkChezmoi([file]);
 		const text = JSON.stringify({ version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portablePath(dest, scan.home) } } }, null, 2) + "\n";
 		builder.steps.push({ type: "file", path: file, text, create: true });
 		p.policy = parseSpheresFile(text, scan.home);
@@ -201,7 +202,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	if (!["kit", "plain", "git"].includes(p.owner(dest, "create").kind)) refuse(`Another tool manages ${dest}`, "Open source");
 	const owner = p.owner(source);
 	if (owner.kind !== "plain" && owner.kind !== "git") refuse(`Another tool manages ${source}`, "Open source");
-	assertAdoptionUnmanaged(scan.home, [dest, ...inputs]);
+	p.checkChezmoi([dest, ...inputs]);
 	space(dest, inputs);
 	const stagedRoot = path.join(path.dirname(dest), `.kit-bundle-${p.reserve()}`);
 	builder.mkdir(stagedRoot);
@@ -365,7 +366,7 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 			add(file, target);
 		}
 	}
-	assertAdoptionUnmanaged(scan.home, newLinks);
+	p.checkChezmoi(newLinks);
 	for (const message of missing.values()) p.warnings.add(message);
 	p.warnings.add("No consent on this host changes");
 	return { path: existing, portable: kit.path, missing: [...missing.keys()], consent: true };

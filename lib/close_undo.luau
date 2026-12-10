@@ -14,7 +14,13 @@
 -- An undo (the row's Undo, `u`, or ⌘Z) sends nothing; the card comes back
 -- and opens again. A working agent keeps the close sheet: its close ends a
 -- turn in progress ("maybe only the working lane should have a confirmation
--- prompt"). A background agent's close keeps its sheet as well.
+-- prompt"). So does a crew's lead: its close breaks the crew up and leaves
+-- its workers loose. A crew's worker, a line of the projects view and a
+-- closed window's row (a background agent) close with an undo as any card
+-- does (user, 2026-12-10: "A, and yes include projects view and background
+-- rows"): the crew card drops the worker's tab and lamp (lib/v_crew.luau
+-- Crew.shown, Crew.picked skip ui.close_held), the projects view its line
+-- (lib/v_projects.luau), the lanes the row (lib/v_top.luau Top.background).
 --
 -- Several closes share one clock (the user: "i can close 5 agents in quick
 -- succession, and likewise undo in quick succession?"): each close and each
@@ -31,11 +37,18 @@ local Route = require("./route")
 local CloseUndo = {}
 
 CloseUndo.MS = 6000
+-- A close sent at the clock's end keeps its card, tab, line or row out of
+-- sight until the list drops the agent, SENT_MS at most: the base folded a
+-- lane's card the same way (roster.luau LEAVING_MS), and a crew's tab, an
+-- Arena line or a closed window's row would otherwise come back for the
+-- moment between the send and the next list.
+CloseUndo.SENT_MS = 8000
 
 type Held = { sheet: any, title: string, gen: number }
 -- `hooks`: the last caller's (a hold's), for `claim`, which roster.luau's
--- select_pane calls before its hooks exist in the file.
-export type State = { held: { [number]: Held }, order: { number }, gen: number, hooks: any? }
+-- select_pane calls before its hooks exist in the file. `sent`: the panes
+-- whose close went at the clock's end, each to the time it shows again.
+export type State = { held: { [number]: Held }, order: { number }, gen: number, hooks: any?, sent: { [number]: number }? }
 
 -- What a held close needs from its caller (roster.luau is at Luau's local
 -- limit, so it comes in as arguments): `api` is `tern` (a test's fake: now
@@ -52,12 +65,53 @@ local function state_of(roster: any): State
 	return s
 end
 
-local function forget(s: State, pane: number)
+-- `ui.close_held`: the held and the sent panes, for what reads ui alone
+-- (Crew.picked, the crew card's tabs, Arena's layer memo); nil with none.
+local function mirror(roster: any, s: State)
+	local set: { [number]: boolean }? = nil
+	for pane in s.held do
+		set = set or {}
+		(set :: any)[pane] = true
+	end
+	for pane in s.sent or {} do
+		set = set or {}
+		(set :: any)[pane] = true
+	end
+	roster.ui.close_held = set
+end
+
+-- Whether the close a held sheet names now needs the sheet: the agent began
+-- a turn during the undo time (its close would stop it), or a worker became
+-- a crew's lead (its close would break the crew up). A closed window's row
+-- is as fresh as the last list.
+local function busy(roster: any, pane: number, sheet: any): boolean
+	local list = roster.list
+	if list == nil then
+		return false
+	end
+	if Route.extra(sheet).background ~= nil then
+		for _, row in list.background or {} do
+			if row.pane == pane then
+				return row.working == true
+			end
+		end
+		return false
+	end
+	for _, agent in list.agents or {} do
+		if agent.pane == pane then
+			return (agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane
+		end
+	end
+	return false
+end
+
+local function forget(roster: any, s: State, pane: number)
 	s.held[pane] = nil
 	local at = table.find(s.order, pane)
 	if at ~= nil then
 		table.remove(s.order, at)
 	end
+	mirror(roster, s)
 end
 
 local function render(roster: any)
@@ -67,20 +121,35 @@ local function render(roster: any)
 end
 
 -- The clock ran out with no newer close or undo: every held close goes, as
--- the sheet's confirm sends it. The cards go back into the lanes' keyboard
--- order (hooks.refresh): a sent one folds until the list drops it, as a
--- confirmed close always did, and one the window refused shows again.
+-- the sheet's confirm sends it, but for an agent that began to work in the
+-- meantime: that close is dropped and its card comes back, as an undo's
+-- does. The cards go back into the lanes' keyboard order (hooks.refresh);
+-- a sent one stays out of sight (`sent`) until the list drops it.
 local function commit_all(roster: any, hooks: Hooks, gen: number)
 	local s = state_of(roster)
 	if gen ~= s.gen then
 		return
 	end
+	local now = hooks.api.now() :: number
 	for _, pane in table.clone(s.order) do
 		local h = s.held[pane]
-		forget(s, pane)
-		if h ~= nil then
+		forget(roster, s, pane)
+		if h ~= nil and busy(roster, pane, h.sheet) then
+			roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
+			require("./recent_closed").landed(roster.rc_landing, pane, nil)
+		elseif h ~= nil then
+			-- Marked first: a confirm that cannot send calls `refused`.
+			s.sent = s.sent or {}
+			s.sent[pane] = now + CloseUndo.SENT_MS
 			pcall(hooks.confirm, roster, h.sheet, nil)
 		end
+	end
+	mirror(roster, s)
+	if s.sent ~= nil then
+		-- The sent ones show again at SENT_MS if the list still holds them.
+		hooks.api.timer(CloseUndo.SENT_MS + 50, function()
+			render(roster)
+		end)
 	end
 	pcall(hooks.refresh, roster)
 	render(roster)
@@ -110,27 +179,36 @@ local function restart(roster: any, hooks: Hooks)
 	end)
 end
 
--- roster.luau perform, after open_confirm made the close sheet for `pane`:
--- true when the close is held (the sheet is gone, and the card out of its
--- lane and of the lane's keyboard order: hooks.refresh); false leaves the
--- sheet up (a working agent, a background agent, a crew's card, whose crew
--- drawing replaces a card's own, or the projects view).
+-- roster.luau perform, after open_confirm or open_background made the close
+-- sheet for `pane`: true when the close is held (the sheet is gone, and the
+-- card out of its lane and of the lane's keyboard order: hooks.refresh);
+-- false leaves the sheet up (a working agent, a crew's lead, another view).
 function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): boolean
 	local extra = Route.extra(sheet)
-	if extra.background ~= nil or roster.ui.view ~= "agents" then
+	local view = roster.ui.view
+	if view ~= "agents" and view ~= "projects" then
 		return false
 	end
-	for _, agent in (if roster.list ~= nil then roster.list.agents else {}) do
-		if agent.pane == pane and (agent.lane == "working" or agent.crew ~= nil) then
+	local row = extra.background
+	if row ~= nil then
+		if row.working then
 			return false
+		end
+	else
+		for _, agent in (if roster.list ~= nil then roster.list.agents else {}) do
+			-- A crew's lead stands in its crew's lane: its own is `own_lane`.
+			if agent.pane == pane and ((agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane) then
+				return false
+			end
 		end
 	end
 	hooks.confirm(roster, nil, true)
 	local s = state_of(roster)
 	s.hooks = hooks
-	forget(s, pane)
+	forget(roster, s, pane)
 	s.held[pane] = { sheet = sheet, title = extra.title or "the agent", gen = 0 }
 	table.insert(s.order, pane)
+	mirror(roster, s)
 	restart(roster, hooks)
 	hooks.refresh(roster)
 	return true
@@ -146,7 +224,7 @@ function CloseUndo.undo(roster: any, pane: number?, hooks: Hooks): number?
 	if p == nil or s.held[p] == nil then
 		return nil
 	end
-	forget(s, p)
+	forget(roster, s, p)
 	roster.leaving_at[p], roster.leaving_from[p] = nil, nil
 	require("./recent_closed").landed(roster.rc_landing, p, nil)
 	restart(roster, hooks)
@@ -173,16 +251,55 @@ function CloseUndo.claim(roster: any, pane: number)
 	pcall(hooks.refresh, roster)
 end
 
--- What the view leaves out of the lanes (ctx.held): the held cards by pane;
--- nil with none.
+-- roster.luau: the window refused a sent close (or no record could go): its
+-- card, tab, line or row shows again at once.
+function CloseUndo.refused(roster: any, pane: number)
+	local s = roster.close_undo
+	if s == nil or s.sent == nil or s.sent[pane] == nil then
+		return
+	end
+	s.sent[pane] = nil
+	if next(s.sent) == nil then
+		s.sent = nil
+	end
+	mirror(roster, s)
+end
+
+-- What the view leaves out (ctx.held): the held closes, and the sent ones
+-- the list still holds within SENT_MS, by pane; nil with none. Each render
+-- calls it, so `ui.close_held` follows the sent ones as they go.
 function CloseUndo.view(roster: any): { [number]: { title: string, gen: number } }?
 	local s = roster.close_undo
-	if s == nil or #s.order == 0 then
+	if s == nil then
 		return nil
 	end
-	local out: { [number]: { title: string, gen: number } } = {}
+	local out: { [number]: { title: string, gen: number } }? = nil
+	if s.sent ~= nil then
+		local now = if s.hooks ~= nil then s.hooks.api.now() :: number else math.huge
+		local listed: { [number]: boolean } = {}
+		local list = roster.list
+		for _, agent in (if list ~= nil then list.agents else nil) or {} do
+			listed[agent.pane] = true
+		end
+		for _, row in (if list ~= nil then list.background else nil) or {} do
+			listed[row.pane] = true
+		end
+		for pane, until_ms in s.sent do
+			if now >= until_ms or not listed[pane] then
+				s.sent[pane] = nil
+			else
+				out = out or {}
+				(out :: any)[pane] = { title = "", gen = 0 }
+			end
+		end
+		if next(s.sent) == nil then
+			s.sent = nil
+		end
+		mirror(roster, s)
+	end
 	for pane, h in s.held do
-		out[pane] = { title = h.title, gen = h.gen }
+		out = out or {}
+		(out :: any)[pane] = { title = h.title, gen = h.gen }
 	end
 	return out
 end

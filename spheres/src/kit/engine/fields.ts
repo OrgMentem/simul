@@ -6,7 +6,12 @@ import { renderMcp } from "./jsonc";
 export type Key = string | { sphere: string };
 export interface Value { present: boolean; value?: unknown }
 export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; sphere?: string; position?: number; omitEmpty?: boolean; parents?: number[] }
-export type Format = "policy" | "mcp" | "markdown";
+export type Format = "policy" | "json" | "mcp" | "markdown";
+
+export function parseKitJson(text: string, message: string): unknown {
+	try { return JSON.parse(text); }
+	catch { refuse(message); }
+}
 
 export function document(text: string, format: Format) {
 	if (format === "mcp") {
@@ -16,7 +21,12 @@ export function document(text: string, format: Format) {
 		return { data, render: () => renderMcp(text, original, data) };
 	}
 	if (format !== "markdown") {
-		const data = parseWriterJson(text);
+		let data: unknown;
+		try { data = parseWriterJson(text); }
+		catch (error) {
+			if (format === "json") refuse("The source record or skills CLI lock is not valid JSON");
+			throw error;
+		}
 		if (!isMap(data)) refuse("Expected a JSON object");
 		return { data, render: () => `${JSON.stringify(data, null, 2)}\n` };
 	}

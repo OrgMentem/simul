@@ -662,8 +662,17 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 	return h
 end
 
+-- A project's agent lines: a search's matches, else all; never one whose
+-- close waits for its undo time (ctx.held, lib/close_undo.luau).
 local function matched_rows(ctx: C.ViewCtx, project: Model.Project): { C.Agent }?
-	return if ctx.matched_projects ~= nil then ctx.matched_projects[project.name] else project.agents
+	local rows = if ctx.matched_projects ~= nil then ctx.matched_projects[project.name] else project.agents
+	local held = ctx.held
+	if rows == nil or held == nil then return rows end
+	local out = {}
+	for _, agent in rows do
+		if held[agent.pane] == nil then table.insert(out, agent) end
+	end
+	return out
 end
 
 -- Found cards (a project with no agent yet, lib/repo_projects.luau) fold:
@@ -1284,7 +1293,7 @@ function Projects.pivot(ctx: C.ViewCtx): string
 end
 
 -- Only the roster supplies a revision for its project projection.
-local VIEW_FIELDS = { "layers", "layers_off", "layer_order", "layer_views", "vm_lines", "vm_sort", "vm_sort_rev", "run_open" }
+local VIEW_FIELDS = { "layers", "layers_off", "layer_order", "layer_views", "vm_lines", "vm_sort", "vm_sort_rev", "run_open", "close_held" }
 type LayerMemo = {
 	now: number,
 	gen: string,

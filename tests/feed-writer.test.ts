@@ -868,6 +868,17 @@ try {
 	assert.equal(record(turn.last).after, undefined);
 	console.log("ok   writer: a new prompt starts the replies again");
 
+	// omp keeps a refused message only as a `provider_refusal` entry: a
+	// replay reads it as the failed end of its turn, with omp's words.
+	branch = [{ type: "message", id: "u3", message: { role: "user", content: "Scan it" } },
+		{ type: "custom", customType: "provider_refusal", id: "r1", timestamp: "2026-12-10T04:03:29.782Z",
+			data: { stopType: "refusal", errorMessage: "Refusal (cyber): Flagged.", timestamp: 1796875409782, content: [] } } as Entry];
+	emit("session_switch");
+	turn = turnOf();
+	assert.equal(record(turn.last).stop, "error");
+	assert.equal(record(turn.last).error, "Refusal (cyber): Flagged.");
+	assert.equal(record(turn.last).id, "ts:1796875409782", "the id a live refusal gets");
+	console.log("ok   writer: replay reads a provider's refusal as the failed end of its turn");
 	branch = [{ type: "message", id: "u", message: { role: "user", content: "Replay" } },
 		{ type: "message", id: "a", message: { role: "assistant", content: [{ type: "text", text: "界".repeat(7000) }], stopReason: "stop" } },
 		{ type: "custom_message", customType: "advisor" } as Entry,
@@ -984,6 +995,22 @@ try {
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 	assert.equal(record(rawTurn.last).by_user, true);
 	console.log("ok   writer: Esc marks the abort as the user's");
+	// A failed turn carries omp's words, cut at 2000 code points; another
+	// stop carries none.
+	message("user", "again", {});
+	message("assistant", [], { stopReason: "error", errorMessage: "529 " + "界".repeat(2500) });
+	flush();
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	const error = record(rawTurn.last).error as string;
+	assert.equal(record(rawTurn.last).stop, "error");
+	assert.equal(Array.from(error).length, 2000);
+	assert.ok(error.startsWith("529 界") && error.endsWith("…"));
+	message("user", "once more", {});
+	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
+	flush();
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.equal(record(rawTurn.last).error, undefined);
+	console.log("ok   writer: a failed turn carries omp's words, cut at 2000; a finished one none");
 	assert.ok(messageTool);
 	delete process.env.TERN_PANE;
 	await assert.rejects(messageTool.execute("missing", { to: "9", text: "x" }), /TERN_PANE/);

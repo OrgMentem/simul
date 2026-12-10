@@ -305,6 +305,23 @@ do
 	check("a prompt after the abort is a new turn the abort does not label", next_prompt.interrupted == nil)
 end
 
+-- A failed turn of the spell marks the card with omp's words (user,
+-- 2026-12-10: the card did not show the error); an older one does not.
+do
+	local since = NOW - 1000
+	local function card_at(over): any
+		over.stop = over.stop or "error"
+		return find(build({ finished(1, since) }, { [1] = tf(over) }), 1)
+	end
+	local failed = card_at({ turn_at = since, error = "429: Rate limited" })
+	check("a failed turn of the spell marks the card with its words", failed.failed == since and failed.failure == "429: Rate limited" and failed.interrupted == nil)
+	local wordless = card_at({ turn_at = since })
+	check("a failure without words marks it too", wordless.failed == since and wordless.failure == nil)
+	check("an older failed turn does not", card_at({ turn_at = since - 61, error = "x" }).failed == nil)
+	check("a prompt after the failure is a new turn it does not label", card_at({ turn_at = since, turn_started = since + 30, error = "x" }).failed == nil)
+	check("an abort is no failure", card_at({ turn_at = since, stop = "aborted" }).failed == nil)
+end
+
 -- The turn's own text beats Tern's last message, for the same idle spell only;
 -- omp's resume notice is never the agent's text (user, 2026-10-31: a card kept
 -- switching between the answer and the notice).

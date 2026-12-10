@@ -1590,6 +1590,44 @@ do
 	check("an undrawn card that waits never says `answer in its pane`", string.find(text_of(waiting_card), "Answer in its pane", 1, true) == nil and Fake.by_key(waiting_card, "undrawn") ~= nil)
 end
 
+-- A failed turn's open card says why (user, 2026-12-10: "this session
+-- stopped with an error, but the card doesnt show the error text"): omp's
+-- words, or that they are not available when only Tern's signal says it
+-- failed. An
+-- interrupted turn shows only its own note.
+do
+	local function open_card(edit)
+		local ctx = ctx_of({ open = 101, cursor = { needs = 101 } })
+		local agent = by_pane(ctx.list, 101)
+		edit(agent)
+		return card_of(app_of(ctx), agent)
+	end
+	local card = open_card(function(a)
+		a.reason = { kind = "failed", source = "signal" }
+		a.failed, a.failure = NOW - 120, "Refusal (cyber): Cyber safeguards flagged this message."
+	end)
+	local note = Fake.by_key(card, "failed")
+	local words = if note ~= nil then text_of(note) else ""
+	check("a failed turn's open card says when and why", string.find(words, "Failed · 2m ago", 1, true) ~= nil
+		and string.find(words, "Refusal (cyber): Cyber safeguards flagged this message.", 1, true) ~= nil, words)
+	check("the failed x-circle leads it, still after the moment it failed", note ~= nil
+		and Fake.find(note, function(n) return n.k == "icon" and n.p.name == "x-circle" end) ~= nil
+		and Fake.find(note, function(n) return Fake.has_class(n, "is-shake") end) == nil)
+	local fresh = Fake.by_key(open_card(function(a) a.failed = NOW end), "failed")
+	check("a failure that just happened shakes its glyph once", fresh ~= nil and Fake.find(fresh, function(n) return Fake.has_class(n, "is-shake") end) ~= nil)
+	local signal = Fake.by_key(open_card(function(a)
+		a.reason = { kind = "failed", source = "signal" }
+		a.since = NOW - 180
+	end), "failed")
+	local said = if signal ~= nil then text_of(signal) else ""
+	check("Tern's failed signal with no words to quote still says it failed", string.find(said, "Failed · 3m ago", 1, true) ~= nil
+		and string.find(said, "The reason is not available here", 1, true) ~= nil, said)
+	check("an interrupted turn shows no failure", Fake.by_key(open_card(function(a)
+		a.failed, a.interrupted = NOW - 60, NOW - 60
+	end), "failed") == nil)
+	check("a turn that did not fail shows none", Fake.by_key(open_card(function() end), "failed") == nil)
+end
+
 -- An agent of another Tern window (`all_windows`) has a window tag in its
 -- header; one of this window has none.
 do

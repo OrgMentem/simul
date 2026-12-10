@@ -2637,6 +2637,25 @@
 }
 .ar-draft-state.is-bad > .ar-fail { align-self: flex-start; margin-top: 2px; }
 .ar-draft-text { min-width: 0; overflow-wrap: anywhere; }
+/* A failed turn on its open card (lib/v_card.luau needs_text): the glyph,
+   then the word and age in the error colour over omp's reason. */
+.ar-card-fail {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	min-width: 0;
+	font-size: 12px;
+	line-height: 1.45;
+	& > .ar-fail { margin-top: 2px; }
+}
+.ar-card-fail-b {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.ar-card-fail-h { color: var(--sf-c-error); }
+.ar-card-fail-t { color: var(--t2); overflow-wrap: anywhere; }
 /* Dialog answer in flight: arrow breathes, no click. */
 .sf-region.sf-region .ar-btn.is-waiting {
 	pointer-events: none;

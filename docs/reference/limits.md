@@ -228,6 +228,12 @@ See [Simul keys](keys.md) for lane navigation and
   clears the alert.
 - Reopening a Tern window clears alerts.
 - A finished turn can lose its mark if Tern lists the pane more than two minutes later.
+- A failed turn shows at most 400 characters of omp's reason. A JSON error
+  shows its `message` only if that field starts in the first 2,000
+  characters. An omp session that started before this note existed takes
+  the reason from the transcript, a few seconds later. With many busy
+  agents, Simul can drop the reason to save room; the card still says
+  **Failed**.
 
 ## Remote hosts and context
 

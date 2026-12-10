@@ -1537,6 +1537,23 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		local age = Model.age(math.max(0, ctx.now - agent.interrupted), true)
 		table.insert(body, U.text("ar-card-note", "Interrupted · " .. age, "interrupted"))
 	end
+	-- The turn failed (omp's `error`: a provider error, a refusal, a quota
+	-- that ran out): the failed glyph and why, as such a turn often has no
+	-- text and the tile's badge was all that showed (user, 2026-12-10: "this
+	-- session stopped with an error, but the card doesnt show the error
+	-- text"). With no words to quote (omp gave none, the host trimmed them,
+	-- or only Tern's failed signal says so) the line still says it failed.
+	local failed = agent.failed or (if agent.reason ~= nil and agent.reason.kind == "failed" then agent.since else nil)
+	if failed ~= nil and agent.interrupted == nil and agent.state ~= "waiting_input" then
+		local age = Model.age(math.max(0, ctx.now - failed), true)
+		table.insert(body, U.el("div", { key = "failed", class = "ar-card-fail" }, {
+			U.fail_glyph(U.fresh(ctx.now, agent.failed), agent.failed),
+			U.div("ar-card-fail-b", {
+				U.text("ar-card-fail-h", "Failed · " .. age, "h"),
+				U.text("ar-card-fail-t", agent.failure or "The reason is not available here. The pane shows the whole turn.", "t"),
+			}, "b"),
+		}))
+	end
 	if agent.state == "waiting_input" and agent.undrawn ~= true then
 		table.insert(body, pane_line(ctx, agent))
 	end

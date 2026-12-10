@@ -19,7 +19,7 @@ that wait for or report to another agent, see [Which lane?](queue.md#which-lane)
 | --- | --- | --- |
 | 1 | Tern no longer draws the omp agent's pane. | **not drawn**. See [Troubleshooting](../reference/troubleshooting.md#the-pane-is-blank-but-omp-still-runs). |
 | 2 | Tern says the agent needs input. | **dialog** for an open [omp question](../guide/dialogs.md), or **waiting** for other input. |
-| 3 | The turn failed. | **failed**. |
+| 3 | The turn failed. | **failed**. The open card shows why, such as a provider error, a used-up quota or a refusal. |
 | 4 | The receiver did not start on a message or finished without sending the expected reply. | **not started** or **unanswered**. |
 | 5 | The agent marked a to-do as blocked and gave a reason. | **blocked**, with the first non-empty reason. |
 | 6 | The classifier or the phrase rules found a reason in the finished turn. | A reason from one of the sections below. |

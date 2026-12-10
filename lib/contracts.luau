@@ -435,6 +435,11 @@ Contracts.LIMIT = {
 	project = 40,
 	context_total = 12, -- the context window as omp writes it ("1M")
 	text = 600, -- a card's last message
+	-- Why a turn failed, as its open card says it (lib/failure.luau); omp's
+	-- own text of it in the feed (FEED.md `turn.last.error`) is cut at
+	-- `failure_raw`.
+	failure = 400,
+	failure_raw = 2000,
 	need = 160, -- the classifier's quote on a card
 	prediction = 600, -- omp's predicted next message (its composer's ghost text)
 	-- A prompt a rewind gave back to omp's composer (lib/rewound.luau), which
@@ -1215,6 +1220,11 @@ export type Agent = {
 	-- Its last turn was interrupted (omp's `aborted`): when that turn ended,
 	-- epoch s. The open card says so, as such a turn often has no text.
 	interrupted: number?,
+	-- Its last turn failed (omp's `error`: a provider error, a refusal, a
+	-- quota): when that turn ended, epoch s, and why (`failure`, cut at
+	-- LIMIT.failure; nil when omp gave no words). The open card says so.
+	failed: number?,
+	failure: string?,
 	-- omp works on a /handoff sent from a roster (lib/handoffs.luau), sent at
 	-- this epoch s: the agent keeps its real state but sits in the working
 	-- lane until the handoff ends. Nil for every other agent.
@@ -1486,9 +1496,13 @@ export type TurnFacts = {
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
 	-- "aborted" when the user stopped `turn` (omp's errorMessage
-	-- Contracts.OMP_USER_INTERRUPT), else nil: omp's own aborts, other stops and
+	-- Contracts.OMP_USER_INTERRUPT), "error" when it failed (omp's `error`,
+	-- a provider's refusal too), else nil: omp's own aborts, other stops and
 	-- a turn the next prompt replaced carry none.
 	stop: string?,
+	-- With stop "error": why, as lib/failure.luau puts it (nil when omp gave
+	-- no words).
+	error: string?,
 }
 
 -- `sessions`: a window's view of `turns_v2` adds every omp session it names,

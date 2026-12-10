@@ -8,6 +8,11 @@ export interface Value { present: boolean; value?: unknown }
 export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; sphere?: string; position?: number; omitEmpty?: boolean; parents?: number[] }
 export type Format = "policy" | "json" | "mcp" | "markdown";
 
+export function parseKitJson(text: string, message: string): unknown {
+	try { return JSON.parse(text); }
+	catch { refuse(message); }
+}
+
 export function document(text: string, format: Format) {
 	if (format === "mcp") {
 		const original: unknown = Bun.JSONC.parse(text);
@@ -16,7 +21,7 @@ export function document(text: string, format: Format) {
 		return { data, render: () => renderMcp(text, original, data) };
 	}
 	if (format !== "markdown") {
-		const data = parseWriterJson(text);
+		const data = format === "json" ? parseKitJson(text, "The source record or skills CLI lock is not valid JSON") : parseWriterJson(text);
 		if (!isMap(data)) refuse("Expected a JSON object");
 		return { data, render: () => `${JSON.stringify(data, null, 2)}\n` };
 	}

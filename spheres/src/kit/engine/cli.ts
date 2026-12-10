@@ -17,7 +17,7 @@ import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readByte
 import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
-import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
+import { document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
@@ -198,6 +198,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			const patch = j.plan.steps[0];
 			if (patch?.type === "patch" && !patchHasPublished(j, patch, 0)) checkedPatch(patch, j.intent === 0);
 		}
+		if (j.plan.source && j.phase === "planned" && j.parent) requireSourceUndo(load(ctx, j.parent));
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		const folderWrite = folderOwnerChecks(j.plan.op);
@@ -243,14 +244,14 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			}
 			const sourceMarker = j.plan.source && path.join(j.plan.source.bundle, SOURCE_RECORD);
 			if (sourceMarker && "path" in step && step.path === sourceMarker && (step.type === "patch" && step.format === "json" && !patchHasPublished(j, step, i) ||
-				step.type === "file" && step.create && (!step.created || !sameInode(step.path, step.created)))) {
+				step.type === "source-marker" && step.create && (!step.created || !sameInode(step.path, step.created)))) {
 				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			}
 			checkpoint(`intent:${i}`);
 			j.inverse[i] = runStep(step, resumed, tempFor(j, step, i), fds, next => {
 				j.plan.steps[i] = next;
 				persist();
-				checkpoint(`${(next.type === "file" && !next.created || next.type === "patch" && !next.staged) ? "scratch" : "prepared"}:${i}`);
+				checkpoint(`${((next.type === "file" || next.type === "source-marker") && !next.created || next.type === "patch" && !next.staged) ? "scratch" : "prepared"}:${i}`);
 			}, point => checkpoint(`${point ?? "staged"}:${i}`));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
@@ -524,6 +525,11 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 
 function inverse(ctx: LocalState, j: Journal) {
 	const reversed = j.inverse.slice(0, j.cursor).reverse().filter((step): step is Step => step !== null);
+	if (j.plan.op === "source-adopt") {
+		const restore = reversed.filter(step => step.type === "move" || step.type === "link" && step.create);
+		const rest = reversed.filter(step => !restore.includes(step));
+		reversed.splice(0, reversed.length, ...restore, ...rest);
+	}
 	// A deployment follows its inverse source edit, not the reverse of their execution order.
 	for (let i = 0; i < reversed.length; i++) {
 		const deploy = reversed[i], edit = reversed[i + 1];
@@ -719,7 +725,7 @@ function readArgument(file: string | undefined) {
 	if (info.size > 1024 * 1024) refuse("The Kit request is too large");
 	const input = fs.readFileSync(file === "-" ? 0 : file, "utf8");
 	if (input.length > 1024 * 1024) refuse("The Kit request is too large");
-	const raw: unknown = JSON.parse(input);
+	const raw = parseKitJson(input, "The Kit request is not valid JSON");
 	if (!isMap(raw)) refuse("Expected a Kit request object");
 	return raw;
 }
@@ -920,7 +926,6 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (command === "undo") {
 				if (j.phase === "undone") return show(j);
 				if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
-				if (j.plan.source) requireSourceUndo(j);
 				if (j.undo) {
 					const previous = load(ctx, j.undo);
 					active = j.undo;
@@ -1012,7 +1017,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		return 0;
 	} catch (error) {
-		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),
+		const sourceParse = error instanceof SyntaxError && (command === "source" || operation?.plan.source);
+		print({ version: KIT_PROTOCOL, id: active ?? null, refused: sourceParse ? "Kit could not read source data" : error instanceof Error ? error.message : String(error),
 			retryable: error instanceof JournalBusy || undefined,
 			missingTemplate: error instanceof MissingTemplate ? error.sphere : undefined,
 			folderClaimedBy: error instanceof ClaimedProjectsFolder ? error.sphere : undefined,

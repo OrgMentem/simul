@@ -10,6 +10,7 @@ export type Ref = { kind: "branch" | "tag" | "commit"; name: string };
 export const OID = /^[0-9a-f]{40}$/;
 const MB = 1024 * 1024;
 const FETCH_BYTES = 128 * MB;
+const FETCH_METADATA_BYTES = 64 * 1024;
 export const TREE_BYTES = 24 * MB;
 const NAME = /^[A-Za-z0-9_.-]+$/;
 
@@ -91,15 +92,14 @@ function hostOptions(remote: string, login: boolean) {
 
 export class FetchFailure extends Error {}
 
-function git(repo: string, args: string[], options: string[] = [], input?: string, maxBuffer = MB) {
+function git(repo: string, args: string[], options: string[] = [], input?: string, maxBuffer = MB, fileBytes = FETCH_BYTES, execPath?: string) {
 	const cmd = ["git", "-C", repo,
 		"-c", "core.hooksPath=/dev/null", "-c", "init.templateDir=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
 		"-c", "protocol.http.allow=always", "-c", "protocol.ssh.allow=always", "-c", "http.followRedirects=false",
 		"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=15", "-c", "fetch.fsckObjects=true", "-c", "fetch.unpackLimit=1",
 		"-c", "credential.helper=", "-c", "submodule.recurse=false", "-c", "gc.auto=0", ...options, ...args];
-	// Limit the pack and its index in the child. The fresh bare repo receives one pack.
-	return spawnSync("/bin/sh", ["-c", 'ulimit -f "$1" || exit 1; shift; exec "$@"', "git-kit", String(FETCH_BYTES / 512), ...cmd], {
-		env: environment(), stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+	return spawnSync("/bin/sh", ["-c", 'ulimit -f "$1" || exit 1; shift; exec "$@"', "git-kit", String(Math.floor(fileBytes / 512)), ...cmd], {
+		env: { ...environment(), ...(execPath && { GIT_EXEC_PATH: execPath }) }, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
 		input, timeout: 30_000, maxBuffer, killSignal: "SIGKILL",
 	});
 }
@@ -119,7 +119,7 @@ function qualified(text: string): Ref | undefined {
 
 const qualifiedName = (ref: Ref) => ref.kind === "commit" ? ref.name : `refs/${ref.kind === "branch" ? "heads" : "tags"}/${ref.name}`;
 
-export function fetchSource(repo: string, remote: string, track: Ref | string | undefined, login = false) {
+export function fetchSource(repo: string, remote: string, track: Ref | string | undefined, login = false, fetchBytes = FETCH_BYTES) {
 	const { options, fixture } = hostOptions(remote, login);
 	fs.mkdirSync(repo, { mode: 0o700 });
 	output(git(repo, ["init", "--bare", "--quiet", "--template="]), "Kit cannot create the Git cache");
@@ -141,9 +141,39 @@ export function fetchSource(repo: string, remote: string, track: Ref | string | 
 	if (!ref) refuse("Kit cannot identify one tracked Git ref");
 	const full = qualifiedName(ref);
 	if (ref.kind !== "commit" && git(repo, ["check-ref-format", full]).status !== 0) refuse("The tracked Git ref is not valid");
-	output(runRemote(["fetch", "--quiet", "--no-recurse-submodules", "--no-tags", "--no-auto-gc", "--keep", "--", remote, `+${full}:refs/kit/candidate`]),
-		"The repository or ref is unreachable, or the fetch exceeds Kit's size or time limit");
-	const commit = output(git(repo, ["rev-parse", "--verify", "refs/kit/candidate^{commit}"]), "The ref does not name a commit").toString().trim();
+	const web = !fixture && /^https?:/.test(remote);
+	// A depth request makes Git refuse static HTTP before it downloads loose objects.
+	// Git treats this depth as infinite, so ancestry checks still get the full history.
+	const depth = web ? ["--depth=2147483647"] : [];
+	// Protocol v0 receives one pack and one index, plus up to two shallow files.
+	// Reserve room for the bare layout, ref, and short-lived pack keep file.
+	const fileBytes = Math.floor((fetchBytes - FETCH_METADATA_BYTES) / 4);
+	if (fileBytes < 512) refuse("The Git cache budget is too small");
+	// Only the usual transport helpers can run. A server cannot delegate
+	// additional packs or send a pack request to a second HTTP origin.
+	const execPath = path.join(repo, "kit-transport");
+	const installed = output(git(repo, ["--exec-path"]), "Kit cannot find Git's transport helpers").toString().trim();
+	fs.mkdirSync(execPath, { mode: 0o700 });
+	for (const name of ["git-remote-http", "git-remote-https", "git-upload-pack"]) {
+		const helper = path.join(installed, name);
+		if (fs.existsSync(helper)) fs.symlinkSync(helper, path.join(execPath, name));
+	}
+	fs.writeFileSync(path.join(execPath, "git-http-fetch"), "#!/bin/sh\nexit 1\n", { flag: "wx", mode: 0o700 });
+	const download = (source: string) => git(repo, ["fetch", "--quiet", "--no-recurse-submodules", "--no-tags", "--no-auto-gc", "--no-write-fetch-head", "--keep",
+		...depth, "--", remote, `+${source}:refs/kit/candidate`],
+		[...options, "-c", "protocol.version=0", "-c", "pack.writeReverseIndex=false"], undefined, MB, fileBytes, execPath);
+	let result = download(full);
+	let selected = "refs/kit/candidate";
+	// Some servers only advertise branch tips in v0. If they reject the object
+	// before ingestion, try their default branch but still use the exact commit.
+	if (ref.kind === "commit" && result.status !== 0 && /unadvertised object|not our ref|cannot fetch by sha1/.test(result.stderr.toString()) &&
+		fs.readdirSync(path.join(repo, "objects")).every(name => (name === "info" || name === "pack") && !fs.readdirSync(path.join(repo, "objects", name)).length) &&
+		!fs.existsSync(path.join(repo, "shallow"))) {
+		result = download("HEAD");
+		selected = full;
+	}
+	output(result, "The repository or ref is unreachable, or the fetch exceeds Kit's size or time limit");
+	const commit = output(git(repo, ["rev-parse", "--verify", `${selected}^{commit}`]), "The ref does not name a commit").toString().trim();
 	if (!OID.test(commit)) refuse("The ref does not name a supported Git commit");
 	return { ref, commit, archived: !fixture && isArchived(remote) };
 }

@@ -115,3 +115,28 @@ esac
 		f.close();
 	}
 }, 15_000);
+
+test("Kit refuses static HTTP before it starts downloading loose Git objects", async () => {
+	const f = sourceFixture();
+	const requests: string[] = [];
+	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+		const url = new URL(request.url);
+		requests.push(url.pathname);
+		if (url.pathname === "/static.git/info/refs") return new Response(Bun.file(f.rel("upstream.git/info/refs")), { headers: { "Content-Type": "text/plain" } });
+		return new Response(null, { status: 404 });
+	} });
+	try {
+		const remote = f.remote();
+		f.git(remote.bare, "update-server-info");
+		const p = Bun.spawn([process.execPath, kitSourceCli, "source", "resolve", "-", "--json"], {
+			cwd: f.aProject, env: f.env,
+			stdin: Buffer.from(JSON.stringify({ input: new URL("/static.git#refs/heads/main", server.url).href })),
+			stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(5_000),
+		});
+		const [status, stdout] = await Promise.all([p.exited, new Response(p.stdout).text()]);
+		expect(status).toBe(1);
+		expect(JSON.parse(stdout).refused).toContain("fetch exceeds Kit's size or time limit");
+		expect(requests).toContain("/static.git/info/refs");
+		expect(requests.some(file => file.startsWith("/static.git/objects/"))).toBe(false);
+	} finally { server.stop(true); f.close(); }
+}, 7_000);

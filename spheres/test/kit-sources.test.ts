@@ -304,3 +304,59 @@ test("A clash with a global skill can make it win in just one sphere", async () 
 		expect(await f.session(f.bProject)).toBe(skillFile(installed));
 	} finally { f.close(); }
 }, 15_000);
+
+test("Text only waits when upstream would replace a locally executable text file", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		fs.chmodSync(skillFile(before, "guide.txt"), 0o755);
+		write(remote.file("guide.txt"), "New reference text.\n");
+		const commit = remote.publish("Change the text, not its Git mode");
+		const { row } = f.check(before.id);
+		expect(row.commit).toBe(before.commit);
+		expect(row.pending?.commit).toBe(commit);
+		expect(read(skillFile(row, "guide.txt"))).toBe("Fixture reference.\n");
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		expect(draft.source.files).toContainEqual(expect.objectContaining({ path: "guide.txt", beforeMode: "100755", mode: "100755", script: true }));
+		f.apply(draft);
+		const after = skillFile(f.current(before.id), "guide.txt");
+		expect(read(after)).toBe("New reference text.\n");
+		expect(fs.statSync(after).mode & 0o111).not.toBe(0);
+	} finally { f.close(); }
+});
+
+test("Ordinary Kit writes leave source bundles and their running generations alone", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), installed = f.install(remote.url), live = skillFile(installed);
+		const move = skill(f.a, "ordinary"), replace = skill(f.a, skillName);
+		f.grant(f.a);
+		const scan = f.ok<{ bundles: { path: string; managedSource?: true }[] }>(["scan", "--json"]);
+		expect(scan.bundles).toContainEqual(expect.objectContaining({ path: installed.bundle, managedSource: true }));
+		f.refuse(["plan", "-"], /through its Git source/, { op: "move", path: move, destination: installed.bundle });
+		f.refuse(["plan", "-"], /through its Git source/, { op: "replace", path: replace, destination: installed.bundle });
+		f.refuse(["plan", "-"], /through its Git source/, { op: "move", path: live, destination: f.a });
+		f.refuse(["plan", "-"], /through its Git source/, { op: "new-bundle", destination: path.join(installed.generation, "extra"), spheres: ["a"] });
+		expect(read(live)).toBe(remote.base);
+		expect(fs.existsSync(move)).toBe(true);
+		expect(fs.existsSync(replace)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("A daily check records a refused source and continues to the next source", () => {
+	const f = sourceFixture();
+	try {
+		const bad = f.remote("aaa-refuse"), good = f.remote("zzz-apply");
+		const broken = f.install(bad.url), healthy = f.install(good.url);
+		f.git(bad.cwd, "update-index", "--add", "--cacheinfo", `160000,${bad.initial},${upstreamPath}/submodule`);
+		f.git(bad.cwd, "commit", "-qm", "Add a submodule inside the chosen skill");
+		f.git(bad.cwd, "push", "-q", "origin", "main");
+		const commit = good.markdown();
+		const daily = f.source<{ checked: string[]; notices: { kind: string; bundle: string; message: string }[] }>("check");
+		expect(daily.checked).toEqual([broken.id, healthy.id]);
+		expect(daily.notices).toContainEqual(expect.objectContaining({ kind: "check-refused", bundle: broken.bundle, message: expect.stringContaining("submodule") }));
+		expect(f.current(broken.id).commit).toBe(bad.initial);
+		expect(f.current(healthy.id).commit).toBe(commit);
+		expect(f.source<{ checked: string[] }>("check").checked).toEqual([]);
+	} finally { f.close(); }
+});

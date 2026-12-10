@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMap, type Raw } from "../spheres-file";
-import { plainPath, readText, refuse, stat } from "./engine/disk";
+import { KitRefusal, plainPath, readText, refuse, stat } from "./engine/disk";
+import { parseKitJson } from "./engine/fields";
 import { parseSource, OID } from "./source-git";
 
 export interface Install {
@@ -43,7 +44,7 @@ function rows(file: string, home: string): Install[] {
 	const root = global ? home : path.dirname(file);
 	plainPath(file);
 	if (stat(file)!.size > 1024n * 1024n) refuse(`The skills CLI lock exceeds Kit's size limit: ${file}`);
-	const data = JSON.parse(readText(file));
+	const data = parseKitJson(readText(file), "The skills CLI lock is not valid JSON");
 	if (!isMap(data) || !isMap(data.skills) || data.version !== (global ? 3 : 2)) return [];
 	return Object.entries(data.skills).flatMap(([name, entry]): Install[] => {
 		if (!isMap(entry) || !name || name.startsWith(".") || /[\\/\p{Cc}]/u.test(name)) return [];
@@ -66,7 +67,7 @@ export function importInventory(home: string, projects: Iterable<string>) {
 	return [...locks].flatMap(file => {
 		try { return rows(file, home); }
 		catch (error) { return [{ lock: file, name: path.basename(file), scope: file.endsWith("/.skill-lock.json") ? "global" : "project",
-			entry: {}, links: [], problem: error instanceof Error ? error.message : String(error) } satisfies Install]; }
+			entry: {}, links: [], problem: error instanceof KitRefusal ? error.message : "Kit cannot read this skills CLI lock" } satisfies Install]; }
 	});
 }
 

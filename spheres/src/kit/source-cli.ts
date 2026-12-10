@@ -14,10 +14,10 @@ import { importInventory, installAt, type Install } from "./source-import";
 import type { Health, SourceDraft, SourceRename } from "./source-plan";
 import type { LocalState } from "./owners/index";
 import { authorize } from "./owners/index";
-import { absolute, equal, evidence, exists, hash, matches, plainPath, readText, refuse, stat, sync } from "./engine/disk";
-import { compare, get, value, type Edit, type Key } from "./engine/fields";
+import { absolute, equal, evidence, exists, hash, KitRefusal, matches, plainPath, readText, refuse, stat, sync } from "./engine/disk";
+import { compare, get, parseKitJson, value, type Edit, type Key } from "./engine/fields";
 import { sourcePolicySteps, trash, type Scan } from "./engine/plan";
-import { checkedPatch, StepBuilder, type Plan, type Step } from "./engine/steps";
+import { checkedPatch, checkSourceMarker, StepBuilder, type Plan, type Step } from "./engine/steps";
 
 const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const DAY = 86_400_000;
@@ -64,7 +64,7 @@ const marker = (bundle: string) => path.join(bundle, SOURCE_RECORD);
 const generationRoot = (bundle: string, generation: string) => path.join(bundle, "generations", generation);
 
 function readOptional<T>(file: string): T | undefined {
-	return stat(file) ? JSON.parse(readText(file)) as T : undefined;
+	return stat(file) ? parseKitJson(readText(file), "The Kit source state is not valid JSON") as T : undefined;
 }
 
 function statusOf(ctx: LocalState, id: string): Status {
@@ -154,7 +154,18 @@ function hasPrevious(journal: Journal) {
 
 export function requireSourceUndo(journal: Journal) {
 	if (!hasPrevious(journal)) refuse("Kit no longer has the generation for this Undo");
-	for (const step of journal.inverse) if (step?.type === "patch") checkedPatch(step, false);
+	for (const step of journal.inverse) {
+		if (step?.type === "patch") checkedPatch(step, false);
+		if (step?.type === "source-marker") checkSourceMarker(step);
+		if (journal.plan.op !== "source-adopt") continue;
+		if (step?.type === "move") {
+			if (!matches(evidence(plainPath(step.from)), step.item)) refuse("The recorded skill is missing or changed in the Trash", "Keep the disk as it is");
+			if (exists(step.to) || !stat(plainPath(path.dirname(step.to)))?.isDirectory())
+				refuse("Kit cannot restore the skill to its original folder", "Keep the disk as it is");
+		}
+		if (step?.type === "link" && step.create && (exists(step.path) || !stat(plainPath(path.dirname(step.path)))?.isDirectory()))
+			refuse("Kit cannot restore an installed skill link", "Keep the disk as it is");
+	}
 }
 
 function sourceInfo(ctx: LocalState, scan: Scan, { bundle, record, status }: Managed) {
@@ -169,9 +180,20 @@ function sourceInfo(ctx: LocalState, scan: Scan, { bundle, record, status }: Man
 		log: updatedAt && { at: updatedAt, files: changedFiles, unread: status.seen !== record.generation } };
 }
 
-function notices(scan: Scan, sources: Managed[]) {
+function notices(ctx: LocalState, scan: Scan, sources: Managed[]) {
+	const pending = new Map<string, Journal>();
+	for (const journal of entries(ctx)) {
+		const key = journal.plan.source?.id;
+		if (journal.phase === "pending" && key && (!pending.has(key) || journal.parent)) pending.set(key, journal);
+	}
 	const rows: Notice[] = [];
+	for (const { plan } of pending.values()) {
+		const { bundle, name } = plan.source!;
+		rows.push({ kind: "recovery", bundle, name, sphere: null, urgency: "warning", message: "A source operation needs recovery",
+			action: { verb: "recover", request: { id: plan.id }, label: "Recover" } });
+	}
 	for (const { bundle, record: { id, generation, commit, updatedAt, changedFiles }, status } of sources) {
+		if (pending.has(id)) continue;
 		if (status.health) {
 			const { kind, message } = status.health;
 			const verb = kind === "renamed" ? "follow" : kind === "ref-moved" ? "review" : kind === "archived" ? "open" : "check";
@@ -329,7 +351,7 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 		fs.mkdirSync(path.dirname(bundle), { recursive: true, mode: 0o700 });
 		fs.mkdirSync(bundle, { mode: 0o700 });
 		fs.closeSync(fs.openSync(path.join(bundle, SOURCE_DRAFT_MARKER), "wx", 0o600));
-		publish = { type: "file", path: marker(bundle), text: JSON.stringify(record) + "\n", create: true };
+		publish = { type: "source-marker", path: marker(bundle), text: JSON.stringify(record) + "\n", create: true };
 	}
 	const proof = stage(bundle, generation, files);
 	source.generation = generation;
@@ -572,7 +594,7 @@ function list(ctx: LocalState, scan: Scan, sources: Managed[], projects: string[
 	const scope = scan.policy.present ? scan.policy.spheres : [];
 	const roots = new Set(projects);
 	for (const sphere of scope) if (sphere.projects_folder) roots.add(sphere.projects_folder);
-	return { sources: sources.map(source => sourceInfo(ctx, scan, source)), notices: notices(scan, sources), spheres: scope.map(sphere => sphere.name),
+	return { sources: sources.map(source => sourceInfo(ctx, scan, source)), notices: notices(ctx, scan, sources), spheres: scope.map(sphere => sphere.name),
 		imports: importInventory(scan.home, roots).map(({ entry: _entry, links: _links, skill: _skill, ...record }) => record) };
 }
 
@@ -596,14 +618,23 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	if (!chosen && !(verb === "check" && request.id === undefined)) refuse("Kit cannot find the selected source");
 	if (verb === "check") {
 		const checked: string[] = [], skipped: string[] = [];
-		for (const source of chosen ? [chosen] : sources) {
-			((chosen || checked.length < 4) && check(ctx, scan, source, bridge, !!chosen) ? checked : skipped).push(source.record.id);
+		const queue = chosen ? [chosen] : sources.toSorted((a, b) =>
+			(a.status.checkedAt ?? 0) - (b.status.checkedAt ?? 0) || a.bundle.localeCompare(b.bundle));
+		for (const source of queue) {
+			try {
+				((chosen || checked.length < 4) && check(ctx, scan, source, bridge, !!chosen) ? checked : skipped).push(source.record.id);
+			} catch (error) {
+				if (chosen || !(error instanceof KitRefusal || error instanceof SyntaxError)) throw error;
+				source.status.health = { kind: "check-refused", message: error instanceof KitRefusal ? error.message : "Kit could not read source data" };
+				putStatus(ctx, source.record.id, source.status);
+				checked.push(source.record.id);
+			}
 			const current = readOptional<Record>(marker(source.bundle));
 			if (current) collect(ctx, { ...source, record: current });
 		}
 		if (!chosen) collectFetches(ctx, scan);
 		const refreshed = managed(ctx, scan);
-		return { checked, skipped, sources: refreshed.map(source => sourceInfo(ctx, scan, source)), notices: notices(scan, refreshed) };
+		return { checked, skipped, sources: refreshed.map(source => sourceInfo(ctx, scan, source)), notices: notices(ctx, scan, refreshed) };
 	}
 	const source = chosen!, { record, status, bundle } = source;
 	const active = openDrafts(ctx, record.id);

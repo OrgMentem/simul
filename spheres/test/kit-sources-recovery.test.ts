@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createCipheriv, createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
@@ -178,5 +178,130 @@ test("Source fetches do not run a fixture hook, Git filter, or credential helper
 		fs.rmSync(hookMarker, { force: true });
 		expect(f.check(installed.id).row.commit).toBe(next);
 		expect(called()).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("A fetch refuses several individually small objects that exceed the cache budget together", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), cache = f.rel("bounded-cache");
+		const git = path.join(import.meta.dir, "../src/kit/source-git.ts"), budget = 8 * 1024 * 1024;
+		const run = () => Bun.spawnSync([process.execPath, "-e", `
+			import { fetchSource, FetchFailure } from ${JSON.stringify(git)};
+			try { console.log(fetchSource(process.argv[1], process.argv[2], "refs/heads/main", false, ${budget}).commit); }
+			catch (error) { if (!(error instanceof FetchFailure)) throw error; console.error(error.message); process.exit(1); }
+		`, cache, remote.url], { env: f.env, stdout: "pipe", stderr: "pipe" });
+		const small = run();
+		if (!small.success) throw new Error(small.stderr.toString());
+		expect(small.stdout.toString().trim()).toBe(remote.initial);
+		fs.rmSync(cache, { recursive: true });
+		const bytes = Buffer.alloc(1536 * 1024);
+		for (let i = 0; i < 6; i++) {
+			const cipher = createCipheriv("aes-256-ctr", Buffer.alloc(32, i), Buffer.alloc(16));
+			fs.writeFileSync(path.join(remote.cwd, `object-${i}.bin`), cipher.update(bytes));
+		}
+		remote.publish("Several large objects outside the selected skill");
+		const large = run();
+		expect(large.exitCode).toBe(1);
+		expect(large.stderr.toString()).toContain("exceeds Kit's size or time limit");
+		expect(fs.existsSync(path.join(cache, "refs/kit/candidate"))).toBe(false);
+		let stored = 0;
+		for (const entry of fs.readdirSync(cache, { recursive: true, withFileTypes: true })) {
+			if (entry.isFile()) stored += fs.statSync(path.join(entry.parentPath, entry.name)).size;
+		}
+		expect(stored).toBeLessThanOrEqual(budget);
+	} finally { f.close(); }
+}, 10_000);
+
+for (const op of ["Add", "Adopt"] as const) {
+	test(`${op} Undo still works after Undo replaces the source marker`, () => {
+		const f = sourceFixture();
+		try {
+			const remote = f.remote(), setup = op === "Adopt" ? makeInstall(f, remote, "project") : undefined;
+			const draft = setup ? f.source<{ draft: SourceDraft }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a"] }).draft : f.prepare(remote.url);
+			f.apply(draft);
+			const before = f.current(draft.source.id);
+			if (setup) f.source("pin", { id: before.id, ref: "refs/heads/main" });
+			const commit = remote.markdown();
+			const { row } = f.check(before.id);
+			expect(row.commit).toBe(commit);
+			f.undo(row.undo!);
+			expect(f.current(before.id).undo).toBe(draft.id);
+			f.undo(draft.id);
+			expect(f.list().sources).toEqual([]);
+			if (setup) expect(JSON.parse(read(setup.lock))).toEqual(setup.original);
+		} finally { f.close(); }
+	});
+}
+
+for (const obstruction of ["missing Trash item", "occupied original folder", "occupied link"] as const) {
+	test(`Adopt Undo refuses an ${obstruction} before it writes`, () => {
+		const f = sourceFixture();
+		try {
+			const remote = f.remote(), setup = makeInstall(f, remote, "project");
+			const link = path.join(f.aProject, ".claude", "skills", skillName);
+			fs.mkdirSync(path.dirname(link), { recursive: true });
+			fs.symlinkSync(path.relative(path.dirname(link), setup.installed), link);
+			const { draft } = f.source<{ draft: SourceDraft }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a"] });
+			f.apply(draft);
+			const policy = read(f.policy), lock = read(setup.lock);
+			const receipt = f.ok<{ steps: { type: string; paths: string[] }[] }>(["recover", draft.id, "--json"]);
+			const trash = receipt.steps.find(step => step.type === "move" || step.type === "retire")?.paths[1];
+			if (!trash) throw new Error("The adoption did not record a Trash path");
+			if (obstruction === "missing Trash item") fs.rmSync(trash, { recursive: true });
+			else if (obstruction === "occupied original folder") write(path.join(setup.installed, "SKILL.md"), "Reinstalled by the operator.\n");
+			else fs.symlinkSync(path.dirname(link), link);
+			const undo = f.run(["undo", draft.id, "--yes", "--json"]);
+			expect(undo.status).toBe(1);
+			expect(JSON.parse(undo.stdout).refused).toMatch(/Trash|restore/);
+			expect(read(f.policy)).toBe(policy);
+			expect(read(setup.lock)).toBe(lock);
+			expect(f.current(draft.source.id).commit).toBe(remote.initial);
+		} finally { f.close(); }
+	});
+}
+
+test("The source list offers recovery after an automatic Apply crash", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url), commit = remote.markdown();
+		const run = f.run(["source", "check", "-", "--json"], {}, { SIMUL_KIT_TEST_CRASH: "effect:2" });
+		if (run.signal !== "SIGKILL") throw new Error(run.detail);
+		const notice = f.list().notices.find(row => row.kind === "recovery");
+		const id = (notice?.action.request as { id: string } | undefined)?.id;
+		expect(notice).toMatchObject({ bundle: before.bundle, name: "upstream", action: { verb: "recover" } });
+		if (!id) throw new Error("The recovery notice did not name a journal");
+		expect(f.ok<SourceReceipt>(["recover", id, "finish", "--yes", "--json"]).phase).toBe("done");
+		expect(f.current(before.id).commit).toBe(commit);
+		expect(f.list().notices.some(row => row.kind === "recovery")).toBe(false);
+	} finally { f.close(); }
+});
+
+test("The source list offers recovery before an interrupted Add publishes a row", () => {
+	const f = sourceFixture();
+	try {
+		const draft = f.prepare(f.remote().url);
+		const run = f.run(["apply", draft.id, draft.effect, "--yes", "--json"], undefined, { SIMUL_KIT_TEST_CRASH: "pending" });
+		if (run.signal !== "SIGKILL") throw new Error(run.detail);
+		const list = f.list();
+		expect(list.sources).toEqual([]);
+		expect(list.notices).toContainEqual(expect.objectContaining({ kind: "recovery", name: "upstream", bundle: draft.source.bundle,
+			action: expect.objectContaining({ verb: "recover", request: { id: draft.id } }) }));
+	} finally { f.close(); }
+});
+
+test("Invalid lock JSON does not expose the parser token in Import or Apply", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), setup = makeInstall(f, remote, "project");
+		const { draft } = f.source<{ draft: SourceDraft }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a"] });
+		const token = "fixture_private_token_not_for_output";
+		write(setup.lock, `{"version":2,"skills":${token}}\n`);
+		expect(f.list([f.aProject]).imports).toContainEqual(expect.objectContaining({ lock: setup.lock, problem: "The skills CLI lock is not valid JSON" }));
+		const apply = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		expect(apply.status).toBe(1);
+		expect(JSON.parse(apply.stdout).refused).toBe("The source record or skills CLI lock is not valid JSON");
+		expect(apply.stdout + apply.stderr).not.toContain(token);
+		expect(read(path.join(setup.installed, "SKILL.md"))).toBe(remote.base);
 	} finally { f.close(); }
 });

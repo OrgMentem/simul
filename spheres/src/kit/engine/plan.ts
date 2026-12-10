@@ -22,6 +22,10 @@ import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
 import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
+import type { KitBundle } from "../types";
+import { managedSourceAt } from "../../source-generation";
+
+type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource">;
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
@@ -66,6 +70,7 @@ function bundleAt(scan: Scan, item: Item) {
 	const bundle = scan.bundles.find(bundle => bundle.path === item.bundle);
 	if (!bundle || !["sphere", "global", "learned", "shelf"].includes(bundle.kind) || !under(item.path, bundle.path))
 		refuse(`${item.name} is managed elsewhere`, "Open source", "Ask an agent");
+	if (bundle.managedSource) refuse("Kit manages this skill through its Git source", "Open source");
 	if (!allowedMoves.includes(item.kind)) refuse(`Kit cannot move or edit ${item.kind} items`, "Open source");
 	return bundle;
 }
@@ -77,6 +82,7 @@ function destination(scan: Scan, file: unknown, shelf = false) {
 		return bundle;
 	}
 	if (!bundle || !["sphere", "global"].includes(bundle.kind)) refuse(`Kit does not write to this bundle: ${root}`, "Open source");
+	if (bundle.managedSource) refuse("Kit manages this bundle through its Git source", "Open source");
 	return bundle;
 }
 function targetOf(item: Item, from: Bundle, to: string) {
@@ -203,7 +209,11 @@ class Planner {
 	}
 	owner(file: string, use: Access["use"] = "item") {
 		if (use === "item" && under(file, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
+		const physical = use !== "policy" ? real(file) : undefined;
+		if (physical && managedSourceAt(physical)) refuse("Kit manages this path through its Git source", "Open source");
 		const owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi);
+		if (physical && owner.physical !== physical && managedSourceAt(owner.physical))
+			refuse("Kit manages this path through its Git source", "Open source");
 		if (use === "item" && under(owner.physical, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
 		if (!this.access.some(x => x.path === file && x.use === use)) this.access.push({ path: file, use, owner });
 		const warning = owner.kind === "git" ? `Git: ${owner.git}. Kit leaves changes uncommitted.`

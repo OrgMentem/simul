@@ -205,6 +205,17 @@ export interface Change {
 	beforeMode?: string; mode?: string; script: boolean; conflict?: true; mine?: string; theirs?: string;
 }
 
+function fileIsScript(name: string, file: File | undefined) {
+	return Boolean(file && (script(name, file.mode) || file.bytes[0] === 35 && file.bytes[1] === 33));
+}
+
+function textChange(name: string, before: File | undefined, after: File | undefined) {
+	if (equal(before, after)) return true;
+	return /\.(?:md|markdown|txt|text)$/i.test(name) && !fileIsScript(name, before) && !fileIsScript(name, after) &&
+		(!before || text(before) !== undefined) && (!after || text(after) !== undefined) &&
+		(!before || !after || before.mode === after.mode) && (name !== "SKILL.md" || front(before) === front(after));
+}
+
 export function combine(base: Files, local: Files, next: Files, scratch: string, choices: Record<string, unknown>, showSides: boolean) {
 	const files: Files = new Map(), changes: Change[] = [];
 	let textOnly = true, unresolved = 0;
@@ -222,9 +233,14 @@ export function combine(base: Files, local: Files, next: Files, scratch: string,
 		} else conflict = true;
 		const split = key.indexOf("/"), skill = key.slice(0, split), name = key.slice(split + 1);
 		if (upstream) {
-			const flagged = script(name, c?.mode ?? "") || script(name, a?.mode ?? "") ||
-				a?.bytes[0] === 35 && a.bytes[1] === 33 || c?.bytes[0] === 35 && c.bytes[1] === 33;
-			const change: Change = { skill, path: name, key, status: a ? c ? "changed" : "removed" : "added", beforeMode: a?.mode, mode: c?.mode, script: flagged };
+			const choice = conflict && Object.hasOwn(choices, key) && choices[key];
+			if (choice === "mine") merged = b;
+			else if (choice === "theirs") merged = c;
+			else if (conflict) unresolved++;
+			const proposed = conflict && !choice ? c : merged;
+			const change: Change = { skill, path: name, key, status: b ? proposed ? "changed" : "removed" : proposed ? "added" : "removed",
+				beforeMode: b?.mode, mode: proposed?.mode, script: fileIsScript(name, a) || fileIsScript(name, c) || fileIsScript(name, b) || fileIsScript(name, proposed),
+				...(conflict && { conflict: true }) };
 			if (showSides) {
 				const compare = path.join(scratch, createHash("sha256").update(key).digest("hex"));
 				fs.mkdirSync(compare, { mode: 0o700 });
@@ -235,16 +251,8 @@ export function combine(base: Files, local: Files, next: Files, scratch: string,
 					change[side] = location;
 				}
 			}
-			if (conflict) {
-				const choice = Object.hasOwn(choices, key) && choices[key];
-				change.conflict = true;
-				if (choice === "mine") merged = b;
-				else if (choice === "theirs") merged = c;
-				else unresolved++;
-			}
 			changes.push(change);
-			if (flagged || conflict || !/\.(?:md|markdown|txt|text)$/i.test(name) || (a && text(a) === undefined) || (c && text(c) === undefined) ||
-				(a && c && a.mode !== c.mode) || name === "SKILL.md" && front(a) !== front(c)) textOnly = false;
+			if (conflict || !textChange(name, a, c) || !textChange(name, b, merged)) textOnly = false;
 		}
 		if (merged) files.set(key, merged);
 	}

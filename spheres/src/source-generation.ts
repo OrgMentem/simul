@@ -16,7 +16,8 @@ function recordOf(bundle: string) {
 	let fd: number;
 	try { fd = fs.openSync(marker, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); }
 	catch (error) {
-		return (error as NodeJS.ErrnoException).code === "ENOENT" && !fs.existsSync(path.join(bundle, SOURCE_DRAFT_MARKER)) ? undefined : null;
+		const code = (error as NodeJS.ErrnoException).code;
+		return (code === "ENOENT" || code === "ENOTDIR") && !fs.existsSync(path.join(bundle, SOURCE_DRAFT_MARKER)) ? undefined : null;
 	}
 	try {
 		const info = fs.fstatSync(fd);
@@ -25,6 +26,13 @@ function recordOf(bundle: string) {
 		return record?.kind === "kit-source" && record.version === 1 ? record as { id: string; generation: string; removed?: boolean } : undefined;
 	} catch { return null; }
 	finally { fs.closeSync(fd); }
+}
+
+export function managedSourceAt(file: string) {
+	for (let folder = file; ; folder = path.dirname(folder)) {
+		if (recordOf(folder) !== undefined) return true;
+		if (folder === path.dirname(folder)) return false;
+	}
 }
 
 /** Missing marker: ordinary bundle. Inactive marker: do not fall back to its folder. */

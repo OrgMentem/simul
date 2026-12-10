@@ -12,7 +12,7 @@ import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
 import { localState, plainConsent } from "./owners/index.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
-import { scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
+import { managedSourceAt, scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
 
 const MAX_ITEMS = 3_000;
 const MAX_FILE = 256 * 1024;
@@ -211,7 +211,9 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		const key = canonicalPath(root);
 		const entry = roots.get(key);
 		if (entry) { if (sphere && !entry.spheres.includes(sphere)) entry.spheres.push(sphere); return; }
-		roots.set(key, { path: root, kind, spheres: sphere ? [sphere] : [], owner: own(root, root, kind === "package") });
+		const managedSource = managedSourceAt(key);
+		roots.set(key, { path: root, kind, spheres: sphere ? [sphere] : [],
+			owner: own(root, root, kind === "package"), ...(managedSource && { managedSource: true }) });
 	};
 	addRoot(agentDir, "global");
 	addRoot(path.join(agentDir, "managed-skills"), "learned");
@@ -234,7 +236,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 			addRoot(adoptedSources.get(real) ?? root, "sphere", sphere.name);
 			const bundle = roots.get(canonicalPath(adoptedSources.get(real) ?? root))!;
 			if (folder && root === path.join(folder, ".agents")) bundle.ownSphere = sphere.name;
-			if (configured && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root)
+			if (configured && !bundle.managedSource && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root)
 				bundle.adoptable = true;
 		}
 	}

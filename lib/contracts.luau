@@ -476,9 +476,9 @@ Contracts.LIMIT = {
 	list_bytes = 4194304, -- bounded file-backed roster list
 	out_records = 20,
 	out_bytes = 8192,
-	-- The room a pick that waited on a dialog keeps free in the outbox before
-	-- it goes (lib/after_dialog.luau): a command or a model-cycle chord's
-	-- record is a few hundred bytes.
+	-- The room a pick that waited on a dialog keeps free in the outbox beside
+	-- its agent's identity before it goes (lib/after_dialog.luau): the rest
+	-- of a command's or a model-cycle chord's record is a few hundred bytes.
 	after_dialog_bytes = 1024,
 	-- A send's or a start's text: one that would pass out_bytes goes beside
 	-- the outbox in a file (lib/spill.luau).

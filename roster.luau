@@ -5623,9 +5623,9 @@ end
 require("./lib/after_dialog").fresh = function(roster: Roster): boolean
 	return not stale_now(roster)
 end
-require("./lib/after_dialog").room = function(roster: Roster): boolean
+require("./lib/after_dialog").room = function(roster: Roster, agent: C.Agent): boolean
 	return #roster.outbox < C.LIMIT.out_records
-		and #tern.json.encode(outbox_value(roster)) + C.LIMIT.after_dialog_bytes <= C.LIMIT.out_bytes
+		and #tern.json.encode(outbox_value(roster)) + #tern.json.encode(identity_of(agent)) + C.LIMIT.after_dialog_bytes <= C.LIMIT.out_bytes
 end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)

@@ -12,9 +12,9 @@ local function agent(pane: number, state: string, session: string?): any
 	return { pane = pane, state = state, omp_session = session, lane = "needs", cwd = "/w", title = "a", since = 0 }
 end
 
-local function picked(): any
-	local ui: any = {}
-	AfterDialog.put(ui, agent(5, "waiting_input", "s1"), "cmd", "5:compact", 100)
+local function picked(session: string?): any
+	local ui: any = { drafts = {} }
+	AfterDialog.put(ui, agent(5, "waiting_input", session or "s1"), "cmd", "5:compact", 100)
 	return ui
 end
 
@@ -25,9 +25,21 @@ check("a command on a dialog waits; one at the prompt does not",
 do
 	local ui = picked()
 	check("it holds while the dialog is open", #AfterDialog.due(ui, { agent(5, "waiting_input", "s1") }) == 0 and AfterDialog.of(ui, 5) ~= nil)
-	local due = AfterDialog.due(ui, { agent(5, "working", "s1") })
-	check("it runs once, after the answer", #due == 1 and due[1].act == "cmd" and due[1].value == "5:compact"
+	check("it holds while the turn the answer resumed runs", #AfterDialog.due(ui, { agent(5, "working", "s1") }) == 0 and AfterDialog.of(ui, 5) ~= nil)
+	ui.drafts["5"] = { state = "sending" }
+	check("it holds while a send of the card's is on its way", #AfterDialog.due(ui, { agent(5, "idle", "s1") }) == 0 and AfterDialog.of(ui, 5) ~= nil)
+	ui.drafts["5"] = nil
+	local due = AfterDialog.due(ui, { agent(5, "idle", "s1") })
+	check("it runs once, at the prompt", #due == 1 and due[1].act == "cmd" and due[1].value == "5:compact"
 		and #AfterDialog.due(ui, { agent(5, "idle", "s1") }) == 0)
+end
+
+do
+	local ui: any = { drafts = {} }
+	AfterDialog.put(ui, agent(5, "waiting_input", nil), "cmd", "5:handoff", 100)
+	check("a pick made before the session was known keeps it once named",
+		#AfterDialog.due(ui, { agent(5, "waiting_input", "s1") }) == 0 and AfterDialog.of(ui, 5) ~= nil
+			and #AfterDialog.due(ui, { agent(5, "idle", "s1") }) == 1)
 end
 
 do

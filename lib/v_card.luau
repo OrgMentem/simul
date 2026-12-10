@@ -1457,11 +1457,12 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		table.insert(out, undrawn_area(agent))
 		return
 	end
-	-- A command picked from the menu while a dialog waits, which runs once you
-	-- answer (lib/after_dialog.luau), with a × that drops it.
+	-- A command picked from the menu while a dialog waited, which runs once
+	-- the agent is back at its prompt (lib/after_dialog.luau), with a × that
+	-- drops it.
 	local after = require("./after_dialog").of(ctx.ui, agent.pane)
 	if after ~= nil then
-		local label = after.label .. " after you answer"
+		local label = after.label .. (if agent.state == "waiting_input" then " after you answer" else " after the turn")
 		table.insert(out, U.div("ar-queue ar-after-dialog", {
 			U.el("div", { class = "ar-draft-state is-pending", key = "after" }, {
 				U.wait_glyph("clock", label, "g"),

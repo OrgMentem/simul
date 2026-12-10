@@ -572,7 +572,7 @@ function inverse(ctx: LocalState, j: Journal) {
 	for (const step of reversed) {
 		if (step.type === "rmdir" && j.plan.op === "new-sphere") continue;
 		if (step.type === "move") b.move(step.from, step.to, step.item, under(step.from, ctx.shelf) ? ctx.shelf : undefined);
-		else b.steps.push(step);
+		else b.steps.push(protectLegacyRulePatch(j.plan, step));
 	}
 	const reach = j.plan.reach && { ...j.plan.reach, spheres: j.plan.reach.spheres.map(row => ({ ...row, before: row.after, after: row.before })) };
 	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, reach, steps: b.steps, refreshRename: undefined }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };

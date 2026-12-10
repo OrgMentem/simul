@@ -167,6 +167,32 @@ for (const undo of [false, true]) test(`Legacy rule ${undo ? "Undo" : "recovery"
 	} finally { f.close(); }
 });
 
+test("Undo does not copy a secret already stored in a legacy rule receipt", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(f.rel("a/rules/local.md"), "---\ndescription: Local rule\n---\nBody\n");
+		const draft = f.plan({ op: "edit", path: file, fields: { description: "Changed rule description" } });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const journals = f.rel("state", "simul", "kit-journal"), receipt = path.join(journals, `${draft.id}.json`);
+		const legacy = JSON.parse(read(receipt)) as Journal;
+		const step = legacy.inverse.find(step => step?.type === "patch" && step.path === file);
+		if (step?.type !== "patch" || !step.exact) throw new Error("Expected the saved inverse rule patch");
+		const secret = "KePt_0ldS3cret_tHtYwkw3Wn2";
+		step.format = "markdown";
+		step.exact.text += `client_secret: ${secret}\n`;
+		json(receipt, legacy);
+		const before = read(file), saved = read(receipt), files = fs.readdirSync(journals).sort();
+		const result = run(f, ["undo", draft.id, "--yes"]);
+		expect(result.status).toBe(1);
+		expect(JSON.parse(result.stdout).refused).toContain("Review this rule in an editor");
+		expect(result.stdout + result.stderr).not.toContain(secret);
+		expect(read(file)).toBe(before);
+		expect(fs.readdirSync(journals).sort()).toEqual(files);
+		expect(read(receipt)).toBe(saved);
+	} finally { f.close(); }
+});
+
 test("An omp startup log without a configuration identity does not report a broken MCP server", () => {
 	const f = fixture();
 	try {

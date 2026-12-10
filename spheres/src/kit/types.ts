@@ -66,4 +66,6 @@ export interface KitNotice {
 	dependency?: string;
 	packageVersion?: string;
 	skills?: { name: string; path: string }[];
+	existingBundle?: string;
+	existingSource?: string;
 }

@@ -41,6 +41,7 @@ const ctx = {
 	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string } | undefined,
 	isIdle: () => true,
 	hasPendingMessages: (() => false) as (() => boolean) | undefined,
+	ui: undefined as { notify(message: string): void; getEditorText?(): string } | undefined,
 	getAsyncJobSnapshot: () => snapshot,
 	getContextUsage: () => usage,
 	setTimeout(callback: () => void, ms: number) {
@@ -365,33 +366,39 @@ try {
 		const getSessionFile = ctx.sessionManager.getSessionFile;
 		let now = realNow() - 601_000;
 		let pending = false;
+		let editor = "";
 		const sends = () => ([...timers.values()].some(timer => timer.ms === 250) ? flush() : readFeed()).sends;
 		const submit = (text: string) => assert.equal(handlers.get("input")!({ text, source: "interactive" }, ctx), undefined);
-		const start = (prompt: string, reason = "prompt") => handlers.get("before_agent_start")!({ prompt, reason }, ctx);
+		const start = (content: unknown) => emit("message_start", { message: { role: "user", content } });
 		const poll = (ms: number) => { now += ms; tick(); return sends(); };
 		Date.now = () => now;
 		ctx.hasPendingMessages = () => pending;
+		ctx.ui = { notify() {}, getEditorText: () => editor };
 		try {
-			submit(" \t/compact\r");
 			submit(" \t\n\v\f\r");
 			submit("continue");
 			now += 1;
 			submit("  héllo wörld 😀\n\n");
 			now += 1;
 			submit("line one\nline two\t ");
+			submit(" \t/compact\r");
 			const first = sends();
-			assert.deepEqual(first, [
+			assert.equal(first.length, 4, "blank inputs make no receipt");
+			assert.deepEqual(first.slice(0, 3), [
 				{ fp: "8:e256ee8e7aff6957", at: (now - 2) / 1000, state: "held" },
 				{ fp: "18:4d51765c5c512fcd", at: (now - 1) / 1000, state: "held" },
 				{ fp: "17:b6858b03a6cae635", at: now / 1000, state: "held" },
-			], "receipts hash the trimmed UTF-8 text and skip blanks and slash commands");
-			await start("continue", "revive");
-			assert.deepEqual(sends(), first, "revival does not take a submission");
+			], "receipts hash the trimmed UTF-8 text");
+			assert.deepEqual(first[3], { fp: first[3].fp, at: now / 1000, state: "held" });
+			assert.match(String(first[3].fp), /^8:[0-9a-f]{16}$/, "a slash command gets a receipt");
+			await handlers.get("before_agent_start")!({ prompt: "continue", reason: "prompt" }, ctx);
+			assert.deepEqual(sends(), first, "a prompt hook does not take a receipt before the message starts");
 			now += 12;
-			await start("continue");
+			start([{ type: "text", text: "\u2003continue\u00a0" }]);
 			assert.deepEqual(sends(), [{ ...first[0], state: "taken", done_at: now / 1000 }, ...first.slice(1)]);
-			await start("héllo wörld 😀\n\nline one\nline two");
-			assert.deepEqual(sends().map(row => row.state), ["taken", "taken", "taken"]);
+			start("héllo wörld 😀");
+			start("line one\nline two");
+			assert.deepEqual(sends().map(row => row.state), ["taken", "taken", "taken", "held"]);
 
 			submit("X");
 			now += 1;
@@ -399,16 +406,24 @@ try {
 			const equal = sends().slice(-2);
 			assert.equal(equal[0].fp, equal[1].fp);
 			now += 1;
-			await start("X");
+			start("X");
 			const oldestTaken = { ...equal[0], state: "taken", done_at: now / 1000 };
-			assert.deepEqual(sends().slice(-2), [oldestTaken, equal[1]], "one occurrence takes only the oldest submission");
-			submit("X");
+			assert.deepEqual(sends().slice(-2), [oldestTaken, equal[1]], "one user message takes only the oldest submission");
+			start("X\n\nX");
+			assert.deepEqual(sends().slice(-2), [oldestTaken, equal[1]], "a joined message does not match a shorter submission");
 			now += 1;
-			await start("X\n\nX");
-			const joined = sends().slice(-3);
-			assert.deepEqual(joined.map(row => [row.state, row.done_at]), [
-				["taken", oldestTaken.done_at], ["taken", now / 1000], ["taken", now / 1000],
-			], "two occurrences take both held submissions");
+			start("X");
+			assert.deepEqual(sends().at(-1), { ...equal[1], state: "taken", done_at: now / 1000 });
+
+			submit("yes");
+			submit("\u00a0say yes\u2003");
+			const replies = sends().slice(-2);
+			emit("message_start", { message: { role: "user", attribution: "agent", content: "say yes" } });
+			assert.deepEqual(sends().slice(-2), replies, "an agent's message does not take a receipt");
+			start("say yes");
+			assert.deepEqual(sends().slice(-2), [replies[0], { ...replies[1], state: "taken", done_at: now / 1000 }],
+				"a user message takes only a matching receipt, not a substring");
+			start("yes");
 
 			const beforeSwitch = sends();
 			ctx.sessionManager.getSessionId = () => "fixture-switched";
@@ -420,7 +435,12 @@ try {
 			emit("session_switch");
 			flush();
 
-			submit("Return this to my composer");
+			submit("Starts this composer");
+			submit("Ends this composer");
+			submit("composer");
+			submit("Not in the editor");
+			submit("\u00a0Return this to my composer\u2003");
+			editor = "\u00a0Starts this composer\n\nReturn this to my composer\n\nEnds this composer\u2003";
 			const returned = sends().at(-1)!;
 			assert.deepEqual(poll(250).at(-1), returned);
 			assert.deepEqual(poll(500).at(-1), returned, "two free checks cannot finish a receipt younger than one second");
@@ -446,14 +466,34 @@ try {
 			ctx.isIdle = isIdle;
 			assert.deepEqual(poll(250).at(-1), returned, "the first free check starts another spell");
 			assert.deepEqual(poll(250).at(-1), returned, "the free checks must be at least half a second apart");
-			const back = poll(250).at(-1);
-			assert.deepEqual(back, { ...returned, state: "back", done_at: now / 1000 });
+			const polled = poll(250);
+			assert.deepEqual(polled[3], { ...first[3], state: "taken", done_at: now / 1000 },
+				"a slash command can finish without entering the conversation");
+			const resolved = polled.slice(-5);
+			assert.deepEqual(resolved.map(row => [row.state, row.done_at]), [
+				["back", now / 1000], ["back", now / 1000], ["taken", now / 1000], ["taken", now / 1000], ["back", now / 1000],
+			], "the editor must hold the whole text, not a substring");
+
+			submit("Only input");
+			editor = "  Only input\u2003";
+			poll(500);
+			assert.equal(poll(500).at(-1)?.state, "back", "the entire editor can match a receipt");
+
+			submit("No editor method");
+			delete ctx.ui.getEditorText;
+			poll(500);
+			assert.equal(poll(500).at(-1)?.state, "taken", "a missing editor method counts as an empty composer");
+
+			submit("Editor read failed");
+			ctx.ui.getEditorText = () => { throw new Error("fixture editor read failed"); };
+			poll(500);
+			assert.equal(poll(500).at(-1)?.state, "taken", "an editor read that fails counts as an empty composer");
 
 			submit("First held receipt");
 			const firstHeld = sends().at(-1)!;
 			now += 1;
 			submit("A newer completed receipt");
-			await start("A newer completed receipt");
+			start("A newer completed receipt");
 			const batch = Array.from({ length: 16 }, (_, i) => `Held receipt ${i + 1}.`);
 			for (const text of batch.slice(0, 15)) {
 				now += 1;
@@ -465,7 +505,7 @@ try {
 			now += 1;
 			submit(batch[15]);
 			assert.deepEqual(sends().slice(0, -1), atCap.slice(1), "the oldest held receipt leaves when all 16 slots hold submissions");
-			await start(batch.join("\n\n"));
+			for (const text of batch) start(text);
 			const completed = sends();
 			assert.equal(completed.length, 16);
 			assert.ok(completed.every(row => row.state === "taken" && row.done_at === now / 1000));
@@ -475,10 +515,11 @@ try {
 			Date.now = realNow;
 			ctx.hasPendingMessages = hasPending;
 			ctx.isIdle = isIdle;
+			ctx.ui = undefined;
 			ctx.sessionManager.getSessionId = getSessionId;
 			ctx.sessionManager.getSessionFile = getSessionFile;
 		}
-		console.log("ok   sends: fingerprints, duplicate prompts, session switches, idle checks and retention");
+		console.log("ok   sends: fingerprints, exact user messages, session switches, composer checks and retention");
 	}
 
 	// The first wake can arrive before the next debounced write replays the session.

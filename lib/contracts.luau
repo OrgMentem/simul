@@ -1417,12 +1417,16 @@ export type Dispatch = {
 	pane: number,
 	identity: Identity,
 	text_fp: string, -- Actions.fingerprint of the text, as omp's receipts name it
-	-- Epoch s (whole) right before the text went: omp's receipts from then
-	-- on can stand for it (FEED.md §4.11).
-	sent_at: number?,
+	-- When omp got its newest submission before this record was made (0:
+	-- none; nil: no receipts then): the send's receipt comes after it
+	-- (FEED.md §4.11).
+	floor: number?,
 	-- The `at` of the receipt it claimed, so a later send of the same text
 	-- takes the next one.
 	receipt: number?,
+	-- Epoch s the receipts went missing (the feed, or the claimed one):
+	-- unconfirmed once they stay missing for the receipt wait.
+	lost: number?,
 	deadline: number, -- epoch s by which a receipt must come
 	gen: string, -- the window generation that sent it
 	state: Status,

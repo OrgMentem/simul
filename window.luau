@@ -4179,7 +4179,7 @@ local real_verbs = {
 	end,
 	-- omp's receipts from the session's feed file (FEED.md §1, §4.11), read
 	-- here at once: the host's feed poll runs on its own clock.
-	receipts = function(_cx: any, session: string): { any }?
+	receipts = function(_cx: any, session: string, pane: number): { any }?
 		if string.match(session, "^[A-Za-z0-9._%-]+$") == nil then
 			return nil
 		end
@@ -4189,7 +4189,7 @@ local real_verbs = {
 			return nil
 		end
 		local decoded, value = pcall(tern.json.decode, raw)
-		return if decoded then require("./lib/feed").receipts(value, session, os.time()) else nil
+		return if decoded then require("./lib/feed").receipts(value, session, os.time(), pane) else nil
 	end,
 	-- A fresh read of one agent before an unsafe verb: `cx.agents:get` raises
 	-- when the pane runs no agent, and the listing gives its state and

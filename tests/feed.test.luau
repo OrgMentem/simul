@@ -871,6 +871,9 @@ do
 		and list[1].state == "held" and list[2].done_at == 991.2)
 	check("receipts: another session's feed gives none", Feed.receipts(value, "beta", NOW) == nil)
 	check("receipts: a stale feed gives none", Feed.receipts(value, "alpha", NOW + Feed.FRESH_S) == nil)
+	value.pane = 7
+	check("receipts: another pane's omp on the session gives none", Feed.receipts(value, "alpha", NOW, 8) == nil and Feed.receipts(value, "alpha", NOW, 7) ~= nil)
+	value.pane = nil
 	value.sends = nil
 	check("receipts: a writer without receipts gives none", Feed.receipts(value, "alpha", NOW) == nil)
 	value.sends = {}

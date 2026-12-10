@@ -313,8 +313,9 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 See [Check delivery](../guide/replying.md#check-delivery) for what Simul can confirm.
 
 - `Delivery not confirmed` means omp reported nothing about the text for
-  60 seconds. Resending can duplicate a message.
-- An omp that started before Simul 0.376.0 or runs without Simul's
+  60 seconds, or its reports stopped for 60 seconds (omp quit). Resending
+  can duplicate a message.
+- An omp that started before this Simul release or runs without Simul's
   extension, and agents other than omp: Tern can confirm acceptance but not
   receipt by the agent. Simul sends code to other agents as plain text;
   commands need the pane.

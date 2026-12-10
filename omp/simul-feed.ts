@@ -145,7 +145,10 @@ interface FeedCtx {
 	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
 	getContextThresholds?(): unknown;
-	ui?: { notify(message: string, type?: "info" | "warning" | "error"): void };
+	ui?: {
+		notify(message: string, type?: "info" | "warning" | "error"): void;
+		getEditorText?(): string;
+	};
 	navigateTree?(targetId: string, options: { summarize: boolean }): Promise<{ cancelled: boolean }>;
 	compact?(options: { mode: "snapcompact" }): Promise<void>;
 	getAsyncJobSnapshot?(): unknown;
@@ -1952,7 +1955,7 @@ class Feed {
 		const fp = `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
 		const receipt: SendReceipt = { fp, at, state: "held" };
 		this.#sends.push(receipt);
-		this.#heldSends.set(receipt, text);
+		this.#heldSends.set(receipt, text.trim());
 		if (this.#sends.length > SENDS_MAX) {
 			const done = this.#sends.findIndex(send => send.state !== "held");
 			const [oldest] = this.#sends.splice(done < 0 ? 0 : done, 1);
@@ -1961,21 +1964,13 @@ class Feed {
 		this.dirty();
 	}
 
-	takeSends(prompt: string): void {
-		let used: Array<[number, number]> | undefined;
-		let now: number | undefined;
-		for (const [receipt, text] of this.#heldSends) {
-			let start = prompt.indexOf(text);
-			while (start !== -1) {
-				const end = start + text.length;
-				const overlap = used?.find(([from, to]) => start < to && from < end);
-				if (overlap === undefined) {
-					(used ??= []).push([start, end]);
-					this.#completeSend(receipt, "taken", now ??= nowS());
-					break;
-				}
-				start = prompt.indexOf(text, overlap[1]);
-			}
+	takeSend(content: unknown): void {
+		if (this.#heldSends.size === 0) return;
+		const text = textOf(content).trim();
+		for (const [receipt, held] of this.#heldSends) {
+			if (held !== text) continue;
+			this.#completeSend(receipt, "taken", nowS());
+			break;
 		}
 	}
 
@@ -2003,8 +1998,19 @@ class Feed {
 		}
 		const since = this.#sendFreeSince ??= now;
 		if (now < since + SEND_FREE_S) return;
-		for (const receipt of this.#heldSends.keys()) {
-			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "back", now);
+		let composer: string | undefined;
+		for (const [receipt, text] of this.#heldSends) {
+			if (now < receipt.at + SEND_MIN_HELD_S) continue;
+			if (composer === undefined) {
+				try { composer = this.ctx.ui?.getEditorText?.().trim() ?? ""; }
+				catch { composer = ""; }
+			}
+			const back = composer === text || (composer.length > text.length && (
+				composer.startsWith(`${text}\n\n`)
+				|| composer.endsWith(`\n\n${text}`)
+				|| composer.includes(`\n\n${text}\n\n`)
+			));
+			this.#completeSend(receipt, back ? "back" : "taken", now);
 		}
 	}
 
@@ -4599,7 +4605,7 @@ export default function simulFeed(pi: FeedApi) {
 	on("input", (event, ctx) => {
 		if (bind(ctx) !== "main") return;
 		const text = str(event.text)?.replace(/^[\t-\r ]+|[\t-\r ]+$/g, "") ?? "";
-		if (text !== "" && !text.startsWith("/") && feed !== undefined && !feed.closed) feed.recordSend(text);
+		if (text !== "" && feed !== undefined && !feed.closed) feed.recordSend(text);
 		const reminder = text.trim();
 		if (reminder === "" || reminder.startsWith("/")) return;
 		typed.push(reminder);
@@ -4608,9 +4614,7 @@ export default function simulFeed(pi: FeedApi) {
 	pi.on("before_agent_start", async (event, ctx) => {
 		try {
 			if (bind(ctx) !== "main") return undefined;
-			const start = obj(event);
-			const prompt = str(start?.prompt) ?? "";
-			if (start?.reason === "prompt" && feed !== undefined && !feed.closed) feed.takeSends(prompt);
+			const prompt = str(obj(event)?.prompt) ?? "";
 			// omp joins queued messages into one prompt: every input it delivers
 			// goes (up to the last one in it), so none can vouch for a later prompt.
 			const at = typed.findLastIndex(text => prompt.includes(text.slice(0, 80)));
@@ -4659,6 +4663,11 @@ export default function simulFeed(pi: FeedApi) {
 			if (name !== null && !pi.getSessionName?.() && ctx.sessionManager?.getSessionId?.() === session) await pi.setSessionName(name);
 		} catch (err) { report(pi, "task title", err); }
 	};
+	on("message_start", (event, ctx) => {
+		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
+		const message = obj(event.message);
+		if (message?.role === "user" && message.attribution !== "agent") feed.takeSend(message.content);
+	});
 	on("message_end", (event, ctx) => {
 		const r = bind(ctx);
 		const message = obj(event.message);

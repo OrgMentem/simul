@@ -362,11 +362,13 @@ export type Receipt = { fp: string, at: number, state: string, done_at: number? 
 local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true }
 
 -- The receipts of a decoded feed file for session `session`, oldest first;
--- nil when the file is not that session's fresh feed or its writer keeps no
--- receipts (an extension from before 0.376.0). A malformed row is left out.
-function Feed.receipts(value: any, session: string, now: number): { Receipt }?
+-- nil when the file is not that session's fresh feed, is another pane's
+-- (two omps on one session: FEED.md `pane`), or its writer keeps no receipts
+-- (an extension from before 0.376.0). A malformed row is left out.
+function Feed.receipts(value: any, session: string, now: number, pane: number?): { Receipt }?
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
 		or value.session_id ~= session or not Feed.fresh(value, now) then return nil end
+	if pane ~= nil and value.pane ~= nil and value.pane ~= pane then return nil end
 	local sends = value.sends
 	if type(sends) ~= "table" or #sends > 64 then return nil end
 	local out: { Receipt } = {}

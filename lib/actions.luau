@@ -138,11 +138,11 @@ export type Verbs = {
 	-- without a switch of the view. False and why when nothing moved.
 	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
-	-- omp's receipts for the submissions of session `session` (FEED.md
-	-- §4.11, written by Simul's omp extension), oldest first: nil when that
-	-- session has no fresh feed, or its extension keeps no receipts. Optional:
-	-- without it no omp keeps receipts.
-	receipts: ((cx: any, session: string) -> { Feed.Receipt }?)?,
+	-- omp's receipts for the submissions of session `session` in pane
+	-- `pane` (FEED.md §4.11, written by Simul's omp extension), oldest first:
+	-- nil when that session has no fresh feed of that pane's omp, or its
+	-- extension keeps no receipts. Optional: without it no omp keeps receipts.
+	receipts: ((cx: any, session: string, pane: number) -> { Feed.Receipt }?)?,
 	-- A background agent, in a session of the closed window `window`, which no
 	-- window call reaches: `bring` closes its pane there through the Tern CLI,
 	-- waits for its omp to exit (one omp writes a session file), then opens
@@ -357,8 +357,9 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		pane = d.pane,
 		identity = d.identity,
 		text_fp = d.text_fp,
-		sent_at = d.sent_at,
+		floor = d.floor,
 		receipt = d.receipt,
+		lost = d.lost,
 		deadline = d.deadline,
 		gen = d.gen,
 		state = d.state,
@@ -368,6 +369,62 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		resend = d.resend,
 		command = d.command,
 	}
+end
+
+-- Receipts ---------------------------------------------------------------------
+
+-- omp's receipts for the agent in `pane` (FEED.md §4.11), from its
+-- session's feed: nil when it has no fresh feed that keeps them.
+local function receipts_for(cx: any, ctx: Ctx, pane: number): { Feed.Receipt }?
+	local agent = Model.by_pane(ctx.agents, pane)
+	local session = if agent ~= nil then agent.omp_session else nil
+	if type(session) ~= "string" or ctx.verbs.receipts == nil then
+		return nil
+	end
+	return ctx.verbs.receipts(cx, session, pane)
+end
+
+-- When omp got the newest submission of a receipt list (0 for none), or nil
+-- for no list: a send's receipt comes after it.
+local function newest(list: { Feed.Receipt }?): number?
+	if list == nil then
+		return nil
+	end
+	local at = 0
+	for _, receipt in list do
+		at = math.max(at, receipt.at)
+	end
+	return at
+end
+
+-- The receipt that stands for send `d` (ack `id`): the one it claimed
+-- before, else the oldest with its fingerprint that omp got after the send's
+-- record was made (`floor`) and that no other send to the pane claimed, so
+-- equal texts sent close together take one each, in order. Nil when there
+-- is none (yet), or the claimed one left omp's list.
+local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): Feed.Receipt?
+	if d.receipt ~= nil then
+		for _, receipt in list do
+			if receipt.at == d.receipt and receipt.fp == d.text_fp then
+				return receipt
+			end
+		end
+		return nil
+	end
+	local claimed: { [number]: boolean } = {}
+	for other_id, ack in acks do
+		local other = ack.dispatch
+		if other_id ~= id and other ~= nil and other.pane == d.pane and other.text_fp == d.text_fp and other.receipt ~= nil then
+			claimed[other.receipt] = true
+		end
+	end
+	local floor = d.floor or -1
+	for _, receipt in list do
+		if receipt.fp == d.text_fp and receipt.at > floor and not claimed[receipt.at] then
+			return receipt
+		end
+	end
+	return nil
 end
 
 -- The acks table to work on: a copy of the valid one, else an empty one. The
@@ -567,6 +624,8 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		pane = record.pane,
 		identity = identity,
 		text_fp = Actions.fingerprint(text),
+		-- omp's receipts so far: the send's own comes after them.
+		floor = newest(receipts_for(cx, ctx, record.pane)),
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
 		gen = ctx.gen,
 		state = "sending",
@@ -1577,47 +1636,6 @@ local function not_omp(ctx: Ctx, pane: number): boolean
 	return type(program) == "string" and program ~= "omp"
 end
 
--- omp's receipts for the agent in `pane` (FEED.md §4.11), from its
--- session's feed: nil when it has no fresh feed that keeps them.
-local function receipts_for(cx: any, ctx: Ctx, pane: number): { Feed.Receipt }?
-	local agent = Model.by_pane(ctx.agents, pane)
-	local session = if agent ~= nil then agent.omp_session else nil
-	if type(session) ~= "string" or ctx.verbs.receipts == nil then
-		return nil
-	end
-	return ctx.verbs.receipts(cx, session)
-end
-
--- The receipt that stands for send `d` (ack `id`): the one it claimed
--- before, else the oldest with its fingerprint that omp got since it went
--- and no other send to the pane claimed, so equal texts sent close together
--- take one each, in order. Nil when there is none (yet).
-local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): Feed.Receipt?
-	if d.receipt ~= nil then
-		for _, receipt in list do
-			if receipt.at == d.receipt and receipt.fp == d.text_fp then
-				return receipt
-			end
-		end
-		return nil
-	end
-	local claimed: { [number]: boolean } = {}
-	for other_id, ack in acks do
-		local other = ack.dispatch
-		if other_id ~= id and other ~= nil and other.pane == d.pane and other.text_fp == d.text_fp and other.receipt ~= nil then
-			claimed[other.receipt] = true
-		end
-	end
-	-- `sent_at` is in whole seconds, and omp's clock can trail it a little.
-	local from = (d.sent_at or 0) - 1
-	for _, receipt in list do
-		if receipt.fp == d.text_fp and receipt.at >= from and not claimed[receipt.at] then
-			return receipt
-		end
-	end
-	return nil
-end
-
 -- What omp runs at once in its pane instead of sending it as a message (a
 -- slash command, code, or its continue shortcut: Contracts.is_command).
 -- Another agent has no omp composer: its code or lone `c` goes as a plain
@@ -1817,9 +1835,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 						loader_before = loader_before,
 					}
 				end
-				-- An agent that stopped working takes a plain prompt. omp's
-				-- receipt for it counts from now on.
-				d.sent_at = ctx.now
+				-- An agent that stopped working takes a plain prompt.
 				local ok, err = deliver(cx, ctx, d.pane, alias or text, how, d.literal, d.rewound, d.resend)
 				if ok and side then
 					d.deadline = ctx.now + Commands.wait_s("btw")
@@ -2104,34 +2120,37 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	end
 	-- omp's receipt (FEED.md §4.11): `held` while omp queues the text (a
 	-- steer waits for the running tool, a follow-up for the turn's end, a
-	-- prompt for a compaction), `taken` once it is in the conversation,
-	-- `back` when omp is free and did not take it. Tern's own delivery error
-	-- comes first: Tern never handed omp the text.
+	-- prompt for a compaction), `taken` once omp took it, `back` when omp
+	-- is free and its composer holds it. Tern's own delivery error comes
+	-- first: Tern never handed omp the text.
 	local detail: string? = nil
 	local err = ctx.verbs.delivery_error(cx, d.pane)
 	local list = receipts_for(cx, ctx, d.pane)
+	local receipt = if list ~= nil then claim(list, d, pick, out.acks) else nil
 	if type(err) == "string" then
 		d.state, detail = "not_delivered", err
-	elseif list == nil then
-		-- The feed went (omp quit, or an omp without receipts took the
-		-- pane): Tern took the text, and nothing more will be known.
-		d.state = "sent"
-	else
-		local receipt = claim(list, d, pick, out.acks)
-		if receipt == nil then
-			-- A claimed receipt that left omp's list keeps the state it gave.
-			if d.receipt == nil then
-				d.state = if ctx.now >= d.deadline then "unconfirmed" else "confirming"
-			end
+	elseif receipt ~= nil then
+		d.receipt, d.lost = receipt.at, nil
+		if receipt.state == "taken" then
+			d.state = "sent"
+		elseif receipt.state == "back" then
+			d.state, detail = "refused", "omp put it back in its composer"
 		else
-			d.receipt = receipt.at
-			if receipt.state == "taken" then
-				d.state = "sent"
-			elseif receipt.state == "back" then
-				d.state, detail = "refused", "omp put it back in its composer"
-			else
-				d.state = "queued"
-			end
+			d.state = "queued"
+		end
+	elseif list ~= nil and d.receipt == nil then
+		-- omp has written none for it yet.
+		d.state = if ctx.now >= d.deadline then "unconfirmed" else "confirming"
+	else
+		-- The evidence went: the feed (omp quit, an extension reload, a read
+		-- that failed) or the receipt the send claimed. What omp did with
+		-- the text is unknown until it comes back, and unconfirmed after
+		-- the wait.
+		d.lost = d.lost or ctx.now
+		if ctx.now - (d.lost :: number) >= C.TIME.receipt_timeout_s then
+			d.state = "unconfirmed"
+		elseif d.state == "sending" then
+			d.state = "confirming"
 		end
 	end
 	local updated: C.Ack = { status = d.state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }

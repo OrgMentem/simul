@@ -100,15 +100,16 @@ local function last_receipt_pane(world): number?
 end
 
 -- omp gets a text through `ask`, its steer or its follow-up: Simul's
--- extension writes a `held` receipt for it, as omp/simul-feed.ts does for a
--- text that is not a slash command.
+-- extension writes a `held` receipt for it, as omp/simul-feed.ts does, at
+-- a time in milliseconds that never repeats.
 local function got(world, pane: number, text: string)
 	local body = string.gsub(string.gsub(text, "^%s+", ""), "%s+$", "")
-	if world.unreceipted or body == "" or string.sub(body, 1, 1) == "/" then
+	if world.unreceipted or body == "" then
 		return
 	end
+	world.ms = (world.ms or 0) + 1
 	world.sends[pane] = world.sends[pane] or {}
-	table.insert(world.sends[pane], { fp = Actions.fingerprint(text), at = if world.ctx ~= nil then world.ctx.now else NOW, state = "held" })
+	table.insert(world.sends[pane], { fp = Actions.fingerprint(text), at = (if world.ctx ~= nil then world.ctx.now else NOW) + world.ms / 1000, state = "held" })
 end
 
 -- omp takes (`taken`) or gives back (`back`) the oldest text it holds.
@@ -846,19 +847,18 @@ do
 		and d.draft == "900.b1.1" and d.pane == 5 and d.state == "sending" and d.gen == "g1"
 		and d.identity.pane == 5 and d.identity.since == 100
 		and d.text_fp == Actions.fingerprint("hello there")
-		and d.deadline == NOW + C.TIME.receipt_timeout_s and d.sent_at == nil, show(d))
-	check("send: handle reads nothing and never calls ask", #world.calls == 0, show(world.calls))
+		and d.deadline == NOW + C.TIME.receipt_timeout_s and d.floor == 0, show(d))
+	check("send: handle reads only omp's receipts and never calls ask", count(world, "ask") == 0 and receipt_reads(world) == 1 and #world.calls == 1, show(world.calls))
 	check("send: acks carry the schema, window and gen", acks.schema == C.SCHEMA and acks.window == "main" and acks.gen == "g1")
 
 	-- Before its own ask a dispatch is not receipt-checked.
 	acks = tick(roundtrip(acks), ctx)
-	check("send: a dispatch waiting for its ask is not checked", receipt_reads(world) == 0 and ack_of(acks, "900.b1.1").status == "sending")
+	check("send: a dispatch waiting for its ask is not checked", receipt_reads(world) == 1 and ack_of(acks, "900.b1.1").status == "sending")
 
 	acks = roundtrip(acks)
 	acks = roundtrip((Actions.dispatch(nil, acks, ctx)))
 	ack = ack_of(acks, "900.b1.1")
 	check("send: dispatch asks once and queues", count(world, "ask") == 1 and ack.status == "queued" and ack.dispatch.state == "queued", show(ack))
-	check("send: the dispatch says when it went", ack.dispatch.sent_at == NOW, show(ack.dispatch))
 	check("send: ask gets the pane and the text", last_call(world, "ask").pane == 5 and last_call(world, "ask").text == "hello there")
 
 	-- Asking again from the same acks does not ask again.
@@ -869,7 +869,7 @@ do
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
 	ack = ack_of(acks, "900.b1.1")
-	check("send: omp's held receipt keeps it queued, claimed", ack.status == "queued" and ack.dispatch.receipt == NOW, show(ack))
+	check("send: omp's held receipt keeps it queued, claimed", ack.status == "queued" and ack.dispatch.receipt == world.sends[5][1].at, show(ack))
 
 	settle(world, 5, "taken")
 	ctx.now = NOW + 2
@@ -1045,27 +1045,49 @@ do
 	end
 end
 
--- The same text sent again: a receipt omp wrote before the send never stands
--- for it, and two sends of the same text claim one receipt each, in order.
+-- The same text sent again: a receipt omp wrote before the send's record
+-- never stands for it (an earlier send, or the same words typed in omp's
+-- pane), and two sends of the same text claim one receipt each, in order.
 do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
-	world.sends[5] = { { fp = Actions.fingerprint("hello there"), at = NOW - 300, state = "taken" } }
+	world.sends[5] = { { fp = Actions.fingerprint("hello there"), at = NOW - 0.5, state = "taken" } }
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
-	check("repeat: an old receipt never stands for the new send", ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.1").dispatch.receipt == NOW, show(ack_of(acks, "900.b1.1")))
+	check("repeat: an earlier receipt never stands for the new send", ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.1").dispatch.receipt == world.sends[5][2].at, show(ack_of(acks, "900.b1.1")))
 	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there"), send_rec("900.b1.2", 5, "hello there") }), acks, ctx)
 	ctx.now = NOW + 2
 	acks = tick(acks, ctx)
 	acks = tick(acks, ctx)
-	check("repeat: the second send claims the next receipt", ack_of(acks, "900.b1.2").status == "queued" and ack_of(acks, "900.b1.2").dispatch.receipt == NOW + 1, show(ack_of(acks, "900.b1.2")))
+	check("repeat: the second send claims the next receipt", ack_of(acks, "900.b1.2").status == "queued" and ack_of(acks, "900.b1.2").dispatch.receipt == world.sends[5][3].at, show(ack_of(acks, "900.b1.2")))
 	settle(world, 5, "taken")
 	ctx.now = NOW + 3
 	acks = tick(acks, ctx)
 	acks = tick(acks, ctx)
 	check("repeat: omp taking the first sends only the first", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.2").status == "queued", show(acks.acks))
+end
+
+-- The evidence goes (omp quits and its feed with it, an extension reload
+-- drops the claimed receipt): nothing says sent; the send stays as it was,
+-- and is unconfirmed once the receipts stay missing for the receipt wait.
+do
+	for _, case in { "feed", "receipt" } do
+		Actions.reset()
+		local world = new_world()
+		local ctx = make_ctx(world, { row(5, "working") })
+		local acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "follow_up" } }) }), nil, ctx)
+		ctx.now = NOW + 1
+		acks = tick(acks, ctx)
+		if case == "feed" then world.feed = false else world.sends[5] = {} end
+		ctx.now = NOW + 2
+		acks = tick(acks, ctx)
+		check("lost " .. case .. ": not sent, still held", ack_of(acks, "900.b1.1").status == "queued", show(ack_of(acks, "900.b1.1")))
+		ctx.now = NOW + 2 + C.TIME.receipt_timeout_s
+		acks = tick(acks, ctx)
+		check("lost " .. case .. ": unconfirmed after the wait", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
+	end
 end
 
 -- omp gives a text back (its Alt+Up or Esc on a queued steer, or a prompt it
@@ -1164,8 +1186,9 @@ do
 end
 
 -- An omp with no fresh feed (one started before Simul's extension, or
--- without it) keeps no receipts: a send it takes is sent at once, and so is
--- one whose feed went during the wait.
+-- without it) keeps no receipts: a send this window hands it is sent once
+-- Tern takes it. A send a reload adopted before its ask went proves nothing
+-- that way: it is unconfirmed after the wait.
 do
 	Actions.reset()
 	local world = new_world()
@@ -1176,12 +1199,19 @@ do
 
 	Actions.reset()
 	world = new_world()
-	ctx = make_ctx(world)
-	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
 	world.feed = false
-	ctx.now = NOW + 1
-	acks = tick(acks, ctx)
-	check("no feed: a feed that went during the wait leaves Tern's word", ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
+	ctx = make_ctx(world, nil, "g1")
+	local outbox = box({ send_rec("900.b1.1", 5, "hello there") })
+	acks = Actions.handle(nil, roundtrip(outbox), nil, ctx)
+	Actions.reset()
+	local ctx2 = make_ctx(world, nil, "g2")
+	acks = roundtrip((Actions.handle(nil, roundtrip(outbox), roundtrip(acks), ctx2)))
+	ctx2.now = NOW + 1
+	acks = tick(acks, ctx2)
+	check("no feed: an adopted send is not taken for sent", ack_of(acks, "900.b1.1").status == "confirming" and count(world, "ask") == 0, show(ack_of(acks, "900.b1.1")))
+	ctx2.now = NOW + 1 + C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx2)
+	check("no feed: and unconfirmed after the wait", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
 end
 
 -- An explicit delivery_error gives not_delivered with the reason.

@@ -5683,7 +5683,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 		local ready = require("./lib/spheres_presence")
 		local function check(done: (string) -> ())
-			ready.check(tern, roster.cx.pane, done)
+			ready.check(tern, done)
 		end
 		check(function(result: string)
 			if ui.view ~= "projects" or ui.sheet ~= nil or ui.page ~= nil then return end

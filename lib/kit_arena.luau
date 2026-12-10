@@ -20,13 +20,13 @@ local function start_probes(roster)
 	local newest, roots, chosen = {}, {}, {}
 	local canonical
 	for cwd, probe in raw.projects do
-		if type(cwd) ~= "string" or type(probe) ~= "table" or type(probe.at) ~= "number" then continue end
+		if type(cwd) ~= "string" or type(probe) ~= "table" or type(probe.at) ~= "number"
+			or probe.ok ~= true or probe.busy or type(probe.total) ~= "number" then continue end
 		local path = Spheres.place_key(cwd)
 		local previous = newest[path]
 		if not previous or probe.at > previous.at or (probe.at == previous.at and cwd == path) then newest[path] = probe end
 	end
 	for path, probe in newest do
-		if probe.ok ~= true or probe.busy or type(probe.total) ~= "number" then continue end
 		local sphere = memberships and memberships[path]
 		local name
 		if sphere then

@@ -1138,6 +1138,7 @@ do
 		["/tmp/a/one"] = { at = 2, ok = true, total = 33000, baseline = 15000 },
 		["/private/tmp/a/one"] = { at = 1, ok = true, total = 55000, baseline = 14000 },
 		["/tmp/a/two"] = { at = 1, ok = true, total = 39000, baseline = 13000 },
+		["/private/tmp/a/two"] = { at = 3, ok = false, total = 21000, baseline = 13000 },
 		["/tmp/a/busy"] = { at = 3, ok = true, total = 70000, busy = true },
 		["/tmp/b/one"] = { at = 1, ok = true, total = 36000 },
 		["/tmp/c/one"] = { at = 1, ok = true, total = 44000 },

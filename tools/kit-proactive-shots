@@ -139,7 +139,7 @@ class Capture(SHARED['Capture']):
         self.click(update)
         self.node('.ks-screen-diff .ks-status', 'Script')
         self.shot(NEW[2], '.ks-screen-diff')
-        self.click('.ks-foot [title="Back"]')
+        self.ctl('key', 'escape')
         self.node('.ks-layer', missing=True)
         self.click('[title="Back to new agent"]')
         self.node('.kit-layer', missing=True)

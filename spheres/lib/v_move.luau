@@ -1182,7 +1182,7 @@ function V.sheet(ctx, home, owner)
 		if adoption.phase ~= "undoing" then
 			table.insert(controls, U.button("kit-undo", "Undo", if r.adoption_busy then nil else bound_action("move-kit-undo", r, adoption.id)))
 		end
-		if r.adoption_busy then table.insert(problems, U.wait_spinner(if r.adoption_busy == "undo" then "Putting back the bundle" else "Checking bundle reach")) end
+		if r.adoption_busy then table.insert(problems, U.wait_spinner(if r.adoption_busy == "undo" then "Putting back the bundle" else "Checking what omp loads")) end
 	end
 	if standalone and (r.error or stop_runs > 0) and (not refusal or refusal == "provider") then
 		table.insert(controls, U.button("maintenance", if r.maintenance then "Check again" else "Maintenance move",

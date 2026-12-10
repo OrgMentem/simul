@@ -74,9 +74,20 @@ class Capture(SHARED['Capture']):
     def kit_scenes(self):
         if self.tree('[title="Skip tour"]'):
             self.click('[title="Skip tour"]')
+        if self.size == 'phone' and self.theme == 'dark':
+            self.click('[title="Kit display"]')
+            self.click('.kit-vm.is-phone [title="48k"]')
+            self.node('.kit-vm.is-phone .is-on[title="48k"]')
+            self.click('.kit-vm.is-phone [title="32k"]')
+            self.node('.kit-vm.is-phone .is-on[title="32k"]')
+            self.click('[title="Kit display"]')
         wide = self.size == 'wide'
         if not wide:
             self.click('.kit-cost-trigger')
+        self.node('.kit-proactive .kit-o', '≈47.3k / 32k budget · Items only, no probe')
+        if self.size == 'phone':
+            storefront = self.node('.kit-cost-row .kit-sum-t', 'Storefront')
+            assert storefront['rect'][2] >= 70, storefront
         self.shot(KIT[0], '.kit-proactive [title="View in Kit"]')
         self.click('.kit-proactive [title="View in Kit"]')
         self.click('[title="Show 3 faults"]')
@@ -88,6 +99,7 @@ class Capture(SHARED['Capture']):
         self.click('[title="Show 1 new learned skill"]')
         self.shot(KIT[3], '.kit-proactive [title="Review move"]')
         self.click('.kit-proactive [title="Review move"]')
+        self.node('.kit-sheet .kit-fl', 'No longer loads in')
         self.node('.kit-sheet .kit-ro', 'Storefront, Docs, Lab, Other')
         self.shot(KIT[4], '.kit-layer [title="Apply"]')
         if self.size == 'phone' and self.theme == 'dark':

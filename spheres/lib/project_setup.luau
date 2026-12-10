@@ -476,7 +476,7 @@ function Setup.body(s, keep)
 		if without_git then table.insert(kids, U.text("ar-pnp-state", without_git, "without-git")) end
 		if s.plan then
 			if s.notice then
-				table.insert(kids, U.text("ar-pnp-state", s.notice .. (if summary and summary.unknown then " · Reach unchecked" else ""), "gains"))
+				table.insert(kids, U.text("ar-pnp-state", s.notice .. (if summary and summary.unknown then " · Not checked" else ""), "gains"))
 			end
 			for i, change in s.plan.proposal.sourceChanges or {} do
 				local other = change.project and change.project ~= (summary and summary.project)
@@ -494,7 +494,7 @@ function Setup.body(s, keep)
 			local seeds = s.plan.proposal.seeded
 			if seeds and #seeds > 0 then table.insert(kids, U.text("ar-pnp-state", "Also add: " .. table.concat(seeds, ", "), "seeded")) end
 			for i, change in s.plan.proposal.policyChanges or {} do
-				table.insert(kids, U.text("ar-pnp-state", (if change.after.open then "Allows " else "Denies ") .. change.member .. " · Reach unchecked", "policy-" .. i))
+				table.insert(kids, U.text("ar-pnp-state", (if change.after.open then "Allows " else "Denies ") .. change.member .. " · Not checked", "policy-" .. i))
 			end
 			local difference = s.plan.proposal.gitDifference
 			if difference then

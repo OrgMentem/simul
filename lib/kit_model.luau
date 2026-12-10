@@ -15,7 +15,7 @@ function Model.short(path, home)
 end
 
 function Model.pattern_change(change)
-	return (if change.added then "Add " else "Remove ") .. change.mode .. " pattern " .. change.member .. " · " .. change.list .. " · Reach unchecked"
+	return (if change.added then "Add " else "Remove ") .. change.mode .. " pattern " .. change.member .. " · " .. change.list .. " · Not checked"
 end
 
 local function source_kind(setting)
@@ -24,7 +24,7 @@ end
 
 local function source_scope(change, show_unchecked)
 	local when = if change.forecast then "" elseif change.git == "with" then " · With Git" elseif change.git == "without" then " · Without Git" else ""
-	return when .. (if show_unchecked and change.unchecked then " · Reach unchecked" else "")
+	return when .. (if show_unchecked and change.unchecked then " · Not checked" else "")
 end
 
 function Model.source_change(change, home, show_unchecked)
@@ -62,7 +62,7 @@ function Model.cell(item, column)
 			reason = column.reason, tone = "unknown" }
 	end
 	if column.stale and not column.cells[tostring(item.index)] then
-		return { label = "Unknown", reason = "Check reach after the source changed", tone = "unknown" }
+		return { label = "Unknown", reason = "The source changed. Check with omp.", tone = "unknown" }
 	end
 	return column.cells[tostring(item.index)] or CLOSED
 end
@@ -111,7 +111,7 @@ end
 function Model.load(raw)
 	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = {}, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {},
-		row_notices = {}, cost_by_sphere = {}, cost_warnings = {} }
+		row_notices = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
 	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
 	model.kit_folder, model.default_kit_folder = raw.kitFolder, raw.defaultKitFolder
 	local by_path, proactive_by_path = {}, {}
@@ -120,7 +120,9 @@ function Model.load(raw)
 	end
 	for i, notice in raw.notices do
 		if notice.kind == "high-context-cost" then
-			model.cost_warnings[notice.sphere] = notice
+			if type(notice.startTokens) == "number" and type(notice.startBudget) == "number" then
+				model.cost_warnings[notice.sphere] = notice
+			end
 		elseif ROW_NOTICES[notice.kind] then
 			if notice.path then
 				local matches = proactive_by_path[notice.path]

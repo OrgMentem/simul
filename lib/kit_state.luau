@@ -5,6 +5,7 @@ local Kv = require("./kv")
 local Move = require("./folder_move")
 local Write = require("./kit_write")
 local Sources = require("./kit_sources")
+local StartBudget = require("./start_budget")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
 local SEEN = "kit_reviewed_v1"
@@ -170,7 +171,7 @@ local function merge_scan(st, data, light)
 		col.checked, col.estimated, col.stale = not previous.estimated, previous.estimated, true
 		col.remoteDependent = col.remoteDependent or previous.remoteDependent
 		col.bundles, col.cells = previous.bundles, {}
-		col.reason = if col.estimated then "Project reach may have changed. Check reach again." else "Reach may have changed. Check with omp."
+		col.reason = "What omp loads may have changed. Check with omp."
 		data.reachStale = true
 		for id, raw_cell in previous.raw_cells do
 			local item = old.items[tonumber(id)]
@@ -220,18 +221,25 @@ end
 
 local function scan(st, light)
 	if not st.active or st.installing or st.write_busy then return end
+	local budget = st.callbacks.budget and st.callbacks.budget()
+	if light and st.scan_budget ~= budget then light = false end
 	if st.pending then
 		if not light then st.rescan = true end
 		return
 	end
 	local visit = st.visit
-	st.pending = true
+	st.pending, st.scan_budget = true, budget
 	local args = { "scan", if light then "--refresh" else "--reach", "--json" }
 	if light and st.fingerprint then table.insert(args, st.fingerprint) end
 	local input
 	if light and st.owner_sources and next(st.owner_sources) then
 		table.insert(args, "--owner-sources")
 		input = st.api.json.encode(st.owner_sources)
+	end
+	if budget then table.insert(args, "--start-budget"); table.insert(args, budget) end
+	if st.callbacks.start_probes then
+		local probes = st.callbacks.start_probes()
+		if probes then table.insert(args, "--start-probes"); table.insert(args, st.api.json.encode(probes)) end
 	end
 	cli(st, args, 30000, function(res)
 		st.pending = nil
@@ -542,7 +550,8 @@ function Kit.act(st, act, value)
 	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" then return true end
 	local learned = st.write.request and st.write.request.op == "move-learned"
 	if learned and not st.recover_id and st.write.plan and not st.write.form and act:sub(1, 6) ~= "kit-w-" then return true end
-	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" and act ~= "kit-info" then
+	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find"
+		and act ~= "kit-info" and act ~= "kit-start-budget" then
 		st.display = nil
 		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
 			["kit-w-opens-folder"] = true, ["kit-w-setup-folder"] = true, ["kit-w-adopt-folder"] = true, ["kit-w-init-existing"] = true,
@@ -604,6 +613,8 @@ function Kit.act(st, act, value)
 			st.selected, st.find = nil, nil
 			Write.propose_learned(st, notice)
 		end
+	elseif act == "kit-start-budget" and st.display and st.callbacks.set_budget then
+		if StartBudget.valid(value) and value ~= st.callbacks.budget() then st.callbacks.set_budget(value); scan(st) end
 	elseif act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then st.find = true; st.display = nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")

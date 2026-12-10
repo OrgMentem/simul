@@ -25,7 +25,7 @@ const waiting = source.map((row, i) => ({ kind: "update", bundle: row.bundle,
 	sphere: "Studio", urgency: "review", name: row.name, message: i === 0 ? "Script changed" : "Skill instructions changed",
 	action: act("review", "Review update", { id: row.id }) }));
 
-function scan() {
+function scan(startBudget: number | null) {
 	const moved = fs.existsSync(statePath);
 	const columns = names.map(name => ({ name, project: project(name), checked: true, bundles: [] as string[],
 		cells: {} as Record<string, { state: string; tokens?: number }> }));
@@ -50,15 +50,18 @@ function scan() {
 				action: act("review-rule", "Review rule") });
 			// Synthetic positive event for the UI. omp does not emit revision evidence today.
 			if (item.name === "preview-tools") notices.push({ ...common, kind: "mcp-start-failure", name: item.name,
-				category: "process-exited", action: act("view-error", "View error") });
+				action: act("review-server", "View error") });
 			if (item.name === learned && !moved) notices.push({ ...common, kind: "learned-skill", skill: learned,
 				message: "Learned in projects in Studio", action: act("move-learned", "Review move") });
 		}
 	}
-	const contextCosts = names.map((sphere, i) => ({ sphere, skills: [8, 4, 3, 4][i], descriptionTokens: [8760, 1015, 685, 770][i] }));
-	notices.push({ kind: "high-context-cost", bundle: root("studio"), sphere: "Studio", descriptionTokens: 8760,
-		medianDescriptionTokens: 770, urgency: "warning", action: act("view-kit", "View in Kit") });
-	return { home, columns, bundles, items, notices, contextCosts, sdk: { status: "ready" }, sourceSupport: true };
+	const contextCosts = names.map((sphere, i) => ({ sphere, skills: [8, 4, 3, 4][i],
+		descriptionTokens: [8760, 1015, 685, 770][i], startTokens: [47260, 12150, 9750, 8900][i], estimateOnly: true }));
+	for (const { sphere, startTokens, estimateOnly } of contextCosts) {
+		if (startBudget !== null && startTokens > startBudget) notices.push({ kind: "high-context-cost", bundle: root("studio"),
+			sphere, startTokens, startBudget, estimateOnly, urgency: "warning", action: act("view-kit", "View in Kit") });
+	}
+	return { home, columns, bundles, items, notices, contextCosts, startBudget, sdk: { status: "ready" }, sourceSupport: true };
 }
 
 function run([verb, arg, ...args]: string[]) {
@@ -67,7 +70,11 @@ function run([verb, arg, ...args]: string[]) {
 	}
 	switch (verb) {
 		case "--version": return {};
-		case "scan": return arg === "--refresh" ? { unchanged: true, sourceSupport: true } : scan();
+		case "scan": {
+			const opt = args.indexOf("--start-budget");
+			const value = opt < 0 ? "32000" : args[opt + 1];
+			return arg === "--refresh" ? { unchanged: true, sourceSupport: true } : scan(value === "off" ? null : Number(value));
+		}
 		case "waiting-updates": {
 			const notices = args[0]?.endsWith("/design-system") ? waiting : [];
 			return { count: notices.length, notices };

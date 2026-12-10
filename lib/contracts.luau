@@ -17,6 +17,7 @@
 
 local Cold = require("./cold")
 local Mark = require("./project_mark")
+local StartBudget = require("./start_budget")
 
 local Contracts = {}
 
@@ -1983,7 +1984,7 @@ Contracts.CHOICES = {
 	active_card_phone = { { "spot", "Spotlight" }, { "ring", "Ring" } },
 	key_hints = { { "learn", "Learning" }, { "always", "Always" }, { "off", "Off" } },
 	tern_banners = { { "hide", "Hide" }, { "fallback", "Fallback" }, { "show", "Show" } },
-	start_budget = { { "32000", "32k" }, { "16000", "16k" }, { "24000", "24k" }, { "48000", "48k" }, { "off", "Off" } },
+	start_budget = StartBudget.CHOICES,
 	discovery = { { "7", "7 d" }, { "30", "30 d" }, { "off", "Off" } },
 } :: { [string]: { { string } } }
 

@@ -287,7 +287,7 @@ _Avoid_: inherit, import, include
 A page of Projects that shows every bundle's items and which spheres'
 agents can use each one. There you move items between bundles, turn an
 item off in a sphere and edit its fields.
-_Avoid_: bundle editor, kit out
+_Avoid_: bundle editor, kit out, reach
 
 **Kit folder** (planned):
 An optional folder where Simul keeps the bundles you give it and the
@@ -298,8 +298,8 @@ _Avoid_: store, repo, registry
 
 **Managed elsewhere** (planned):
 A bundle that Simul does not write, because you keep it with another tool
-or by hand. Kit shows its reach and you can deny its items per sphere;
-changes to its files go through your tool.
+or by hand. Kit shows where omp loads its items. You can deny them per
+sphere. Use your tool to change its files.
 _Avoid_: external, read-only, locked (a lock marks a restricted list)
 
 **Shelf** (planned):

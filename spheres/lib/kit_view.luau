@@ -8,8 +8,9 @@ local U = require("./view_ui")
 local Write = require("./kit_write")
 local Writes = require("./kit_write_view")
 local SourceView = require("./kit_source_view")
+local StartBudget = require("./start_budget")
 local V = {}
-local INFO = "Kit shows what a new omp session can use in each sphere's projects folder. Unknown means Kit cannot check that reach."
+local INFO = "Kit shows what a new omp session can use in each sphere's projects folder. Unknown means Kit cannot check what loads there."
 local ICONS = { skill = "puzzle", rule = "shield", mcp = "plug", agent = "user", command = "terminal", extension = "code" }
 local KIND_NAMES = { skill = "Skill", rule = "Rule", mcp = "MCP server", agent = "Subagent", command = "Command", extension = "Provider" }
 local GROUP_ICONS = { sphere = "box", external = "box", global = "laptop", learned = "brain", shelf = "box" }
@@ -75,6 +76,18 @@ local function display(st, phone)
 			nodes(if selected then U.pill("kit-by") else nil, U.text("", label, "l")), label))
 	end
 	local title = if st.by_kind then "Group by bundle" else "Group by kind"
+	local budget_row
+	if st.callbacks.set_budget then
+		local selected = st.callbacks.budget()
+		local choices = { U.text("ar-vm-gl", "Start budget", "label") }
+		for _, pair in StartBudget.CHOICES do
+			local choice = button(pair[1], pair[2], "kit-start-budget=" .. pair[1], "ks-setting", nil, pair[1] == selected)
+			choice.p.attrs["aria-label"] = "Start budget: " .. pair[2]
+			table.insert(choices, choice)
+		end
+		budget_row = U.el("div", { key = "budget", class = "ar-vm-line ks-settings kit-budget-options",
+			attrs = { role = "group", ["aria-label"] = "Start budget" } }, choices)
+	end
 	return U.el("div", { key = if phone then "display-phone" else "vm", class = "ar-vm kit-vm" .. (if phone then " is-phone" else ""),
 		attrs = { role = "dialog", ["aria-label"] = "What you see in Kit" }, actions = { click = "kit-display-stay" } }, {
 		U.div("ar-vm-sec", {
@@ -83,6 +96,7 @@ local function display(st, phone)
 					attrs = { ["aria-label"] = title }, actions = { click = "kit-group" } }), halves),
 				U.div("kit-vm-help", { U.ibutton("hint", "info", "Kit hint", "kit-info", "ar-info-b") }, "help") }, "head"),
 			U.div("ar-vm-list", nodes(
+				budget_row,
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
 				if model then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
 				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
@@ -186,13 +200,13 @@ local function status(st)
 		local estimated = false
 		for _, col in st.model.columns do estimated = estimated or col.estimated == true end
 		if ver then
-			table.insert(out, { text = if estimated then "Estimated reach" else "Reach not checked", short = if estimated then "Estimate" else "Not checked",
+			table.insert(out, { text = if estimated then "Estimated" else "Not checked",
 				label = "Check with omp…", busy = st.installing, more = " Select to see the download size.",
 				title = "Kit needs its own copy of omp " .. ver .. " to check what each project loads.",
 				-- Not while a scan runs: the download would refuse to start then.
 				act = if st.installing or st.pending then nil else "kit-download" })
 		else
-			table.insert(out, { text = "omp not found", title = "Kit cannot find omp on this host" .. (if estimated then ", so it estimates reach." else ".") })
+			table.insert(out, { text = "omp not found", title = "Kit cannot find omp on this host" .. (if estimated then ", so it estimates what loads." else ".") })
 		end
 	end
 	if not st.error and sdk.status == "ready" then
@@ -202,13 +216,13 @@ local function status(st)
 			if col.estimated then table.insert(names, col.name); why = why or col.reason end
 		end
 		if #names > 0 then
-			table.insert(out, { text = "Estimated reach", short = "Estimate",
-				title = table.concat(names, ", ") .. ": " .. (why or "omp has not checked reach") })
+			table.insert(out, { text = "Estimated",
+				title = table.concat(names, ", ") .. ": " .. (why or "omp has not checked what loads") })
 		end
 	end
 	if st.model.reach_stale then
-		table.insert(out, { text = "Reach may have changed", short = "Check reach", label = "Check reach",
-			title = "Reach may have changed. Check it again.", act = if st.pending then nil else "kit-refresh" })
+		table.insert(out, { text = "May have changed", short = "Check with omp", label = "Check with omp",
+			title = "What omp loads may have changed. Check with omp.", act = if st.pending then nil else "kit-refresh" })
 	end
 	return out
 end
@@ -611,15 +625,18 @@ local function sum_head(first)
 	return U.div("kit-sum kit-sum-h", { U.text("kit-sum-p", first, "p"), U.text("kit-sum-n", "Items", "items"), U.text("kit-sum-n", "Context", "context") }, "labels")
 end
 
-local function cost_text(cost)
-	return U.plural(cost.skills, "skill", "skills") .. " · " .. tokens(cost.descriptionTokens) .. " description tokens"
+local function cost_text(cost, budget)
+	local label = U.plural(cost.skills, "skill", "skills") .. " · " .. tokens(cost.descriptionTokens) .. " description tokens"
+	if type(budget) ~= "number" or type(cost.startTokens) ~= "number" then return label end
+	return label .. " · " .. tokens(cost.startTokens) .. " / " .. (budget / 1000) .. "k budget"
 end
 
 local function cost_warning(st, sphere, view)
 	local n = st.model.cost_warnings[sphere]
 	if n then
 		return notice_line("cost-warning-" .. sphere, "High context cost",
-			tokens(n.descriptionTokens) .. " vs " .. tokens(n.medianDescriptionTokens) .. " for the median of other spheres",
+			tokens(n.startTokens) .. " / " .. (n.startBudget / 1000) .. "k budget"
+				.. (if n.estimateOnly then " · Items only, no probe" else ""),
 			"warn", if view then n.action.label else nil, if view then "kit-cost-view=" .. sphere else nil)
 	end
 	return nil
@@ -634,11 +651,13 @@ local function cost_rows(st, drawer)
 		if cost or not drawer then
 			table.insert(rows, U.el(if drawer then "div" else "button", { key = "c" .. col.index,
 				class = "kit-sum" .. (if cost then " kit-cost-row" else ""),
-				title = if drawer then nil else title, actions = if drawer then nil else { click = "kit-column=" .. col.index } },
+				title = if cost and cost.estimateOnly and type(st.model.start_budget) == "number" then "Items only, no probe"
+					elseif drawer then nil else title,
+				actions = if drawer then nil else { click = "kit-column=" .. col.index } },
 				nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
 					if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
 						if col.estimated and st.model.sdk.status == "ready" then "Estimate" else nil), " · "), "p") else nil,
-					if not draft then U.text("kit-sum-total", if cost then cost_text(cost) else count(col, true), "total") else nil)))
+					if not draft then U.text("kit-sum-total", if cost then cost_text(cost, st.model.start_budget) else count(col, true), "total") else nil)))
 			local warning = cost_warning(st, col.name, true)
 			if warning then table.insert(rows, warning) end
 		end
@@ -653,7 +672,7 @@ local function sphere_inspector(st)
 		table.insert(body, U.text("kit-meta-k", Writes.project(st, col)
 			or (if col.checked then count(col) .. " at the start of a session" else "Unknown"), "total"))
 		local cost = st.model.cost_by_sphere[col.name]
-		if cost then table.insert(body, U.text("kit-meta-k", cost_text(cost), "context-cost")) end
+		if cost then table.insert(body, U.text("kit-meta-k", cost_text(cost, st.model.start_budget), "context-cost")) end
 		local warning = cost_warning(st, col.name, false)
 		if warning then table.insert(body, warning) end
 		for _, line in SourceView.sphere_lines(st, col.name) do table.insert(body, line) end
@@ -901,7 +920,8 @@ function V.sheet(st, cx)
 			if rule then "warn" else "x-circle", "kit-proactive-close", nodes(
 				field("File", Model.short(panel.path, st.model.home), "path", true),
 				if rule and panel.line then field("Line", tostring(panel.line), "line") else nil,
-				if panel.category then field("Category", U.sentence(panel.category:gsub("-", " ")), "category") else nil
+				if not rule and panel.name then field("Server", panel.name, "name")
+					elseif panel.category then field("Category", U.sentence(panel.category:gsub("-", " ")), "category") else nil
 			), nodes(button("close", "Close", "kit-proactive-close"),
 				if rule then button("open", "Open in editor", "kit-proactive-file") else nil), true)
 	end

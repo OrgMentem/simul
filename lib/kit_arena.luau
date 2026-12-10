@@ -3,8 +3,52 @@ local Kit = require("./kit_state")
 local View = require("./kit_view")
 local Presence = require("./spheres_presence")
 local Keys = require("./kit_keys")
+local C = require("./contracts")
+local Spheres = require("./spheres")
+local Store = require("./spheres_file")
 local Arena = {}
 local HELP = "https://orgmentem.github.io/simul/install/#spheres"
+
+local function start_probes(roster)
+	local ok, raw = pcall(tern.kv.get, "probes_v1")
+	if not ok or type(raw) ~= "table" or raw.schema ~= 1 or type(raw.projects) ~= "table" or not next(raw.projects) then return nil end
+	local list, snapshot = roster.list, roster.project_spheres
+	local home = list and list.focus_home or Store.home(tern.getenv)
+	local reg = snapshot and snapshot.reg or Spheres.read(list and list.focus_spheres_file, home)
+	if #reg.spheres == 0 then return nil end
+	local memberships = snapshot and snapshot.folders or list and list.folder_spheres
+	local newest, roots, chosen = {}, {}, {}
+	local canonical
+	for cwd, probe in raw.projects do
+		if type(cwd) ~= "string" or type(probe) ~= "table" or type(probe.at) ~= "number" then continue end
+		local path = Spheres.place_key(cwd)
+		local previous = newest[path]
+		if not previous or probe.at > previous.at or (probe.at == previous.at and cwd == path) then newest[path] = probe end
+	end
+	for path, probe in newest do
+		if probe.ok ~= true or probe.busy or type(probe.total) ~= "number" then continue end
+		local sphere = memberships and memberships[path]
+		local name
+		if sphere then
+			name = sphere[1]
+		else
+			canonical = canonical or Spheres.canonical(reg, Spheres.place_key)
+			local facts = Spheres.project_facts(path, nil, tern.fs, canonical, roots)
+			name = Spheres.which(facts, canonical, home).display
+		end
+		if not name then continue end
+		local prior_path = chosen[name]
+		local prior = newest[prior_path]
+		if not prior or probe.total > prior.total or (probe.total == prior.total and (probe.at > prior.at
+			or (probe.at == prior.at and path < prior_path))) then chosen[name] = path end
+	end
+	if not next(chosen) then return nil end
+	for sphere, path in chosen do
+		local probe = newest[path]
+		chosen[sphere] = { startTokens = probe.total, baseTokens = probe.baseline }
+	end
+	return chosen
+end
 
 function Arena.active(ui)
 	return ui.view == "projects" and ui.arena_kit == true and ui.page == nil
@@ -18,6 +62,8 @@ function Arena.init(roster, saved, frame, ask)
 		open = function(target) roster.cx:open(target) end,
 		copy = function(text) roster.cx:copy(text) end,
 		check_write = function(done) Presence.check(tern, roster.cx.pane, done) end,
+		budget = function() return tostring(C.budget(roster.settings) or "off") end,
+		start_probes = function() return start_probes(roster) end,
 		save = function() return pcall(function() roster.cx:save() end) end,
 		ask = ask,
 	})

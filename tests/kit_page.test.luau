@@ -1044,6 +1044,7 @@ do
 	local raw = scan(1)
 	local secret = "fixture-value-no-page-should-have"
 	local opened
+	local budget = "32000"
 	local function notice(kind, index, fields)
 		fields.kind, fields.path = kind, raw.items[index].path
 		table.insert(raw.notices, fields)
@@ -1052,14 +1053,21 @@ do
 	raw.columns[1].cells["1"] = nil
 	notice("rule-secret", 2, { line = 17, category = "credential-token", value = secret, action = { label = "Review rule" } })
 	notice("learned-skill", 4, { sphere = "alpha", skill = "annotation", message = "Learned in projects in alpha", action = { label = "Review move" } })
-	raw.contextCosts = { { sphere = "alpha", skills = 4, descriptionTokens = 896 } }
-	table.insert(raw.notices, { kind = "high-context-cost", sphere = "alpha", descriptionTokens = 896, medianDescriptionTokens = 120,
+	table.insert(raw.items, { name = "preview-tools", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents" })
+	raw.columns[1].cells["6"] = { state = "open" }
+	notice("mcp-start-failure", 6, { name = "preview-tools", message = secret, action = { label = "View error" } })
+	raw.startBudget = 32000
+	raw.contextCosts = { { sphere = "alpha", skills = 4, descriptionTokens = 896, startTokens = 32800, estimateOnly = true } }
+	table.insert(raw.notices, { kind = "high-context-cost", sphere = "alpha", startTokens = 32800, startBudget = 32000, estimateOnly = true,
 		action = { label = "View in Kit" } })
 	local page = Kit.init({}, api, nil, {
 		render = function() end, focus = function() end, reveal = function() end,
+		budget = function() return budget end, set_budget = function(value) budget = value end,
 		open = function(path) opened = path end, save = function() return true end,
 	})
 	Kit.open(page)
+	local budget_arg = table.find(requests[1].argv, "--start-budget")
+	check("the first Kit scan passes the selected start budget", budget_arg and requests[1].argv[budget_arg + 1] == "32000")
 	finish(raw)
 	local cx = { cols = 145, rows = 45 }
 	local function has(node, text, seen)
@@ -1080,7 +1088,14 @@ do
 	check("rule review shows the line and category, not the match", has(panel, "17") and has(panel, "Credential token") and not has(panel, secret))
 	check("neither the live Kit state nor its saved page-state payload holds the match", not has(page, secret) and not has(Kit.save(page), secret))
 	Kit.key(page, { name = "escape" })
-	check("the Spheres panel shows description cost", has(body, "4 skills · ≈896 description tokens") and has(body, "View in Kit"))
+	check("an MCP failure has a row action", has(body, "View error"))
+	Kit.act(page, "kit-proactive", page.stamp .. ":4")
+	local mcp = View.sheet(page, cx)
+	check("MCP review shows the server and file, not the error payload",
+		has(mcp, "preview-tools") and has(mcp, "~/alpha/.agents/mcp.json") and not has(mcp, secret))
+	Kit.key(page, { name = "escape" })
+	check("the Spheres panel compares estimated start tokens with the budget",
+		has(body, "4 skills · ≈896 description tokens · ≈32.8k / 32k budget") and has(body, "Items only, no probe") and has(body, "View in Kit"))
 	Kit.act(page, "kit-cost-view", "alpha")
 	check("View in Kit selects the costly sphere", page.only and page.column_name == "alpha")
 	check("a broken item stays beside its attached bundle even when omp does not load it",
@@ -1091,8 +1106,8 @@ do
 	finish({ version = 1, phase = "planned", id = "learned-draft", effect = "preview", op = "move", selection = { raw.items[4] },
 		destination = "/home/alpha/.agents", lostReach = { "beta", "Other" }, shadowing = { "/home/alpha/other/annotation/SKILL.md" } })
 	local move = View.sheet(page, cx)
-	check("move review shows lost reach including Other and the paths that shadow it",
-		has(move, "beta, Other") and has(move, "~/alpha/other/annotation/SKILL.md"))
+	check("move review names the spheres that lose the skill and the paths that shadow it",
+		has(move, "No longer loads in") and has(move, "beta, Other") and has(move, "~/alpha/other/annotation/SKILL.md"))
 	Kit.act(page, "kit-w-apply", "learned-draft:preview")
 	check("Apply uses the reviewed journal effect", page.recover_id == "learned-draft" and table.find(requests[1].argv, "preview"))
 	finish({ version = 1, phase = "done", id = "learned-draft", op = "move" })
@@ -1101,6 +1116,48 @@ do
 	check("Undo uses the move journal", table.find(requests[1].argv, "undo") and table.find(requests[1].argv, "learned-draft"))
 	finish({ version = 1, phase = "done", id = "undo-draft", parent = "learned-draft", op = "move" })
 	finish(scan(1))
+	Kit.act(page, "kit-display")
+	local settings = View.floating(page)
+	check("Kit display shows the standalone budget options", has(settings, "Start budget: 16k") and has(settings, "Start budget: Off"))
+	Kit.act(page, "kit-start-budget", "off")
+	budget_arg = table.find(requests[1].argv, "--start-budget")
+	check("turning the budget off updates a fresh scan", budget_arg and requests[1].argv[budget_arg + 1] == "off")
+	local off_scan = scan(1)
+	off_scan.contextCosts = raw.contextCosts
+	finish(off_scan)
+	local no_budget = View.body(page, nil, cx)
+	check("Off keeps the description estimate without a comparison or warning",
+		has(no_budget, "description tokens") and not has(no_budget, "/ 32k budget") and not has(no_budget, "High context cost"))
+end
+
+do
+	local Arena = require("../lib/kit_arena")
+	local probes, argv
+	local reg = [[{"version":2,"owner":"tools","spheres":[{"name":"alpha","projects_folder":"/tmp/a"},{"name":"beta","projects_folder":"/tmp/b"}]}]]
+	local entries = {
+		["/tmp/a/one"] = { at = 2, ok = true, total = 33000, baseline = 15000 },
+		["/private/tmp/a/one"] = { at = 1, ok = true, total = 55000, baseline = 14000 },
+		["/tmp/a/two"] = { at = 1, ok = true, total = 39000, baseline = 13000 },
+		["/tmp/a/busy"] = { at = 3, ok = true, total = 70000, busy = true },
+		["/tmp/b/one"] = { at = 1, ok = true, total = 36000 },
+		["/tmp/c/one"] = { at = 1, ok = true, total = 44000 },
+	}
+	getfenv(Arena.init).tern = {
+		plugin = { id = "simul", dir = "/simul" },
+		getenv = function() return nil end,
+		kv = { get = function(k) return if k == "probes_v1" then { schema = 1, projects = entries } else nil end },
+		json = { encode = function(input) probes = input; return "{}" end },
+		process = { run = function(args) argv = args end },
+	}
+	local st = Arena.init({ ui = {}, settings = { start_budget = "24000" },
+		list = { focus_home = "/home", focus_spheres_file = reg } }, nil)
+	Kit.open(st)
+	local i = table.find(argv, "--start-budget")
+	check("the Arena scan forwards Simul's start budget", i and argv[i + 1] == "24000")
+	check("the Arena sends the largest current project start per sphere without copying probe contents",
+		table.find(argv, "--start-probes") and probes.alpha.startTokens == 39000 and probes.alpha.baseTokens == 13000
+			and probes.beta.startTokens == 36000 and probes.beta.baseTokens == nil
+			and probes.Other == nil)
 end
 
 do

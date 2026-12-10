@@ -137,7 +137,7 @@ local function review_learned(st, cx, draft, button, overlay)
 	field("Skill", req.name, "skill")
 	field("From", "Learned", "from")
 	field("To", req.sphere .. " · Own bundle", "to")
-	field("Reach lost", if #draft.lostReach > 0 then table.concat(draft.lostReach, ", ") else "None", "reach")
+	field("No longer loads in", if #draft.lostReach > 0 then table.concat(draft.lostReach, ", ") else "None", "reach")
 	local shadowing = {}
 	for i, path in draft.shadowing do shadowing[i] = Model.short(path, st.model.home) end
 	field("Shadowing", if #shadowing > 0 then table.concat(shadowing, "\n") else "None found", "shadowing")
@@ -235,7 +235,7 @@ function V.bar(st, button, detail)
 		for _, change in (draft.reach and draft.reach.policyChanges) or (draft.proposal and draft.proposal.policyChanges) or {} do
 			local scope = if type(change.sphere) == "string" then change.sphere else "Outside spheres"
 			local action_text = if change.pattern then "adds deny pattern " elseif change.after.open then "policy allows " else "policy denies "
-			line(scope .. ": " .. action_text .. change.member .. " · Effective reach unchecked", "kit-strong")
+			line(scope .. ": " .. action_text .. change.member .. " · Not checked", "kit-strong")
 		end
 		for _, change in (draft.proposal and draft.proposal.patternChanges) or {} do
 			line(change.sphere .. ": " .. Model.pattern_change(change), "kit-strong")
@@ -269,7 +269,7 @@ function V.bar(st, button, detail)
 		end
 		for _, why in causes do
 			local folders = same[why]
-			line((if #folders == 1 then folders[1] else tostring(#folders) .. " projects") .. " · Reach unchecked: " .. why)
+			line((if #folders == 1 then folders[1] else tostring(#folders) .. " projects") .. " · Not checked: " .. why)
 		end
 		for i, project in draft.after.projects do
 			local before = draft.before.projects[i]

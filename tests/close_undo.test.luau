@@ -164,6 +164,11 @@ do
 	check("a sent close hides its card", CloseUndo.view(r) ~= nil)
 	CloseUndo.refused(r, 1)
 	check("a refused close shows its card again at once", CloseUndo.view(r) == nil and r.ui.close_held == nil)
+	r.list.agents[2].crew = 5
+	hold(r, h, 2)
+	r.list.agents[2].crew = 2
+	advance(clock + CloseUndo.MS)
+	check("a held worker that became a crew's lead is not closed", #sent == 1 and CloseUndo.view(r) == nil)
 end
 
 -- A close held again while it is held goes once, as the newest.

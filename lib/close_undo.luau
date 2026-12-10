@@ -80,8 +80,10 @@ local function mirror(roster: any, s: State)
 	roster.ui.close_held = set
 end
 
--- Whether the agent a held close names works now: its close would stop a
--- turn that began during the undo time, which only the sheet may do.
+-- Whether the close a held sheet names now needs the sheet: the agent began
+-- a turn during the undo time (its close would stop it), or a worker became
+-- a crew's lead (its close would break the crew up). A closed window's row
+-- is as fresh as the last list.
 local function busy(roster: any, pane: number, sheet: any): boolean
 	local list = roster.list
 	if list == nil then
@@ -97,7 +99,7 @@ local function busy(roster: any, pane: number, sheet: any): boolean
 	end
 	for _, agent in list.agents or {} do
 		if agent.pane == pane then
-			return (agent.own_lane or agent.lane) == "working"
+			return (agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane
 		end
 	end
 	return false

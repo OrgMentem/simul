@@ -6081,6 +6081,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			refilter(roster)
 			if ui.view == "agents" then
 				select_pane(roster, back, "start")
+			elseif ui.view == "projects" then
+				-- Arena's cursor goes back to its line, as a cancelled sheet left it.
+				ui.cursor_file = nil
+				set_cursor(ui, "projects", back)
 			end
 		end
 	elseif act == "bg-here" or act == "bg-close" then

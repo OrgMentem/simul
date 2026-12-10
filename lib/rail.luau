@@ -48,6 +48,7 @@ export type Pip = {
 -- the member its header shows, see above).
 function Rail.subject(ctx: C.ViewCtx, list: C.List, agent: C.Agent): C.Agent
 	local crew = Crew.find(list, agent.pane)
+	if crew ~= nil then crew = Crew.shown(ctx.ui, crew) end
 	if crew == nil then
 		return agent
 	end

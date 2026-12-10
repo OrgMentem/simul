@@ -5936,7 +5936,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if crew ~= nil then
 			local pick = tonumber(pane)
 			if act == "crew-step" then
-				local order = Route.Crew.order(crew)
+				local order = Route.Crew.order(Route.Crew.shown(ui, crew))
 				local at = table.find(order, Route.Crew.picked(ui, crew)) or 1
 				pick = order[(at - 1 + (n or 1)) % #order + 1]
 			end
@@ -6078,7 +6078,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "bg-here" or act == "bg-close" then
-		open_background(roster, if act == "bg-here" then "bring" else "close", tonumber(value))
+		local pane = tonumber(value)
+		open_background(roster, if act == "bg-here" then "bring" else "close", pane)
+		-- A closed window's row closes with an undo too, unless it works.
+		if act == "bg-close" and pane ~= nil and ui.sheet ~= nil and ui.sheet.kind == "close" then
+			require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter })
+		end
 	elseif act == "bg-done" then
 		-- A closed window's agent marked done (lib/background.luau): the host
 		-- half that looks moves its `seen` forward and stores the look again.

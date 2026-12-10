@@ -44,10 +44,12 @@ For phone gestures, see [Phone](phone.md#browse-and-open-cards).
 | **Close** `x` | Closes the pane, as does **×**. |
 | **Stop** `i` | Asks you to interrupt a working agent. **Interrupt** stops only the turn and leaves the pane open. |
 
-Simul asks you to confirm a close for agents in **Working**, crew members and
-agents in closed windows. **Undo** `u` cancels a pending close within six
-seconds. `⌘Z` also works if no field or sheet takes the keys. Each eligible
-close or undo restarts the clock.
+Simul asks you to confirm a close for a working agent and for a crew's lead,
+because the lead's workers stay open as loose workers. Other closes, from a
+card, a crew tab, Arena or a closed window's row, happen at once.
+**Undo** `u` cancels a pending close within six seconds. `⌘Z` also works if
+no field or sheet takes the keys. Each eligible close or undo restarts the
+clock.
 
 A closed agent then shows in one line at the foot of **Idle**, for example
 "3 closed · 4m". A close you make in Simul joins the line at once: the line

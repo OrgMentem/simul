@@ -14,7 +14,13 @@
 -- An undo (the row's Undo, `u`, or ⌘Z) sends nothing; the card comes back
 -- and opens again. A working agent keeps the close sheet: its close ends a
 -- turn in progress ("maybe only the working lane should have a confirmation
--- prompt"). A background agent's close keeps its sheet as well.
+-- prompt"). So does a crew's lead: its close breaks the crew up and leaves
+-- its workers loose. A crew's worker, a line of the projects view and a
+-- closed window's row (a background agent) close with an undo as any card
+-- does (user, 2026-12-10: "A, and yes include projects view and background
+-- rows"): the crew card drops the worker's tab and lamp (lib/v_crew.luau
+-- Crew.shown, Crew.picked skip ui.close_held), the projects view its line
+-- (lib/v_projects.luau), the lanes the row (lib/v_top.luau Top.background).
 --
 -- Several closes share one clock (the user: "i can close 5 agents in quick
 -- succession, and likewise undo in quick succession?"): each close and each
@@ -52,12 +58,24 @@ local function state_of(roster: any): State
 	return s
 end
 
-local function forget(s: State, pane: number)
+-- `ui.close_held`: the held panes, for what reads ui alone (Crew.picked, the
+-- crew card's tabs, the projects view's layer memo); nil with none.
+local function mirror(roster: any, s: State)
+	local set: { [number]: boolean }? = nil
+	for pane in s.held do
+		set = set or {}
+		(set :: any)[pane] = true
+	end
+	roster.ui.close_held = set
+end
+
+local function forget(roster: any, s: State, pane: number)
 	s.held[pane] = nil
 	local at = table.find(s.order, pane)
 	if at ~= nil then
 		table.remove(s.order, at)
 	end
+	mirror(roster, s)
 end
 
 local function render(roster: any)
@@ -77,7 +95,7 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 	end
 	for _, pane in table.clone(s.order) do
 		local h = s.held[pane]
-		forget(s, pane)
+		forget(roster, s, pane)
 		if h ~= nil then
 			pcall(hooks.confirm, roster, h.sheet, nil)
 		end
@@ -110,27 +128,36 @@ local function restart(roster: any, hooks: Hooks)
 	end)
 end
 
--- roster.luau perform, after open_confirm made the close sheet for `pane`:
--- true when the close is held (the sheet is gone, and the card out of its
--- lane and of the lane's keyboard order: hooks.refresh); false leaves the
--- sheet up (a working agent, a background agent, a crew's card, whose crew
--- drawing replaces a card's own, or the projects view).
+-- roster.luau perform, after open_confirm or open_background made the close
+-- sheet for `pane`: true when the close is held (the sheet is gone, and the
+-- card out of its lane and of the lane's keyboard order: hooks.refresh);
+-- false leaves the sheet up (a working agent, a crew's lead, another view).
 function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): boolean
 	local extra = Route.extra(sheet)
-	if extra.background ~= nil or roster.ui.view ~= "agents" then
+	local view = roster.ui.view
+	if view ~= "agents" and view ~= "projects" then
 		return false
 	end
-	for _, agent in (if roster.list ~= nil then roster.list.agents else {}) do
-		if agent.pane == pane and (agent.lane == "working" or agent.crew ~= nil) then
+	local row = extra.background
+	if row ~= nil then
+		if row.working then
 			return false
+		end
+	else
+		for _, agent in (if roster.list ~= nil then roster.list.agents else {}) do
+			-- A crew's lead stands in its crew's lane: its own is `own_lane`.
+			if agent.pane == pane and ((agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane) then
+				return false
+			end
 		end
 	end
 	hooks.confirm(roster, nil, true)
 	local s = state_of(roster)
 	s.hooks = hooks
-	forget(s, pane)
+	forget(roster, s, pane)
 	s.held[pane] = { sheet = sheet, title = extra.title or "the agent", gen = 0 }
 	table.insert(s.order, pane)
+	mirror(roster, s)
 	restart(roster, hooks)
 	hooks.refresh(roster)
 	return true
@@ -146,7 +173,7 @@ function CloseUndo.undo(roster: any, pane: number?, hooks: Hooks): number?
 	if p == nil or s.held[p] == nil then
 		return nil
 	end
-	forget(s, p)
+	forget(roster, s, p)
 	roster.leaving_at[p], roster.leaving_from[p] = nil, nil
 	require("./recent_closed").landed(roster.rc_landing, p, nil)
 	restart(roster, hooks)

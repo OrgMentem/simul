@@ -284,6 +284,7 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 			lane = true, tier_start = starts ~= nil and starts[agent.pane] == true,
 		}
 		local crew = Crew.find(list, agent.pane)
+		if crew ~= nil then crew = Crew.shown(ctx.ui, crew) end
 		table.insert(kids, if crew ~= nil then Crew.card(ctx, agent, crew, place) else Card.member(ctx, agent, place))
 	end
 	for _, node in background do

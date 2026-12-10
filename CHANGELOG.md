@@ -1,5 +1,113 @@
 # Simul and Spheres changelog
 
+## Changes in 0.380.1
+
+- Opening Spheres from Projects no longer raises an error.
+
+## Changes in 0.380.0
+
+- **Skills for your project.** Kit suggests skills for packages it finds in
+  the project's manifest. **Review skills** shows the local files or fills
+  in **Add source** for a known public source. If you already have the
+  source, **Use in** offers an **Also use** draft with **Undo**.
+- **Not read in 30 days.** Kit uses checked omp session records to show
+  skills with no recorded reads in a sphere. **Turn off in** opens a draft
+  that leaves the skill file in its bundle.
+- **Known limits:** Kit suggests only skills it can match to a known package
+  or explicit skill metadata. If the public source has no tag for the package
+  version, Kit shows that it uses the default branch. Kit does not count reads
+  outside the omp records it checks. It does not show an unread notice when
+  coverage is incomplete or fewer than two sessions provide evidence.
+
+## Changes in 0.379.3
+
+- **A worker whose report its lead took stays out of Needs you.** A
+  crew card could go back to **Needs you** for a worker that had
+  already reported to its lead, when Simul read the worker's turn
+  again (for example after a reload).
+
+## Changes in 0.379.2
+
+- **A parked card that Tern does not list stays dismissed.** With
+  **Dismissed cards** set to **Return**, such a card that you dismissed
+  inside its snooze alert time came back to **Needs you** at once, and
+  again 30 seconds later, until Simul's host half recorded the dismissal.
+  Now it stays in **Idle**, as a listed card does.
+
+## Changes in 0.379.1
+
+- **A steer edited before it is queued keeps your edit.** When you typed
+  over a sent steer or follow-up before omp queued it (for example `okay
+  now` over `ok`), the field lost the start of your new text. Simul now
+  removes the sent text only when you added text after it.
+- **Return on New agent opens the project you chose.** When the project
+  list sorted again while the sheet was open, Return opened the project that
+  then sat in the same row. The cursor now stays on the project.
+- **Two spellings of one folder no longer share a transcript.** Two agents in
+  `/tmp/app` and `/private/tmp/app` both read one agent's transcript, so
+  both cards showed its cache and turns. They now count as two agents in one
+  folder.
+- **A message you send from a roster in another window is not lost.** When
+  a Simul pane moved to another window, its old window deleted the pane's
+  outgoing actions and kept deleting them for 10 seconds, so a send could
+  stay unsent. With two Simul panes, one pane could turn the other's sent
+  message into "the text is gone".
+- **Agents use Simul's tools to start and message agents in more cases.**
+  Simul now also catches `env -u`, `nice`, `sudo`, a here-document, and a
+  comment or `echo` that names a sandbox variable, so such an agent is
+  recorded with its parent.
+
+## Changes in 0.379.0
+
+- **Kit survives a hostname change.** Kit journals and consent now use a
+  host ID that Kit stores once, not the computer's name. Undo, recovery and
+  folder moves keep working after the name changes. A new grant replaces
+  consent saved for another host. Kit never uses that consent.
+- **Kit page.** A journal that is gone no longer locks every Kit write. A
+  second Spheres check no longer leaves a write busy. Done and Undo on a
+  source change keep a parked draft and picks. Notice marks follow a light
+  refresh. The footer names the keys for Pick and Move. A closed roster stops
+  its Kit timers.
+- **Secrets in rules.** Kit finds credential names with a prefix, such as
+  `DB_PASSWORD` or `STRIPE_API_KEY`, and checks each assignment on a line.
+- **Folder moves.** A resumed agent gets its path flags and program at the
+  new place. Git remotes of repositories inside the moved folder are planned
+  and checked. Bundle membership edits in Kit journals move with the folder.
+  Pins wait while a move can still update them.
+- **Past sessions.** The session explorer keeps the chosen session when the
+  list changes, so Resume opens it. A session resumed outside Simul leaves
+  the closed list. A failed transcript listing keeps pane links.
+- **Other fixes.** Windows publish their pane rows after a daemon restart.
+  Spheres writes `spheres.json` durably and keeps its mode. /new keeps the
+  restart note after a module failed to bind. The Hindsight layer reads file
+  times on Linux. The default Agents row no longer counts as a user choice.
+
+## Changes in 0.378.3
+
+- **A card that you dismiss near the end of its cache stays dismissed.** With
+  **Dismissed cards** set to **Return**, a dismissed card comes back to
+  **Needs you** at its snooze alert. A card that you dismissed after the
+  alert also came back, at once or 30 seconds later, until its cache went
+  cold. This happened again after each dismissal. Now such a card stays in
+  **Idle**. A card that you dismissed before the alert still comes back
+  once.
+
+## Changes in 0.378.2
+
+- **A long reply shows whole after the agent continues.** An agent can end a
+  reply and then continue in the same turn, for example when a background job
+  finishes. Its card cut that reply at 2,000 characters and said "The rest is
+  in the pane". The card now shows each reply of the turn whole, up to 6,000
+  characters, wherever it is in the list. Other long messages still stop at
+  their last whole line.
+
+## Changes in 0.378.1
+
+- **Other answers go on the first Submit.** An Other answer with a line break
+  no longer comes back to its card after about 20 seconds with "omp did not
+  take the answers in time". A form with two long Other answers no longer
+  stops in the same way.
+
 ## Changes in 0.378.0
 
 - **Start budget.** Kit shows the estimated context cost for each sphere and

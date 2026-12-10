@@ -265,6 +265,109 @@ test.if(isolatedChez)("a broken source link and a process template do not hide t
 	} finally { f.close(); }
 });
 
+test.if(isolatedChez)("a chezmoi link into a source folder that chezmoi ignores takes new items there", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("data/chezmoi"), held = f.rel("data/chezmoi/.agent-bundles/b/skills");
+		fs.mkdirSync(held, { recursive: true });
+		fs.mkdirSync(path.join(src, ".git"));
+		// chezmoi manages the link itself. The folder that it reaches is not source state.
+		write(path.join(src, "b", "symlink_skills"), held);
+		fs.symlinkSync(held, f.rel("b", "skills"));
+		const file = skill(f.a, "incoming"), old = read(file);
+		f.grant(f.a);
+		const move = { op: "move", path: file, destination: f.b };
+		expect(f.cli(["plan", "-"], move).reply?.consentTarget).toBe(held);
+		f.grant(held);
+		const p = f.plan(move);
+		f.apply(p);
+		expect(read(path.join(held, "incoming", "SKILL.md"))).toBe(old);
+		expect(read(f.rel("b", "skills", "incoming", "SKILL.md"))).toBe(old);
+		expect(fs.lstatSync(f.rel("b", "skills")).isSymbolicLink()).toBe(true);
+		f.undo(p);
+		expect(fs.existsSync(path.join(held, "incoming"))).toBe(false);
+		expect(read(file)).toBe(old);
+	} finally { f.close(); }
+}, 30_000);
+
+test.if(isolatedChez)("Kit edits an MCP file through a chezmoi link and does not move an item that is a link", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("data/chezmoi"), held = f.rel("data/chezmoi/.agent-bundles/a");
+		const mcp = json(path.join(held, "mcp.json"), { mcpServers: { item: { command: "true" }, kept: { command: "true" } } });
+		write(path.join(src, "a", "symlink_mcp.json"), mcp);
+		fs.symlinkSync(mcp, path.join(f.a, "mcp.json"));
+		const linked = skill(f.rel("elsewhere"), "linked");
+		fs.mkdirSync(path.join(f.a, "skills"), { recursive: true });
+		fs.symlinkSync(path.dirname(linked), path.join(f.a, "skills", "linked"));
+		for (const folder of [f.a, held, f.rel("elsewhere"), f.b]) f.grant(folder);
+		f.apply(f.plan({ op: "remove", path: path.join(f.a, "mcp.json"), name: "item" }));
+		expect(Object.keys(JSON.parse(read(mcp)).mcpServers)).toEqual(["kept"]);
+		expect(fs.lstatSync(path.join(f.a, "mcp.json")).isSymbolicLink()).toBe(true);
+		f.refuse(["plan", "-"], /is a link\. Change the folder that it reaches instead/,
+			{ op: "move", path: path.join(f.a, "skills", "linked", "SKILL.md"), destination: f.b });
+		expect(fs.existsSync(linked)).toBe(true);
+	} finally { f.close(); }
+}, 30_000);
+
+test.if(isolatedChez)("only a deployed chezmoi link into a dot folder of its source opens the folder behind it", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("data/chezmoi"), file = skill(f.a, "incoming");
+		const move = { op: "move", path: file, destination: f.b };
+		f.grant(f.a);
+		// A link that chezmoi does not manage, into source state and into another home folder. Kit refuses before it asks for a folder.
+		for (const held of [path.join(src, "b-skills"), path.join(src, ".agent-bundles/b/skills"), f.rel("elsewhere/skills")]) {
+			fs.mkdirSync(held, { recursive: true });
+			fs.symlinkSync(held, f.rel("b", "skills"));
+			f.refuse(["plan", "-"], /symbolic link changes the write path/, move);
+			f.grant(held);
+			f.refuse(["plan", "-"], /symbolic link changes the write path/, move);
+			expect(fs.readdirSync(held)).toEqual([]);
+			fs.unlinkSync(f.rel("b", "skills"));
+		}
+		// chezmoi manages this link, but it reaches source state.
+		write(path.join(src, "b", "symlink_skills"), path.join(src, "b-skills"));
+		fs.symlinkSync(path.join(src, "b-skills"), f.rel("b", "skills"));
+		f.refuse(["plan", "-"], /symbolic link changes the write path/, move);
+		expect(fs.readdirSync(path.join(src, "b-skills"))).toEqual([]);
+	} finally { f.close(); }
+}, 30_000);
+
+test.if(isolatedChez)("Apply refuses when chezmoi now declares another target for the link", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("data/chezmoi"), held = f.rel("data/chezmoi/.agent-bundles/b/skills");
+		fs.mkdirSync(held, { recursive: true });
+		write(path.join(src, "b", "symlink_skills"), held);
+		fs.symlinkSync(held, f.rel("b", "skills"));
+		const file = skill(f.a, "incoming"), old = read(file);
+		f.grant(f.a);
+		f.grant(held);
+		const p = f.plan({ op: "move", path: file, destination: f.b });
+		write(path.join(src, "b", "symlink_skills"), f.rel("data/chezmoi/.agent-bundles/other"));
+		f.refuse(["apply", p.id, p.effect, "--yes"], /symbolic link changes the write path/);
+		expect(fs.existsSync(path.join(held, "incoming"))).toBe(false);
+		expect(read(file)).toBe(old);
+	} finally { f.close(); }
+}, 20_000);
+
+test.if(isolatedChez)("a folder that chezmoi creates only for an external does not own the chezmoi source", () => {
+	const f = fixture();
+	try {
+		// chezmoi lists data as a folder with no source of its own, above its source folder.
+		const src = f.rel("data/chezmoi"), held = f.rel("data/chezmoi/.agent-bundles/b/skills");
+		write(path.join(src, ".chezmoiexternal.toml"), '["data/ext"]\ntype = "file"\nurl = "https://example.invalid/x"\n');
+		fs.mkdirSync(held, { recursive: true });
+		write(path.join(src, "b", "symlink_skills"), held);
+		fs.symlinkSync(held, f.rel("b", "skills"));
+		const file = skill(f.a, "incoming");
+		f.grant(f.a);
+		f.grant(held);
+		expect(f.plan({ op: "move", path: file, destination: f.b }).phase).toBe("planned");
+	} finally { f.close(); }
+}, 20_000);
+
 test.if(isolatedChez)("an owner check that runs out of time says so", () => {
 	const f = fixture();
 	try {

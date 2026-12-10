@@ -10,7 +10,7 @@ import { sameInode } from "../engine/folder-steps";
 import { gitOwner } from "./git";
 import { assertUnmanaged, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
 import { stowBinding, type StowConfig } from "./stow";
-import type { HostOwnerCheck } from "../scan-owners";
+import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 
 export interface Scope { target: string; source: string; exact: boolean }
 export type Enrollment = Scope & ({ kind: "plain"; config?: ChezmoiConfig } | { kind: "chezmoi"; config: ChezmoiConfig }
@@ -208,7 +208,7 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" | "projects-folder",
 	checkHost: HostOwnerCheck | false): Owner {
 	if (use === "policy") file = policyTarget(ctx, file);
-	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p)))
+	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p.toLowerCase())))
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
 	if (use === "projects-folder" && (under(file, ctx.config) || under(file, ctx.kit) || under(file, ctx.global) || under(file, path.dirname(ctx.dir))))
 		refuse(`Choose a projects folder outside the tool's files: ${file}`);
@@ -250,24 +250,42 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 			refuse(`The spheres file needs exact owner enrollment: ${file}`, "Open in editor", "Enroll source, target and adapter");
 		return { kind: "policy", base: ctx.config, physical };
 	}
-	plainPath(file);
 	const builtin = use === "learned" ? { kind: "learned", base: ctx.learned } as const
 		: under(file, path.join(ctx.config, "shelf")) ? { kind: "shelf", base: path.join(ctx.config, "shelf") } as const
 		: !ctx.kitNeedsConsent && under(file, ctx.shelf) ? { kind: "shelf", base: ctx.shelf } as const
 		: !ctx.kitNeedsConsent && under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()
 			? { kind: "kit", base: ctx.kit } as const : undefined;
+	// An item behind a link is written where its bytes are, with consent for that folder.
+	// The host check allows only a deployed chezmoi link into a shared folder of its source.
+	const physical = real(file);
+	const linked = !builtin && physical !== file && use === "item" && checkHost !== false && under(physical, real(os.homedir()));
+	if (!linked) plainPath(file);
+	else if (under(physical, ctx.dir) || physical.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p.toLowerCase())))
+		refuse(`Kit cannot write this managed path: ${physical}`, "Open source");
 	if (builtin) {
 		if (checkHost) checkHost([file]);
 		return { ...builtin, physical: file };
 	}
+	const held = linked ? grantFor(grants, physical) : grant;
+	if (linked && held && !validGrant(held)) refuse(`An enrolled path changed identity: ${held.enrollment.target}`, "Enroll the owner again");
+	const consented = held?.enrollment;
 	// A directory effect grants no consent to edit that directory's files.
-	if (enrolled?.kind !== "plain" && use !== "projects-folder") throw new ConsentRequired(file);
-	const checkConfig = enrolled?.config;
-	if (checkConfig) assertUnmanaged(checkConfig, file);
-	else if (checkHost) checkHost([file]);
-	const git = gitOwner(file);
-	const base = enrolled?.target ?? file;
-	return git ? { kind: "git", git, base, physical: file, checkConfig } : { kind: "plain", base, physical: file, checkConfig };
+	if (consented?.kind !== "plain" && use !== "projects-folder") {
+		// Ask for a folder only when the link itself may be written through.
+		if (linked) checkHostOwners(os.homedir(), [physical], [file]);
+		throw new ConsentRequired(file);
+	}
+	const checkConfig = consented?.kind === "plain" ? consented.config : undefined;
+	if (checkConfig) {
+		assertUnmanaged(checkConfig, physical);
+		// A trusted config checks destinations. It cannot show that a file in its own source is safe to change.
+		if (under(physical, real(checkConfig.source))) refuse(`Kit cannot change a file in the chezmoi source: ${physical}`, "Open source");
+	}
+	if (linked && checkHost) checkHost([physical], [file]);
+	else if (!checkConfig && checkHost) checkHost([file]);
+	const git = gitOwner(physical);
+	const base = consented?.target ?? file;
+	return git ? { kind: "git", git, base, physical, checkConfig } : { kind: "plain", base, physical, checkConfig };
 }
 
 if (import.meta.main) {

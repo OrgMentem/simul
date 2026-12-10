@@ -4,7 +4,7 @@ import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
 import { isMap } from "../spheres-file.ts";
 import { discoveryEnv, discoveryLimit, isolatedCommand } from "./discovery-isolation.ts";
-import { KitRefusal } from "./engine/disk";
+import { KitRefusal, real as realPath } from "./engine/disk";
 import type { KitNotice, KitOwner } from "./types.ts";
 
 type Managed = { absolute: string; sourceAbsolute: string; sourceRelative: string };
@@ -19,6 +19,27 @@ const hasExact = (row: Managed) => row.sourceRelative.split(path.sep).some(part 
 // Refuse case and normalization aliases on Mac, even on case-sensitive volumes.
 // This folds more names together than APFS does; an extra match only refuses.
 const ownershipKey = (file: string) => file.normalize("NFD").toUpperCase().toLowerCase();
+// chezmoi owns a symlink entry itself, not the folder that the deployed link reaches.
+const linkEntry = (sourceRelative: string) => path.basename(sourceRelative).startsWith("symlink_");
+const deployedLink = (target: string) => {
+	try { return fs.lstatSync(target).isSymbolicLink(); }
+	catch { return false; }
+};
+/** Resolve a destination's folders, and its own name unless chezmoi writes it as a link. */
+const resolvedAddress = (target: string, link: boolean) =>
+	link ? path.join(canonicalPath(path.dirname(target)), path.basename(target)) : canonicalPath(target);
+/** A deployed chezmoi link that reaches a top-level folder of the source that chezmoi ignores marks that folder for shared files. */
+type SharedLink = { link: string; reached: string };
+function sharedLinks(rows: Iterable<Managed>, source: string): SharedLink[] {
+	const links: SharedLink[] = [];
+	for (const row of rows) {
+		if (!linkEntry(row.sourceRelative) || !deployedLink(row.absolute)) continue;
+		const reached = canonicalPath(row.absolute), top = path.relative(source, reached).split(path.sep)[0].toLowerCase();
+		if (reached !== source && isUnder(reached, source) && top.startsWith(".") && top !== ".git" && !top.startsWith(".chezmoi"))
+			links.push({ link: row.absolute, reached });
+	}
+	return links;
+}
 
 /** Why Kit could not tell. Only `timeout` can change without a change on the host. */
 export type UnknownCause = "no-chezmoi" | "no-sandbox" | "timeout" | "needs-program" | "rule" | "error";
@@ -77,14 +98,15 @@ function managedPaths(home: string, executable: string) {
 		const answer = isolatedRun(home, executable, env, args, discoveryLimit(900));
 		return "text" in answer ? answer.text : null;
 	});
-	const rows = managed && new Map([...managed].map(([target, row]) => [canonicalPath(target), row]));
+	const rows = managed && new Map([...managed].map(([target, row]) => [resolvedAddress(target, linkEntry(row.sourceRelative)), row]));
 	if (ownerMaps.size >= 8) ownerMaps.clear();
 	ownerMaps.set(key, { until: Date.now() + 15_000, rows });
 	return rows;
 }
 
 export type ChezmoiOwner = { status: "managed"; path: string; source?: string } | { status: "unknown"; path: string; cause: UnknownCause };
-export type HostOwnerCheck = (files: readonly string[]) => void;
+/** `through` paths are written through a link; their real paths come in `files`. */
+export type HostOwnerCheck = (files: readonly string[], through?: readonly string[]) => void;
 export class ChezmoiOwnerRefusal extends KitRefusal {
 	constructor(readonly owner: ChezmoiOwner, requested = owner.path) {
 		super(owner.status === "managed"
@@ -125,8 +147,9 @@ function safeSource(row: Managed): string | undefined {
 	} catch { /* Ownership can be known even if the source cannot be opened. */ }
 }
 
-type Candidate = { path: string; physical: string };
-type Pending = { path: string; key: string };
+/** `behind`: Kit writes this path through a link. `shared`: the path is in a shared folder of the chezmoi source. */
+type Candidate = { path: string; physical: string; behind?: boolean; shared?: boolean };
+type Pending = { path: string; key: string; behind?: boolean };
 class SourceTimeout extends Error {}
 /** A template, a pattern or a link that Kit does not evaluate. */
 class SourceRule extends Error {
@@ -231,8 +254,8 @@ function checkSourceTree(setup: Setup, dest: string, candidates: readonly Candid
 	const paths = candidates.flatMap(candidate => {
 		const physical = ownershipKey(candidate.physical), address = ownershipKey(candidate.path);
 		const logical = isUnder(address, rootKey) ? path.join(destKey, path.relative(rootKey, address)) : address;
-		return physical === logical ? [{ path: candidate.path, key: physical }] :
-			[{ path: candidate.path, key: physical }, { path: candidate.path, key: logical }];
+		return physical === logical ? [{ path: candidate.path, key: physical, behind: candidate.behind }] :
+			[{ path: candidate.path, key: physical, behind: candidate.behind }, { path: candidate.path, key: logical, behind: candidate.behind }];
 	});
 	let entries = 0, remainingBytes = 65536;
 	const count = () => {
@@ -254,10 +277,12 @@ function checkSourceTree(setup: Setup, dest: string, candidates: readonly Candid
 	while (pending.length) {
 		const dir = pending.pop()!;
 		// Compare each target by its own spelling and through destination links.
-		const touching = (target: string) => {
-			const direct = ownershipKey(target), resolved = ownershipKey(canonicalPath(target));
+		const touching = (target: string, link = false) => {
+			const direct = ownershipKey(target), resolved = ownershipKey(resolvedAddress(target, link));
 			const keys = direct === resolved ? [direct] : [direct, resolved];
-			const near = dir.paths.filter(candidate => keys.some(key => sameTree(candidate.key, key)));
+			let near = dir.paths.filter(candidate => keys.some(key => sameTree(candidate.key, key)));
+			// Kit writes through a deployed link, so the link and the paths below it are checked where it reaches.
+			if (link && deployedLink(target)) near = near.filter(candidate => !candidate.behind || !keys.some(key => isUnder(candidate.key, key)));
 			const inside = near.filter(candidate => !keys.includes(candidate.key) && keys.some(key => isUnder(candidate.key, key)));
 			const hit = aliasesOnly
 				? near.filter(candidate => keys.length > 1 && sameTree(candidate.key, resolved) && !sameTree(candidate.key, direct))
@@ -341,7 +366,7 @@ function checkSourceTree(setup: Setup, dest: string, candidates: readonly Candid
 					}
 					if (!directory && entry.name.startsWith("run_")) continue;
 					for (const [name, owns] of sourceNames(entry.name, directory, setup)) {
-						const target = path.join(dir.target, name), { near, inside, hit } = touching(target);
+						const target = path.join(dir.target, name), { near, inside, hit } = touching(target, !directory && entry.name.startsWith("symlink_"));
 						if (!near.length) continue;
 						if (directory && linked) {
 							rules(() => { throw new SourceRule(near[0].path); });
@@ -364,19 +389,28 @@ function checkSourceTree(setup: Setup, dest: string, candidates: readonly Candid
 	}
 }
 
-/** Check the paths of one plan or write preflight, with no reuse between calls. */
-export function checkHostOwners(home: string, files: readonly string[]) {
-	if (!files.length) return;
+/**
+ * Check the paths of one plan or write preflight, with no reuse between calls.
+ * Kit writes each `through` path through a link, at a real path that is in
+ * `files` too. Only a deployed chezmoi link into a shared source folder allows that.
+ */
+export function checkHostOwners(home: string, files: readonly string[], through: readonly string[] = []) {
+	const all = [...files, ...through];
+	if (!all.length) return;
 	const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
 	const dirs = chezmoiDirs(home, env);
-	if (!hasChezmoiSetup(home, dirs)) return;
+	const behindLink = (file: string): never => { throw new KitRefusal(`A symbolic link changes the write path: ${file}`, ["Open source"]); };
+	if (!hasChezmoiSetup(home, dirs)) {
+		if (through.length) behindLink(through[0]);
+		return;
+	}
 	let failure: UnknownCause | undefined;
 	const unknown = (file: string, cause: UnknownCause = failure ?? "error"): never => {
 		throw new ChezmoiOwnerRefusal({ status: "unknown", path: file, cause });
 	};
 	const executable = Bun.which("chezmoi");
-	if (!executable) return unknown(files[0], "no-chezmoi");
-	if (Object.keys(env).some(key => /^(DYLD_|LD_)/.test(key) && env[key])) return unknown(files[0], "no-sandbox");
+	if (!executable) return unknown(all[0], "no-chezmoi");
+	if (Object.keys(env).some(key => /^(DYLD_|LD_)/.test(key) && env[key])) return unknown(all[0], "no-sandbox");
 	const deadline = performance.now() + discoveryLimit(3000);
 	const query = (args: string[]) => {
 		const answer = isolatedRun(home, executable, env, args, Math.floor(deadline - performance.now()));
@@ -386,12 +420,12 @@ export function checkHostOwners(home: string, files: readonly string[]) {
 	};
 	const setup = readSetup(query);
 	const rows = setup && readManaged(query, setup);
-	if (!setup || !rows) return unknown(files[0]);
+	if (!setup || !rows) return unknown(all[0]);
 
 	const destinations = new Map<string, Managed>(), descendants = new Map<string, Managed>();
 	const key = ownershipKey;
 	for (const [target, row] of rows) {
-		const physical = canonicalPath(target);
+		const physical = resolvedAddress(target, linkEntry(row.sourceRelative));
 		for (const address of physical === target ? [target] : [target, physical]) {
 			destinations.set(key(address), row);
 			for (let dir = path.dirname(address); ; dir = path.dirname(dir)) {
@@ -406,25 +440,58 @@ export function checkHostOwners(home: string, files: readonly string[]) {
 		const source = safeSource(row);
 		throw new ChezmoiOwnerRefusal({ status: "managed", path: row.absolute, ...(source && { source }) }, file);
 	};
-	const dest = canonicalPath(setup.dest);
-	const protectedRoots = [setup.source, canonicalPath(setup.source), ...dirs.config.flatMap(dir => [dir, canonicalPath(dir)])];
+	const dest = canonicalPath(setup.dest), source = canonicalPath(setup.source);
+	// A shared folder counts only while chezmoi still declares the deployed link that reaches it.
+	const declared = new Map<string, boolean>();
+	const current = (link: string) => {
+		let ok = declared.get(link);
+		if (ok === undefined) {
+			const text = query(["cat", "--", link]);
+			if (text === null) return unknown(link);
+			let actual: string | undefined;
+			try { actual = fs.readlinkSync(link); }
+			catch { /* A removed link is not current. */ }
+			// Compare the raw link text. Resolving `..` first could hide a link that reaches somewhere else.
+			ok = actual !== undefined && text.replace(/\n$/, "") === actual;
+			declared.set(link, ok);
+		}
+		return ok;
+	};
+	// Folded names only refuse. Allowing a write needs the exact real paths.
+	const shared = sharedLinks(rows.values(), source).map(({ link, reached }) => ({ link, links: [link, resolvedAddress(link, true)], reached }));
+	const inShared = (file: string) => shared.some(folder => isUnder(file, folder.reached) && current(folder.link));
+	for (const file of through) {
+		// The link must be a deployed chezmoi link on the path, and the bytes must stay in the folder that it reaches.
+		const reached = realPath(file);
+		if (!shared.some(folder => folder.links.some(link => isUnder(file, link)) && isUnder(reached, folder.reached) && current(folder.link)))
+			behindLink(file);
+	}
+	const sources = [setup.source, canonicalPath(setup.source)];
+	const protectedRoots = [...sources, ...dirs.config.flatMap(dir => [dir, canonicalPath(dir)])];
 	const candidates: Candidate[] = [];
-	for (const file of files) {
+	const checks = [...files.map(file => ({ file, behind: false })), ...through.map(file => ({ file, behind: true }))];
+	for (const { file, behind } of checks) {
 		const physical = canonicalPath(file);
-		for (const address of file === physical ? [file] : [file, physical]) {
-			const id = key(address), managed = destinations.get(id) ?? descendants.get(id);
+		// chezmoi owns a deployed link, not what Kit writes through it. The real path is checked as one of `files`.
+		const reachedBy = (row?: Managed) => behind && row !== undefined && linkEntry(row.sourceRelative) && deployedLink(row.absolute);
+		for (const address of behind || file === physical ? [file] : [file, physical]) {
+			const id = key(address), row = destinations.get(id), inside = inShared(address);
+			const managed = row && !reachedBy(row) ? row : descendants.get(id);
 			if (managed) match(file, managed);
 			for (let dir = path.dirname(address); ; dir = path.dirname(dir)) {
 				const row = destinations.get(key(dir));
-				if (row && (hasExact(row) || !ordinaryDirectory(row))) match(file, row);
+				// No destination above chezmoi's own source folder owns a shared folder in it.
+				const skip = reachedBy(row) || inside && isUnder(source, dir);
+				if (row && !skip && (hasExact(row) || !ordinaryDirectory(row))) match(file, row);
 				if (dir === path.dirname(dir)) break;
 			}
 			for (const root of protectedRoots) {
-				if (sameTree(id, key(root))) throw new ChezmoiOwnerRefusal({ status: "managed", path: root }, file);
+				if (!sameTree(id, key(root)) || sources.includes(root) && inside) continue;
+				throw new ChezmoiOwnerRefusal({ status: "managed", path: root }, file);
 			}
 		}
 		// A destination link can reach a path outside the destination too.
-		candidates.push({ path: file, physical });
+		candidates.push({ path: file, physical, behind, shared: inShared(physical) });
 	}
 	if (!candidates.length) return;
 
@@ -436,7 +503,9 @@ export function checkHostOwners(home: string, files: readonly string[]) {
 	for (const candidate of candidates) {
 		const { path: file, physical } = candidate;
 		try {
-			if (physical === dest || !isUnder(physical, dest) || !fs.lstatSync(physical, { throwIfNoEntry: false })?.isFile()) {
+			// chezmoi does not list its own source, so `unmanaged` cannot prove a shared folder. The walk reads the names there.
+			if (candidate.behind || candidate.shared || physical === dest || !isUnder(physical, dest)
+				|| !fs.lstatSync(physical, { throwIfNoEntry: false })?.isFile()) {
 				prospective.push(candidate);
 				continue;
 			}
@@ -500,6 +569,9 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 		return root;
 	}
 	const kit = canonicalPath(options.kitFolder);
+	// A row with a source path names the source folder: that path less its relative part.
+	const named = [...managed?.values() ?? []].find(row => row.sourceRelative && row.sourceAbsolute.endsWith(path.sep + row.sourceRelative));
+	const shared = named && managed ? sharedLinks(managed.values(), canonicalPath(named.sourceAbsolute.slice(0, -named.sourceRelative.length - 1))) : [];
 	return (target: string, bundle: string, isPackage = false): KitOwner => {
 		if (isPackage) return { kind: "package", root: bundle, writable: false, reason: "Installed omp package" };
 		const direct = managed?.get(target);
@@ -525,7 +597,10 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 			for (let dir = path.dirname(real); dir !== path.dirname(dir); dir = path.dirname(dir)) {
 				if (path.basename(path.dirname(dir)) === "stow") return { kind: "stow", root: dir, source: real, writable: true };
 			}
-			if (!isUnder(real, kit)) return { kind: "unknown", root: bundle, source: real, writable: false, reason: "Link to an unverified owner" };
+			// Kit changes a file behind a deployed chezmoi link into a shared source folder. Other links stay read-only.
+			const behindShared = shared.some(({ link, reached }) =>
+				(isUnder(target, link) || isUnder(target, resolvedAddress(link, true))) && isUnder(real, reached));
+			if (!behindShared && !isUnder(real, kit)) return { kind: "unknown", root: bundle, source: real, writable: false, reason: "Link to an unverified owner" };
 		}
 		if (managed === null && isUnder(real, options.home)) return { kind: "unknown", root: bundle, writable: false, reason: "chezmoi ownership not checked" };
 		if (isUnder(real, options.localShelf)) return { kind: "kit", root: options.localShelf, writable: true };

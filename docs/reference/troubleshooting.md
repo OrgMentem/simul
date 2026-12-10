@@ -181,6 +181,8 @@ Kit checks ownership on the computer that runs Tern. **Allow** gives Kit permiss
 
 Kit runs chezmoi with no network, no other programs and no writes. For a new path, Kit reads the names in the chezmoi source and does not render templates. An ignored source entry also stops a change to a new path.
 
+chezmoi owns a link that it manages, not the folder that the link reaches. When that folder is a top-level folder of the chezmoi source whose name starts with a dot, such as `.agent-bundles`, Kit can change the files in it. chezmoi ignores that folder. Kit does not change source entries, Git files, chezmoi's own control files or files behind any other link.
+
 - **chezmoi manages the path.** Make the change in the chezmoi source. A later chezmoi apply can overwrite a direct edit to the file. A folder can also contain managed files, or a parent folder can tell chezmoi to remove extra files. After you change the source, select **Check again**.
 - **chezmoi does not manage the path.** Kit continues with the normal draft. Review the change before you select **Apply**.
 - **Kit cannot verify ownership.** Kit stops the change and gives the cause. **Check again** shows only when the next check can give a different answer.

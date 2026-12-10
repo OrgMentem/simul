@@ -195,7 +195,11 @@ class Planner {
 	policy: SpheresFile;
 	shelfRelocation?: Plan["shelfRelocation"];
 	readonly chezmoiPaths = new Set<string>();
-	readonly checkChezmoi: HostOwnerCheck = files => { for (const file of files) this.chezmoiPaths.add(file); };
+	readonly chezmoiThrough = new Set<string>();
+	readonly checkChezmoi: HostOwnerCheck = (files, through = []) => {
+		for (const file of files) this.chezmoiPaths.add(file);
+		for (const file of through) this.chezmoiThrough.add(file);
+	};
 	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string, private readonly folderAuthorization: boolean) {
 		this.preview = scan.items.slice();
 		this.policy = scan.policy;
@@ -272,6 +276,11 @@ class Planner {
 		const srcChez = source.kind === "chezmoi" ? source.enrollment.config : null;
 		const dstChez = dest.kind === "chezmoi" ? dest.enrollment.config : null;
 		const fromDisk = srcChez || stagedItem ? from : source.physical, toDisk = dstChez ? to : dest.physical;
+		// A link can put the target inside the source on disk even when the paths differ.
+		if (fromDisk === toDisk || under(toDisk, fromDisk)) refuse(`The target is inside the source: ${to}`);
+		// Moving the file behind a link would leave the link pointing at nothing.
+		if ((source.kind === "plain" || source.kind === "git") && !stagedItem && stat(from)?.isSymbolicLink())
+			refuse(`${from} is a link. Change the folder that it reaches instead.`, "Open source");
 		const item = stagedItem ?? evidence(plainPath(fromDisk));
 		if (!item) refuse(`The source no longer exists: ${from}`);
 		let forget: Step | undefined;
@@ -1019,7 +1028,11 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 						p.builder.mkdir(path.dirname(t.target));
 						p.builder.steps.push({ type: "file", path: t.target, text: JSON.stringify({ mcpServers: { [item.name]: field.value } }) + "\n", create: true });
 						p.patch(item.path, src, "mcp", [{ keys, before: field, after: absent }]);
-					} else p.builder.move(src.physical, t.target, evidence(src.physical)!);
+					} else {
+						// A Shelf that needs consent can hold an item that is itself a link. Trash would leave it pointing at nothing.
+						if (stat(sourcePath)?.isSymbolicLink()) refuse(`${sourcePath} is a link. Change the folder that it reaches instead.`, "Open source");
+						p.builder.move(src.physical, t.target, evidence(src.physical)!);
+					}
 					p.preview.splice(p.preview.indexOf(item), 1);
 				} else if (["move", "remove", "file-in", "replace"].includes(op)) {
 					const defaultShelf = op === "remove" && request.destination === undefined;
@@ -1090,7 +1103,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	}
 	if (!p.builder.steps.length && op !== "init-existing") refuse("There is no change to apply");
 	checkExtraOwners(p.checkChezmoi, ctx, op, p.access, p.builder.steps);
-	checkHostOwners(scan.home, [...p.chezmoiPaths]);
+	checkHostOwners(scan.home, [...p.chezmoiPaths], [...p.chezmoiThrough]);
 	const after = scanKit({ policy: p.policy, items: op === "new-sphere" ? undefined : p.preview, chezmoi: false });
 	const launch = op === "new-sphere" && request.projectFolder !== undefined ? absolute(request.projectFolder) : undefined;
 	if (launch && path.dirname(launch) !== absolute(request.destination)) refuse("Choose a project directly inside the projects folder");

@@ -30,6 +30,7 @@ interface Record {
 }
 interface Pending {
 	candidate: string; skills: string[]; changes: number; conflicts: number; rename: boolean; commit: string;
+	force?: true;
 	renames?: SourceRename[];
 	available?: string[];
 }
@@ -180,36 +181,50 @@ function sourceInfo(ctx: LocalState, scan: Scan, { bundle, record, status }: Man
 		log: updatedAt && { at: updatedAt, files: changedFiles, unread: status.seen !== record.generation } };
 }
 
-function notices(ctx: LocalState, scan: Scan, sources: Managed[]) {
+function notices(ctx: LocalState, scan: Scan, sources: Managed[], waiting = false) {
 	const pending = new Map<string, Journal>();
 	for (const journal of entries(ctx)) {
 		const key = journal.plan.source?.id;
 		if (journal.phase === "pending" && key && (!pending.has(key) || journal.parent)) pending.set(key, journal);
 	}
 	const rows: Notice[] = [];
-	for (const { plan } of pending.values()) {
+	if (!waiting) for (const { plan } of pending.values()) {
 		const { bundle, name } = plan.source!;
 		rows.push({ kind: "recovery", bundle, name, sphere: null, urgency: "warning", message: "A source operation needs recovery",
 			action: { verb: "recover", request: { id: plan.id }, label: "Recover" } });
 	}
 	for (const { bundle, record: { id, generation, commit, updatedAt, changedFiles }, status } of sources) {
 		if (pending.has(id)) continue;
-		if (status.health) {
-			const { kind, message } = status.health;
-			const verb = kind === "renamed" ? "follow" : kind === "ref-moved" ? "review" : kind === "archived" ? "open" : "check";
-			const label = kind === "renamed" ? "Follow rename" : kind === "ref-moved" ? "Review update" : kind === "archived" ? "Source details" : "Check now";
-			rows.push({ kind, bundle, sphere: null, urgency: kind === "renamed" || kind === "ref-moved" ? "review" : "warning", message, action: { verb, label, request: { id } } });
+		const update = status.pending;
+		const health = status.health;
+		if (update && update.commit !== commit) {
+			const kind = update.rename ? "renamed" : update.force ? "ref-moved" : update.conflicts > 0 ? "conflict" : "update";
+			const message = kind === "renamed" ? "A chosen skill moved upstream"
+				: kind === "ref-moved" ? "The tracked ref no longer descends from the accepted commit"
+				: kind === "conflict" ? "Update has local conflicts"
+				: update.available?.length ? "New skills available" : "Update available";
+			const action = kind === "renamed" ? { verb: "follow", label: "Follow rename" } : { verb: "review", label: "Review update" };
+			rows.push({ kind, bundle, sphere: null, urgency: "review", message, action: { ...action, request: { id } } });
 		}
-		if (status.pending && status.pending.commit !== commit && !status.pending.rename && status.health?.kind !== "ref-moved") {
-			const conflict = status.pending.conflicts > 0;
-			rows.push({ kind: conflict ? "conflict" : "update", bundle, sphere: null, urgency: "review",
-				message: conflict ? "Update has local conflicts" : status.pending.available?.length ? "New skills available" : "Update available",
-				action: { verb: "review", label: "Review update", request: { id } } });
+		if (waiting) continue;
+		if (health && health.kind !== "renamed" && health.kind !== "ref-moved") {
+			const { kind, message } = health;
+			const action = kind === "archived" ? { verb: "open", label: "Source details" } : { verb: "check", label: "Check now" };
+			rows.push({ kind, bundle, sphere: null, urgency: "warning", message, action: { ...action, request: { id } } });
 		}
 		if (updatedAt && status.seen !== generation) rows.push({ kind: "updated", bundle, sphere: null, urgency: "info", message: `Updated · ${changedFiles} ${changedFiles === 1 ? "file" : "files"}`,
 			action: { verb: "open", label: "Source details", request: { id } } });
 	}
-	return [...rows, ...clashes(scan, sources)];
+	return waiting ? rows : [...rows, ...clashes(scan, sources)];
+}
+
+export function waitingUpdates(ctx: LocalState, scan: Scan, roots: readonly string[], sphere: string | null) {
+	const attached = new Set(roots);
+	const sources = managed(ctx, scan).filter(({ bundle, status, record }) =>
+		attached.has(bundle) && status.pending && status.pending.commit !== record.commit);
+	if (!sources.length) return { count: 0, notices: [] };
+	const rows = notices(ctx, scan, sources, true);
+	return { count: rows.length, notices: rows.map(row => ({ ...row, sphere })) };
 }
 
 function clashes(scan: Scan, sources: Managed[]) {
@@ -572,6 +587,7 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 			const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
 			if (merge.changes.length || renamed || missing || force || available.length) {
 				status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
+					force: force ? true : undefined,
 					renames: renamed ? renames : undefined, available: available.length ? available : undefined,
 					changes: merge.changes.length, conflicts: merge.unresolved };
 				putStatus(ctx, record.id, status);

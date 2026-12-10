@@ -5,6 +5,7 @@ local ORDER = { "skill", "rule", "mcp", "agent", "command", "extension" }
 local OUTSIDE = "Project and package sources"
 local CLOSED = { label = "Not attached", reason = "omp did not load this item for the sphere's projects folder", tone = "absent" }
 local SHELF = { label = "On the Shelf", reason = "omp does not load items from the Shelf", tone = "off" }
+local ROW_NOTICES = { ["broken-skill"] = "skill", ["rule-secret"] = "rule", ["mcp-start-failure"] = "mcp", ["learned-skill"] = "skill" }
 
 function Model.short(path, home)
 	local path_key = path:gsub("^/private/tmp/", "/tmp/")
@@ -14,7 +15,7 @@ function Model.short(path, home)
 end
 
 function Model.pattern_change(change)
-	return (if change.added then "Add " else "Remove ") .. change.mode .. " pattern " .. change.member .. " · " .. change.list .. " · Reach unchecked"
+	return (if change.added then "Add " else "Remove ") .. change.mode .. " pattern " .. change.member .. " · " .. change.list .. " · Not checked"
 end
 
 local function source_kind(setting)
@@ -23,7 +24,7 @@ end
 
 local function source_scope(change, show_unchecked)
 	local when = if change.forecast then "" elseif change.git == "with" then " · With Git" elseif change.git == "without" then " · Without Git" else ""
-	return when .. (if show_unchecked and change.unchecked then " · Reach unchecked" else "")
+	return when .. (if show_unchecked and change.unchecked then " · Not checked" else "")
 end
 
 function Model.source_change(change, home, show_unchecked)
@@ -61,7 +62,7 @@ function Model.cell(item, column)
 			reason = column.reason, tone = "unknown" }
 	end
 	if column.stale and not column.cells[tostring(item.index)] then
-		return { label = "Unknown", reason = "Check reach after the source changed", tone = "unknown" }
+		return { label = "Unknown", reason = "The source changed. Check with omp.", tone = "unknown" }
 	end
 	return column.cells[tostring(item.index)] or CLOSED
 end
@@ -108,13 +109,36 @@ function Model.key(item)
 end
 
 function Model.load(raw)
-	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = raw.notices, items = raw.items,
-		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {} }
+	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = {}, items = raw.items,
+		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {},
+		row_notices = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
 	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
 	model.kit_folder, model.default_kit_folder = raw.kitFolder, raw.defaultKitFolder
-	local by_path = {}
-	for _, notice in raw.notices do
-		if notice.path then model.notices_by_path[notice.path] = notice.message end
+	local by_path, proactive_by_path = {}, {}
+	for _, cost in raw.contextCosts or {} do
+		model.cost_by_sphere[cost.sphere] = cost
+	end
+	for i, notice in raw.notices do
+		if notice.kind == "high-context-cost" then
+			if type(notice.startTokens) == "number" and type(notice.startBudget) == "number" then
+				model.cost_warnings[notice.sphere] = notice
+			end
+		elseif ROW_NOTICES[notice.kind] then
+			if notice.path then
+				local matches = proactive_by_path[notice.path]
+				if not matches then matches = {}; proactive_by_path[notice.path] = matches end
+				table.insert(matches, i)
+				model.row_notices[i] = {
+					kind = notice.kind, path = notice.path, category = notice.category, line = notice.line,
+					skill = notice.skill, sphere = notice.sphere, name = notice.name,
+					message = if notice.kind == "learned-skill" then notice.message else nil,
+					action = { label = notice.action.label },
+				}
+			end
+		else
+			table.insert(model.notices, notice)
+			if notice.path then model.notices_by_path[notice.path] = notice.message end
+		end
 	end
 	for _, bundle in raw.bundles do
 		bundle.label, bundle.rows = name(bundle, raw.home), {}
@@ -128,6 +152,14 @@ function Model.load(raw)
 		item.index, item.key = i, Model.key(item)
 		item.group = by_path[item.bundle] or outside
 		item.find = string.lower(item.name .. " " .. (item.description or "") .. " " .. item.group.label)
+		for _, index in proactive_by_path[item.path] or {} do
+			local notice = model.row_notices[index]
+			if ROW_NOTICES[notice.kind] ~= item.kind or (notice.name and notice.name ~= item.name) then continue end
+			item.proactive = item.proactive or {}
+			table.insert(item.proactive, index)
+			item.proactive_fault = item.proactive_fault or notice.kind ~= "learned-skill"
+			if notice.kind == "learned-skill" then item.find ..= " " .. string.lower(notice.message) end
+		end
 		model.by_key[item.key] = i
 		local k = item.kind .. "\0" .. item.name
 		local same = model.by_name[k]
@@ -217,7 +249,7 @@ end
 -- a file sets on purpose (off in file, a namespace, a loss) can be left as it
 -- is, and returns when the file changes.
 function Model.is_fault(st, item)
-	if item.notice then return true end
+	if item.notice or item.proactive_fault then return true end
 	if not (item.fault or item.disabled) then return false end
 	return not (item.mtime ~= nil and st.left ~= nil and st.left[Model.seen_key(item)] == item.mtime)
 end
@@ -260,7 +292,13 @@ function Model.groups(st)
 			if query ~= "" and not item.find:find(query, 1, true) then continue end
 			if st.review == "fault" and not Model.is_fault(st, item) then continue end
 			if st.review and st.review ~= "fault" and not Model.is_new(st, item) then continue end
-			if col and col.checked and Model.cell(item, col) == CLOSED then table.insert(rest, item) else table.insert(rows, item) end
+			if col and col.checked and Model.cell(item, col) == CLOSED then
+				local bundle = item.group
+				-- A fault can prevent omp from loading an item in a bundle that the sphere gets.
+				local attached_fault = item.proactive_fault and (bundle == col.own or bundle.kind == "global"
+					or bundle.kind == "learned" or col.bundles_by_path[Model.short(bundle.path, model.home)])
+				table.insert(if attached_fault then rows else rest, item)
+			else table.insert(rows, item) end
 		end
 		-- A bundle with no items shows only when its folder exists: a new
 		-- bundle, or one that holds only other files. The Shelf always shows

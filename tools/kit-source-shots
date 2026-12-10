@@ -181,7 +181,7 @@ class Capture:
         self.close()
 
 
-def compose(out, reference, sizes, themes):
+def compose(out, reference, sizes, themes, screens=SCREENS):
     if not shutil.which('magick'):
         raise RuntimeError('ImageMagick is required for the pixel comparisons')
     def magick(*args):
@@ -197,7 +197,7 @@ def compose(out, reference, sizes, themes):
             (ref_out / context).mkdir(exist_ok=True)
             (diffs / context).mkdir(exist_ok=True)
             pairs = []
-            for name in SCREENS:
+            for name in screens:
                 baseline = reference / context / f'{name}.png'
                 live = out / 'live' / context / f'{name}.png'
                 if not live.exists():
@@ -207,11 +207,12 @@ def compose(out, reference, sizes, themes):
                     old = ref_out / context / baseline.name
                     shutil.copyfile(baseline, old)
                     diff = diffs / context / f'{name}-diff.png'
-                    magick(old, live, '-compose', 'difference', '-composite', diff)
+                    # Difference also compares alpha; strip it so equal alpha does not hide the pixel changes.
+                    magick(old, live, '-alpha', 'off', '-compose', 'difference', '-composite', diff)
                     magick(old, live, diff, '-resize', '360x260', '-background', '#17191f', '-gravity', 'center',
                            '-extent', '368x268', '+append', '-gravity', 'northwest', '-splice', '0x24',
                            '-font', font, '-pointsize', '14', '-fill', 'white', '-annotate', '+8+4',
-                           f'{name} | Variant A / Live Kit / Pixel difference', pair)
+                           f'{context} · {name} | Variant A / Live Kit / Pixel difference', pair)
                 else:
                     magick(live, '-resize', '360x260', '-background', '#17191f', '-gravity', 'center', '-extent', '1104x268',
                            '-gravity', 'northwest', '-splice', '0x24', '-font', font, '-pointsize', '14', '-fill', 'white',
@@ -221,7 +222,7 @@ def compose(out, reference, sizes, themes):
                 magick('montage', *pairs, '-tile', '1x', '-geometry', '+2+2', '-background', '#17191f', out / f'{context}-pixel-sheet.png')
     sheets = [out / f'{s}-{t}-pixel-sheet.png' for s in sizes for t in themes if (out / f'{s}-{t}-pixel-sheet.png').exists()]
     if sheets:
-        magick('montage', *sheets, '-thumbnail', '400x1500', '-tile', '3x', '-geometry', '+4+4', '-background', '#17191f',
+        magick('montage', *sheets, '-thumbnail', '520x1500', '-tile', '3x', '-geometry', '+4+4', '-background', '#17191f',
                out / 'contact-sheet.png')
 
 

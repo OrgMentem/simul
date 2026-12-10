@@ -12,7 +12,7 @@ import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, r
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
 import { copyTree, equal, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, under, type NodeEvidence } from "./disk";
-import { compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
+import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import type { SourceDraft } from "../source-plan";
@@ -34,6 +34,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 		identity?: Pick<NodeEvidence, "dev" | "ino" | "birth"> };
 	shelfRelocation?: { from: string; to: string; nodes: { path: string; item: NodeEvidence; copy?: NodeEvidence }[] };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
+	lostReach?: string[]; shadowing?: string[];
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
 		gitScope?: RuntimeScope; gitGains?: string[]; gitReviewPatterns?: PatternChange[];
@@ -352,7 +353,7 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
 	const side = patch(doc.data, owned, step.path);
 	if (guard && footprint !== (side === "before" ? guard.before : guard.after))
-		refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
+		refuse(`The policy now loads different items for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
 	if (side === "after" && !resumed) changed(step.path);
 	if (step.create && step.format === "policy" && baseline !== undefined &&
 		(side === "before" || !step.staged || !matches(evidence(step.path), step.staged))) changed(step.path);
@@ -521,6 +522,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						const candidate = exact ?? (step.format === "policy" && (source || hasBasedOnPolicy(doc.data))
 							? `${JSON.stringify(prepareBasedOn(source ?? null, doc.data, "published"), null, 2)}\n`
 							: doc.render());
+						if (step.format === "rule") checkRuleEdit(candidate);
 						reverseText = baseline !== undefined ? { digest: hash(candidate), text: baseline }
 							: step.format === "policy" ? { digest: hash(candidate), text: EMPTY_SPHERES_FILE } : undefined;
 						if (step.format === "policy") {

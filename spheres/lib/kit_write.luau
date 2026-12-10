@@ -11,6 +11,7 @@ labels["new-sphere"] = "Set up project"
 labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Give to Simul", "Use existing Kit folder"
 labels["source-add"], labels["source-adopt"], labels["source-update"], labels["source-remove"], labels["source-clash"] =
 	"Add source", "Move to Kit", "Update source", "Remove source", "Change skill order"
+labels["move-learned"] = "Move learned skill"
 Write.labels = labels
 
 local function buffer(value)
@@ -339,7 +340,11 @@ local function plan(st, draft, quick_cell)
 	write.request, write.plan, write.form, write.stale, st.write_focus = draft, nil, nil, nil, nil
 	persist(st)
 	st.callbacks.focus("main.app")
-	request(st, "plan", { "-" }, draft, function(raw, why)
+	local cmd, args, input = "plan", { "-" }, draft
+	if draft.op == "move-learned" then
+		cmd, args, input = "move-learned", { "--skill", draft.name, "--sphere", draft.sphere }, nil
+	end
+	request(st, cmd, args, input, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry = nil end
 		if raw and not why and raw.phase == "planned" then
 			write.plan, write.quick_cell = raw, nil
@@ -375,6 +380,10 @@ local function plan(st, draft, quick_cell)
 			end
 		end
 	end)
+end
+
+function Write.propose_learned(st, notice)
+	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere })
 end
 
 function Write.resume_consent_draft(st)

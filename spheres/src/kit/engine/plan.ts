@@ -15,7 +15,7 @@ import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../den
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
-import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
+import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { folderReferences } from "./folders";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
@@ -25,7 +25,7 @@ import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
 
-type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource">;
+type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
@@ -45,6 +45,7 @@ type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
 	destination?: string; projectFolder?: string; createFolder?: true; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
 	alsoUse?: boolean;
+	learnedSphere?: string;
 }
 
 export class ClaimedProjectsFolder extends Error {
@@ -933,6 +934,18 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"];
+	let learnedMove: { name: string; path: string; destination: string } | undefined;
+	if (request.learnedSphere !== undefined) {
+		if (op !== "file-in" || request.items || request.replace || typeof request.learnedSphere !== "string")
+			refuse("Choose one learned skill and one sphere");
+		const root = scan.bundles.find(bundle => bundle.kind === "learned")?.path;
+		const skills = scan.items.filter(item => item.bundle === root && item.kind === "skill" && item.name === request.name);
+		const dest = scan.bundles.find(bundle => bundle.kind === "sphere" && bundle.ownSphere === request.learnedSphere);
+		if (!dest || skills.length !== 1) refuse("Choose one learned skill and a sphere with a bundle");
+		if (!stat(plainPath(skills[0].path))?.isFile()) refuse("Choose a regular managed SKILL.md file");
+		learnedMove = { name: skills[0].name, path: skills[0].path, destination: dest.path };
+		request = { ...request, path: learnedMove.path, kind: "skill", destination: dest.path };
+	}
 	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined;
 	if (op === "setup-folder") kitFolder = setupFolder(p, request);
 	else if (op === "init-existing") kitFolder = linkExisting(p, request);
@@ -996,8 +1009,10 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				const src = p.owner(sourcePath, learned ? "learned" : "item");
 				if (op === "edit" || op === "rename") {
 					if (from.kind === "shelf") refuse("Move the item out of the Shelf before editing");
-					const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : "markdown";
-					const editOwner = sourcePath === item.path ? src : p.owner(item.path), doc = document(readText(editOwner.physical), format);
+					const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : item.kind === "rule" ? "rule" : "markdown";
+					const editOwner = sourcePath === item.path ? src : p.owner(item.path);
+					if (format === "rule") checkRuleEdit("", request);
+					const doc = document(readText(editOwner.physical), format);
 					const edits: Edit[] = [];
 					for (const [key, field] of Object.entries(request.fields ?? {})) {
 						if (item.kind === "mcp" && key === "name") continue;
@@ -1154,9 +1169,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				projectOrders.push({ ...order, project: dir, ...(unchecked && { unchecked: true }) });
 			if (op !== "relink") return;
 			const delta = scopeChanges(dir, old.scope, scope);
-			const note = unchecked ? " · Reach unchecked" : "";
+			const note = unchecked ? " · What loads is unchecked" : "";
 			for (const change of delta.policyChanges) p.warnings.add(`${dir}: ${change.after.open ? "allows" : "denies"} ${change.member}${note}`);
-			for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · Reach unchecked`);
+			for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · What loads is unchecked`);
 		} : undefined, uncertain && unchecked ? { folder: uncertain.folder, reason: unchecked } : undefined);
 	if (op === "relink" && p.policy.present) {
 		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
@@ -1177,7 +1192,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			&& before.projects.every(comparable) && projected.projects.every(comparable);
 		if (request.alsoUse) {
 			if (!canCheckAll || !sameAttachmentOrder(scan.policy, p.policy, scan.home, source, dest) || !sameAdoptionReach(before.projects, projected.projects, source, dest))
-				refuse("The reach check cannot prove the same items and attachment order with Also use", "Keep the paths");
+				refuse("Kit cannot confirm that Also use keeps the same items and attachment order", "Keep the paths");
 			kitFolder.convert = true;
 		} else if (canCheckAll && p.policy.present) {
 			const previous = p.policy.raw, doc = document(JSON.stringify(previous), "policy");
@@ -1193,7 +1208,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		}
 	}
 	if (adoption && p.policy.present) for (const sphere of p.policy.spheres) {
-		if (![...sphereFolders(sphere)].some(folder => paths.includes(folder))) p.warnings.add(`${sphere.name}: reach is unchecked; no projects folder`);
+		if (![...sphereFolders(sphere)].some(folder => paths.includes(folder))) p.warnings.add(`${sphere.name}: no projects folder to check what loads`);
 	}
 	const changes = projectChanges(before.projects, projected.projects, adoption);
 	if (p.reach) {
@@ -1283,6 +1298,26 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	}
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation };
+	if (learnedMove && scan.policy.present) {
+		const destination = learnedMove.destination, name = learnedMove.name;
+		const lostReach: string[] = [], shadowing = new Set<string>();
+		for (const sphere of scan.policy.spheres) {
+			const startup = planStartup({ spheresFile: scan.policy, home: scan.home, anchors: [], envSpheres: `none,+${sphere.name}`,
+				isDir: () => true, pathKey: canonicalPath, read: () => ({ kind: "array", value: [] }), refuse: () => null });
+			if (!itemDecision(scan.policy, startup.allow, startup.deny, { kind: "skill", id: name }).open) continue;
+			if (!startup.bundles.includes(canonicalPath(destination))) { lostReach.push(sphere.name); continue; }
+			for (const item of scan.items) {
+				if (item.kind !== "skill" || item.name !== name || item.path === learnedMove.path || !item.bundle) continue;
+				const bundle = scan.bundles.find(bundle => bundle.path === item.bundle);
+				if (bundle && bundle.kind !== "shelf" && (bundle.kind !== "sphere" || startup.bundles.includes(canonicalPath(bundle.path))))
+					shadowing.add(item.path);
+			}
+		}
+		for (const row of projected.projects) for (const cell of row.cells)
+			if (cell.kind === "skill" && cell.name === name && cell.shadowedBy) shadowing.add(cell.shadowedBy);
+		plan.lostReach = [...lostReach, "Other"];
+		plan.shadowing = [...shadowing].sort();
+	}
 	if (op === "new-sphere" && p.builder.made.size) plan.folderRefs = Object.fromEntries(
 		[...p.builder.made].map(dir => [dir, [...folderReferences(scan.policy, scan.home, dir).keys()]]));
 	if (op === "new-sphere" && typeof request.reviewFrom === "string") {

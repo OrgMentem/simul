@@ -18,6 +18,8 @@ export interface KitItem {
 	bundle: string | null;
 	description?: string;
 	tokens?: number;
+	descriptionTokens?: number;
+	hidden?: boolean;
 	/** Explicitly disabled in the source file. */
 	disabled?: boolean;
 	owner?: KitOwner;
@@ -44,4 +46,20 @@ export type KitCell = KitItem & {
 	loadedFrom?: string;
 };
 
-export interface KitNotice { path?: string; message: string; ownerCheckFailed?: true }
+export interface KitNotice {
+	path?: string;
+	message: string;
+	ownerCheckFailed?: true;
+	kind?: string;
+	bundle?: string;
+	sphere?: string | null;
+	urgency?: "info" | "review" | "warning";
+	action?: { verb: string; label: string; request: Record<string, unknown> };
+	line?: number;
+	category?: string;
+	skill?: string;
+	name?: string;
+	startTokens?: number;
+	startBudget?: number;
+	estimateOnly?: boolean;
+}

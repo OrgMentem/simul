@@ -17,7 +17,7 @@ import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readByte
 import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
-import { document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
+import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
@@ -39,6 +39,7 @@ function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
 		source: journal.plan.source,
+		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
@@ -177,6 +178,16 @@ function checkFolderOwners(ctx: LocalState, op: string, steps: readonly Step[]) 
 	checkExtraOwners(files => checkHostOwners(os.homedir(), files), ctx, op, [], steps);
 }
 
+function protectLegacyRulePatch(plan: Plan, step: Step): Step {
+	if (step.type !== "patch" || step.format !== "markdown" || !plan.selection?.some(item => item.kind === "rule" &&
+		(item.path === step.path || item.path === step.deploy?.target || plan.access.some(entry => entry.path === item.path && entry.owner.physical === step.path))))
+		return step;
+	// Old drafts and their inverse steps used the same format for rules and skills.
+	checkRuleEdit(step.exact?.text ?? "", step.edits);
+	if (step.reverseText) checkRuleEdit(step.reverseText.text);
+	return { ...step, format: "rule" };
+}
+
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	let kept: string[] = [];
@@ -221,7 +232,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		}
 		checkpoint("pending");
 		while (j.cursor < end) {
-			const i = j.cursor, step = j.plan.steps[i], resumed = j.intent === i;
+			const i = j.cursor, step = protectLegacyRulePatch(j.plan, steps[i]), resumed = j.intent === i;
 			j.intent = i;
 			persist();
 			if (step.type === "check-staged") verify?.();
@@ -463,7 +474,7 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 				checked(ctx, j, () => {
 					const live = readActivePolicy(ctx.policy, os.homedir(), () => profile).policy;
 					if (!live.present || JSON.stringify(live.raw) !== (image ??= JSON.stringify(policy)))
-						refuse("The spheres file changed. Check reach again.");
+						refuse("The spheres file changed. Check what loads again.");
 					if (j.reachChecked) {
 						if (project) j.checkedProject = project;
 						if (only) {
@@ -561,7 +572,7 @@ function inverse(ctx: LocalState, j: Journal) {
 	for (const step of reversed) {
 		if (step.type === "rmdir" && j.plan.op === "new-sphere") continue;
 		if (step.type === "move") b.move(step.from, step.to, step.item, under(step.from, ctx.shelf) ? ctx.shelf : undefined);
-		else b.steps.push(step);
+		else b.steps.push(protectLegacyRulePatch(j.plan, step));
 	}
 	const reach = j.plan.reach && { ...j.plan.reach, spheres: j.plan.reach.spheres.map(row => ({ ...row, before: row.after, after: row.before })) };
 	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, reach, steps: b.steps, refreshRename: undefined }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };
@@ -734,7 +745,7 @@ function readArgument(file: string | undefined) {
 }
 function print(result: unknown) { console.log(JSON.stringify(result)); }
 
-export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>, requestToken?: string): number {
+export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>, requestToken?: string, inlinePlan?: Request): number {
 	const [command, ...flags] = args;
 	let active: string | undefined;
 	let operation: Journal | undefined;
@@ -767,11 +778,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		if (command === "fields") {
 			const { path: file, name, kind } = readArgument(arg);
-			const item = scanKit({ chezmoi: false }).items.find(item => item.path === file && item.name === name && item.kind === kind);
+			const scan = scanKit({ chezmoi: false });
+			const item = scan.items.find(item => item.path === file && item.name === name && item.kind === kind);
 			if (!item) refuse("Kit cannot find this item");
 			const keys = editableFields(item.kind);
 			if (!keys.length) refuse("Open this item in an editor");
-			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : "markdown").data;
+			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : item.kind === "rule" ? "rule" : "markdown").data;
 			const fields = keys.map(key => ({ key, ...get(data, mcp ? ["mcpServers", item.name, key] : [key]),
 				display: key === "name" ? item.name : undefined }));
 			if (mcp) fields.unshift({ key: "name", present: false, value: undefined, display: item.name });
@@ -873,7 +885,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return { version: KIT_PROTOCOL, ...changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save) };
 			}
 			if (command === "plan") {
-				const raw = readArgument(arg);
+				const raw = inlinePlan ?? readArgument(arg);
 				if (raw.alsoUse !== undefined && typeof raw.alsoUse !== "boolean") refuse("Also use must be on or off");
 				if (typeof raw.op !== "string" || [raw.fields, raw.expected, raw.expectedPresent].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");
@@ -910,7 +922,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
 			if (command === "done") {
 				if (j.phase !== "done" || j.undo || j.parent) refuse(`Operation ${arg} is not ready for Done`);
-				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check reach before closing this adoption", "Check reach");
+				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check what loads before closing this adoption", "Check what loads");
 				j.closed = true;
 				save(journalPath(ctx, arg), j);
 				return show(j);

@@ -18,9 +18,11 @@ local Edits = require("./lib/sphere_edits")
 local canon = require("./lib/spheres").place_key
 local U = require("./lib/view_ui")
 local FolderMove = require("./lib/folder_move")
+local StartBudget = require("./lib/start_budget")
 local Mode = Editor.mode
 local Source = { standalone = true }
 local EMPTY = {}
+local START_BUDGET_KEY = "start_budget_v1"
 local pages = setmetatable({}, { __mode = "k" })
 local move_guard = require("./lib/standalone_move_host").install(tern, function()
 	for ctx in pages do
@@ -253,6 +255,11 @@ local block = {
 			open = function(path) ctx.cx:open(path) end,
 			copy = function(text) ctx.cx:copy(text) end,
 			check_write = function(done) Presence.check(tern, ctx.cx.pane, done) end,
+			budget = function()
+				local ok, value = pcall(tern.kv.get, START_BUDGET_KEY)
+				return if ok and StartBudget.valid(value) then value else StartBudget.DEFAULT
+			end,
+			set_budget = function(value) Kv.shared(tern, START_BUDGET_KEY, value) end,
 			save = function() return pcall(function() ctx.cx:save() end) end,
 		})
 		if ctx.page == "kit" then Kit.enter(kit); Kit.open(kit) end

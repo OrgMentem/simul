@@ -366,7 +366,7 @@ local function imports(st, cx, form)
 		{ button("close", "Close", act("close")), if s.loading then U.wait_spinner("Read locks") else nil }, false)
 end
 
-function V.sheet(st, cx)
+function V.sheet(st, cx, launch)
 	local s = st.sources
 	local form = s.form
 	if not form then return nil end
@@ -376,8 +376,11 @@ function V.sheet(st, cx)
 	local back = button("back", "Back", if not busy then act("back") else nil)
 	local close = button("close", "Close", if not busy then act("close") else nil)
 	if screen == "detail" then
-		if st.wide then return nil end
-		if not source then return sheet(st, cx, "Source details", "branch", { U.text("kit-o", "Source no longer in Kit", "empty") }, { close }, true) end
+		if st.wide and not launch then return nil end
+		if launch or not source then
+			local body = if not form.error and not busy then { U.text("kit-ro", "Source no longer in Kit", "note") } else {}
+			return sheet(st, cx, "Review update", "branch", body, { close }, true)
+		end
 		local body, foot = detail(st, source)
 		table.insert(foot, 1, close)
 		return sheet(st, cx, source.name, "branch", body, foot, false)

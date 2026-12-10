@@ -13,6 +13,8 @@ import { ownerIndex } from "./scan-owners.ts";
 import { localState, plainConsent } from "./owners/index.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
 import { managedSourceAt, scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
+import { itemNotice, provenanceSphere } from "./proactive.ts";
+import { ruleSecrets } from "./rule-secrets.ts";
 
 const MAX_ITEMS = 3_000;
 const MAX_FILE = 256 * 1024;
@@ -87,14 +89,26 @@ function metadata(file: string, notices: KitNotice[]): string | undefined {
 	} finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
-function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNotice[], add: (i: KitItem) => void) {
+function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNotice[], add: (i: KitItem) => void, origins?: Map<string, string[]>) {
 	const text = metadata(file, notices);
 	if (text === undefined) return;
+	const matches = kind === "rule" ? ruleSecrets(text) : [];
+	for (const { line, category } of matches)
+		notices.push(itemNotice(root, file, "rule-secret", "Possible secret in a rule", "review-rule", "Review rule", { line, category }));
 	const head = /^(?:\uFEFF)?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
 	let fields: unknown;
 	try { fields = head && Bun.YAML.parse(head[1]); }
-	catch { notices.push({ path: file, message: "Cannot read frontmatter" }); return; }
+	catch { if (kind !== "skill") { notices.push({ path: file, message: "Cannot read frontmatter" }); return; } }
 	const shape = isMap(fields) ? fields : {};
+	if (kind === "skill") {
+		const category = !isMap(fields) ? "front-matter"
+			: typeof shape.description !== "string" || !shape.description.trim() ? "blank-description" : undefined;
+		if (category) notices.push(itemNotice(root, file, "broken-skill", category === "front-matter" ? "Missing or invalid front matter" : "Blank skill description",
+			"open-skill", "Open skill", { category }));
+		const raw = shape["x-omp-provenance"];
+		if (!category && root.kind === "learned" && isMap(raw) && Array.isArray(raw.projects) && raw.projects.length <= 20 &&
+			raw.projects.every(project => typeof project === "string")) origins?.set(file, raw.projects as string[]);
+	}
 	if (kind === "rule" && shape.condition != null) {
 		const patterns = Array.isArray(shape.condition) ? shape.condition : [shape.condition];
 		try {
@@ -108,10 +122,15 @@ function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNoti
 	}
 	const name = (kind === "agent" || kind === "skill") && typeof shape.name === "string" && shape.name.trim()
 		? shape.name.trim() : kind === "skill" ? path.basename(path.dirname(file)) : path.basename(file).replace(/\.(md|mdc)$/, "");
-	const description = typeof shape.description === "string" ? shape.description.slice(0, 1024) : undefined;
+	const fullDescription = typeof shape.description === "string" && !matches.length ? shape.description : undefined;
+	const description = fullDescription?.slice(0, 1024);
+	const descriptionTokens = kind === "skill" ? Math.ceil((fullDescription?.replace(/\s+/g, " ").trim().length ?? 0) / 4) : undefined;
 	const chars = kind === "rule" && shape.alwaysApply === true ? text.length - (head?.[0].length ?? 0)
 		: kind === "skill" || kind === "agent" ? name.length + (description?.length ?? 0) : 0;
-	add({ kind, name, path: file, bundle: root.path, ...(description && { description }), ...(chars && { tokens: Math.ceil(chars / 4) }) });
+	add({ kind, name, path: file, bundle: root.path, ...(description && { description }), ...(chars && { tokens: Math.ceil(chars / 4) }),
+		...(kind === "rule" && shape.enabled === false && { disabled: true }),
+		...(descriptionTokens !== undefined && { descriptionTokens }),
+		...(kind === "skill" && (shape.hide === true || shape.disableModelInvocation === true) && { hidden: true }) });
 }
 
 function readMcp(root: KitBundle, file: string, notices: KitNotice[], add: (i: KitItem) => void) {
@@ -125,10 +144,10 @@ function readMcp(root: KitBundle, file: string, notices: KitNotice[], add: (i: K
 	} catch { notices.push({ path: file, message: "Cannot read MCP configuration" }); }
 }
 
-function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number }, add: (i: KitItem) => void, selected?: readonly string[]) {
+function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number }, add: (i: KitItem) => void, selected?: readonly string[], origins?: Map<string, string[]>) {
 	const dir = root.path;
 	if (root.kind === "learned") {
-		for (const name of directory(dir, notices, budget)) manifest(root, path.join(dir, name, "SKILL.md"), "skill", notices, add);
+		for (const name of directory(dir, notices, budget)) manifest(root, path.join(dir, name, "SKILL.md"), "skill", notices, add, origins);
 		return;
 	}
 	const generation = sourceGeneration(dir);
@@ -255,6 +274,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	for (const pkg of configuredPackages(config, home)) addRoot(pkg, "package");
 	const bundles = [...roots.values()];
 	const items: KitItem[] = [];
+	const origins = new Map<string, string[]>();
 	const budget = { left: MAX_ENTRIES };
 	let capped = false;
 	for (const bundle of bundles) {
@@ -263,7 +283,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 			if (items.length >= MAX_ITEMS) { capped = true; return; }
 			item.owner = bundle.kind === "learned" ? { kind: "unmanaged", root: bundle.path, writable: false, reason: "omp owns Learned" } : own(item.path, bundle.path, bundle.kind === "package");
 			items.push(item);
-		});
+		}, undefined, origins);
 	}
 	// Retained items load from the source, but Kit groups them with their bundle.
 	if (!options.items) for (const [name, record] of Object.entries(configured?.bundles ?? {})) {
@@ -284,12 +304,20 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	}
 	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
 	const baseline = itemSettings(config);
-	return { version: KIT_VERSION, home, agentDir, policyFile: state.policy, policy, bundles, items: options.items ?? items, notices, baseline,
+	const scan: KitScan = { version: KIT_VERSION, home, agentDir, policyFile: state.policy, policy, bundles, items: options.items ?? items, notices, baseline,
 		defaultKitFolder: kitFolder, kitFolder: configured?.path };
+	const learned = bundles.find(bundle => bundle.kind === "learned");
+	if (learned) for (const item of items) {
+		const projects = origins.get(item.path);
+		const sphere = projects && provenanceSphere(scan, projects);
+		if (sphere) notices.push(itemNotice(learned, item.path, "learned-skill", `Learned in projects in ${sphere}`, "move-learned", "Review move",
+			{ sphere, skill: item.name, urgency: "review" }));
+	}
+	return scan;
 }
 
 export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>,
-	previewMarker?: (file: string, root: string) => boolean | undefined, newRepo = false) {
+	previewMarker?: (file: string, root: string) => boolean | undefined, newRepo = false, envSpheres?: string) {
 	const facts = projectFacts(project, undefined, remotes === undefined && policy.present &&
 		policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote")), newRepo);
 	if (remotes) facts.remotes = remotes;
@@ -298,7 +326,7 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 		facts.markerExists = (relative, bridge) => previewMarker(path.resolve(root, relative), root) ?? live?.(relative, bridge) ?? false;
 	}
 	return planStartup({
-		spheresFile: policy, home, anchors: facts.anchors, project: facts,
+		spheresFile: policy, home, anchors: facts.anchors, project: facts, envSpheres,
 		isDir: p => {
 			if (plannedDirs?.size && (plannedDirs.has(p) || plannedDirs.has(canonicalPath(p)))) return true;
 			try { return fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true; }
@@ -311,13 +339,13 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 }
 
 /** A draft may supply changed policy and item overlays without writing either. */
-export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[], newRepo = false) {
+export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[], newRepo = false, envSpheres?: string) {
 	const baseline = itemSettings(profileConfig(path.join(project, ".omp"), []), kit.baseline);
 	const plan = kitPlan(kit.policy, kit.home, project, {
 		read: id => id === "extensions" || id === "skills.customDirectories" ? { kind: "array", value: [] }
 			: Object.hasOwn(baseline, id) ? { kind: "array", value: baseline[id as keyof ItemSettings] } : undefined,
 		refuse: () => null,
-	}, remotes, plannedDirs, undefined, newRepo);
+	}, remotes, plannedDirs, undefined, newRepo, envSpheres);
 	const bundles = new Set(plan.bundles);
 	const visible = new Set(kit.bundles.filter(b => b.kind !== "shelf" && b.kind !== "sphere").map(b => b.path));
 	const setting = (id: keyof ItemSettings) => (plan.writes.find(w => w.id === id)?.value as string[] | undefined) ?? baseline[id];

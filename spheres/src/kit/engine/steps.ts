@@ -353,7 +353,7 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
 	const side = patch(doc.data, owned, step.path);
 	if (guard && footprint !== (side === "before" ? guard.before : guard.after))
-		refuse(`The policy reach changed for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
+		refuse(`The policy now loads different items for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
 	if (side === "after" && !resumed) changed(step.path);
 	if (step.create && step.format === "policy" && baseline !== undefined &&
 		(side === "before" || !step.staged || !matches(evidence(step.path), step.staged))) changed(step.path);

@@ -442,7 +442,7 @@ for (const laterException of [false, true]) test(`based-on gate oracle: Undo ado
 		const undo = f.crash(["undo", adoption.id, "--yes"]);
 		if (laterException) {
 			assert.equal(undo.status, 1);
-			assert.match(undo.reply?.refused ?? "", /policy reach changed|spheres\.json/i);
+			assert.match(undo.reply?.refused ?? "", /policy now loads different items|spheres\.json/i);
 			assert.equal(read(f.policy), before);
 			assert(fs.statSync(adopted).isDirectory());
 			assert(fs.lstatSync(path.join(original, "skills")).isSymbolicLink());

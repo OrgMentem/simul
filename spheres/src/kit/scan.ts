@@ -128,6 +128,7 @@ function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNoti
 	const chars = kind === "rule" && shape.alwaysApply === true ? text.length - (head?.[0].length ?? 0)
 		: kind === "skill" || kind === "agent" ? name.length + (description?.length ?? 0) : 0;
 	add({ kind, name, path: file, bundle: root.path, ...(description && { description }), ...(chars && { tokens: Math.ceil(chars / 4) }),
+		...(kind === "rule" && shape.enabled === false && { disabled: true }),
 		...(descriptionTokens !== undefined && { descriptionTokens }),
 		...(kind === "skill" && (shape.hide === true || shape.disableModelInvocation === true) && { hidden: true }) });
 }

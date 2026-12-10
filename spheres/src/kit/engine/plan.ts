@@ -1169,9 +1169,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				projectOrders.push({ ...order, project: dir, ...(unchecked && { unchecked: true }) });
 			if (op !== "relink") return;
 			const delta = scopeChanges(dir, old.scope, scope);
-			const note = unchecked ? " · Reach unchecked" : "";
+			const note = unchecked ? " · What loads is unchecked" : "";
 			for (const change of delta.policyChanges) p.warnings.add(`${dir}: ${change.after.open ? "allows" : "denies"} ${change.member}${note}`);
-			for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · Reach unchecked`);
+			for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · What loads is unchecked`);
 		} : undefined, uncertain && unchecked ? { folder: uncertain.folder, reason: unchecked } : undefined);
 	if (op === "relink" && p.policy.present) {
 		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
@@ -1192,7 +1192,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			&& before.projects.every(comparable) && projected.projects.every(comparable);
 		if (request.alsoUse) {
 			if (!canCheckAll || !sameAttachmentOrder(scan.policy, p.policy, scan.home, source, dest) || !sameAdoptionReach(before.projects, projected.projects, source, dest))
-				refuse("The reach check cannot prove the same items and attachment order with Also use", "Keep the paths");
+				refuse("Kit cannot confirm that Also use keeps the same items and attachment order", "Keep the paths");
 			kitFolder.convert = true;
 		} else if (canCheckAll && p.policy.present) {
 			const previous = p.policy.raw, doc = document(JSON.stringify(previous), "policy");
@@ -1208,7 +1208,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		}
 	}
 	if (adoption && p.policy.present) for (const sphere of p.policy.spheres) {
-		if (![...sphereFolders(sphere)].some(folder => paths.includes(folder))) p.warnings.add(`${sphere.name}: reach is unchecked; no projects folder`);
+		if (![...sphereFolders(sphere)].some(folder => paths.includes(folder))) p.warnings.add(`${sphere.name}: no projects folder to check what loads`);
 	}
 	const changes = projectChanges(before.projects, projected.projects, adoption);
 	if (p.reach) {

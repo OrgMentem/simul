@@ -58,6 +58,8 @@ export interface KitNotice {
 	line?: number;
 	category?: string;
 	skill?: string;
-	descriptionTokens?: number;
-	medianDescriptionTokens?: number;
+	name?: string;
+	startTokens?: number;
+	startBudget?: number;
+	estimateOnly?: boolean;
 }

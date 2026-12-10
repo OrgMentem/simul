@@ -178,7 +178,7 @@ test("Use discloses the access opened by a nested sphere's existing Allow", () =
 		const graph = prepareBasedOn(null, stageBasedOn(file, { name: "clients", projects_folder: client }, "a"));
 		json(f.policy, { ...graph, spheres: (graph.spheres as Raw[]).filter(s => s.name !== "a") });
 		const result = f.plan({ op: "relink", name: "clients", template: "b", projects: [nested] });
-		expect(result.warnings).toContain(`${nested}: allows tool:write · Reach unchecked`);
+		expect(result.warnings).toContain(`${nested}: allows tool:write · What loads is unchecked`);
 		expect(result.warnings).toContain("clients: remove deny Tools · Other projects unchecked");
 	} finally { f.close(); }
 });

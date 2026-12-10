@@ -16,7 +16,9 @@ Kit offers a short tour on your first visit. To take it again, open **Kit displa
 
 The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
 
-In a wide window, the pane lists each sphere's items and startup context. Select a sphere to see what each bundle adds. In a narrow window or on the phone, the info icon in **Kit display** opens the counts. A plus means Kit cannot count the tools for an MCP server.
+In a wide window, the **Spheres** pane shows the skill count and description tokens for each sphere. In a narrow window or on the phone, select **Spheres** to open the pane. Select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
+
+Kit compares the estimated start of a session with the **Start budget**. **High context cost** marks an estimate above the budget. Until Simul has measured the start of a project in the sphere, Kit counts items only. Select **View in Kit** to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
 
 Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 
@@ -42,11 +44,11 @@ In a bundle's heading row, a large dot marks the sphere's own bundle and a ring 
 
 To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
 
-**Estimated reach** means Kit has not checked what omp loads. To use omp's own rules, select **Estimated reach** on the Mac or **Check with omp…** on the phone. Kit offers to download a matching copy of omp and the packages it needs. It does not replace your omp installation, start MCP servers or run providers. After you upgrade omp, Kit can download the matching copy automatically. Select **Not now** to keep using Kit without the download.
+**Estimated** means Kit has not checked what omp loads. Select **Estimated** on the Mac or **Check with omp…** on the phone to use omp's own rules. Kit offers to download a matching copy of omp and the packages it needs. It does not replace your omp installation, start MCP servers or run providers. After you upgrade omp, Kit can download the matching copy automatically. Select **Not now** to keep using Kit without the download.
 
 ## Inspect an item
 
-Select an item to see its source, reach and startup context. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
+Select an item to see its source, where omp loads it and how much context it adds. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
 
 **Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
@@ -66,9 +68,9 @@ Select **Move to…** to choose a bundle for any movable item, including a learn
 
 To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap the item's icon. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
 
-To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. Select the cell again to take the draft back. On the phone, tap the mark at the end of the row, then select **Deny** or **Lift deny**. The reach controls in an item's details also let you choose another list.
+To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. Select the cell again to take the draft back. On the phone, tap the mark at the end of the row, then select **Deny** or **Lift deny**. The item's details also let you choose another list.
 
-Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check the reach, it labels the result as an estimate or unchecked. After the change, select **Undo** to reverse it.
+Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it.
 
 ## Set up a Kit folder
 
@@ -83,8 +85,8 @@ The spheres file stays at its current path.
 
 1. Open **Kit display**. Select **Give to Simul**.
 2. Choose one bundle. Kit checks for a different owner, occupied paths, links and open Undo entries.
-3. Review what omp can load before and after. Kit names any unchecked reach.
-4. Use **Switch to Also use** only if Kit offers it. Kit offers it when the check finds no change in reach or attachment order.
+3. Review what omp can load before and after. Kit names the projects it cannot check.
+4. Use **Switch to Also use** only if Kit offers it. Kit offers it when omp loads the same items in the same order.
 5. Select **Apply**. Kit moves the items and the files that their providers import. It keeps other files in the original folder and puts links at the old paths.
 
 If an older Undo entry blocks **Give to Simul**, select **Review journal**. You can undo or close that entry.
@@ -92,7 +94,7 @@ Kit keeps a provider at its original path when it cannot move the provider with 
 The draft names that provider and the reason: a file outside the bundle, a package, or a path that the provider builds at run time.
 
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
-After a successful reach check, Kit removes an original only if its contents still match.
+After Kit checks what omp loads, it removes an original only if its contents still match.
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
 
 While **Give to Simul** has an open Undo entry, **Move folder** waits before moving the source.

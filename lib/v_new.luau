@@ -604,6 +604,13 @@ function V.form(ctx: C.ViewCtx): any
 				else "Simul makes this folder and opens the new agent there."
 		end
 		table.insert(body, work(ctx, sheet, p, inert, U.div("ar-naf-proj", head, "proj"), quiet))
+		local waiting = require("./new_kit_waiting").count(ctx.ui)
+		if waiting > 0 then
+			table.insert(body, U.div("ar-naf-updates", {
+				U.icon("info"), U.text("ar-naf-updates-t", U.plural(waiting, "update", "updates") .. " waiting", "count"),
+				U.button("review", "Review", if not inert and extra.pending == nil then "new-kit-review" else nil, { title = "Review" }),
+			}, "updates"))
+		end
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
 		-- `maxLines` is only the switch for Tern's caret follow: new-agent.css takes
 		-- the line cap off and bounds the box by the form's share instead (55 %).
@@ -626,7 +633,7 @@ function V.form(ctx: C.ViewCtx): any
 		if mark_node ~= nil then
 			table.insert(lead, mark_node)
 		end
-		table.insert(kids, U.div("ar-naf-bar", {
+		table.insert(kids, U.div("ar-naf-bar" .. (if waiting > 0 then " has-updates" else ""), {
 			U.el("button", {
 				key = "back",
 				class = "ar-naf-lead",
@@ -635,7 +642,10 @@ function V.form(ctx: C.ViewCtx): any
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),
-			U.ibutton("send", "send", if extra.pending ~= nil then "Opening the new agent" else "Open the new agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
+			if waiting > 0 then U.button("send", "Start anyway", if ready then "sheet-do" else nil,
+				{ class = "ar-naf-send is-labelled " .. (if extra.pending ~= nil then "is-primary is-flying" elseif ready then "is-primary" else "is-off"),
+					title = if extra.pending ~= nil then "Opening the new agent" else "Start anyway" })
+			else U.ibutton("send", "send", if extra.pending ~= nil then "Opening the new agent" else "Open the new agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
 		-- The cause of a failed start stays as a line right above the field,
 		-- led by the failed glyph, where the reply field says its own

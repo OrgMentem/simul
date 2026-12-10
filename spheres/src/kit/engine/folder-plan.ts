@@ -271,7 +271,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	}
 	if (adoptedEntries.includes("prompts")) p.warnings.add("Prompts are not checked");
 	if (providers.modules.size || adoptedEntries.some(name => /\.[jt]s$/.test(name))) p.warnings.add("Executable providers are not checked");
-	p.warnings.add("Keep the original files until the next successful reach check");
+	p.warnings.add("Keep the original files until Kit confirms what loads");
 	return { source, dest, converts };
 }
 

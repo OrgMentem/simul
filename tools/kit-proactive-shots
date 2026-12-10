@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Capture Part 1 in the two production plugin shells, with an isolated fixture CLI."""
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import tempfile
+import time
+
+HOME = Path.home()
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parent
+BASELINE = HOME / '.cache/simul-kit-proactive'
+SIZES = {'wide': (1280, 894), 'narrow': (760, 934), 'phone': (402, 908)}
+THEMES = ('dark', 'light')
+KIT = ('06-spheres-context', '07-broken-items', '08-secret-review', '09-learned-skill', '10-move-draft')
+NEW = ('11-new-agent', '12-review-updates', '13-update-draft')
+SHARED = runpy.run_path(TOOLS / 'kit-source-shots', run_name='source_shot_helpers')
+
+
+class Capture(SHARED['Capture']):
+    def __init__(self, out, plugin, home, plugin_id, command):
+        super().__init__(out, plugin, home)
+        self.name = 'kit-proactive-14-shots'
+        self.command = command
+        self.base = Path('/tmp/tern-sandbox') / plugin_id / self.name
+        self.ctl_env.update(TERN_CONFIG_DIR=str(self.base / 'config'),
+                            TERN_DAEMON_SOCKET=str(self.base / 'config/daemon.sock'),
+                            STENCIL_LOG_DIR=str(self.base / 'logs'))
+        self.env['SIMUL_FIXTURE'] = '1'
+        if (self.base / 'control.sock').exists():
+            raise RuntimeError(f'A screenshot sandbox is already open at {self.base}')
+
+    def sandbox(self, *args):
+        subprocess.run([SHARED['SANDBOX'], '--plugin', self.plugin, '--open', self.command, self.name, *args],
+                       env=self.env, check=True)
+
+    def ctl(self, *args):
+        return self.tern('ctl', '--control', self.base / 'control.sock', *args)
+
+    def tern(self, *args):
+        result = subprocess.run([HOME / '.local/bin/tern', *map(str, args)], env=self.ctl_env,
+                                capture_output=True, text=True, timeout=10)
+        if result.returncode:
+            raise RuntimeError(f'{args}: {result.stdout}{result.stderr}')
+        return result.stdout
+
+    def node(self, selector, text=None, missing=False):
+        deadline = time.monotonic() + 7
+        while time.monotonic() < deadline:
+            nodes = [n for n in self.tree(selector) if min(n['rect'][2:]) > 0 and (text is None or n.get('text') == text)]
+            if nodes and not missing:
+                return nodes[0]
+            if not nodes and missing:
+                return None
+            time.sleep(.065)
+        raise RuntimeError(f'{"Still visible" if missing else "Missing"}: {selector} {text or ""}')
+
+    def shot(self, label, selector):
+        self.node(selector)
+        self.ctl('move', 4, 4)
+        self.serial += 1
+        png = Path(json.loads(self.ctl('shot', f'part1_{self.serial}'))['png'])
+        if not png.is_absolute():
+            png = self.base / png
+        folder = self.out / 'live' / f'{self.size}-{self.theme}'
+        folder.mkdir(exist_ok=True, parents=True)
+        shutil.move(png, folder / f'{label}.png')
+        png.with_suffix('.layout.json').unlink(missing_ok=True)
+
+    def kit_scenes(self):
+        if self.tree('[title="Skip tour"]'):
+            self.click('[title="Skip tour"]')
+        if self.size == 'phone' and self.theme == 'dark':
+            self.click('[title="Kit display"]')
+            self.click('.kit-vm.is-phone [title="48k"]')
+            self.node('.kit-vm.is-phone .is-on[title="48k"]')
+            self.click('.kit-vm.is-phone [title="32k"]')
+            self.node('.kit-vm.is-phone .is-on[title="32k"]')
+            self.click('[title="Kit display"]')
+        wide = self.size == 'wide'
+        if not wide:
+            self.click('.kit-cost-trigger')
+        self.node('.kit-proactive .kit-o', '≈47.3k / 32k budget · Items only, no probe')
+        if self.size == 'phone':
+            storefront = self.node('.kit-cost-row .kit-sum-t', 'Storefront')
+            assert storefront['rect'][2] >= 70, storefront
+        self.shot(KIT[0], '.kit-proactive [title="View in Kit"]')
+        self.click('.kit-proactive [title="View in Kit"]')
+        self.click('[title="Show 3 faults"]')
+        self.shot(KIT[1], '.kit-proactive [title="Review rule"]')
+        self.click('.kit-proactive [title="Review rule"]')
+        self.node('.kit-sheet .kit-ro', 'Credential assignment')
+        self.shot(KIT[2], '.kit-sheet .kit-ro.is-mono')
+        self.click('.kit-layer [title="Close"]')
+        self.click('[title="Show 1 new learned skill"]')
+        self.shot(KIT[3], '.kit-proactive [title="Review move"]')
+        self.click('.kit-proactive [title="Review move"]')
+        self.node('.kit-sheet .kit-fl', 'No longer loads in')
+        self.node('.kit-sheet .kit-ro', 'Storefront, Docs, Lab, Other')
+        self.shot(KIT[4], '.kit-layer [title="Apply"]')
+        if self.size == 'phone' and self.theme == 'dark':
+            self.click('.kit-layer [title="Apply"]')
+            self.node('.kit-undo')
+            self.click('.kit-undo')
+            self.node('.kit-proactive [title="Review move"]')
+        else:
+            self.click('.kit-layer [title="Cancel"]')
+        self.click('[title="Show all items"]')
+        if wide:
+            self.click('[title="Show all spheres"]')
+
+    def open_composer(self, seed):
+        self.click('.ar-row-new')
+        field = '.ar-naf-field.is-filter .sf-input, .ar-row-plus .ar-row-field .sf-input'
+        self.click(field)
+        self.ctl('type', json.dumps(seed['path']))
+        self.node('.ar-naf-card')
+        self.click('.ar-naf-card')
+        editor = '.ar-naf-field.is-message .sf-editor'
+        self.click(editor)
+        self.ctl('type', json.dumps(seed['prompt']))
+        return editor
+
+    def new_scenes(self, seed, home):
+        editor = self.open_composer(seed)
+        self.node('.ar-naf-updates-t', '2 updates waiting')
+        if self.size == 'phone':
+            x, _, w, _ = self.node('.ar-naf-mc.is-chev')['rect']
+            left, _, width, _ = self.node('.ar-naf-opts')['rect']
+            assert x + w <= left + width + 1, 'Start anyway clips the model picker'
+        self.shot(NEW[0], '.ar-naf-send[title="Start anyway"]')
+        self.click('.ar-naf-updates [title="Review"]')
+        update = '.kit-sheet [title="Review update"]:not(.is-off)'
+        self.shot(NEW[1], update)
+        self.click(update)
+        self.node('.ks-screen-diff .ks-status', 'Script')
+        back = '.ks-foot [title="Back"]:not(.is-off)'
+        # The phone drawer reports its moving footer during the entrance.
+        prior = None
+        for _ in range(20):
+            rect = self.node(back)['rect']
+            if rect == prior:
+                break
+            prior = rect
+            time.sleep(.1)
+        else:
+            raise RuntimeError('Update draft footer did not settle')
+        self.shot(NEW[2], '.ks-screen-diff')
+        self.click(back)
+        self.node('.ks-layer', missing=True)
+        self.click('[title="Back to new agent"]')
+        self.node('.kit-layer', missing=True)
+        self.node(editor, seed['prompt'])
+        self.node('.ar-naf-updates-t', '2 updates waiting')
+        if self.size == 'phone' and self.theme == 'light':
+            mutations = home / 'kit-mutations'
+            prior = mutations.read_text() if mutations.exists() else ''
+            self.click('.ar-naf-send[title="Start anyway"]')
+            self.node('.ar-naf-panel.is-open', missing=True)
+            self.open_composer(seed)
+            self.node('.ar-naf-updates-t', '2 updates waiting')
+            assert (mutations.read_text() if mutations.exists() else '') == prior
+        self.click('.ar-naf-lead')
+        self.click('[title="Close (esc)"]')
+        self.node('.ar-naf-panel.is-open', missing=True)
+
+
+def capture(args, sizes, themes):
+    seed = json.loads(args.fixture.read_text())['project']
+    with tempfile.TemporaryDirectory(prefix='kit-proactive-14-') as tmp:
+        work = Path(tmp)
+        plugin, home = work / 'simul', work / 'home'
+        for name in ('cfg', 'state', 'agent', 'state/tern-plugin-kit'):
+            (home / name).mkdir(parents=True, exist_ok=True)
+        (home / 'state/tern-plugin-kit/onboarding.json').write_text('{"version":1}\n')
+        shutil.copytree(ROOT, plugin, ignore=shutil.ignore_patterns('.git', 'node_modules', 'tern.d.luau', 'docs', 'tests', 'dev'))
+        spheres = plugin / 'spheres'
+        shutil.copyfile(args.fixture, spheres / 'kit-proactive-fixture.json')
+        shutil.copyfile(TOOLS / 'kit-proactive-shot-fixture.ts', spheres / 'src/kit/read-cli.ts')
+        kit = Capture(args.out, spheres, home, 'spheres', 'plugin.spheres.kit')
+        new = Capture(args.out, plugin, home, 'simul', 'plugin.simul.open')
+        for app in (kit, new):
+            try:
+                app.sandbox('start')
+                app.sandbox('pump', 'start')
+                if app is new:
+                    app.tern('plugin', 'link', spheres)
+                for size in sizes:
+                    for theme in themes:
+                        app.context(size, theme)
+                        if app is new:
+                            app.new_scenes(seed, home)
+                        else:
+                            app.kit_scenes()
+                        print(app is kit and 'Kit' or 'New agent', size, theme, flush=True)
+            except Exception:
+                print(app.tree('.kit-layer') or app.tree('.ar-naf-panel') or app.tree('.kit-cost-tools'), flush=True)
+                app.sandbox('log')
+                raise
+            finally:
+                app.sandbox('stop')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', type=Path, default=HOME / '.cache/simul-kit-proactive-14')
+    parser.add_argument('--reference', type=Path, default=BASELINE)
+    parser.add_argument('--fixture', type=Path,
+        default=HOME / '.omp/wt/simul-kit-proactive/prototype/kit-proactive/fixture.json')
+    parser.add_argument('--size', choices=SIZES, action='append')
+    parser.add_argument('--theme', choices=THEMES, action='append')
+    parser.add_argument('--compose-only', action='store_true')
+    args = parser.parse_args()
+    sizes, themes = args.size or list(SIZES), args.theme or THEMES
+    args.out.mkdir(exist_ok=True, parents=True)
+    if not args.compose_only:
+        capture(args, sizes, themes)
+    SHARED['compose'](args.out, args.reference, sizes, themes, KIT + NEW)
+
+
+if __name__ == '__main__':
+    main()

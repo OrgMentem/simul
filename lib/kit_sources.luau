@@ -272,17 +272,17 @@ function S.act(st, act, value)
 	end
 	if not available(st) or s.busy then return true end
 	local verb = act:sub(7)
-	if form and form.draft and (verb == "detail" or verb == "update" or verb == "notice" or verb == "new" or verb == "import") then return true end
+	if form and form.draft and (verb == "detail" or verb == "update" or verb == "follow" or verb == "notice" or verb == "new" or verb == "import") then return true end
 	if verb == "new" then show(st, { screen = "paste", input = buffer(), spheres = {} })
 	elseif verb == "import" then
 		show(st, { screen = "import", input = buffer(s.project) })
 		refresh_after(st)
 	elseif verb == "detail" then detail(st, value)
 	elseif verb == "notice" then run_notice(st, value)
-	elseif verb == "update" and s.by_id[value] then
+	elseif (verb == "update" or verb == "follow") and s.by_id[value] then
 		form = { screen = "detail", id = value }
 		show(st, form)
-		review(st, form, "review", { id = value })
+		review(st, form, if verb == "follow" then "follow" else "review", { id = value })
 	elseif not form then return true
 	elseif verb == "close" then release(st, form)
 	elseif verb == "back" then
@@ -291,7 +291,7 @@ function S.act(st, act, value)
 			pin = "detail", remove = "detail", diff = "detail", file = "diff", login = "detail", ["resolve-login"] = "paste" })[form.screen]
 		if back == "import" then show(st, { screen = "import", input = buffer(s.project) }); refresh_after(st)
 		elseif form.screen == "file" then form.screen = "diff"
-		elseif back then release(st, form, back) end
+		elseif back then release(st, form, if form.launch and form.screen == "diff" then nil else back) end
 	elseif verb == "resolve" and form.screen == "paste" then resolve(st, form)
 	elseif verb == "resolve-login" and form.screen == "paste" and form.error then form.screen = "resolve-login"; form.error = nil
 	elseif verb == "resolve-confirm" and form.screen == "resolve-login" then resolve(st, form, true)
@@ -347,7 +347,11 @@ function S.act(st, act, value)
 		end
 	elseif verb == "skip" and form.screen == "diff" and form.draft then
 		request(st, "skip", { id = form.id }, function(_, why)
-			if not why then form.draft, form.screen = nil, "detail"; remember(st, nil); refresh_after(st) end
+			if not why then
+				if form.launch then show(st, nil) else form.draft, form.screen = nil, "detail" end
+				remember(st, nil)
+				refresh_after(st)
+			end
 		end)
 	elseif verb == "open-skill" and form.screen == "detail" then form.skill = if form.skill == value then nil else value
 	else

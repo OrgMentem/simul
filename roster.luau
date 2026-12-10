@@ -7988,6 +7988,7 @@ tern.block.define("roster", {
 		-- (lib/v_prompt.luau): this render's text boxes only.
 		if not covered then require("./lib/v_prompt").begin() end
 		require("./lib/slow_render").mark("before")
+		require("./lib/new_kit_waiting").sync(roster)
 		local main = render_main(roster, ctx)
 		require("./lib/slow_render").mark("rest")
 		if not covered then
@@ -8038,6 +8039,7 @@ tern.block.define("roster", {
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
 		local layer = (if move_open then move.sheet(ctx, require("./lib/spheres_editor").home, move.owner(roster)) else nil)
 			or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
+		if layer == nil then layer = require("./lib/new_kit_waiting").layer(ui, cx) end
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
 		if layer == nil then layer = require("./lib/project_setup").layer(require("./lib/spheres_editor").setup(ui), ctx) end
@@ -8189,6 +8191,10 @@ tern.block.define("roster", {
 		end
 		-- The new-agent model picker has every key while it is open.
 		if require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end, (roster :: any).mp_api) then
+			cx:render()
+			return true
+		end
+		if type(key) == "table" and require("./lib/new_kit_waiting").key(roster, key, queue_frame) then
 			cx:render()
 			return true
 		end
@@ -8348,6 +8354,10 @@ tern.block.define("roster", {
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		if require("./lib/project_setup").editor_event(require("./lib/spheres_editor").setup(roster.ui), ev) then
+			cx:render()
+			return
+		end
+		if require("./lib/new_kit_waiting").event(roster, ev, queue_frame) then
 			cx:render()
 			return
 		end

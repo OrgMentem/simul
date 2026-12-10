@@ -186,6 +186,7 @@ CONTEXT_ONLY = {
     ("Bundle", "pack"): "Git packs are not bundles of agent items",
     ("Bundle", "profile"): "an omp profile has its own settings and extension folder",
     ("Bundle", "plugin"): "Tern plugins",
+    ("Kit", "reach"): "a common verb, and a CLI flag and key",
     ("Also use", "inherit"): "subagents can inherit a session policy",
     ("Also use", "import"): "the command imports spheres from another file",
     ("Also use", "include"): "a common verb",

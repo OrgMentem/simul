@@ -1039,3 +1039,187 @@ do
 	click(page, "kit-tour-next")
 	check("Done returns to Kit without reopening the hint", not View.sheet(page, wide))
 end
+
+do
+	local raw = scan(1)
+	local secret = "fixture-value-no-page-should-have"
+	local opened
+	local budget = "32000"
+	local function notice(kind, index, fields)
+		fields.kind, fields.path = kind, raw.items[index].path
+		table.insert(raw.notices, fields)
+	end
+	notice("broken-skill", 1, { category = "blank-description", action = { label = "Open skill" } })
+	raw.columns[1].cells["1"] = nil
+	notice("rule-secret", 2, { line = 17, category = "credential-token", value = secret, action = { label = "Review rule" } })
+	notice("learned-skill", 4, { sphere = "alpha", skill = "annotation", message = "Learned in projects in alpha", action = { label = "Review move" } })
+	table.insert(raw.items, { name = "preview-tools", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents" })
+	raw.columns[1].cells["6"] = { state = "open" }
+	notice("mcp-start-failure", 6, { name = "preview-tools", message = secret, action = { label = "View error" } })
+	raw.startBudget = 32000
+	raw.contextCosts = { { sphere = "alpha", skills = 4, descriptionTokens = 896, startTokens = 32800, estimateOnly = true } }
+	table.insert(raw.notices, { kind = "high-context-cost", sphere = "alpha", startTokens = 32800, startBudget = 32000, estimateOnly = true,
+		action = { label = "View in Kit" } })
+	local page = Kit.init({}, api, nil, {
+		render = function() end, focus = function() end, reveal = function() end,
+		budget = function() return budget end, set_budget = function(value) budget = value end,
+		open = function(path) opened = path end, save = function() return true end,
+	})
+	Kit.open(page)
+	local budget_arg = table.find(requests[1].argv, "--start-budget")
+	check("the first Kit scan passes the selected start budget", budget_arg and requests[1].argv[budget_arg + 1] == "32000")
+	finish(raw)
+	local cx = { cols = 145, rows = 45 }
+	local function has(node, text, seen)
+		if type(node) == "string" then return node:find(text, 1, true) ~= nil end
+		if type(node) ~= "table" then return false end
+		seen = seen or {}
+		if seen[node] then return false end
+		seen[node] = true
+		for k, value in node do if has(k, text, seen) or has(value, text, seen) then return true end end
+		return false
+	end
+	local body = View.body(page, nil, cx)
+	check("broken skill has a row action", has(body, "Open skill"))
+	Kit.act(page, "kit-proactive", page.stamp .. ":1")
+	check("Open skill opens the manifest represented by the row", opened == raw.items[1].path)
+	Kit.act(page, "kit-proactive", page.stamp .. ":2")
+	local panel = View.sheet(page, cx)
+	check("rule review shows the line and category, not the match", has(panel, "17") and has(panel, "Credential token") and not has(panel, secret))
+	check("neither the live Kit state nor its saved page-state payload holds the match", not has(page, secret) and not has(Kit.save(page), secret))
+	Kit.key(page, { name = "escape" })
+	check("an MCP failure has a row action", has(body, "View error"))
+	Kit.act(page, "kit-proactive", page.stamp .. ":4")
+	local mcp = View.sheet(page, cx)
+	check("MCP review shows the server and file, not the error payload",
+		has(mcp, "preview-tools") and has(mcp, "~/alpha/.agents/mcp.json") and not has(mcp, secret))
+	Kit.key(page, { name = "escape" })
+	check("the Spheres panel compares estimated start tokens with the budget",
+		has(body, "4 skills · ≈896 description tokens · ≈32.8k / 32k budget") and has(body, "Items only, no probe") and has(body, "View in Kit"))
+	Kit.act(page, "kit-cost-view", "alpha")
+	check("View in Kit selects the costly sphere", page.only and page.column_name == "alpha")
+	check("a broken item stays beside its attached bundle even when omp does not load it",
+		has(View.body(page, nil, cx), "Open skill"))
+	Kit.act(page, "kit-proactive", page.stamp .. ":3")
+	local argv = requests[1].argv
+	check("Review move asks Kit for the suggested destination", table.find(argv, "move-learned") and argv[#argv] == "alpha")
+	finish({ version = 1, phase = "planned", id = "learned-draft", effect = "preview", op = "move", selection = { raw.items[4] },
+		destination = "/home/alpha/.agents", lostReach = { "beta", "Other" }, shadowing = { "/home/alpha/other/annotation/SKILL.md" } })
+	local move = View.sheet(page, cx)
+	check("move review names the spheres that lose the skill and the paths that shadow it",
+		has(move, "No longer loads in") and has(move, "beta, Other") and has(move, "~/alpha/other/annotation/SKILL.md"))
+	Kit.act(page, "kit-w-apply", "learned-draft:preview")
+	check("Apply uses the reviewed journal effect", page.recover_id == "learned-draft" and table.find(requests[1].argv, "preview"))
+	finish({ version = 1, phase = "done", id = "learned-draft", op = "move" })
+	finish(scan(1))
+	Kit.act(page, "kit-w-undo", "learned-draft")
+	check("Undo uses the move journal", table.find(requests[1].argv, "undo") and table.find(requests[1].argv, "learned-draft"))
+	finish({ version = 1, phase = "done", id = "undo-draft", parent = "learned-draft", op = "move" })
+	finish(scan(1))
+	Kit.act(page, "kit-display")
+	local settings = View.floating(page)
+	check("Kit display shows the standalone budget options", has(settings, "Start budget: 16k") and has(settings, "Start budget: Off"))
+	Kit.act(page, "kit-start-budget", "off")
+	budget_arg = table.find(requests[1].argv, "--start-budget")
+	check("turning the budget off updates a fresh scan", budget_arg and requests[1].argv[budget_arg + 1] == "off")
+	local off_scan = scan(1)
+	off_scan.contextCosts = raw.contextCosts
+	finish(off_scan)
+	local no_budget = View.body(page, nil, cx)
+	check("Off keeps the description estimate without a comparison or warning",
+		has(no_budget, "description tokens") and not has(no_budget, "/ 32k budget") and not has(no_budget, "High context cost"))
+end
+
+do
+	local Arena = require("../lib/kit_arena")
+	local probes, argv
+	local reg = [[{"version":2,"owner":"tools","spheres":[{"name":"alpha","projects_folder":"/tmp/a"},{"name":"beta","projects_folder":"/tmp/b"}]}]]
+	local entries = {
+		["/tmp/a/one"] = { at = 2, ok = true, total = 33000, baseline = 15000 },
+		["/private/tmp/a/one"] = { at = 1, ok = true, total = 55000, baseline = 14000 },
+		["/tmp/a/two"] = { at = 1, ok = true, total = 39000, baseline = 13000 },
+		["/private/tmp/a/two"] = { at = 3, ok = false, total = 21000, baseline = 13000 },
+		["/tmp/a/busy"] = { at = 3, ok = true, total = 70000, busy = true },
+		["/tmp/b/one"] = { at = 1, ok = true, total = 36000, baseline = 42000 },
+		["/tmp/c/one"] = { at = 1, ok = true, total = 44000 },
+	}
+	getfenv(Arena.init).tern = {
+		plugin = { id = "simul", dir = "/simul" },
+		getenv = function() return nil end,
+		kv = { get = function(k) return if k == "probes_v1" then { schema = 1, projects = entries } else nil end },
+		json = { encode = function(input) probes = input; return "{}" end },
+		process = { run = function(args) argv = args end },
+	}
+	local st = Arena.init({ ui = {}, settings = { start_budget = "24000" },
+		list = { focus_home = "/home", focus_spheres_file = reg } }, nil)
+	Kit.open(st)
+	local i = table.find(argv, "--start-budget")
+	check("the Arena scan forwards Simul's start budget", i and argv[i + 1] == "24000")
+	check("the Arena sends the largest current project start per sphere without copying probe contents",
+		table.find(argv, "--start-probes") and probes.alpha.startTokens == 39000 and probes.alpha.baseTokens == 13000
+			and probes.beta.startTokens == 36000 and probes.beta.baseTokens == nil
+			and probes.Other == nil)
+end
+
+do
+	local Waiting = require("../lib/new_kit_waiting")
+	local Form = require("../lib/v_new")
+	local Json = require("./helpers/json")
+	local cwd = "/fixture/ap"
+	local ui = { view = "agents", lane = "needs", cursor = {}, drafts = {},
+		sheet = { kind = "new", step = 2, form = { cwd = cwd, prompt = { text = "Check this project", cursor = 0 } } } }
+	local ctx = { ui = ui, settings = {}, now = os.time() }
+	local finish_waiting, source_verb
+	local source_id = "11111111-1111-1111-1111-111111111111"
+	local api = {
+		plugin = { id = "simul", dir = "/simul" },
+		getenv = function() return nil end,
+		timer = function() end,
+		json = { decode = Json.decode, encode = function(input)
+			assert(input.id == source_id)
+			return '{"id":"' .. input.id .. '"}'
+		end },
+		process = { run = function(args, _, done)
+			if table.find(args, "source") then source_verb = args[#args - 2]; return end
+			assert(table.find(args, "waiting-updates") and table.find(args, cwd))
+			finish_waiting = done
+		end },
+	}
+	local env = getfenv(Waiting.sync)
+	env.tern = api
+	local roster = { ui = ui, cx = { render = function() end } }
+	local function text(node, expected)
+		if node.p and node.p.text == expected then return true end
+		for _, child in node.c or {} do if text(child, expected) then return true end end
+		return false
+	end
+	Waiting.sync(roster)
+	-- Output from bin/simul kit waiting-updates for one pending attachment, with the fixture root shortened.
+	local reply = [[{"count":1,"notices":[{"kind":"update","bundle":"/fixture/a","sphere":null,"urgency":"review","message":"Update available","action":{"verb":"review","label":"Review update","request":{"id":"11111111-1111-1111-1111-111111111111"}}}]}]]
+	finish_waiting({ status = 0, stdout = reply })
+	local form = Form.form(ctx)
+	check("the new-agent form shows waiting updates from the engine reply",
+		text(form, "1 update waiting") and text(form, "Review") and text(form, "Start anyway"))
+
+	local st = Kit.init(ui, api, nil, { focus = function() end, render = function() end })
+	st.active, st.model, st.sources.by_id[source_id] = true, {}, {}
+	local cx, frame = { cols = 140, rows = 45 }, function() end
+	local renamed = reply:gsub('"kind":"update"', '"kind":"renamed"'):gsub('"verb":"review"', '"verb":"follow"')
+		:gsub('"label":"Review update"', '"label":"Follow rename"')
+	Waiting.event(roster, { ev = "action", act = "new-kit-review" }, frame)
+	finish_waiting({ status = 0, stdout = renamed })
+	local function follow(node)
+		if node.p and node.p.title == "Follow rename" then return node.p.actions.click end
+		for _, child in node.c or {} do
+			local action = follow(child)
+			if action then return action end
+		end
+	end
+	local action = follow(Waiting.layer(ui, cx))
+	check("the launch review uses the candidate's Follow rename label", action ~= nil)
+	Waiting.event(roster, { ev = "action", act = action }, frame)
+	finish_waiting({ status = 0, stdout = renamed })
+	Waiting.sync(roster)
+	check("Follow rename stages the rename rather than a normal update", source_verb == "follow")
+	env.tern = nil
+end

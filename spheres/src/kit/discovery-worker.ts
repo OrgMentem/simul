@@ -8,6 +8,7 @@ import type { KitKind } from "./types.ts";
 import { under } from "./engine/disk.ts";
 import { discoveryEntries } from "./preview-files.ts";
 import type { StartupSource } from "../plan";
+import { ruleSecrets, secretValue } from "./rule-secrets.ts";
 
 export interface WorkerRow {
 	kind: KitKind;
@@ -194,9 +195,13 @@ if (mode === "provider") {
 			const manager = new ttsr.TtsrManager(ttsrOptions);
 			const admitted = buckets.bucketRules(rules.items.filter(rule => !disabledRules.has(rule.name)), manager, { ...ttsrOptions, agentName: "main" });
 			const always = new Set(admitted.alwaysApplyRules);
-			for (const rule of rules.all) if (path.isAbsolute(rule.path)) candidates.push(row("rule", rule.name, rule.path, rule.description, rule._source?.provider));
+			const safeRuleDescriptions = new Map<string, string | undefined>();
+			for (const rule of rules.all) if (rule.description && !secretValue(rule.description) &&
+				(typeof rule.content !== "string" || !ruleSecrets(rule.content.slice(0, 256 * 1024)).length))
+				safeRuleDescriptions.set(rule.path, rule.description);
+			for (const rule of rules.all) if (path.isAbsolute(rule.path)) candidates.push(row("rule", rule.name, rule.path, safeRuleDescriptions.get(rule.path), rule._source?.provider));
 			for (const rule of [...admitted.alwaysApplyRules, ...admitted.rulebookRules, ...manager.getRules()]) if (path.isAbsolute(rule.path))
-				active.push(row("rule", rule.name, rule.path, rule.description, rule._source?.provider, always.has(rule) ? Math.ceil(rule.content.length / 4) : undefined));
+				active.push(row("rule", rule.name, rule.path, safeRuleDescriptions.get(rule.path), rule._source?.provider, always.has(rule) ? Math.ceil(rule.content.length / 4) : undefined));
 			const commandDescription = new Map<string, string>(slash.map(command => [command.name, command.description]));
 			for (const command of commands.all) if (command.path) candidates.push(row("command", command.name, command.path, undefined, command._source?.provider));
 			for (const command of commands.items) if (command.path && commandDescription.has(command.name))

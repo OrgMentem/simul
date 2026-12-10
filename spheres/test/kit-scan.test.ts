@@ -783,7 +783,7 @@ test.if(hasSdk)("Also use requires the same attachment order and the same omp it
 	reversed.spheres[1].bundles.reverse();
 	put(file, JSON.stringify(reversed));
 	const refused = cli(["plan", "-"], { ...request, alsoUse: true });
-	expect(refused.refused).toContain("cannot prove the same items and attachment order");
+	expect(refused.refused).toContain("cannot confirm that Also use keeps the same items and attachment order");
 	const masked = { ...reversed, placements: { [f.projects]: "mask" } };
 	const maskFolder = f.p("mask");
 	fs.mkdirSync(maskFolder);
@@ -798,7 +798,7 @@ test.if(hasSdk)("Also use requires the same attachment order and the same omp it
 	expect(live.cells.filter(row => row.name === "conflict").map(row => row.path).sort()).toEqual(
 		[source, bundle].map(dir => path.join(dir, "rules/conflict.md")).sort());
 	expect(cli(["plan", "-"], request).kitFolder.convert).not.toBe(true);
-	expect(cli(["plan", "-"], { ...request, alsoUse: true }).refused).toContain("cannot prove the same items and attachment order");
+	expect(cli(["plan", "-"], { ...request, alsoUse: true }).refused).toContain("cannot confirm that Also use keeps the same items and attachment order");
 }, 59_000);
 
 test.if(Boolean(isolatedCommand([process.execPath])))("one adoption deadline names unchecked projects and never offers unverified Also use", () => {

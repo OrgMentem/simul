@@ -67,7 +67,7 @@ test.each(["prepared:0", "effect:0"])("adoption and its inverse refresh a linked
 			const published = read(f.policy), changed = JSON.parse(published);
 			changed.spheres[1].restricted = true;
 			json(f.policy, changed);
-			f.refuse(["recover", draft.id, "finish", "--yes"], /The policy reach changed/);
+			f.refuse(["recover", draft.id, "finish", "--yes"], /The policy now loads different items/);
 			expect(JSON.parse(read(f.policy))).toEqual(changed);
 			write(f.policy, published);
 		}

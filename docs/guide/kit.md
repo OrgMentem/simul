@@ -18,7 +18,7 @@ The columns show spheres. The rows group items by bundle. Select a sphere to see
 
 In a wide window, the **Spheres** pane shows the skill count and description tokens for each sphere. In a narrow window or on the phone, select **Spheres** to open the pane. Select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
 
-Kit compares the estimated start of a session with the **Start budget**. **High context cost** marks an estimate above the budget. Without a project probe, Kit counts items only. Select **View in Kit** to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
+Kit compares the estimated start of a session with the **Start budget**. **High context cost** marks an estimate above the budget. Until Simul has measured the start of a project in the sphere, Kit counts items only. Select **View in Kit** to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
 
 Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 

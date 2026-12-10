@@ -23,7 +23,27 @@ function Crew.agent(list: C.List?, pane: number?): C.Agent?
 	return own
 end
 
+-- The crew as its card draws it: without the workers whose close waits for
+-- its undo time (`ui.close_held`, lib/close_undo.luau), so their tabs,
+-- lamps and count go at once, as a card leaves its lane. The lead is never
+-- held (its close keeps the sheet).
+function Crew.shown(ui: C.Ui, crew: C.Crew): C.Crew
+	local held = (ui :: any).close_held
+	if held == nil then return crew end
+	local function keep(panes: { number }): { number }
+		local out = {}
+		for _, pane in panes do
+			if not held[pane] then table.insert(out, pane) end
+		end
+		return out
+	end
+	local out = table.clone(crew)
+	out.members, out.needs = keep(crew.members), keep(crew.needs)
+	return out
+end
+
 function Crew.picked(ui: C.Ui, crew: C.Crew): number
+	crew = Crew.shown(ui, crew)
 	local pane = if ui.crew_pick ~= nil then ui.crew_pick[crew.root] else nil
 	if pane ~= nil and table.find(crew.members, pane) ~= nil then return pane end
 	for _, need in crew.needs do
@@ -151,9 +171,10 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local names = Crew.names(ctx.list, crew)
 	local kids = {}
 	-- Its top edge, by the rule of every card (Card.top_edge), drawn for the
-	-- member it stands for (Model.face): its most urgent, else the root.
+	-- member it stands for (Model.face): its most urgent, else the root; of
+	-- the members it draws (`crew` is Crew.shown: no held close).
 	-- A snoozed crew's line is the member that wakes it first (Model.idle_face).
-	local face = Model.face(ctx.list, root)
+	local face = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, crew.needs[1]) or root
 	local sleeper: C.Agent? = nil
 	if crew.lane == "idle" then
 		local first = Model.idle_face(ctx.list, root, ctx.now)

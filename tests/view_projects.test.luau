@@ -558,6 +558,19 @@ do
 	check("order: every path resolves and the cards are in order", #bad == 0, table.concat(bad, "; "))
 	check("order: every agent exactly once, needs you ones too", #order == #sample.list.agents and once[101] == true and once[102] == true, tostring(#order))
 	check("order: nothing without a list", #Projects.order(ctx_of(nil)) == 0)
+	-- A close waiting for its undo time (ctx.held): its line and its place in
+	-- j/k's order go, the others stay.
+	local held_ctx = ctx_of(sample.list)
+	held_ctx.held = { [101] = { title = "x", gen = 1 } }
+	local held_order = Projects.order(held_ctx)
+	local listed = false
+	for _, entry in held_order do
+		if entry.pane == 101 then listed = true end
+	end
+	local held_root = tree(held_ctx)
+	check("held: the line leaves the card and j/k's order", not listed and #held_order == #sample.list.agents - 1
+		and Fake.find(held_root, function(n) return n.p ~= nil and n.p.key == "a101" end) == nil
+		and Fake.find(held_root, function(n) return n.p ~= nil and n.p.key == "a102" end) ~= nil)
 
 	-- The cursor on a needs-you agent marks its line like any other.
 	local needs_ctx = ctx_of(sample.list, nil, 101)

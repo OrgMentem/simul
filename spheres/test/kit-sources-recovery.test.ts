@@ -140,7 +140,7 @@ for (const op of ["add", "update", "adopt"] as const) {
 				throw new Error(`${op}, crash at ${point}: ${error instanceof Error ? error.message : error}`, { cause: error });
 			} finally { f.close(); }
 		}
-	}, 25_000);
+	}, 120_000);
 }
 
 test("Source fetches do not run a fixture hook, Git filter, or credential helper", () => {

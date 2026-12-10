@@ -37,6 +37,9 @@ export interface SourceDraft {
 		commit: string;
 		spheres: string[];
 		skills: Skill[];
+		renames?: { from: string; to: string; fromPath: string; toPath: string }[];
+		available?: Skill[];
+		additions?: string[];
 		files: SourceChange[];
 		unresolved: number;
 	};

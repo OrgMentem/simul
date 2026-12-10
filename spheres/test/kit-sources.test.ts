@@ -4,6 +4,8 @@ import { expect, test } from "bun:test";
 import { read, skill } from "./kit-engine-fixture";
 import { skillFile, skillName, sourceFixture, upstreamPath, write, type SourceDraft } from "./kit-source-fixture";
 
+const additionalName = "additional-skill", additionalPath = `skills/${additionalName}`;
+
 test("Text only applies a Markdown body, logs the update, and Undo restores the previous generation", () => {
 	const f = sourceFixture();
 	try {
@@ -132,6 +134,9 @@ test("Follow adopts an upstream folder rename and keeps the same spheres", () =>
 		expect(notices).toContainEqual(expect.objectContaining({ kind: "renamed", bundle: before.bundle }));
 		const { draft } = f.source<{ draft: SourceDraft }>("follow", { id: before.id });
 		expect(draft.source.skills).toContainEqual(expect.objectContaining({ name: skillName, path: renamed }));
+		expect(draft.source.renames).toContainEqual({
+			from: skillName, to: skillName, fromPath: upstreamPath, toPath: renamed,
+		});
 		expect(draft.source.spheres.slice().sort()).toEqual(["a", "b"]);
 		f.apply(draft);
 		const followed = f.current(before.id);
@@ -139,6 +144,32 @@ test("Follow adopts an upstream folder rename and keeps the same spheres", () =>
 		expect(followed.skills).toContainEqual(expect.objectContaining({ name: skillName, path: renamed }));
 		expect(read(skillFile(followed))).toBe(remote.base);
 		expect(read(f.policy)).toBe(originalPolicy);
+	} finally { f.close(); }
+});
+
+test("Text only waits for a new upstream skill and Review installs it only after selection", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		const extra = skill(remote.cwd, additionalName, "New upstream skill.");
+		skill(remote.cwd, "unselected-skill", "Another available skill.");
+		const commit = remote.publish("Add a skill without changing the installed skill");
+		const { row } = f.check(before.id);
+		expect(row.commit).toBe(remote.initial);
+		expect(row.pending?.commit).toBe(commit);
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		expect(draft.source.available).toContainEqual(expect.objectContaining({ name: additionalName, path: additionalPath }));
+		expect(draft.source.skills.map(skill => skill.path)).toEqual([upstreamPath]);
+		const { draft: selected } = f.source<{ draft: SourceDraft }>("review", { id: before.id, additions: [additionalPath] });
+		expect(selected.source.additions).toEqual([additionalPath]);
+		expect(selected.source.skills.map(skill => skill.path).sort()).toEqual([additionalPath, upstreamPath]);
+		expect(fs.existsSync(path.join(before.generation, additionalPath))).toBe(false);
+		f.apply(selected);
+		const applied = f.current(before.id);
+		expect(applied.commit).toBe(commit);
+		expect(read(path.join(applied.generation, additionalPath, "SKILL.md"))).toBe(read(extra));
+		expect(fs.existsSync(path.join(applied.generation, "skills/unselected-skill"))).toBe(false);
+		expect(read(skillFile(applied))).toBe(remote.base);
 	} finally { f.close(); }
 });
 
@@ -157,19 +188,21 @@ test("Text only merges independent local and upstream Markdown edits", () => {
 	} finally { f.close(); }
 });
 
-test("A conflicting local edit waits, offers both versions, and applies the chosen version", () => {
+test("Conflict choices keep an earlier skill selection and publish the chosen versions", () => {
 	const f = sourceFixture();
 	try {
 		const remote = f.remote(), before = f.install(remote.url);
 		const local = remote.base.replace("Original first paragraph.", "Local first paragraph.");
 		write(skillFile(before), local);
+		const extra = skill(remote.cwd, additionalName, "Selected with a conflicting update.");
 		const commit = remote.markdown();
 		const { row, notices } = f.check(before.id);
 		expect(row.commit).toBe(remote.initial);
 		expect(row.pending).toMatchObject({ commit, conflicts: 1 });
 		expect(notices).toContainEqual(expect.objectContaining({ kind: "conflict", bundle: before.bundle }));
 		expect(read(skillFile(row))).toBe(local);
-		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id, additions: [additionalPath] });
+		expect(draft.source.additions).toEqual([additionalPath]);
 		const file = draft.source.files.find(file => file.path === "SKILL.md" && file.conflict)!;
 		expect(draft.source.unresolved).toBe(1);
 		expect(read(file.mine!)).toBe(local);
@@ -179,10 +212,12 @@ test("A conflicting local edit waits, offers both versions, and applies the chos
 		expect(JSON.parse(refused.stdout).refused).toMatch(/conflict|resolve/i);
 		expect(read(skillFile(f.current(before.id)))).toBe(local);
 		const { draft: resolved } = f.source<{ draft: SourceDraft }>("review", { id: before.id, choices: { [file.key]: "mine" } });
+		expect(resolved.source.additions).toEqual([additionalPath]);
 		f.apply(resolved);
 		const after = f.current(before.id);
 		expect(after.commit).toBe(commit);
 		expect(read(skillFile(after))).toBe(local);
+		expect(read(path.join(after.generation, additionalPath, "SKILL.md"))).toBe(read(extra));
 	} finally { f.close(); }
 });
 

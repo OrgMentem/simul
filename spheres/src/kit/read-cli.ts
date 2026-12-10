@@ -19,6 +19,8 @@ import { projectTemplate } from "./project-template.ts";
 import { checkpoint, entries, journalPath, load, recordAdoptionRefusal, save, withJournal, type Journal } from "./journal";
 import { localState } from "./owners/index";
 import { sourceGeneration } from "../source-generation";
+import { contextCosts } from "./proactive";
+import { waitingUpdates } from "./source-cli";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
@@ -90,6 +92,7 @@ function ownerSourceStamps(paths: Iterable<string>, stamps: Record<string, strin
 async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkState, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
 	notices.push(...adoptions.kept);
+	const costs = contextCosts(scan, projectKit);
 	const items: (KitItem & SourceFacts)[] = [];
 	const identities = new Map<string, number>();
 	const facts = new Map<string, SourceFacts>();
@@ -115,7 +118,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
 		[...adoptions.closed], adoptions.kept,
 		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
-		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
+		notices.filter(n => n.kind || n.path && n.message.includes("regular expression")), costs])).digest("hex");
 	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
 	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))
 		return { version: KIT_VERSION, unchanged: true, sourceSupport: true };
@@ -169,7 +172,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 		}
 	}
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
-	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
+	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
@@ -349,6 +352,15 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
+	if (op === "move-learned") {
+		const flags = options.filter(flag => flag !== "--json" && flag !== "--view");
+		const name = takeOpt(flags, "--skill"), learnedSphere = takeOpt(flags, "--sphere");
+		if (!name || !learnedSphere || flags.length || !options.includes("--json"))
+			throw new Usage("Use kit move-learned --skill NAME --sphere NAME --json");
+		const { project, cleanup } = effectiveProjection();
+		try { return kitWriteCli(["plan", ...options.filter(flag => flag === "--json" || flag === "--view")], scanKit, project, undefined, { op: "file-in", name, learnedSphere }); }
+		finally { cleanup(); }
+	}
 	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "source"].includes(op)) {
 		const request = takeOpt(options, "--request");
 		if (request !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request) || !["done", "undo", "recover"].includes(op) || !options.includes("--yes")))
@@ -407,11 +419,18 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), sdk = kitSdkState(scan.home);
+			const costs = flags.length ? undefined : contextCosts(scan, projectKit);
 			const { policy, home: _home, baseline: _baseline, ...base } = scan;
-			result = flags.length ? await reach(scan, adoptions, sdk) : { ...base, sourceSupport: true, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept],
+			result = flags.length ? await reach(scan, adoptions, sdk) : { ...base, contextCosts: costs, sourceSupport: true, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept],
 				policy: policy.present ? { present: true, owner: policy.owner,
 					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 		}
+	} else if (op === "waiting-updates") {
+		const project = takeOpt(flags, "--project"), sphere = takeOpt(flags, "--sphere");
+		if (!project || !path.isAbsolute(project) || flags.length) throw new Usage("Use kit waiting-updates --project PATH [--sphere NAME] --json");
+		const scan = scanKit({ items: [], chezmoi: false });
+		const { plan } = projectKit(scan, project, undefined, undefined, false, process.env.SIMUL_SPHERES);
+		result = waitingUpdates(localState(scan.agentDir), scan, plan.bundles, sphere ?? null);
 	} else if (op === "discover") {
 		let sphere: string | undefined, project: string | undefined;
 		const trust: string[] = [];

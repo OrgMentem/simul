@@ -25,7 +25,7 @@ import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
 
-type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource">;
+type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
@@ -45,6 +45,7 @@ type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
 	destination?: string; projectFolder?: string; createFolder?: true; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
 	alsoUse?: boolean;
+	learnedSphere?: string;
 }
 
 export class ClaimedProjectsFolder extends Error {
@@ -933,6 +934,18 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"];
+	let learnedMove: { name: string; path: string; destination: string } | undefined;
+	if (request.learnedSphere !== undefined) {
+		if (op !== "file-in" || request.items || request.replace || typeof request.learnedSphere !== "string")
+			refuse("Choose one learned skill and one sphere");
+		const root = scan.bundles.find(bundle => bundle.kind === "learned")?.path;
+		const skills = scan.items.filter(item => item.bundle === root && item.kind === "skill" && item.name === request.name);
+		const dest = scan.bundles.find(bundle => bundle.kind === "sphere" && bundle.ownSphere === request.learnedSphere);
+		if (!dest || skills.length !== 1) refuse("Choose one learned skill and a sphere with a bundle");
+		if (!stat(plainPath(skills[0].path))?.isFile()) refuse("Choose a regular managed SKILL.md file");
+		learnedMove = { name: skills[0].name, path: skills[0].path, destination: dest.path };
+		request = { ...request, path: learnedMove.path, kind: "skill", destination: dest.path };
+	}
 	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined;
 	if (op === "setup-folder") kitFolder = setupFolder(p, request);
 	else if (op === "init-existing") kitFolder = linkExisting(p, request);
@@ -1283,6 +1296,26 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	}
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation };
+	if (learnedMove && scan.policy.present) {
+		const destination = learnedMove.destination, name = learnedMove.name;
+		const lostReach: string[] = [], shadowing = new Set<string>();
+		for (const sphere of scan.policy.spheres) {
+			const startup = planStartup({ spheresFile: scan.policy, home: scan.home, anchors: [], envSpheres: `none,+${sphere.name}`,
+				isDir: () => true, pathKey: canonicalPath, read: () => ({ kind: "array", value: [] }), refuse: () => null });
+			if (!itemDecision(scan.policy, startup.allow, startup.deny, { kind: "skill", id: name }).open) continue;
+			if (!startup.bundles.includes(canonicalPath(destination))) { lostReach.push(sphere.name); continue; }
+			for (const item of scan.items) {
+				if (item.kind !== "skill" || item.name !== name || item.path === learnedMove.path || !item.bundle) continue;
+				const bundle = scan.bundles.find(bundle => bundle.path === item.bundle);
+				if (bundle && bundle.kind !== "shelf" && (bundle.kind !== "sphere" || startup.bundles.includes(canonicalPath(bundle.path))))
+					shadowing.add(item.path);
+			}
+		}
+		for (const row of projected.projects) for (const cell of row.cells)
+			if (cell.kind === "skill" && cell.name === name && cell.shadowedBy) shadowing.add(cell.shadowedBy);
+		plan.lostReach = [...lostReach, "Other"];
+		plan.shadowing = [...shadowing].sort();
+	}
 	if (op === "new-sphere" && p.builder.made.size) plan.folderRefs = Object.fromEntries(
 		[...p.builder.made].map(dir => [dir, [...folderReferences(scan.policy, scan.home, dir).keys()]]));
 	if (op === "new-sphere" && typeof request.reviewFrom === "string") {

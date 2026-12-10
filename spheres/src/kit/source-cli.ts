@@ -180,7 +180,7 @@ function sourceInfo(ctx: LocalState, scan: Scan, { bundle, record, status }: Man
 		log: updatedAt && { at: updatedAt, files: changedFiles, unread: status.seen !== record.generation } };
 }
 
-function notices(ctx: LocalState, scan: Scan, sources: Managed[]) {
+function notices(ctx: LocalState, scan: Scan, sources: Managed[], includeClashes = true) {
 	const pending = new Map<string, Journal>();
 	for (const journal of entries(ctx)) {
 		const key = journal.plan.source?.id;
@@ -209,7 +209,15 @@ function notices(ctx: LocalState, scan: Scan, sources: Managed[]) {
 		if (updatedAt && status.seen !== generation) rows.push({ kind: "updated", bundle, sphere: null, urgency: "info", message: `Updated · ${changedFiles} ${changedFiles === 1 ? "file" : "files"}`,
 			action: { verb: "open", label: "Source details", request: { id } } });
 	}
-	return [...rows, ...clashes(scan, sources)];
+	return includeClashes ? [...rows, ...clashes(scan, sources)] : rows;
+}
+
+export function waitingUpdates(ctx: LocalState, scan: Scan, roots: readonly string[], sphere: string | null) {
+	const attached = new Set(roots);
+	const sources = managed(ctx, scan).filter(source => attached.has(source.bundle));
+	const rows = notices(ctx, scan, sources, false).filter(row =>
+		(row.kind === "update" || row.kind === "conflict") && attached.has(row.bundle));
+	return { count: rows.length, notices: rows.map(row => ({ ...row, sphere })) };
 }
 
 function clashes(scan: Scan, sources: Managed[]) {

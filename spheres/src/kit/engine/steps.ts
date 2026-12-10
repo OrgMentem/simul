@@ -34,6 +34,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 		identity?: Pick<NodeEvidence, "dev" | "ino" | "birth"> };
 	shelfRelocation?: { from: string; to: string; nodes: { path: string; item: NodeEvidence; copy?: NodeEvidence }[] };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
+	lostReach?: string[]; shadowing?: string[];
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];
 		gitScope?: RuntimeScope; gitGains?: string[]; gitReviewPatterns?: PatternChange[];

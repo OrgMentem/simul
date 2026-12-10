@@ -39,6 +39,7 @@ function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
 		source: journal.plan.source,
+		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
@@ -734,7 +735,7 @@ function readArgument(file: string | undefined) {
 }
 function print(result: unknown) { console.log(JSON.stringify(result)); }
 
-export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>, requestToken?: string): number {
+export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>, requestToken?: string, inlinePlan?: Request): number {
 	const [command, ...flags] = args;
 	let active: string | undefined;
 	let operation: Journal | undefined;
@@ -767,8 +768,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		if (command === "fields") {
 			const { path: file, name, kind } = readArgument(arg);
-			const item = scanKit({ chezmoi: false }).items.find(item => item.path === file && item.name === name && item.kind === kind);
+			const scan = scanKit({ chezmoi: false });
+			const item = scan.items.find(item => item.path === file && item.name === name && item.kind === kind);
 			if (!item) refuse("Kit cannot find this item");
+			if (item.kind === "rule" && "notices" in scan && Array.isArray(scan.notices) &&
+				scan.notices.some(notice => notice.kind === "rule-secret" && notice.path === item.path))
+				refuse("Review this rule in an editor", "Open source");
 			const keys = editableFields(item.kind);
 			if (!keys.length) refuse("Open this item in an editor");
 			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : "markdown").data;
@@ -873,7 +878,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return { version: KIT_PROTOCOL, ...changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save) };
 			}
 			if (command === "plan") {
-				const raw = readArgument(arg);
+				const raw = inlinePlan ?? readArgument(arg);
 				if (raw.alsoUse !== undefined && typeof raw.alsoUse !== "boolean") refuse("Also use must be on or off");
 				if (typeof raw.op !== "string" || [raw.fields, raw.expected, raw.expectedPresent].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");

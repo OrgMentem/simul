@@ -173,6 +173,8 @@ local function stage(st, form, raw, screen)
 	form.id = draft.source.id
 	form.files = {}
 	for _, file in draft.source.files or {} do form.files[file.key] = file end
+	form.additions, form.additions_dirty = {}, nil
+	for _, path in draft.source.additions or {} do form.additions[path] = true end
 	remember(st, draft.id)
 end
 
@@ -204,7 +206,7 @@ end
 
 local function apply(st, form)
 	local s, draft = st.sources, form.draft
-	if not draft or (draft.source.unresolved or 0) > 0 or type(draft.effect) ~= "string" then return end
+	if not draft or form.additions_dirty or (draft.source.unresolved or 0) > 0 or type(draft.effect) ~= "string" then return end
 	s.busy, form.error = "apply", nil
 	Write.apply_source(st, draft, function(raw, why)
 		s.busy = nil
@@ -312,9 +314,23 @@ function S.act(st, act, value)
 	elseif (verb == "mine" or verb == "theirs") and form.draft and form.files[value] and form.files[value].conflict then
 		form.choices = form.choices or {}
 		form.choices[value] = if form.choices[value] == verb then nil else verb
-	elseif verb == "resolve-conflicts" and form.screen == "diff" and form.choices then
-		-- The CLI binds choices to the reviewed candidate and replaces its plan.
-		review(st, form, "review", { id = form.id, choices = form.choices })
+	elseif verb == "addition" and form.screen == "diff" and form.draft then
+		local source = form.draft.source
+		for _, skill in source.available or {} do
+			if skill.path == value then
+				form.additions[value] = not form.additions[value] or nil
+				form.additions_dirty = nil
+				for _, option in source.available do
+					local was_selected = table.find(source.additions or {}, option.path) ~= nil
+					if (form.additions[option.path] == true) ~= was_selected then form.additions_dirty = true; break end
+				end
+				break
+			end
+		end
+	elseif verb == "resolve-conflicts" and form.screen == "diff" and (form.choices or form.additions_dirty) then
+		local paths = if form.additions_dirty then st.api.json.array(selected(form.additions, form.draft.source.available, "path")) else nil
+		local choices = if form.choices and next(form.choices) then form.choices else nil
+		review(st, form, "review", { id = form.id, choices = choices, additions = paths })
 	elseif verb == "both" and form.draft and form.files[value] then
 		local file = form.files[value]
 		for _, path in { file.mine, file.theirs } do

@@ -111,8 +111,10 @@ function V.find(st, cap)
 end
 
 function V.hints(st, mode)
-	if mode == "off" or st.find or st.project_focus or st.download or (st.selected and not st.wide) then return nil end
-	return U.div("ar-hints kit-hints", Keys.hints(), "hints")
+	local hide = mode == "off" or st.find or st.project_focus or st.download or (st.selected and not st.wide)
+	local hints = if not hide then U.div("ar-hints kit-hints", Keys.hints(), "hints") else nil
+	local toolbar = if st.model and not st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
+	return if toolbar then U.div("ks-footer", nodes(if st.wide then hints else nil, toolbar), "kit-controls") else hints
 end
 
 local function tokens(total)
@@ -125,9 +127,10 @@ local function context(col)
 	return tokens(col.tokens) .. (if col.mcp > 0 then "+" else "")
 end
 
-local function count(col)
+local function count(col, short)
 	if not col.checked then return "Unknown" end
-	return (if col.estimated then "Estimate · " else "") .. U.plural(col.count, "item", "items") .. " · " .. context(col) .. " tokens"
+	return (if col.estimated then "Estimate · " else "") .. U.plural(col.count, "item", "items") .. " · " .. context(col)
+		.. (if short then "" else " tokens")
 end
 
 -- Each list has its own control while it has rows or is open.
@@ -312,7 +315,7 @@ local function sphere_row(st)
 		button("prev", "Previous sphere", if st.column > 1 then "kit-column-step=-1" else nil, "kit-ph-b kit-prev", "chev-r"),
 		U.text("kit-ph-t", col.name, "sphere"),
 		button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-ph-b", "chev-r"),
-		U.el("span", { key = "counts", text = draft or "", title = col.reason or count(col), class = "kit-ph-n" }))
+		U.el("span", { key = "counts", text = draft or count(col, true), title = col.reason or count(col), class = "kit-ph-n" }))
 	for _, badge in review_badges(st) do table.insert(kids, badge) end
 	return U.div("kit-srow", kids, "srow")
 end
@@ -327,7 +330,10 @@ local function headings(st, cols)
 		local label = c.name .. " · " .. count(c)
 		table.insert(heads, U.el("button", { key = "c" .. c.index, class = "kit-sh" .. (if on then " is-on" else ""),
 			title = c.reason or label, attrs = { ["aria-pressed"] = tostring(on), ["aria-label"] = label }, actions = { click = "kit-column=" .. c.index },
-		}, { U.text("kit-sh-t", c.name, "name") }))
+		}, {
+			U.text("kit-sh-t", c.name, "name"),
+			U.text("kit-sh-n", if not c.own then "No own bundle" elseif c.checked then tostring(c.count) else "Unknown", "count"),
+		}))
 	end
 	local left = reviews(st, not st.wide)
 	for _, chip in status_chips(st) do table.insert(left, chip) end
@@ -600,15 +606,13 @@ local function sphere_inspector(st)
 			table.insert(body, U.div("kit-field", { U.text("kit-fl", "Denies", "l"), U.div("kit-chips", chips, "lists") }, "denies"))
 		end
 	else
-		table.insert(body, sum_head(""))
 		for _, c in st.model.columns do
 			local draft = Writes.project(st, c)
 			table.insert(body, U.el("button", { key = "c" .. c.index, class = "kit-sum", title = c.reason or ("Show only what " .. c.name .. " gets"),
 				actions = { click = "kit-column=" .. c.index } }, nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", c.name, "t"),
 				U.text("kit-sum-p", draft or table.concat(nodes(if not c.own then "No own bundle" else nil,
 					if c.estimated and st.model.sdk.status == "ready" then "Estimate" else nil), " · "), "p"),
-				if draft then nil else U.text("kit-sum-n", if c.checked then tostring(c.count) else "?", "n"),
-				if draft then nil else U.text("kit-sum-n", if c.checked then context(c) else "?", "tokens"))))
+				if draft then nil else U.text("kit-sum-total", count(c, true), "total"))))
 		end
 	end
 	return U.div("kit-insp", { U.div("kit-insp-b", { U.div("kit-ib", body, "ib") }, "body") }, "inspector")
@@ -654,7 +658,7 @@ function V.footer(st)
 	if not st.model then return {} end
 	local bar = Writes.bar(st, button, false)
 	return nodes(bar, if st.phone then sphere_row(st) else nil,
-		if not st.review and not st.write.form then SourceView.toolbar(st) else nil)
+		if st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil)
 end
 
 function V.floating(st)

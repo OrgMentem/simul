@@ -103,7 +103,10 @@ function V.head(source)
 	return U.el("button", { key = "source", class = "ks-bundle-caption", title = title,
 		attrs = { ["aria-label"] = title }, actions = { click = act("detail", source.id) } }, {
 		U.icon("branch"), U.text("kit-g-t ks-bundle-name", source.name, "title"),
-		U.text("kit-g-p is-keep ks-bundle-ref", if source.ref.kind == "commit" then commit else source.ref.name .. " · " .. commit, "ref"),
+		U.div("kit-g-p is-keep ks-bundle-ref", {
+			if source.ref.kind ~= "commit" then U.text("ks-ref-name", source.ref.name .. " ·", "name") else nil,
+			U.text("ks-short-commit", commit, "commit"),
+		}, "ref"),
 	})
 end
 
@@ -114,8 +117,8 @@ end
 function V.lines(source)
 	local rows = {}
 	if source.log and source.log.unread then
-		table.insert(rows, U.el("button", { key = "last-update", class = "kit-nt ks-notice ks-log", title = "Open source update log",
-			actions = { click = act("detail", source.id) } }, { U.text("kit-nt-t", log_text(source.log), "message") }))
+		table.insert(rows, U.el("button", { key = "last-update", class = "kit-nt ks-log", title = "Open source update log",
+			actions = { click = act("detail", source.id) } }, { U.text("", log_text(source.log), "message") }))
 	end
 	for i, entry in source.notices or {} do
 		local kind = entry.notice.kind
@@ -274,16 +277,37 @@ end
 
 local function diff(st, cx, form, back)
 	local source, draft = form.draft.source, form.draft
-	local rows, groups = {}, {}
-	for i, file in source.files do
-		local kids = groups[file.skill]
-		if not kids then
-			kids = { U.div("ks-diff-head", { U.icon("puzzle"), U.text("kit-g-t", file.skill, "skill") }, "head") }
-			groups[file.skill] = kids
-			table.insert(rows, U.div("ks-diff-group", kids, "skill-" .. i))
+	local rows, groups, aliases, old, included, offered = {}, {}, {}, {}, {}, {}
+	local previous = st.sources.by_id[source.id]
+	if previous then for _, skill in previous.skills do old[skill.name] = true end end
+	for _, skill in source.skills do included[skill.name] = true end
+	for _, rename in source.renames or {} do aliases[rename.from], aliases[rename.to] = rename, rename end
+	for _, skill in source.available or {} do offered[skill.name] = skill end
+	local function group(name)
+		local rename = aliases[name]
+		local key = if rename then rename.to else name
+		if groups[key] then return groups[key] end
+		local option = offered[key]
+		local caption = if rename then rename.from .. " → " .. rename.to else key
+		local status = if rename then "renamed" elseif not old[key] then "added" elseif not included[key] then "removed" else "changed"
+		local label = if rename then "Renamed" else TITLE[status]
+		local pill = chip("status", label, nil, TONE[status] or "is-warn")
+		local head = if option then choice("addition", caption, nil, act("addition", option.path), form.additions[option.path] == true, pill)
+			else U.div("ks-diff-head", { U.icon("puzzle"), U.text("kit-g-t", caption, "skill"), pill }, "head")
+		local kids = { head }
+		if rename and rename.fromPath ~= rename.toPath then
+			table.insert(kids, file_line({ path = rename.fromPath .. " → " .. rename.toPath }, "rename"))
 		end
+		groups[key] = kids
+		table.insert(rows, U.div("ks-diff-group", kids, "skill-" .. (#rows + 1)))
+		return kids
+	end
+	for i, file in source.files do
+		local kids = group(file.skill)
 		table.insert(kids, U.div("ks-change", { file_line(file, i, act("file", file.key)), if file.conflict then conflict_controls(form, file) else nil }, "f" .. i))
 	end
+	for _, rename in source.renames or {} do group(rename.to) end
+	for _, skill in source.available or {} do group(skill.name) end
 	local unresolved = (source.unresolved or 0) > 0
 	local selected = form.choices and next(form.choices) ~= nil
 	local busy = st.sources.busy
@@ -299,8 +323,11 @@ local function diff(st, cx, form, back)
 		if #rows > 0 then section("changes", U.plural(#rows, "skill change", "skill changes"), rows)
 			elseif not clash then U.text("kit-o", "No file changes", "empty") else nil,
 	}, { back, if not clash then button("skip", "Skip", if not busy then act("skip") else nil, "ks-skip") else nil,
-		if unresolved then button("resolve", "Review choices", if not busy and selected then act("resolve-conflicts") else nil, "is-primary")
-		else button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-update-apply") }, false, source.name)
+		if unresolved or form.additions_dirty then
+			button("resolve", if unresolved then "Review choices" else "Review changes",
+				if not busy and (selected or form.additions_dirty) then act("resolve-conflicts") else nil, "is-primary")
+		else button("apply", if source.renames and #source.renames > 0 then "Follow rename" else "Apply",
+			if not busy then act("apply") else nil, "is-primary ks-update-apply") }, false, source.name)
 end
 
 local function imports(st, cx, form)

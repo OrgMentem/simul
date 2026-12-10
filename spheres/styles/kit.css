@@ -53,17 +53,13 @@
 .sf-region.sf-region .kit-o-b { width: 24px; height: 24px; }
 .kit-o-b .sf-icon { width: 12px; height: 12px; }
 
-/* An item's kind icon is its pick control. The icon shows at rest, so a list
-   is not a column of rings; the pointer over a row, a pick in progress or a
-   picked item shows the ring in the icon's place. */
-:is(.sf-region.sf-region, .sf-layer) .kit-pick { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 30px; margin-right: -7px; padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--t3); }
+/* The pick circle and the item's icon have separate jobs. */
+:is(.sf-region.sf-region, .sf-layer) .kit-pick { display: flex; flex: none; align-items: center; justify-content: center; gap: 7px; width: 36px; height: 30px; padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--t3); }
 .kit-pk-k, .kit-pk-r { align-items: center; justify-content: center; }
 .kit-pk-k { display: flex; }
 .kit-pk-k .sf-icon { width: 13px; height: 13px; }
-.kit-pk-r { display: none; width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid var(--t3); border-radius: 50%; color: transparent; }
+.kit-pk-r { display: flex; flex: none; width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid var(--t3); border-radius: 50%; color: transparent; }
 .kit-pk-r .sf-icon { width: 10px; height: 10px; }
-.kit-r:hover > .kit-n > button.kit-pick > .kit-pk-k, .kit-mx.is-picking button.kit-pick > .kit-pk-k, button.kit-pick.is-on > .kit-pk-k { display: none; }
-.kit-r:hover > .kit-n > button.kit-pick > .kit-pk-r, .kit-mx.is-picking button.kit-pick > .kit-pk-r, button.kit-pick.is-on > .kit-pk-r { display: flex; }
 button.kit-pick:hover > .kit-pk-r { border-color: var(--t1); }
 button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--on-accent, white); }
 
@@ -113,12 +109,12 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-span { position: absolute; inset: 5px 8px; display: flex; align-items: center; justify-content: center; border-radius: var(--_f); background: var(--chip-bg); color: var(--t2); font: 11.5px/1 var(--sans); }
 .kit-span.is-none { border: 1px dashed var(--l2); background: none; color: var(--t3); }
 
-/* A sphere's heading is its name alone: its counts have labels in the pane
-   or the tip. The chosen sphere takes the selection tint down its column. */
-.sf-region.sf-region .kit-sh { display: flex; flex: none; align-items: center; justify-content: center; width: 78px; height: 30px; padding: 0 4px; box-sizing: border-box; border-radius: var(--_4); background: none; color: var(--t1); }
+/* Sphere columns show the item count or the absence of an own bundle. */
+.sf-region.sf-region .kit-sh { display: flex; flex: none; flex-direction: column; gap: 2px; align-items: center; justify-content: center; width: 78px; height: 40px; padding: 0 2px; box-sizing: border-box; border-radius: var(--_4); background: none; color: var(--t1); }
 .sf-region.sf-region .kit-sh:hover { background: var(--sf-shade); }
 .sf-region.sf-region .kit-sh.is-on { border-radius: var(--_4) var(--_4) 0 0; background: var(--_j); color: var(--sf-c-accent); }
 .kit-sh-t { max-width: 100%; overflow: hidden; font: 600 12.5px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
+.kit-sh-n { white-space: nowrap; color: var(--t3); font-size: 10.5px; }
 .kit-mx.has-col .kit-sh:not(.is-on) { opacity: 0.5; }
 .kit-pages { display: flex; flex: none; align-items: center; gap: 8px; }
 .kit-prev .sf-icon { transform: rotate(180deg); }
@@ -151,6 +147,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-sum-t { flex: none; font-size: 13px; }
 .kit-sum-p { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--t3); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .kit-sum-n { flex: none; width: 56px; color: var(--t2); font: 12px/1 var(--sans); text-align: right; }
+.kit-sum-total { flex: none; color: var(--t2); font: 12px/1 var(--sans); text-align: right; }
 .kit-sum.kit-sum-h { min-height: 20px; }
 .kit-sum-h > .kit-sum-n, .kit-sum-h > .kit-sum-p { color: var(--t3); font-size: 11.5px; }
 
@@ -296,7 +293,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-nm { font-size: 14.5px; }
 	.kit-g-t { font-size: 14px; }
 	.kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 37px; }
-	:is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; margin-right: -15px; }
+	:is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; }
 	.kit-pick > .kit-pk-k > .sf-icon { width: 15px; height: 15px; }
 	.kit-pk-r { width: 20px; height: 20px; }
 	.kit-pk-r .sf-icon { width: 12px; height: 12px; }
@@ -340,7 +337,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-nm { font-size: 14.5px; }
 	.kit-g-t { font-size: 14px; }
 	.kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 37px; }
-	:is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; margin-right: -15px; }
+	:is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; }
 	.kit-pick > .kit-pk-k > .sf-icon { width: 15px; height: 15px; }
 	.kit-pk-r { width: 20px; height: 20px; }
 	.kit-pk-r .sf-icon { width: 12px; height: 12px; }
@@ -401,14 +398,22 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 
 /* Git sources use the same headings, sheets and footers as Kit. */
 .ks-toolbar { display: flex; flex: none; gap: 6px; align-items: center; justify-content: flex-end; padding: 4px 12px; }
+.ks-footer { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.ks-footer > .kit-hints { overflow: hidden; flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+.ks-footer > .ks-toolbar { padding: 0; }
+.ar-app.is-kit .ar-row:has(.ks-footer) > .ar-row-fill { flex: 1 0 auto; }
 .ks-toolbar .sf-icon, .ks-bundle-caption > .sf-icon, .ks-clash > .sf-icon { flex: none; width: 13px; height: 13px; }
+.kit-g > .kit-n.ks-bundle { gap: 3px; padding-left: 3px; }
 .sf-region.sf-region button.ks-bundle-caption { display: flex; flex: 1 1 0; align-items: center; gap: 7px; min-width: 0; min-height: 32px; padding: 0 2px; text-align: left; }
 .ks-bundle-caption > .sf-icon { color: var(--t3); }
 .ks-bundle-caption > .ks-bundle-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ks-bundle-caption > .ks-bundle-ref { min-width: 0; }
+.ks-bundle-caption > .ks-bundle-ref { display: flex; flex: 0 1 auto; align-items: center; gap: 5px; min-width: 53px; }
+.ks-short-commit { flex: none; }
+.ks-ref-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sf-region.sf-region button.ks-fold { flex: none; width: 22px; min-height: 30px; }
 .sf-region.sf-region button.ks-update, .sf-layer.sf-layer button.ks-update { display: inline-flex; align-items: center; width: auto; padding: 0 9px; min-height: 26px; color: var(--sf-c-accent); background: none; }
 .sf-region.sf-region .ks-update:hover, .sf-layer.sf-layer .ks-update:hover { background: var(--_n); }
+.sf-region.sf-region .ks-bundle button.ks-update { padding-inline: 5px; }
 .ks-caption { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; gap: 2px; text-align: left; }
 .ks-caption .kit-meta-p, .ks-layer .kit-meta-p, .ks-screen-detail .kit-ro.is-mono, .ks-layer .kit-ro.is-mono { overflow-wrap: anywhere; }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .ks-index-name { display: flex; text-align: left; border-radius: var(--_4); padding: 6px 8px; }
@@ -441,6 +446,9 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .ks-status.is-add { color: var(--sf-c-success); }
 .ks-status.is-remove { color: var(--sf-c-error); }
 .ks-diff-group { display: flex; flex-direction: column; padding: 2px 0; border-top: 1px solid var(--l1); }
+.ks-diff-group .kit-tag.is-add { color: var(--sf-c-success); }
+.ks-diff-group .kit-tag.is-warn { color: var(--sf-c-warning); }
+.ks-diff-group .kit-tag.is-remove { color: var(--sf-c-error); }
 .ks-diff-head { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; min-height: 34px; padding: 4px 8px; }
 .ks-diff-head .kit-g-t { flex: 0 1 auto; overflow-wrap: anywhere; }
 :is(.ks-diff-head,.ks-file,.ks-install) > .sf-icon { flex: none; width: 13px; height: 13px; color: var(--t3); }
@@ -454,8 +462,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .ks-detail-foot { gap: 6px; padding-bottom: 8px; }
 .ks-detail-close .sf-icon { width: 14px; height: 14px; }
 .ks-notice .kit-link { flex: none; }
-.ks-log { text-align: left; color: var(--t2); }
-.ks-log:hover { background: var(--sf-shade); }
+.sf-region.sf-region button.ks-log { justify-content: flex-start; padding: 0 8px 0 42px; min-height: 24px; color: var(--t3); background: none; text-align: left; }
+.sf-region.sf-region button.ks-log:hover { background: var(--sf-shade); }
 .ks-row-notice, .ks-change { display: flex; flex-direction: column; min-width: 0; }
 .ks-conflict { padding: 0 8px 6px 19px; }
 .ks-clash-cell { min-width: 0; }
@@ -476,6 +484,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.sf-region.sf-region :is(button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash),
 	.sf-layer.sf-layer .ks-file.is-link { min-height: 44px; }
 	.ks-toolbar { justify-content: flex-start; }
+	.sf-region.sf-region button.ks-log { padding-left: 38px; min-height: 44px; }
 	.sf-region.sf-region button.ks-fold { width: 44px; }
 	.ks-example > .kit-o { width: 47px; }
 	.ks-file, .sf-layer.sf-layer .ks-file.is-link { flex-wrap: wrap; padding-left: 10px; }

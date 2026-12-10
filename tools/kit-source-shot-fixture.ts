@@ -37,7 +37,9 @@ const clash = { kind: 'clash', bundle: path('papertrail'), sphere: 'acme', urgen
     winner: `${home}/kit/global`, other: path('papertrail'), message: `acme loads ${skill} from Global`,
     action: { verb: 'clash', request: { id: 'papertrail', sphere: 'acme', name: skill, winner: path('papertrail') }, label: 'Use this bundle' } };
 const notices = [clash, { kind: 'archived', bundle: path('kiln'), sphere: null, urgency: 'warning',
-    message: 'Repository archived', action: { verb: 'open', request: { id: 'kiln' }, label: 'Source details' } }];
+    message: 'Repository archived', action: { verb: 'open', request: { id: 'kiln' }, label: 'Source details' } },
+    { kind: 'renamed', bundle: path('papertrail'), sphere: null, urgency: 'review',
+        message: 'pr-review renamed to diff-review upstream', action: { verb: 'follow', request: { id: 'papertrail' }, label: 'Follow rename' } }];
 const installs = data.installs.flatMap((scan) => scan.onDisk.map((name) => {
     const lock = scan.lock.skills[name];
     return { lock: scan.file, name, scope: scan.scope.toLowerCase(), remote: lock.sourceUrl || lock.source,
@@ -86,8 +88,11 @@ function draft(op: string, source: object) {
     return { draft: { id: op, op, phase: 'planned', effect: op, source } };
 }
 
-function update(req: { id: string; choices?: Record<string, string> }, from: typeof sources[number]) {
+function update(req: { id: string; choices?: Record<string, string>; additions?: string[] }, from: typeof sources[number]) {
     const next = repo(req.id).generations[1];
+    const additions = req.additions ?? [];
+    const available = skillRows(next.skills.filter((s) => s.name === 'changelog-lint'));
+    const renames = [{ from: 'pr-review', to: 'diff-review', fromPath: 'skills/pr-review', toPath: 'skills/diff-review' }];
     const files = [
         { skill: 'release-notes', path: 'SKILL.md', key: 'release/skill', status: 'changed', conflict: !req.choices, script: false,
             mine: `${home}/review/before/SKILL.md`, theirs: `${home}/review/after/SKILL.md` },
@@ -97,7 +102,10 @@ function update(req: { id: string; choices?: Record<string, string> }, from: typ
         { skill: 'diff-review', path: 'SKILL.md', key: 'review/skill', status: 'added', script: false },
         { skill: 'issue-labels', path: 'SKILL.md', key: 'labels/skill', status: 'removed', script: false },
     ];
-    return draft('source-update', { ...from, before: from.commit, commit: next.commit, files, unresolved: req.choices ? 0 : 1 });
+    if (additions.includes('skills/changelog-lint')) files.push({ skill: 'changelog-lint', path: 'SKILL.md', key: 'triage/skill', status: 'added', script: false });
+    const skills = skillRows(next.skills.filter((s) => s.name !== 'changelog-lint' || additions.includes(s.path)));
+    return draft('source-update', { ...from, before: from.commit, commit: next.commit, files, skills, renames,
+        available, additions, unresolved: req.choices ? 0 : 1 });
 }
 
 function run(args: string[]) {
@@ -121,6 +129,7 @@ function run(args: string[]) {
                 skills: r.skills.filter((s) => s.name === req.name), files: [], unresolved: 0, original: item.path });
         }
         case 'remove': return draft('source-remove', { ...source, files: [], unresolved: 0 });
+        case 'follow':
         case 'review': return update(req, source);
         case 'clash': return draft('source-clash', { ...source, spheres: [req.sphere], files: [], unresolved: 0 });
         case 'open': if (req.id === 'kiln') { edits.kilnRead = true; fs.writeFileSync(stateFile, JSON.stringify(edits)); } return { source };

@@ -9,17 +9,18 @@ local field_labels = { description = "Description", name = "Name", path = "Path 
 	command = "Command", args = "Arguments (JSON list)", url = "URL", type = "Type", timeout = "Timeout", try = "Try on text" }
 field_labels.folder = "Kit folder"
 
--- An item's kind icon is also its pick control (no ring on every row): a
--- pointer over the row turns it into a ring, a picked item shows a filled
--- check, and while a pick is on every item that can move shows its ring.
+-- Pick controls keep their ring beside the item's kind icon. A source
+-- skill cannot move independently of its source draft.
 function V.pick(st, item, icon)
 	local glyph = U.el("span", { key = "k", class = "kit-pk-k" }, { U.icon(icon) })
-	if not Write.can_move(item) then return U.el("span", { key = "pick", class = "kit-pick is-fixed" }, { glyph }) end
+	if st.sources.by_bundle[item.group.path] or not Write.can_move(item) then
+		return U.el("span", { key = "kind", class = "kit-pk-k" }, { U.icon(icon) })
+	end
 	local on = st.write.picked and table.find(st.write.picked, item.key) ~= nil or false
 	local label = (if on then "Unpick " else "Pick ") .. item.name
 	return U.el("button", { key = "pick", class = "kit-pick" .. (if on then " is-on" else ""), title = label,
 		attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on) }, actions = { click = "kit-w-pick=" .. st.stamp .. ":" .. item.index },
-	}, { glyph, U.el("span", { key = "r", class = "kit-pk-r" }, { U.icon("check") }) })
+	}, { U.el("span", { key = "r", class = "kit-pk-r" }, { U.icon("check") }), glyph })
 end
 
 function V.mark(st, item)

@@ -58,6 +58,8 @@ When you change a file in a plain folder, Kit checks whether chezmoi manages it.
 
 Kit suggests skills when it finds a matching package in a project's manifest. Select **Review skills** beneath the bundle name. Kit fills in **Add source** for a known public source. Otherwise, it shows the local skill files. Kit does not run the package.
 
+If you already have the source, select **Use in** the named sphere. Review the **Also use** draft, then select **Apply** to share the existing bundle. Select **Undo** to reverse the change.
+
 When you add a matching source, Kit selects the suggested spheres and names the projects that match. Change the selection before you select **Review draft**. Kit attaches the source only when you select **Apply**.
 
 **Not read in 30 days** means Kit found no reads of that skill in the sphere's checked omp session records. It does not count reads outside those records. Select **Turn off in** the named sphere to review a deny. The skill file stays in its bundle.

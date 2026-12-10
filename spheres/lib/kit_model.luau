@@ -125,20 +125,24 @@ function Model.load(raw)
 				model.cost_warnings[notice.sphere] = notice
 			end
 		elseif notice.kind == "stack-skills" then
-			local input = notice.action.request and notice.action.request.input
+			local request = notice.action.request
+			local input = not (notice.existingBundle or notice.existingSource) and request and request.input or nil
+			local hint = request and request.sourceHint
+			local stack_key = if input and hint then input .. "\0" .. hint.tag .. "\0" .. hint.prefix else input
 			local stack = if notice.dependency == "next" then "Next.js" elseif notice.dependency:sub(1, 10) == "@tanstack/" then "TanStack Intent" else notice.dependency
 			local entry = { kind = notice.kind, sphere = notice.sphere, stack = stack, project = notice.project,
-				input = input, skills = notice.skills, message = notice.message, action = { label = notice.action.label } }
+				input = input, source_hint = hint, stack_key = stack_key, existing_source = notice.existingSource,
+				skills = notice.skills, message = notice.message, action = { label = notice.action.label } }
 			model.row_notices[i] = entry
 			local bundle = model.stack_by_bundle[notice.bundle]
 			if not bundle then bundle = {}; model.stack_by_bundle[notice.bundle] = bundle end
 			table.insert(bundle, i)
-			if input then
-				local scope = stack_spheres[input]
-				if not scope then scope = {}; stack_spheres[input] = scope end
+			if stack_key then
+				local scope = stack_spheres[stack_key]
+				if not scope then scope = {}; stack_spheres[stack_key] = scope end
 				if not scope[notice.sphere] then
 					scope[notice.sphere] = true
-					model.stack_scopes[input] = (model.stack_scopes[input] or 0) + 1
+					model.stack_scopes[stack_key] = (model.stack_scopes[stack_key] or 0) + 1
 				end
 			end
 		elseif ROW_NOTICES[notice.kind] then

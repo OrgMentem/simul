@@ -1225,12 +1225,13 @@ do
 end
 
 do
-	local next_url = "https://github.com/vercel/next.js/tree/v16.5.1/.agents/skills"
+	local next_url = "https://github.com/vercel/next.js.git"
+	local hint = { tag = "v16.5.1", prefix = ".agents/skills" }
 	local function stack(sphere, dep, source, project)
 		return { kind = "stack-skills", sphere = sphere, bundle = "/home/" .. sphere .. "/.agents",
 			project = project, dependency = dep, packageVersion = "16.5.1", message = dep .. " 16.5.1",
 			skills = { { name = "router", path = project .. "/node_modules/router/skills/router/SKILL.md" } },
-			action = { label = "Review skills", request = if source then { input = source } else nil } }
+			action = { label = "Review skills", request = if source then { input = source, sourceHint = hint } else nil } }
 	end
 	local raw = scan(1)
 	raw.sourceSupport = true
@@ -1241,8 +1242,14 @@ do
 		stack("alpha", "next", next_url, "/home/alpha/site"), stack("beta", "next", next_url, "/home/beta/store"),
 		stack("gamma", "next", next_url, "/home/gamma/docs"), stack("beta", "@tanstack/router", nil, "/home/beta/store"),
 		{ kind = "unused-skill", sphere = "alpha", path = raw.items[1].path, skill = raw.items[1].name,
-			message = "Not read in 30 days", action = { label = "Turn off in alpha" } },
+			message = "Not read in 30 days", action = { label = "Turn off in that sphere" } },
 	}
+	local installed_bundle, installed_id = "/home/kit/bundles/router", "11111111-1111-4111-8111-111111111111"
+	raw.notices[6] = stack("gamma", "@tanstack/router", nil, "/home/gamma/docs")
+	raw.notices[6].existingBundle, raw.notices[6].existingSource = installed_bundle, installed_id
+	raw.notices[7] = stack("gamma", "next", next_url, "/home/gamma/other")
+	raw.notices[7].action.request.sourceHint = { tag = "v16.6.0", prefix = hint.prefix }
+	raw.notices[7].message = "next 16.6.0"
 	local opened
 	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
 		open = function(path) opened = path end, save = function() return true end })
@@ -1270,14 +1277,29 @@ do
 	local body = View.body(page, nil, cx)
 	check("Kit shows a stack suggestion and its version without treating it or an unread skill as a fault",
 		text(body, "Next.js skills for 3 spheres") and text(body, "next 16.5.1") and text(body, "Not read in 30 days") and page.faults == 0)
+	check("a different version stays distinct and the deny names its sphere",
+		text(body, "next 16.6.0") and node(body, function(p) return p.title == "Turn off in alpha" end))
 
 	notice(1)
 	local paste = View.sheet(page, cx)
 	check("Review skills fills Add source without fetching anything",
 		node(paste, function(p) return p.head == "Add source" end) and text(paste, next_url) and #requests == 0)
 	click("kit-s-resolve")
-	check("Find skills resolves the exact source the notice supplied", inputs.request.input == next_url)
-	finish({ version = 1, candidate = "candidate", name = "Next.js", commit = "d98b4c1", selected = "skills/next",
+	check("Find skills supplies the version and folder for the exact suggested URL",
+		inputs.request.input == next_url and inputs.request.sourceHint.tag == hint.tag and inputs.request.sourceHint.prefix == hint.prefix)
+	finish({ version = 1, refused = "The source folder is not at this revision" })
+	click("kit-s-local-skills")
+	check("a refused source keeps the local skill files available", text(View.sheet(page, cx), "router") and #requests == 0)
+	click("kit-proactive-close")
+	notice(1)
+	Kit.key(page, { name = "x", text = "x" })
+	click("kit-s-resolve")
+	check("editing the suggested URL discards the version and folder hint", inputs.request.input ~= next_url and inputs.request.sourceHint == nil)
+	finish({ version = 1, refused = "No source at this address" })
+	click("kit-s-close")
+	notice(1)
+	click("kit-s-resolve")
+	finish({ version = 1, candidate = "candidate", name = "Next.js", commit = "d98b4c1", selected = "skills/next", fellBack = true,
 		skills = { { name = "next", path = "skills/next", files = {} } },
 		suggestedSpheres = {
 			{ sphere = "alpha", projects = { "/home/alpha/site", "/home/alpha/blog" }, stacks = { "nextjs" } },
@@ -1285,6 +1307,8 @@ do
 			{ sphere = "gamma", projects = { "/home/gamma/docs" }, stacks = { "nextjs" } },
 			{ sphere = "missing", projects = { "/home/old/past" }, stacks = { "nextjs" } },
 		} })
+	check("the skill list tells the reader when the source uses its default branch",
+		text(View.sheet(page, cx), "Kit could not find the requested version. These skills come from the default branch."))
 	click("kit-s-next")
 	local scopes = View.sheet(page, cx)
 	check("matched spheres start checked beside their matching projects",
@@ -1324,5 +1348,32 @@ do
 		reach = { item = "skill:publish-manual", spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } }, copies = {} } })
 	check("the reviewed deny names the skill and sphere before Apply",
 		text({ c = View.footer(page) }, "Deny · publish-manual in alpha") and #requests == 0)
+	click("kit-w-clear")
+	click("kit-column=3")
+	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" end)
+	check("an installed source offers Use in the suggested sphere", use and use.actions.click)
+	click(use.actions.click)
+	check("Use in requests an attach draft for the existing source and one sphere",
+		#requests == 1 and table.find(requests[1].argv, "attach") and inputs.request.id == installed_id
+			and table.concat(inputs.request.spheres, ",") == "gamma")
+	finish({ version = 1, draft = { id = "attach-draft", op = "source-attach", phase = "planned", effect = "reviewed-attach",
+		warnings = {}, source = { id = installed_id, name = "Router skills", bundle = installed_bundle, spheres = { "beta", "gamma" },
+			attachSpheres = { "gamma" }, skills = { { name = "router", path = "skills/router", files = {} } } } } })
+	local attach = View.sheet(page, cx)
+	check("the attach draft shows the existing source and what the sphere will get, without applying",
+		text(attach, "Add to Also use") and text(attach, "Router skills") and text(attach, "gamma") and text(attach, "router") and #requests == 0)
+	click("kit-s-apply")
+	check("Apply submits the reviewed attachment effect", #requests == 1 and table.find(requests[1].argv, "apply")
+		and table.find(requests[1].argv, "attach-draft") and table.find(requests[1].argv, "reviewed-attach"))
+	finish({ version = 1, id = "attach-draft", op = "source-attach", phase = "done" })
+	finish({ version = 1, sources = {}, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" } })
+	finish(scan(1))
+	local undo = node({ c = View.footer(page) }, function(p) return p.title == "Undo" end)
+	check("the attached source has an Undo control", undo and undo.actions.click)
+	click(undo.actions.click)
+	check("Undo targets the attachment journal", #requests == 1 and table.find(requests[1].argv, "undo")
+		and table.find(requests[1].argv, "attach-draft"))
+	finish({ version = 1, id = "undo-attach", parent = "attach-draft", op = "undo-source-attach", phase = "done" })
+	finish(scan(1))
 	Kit.leave(page)
 end

@@ -368,6 +368,11 @@ local function imports(st, cx, form)
 		{ button("close", "Close", act("close")), if s.loading then U.wait_spinner("Read locks") else nil }, false)
 end
 
+local function source_fallback(form)
+	return if form.resolved and form.resolved.fellBack
+		then U.text("kit-ro", "Kit could not find the requested version. These skills come from the default branch.", "fallback") else nil
+end
+
 function V.sheet(st, cx, launch)
 	local s = st.sources
 	local form = s.form
@@ -377,6 +382,8 @@ function V.sheet(st, cx, launch)
 	local source = s.by_id[form.id]
 	local back = button("back", "Back", if not busy then act("back") else nil)
 	local close = button("close", "Close", if not busy then act("close") else nil)
+	local local_review = if not busy and form.error and form.stack_notice and not form.draft
+		then button("local-skills", "Review local skills", act("local-skills")) else nil
 	if screen == "detail" then
 		if st.wide and not launch then return nil end
 		if launch or not source then
@@ -398,6 +405,7 @@ function V.sheet(st, cx, launch)
 			editor("Source", form.input, "remote", "owner/repo, Git URL or skills.sh"), section("examples", "Examples", rows),
 		}, { button("cancel", "Cancel", if not busy then act("close") else nil),
 			if form.error and not busy then button("login", "Use my Git login", act("resolve-login")) else nil,
+			local_review,
 			button("next", "Find skills", if not busy and form.input.text ~= "" then act("resolve") else nil, "is-primary ks-next") }, true)
 	elseif screen == "skills" then
 		local rows = {}
@@ -407,7 +415,7 @@ function V.sheet(st, cx, launch)
 			table.insert(rows, choice("skill-" .. i, skill.name, skill.path, act("pick", skill.path), form.skills[skill.path] == true,
 				if scripted then chip("script", "Script", "terminal", "ks-warn") else nil))
 		end
-		return sheet(st, cx, "Choose skills", "puzzle", { section("skills", U.plural(#rows, "skill", "skills"), rows) },
+		return sheet(st, cx, "Choose skills", "puzzle", { section("skills", U.plural(#rows, "skill", "skills"), rows), source_fallback(form) },
 			{ back, button("next", "Choose spheres", if next(form.skills) then act("next") else nil, "is-primary ks-next") }, true,
 			form.resolved.name .. " · " .. short(form.resolved.commit))
 	elseif screen == "spheres" then
@@ -421,12 +429,25 @@ function V.sheet(st, cx, launch)
 		if #rows == 0 then table.insert(rows, U.text("kit-o", "Set up a sphere before you add a source", "empty")) end
 		local selected = form.resolved or form.install
 		return sheet(st, cx, "Choose spheres", "globe", { section("scope", "Also use", rows) },
-			{ back, button("next", "Review draft", if not busy and any then act("next") else nil, "is-primary ks-next") }, false,
+			{ back, local_review, button("next", "Review draft", if not busy and any then act("next") else nil, "is-primary ks-next") }, false,
 			selected.name .. " · " .. short(selected.commit))
+	elseif screen == "attach" then
+		local draft, notice = form.draft, form.stack_notice
+		local name = if draft then draft.source.name elseif source then source.name else notice.stack
+		local body = { field("Source", name, "source"),
+			field("Add to Also use", if draft then table.concat(draft.source.attachSpheres, ", ") else notice.sphere, "sphere") }
+		if draft then
+			table.insert(body, section("load", "What agents get", skill_body(draft.source.skills)))
+			for i, warning in draft.warnings or {} do table.insert(body, U.text("kit-ro", warning, "warning-" .. i)) end
+		end
+		return sheet(st, cx, "Use in " .. notice.sphere, "branch", body,
+			{ button("cancel", "Cancel", if not busy then act("close") else nil), local_review,
+			if draft then button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") else nil }, true)
 	elseif screen == "add" then
 		local draft = form.draft.source
 		return sheet(st, cx, if form.install then "Move to Kit" else "Add source draft", "pen", {
 			field("Also use", table.concat(draft.spheres, ", "), "scope"),
+			source_fallback(form),
 			if form.install then field("Original install", draft.original or form.install.path or form.install.lock, "original", true) else nil,
 			if form.install then field("Remove from lock", form.install.lock, "lock", true) else nil,
 			if form.install then U.text("kit-ro", "Kit moves the original install to Trash.", "trash") else nil,

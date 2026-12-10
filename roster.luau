@@ -4579,11 +4579,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		leave_editor(roster)
 		return
 	end
-	-- A slash command often repeats (/compact again): only a plain text asks
-	-- once more for a resend, as code does.
-	local same = if pasted ~= nil then draft.last_digest == Pastes.digest(pasted) else draft.last_sent == text
-	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(wanted) and same))
-	if again and Reply.arm(draft, if pasted ~= nil then pasted else text, if draft.state == "unconfirmed" then "May have arrived: send again to confirm" else "Same as the last send: send again to confirm") then
+	-- A send that may have arrived asks once more: it could land twice. The
+	-- same text as the last send goes at once (user, 2026-12-10: "the 'you
+	-- sent this text before' and need to press send twice is annoying").
+	if answer == nil and draft.state == "unconfirmed" and Reply.arm(draft, if pasted ~= nil then pasted else text, "May have arrived: send again to confirm") then
 		if not C.card_on_screen(ui, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)
 		end

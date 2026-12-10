@@ -1556,14 +1556,11 @@ export type Draft = {
 	state: DraftState,
 	detail: string?,
 	at: number,
-	last_sent: string?, -- the text of the last send to this agent: a resend of it warns
+	last_sent: string?, -- the text of the last send to this agent
 	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
 	-- A send with long pastes (lib/pastes.luau): its pastes as they went (a
-	-- queued send keeps them), and fingerprints of its text and of the last
-	-- such send's (a resend of the same text asks again).
+	-- queued send keeps them).
 	sent_pastes: { Paste }?,
-	sent_digest: string?,
-	last_digest: string?,
 	-- The agent's prediction while the editor holds it unedited (Reply.sync):
 	-- the card styles it apart and sends it as it is. Any edit makes it text.
 	predicted: string?,
@@ -1619,9 +1616,9 @@ export type Draft = {
 	-- Epoch s (whole) the send was last taken, saved: a turn that starts after
 	-- it ends a slash command's outcome line (Reply.draft).
 	outcome_at: number?,
-	-- A send gate's warning (code that runs, a resend, a send that may have
-	-- arrived): `text` goes on the next send, and the field says `said` above
-	-- it until then; an edit drops it (not saved).
+	-- A send gate's warning (code that runs, a send that may have arrived):
+	-- `text` goes on the next send, and the field says `said` above it until
+	-- then; an edit drops it (not saved).
 	armed: { text: string, said: string }?,
 }
 -- One queued send (Draft.flights): its action id, the field text it had
@@ -1629,7 +1626,7 @@ export type Draft = {
 -- queued or confirming while omp holds it; not_delivered, unconfirmed or
 -- failed when it did not go through (the text can come back to the field).
 -- `refusal`: why omp did not give a held one back (its row says it).
-export type Flight = { id: string, text: string, images: { string }?, pastes: { Paste }?, digest: string?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string? } -- pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved); digest: Draft.sent_digest
+export type Flight = { id: string, text: string, images: { string }?, pastes: { Paste }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string? } -- pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved)
 -- A long text pasted into a field (lib/pastes.luau): its file, its size,
 -- its first line, and how the send puts it in (`inline`, `wrapped`, `file`).
 export type Paste = { path: string, lines: number, chars: number, head: string, mode: string }

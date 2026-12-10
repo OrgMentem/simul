@@ -151,9 +151,7 @@ local REWIND_WAIT_S = 15
 -- holds only omp's guess, that is not sending, unless it is the prompt last
 -- cleared, edited or sent (`rewound_off`). While unedited it follows omp's
 -- composer, so the field empties when the prompt leaves omp (a send or an
--- edit in the pane); an edit makes it your own text (`touched`). The rewind
--- took that message out of the conversation, so sending it again is no
--- resend (`last_sent`).
+-- edit in the pane); an edit makes it your own text (`touched`).
 --
 -- The card's own resend (lib/resend.luau) asked omp to rewind with the
 -- edited text already in the field: the field keeps it, and once omp gave
@@ -175,7 +173,6 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 		elseif back ~= nil and draft.rewinding ~= nil then
 			draft.from_rewind, draft.rewound_off, draft.rewinding = Rewound.key(back, session), back, nil
 			resend.key = draft.from_rewind
-			draft.last_sent, draft.last_digest = nil, nil
 			resend.ready = true
 		elseif draft.rewinding == nil then
 			resend.going, resend.record, resend.text = nil, nil, nil
@@ -212,7 +209,6 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 		draft.dropped = draft.predicted
 	end
 	draft.predicted, draft.armed, draft.from_rewind = nil, nil, Rewound.key(back, session)
-	draft.last_sent, draft.last_digest = nil, nil
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
@@ -416,7 +412,6 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	if blank(sent) or IN_FLIGHT[draft.state] or draft.rewinding ~= nil
 		or (draft.resend ~= nil and draft.resend.going ~= nil and not draft.resending) then return nil end
 	local wire: string = sent
-	local digest: string? = nil
 	local pastes: { C.Paste }? = nil
 	if text == nil then
 		local pasted, missing = Pastes.expand(sent, draft.buf.pastes)
@@ -427,9 +422,8 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 		end
 		wire = Images.expand(pasted, draft.buf.images)
 		-- What the send holds, as it is now: a queued send keeps its pastes
-		-- as sent (`pin`), and a resend of the same text asks again.
+		-- as sent (`pin`).
 		if #Pastes.tokens(sent) > 0 then
-			digest = Pastes.digest(pasted)
 			for i, entry in draft.buf.pastes or {} do
 				pastes = pastes or {}
 				(pastes :: { C.Paste })[i] = table.clone(entry)
@@ -439,7 +433,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
-	draft.sent_digest, draft.sent_pastes = digest, pastes
+	draft.sent_pastes = pastes
 	draft.quick, draft.armed = nil, nil
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = draft.predicted
@@ -515,10 +509,10 @@ local function pin(draft: C.Draft, status: C.Status)
 	local pastes = draft.sent_pastes
 	local images = release(draft)
 	local flights = draft.flights or {}
-	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, digest = draft.sent_digest, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
+	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
 	draft.flights = flights
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = nil, "draft", nil, nil, nil
-	draft.sent_pastes, draft.sent_digest = nil, nil
+	draft.sent_pastes = nil
 end
 
 -- An ack for a queued send: its state, gone once the transcript shows it.
@@ -531,7 +525,7 @@ local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ac
 		flight.state, flight.detail = status, nil
 	elseif status == "sent" or status == "done" then
 		table.remove(draft.flights :: { C.Flight }, index)
-		draft.last_sent, draft.last_digest = flight.text, flight.digest
+		draft.last_sent = flight.text
 	elseif status == "not_delivered" then
 		flight.state, flight.failed_at = status, os.time()
 		flight.detail = Reply.failure(status, ack.detail)
@@ -584,7 +578,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		draft.state, draft.detail = status, if command then ack.detail else nil
 	elseif status == "sent" or status == "done" then
 		local sent = draft.sent_text or ack.text or draft.buf.text
-		draft.last_digest, draft.sent_digest, draft.sent_pastes = draft.sent_digest, nil, nil
+		draft.sent_pastes = nil
 		-- Text typed while the send was in flight stays.
 		if draft.buf.text == sent then
 			TextEdit.set(draft.buf, "")
@@ -715,13 +709,7 @@ function Reply.drop(draft: C.Draft, id: string)
 	end
 end
 
--- True when the draft's text is the text of its last send: a resend warns.
--- Not for a text with a long paste: its token says nothing of the text.
-function Reply.duplicate(draft: C.Draft): boolean
-	return draft.last_sent ~= nil and draft.buf.text == draft.last_sent and #Pastes.tokens(draft.buf.text) == 0
-end
-
--- A send gate (code that runs, a resend, a send that may have arrived): the
+-- A send gate (code that runs, a send that may have arrived): the
 -- first send of `text` arms it, and the field says `said` above it
 -- (lib/v_card.luau `outcome_rows`) until the next send, which goes; an edit
 -- disarms it (`touched`). Returns whether it armed, so this send holds.
@@ -749,8 +737,6 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		last_sent = draft.last_sent,
 		sent_text = draft.sent_text,
 		sent_pastes = draft.sent_pastes,
-		sent_digest = draft.sent_digest,
-		last_digest = draft.last_digest,
 		predicted = draft.predicted,
 		dropped = draft.dropped,
 		rewound = draft.rewound,
@@ -786,7 +772,6 @@ local function read_flights(raw: any): { C.Flight }?
 				text = f.text,
 				images = read_images(f.images),
 				pastes = Pastes.read(f.pastes),
-				digest = if type(f.digest) == "string" then f.digest else nil,
 				mode = if type(f.mode) == "string" and MODES[f.mode] then f.mode else nil,
 				state = f.state,
 				detail = if type(f.detail) == "string" then f.detail else nil,
@@ -822,8 +807,6 @@ function Reply.restore(raw: any): C.Draft?
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
 		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
 		sent_pastes = Pastes.read(raw.sent_pastes),
-		sent_digest = if type(raw.sent_digest) == "string" then raw.sent_digest else nil,
-		last_digest = if type(raw.last_digest) == "string" then raw.last_digest else nil,
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		rewound = if type(raw.rewound) == "string" and raw.rewound == raw.text then raw.rewound else nil,

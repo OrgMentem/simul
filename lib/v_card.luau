@@ -640,10 +640,9 @@ end
 -- What the reply field says about its text, right above it and under the
 -- held sends: one place for every outcome, whether omp held the send first or
 -- not. The state line first; then a gate's warning, nearest the field, which
--- the next send confirms (`draft.armed`: code that runs, a resend, a send
--- that may have arrived), or else a warning when the text is the last send's
--- (the resend gate says that once armed).
-local function outcome_rows(draft: C.Draft, shown: boolean, now: number, filled: boolean, cold_held: boolean): { any }
+-- the next send confirms (`draft.armed`: code that runs, a send that may
+-- have arrived).
+local function outcome_rows(draft: C.Draft, shown: boolean, now: number, cold_held: boolean): { any }
 	local rows: { any } = {}
 	-- The held-send row already shows the current command's wait (C11).
 	local state = if cold_held and pending_glyph(draft) ~= nil then nil else state_node(draft, shown, now)
@@ -653,8 +652,6 @@ local function outcome_rows(draft: C.Draft, shown: boolean, now: number, filled:
 	local armed = draft.armed
 	if armed ~= nil then
 		table.insert(rows, U.text("ar-draft-state is-armed", armed.said, "armed"))
-	elseif filled and Reply.duplicate(draft) then
-		table.insert(rows, U.text("ar-draft-state is-bad", "You sent this text before", "dup"))
 	end
 	return rows
 end
@@ -1273,7 +1270,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	-- The field's arrow carries a plain typed send (and the stop before it).
 	local carried = if draft.stopping then filled else (typed_send or chips)
 	local stack = queue_rows(agent, draft, ctx.now)
-	for _, row in outcome_rows(draft, carried, ctx.now, filled, VCold.held(ctx.ui, agent.pane)) do
+	for _, row in outcome_rows(draft, carried, ctx.now, VCold.held(ctx.ui, agent.pane)) do
 		table.insert(stack, row)
 	end
 	-- A role switch from this card's menu that ended before its role (C17).

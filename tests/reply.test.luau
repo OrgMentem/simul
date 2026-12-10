@@ -145,7 +145,6 @@ do
 	check("no second send while one is on its way", Reply.action(ui, draft, 3, 2001, "yes") == nil and ui.counter == 2)
 	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 2002 })
 	check("sent keeps the typed text and remembers the prompt", Reply.text(draft) == "half a thought" and draft.state == "sent" and draft.last_sent == ".")
-	check("the typed text is not taken for a resend of the prompt", not Reply.duplicate(draft))
 
 	local empty = Reply.draft(ui, agent(6), 1000)
 	check("a quick send needs no typed text", Reply.action(ui, empty, 3, 2003, "yes") ~= nil)
@@ -291,22 +290,6 @@ do
 	local same = sending()
 	Reply.on_ack(same, { status = "sent", gen = "g1", at = 9, text = "something else" })
 	check("last_sent is the draft's sent text, and the editor clears", same.last_sent == "go on" and Reply.text(same) == "")
-end
-
--- Duplicate warning.
-do
-	local ui = new_ui()
-	local draft = Reply.draft(ui, agent(5), 1000)
-	check("a fresh draft is not a duplicate", not Reply.duplicate(draft))
-	typed(draft, "same")
-	local _action = Reply.action(ui, draft, 3, 2000)
-	check("a draft in flight is not a duplicate", not Reply.duplicate(draft))
-	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1 })
-	check("an empty draft after a send is not a duplicate", not Reply.duplicate(draft))
-	typed(draft, "same")
-	check("the same text again is a duplicate", Reply.duplicate(draft))
-	typed(draft, "!")
-	check("different text is not", not Reply.duplicate(draft))
 end
 
 -- A send gate: the first send of a text arms it, the next one goes; an edit
@@ -643,10 +626,8 @@ do
 	end
 	local ui = new_ui()
 	local draft = Reply.draft(ui, rewound(40, nil), 1000)
-	draft.last_sent = "Fix the parser"
 	Reply.draft(ui, rewound(40, "Fix the parser"), 1001)
 	check("rewound: the prompt fills the empty field as your text", draft.buf.text == "Fix the parser" and draft.rewound == "Fix the parser" and Reply.typed(draft) == "Fix the parser")
-	check("rewound: sending it again is no resend", not Reply.duplicate(draft))
 	Reply.draft(ui, rewound(40, nil), 1002)
 	check("rewound: the field empties when omp's composer lets it go", draft.buf.text == "" and draft.rewound == nil)
 

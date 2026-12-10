@@ -161,9 +161,9 @@ Simul confirms each send in the way the agent allows:
 - Any other agent: Tern accepted the text.
 
 A confirmed typed reply clears the draft if you have not changed it, while a
-[quick reply](reply-actions.md#quick-replies) leaves the draft alone. Sending
-the same typed reply twice, or resending one whose delivery is uncertain,
-asks first, because the message can arrive twice; check the pane before you
-confirm. A folded paste's token does not count when Simul compares two
-replies. [Troubleshooting](../reference/troubleshooting.md#a-reply-shows-a-delivery-notice)
+[quick reply](reply-actions.md#quick-replies) leaves the draft alone. The
+same text as your last send goes with one send. Resending a reply whose
+delivery is uncertain asks first, because the message can arrive twice;
+check the pane before you confirm.
+[Troubleshooting](../reference/troubleshooting.md#a-reply-shows-a-delivery-notice)
 explains each delivery notice.

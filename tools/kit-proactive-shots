@@ -138,8 +138,19 @@ class Capture(SHARED['Capture']):
         self.shot(NEW[1], update)
         self.click(update)
         self.node('.ks-screen-diff .ks-status', 'Script')
+        back = '.ks-foot [title="Back"]:not(.is-off)'
+        # The phone drawer reports its moving footer during the entrance.
+        prior = None
+        for _ in range(20):
+            rect = self.node(back)['rect']
+            if rect == prior:
+                break
+            prior = rect
+            time.sleep(.1)
+        else:
+            raise RuntimeError('Update draft footer did not settle')
         self.shot(NEW[2], '.ks-screen-diff')
-        self.ctl('key', 'escape')
+        self.click(back)
         self.node('.ks-layer', missing=True)
         self.click('[title="Back to new agent"]')
         self.node('.kit-layer', missing=True)

@@ -177,7 +177,7 @@ The hotkey jumps to an agent who needs you.
 
 ## Kit cannot check whether chezmoi manages a path
 
-Kit checks ownership on the computer that runs Tern. **Allow** gives Kit permission to change a plain folder. It does not give Kit permission to overwrite a file that chezmoi manages.
+Kit checks who manages the file on the computer that runs Tern. **Allow** gives Kit permission to change a plain folder. It does not give Kit permission to overwrite a file that chezmoi manages.
 
 Kit runs chezmoi with no network, no other programs and no writes. For a new path, Kit reads the names in the chezmoi source and does not render templates. An ignored source entry also stops a change to a new path.
 
@@ -185,7 +185,7 @@ chezmoi owns a link that it manages, not the folder that the link reaches. When 
 
 - **chezmoi manages the path.** Make the change in the chezmoi source. A later chezmoi apply can overwrite a direct edit to the file. A folder can also contain managed files, or a parent folder can tell chezmoi to remove extra files. After you change the source, select **Check again**.
 - **chezmoi does not manage the path.** Kit continues with the normal draft. Review the change before you select **Apply**.
-- **Kit cannot verify ownership.** Kit stops the change and gives the cause. **Check again** shows only when the next check can give a different answer.
+- **Kit cannot tell who manages the path.** Kit stops the change and gives the cause. **Check again** shows only when the next check can give a different answer.
 
 | Cause | What to do |
 | --- | --- |

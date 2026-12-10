@@ -42,7 +42,7 @@ In a bundle's heading row, a large dot marks the sphere's own bundle and a ring 
 
 To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
 
-**Estimated reach** means Kit has not checked what omp loads. To use omp's own rules, select **Estimated reach** on the Mac or **Check with omp…** on the phone. Kit offers to download a matching copy of omp and its dependencies to the host. It does not replace your omp installation, start MCP servers or run providers. After you upgrade omp, Kit can download the matching copy automatically. Select **Not now** to keep using Kit without the download.
+**Estimated reach** means Kit has not checked what omp loads. To use omp's own rules, select **Estimated reach** on the Mac or **Check with omp…** on the phone. Kit offers to download a matching copy of omp and the packages it needs. It does not replace your omp installation, start MCP servers or run providers. After you upgrade omp, Kit can download the matching copy automatically. Select **Not now** to keep using Kit without the download.
 
 ## Inspect an item
 
@@ -52,7 +52,7 @@ Select an item to see its source, reach and startup context. Wide windows show t
 
 chezmoi can link a bundle folder to a folder in its source whose name starts with a dot, such as `.agent-bundles`. Kit changes the files there, and **Allow** names that folder. Kit does not change files behind any other link.
 
-When you change a file in a plain folder, Kit checks whether chezmoi manages it. You do not need a terminal. See [what the ownership check means](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path) if Kit stops the change.
+When you change a file in a plain folder, Kit checks whether chezmoi manages it. You do not need a terminal. If Kit stops the change, see [what the check means](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path).
 
 **New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Dismiss**. This clears the review entry and leaves the skill where it is.
 

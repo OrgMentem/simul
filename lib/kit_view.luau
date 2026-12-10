@@ -817,7 +817,7 @@ function V.sheet(st, cx)
 	if st.download then
 		return overlay(cx, "kit-download", "Download omp for Kit?", "arrow-down", "kit-download-cancel", {
 			U.text("kit-ro", "Kit uses omp’s own rules to check which skills, rules and tools each project can load. Without them, Kit can only estimate.", "why"),
-			U.text("kit-ro", "Kit downloads a separate copy of omp " .. st.download .. " and its dependencies from npm to the computer running Tern. After you upgrade omp, Kit can download the matching copy automatically.", "download"),
+			U.text("kit-ro", "Kit downloads a separate copy of omp " .. st.download .. " and the packages it needs from npm. After you upgrade omp, Kit can download the matching copy automatically.", "download"),
 		}, { button("cancel", "Not now", "kit-download-cancel"), button("download", "Download · about " .. st.model.sdk.downloadMB .. " MB", "kit-download-ok", "is-primary") })
 	end
 	if st.sources.form then return SourceView.sheet(st, cx) end

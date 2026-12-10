@@ -625,24 +625,23 @@ Simul claims each matching receipt only once.
   `message_start` in the main binding. It joins text parts with `\n` and
   applies JavaScript `trim()` to both texts. It takes one receipt per
   message and ignores messages with `attribution: "agent"`.
-- `back`: omp is free and its composer holds the text. This can happen
-  after Alt+Up or Esc, or when omp refuses a prompt and restores it.
+- `back`: omp's composer holds the text. This can happen after Alt+Up or
+  Esc, or when omp refuses a prompt and restores it.
 
-The 250 ms inbox timer also checks for submissions that omp no longer
-holds in its queue. The receipt must be at least 1 s old. On two checks at
-least 0.5 s apart, `ctx.isIdle()` must return `true` and
-`ctx.hasPendingMessages()` must return `false`. Neither compaction nor a
-retry can be in progress. A failed check resets the wait. A missing queue
-method cannot prove omp is free.
+On each 250 ms inbox poll, the writer checks held receipts at least 1 s
+old, even while omp works. It reads `ctx.ui.getEditorText()` once if any
+receipt is old enough. It applies JavaScript `trim()` to the receipt text
+and the composer text. It marks the receipt `back` if the text matches the
+whole composer or a whole block in it. A whole block starts at the
+beginning or after `\n\n` and ends at the end or before `\n\n`.
+A missing editor method or a read that throws counts as an empty composer.
 
-When those conditions hold, the writer reads `ctx.ui.getEditorText()`.
-It applies JavaScript `trim()` to the receipt text and the composer text.
-It marks the receipt `back` if the text matches the whole composer or a
-whole block in it. A whole block starts at the beginning or after `\n\n`
-and ends at the end or before `\n\n`. If the composer does not hold the text,
-the writer marks the receipt `taken`. Omp may have changed the text or
-an input hook may have handled it. A missing editor method or a read
-that throws counts as an empty composer.
+The writer marks the remaining held receipts at least 1 s old `taken`
+when omp is free. On two checks at least 0.5 s apart, `ctx.isIdle()` must
+return `true` and `ctx.hasPendingMessages()` must return `false`.
+Neither compaction nor a retry can be in progress. A failed check resets
+the wait. A missing queue method cannot prove omp is free. Omp may have
+changed the text, or an input hook may have handled it.
 
 The writer sets `done_at` when it marks a receipt `taken` or `back`.
 It drops receipts more than 600 s after `done_at`. At the 16-receipt limit,

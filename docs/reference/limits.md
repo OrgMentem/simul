@@ -319,9 +319,6 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   extension, and agents other than omp: Tern can confirm acceptance but not
   receipt by the agent. Simul sends code to other agents as plain text;
   commands need the pane.
-- A queued message you take back into omp's field (`⌥↑`) while omp works
-  shows `Not sent` only when the turn ends: omp reports it only once it is
-  free.
 - omp can refuse a command while another command runs. See
   [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
 - **interrupt and send** stops waiting after 30 seconds.

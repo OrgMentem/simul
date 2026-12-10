@@ -912,6 +912,20 @@ function textOf(content: unknown): string {
 	return parts.join("\n");
 }
 
+// Whether omp's composer holds `text` as one of its blocks: omp joins the
+// messages it gives back with blank lines, and marks a follow-up with a short
+// sign before it (`=> `, omp 19.4.11 after Alt+Up on a queued follow-up).
+function composerHolds(composer: string, text: string): boolean {
+	if (text === "") return false;
+	for (let at = composer.indexOf(text); at !== -1; at = composer.indexOf(text, at + 1)) {
+		const block = at === 0 ? -1 : composer.lastIndexOf("\n\n", at - 1);
+		const lead = composer.slice(block < 0 ? 0 : block + 2, at);
+		const end = at + text.length;
+		if (/^(?:[^\p{L}\p{N}\s]{1,3} ?)?$/u.test(lead) && (end === composer.length || composer.startsWith("\n\n", end))) return true;
+	}
+	return false;
+}
+
 // omp's `ask` result when you cancelled the question (Esc, or the drawer's
 // Cancel). An omp that exits ends the call with "Ask input was cancelled"
 // instead, and its restore asks again: that one is no cancel of yours.
@@ -1991,13 +2005,6 @@ class Feed {
 			this.#sends.splice(i, 1);
 			this.dirty();
 		}
-		if (this.#heldSends.size === 0 || this.compacting || this.retrying
-			|| this.ctx.isIdle?.() !== true || this.ctx.hasPendingMessages?.() !== false) {
-			this.#sendFreeSince = undefined;
-			return;
-		}
-		const since = this.#sendFreeSince ??= now;
-		if (now < since + SEND_FREE_S) return;
 		let composer: string | undefined;
 		for (const [receipt, text] of this.#heldSends) {
 			if (now < receipt.at + SEND_MIN_HELD_S) continue;
@@ -2005,12 +2012,17 @@ class Feed {
 				try { composer = this.ctx.ui?.getEditorText?.().trim() ?? ""; }
 				catch { composer = ""; }
 			}
-			const back = composer === text || (composer.length > text.length && (
-				composer.startsWith(`${text}\n\n`)
-				|| composer.endsWith(`\n\n${text}`)
-				|| composer.includes(`\n\n${text}\n\n`)
-			));
-			this.#completeSend(receipt, back ? "back" : "taken", now);
+			if (composerHolds(composer, text)) this.#completeSend(receipt, "back", now);
+		}
+		if (this.#heldSends.size === 0 || this.compacting || this.retrying
+			|| this.ctx.isIdle?.() !== true || this.ctx.hasPendingMessages?.() !== false) {
+			this.#sendFreeSince = undefined;
+			return;
+		}
+		const since = this.#sendFreeSince ??= now;
+		if (now < since + SEND_FREE_S || composer === undefined) return;
+		for (const receipt of this.#heldSends.keys()) {
+			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "taken", now);
 		}
 	}
 

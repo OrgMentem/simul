@@ -872,7 +872,8 @@ do
 	check("receipts: another session's feed gives none", Feed.receipts(value, "beta", NOW) == nil)
 	check("receipts: a stale feed gives none", Feed.receipts(value, "alpha", NOW + Feed.FRESH_S) == nil)
 	value.pane = 7
-	check("receipts: another pane's omp on the session gives none", Feed.receipts(value, "alpha", NOW, 8) == nil and Feed.receipts(value, "alpha", NOW, 7) ~= nil)
+	local other = Feed.receipts(value, "alpha", NOW, 8)
+	check("receipts: another pane's omp on the session gives none of this pane's", other ~= nil and #other == 0 and #(Feed.receipts(value, "alpha", NOW, 7) or {}) == 2)
 	value.pane = nil
 	value.sends = nil
 	check("receipts: a writer without receipts gives none", Feed.receipts(value, "alpha", NOW) == nil)

@@ -367,13 +367,14 @@ try {
 		let now = realNow() - 601_000;
 		let pending = false;
 		let editor = "";
+		let editorReads = 0;
 		const sends = () => ([...timers.values()].some(timer => timer.ms === 250) ? flush() : readFeed()).sends;
 		const submit = (text: string) => assert.equal(handlers.get("input")!({ text, source: "interactive" }, ctx), undefined);
 		const start = (content: unknown) => emit("message_start", { message: { role: "user", content } });
 		const poll = (ms: number) => { now += ms; tick(); return sends(); };
 		Date.now = () => now;
 		ctx.hasPendingMessages = () => pending;
-		ctx.ui = { notify() {}, getEditorText: () => editor };
+		ctx.ui = { notify() {}, getEditorText() { editorReads++; return editor; } };
 		try {
 			submit(" \t\n\v\f\r");
 			submit("continue");
@@ -440,39 +441,55 @@ try {
 			submit("composer");
 			submit("Not in the editor");
 			submit("\u00a0Return this to my composer\u2003");
-			editor = "\u00a0Starts this composer\n\nReturn this to my composer\n\nEnds this composer\u2003";
-			const returned = sends().at(-1)!;
-			assert.deepEqual(poll(250).at(-1), returned);
-			assert.deepEqual(poll(500).at(-1), returned, "two free checks cannot finish a receipt younger than one second");
+			editor = "\u00a0Starts this composer\n\n=> Return this to my composer\n\nEnds this composer\u2003";
+			const held = sends().slice(-5);
+			assert.deepEqual(poll(250).slice(-5), held);
+			assert.deepEqual(poll(500).slice(-5), held, "two free checks cannot finish a receipt younger than one second");
+			assert.equal(editorReads, 0, "young receipts do not need a composer read");
+
+			ctx.isIdle = () => false;
 			pending = true;
-			assert.deepEqual(poll(250).at(-1), returned, "pending messages break the free spell");
-			assert.deepEqual(poll(500).at(-1), returned, "a nonempty queue keeps the receipt held");
+			const working = poll(250).slice(-5);
+			assert.deepEqual(working, [
+				{ ...held[0], state: "back", done_at: now / 1000 },
+				{ ...held[1], state: "back", done_at: now / 1000 },
+				held[2], held[3],
+				{ ...held[4], state: "back", done_at: now / 1000 },
+			], "a whole composer block goes back at once, even while omp works");
+			assert.equal(editorReads, 1, "one composer read serves all held receipts on the same poll");
+			editor = "";
+			assert.deepEqual(poll(250).slice(-5), working, "clearing the composer before omp is free keeps back receipts");
+			ctx.isIdle = isIdle;
+			poll(250);
+			assert.deepEqual(poll(500).slice(-5), working, "a nonempty queue keeps receipts held if the composer does not hold them");
 			pending = false;
 			emit("auto_compaction_start", {});
-			assert.deepEqual(poll(250).at(-1), returned);
-			assert.deepEqual(poll(500).at(-1), returned, "compaction keeps the receipt held");
+			assert.deepEqual(poll(250).slice(-5), working);
+			assert.deepEqual(poll(500).slice(-5), working, "compaction keeps the remaining receipts held");
 			emit("auto_compaction_end", {});
 			emit("auto_retry_start", {});
 			poll(250);
-			assert.deepEqual(poll(500).at(-1), returned, "a retry keeps the receipt held");
+			assert.deepEqual(poll(500).slice(-5), working, "a retry keeps the remaining receipts held");
 			emit("auto_retry_end", {});
 			ctx.hasPendingMessages = undefined;
 			poll(250);
-			assert.deepEqual(poll(500).at(-1), returned, "a missing queue check cannot prove omp is free");
+			assert.deepEqual(poll(500).slice(-5), working, "a missing queue check cannot prove omp is free");
 			ctx.hasPendingMessages = () => pending;
 			ctx.isIdle = () => false;
 			poll(250);
-			assert.deepEqual(poll(500).at(-1), returned, "a busy omp keeps the receipt held");
+			assert.deepEqual(poll(500).slice(-5), working, "a busy omp keeps the remaining receipts held");
 			ctx.isIdle = isIdle;
-			assert.deepEqual(poll(250).at(-1), returned, "the first free check starts another spell");
-			assert.deepEqual(poll(250).at(-1), returned, "the free checks must be at least half a second apart");
+			assert.deepEqual(poll(250).slice(-5), working, "the first free check starts another spell");
+			assert.deepEqual(poll(250).slice(-5), working, "the free checks must be at least half a second apart");
 			const polled = poll(250);
 			assert.deepEqual(polled[3], { ...first[3], state: "taken", done_at: now / 1000 },
 				"a slash command can finish without entering the conversation");
-			const resolved = polled.slice(-5);
-			assert.deepEqual(resolved.map(row => [row.state, row.done_at]), [
-				["back", now / 1000], ["back", now / 1000], ["taken", now / 1000], ["taken", now / 1000], ["back", now / 1000],
-			], "the editor must hold the whole text, not a substring");
+			assert.deepEqual(polled.slice(-5), [
+				working[0], working[1],
+				{ ...held[2], state: "taken", done_at: now / 1000 },
+				{ ...held[3], state: "taken", done_at: now / 1000 },
+				working[4],
+			], "only remaining held receipts become taken when omp is free");
 
 			submit("Only input");
 			editor = "  Only input\u2003";

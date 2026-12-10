@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors";
 import { ompPaths } from "../move/common";
 import { itemDecision } from "../plan";
+import { GENERATION_ID, sourceGeneration } from "../source-generation";
 import { isMap } from "../spheres-file";
 import { whichExplain } from "../which";
 import { hash } from "./engine/disk";
@@ -207,7 +208,17 @@ function readSession(file: string, info: fs.Stats, previous: Cursor | undefined,
 }
 
 function scopeStamp(scan: KitScan) {
-	return hash(JSON.stringify([scan.policy.present && scan.policy.raw, scan.baseline, scan.bundles.map(b => [b.path, b.spheres])]));
+	return hash(JSON.stringify([scan.policy.present && scan.policy.raw, scan.baseline,
+		scan.bundles.map(b => [b.path, b.spheres, b.managedSource ? sourceGeneration(b.path) : undefined])]));
+}
+
+// Match retired skills and scoped views by the same bundle and installed skill folder.
+function sourceSkillPath(file: string) {
+	const skill = path.dirname(file), view = path.dirname(skill), generation = path.dirname(view), generations = path.dirname(generation);
+	if (path.basename(generations) !== "generations" || !GENERATION_ID.test(path.basename(generation))) return;
+	const folder = path.basename(view);
+	if (folder !== "skills" && !/^view-[a-f0-9]{64}$/.test(folder)) return;
+	return { bundle: path.dirname(generations), skill: path.basename(skill) };
 }
 
 function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: boolean, now: number): Snapshot {
@@ -215,7 +226,19 @@ function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: bool
 	if (!scan.policy.present) return result;
 	const active = new Map<string, Set<string>>(), counts = new Map<string, Map<string, Set<string>>>();
 	const scopes = new Map<string, string | null>(), cutoff = now - WINDOW;
-	const skills = new Map(scan.items.filter(row => row.kind === "skill").map(row => [canonicalPath(row.path), row]));
+	const skills = new Set<string>(), sources = new Map<string, Map<string, string>>();
+	const managed = new Map(scan.bundles.filter(bundle => bundle.managedSource).map(bundle => [bundle.path, canonicalPath(bundle.path)]));
+	for (const row of scan.items) if (row.kind === "skill") {
+		const file = canonicalPath(row.path);
+		skills.add(file);
+		const bundle = row.bundle && managed.get(row.bundle);
+		if (!bundle) continue;
+		const source = sourceSkillPath(file);
+		if (source?.bundle !== bundle) continue;
+		const live = sources.get(bundle) ?? new Map<string, string>();
+		live.set(source.skill, file);
+		sources.set(bundle, live);
+	}
 	const policy = scan.policy, remote = policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote"));
 	const kata = policy.spheres.some(s => s.auto_adds.some(a => a.kind === "marker" && a.value.startsWith("kata:")));
 	const unknown = new Set<string>(), unchecked = new Set<string>();
@@ -244,8 +267,10 @@ function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: bool
 		}
 		for (const [event, { file, at }] of Object.entries(row.uses)) {
 			if (at < cutoff) continue;
-			const key = canonicalPath(file);
-			if (!skills.has(key)) continue;
+			const read = canonicalPath(file);
+			const origin = sources.size && !skills.has(read) ? sourceSkillPath(read) : undefined;
+			const key = origin ? sources.get(origin.bundle)?.get(origin.skill) : read;
+			if (!key || !skills.has(key)) continue;
 			if (!sphere) { unknown.add(key); continue; }
 			const byPath = counts.get(sphere) ?? new Map<string, Set<string>>(), sessions = byPath.get(key) ?? new Set<string>();
 			sessions.add(event);

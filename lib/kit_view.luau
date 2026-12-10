@@ -80,9 +80,9 @@ local function display(st, phone)
 		U.div("ar-vm-sec", {
 			U.div("ar-vm-head", { U.text("ar-vm-gl", "Group by:", "gl"),
 				U.el("button", U.slide({ key = "by", class = "ar-vm-pivot", title = title,
-					attrs = { ["aria-label"] = title }, actions = { click = "kit-group" } }), halves) }, "head"),
+					attrs = { ["aria-label"] = title }, actions = { click = "kit-group" } }), halves),
+				U.div("kit-vm-help", { U.ibutton("hint", "info", "Kit hint", "kit-info", "ar-info-b") }, "help") }, "head"),
 			U.div("ar-vm-list", nodes(
-				option("hint", "Kit hint", "info", "kit-info"),
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
 				if model then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
 				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
@@ -810,15 +810,6 @@ end
 function V.sheet(st, cx)
 	if not st then return nil end
 	if not st.active or not st.model then return kit_hint(st, cx) end
-	if st.owner_help then
-		return overlay(cx, "kit-owner-help", "Who manages this path?", "info", "kit-owner-close", { U.div("kit-ib", {
-			U.text("kit-folder-path", Model.short(st.owner_help, st.model.home), "path"),
-			U.text("kit-ro", "On the computer that runs Tern, use your trusted chezmoi setup to list the paths it manages:", "why"),
-			U.text("kit-folder-path", Kit.CHEZMOI_CHECK, "command"),
-			U.text("kit-ro", "If chezmoi manages this path or an exact parent folder, make the change in the chezmoi source.", "managed"),
-			U.text("kit-ro", "If the folder is unmanaged, give Kit the same configuration for its ownership check. Run simul kit --help for the consent fields. If you are unsure, leave the file unchanged.", "plain"),
-		}, "guide") }, { button("close", "Close", "kit-owner-close"), button("copy", "Copy check command", "kit-owner-copy") })
-	end
 	if (st.write.plan and st.write.plan.kitFolder and not st.recover_id)
 		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, cx, button, overlay, textfield)

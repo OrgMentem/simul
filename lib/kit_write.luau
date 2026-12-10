@@ -180,18 +180,46 @@ function Write.resume_edit(st)
 	if sheet and sheet.rule then validate_regex(st, sheet) end
 end
 
-function Write.unchecked_owner(st)
-	local check = st.write.owner_check
-	return check and st.write.error == check.reason and check.path or nil
+function Write.owner_result(st)
+	local owner = st.write.owner_result
+	return owner and st.write.error == owner.reason and owner or nil
 end
+
+function Write.owner_source(st)
+	local open = st.owner_open
+	return not st.write_busy and open and open.result == Write.owner_result(st) and open.path or nil
+end
+
+function Write.owner_draft(st)
+	local write, owner = st.write, Write.owner_result(st)
+	return owner and owner.replan and not (st.recover_id or st.recovery or st.consent_pending or write.form or write.plan or write.openUndo)
+		and write.request or nil
+end
+
+-- The host verifies the file and its mode. Restrict the native opener to
+-- ordinary text paths, not a scheme, a file location suffix or a program.
+local text_suffixes = { conf = true, ini = true, json = true, jsonc = true, md = true, tmpl = true,
+	toml = true, txt = true, yaml = true, yml = true }
 
 local function request(st, cmd, args, input, done)
 	if st.write_busy then return end
-	st.write_busy, st.write.error = true, nil
+	local write, visit = st.write, st.visit
+	st.write_busy, write.error, write.owner_result, st.owner_open = true, nil, nil, nil
 	st.write_cli(cmd, args, input, function(raw, why)
 		st.write_busy = nil
-		st.write.error = why
-		st.write.owner_check = if why and raw and raw.chezmoiCheckPath then { path = raw.chezmoiCheckPath, reason = why } else nil
+		if st.write ~= write then return end
+		write.error = why
+		local evidence = why and raw and raw.chezmoiOwner
+		if type(evidence) == "table" and (evidence.status == "managed" or evidence.status == "unknown") and type(evidence.path) == "string" then
+			local owner = { status = evidence.status, path = evidence.path, reason = why, replan = cmd == "plan" }
+			write.owner_result = owner
+			local source = evidence.source
+			if st.active and st.visit == visit and owner.status == "managed" and type(source) == "string"
+				and source:match("^/[^/]") and not source:find("[:#?%%\\%c]")
+				and text_suffixes[(source:match("%.([^./]+)$") or ""):lower()] then
+				st.owner_open = { result = owner, path = source }
+			end
+		end
 		done(raw, why)
 		if st.callbacks.save then st.callbacks.save() end
 		if st.active then st.callbacks.render() end
@@ -260,33 +288,56 @@ function Write.restore(st)
 	return true
 end
 
--- `refused`: called when the CLI refuses the draft for a reason that no
--- question of Kit's answers (not consent, not an open Undo).
-local function plan(st, draft, refused)
+local function cell_choices(st, item, col, cell)
+	local form = fields_sheet("cell", item)
+	form.column, form.list = col.name, cell.list
+	form.limits = if cell.manual then cell.reason else nil
+	st.write.form = form
+end
+
+local function restore_pending(st)
+	local write = st.write
+	write.form, write.pending, write.request = write.pending, nil, nil
+	if st.model and write.form and write.form.kind == "edit" and Write.item(st, write.form.item) then
+		st.selected = write.form.item
+	end
+end
+
+local function plan(st, draft, quick_cell)
+	local write = st.write
+	local form = write.form
+	-- Keep requested project scope with the form, not the old check result.
+	draft.projects = draft.projects or (form and form.projects)
 	local result = st.project_result
 	if result and result.checked then
 		for _, ref in draft.items or { draft } do
 			if ref.path == result.item_path and ref.kind == result.kind and ref.name == result.name then
-				draft.projects = draft.projects or {}
-				if not table.find(draft.projects, result.path) then table.insert(draft.projects, result.path) end
+				if not draft.projects or not table.find(draft.projects, result.path) then
+					draft.projects = if draft.projects then table.clone(draft.projects) else {}
+					table.insert(draft.projects, result.path)
+				end
 				break
 			end
 		end
 	end
-	local write = st.write
 	write.manual = nil
 	write.openUndo = nil
 	write.consentTarget = nil
-	if Write.has_input(write.form) then write.pending = write.form end
+	write.quick_cell = quick_cell
+	if Write.has_input(form) then
+		form.projects, write.pending = draft.projects, form
+	end
 	write.request, write.plan, write.form, write.stale, st.write_focus = draft, nil, nil, nil, nil
 	persist(st)
 	st.callbacks.focus("main.app")
 	request(st, "plan", { "-" }, draft, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry = nil end
-		if raw and raw.phase == "planned" then write.plan = raw
+		if raw and not why and raw.phase == "planned" then
+			write.plan, write.quick_cell = raw, nil
 		elseif write.pending and why and not (raw and (raw.consentTarget or raw.openUndo)) then
-			write.form, write.pending, write.request = write.pending, nil, nil
+			restore_pending(st)
 		end
+		if Write.owner_result(st) then return end
 		write.consentTarget = raw and raw.consentTarget
 		write.openUndo = raw and raw.openUndo
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
@@ -302,13 +353,24 @@ local function plan(st, draft, refused)
 				write.form.target, write.form.retry = write.consentTarget, draft
 				write.error = nil
 			end
-		elseif refused and why and not write.openUndo then refused(why) end
+		elseif quick_cell and why and not write.openUndo then
+			-- A restricted default list sends the original cell back to its choices.
+			local item = Write.item(st, quick_cell.item)
+			if not item then return end
+			for _, col in st.model.columns do
+				if col.name == quick_cell.column then
+					write.request, write.quick_cell = nil, nil
+					cell_choices(st, item, col, Model.cell(item, col))
+					break
+				end
+			end
+		end
 	end)
 end
 
 function Write.resume_consent_draft(st)
 	st.write_scan()
-	plan(st, st.write.consent_retry)
+	plan(st, st.write.consent_retry, st.write.quick_cell)
 end
 
 function Write.restore_consent(st)
@@ -322,8 +384,14 @@ function Write.restore_consent(st)
 		st.consent_pending = nil
 		if grant then
 			if why or not raw.receipt then
-				st.write.form, st.write.pending, st.write.request = st.write.pending, nil, nil
-				Write.resume_edit(st)
+				local owner = Write.owner_result(st)
+				if not owner or st.write.pending then
+					restore_pending(st)
+					Write.resume_edit(st)
+				else
+					st.write.form, st.write.request = nil, pending.retry
+					owner.replan = pending.retry ~= nil
+				end
 			else
 				st.write.form = nil
 				st.undo = { target = pending.target, op = "consent", receipt = raw.receipt }
@@ -347,16 +415,25 @@ local function consent_change(st, pending)
 	end
 end
 
-local function change(st, cmd, id, choice, complete)
+local function change(st, cmd, id, choice, open_undo, complete)
 	local args = { id }
 	if choice then table.insert(args, choice) end
 	table.insert(args, "--yes")
+	local write, visit = st.write, st.visit
+	local function current()
+		if st.active and st.write == write and st.visit == visit then return true end
+		st.write_busy = nil
+		if st.active then st.write_scan(); st.callbacks.render() end
+		return false
+	end
 	local function perform()
 		st.visit += 1
 		st.recover_id = id
 		st.recover_op = if cmd == "recover" then st.recover_op else cmd
+		if open_undo then write.openUndo = nil end
 		if not persist(st) then
 			st.recover_id, st.recover_op = nil, nil
+			if open_undo then write.openUndo = open_undo end
 			st.write.error = "Kit cannot save the journal reference"
 			if complete then complete(nil, st.write.error) end
 			st.callbacks.render()
@@ -365,6 +442,7 @@ local function change(st, cmd, id, choice, complete)
 		request(st, cmd, args, nil, function(raw, why)
 			st.project_result, st.project_pending, st.project_error = nil, nil, nil
 			local again = if cmd == "recover" and choice == "put-back" and st.write.stage_again then st.write.request else nil
+			local owner = Write.owner_result(st)
 			if not why and raw and raw.phase == "pending" then
 				st.recovery, st.recover_id = raw, raw.id
 			elseif not why and raw then
@@ -379,12 +457,19 @@ local function change(st, cmd, id, choice, complete)
 				kept_notice(st, raw)
 				show_kept_folders(st, raw)
 				if again then plan(st, again); return end
+			elseif owner and cmd == "apply" and raw.phase == "planned" then
+				st.recover_id, st.recover_op = nil, nil
+				write.plan, write.stale = nil, nil
+				if write.pending then restore_pending(st) end
+				owner.replan = true
+			elseif owner and cmd == "undo" and (raw.phase == "planned" or raw.phase == "done" and raw.id == id) then
+				-- No unfinished write. Keep the original Undo available.
+				st.recover_id, st.recover_op = nil, nil
+				if open_undo then write.openUndo = open_undo end
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review draft") then
 				st.recover_id, st.recover_op = nil, nil
 				st.write.plan, st.write.stale = raw.draft, nil
-				if not raw.draft and st.write.pending then
-					st.write.form, st.write.pending, st.write.request = st.write.pending, nil, nil
-				end
+				if not raw.draft and st.write.pending then restore_pending(st) end
 			elseif raw and raw.phase == "planned" then st.recover_id, st.recover_op = nil, nil
 			else
 				st.recover_id = if cmd == "recover" and not st.write.stage_again then id else raw and type(raw.id) == "string" and raw.id or id
@@ -398,19 +483,22 @@ local function change(st, cmd, id, choice, complete)
 	if not st.callbacks.check_write then perform(); return end
 	st.write_busy = true
 	st.callbacks.check_write(function(status)
-		if not st.active or status ~= "ready" then
-			st.write_busy = nil
-			if st.active then
-				st.write.error = status
-				if complete then complete(nil, status) end
-				st.callbacks.render()
-			end
-			if not st.active and complete then complete(nil, nil) end
+		if not current() then
+			if complete then complete(nil, nil) end
+			return
+		end
+		if status ~= "ready" then
+			st.write_busy, write.error = nil, status
+			if complete then complete(nil, status) end
+			st.callbacks.render()
 			return
 		end
 		st.write_cli("--version", {}, nil, function(raw, why)
+			if not current() then
+				if complete then complete(nil, nil) end
+				return
+			end
 			st.write_busy = nil
-			if not st.active then if complete then complete(nil, nil) end; return end
 			if raw and not why then perform()
 			else
 				st.write.error = why or "Update the Simul CLI on this host"
@@ -424,14 +512,14 @@ end
 function Write.apply_source(st, draft, complete)
 	-- Persist only the journal reference. The source plan can contain file
 	-- evidence that must not enter Tern's saved page state.
-	change(st, "apply", draft.id, draft.effect, function(raw, why)
+	change(st, "apply", draft.id, draft.effect, nil, function(raw, why)
 		if st.undo and st.undo.id == draft.id then st.undo.what = Write.summary(st, draft) end
 		complete(raw, why)
 	end)
 end
 
 function Write.undo_source(st, id, complete)
-	change(st, "undo", id, nil, complete)
+	change(st, "undo", id, nil, nil, complete)
 end
 
 local function move_target(bundle, learned)
@@ -523,6 +611,7 @@ function Write.act(st, act, value, row_item)
 	local write = st.write
 	if not sheet and write.pending and write.request and act ~= "kit-w-clear" and act ~= "kit-w-apply"
 		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit"
+		and act ~= "kit-w-owner-retry"
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-also-use"
 		and act ~= "kit-w-review-journal" then return true end
 	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
@@ -600,7 +689,8 @@ function Write.act(st, act, value, row_item)
 			plan(st, draft)
 		end
 	elseif act == "kit-w-replace" and write.request and write.request.destination and not write.request.items
-		and (write.request.op == "move" or write.request.op == "file-in") and write.error and write.error:find("use Replace", 1, true) then
+		and not Write.owner_result(st) and (write.request.op == "move" or write.request.op == "file-in")
+		and write.error and write.error:find("use Replace", 1, true) then
 		local draft = table.clone(write.request)
 		draft.op = "replace"
 		draft.replace = nil
@@ -684,12 +774,6 @@ function Write.act(st, act, value, row_item)
 		if not col then return true end
 		local cell = Model.cell(item, col)
 		local lift = cell.tone == "deny" and cell.list ~= nil
-		local function choices(of)
-			write.form = fields_sheet("cell", of)
-			write.form.column = col.name
-			write.form.list = cell.list
-			write.form.limits = if cell.manual then cell.reason else nil
-		end
 		local waiting = write.request
 		if act == "kit-w-cell-quick" and waiting and (waiting.op == "deny" or waiting.op == "lift") and waiting.path == item.path
 			and waiting.name == item.name and waiting.kind == item.kind and waiting.spheres and waiting.spheres[1] == col.name then
@@ -700,18 +784,10 @@ function Write.act(st, act, value, row_item)
 			local draft = item_request(item, if lift then "lift" else "deny")
 			draft.spheres = { col.name }
 			if lift then draft.list = cell.list end
-			local key = item.key
-			plan(st, draft, function()
-				-- The default list cannot take the item (a restricted list has
-				-- its name, say): the choices offer another list, under the reason.
-				local again = Write.item(st, key)
-				if not again or write.request ~= draft then return end
-				write.request = nil
-				choices(again)
-			end)
+			plan(st, draft, { item = item.key, column = col.name })
 		else
 			-- Another draft waits, or the cell needs a choice: a click replaces nothing.
-			choices(item)
+			cell_choices(st, item, col, cell)
 		end
 	elseif (act == "kit-w-deny" or act == "kit-w-lift") and sheet then
 		local source = Write.item(st, sheet.item)
@@ -738,7 +814,7 @@ function Write.act(st, act, value, row_item)
 		add_field(sheet, "name", "")
 	elseif act == "kit-w-restricted" and sheet then sheet.restricted = not sheet.restricted
 	elseif act == "kit-w-sphere" and sheet then sheet.spheres[value] = not sheet.spheres[value] or nil
-	elseif act == "kit-w-consent" then
+	elseif act == "kit-w-consent" and not Write.owner_result(st) then
 		local target = if item and Write.can_move(item) then item.group.path else nil
 		if write.consentTarget then
 			if value ~= write.consentTarget then return true end
@@ -810,15 +886,18 @@ function Write.act(st, act, value, row_item)
 			if why or not raw or type(raw.operation) ~= "string" then return end
 			consent_change(st, { action = "grant", operation = raw.operation, target = sheet.target, retry = sheet.retry })
 		end)
-	elseif act == "kit-w-apply" and write.plan and type(write.plan.effect) == "string"
+	elseif act == "kit-w-owner-retry" then
+		local draft = Write.owner_draft(st)
+		if draft then plan(st, draft, write.quick_cell) end
+	elseif act == "kit-w-apply" and not Write.owner_result(st) and write.plan and type(write.plan.effect) == "string"
 		and value == write.plan.id .. ":" .. write.plan.effect then change(st, "apply", write.plan.id, write.plan.effect)
 	elseif act == "kit-w-review-journal" and write.openUndo then
 		write.form = fields_sheet("journal")
 		write.form.entry = write.openUndo
 		write.error = nil
 	elseif act == "kit-w-old-undo" and sheet and sheet.kind == "journal" then
-		write.form, write.openUndo = nil, nil
-		change(st, "undo", sheet.entry.id)
+		write.form = nil
+		change(st, "undo", sheet.entry.id, nil, sheet.entry)
 	elseif act == "kit-w-old-done" and sheet and sheet.kind == "journal" then
 		request(st, "done", { sheet.entry.id, "--yes" }, nil, function(raw, why)
 			if raw then

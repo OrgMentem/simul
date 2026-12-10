@@ -152,11 +152,12 @@ within the feed's size limit. Each dropped item adds one to the
 
 ## Use a code block
 
-Review the command, then click or tap **Run** (▶). It runs in the agent's
-folder and shows its output below the block. Shell blocks offer **Run**.
-A plain code block also offers **Run** for a single path such as `./run`
-or `~/tools/check`. Expand a folded reply or prompt to use its full code.
-Both **Copy** and **Run** stay visible without hovering.
+On the Mac and Linux, review the command, then click **Run** (▶). It runs in
+the agent's folder and shows its output below the block. Shell blocks offer
+**Run**. A plain code block also offers **Run** when its one line starts
+with a path, such as `./run` or `~/tools/check --fast docs`. Expand a folded
+reply or prompt to use its full code. Both **Copy** and **Run** stay visible
+without hovering.
 **×** clears the output. See [Known limits](../reference/limits.md#display-and-alerts)
 if **Run** is missing.
 

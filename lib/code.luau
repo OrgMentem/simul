@@ -138,11 +138,15 @@ local function line_paths(line: string, base: string): string
 end
 
 -- Tern offers its native Run action for shell fences. For a plain fence,
--- infer shell only from one literal invocation by path. Do not interpret
--- prose, arguments, redirects or substitutions. No file access at render time.
+-- infer shell only from one literal invocation by path: the path, then
+-- plain arguments. Each character stands for itself in `sh`: no quotes,
+-- substitutions, globs, pipes, redirects or comments. The path itself takes
+-- no `:`, `,` or `=`, so `/usr/bin/ld: cannot find -lx` stays text. No file
+-- access at render time.
 local function path_command(line: string, at: number): boolean
-	local path = string.match(line, "^ *([~%w_./%-]+) *\r?$", at)
-	return path ~= nil and (string.find(path, "^/") or string.find(path, "^~/") or string.find(path, "^%.%.?/")) ~= nil
+	local path, args = string.match(line, "^ *([~%w_./@+%-]+)([ %w_./@+,:=~%-]*)\r?$", at)
+	return path ~= nil and args ~= nil and (args == "" or string.sub(args, 1, 1) == " ")
+		and (string.find(path, "^/") or string.find(path, "^~/") or string.find(path, "^%.%.?/")) ~= nil
 		and string.find(path, "[^/.]$") ~= nil
 end
 

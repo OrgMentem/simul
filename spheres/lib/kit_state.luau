@@ -15,7 +15,6 @@ local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
 Kit.COLUMNS = 6
-Kit.CHEZMOI_CHECK = "chezmoi --refresh-externals=never managed --path-style=all"
 -- A group folds only when it is long: past FOLD_OVER skills (or rows, for a
 -- group without a bundle) it shows FOLD_SHOW and folds the rest.
 local FOLD_OVER, FOLD_SHOW = 20, 12
@@ -271,7 +270,7 @@ end
 
 local function tour_blocked(st)
 	local write = st.write
-	return Sources.screen(st) or st.download or st.owner_help or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+	return Sources.screen(st) or st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
 		or (write.picked and #write.picked > 0)
 end
@@ -317,7 +316,7 @@ function Kit.leave(st)
 	Sources.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
-	st.selected, st.project_result, st.project_pending, st.download, st.owner_help = nil, nil, nil, nil, nil
+	st.selected, st.project_result, st.project_pending, st.download, st.owner_open = nil, nil, nil, nil, nil
 	st.write_focus = nil
 end
 
@@ -503,11 +502,6 @@ local function cursor(st, dir)
 end
 
 function Kit.act(st, act, value)
-	if st.owner_help then
-		if act == "kit-owner-close" then st.owner_help = nil
-		elseif act == "kit-owner-copy" then st.callbacks.copy(Kit.CHEZMOI_CHECK) end
-		return true
-	end
 	if st.tour and not tour_blocked(st) then
 		if act == "kit-tour-dismiss" then end_tour(st)
 		elseif act == "kit-tour-back" and st.tour > 1 then st.tour -= 1
@@ -537,7 +531,11 @@ function Kit.act(st, act, value)
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
 	if st.download and act ~= "kit-download-ok" and act ~= "kit-download-cancel" then return true end
-	if act == "kit-owner-help" then st.owner_help = Write.unchecked_owner(st); return true end
+	if act == "kit-owner-open" then
+		local source = Write.owner_source(st)
+		if source and value == source then st.callbacks.open(source) end
+		return true
+	end
 	if st.model and act:match("^kit%-w%-") then
 		if st.project_focus then st.project_focus = nil; st.callbacks.focus("main.app") end
 		if act == "kit-w-cell-row" then
@@ -678,10 +676,6 @@ function Kit.key(st, key, bound)
 	if not st or not st.entered and not st.active or type(key) ~= "table" then return false end
 	local name = key.name
 	local plain = not key.alt and not key.meta and not key.ctrl
-	if st.owner_help then
-		if plain and name == "escape" then st.owner_help = nil end
-		return plain
-	end
 	if st.tour and not tour_blocked(st) then
 		if plain and name == "escape" then Kit.act(st, "kit-tour-dismiss")
 		elseif plain and (name == "right" or name == "enter") then Kit.act(st, "kit-tour-next")

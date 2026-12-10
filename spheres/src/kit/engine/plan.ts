@@ -21,6 +21,7 @@ import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChang
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
+import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
@@ -193,14 +194,16 @@ class Planner {
 	folderFromLock = false;
 	policy: SpheresFile;
 	shelfRelocation?: Plan["shelfRelocation"];
-	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string) {
+	readonly chezmoiPaths = new Set<string>();
+	readonly checkChezmoi: HostOwnerCheck = files => { for (const file of files) this.chezmoiPaths.add(file); };
+	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string, private readonly folderAuthorization: boolean) {
 		this.preview = scan.items.slice();
 		this.policy = scan.policy;
 		this.builder = new StepBuilder(this.reserve);
 	}
 	owner(file: string, use: Access["use"] = "item") {
 		if (use === "item" && under(file, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
-		const owner = authorize(this.ctx, file, use);
+		const owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi);
 		if (use === "item" && under(owner.physical, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
 		if (!this.access.some(x => x.path === file && x.use === use)) this.access.push({ path: file, use, owner });
 		const warning = owner.kind === "git" ? `Git: ${owner.git}. Kit leaves changes uncommitted.`
@@ -877,9 +880,37 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	p.listLift = !draft.adding;
 }
 
+export const folderOwnerChecks = (op: string) => ["setup-folder", "init-existing", "adopt-bundle"].includes(op.replace(/^undo-/, ""));
+
+export function checkExtraOwners(check: HostOwnerCheck, ctx: LocalState, op: string, access: readonly Access[], steps: readonly Step[]) {
+	const files = new Set<string>();
+	if (folderOwnerChecks(op)) {
+		for (const step of steps) {
+			if (step.type === "check-staged" || step.type === "deploy" || step.type === "patch" && step.format === "policy") continue;
+			for (const file of stepPaths(step)) files.add(file);
+		}
+	} else {
+		const explicit = access.filter(({ owner, use }) => owner.kind === "chezmoi" || owner.kind === "stow" ||
+			"checkConfig" in owner && owner.checkConfig || use === "policy");
+		for (const step of steps) {
+			// Access already covers the main item paths. These effects can write
+			// other paths without granting permission to edit items there.
+			const extra = step.type === "hold-folders" || step.type === "return-folder" || step.type === "mkdir" || step.type === "rmdir"
+				|| (op === "delete" || op === "undo-delete") && (step.type === "file" || step.type === "move" || step.type === "copy" || step.type === "publish" || step.type === "retire");
+			if (!extra) continue;
+			for (const file of stepPaths(step)) {
+				if (under(ctx.config, file) || explicit.some(({ path, owner }) => under(file, path) || under(file, owner.physical) ||
+					"checkConfig" in owner && owner.checkConfig && under(file, owner.base))) continue;
+				files.add(file);
+			}
+		}
+	}
+	check([...files]);
+}
+
 export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,
 	id = randomUUID(), createdAt = Date.now()): Plan {
-	const p = new Planner(ctx, scan, id), op = request.op;
+	const op = request.op, p = new Planner(ctx, scan, id, folderOwnerChecks(op));
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"];
@@ -1064,6 +1095,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		}
 	}
 	if (!p.builder.steps.length && op !== "init-existing") refuse("There is no change to apply");
+	checkExtraOwners(p.checkChezmoi, ctx, op, p.access, p.builder.steps);
+	checkHostOwners(scan.home, [...p.chezmoiPaths]);
 	const after = scanKit({ policy: p.policy, items: op === "new-sphere" ? undefined : p.preview, chezmoi: false });
 	const launch = op === "new-sphere" && request.projectFolder !== undefined ? absolute(request.projectFolder) : undefined;
 	if (launch && path.dirname(launch) !== absolute(request.destination)) refuse("Choose a project directly inside the projects folder");

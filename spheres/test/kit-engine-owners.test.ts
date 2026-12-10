@@ -4,8 +4,9 @@ import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 
 const chez = Bun.which("chezmoi"), stow = Bun.which("stow") ?? process.env.SIMUL_KIT_TEST_STOW;
+const isolatedChez = process.platform === "darwin" && Boolean(chez) && fs.existsSync("/usr/bin/sandbox-exec");
 
-test("a standalone project does not bypass the ownership check for an unenrolled chezmoi source", () => {
+test.if(isolatedChez)("a standalone project cannot write below an unenrolled exact chezmoi directory", () => {
 	const f = fixture();
 	try {
 		fs.mkdirSync(f.rel("data", "chezmoi", "exact_owned"), { recursive: true });
@@ -13,13 +14,187 @@ test("a standalone project does not bypass the ownership check for an unenrolled
 		const request = { op: "new-sphere", name: "clients", destination, createFolder: true };
 		const refused = f.cli(["plan", "-"], request);
 		expect(refused.status).toBe(1);
-		expect(refused.reply?.refused).toBe(`Kit stopped the projects folder setup at ${destination}. A local chezmoi source may manage this path. Choose an existing projects folder, or check ownership with your trusted chezmoi setup.`);
-		expect(refused.reply?.chezmoiCheckPath).toBe(destination);
+		expect(refused.reply?.refused).toContain(`chezmoi owns ${f.rel("owned")}`);
+		expect(refused.reply?.chezmoiOwner).toEqual({ status: "managed", path: f.rel("owned") });
 		expect(fs.existsSync(destination)).toBe(false);
 		expect(read(f.policy)).toBe(bytes);
 		fs.mkdirSync(destination, { recursive: true });
 		f.apply(f.plan(request));
 		expect(JSON.parse(read(f.policy)).spheres).toContainEqual(expect.objectContaining({ name: "clients" }));
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("plain consent protects a managed file and permits a nearby unmanaged edit", () => {
+	const f = fixture();
+	try {
+		const managed = skill(f.a, "managed"), plain = skill(f.a, "plain");
+		const source = write(f.rel("data/chezmoi/a/skills/managed/SKILL.md"), read(managed));
+		const old = read(managed);
+		const edit = { op: "edit", fields: { description: "Kit value" } };
+		f.grant(f.a);
+		const refused = f.cli(["plan", "-"], { ...edit, path: managed });
+		expect(refused.status).toBe(1);
+		expect(refused.reply?.chezmoiOwner).toEqual({ status: "managed", path: managed, source });
+		expect(read(managed)).toBe(old);
+		expect(read(source)).toBe(old);
+		f.apply(f.plan({ ...edit, path: plain }));
+		expect(read(plain)).toContain("Kit value");
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("an unrelated template does not block an unmanaged file edit", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "plain"), marker = f.rel("unrelated-template-ran");
+		write(f.rel("data/chezmoi/unrelated.txt.tmpl"), `{{ output "/usr/bin/touch" ${JSON.stringify(marker)} }}\n`);
+		f.grant(f.a);
+		f.apply(f.plan({ op: "edit", path: file, fields: { description: "Kit value" } }));
+		expect(read(file)).toContain("Kit value");
+		expect(fs.existsSync(marker)).toBe(false);
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("Apply and Finish each check whether a plain path became managed", () => {
+	const f = fixture();
+	try {
+		const applyFile = skill(f.a, "apply"), finishFile = skill(f.a, "finish");
+		const old = read(applyFile), finishOld = read(finishFile);
+		f.grant(f.a);
+		const edit = { op: "edit", fields: { description: "Kit value" } };
+		const draft = f.plan({ ...edit, path: applyFile }), finish = f.plan({ ...edit, path: finishFile });
+		expect(f.cli(["apply", finish.id, finish.effect, "--yes"], undefined, "pending").crash).toBe("SIGKILL");
+		const source = write(f.rel("data/chezmoi/a/skills/apply/SKILL.md"), old);
+		const stopped = f.cli(["apply", draft.id, draft.effect, "--yes"]);
+		expect(stopped.status).toBe(1);
+		expect(stopped.reply).toMatchObject({ phase: "planned", chezmoiOwner: { status: "managed", path: applyFile, source } });
+		const finishSource = write(f.rel("data/chezmoi/a/skills/finish/SKILL.md"), finishOld);
+		const recovery = f.cli(["recover", finish.id, "finish", "--yes"]);
+		expect(recovery.status).toBe(1);
+		expect(recovery.reply).toMatchObject({ phase: "pending", chezmoiOwner: { status: "managed", path: finishFile, source: finishSource } });
+		expect(read(applyFile)).toBe(old);
+		expect(read(finishFile)).toBe(finishOld);
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("move checks an undeployed destination using the configured roots and template environment", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "incoming"), target = f.rel("b", "skills", "incoming");
+		const source = f.rel("custom", "repo");
+		write(f.rel("custom/.chezmoiroot"), "repo\n");
+		write(path.join(source, ".chezmoiignore"), '{{ if ne (env "KIT_FIXTURE_OWN_MOVES") "yes" }}\n**\n{{ end }}\n');
+		write(path.join(source, "skills/incoming/SKILL.md"), read(file));
+		write(f.rel("config-dirs/chezmoi/chezmoi.toml"), `sourceDir = ${JSON.stringify(f.rel("custom"))}\ndestDir = ${JSON.stringify(f.b)}\n`);
+		Object.assign(f.env, { KIT_FIXTURE_OWN_MOVES: "yes" });
+		f.grant(f.a);
+		f.grant(f.b);
+		const stopped = f.cli(["plan", "-"], { op: "move", path: file, destination: f.b });
+		expect(stopped.status).toBe(1);
+		expect(stopped.reply?.chezmoiOwner).toEqual({ status: "managed", path: target });
+		expect(fs.existsSync(target)).toBe(false);
+		expect(read(file)).toContain("name: incoming");
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("Preview and Apply protect a missing folder matched by a literal chezmoi remove rule", () => {
+	const f = fixture();
+	try {
+		fs.mkdirSync(f.rel("work"));
+		const destination = f.rel("work", "doomed");
+		const request = { op: "new-sphere", name: "doomed", destination, createFolder: true };
+		const draft = f.plan(request), before = read(f.policy);
+		write(f.rel("data/chezmoi/.chezmoiremove"), "work/doomed # remove this folder\nelsewhere/*\n");
+		for (const attempt of [f.cli(["plan", "-"], request), f.cli(["apply", draft.id, draft.effect, "--yes"])]) {
+			expect(attempt.status).toBe(1);
+			expect(attempt.reply?.chezmoiOwner).toEqual({ status: "managed", path: destination });
+		}
+		expect(fs.existsSync(destination)).toBe(false);
+		expect(read(f.policy)).toBe(before);
+		const allowed = f.rel("work", "allowed");
+		const allowedDraft = f.plan({ ...request, name: "allowed", destination: allowed });
+		f.ok(["apply", allowedDraft.id, allowedDraft.effect, "--yes"]);
+		expect(fs.statSync(allowed).isDirectory()).toBe(true);
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("move protects a missing descendant matched by a chezmoi remove rule", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "incoming"), target = f.rel("b", "skills", "incoming", "SKILL.md");
+		write(f.rel("data/chezmoi/.chezmoiremove"), "b/skills/incoming/SKILL.md\n");
+		f.grant(f.a);
+		f.grant(f.b);
+		const stopped = f.cli(["plan", "-"], { op: "move", path: file, destination: f.b });
+		expect(stopped.status).toBe(1);
+		expect(stopped.reply?.chezmoiOwner).toEqual({ status: "managed", path: target });
+		expect(fs.existsSync(target)).toBe(false);
+		expect(read(file)).toContain("name: incoming");
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("a nested remove template only blocks prospective changes in its destination tree", () => {
+	const f = fixture();
+	try {
+		fs.mkdirSync(f.rel(".workspace"));
+		write(f.rel("data/chezmoi/private_dot_workspace/.chezmoiremove.tmpl"), '{{ print "doomed" }}\n');
+		const destination = f.rel(".workspace", "doomed");
+		const request = { op: "new-sphere", name: "doomed", destination, createFolder: true };
+		const stopped = f.cli(["plan", "-"], request);
+		expect(stopped.status).toBe(1);
+		expect(stopped.reply?.chezmoiOwner).toEqual({ status: "unknown", path: destination });
+		expect(fs.existsSync(destination)).toBe(false);
+		const allowed = f.rel("unrelated");
+		const allowedDraft = f.plan({ ...request, name: "unrelated", destination: allowed });
+		f.ok(["apply", allowedDraft.id, allowedDraft.effect, "--yes"]);
+		expect(fs.statSync(allowed).isDirectory()).toBe(true);
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("an incomplete chezmoi listing cannot authorize an edit", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "item"), old = read(file);
+		// chezmoi managed can exit zero after it stops on this unrelated entry.
+		fs.mkdirSync(f.rel("0-bad-entry"));
+		write(f.rel("data/chezmoi/create_0-bad-entry"), "Cannot create this over a directory.\n");
+		write(f.rel("data/chezmoi/a/skills/item/SKILL.md"), old);
+		f.grant(f.a);
+		const stopped = f.cli(["plan", "-"], { op: "edit", path: file, fields: { description: "Kit value" } });
+		expect(stopped.status).toBe(1);
+		expect(stopped.reply?.chezmoiOwner?.path).toBe(file);
+		expect(["managed", "unknown"]).toContain(stopped.reply?.chezmoiOwner?.status);
+		expect(stopped.reply?.refused).not.toContain("bad-entry");
+		expect(read(file)).toBe(old);
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("Kit refuses when an ignore template needs to start a process", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "item"), marker = f.rel("owner-check-escaped");
+		write(f.rel("data/chezmoi/.chezmoiignore"), `{{ output "/usr/bin/touch" ${JSON.stringify(marker)} }}\n`);
+		write(f.rel("data/chezmoi/a/skills/item/SKILL.md"), read(file));
+		f.grant(f.a);
+		const stopped = f.cli(["plan", "-"], { op: "edit", path: file, fields: { description: "Kit value" } });
+		expect(stopped.status).toBe(1);
+		expect(stopped.reply?.chezmoiOwner).toEqual({ status: "unknown", path: file });
+		expect(stopped.reply?.refused).not.toContain(marker);
+		expect(fs.existsSync(marker)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("the automatic owner check fails closed if the configured chezmoi executable is unavailable", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "item"), old = read(file);
+		write(f.rel("config/chezmoi/chezmoi.toml"), "");
+		fs.mkdirSync(f.rel("empty-bin"));
+		Object.assign(f.env, { PATH: f.rel("empty-bin") });
+		f.grant(f.a);
+		const stopped = f.cli(["plan", "-"], { op: "edit", path: file, fields: { description: "Kit value" } });
+		expect(stopped.status).toBe(1);
+		expect(stopped.reply?.chezmoiOwner).toEqual({ status: "unknown", path: file });
+		expect(read(file)).toBe(old);
 	} finally { f.close(); }
 });
 
@@ -375,11 +550,16 @@ test.skipIf(!chez)("Plain consent can prove a folder unmanaged without giving ch
 		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""), state: f.rel("state.db"), cache: f.rel("chez-cache") };
 		const file = skill(f.a, "plain"), request = { op: "edit", path: file, fields: { description: "Proved unmanaged" } };
 		f.grant(f.a);
-		f.refuse(["plan", "-"], /Kit stopped the change.*may manage this path.*simul kit --help/, request);
+		const check = f.cli(["plan", "-"], request);
+		if (isolatedChez) expect(check.reply?.phase).toBe("planned");
+		else expect(check.reply?.chezmoiOwner).toEqual({ status: "unknown", path: file });
 		f.refuse(["consent", "grant", "-", "--yes"], /matching chezmoi source entry.*choose an unmanaged folder/, { target: f.b, config });
 		const badConfig = { ...config, config: write(f.rel("chez-conf/invalid.toml"), "[invalid\n") };
 		f.refuse(["consent", "grant", "-", "--yes"], /could not check chezmoi ownership.*Check your trusted chezmoi setup/, { target: f.a, config: badConfig });
-		f.refuse(["plan", "-"], /may manage this path/, request);
+		write(path.join(src, "a/skills/plain/SKILL.md"), read(file));
+		const denied = f.cli(["plan", "-"], request);
+		expect(denied.reply?.chezmoiOwner?.status).toBe(isolatedChez ? "managed" : "unknown");
+		fs.rmSync(path.join(src, "a"), { recursive: true });
 		f.ok(["consent", "grant", "-", "--yes"], { target: f.a, config });
 		const p = f.plan(request);
 		const source = write(path.join(src, "a/skills/plain/SKILL.md.tmpl"), "Managed template\n");

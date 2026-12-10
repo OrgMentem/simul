@@ -1,2 +1,2 @@
 #!/bin/sh
-printf 'Old: %.2f\nNew: %.4f\n' 12.3456 12.3456
+printf 'Old: %.2f\nNew: %.4f\n' "$1" "$1"

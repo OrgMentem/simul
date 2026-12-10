@@ -104,10 +104,16 @@ local function convert_button(st, button)
 end
 
 local function error_text(st, button, controls)
-	local path = Write.unchecked_owner(st)
-	if not path then return st.write.error end
-	table.insert(controls, button("owner-check", "How to check…", "kit-owner-help"))
-	return "chezmoi may manage " .. Model.short(path, st.model.home)
+	local owner = Write.owner_result(st)
+	if not owner then return st.write.error end
+	local source = Write.owner_source(st)
+	if source then table.insert(controls, button("owner-source", "Open source", "kit-owner-open=" .. source)) end
+	if not st.write_busy and Write.owner_draft(st) then
+		table.insert(controls, button("owner-retry", "Check again", "kit-w-owner-retry"))
+	end
+	return if owner.status == "managed" then "chezmoi manages this path. Edit its source instead."
+		else "Kit could not check this path with chezmoi.",
+		Model.short(owner.path, st.model.home)
 end
 
 local function review_folder(st, cx, draft, button, overlay)
@@ -149,10 +155,14 @@ local function review_folder(st, cx, draft, button, overlay)
 	end
 	for i, warning in draft.warnings do add(warning, "warning" .. i) end
 	if st.write.stale then add("The scan changed. Apply checks this draft again.", "stale") end
-	if st.write.error then add(error_text(st, button, foot), "error", "kit-write-error") end
+	if st.write.error then
+		local text, path = error_text(st, button, foot)
+		add(text, "error", "kit-write-error")
+		if path then add(path, "owner-path", "kit-folder-path") end
+	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if draft.kitFolder.convert then table.insert(foot, convert_button(st, button)) end
-	table.insert(foot, apply_button(draft, button, not st.write_busy))
+	table.insert(foot, apply_button(draft, button, not st.write_busy and not Write.owner_result(st)))
 	return overlay(cx, "kit-write", label[draft.op], "pen", if not st.write_busy then "kit-w-clear" else nil, kids, foot, false)
 end
 
@@ -166,7 +176,8 @@ function V.bar(st, button, detail)
 		table.insert(lines, U.text(tone or "kit-draft-t", text, "line" .. #lines))
 	end
 	local action = if st.write_busy then nil else true
-	local changed = draft and st.write.error and st.write.error:find("The draft changed", 1, true)
+	local owner = Write.owner_result(st)
+	local changed = not owner and draft and st.write.error and st.write.error:find("The draft changed", 1, true)
 	if changed then line(st.write.error, "kit-write-error") end
 	if req or #items > 0 then
 		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action then "kit-w-clear" else nil, "kit-bar-x", "x"))
@@ -255,12 +266,12 @@ function V.bar(st, button, detail)
 		for _, step in draft.steps do
 			if step.command then line(table.concat(step.command, " ")) end
 		end
-		if st.write.stale then line("The scan changed. Apply checks this draft again.") end
-		if not st.recover_id then table.insert(controls, apply_button(draft, button, action)) end
+		if st.write.stale and not owner and not st.recover_id then line("The scan changed. Apply checks this draft again.") end
+		if not st.recover_id then table.insert(controls, apply_button(draft, button, action and not owner)) end
 	elseif st.write.parked then
 		table.insert(controls, button("resume", "Resume draft", "kit-w-resume", "is-primary"))
 		table.insert(controls, button("discard", "Discard draft", "kit-w-discard"))
-	elseif #items > 0 then
+	elseif #items > 0 and not (req and owner) then
 		local hidden = 0
 		for _, item in items do if item.shown_at ~= st.layout_generation then hidden += 1 end end
 		if hidden > 0 then line(tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")) end
@@ -279,12 +290,18 @@ function V.bar(st, button, detail)
 	end
 	if st.write.error then
 		if st.write.stage_again and st.recover_id then table.insert(controls, button("stage-again", "Stage again", "kit-w-stage-again")) end
-		if not changed and not st.write.openUndo then line(error_text(st, button, controls), "kit-write-error") end
-		if req and req.destination and not req.items and st.write.error:find("use Replace", 1, true) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
+		if not changed and (owner or not st.write.openUndo) then
+			local text, path = error_text(st, button, controls)
+			line(text, "kit-write-error")
+			if path then line(path, "kit-folder-path") end
+		end
+		if not owner and req and req.destination and not req.items and st.write.error:find("use Replace", 1, true) then
+			table.insert(controls, button("replace", "Replace", "kit-w-replace"))
+		end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
-		if req and st.write.consentTarget then
+		if not owner and req and st.write.consentTarget then
 			table.insert(controls, button("consent", "Allow changes…", "kit-w-consent=" .. st.write.consentTarget))
-		elseif req and not draft and st.write.error:find("The draft changed", 1, true) then
+		elseif not owner and req and not draft and st.write.error:find("The draft changed", 1, true) then
 			table.insert(controls, button("review", "Review draft", "kit-w-review-stale"))
 		end
 	end
@@ -294,7 +311,7 @@ function V.bar(st, button, detail)
 	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
 	if st.consent_pending and not st.write_busy then
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
-	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and Write.unchecked_owner(st)) then
+	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
 		if st.undo.target then line("Folder permission · " .. Model.short(st.undo.target, st.model.home))
 		else
@@ -401,11 +418,16 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		elseif kind == "new-list" then
 			table.insert(kids, U.div("kit-seg", { button("restricted", "Restricted", "kit-w-restricted", nil, nil, sheet.restricted == true) }, "restriction"))
 		end
-		table.insert(foot, button("review", "Review change", if not st.write_busy and #sheet.order > 0 and not missing
+		table.insert(foot, button("review", if Write.owner_result(st) then "Check again" else "Review change",
+			if not st.write_busy and #sheet.order > 0 and not missing
 			and not (sheet.bad_regex and next(sheet.bad_regex) and Write.conditions_changed(sheet)) then "kit-w-review" else nil, "is-primary"))
 	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
-	if st.write.error then add(error_text(st, button, foot), "error", "kit-write-error") end
+	if st.write.error then
+		local text, path = error_text(st, button, foot)
+		add(text, "error", "kit-write-error")
+		if path then add(path, "owner-path", "kit-folder-path") end
+	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	if inline then return form, foot end
 	return overlay(cx, "kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Let Kit change this folder"),

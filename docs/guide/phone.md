@@ -87,10 +87,8 @@ Hold a **Needs you** card's header for **Dismiss**, which leaves the pane
 open. On a working card, **Stop** can appear in the empty reply field. See
 [The Agents view](agents-view.md#open-a-card) for closing a pane, stopping a
 turn and bringing back a parked agent.
-A shell [code block](agents-view.md#use-a-code-block) that offers **Run**
-shows its command output in the card. **Run** needs a usable folder.
-
-![Output from a command in an open card](../assets/screenshots/code-phone.png)
+A [code block](agents-view.md#use-a-code-block) shows only **Copy** on the
+phone. **Run** needs the Mac or Linux.
 
 ## Reply or answer a dialog
 

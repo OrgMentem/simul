@@ -71,7 +71,7 @@ export function mcpStartupNotices(scan: KitScan) {
 		}
 		if (at <= mtime) continue;
 		// Even a single upstream error line can include headers, environment, or stderr.
-		scan.notices.push(itemNotice(bundle, item.path, "mcp-start-failure", "MCP server failed to start", "review-server", "Review server",
-			{ name: item.name, action: { verb: "review-server", label: "Review server", request: { path: item.path, name: item.name } } }));
+		scan.notices.push(itemNotice(bundle, item.path, "mcp-start-failure", "MCP server failed to start", "review-server", "View error",
+			{ name: item.name, action: { verb: "review-server", label: "View error", request: { path: item.path, name: item.name } } }));
 	}
 }

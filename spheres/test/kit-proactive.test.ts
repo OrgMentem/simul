@@ -219,7 +219,7 @@ test("Only newer MCP startup failures for the same server show a notice, without
 		expect(notices()).toEqual([]);
 		write(log, entry("same"));
 		const want = [expect.objectContaining({ name: "same", path: config, bundle: f.a, sphere: "a",
-			message: "MCP server failed to start", action: { verb: "review-server", label: "Review server", request: { path: config, name: "same" } } })];
+			message: "MCP server failed to start", action: { verb: "review-server", label: "View error", request: { path: config, name: "same" } } })];
 		expect(notices()).toEqual(want);
 		fs.mkdirSync(path.dirname(rotating), { recursive: true });
 		fs.renameSync(log, rotating);

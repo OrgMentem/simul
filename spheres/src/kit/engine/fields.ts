@@ -21,7 +21,12 @@ export function document(text: string, format: Format) {
 		return { data, render: () => renderMcp(text, original, data) };
 	}
 	if (format !== "markdown") {
-		const data = format === "json" ? parseKitJson(text, "The source record or skills CLI lock is not valid JSON") : parseWriterJson(text);
+		let data: unknown;
+		try { data = parseWriterJson(text); }
+		catch (error) {
+			if (format === "json") refuse("The source record or skills CLI lock is not valid JSON");
+			throw error;
+		}
 		if (!isMap(data)) refuse("Expected a JSON object");
 		return { data, render: () => `${JSON.stringify(data, null, 2)}\n` };
 	}

@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { read } from "./kit-engine-fixture";
 import { kitSourceCli, sourceFixture, upstreamPath, write, type SourceDraft } from "./kit-source-fixture";
@@ -110,6 +111,32 @@ esac
 		if (update.status !== 0) throw new Error(JSON.stringify(update));
 		expect(f.current(id).commit).toBe(commit);
 		expect([...new Set(read(marker).trim().split("\n"))]).toEqual([approved.url.host]);
+
+		const named = serve(), trusted = f.rel("fixture-git-exec");
+		const systemExec = f.git(f.root, "--exec-path");
+		fs.mkdirSync(trusted);
+		for (const name of ["git-remote-http", "git-remote-https", "git-upload-pack"]) {
+			const real = path.join(systemExec, name);
+			if (fs.existsSync(real)) fs.symlinkSync(real, path.join(trusted, name));
+		}
+		const namedHelper = path.join(trusted, "git-credential-kit-fixture");
+		fs.copyFileSync(helper, namedHelper);
+		fs.chmodSync(namedHelper, 0o755);
+		f.gitConfig(`credential.${named.url.origin}.helper`, "kit-fixture");
+		fs.rmSync(marker);
+		const git = path.join(import.meta.dir, "../src/kit/source-git.ts");
+		const p = Bun.spawn([process.execPath, "-e", `
+			import { fetchSource } from ${JSON.stringify(git)};
+			const [repo, remote, installed] = process.argv.slice(1);
+			console.log(fetchSource(repo, remote, undefined, true, undefined, installed).commit);
+		`, f.rel("named-cache"), named.url.href, trusted], {
+			cwd: f.aProject, env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(6_000),
+		});
+		const [namedStatus, namedCommit, namedError] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+		if (namedStatus !== 0) throw new Error(namedError);
+		expect(namedCommit.trim()).toBe(commit);
+		expect(named.seen).toContainEqual({ authenticated: true, path: `${named.url.pathname}/git-upload-pack` });
+		expect([...new Set(read(marker).trim().split("\n"))]).toEqual([named.url.host]);
 	} finally {
 		for (const server of servers) server.stop(true);
 		f.close();

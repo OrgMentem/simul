@@ -65,13 +65,14 @@ function hostOptions(remote: string, login: boolean) {
 	const url = new URL(remote), home = os.homedir();
 	const fixture = process.env.SIMUL_KIT_TEST_GIT_CONFIG;
 	const options: string[] = [];
+	const credentialHelpers = new Set<string>();
 	const actualHome = fs.realpathSync(home);
 	if (fixture && path.isAbsolute(fixture) && isUnder(real(fixture), actualHome)) {
 		for (const [key, value] of config(fixture, home)) {
 			if (key.startsWith("url.file://") && key.endsWith(".insteadof") && value === remote) {
 				const target = key.slice(4, -".insteadof".length);
 				if (isUnder(real(fileURLToPath(target)), actualHome))
-					return { options: ["-c", "protocol.file.allow=always", "-c", `url.${target}.insteadOf=${remote}`], fixture: true };
+					return { options: ["-c", "protocol.file.allow=always", "-c", `url.${target}.insteadOf=${remote}`], fixture: true, credentialHelpers };
 			}
 			if (url.protocol === "https:" && url.hostname === "127.0.0.1" && key === `http.${url.origin}.sslcainfo` &&
 				path.isAbsolute(value) && isUnder(real(value), actualHome)) options.push("-c", `http.${url.origin}.sslCAInfo=${value}`);
@@ -83,11 +84,16 @@ function hostOptions(remote: string, login: boolean) {
 			for (const [key, value] of config(file, home)) {
 				if (key === "credential.helper" || key === `credential.${url.origin}.helper` || key === `credential.${url.origin}/.helper`) {
 					options.push("-c", `credential.${url.origin}.helper=${value}`);
+					if (!value) credentialHelpers.clear();
+					else {
+						const name = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?=\s|$)/.exec(value)?.[0];
+						if (name) credentialHelpers.add(`git-credential-${name}`);
+					}
 				}
 			}
 		}
 	}
-	return { options, fixture: false };
+	return { options, fixture: false, credentialHelpers };
 }
 
 export class FetchFailure extends Error {}
@@ -119,12 +125,22 @@ function qualified(text: string): Ref | undefined {
 
 const qualifiedName = (ref: Ref) => ref.kind === "commit" ? ref.name : `refs/${ref.kind === "branch" ? "heads" : "tags"}/${ref.name}`;
 
-export function fetchSource(repo: string, remote: string, track: Ref | string | undefined, login = false, fetchBytes = FETCH_BYTES) {
-	const { options, fixture } = hostOptions(remote, login);
+export function fetchSource(repo: string, remote: string, track: Ref | string | undefined, login = false, fetchBytes = FETCH_BYTES, gitInstallation?: string) {
+	const { options, fixture, credentialHelpers } = hostOptions(remote, login);
 	fs.mkdirSync(repo, { mode: 0o700 });
 	output(git(repo, ["init", "--bare", "--quiet", "--template="]), "Kit cannot create the Git cache");
+	// Leave the transport tools and this origin's approved named helpers in the
+	// private exec path. A server cannot delegate packs to another origin.
+	const execPath = path.join(repo, "kit-transport");
+	const installed = gitInstallation ?? output(git(repo, ["--exec-path"]), "Kit cannot find Git's transport helpers").toString().trim();
+	fs.mkdirSync(execPath, { mode: 0o700 });
+	for (const name of ["git-remote-http", "git-remote-https", "git-upload-pack", ...credentialHelpers]) {
+		const helper = path.join(installed, name);
+		if (fs.statSync(helper, { throwIfNoEntry: false })?.isFile()) fs.symlinkSync(helper, path.join(execPath, name));
+	}
+	fs.writeFileSync(path.join(execPath, "git-http-fetch"), "#!/bin/sh\nexit 1\n", { flag: "wx", mode: 0o700 });
 	let ref: Ref | undefined = typeof track === "string" ? qualified(track) : track;
-	const runRemote = (args: string[]) => git(repo, args, options);
+	const runRemote = (args: string[]) => git(repo, args, options, undefined, MB, FETCH_BYTES, execPath);
 	if (!ref) {
 		const wanted = typeof track === "string" ? track : "HEAD";
 		if (wanted === "HEAD") {
@@ -149,16 +165,6 @@ export function fetchSource(repo: string, remote: string, track: Ref | string | 
 	// Reserve room for the bare layout, ref, and short-lived pack keep file.
 	const fileBytes = Math.floor((fetchBytes - FETCH_METADATA_BYTES) / 4);
 	if (fileBytes < 512) refuse("The Git cache budget is too small");
-	// Only the usual transport helpers can run. A server cannot delegate
-	// additional packs or send a pack request to a second HTTP origin.
-	const execPath = path.join(repo, "kit-transport");
-	const installed = output(git(repo, ["--exec-path"]), "Kit cannot find Git's transport helpers").toString().trim();
-	fs.mkdirSync(execPath, { mode: 0o700 });
-	for (const name of ["git-remote-http", "git-remote-https", "git-upload-pack"]) {
-		const helper = path.join(installed, name);
-		if (fs.existsSync(helper)) fs.symlinkSync(helper, path.join(execPath, name));
-	}
-	fs.writeFileSync(path.join(execPath, "git-http-fetch"), "#!/bin/sh\nexit 1\n", { flag: "wx", mode: 0o700 });
 	const download = (source: string) => git(repo, ["fetch", "--quiet", "--no-recurse-submodules", "--no-tags", "--no-auto-gc", "--no-write-fetch-head", "--keep",
 		...depth, "--", remote, `+${source}:refs/kit/candidate`],
 		[...options, "-c", "protocol.version=0", "-c", "pack.writeReverseIndex=false"], undefined, MB, fileBytes, execPath);

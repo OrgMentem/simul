@@ -305,3 +305,19 @@ test("Invalid lock JSON does not expose the parser token in Import or Apply", ()
 		expect(read(path.join(setup.installed, "SKILL.md"))).toBe(remote.base);
 	} finally { f.close(); }
 });
+
+test("Move to Kit keeps the exact number in a sibling lock entry", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), setup = makeInstall(f, remote, "project");
+		const lock = read(setup.lock).replace('"other": {', '"other": {\n      "exactId": 9007199254740993,');
+		write(setup.lock, lock);
+		const { draft } = f.source<{ draft: SourceDraft }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a"] });
+		f.apply(draft);
+		const after = read(setup.lock);
+		expect(Object.keys(JSON.parse(after).skills)).toEqual(["other"]);
+		expect(/"exactId": (\d+)/.exec(after)?.[1]).toBe("9007199254740993");
+		f.undo(draft.id);
+		expect(read(setup.lock)).toBe(lock);
+	} finally { f.close(); }
+});

@@ -18,6 +18,7 @@ import { absolute, equal, evidence, exists, hash, KitRefusal, matches, plainPath
 import { compare, get, parseKitJson, value, type Edit, type Key } from "./engine/fields";
 import { sourcePolicySteps, trash, type Scan } from "./engine/plan";
 import { checkedPatch, checkSourceMarker, StepBuilder, type Plan, type Step } from "./engine/steps";
+import { suggestedSpheres } from "./stack";
 
 const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const DAY = 86_400_000;
@@ -105,13 +106,18 @@ function candidate(ctx: LocalState, id: string): Resolved {
 	return data;
 }
 
-function fetch(ctx: LocalState, address: { name: string; remote: string; selected?: string }, tracking: Ref | string | undefined, login: boolean) {
+function fetch(ctx: LocalState, address: { name: string; remote: string; selected?: string; prefix?: string }, tracking: Ref | string | undefined, login: boolean) {
 	fs.mkdirSync(plainPath(candidates(ctx)), { recursive: true, mode: 0o700 });
 	const id = randomUUID(), root = candidateRoot(ctx, id), repo = path.join(root, "git");
 	fs.mkdirSync(root, { mode: 0o700 });
 	try {
 		const revision = fetchSource(repo, address.remote, tracking, login);
-		const { skills } = discover(repo, revision.commit);
+		let { skills } = discover(repo, revision.commit);
+		if (address.prefix) {
+			const prefix = address.prefix;
+			skills = skills.filter(skill => skill.path === prefix || skill.path.startsWith(`${prefix}/`));
+			if (!skills.length) refuse("This revision has no skills in the selected folder");
+		}
 		const selected = address.selected && skills.find(skill => skill.name === address.selected || path.posix.basename(skill.path) === address.selected)?.path;
 		if (address.selected && !selected) refuse(`The source does not have the skill ${address.selected}`);
 		const result: Resolved = { remote: address.remote, name: address.name, ...revision, candidate: id, skills, login, selected };
@@ -617,7 +623,9 @@ function list(ctx: LocalState, scan: Scan, sources: Managed[], projects: string[
 export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request: Raw, bridge: Bridge) {
 	if (verb === "resolve") {
 		const source = parseSource(request.input);
-		return fetch(ctx, source, source.wanted, request.login === true);
+		const resolved = fetch(ctx, source, source.wanted, request.login === true);
+		const tags = resolved.skills.filter(skill => !resolved.selected || resolved.selected === skill.path).flatMap(skill => skill.stacks ?? []);
+		return { ...resolved, suggestedSpheres: suggestedSpheres(scan, resolved.remote, tags) };
 	}
 	if (verb === "close") { close(ctx, load(ctx, token(request.draft))); return { closed: true }; }
 	const sources = managed(ctx, scan);

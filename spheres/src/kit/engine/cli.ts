@@ -10,16 +10,16 @@ import { ClaimedSphereName, MissingTemplate } from "../../based-on";
 import { checkpoint, entries, JournalBusy, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
-import { authorize, changeConsent, ConsentRequired, localState, UncheckedChezmoiPath, undoConsent, type LocalState } from "../owners/index";
+import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
-import { buildPlan, ClaimedProjectsFolder, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
+import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
-import { assertAdoptionUnmanaged } from "../scan-owners";
+import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 
@@ -63,11 +63,23 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 		(journal.plan.op === "undo-new-sphere" &&
 			(journal.cursor >= journal.plan.steps.length || journal.plan.steps.every(step => step.type === "hold-folders")));
 	const check = () => {
+		const paths = new Set<string>();
+		const checkHost: HostOwnerCheck | false = folderOwnerChecks(journal.plan.op) ? false
+			: files => { for (const file of files) paths.add(file); };
+		const remaining = journal.plan.steps.slice(journal.cursor);
+		const effects = journal.cursor ? remaining.flatMap(stepPaths) : undefined;
 		for (const entry of journal.plan.access) {
 			if (foldersOnly && entry.use === "policy") continue;
-			const current = authorize(ctx, entry.path, entry.use);
+			// A completed move is not a write target when Finish resumes the next one.
+			const needed = !effects || effects.some(file => [entry.path, entry.owner.physical].some(
+				target => under(file, target) || under(target, file)));
+			const current = authorize(ctx, entry.path, entry.use, needed && checkHost);
 			const sameChez = current.kind === "chezmoi" && entry.owner.kind === "chezmoi" && equal(current.enrollment, entry.owner.enrollment);
 			if (!sameChez && !equal(current, entry.owner)) refuse(`Ownership changed for ${entry.path}`, "Make a new plan", "Open source");
+		}
+		if (checkHost) {
+			checkExtraOwners(checkHost, ctx, journal.plan.op, journal.plan.access, remaining);
+			checkHostOwners(os.homedir(), [...paths]);
 		}
 	};
 	check();
@@ -102,6 +114,15 @@ function tempFor(j: Journal, step: Step, index: number) {
 }
 
 function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
+	// Done recovery can resume here after every step already has a receipt.
+	// Check the actual cleanup targets, not the paths of completed moves.
+	const removals = new Set<string>();
+	for (const step of j.plan.steps) {
+		if (step.type === "hold-folders") removals.add(step.to);
+		if (step.type === "retire") { removals.add(step.tomb); removals.add(step.stage); }
+		if (step.type === "drop-copy" || step.type === "stage-tree" || step.type === "restore-original") removals.add(step.stage);
+	}
+	checkHostOwners(os.homedir(), [...removals].filter(exists));
 	if (j.returnFrom) for (const [index, step] of j.returnFrom.steps.entries()) {
 		if (step.type !== "patch" || !step.staged) continue;
 		const temp = tempFor(j, step, index);
@@ -146,13 +167,8 @@ function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
 	return kept;
 }
 
-function checkFolderOwners(steps: readonly Step[]) {
-	const paths = new Set<string>();
-	for (const step of steps) {
-		if (step.type === "check-staged" || step.type === "deploy" || step.type === "patch" && step.format === "policy") continue;
-		for (const file of stepPaths(step)) paths.add(file);
-	}
-	assertAdoptionUnmanaged(os.homedir(), [...paths]);
+function checkFolderOwners(ctx: LocalState, op: string, steps: readonly Step[]) {
+	checkExtraOwners(files => checkHostOwners(os.homedir(), files), ctx, op, [], steps);
 }
 
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
@@ -181,8 +197,8 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		}
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
-		const folderWrite = folderOperations.includes(j.plan.op.startsWith("undo-") ? j.plan.op.slice(5) : j.plan.op);
-		if (folderWrite) checkFolderOwners(j.plan.steps.slice(j.cursor));
+		const folderWrite = folderOwnerChecks(j.plan.op);
+		if (folderWrite) checkFolderOwners(ctx, j.plan.op, j.plan.steps.slice(j.cursor));
 		if (j.plan.op === "adopt-bundle" || j.plan.op === "undo-adopt-bundle") {
 			const index = steps.findIndex((step, i) => i >= j.cursor && step.type === "patch" && step.format === "policy");
 			const policy = steps[index];
@@ -204,7 +220,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			if (step.type === "check-staged") verify?.();
 			if (step.type === "publish-bundle" && adoption) {
 				verify?.();
-				checkFolderOwners(j.plan.steps.slice(j.cursor));
+				checkFolderOwners(ctx, j.plan.op, j.plan.steps.slice(j.cursor));
 				if (exists(step.from)) runStep(adoption, false, "", fds, () => {}, () => {});
 			}
 			const writingPolicy = step.type === "deploy" || step.type === "patch" && step.format === "policy" && (!step.staged || !sameInode(step.path, step.staged));
@@ -323,8 +339,7 @@ function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, i
 	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
 }
 
-const folderOperations = ["setup-folder", "adopt-bundle", "init-existing"];
-const folderOperation = (j: Journal) => folderOperations.includes(j.plan.op);
+const folderOperation = (j: Journal) => !j.plan.op.startsWith("undo-") && folderOwnerChecks(j.plan.op);
 
 function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 	const i = j.intent;
@@ -350,7 +365,7 @@ function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 			: step.type === "check-staged" ? false
 			: refuse("Finish the owner step before putting it back", "Finish");
 		if (ran) {
-			checkFolderOwners([step]);
+			checkFolderOwners(ctx, j.plan.op, [step]);
 			j.inverse[i] = runStep(step, true, temp, policyFd === undefined ? [fd] : [fd, policyFd], () => {}, () => {});
 			j.cursor++;
 		} else if (step.type === "hold-original" && step.link !== undefined && exists(step.to)) {
@@ -862,6 +877,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					const reservation = j.reservation ?? j.plan.id;
 					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, reservation, j.createdAt); }
 					catch (error) {
+						if (error instanceof ChezmoiOwnerRefusal) throw error;
 						if (!(error instanceof KitRefusal)) throw error;
 						throw new ChangedDraft(undefined, error.message);
 					}
@@ -974,7 +990,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			folderClaimedBy: error instanceof ClaimedProjectsFolder ? error.sphere : undefined,
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
-			chezmoiCheckPath: error instanceof UncheckedChezmoiPath ? error.file : undefined,
+			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
 			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });

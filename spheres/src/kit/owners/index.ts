@@ -10,6 +10,7 @@ import { sameInode } from "../engine/folder-steps";
 import { gitOwner } from "./git";
 import { assertUnmanaged, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
 import { stowBinding, type StowConfig } from "./stow";
+import type { HostOwnerCheck } from "../scan-owners";
 
 export interface Scope { target: string; source: string; exact: boolean }
 export type Enrollment = Scope & ({ kind: "plain"; config?: ChezmoiConfig } | { kind: "chezmoi"; config: ChezmoiConfig }
@@ -23,9 +24,6 @@ export class ConsentRequired extends KitRefusal {
 	constructor(readonly file: string, readonly folder?: string) {
 		super(`No local consent to change ${file}`, ["Grant consent to the exact item folder", "Open in editor"]);
 	}
-}
-export class UncheckedChezmoiPath extends KitRefusal {
-	constructor(readonly file: string, message: string) { super(message); }
 }
 interface Anchor { path: string; dev: string; ino: string; birth?: string }
 interface Grant { enrollment: Enrollment; anchors: Anchor[]; receipt?: string }
@@ -207,7 +205,8 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 	return result;
 }
 
-export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" | "projects-folder" = "item"): Owner {
+export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" | "projects-folder",
+	checkHost: HostOwnerCheck | false): Owner {
 	if (use === "policy") file = policyTarget(ctx, file);
 	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p)))
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
@@ -252,23 +251,20 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 		return { kind: "policy", base: ctx.config, physical };
 	}
 	plainPath(file);
-	if (use === "learned") return { kind: "learned", base: ctx.learned, physical: file };
-	const localShelf = path.join(ctx.config, "shelf");
-	if (under(file, localShelf)) return { kind: "shelf", base: localShelf, physical: file };
-	if (!ctx.kitNeedsConsent && under(file, ctx.shelf)) return { kind: "shelf", base: ctx.shelf, physical: file };
-	if (!ctx.kitNeedsConsent && under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()) return { kind: "kit", base: ctx.kit, physical: file };
+	const builtin = use === "learned" ? { kind: "learned", base: ctx.learned } as const
+		: under(file, path.join(ctx.config, "shelf")) ? { kind: "shelf", base: path.join(ctx.config, "shelf") } as const
+		: !ctx.kitNeedsConsent && under(file, ctx.shelf) ? { kind: "shelf", base: ctx.shelf } as const
+		: !ctx.kitNeedsConsent && under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()
+			? { kind: "kit", base: ctx.kit } as const : undefined;
+	if (builtin) {
+		if (checkHost) checkHost([file]);
+		return { ...builtin, physical: file };
+	}
 	// A directory effect grants no consent to edit that directory's files.
 	if (enrolled?.kind !== "plain" && use !== "projects-folder") throw new ConsentRequired(file);
-	// An installed but unenrolled source can contain executable ignore rules. Do not query it implicitly.
-	const home = real(os.homedir()), data = process.env.XDG_DATA_HOME || path.join(home, ".local", "share");
 	const checkConfig = enrolled?.config;
 	if (checkConfig) assertUnmanaged(checkConfig, file);
-	else if (under(file, home) && exists(path.join(data, "chezmoi"))) {
-		const stopped = use === "projects-folder" ? "Kit stopped the projects folder setup" : "Kit stopped the change";
-		const next = use === "projects-folder" ? "Choose an existing projects folder, or check ownership with your trusted chezmoi setup."
-			: "Check ownership with your trusted chezmoi setup. Run simul kit --help on this host for consent options.";
-		throw new UncheckedChezmoiPath(file, `${stopped} at ${file}. A local chezmoi source may manage this path. ${next}`);
-	}
+	else if (checkHost) checkHost([file]);
 	const git = gitOwner(file);
 	const base = enrolled?.target ?? file;
 	return git ? { kind: "git", git, base, physical: file, checkConfig } : { kind: "plain", base, physical: file, checkConfig };

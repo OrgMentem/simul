@@ -10,13 +10,13 @@ Kit shows which skills, rules, MCP servers and subagents a new omp session can u
 
 On the phone, the Arena toggle returns to the page you last used. In Kit, use the arrows in the sphere row to see another sphere.
 
-Kit offers a short tour on your first visit. To take it again, select **Kit display › Kit hint › Show the tour**.
+Kit offers a short tour on your first visit. To take it again, open **Kit display**, select the info icon at the top right, then select **Show the tour**.
 
 ## Read what a sphere gets
 
 The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
 
-In a wide window, the pane lists each sphere's items and startup context. Select a sphere to see what each bundle adds. In a narrow window or on the phone, open **Kit display › Kit hint** for the counts. A plus means Kit cannot count the tools for an MCP server.
+In a wide window, the pane lists each sphere's items and startup context. Select a sphere to see what each bundle adds. In a narrow window or on the phone, the info icon in **Kit display** opens the counts. A plus means Kit cannot count the tools for an MCP server.
 
 Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 
@@ -50,7 +50,7 @@ Select an item to see its source, reach and startup context. Wide windows show t
 
 **Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
-If Kit cannot tell whether chezmoi manages a file, select **How to check…**. You can copy the command to [check its owner](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path) on the host. Folder permission alone does not establish who owns a file.
+When you change a file in a plain folder, Kit checks whether chezmoi manages it. You do not need a terminal. See [what the ownership check means](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path) if Kit stops the change.
 
 **New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Dismiss**. This clears the review entry and leaves the skill where it is.
 

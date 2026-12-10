@@ -776,19 +776,179 @@ do
 	check("nor the question about the omp check, which still closes", page.write.form == nil)
 	Kit.act(page, "kit-download-cancel")
 	Kit.act(page, "kit-w-clear")
-	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
-	finish({ version = 1, refused = "Unverified", chezmoiCheckPath = "/home/alpha/.agents/mcp.json" })
-	check("an unknown owner offers help instead of a write", visible(View.footer(page)[1], "How to check…"))
-	local request = page.write.request
-	Kit.act(page, "kit-owner-help")
-	check("owner help identifies the file and the command", visible(View.sheet(page, phone), Kit.CHEZMOI_CHECK))
-	local copied
-	page.callbacks.copy = function(text) copied = text end
-	Kit.act(page, "kit-owner-copy")
-	Kit.key(page, { name = "escape" })
-	check("copying the check and closing help never writes or drops the draft",
-		copied == Kit.CHEZMOI_CHECK and not page.owner_help and page.write.request == request and #requests == 0)
-	Kit.act(page, "kit-w-clear")
+	do
+		local target = data.items[1].path
+		local local_source = "/home/dotfiles/dot_agents/publish-manual/SKILL.md.tmpl"
+		local blocked = "Kit could not check this path with chezmoi."
+		local managed = "chezmoi manages this path. Edit its source instead."
+		local function refusal(status, source, journal)
+			local reply = journal or {}
+			reply.version, reply.refused = 1, "Ownership check refused"
+			reply.chezmoiOwner = { status = status, path = target, source = source }
+			inputs.reply = reply
+			table.remove(requests, 1).done({ status = 1, stdout = "reply" })
+		end
+		local function has_action(node, action)
+			if not node then return false end
+			if node.p.actions and node.p.actions.click == action then return true end
+			for _, child in node.c or {} do if has_action(child, action) then return true end end
+			return false
+		end
+		local folder, item = "/home/alpha/.agents", page.stamp .. ":1"
+		local function refresh()
+			local fresh = scan(4242)
+			fresh.columns[1].cells["4"] = { state = "open", tokens = 77 }
+			finish(fresh)
+		end
+		opened = nil
+		Kit.act(page, "kit-w-row-remove", item)
+		refusal("managed", local_source)
+		local bar = View.footer(page)[1]
+		check("the refusal identifies the managed file and offers its verified source",
+			visible(bar, managed) and visible(bar, "~/alpha/.agents/skills/publish-manual/SKILL.md")
+				and has_action(bar, "kit-owner-open=" .. local_source) and not visible(bar, "Apply"))
+		Kit.act(page, "kit-owner-open", "/home/dotfiles/other.tmpl")
+		check("a stale source action does not open a different file", not opened)
+		Kit.act(page, "kit-owner-open", local_source)
+		check("opening the verified source does not run a command", opened == local_source and #requests == 0)
+		Kit.leave(page)
+		Kit.open(page)
+		refresh()
+		opened = nil
+		Kit.act(page, "kit-owner-open", local_source)
+		check("reopening Kit keeps the refusal but does not reuse the old source handoff",
+			visible(View.footer(page)[1], managed) and not visible(View.footer(page)[1], "Open source") and not opened)
+
+		for _, unsafe in { "file://" .. local_source, "//host/source.md", local_source .. ":1", "/home/dotfiles/run.sh" } do
+			Kit.act(page, "kit-w-owner-retry")
+			refusal("managed", unsafe)
+			opened = nil
+			Kit.act(page, "kit-owner-open", unsafe)
+			check("Kit does not open an unsafe source or offer its button",
+				not opened and not visible(View.footer(page)[1], "Open source"))
+		end
+		Kit.act(page, "kit-w-owner-retry")
+		refusal("unknown", local_source)
+		bar = View.footer(page)[1]
+		check("an unknown owner offers only a recheck, not Apply, permission or a source",
+			visible(bar, blocked) and has_action(bar, "kit-w-owner-retry") and not visible(bar, "Apply")
+				and not visible(bar, "Allow changes…") and not visible(bar, "Open source"))
+		Kit.act(page, "kit-w-owner-retry")
+		Kit.act(page, "kit-w-owner-retry")
+		check("rechecking uses the same Remove draft and plans it once",
+			#requests == 1 and requests[1].argv[6] == "plan" and inputs.request.op == "remove" and inputs.request.path == target)
+		finish({ version = 1, refused = "The folder needs permission", consentTarget = folder })
+		Kit.act(page, "kit-w-grant", folder)
+		finish({ version = 1, operation = "grant-1" })
+		refusal("unknown")
+		check("ownership can block a grant without dropping the draft or creating Undo",
+			not page.write.form and not page.undo and has_action(View.footer(page)[1], "kit-w-owner-retry"))
+		refresh()
+		Kit.act(page, "kit-w-owner-retry")
+		finish({ version = 1, refused = "The folder needs permission", consentTarget = folder })
+		Kit.act(page, "kit-w-grant", folder)
+		finish({ version = 1, operation = "grant-2" })
+		finish({ version = 1, receipt = "permission" })
+		refresh()
+		finish({ version = 1, id = "remove", op = "remove", effect = "hash", phase = "planned",
+			before = { projects = {} }, after = { projects = {} }, steps = {}, warnings = {} })
+		check("a successful recheck still asks for permission and later previews the change without applying it",
+			has_action(View.footer(page)[1], "kit-w-apply=remove:hash") and #requests == 0 and page.undo.receipt == "permission")
+		Kit.act(page, "kit-w-clear")
+
+		Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+		refusal("unknown")
+		Kit.act(page, "kit-w-owner-retry")
+		finish({ version = 1, refused = "Off in alpha is a restricted list. Select Other list." })
+		check("rechecking a cell still offers the list choices if the default list refuses it",
+			page.write.form and page.write.form.kind == "cell" and visible(View.sheet(page, wide), "Off in alpha is a restricted list. Select Other list."))
+		Kit.act(page, "kit-w-close")
+
+		local extra_project = "/home/alpha/nested"
+		Kit.act(page, "kit-row", page.stamp .. ":1")
+		page.project.text = extra_project
+		Kit.act(page, "kit-check")
+		finish({ version = 1, status = "checked", project = extra_project, cells = {} })
+		Kit.act(page, "kit-w-row-edit", page.stamp .. ":1")
+		finish({ version = 1, fields = { { key = "description", value = "Before", present = true } } })
+		page.write.form.buffers.description.text = "First edit"
+		Kit.act(page, "kit-w-review")
+		check("the edit preview includes the explicitly checked project",
+			inputs.request.projects and inputs.request.projects[1] == extra_project)
+		finish({ version = 1, id = "edit", op = "edit", effect = "old", phase = "planned" })
+		Kit.act(page, "kit-w-apply", "edit:old")
+		refusal("unknown", nil, { id = "edit", phase = "planned" })
+		check("Apply restores the edited form when the owner check fails before any write",
+			page.write.form and page.write.form.buffers.description.text == "First edit" and not page.recover_id and not page.project_result
+				and visible(View.sheet(page, phone), blocked) and visible(View.sheet(page, phone), "Check again"))
+		refresh()
+		Kit.act(page, "kit-w-apply", "edit:old")
+		check("a delayed Apply cannot use the refused preview", #requests == 0)
+		page.write.form.buffers.description.text = "Current edit"
+		Kit.act(page, "kit-w-review")
+		check("rechecking an edit plans the current text against the original field and keeps the checked project",
+			requests[1].argv[6] == "plan" and inputs.request.fields.description == "Current edit" and inputs.request.expected.description == "Before"
+				and inputs.request.projects and inputs.request.projects[1] == extra_project)
+		finish({ version = 1, id = "edit-again", op = "edit", effect = "new", phase = "planned" })
+		Kit.act(page, "kit-w-apply", "edit:old")
+		check("the refreshed preview requires its own Apply action", #requests == 0)
+		Kit.act(page, "kit-w-clear")
+		Kit.act(page, "kit-w-close")
+		Kit.act(page, "kit-w-discard")
+
+		page.undo = { id = "previous", op = "remove" }
+		Kit.act(page, "kit-w-undo", "previous")
+		refusal("managed", nil, { id = "previous", phase = "done" })
+		bar = View.footer(page)[1]
+		check("a refusal before an inverse starts keeps Undo and does not offer a draft or an unverified source",
+			visible(bar, managed) and has_action(bar, "kit-w-undo=previous") and not visible(bar, "Check again")
+				and not visible(bar, "Open source") and not page.recover_id)
+		refresh()
+		Kit.act(page, "kit-w-undo", "previous")
+		refusal("unknown", nil, { id = "inverse", phase = "done" })
+		bar = View.footer(page)[1]
+		check("a refusal for an existing inverse keeps recovery on that inverse",
+			page.recover_id == "inverse" and visible(bar, blocked) and has_action(bar, "kit-w-recover")
+				and not has_action(bar, "kit-w-undo=previous") and not visible(bar, "Check again"))
+		refresh()
+		Kit.act(page, "kit-w-recover")
+		finish({ version = 1, id = "inverse", phase = "pending", actions = { "finish", "keep" } })
+		Kit.act(page, "kit-w-recover-choice", "keep")
+		finish({ version = 1, id = "inverse", parent = "previous", phase = "kept" })
+		refresh()
+
+		Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+		finish({ version = 1, id = "partial", op = "remove", effect = "hash", phase = "planned",
+			before = { projects = {} }, after = { projects = {} }, steps = {}, warnings = {} })
+		Kit.act(page, "kit-w-apply", "partial:hash")
+		refusal("unknown", nil, { id = "partial", phase = "pending" })
+		bar = View.footer(page)[1]
+		Kit.act(page, "kit-w-owner-retry")
+		check("a partially applied draft stays in recovery instead of starting another plan",
+			page.recover_id == "partial" and visible(bar, blocked) and has_action(bar, "kit-w-recover")
+				and not visible(bar, "Check again") and not visible(bar, "Apply") and #requests == 1 and requests[1].argv[6] == "scan")
+		refresh()
+		Kit.act(page, "kit-w-recover")
+		finish({ version = 1, id = "partial", phase = "pending", actions = { "finish", "keep" } })
+		Kit.act(page, "kit-w-recover-choice", "finish")
+		finish({ version = 1, id = "partial", op = "remove", phase = "done" })
+		check("finishing the recovered change restores its own Undo", page.undo.id == "partial" and not page.recover_id)
+		refresh()
+
+		local ready
+		page.callbacks.check_write = function(done) ready = done end
+		Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+		finish({ version = 1, id = "left", effect = "hash", phase = "planned" })
+		Kit.act(page, "kit-w-apply", "left:hash")
+		Kit.leave(page)
+		Kit.open(page)
+		ready("ready")
+		check("a host readiness result from a prior Kit visit only refreshes, never applies",
+			#requests == 1 and requests[1].argv[6] == "scan" and not page.recover_id)
+		refresh()
+		page.callbacks.check_write = nil
+		Kit.act(page, "kit-w-clear")
+	end
 
 	page.wide = true
 	Kit.act(page, "kit-row", page.stamp .. ":1")

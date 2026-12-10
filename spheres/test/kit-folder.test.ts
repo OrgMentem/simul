@@ -371,6 +371,28 @@ test.each(["finish", "put-back"])("%s recovers clone init at every journal bound
 		}
 	} finally { f.close(); }
 }, 59_000);
+
+test("an interrupted Undo of a Kit folder link must finish before Put back", () => {
+	const f = fixture();
+	try {
+		const clone = f.rel("clone"), old = f.rel("config/simul/kit");
+		skill(path.join(clone, "bundles/a"), "cloned");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres, editors: { simul: { kit_folder: old } } });
+		const draft = f.plan({ op: "init-existing", destination: clone });
+		expect(f.ok(["apply", draft.id, draft.effect, "--yes"]).phase).toBe("done");
+		expect(fs.realpathSync(old)).toBe(clone);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "pending").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!, steps = f.ok(["recover", undo]).steps;
+		const i = steps.findIndex(s => s.type === "link" && s.paths.includes(old));
+		expect(i).toBeGreaterThanOrEqual(0);
+		expect(f.cli(["recover", undo, "finish", "--yes"], undefined, `effect:${i}`).crash).toBe("SIGKILL");
+		expect(f.ok(["recover", undo]).actions).not.toContain("put-back");
+		f.refuse(["recover", undo, "put-back", "--yes"], /unconfirmed effect/);
+		expect(f.ok(["recover", undo, "finish", "--yes"]).phase).toBe("done");
+		expect(fs.existsSync(old)).toBe(false);
+		expect(fs.existsSync(path.join(clone, "bundles/a/skills/cloned/SKILL.md"))).toBe(true);
+	} finally { f.close(); }
+});
 test("A staged edit stops adoption and Put back keeps the editor's save", () => {
 	const f = layout();
 	try {

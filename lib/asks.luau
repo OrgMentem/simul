@@ -26,6 +26,7 @@
 
 local C = require("./contracts")
 local U = require("./ui")
+local Fence = require("./md_fence")
 
 local Asks = {}
 
@@ -681,81 +682,16 @@ local function starts_block(line: string): boolean
 		or string.match(line, "^%s*[%-%*+]%s") ~= nil or string.match(line, "^%s*%d+[%.%)]%s") ~= nil
 end
 
-local function quote_end(line: string, at: number): number?
-	local _, stop = string.find(line, "^[ \t]*>[ \t]?", at)
-	return stop
-end
-
 -- The first byte after Markdown's consecutive quote markers.
 local function quote_body(line: string): number
 	local at = 1
 	while true do
-		local stop = quote_end(line, at)
+		local stop = Fence.quote_end(line, at)
 		if stop == nil then
 			return at
 		end
 		at = stop + 1
 	end
-end
-
-local function list_lead(line: string, at: number): string?
-	return string.match(line, "^([ \t]*[%-%*+][ \t]+)", at) or string.match(line, "^([ \t]*%d+[%.%)][ \t]+)", at)
-end
-
-local function fence_run(line: string, at: number): string?
-	local _, stop, backticks = string.find(line, "^[ \t]*(```+)", at)
-	if stop ~= nil then
-		-- A backtick fence's info string cannot contain backticks.
-		return if string.find(line, "`", stop + 1, true) == nil then backticks else nil
-	end
-	return string.match(line, "^[ \t]*(~~~+)", at)
-end
-
--- Each container is a quote (0) or the width of a list marker and its
--- padding. Its later lines need a quote marker or that much indentation.
-local function open_fence(line: string): (string?, { number }?)
-	if string.find(line, "```", 1, true) == nil and string.find(line, "~~~", 1, true) == nil then
-		return nil, nil
-	end
-	local at, containers = 1, nil :: { number }?
-	while true do
-		local stop = quote_end(line, at)
-		if stop ~= nil then
-			containers = containers or {}
-			table.insert(containers, 0)
-			at = stop + 1
-		else
-			local lead = list_lead(line, at)
-			if lead == nil then
-				return fence_run(line, at), containers
-			end
-			containers = containers or {}
-			table.insert(containers, #lead)
-			at += #lead
-		end
-	end
-end
-
-local function fence_body(line: string, containers: { number }?): number?
-	local at = 1
-	if containers ~= nil then
-		for _, width in containers do
-			if width == 0 then
-				local stop = quote_end(line, at)
-				if stop == nil then
-					return nil
-				end
-				at = stop + 1
-			else
-				local content = string.match(line, "^[ \t]*()", at) :: number
-				if content <= #line and content - at < width then
-					return nil
-				end
-				at = math.min(at + width, content)
-			end
-		end
-	end
-	return at
 end
 
 -- The reply's blocks: runs of lines between blank lines (a fenced code
@@ -785,7 +721,7 @@ function Asks.blocks(text: string): { Block }
 		local blank = string.match(line, "^%s*$") ~= nil
 		local kept = false
 		if fence ~= nil then
-			local body = fence_body(line, fence_containers)
+			local body = Fence.body(line, fence_containers)
 			if body == nil then
 				-- A quote or list can end an unclosed fence.
 				fence = nil
@@ -793,16 +729,14 @@ function Asks.blocks(text: string): { Block }
 			else
 				stop = row.e
 				kept = true
-				local run = fence_run(line, body)
-				if run ~= nil and #run >= #fence and string.byte(run) == string.byte(fence)
-					and string.match(line, "^[ \t]*" .. run .. "[ \t\r]*$", body) ~= nil then
+				if Fence.closes(line, body, fence, true) then
 					fence = nil
 					close()
 				end
 			end
 		end
 		if not kept then
-			local run, containers = open_fence(line)
+			local run, containers = Fence.open(line)
 			if tbl and (blank or starts_block(line)) then
 				close()
 			end
@@ -992,7 +926,7 @@ function Asks.layout(items: { Item }, text: string): Layout?
 			local rows: { { s: number, e: number, line: string } } = {}
 			for ls, raw, le in string.gmatch(body .. "\n", "()([^\n]*)()\n") do
 				local line = raw :: string
-				if quote_end(line, 1) == nil then
+				if Fence.quote_end(line, 1) == nil then
 					quoted = false
 				end
 				table.insert(rows, { s = b.s + (ls :: number) - 1, e = b.s + (le :: number) - 2, line = line })

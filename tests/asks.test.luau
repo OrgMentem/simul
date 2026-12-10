@@ -220,15 +220,16 @@ check("reply: an ask's mark has its number among the asks and its group's tone, 
 check("reply: a step's mark is quiet, with no number, in its group's tone, and a tap opens it", mark1 ~= nil and Fake.by_key(mark1, "badge") == nil
 	and Fake.has_class(mark1, "is-quiet") and Fake.has_class(mark1, "is-t-mute") and Fake.act(mark1) == "ask-open=7:1")
 do
-	local source = TEXT .. "\n\n```sh\npwd\n```"
+	local source = TEXT .. "\n\n```text\n~/tools/run\n```"
 	local context = ctx_of()
 	local marked = agent_of({ text = source })
 	local function md()
-		return Fake.find(VAsks.reply(context, marked, "text"), function(n) return n.k == "md" and string.find(n.p.text, "```sh", 1, true) ~= nil end)
+		return Fake.find(VAsks.reply(context, marked, "text"), function(n) return n.k == "md" and string.find(n.p.text, "~/tools/run", 1, true) ~= nil end)
 	end
 	context.detail = { pane = 7, text = source, cut = false }
 	local whole = md()
-	check("a fence beside an ask uses the agent's folder", whole.p.cwd == marked.cwd and whole.p.run ~= false)
+	check("a path beside an ask gets native Run in the agent's folder",
+		whole.p.cwd == marked.cwd and whole.p.run ~= false and string.find(whole.p.text, "```sh\n~/tools/run\n```", 1, true) ~= nil)
 	context.detail.cut = true
 	check("a cut detail with an ask disables Run", md().p.run == false)
 	context.detail.pane, context.detail.cut = 8, false

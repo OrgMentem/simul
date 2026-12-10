@@ -152,9 +152,11 @@ within the feed's size limit. Each dropped item adds one to the
 
 ## Use a code block
 
-**Copy** and **Run** work without hovering. A folded prompt or reply needs
-expanding to use its full code. When a shell block offers **Run**, review the
-command first: it runs in the agent's folder, with output below the block.
+Review the command, then click or tap **Run** (▶). It runs in the agent's
+folder and shows its output below the block. Shell blocks offer **Run**.
+A plain code block also offers **Run** for a single path such as `./run`
+or `~/tools/check`. Expand a folded reply or prompt to use its full code.
+Both **Copy** and **Run** stay visible without hovering.
 **×** clears the output. See [Known limits](../reference/limits.md#display-and-alerts)
 if **Run** is missing.
 

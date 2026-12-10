@@ -525,6 +525,24 @@ local function cursor(st, dir)
 	end
 end
 
+function Kit.can_propose(st)
+	return not (st.download or st.write_busy or st.recover_id or st.recovery
+		or st.consent_pending or st.write.form or st.write.request or st.write.parked or st.write.picked)
+end
+
+function Kit.unused_target(st, notice)
+	if st.review then return nil end
+	local item = st.model.items[notice.item]
+	if not item or not Write.can_deny(item) then return nil end
+	for _, col in st.model.columns do
+		if col.name == notice.sphere and (not (st.phone or st.only) or col.index == st.column) then
+			if Model.cell(item, col).tone == "open" then return item, col end
+			return nil
+		end
+	end
+	return nil
+end
+
 function Kit.act(st, act, value)
 	if st.tour and not tour_blocked(st) then
 		if act == "kit-tour-dismiss" then end_tour(st)
@@ -547,7 +565,7 @@ function Kit.act(st, act, value)
 	if act == "kit-display-stay" then return true end
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
-	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" then return true end
+	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill" then return true end
 	local learned = st.write.request and st.write.request.op == "move-learned"
 	if learned and not st.recover_id and st.write.plan and not st.write.form and act:sub(1, 6) ~= "kit-w-" then return true end
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find"
@@ -589,6 +607,9 @@ function Kit.act(st, act, value)
 	if act == "kit-proactive-close" then st.proactive_panel = nil
 	elseif act == "kit-proactive-file" then
 		if type(panel) == "table" and panel.kind == "rule-secret" then st.callbacks.open(panel.path) end
+	elseif act == "kit-proactive-skill" then
+		local skill = type(panel) == "table" and panel.kind == "stack-skills" and panel.skills[tonumber(value) or 0]
+		if skill and skill.path:sub(1, 1) == "/" and skill.path:sub(-9) == "/SKILL.md" then st.callbacks.open(skill.path) end
 	elseif act == "kit-cost" and st.model then st.proactive_panel = "cost"
 	elseif act == "kit-cost-view" and st.model then
 		for _, col in st.model.columns do
@@ -602,14 +623,29 @@ function Kit.act(st, act, value)
 	elseif act == "kit-proactive" and st.model then
 		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
 		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
-		if not notice or notice.path:sub(1, 1) ~= "/" then return true end
-		if notice.kind == "broken-skill" then st.callbacks.open(notice.path)
+		if not notice then return true end
+		if notice.kind == "stack-skills" then
+			local col = (st.only or st.phone) and st.model.columns[st.column]
+			if col and col.name ~= notice.sphere then return true end
+			if notice.input or notice.existing_source then
+				Sources.review_stack(st, notice)
+			else
+				st.find, st.proactive_panel = nil, notice
+				st.callbacks.focus("main.app")
+			end
+		elseif notice.kind == "unused-skill" then
+			local item, col = Kit.unused_target(st, notice)
+			if item and Kit.can_propose(st) then
+				st.selected, st.find, st.project_focus, st.project_result, st.project_pending = nil, nil, nil, nil, nil
+				Write.act(st, "kit-w-cell-quick", tostring(col.index), item)
+			end
+		elseif notice.path:sub(1, 1) ~= "/" then return true
+		elseif notice.kind == "broken-skill" then st.callbacks.open(notice.path)
 		elseif notice.kind == "rule-secret" or notice.kind == "mcp-start-failure" then
 			st.find = nil
 			st.proactive_panel = notice
 			st.callbacks.focus("main.app")
-		elseif notice.kind == "learned-skill" and not (st.download or st.write_busy or st.recover_id or st.recovery
-			or st.consent_pending or st.write.request or st.write.parked or st.write.picked) then
+		elseif notice.kind == "learned-skill" and Kit.can_propose(st) then
 			st.selected, st.find = nil, nil
 			Write.propose_learned(st, notice)
 		end

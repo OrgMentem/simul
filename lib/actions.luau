@@ -181,7 +181,7 @@ export type Ctx = {
 	home: string?, -- the home folder: a typed `~/…` directory is under it
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
-	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?) -> (),
+	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?) -> (),
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
@@ -228,6 +228,11 @@ local FINAL: { [string]: boolean } = {
 local ACK_RESERVE = 1536
 
 -- Memory of this window half ----------------------------------------------------
+-- One table each for every roster this half serves (home and `all_windows`
+-- rosters alike): keys are action ids and draft ids, and both begin with
+-- their roster's pane (`<roster pane>.<block gen>.<counter>`), so `handle`
+-- forgets only its own roster's entries (`prune`), and the window forgets a
+-- roster's entries once it stops serving it (`Actions.forget`).
 
 -- Dispatches this half has called `ask` for (by draft id).
 local asked: { [string]: boolean } = {}
@@ -555,13 +560,30 @@ local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, t
 	return true, nil, now.state
 end
 
--- Drops what the outbox no longer holds from a memory table.
-local function prune(memory: { [string]: any }, keep: { [string]: boolean })
+-- Drops from a memory table what roster `mine` (its pane and a dot, the
+-- prefix of its ids) no longer holds in its outbox. Another roster's entries
+-- stay: its outbox is not the one read, and a send of it that waits between
+-- its `sending` ack and the next `dispatch` must keep its text and its ask.
+local function prune(memory: { [string]: any }, keep: { [string]: boolean }, mine: string)
 	for key in memory do
-		if not keep[key] then
+		if not keep[key] and string.sub(key, 1, #mine) == mine then
 			memory[key] = nil
 		end
 	end
+end
+
+-- Forgets what this half remembers of roster `roster_pane`'s records, once
+-- the window stops serving it (window.luau `wind_down`): no `handle` of its
+-- outbox runs again to prune them, and the other rosters' prunes leave them.
+-- A roster served again later starts as after a reload: an ack the key still
+-- holds keeps its record from running twice.
+function Actions.forget(roster_pane: number)
+	local mine = tostring(roster_pane) .. "."
+	prune(memo, {}, mine)
+	prune(asked, {}, mine)
+	prune(dispatched, {}, mine)
+	prune(pending_text, {}, mine)
+	prune(waits, {}, mine)
 end
 
 -- Acts -------------------------------------------------------------------------
@@ -1477,8 +1499,11 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 			-- one leaves a newer snooze alone.
 			group = { id = payload.group, panes = {} }
 		end
+		-- A wake (0.379.2) names the dismissal it judged (payload.at,
+		-- `dismissed_at`), so a late one leaves a newer one alone.
+		local at = if mode == "wake" and payload ~= nil and type(payload.at) == "number" then payload.at else nil
 		return call(ctx, function()
-			ctx.dismiss(cx, pane :: number, mode, alert, group)
+			ctx.dismiss(cx, pane :: number, mode, alert, group, at)
 		end)
 	elseif kind == "unpark" then
 		return call(ctx, function()
@@ -1515,9 +1540,11 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			changed = true
 		end
 	end
-	-- What the module remembers follows the outbox: a record the block still
-	-- holds may come back (a failed read or write), one it dropped cannot. The
-	-- map of acks is no guide: an empty map must not make a dispatched draft new.
+	-- What the module remembers follows this roster's outbox: a record the
+	-- block still holds may come back (a failed read or write), one it dropped
+	-- cannot. The map of acks is no guide: an empty map must not make a
+	-- dispatched draft new. The other rosters' entries are theirs to keep.
+	local mine = tostring(ctx.roster_pane) .. "."
 	local live_drafts: { [string]: boolean } = {}
 	for _, record in records do
 		live_drafts[record.id] = true
@@ -1526,11 +1553,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			live_drafts[draft] = true
 		end
 	end
-	for id in memo do
-		if not live[id] then
-			memo[id] = nil
-		end
-	end
+	prune(memo, live, mine)
 	-- A start that waited for a process is forgotten with its record: this
 	-- roster's only (`live` holds this roster's records; the other rosters'
 	-- starts, and their finished acks, are theirs to keep).
@@ -1539,12 +1562,11 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			making[id] = nil
 		end
 	end
-	prune(asked, live_drafts)
-	prune(dispatched, live_drafts)
-	prune(pending_text, live_drafts)
+	prune(asked, live_drafts, mine)
+	prune(dispatched, live_drafts, mine)
+	prune(pending_text, live_drafts, mine)
 	-- A waiting answer's state goes with its record (ids start with the
 	-- roster's pane, so another roster's stay).
-	local mine = tostring(ctx.roster_pane) .. "."
 	for id in waits do
 		if not live[id] and string.sub(id, 1, #mine) == mine then
 			waits[id] = nil

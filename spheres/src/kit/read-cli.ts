@@ -22,6 +22,8 @@ import { sourceGeneration } from "../source-generation";
 import { contextCosts, DEFAULT_START_BUDGET, type StartProbe } from "./proactive";
 import { mcpStartupNotices } from "./mcp-startup";
 import { waitingUpdates } from "./source-cli";
+import { stackNotices } from "./stack";
+import { refreshSkillUsage, skillUsageNotices } from "./skill-usage";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
@@ -115,6 +117,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const { policy, home, bundles, notices } = scan;
 	notices.push(...adoptions.kept);
 	mcpStartupNotices(scan);
+	stackNotices(scan);
+	skillUsageNotices(scan);
 	const costs = contextCosts(scan, projectKit, startBudget, probes);
 	const items: (KitItem & SourceFacts)[] = [];
 	const identities = new Map<string, number>();
@@ -416,6 +420,12 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		const { project, cleanup } = effectiveProjection();
 		try { return kitWriteCli(args, scanKit, project, request); } finally { cleanup(); }
 	}
+	if (op === "usage-refresh") {
+		if (options.length !== 1 || options[0] !== "--json") throw new Usage("Use kit usage-refresh --json");
+		const scan = scanKit({ chezmoi: false });
+		console.log(JSON.stringify(refreshSkillUsage(scan)));
+		return 0;
+	}
 	if (op === "install-sdk") {
 		if (!options.length) return installKitSdk() ? 0 : 1;
 		if (options.length === 1 && options[0] === "--after-upgrade") return updateKitSdkAfterUpgrade() ? 0 : 1;
@@ -443,7 +453,11 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), sdk = kitSdkState(scan.home);
-			if (!flags.length) mcpStartupNotices(scan);
+			if (!flags.length) {
+				mcpStartupNotices(scan);
+				stackNotices(scan);
+				skillUsageNotices(scan);
+			}
 			const costs = flags.length ? undefined : contextCosts(scan, projectKit, context.startBudget, context.probes);
 			const { policy, home: _home, baseline: _baseline, ...base } = scan;
 			result = flags.length ? await reach(scan, adoptions, context, sdk) : { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept],

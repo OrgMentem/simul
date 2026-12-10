@@ -5,7 +5,8 @@ local ORDER = { "skill", "rule", "mcp", "agent", "command", "extension" }
 local OUTSIDE = "Project and package sources"
 local CLOSED = { label = "Not attached", reason = "omp did not load this item for the sphere's projects folder", tone = "absent" }
 local SHELF = { label = "On the Shelf", reason = "omp does not load items from the Shelf", tone = "off" }
-local ROW_NOTICES = { ["broken-skill"] = "skill", ["rule-secret"] = "rule", ["mcp-start-failure"] = "mcp", ["learned-skill"] = "skill" }
+local ROW_NOTICES = { ["broken-skill"] = "skill", ["rule-secret"] = "rule", ["mcp-start-failure"] = "mcp",
+	["learned-skill"] = "skill", ["unused-skill"] = "skill" }
 
 function Model.short(path, home)
 	local path_key = path:gsub("^/private/tmp/", "/tmp/")
@@ -111,10 +112,10 @@ end
 function Model.load(raw)
 	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = {}, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {},
-		row_notices = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
+		row_notices = {}, stack_by_bundle = {}, stack_scopes = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
 	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
 	model.kit_folder, model.default_kit_folder = raw.kitFolder, raw.defaultKitFolder
-	local by_path, proactive_by_path = {}, {}
+	local by_path, proactive_by_path, stack_spheres = {}, {}, {}
 	for _, cost in raw.contextCosts or {} do
 		model.cost_by_sphere[cost.sphere] = cost
 	end
@@ -122,6 +123,27 @@ function Model.load(raw)
 		if notice.kind == "high-context-cost" then
 			if type(notice.startTokens) == "number" and type(notice.startBudget) == "number" then
 				model.cost_warnings[notice.sphere] = notice
+			end
+		elseif notice.kind == "stack-skills" then
+			local request = notice.action.request
+			local input = not (notice.existingBundle or notice.existingSource) and request and request.input or nil
+			local hint = request and request.sourceHint
+			local stack_key = if input and hint then input .. "\0" .. hint.tag .. "\0" .. hint.prefix else input
+			local stack = if notice.dependency == "next" then "Next.js" elseif notice.dependency:sub(1, 10) == "@tanstack/" then "TanStack Intent" else notice.dependency
+			local entry = { kind = notice.kind, sphere = notice.sphere, stack = stack, project = notice.project,
+				input = input, source_hint = hint, stack_key = stack_key, existing_source = notice.existingSource,
+				skills = notice.skills, message = notice.message, action = { label = notice.action.label } }
+			model.row_notices[i] = entry
+			local bundle = model.stack_by_bundle[notice.bundle]
+			if not bundle then bundle = {}; model.stack_by_bundle[notice.bundle] = bundle end
+			table.insert(bundle, i)
+			if stack_key then
+				local scope = stack_spheres[stack_key]
+				if not scope then scope = {}; stack_spheres[stack_key] = scope end
+				if not scope[notice.sphere] then
+					scope[notice.sphere] = true
+					model.stack_scopes[stack_key] = (model.stack_scopes[stack_key] or 0) + 1
+				end
 			end
 		elseif ROW_NOTICES[notice.kind] then
 			if notice.path then
@@ -131,7 +153,7 @@ function Model.load(raw)
 				model.row_notices[i] = {
 					kind = notice.kind, path = notice.path, category = notice.category, line = notice.line,
 					skill = notice.skill, sphere = notice.sphere, name = notice.name,
-					message = if notice.kind == "learned-skill" then notice.message else nil,
+					message = if notice.kind == "learned-skill" or notice.kind == "unused-skill" then notice.message else nil,
 					action = { label = notice.action.label },
 				}
 			end
@@ -150,15 +172,19 @@ function Model.load(raw)
 	for _, kind in ORDER do model.kinds[kind] = { path = kind, label = Model.KINDS[kind], rows = {} } end
 	for i, item in model.items do
 		item.index, item.key = i, Model.key(item)
+		-- A light refresh carries discovered rows forward from the last model; drop what that load derived.
+		item.proactive, item.proactive_fault, item.fault, item.fault_label = nil, nil, nil, nil
 		item.group = by_path[item.bundle] or outside
 		item.find = string.lower(item.name .. " " .. (item.description or "") .. " " .. item.group.label)
 		for _, index in proactive_by_path[item.path] or {} do
 			local notice = model.row_notices[index]
-			if ROW_NOTICES[notice.kind] ~= item.kind or (notice.name and notice.name ~= item.name) then continue end
+			if ROW_NOTICES[notice.kind] ~= item.kind or (notice.name and notice.name ~= item.name)
+				or (notice.skill and notice.skill ~= item.name) then continue end
 			item.proactive = item.proactive or {}
 			table.insert(item.proactive, index)
-			item.proactive_fault = item.proactive_fault or notice.kind ~= "learned-skill"
-			if notice.kind == "learned-skill" then item.find ..= " " .. string.lower(notice.message) end
+			if notice.kind == "unused-skill" then notice.item = i
+			elseif notice.kind == "learned-skill" then item.find ..= " " .. string.lower(notice.message)
+			else item.proactive_fault = true end
 		end
 		model.by_key[item.key] = i
 		local k = item.kind .. "\0" .. item.name
@@ -283,6 +309,7 @@ function Model.groups(st)
 	local groups, rest = {}, {}
 	-- The review count covers the whole kit. A chosen sphere only changes the cells.
 	local col = not st.review and (st.only or st.phone) and model.columns[st.column]
+	local selected_sphere = col and col.name
 	local query = string.lower(st.query.text)
 	for _, source in sources do
 		if st.hide_shelf and source.kind == "shelf" then continue end
@@ -303,7 +330,13 @@ function Model.groups(st)
 		-- A bundle with no items shows only when its folder exists: a new
 		-- bundle, or one that holds only other files. The Shelf always shows
 		-- while it is on: it is where Remove sends an item.
-		if #rows > 0 or (not st.by_kind and not st.review and query == "" and (source.kind == "shelf"
+		local stack_notice = false
+		if not st.by_kind and not st.review and query == "" then
+			for _, index in model.stack_by_bundle[source.path] or {} do
+				if not selected_sphere or model.row_notices[index].sphere == selected_sphere then stack_notice = true; break end
+			end
+		end
+		if #rows > 0 or stack_notice or (not st.by_kind and not st.review and query == "" and (source.kind == "shelf"
 			or (#source.rows == 0 and (source.other or (source.kind == "sphere" and source.exists == true))))) then
 			table.insert(groups, { source = source, rows = rows })
 		end

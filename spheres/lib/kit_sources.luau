@@ -2,6 +2,8 @@
 local Edit = require("./textedit")
 local Write = require("./kit_write")
 local S = {}
+local STACK_LABELS = { nextjs = "Next.js", tanstack = "TanStack", typescript = "TypeScript", javascript = "JavaScript",
+	rust = "Rust", go = "Go", python = "Python" }
 
 function S.init(st, lease)
 	st.sources = { by_id = {}, by_bundle = {}, by_sphere = {}, notices = {}, serial = 0,
@@ -181,13 +183,39 @@ local function stage(st, form, raw, screen)
 	remember(st, draft.id)
 end
 
+function S.review_stack(st, notice)
+	local s = st.sources
+	if not available(st) or s.busy or s.form then return end
+	if notice.existing_source then
+		local form = { screen = "attach", id = notice.existing_source, stack_notice = notice }
+		show(st, form)
+		request(st, "attach", { id = notice.existing_source, spheres = { notice.sphere } }, function(raw, why)
+			if not why then stage(st, form, raw, "attach") end
+		end)
+	else
+		show(st, { screen = "paste", input = buffer(notice.input), spheres = {}, stack_notice = notice })
+	end
+end
+
 local function resolve(st, form, login)
 	if form.input.text:match("^%s*$") then form.error = "Enter a source"; return end
-	request(st, "resolve", { input = form.input.text, login = login }, function(raw, why)
+	local notice = form.stack_notice
+	local hint = if notice and notice.input == form.input.text then notice.source_hint else nil
+	request(st, "resolve", { input = form.input.text, login = login, sourceHint = hint }, function(raw, why)
 		form.screen = "paste"
 		if why or not (raw and raw.candidate and raw.skills) then return end
 		form.resolved, form.screen, form.focus = raw, "skills", nil
 		form.skills = if raw.selected then { [raw.selected] = true } else {}
+		form.spheres, form.suggestions = {}, {}
+		for _, suggestion in raw.suggestedSpheres or {} do
+			local projects = {}
+			for _, path in suggestion.projects do table.insert(projects, path:gsub("/+$", ""):match("[^/]+$") or path) end
+			if #projects == 0 then continue end
+			local stacks = {}
+			for i, tag in suggestion.stacks do stacks[i] = STACK_LABELS[tag] or tag end
+			form.suggestions[suggestion.sphere] = (if #stacks == 0 then "" else table.concat(stacks, ", ") .. ": ") .. table.concat(projects, ", ")
+			form.spheres[suggestion.sphere] = true
+		end
 	end)
 end
 
@@ -285,6 +313,9 @@ function S.act(st, act, value)
 		review(st, form, if verb == "follow" then "follow" else "review", { id = value })
 	elseif not form then return true
 	elseif verb == "close" then release(st, form)
+	elseif verb == "local-skills" and form.stack_notice and form.error and not form.draft then
+		st.proactive_panel = form.stack_notice
+		show(st, nil)
 	elseif verb == "back" then
 		form.error, form.focus = nil, nil
 		local back = ({ skills = "paste", spheres = if form.install then "import" else "skills", add = "spheres",

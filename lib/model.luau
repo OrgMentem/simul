@@ -522,6 +522,8 @@ local function read_agent(v: any): C.Agent?
 		queue = num(t.queue),
 		seen = bool(t.seen) == true,
 		dismissed = bool(t.dismissed) == true,
+		dismissed_at = if bool(t.dismissed) == true then num(t.dismissed_at) else nil,
+		dismissed_alert = if bool(t.dismissed) == true and C.read_choice("snooze_alert", t.dismissed_alert) == t.dismissed_alert then t.dismissed_alert else nil,
 		auto_dismissed = if bool(t.dismissed) == true and bool(t.auto_dismissed) == true then true else nil,
 		snoozed = if bool(t.dismissed) == true and bool(t.snoozed) == true then true else nil,
 		snooze_alert = if bool(t.snoozed) == true then C.read_choice("snooze_alert", t.snooze_alert) else nil,

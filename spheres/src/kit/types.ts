@@ -62,4 +62,10 @@ export interface KitNotice {
 	startTokens?: number;
 	startBudget?: number;
 	estimateOnly?: boolean;
+	project?: string;
+	dependency?: string;
+	packageVersion?: string;
+	skills?: { name: string; path: string }[];
+	existingBundle?: string;
+	existingSource?: string;
 }

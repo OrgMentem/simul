@@ -7,6 +7,7 @@ import {
 	which, withLock, writeFocus, writeMode, type Raw,
 	projectFacts, whichExplain,
 } from "../src/index.ts";
+import { writeTextAtomic } from "../src/write.ts";
 import seedF from "../../tests/fixtures/spheres/seed.json";
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-spheres-test-")));
@@ -127,6 +128,22 @@ describe("spheres file writer", () => {
 		const expected = { ...start, spheres: [...start.spheres, { name: "m", projects_folder: "~/m", from: "seed" }] };
 		expect(text).toBe(JSON.stringify(expected, null, 2) + "\n");
 		expect(fs.readdirSync(dir)).toEqual(["spheres.json"]);
+	});
+	test("a write keeps the policy's mode; a new file is 0600", () => {
+		const file = path.join(dir, "spheres.json");
+		fs.writeFileSync(file, '{"version":2,"owner":"tools","spheres":[]}');
+		fs.chmodSync(file, 0o640);
+		updateSpheresFile(file, raw => ({ ...raw!, flag: true }));
+		expect(fs.statSync(file).mode & 0o7777).toBe(0o640);
+		const fresh = path.join(dir, "fresh.json");
+		updateSpheresFile(fresh, () => ({ version: 2, owner: "tools", spheres: [] }));
+		expect(fs.statSync(fresh).mode & 0o7777).toBe(0o600);
+	});
+	test("a write through a linked parent folder succeeds", () => {
+		fs.mkdirSync(path.join(dir, "real"));
+		fs.symlinkSync(path.join(dir, "real"), path.join(dir, "linked"));
+		writeTextAtomic(path.join(dir, "linked", "focus.json"), "{}\n");
+		expect(fs.readFileSync(path.join(dir, "real", "focus.json"), "utf8")).toBe("{}\n");
 	});
 	test("an explicit equal number replaces its old spelling without changing an untouched number", () => {
 		const file = path.join(dir, "spheres.json");
@@ -409,6 +426,9 @@ describe("anchors", () => {
 		git("config", "--add", "remote.origin.url", "ssh://git@GITHUB.com:2222/Acme/Tide.git");
 		git("config", "--add", "remote.origin.url", "https://example.test/Team/Tide.git");
 		git("worktree", "add", "-q", worktree);
+		const gitConfig = path.join(repo, ".git", "config");
+		fs.renameSync(gitConfig, path.join(repo, ".git", "common-config"));
+		fs.symlinkSync("common-config", gitConfig);
 		fs.mkdirSync(path.join(worktree, "sub"));
 		fs.writeFileSync(path.join(worktree, ".kata.toml"), '[project]\nname = "tide"\n');
 		fs.writeFileSync(path.join(worktree, "sub", "marker"), "");

@@ -7,7 +7,7 @@ import { withLock } from "../../write";
 import { linkTarget } from "../../paths";
 import { isMap, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
 import { ClaimedSphereName, MissingTemplate } from "../../based-on";
-import { checkpoint, entries, JournalBusy, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
+import { checkpoint, entries, JournalBusy, JournalMissing, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
@@ -749,6 +749,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 	const [command, ...flags] = args;
 	let active: string | undefined;
 	let operation: Journal | undefined;
+	// Only the journal the caller named can be reported missing; a linked journal that is gone is a different fault.
+	let requested: string | undefined;
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
 		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view");
@@ -902,6 +904,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return execute(ctx, j, fd);
 			}
 			if (!["apply", "undo", "recover", "done"].includes(command) || !arg || rest.length > (command === "undo" || command === "done" ? 1 : 2)) refuse("Use kit plan, apply, undo or recover; see kit --help");
+			requested = arg;
 			const j = load(ctx, arg);
 			operation = j;
 			active = arg;
@@ -1049,6 +1052,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		const sourceParse = error instanceof SyntaxError && (command === "source" || operation?.plan.source);
 		print({ version: KIT_PROTOCOL, id: active ?? null, refused: sourceParse ? "Kit could not read source data" : error instanceof Error ? error.message : String(error),
 			retryable: error instanceof JournalBusy || undefined,
+			missing: error instanceof JournalMissing && error.id === requested || undefined,
 			missingTemplate: error instanceof MissingTemplate ? error.sphere : undefined,
 			folderClaimedBy: error instanceof ClaimedProjectsFolder ? error.sphere : undefined,
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,

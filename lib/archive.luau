@@ -81,7 +81,8 @@ local blank: { [string]: number } = {}
 local live: { [string]: boolean } = {} -- base names of the files panes write
 local stat_at = -math.huge
 local wanted = false
-local revision = 0
+local revision = 0 -- views cache on it: entries or `live` changed
+local content = 0 -- the cache file stores it: entries changed
 
 local function name_of(path: string): string
 	return string.match(path, "([^/]+)/*$") or path
@@ -95,6 +96,7 @@ end
 local function changed()
 	sorted = nil
 	revision += 1
+	content += 1
 end
 
 -- A change count: views cache on it.
@@ -231,13 +233,28 @@ function Archive.histories(past: { [string]: { C.PastSession } }, now: number): 
 	return out
 end
 
--- The files the panes write now (the past look's `live`): never closed.
+-- The files the panes write now (the past look's `live`): never closed. A
+-- changed set is a new revision: the histories and views that left the old
+-- live files out (or kept a file that is live now) are made again.
 function Archive.live(paths: { string })
 	local names: { [string]: boolean } = {}
+	local count, same = 0, true
 	for _, path in paths do
-		names[name_of(path)] = true
+		local name = name_of(path)
+		if not names[name] then
+			names[name] = true
+			count += 1
+			if not live[name] then same = false end
+		end
+	end
+	if same then
+		for _ in live do
+			count -= 1
+		end
+		same = count == 0
 	end
 	live = names
+	if not same then revision += 1 end
 end
 
 function Archive.is_live(file: string): boolean
@@ -481,7 +498,7 @@ function Archive.step(api: any, dir: string, home: string, now: number, warn: (s
 		local ok, text = pcall(api.fs.read, path, 64 * 1024 * 1024)
 		if ok and type(text) == "string" then
 			Archive.decode(text, api.json.decode)
-			saved = revision
+			saved = content
 		end
 	end
 	-- `fail` runs when the script fails: the next stat tries again.
@@ -524,8 +541,8 @@ function Archive.step(api: any, dir: string, home: string, now: number, warn: (s
 		end)
 		return
 	end
-	if saved ~= revision then
-		saved = revision
+	if saved ~= content then
+		saved = content
 		local ok, failure = pcall(function()
 			local folder = string.match(path, "^(.*)/[^/]+$")
 			if folder ~= nil then api.fs.mkdir(folder) end
@@ -542,6 +559,7 @@ function Archive.reset()
 	entries, sorted, pending, live, blank = {}, nil, {}, {}, {}
 	stat_at, wanted = -math.huge, false
 	revision += 1
+	content += 1
 end
 
 return Archive

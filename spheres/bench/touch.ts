@@ -24,9 +24,12 @@ fs.mkdirSync(path.join(home, "private"), { recursive: true });
 const spheresFile = canonicalSpheresFile(spheresFileFrom({
 	version: 2,
 	spheres,
-	restricted: { training: {} },
-	deny: { student: { disabledProviders: ["x"] } },
+	lists: { training: { restricted: true, items: ["model:x/*"] }, student: { items: ["provider:x"] } },
 }, home));
+// A schema drift drops every allow and deny as an unknown list and times the wrong scenario: fail loudly.
+if (!spheresFile.present || spheresFile.problems.length) throw new Error(`bench spheres file: ${JSON.stringify(spheresFile.problems)}`);
+const denied = spheresFile.spheres.filter(d => d.deny.includes("student")).length, allowed = spheresFile.spheres.filter(d => d.allow.includes("training")).length;
+if (!denied || !allowed) throw new Error("bench spheres file: no sphere keeps its allow or its deny");
 const ctx = { spheresFile, home, bundles: [], taskCopies: null };
 const env = { home, exists: (p: string) => fs.existsSync(p) };
 const cwd = path.join(home, "@dev", "p0");
@@ -55,7 +58,7 @@ for (let i = 0; i < calls; i++) {
 	const [tool, input] = inputs[i % inputs.length];
 	const t = performance.now();
 	const classes = classify(toolPaths(tool, input, cwd, env), ctx);
-	const r = transition(state, classes);
+	const r = transition(state, classes, Date.now());
 	times.push(performance.now() - t);
 	touched += classes.length;
 	if (i % inputs.length === inputs.length - 1) state = startState(["training"], []); // a fresh tree per round

@@ -20,6 +20,7 @@ const kind = (id: string) => id === "modelRoles" || id === "retry.fallbackChains
 const settingsRead = (settings: FakeSettings, id: string) => ({ kind: kind(id), value: settings.overlay[id] ?? settings.base[id] });
 let worktreesRoot = "/no-task-copies";
 let fault = "";
+let movingKit: { id: string } | undefined;
 interface FakeSettings {
 	base: Raw;
 	overlay: Raw;
@@ -63,6 +64,15 @@ mock.module("@oh-my-pi/pi-utils", () => ({ getAgentDir: () => process.env.PI_COD
 mock.module("../extension/roles.ts", () => ({
 	modelName(m: Parameters<typeof modelRef>[0]) { const ref = modelRef(m); return { plain: ref, routed: ref }; },
 	roleResolver: (settings: FakeSettings) => fakeRoles(id => settingsRead(settings, id), pool),
+}));
+const denyPolicy = await import("../src/kit/deny-policy.ts");
+const { readActivePolicy } = denyPolicy;
+mock.module("../src/kit/deny-policy.ts", () => ({
+	...denyPolicy,
+	readActivePolicy(...args: Parameters<typeof readActivePolicy>) {
+		const read = readActivePolicy(...args);
+		return movingKit && read.policy.present ? { ...read, policy: { ...read.policy, movingKit } } : read;
+	},
 }));
 // Load the extension after installing the isolated host module mocks.
 const { default: extension } = await import("../extension/simul-spheres.ts");
@@ -144,6 +154,7 @@ async function scratch(run: (dir: string, file: string) => Promise<void>) {
 	finally {
 		for (const [key, value] of prior) if (value === undefined) delete process.env[key]; else process.env[key] = value;
 		fault = "";
+		movingKit = undefined;
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
 }
@@ -240,6 +251,22 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 		expect(bindings[POLICY_BRIDGE]?.afterRoles).not.toBe(firstAfterRoles);
 		expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/open")).toBe(true);
 	} finally { await next.emit("session_shutdown"); }
+}));
+
+test("a bundle module that failed to bind during a folder move keeps needs_restart after /new", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), bundle = path.join(dir, "bundle");
+	fs.mkdirSync(cwd); fs.mkdirSync(bundle);
+	fs.writeFileSync(path.join(bundle, "index.ts"), "export default () => {};");
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "work", projects_folder: cwd, bundles: [bundle] }], lists: {} }));
+	movingKit = { id: "move-1" };
+	const h = host(cwd);
+	await h.bind();
+	try {
+		await h.emit("session_start");
+		await checkState(h, "degraded", "needs_restart");
+		await h.emit("session_switch", { reason: "new" });
+		await checkState(h, "degraded", "needs_restart");
+	} finally { await h.emit("session_shutdown"); }
 }));
 
 test("running and new workers follow parent narrowing but worker touches do not narrow", () => scratch(async (dir, file) => {
@@ -420,6 +447,24 @@ test("an isolated worker without a snapshot or spheres file keeps its tools", ()
 		worktreesRoot = "/no-task-copies";
 		mock.module("node:worker_threads", () => actual);
 	}
+}));
+
+test("a Kata link inside the checkout applies its sphere at startup", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work");
+	fs.mkdirSync(cwd);
+	fs.writeFileSync(path.join(cwd, "kata-project.toml"), '[project]\nname = "client"\n');
+	fs.symlinkSync("kata-project.toml", path.join(cwd, ".kata.toml"));
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "client", auto_adds: [{ kind: "marker", value: "kata:client" }], deny: ["no-read"] }],
+		lists: { "no-read": { items: ["tool:read"] } },
+	}));
+	const h = host(cwd);
+	await h.bind();
+	try {
+		await h.emit("session_start");
+		expect(h.toolChanges).toEqual([["write", "grep"]]);
+		expect((await h.report()).policy).toMatchObject({ deny: { start: ["no-read"], now: ["no-read"] } });
+	} finally { await h.emit("session_shutdown"); }
 }));
 
 test("a file touch finds its folder marker and /why reports tool-only narrowing", () => scratch(async (dir, file) => {

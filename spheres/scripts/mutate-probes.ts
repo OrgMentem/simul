@@ -22,7 +22,9 @@ import { ROOT as PROBE_ROOT } from "../probes/lab.ts";
 import { repoCopy, runIn } from "./copy.ts";
 import { RUN_MUTATIONS } from "./mutate-probes-4c2b.ts";
 
-const ROOT = repoCopy();
+// `--check`: only check that each mutation's code occurs exactly once in the repo; no copy, no test run.
+const CHECK = process.argv.includes("--check");
+const ROOT = CHECK ? path.resolve(import.meta.dir, "..") : repoCopy();
 
 // The checks of probes/grow.ts that the brief-4C1 mutations fail.
 const GROW_COLD = [
@@ -59,7 +61,7 @@ const MUTATIONS = [
 	// Brief 4B2b: when the extension did not load (dev/spheres/design-history.md "When the extension did not load").
 	{ name: "simul why prints omp's load line", file: "src/why-cli.ts", from: "\t\tfor (const line of r.stderr.split(\"\\n\")) if (line.includes(\"Failed to load extension\")) o.err(line.replace(/\\x1b\\[[0-9;]*m/g, \"\"));\n", to: "", script: "probes/fail.ts", session: "c_rpc", args: ["c", "rpc"], check: "launch 3: simul why exits 1, prints nothing on stdout, and its stderr is omp's load line, then the fixed line", checks: ["launch 3: simul why exits 1, prints nothing on stdout, and its stderr is omp's load line, then the fixed line", "launch 4: simul why exits 1, prints nothing on stdout, and its stderr is omp's load line, then the fixed line"] },
 	{ name: "a failed start undoes every write", file: "extension/simul-spheres.ts", from: "try { undo(); } catch (undoError) {", to: "try { if (false) undo(); } catch (undoError) {", script: "probes/fail.ts", session: "d_rpc", args: ["d", "rpc"], check: "launch 1: every setting of the wrote list equals its value with no extension file (value, provenance, runtime override)", checks: ["launch 1: every setting of the wrote list equals its value with no extension file (value, provenance, runtime override)", "launch 2: every setting of the wrote list equals its value with no extension file (value, provenance, runtime override)"] },
-	{ name: "doctor requires the bundle's extension module", file: "extension/simul-spheres.ts", from: "await bind(pi, modules, cwd);\n\t\t// omp reads the rules again", to: "// omp reads the rules again", script: "../bin/simul", session: "doctor", args: ["doctor", "--tmp", path.join(PROBE_ROOT, "doctor")], check: "", expect: ["launch 1: skill yes, mcp yes, module no", "launch 2: skill yes, mcp yes, module no", "FAIL: the extension did not attach on both launches"] },
+	{ name: "doctor requires the bundle's extension module", file: "extension/simul-spheres.ts", from: "modules = await bind(pi, modules, cwd, message => {", to: "modules = await bind(pi, [], cwd, message => {", script: "../bin/simul", session: "doctor", args: ["doctor", "--tmp", path.join(PROBE_ROOT, "doctor")], check: "", expect: ["launch 1: skill yes, mcp yes, module no", "launch 2: skill yes, mcp yes, module no", "FAIL: the extension did not attach on both launches"] },
 	{ name: "the oracle checks the wildcard chain entry", file: "extension/roles.ts", from: "const { provider, idPrefix } = parseRetryFallbackWildcard(selector, p => modelRegistry.hasProvider(p));", to: "const { provider, idPrefix } = { ...parseRetryFallbackWildcard(selector, p => modelRegistry.hasProvider(p)), idPrefix: \"moved\" };", script: "probes/oracle.ts", session: "all", args: [], check: "", expect: ["- FAIL the wildcard entry that reaches a denied model leaves the default chain:", "\nFAILED (1):"] },
 	// Brief 4C1: a model list that grows (dev/spheres/design-history.md "A model list that grows"). Every session of probes/grow.ts (only `later` makes model calls).
 	{
@@ -103,11 +105,11 @@ const MUTATIONS = [
 	...RUN_MUTATIONS.map(({ kind: _, ...m }) => ({ ...m, script: "probes/run.ts", session: "all", check: m.checks[0] })),
 ];
 
-const only = process.argv.slice(2);
+const only = process.argv.slice(2).filter(a => a !== "--check");
 const unknown = only.filter(n => !MUTATIONS.some(m => m.name === n));
 if (unknown.length) {
 	console.error(`no mutation named: ${unknown.map(n => JSON.stringify(n)).join(", ")}; nothing run`);
-	fs.rmSync(path.dirname(ROOT), { recursive: true, force: true });
+	if (!CHECK) fs.rmSync(path.dirname(ROOT), { recursive: true, force: true });
 	process.exit(2);
 }
 let bad = 0;
@@ -119,6 +121,7 @@ for (const m of MUTATIONS.filter(x => !only.length || only.includes(x.name))) {
 		bad++;
 		continue;
 	}
+	if (CHECK) continue;
 	let code: number | null;
 	let text: string;
 	try {
@@ -132,6 +135,10 @@ for (const m of MUTATIONS.filter(x => !only.length || only.includes(x.name))) {
 	const ok = code !== 0 && ("expect" in m ? m.expect.every(x => text.includes(x)) : text.includes(`- FAIL ${m.check}:`) && (!("checks" in m) || JSON.stringify([...failed].sort()) === JSON.stringify([...m.checks].sort())));
 	if (!ok) bad++;
 	console.log(`${ok ? "✓" : "✗"} ${m.name}: exit ${code}; failed checks: ${failed.join(" | ") || "none"}${/premise not met/.test(text) ? " (a premise was not met in some attempt)" : ""}`);
+}
+if (CHECK) {
+	console.log(bad ? `${bad} mutation(s) out of date` : "every mutation's code occurs once");
+	process.exit(bad ? 1 : 0);
 }
 console.log(bad ? `${bad} guard(s) not caught by the probes` : "every guard is caught by its probe");
 fs.rmSync(path.dirname(ROOT), { recursive: true, force: true });

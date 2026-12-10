@@ -746,6 +746,7 @@ type Memo = {
 	feed: any?, -- the last validated host payload; never evidence after it expires
 	full: boolean?, -- false when final contains only the judge's tail
 	final_id: string?,
+	final_at: number?, -- when omp wrote `final` (epoch s); nil when unknown
 	full_text: string?, -- transcript-only full text, separate from the feed's judge tail
 	-- The turn's replies (Contracts.Reply), as the open card and the judge
 	-- read them: `earlier`, its complete replies before `final`, oldest first
@@ -1157,6 +1158,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.stop = if last ~= nil then last.stop else nil
 	memo.final_id = if last ~= nil then last.id else nil
 	memo.final = if last ~= nil then last.final_tail else nil
+	memo.final_at = if last ~= nil and type(last.at) == "number" then last.at else nil
 	memo.full = last == nil or last.final_chars == 0 or (last.final_chars <= 6000 and last.final_tail ~= nil)
 	if not memo.full and memo.final_id ~= nil and known ~= nil and known.final_id == memo.final_id and known.final ~= nil then
 		memo.full_text = known.final
@@ -1702,24 +1704,162 @@ local function overlay(stream: C.Stream, feed: any)
 	end
 end
 
--- The stream's last item whole, when it is the turn's ended reply that the feed
--- cut (LIMIT.stream_text): omp ended its reply but goes on for a background
--- job, so the card still draws the stream. Only a turn that ended (not
--- `working`) and a stream not held for a read qualify: a live turn's message
--- can share a head with the previous turn's reply. The final message joins the
--- reply's text parts, so the cut part's head finds where that part starts; a
--- head that occurs twice stays cut, and so does a part longer than
--- LIMIT.reply_tail (the feed's own bound on a reply).
-local function whole_reply(stream: C.Stream, whole: string?)
-	local item = stream.items[#stream.items]
-	if whole == nil or item == nil or item.k ~= "text" then return end
-	local text = item.text
-	if text == nil or string.sub(text, -#"…") ~= "…" or utf8.len(text) ~= C.LIMIT.stream_text then return end
-	local head = string.sub(text, 1, -#"…" - 1)
-	local at = string.find(whole, head, 1, true)
-	if at == nil or string.find(whole, head, at + 1, true) ~= nil then return end
-	if (utf8.len(whole, at) or math.huge) > C.LIMIT.reply_tail then return end
-	item.text = string.sub(whole, at)
+-- Where `head` starts a line of `t` at byte `from` or later (a line starts
+-- `t` or follows a "\n"; `needle` is "\n" .. head): the first such place and
+-- how many there are, at most two. Only a "\n" can start a match, so a long
+-- run of one character costs one scan.
+local function line_starts(t: string, head: string, needle: string, from: number): (number?, number)
+	local first: number?, n = nil, 0
+	if from <= 1 and string.sub(t, 1, #head) == head then first, n = 1, 1 end
+	local s = string.find(t, needle, math.max(from - 1, 1), true)
+	while s ~= nil and n < 2 do
+		n += 1
+		if first == nil then first = s + 1 end
+		s = string.find(t, needle, s + 1, true)
+	end
+	return first, n
+end
+
+-- Where what comes before `parts[1..m]` ends in `whole`, when `whole` ends
+-- with those parts after byte `floor`, each after a run of "\n" (a message
+-- joins its text blocks with "\n", and an empty block, which has no row, adds
+-- one more, also at the end); nil when it does not. A part's own newlines at
+-- its ends count as the run's.
+local function ends_with_parts(whole: string, parts: { string }, m: number, floor: number): number?
+	local e = #whole
+	while e > floor and string.byte(whole, e) == 10 do e -= 1 end
+	for x = m, 1, -1 do
+		local part = string.match(parts[x], "^\n*(.-)\n*$") :: string
+		local s = e - #part + 1
+		if s - 1 <= floor or string.sub(whole, s, e) ~= part then return nil end
+		e = s - 1
+		if string.byte(whole, e) ~= 10 then return nil end
+		while e > floor and string.byte(whole, e) == 10 do e -= 1 end
+	end
+	-- A cut part is longer than its head.
+	return if e > floor then e else nil
+end
+
+-- The stream's cut text items whole, where they are replies of its turn that
+-- the feed cut (LIMIT.stream_text). A reply can stand anywhere in the stream:
+-- omp ended it, then went on in the same turn for a background job's result
+-- or a receipt. What can stand in: the turn's earlier replies, and its final
+-- message when the turn ended or omp wrote that message after the turn's
+-- prompt (a live turn's final message can be the previous turn's reply, which
+-- can share a head with a message of this one). A message joins its text
+-- parts with "\n": the cut part's head, at the reply's start or after a
+-- "\n", finds where that part starts, and the text rows after it before a
+-- call where it ends (see below).
+-- A row is an earlier message that the reply quotes when a call row after it
+-- began before the reply was written, or when a later text row starts the
+-- reply. A head found twice (in one reply or in two) stays cut, as do items
+-- that share a head, and a part longer than LIMIT.reply_tail (the feed's own
+-- bound on a reply).
+local function whole_replies(stream: C.Stream, memo: Memo, final: string?)
+	local replies: { { text: string, at: number? } } = {}
+	for _, reply in memo.earlier do
+		if reply.text ~= nil then table.insert(replies, { text = reply.text, at = reply.at }) end
+	end
+	local started, final_at = stream.started, memo.final_at
+	if final ~= nil and (not memo.working or (final_at ~= nil and started ~= nil and final_at > started)) then
+		table.insert(replies, { text = final, at = final_at })
+	end
+	if #replies == 0 then return end
+	local items = stream.items
+	-- The earliest start of a call after each item: a row followed by a call
+	-- that began before a reply was written is not that reply.
+	local first_call: { [number]: number } = {}
+	local earliest = math.huge
+	for i = #items, 1, -1 do
+		first_call[i] = earliest
+		local item = items[i]
+		if item.k == "call" and item.started ~= nil and item.started < earliest then earliest = item.started end
+	end
+	local found: { [number]: string } = {}
+	-- Each text row's head: a cut row's text without its "…", else its text.
+	local heads: { [number]: string } = {}
+	local cuts: { [number]: boolean } = {}
+	local counts: { [string]: number } = {}
+	for i, item in items do
+		local text = item.text
+		if item.k ~= "text" or text == nil then continue end
+		if string.sub(text, -#"…") == "…" and utf8.len(text) == C.LIMIT.stream_text then
+			local head = string.sub(text, 1, -#"…" - 1)
+			heads[i], cuts[i] = head, true
+			counts[head] = (counts[head] or 0) + 1
+		else
+			heads[i] = text
+		end
+	end
+	for i in cuts do
+		local head = heads[i]
+		if counts[head] ~= 1 then continue end
+		local needle = "\n" .. head
+		local whole: string?, at: number?, seen = nil, nil, 0
+		for _, reply in replies do
+			if reply.at ~= nil and first_call[i] < reply.at then continue end
+			local s, n = line_starts(reply.text, head, needle, 1)
+			if s ~= nil then whole, at = reply.text, s end
+			seen += n
+			if seen >= 2 then break end
+		end
+		if seen ~= 1 or whole == nil or at == nil then continue end
+		-- A later text row that starts the reply: the reply's own first row
+		-- comes after this one, so this one is an earlier message it quotes.
+		local quoted = false
+		if at > 1 then
+			for j = i + 1, #items do
+				local h = heads[j]
+				if h ~= nil and h ~= "" and string.sub(whole, 1, #h) == h then
+					quoted = true
+					break
+				end
+			end
+		end
+		if quoted then continue end
+		-- The part ends where the message's next text part starts. The text
+		-- rows after it before a call are its later parts (thoughts can stand
+		-- between them) or later messages (omp went on without a call). When
+		-- none of them is cut, the reply ends with the longest run of them that
+		-- it ends with; else the next row starts the one line of the rest that
+		-- it starts (two: the row stays cut; none: a later message).
+		local stop = #whole
+		local after: { number } = {}
+		local all_whole = true
+		for j = i + 1, #items do
+			local k = items[j].k
+			if k == "call" then break end
+			if k == "text" and heads[j] ~= "" then
+				table.insert(after, j)
+				if cuts[j] then all_whole = false end
+			end
+		end
+		if #after > 0 and all_whole then
+			local parts: { string } = {}
+			for x, j in after do parts[x] = heads[j] end
+			for m = #after, 1, -1 do
+				local e = ends_with_parts(whole, parts, m, at + #head - 1)
+				if e ~= nil then
+					stop = e
+					break
+				end
+			end
+		elseif #after > 0 then
+			local h = heads[after[1]]
+			local p, n = line_starts(whole, h, "\n" .. h, at + #head + 1)
+			if n > 1 then continue end
+			if p ~= nil then
+				-- A cut part is longer than its head.
+				if p - 2 <= at + #head - 1 then continue end
+				stop = p - 2
+			end
+		end
+		local part = string.sub(whole, at, stop)
+		if (utf8.len(part) or math.huge) <= C.LIMIT.reply_tail then found[i] = part end
+	end
+	for i, part in found do
+		items[i].text = part
+	end
 end
 
 function Transcript.stream(pane: number): C.Stream?
@@ -1731,8 +1871,8 @@ function Transcript.stream(pane: number): C.Stream?
 	if memo ~= nil and memo.feed ~= nil then
 		overlay(copy, memo.feed)
 	end
-	if hold == nil and memo ~= nil and not memo.working then
-		whole_reply(copy, Transcript.full_final_text(pane))
+	if hold == nil and memo ~= nil then
+		whole_replies(copy, memo, Transcript.full_final_text(pane))
 	end
 	return copy
 end
@@ -1997,6 +2137,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.final = nil
 				memo.full_text = nil
 				memo.final_id = nil
+				memo.final_at = nil
 				memo.stop = nil
 				memo.working = true
 				fold = new_fold()
@@ -2256,6 +2397,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.full = true
 				memo.full_text = nil
 				memo.final_id = facts.turn
+				memo.final_at = at
 				local r = read_of(pane)
 				r.final_id, r.final = facts.turn, memo.final
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil

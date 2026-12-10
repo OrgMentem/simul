@@ -11,6 +11,7 @@ local Images = require("./images")
 local Pastes = require("./pastes")
 local Commands = require("./commands")
 local TextEdit = require("./textedit")
+local NativeEdit = require("./native_edit")
 local ReturnKey = require("./return_key")
 local MoveNotes = require("./move_notes")
 local Rewound = require("./rewound")
@@ -119,7 +120,11 @@ end
 -- (`armed`) is for the text it saw: an edit drops it, so the next send asks
 -- again. A held text you edit counts as typed when it goes, a command a menu
 -- queued too (lib/send_counts.luau).
-local function touched(draft: C.Draft)
+-- While a send is in flight, an edit that starts in front of the end of the
+-- sent text (`start`, from `edit_at`: characters, before the change; the
+-- caret after it counts too, for a ⌫) or leaves it changed marks the field
+-- `sent_edited`: the queued send then leaves it whole (`release`).
+local function touched(draft: C.Draft, start: number?)
 	if draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
@@ -137,6 +142,20 @@ local function touched(draft: C.Draft)
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
+	local sent = draft.sent_text
+	if start ~= nil and sent ~= nil and IN_FLIGHT[draft.state] and not draft.sent_edited
+		and (math.min(start, draft.buf.cursor) < (utf8.len(sent) or #sent) or string.sub(draft.buf.text, 1, #sent) ~= sent) then
+		draft.sent_edited = true
+	end
+end
+
+-- Where an edit of the field starts (characters: the selection's start, or
+-- the caret), only while `touched` needs it for a send in flight.
+local function edit_at(draft: C.Draft): number?
+	if draft.sent_text == nil or draft.sent_edited or not IN_FLIGHT[draft.state] then
+		return nil
+	end
+	return TextEdit.selection(draft.buf) or draft.buf.cursor
 end
 
 -- How long a resend waits for omp to give its message back after the card
@@ -265,27 +284,46 @@ function Reply.clear(draft: C.Draft)
 	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 	TextEdit.set(draft.buf, "")
 	draft.buf.images, draft.buf.pastes = nil, nil
-	touched(draft)
+	touched(draft, 0)
 end
 
 -- Puts `text` at the cursor (a pasted image's mention): an edit like typing.
 function Reply.insert(draft: C.Draft, text: string)
+	local start = edit_at(draft)
 	TextEdit.insert(draft.buf, text)
-	touched(draft)
+	touched(draft, start)
 end
 
--- Replaces the whole text (an image's mention taken out by its ×).
+-- Replaces the whole text (an image's mention taken out by its ×). The edit
+-- starts where the old and new text first differ (characters), so taking out
+-- a mention typed on after a send in flight leaves the sent text unedited.
 function Reply.replace(draft: C.Draft, text: string)
+	local start = edit_at(draft)
+	if start ~= nil then
+		local old, same = draft.buf.text, 0
+		while same < #old and same < #text and string.byte(old, same + 1) == string.byte(text, same + 1) do
+			same += 1
+		end
+		-- Back to the start of a character the difference splits.
+		while same > 0 and utf8.len(string.sub(old, 1, same)) == nil do
+			same -= 1
+		end
+		start = utf8.len(string.sub(old, 1, same)) or 0
+	end
 	TextEdit.set(draft.buf, text)
-	touched(draft)
+	touched(draft, start)
 end
 
 -- A native `edit` event for the draft's field (TextEdit.native): a change of
 -- the text is an edit like typing (`touched`). Returns TextEdit.native's
 -- result.
 function Reply.native(draft: C.Draft, ev: any): string?
+	local start = edit_at(draft)
+	if start ~= nil and type(ev) == "table" and type(ev.from) == "number" then
+		start = NativeEdit.u16_to_chars(draft.buf.text, math.max(0, math.floor(ev.from)))
+	end
 	local result = (TextEdit.native :: any)(draft.buf, ev, false)
-	if result == "changed" then touched(draft) end
+	if result == "changed" then touched(draft, start) end
 	return result
 end
 
@@ -371,15 +409,17 @@ function Reply.key(draft: C.Draft, key: any, mode: string?, touch: boolean?): (s
 		return nil, nil
 	end
 	if name == "enter" and not key.ctrl and not key.alt then
+		local start = edit_at(draft)
 		TextEdit.insert(draft.buf, "\n")
-		touched(draft)
+		touched(draft, start)
 		return nil, nil
 	end
 
 	local before = draft.buf.text
+	local start = edit_at(draft)
 	-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
 	local result, payload = (TextEdit.key :: any)(draft.buf, key, true)
-	if draft.buf.text ~= before then touched(draft) end
+	if draft.buf.text ~= before then touched(draft, start) end
 	if result == "cut" then return "cut", payload end
 	return nil, nil
 end
@@ -433,6 +473,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
+	draft.sent_edited = nil
 	draft.sent_pastes = pastes
 	draft.quick, draft.armed = nil, nil
 	if text == nil and draft.predicted ~= nil then
@@ -481,8 +522,10 @@ function Reply.owns(draft: C.Draft, id: string): boolean
 end
 
 -- The sent text leaves the field: it empties, unless it was typed on after
--- the send, when only the new text stays. Returns the field's images when it
--- emptied.
+-- the send, when only the new text stays. A field edited in any other way
+-- since the send (`sent_edited`, set by `touched`) stays whole, also when it
+-- still begins with the sent text (`ok` typed over as `okay now`). Returns
+-- the field's images when it emptied.
 local function release(draft: C.Draft): { string }?
 	local sent = draft.sent_text or draft.buf.text
 	if draft.buf.text == sent then
@@ -490,7 +533,7 @@ local function release(draft: C.Draft): { string }?
 		TextEdit.set(draft.buf, "")
 		draft.buf.images, draft.buf.pastes = nil, nil
 		return images
-	elseif string.sub(draft.buf.text, 1, #sent) == sent then
+	elseif not draft.sent_edited and string.sub(draft.buf.text, 1, #sent) == sent then
 		-- Typed on after the send: only the new text stays.
 		local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
 		TextEdit.set(draft.buf, rest)
@@ -512,7 +555,7 @@ local function pin(draft: C.Draft, status: C.Status)
 	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
 	draft.flights = flights
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = nil, "draft", nil, nil, nil
-	draft.sent_pastes = nil
+	draft.sent_pastes, draft.sent_edited = nil, nil
 end
 
 -- An ack for a queued send: its state, gone once the transcript shows it.
@@ -736,6 +779,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		detail = draft.detail,
 		last_sent = draft.last_sent,
 		sent_text = draft.sent_text,
+		sent_edited = draft.sent_edited,
 		sent_pastes = draft.sent_pastes,
 		predicted = draft.predicted,
 		dropped = draft.dropped,
@@ -806,6 +850,7 @@ function Reply.restore(raw: any): C.Draft?
 		outcome_at = if type(raw.outcome_at) == "number" then raw.outcome_at else nil,
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
 		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
+		sent_edited = if raw.sent_edited == true then true else nil,
 		sent_pastes = Pastes.read(raw.sent_pastes),
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,

@@ -31,6 +31,14 @@ export type Agent = {
 	-- The user dismissed it during this spell: it is out of the queue until its
 	-- state changes.
 	dismissed: boolean?,
+	-- When it was dismissed (os.time()); nil for a dismissal stored before
+	-- 0.378.3. A card dismissed at or after its wake time does not return to
+	-- the queue (lib/snooze.luau `to_wake`).
+	dismissed_at: number?,
+	-- The `snooze_alert` setting when it was dismissed: whether that came after
+	-- its wake time is judged by it, so a later change of the setting does not
+	-- change the verdict (lib/snooze.luau `to_wake`).
+	dismissed_alert: string?,
 	-- The dismissal was automatic (the experimental `auto_dismiss` setting):
 	-- the classifier read the finished turn as a report.
 	auto_dismissed: boolean?,
@@ -163,7 +171,9 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- `from` is the state before this one and `from_at` when that state began;
 -- `looked` is set once a window has had
 -- the pane focused during this spell; `dismissed` once the user dismissed it,
--- and `auto` with it when the dismissal was automatic (`auto_dismiss`);
+-- with `dismissed_at` (os.time()) and `dismissed_alert` (the `snooze_alert`
+-- setting then) when (lib/snooze.luau `to_wake`), and
+-- `auto` with it when the dismissal was automatic (`auto_dismiss`);
 -- `restarted` when the spell is the idle that follows a restart, and `turn`
 -- when that restart came during a finished turn (see `simul.settle_restarts`).
 -- `alerted` once Tern raised its alert during an idle spell (`simul.track`),
@@ -180,6 +190,8 @@ export type Spell = {
 	from_at: number?,
 	looked: boolean?,
 	dismissed: boolean?,
+	dismissed_at: number?,
+	dismissed_alert: string?,
 	auto: boolean?,
 	snoozed: boolean?,
 	snooze_alert: string?,
@@ -242,6 +254,8 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
 		looked = if entry.looked == true then true else nil,
 		dismissed = if entry.dismissed == true then true else nil,
+		dismissed_at = if entry.dismissed == true and type(entry.dismissed_at) == "number" then entry.dismissed_at else nil,
+		dismissed_alert = if entry.dismissed == true and Contracts.read_choice("snooze_alert", entry.dismissed_alert) == entry.dismissed_alert then entry.dismissed_alert else nil,
 		auto = if entry.dismissed == true and entry.auto == true then true else nil,
 		snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
 		snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
@@ -410,8 +424,9 @@ end
 -- changes. A spell is its state, its start and the start of the state before
 -- it, so two spells that begin in the same second still differ. Unchanged
 -- when the pane has no entry. During an exit, the held idle spell is the one
--- dismissed (`acted`).
-function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?, snooze: boolean?): Since
+-- dismissed (`acted`). The mark keeps its time and `alert`, the `snooze_alert`
+-- setting then (`dismissed_alert`).
+function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?, snooze: boolean?, alert: string?): Since
 	local key = tostring(pane)
 	local entry = since[key]
 	if entry == nil then
@@ -421,12 +436,15 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	if spell ~= nil and (target.state ~= spell.state or target.at ~= spell.at or target.from_at ~= spell.from_at) then
 		return since
 	end
+	local now = os.time()
 	local marked = table.clone(target)
 	marked.dismissed = true
+	marked.dismissed_at = now
+	marked.dismissed_alert = alert
 	marked.auto = if auto == true then true else nil
 	marked.snoozed = if snooze == true then true else nil
 	marked.snooze_alert = nil
-	marked.snoozed_at = if snooze == true then os.time() else nil
+	marked.snoozed_at = if snooze == true then now else nil
 	marked.snooze_group, marked.snooze_panes = nil, nil
 	return put_acted(since, key, entry, marked)
 end
@@ -503,7 +521,7 @@ function simul.wake(since: Since, pane: number): Since
 	end
 	local marked = table.clone(acted(entry))
 	marked.woke_group = marked.snooze_group or marked.woke_group
-	marked.dismissed, marked.auto, marked.snoozed, marked.snooze_alert, marked.snoozed_at = nil, nil, nil, nil, nil
+	marked.dismissed, marked.dismissed_at, marked.dismissed_alert, marked.auto, marked.snoozed, marked.snooze_alert, marked.snoozed_at = nil, nil, nil, nil, nil, nil, nil
 	marked.snooze_group, marked.snooze_panes = nil, nil
 	return put_acted(since, key, entry, marked)
 end

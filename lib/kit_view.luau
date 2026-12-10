@@ -495,6 +495,7 @@ local function row_notice(st, index)
 	local n = st.model.row_notices[index]
 	local kind = n.kind
 	if st.review == "fault" and kind == "learned-skill" then return nil end
+	if kind == "unused-skill" and not Kit.unused_target(st, n) then return nil end
 	local title, detail, icon
 	if kind == "broken-skill" then
 		title, detail, icon = "Broken skill", BROKEN[n.category] or "Check the front matter", "warn"
@@ -505,10 +506,33 @@ local function row_notice(st, index)
 	else
 		title, icon = n.message, "info"
 	end
-	local ready = not (kind == "learned-skill" and (st.write_busy or st.recover_id or st.recovery
-		or st.consent_pending or st.write.request or st.write.parked or st.write.picked))
-	return notice_line("proactive-" .. index, title, detail, icon, n.action.label,
+	local needs_draft = kind == "learned-skill" or kind == "unused-skill"
+	local ready = not needs_draft or Kit.can_propose(st)
+	local label = if kind == "unused-skill" then "Turn off in " .. n.sphere else n.action.label
+	return notice_line("proactive-" .. index, title, detail, icon, label,
 		if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil)
+end
+
+local function bundle_notices(st, path, shown)
+	local col = (st.phone or st.only) and st.model.columns[st.column]
+	local rows
+	for _, index in st.model.stack_by_bundle[path] or {} do
+		local notice = st.model.row_notices[index]
+		if col and notice.sphere ~= col.name then continue end
+		local key = notice.stack_key or (notice.existing_source and notice.existing_source .. "\0" .. notice.sphere)
+		if key and shown[key] then continue end
+		local title = notice.stack .. " skills"
+		if key then shown[key] = true end
+		if notice.stack_key then
+			local count = st.model.stack_scopes[notice.stack_key]
+			if count > 1 then title ..= " for " .. U.plural(count, "sphere", "spheres") end
+		end
+		rows = rows or {}
+		local label = if notice.existing_source then "Use in " .. notice.sphere else notice.action.label
+		table.insert(rows, notice_line("stack-" .. index, title, notice.message, "info", label,
+			if not key or Kit.can_propose(st) and not st.sources.busy then "kit-proactive=" .. st.stamp .. ":" .. index else nil))
+	end
+	return rows
 end
 -- Under a row of a review: why the item is there, then what to do with it.
 -- The row itself opens the details, so no verb repeats that.
@@ -537,6 +561,7 @@ local function grid(st, cols)
 	if not st.review then
 		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
 	end
+	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
 	local prev, rows
 	local function finish_group()
 		if not prev or Kit.folded(st, st.groups[prev].source) or st.query.text ~= "" then return end
@@ -553,6 +578,9 @@ local function grid(st, cols)
 			prev = entry.group
 			rows = { group_head(st, group, prev, cols) }
 			local source = st.sources.by_bundle[group.source.path]
+			if shown_stack and not Kit.folded(st, group.source) then
+				for _, line in bundle_notices(st, group.source.path, shown_stack) or {} do table.insert(rows, line) end
+			end
 			if source then for _, line in SourceView.lines(source) do table.insert(rows, line) end end
 			table.insert(groups, U.div("kit-grp", rows, "g" .. prev))
 		end
@@ -913,6 +941,15 @@ function V.sheet(st, cx)
 	local panel = st.proactive_panel
 	if panel == "cost" then
 		return overlay(cx, "kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true),
+			{ button("close", "Close", "kit-proactive-close") })
+	elseif type(panel) == "table" and panel.kind == "stack-skills" then
+		local body = { field("Project", Model.short(panel.project, st.model.home), "project", true),
+			U.text("kit-ro", panel.message, "reason") }
+		for i, skill in panel.skills do
+			table.insert(body, notice_line("skill-" .. i, skill.name, Model.short(skill.path, st.model.home), "info",
+				"Open skill", "kit-proactive-skill=" .. i))
+		end
+		return overlay(cx, "kit-stack", "Review skills", "puzzle", "kit-proactive-close", body,
 			{ button("close", "Close", "kit-proactive-close") })
 	elseif panel then
 		local rule = panel.kind == "rule-secret"

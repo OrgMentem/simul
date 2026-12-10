@@ -119,9 +119,9 @@ function Background.apply_done(raw: any): boolean
 	return changed
 end
 
--- kv `background_done` with `pane` marked done at `now`; entries older than
--- a day go (the host half has applied them).
-function Background.mark_done(raw: any, pane: number, now: number): { [string]: number }
+-- kv `background_done` without its day-old and malformed entries (the host
+-- half has applied them).
+local function kept(raw: any, now: number): { [string]: number }
 	local done: { [string]: number } = {}
 	if type(raw) == "table" then
 		for key, at in raw do
@@ -130,19 +130,40 @@ function Background.mark_done(raw: any, pane: number, now: number): { [string]: 
 			end
 		end
 	end
+	return done
+end
+
+-- kv `background_done` with `pane` marked done at `now`.
+function Background.mark_done(raw: any, pane: number, now: number): { [string]: number }
+	local done = kept(raw, now)
 	done[tostring(pane)] = now
 	return done
 end
 
--- Whether a pane marked done at or after `seen_at` (`done`: kv
--- `background_done`) is done for now: a roster drops it from needs you before
--- the host half's next look stores it.
-function Background.done_since(done: any, pane: number, seen_at: number?): boolean
+-- kv `background_done` without `pane`'s mark: `snooze_return` at `back`, or
+-- a wake, returned its card (window `dismiss_pane`). A mark the host half
+-- has not applied yet then never moves `seen`, so the card keeps needing
+-- you; left in place, the next poll read it done again and the roster woke
+-- it again 30 s later, while its cache was inside the alert time. With
+-- `at`, the dismissal the wake judged, a newer mark stays.
+function Background.unmark_done(raw: any, pane: number, now: number, at: number?): { [string]: number }
+	local done = kept(raw, now)
+	local key = tostring(pane)
+	if at == nil or (done[key] ~= nil and done[key] <= at) then
+		done[key] = nil
+	end
+	return done
+end
+
+-- When a pane marked done after `seen_at` (`done`: kv `background_done`) was
+-- marked, or nil when it is not done for now: a roster drops it from needs
+-- you before the host half's next look stores it.
+function Background.done_at(done: any, pane: number, seen_at: number?): number?
 	if type(done) ~= "table" then
-		return false
+		return nil
 	end
 	local at = done[tostring(pane)]
-	return type(at) == "number" and (seen_at == nil or at > seen_at)
+	return if type(at) == "number" and (seen_at == nil or at > seen_at) then at else nil
 end
 
 -- A host half that stops being the primary starts clean when it is again:

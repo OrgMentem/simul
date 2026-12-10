@@ -13,6 +13,7 @@ export interface SourceDraft {
 	before?: string;
 	commit: string;
 	spheres: string[];
+	attachSpheres?: string[];
 	skills: Skill[];
 	renames?: SourceRename[];
 	available?: Skill[];
@@ -23,5 +24,6 @@ export interface SourceDraft {
 	health?: Health;
 	generation?: string;
 	previousGeneration?: string;
+	applyGeneration?: string;
 	candidate?: string;
 }

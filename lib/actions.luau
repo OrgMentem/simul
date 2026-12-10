@@ -181,7 +181,7 @@ export type Ctx = {
 	home: string?, -- the home folder: a typed `~/…` directory is under it
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
-	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?) -> (),
+	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?) -> (),
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
@@ -1499,8 +1499,11 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 			-- one leaves a newer snooze alone.
 			group = { id = payload.group, panes = {} }
 		end
+		-- A wake (0.379.2) names the dismissal it judged (payload.at,
+		-- `dismissed_at`), so a late one leaves a newer one alone.
+		local at = if mode == "wake" and payload ~= nil and type(payload.at) == "number" then payload.at else nil
 		return call(ctx, function()
-			ctx.dismiss(cx, pane :: number, mode, alert, group)
+			ctx.dismiss(cx, pane :: number, mode, alert, group, at)
 		end)
 	elseif kind == "unpark" then
 		return call(ctx, function()

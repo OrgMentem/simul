@@ -442,8 +442,8 @@ local function make_ctx(world, agents, gen: string?)
 		entry.verb, entry.pane = verb, pane
 		table.insert(world.calls, entry)
 	end
-	ctx.dismiss = function(_cx, pane)
-		log("dismiss", pane)
+	ctx.dismiss = function(_cx, pane, mode, alert, group, at)
+		log("dismiss", pane, { mode = mode, alert = alert, group = group, at = at })
 	end
 	ctx.restart = function(_cx, targets)
 		log("restart", nil, { targets = targets })
@@ -2457,6 +2457,18 @@ do
 	check("acts: a raising callback gives failed with its message", ack_of(acks, "900.b1.8").status == "failed" and string.find(ack_of(acks, "900.b1.8").detail, "unknown setting", 1, true) ~= nil, show(ack_of(acks, "900.b1.8")))
 	check("acts: an act this side does not run is refused", ack_of(acks, "900.b1.9").status == "refused")
 	check("acts: a dismiss without a pane fails", ack_of(acks, "900.b1.10").status == "failed")
+
+	-- A crew snooze carries its group; a wake the dismissal it judged.
+	acks = cycle(box({
+		rec("900.b1.12", "dismiss", { pane = 6, payload = { mode = "crew-snooze", alert = "10", group = "g1", panes = { 6, 7 } } }),
+	}), acks, ctx)
+	local snoozed = last_call(world, "dismiss")
+	check("acts: a crew snooze gives its group and members", snoozed.mode == "crew-snooze" and snoozed.group ~= nil and snoozed.group.id == "g1" and #snoozed.group.panes == 2, show(snoozed))
+	acks = cycle(box({
+		rec("900.b1.13", "dismiss", { pane = 6, payload = { mode = "wake", group = "", at = 1234 } }),
+	}), acks, ctx)
+	local woke = last_call(world, "dismiss")
+	check("acts: a wake gives the dismissal it judged", woke.mode == "wake" and woke.at == 1234 and woke.group ~= nil and woke.group.id == "", show(woke))
 end
 
 -- Expiry, other generations and other schemas.

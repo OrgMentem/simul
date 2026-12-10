@@ -1371,6 +1371,11 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 				local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
 				local project, home = project_of(cwd, true)
 				local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
+				-- The mark's time is the dismissal's (lib/snooze.luau
+				-- `dismissed_before_wake`): without it a dismissal inside the
+				-- alert time returned the card at each poll (0.379.2). Its
+				-- alert setting is not stored: the current one counts.
+				local done_at = if ok_done then Background.done_at(done, pane, entry.seen) else nil
 				table.insert(out, {
 					pane = pane,
 					state = "parked",
@@ -1383,7 +1388,8 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 					from = if entry.needs == true then "working" else nil,
 					focused = false,
 					alert = false,
-					dismissed = if ok_done and Background.done_since(done, pane, entry.seen) then true else nil,
+					dismissed = if done_at ~= nil then true else nil,
+					dismissed_at = done_at,
 					parked = true,
 					unlisted = true,
 					parked_state = if entry.working == true then "working" else "idle",
@@ -2988,8 +2994,9 @@ end
 -- and Tern's inbox (`Alert.clear`).
 -- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
 -- or a snooze back, so the agent is in the queue again (simul.wake); "alert"
--- sets a snoozed agent's own wake time to `alert` (0.83.0).
-local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?)
+-- sets a snoozed agent's own wake time to `alert` (0.83.0). A wake's `at`
+-- is the dismissal it judged: a newer `background_done` mark stays.
+local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
 	if mode == "alert" then
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
@@ -3001,6 +3008,15 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		if fixture.enabled then
 			fixture.wake(agent.pane)
 		else
+			-- Tern does not list an unlisted one, so its done is a mark in kv
+			-- `background_done`: the return takes it back too. Its `since`
+			-- wake still runs: a window that lists the pane can have snoozed
+			-- it there, and polls here copy that snooze.
+			if agent.unlisted then
+				local Background = require("./lib/background")
+				local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
+				require("./lib/kv").shared(tern, Background.DONE_KEY, Background.unmark_done(if ok then raw else nil, agent.pane, os.time(), at))
+			end
 			require("./lib/kv").shared(tern, SINCE_KEY, simul.wake(load_since(), agent.pane))
 			-- The group's mark stops its late snoozes, also once this member
 			-- began a new spell (simul.woke_mark).
@@ -4502,7 +4518,7 @@ end)
 -- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
 -- snoozed goes back into the queue), "alert" (a snoozed agent's own wake
 -- time, `alert`), or "crew-snooze" (a snooze of one of `group`'s members).
-local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?)
+local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
 	local agent = Model.by_pane(agents, pane)
 	-- A crew's snooze sends one per member (lib/snooze.luau). One that lands
 	-- after a member of its group woke is dropped: the group is back. One
@@ -4545,10 +4561,27 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 		if group ~= nil and (agent.snooze_group or "") ~= group.id then
 			return
 		end
+		-- A wake judged on an earlier dismissal (`at`) leaves a newer one
+		-- alone: the card was dismissed again, maybe in another window, after
+		-- the roster sent the wake. The stored dismissal is read fresh from
+		-- the store that holds it: `since`, else an unlisted card's
+		-- `background_done` mark.
+		if at ~= nil and not fixture.enabled then
+			local entry = load_since()[tostring(pane)]
+			local stored: number? = if entry ~= nil then simul.acted(entry).dismissed_at else nil
+			if stored == nil and agent.unlisted then
+				local Background = require("./lib/background")
+				local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
+				stored = if ok then Background.done_at(raw, pane, nil) else nil
+			end
+			if stored ~= nil and stored > at then
+				return
+			end
+		end
 	elseif agent == nil or not simul.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent :: Agent, mode, alert, group)
+	dismiss_pane(cx, agent :: Agent, mode, alert, group, at)
 	dirty = true
 end
 

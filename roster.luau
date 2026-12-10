@@ -6702,7 +6702,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- a crew's card with all its snoozed members.
 				local woke = false
 				for _, member in require("./lib/snooze").snoozed_in(shown, agent or { pane = pane } :: any) do
-					if make_action(roster, "dismiss", member.pane, nil, { mode = "wake", group = member.snooze_group or "" }) ~= nil then
+					if make_action(roster, "dismiss", member.pane, nil, { mode = "wake", group = member.snooze_group or "", at = member.dismissed_at }) ~= nil then
 						roster.arrived_at[member.pane] = tern.now()
 						woke = true
 					end
@@ -7931,7 +7931,9 @@ tern.block.define("roster", {
 			local ok_marks, marks = pcall(tern.kv.get, C.CREW_WOKE_KEY)
 			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken, extra.crew_waking, if ok_marks then marks else nil) do
 				local woke = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-				if make_action(roster, "dismiss", pane, nil, { mode = "wake", group = if woke ~= nil then woke.snooze_group or "" else nil }) ~= nil then
+				-- `at`: the dismissal this wake judged, so the window leaves a
+				-- newer one alone (0.379.2).
+				if make_action(roster, "dismiss", pane, nil, { mode = "wake", group = if woke ~= nil then woke.snooze_group or "" else nil, at = if woke ~= nil then woke.dismissed_at else nil }) ~= nil then
 					if woke ~= nil and woke.crew ~= nil then
 						extra.crew_waking[require("./lib/snooze").group_key(woke)] = true
 					end

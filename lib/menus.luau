@@ -296,8 +296,9 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	-- omp's own commands, sent as typed in the card's field: what they did
 	-- shows under it (lib/commands.luau). While a dialog waits for you, the
 	-- keys would go to the dialog, so a pick waits for your answer
-	-- (lib/after_dialog.luau; user, 2026-12-10), under a dim line that says so.
-	local after = agent.state == "waiting_input"
+	-- (lib/after_dialog.luau; user, 2026-12-10), under a dim line that says so;
+	-- only where the list names the session, which the pick must keep to.
+	local after = require("./after_dialog").waits(agent, "cmd")
 	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true then
 		table.insert(out, "-")
 		if after then

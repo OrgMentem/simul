@@ -5620,8 +5620,11 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 	end
 end
 
-require("./lib/after_dialog").ready = function(roster: Roster): boolean
-	return not stale_now(roster) and #roster.outbox < C.LIMIT.out_records
+require("./lib/after_dialog").fresh = function(roster: Roster): boolean
+	return not stale_now(roster)
+end
+require("./lib/after_dialog").room = function(roster: Roster): boolean
+	return #roster.outbox < C.LIMIT.out_records
 		and #tern.json.encode(outbox_value(roster)) + C.LIMIT.after_dialog_bytes <= C.LIMIT.out_bytes
 end
 

@@ -67,13 +67,14 @@ end
 
 -- The first pick whose agent is back at its prompt, in the session it was
 -- picked in, with no send of its card's on its way (nor, for a command, in
--- doubt), taken out of the hold. One a pass: each send takes room, and the
--- next pass looks again. A pick whose agent is gone, closed or on another
--- session goes without running. While `ready` is false (no room in the
--- outbox, a stale list) nothing changes: the list may be out of date.
-function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, ready: boolean): Entry?
+-- doubt), taken out of the hold; none while the outbox has no `room`. One a
+-- pass: each send takes room, and the next pass looks again. A pick whose
+-- agent is gone, closed or on another session goes without running, room or
+-- not, so a session left and come back to while the outbox was full does not
+-- run it.
+function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, room: boolean): Entry?
 	local held = ui.after_dialog
-	if held == nil or not ready then
+	if held == nil then
 		return nil
 	end
 	local found: Entry? = nil
@@ -83,7 +84,7 @@ function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, ready: boolean): Entry?
 		if agent == nil or agent.state == "exited" or agent.state == "parked" or agent.undrawn == true
 			or (agent.omp_session ~= nil and agent.omp_session ~= entry.session) then
 			held[key] = nil
-		elseif found == nil and agent.state == "idle" and agent.omp_session == entry.session and Model.can_send(agent)
+		elseif room and found == nil and agent.state == "idle" and agent.omp_session == entry.session and Model.can_send(agent)
 			and (draft == nil or (not Reply.in_flight(draft) and (entry.act ~= "cmd" or draft.state ~= "unconfirmed"))) then
 			held[key] = nil
 			found = entry
@@ -97,22 +98,26 @@ end
 -- close no search, field or callout).
 function AfterDialog.perform(_roster: any, _act: string, _value: string) end
 
--- Whether `roster` can send one more small record now: a fresh list and room
--- in the outbox by count and by bytes. roster.luau sets it, as it needs the
--- roster's own checks.
-function AfterDialog.ready(_roster: any): boolean
+-- Whether `roster`'s list is fresh (a stale one may be out of date, and a
+-- send refuses it), and whether its outbox takes one more small record, by
+-- count and by bytes. roster.luau sets both, as they need its own checks.
+function AfterDialog.fresh(_roster: any): boolean
+	return true
+end
+function AfterDialog.room(_roster: any): boolean
 	return true
 end
 
 -- Runs the first due pick of `roster`'s list; whether one ran. Called where
 -- the list changes or an ack lands (`send_stopped`), and on each look while
--- picks wait, so a way cleared by hand (a draft cleared) is not missed.
+-- picks wait, so a way cleared by hand (a draft cleared) is not missed. A
+-- stale list changes nothing.
 function AfterDialog.run(roster: any): boolean
 	local held = roster.ui.after_dialog
-	if held == nil or next(held) == nil or roster.list == nil then
+	if held == nil or next(held) == nil or roster.list == nil or not AfterDialog.fresh(roster) then
 		return false
 	end
-	local entry = AfterDialog.due(roster.ui, roster.list.agents, AfterDialog.ready(roster))
+	local entry = AfterDialog.due(roster.ui, roster.list.agents, AfterDialog.room(roster))
 	if entry == nil then
 		return false
 	end

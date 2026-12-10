@@ -33,8 +33,7 @@ do
 	ui.drafts["5"] = { state = "unconfirmed" }
 	check("it holds while a send of the card's may have arrived", AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == nil and AfterDialog.of(ui, 5) ~= nil)
 	ui.drafts["5"] = nil
-	check("it holds, unchanged, while the roster cannot send (full outbox, stale list)",
-		AfterDialog.due(ui, {}, false) == nil and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while the outbox has no room", AfterDialog.due(ui, { agent(5, "idle", "s1") }, false) == nil and AfterDialog.of(ui, 5) ~= nil)
 	check("it holds while the list names no session", AfterDialog.due(ui, { agent(5, "idle", nil) }, true) == nil and AfterDialog.of(ui, 5) ~= nil)
 	local due = AfterDialog.due(ui, { agent(5, "idle", "s1") }, true)
 	check("it runs once, at the prompt", due ~= nil and due.act == "cmd" and due.value == "5:compact"
@@ -70,25 +69,36 @@ do
 	ui = picked()
 	AfterDialog.drop(ui, 5)
 	check("the × drops it", AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == nil)
+	ui = picked()
+	check("another session drops it with no room too", AfterDialog.due(ui, { agent(5, "idle", "s2") }, false) == nil and AfterDialog.of(ui, 5) == nil)
 end
 
 do
 	local ui = picked()
 	local ran = {}
 	local perform = AfterDialog.perform
-	local ready = AfterDialog.ready
+	local fresh = AfterDialog.fresh
+	local room = AfterDialog.room
+	local is_fresh = false
 	AfterDialog.perform = function(_roster: any, act: string, value: string)
 		table.insert(ran, act .. "=" .. value)
 	end
-	AfterDialog.ready = function(_roster: any): boolean
+	AfterDialog.fresh = function(_roster: any): boolean
+		return is_fresh
+	end
+	AfterDialog.room = function(_roster: any): boolean
 		return true
 	end
 	local roster: any = { ui = ui, list = nil }
 	check("a roster with no list yet keeps the pick", not AfterDialog.run(roster) and AfterDialog.of(ui, 5) ~= nil)
+	roster.list = { agents = { agent(5, "idle", "s2") } }
+	check("a stale list changes nothing, even a session it names", not AfterDialog.run(roster) and AfterDialog.of(ui, 5) ~= nil)
+	is_fresh = true
 	roster.list = { agents = { agent(5, "idle", "s1") } }
 	check("a look at the prompt runs it", AfterDialog.run(roster) and #ran == 1 and ran[1] == "cmd=5:compact" and not AfterDialog.run(roster))
 	AfterDialog.perform = perform
-	AfterDialog.ready = ready
+	AfterDialog.fresh = fresh
+	AfterDialog.room = room
 end
 
 do

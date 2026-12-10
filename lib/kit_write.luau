@@ -9,6 +9,8 @@ labels["break-link"] = "Break link"
 labels.relink = "Use template"
 labels["new-sphere"] = "Set up project"
 labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Give to Simul", "Use existing Kit folder"
+labels["source-add"], labels["source-adopt"], labels["source-update"], labels["source-remove"], labels["source-clash"] =
+	"Add source", "Adopt source", "Update source", "Remove source", "Change skill order"
 Write.labels = labels
 
 local function buffer(value)
@@ -66,6 +68,7 @@ local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf
 -- starts with it and, after Apply, the line beside Undo repeats it.
 function Write.summary(st, draft)
 	local verb = verbs[draft.op] or labels[draft.op] or draft.op or "Change"
+	if draft.source then return verb .. " · " .. draft.source.name end
 	if draft.op == "relink" and draft.proposal and draft.proposal.link then
 		verb = "Use " .. draft.proposal.link.sphere .. " for " .. draft.proposal.sphere.name
 	end
@@ -344,7 +347,7 @@ local function consent_change(st, pending)
 	end
 end
 
-local function change(st, cmd, id, choice)
+local function change(st, cmd, id, choice, complete)
 	local args = { id }
 	if choice then table.insert(args, choice) end
 	table.insert(args, "--yes")
@@ -355,6 +358,7 @@ local function change(st, cmd, id, choice)
 		if not persist(st) then
 			st.recover_id, st.recover_op = nil, nil
 			st.write.error = "Kit cannot save the journal reference"
+			if complete then complete(nil, st.write.error) end
 			st.callbacks.render()
 			return
 		end
@@ -386,6 +390,7 @@ local function change(st, cmd, id, choice)
 				st.recover_id = if cmd == "recover" and not st.write.stage_again then id else raw and type(raw.id) == "string" and raw.id or id
 				st.write.stage_again = raw and raw.actions and table.find(raw.actions, "Stage again") ~= nil or st.write.stage_again
 			end
+			if complete then complete(raw, why) end
 			persist(st)
 			st.write_scan()
 		end)
@@ -395,16 +400,38 @@ local function change(st, cmd, id, choice)
 	st.callbacks.check_write(function(status)
 		if not st.active or status ~= "ready" then
 			st.write_busy = nil
-			if st.active then st.write.error = status; st.callbacks.render() end
+			if st.active then
+				st.write.error = status
+				if complete then complete(nil, status) end
+				st.callbacks.render()
+			end
+			if not st.active and complete then complete(nil, nil) end
 			return
 		end
 		st.write_cli("--version", {}, nil, function(raw, why)
 			st.write_busy = nil
-			if not st.active then return end
+			if not st.active then if complete then complete(nil, nil) end; return end
 			if raw and not why then perform()
-			else st.write.error = why or "Update the Simul CLI on this host"; st.callbacks.render() end
+			else
+				st.write.error = why or "Update the Simul CLI on this host"
+				if complete then complete(nil, st.write.error) end
+				st.callbacks.render()
+			end
 		end)
 	end)
+end
+
+function Write.apply_source(st, draft, complete)
+	-- Persist only the journal reference. The source plan can contain file
+	-- evidence that must not enter Tern's saved page state.
+	change(st, "apply", draft.id, draft.effect, function(raw, why)
+		if st.undo and st.undo.id == draft.id then st.undo.what = Write.summary(st, draft) end
+		complete(raw, why)
+	end)
+end
+
+function Write.undo_source(st, id, complete)
+	change(st, "undo", id, nil, complete)
 end
 
 local function move_target(bundle, learned)

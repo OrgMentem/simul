@@ -415,6 +415,31 @@ function NewAgent.clamp(cursor: number, count: number): number
 	return math.clamp(cursor, 1, math.max(1, count))
 end
 
+-- Puts the cursor (`sheet.sel`) back on its project's card in `rows`, the
+-- list as it is now: a project's place changes while the sheet is open (its
+-- sessions and agents sort it), and ⏎ takes the project you see under the
+-- cursor, as a tap takes its card's folder. `sel_mark` is where the cursor
+-- was last seen: a cursor moved since then (an arrow, a search, `back`)
+-- stays where it was put; a project gone from the list leaves it on its
+-- neighbour. An empty list (a refresh that shows no projects yet) leaves the
+-- cursor and its mark alone, so the same list back finds its project again.
+-- Returns the cursor.
+function NewAgent.sync(sheet: C.Sheet, rows: { Project }): number
+	if #rows == 0 then return NewAgent.clamp(sheet.sel, 0) end
+	local extra = sheet :: any
+	local query = extra.filter.text
+	local mark = extra.sel_mark
+	if type(mark) == "table" and mark.sel == sheet.sel and mark.query == query then
+		for i, project in rows do
+			if project.cwd == mark.cwd then sheet.sel = i; break end
+		end
+	end
+	sheet.sel = NewAgent.clamp(sheet.sel, #rows)
+	local row = rows[sheet.sel]
+	extra.sel_mark = if row ~= nil then { sel = sheet.sel, query = query, cwd = row.cwd } else nil
+	return sheet.sel
+end
+
 -- CSS chooses columns per client; the shared block cannot know both widths.
 function NewAgent.move(cursor: number, direction: number, count: number): number
 	return NewAgent.clamp(cursor + direction, count)
@@ -544,7 +569,7 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 	extra.direct = nil
 	extra.moved = nil
 	TextEdit.set(extra.filter, "")
-	sheet.sel = 1
+	sheet.sel, extra.sel_mark = 1, nil
 	for i, project in NewAgent.rows(ctx, "") do
 		if project.cwd == extra.form.cwd then sheet.sel = i; break end
 	end
@@ -672,7 +697,7 @@ function NewAgent.first_arrow(sheet: C.Sheet, ctx: C.ViewCtx): boolean
 	if extra.naming == true or not NewAgent.carrying(ctx, extra.filter.text) or extra.moved == extra.filter.text
 		or NewAgent.named(ctx, extra.filter.text) ~= nil then return false end
 	extra.moved = extra.filter.text
-	sheet.sel = 1
+	sheet.sel, extra.sel_mark = 1, nil
 	return true
 end
 
@@ -684,10 +709,10 @@ function NewAgent.may_pick(sheet: C.Sheet, ctx: C.ViewCtx): boolean
 		or NewAgent.named(ctx, extra.filter.text) ~= nil
 end
 
--- The card ⏎ would pick (0: none).
-function NewAgent.cursor(sheet: C.Sheet, ctx: C.ViewCtx, count: number): number
+-- The card ⏎ would pick in `rows` (0: none), on its project (`sync`).
+function NewAgent.cursor(sheet: C.Sheet, ctx: C.ViewCtx, rows: { Project }): number
 	if not NewAgent.may_pick(sheet, ctx) then return 0 end
-	return NewAgent.clamp(sheet.sel, count)
+	return NewAgent.sync(sheet, rows)
 end
 
 -- `cwd` (the projects view's cursor) is step 1's first card and cursor; only

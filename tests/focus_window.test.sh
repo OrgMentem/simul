@@ -10,7 +10,7 @@ local native_require = require
 local function entry(tern)
 local function require(path)
  if path == "./lib/publish" then return {channel=function() return {send=function(_,payload) table.insert(T.writes,payload) end} end,dir=function() return "/tmp/focus-window" end,read=function() return T.writes[#T.writes] end} end
- if path == "./lib/store" then return {get=function(_,key) return T.store[key] end} end
+ if path == "./lib/store" then return {get=function(_,key) return T.store[key] end,set=function(_,key,value) T.store[key]=value end} end
  return native_require(path)
 end
 LUA
@@ -43,6 +43,9 @@ return {
  announce=announce,export=function(now,focused) return export_step("main",now,focused) end,
  cached=function(cx,now) others=read_others("main",now); publish_rosters(cx) end,
  read=Cross.read,
+ wind_down=wind_down,kv=require("./lib/kv"),actions=require("./lib/actions"),owner=function() return OWNER end,
+ serving=function(pane,at) if at~=nil then serving[pane]=true; gone_at[pane]=at end return serving[pane]==true end,
+ cross_serving=function(pane,at) if at~=nil then Cross.serving[pane]=true; Cross.gone_at[pane]=at end return Cross.serving[pane]==true end,
  publish=publish_rosters,status=function() return status_segments(lanes) end,
  dismiss=dismiss,restart_outdated=restart_outdated,
  change_setting=change_setting,

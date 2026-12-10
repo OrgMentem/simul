@@ -1204,6 +1204,12 @@ do
 	check("an exact link of a pane not reported, to another transcript, leaves the match alone", parked_older[1].via == "cwd" and parked_older[1].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
 	check("an exact link of a pane not reported does not count as an unlinked agent", parked_older[9] == nil)
 	check("a directory with no transcript gives no entry", next(cache.fallback({ { pane = 1, cwd = "/nowhere" } }, {}, newest)) == nil)
+	-- One folder under two spellings (Probe.canon) is one directory: its two
+	-- agents are ambiguous, not each the one of its spelling.
+	local spelled = cache.fallback({ { pane = 1, cwd = "/tmp/app" }, { pane = 2, cwd = "/private/tmp/app" } }, {}, function(cwd: string): string?
+		return if cwd == "/tmp/app" or cwd == "/private/tmp/app" then "/s/app.jsonl" else nil
+	end)
+	check("two spellings of one folder are ambiguous", spelled[1].via == "ambiguous" and spelled[2].via == "ambiguous" and spelled[1].path == nil)
 	-- What the window does with such a match: unknown, so amber and never red.
 	local omp = { program = "omp", model = "claude-opus-5-5", since = 5000 }
 	local links = cache.links({ panes = { ["1"] = { via = "ambiguous", checked = 6000 } } })

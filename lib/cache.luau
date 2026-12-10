@@ -16,6 +16,8 @@
 --     wrong "warm" sends the user back to a cache that died long ago.
 -- Nothing is shown before it is known: no clock or no lifetime is `unknown`.
 
+local Probe = require("./probe")
+
 local cache = {}
 
 -- Where a documented lifetime comes from. `retrieved` is the date somebody
@@ -749,8 +751,9 @@ end
 -- newest transcript path of that directory, or nil. An unlinked pane gets
 -- that path ("cwd") only when it is the one unlinked pane of its directory and
 -- the path is not another pane's exact transcript; otherwise the match is
--- "ambiguous" and its cache state is unknown. A directory with no transcript
--- gives no entry.
+-- "ambiguous" and its cache state is unknown. A directory is the folder, not
+-- its spelling (Probe.canon: `/private/tmp/app` is `/tmp/app`, as
+-- `newest_for` matches it). A directory with no transcript gives no entry.
 function cache.fallback(
 	panes: { { pane: number, cwd: string } },
 	exact: { [number]: string },
@@ -765,7 +768,8 @@ function cache.fallback(
 	end
 	for _, row in panes do
 		if exact[row.pane] == nil then
-			unlinked[row.cwd] = (unlinked[row.cwd] or 0) + 1
+			local dir = Probe.canon(row.cwd)
+			unlinked[dir] = (unlinked[dir] or 0) + 1
 		end
 	end
 	local out: { [number]: { via: string, path: string? } } = {}
@@ -773,7 +777,7 @@ function cache.fallback(
 		if exact[row.pane] == nil then
 			local path = newest(row.cwd)
 			if path ~= nil then
-				if unlinked[row.cwd] == 1 and not taken[path] then
+				if unlinked[Probe.canon(row.cwd)] == 1 and not taken[path] then
 					out[row.pane] = { via = "cwd", path = path }
 				else
 					out[row.pane] = { via = "ambiguous" }

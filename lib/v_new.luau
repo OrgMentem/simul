@@ -545,7 +545,7 @@ function V.form(ctx: C.ViewCtx): any
 		end
 	elseif step == 1 then
 		local rows = New.rows(ctx, extra.filter.text)
-		local cursor = if New.may_pick(sheet, ctx) then New.clamp(sheet.sel, #rows) else 0
+		local cursor = New.cursor(sheet, ctx, rows)
 		local cards: { any } = {}
 		for i, p in rows do
 			table.insert(cards, card(ctx, p, i, cursor, inert))

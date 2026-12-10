@@ -6356,7 +6356,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				require("./lib/fx").render_later(roster, 3200)
 			else
 				local rows = New.rows(ctx, if extra.filter ~= nil then extra.filter.text else "")
-				local row = rows[New.clamp(sheet.sel, #rows)]
+				local row = rows[New.sync(sheet, rows)]
 				if row ~= nil then new_step(roster, row.cwd) end
 			end
 		end
@@ -6482,7 +6482,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				TextEdit.set(extra.filter, "")
 				sheet.sel = 1
 			elseif not New.first_arrow(sheet, ctx_of(roster)) then
-				sheet.sel = New.move(sheet.sel, n or 1, #New.rows(ctx_of(roster), extra.filter.text))
+				local rows = New.rows(ctx_of(roster), extra.filter.text)
+				sheet.sel = New.move(New.sync(sheet, rows), n or 1, #rows)
 			end
 			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, nil)
 		end

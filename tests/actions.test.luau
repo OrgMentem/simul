@@ -2738,6 +2738,44 @@ do
 	local checked = Actions.tick(nil, roundtrip(stale), ctx)
 	check("no second dispatch: that ack goes on to receipt checks", ack_of(checked, "900.b1.1").status == "queued", show(ack_of(checked, "900.b1.1")))
 
+	-- The same lost write, and another roster's pass comes before the next
+	-- dispatch (one window serves both): its outbox does not hold this draft,
+	-- so it must not drop the draft's ask or text, or the old sending ack
+	-- turns into "the text is gone" for a text omp already has.
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("a") }
+	ctx = make_ctx(world)
+	sending = roundtrip(Actions.handle(nil, roundtrip(outbox), nil, ctx))
+	Actions.dispatch(nil, roundtrip(sending), ctx)
+	local other = make_ctx(world)
+	other.roster_pane = 901
+	Actions.handle(nil, { schema = C.SCHEMA, block = 901, gen = "b1", records = {} }, nil, other)
+	stale = Actions.handle(nil, roundtrip(outbox), roundtrip(sending), ctx)
+	stale = Actions.dispatch(nil, roundtrip(stale), ctx)
+	check("no second dispatch: another roster's pass leaves the draft's ask and text", count(world, "ask") == 1 and ack_of(stale, "900.b1.1").status == "sending", show(ack_of(stale, "900.b1.1")))
+	checked = Actions.tick(nil, roundtrip(stale), ctx)
+	check("no second dispatch: and its receipt still matches", ack_of(checked, "900.b1.1").status == "queued", show(ack_of(checked, "900.b1.1")))
+
+	-- The window stops serving a roster (wind_down): `forget` drops that
+	-- roster's entries only, so they do not stay for the life of the half.
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("a") }
+	ctx = make_ctx(world)
+	sending = roundtrip(Actions.handle(nil, roundtrip(outbox), nil, ctx))
+	Actions.dispatch(nil, roundtrip(sending), ctx)
+	Actions.forget(901)
+	Actions.forget(90)
+	stale = Actions.handle(nil, roundtrip(outbox), roundtrip(sending), ctx)
+	stale = Actions.dispatch(nil, roundtrip(stale), ctx)
+	check("forget: another roster's forget (90 is no prefix of 900) leaves the draft's ask and text", count(world, "ask") == 1 and ack_of(stale, "900.b1.1").status == "sending", show(ack_of(stale, "900.b1.1")))
+	Actions.forget(900)
+	stale = Actions.handle(nil, roundtrip(outbox), roundtrip(sending), ctx)
+	stale = Actions.dispatch(nil, roundtrip(stale), ctx)
+	local gone = ack_of(stale, "900.b1.1")
+	check("forget: the roster's own forget drops its draft's ask and text", count(world, "ask") == 1 and gone.status == "failed" and gone.detail == "the text is gone", show(gone))
+
 	-- Two records name one draft: only the first builds a dispatch.
 	Actions.reset()
 	world = new_world()

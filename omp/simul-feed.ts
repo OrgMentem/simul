@@ -473,7 +473,11 @@ function summaryCover(branch: Obj[], index: number, summary: string): number {
 // Tern or when the file is missing or unreadable.
 function kvPath(): string | undefined {
 	const socket = process.env.TERN_PANE_SOCKET;
-	return socket ? path.join(path.dirname(socket), "plugin-data", "simul", "kv.json") : undefined;
+	if (!socket) return undefined;
+	// The folder of the spawn lock (links resolved); a socket that is not there leaves its path as given.
+	let folder: string;
+	try { folder = socketFolder(socket); } catch { folder = path.dirname(socket); }
+	return path.join(folder, "plugin-data", "simul", "kv.json");
 }
 function readKv(): Obj | undefined {
 	const file = kvPath();
@@ -991,12 +995,16 @@ const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "un
 
 // The simple commands of this shell line, each as its words, in execution
 // order; null when the line cannot be read (an unclosed quote, or with
-// `textOnly` a here-doc, whose body is data this small parser does not
-// interpret).
+// `textOnly` a here-doc with no delimiter). With `textOnly` a here-doc
+// (`<<EOF`, `<<-'EOF'`) leaves the words of its command, and its body is
+// skipped as data, except where a shell reads it as its script (`bash <<EOF`):
+// that body's commands follow.
 function shellCommands(command: string, textOnly: boolean): string[][] | null {
 	const out: string[][] = [];
 	let words: string[] = [];
 	let word: string | null = null;
+	// The here-docs of this line whose bodies start after its newline, and the words of each one's command.
+	const docs: Array<{ end: string; tabs: boolean; owner: string[] }> = [];
 	const endWord = () => {
 		if (word !== null) {
 			words.push(word);
@@ -1012,8 +1020,64 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 	let i = 0;
 	while (i < n) {
 		const c = command[i];
-		// Here-doc bodies are data; this small parser does not interpret them.
-		if (textOnly && c === "<" && command[i + 1] === "<") return null;
+		if (textOnly && c === "<" && command[i + 1] === "<" && command[i + 2] === "<") {
+			// A here-string (`<<< word`): its word stays with the command.
+			word = (word ?? "") + "<<<";
+			i += 3;
+			continue;
+		}
+		if (textOnly && c === "<" && command[i + 1] === "<") {
+			endWord();
+			i += 2;
+			const tabs = command[i] === "-";
+			if (tabs) i += 1;
+			while (command[i] === " " || command[i] === "\t") i += 1;
+			// The delimiter: one word, its quotes removed.
+			let end = "";
+			while (i < n && !" \t\r\n;&|()<>".includes(command[i])) {
+				const q = command[i];
+				if (q === "'" || q === '"') {
+					const close = command.indexOf(q, i + 1);
+					if (close < 0) return null;
+					end += command.slice(i + 1, close);
+					i = close + 1;
+				} else if (q === "\\") {
+					end += command[i + 1] ?? "";
+					i += 2;
+				} else {
+					end += q;
+					i += 1;
+				}
+			}
+			if (end === "") return null;
+			docs.push({ end, tabs, owner: words });
+			continue;
+		}
+		if (c === "\n" && docs.length > 0) {
+			endCommand();
+			i += 1;
+			// Each body runs to the line that is its delimiter (or to the end).
+			for (const doc of docs) {
+				const from = i;
+				let to = i;
+				while (i < n) {
+					const nl = command.indexOf("\n", i);
+					const text = command.slice(i, nl < 0 ? n : nl);
+					i = nl < 0 ? n : nl + 1;
+					if ((doc.tabs ? text.replace(/^\t+/, "") : text) === doc.end) break;
+					to = i;
+				}
+				const { words: owner, at } = commandName(doc.owner);
+				const name = owner[at];
+				if (name !== undefined && SHELLS.has(path.basename(name))
+					&& owner.slice(at + 1).every(arg => arg.startsWith("-") && !/^-[A-Za-z]*c[A-Za-z]*$/.test(arg) && !NOEXEC.test(arg))) {
+					const script = shellCommands(command.slice(from, to), true);
+					if (script) out.push(...script);
+				}
+			}
+			docs.length = 0;
+			continue;
+		}
 		if (c === "\\") {
 			const escaped = i + 1 < n ? command[i + 1] : "";
 			if (escaped !== "\n") word = (word ?? "") + escaped;
@@ -1063,7 +1127,7 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 // The index of a command's name: past its variable assignments and keywords.
 function commandHead(words: string[]): number {
 	let i = 0;
-	while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || SHELL_KEYWORDS.has(words[i]))) i += 1;
+	while (i < words.length && (ASSIGNMENT.test(words[i]) || SHELL_KEYWORDS.has(words[i]))) i += 1;
 	return i;
 }
 
@@ -1088,46 +1152,189 @@ function handsOf(command: string, textOnly = false): number[] {
 	return found;
 }
 
-// Words that run the command after them (`env A=1 omp`, `exec omp`).
-const LAUNCHERS = new Set(["env", "exec", "command", "nohup", "caffeinate"]);
+// Words that run the command after them (`env A=1 omp`, `nice -n 5 omp`,
+// `sudo -u me omp`): for each, its options that take a value (letters, long
+// names) and the operands before the command (`timeout 5 omp`). An option in
+// `stops` (letters, long names) is a mode that runs no command (`sudo -l omp`
+// lists it); one in `attached` takes a value only in its own word (`sudo
+// -hHOST`), and is in `stops` when alone (`sudo -h`, its help).
+const LAUNCHERS = new Map<string, { short: string; long: string[]; operands: number; stops?: string; stopsLong?: string[]; attached?: string }>([
+	["env", { short: "uCSP", long: ["unset", "chdir", "split-string"], operands: 0 }],
+	["exec", { short: "a", long: [], operands: 0 }],
+	["command", { short: "", long: [], operands: 0 }],
+	["nohup", { short: "", long: [], operands: 0 }],
+	["caffeinate", { short: "tw", long: [], operands: 0 }],
+	["nice", { short: "n", long: ["adjustment"], operands: 0 }],
+	["sudo", { short: "CDgpRrTtUuc", long: ["close-from", "chdir", "group", "host", "prompt", "chroot", "role", "type",
+		"command-timeout", "other-user", "user", "login-class"], operands: 0,
+		stops: "lvKVeh", stopsLong: ["list", "validate", "remove-timestamp", "version", "edit", "help"], attached: "h" }],
+	["setsid", { short: "", long: [], operands: 0 }],
+	["stdbuf", { short: "ioe", long: ["input", "output", "error"], operands: 0 }],
+	["time", { short: "fo", long: ["format", "output"], operands: 0 }],
+	["timeout", { short: "sk", long: ["signal", "kill-after"], operands: 1 }],
+]);
 const SHELLS = new Set(["sh", "bash", "zsh"]);
+// A shell option that reads commands without running them (`bash -n`, `sh -en`, `--noexec`).
+const NOEXEC = /^(-[A-Za-z]*n[A-Za-z]*|--noexec)$/;
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+// Where a simple command's program is: past its variable assignments,
+// keywords, and launchers with their options. `sets` names the variables that
+// the assignments set for that program (also `env A=1` or `sudo A=1`). `env -S
+// STRING` splits STRING into the words that follow, so `words` can differ
+// from the words given. A launcher mode that runs no command leaves no
+// program (`at` is past the words).
+function commandName(words: string[]): { words: string[]; at: number; sets: string[] } {
+	const sets: string[] = [];
+	let i = 0;
+	while (i < words.length) {
+		const launcher = LAUNCHERS.get(path.basename(words[i]));
+		if (ASSIGNMENT.test(words[i])) {
+			sets.push(words[i].slice(0, words[i].indexOf("=")));
+			i += 1;
+			continue;
+		}
+		if (launcher === undefined) {
+			if (!SHELL_KEYWORDS.has(words[i])) break;
+			i += 1;
+			continue;
+		}
+		const env = path.basename(words[i]) === "env";
+		i += 1;
+		while (i < words.length && words[i].startsWith("-")) {
+			const option = words[i];
+			if (option === "--") {
+				i += 1;
+				break;
+			}
+			// The option that takes a value, and that value (in this word or the next).
+			let key: string | undefined;
+			let value: string | undefined;
+			let next = i + 1;
+			if (option.startsWith("--")) {
+				const eq = option.indexOf("=");
+				const name = option.slice(2, eq < 0 ? undefined : eq);
+				if (launcher.stopsLong?.includes(name)) return { words, at: words.length, sets };
+				if (launcher.long.includes(name)) {
+					key = name;
+					if (eq >= 0) value = option.slice(eq + 1);
+					else [value, next] = [words[i + 1], i + 2];
+				}
+			} else {
+				for (let k = 1; k < option.length && key === undefined; k += 1) {
+					const letter = option[k];
+					if (launcher.attached?.includes(letter) && k + 1 < option.length) {
+						key = letter;
+						value = option.slice(k + 1);
+						continue;
+					}
+					if (launcher.stops?.includes(letter)) return { words, at: words.length, sets };
+					if (!launcher.short.includes(letter)) continue;
+					key = letter;
+					if (k + 1 < option.length) value = option.slice(k + 1);
+					else [value, next] = [words[i + 1], i + 2];
+				}
+			}
+			if (env && value !== undefined && (key === "S" || key === "split-string")) {
+				words = [...words.slice(0, i), ...(shellCommands(value, false)?.[0] ?? []), ...words.slice(next)];
+				continue;
+			}
+			i = next;
+		}
+		i += launcher.operands;
+	}
+	return { words, at: i, sets };
+}
 
 // omp's flags that resume a session (`omp --resume ID`, `-c`, `--restore=ID`).
 const RESUME_FLAG = /^(-r|-c|--resume|--continue|--restore)(=|$)/;
 
 // Whether these words start a new omp agent, also through a launcher or `sh -c '…'`.
 // A resume passes: it reopens a session that already exists.
-function startsOmp(words: string[], depth: number): boolean {
-	let i = commandHead(words);
-	while (i < words.length && (LAUNCHERS.has(path.basename(words[i])) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])
-		|| (i > 0 && words[i].startsWith("-")))) i += 1;
-	const name = words[i];
+function startsOmp(given: string[], depth: number): boolean {
+	const { words, at } = commandName(given);
+	const name = words[at];
 	if (name === undefined) return false;
 	const base = path.basename(name);
-	if (base === "omp") return !words.slice(i + 1).some(word => RESUME_FLAG.test(word));
-	// `-c`, also combined (`zsh -lc '…'`).
-	if (SHELLS.has(base) && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[i + 1] ?? "") && words[i + 2] !== undefined) return textStartsOmp(words[i + 2], depth + 1);
+	if (base === "omp") return !words.slice(at + 1).some(word => RESUME_FLAG.test(word));
+	// `-c`, also combined (`zsh -lc '…'`), unless it only reads the script (`bash -nc '…'`).
+	if (SHELLS.has(base) && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[at + 1] ?? "") && !NOEXEC.test(words[at + 1]) && words[at + 2] !== undefined) {
+		return textStartsOmp(words[at + 2], depth + 1);
+	}
 	return false;
 }
 
 function textStartsOmp(text: string, depth: number): boolean {
 	if (depth > 3) return false;
-	// A here-doc's body is data: such text is not read (as on the outer line).
 	return (shellCommands(text, true) ?? []).some(words => startsOmp(words, depth));
 }
+
+// A variable that points tern at another instance (a sandbox).
+const SANDBOX_VAR = /^TERN_(DAEMON_SOCKET|CONFIG_DIR)$/;
 
 // Whether this shell line starts a new omp agent in a Tern pane: `tern new` or
 // `tern split` with omp as the command, or omp typed into a shell pane with
 // `tern run` or `tern send … text|paste`. The simul_spawn tool does that instead.
 // A resume (`omp --resume ID`, RESUME_FLAG) passes; simul_spawn's resume also records the lineage.
-// A line that points tern at another instance (a sandbox: TERN_DAEMON_SOCKET
-// or TERN_CONFIG_DIR) passes: the simul_spawn tool can only reach this agent's own
-// Tern, and an omp there is a test, not an agent of this roster.
+// A tern command that runs against another instance (a sandbox: TERN_DAEMON_SOCKET
+// or TERN_CONFIG_DIR set on that command, also through `env`, or assigned and
+// exported earlier in the line, in either order: `export NAME=…`, `NAME=…;
+// export NAME`, `declare -x NAME`, an assignment while `set -a` is in effect)
+// passes: the simul_spawn tool can only reach this agent's own
+// Tern, and an omp there is a test, not an agent of this roster. The same text
+// in a comment, an argument or another command does not count.
 function spawnsOmp(command: string): boolean {
-	if (/\bTERN_(DAEMON_SOCKET|CONFIG_DIR)=/.test(command)) return false;
-	for (const words of shellCommands(command, true) ?? []) {
-		const i = commandHead(words);
-		if (words[i] !== "tern" && !words[i]?.endsWith("/tern")) continue;
+	// The sandbox variables the line has assigned, and those it has marked for export.
+	const assigned = new Set<string>();
+	const marked = new Set<string>();
+	// Whether `set -a` (`set -o allexport`) is in effect: each assignment is exported.
+	let allexport = false;
+	for (const given of shellCommands(command, true) ?? []) {
+		const { words, at: i, sets } = commandName(given);
+		const builtin = words[i];
+		if (builtin === "export" || builtin === "declare" || builtin === "typeset") {
+			// `export` marks its names, `export -n` and `declare +x` unmark them, `declare` without `-x` only assigns.
+			let mark: boolean | undefined = builtin === "export" ? true : undefined;
+			for (const word of words.slice(i + 1)) {
+				if (/^[-+]/.test(word)) {
+					if (builtin === "export" && /^-[A-Za-z]*n/.test(word)) mark = false;
+					else if (builtin !== "export" && /^[-+][A-Za-z]*x/.test(word)) mark = word[0] === "-";
+					continue;
+				}
+				const name = ASSIGNMENT.test(word) ? word.slice(0, word.indexOf("=")) : word;
+				if (!SANDBOX_VAR.test(name)) continue;
+				if (name !== word) assigned.add(name);
+				if (mark === true) marked.add(name);
+				else if (mark === false) marked.delete(name);
+			}
+			continue;
+		}
+		if (builtin === "unset") {
+			for (const word of words.slice(i + 1)) {
+				assigned.delete(word);
+				marked.delete(word);
+			}
+			continue;
+		}
+		if (builtin === "set") {
+			for (let j = i + 1; j < words.length && /^[-+]/.test(words[j]) && words[j] !== "--"; j += 1) {
+				if (words[j] === "-o" || words[j] === "+o") {
+					if (words[j + 1] === "allexport") allexport = words[j] === "-o";
+					j += 1;
+				} else if (/^[-+][A-Za-z]*a[A-Za-z]*$/.test(words[j])) allexport = words[j][0] === "-";
+			}
+			continue;
+		}
+		if (given.length > 0 && given.every(word => ASSIGNMENT.test(word))) {
+			for (const name of sets) {
+				if (!SANDBOX_VAR.test(name)) continue;
+				assigned.add(name);
+				if (allexport) marked.add(name);
+			}
+			continue;
+		}
+		if (builtin !== "tern" && !builtin?.endsWith("/tern")) continue;
+		if (sets.some(name => SANDBOX_VAR.test(name)) || [...assigned].some(name => marked.has(name))) continue;
 		const verb = words[i + 1];
 		if (verb === "new" || verb === "split") {
 			const dash = words.indexOf("--", i + 2);
@@ -3934,7 +4141,7 @@ export default function simulFeed(pi: FeedApi) {
 				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
 				const lock = spawnLock(socket);
 				if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
-				let pane: number | null;
+				let stdout: string;
 				try {
 					const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
 						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir,
@@ -3943,14 +4150,21 @@ export default function simulFeed(pi: FeedApi) {
 						{ signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
 					if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`simul_spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
 					if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
-					pane = num(obj(JSON.parse(result.stdout))?.block);
+					stdout = result.stdout;
 				} catch (err) {
 					// No new omp: its first prompt goes too.
 					if (first !== null) removeQuietly(first);
 					throw err;
 				}
-				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) throw new Error(`tern ${where[0]} printed no pane id.`);
 				inspected = undefined;
+				// Tern succeeded, so the pane may exist and take its first prompt: the file stays.
+				let pane: number | null = null;
+				try { pane = num(obj(JSON.parse(stdout))?.block); } catch {}
+				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) {
+					throw new Error(`tern ${where[0]} succeeded but printed no pane id, so the pane may exist`
+						+ (first === null ? "" : ` and take its first prompt, message ${id}`)
+						+ `. Check the panes (tern inspect) before you call simul_spawn again.`);
+				}
 				const whom = `${params.resume !== undefined ? `Resumed session ${params.resume} in pane ${pane}` : `Spawned pane ${pane}`} in ${cwd}; `
 					+ `it reports to ${toParent ? "you" : "the user"}. `;
 				if (first === null) {

@@ -135,7 +135,11 @@ end
 -- its list or its acks changed: the block looks at its keys at once.
 Contracts.WAKE_ACT = "simul-wake"
 
--- A roster block's outbox of actions. Writer: that block.
+-- A roster block's outbox of actions. Writer: that block (`Kv.set`). The
+-- window that served it deletes it (`Kv.set`) once the roster closed: its
+-- list (`list_key`) is still that window's or gone (window.luau
+-- `wind_down`). It never deletes it while another window's list says that
+-- window serves the roster now.
 function Contracts.out_key(roster_pane: number): string
 	return "roster_out_v2:" .. tostring(roster_pane)
 end
@@ -1567,6 +1571,9 @@ export type Draft = {
 	at: number,
 	last_sent: string?, -- the text of the last send to this agent
 	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
+	-- An edit since that send reached into its text (Reply `touched`): a
+	-- queued steer or follow-up leaves the field whole, not only what follows.
+	sent_edited: boolean?,
 	-- A send with long pastes (lib/pastes.luau): its pastes as they went (a
 	-- queued send keeps them).
 	sent_pastes: { Paste }?,

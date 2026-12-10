@@ -292,6 +292,75 @@ function T.run(api)
   "changing just the kind and path keeps inactive icon and title")
  T.tern.kv.set=set
  print("ok production: widget, chrome, head chord, all jump routes, raw claims, hidden sound, Q5, export and lease")
+ do
+  -- wind_down: a roster this window served left it. Its list tells moved
+  -- from closed: the home window writes it with its own gen. The block writes
+  -- its outbox with Kv.set (one writer), so a roster whose list another
+  -- window wrote keeps its outbox, unstamped: a stamp would make this
+  -- window's Kv.check delete the block's next write again.
+  local C=require("../lib/contracts")
+  local Kv=api.kv
+  local clock=T.tern.now
+  local ms=200000
+  T.tern.now=function() return ms end
+  local forgot={}
+  local forget=api.actions.forget
+  api.actions.forget=function(pane) table.insert(forgot,pane); forget(pane) end
+  local wcx={window_key=function() return "main" end,session={pane=function() return nil end}}
+  local out,ack,list=C.out_key(9),C.ack_key(9),C.list_key(9)
+  local function outbox() return {schema=C.SCHEMA,block=9,gen="b",records={{id="9.b.1",gen="b",act="send",at=1,pane=5}}} end
+  local acks={schema=C.SCHEMA,window="2",gen="other",acks={}}
+  local here=C.window_name("main")
+  local function served(gen,at,window)
+   T.store[out],T.store[ack],T.store[list]=outbox(),acks,{gen=gen,rev=3,window=window or here}
+   T.store[C.closed_key("main")]=nil
+   api.serving(9,at)
+  end
+  T.store[C.BLOCKS_KEY]={panes={9}}
+  served("other-window",ms-31000,"other")
+  api.wind_down(wcx,9)
+  assert(T.store[out]~=nil and T.store[Kv.stamp_key(out)]==nil and T.store[ack]==acks and T.store[list].gen=="other-window",
+   "an open roster that another window serves keeps its outbox, acks and list, unstamped")
+  assert(not api.serving(9) and #forgot==0,"and this window stops serving it, its records kept for that window's acks")
+  assert(T.store[C.closed_key("main")]~=nil,"and it is reported closed (the host keeps a listed pane)")
+  T.store[out]=outbox()
+  Kv.check(T.tern,os.time())
+  assert(T.store[out]~=nil,"the block's next outbox write stays through this window's kv check")
+  -- Fewer than list_stale_s: nothing yet, whoever wrote the list.
+  served(api.owner(),ms-29000)
+  api.wind_down(wcx,9)
+  assert(api.serving(9) and T.store[out]~=nil and T.store[ack]==acks and T.store[list]~=nil and #forgot==0,
+   "a roster missed for less than list_stale_s keeps its keys and its service")
+  -- Closed without pane_closed (tern close PANE): still in the registry and
+  -- its list is this window's, so at list_stale_s its keys go, as before.
+  served(api.owner(),ms-31000)
+  api.wind_down(wcx,9)
+  assert(T.store[out]==nil and T.store[ack]==nil and T.store[list]==nil and T.store[Kv.stamp_key(out)]==nil,
+   "a closed roster whose list is this window's loses its outbox, acks and list at list_stale_s")
+  assert(not api.serving(9) and forgot[1]==9 and T.store[C.closed_key("main")]~=nil,
+   "and it is reported closed, let go and forgotten")
+  -- A reload before the first list write: the list holds this window's
+  -- earlier generation, which is this window's own, so the roster closed.
+  served("earlier-generation",ms-31000)
+  api.wind_down(wcx,9)
+  assert(T.store[out]==nil and T.store[ack]==nil and T.store[list]==nil and forgot[2]==9,
+   "a list of this window's earlier generation counts as this window's: the closed roster's keys go")
+  -- Closed with no list (the registry dropped it too): its keys go.
+  T.store[C.BLOCKS_KEY]={panes={}}
+  served(nil,ms-31000)
+  T.store[list]=nil
+  api.wind_down(wcx,9)
+  assert(T.store[out]==nil and T.store[ack]==nil and not api.serving(9) and forgot[3]==9,"a closed roster with no list loses its outbox and acks")
+  -- Served for this window's agents too (all_windows): the end of that
+  -- service drops only this window's acks, never its records.
+  api.cross_serving(9,ms-31000)
+  api.wind_down(wcx,9,true)
+  assert(not api.cross_serving(9) and #forgot==3,"a remote service that ends keeps the records")
+  api.actions.forget=forget
+  T.store[C.BLOCKS_KEY],T.store[out],T.store[ack],T.store[list],T.store[C.closed_key("main")]=nil,nil,nil,nil,nil
+  T.tern.now=clock
+  print("ok production: wind_down keeps a moved roster's outbox and clears a closed one's at list_stale_s")
+ end
  print("focus production window callers passed")
 end
 return T

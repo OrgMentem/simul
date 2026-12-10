@@ -164,6 +164,8 @@ try {
 	// The first prompts that spawned omps took; while false, a spawned omp takes none (it lacks Simul).
 	const spawnTaken: Record<string, unknown>[] = [];
 	let childStarts = true;
+	// While set, `tern new|split` prints this instead of its JSON line.
+	let spawnStdout: string | undefined;
 	// While set, `tern inspect` waits for it (a slow pane list).
 	let inspectHold: Promise<void> | undefined;
 	// The lock utility before each spawn's `tern` (command and its arguments).
@@ -276,7 +278,7 @@ try {
 			executed.push(args);
 			if (args[0] === "new" || args[0] === "split") {
 				childTakes();
-				return { code: 0, stderr: "", stdout: JSON.stringify({ session: 1, tab: 2, block: 21 }) };
+				return { code: 0, stderr: "", stdout: spawnStdout ?? JSON.stringify({ session: 1, tab: 2, block: 21 }) };
 			}
 			if (args[0] === "inspect") {
 				if (inspectFails) throw new Error("inspect unavailable");
@@ -1281,6 +1283,76 @@ try {
 		assert.equal(await guard(command), undefined, command);
 	}
 	console.log("ok   simul_spawn guard: tern new, split, run and send that start a new omp are blocked; a resume and other commands pass");
+	// A launcher's options and their values do not hide omp (`env -u NAME`, `nice -n N`, `sudo -u USER`);
+	// an option value named omp is not the command.
+	for (const command of ["tern new tab -- env -u PATH omp", "tern split 7 right -- env -u PATH omp hi", "tern new tab -- nice omp",
+		"tern new tab -- nice -n 5 omp", "tern new tab -- sudo omp", "tern new tab -- sudo -u me omp hi", "tern new tab -- setsid stdbuf -oL omp",
+		"tern new tab -- timeout -s KILL 60 omp", "tern new tab -- time -p omp", "tern new tab -- env -S 'A=1 omp' hi", "tern run 11 'nice -n 2 omp'"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
+	}
+	for (const command of ["tern new tab -- sudo -u omp vim", "tern new tab -- env -u omp vim", "tern new tab -- nice -n 5 vim",
+		"tern new tab -- timeout 60 make", "tern new tab -- sudo --user omp vim"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	console.log("ok   simul_spawn guard: omp behind a launcher and its options is blocked; an option value named omp is not");
+	// A here-document ends neither guard's reading of the line: its command and the commands after it count,
+	// its body is data unless a shell reads it as its script.
+	for (const command of ["tern new tab -- omp <<EOF\nnote\nEOF", "tern split 7 right -- omp <<-'EOF' && echo done\n\tnote\n\tEOF",
+		"cat <<'EOF'\ndata\nEOF\ntern new tab -- omp", "cat > /tmp/x <<EOF; tern new tab -- omp\nbody\nEOF", "bash <<'EOF'\ntern new tab -- omp\nEOF"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
+	}
+	for (const command of ["tern send 9 text hello <<EOF\nmore\nEOF", "tern send 9 paste <<EOF\nhello\nEOF", "tern run 9 <<EOF\nomp\nEOF"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_message tool/, command);
+	}
+	for (const command of ["cat <<-EOF\n\ttern new tab -- omp\n\tEOF", "bash script.sh <<EOF\ntern new tab -- omp\nEOF",
+		"cat <<'EOF' | grep omp\ntern send 9 text data\nEOF", "tern send 11 text hello <<<'omp'"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	console.log("ok   simul_spawn guard: a here-document hides neither its tern command nor later ones; its body is data unless a shell runs it");
+	// The sandbox exception needs the variable on the tern command (or assigned and exported before it, in either order),
+	// not in a comment or another command, nor a plain shell variable or one export -n, declare +x or unset took back.
+	for (const command of ["tern new tab -- omp # TERN_DAEMON_SOCKET=/tmp/x", "echo TERN_DAEMON_SOCKET=1; tern new tab -- omp",
+		"echo 'TERN_CONFIG_DIR=/x' && tern split 7 right -- omp hi", "tern new tab -- omp TERN_CONFIG_DIR=/x",
+		"TERN_CONFIG_DIR=/tmp/x; tern new tab -- omp", "TERN_CONFIG_DIR=/tmp/x; export TERN_DAEMON_SOCKET; tern new tab -- omp",
+		"export TERN_CONFIG_DIR=/x; export -n TERN_CONFIG_DIR; tern new tab -- omp", "TERN_CONFIG_DIR=/x; declare -x TERN_CONFIG_DIR; declare +x TERN_CONFIG_DIR; tern new tab -- omp",
+		"export TERN_CONFIG_DIR=/x; unset TERN_CONFIG_DIR; tern new tab -- omp", "tern new tab -- omp; TERN_CONFIG_DIR=/x; export TERN_CONFIG_DIR"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
+	}
+	for (const command of ["env TERN_CONFIG_DIR=/x tern new tab -- omp", "export TERN_DAEMON_SOCKET=/s && tern new tab -- omp",
+		"TERN_CONFIG_DIR=/tmp/x; export TERN_CONFIG_DIR; tern new tab -- omp", "export TERN_CONFIG_DIR; TERN_CONFIG_DIR=/tmp/x; tern new tab -- omp",
+		"TERN_DAEMON_SOCKET=/s && declare -x TERN_DAEMON_SOCKET && tern new tab -- omp", "declare -x TERN_CONFIG_DIR=/x; tern split 7 right -- omp",
+		"typeset -x TERN_CONFIG_DIR; TERN_CONFIG_DIR=/x\ntern new tab -- omp"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	console.log("ok   simul_spawn guard: a sandbox variable counts only on the tern command or assigned and exported before it");
+	// A sudo mode that runs no command (`-l` lists, `-v`, `-K`, `-V`, `-h`, `-e` edits) does not launch the word after it;
+	// `-k` with a command still runs it.
+	for (const command of ["tern new tab -- sudo -l omp", "tern new tab -- sudo --list omp", "tern new tab -- sudo -U me -l omp",
+		"tern new tab -- sudo -v omp", "tern new tab -- sudo -K omp", "tern new tab -- sudo -V omp", "tern new tab -- sudo -h omp",
+		"tern new tab -- sudo -e omp", "tern new tab -- sudo --edit omp", "tern new tab -- sudoedit omp"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	for (const command of ["tern new tab -- sudo -k omp", "tern new tab -- sudo -hhost omp", "tern new tab -- sudo -u me -- omp"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
+	}
+	console.log("ok   simul_spawn guard: a sudo mode that runs no command (sudo -l omp) does not start omp");
+	// A shell that only reads its here-document or -c script (`-n`, also combined, `--noexec`) runs none of it.
+	for (const command of ["bash -n <<'EOF'\ntern new tab -- omp\nEOF", "sh -n <<EOF\ntern new tab -- omp\nEOF", "zsh -en <<EOF\ntern new tab -- omp\nEOF",
+		"bash --noexec <<EOF\ntern new tab -- omp\nEOF", "tern new tab -- bash -nc 'omp'"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	assert.match(String(record(await guard("bash -e <<EOF\ntern new tab -- omp\nEOF")).reason), /simul_spawn tool/);
+	console.log("ok   simul_spawn guard: a here-document of bash -n is data");
+	// An assignment while `set -a` (`set -o allexport`) is in effect exports the variable, as `export` does; after `set +a` it does not.
+	for (const command of ["set -a; TERN_CONFIG_DIR=/tmp/x; set +a; tern new tab -- omp", "set -o allexport && TERN_DAEMON_SOCKET=/s && tern new tab -- omp",
+		"set -ea\nTERN_CONFIG_DIR=/tmp/x\ntern split 7 right -- omp"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	for (const command of ["TERN_CONFIG_DIR=/tmp/x; tern new tab -- omp", "set -a; set +a; TERN_CONFIG_DIR=/tmp/x; tern new tab -- omp",
+		"set -o allexport; set +o allexport; TERN_DAEMON_SOCKET=/s; tern new tab -- omp"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
+	}
+	console.log("ok   simul_spawn guard: a sandbox variable assigned under set -a counts as exported");
 	assert.ok(spawnTool);
 	const spawnCtx = { ...ctx, cwd: dir, sessionManager: { ...ctx.sessionManager, getSessionId: () => "lead-session" } };
 	// The pane's daemon socket is a link to the daemon's socket; the lock goes beside the real one.
@@ -1341,6 +1413,19 @@ try {
 	assert.equal(record(untaken.details).delivered, false);
 	assert.match(JSON.stringify(untaken.content), /has not taken its first prompt/);
 	fs.rmSync(path.join(dir, "inbox", ".spawn", `${record(untaken.details).id}.json`));
+	// Tern succeeded but printed no JSON pane id: the pane may exist, so its first prompt stays for it.
+	childStarts = false;
+	for (const stdout of ["warning: slow daemon\n{\"block\":21}", ""]) {
+		spawnStdout = stdout;
+		const failed = await spawnTool.execute("s8b", { prompt: "Kept", reports_to: "me" }, undefined, undefined, spawnCtx).then(() => "", err => String(err));
+		assert.match(failed, /printed no pane id, so the pane may exist and take its first prompt, message [a-f0-9]{16}/, JSON.stringify(stdout));
+		const kept = path.join(dir, "inbox", ".spawn", `${/message ([a-f0-9]{16})/.exec(failed)![1]}.json`);
+		assert.ok(fs.existsSync(kept), "the first prompt waits for the pane that may exist");
+		fs.rmSync(kept);
+	}
+	spawnStdout = undefined;
+	childStarts = true;
+	console.log("ok   simul_spawn: a tern success with no pane id in its output keeps the first prompt and says the pane may exist");
 	message("toolResult", [], { toolName: "simul_spawn", details: spawnDetails });
 	assert.ok(flush().turn.hands.some(hand => hand.id === spawnDetails.id && hand.to === 21 && hand.expects_reply === true));
 	// A spawn from an eval cell (`tool.simul_spawn`) or a `bash` tool command has no tool end of its own: the call
@@ -1463,15 +1548,21 @@ try {
 	message("assistant", [{ type: "text", text: "Tidied." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await turns();
+	// The pane's socket is a link from another folder: kv.json is read beside the daemon's real socket, as the spawn lock is.
 	const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kv-"));
 	fs.mkdirSync(path.join(socketDir, "plugin-data", "simul"), { recursive: true });
+	fs.mkdirSync(path.join(socketDir, "alias"));
+	fs.writeFileSync(path.join(socketDir, "daemon.sock"), "");
+	fs.symlinkSync(path.join(socketDir, "daemon.sock"), path.join(socketDir, "alias", "daemon.sock"));
 	fs.writeFileSync(path.join(socketDir, "plugin-data", "simul", "kv.json"),
 		JSON.stringify({ "reports_v1.fixture": { reports_to: "user", at: spawnedLineage.at + 5 } }));
-	process.env.TERN_PANE_SOCKET = path.join(socketDir, "daemon.sock");
+	process.env.TERN_PANE_SOCKET = path.join(socketDir, "alias", "daemon.sock");
 	message("user", "[simul_message id: ask3; from: 16; title: LEAD; reply: yes; re: -]\nOne more.");
 	message("assistant", [{ type: "text", text: "Mine now." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await turns();
+	assert.ok(debugs.some(args => args[0] === "tern-radar-feed: no report" && record(args[1]).env === "ask3" && record(args[1]).why === "reports to the user"),
+		"a leave in kv.json beside the real socket stops the report through a linked socket");
 	// After a join, a request the leave cancelled still gets no answer.
 	fs.writeFileSync(path.join(socketDir, "plugin-data", "simul", "kv.json"),
 		JSON.stringify({ "reports_v1.fixture": { reports_to: "parent", at: spawnedLineage.at + 9, cancelled: ["id:ask4"] } }));

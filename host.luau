@@ -373,14 +373,17 @@ local function relink()
 		return
 	end
 	local panes = omp_panes()
+	-- Keyed by the folder (Probe.canon), as cache.fallback counts the panes
+	-- of one: `/private/tmp/app` and `/tmp/app` are one directory.
 	local folders: { [string]: string } = {}
 	local list: { string } = {}
 	local listed_folder: { [string]: boolean } = {}
 	for _, row in panes do
-		if exact[row.pane] == nil and folders[row.cwd] == nil then
+		local key = Probe.canon(row.cwd)
+		if exact[row.pane] == nil and folders[key] == nil then
 			local dir = folder_of(row.cwd)
 			if dir ~= nil then
-				folders[row.cwd] = dir
+				folders[key] = dir
 				if not listed_folder[dir] then
 					listed_folder[dir] = true
 					table.insert(list, dir)
@@ -407,7 +410,7 @@ local function relink()
 			put(pane, "exact", path)
 		end
 		local function newest(cwd: string): string?
-			local dir = folders[cwd]
+			local dir = folders[Probe.canon(cwd)]
 			return if dir ~= nil then cache.newest_for(found[dir], cwd, Probe.canon) else nil
 		end
 		for pane, match in cache.fallback(panes, exact, newest) do
@@ -422,7 +425,7 @@ local function relink()
 			end
 			for _, row in panes do
 				local old = links[row.pane]
-				if out[row.pane] == nil and old ~= nil and exact[row.pane] == nil and folders[row.cwd] ~= nil
+				if out[row.pane] == nil and old ~= nil and exact[row.pane] == nil and folders[Probe.canon(row.cwd)] ~= nil
 					and (old.path == nil or not taken[old.path]) then
 					out[row.pane] = old
 				end

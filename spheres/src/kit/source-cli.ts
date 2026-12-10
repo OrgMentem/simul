@@ -11,7 +11,7 @@ import { entries, journalPath, load, save, type Journal } from "./journal";
 import { combine, discover, diskSkills, fingerprint, materialize, skillFiles, type Skill } from "./source-files";
 import { descends, fetchSource, FetchFailure, gitFiles, parseSource, type Ref } from "./source-git";
 import { importInventory, installAt, type Install } from "./source-import";
-import type { Health, SourceDraft } from "./source-plan";
+import type { Health, SourceDraft, SourceRename } from "./source-plan";
 import type { LocalState } from "./owners/index";
 import { authorize } from "./owners/index";
 import { absolute, equal, evidence, exists, hash, matches, plainPath, readText, refuse, stat, sync } from "./engine/disk";
@@ -28,7 +28,11 @@ interface Record {
 	version: 1; kind: "kit-source"; id: string; name: string; remote: string; ref: Ref; commit: string; cache: string;
 	generation: string; skills: string[]; receipt: string; removed?: true; updatedAt?: number; changedFiles?: number;
 }
-interface Pending { candidate: string; skills: string[]; changes: number; conflicts: number; rename: boolean; commit: string }
+interface Pending {
+	candidate: string; skills: string[]; changes: number; conflicts: number; rename: boolean; commit: string;
+	renames?: SourceRename[];
+	available?: string[];
+}
 interface Status {
 	setting?: Setting; login?: boolean; ref?: Ref; checkedAt?: number; health?: Health; pending?: Pending; skipped?: string; seen?: string;
 }
@@ -176,7 +180,8 @@ function notices(scan: Scan, sources: Managed[]) {
 		}
 		if (status.pending && status.pending.commit !== commit && !status.pending.rename && status.health?.kind !== "ref-moved") {
 			const conflict = status.pending.conflicts > 0;
-			rows.push({ kind: conflict ? "conflict" : "update", bundle, sphere: null, urgency: "review", message: conflict ? "Update has local conflicts" : "Update available",
+			rows.push({ kind: conflict ? "conflict" : "update", bundle, sphere: null, urgency: "review",
+				message: conflict ? "Update has local conflicts" : status.pending.available?.length ? "New skills available" : "Update available",
 				action: { verb: "review", label: "Review update", request: { id } } });
 		}
 		if (updatedAt && status.seen !== generation) rows.push({ kind: "updated", bundle, sphere: null, urgency: "info", message: `Updated · ${changedFiles} ${changedFiles === 1 ? "file" : "files"}`,
@@ -369,7 +374,8 @@ function close(ctx: LocalState, j: Journal) {
 function inspectUpdate(ctx: LocalState, source: Managed, next: Resolved) {
 	const accepted = candidate(ctx, source.record.cache), old = selectedSkills(accepted, source.record.skills);
 	const replacements = new Map<string, string>();
-	let renamed = false, missing = false;
+	const renames: SourceRename[] = [];
+	let missing = false;
 	const used = new Set<string>();
 	let beforeTree: Map<string, string> | undefined, afterTree: Map<string, string> | undefined;
 	const treeIds = (res: Resolved) => new Map(gitFiles(path.join(candidateRoot(ctx, res.candidate), "git"), res.commit)
@@ -388,15 +394,20 @@ function inspectUpdate(ctx: LocalState, source: Managed, next: Resolved) {
 				const identical = available.filter(entry => equal(signature(afterTree!, entry), previous));
 				if (identical.length === 1) hit = identical[0];
 			}
-			if (hit) renamed = true;
-			else {
+			if (!hit) {
 				hit = next.skills.find(value => value.path === skill.path);
 				missing ||= !hit;
 			}
 		}
-		if (hit) { replacements.set(skill.path, hit.path); used.add(hit.path); }
+		if (hit) {
+			replacements.set(skill.path, hit.path);
+			used.add(hit.path);
+			if (hit.path !== skill.path) renames.push({ from: skill.name, to: hit.name, fromPath: skill.path, toPath: hit.path });
+		}
 	}
-	return { paths: [...replacements.values()], renamed, missing, accepted, old };
+	const previousPaths = new Set(accepted.skills.map(skill => skill.path));
+	const available = next.skills.filter(skill => !used.has(skill.path) && !previousPaths.has(skill.path)).map(skill => skill.path);
+	return { paths: [...replacements.values()], renames, missing, available };
 }
 
 function mergeUpdate(ctx: LocalState, source: Managed, next: Resolved, paths: string[], receipt: string, choices: Raw, showSides: boolean) {
@@ -408,10 +419,16 @@ function mergeUpdate(ctx: LocalState, source: Managed, next: Resolved, paths: st
 	return { ...merge, skills, before, local };
 }
 
-function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolved, paths: string[], choices: Raw, receipt = randomUUID(), prepared?: ReturnType<typeof mergeUpdate>) {
+function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolved, choices: Raw, additions: string[],
+	prepared?: { receipt: string; merge: ReturnType<typeof mergeUpdate> }) {
 	const { record, bundle, status } = source;
-	const update = prepared ?? mergeUpdate(ctx, source, next, paths, receipt, choices, true);
+	const pending = status.pending!, receipt = prepared?.receipt ?? randomUUID();
+	const paths = [...pending.skills, ...additions];
+	const update = prepared?.merge ?? mergeUpdate(ctx, source, next, paths, receipt, choices, true);
 	const view = sourceLabel(record.id, bundle, next, reachSpheres(scan, bundle), update.skills);
+	view.renames = pending.renames;
+	view.available = pending.available && selectedSkills(next, pending.available);
+	view.additions = additions;
 	const generation = `${next.commit}-${receipt}`;
 	Object.assign(view, { before: record.commit, files: update.changes, unresolved: update.unresolved, health: status.health,
 		generation: update.unresolved ? undefined : generation, previousGeneration: record.generation, candidate: next.candidate });
@@ -525,17 +542,20 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 		status.health = next.archived ? { kind: "archived", message: "GitHub archived this repository" } : undefined;
 		if (next.commit === record.commit) delete status.pending;
 		else if (status.skipped !== next.commit && status.pending?.commit !== next.commit) {
-			const { paths, renamed, missing } = inspectUpdate(ctx, source, next);
+			const { paths, renames, missing, available } = inspectUpdate(ctx, source, next);
+			const renamed = renames.length > 0;
 			const force = !descends(path.join(root, "git"), record.commit, next.commit);
 			if (force) status.health = { kind: "ref-moved", message: "The tracked ref no longer descends from the accepted commit" };
 			if (renamed) status.health = { kind: "renamed", message: "A chosen skill moved upstream" };
 			const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
-			if (merge.changes.length || renamed || missing || force) {
-				status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed, changes: merge.changes.length, conflicts: merge.unresolved };
+			if (merge.changes.length || renamed || missing || force || available.length) {
+				status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
+					renames: renamed ? renames : undefined, available: available.length ? available : undefined,
+					changes: merge.changes.length, conflicts: merge.unresolved };
 				putStatus(ctx, record.id, status);
 				keep = true;
-				if (!renamed && !force && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
-					const draft = draftUpdate(ctx, scan, source, next, paths, {}, receipt, merge);
+				if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
+					const draft = draftUpdate(ctx, scan, source, next, {}, [], { receipt, merge });
 					bridge.apply(draft);
 					delete status.pending;
 				}
@@ -625,7 +645,10 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		if (request.choices !== undefined && (!isMap(request.choices) || Object.values(request.choices).some(choice => choice !== "mine" && choice !== "theirs")))
 			refuse("Choose Keep mine or Take theirs for each conflict");
 		if (active.some(j => j.plan.op !== "source-update")) refuse("Close the source draft first");
-		const draft = draftUpdate(ctx, scan, source, candidate(ctx, pending.candidate), pending.skills, request.choices as Raw ?? {});
+		const previous = active.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
+		const additions = request.additions === undefined ? previous?.plan.source?.additions ?? [] : names(request.additions, "new skills");
+		if (additions.some(file => !pending.available?.includes(file))) refuse("Choose from the new skills in this update");
+		const draft = draftUpdate(ctx, scan, source, candidate(ctx, pending.candidate), request.choices as Raw ?? {}, additions);
 		for (const j of active) close(ctx, j);
 		return { draft: bridge.draft(draft) };
 	}

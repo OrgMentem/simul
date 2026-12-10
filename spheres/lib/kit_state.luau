@@ -625,8 +625,8 @@ function Kit.act(st, act, value)
 		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
 		if not notice then return true end
 		if notice.kind == "stack-skills" then
-			if notice.input then
-				if Kit.can_propose(st) then Sources.act(st, "kit-s-new", notice.input) end
+			if notice.input or notice.existing_source then
+				Sources.review_stack(st, notice)
 			else
 				st.find, st.proactive_panel = nil, notice
 				st.callbacks.focus("main.app")

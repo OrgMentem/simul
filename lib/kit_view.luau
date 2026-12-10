@@ -518,17 +518,18 @@ local function bundle_notices(st, path, shown)
 	for _, index in st.model.stack_by_bundle[path] or {} do
 		local notice = st.model.row_notices[index]
 		if col and notice.sphere ~= col.name then continue end
-		local input = notice.input
-		if input and shown[input] then continue end
+		local key = notice.input or (notice.existing_source and notice.existing_source .. "\0" .. notice.sphere)
+		if key and shown[key] then continue end
 		local title = notice.stack .. " skills"
-		if input then
-			shown[input] = true
-			local count = st.model.stack_scopes[input]
+		if key then shown[key] = true end
+		if notice.input then
+			local count = st.model.stack_scopes[notice.input]
 			if count > 1 then title ..= " for " .. U.plural(count, "sphere", "spheres") end
 		end
 		rows = rows or {}
-		table.insert(rows, notice_line("stack-" .. index, title, notice.message, "info", notice.action.label,
-			if not input or Kit.can_propose(st) then "kit-proactive=" .. st.stamp .. ":" .. index else nil))
+		local label = if notice.existing_source then "Use in " .. notice.sphere else notice.action.label
+		table.insert(rows, notice_line("stack-" .. index, title, notice.message, "info", label,
+			if not key or Kit.can_propose(st) and not st.sources.busy then "kit-proactive=" .. st.stamp .. ":" .. index else nil))
 	end
 	return rows
 end

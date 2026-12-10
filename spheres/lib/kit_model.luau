@@ -125,10 +125,12 @@ function Model.load(raw)
 				model.cost_warnings[notice.sphere] = notice
 			end
 		elseif notice.kind == "stack-skills" then
-			local input = notice.action.request and notice.action.request.input
+			local request = notice.action.request
+			local input = not (notice.existingBundle or notice.existingSource) and request and request.input or nil
 			local stack = if notice.dependency == "next" then "Next.js" elseif notice.dependency:sub(1, 10) == "@tanstack/" then "TanStack Intent" else notice.dependency
 			local entry = { kind = notice.kind, sphere = notice.sphere, stack = stack, project = notice.project,
-				input = input, skills = notice.skills, message = notice.message, action = { label = notice.action.label } }
+				input = input, source_hint = request and request.sourceHint, existing_source = notice.existingSource,
+				skills = notice.skills, message = notice.message, action = { label = notice.action.label } }
 			model.row_notices[i] = entry
 			local bundle = model.stack_by_bundle[notice.bundle]
 			if not bundle then bundle = {}; model.stack_by_bundle[notice.bundle] = bundle end

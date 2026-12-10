@@ -24,7 +24,8 @@ const source = input.updates.map(update => ({ id: update.id, bundle: root(update
 const waiting = source.map((row, i) => ({ kind: "update", bundle: row.bundle,
 	sphere: "Studio", urgency: "review", name: row.name, message: i === 0 ? "Script changed" : "Skill instructions changed",
 	action: act("review", "Review update", { id: row.id }) }));
-const nextUrl = "https://github.com/vercel/next.js/tree/v16.5.1/.agents/skills";
+const nextUrl = "https://github.com/vercel/next.js.git";
+const sourceHint = { tag: "v16.5.1", prefix: ".agents/skills" };
 const nextSkill = { name: "next-best-practices", path: ".agents/skills/next-best-practices", files: [] };
 const matching = [
 	{ sphere: "Studio", projects: [`${project("Studio")}/design-system`, `${project("Studio")}/site`], stacks: ["nextjs"] },
@@ -70,7 +71,7 @@ function scan(startBudget: number | null) {
 			const dig = { project: cwd, dependency: "next", packageVersion: "16.5.1",
 				skills: [{ name: nextSkill.name, path: `${cwd}/node_modules/next/${nextSkill.path}/SKILL.md` }] };
 			notices.push({ ...dig, kind: "stack-skills", bundle: root(sphere.toLowerCase()), sphere, urgency: "review",
-				message: "next 16.5.1 offers one skill", action: act("review-skills", "Review skills", { ...dig, input: nextUrl }) });
+				message: "next 16.5.1 offers one skill", action: act("review-skills", "Review skills", { ...dig, input: nextUrl, sourceHint }) });
 		}
 		const project = `${home}/Lab/atlas`;
 		const dig = { project, dependency: "@tanstack/react-router", packageVersion: "1.171.0",
@@ -119,11 +120,12 @@ function run([verb, arg, ...args]: string[]) {
 		case "apply": fs.writeFileSync(statePath, ""); return { id: "move-draft", op: "move", phase: "done" };
 		case "undo": fs.rmSync(statePath); return { id: "undo-draft", parent: "move-draft", op: "move", phase: "done" };
 		case "source": {
-			const req: { id: string; input?: string } = JSON.parse(fs.readFileSync(0, "utf8"));
+			const req: { id: string; input?: string; sourceHint?: typeof sourceHint } = JSON.parse(fs.readFileSync(0, "utf8"));
 			if (arg === "list") return { sources: source, notices: [], imports: [], spheres: names };
 			if (arg === "close") return { closed: true };
-			if (arg === "resolve" && req.input === nextUrl) return { candidate: "next", name: "Next.js",
-				commit: "d98b4c1", skills: [nextSkill], suggestedSpheres: matching };
+			if (arg === "resolve" && req.input === nextUrl && req.sourceHint?.tag === sourceHint.tag && req.sourceHint?.prefix === sourceHint.prefix) {
+				return { candidate: "next", name: "Next.js", commit: "d98b4c1", skills: [nextSkill], suggestedSpheres: matching };
+			}
 			if (arg === "review") {
 				const row = source.find(s => s.id === req.id)!;
 				const file = input.updates.find(update => update.id === req.id)!;

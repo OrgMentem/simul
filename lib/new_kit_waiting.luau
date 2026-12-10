@@ -60,12 +60,13 @@ function Waiting.sync(roster)
 	if state then
 		local kit = state.kit
 		if state.candidate and kit and not kit.pending and not kit.sources.loading then
-			local id = state.candidate
+			local candidate = state.candidate
+			local id = candidate.request.id
 			state.candidate = nil
 			if kit.sources.form then
 				state.error = "Finish the open Kit draft before you review the update."
 			elseif kit.model and kit.sources.by_id[id] then
-				Sources.act(kit, "kit-s-update", id)
+				Sources.act(kit, if candidate.verb == "follow" then "kit-s-follow" else "kit-s-update", id)
 				state.source_review = kit.sources.form ~= nil
 				if state.source_review then kit.sources.form.launch = true end
 				if not state.source_review then state.error = "Finish the open Kit draft before you review the update." end
@@ -109,8 +110,8 @@ function Waiting.layer(ui, cx)
 		local ready = not state.reading and not state.candidate and action and action.request and action.request.id
 		table.insert(rows, U.div("kit-nt ks-notice kit-proactive is-info", { U.icon("branch"),
 			U.div("kit-proactive-copy", { U.text("kit-nt-t", label(n), "title"), U.text("kit-o", n.message, "detail") }, "copy"),
-			U.button("action", "Review update", if ready then "new-kit-update=" .. state.serial .. ":" .. i else nil,
-				{ class = "kit-link" .. (if ready then "" else " is-off"), title = "Review update" }),
+			U.button("action", action.label, if ready then "new-kit-update=" .. state.serial .. ":" .. i else nil,
+				{ class = "kit-link" .. (if ready then "" else " is-off"), title = action.label }),
 		}, "update-" .. i))
 	end
 	if state.error then table.insert(rows, U.text("kit-write-error", state.error, "error")) end
@@ -161,7 +162,7 @@ function Waiting.event(roster, ev, frame)
 			if next_notice.action and next_notice.action.request and next_notice.action.request.id == request.id then
 				local kit = Arena.init(roster, roster.restored_kit_view, frame)
 				roster.restored_kit_view = nil
-				state.kit, state.detached, state.candidate = kit, not kit.active, request.id
+				state.kit, state.detached, state.candidate = kit, not kit.active, next_notice.action
 				if state.detached then Kit.open(kit) end
 				return
 			end

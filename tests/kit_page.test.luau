@@ -1102,3 +1102,66 @@ do
 	finish({ version = 1, phase = "done", id = "undo-draft", parent = "learned-draft", op = "move" })
 	finish(scan(1))
 end
+
+do
+	local Waiting = require("../lib/new_kit_waiting")
+	local Form = require("../lib/v_new")
+	local Json = require("./helpers/json")
+	local cwd = "/fixture/ap"
+	local ui = { view = "agents", lane = "needs", cursor = {}, drafts = {},
+		sheet = { kind = "new", step = 2, form = { cwd = cwd, prompt = { text = "Check this project", cursor = 0 } } } }
+	local ctx = { ui = ui, settings = {}, now = os.time() }
+	local finish_waiting, source_verb
+	local source_id = "11111111-1111-1111-1111-111111111111"
+	local api = {
+		plugin = { id = "simul", dir = "/simul" },
+		getenv = function() return nil end,
+		timer = function() end,
+		json = { decode = Json.decode, encode = function(input)
+			assert(input.id == source_id)
+			return '{"id":"' .. input.id .. '"}'
+		end },
+		process = { run = function(args, _, done)
+			if table.find(args, "source") then source_verb = args[#args - 2]; return end
+			assert(table.find(args, "waiting-updates") and table.find(args, cwd))
+			finish_waiting = done
+		end },
+	}
+	local env = getfenv(Waiting.sync)
+	env.tern = api
+	local roster = { ui = ui, cx = { render = function() end } }
+	local function text(node, expected)
+		if node.p and node.p.text == expected then return true end
+		for _, child in node.c or {} do if text(child, expected) then return true end end
+		return false
+	end
+	Waiting.sync(roster)
+	-- Output from bin/simul kit waiting-updates for one pending attachment, with the fixture root shortened.
+	local reply = [[{"count":1,"notices":[{"kind":"update","bundle":"/fixture/a","sphere":null,"urgency":"review","message":"Update available","action":{"verb":"review","label":"Review update","request":{"id":"11111111-1111-1111-1111-111111111111"}}}]}]]
+	finish_waiting({ status = 0, stdout = reply })
+	local form = Form.form(ctx)
+	check("the new-agent form shows waiting updates from the engine reply",
+		text(form, "1 update waiting") and text(form, "Review") and text(form, "Start anyway"))
+
+	local st = Kit.init(ui, api, nil, { focus = function() end, render = function() end })
+	st.active, st.model, st.sources.by_id[source_id] = true, {}, {}
+	local cx, frame = { cols = 140, rows = 45 }, function() end
+	local renamed = reply:gsub('"kind":"update"', '"kind":"renamed"'):gsub('"verb":"review"', '"verb":"follow"')
+		:gsub('"label":"Review update"', '"label":"Follow rename"')
+	Waiting.event(roster, { ev = "action", act = "new-kit-review" }, frame)
+	finish_waiting({ status = 0, stdout = renamed })
+	local function follow(node)
+		if node.p and node.p.title == "Follow rename" then return node.p.actions.click end
+		for _, child in node.c or {} do
+			local action = follow(child)
+			if action then return action end
+		end
+	end
+	local action = follow(Waiting.layer(ui, cx))
+	check("the launch review uses the candidate's Follow rename label", action ~= nil)
+	Waiting.event(roster, { ev = "action", act = action }, frame)
+	finish_waiting({ status = 0, stdout = renamed })
+	Waiting.sync(roster)
+	check("Follow rename stages the rename rather than a normal update", source_verb == "follow")
+	env.tern = nil
+end

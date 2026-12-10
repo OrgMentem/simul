@@ -66,8 +66,10 @@ end
 
 function Kit.waiting_updates(api, cwd, done)
 	cli({ api = api }, { "waiting-updates", "--project", cwd, "--json" }, 12000, function(res)
-		local raw = result({ api = api }, res)
-		done(if raw and type(raw.notices) == "table" then raw.notices else nil)
+		-- This command returns a count and notices, not the versioned Kit write reply.
+		if res.status ~= 0 or #res.stdout > MAX_OUTPUT then done(nil); return end
+		local ok, raw = pcall(api.json.decode, res.stdout)
+		done(if ok and type(raw) == "table" and type(raw.notices) == "table" and raw.count == #raw.notices then raw.notices else nil)
 	end)
 end
 

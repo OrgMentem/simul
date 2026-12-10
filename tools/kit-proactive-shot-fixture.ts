@@ -94,7 +94,8 @@ function run([verb, arg, ...args]: string[]) {
 }
 
 export async function kitReadCli(args: string[]) {
-	console.log(JSON.stringify({ version: 1, ...run(args) }));
+	const reply = run(args);
+	console.log(JSON.stringify(args[0] === "waiting-updates" ? reply : { version: 1, ...reply }));
 	return 0;
 }
 if (import.meta.main) process.exitCode = await kitReadCli(process.argv.slice(2));

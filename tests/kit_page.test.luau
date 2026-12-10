@@ -1140,7 +1140,7 @@ do
 		["/tmp/a/two"] = { at = 1, ok = true, total = 39000, baseline = 13000 },
 		["/private/tmp/a/two"] = { at = 3, ok = false, total = 21000, baseline = 13000 },
 		["/tmp/a/busy"] = { at = 3, ok = true, total = 70000, busy = true },
-		["/tmp/b/one"] = { at = 1, ok = true, total = 36000 },
+		["/tmp/b/one"] = { at = 1, ok = true, total = 36000, baseline = 42000 },
 		["/tmp/c/one"] = { at = 1, ok = true, total = 44000 },
 	}
 	getfenv(Arena.init).tern = {

@@ -45,7 +45,9 @@ local function start_probes(roster)
 	if not next(chosen) then return nil end
 	for sphere, path in chosen do
 		local probe = newest[path]
-		chosen[sphere] = { startTokens = probe.total, baseTokens = probe.baseline }
+		local baseline = probe.baseline
+		-- Denies can make a project start below the empty-folder baseline.
+		chosen[sphere] = { startTokens = probe.total, baseTokens = if type(baseline) == "number" and baseline <= probe.total then baseline else nil }
 	end
 	return chosen
 end

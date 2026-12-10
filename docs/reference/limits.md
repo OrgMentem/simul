@@ -177,7 +177,8 @@ omp's startup messages and `simul why` help explain a spheres warning.
 See [Simul keys](keys.md) for lane navigation and
 [Settings › Alerts](../guide/settings.md#alerts) for alert controls.
 
-- A [code block](../guide/agents-view.md#use-a-code-block) offers only **Copy** if Simul does not know the agent's folder or shows only part of the message.
+- A [code block](../guide/agents-view.md#use-a-code-block) offers only **Copy** on the phone and on Windows. It also offers only **Copy** if Simul does not know the agent's folder or shows only part of the message.
+- A plain code block offers **Run** only for one line that starts with a path. Quotes, pipes, redirects, wildcards and variables leave only **Copy**. A block with a shell label, such as `sh`, has no such limit.
 - A short pane can hide rail markers without removing their cards from key
   navigation. If the selected lane empties, card movement needs a lane change.
 - See [Run from a header menu](../guide/run-commands.md#run-from-a-header-menu)

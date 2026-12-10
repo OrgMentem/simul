@@ -58,7 +58,14 @@ check("quoted path blocks keep their quote markers and line endings",
 	Code.path_runs("> ```plaintext\r\n> ../check\r\n> ```") == "> ```sh\r\n> ../check\r\n> ```")
 local indented = "    ```text\n    ./example\n    ```\n\n"
 check("an indented example does not hide the launcher after it", Code.path_runs(indented .. plain) == indented .. runnable)
-for _, body in { "Some text", "git status", "/tmp/", "./run\n./next", "./run\n", "./run;id", "./run$(id)", "./run\targ", "./run | cat" } do
+for _, command in { "./tools/shots.sh --help", "~/@work/site/prototype/run", "../c++/check --port=8000 a,b host:1 ~/out ",
+	"/opt/tools/check -v docs/guide" } do
+	check("a path with plain arguments, or with @, offers Run: " .. command,
+		Code.path_runs("```text\n" .. command .. "\n```") == "```sh\n" .. command .. "\n```")
+end
+for _, body in { "Some text", "git status", "/tmp/", "/tmp/ dir", "./run\n./next", "./run\n", "./run;id", "./run$(id)", "./run\targ", "./run | cat",
+	"./run \"a b\"", "./run 'a'", "./run *.md", "./run a?", "./run > out", "./run && ./next", "./run #note", "./run $HOME", "./run a\\b",
+	"./run [x]", "./run {a,b}", "./run !x", "./run `id`", "/usr/bin/ld: cannot find -lx", "./a=b c", "./run,x" } do
 	local source = "```text\n" .. body .. "\n```"
 	check("a nonliteral or multiline block stays text: " .. body, Code.path_runs(source) == source)
 end

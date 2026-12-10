@@ -2576,7 +2576,7 @@ local function specs_of(name: string): { Spec }
 		built = baseline()
 		local head = built[1]
 		head.title = "LEDGER: Check the export format"
-		head.text = "The staging export keeps four decimal places. Compare the old and new formats:\n\n```text\n./compare-exports\n```"
+		head.text = "The staging export keeps four decimal places. Compare the old and new formats:\n\n```text\n./compare-exports 12.3456\n```"
 		head.prediction, head.reason, head.progress = nil, nil, nil
 	elseif name == "calm" then
 		built = calm()

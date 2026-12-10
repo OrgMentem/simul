@@ -1653,17 +1653,129 @@ do
 	value.turn.last.final_chars = utf8.len(value.turn.last.final_tail)
 	Transcript.adopt_feed(pane, value)
 	check("stream: a head the final message holds twice stays cut", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
-	-- A call after the message: it is not the reply that ended the turn.
+	-- omp went on in the same turn (a background job's result): calls follow
+	-- the reply and the turn works again. The reply still stands whole.
 	value.rev, value.turn.last.final_tail, value.turn.last.final_chars = 3, reply, utf8.len(reply)
 	table.insert(value.turn.items, { k = "call", name = "bash", target = "next" })
+	value.turn.working = true
 	Transcript.adopt_feed(pane, value)
-	check("stream: a message with work after it stays cut", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
-	-- A live turn (a `todo` call after the message leaves no row) with the
-	-- previous reply as `last`: the message stays cut.
+	check("stream: a reply omp went on after in the same turn stands whole", (Transcript.stream(pane) :: C.Stream).items[2].text == reply)
+	-- A new turn whose `last` is still the previous turn's reply: a message of
+	-- this turn with the same head stays cut.
+	value.rev, value.turn.started_at = 4, 120
+	Transcript.adopt_feed(pane, value)
+	check("stream: a live turn's message never takes the previous turn's reply", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
+	-- The previous reply and the new prompt in the same millisecond: still the
+	-- previous turn's.
+	value.rev, value.turn.started_at = 41, 99
+	Transcript.adopt_feed(pane, value)
+	check("stream: a reply as old as the turn's prompt is the previous turn's", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
+	-- An earlier reply of the turn (turn.replies) stands whole too.
+	value.rev, value.turn.started_at = 5, 90
+	value.turn.last = { id = "r2", at = 110, stop = "stop", final_chars = 4, final_tail = "Done" }
+	value.turn.replies = { { tail = reply, chars = utf8.len(reply), at = 99 } }
+	Transcript.adopt_feed(pane, value)
+	check("stream: an earlier reply of the turn stands whole", (Transcript.stream(pane) :: C.Stream).items[2].text == reply)
+	-- Two items with the same head: which reply each one is stays unknown.
+	table.insert(value.turn.items, { k = "text", text = cut })
+	value.rev = 6
+	Transcript.adopt_feed(pane, value)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: items that share a head stay cut", items[2].text == cut and items[4].text == cut)
+	-- An earlier reply the feed sends as its end only quotes the message: the
+	-- call after the message began before that reply was written.
 	table.remove(value.turn.items)
-	value.rev, value.turn.working = 4, true
+	value.turn.items[3] = { k = "call", name = "bash", target = "next", started = 95 }
+	value.turn.replies = { { tail = "Quoted:\n" .. reply .. "\nAll good.", chars = 9000, at = 99 } }
+	value.rev = 7
 	Transcript.adopt_feed(pane, value)
-	check("stream: a live turn's message never takes the previous reply's ending", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
+	check("stream: a message an earlier reply quotes stays cut", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
+	Transcript.forget(pane)
+end
+
+-- The transcript path: a reply omp went on after in the same turn stands
+-- whole, a reply's first part ends where its next part starts (a thought
+-- between them), a message the reply quotes stays cut, and a message of the
+-- next turn never takes the previous turn's reply.
+do
+	local pane = 907
+	local function msg(role: string, content: any, ms: number, extra: any?): any
+		local message = extra or {}
+		message.role, message.content, message.timestamp = role, content, ms
+		return { type = "message", message = message }
+	end
+	local long = "Findings:\n" .. string.rep("c", C.LIMIT.stream_text)
+	local facts = Transcript.parse(pane, {
+		msg("user", "Go", 100000),
+		msg("assistant", { { type = "text", text = long }, { type = "thinking", thinking = "Weigh." }, { type = "text", text = "Short end." } }, 100500, { stopReason = "stop" }),
+	}, nil, 100)
+	local items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: a reply's first part stands whole without its next part", items[1].text == long and items[3].text == "Short end.")
+	facts = Transcript.parse(pane, {
+		msg("assistant", { { type = "toolCall", id = "w1", name = "wait", arguments = {} } }, 101000, { stopReason = "toolUse" }),
+		msg("toolResult", nil, 101500, { toolCallId = "w1" }),
+	}, facts, 101)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: the transcript's reply stands whole while omp goes on", not Transcript.finished(pane) and items[1].text == long)
+	facts = Transcript.parse(pane, {
+		msg("user", "Next", 102000),
+		msg("assistant", { { type = "text", text = long }, { type = "toolCall", id = "b2", name = "bash", arguments = { command = "true" } } }, 102500, { stopReason = "toolUse" }),
+	}, facts, 102)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: the next turn's message stays cut", utf8.len(items[1].text) == C.LIMIT.stream_text)
+	local recap = "Recap:\n" .. long .. "\nDone."
+	facts = Transcript.parse(pane, {
+		msg("toolResult", nil, 103000, { toolCallId = "b2" }),
+		msg("assistant", recap, 103500, { stopReason = "stop" }),
+	}, facts, 103)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: a message the reply quotes stays cut, the reply stands whole", utf8.len(items[1].text) == C.LIMIT.stream_text and items[#items].text == recap)
+	-- A `todo` call leaves no row: the reply's own first row, after the
+	-- quoted message, still tells them apart.
+	facts = Transcript.parse(pane, {
+		msg("user", "Again", 104000),
+		msg("assistant", { { type = "text", text = long }, { type = "toolCall", id = "t3", name = "todo", arguments = {} } }, 104500, { stopReason = "toolUse" }),
+		msg("toolResult", nil, 105000, { toolCallId = "t3" }),
+		msg("assistant", recap, 105500, { stopReason = "stop" }),
+	}, facts, 105)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: a message the reply quotes before a todo call stays cut", #items == 2 and utf8.len(items[1].text) == C.LIMIT.stream_text and items[2].text == recap)
+	-- The first part also holds a line that the next part starts: the part
+	-- ends where the reply's last part starts.
+	local first = long .. "\nDone.\nMore."
+	facts = Transcript.parse(pane, {
+		msg("user", "Last", 106000),
+		msg("assistant", { { type = "text", text = first }, { type = "text", text = "Done." } }, 106500, { stopReason = "stop" }),
+	}, facts, 106)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: a part that holds its next part's line ends where that part starts", items[1].text == first and items[2].text == "Done.")
+	-- An empty text block has no row but joins the message as one more "\n".
+	facts = Transcript.parse(pane, {
+		msg("user", "Empty", 106600),
+		msg("assistant", { { type = "text", text = long }, { type = "text", text = "Done." }, { type = "text", text = "" } }, 106700, { stopReason = "stop" }),
+	}, facts, 106)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: an empty text block after the last part leaves the parts apart", #items == 2 and items[1].text == long and items[2].text == "Done.")
+	-- omp went on without a call: a later reply that says a line of the
+	-- first one is no part of it.
+	local report = long .. "\nAll tests passed.\nOne caveat: the probe was slow."
+	Transcript.parse(pane, {
+		msg("user", "Report", 107000),
+		msg("assistant", report, 107500, { stopReason = "stop" }),
+		msg("assistant", "All tests passed.", 108500, { stopReason = "stop" }),
+	}, facts, 108)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: a later reply is no part of the reply before it", items[1].text == report and items[2].text == "All tests passed.")
+	-- The cut falls right after a line break, and the next reply is the line
+	-- after it: the line still belongs to the first reply.
+	local edge = string.rep("e", C.LIMIT.stream_text - 2) .. "\nDone."
+	Transcript.parse(pane, {
+		msg("user", "Edge", 109000),
+		msg("assistant", edge, 109500, { stopReason = "stop" }),
+		msg("assistant", "Done.", 110500, { stopReason = "stop" }),
+	}, facts, 110)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: a reply cut right after a line break keeps the line after it", items[1].text == edge and items[2].text == "Done.")
 	Transcript.forget(pane)
 end
 

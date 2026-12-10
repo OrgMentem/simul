@@ -52,11 +52,10 @@ local function buffer(raw: any): any
 	return { text = raw.text, cursor = position(raw.cursor), anchor = if type(raw.anchor) == "number" then position(raw.anchor) else nil }
 end
 
--- `shown`: the sessions the open session explorer lists (search filters them),
--- so its selected row saves as the file the user sees there.
 -- `rows`: the settings rows' layout (lib/v_sheets.luau `Sheets.layout`),
--- kept with an open settings sheet.
-function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: string?): any
+-- kept with an open settings sheet. An open session explorer keeps its
+-- selection as its session's file (`sel_file`, lib/v_sessions.luau `sync`).
+function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	local choices: any = {}
 	for name, kind in FIELDS do
 		if type(ui[name]) == kind then choices[name] = copy(ui[name]) end
@@ -76,10 +75,7 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, row
 		choices.sheet.backspace_at = nil
 		-- An animation stamp (the failed start glyph's one shake) never survives a reload.
 		choices.sheet.error_at = nil
-		if sheet.kind == "sessions" then
-			local selected = if shown ~= nil then shown[sheet.sel] else nil
-			if selected ~= nil then choices.sheet.restore_file = selected.file end
-		elseif sheet.kind == "settings" then
+		if sheet.kind == "settings" then
 			-- The old layout lets restore find a setting by name if it moved.
 			-- Numbered edits are safe only under the same layout.
 			choices.sheet.rows = rows
@@ -150,6 +146,12 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 		if valid then
 			ui.sheet = copy(sheet)
 			ui.sheet.rows = nil
+			if sheet.kind == "sessions" then
+				-- Releases before sel_file saved the explorer's file as restore_file.
+				local file = if type(sheet.sel_file) == "string" then sheet.sel_file
+					elseif type(sheet.restore_file) == "string" then sheet.restore_file else nil
+				ui.sheet.sel_file, ui.sheet.restore_file = file, nil
+			end
 		end
 	end
 	if type(raw.selections) == "table" then
@@ -199,18 +201,6 @@ function ViewState.wait_past(state: State, ui: any, past: any, covered: (string?
 	end
 	state.cursor_file, state.cursor_cwd = nil, nil
 	return false
-end
-
-function ViewState.sessions(sheet: any, past: any): boolean
-	local sessions = if past ~= nil then past[sheet.cwd] else nil
-	if sessions == nil then return false end
-	if sheet.restore_file ~= nil then
-		for i, session in sessions do
-			if session.file == sheet.restore_file then sheet.sel = i; break end
-		end
-		sheet.restore_file = nil
-	end
-	return true
 end
 
 -- Run a guarded restore with the last reveal, never in an earlier frame that

@@ -6,7 +6,7 @@ import { prepareBasedOn } from "./based-on.ts";
 import { assertKitPolicyConsent, ConsentRequired, localState } from "./kit/owners/index.ts";
 import { activePolicyFile, files, linkTarget } from "./paths.ts";
 import { checkMoveFence } from "./kit/journal";
-import { KitRefusal } from "./kit/engine/disk";
+import { KitRefusal, sync } from "./kit/engine/disk";
 
 export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy" | "target-changed" | "consent";
 
@@ -22,17 +22,26 @@ export function writeJsonAtomic(file: string, value: unknown): void {
 	writeTextAtomic(file, JSON.stringify(value, null, 2) + "\n");
 }
 
-/** Text via a temp file in the same folder and a rename. */
+/** Text via a durable temp file in the same folder and a rename. The file keeps its mode; a new file gets 0600. */
 export function writeTextAtomic(file: string, text: string): void {
-	fs.mkdirSync(path.dirname(file), { recursive: true });
-	const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+	const dir = path.dirname(file);
+	fs.mkdirSync(dir, { recursive: true });
+	const mode = (fs.statSync(file, { throwIfNoEntry: false })?.mode ?? 0o600) & 0o7777;
+	const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
 	try {
-		fs.writeFileSync(tmp, text);
+		const fd = fs.openSync(tmp, "wx", 0o600);
+		try {
+			fs.fchmodSync(fd, mode);
+			fs.writeFileSync(fd, text);
+			fs.fsyncSync(fd);
+		} finally { fs.closeSync(fd); }
 		fs.renameSync(tmp, file);
 	} catch (e) {
 		fs.rmSync(tmp, { force: true });
 		throw e;
 	}
+	// The parent can be a link (a linked state folder); sync the folder it names.
+	sync(fs.realpathSync(dir));
 }
 
 export function pidAlive(pid: number): boolean {

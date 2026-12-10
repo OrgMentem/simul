@@ -96,6 +96,16 @@ do
 	check("a new policy reason updates the roster even if the lane is unchanged", WModel.key(list) ~= WModel.key(policy("wrong_version")))
 end
 
+-- A dismissal's time reaches the roster (0.378.3), which returns a card
+-- marked done only when it was dismissed before its wake time.
+do
+	local Model = require("../lib/model")
+	local list = build({ finished(4, NOW - 100, { dismissed = true, dismissed_at = NOW - 30, dismissed_alert = "10" }) })
+	local read = find(Model.read(list) :: C.List, 4)
+	check("the roster reads when a card was dismissed and at which alert setting", read.dismissed and read.dismissed_at == NOW - 30
+		and read.dismissed_alert == "10")
+end
+
 local function length(text: string?): number
 	return if text == nil then 0 else (utf8.len(text) or #text)
 end

@@ -35,6 +35,20 @@ check("a released claim shows again", #Archive.histories(past, 100)["/w"] == 119
 local swapped = { ["/w"] = { past["/w"][2], past["/w"][1] } }
 local merged = Archive.histories(swapped, 100)["/w"]
 check("a look's list out of order still gives one newest-first list", #merged == 119 and merged[1].title == "renamed" and merged[2].file == "/s/w/2.jsonl" and merged[119].file == "/s/w/120.jsonl")
+-- A session resumed outside Simul (no claim) becomes live: the same look's
+-- table leaves it out at once; a file no longer live shows again.
+Archive.live({ "/s/w/50.jsonl", "/s/w/70.jsonl" })
+local resumed = Archive.histories(swapped, 100)["/w"]
+local has70 = false
+for _, s in resumed do
+	if s.file == "/s/w/70.jsonl" then has70 = true end
+end
+check("a file that turns live leaves the same look's history", #resumed == 118 and not has70)
+local rev = Archive.revision()
+Archive.live({ "/s/w/70.jsonl", "/s/w/50.jsonl" })
+check("the same live set again is no new revision", Archive.revision() == rev)
+Archive.live({ "/s/w/50.jsonl" })
+check("a file no longer live shows again", #Archive.histories(swapped, 100)["/w"] == 119)
 
 local cwd = "/w"
 local sheet = Sessions.open({ ui = {}, past = { [cwd] = full } }, cwd)
@@ -43,9 +57,9 @@ local first = Sessions.render(ctx, sheet)
 check("a page of rows, then show more", Fake.by_key(first, "row-50") ~= nil and Fake.by_key(first, "row-51") == nil
 	and Fake.act(Fake.by_key(first, "more")) == "sessions-more")
 check("the summaries asked are the rows near the selection", #Sessions.asked(ctx, sheet) == 21)
-Sessions.act(sheet, "sessions-more", nil, #full)
+Sessions.act(ctx, sheet, "sessions-more", nil)
 check("show more adds a page", Fake.by_key(Sessions.render(ctx, sheet), "row-100") ~= nil)
-sheet.sel = 118
+Sessions.move(ctx, sheet, 117)
 local last = Sessions.render(ctx, sheet)
 check("the cursor past the shown rows shows its page, no more row at the end", Fake.by_key(last, "row-118") ~= nil and Fake.by_key(last, "more") == nil)
 

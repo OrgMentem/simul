@@ -17,8 +17,13 @@
 -- j/k and ↑/↓ move (`sheet-move`), ⏎ and the primary `resume` button resume
 -- the selected session through the resume act and close the sheet
 -- (`sheet-change`), esc closes it. A tap on a row selects it
--- (`sessions-pick=<n>`; on the phone it also shows the summary), `sessions-back`
--- goes back to the list.
+-- (`sessions-pick=<file>`; on the phone it also shows the summary),
+-- `sessions-back` goes back to the list.
+--
+-- The list is made again on every render from the live past store, and a
+-- session can join it or leave it while the sheet is open. So the selection
+-- is its session's file (`sel_file`); `sel`, the row it shows on, follows
+-- that file (`sync`), and a move or a pick sets both.
 --
 -- Node keys: layer > scrim > sheet > head | body > list > row-<n> | pane > d<n>
 -- > detail; foot > resume | close.
@@ -28,7 +33,6 @@ local Keys = require("./keys")
 local Model = require("./model")
 local Route = require("./route")
 local U = require("./ui")
-local ViewState = require("./view_state")
 
 local Sessions = {}
 
@@ -51,6 +55,39 @@ function Sessions.list(ctx: C.ViewCtx, sheet: C.Sheet): { C.PastSession }
 	return ctx.past[cwd] or {}
 end
 
+-- Selects row `i` of `list` (clamped): its row and its session's file.
+local function select(sheet: C.Sheet, list: { C.PastSession }, i: number)
+	sheet.sel = math.clamp(i, 1, math.max(1, #list))
+	local session = list[sheet.sel]
+	Route.extra(sheet).sel_file = if session ~= nil then session.file else nil
+end
+
+-- The directory's sessions, or nil while the store has not loaded it.
+local function loaded(ctx: C.ViewCtx, sheet: C.Sheet): { C.PastSession }?
+	local cwd = Route.extra(sheet).cwd
+	return if cwd ~= nil and ctx.past ~= nil then ctx.past[cwd] else nil
+end
+
+-- Puts the selection back on its session's row in the list as it is now. A
+-- session gone from the list leaves the row where it was, on its neighbour.
+-- A directory the store has not loaded keeps both: a reload restores the
+-- file before the sessions arrive.
+function Sessions.sync(ctx: C.ViewCtx, sheet: C.Sheet): { C.PastSession }
+	local list = loaded(ctx, sheet)
+	if list == nil then
+		return {}
+	end
+	local file = Route.extra(sheet).sel_file
+	local at = sheet.sel
+	if file ~= nil then
+		for i, session in list do
+			if session.file == file then at = i; break end
+		end
+	end
+	select(sheet, list, at)
+	return list
+end
+
 -- A new explorer for `cwd`, on the cursor's session when it is one of the
 -- directory's (`cursor_file`).
 function Sessions.open(ctx: C.ViewCtx, cwd: string): C.Sheet
@@ -58,12 +95,28 @@ function Sessions.open(ctx: C.ViewCtx, cwd: string): C.Sheet
 	local extra = Route.extra(sheet)
 	extra.cwd = cwd
 	extra.detail = false
-	for i, session in Sessions.list(ctx, sheet) do
-		if session.file == ctx.ui.cursor_file then
-			sheet.sel = i
+	Sessions.choose(ctx, sheet, ctx.ui.cursor_file)
+	return sheet
+end
+
+-- Selects the session `file` when the list holds it; true when it does.
+function Sessions.choose(ctx: C.ViewCtx, sheet: C.Sheet, file: string?): boolean
+	local list = Sessions.list(ctx, sheet)
+	for i, session in list do
+		if session.file == file then
+			select(sheet, list, i)
+			return true
 		end
 	end
-	return sheet
+	return false
+end
+
+-- `sheet-move`: `step` rows from the selected session's row. Before the
+-- directory loads there is nothing to move over: the saved selection stays.
+function Sessions.move(ctx: C.ViewCtx, sheet: C.Sheet, step: number)
+	if loaded(ctx, sheet) == nil then return end
+	local list = Sessions.sync(ctx, sheet)
+	select(sheet, list, sheet.sel + step)
 end
 
 -- How many rows the cursor moves over.
@@ -81,7 +134,7 @@ end
 -- The sessions whose summaries the open explorer wants: the shown rows
 -- around the selection (a folder can hold hundreds of sessions).
 function Sessions.asked(ctx: C.ViewCtx, sheet: C.Sheet): { C.PastSession }
-	local list = Sessions.list(ctx, sheet)
+	local list = Sessions.sync(ctx, sheet)
 	local last = Sessions.shown(sheet, #list)
 	local sel = math.clamp(sheet.sel, 1, math.max(1, last))
 	local out: { C.PastSession } = {}
@@ -93,8 +146,7 @@ end
 
 -- The selected session, or nil when the list is empty.
 function Sessions.selected(ctx: C.ViewCtx, sheet: C.Sheet): C.PastSession?
-	local list = Sessions.list(ctx, sheet)
-	return list[math.clamp(sheet.sel, 1, math.max(1, #list))]
+	return Sessions.sync(ctx, sheet)[sheet.sel]
 end
 
 -- The node path of row `n`, for the reveal inside the list's scroller.
@@ -102,24 +154,25 @@ function Sessions.row_path(n: number): string
 	return "layer.scrim.sheet.body.list.row-" .. tostring(n)
 end
 
--- A tap in the sheet: `sessions-pick` selects row `value` and shows its
--- summary (the phone's second step); `sessions-back` goes back to the list;
+-- A tap in the sheet: `sessions-pick` selects the session whose file is
+-- `value` and shows its summary (the phone's second step; nothing when that
+-- session left the list); `sessions-back` goes back to the list;
 -- `sessions-more` shows the next page of rows. Returns whether the act was
 -- the explorer's.
-function Sessions.act(sheet: C.Sheet?, act: string, value: string?, rows: number): boolean
+function Sessions.act(ctx: C.ViewCtx, sheet: C.Sheet?, act: string, value: string?): boolean
 	if sheet == nil or sheet.kind ~= "sessions" then
 		return false
 	end
 	local extra = Route.extra(sheet)
 	if act == "sessions-pick" then
-		sheet.sel = math.clamp(tonumber(value) or 1, 1, math.max(1, rows))
-		extra.detail = true
+		if Sessions.choose(ctx, sheet, value) then extra.detail = true end
 		return true
 	elseif act == "sessions-back" then
 		extra.detail = false
 		return true
 	elseif act == "sessions-more" then
-		extra.pages = math.ceil(Sessions.shown(sheet, rows) / PAGE) + 1
+		local list = Sessions.sync(ctx, sheet)
+		extra.pages = math.ceil(Sessions.shown(sheet, #list) / PAGE) + 1
 		return true
 	end
 	return false
@@ -188,7 +241,7 @@ local function list_row(ctx: C.ViewCtx, session: C.PastSession, i: number, on: b
 		key = "row-" .. tostring(i),
 		class = "ar-ses-row" .. (if on then " is-sel" else ""),
 		title = session.title,
-		actions = { click = "sessions-pick=" .. tostring(i) },
+		actions = { click = "sessions-pick=" .. session.file },
 	}, {
 		U.el("span", { class = "ar-picon", key = "i" }, if i == 1 then { U.icon("history") } else nil),
 		U.div("ar-ses-row-t", {
@@ -272,10 +325,7 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 	-- Loaded at render time: v_sheets dispatches sessions to this module.
 	local Sheets = require("./v_sheets")
 	local extra = Route.extra(sheet)
-	local list = Sessions.list(ctx, sheet)
-	if ViewState.sessions(sheet, ctx.past) then
-		sheet.sel = math.clamp(sheet.sel, 1, math.max(1, #list))
-	end
+	local list = Sessions.sync(ctx, sheet)
 	local rows: { any } = {}
 	local shown = Sessions.shown(sheet, #list)
 	for i = 1, shown do

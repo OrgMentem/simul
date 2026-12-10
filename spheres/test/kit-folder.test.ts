@@ -1,5 +1,7 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
+import { randomUUID } from "node:crypto";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write, type Reply } from "./kit-engine-fixture";
 import { kitPlan, scanKit } from "../src/kit/scan.ts";
@@ -217,6 +219,29 @@ test("Set up keeps Shelf dates and Undo reaches a Shelf entry from before the mo
 		f.undo(remove);
 		expect(read(file)).toBe(text);
 		expect(fs.existsSync(moved)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Kit journals do not depend on the hostname, and a journal for another host blocks nothing", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const dir = f.rel("state/simul/kit-journal"), id = read(path.join(dir, ".host-id")).trim();
+		expect(id).not.toBe(os.hostname());
+		const file = skill(f.a, "hosted"), text = read(file);
+		const remove = f.plan({ op: "remove", path: file });
+		f.ok(["apply", remove.id, remove.effect, "--yes"]);
+		const init = f.plan({ op: "setup-folder" });
+		f.ok(["apply", init.id, init.effect, "--yes"]);
+		const receipt = JSON.parse(read(path.join(dir, `${remove.id}.json`)));
+		expect(receipt.host).toBe(id);
+		const other = randomUUID(), foreign = path.join(dir, `${other}.json`);
+		json(foreign, { ...receipt, host: "another-host", plan: { ...receipt.plan, id: other } });
+		fs.chmodSync(foreign, 0o600);
+		// The declared Kit folder and the Shelf Undo both read every journal.
+		f.undo(remove);
+		expect(read(file)).toBe(text);
+		expect(f.cli(["undo", other, "--yes"]).reply?.refused).toMatch(/not for this host/);
 	} finally { f.close(); }
 });
 

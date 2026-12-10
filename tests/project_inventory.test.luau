@@ -112,3 +112,41 @@ finish(2)
 local _, _, done_info = Host.read(api, ctx, Spheres.read(place_bytes, home), home, place_bytes)
 assert(not done_info.pending and #done_info.gaps == 0)
 print("ok inventory keeps its cards across a policy edit")
+
+-- The request stamp is the host's tern.now(); a window's app started its clock
+-- at another time. After a daemon restart the stamp is far below the app's
+-- clock, and the window still answers each new request.
+do
+	local Window = require("../spheres/lib/inventory_window")
+	local store, timers, app_now = {}, {}, 10000000
+	local wapi = {
+		runtime = { os = "macos" }, now = function() return app_now end,
+		timer = function(_, fn) table.insert(timers, fn) end,
+		kv = { get = function(k) return store[k] end, set = function(k, v) store[k] = v end },
+	}
+	local function list(items) return { list = function() return items end } end
+	local cx = {
+		hosts = list({ { kind = "local", panes = { 7 } } }), sessions = list({}), agents = list({}),
+		session = {
+			sessions = function() return { { id = 1, name = "work" } } end,
+			tabs = function() return { { id = 2, session = 1 } } end,
+			panes = function() return { { pane = 7, tab = 2, kind = "agent", cwd = "/src/demo" } } end,
+		},
+		window_key = function() return "" end,
+	}
+	local function tick()
+		local fn = table.remove(timers, 1)
+		fn(cx)
+	end
+	Window.install(wapi)
+	store[Window.REQUEST] = 5000
+	tick()
+	local packet = store[Window.PREFIX]
+	assert(packet and packet.at == 5000 and packet.rows[1].pane == 7 and packet.rows[1].session == "work",
+		"a request stamped by a host whose clock started after the app's is answered")
+	app_now += 30000
+	store[Window.REQUEST] = 35000
+	tick()
+	assert(store[Window.PREFIX].at == 35000, "the next request is answered too")
+end
+print("ok a window answers inventory requests stamped by another process's clock")

@@ -4,7 +4,7 @@
 -- kv read that names the Tern CLI raises while another VM rewrites kv.json
 -- (tern.d.luau); a raise before the callback left the flag set, and no look
 -- ran again until the plugin reloaded. The host's step ran it with no pcall,
--- so the raise ended the tick as well.
+-- so the raise ended the tick as well. Then the transcript links (relink).
 local H = require("./focus_runtime")
 local json = require("./json")
 local Cases = {}
@@ -31,12 +31,19 @@ function Cases.run()
 		return get(key)
 	end
 	-- The looks that ran: `tern inspect --json` answers an empty list of panes.
+	-- The transcript listing (host.luau relink, NEWEST_SCRIPT) answers
+	-- `listing`: a result, or "spawn" for a /bin/sh that cannot start.
 	local looks = {}
+	local listing = nil
+	local inspected = "{}"
 	local run = H.tern.process.run
 	H.tern.process.run = function(argv, opts, callback)
 		if argv[2] == "inspect" then
 			table.insert(looks, argv)
-			callback({ status = 0, stdout = "{}", stderr = "" }, H.cx)
+			callback({ status = 0, stdout = inspected, stderr = "" }, H.cx)
+		elseif listing ~= nil and argv[1] == "/bin/sh" and string.find(argv[3], "ls -t", 1, true) then
+			if listing == "spawn" then error("cannot spawn") end
+			callback(listing, H.cx)
 		else
 			run(argv, opts, callback)
 		end
@@ -54,6 +61,46 @@ function Cases.run()
 	H.clock += 11000
 	host.tick()
 	check("and so does the one after", #looks == 2 and host.busy() == false, tostring(#looks))
+
+	-- An omp pane Tern names no transcript for links by its folder's newest
+	-- transcript. A listing that fails, times out or cannot start is no proof
+	-- that the transcript changed: the pane keeps its link (and what was read
+	-- from it), as for a failed look.
+	local root = require("../../lib/omp_agent").sessions(H.tern.getenv, H.tern.fs.exists)
+	local dir = root .. "/--w-app--"
+	H.files[dir] = ""
+	H.values.omp = { ["5"] = "/w/app" }
+	H.tern.pane.list = function() return { { pane = 5, title = "omp" } } end
+	local path = dir .. "/2026-12-01T00-00-00-000Z_a.jsonl"
+	listing = { status = 0, stdout = dir .. "\t" .. path .. "\t/w/app\n", stderr = "" }
+	H.clock += 11000
+	host.tick()
+	local linked = host.links()[5]
+	check("a listed transcript links its pane", linked ~= nil and linked.via == "cwd" and linked.path == path)
+	for _, answer in { { status = 1, stdout = "", stderr = "ls: busy" }, { status = -1, stdout = "", stderr = "", timed_out = true }, "spawn" } do
+		listing = answer
+		H.clock += 11000
+		host.tick()
+		check("a listing that " .. (if answer == "spawn" then "cannot start" elseif answer.timed_out then "timed out" else "failed")
+			.. " keeps the link", host.links()[5] == linked)
+	end
+	listing = { status = 0, stdout = "", stderr = "" }
+	H.clock += 11000
+	host.tick()
+	check("a listing that finds no transcript drops it", host.links()[5] == nil)
+	-- Tern now names that transcript exactly for another pane while the listing
+	-- fails: the transcript is that pane's, and the kept match goes.
+	listing = { status = 0, stdout = dir .. "\t" .. path .. "\t/w/app\n", stderr = "" }
+	H.clock += 11000
+	host.tick()
+	check("a listing links the pane again", host.links()[5] ~= nil and host.links()[5].path == path)
+	H.tern.pane.list = function() return { { pane = 5, title = "omp" }, { pane = 6, title = "omp" } } end
+	inspected = '{"panes":[{"pane":6,"omp_session_file":"' .. path .. '"}]}'
+	listing = { status = 1, stdout = "", stderr = "ls: busy" }
+	H.clock += 11000
+	host.tick()
+	check("a failed listing keeps no match to a transcript another pane has exactly",
+		host.links()[5] == nil and host.links()[6] ~= nil and host.links()[6].via == "exact" and host.links()[6].path == path)
 end
 
 return Cases

@@ -5,6 +5,7 @@ import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { kitSourceCli, sourceFixture } from "./kit-source-fixture";
 import type { KitNotice } from "../src/kit/types";
 import type { Journal } from "../src/kit/journal";
+import { ruleSecrets } from "../src/kit/rule-secrets";
 
 function run(f: { aProject: string; env: Record<string, string | undefined>; root: string }, args: string[], input?: unknown) {
 	const p = Bun.spawnSync([process.execPath, kitSourceCli, ...args, "--json"], {
@@ -34,6 +35,15 @@ function expectNoStoredSecret(root: string, ...secrets: string[]) {
 		}
 	}
 }
+
+test("Rule secret detection catches credential names with an underscore prefix", () => {
+	const value = "Pr3fixed_Secr3t_vAlu3_9xk2";
+	for (const line of [`export DB_PASSWORD=${value}`, `STRIPE_API_KEY: ${value}`, `OPENAI_API_KEY="${value}"`, `AWS_SECRET_ACCESS_KEY=${value}`,
+		`EXAMPLE_PASSWORD=abcdefghijklmnopqrst PASSWORD=${value}`])
+		expect(ruleSecrets(`# Rule\n${line}\n`)).toEqual([{ line: 2, category: "credential-assignment" }]);
+	expect(ruleSecrets(`---\ndb_password: ${value}\n---\nBody\n`)).toContainEqual({ line: 2, category: "credential-assignment" });
+	expect(ruleSecrets(`mypassword=${value}\n`)).toEqual([]);
+});
 
 test("Kit shows bounded detector and provenance evidence without exporting credentials or skill bodies", () => {
 	const f = fixture();

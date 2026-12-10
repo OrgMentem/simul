@@ -25,8 +25,8 @@ check() {
 		failures=$((failures + 1))
 	fi
 }
-mode() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
-owner() { stat -f %u "$1" 2>/dev/null || stat -c %u "$1"; }
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+owner() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1"; }
 pd() { TMPDIR=$1 /bin/sh "$SCRIPT" "$2" 2>"$T/err"; }
 
 mkdir -m 700 "$T/own"

@@ -1371,6 +1371,11 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 				local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
 				local project, home = project_of(cwd, true)
 				local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
+				-- The mark's time is the dismissal's (lib/snooze.luau
+				-- `dismissed_before_wake`): without it a dismissal inside the
+				-- alert time returned the card at each poll (0.379.2). Its
+				-- alert setting is not stored: the current one counts.
+				local done_at = if ok_done then Background.done_at(done, pane, entry.seen) else nil
 				table.insert(out, {
 					pane = pane,
 					state = "parked",
@@ -1383,7 +1388,8 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 					from = if entry.needs == true then "working" else nil,
 					focused = false,
 					alert = false,
-					dismissed = if ok_done and Background.done_since(done, pane, entry.seen) then true else nil,
+					dismissed = if done_at ~= nil then true else nil,
+					dismissed_at = done_at,
 					parked = true,
 					unlisted = true,
 					parked_state = if entry.working == true then "working" else "idle",
@@ -2125,6 +2131,8 @@ local function poll(cx: WindowCx)
 			agent.program = pane_program(infos[item.pane])
 		end
 		agent.dismissed = entry.dismissed
+		agent.dismissed_at = entry.dismissed_at
+		agent.dismissed_alert = entry.dismissed_alert
 		agent.auto_dismissed = entry.auto
 		agent.snoozed = entry.snoozed
 		agent.snooze_alert = entry.snooze_alert
@@ -2200,6 +2208,8 @@ local function poll(cx: WindowCx)
 			end
 			if entry ~= nil then
 				agent.dismissed = entry.dismissed
+				agent.dismissed_at = entry.dismissed_at
+				agent.dismissed_alert = entry.dismissed_alert
 				agent.auto_dismissed = entry.auto
 				agent.snoozed = entry.snoozed
 				agent.snooze_alert = entry.snooze_alert
@@ -2223,13 +2233,16 @@ local function poll(cx: WindowCx)
 	-- Tern's own alert stays: clearing it passes the focus through the pane.
 	local auto = WModel.auto_dismissals(list, view, settings.auto_dismiss)
 	if #auto > 0 then
+		-- The dismissal keeps the alert setting: read it fresh, as another
+		-- window may have changed it since this one last read the settings.
+		load_shared()
 		local stored = current
 		for _, agent in auto do
 			local built = times[tostring(agent.pane)]
-			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 })
+			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert)
 			if marked ~= stored then
 				stored = marked
-				agent.dismissed, agent.auto_dismissed = true, true
+				agent.dismissed, agent.dismissed_at, agent.dismissed_alert, agent.auto_dismissed = true, os.time(), settings.snooze_alert, true
 			end
 		end
 		if stored ~= current then
@@ -2981,8 +2994,9 @@ end
 -- and Tern's inbox (`Alert.clear`).
 -- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
 -- or a snooze back, so the agent is in the queue again (simul.wake); "alert"
--- sets a snoozed agent's own wake time to `alert` (0.83.0).
-local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?)
+-- sets a snoozed agent's own wake time to `alert` (0.83.0). A wake's `at`
+-- is the dismissal it judged: a newer `background_done` mark stays.
+local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
 	if mode == "alert" then
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
@@ -2994,6 +3008,15 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		if fixture.enabled then
 			fixture.wake(agent.pane)
 		else
+			-- Tern does not list an unlisted one, so its done is a mark in kv
+			-- `background_done`: the return takes it back too. Its `since`
+			-- wake still runs: a window that lists the pane can have snoozed
+			-- it there, and polls here copy that snooze.
+			if agent.unlisted then
+				local Background = require("./lib/background")
+				local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
+				require("./lib/kv").shared(tern, Background.DONE_KEY, Background.unmark_done(if ok then raw else nil, agent.pane, os.time(), at))
+			end
 			require("./lib/kv").shared(tern, SINCE_KEY, simul.wake(load_since(), agent.pane))
 			-- The group's mark stops its late snoozes, also once this member
 			-- began a new spell (simul.woke_mark).
@@ -3002,9 +3025,12 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			end
 		end
 		agent.woke_group = agent.snooze_group or agent.woke_group
-		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert, agent.snoozed_at = nil, nil, nil, nil, nil
+		agent.dismissed, agent.dismissed_at, agent.dismissed_alert, agent.auto_dismissed, agent.snoozed, agent.snooze_alert, agent.snoozed_at = nil, nil, nil, nil, nil, nil, nil
 		agent.snooze_group, agent.snooze_panes = nil, nil
 	else
+		-- The dismissal keeps the alert setting: read it fresh, as another
+		-- window may have changed it since this one last read the settings.
+		load_shared()
 		if fixture.enabled then
 			fixture.dismiss(agent.pane, nil, mode == "snooze")
 			if mode == "snooze" and alert ~= nil then
@@ -3018,7 +3044,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
 			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, agent.pane, os.time()))
 		else
-			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze")
+			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze", settings.snooze_alert)
 			if mode == "snooze" and alert ~= nil then
 				since = simul.snooze_alert(since, agent.pane, alert)
 			end
@@ -3029,6 +3055,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			Alert.clear(cx, agent.pane)
 		end
 		agent.dismissed = true
+		agent.dismissed_at, agent.dismissed_alert = os.time(), settings.snooze_alert
 		agent.snoozed = if mode == "snooze" then true else nil
 		agent.snooze_alert = if mode == "snooze" then alert else nil
 		agent.snoozed_at = if mode == "snooze" then os.time() else nil
@@ -4491,7 +4518,7 @@ end)
 -- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
 -- snoozed goes back into the queue), "alert" (a snoozed agent's own wake
 -- time, `alert`), or "crew-snooze" (a snooze of one of `group`'s members).
-local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?)
+local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
 	local agent = Model.by_pane(agents, pane)
 	-- A crew's snooze sends one per member (lib/snooze.luau). One that lands
 	-- after a member of its group woke is dropped: the group is back. One
@@ -4534,10 +4561,27 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 		if group ~= nil and (agent.snooze_group or "") ~= group.id then
 			return
 		end
+		-- A wake judged on an earlier dismissal (`at`) leaves a newer one
+		-- alone: the card was dismissed again, maybe in another window, after
+		-- the roster sent the wake. The stored dismissal is read fresh from
+		-- the store that holds it: `since`, else an unlisted card's
+		-- `background_done` mark.
+		if at ~= nil and not fixture.enabled then
+			local entry = load_since()[tostring(pane)]
+			local stored: number? = if entry ~= nil then simul.acted(entry).dismissed_at else nil
+			if stored == nil and agent.unlisted then
+				local Background = require("./lib/background")
+				local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
+				stored = if ok then Background.done_at(raw, pane, nil) else nil
+			end
+			if stored ~= nil and stored > at then
+				return
+			end
+		end
 	elseif agent == nil or not simul.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent :: Agent, mode, alert, group)
+	dismiss_pane(cx, agent :: Agent, mode, alert, group, at)
 	dirty = true
 end
 
@@ -4979,19 +5023,36 @@ local gone_at: { [number]: number } = {}
 -- A roster that is gone still has its pending receipts checked, so a send the
 -- block made right before it closed still ends in a final state. Once none is
 -- pending, and `TIME.list_stale_s` have passed since the pane was first
--- missed (a block that only re-registers must not lose its keys), the outbox,
--- the acks and the list go: their writers, the block and this window's service
--- of it, are done. The list goes only while it is this window half's (its
--- gen): a roster now served by another window keeps the list that one wrote.
--- Each closed roster left about 20 KB in kv.json for good before 0.49. A
--- roster that left this window, not only the registry, and is still in the
+-- missed (a block that only re-registers must not lose its keys), this window
+-- stops serving it, and its list (`roster_v2:<pane>`) tells closed from moved:
+-- the home window writes the list with its own gen at its first poll, and
+-- again on each change.
+--
+-- - The list names another window (its `window` and another gen): the
+--   roster is open and that window is its home now. Its block writes the
+--   outbox (`Kv.set`, one writer, which a stamped delete from here would undo
+--   again and again through `Kv.check`), and that window writes the acks and
+--   the list: this window touches none, and keeps its memory of the records.
+-- - The list is this window's (its gen, or an earlier generation of this
+--   window half before a reload), or gone: no other window took the roster,
+--   so it closed. The outbox, the acks and the list go: their
+--   writers, the block and this window's service of it, are done. The outbox
+--   goes with `Kv.set` (the block's key; never `Kv.shared`). A new home whose
+--   window half did not poll for `TIME.list_stale_s` (hooks paused) loses
+--   the outbox; its block writes it again at its next change. Each closed
+--   roster left about 20 KB in kv.json for good before 0.49.
+--
+-- A roster that left this window, not only the registry, and is still in the
 -- registry is reported closed (lib/registry.luau): this window got no
 -- `pane_closed` for it (Tern 0.9.12 sends none for `tern close PANE`, and a
--- paused hook misses one), and its host half may never drop it.
+-- paused hook misses one), and its host half may never drop it. The host
+-- keeps a pane that `tern.pane.list()` lists, so a moved roster stays.
 --
 -- A roster of another window (`remote`) that this window served for its
 -- agents: only this window's acks go; the outbox and the list are its home
--- window's.
+-- window's. A closed roster also leaves this half's memory of its records
+-- (`Actions.forget`); a moved or remote one keeps it, so a final ack that
+-- went before the block read it cannot make a second send.
 local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 	local key = if remote == true then Contracts.window_ack_key(pane, Contracts.window_name(cx:window_key())) else Contracts.ack_key(pane)
 	local read_ack, held = read_acks_at(key)
@@ -5011,17 +5072,30 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 		if cx.session:pane(pane) == nil and table.find(roster_blocks(), pane) ~= nil then
 			pcall(require("./lib/registry").report, tern, cx:window_key(), pane, os.time())
 		end
-		require("./lib/kv").shared(tern, Contracts.out_key(pane), nil)
 		local ok_list, raw_list = pcall(require("./lib/store").get, tern, Contracts.list_key(pane))
-		if ok_list and type(raw_list) == "table" and raw_list.gen == OWNER then
-			require("./lib/store").set(tern, Contracts.list_key(pane), nil)
+		if not ok_list then
+			error(string.format("cannot read the list of roster %d", pane), 0)
 		end
-	end
-	require("./lib/kv").set(tern, key, nil)
-	if remote == true then
-		Cross.serving[pane] = nil
-	else
+		-- Another window serves the roster now when its list names another
+		-- window: a list of this window's earlier generation (a reload before
+		-- the first list write) is this window's own.
+		local list_window = if type(raw_list) == "table" then raw_list.window else nil
+		local gen = if type(raw_list) == "table" then raw_list.gen else nil
+		local elsewhere = type(gen) == "string" and gen ~= OWNER
+			and type(list_window) == "string" and list_window ~= Contracts.window_name(cx:window_key())
+		if not elsewhere then
+			require("./lib/kv").set(tern, Contracts.out_key(pane), nil)
+			require("./lib/kv").set(tern, key, nil)
+			if type(gen) == "string" then
+				require("./lib/store").set(tern, Contracts.list_key(pane), nil)
+			end
+			-- The roster closed: this half's memory of its records goes too.
+			require("./lib/actions").forget(pane)
+		end
 		serving[pane] = nil
+	else
+		require("./lib/kv").set(tern, key, nil)
+		Cross.serving[pane] = nil
 	end
 	missed[pane] = nil
 	receipt_at[key] = nil

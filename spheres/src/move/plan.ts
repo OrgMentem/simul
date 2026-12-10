@@ -158,8 +158,10 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		}
 		if (spheres) plan.changes.push(spheres);
 		const worktrees = worktreeChanges(repos, from, to, discovery);
-		const remotes = remoteFindings(projects, from, to, discovery);
-		for (const remote of remotes.changes) changeProjects.add(remote.repo);
+		// The repositories in the folder move too: their remotes can name a
+		// place in it, or a place outside it by a relative path.
+		const remotes = remoteFindings([...new Set([...projects, ...repos])], from, to, discovery);
+		for (const remote of remotes.changes) if (!isUnder(remote.repo, from)) changeProjects.add(remote.repo);
 		plan.changes.push(...worktrees, ...remotes.changes, ...links.values());
 		plan.changes.sort(executionOrder);
 		plan.change_projects = ordered(changeProjects);
@@ -213,12 +215,18 @@ export function checkPlan(plan: Plan) {
 	const at = (p: string) => rebase(p, from, project);
 	const local: LocalFacts[] = [];
 	const projects = plan.projects.map(at), roots = searchRoots(project, projects, syncthingConfigs(), probes, from);
+	// The repositories that moved with the folder: their remotes need the
+	// same check as the projects' (makePlan's `repos`).
+	const nested = new Set<string>();
+	if (lstat(path.join(project, "HEAD"))?.isFile() && lstat(path.join(project, "objects"))?.isDirectory() &&
+		lstat(path.join(project, "refs"))?.isDirectory()) nested.add(project);
 	walk(roots.filter(r => r.path === project), project, probes, (file, entry) => {
+		if (path.basename(file) === ".git" && (entry.isDirectory() || entry.isFile() || entry.isSymbolicLink())) nested.add(path.dirname(file));
 		if (!entry.isFile() && !entry.isDirectory()) return;
 		const fact = localFacts(file, entry.isDirectory());
 		if (fact) local.push(fact);
 	});
-	const remotes = remoteFindings(projects, from, to, probes);
+	const remotes = remoteFindings([...new Set([...projects, ...nested])], from, to, probes);
 	const manual = [...localManual(local, project, from, probes, project === to ? plan.manual : undefined),
 		...externalManual(from, project, to, projects, probes, { prior: plan.manual }), ...remotes.manual];
 	for (const row of plan.manual) if (layerManual(row)) manual.push({ ...row, file: at(row.file) });

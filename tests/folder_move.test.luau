@@ -1226,6 +1226,21 @@ do
 	assert(launched.command:find("XDG_DATA_HOME=/xdg OMP_PROFILE=work", 1, true))
 	assert(launched.command:find("--resume " .. xdg, 1, true))
 	assert(table.find(Simul.restart_command(p, nil), "--cwd") ~= nil)
+	-- The move takes the launch's own paths in the folder along: the program
+	-- and path flags in both forms, `..` resolved. A path outside the folder,
+	-- or the value of a flag that takes no path, stays; so does a prompt
+	-- flag's value unless a file is at its new place.
+	p.argv = { "omp", "--add-dir", FROM .. "/lib", "--config=" .. FROM .. "/c.json", "--debug", "-e", FROM .. "_sibling/x.ts",
+		"--prompt-cache-key=" .. FROM .. "/k", "--plugin-dir", FROM .. "/./p/../q", "--add-dir", FROM .. "/../shared/x",
+		"--skill", FROM .. "/s", "--system-prompt", FROM .. "/prompt.md", "--append-system-prompt=" .. FROM .. "/notes" }
+	p.executable = FROM .. "/bin/omp"
+	local files = { [TO .. "/prompt.md"] = true }
+	local move = { from = FROM, to = TO, is_file = function(path) return files[path] == true end }
+	assert(Restart.resume(cx, copy(p, protected), moved_file, TO .. "/sub", { at_prompt = true }, nil, nil, nil, nil, move) == 20)
+	assert(launched.command:find(TO .. "/bin/omp --add-dir " .. TO .. "/lib --config=" .. TO .. "/c.json --debug -e " .. FROM .. "_sibling/x.ts"
+		.. " --prompt-cache-key=" .. FROM .. "/k --plugin-dir " .. TO .. "/q --add-dir " .. FROM .. "/../shared/x"
+		.. " --skill " .. TO .. "/s --system-prompt " .. TO .. "/prompt.md --append-system-prompt=" .. FROM .. "/notes --resume", 1, true))
+	assert(Restart.resume(cx, p, moved_file, TO .. "/sub", { at_prompt = true }) == 20 and launched.command:find(FROM .. "/bin/omp", 1, true))
 end
 
 -- R1, D2: a late helper enrolls during the launch gap. Recover the journal

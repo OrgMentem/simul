@@ -97,6 +97,21 @@ do
 	check("a new state ends the dismissal and its auto mark", working["1"].dismissed == nil and working["1"].auto == nil)
 	local read = simul.since({ ["1"] = { state = "idle", at = 1, auto = true }, ["2"] = { state = "idle", at = 1, dismissed = true, auto = true } })
 	check("a stored auto mark counts only with its dismissal", read["1"].auto == nil and read["2"].auto == true)
+	-- A dismissal keeps its time and the `snooze_alert` setting (0.378.3), read
+	-- back only with the dismissal: `snooze_return` at `back` returns only a
+	-- card dismissed before its wake time.
+	local t0 = os.time()
+	local timed = simul.dismiss(since, 1, nil, nil, nil, "10")["1"]
+	check("a dismissal keeps when it was made and the alert setting then", timed.dismissed_at ~= nil and timed.dismissed_at >= t0
+		and timed.dismissed_at <= os.time() and timed.dismissed_alert == "10")
+	local stored = simul.since({
+		["1"] = { state = "idle", at = 1, dismissed_at = 5, dismissed_alert = "10" },
+		["2"] = { state = "idle", at = 1, dismissed = true, dismissed_at = 5, dismissed_alert = "10" },
+		["3"] = { state = "idle", at = 1, dismissed = true, dismissed_alert = "7" },
+	})
+	check("a stored dismissal time and alert count only with their dismissal, the alert only as a choice",
+		stored["1"].dismissed_at == nil and stored["1"].dismissed_alert == nil
+			and stored["2"].dismissed_at == 5 and stored["2"].dismissed_alert == "10" and stored["3"].dismissed_alert == nil)
 	-- A poll that waited may hold an agent of an older spell: its dismissal
 	-- names that spell, and a newer one another window stored stays as it is.
 	local newer: simul.Since = { ["1"] = { state = "waiting_input", at = 130, seen = 130, from = "idle" } }
@@ -1189,6 +1204,12 @@ do
 	check("an exact link of a pane not reported, to another transcript, leaves the match alone", parked_older[1].via == "cwd" and parked_older[1].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
 	check("an exact link of a pane not reported does not count as an unlinked agent", parked_older[9] == nil)
 	check("a directory with no transcript gives no entry", next(cache.fallback({ { pane = 1, cwd = "/nowhere" } }, {}, newest)) == nil)
+	-- One folder under two spellings (Probe.canon) is one directory: its two
+	-- agents are ambiguous, not each the one of its spelling.
+	local spelled = cache.fallback({ { pane = 1, cwd = "/tmp/app" }, { pane = 2, cwd = "/private/tmp/app" } }, {}, function(cwd: string): string?
+		return if cwd == "/tmp/app" or cwd == "/private/tmp/app" then "/s/app.jsonl" else nil
+	end)
+	check("two spellings of one folder are ambiguous", spelled[1].via == "ambiguous" and spelled[2].via == "ambiguous" and spelled[1].path == nil)
 	-- What the window does with such a match: unknown, so amber and never red.
 	local omp = { program = "omp", model = "claude-opus-5-5", since = 5000 }
 	local links = cache.links({ panes = { ["1"] = { via = "ambiguous", checked = 6000 } } })

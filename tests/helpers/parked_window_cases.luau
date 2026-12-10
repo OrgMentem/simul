@@ -49,6 +49,42 @@ function T.run(api)
 	check("a pane this window parked stays parked", ids[8] == true)
 	check("a listed pane the window cannot place stays parked", ids[9] == true)
 	check("a stored pane the window does not list keeps its parked row", ids[10] == true and #out == 1 and out[1].pane == 10 and out[1].state == "parked")
+	-- A done mark after the host half's `seen` dismisses the card at the
+	-- mark's time, so a dismissal inside the alert time stays dismissed
+	-- (lib/snooze.luau `dismissed_before_wake`) instead of returning each poll.
+	T.store.parked.panes["10"].seen = 120
+	T.store.background_done = { ["10"] = 150 }
+	local marked = api.parked(cx_of(infos), rows)
+	check("a done mark dismisses an unlisted pane at the mark's time", marked[1].dismissed == true and marked[1].dismissed_at == 150)
+	T.store.background_done = { ["10"] = 110 }
+	local spent = api.parked(cx_of(infos), rows)
+	check("a mark from before seen leaves it undismissed", spent[1].dismissed == nil and spent[1].dismissed_at == nil)
+	T.store.background_done = nil
+	-- A Return (`snooze_return` at `back`) takes an unlisted card's mark back,
+	-- or the next poll reads it done again and the roster wakes it again.
+	-- One judged on an earlier dismissal leaves a newer mark alone. The
+	-- window's export after the wake needs a real window: only the stored
+	-- marks are checked.
+	local t = os.time()
+	local card = { pane = 10, state = "parked", parked = true, unlisted = true, dismissed = true, dismissed_at = t - 20, since = 100 }
+	api.set_agents({ card })
+	T.store.background_done = { ["10"] = t - 20, ["11"] = t - 30 }
+	-- A window that lists the pane snoozed it in `since`; polls here copy that.
+	T.store.since = { ["10"] = { state = "idle", at = 100, dismissed = true, dismissed_at = t - 20, snoozed = true } }
+	pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
+	check("a Return takes the unlisted card's mark back and keeps the others", T.store.background_done["10"] == nil and T.store.background_done["11"] == t - 30)
+	check("a Return also wakes the pane's since entry", T.store.since["10"] ~= nil and T.store.since["10"].dismissed == nil and T.store.since["10"].snoozed == nil)
+	T.store.since = nil
+	card.dismissed, card.dismissed_at = true, t - 20
+	T.store.background_done = { ["10"] = t - 5 }
+	pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
+	check("a Return judged on an earlier dismissal keeps a newer mark", T.store.background_done["10"] == t - 5 and card.dismissed == true)
+	-- A snooze from `since` (another window lists the pane) is judged on
+	-- `since`: a newer mark does not hold its wake up, and stays.
+	T.store.since = { ["10"] = { state = "idle", at = 100, dismissed = true, dismissed_at = t - 20, snoozed = true } }
+	pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
+	check("a wake of a since snooze runs past a newer mark and keeps it", T.store.since["10"].dismissed == nil and T.store.background_done["10"] == t - 5)
+	T.store.since, T.store.background_done = nil, nil
 	local _, unread = api.parked(cx_of(infos, true), rows)
 	check("when the window cannot read its panes, the stored list stands", unread[7] == true and unread[8] == true)
 end

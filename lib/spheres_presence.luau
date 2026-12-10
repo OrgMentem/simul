@@ -4,7 +4,6 @@
 local BLOCK = string.sub(require("./spheres_view_kind"), #"spheres." + 1)
 local UNAVAILABLE = "Spheres is unavailable on this host"
 local Ready = {}
-local pending = {}
 
 local function plugins(api, done)
 	local found, cli = pcall(require("./inspect").cli, api)
@@ -30,31 +29,24 @@ function Ready.controller(api, done)
 	end)
 end
 
-function Ready.check(api, pane, done)
-	local request = {}
-	pending[pane] = request
-	local function finish(status)
-		if pending[pane] ~= request then return end
-		pending[pane] = nil
-		done(status)
-	end
+-- Every caller gets exactly one reply; callers that may go stale guard their own reply.
+function Ready.check(api, done)
 	plugins(api, function(list)
-		if pending[pane] ~= request then return end
-		if not list then return finish(UNAVAILABLE) end
+		if not list then return done(UNAVAILABLE) end
 		for _, item in list do
 			if type(item) == "table" and item.id == "spheres" then
 				if item.status ~= "ready" or item.host ~= true or type(item.blocks) ~= "table" then
-					finish(UNAVAILABLE)
+					done(UNAVAILABLE)
 					return
 				end
 				for _, block in item.blocks do
-					if type(block) == "table" and block.id == BLOCK then finish("ready"); return end
+					if type(block) == "table" and block.id == BLOCK then done("ready"); return end
 				end
-				finish("Update Spheres")
+				done("Update Spheres")
 				return
 			end
 		end
-		finish("Install Spheres")
+		done("Install Spheres")
 	end)
 end
 

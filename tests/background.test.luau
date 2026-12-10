@@ -62,9 +62,14 @@ check("refresh updates the stored rows from seen", found["7"].seen == 110 and fo
 -- The rosters' done store.
 local done = Background.mark_done({ ["3"] = 1000, ["4"] = 1000 - 90000, x = "no" }, 5, 1100)
 check("mark_done adds the pane and drops day-old and bad entries", done["5"] == 1100 and done["3"] == 1000 and done["4"] == nil and (done :: any).x == nil)
-check("done after seen is done for now", Background.done_since(done, 5, 1050))
-check("done before seen is spent", not Background.done_since(done, 3, 1050))
-check("no done store means not done", not Background.done_since(nil, 5, 1050))
+check("done after seen is done for now, at its mark", Background.done_at(done, 5, 1050) == 1100)
+check("done before seen is spent", Background.done_at(done, 3, 1050) == nil)
+check("no done store means not done", Background.done_at(nil, 5, 1050) == nil)
+-- A Return takes the mark back, or the next poll reads the card done again.
+local back = Background.unmark_done(done, 5, 1100)
+check("unmark_done drops the pane's mark and keeps the others", back["5"] == nil and back["3"] == 1000 and Background.done_at(back, 5, 1050) == nil)
+check("unmark_done with the judged dismissal drops that mark", Background.unmark_done(done, 5, 1100, 1100)["5"] == nil)
+check("unmark_done with an earlier judged dismissal keeps a newer mark", Background.unmark_done(done, 5, 1100, 1090)["5"] == 1100)
 check("the done key names the shared store", Background.DONE_KEY == "background_done")
 Background.reset()
 

@@ -1493,6 +1493,16 @@ function Move.active_fence()
 	return if r and DOING[r.phase] then r else nil
 end
 
+-- Whether the active move may still change Simul's path keys
+-- (lib/move_keys.luau): until it ends, unless its folder did not move
+-- (`refused`, as in a rollback). A record's `keys` says only that the
+-- rekey ran, not that its write survived another process's write, so the
+-- whole move counts.
+function Move.rekey_pending()
+	local r = Move.active_fence()
+	return r ~= nil and not (r.disk and r.disk.outcome == "refused")
+end
+
 function Move.fenced(path, pane)
 	if not tern then return false end
 	local active = Move.active_fence()

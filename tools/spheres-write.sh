@@ -326,5 +326,17 @@ if [ -n "$5" ]; then
 	PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" \
 		bun "$5" "$reg" "$candidate" "$mode" "${6-}" "${7-}" || fail 1 "Could not resolve the sphere links"
 fi
+# The policy keeps its mode (0600 when new), and its data and the rename reach the disk.
+perl -MIO::Handle -MPOSIX -e '
+	my ($candidate, $reg) = @ARGV;
+	my @s = stat $reg;
+	chmod((@s ? $s[2] & 07777 : 0600), $candidate) or die "chmod: $!\n";
+	open(my $f, "<", $candidate) or die "open: $!\n";
+	$f->sync or die "fsync: $!\n";
+' -- "$candidate" "$reg" || fail 1 "could not prepare $candidate"
 mv -f "$candidate" "$reg" || fail 1 "could not rename $candidate over $reg"
+perl -MIO::Handle -MPOSIX -e '
+	my $fd = POSIX::open($ARGV[0], O_RDONLY) // die "open: $!\n";
+	IO::Handle->new_from_fd($fd, "r")->sync or die "fsync: $!\n";
+' -- "${reg%/*}" || fail 1 "could not sync ${reg%/*}"
 exit 0

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { activePolicyFile, files, policyAddress } from "../../paths";
 import { absolute, equal, exists, KitRefusal, plainPath, readText, real, refuse, stat, under } from "../engine/disk";
 import { kitFolderOf, readSpheresFile } from "../../spheres-file";
-import { checkMoveFence, entries } from "../journal";
+import { checkMoveFence, entries, hostId } from "../journal";
 import { sameInode } from "../engine/folder-steps";
 import { gitOwner } from "./git";
 import { assertUnmanaged, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
@@ -47,8 +47,12 @@ export function localState(profile: string, policy?: string, homePath = os.homed
 	const target = path.join(config, path.basename(location));
 	const home = real(homePath), declared = kitFolderOf(readSpheresFile(target, home), home);
 	const kit = declared ? real(declared.path) : path.join(config, "kit");
+	const dir = path.join(base, "kit-journal"), consentFile = path.join(base, "kit-consent.json");
+	let host: string | undefined;
 	const ctx: LocalState = { config, policy: target, kit, shelf: declared || exists(path.join(kit, "shelf")) ? path.join(kit, "shelf") : path.join(config, "shelf"),
-		learned: path.join(real(profile), "managed-skills"), global: real(profile), dir: path.join(base, "kit-journal"), consent: path.join(base, "kit-consent.json"), host: os.hostname() };
+		learned: path.join(real(profile), "managed-skills"), global: real(profile), dir, consent: consentFile,
+		// Read or store the ID only when a journal or consent needs it, so a scan on a new install writes nothing.
+		get host() { return host ??= hostId(dir, consentFile); } };
 	if (declared) {
 		ctx.kitNeedsConsent = true;
 		for (const j of entries(ctx)) {
@@ -68,13 +72,17 @@ function anchor(file: string): Anchor {
 	if (!info) refuse(`Cannot enroll a missing path: ${file}`);
 	return { path: file, dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
 }
-function consent(ctx: LocalState): Consent {
-	if (!exists(ctx.consent)) return { version: 1, host: ctx.host, grants: [] };
+/** A new grant replaces consent saved for another host. Kit never honours that consent. */
+function consent(ctx: LocalState, replaceForeign = false): Consent {
+	// A new consent file takes the host ID when it is saved.
+	if (!exists(ctx.consent)) return { version: 1, host: "", grants: [] };
 	const info = stat(ctx.consent)!;
 	if (Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) refuse(`Consent is not private on this host: ${ctx.consent}`);
 	const value: Consent = JSON.parse(readText(ctx.consent));
-	if (value.version !== 1 || value.host !== ctx.host || !Array.isArray(value.grants)) refuse(`Consent is not for this host: ${ctx.consent}`);
-	return value;
+	if (value.version !== 1 || !Array.isArray(value.grants)) refuse(`Consent is not for this host: ${ctx.consent}`);
+	if (value.host === ctx.host) return value;
+	if (replaceForeign) return { version: 1, host: "", grants: [] };
+	refuse(`Consent is not for this host: ${ctx.consent}`);
 }
 
 function grantFor(grants: Grant[], file: string) {
@@ -146,7 +154,9 @@ export function undoConsent(ctx: LocalState, receipt: string, save: (file: strin
 export function changeConsent(ctx: LocalState, value: Record<string, unknown>, revoke: boolean, save: (file: string, value: unknown) => void) {
 	const requested = absolute(value.target);
 	const target = policyTarget(ctx, requested);
-	const state = consent(ctx);
+	// A grant may replace consent saved for another host. A revoke must not erase it.
+	const state = consent(ctx, !revoke);
+	state.host = ctx.host;
 	const operation = value.operation;
 	if (operation !== undefined) {
 		if (typeof operation !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(operation) || revoke)

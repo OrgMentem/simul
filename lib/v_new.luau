@@ -251,7 +251,7 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 				class = "ar-naf-line is-past",
 				title = "Resume " .. past.title,
 				-- As an agent's row: the click resumes, the field keeps the keyboard.
-				actions = if inert then nil else { click = "new-resume=" .. i },
+				actions = if inert then nil else { click = "new-resume=" .. past.file },
 			}, kids))
 		end
 		-- More sessions than the three lines: `N older ›` opens the session
@@ -545,7 +545,7 @@ function V.form(ctx: C.ViewCtx): any
 		end
 	elseif step == 1 then
 		local rows = New.rows(ctx, extra.filter.text)
-		local cursor = if New.may_pick(sheet, ctx) then New.clamp(sheet.sel, #rows) else 0
+		local cursor = New.cursor(sheet, ctx, rows)
 		local cards: { any } = {}
 		for i, p in rows do
 			table.insert(cards, card(ctx, p, i, cursor, inert))

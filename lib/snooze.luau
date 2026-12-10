@@ -58,12 +58,18 @@ function Snooze.floor_s(agent: C.Agent): number?
 	return if cache ~= nil then Idle.wake_floor(cache.compacts_at, cache.deadline) else nil
 end
 
+-- Seconds of cache left at a wake time of `minutes`, never after omp's idle
+-- compaction.
+local function wake_s(minutes: string, agent: C.Agent): number
+	local chosen = (tonumber(minutes) or 5) * 60
+	local floor = Snooze.floor_s(agent)
+	return if floor ~= nil then math.max(chosen, floor) else chosen
+end
+
 -- A card's wake (or alert) time in seconds of cache left: a snoozed card's
 -- own, else the setting's; never after omp's idle compaction.
 function Snooze.alert_s(ctx: C.ViewCtx, agent: C.Agent): number
-	local chosen = (tonumber(alert_min(ctx, agent)) or 5) * 60
-	local floor = Snooze.floor_s(agent)
-	return if floor ~= nil then math.max(chosen, floor) else chosen
+	return wake_s(alert_min(ctx, agent), agent)
 end
 
 -- Seconds of cache left, or nil when unknown or cold.
@@ -408,14 +414,32 @@ local function cold(agent: C.Agent, now: number): boolean
 	return (cache.deadline ~= nil and cache.deadline <= now) or (cache.deadline == nil and cache.tone == "cold")
 end
 
+-- Whether a card marked done was dismissed before its cache reached its wake
+-- time, the moment `snooze_return` at `back` returns it at. One dismissed at
+-- or after that moment, also again after it came back, stays done (user,
+-- 2026-12-11: "i dismissed the REsET session twice but keeps coming back to
+-- needs you?": each dismissal in its last 10 minutes came back at once). The
+-- wake time is the one of the `snooze_alert` setting at the dismissal
+-- (`dismissed_alert`), so a later change of the setting moves the return, not
+-- the verdict. A dismissal stored without its time (before 0.378.3) counts as
+-- before.
+local function dismissed_before_wake(ctx: C.ViewCtx, agent: C.Agent): boolean
+	local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
+	local at = agent.dismissed_at
+	if at == nil or deadline == nil then
+		return true
+	end
+	return at < deadline - wake_s(agent.dismissed_alert or alert_min(ctx, agent), agent)
+end
+
 -- The cards to wake into the queue: a snoozed card whose cache reached its
 -- wake time, or went cold before it could (a snooze from before 0.83.0, or a
 -- roster that was not running at the time: user, 2026-11-10, of a snoozed
 -- card with no cache line and a grey pip, "can we always keep the cache line
--- with the warm row?"), always; a card marked done, with `snooze_return` at
--- `back`. Once per spell: `woken` holds pane -> the spell's `since`, which
--- the caller records once the wake went out (a wake refused while the list
--- is stale is tried again; 0.83.3).
+-- with the warm row?"), always; a card marked done before that time, with
+-- `snooze_return` at `back` (`dismissed_before_wake`). Once per spell: `woken`
+-- holds pane -> the spell's `since`, which the caller records once the wake
+-- went out (a wake refused while the list is stale is tried again; 0.83.3).
 --
 -- A crew's snoozed members wake by snooze group (Snooze.crew_wakes).
 -- `waking`, the caller's, holds the groups whose wake has begun
@@ -452,7 +476,7 @@ function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }, waking: { [
 			continue
 		end
 		local due = Snooze.due(ctx, agent) or (agent.snoozed == true and cold(agent, ctx.now))
-		if agent.dismissed and own_lane(agent) == "idle" and (agent.snoozed or back) and fresh and due then
+		if agent.dismissed and own_lane(agent) == "idle" and (agent.snoozed or (back and dismissed_before_wake(ctx, agent))) and fresh and due then
 			table.insert(out, agent.pane)
 		end
 	end

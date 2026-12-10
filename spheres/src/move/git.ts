@@ -112,6 +112,10 @@ export function applyWorktree(change: WorktreeChange, at: (file: string) => stri
 	}
 }
 
+// A remote URL of `repo` as it must read after the move. A repository that
+// moves keeps a relative URL to a place that moves with it, but one to a
+// place outside the folder must name that place from the repository's new
+// location.
 function newRemote(raw: string, repo: string, from: string, to: string): string {
 	let abs: string, fileUrl = false;
 	if (/^file:\/\//i.test(raw)) {
@@ -122,8 +126,14 @@ function newRemote(raw: string, repo: string, from: string, to: string): string 
 		abs = raw.startsWith("~/") ? envPath(raw) : path.resolve(repo, raw);
 	}
 	const canonical = isUnder(abs, from) ? abs : canonicalPath(abs);
-	if (!isUnder(canonical, from)) return raw;
-	const next = rebase(canonical, from, to), nextRepo = rebase(repo, from, to);
+	const relativeUrl = !fileUrl && !path.isAbsolute(raw) && !raw.startsWith("~/");
+	const inside = isUnder(canonical, from), moves = isUnder(repo, from);
+	if (!inside && (!relativeUrl || !moves)) return raw;
+	const next = inside ? rebase(canonical, from, to) : canonical, nextRepo = rebase(repo, from, to);
+	// A relative URL that still reaches its target from the repository's new
+	// place keeps its spelling; `../app/bare.git` from the moved folder itself
+	// spells the old folder's name and does not.
+	if (relativeUrl && path.resolve(nextRepo, raw) === next) return raw;
 	if (fileUrl) return pathToFileURL(next).href;
 	if (path.isAbsolute(raw)) return next;
 	if (raw.startsWith("~/")) return isUnder(next, home()) ? `~/${path.relative(home(), next)}` : next;
@@ -131,7 +141,7 @@ function newRemote(raw: string, repo: string, from: string, to: string): string 
 	return raw.startsWith("./") && !relative.startsWith(".") ? `./${relative}` : relative;
 }
 
-export function remoteFindings(projects: string[], from: string, to: string, budget: Budget) {
+export function remoteFindings(repos: string[], from: string, to: string, budget: Budget) {
 	const changes: RemoteChange[] = [], manual = new Map<string, Manual>(), seen = new Set<string>();
 	const sharedFiles = new Set<string>(), manualTargets = new Set<string>();
 	function leaveRemote(repo: string, key: string, origin: string, originPath: string | null, name: string, dir: string) {
@@ -143,8 +153,7 @@ export function remoteFindings(projects: string[], from: string, to: string, bud
 			evidence: originPath ? evidence(originPath) : undefined });
 	}
 	const readEnv = { ...gitEnv, GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS: process.env.GIT_CONFIG_PARAMETERS };
-	for (const repo of projects) {
-		if (isUnder(repo, from)) continue;
+	for (const repo of repos) {
 		try {
 			if (!lstat(repo)?.isDirectory()) continue;
 		} catch { budget.unread(repo); continue; }

@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { errno, KitRefusal, readText, refuse, stat, sync, under } from "./engine/disk";
+import { errno, KitRefusal, readText, refuse, renameNew, stat, sync, under } from "./engine/disk";
 import { stepPaths, type Plan, type Step } from "./engine/steps";
 import { parseKitJson } from "./engine/fields";
 import type { Request } from "./engine/plan";
@@ -21,6 +22,10 @@ export class JournalBusy extends KitRefusal {
 	constructor() {
 		super("Another Kit command is writing on this host; try again");
 	}
+}
+/** The journal for this ID does not exist here or belongs to another host; retrying cannot load it. */
+export class JournalMissing extends KitRefusal {
+	constructor(readonly id: string, message: string) { super(message); }
 }
 /** A move owns the policy and the Kit receipts until it records both repairs. */
 export function checkMoveFence(dir: string, move?: string): string | undefined {
@@ -43,10 +48,14 @@ export function checkMoveFence(dir: string, move?: string): string | undefined {
 	return fence;
 }
 
+function privateDir(dir: string) {
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const info = stat(dir);
+	if (!info?.isDirectory() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) refuse(`Kit needs a private journal directory: ${dir}`);
+}
+
 export function withJournal<T>(ctx: Pick<LocalState, "dir">, work: (fd: number) => T, move?: string): T {
-	fs.mkdirSync(ctx.dir, { recursive: true, mode: 0o700 });
-	const info = stat(ctx.dir);
-	if (!info?.isDirectory() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) refuse(`Kit needs a private journal directory: ${ctx.dir}`);
+	privateDir(ctx.dir);
 	const fd = fs.openSync(path.join(ctx.dir, ".lock"), fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_RDWR, 0o600);
 	try {
 		if (kernel.symbols.flock(fd, 2 | 4) !== 0) throw new JournalBusy();
@@ -78,25 +87,80 @@ export function journalPath(ctx: LocalState, id: string) {
 	if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) refuse("Expected a plan ID from this host");
 	return path.join(ctx.dir, `${id}.json`);
 }
+const journalFile = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.json$/;
+
+function legacyRecord(file: string): { host: string; plan?: { id?: unknown }; grants?: unknown } | undefined {
+	const info = stat(file);
+	if (!info?.isFile() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) return;
+	try {
+		const value = JSON.parse(readText(file));
+		if (value?.version === 1 && typeof value.host === "string" && value.host) return value;
+	} catch { /* An unreadable record names no host. */ }
+}
+
+/** Journals and consent saved before the host ID carry the hostname. Keep this host's own records loading.
+ * A record under another hostname may be another host's in shared state, so it never names this install. */
+function legacyHost(dir: string, consent: string) {
+	const hostname = os.hostname();
+	const granted = legacyRecord(consent);
+	if (granted?.host === hostname && Array.isArray(granted.grants)) return hostname;
+	for (const name of fs.readdirSync(dir)) {
+		const id = journalFile.exec(name)?.[1];
+		const j = id ? legacyRecord(path.join(dir, name)) : undefined;
+		if (j && j.host === hostname && j.plan?.id === id) return hostname;
+	}
+}
+
+/** Kit marks journals and consent with an ID stored once per install, because the hostname can change. */
+export function hostId(dir: string, consent: string): string {
+	const file = path.join(dir, ".host-id");
+	for (;;) {
+		privateDir(dir);
+		const info = stat(file);
+		if (info) {
+			if (!info.isFile() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) refuse(`The Kit host ID is not private: ${file}`);
+			const id = readText(file).trim();
+			if (!id) refuse(`The Kit host ID is empty: ${file}`);
+			return id;
+		}
+		const temp = path.join(dir, `.host-id-${randomUUID()}.tmp`);
+		try {
+			const fd = fs.openSync(temp, "wx", 0o600);
+			try { fs.writeFileSync(fd, `${legacyHost(dir, consent) ?? randomUUID()}\n`); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+			// Another process may store its ID first. Then both use that one.
+			try { renameNew(temp, file); } catch (error) { if (!stat(file)) throw error; }
+		} finally { fs.rmSync(temp, { force: true }); }
+	}
+}
+
+function read(id: string, file: string) {
+	const info = stat(file);
+	if (info && (Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!())) refuse(`The Kit journal is not private: ${file}`);
+	const j = parseKitJson(readText(file), "The Kit journal is not valid JSON") as Journal;
+	if (j.version !== 1 || j.plan.id !== id) throw new JournalMissing(id, `The Kit journal is not valid: ${file}`);
+	return j;
+}
+
 export function load(ctx: LocalState, id: string): Journal {
 	const file = journalPath(ctx, id);
 	try {
-		const info = stat(file);
-		if (info && (Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!())) refuse(`The Kit journal is not private: ${file}`);
-		const j = parseKitJson(readText(file), "The Kit journal is not valid JSON") as Journal;
-		if (j.version !== 1 || j.host !== ctx.host || j.plan.id !== id) refuse(`The Kit journal is not for this host: ${file}`);
+		const j = read(id, file);
+		if (j.host !== ctx.host) throw new JournalMissing(id, `The Kit journal is not for this host: ${file}`);
 		return j;
 	} catch (error) {
-		if (errno(error) === "ENOENT") refuse(`No Kit operation with ID ${id} exists on this host`);
+		if (errno(error) === "ENOENT") throw new JournalMissing(id, `No Kit operation with ID ${id} exists on this host`);
 		throw error;
 	}
 }
 
+/** A journal for another host cannot be resumed here, so it must not block this host's work. */
 export function* entries(ctx: LocalState) {
 	if (!stat(ctx.dir)) return;
 	for (const file of fs.readdirSync(ctx.dir)) {
-		const hit = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.json$/.exec(file);
-		if (hit) yield load(ctx, hit[1]);
+		const hit = journalFile.exec(file);
+		if (!hit) continue;
+		const j = read(hit[1], path.join(ctx.dir, file));
+		if (j.host === ctx.host) yield j;
 	}
 }
 

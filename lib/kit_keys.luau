@@ -20,13 +20,18 @@ local function hint(keys: { string }, label: string): any
 	return U.div("ar-hint", { U.keycap({ keys = keys }), U.text("ar-hint-t", label, "label") }, label)
 end
 
+local function keys_for(label: string): { string }
+	for _, row in Keys.rows do if row.label == label then return row.keys end end
+	error("no key row " .. label)
+end
+
 function Keys.hints(): { any }
 	local rows = Keys.rows
 	return {
 		hint({ rows[1].keys[1], rows[2].keys[1] }, "Items"),
 		hint({ rows[3].keys[1], rows[4].keys[1] }, "Spheres"),
-		hint(rows[9].keys, "Pick"),
-		hint(rows[10].keys, "Move"),
+		hint(keys_for("Pick item"), "Pick"),
+		hint(keys_for("Move to another bundle"), "Move"),
 	}
 end
 

@@ -295,9 +295,7 @@ function V.bar(st, button, detail)
 			line(text, "kit-write-error")
 			if path then line(path, "kit-folder-path") end
 		end
-		if not owner and req and req.destination and not req.items and st.write.error:find("use Replace", 1, true) then
-			table.insert(controls, button("replace", "Replace", "kit-w-replace"))
-		end
+		if Write.can_replace(st) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
 		if not owner and req and st.write.consentTarget then
 			table.insert(controls, button("consent", "Allow changes…", "kit-w-consent=" .. st.write.consentTarget))

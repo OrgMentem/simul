@@ -29,6 +29,7 @@ export interface KitBundle {
 	spheres: string[];
 	owner: KitOwner;
 	ownSphere?: string;
+	managedSource?: true;
 	adoptable?: boolean;
 	localShelf?: true;
 }

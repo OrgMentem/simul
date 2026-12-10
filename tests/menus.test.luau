@@ -265,7 +265,21 @@ do
 			and has(ideas, "role-switch=26:smol"), table.concat(ids(ideas), " "))
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
-check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))
+check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff")
+	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))
+do
+	-- On a dialog the keys would go to it: the entries say they run after the answer.
+	local menu = Menus.agent(agent(22, "needs", "waiting_input", { omp = current, omp_session = "s22" }), "agents", NOW, roles) or {}
+	local at: number? = nil
+	for i, e in menu do
+		if type(e) == "table" and e.header == "After you answer" then at = i end
+	end
+	check("an omp agent on a dialog offers its commands under 'After you answer'",
+		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "cmd=22:handoff" and has(menu, "cmd=22:compact"))
+	-- The pick keeps to the session it was made in: none before the list names it.
+	local unnamed = Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}
+	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "cmd=22:handoff"))
+end
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.
 local hostile = agent(13, "needs", "idle", { title = "rm -rf ~; open this\nsecond line " .. string.rep("x", 100) })

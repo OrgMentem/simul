@@ -17,6 +17,7 @@ local Text = require("./lib/textedit")
 local Edits = require("./lib/sphere_edits")
 local canon = require("./lib/spheres").place_key
 local U = require("./lib/view_ui")
+local FolderMove = require("./lib/folder_move")
 local Mode = Editor.mode
 local Source = { standalone = true }
 local EMPTY = {}
@@ -35,6 +36,20 @@ local function tick()
 	for ctx in pages do ctx.rerender() end
 end
 tern.timer(1500, tick)
+
+-- The CLI keeps the per-source day and holds the host journal lock across each check.
+local function check_sources()
+	tern.timer(300000, check_sources)
+	local config = tern.getenv("TERN_CONFIG_DIR")
+	if config and config:find("/tmp/tern-sandbox/", 1, true) then return end
+	local home = Store.home(tern.getenv)
+	local state = tern.getenv("XDG_STATE_HOME")
+	if not state or state == "" then state = home .. "/.local/state" end
+	if not tern.fs.exists(state .. "/simul/kit-sources") then return end
+	local argv = FolderMove.bun_args(tern.plugin.dir .. "/src/kit/read-cli.ts", { "source", "check", "-", "--json" })
+	pcall(tern.process.run, argv, { stdin = "{}", timeout_ms = 240000 }, function() end)
+end
+tern.timer(15000, check_sources)
 
 function Source.projects(ctx, reg, home, text)
 	ctx.inventory_fenced = MoveView.run.active_fence() ~= nil
@@ -70,7 +85,11 @@ local function switch(ctx, st, page)
 	if page ~= "kit" then Kit.leave(Kit.get(ctx.ui)) end
 	ctx.page, ctx.pane_error, st.tour_drawn = page, nil, false
 	ctx.focus = "main.app"
-	if page == "kit" then Kit.open(Kit.get(ctx.ui)) end
+	if page == "kit" then
+		local kit = Kit.get(ctx.ui)
+		Kit.enter(kit)
+		Kit.open(kit)
+	end
 end
 
 
@@ -236,7 +255,7 @@ local block = {
 			check_write = function(done) Presence.check(tern, ctx.cx.pane, done) end,
 			save = function() return pcall(function() ctx.cx:save() end) end,
 		})
-		if ctx.page == "kit" then Kit.open(kit) end
+		if ctx.page == "kit" then Kit.enter(kit); Kit.open(kit) end
 		local st = Mode.open(refresh(ctx), Source, ctx.rerender, function(path) ctx.focus = path end, nil, nil, function()
 			return refresh(ctx)
 		end)

@@ -10,45 +10,65 @@ Kit shows which skills, rules, MCP servers and subagents a new omp session can u
 
 On the phone, the Arena toggle returns to the page you last used. In Kit, use the arrows in the sphere row to see another sphere.
 
+Kit offers a short tour on your first visit. To take it again, open **Kit display**, select the info icon at the top right, then select **Show the tour**.
+
 ## Read what a sphere gets
 
 The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
 
-Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item.
+In a wide window, the pane lists each sphere's items and startup context. Select a sphere to see what each bundle adds. In a narrow window or on the phone, the info icon in **Kit display** opens the counts. A plus means Kit cannot count the tools for an MCP server.
+
+Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-light.webp#only-light)
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-dark.webp#only-dark)
 
 ![Spheres shows one sphere at a time in Kit on the phone](../assets/screenshots/kit-phone-dark.webp)
 
-| State | What it means |
-| --- | --- |
-| Dot or **On** | omp loads this item in the sphere's projects folder. |
-| **Denied** | A list closes every attached item of the same kind and name. The item sheet names the list and any other copies it closes. |
-| **Not allowed** | A restricted list closes the item. Only an allow of the same glob opens a restricted glob. |
-| **Off in file** | The source file turns this item off. |
-| **Namespace** | omp gives the skill a different name. The item sheet shows the name. |
-| **Lost** | Another item with the same name wins. The item sheet shows its path. |
-| **Unknown** | Kit cannot check the item. The item sheet gives the reason. Kit does not run executable providers in the background. |
-| **Varies** | Kit needs a project folder to check what omp loads. |
+Each cell has one mark. **Kit hint** shows the legend. On the phone, each row shows the mark for the sphere in view.
+
+| Mark | State | What it means |
+| --- | --- | --- |
+| Dot | | omp loads this item in the sphere's projects folder. |
+| Slashed circle | **Denied** | A list closes every attached item of the same kind and name. The item sheet names the list and any other copies it closes. |
+| Lock | **Not allowed** | A restricted list closes the item. Only an allow of the same glob opens a restricted glob. |
+| Power mark | **Off in file** | The source file turns this item off. |
+| Half dot | **Namespace** | omp gives the skill a different name. The item sheet shows the name. |
+| | **Lost** | Another item with the same name wins. The item sheet shows its path. |
+| | **Unknown** | Kit cannot check the item. The item sheet gives the reason. Kit does not run executable providers in the background. |
+| | **Varies** | Kit needs a project folder to check what omp loads. |
+
+In a bundle's heading row, a large dot marks the sphere's own bundle and a ring marks a bundle that the sphere also uses.
 
 To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
 
-If Kit lacks the check for the host's omp version, select **Get omp check**. Kit names the version and shows the approximate size before you confirm the download.
+**Estimated reach** means Kit has not checked what omp loads. To use omp's own rules, select **Estimated reach** on the Mac or **Check with omp…** on the phone. Kit offers to download a matching copy of omp and the packages it needs. It does not replace your omp installation, start MCP servers or run providers. After you upgrade omp, Kit can download the matching copy automatically. Select **Not now** to keep using Kit without the download.
 
 ## Inspect an item
 
 Select an item to see its source, reach and startup context. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
 
-**Source owner** shows who controls a source. Kit asks for consent before it changes a bundle that needs it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
+**Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
-The review control shows learned skills and faults. Select **Leave as it is** on a learned skill to clear its review entry. It returns to the review when its source file changes.
+chezmoi can link a bundle folder to a folder in its source whose name starts with a dot, such as `.agent-bundles`. Kit changes the files there, and **Allow** names that folder. Kit does not change files behind any other link.
+
+When you change a file in a plain folder, Kit checks whether chezmoi manages it. You do not need a terminal. If Kit stops the change, see [what the check means](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path).
+
+**New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Dismiss**. This clears the review entry and leaves the skill where it is.
+
+**Faults** shows items that need attention. You can dismiss a notice about a disabled item, a namespace or a name clash. The entry returns when its file changes. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file.
+
+On the Mac, select a review control above the table. On the phone, use the buttons beside the sphere name. Select the same control again to return to all items.
 
 ## Change a bundle
 
-Open an item for its actions, or use the circles beside the rows to pick items for a move. Use **File in…** to put a learned skill in a bundle. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash. An item's reach controls let you deny it or lift a deny for a sphere.
+Select **Move to…** to choose a bundle for any movable item, including a learned skill. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash.
 
-Read the draft before you select **Apply**. It names the affected projects and shows what changes in each. If Kit cannot check the reach, it labels the result as an estimate or unchecked. After the change, select **Undo** to reverse it.
+To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap the item's icon. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
+
+To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. Select the cell again to take the draft back. On the phone, tap the mark at the end of the row, then select **Deny** or **Lift deny**. The reach controls in an item's details also let you choose another list.
+
+Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check the reach, it labels the result as an estimate or unchecked. After the change, select **Undo** to reverse it.
 
 ## Set up a Kit folder
 
@@ -89,7 +109,7 @@ The command makes links and lists the files or folders the host still needs.
 If this host already has a Shelf, Kit shows its items under **Local Shelf**.
 
 On a terminal, it separately asks whether Kit can change files in the folder.
-Until you grant consent, Kit cannot change the cloned files or a spheres file that links into the clone.
+Until you allow it, Kit cannot change the cloned files or a spheres file that links into the clone.
 To review the links in Kit, use **Kit display › Use existing Kit folder**.
 
 ## Share a bundle with another person

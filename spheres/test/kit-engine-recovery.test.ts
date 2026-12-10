@@ -43,6 +43,76 @@ for (const op of ["edit", "rename", "remove", "delete", "replace", "file-in", "m
 	});
 }
 
+test("Put back reverses a mixed Move after it moves the Learned skill but not the regular item", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const learned = write(f.rel("omp/managed-skills/first/SKILL.md"), "---\nname: first\n---\nLearned contents\n");
+		const regular = skill(f.a, "second");
+		const target = path.join(f.b, "skills/first/SKILL.md"), regularTarget = path.join(f.b, "skills/second/SKILL.md");
+		const items = [{ path: learned, name: "first", kind: "skill" }, { path: regular, name: "second", kind: "skill" }];
+		const before = items.map(item => read(item.path));
+		const draft = f.plan({ op: "move", destination: f.b, items });
+		const firstMove = draft.steps.findIndex(step => step.type === "move");
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `receipt:${firstMove}`).crash).toBe("SIGKILL");
+		expect(fs.existsSync(learned)).toBe(false);
+		expect(read(target)).toBe(before[0]);
+		expect(read(regular)).toBe(before[1]);
+		expect(fs.existsSync(regularTarget)).toBe(false);
+		expect(f.ok(["recover", draft.id, "put-back", "--yes"]).phase).toBe("done");
+		expect(items.map(item => read(item.path))).toEqual(before);
+		expect(fs.existsSync(target)).toBe(false);
+		expect(fs.existsSync(regularTarget)).toBe(false);
+	} finally { f.close(); }
+});
+
+const hostChez = process.platform === "darwin" && Bun.which("chezmoi") && fs.existsSync("/usr/bin/sandbox-exec");
+
+test.if(Boolean(hostChez))("Finish leaves a completed move alone when chezmoi starts managing its destination", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const items = ["first", "second"].map(name => ({ name, kind: "skill", path: skill(f.a, name) }));
+		const draft = f.plan({ op: "move", destination: f.b, items });
+		const first = draft.steps.findIndex(s => s.type === "move");
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `receipt:${first}`).crash).toBe("SIGKILL");
+		const dest = draft.steps[first].paths[1], file = path.join(dest, "SKILL.md"), before = read(file);
+		write(f.rel("data/chezmoi", path.relative(f.root, file)), before);
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(read(file)).toBe(before);
+		for (const { name } of items) expect(read(path.join(f.b, "skills", name, "SKILL.md"))).toContain(`name: ${name}`);
+	} finally { f.close(); }
+});
+
+test.if(Boolean(hostChez))("Undo leaves a Trash entry that chezmoi now manages", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.shelf, "item"), draft = f.plan({ op: "delete", path: file });
+		f.apply(draft);
+		const trash = draft.steps.find(s => s.type === "move")!.paths[1], target = path.join(trash, "SKILL.md");
+		const before = read(target);
+		write(f.rel("data/chezmoi", path.relative(f.root, target).replace(/^\.Trash\//, "dot_Trash/")), before);
+		const result = f.cli(["undo", draft.id, "--yes"]);
+		expect(result.reply?.chezmoiOwner?.status).toBe("managed");
+		expect(read(target)).toBe(before);
+		expect(fs.existsSync(file)).toBe(false);
+	} finally { f.close(); }
+});
+
+test.if(Boolean(hostChez))("Done recovery keeps a held folder which chezmoi now manages", () => {
+	const f = fixture();
+	try {
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), createFolder: true });
+		expect(f.ok(["apply", draft.id, draft.effect, "--yes"]).phase).toBe("done");
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "done").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		const held = f.ok(["recover", undo]).steps.find(s => s.type === "hold-folders")!.paths[1];
+		fs.mkdirSync(f.rel("data/chezmoi", path.basename(held).replace(/^\./, "dot_")), { recursive: true });
+		expect(f.cli(["recover", undo, "finish", "--yes"]).reply?.chezmoiOwner).toEqual({ status: "managed", path: held });
+		expect(fs.statSync(held).isDirectory()).toBe(true);
+	} finally { f.close(); }
+});
+
 test("standalone setup recovers its folder and policy through publication and Undo", () => {
 	for (const point of ["intent:0", "prepared:0", "staged:0", "effect:0", "receipt:0",
 		"intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"]) {

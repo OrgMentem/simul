@@ -59,6 +59,33 @@ do
 	value.turn.last.by_user = "yes"
 	check("a by_user flag that is not a boolean fails validation", Feed.validate(value, PATH) == nil)
 end
+-- A failed turn carries its stop and omp's words as the card says them
+-- (FEED.md `turn.last.error`); words a transcript read found stay while the
+-- feed has none.
+do
+	local value: any = sample()
+	value.turn.last.stop, value.turn.last.error = "error", '429 {"error":{"message":"Rate limited"}}'
+	local feed = Feed.validate(value, PATH)
+	local facts = if feed ~= nil then Feed.facts(feed, NOW) else nil
+	check("a failed turn carries its stop and its words", facts ~= nil and facts.stop == "error" and facts.error == "429: Rate limited", facts and tostring(facts.error))
+	value = sample()
+	value.turn.last.stop, value.turn.last.error = "error", string.rep("x", 2001)
+	local long = Feed.validate(value, PATH)
+	local cut = if long ~= nil then Feed.facts(long, NOW) else nil
+	check("words over the cap read as absent; the failure stays", cut ~= nil and cut.stop == "error" and cut.error == nil)
+	value = sample()
+	value.turn.last.stop = "error"
+	local legacy = Feed.validate(value, PATH)
+	local held = if legacy ~= nil then Feed.facts(legacy, NOW, { at = NOW, turn = "turn-1", turn_at = 970, stop = "error", error = "Overloaded" }) else nil
+	check("an older writer's failure keeps the words a read found", held ~= nil and held.stop == "error" and held.error == "Overloaded")
+	local other = if legacy ~= nil then Feed.facts(legacy, NOW, { at = NOW, turn = "turn-0", turn_at = 900, stop = "error", error = "Old" }) else nil
+	check("an older failure's words do not carry over", other ~= nil and other.error == nil)
+	value = sample()
+	value.turn.last.error = "stray"
+	local done = Feed.validate(value, PATH)
+	local fine = if done ~= nil then Feed.facts(done, NOW) else nil
+	check("a turn that did not fail has no stop and no words", fine ~= nil and fine.stop == nil and fine.error == nil)
+end
 do
 	local value: any = sample()
 	value.sphere_policy = { state = "degraded", reason = "needs_restart" }
@@ -827,6 +854,32 @@ do
 	check("ask: a file of another call gives none", reader:ask(PATH, "c2") == nil)
 	values.file.session_id = "beta"
 	check("ask: a file of another session gives none", reader:ask(PATH, "c1") == nil)
+end
+
+-- omp's receipts (FEED.md §4.11): the session's fresh feed only, its rows
+-- checked one by one; a writer that keeps none gives nil, not an empty list.
+do
+	local value = sample()
+	value.sends = {
+		{ fp = "8:E256EE8E7AFF6957", at = 990.5, state = "held" },
+		{ fp = "8:e256ee8e7aff6957", at = 991, state = "taken", done_at = 991.2 },
+		{ fp = "not a fingerprint", at = 992, state = "held" },
+		{ fp = "3:abc", at = 993, state = "lost" },
+	}
+	local list = Feed.receipts(value, "alpha", NOW)
+	check("receipts: valid rows, oldest first, fingerprints in lowercase", list ~= nil and #list == 2 and list[1].fp == "8:e256ee8e7aff6957"
+		and list[1].state == "held" and list[2].done_at == 991.2)
+	check("receipts: another session's feed gives none", Feed.receipts(value, "beta", NOW) == nil)
+	check("receipts: a stale feed gives none", Feed.receipts(value, "alpha", NOW + Feed.FRESH_S) == nil)
+	value.pane = 7
+	local other = Feed.receipts(value, "alpha", NOW, 8)
+	check("receipts: another pane's omp on the session gives none of this pane's", other ~= nil and #other == 0 and #(Feed.receipts(value, "alpha", NOW, 7) or {}) == 2)
+	value.pane = nil
+	value.sends = nil
+	check("receipts: a writer without receipts gives none", Feed.receipts(value, "alpha", NOW) == nil)
+	value.sends = {}
+	local empty = Feed.receipts(value, "alpha", NOW)
+	check("receipts: no receipt yet is an empty list", empty ~= nil and #empty == 0)
 end
 
 print("feed tests passed")

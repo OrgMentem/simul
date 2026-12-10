@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
 import { errno, KitRefusal, readText, refuse, stat, sync, under } from "./engine/disk";
 import { stepPaths, type Plan, type Step } from "./engine/steps";
+import { parseKitJson } from "./engine/fields";
 import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
@@ -25,11 +26,14 @@ export class JournalBusy extends KitRefusal {
 export function checkMoveFence(dir: string, move?: string): string | undefined {
 	const fence = path.join(dir, ".folder-move");
 	if (!stat(fence)) return;
-	const { file } = JSON.parse(readText(fence)) as { file: string };
+	const { file } = parseKitJson(readText(fence), "The folder move fence is not valid JSON") as { file: string };
 	if (file === move) return;
 	// Only the owner can settle another part of this move, even after its final policy receipt.
 	if (move !== undefined) refuse(`Finish the folder move ${path.basename(file, ".json")} before changing Kit`, "Recover move");
-	const j = JSON.parse(readText(file));
+	const j = parseKitJson(readText(file), "The folder move journal is not valid JSON") as {
+		kit_bridge?: { done?: boolean }; exec_id: string; intent?: { source: { dev: string; ino: string } };
+		from: string; to: string; marker?: string; outcome?: string; done: string[];
+	};
 	if (j.kit_bridge && !j.kit_bridge.done)
 		refuse(`Finish the folder move ${j.exec_id} before changing Kit`, "Recover move");
 	const untouched = j.intent && j.from && stat(j.from);
@@ -79,7 +83,7 @@ export function load(ctx: LocalState, id: string): Journal {
 	try {
 		const info = stat(file);
 		if (info && (Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!())) refuse(`The Kit journal is not private: ${file}`);
-		const j: Journal = JSON.parse(readText(file));
+		const j = parseKitJson(readText(file), "The Kit journal is not valid JSON") as Journal;
 		if (j.version !== 1 || j.host !== ctx.host || j.plan.id !== id) refuse(`The Kit journal is not for this host: ${file}`);
 		return j;
 	} catch (error) {

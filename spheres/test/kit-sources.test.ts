@@ -1,0 +1,362 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { expect, test } from "bun:test";
+import { read, skill } from "./kit-engine-fixture";
+import { skillFile, skillName, sourceFixture, upstreamPath, write, type SourceDraft } from "./kit-source-fixture";
+
+const additionalName = "additional-skill", additionalPath = `skills/${additionalName}`;
+
+test("Text only applies a Markdown body, logs the update, and Undo restores the previous generation", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url, ["a", "b"]);
+		const policy = read(f.policy), next = remote.markdown();
+		const { row, notices } = f.check(before.id);
+		expect(row.commit).toBe(next);
+		expect(row.generation).not.toBe(before.generation);
+		expect(row.spheres.slice().sort()).toEqual(["a", "b"]);
+		expect(read(f.policy)).toBe(policy);
+		expect(read(skillFile(row))).toBe(read(remote.file("SKILL.md")));
+		expect(row.log).toMatchObject({ files: 1, unread: true });
+		expect(notices).toContainEqual(expect.objectContaining({ kind: "updated", bundle: before.bundle }));
+		expect(row.undo).toBeTruthy();
+		f.undo(row.undo!);
+		const restored = f.current(before.id);
+		expect(restored.commit).toBe(remote.initial);
+		expect(read(skillFile(restored))).toBe(remote.base);
+		expect(read(f.policy)).toBe(policy);
+	} finally { f.close(); }
+});
+
+const waitingChanges = [
+	{ title: "script contents", file: "run.sh", fields: { script: true, status: "changed" } },
+	{ title: "mode only", file: "guide.txt", fields: { beforeMode: "100644", mode: "100755", status: "changed" } },
+	{ title: "a link", file: "guide-link.txt", fields: { mode: "120000", status: "added" } },
+	{ title: "front matter", file: "SKILL.md", fields: { script: false, status: "changed" } },
+] as const;
+
+for (const change of waitingChanges) {
+	test(`Text only waits for ${change.title}`, () => {
+		const f = sourceFixture();
+		try {
+			const remote = f.remote(), before = f.install(remote.url);
+			const target = remote.file(change.file), live = skillFile(before, change.file);
+			const existed = fs.existsSync(live), previous = existed ? read(live) : undefined;
+			const mode = existed ? fs.statSync(live).mode : undefined;
+			switch (change.title) {
+				case "script contents": write(target, "#!/bin/sh\nprintf 'different fixture\\n'\n"); break;
+				case "mode only": fs.chmodSync(target, 0o755); break;
+				case "a link": fs.symlinkSync("guide.txt", target); break;
+				case "front matter": write(target, remote.base.replace("Fixture instructions.", "Changed description.")); break;
+			}
+			const commit = remote.publish(change.title);
+			const { row, notices } = f.check(before.id);
+			expect(row.commit).toBe(remote.initial);
+			expect(row.pending?.commit).toBe(commit);
+			expect(notices).toContainEqual(expect.objectContaining({ kind: "update", bundle: before.bundle }));
+			expect(fs.existsSync(live)).toBe(existed);
+			if (existed) {
+				expect(read(live)).toBe(previous!);
+				expect(fs.statSync(live).mode).toBe(mode!);
+			}
+			const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+			expect(draft.source.spheres).toEqual(["a"]);
+			expect(draft.source.files).toContainEqual(expect.objectContaining({ path: change.file, ...change.fields }));
+			f.apply(draft);
+			const applied = f.current(before.id), updated = skillFile(applied, change.file);
+			expect(applied.commit).toBe(commit);
+			if (change.title === "a link") expect(fs.readlinkSync(updated)).toBe("guide.txt");
+			else if (change.title === "mode only") expect(fs.statSync(updated).mode & 0o111).not.toBe(0);
+			else expect(read(updated)).toBe(read(target));
+		} finally { f.close(); }
+	});
+}
+
+for (const setting of ["off", "tell"]) {
+	test(`${setting === "off" ? "Off" : "Tell me"} never applies a Markdown update`, () => {
+		const f = sourceFixture();
+		try {
+			const remote = f.remote(), before = f.install(remote.url);
+			f.source("configure", { id: before.id, setting });
+			const commit = remote.markdown();
+			const { checked, row } = f.check(before.id);
+			expect(row.commit).toBe(remote.initial);
+			expect(read(skillFile(row))).toBe(remote.base);
+			if (setting === "off") {
+				expect(checked).not.toContain(before.id);
+				expect(row.pending).toBeUndefined();
+			} else {
+				expect(checked).toContain(before.id);
+				expect(row.pending?.commit).toBe(commit);
+			}
+		} finally { f.close(); }
+	});
+}
+
+test("A force-pushed ref waits for review even under Everything", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "everything" });
+		write(remote.file("SKILL.md"), remote.base.replace("Original first paragraph.", "Rewritten history."));
+		remote.save("Markdown in a replacement history");
+		const commit = f.git(remote.cwd, "commit-tree", "HEAD^{tree}", "-m", "Unrelated root");
+		f.git(remote.cwd, "push", "-q", "--force", "origin", `${commit}:refs/heads/main`);
+		const { row, notices } = f.check(before.id);
+		expect(row.commit).toBe(remote.initial);
+		expect(row.pending?.commit).toBe(commit);
+		expect(read(skillFile(row))).toBe(remote.base);
+		expect(notices).toContainEqual(expect.objectContaining({ kind: "ref-moved", bundle: before.bundle }));
+	} finally { f.close(); }
+});
+
+test("A deleted remote reports unreachable and keeps the accepted skill", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		fs.renameSync(remote.bare, `${remote.bare}.removed`);
+		const { row, notices } = f.check(before.id);
+		expect(row.commit).toBe(remote.initial);
+		expect(read(skillFile(row))).toBe(remote.base);
+		expect(notices).toContainEqual(expect.objectContaining({ kind: "unreachable", bundle: before.bundle }));
+	} finally { f.close(); }
+});
+
+test("Follow adopts an upstream folder rename and keeps the same spheres", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url, ["a", "b"]);
+		const renamed = "skills/renamed-folder", originalPolicy = read(f.policy);
+		f.git(remote.cwd, "mv", upstreamPath, renamed);
+		const commit = remote.publish("Move the skill to a different folder");
+		const { row, notices } = f.check(before.id);
+		expect(row.commit).toBe(remote.initial);
+		expect(notices).toContainEqual(expect.objectContaining({ kind: "renamed", bundle: before.bundle }));
+		const { draft } = f.source<{ draft: SourceDraft }>("follow", { id: before.id });
+		expect(draft.source.skills).toContainEqual(expect.objectContaining({ name: skillName, path: renamed }));
+		expect(draft.source.renames).toContainEqual({
+			from: skillName, to: skillName, fromPath: upstreamPath, toPath: renamed,
+		});
+		expect(draft.source.spheres.slice().sort()).toEqual(["a", "b"]);
+		f.apply(draft);
+		const followed = f.current(before.id);
+		expect(followed.commit).toBe(commit);
+		expect(followed.skills).toContainEqual(expect.objectContaining({ name: skillName, path: renamed }));
+		expect(read(skillFile(followed))).toBe(remote.base);
+		expect(read(f.policy)).toBe(originalPolicy);
+	} finally { f.close(); }
+});
+
+test("Text only waits for a new upstream skill and Review installs it only after selection", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		const extra = skill(remote.cwd, additionalName, "New upstream skill.");
+		skill(remote.cwd, "unselected-skill", "Another available skill.");
+		const commit = remote.publish("Add a skill without changing the installed skill");
+		const { row } = f.check(before.id);
+		expect(row.commit).toBe(remote.initial);
+		expect(row.pending?.commit).toBe(commit);
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		expect(draft.source.available).toContainEqual(expect.objectContaining({ name: additionalName, path: additionalPath }));
+		expect(draft.source.skills.map(skill => skill.path)).toEqual([upstreamPath]);
+		const { draft: selected } = f.source<{ draft: SourceDraft }>("review", { id: before.id, additions: [additionalPath] });
+		expect(selected.source.additions).toEqual([additionalPath]);
+		expect(selected.source.skills.map(skill => skill.path).sort()).toEqual([additionalPath, upstreamPath]);
+		expect(fs.existsSync(path.join(before.generation, additionalPath))).toBe(false);
+		f.apply(selected);
+		const applied = f.current(before.id);
+		expect(applied.commit).toBe(commit);
+		expect(read(path.join(applied.generation, additionalPath, "SKILL.md"))).toBe(read(extra));
+		expect(fs.existsSync(path.join(applied.generation, "skills/unselected-skill"))).toBe(false);
+		expect(read(skillFile(applied))).toBe(remote.base);
+	} finally { f.close(); }
+});
+
+test("Text only merges independent local and upstream Markdown edits", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		const local = remote.base.replace("Original final paragraph.", "Local final paragraph.");
+		write(skillFile(before), local);
+		const commit = remote.markdown();
+		const { row } = f.check(before.id);
+		expect(row.commit).toBe(commit);
+		expect(read(skillFile(row))).toBe(local.replace("Original first paragraph.", "Published paragraph."));
+		f.undo(row.undo!);
+		expect(read(skillFile(f.current(before.id)))).toBe(local);
+	} finally { f.close(); }
+});
+
+test("Conflict choices keep an earlier skill selection and publish the chosen versions", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		const local = remote.base.replace("Original first paragraph.", "Local first paragraph.");
+		write(skillFile(before), local);
+		const extra = skill(remote.cwd, additionalName, "Selected with a conflicting update.");
+		const commit = remote.markdown();
+		const { row, notices } = f.check(before.id);
+		expect(row.commit).toBe(remote.initial);
+		expect(row.pending).toMatchObject({ commit, conflicts: 1 });
+		expect(notices).toContainEqual(expect.objectContaining({ kind: "conflict", bundle: before.bundle }));
+		expect(read(skillFile(row))).toBe(local);
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id, additions: [additionalPath] });
+		expect(draft.source.additions).toEqual([additionalPath]);
+		const file = draft.source.files.find(file => file.path === "SKILL.md" && file.conflict)!;
+		expect(draft.source.unresolved).toBe(1);
+		expect(read(file.mine!)).toBe(local);
+		expect(read(file.theirs!)).toBe(read(remote.file("SKILL.md")));
+		const refused = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		if (refused.status === 0 || refused.stdout.length === 0) throw new Error(refused.detail);
+		expect(JSON.parse(refused.stdout).refused).toMatch(/conflict|resolve/i);
+		expect(read(skillFile(f.current(before.id)))).toBe(local);
+		const { draft: resolved } = f.source<{ draft: SourceDraft }>("review", { id: before.id, choices: { [file.key]: "mine" } });
+		expect(resolved.source.additions).toEqual([additionalPath]);
+		f.apply(resolved);
+		const after = f.current(before.id);
+		expect(after.commit).toBe(commit);
+		expect(read(skillFile(after))).toBe(local);
+		expect(read(path.join(after.generation, additionalPath, "SKILL.md"))).toBe(read(extra));
+	} finally { f.close(); }
+});
+
+test("An open source draft stops Check now until the draft closes", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		const first = remote.markdown("First candidate.");
+		f.check(before.id);
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		const second = remote.markdown("Second candidate.");
+		const skipped = f.check(before.id);
+		expect(skipped.skipped).toContain(before.id);
+		expect(skipped.checked).not.toContain(before.id);
+		expect(skipped.row.pending?.commit).toBe(first);
+		expect(read(skillFile(skipped.row))).toBe(remote.base);
+		f.source("close", { draft: draft.id });
+		const checked = f.check(before.id);
+		expect(checked.checked).toContain(before.id);
+		expect(checked.row.pending?.commit).toBe(second);
+		const { draft: secondDraft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		remote.markdown("Third candidate arrived after review.");
+		f.apply(secondDraft);
+		const applied = f.current(before.id);
+		expect(applied.commit).toBe(second);
+		expect(read(skillFile(applied))).toBe(remote.base.replace("Original first paragraph.", "Second candidate."));
+	} finally { f.close(); }
+});
+
+test("An existing omp session keeps its skill generation while a new session loads the update", async () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		const previous = await f.session(f.aProject, (loaded) => {
+			expect(loaded).toBe(skillFile(before));
+			expect(fs.realpathSync(loaded)).toBe(loaded);
+			const next = remote.markdown();
+			const { row } = f.check(before.id);
+			expect(row.commit).toBe(next);
+			expect(read(loaded)).toBe(remote.base);
+			const latest = remote.markdown("A second update while the original session is open.");
+			expect(f.check(before.id).row.commit).toBe(latest);
+			expect(read(loaded)).toBe(remote.base);
+		});
+		expect(previous).not.toBeNull();
+		const loaded = await f.session(f.aProject);
+		expect(loaded).not.toBe(previous);
+		expect(loaded).toBe(skillFile(f.current(before.id)));
+		expect(read(loaded!)).toBe(read(remote.file("SKILL.md")));
+	} finally { f.close(); }
+}, 12_000);
+
+test("A same-name skill clash reports the loaded bundle and can change the winner in one sphere", async () => {
+	const f = sourceFixture();
+	try {
+		const first = f.install(f.remote("first", "First bundle.").url, ["a", "b"]);
+		const second = f.install(f.remote("second", "Second bundle.").url, ["a"]);
+		const aPath = await f.session(f.aProject);
+		const winner = aPath === skillFile(first) ? first : second;
+		const other = winner === first ? second : first;
+		expect(aPath).toBe(skillFile(winner));
+		const notice = f.list().notices.find(notice => notice.kind === "clash" && notice.sphere === "a" && notice.name === skillName);
+		expect(notice).toMatchObject({ winner: winner.bundle, other: other.bundle, action: { verb: "clash" } });
+		const { draft } = f.source<{ draft: SourceDraft }>(notice!.action.verb, notice!.action.request);
+		f.apply(draft);
+		expect(await f.session(f.aProject)).toBe(skillFile(other));
+		expect(await f.session(f.bProject)).toBe(skillFile(first));
+	} finally { f.close(); }
+}, 18_000);
+
+test("A clash with a global skill can make it win in just one sphere", async () => {
+	const f = sourceFixture();
+	try {
+		const global = skill(f.env.PI_CODING_AGENT_DIR, skillName, "Global skill.");
+		const installed = f.install(f.remote().url, ["a", "b"]);
+		expect(await f.session(f.aProject)).toBe(skillFile(installed));
+		const globalBundle = path.resolve(global, "../../..");
+		const notice = f.list().notices.find(notice => notice.kind === "clash" && notice.sphere === "a" && notice.name === skillName);
+		expect(notice).toMatchObject({ winner: installed.bundle, other: globalBundle, action: { verb: "clash" } });
+		const { draft } = f.source<{ draft: SourceDraft }>(notice!.action.verb, notice!.action.request);
+		f.apply(draft);
+		expect(await f.session(f.aProject)).toBe(global);
+		expect(await f.session(f.bProject)).toBe(skillFile(installed));
+	} finally { f.close(); }
+}, 15_000);
+
+test("Text only waits when upstream would replace a locally executable text file", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		fs.chmodSync(skillFile(before, "guide.txt"), 0o755);
+		write(remote.file("guide.txt"), "New reference text.\n");
+		const commit = remote.publish("Change the text, not its Git mode");
+		const { row } = f.check(before.id);
+		expect(row.commit).toBe(before.commit);
+		expect(row.pending?.commit).toBe(commit);
+		expect(read(skillFile(row, "guide.txt"))).toBe("Fixture reference.\n");
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		expect(draft.source.files).toContainEqual(expect.objectContaining({ path: "guide.txt", beforeMode: "100755", mode: "100755", script: true }));
+		f.apply(draft);
+		const after = skillFile(f.current(before.id), "guide.txt");
+		expect(read(after)).toBe("New reference text.\n");
+		expect(fs.statSync(after).mode & 0o111).not.toBe(0);
+	} finally { f.close(); }
+});
+
+test("Ordinary Kit writes leave source bundles and their running generations alone", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), installed = f.install(remote.url), live = skillFile(installed);
+		const move = skill(f.a, "ordinary"), replace = skill(f.a, skillName);
+		f.grant(f.a);
+		const scan = f.ok<{ bundles: { path: string; managedSource?: true }[] }>(["scan", "--json"]);
+		expect(scan.bundles).toContainEqual(expect.objectContaining({ path: installed.bundle, managedSource: true }));
+		f.refuse(["plan", "-"], /through its Git source/, { op: "move", path: move, destination: installed.bundle });
+		f.refuse(["plan", "-"], /through its Git source/, { op: "replace", path: replace, destination: installed.bundle });
+		f.refuse(["plan", "-"], /through its Git source/, { op: "move", path: live, destination: f.a });
+		f.refuse(["plan", "-"], /through its Git source/, { op: "new-bundle", destination: path.join(installed.generation, "extra"), spheres: ["a"] });
+		expect(read(live)).toBe(remote.base);
+		expect(fs.existsSync(move)).toBe(true);
+		expect(fs.existsSync(replace)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("A daily check records a refused source and continues to the next source", () => {
+	const f = sourceFixture();
+	try {
+		const bad = f.remote("aaa-refuse"), good = f.remote("zzz-apply");
+		const broken = f.install(bad.url), healthy = f.install(good.url);
+		f.git(bad.cwd, "update-index", "--add", "--cacheinfo", `160000,${bad.initial},${upstreamPath}/submodule`);
+		f.git(bad.cwd, "commit", "-qm", "Add a submodule inside the chosen skill");
+		f.git(bad.cwd, "push", "-q", "origin", "main");
+		const commit = good.markdown();
+		const daily = f.source<{ checked: string[]; notices: { kind: string; bundle: string; message: string }[] }>("check");
+		expect(daily.checked).toEqual([broken.id, healthy.id]);
+		expect(daily.notices).toContainEqual(expect.objectContaining({ kind: "check-refused", bundle: broken.bundle, message: expect.stringContaining("submodule") }));
+		expect(f.current(broken.id).commit).toBe(bad.initial);
+		expect(f.current(healthy.id).commit).toBe(commit);
+		expect(f.source<{ checked: string[] }>("check").checked).toEqual([]);
+	} finally { f.close(); }
+});

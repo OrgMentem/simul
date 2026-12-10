@@ -59,15 +59,15 @@ function Cases.run(R)
 	local loaded = Spill.load(record, function(path, max) return H.tern.fs.read(path, max) end, H.tern.plugin.data)
 	check("the window reads it back", loaded ~= nil and loaded.payload.text == full)
 
-	-- The same paste sent again asks once more, as the same typed text does.
+	-- The same paste sent again goes at once, as the same typed text does.
 	R.absorb(roster, record.id, { status = "sent", gen = "window", at = os.time(), dispatch = { draft = record.id } })
-	check("the field empties once omp has it", draft.buf.text == "" and draft.last_digest ~= nil, draft.buf.text)
+	check("the field empties once omp has it", draft.buf.text == "", draft.buf.text)
 	roster.ui.open, roster.ui.editing = pane, pane
 	H.block.key(roster, { name = "paste", text = prompt }, H.cx)
 	H.block.event(roster, { ev = "action", act = "paste-mode", value = "r" .. pane .. "|p1:wrapped" }, H.cx)
 	local count = #roster.outbox
 	R.send(roster, pane, nil, nil)
-	check("the same paste again asks for a second send", #roster.outbox == count and draft.armed ~= nil)
+	check("the same paste again goes with one send", #roster.outbox == count + 1 and draft.armed == nil, tostring(#roster.outbox - count))
 
 	-- A paste that omp would run as a shell command asks for a second send,
 	-- as the same text typed does: the gate reads the paste, not its token.

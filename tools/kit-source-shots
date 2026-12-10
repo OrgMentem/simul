@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Compare the live Kit view with the saved variant A captures. Use a scratch CLI, never live Git."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+
+HOME = Path.home()
+ROOT = Path(__file__).resolve().parent.parent
+SANDBOX = HOME / '@dev/tern-plugins/tools/tern-sandbox'
+NAME = 'kit-sources-12-shots'
+BASE = Path('/tmp/tern-sandbox/spheres') / NAME
+SIZES = {'wide': (1280, 894), 'narrow': (760, 934), 'phone': (402, 908)}
+THEMES = ('dark', 'light')
+SCREENS = ('kit', 'source-detail', 'tracking', 'remove', 'update-draft', 'file-change', 'add-source',
+           'choose-skills', 'choose-spheres', 'add-draft', 'import', 'adopt-draft', 'source-login', 'skill-order')
+
+
+class Capture:
+    def __init__(self, out, plugin, home):
+        self.out, self.plugin = out, plugin
+        self.env = dict(os.environ, SIMUL_KIT_FIXTURE_HOME=str(home), XDG_CONFIG_HOME=str(home / 'cfg'),
+                        XDG_STATE_HOME=str(home / 'state'), PI_CODING_AGENT_DIR=str(home / 'agent'))
+        self.ctl_env = {'HOME': str(HOME), 'USER': os.environ.get('USER', ''), 'LOGNAME': os.environ.get('LOGNAME', ''),
+                        'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'TERN_CONFIG_DIR': str(BASE / 'config'),
+                        'TERN_DAEMON_SOCKET': str(BASE / 'config/daemon.sock'), 'STENCIL_LOG_DIR': str(BASE / 'logs')}
+        self.serial = 0
+
+    def sandbox(self, *args):
+        subprocess.run([SANDBOX, '--plugin', self.plugin, '--open', 'plugin.spheres.kit', NAME, *args],
+                       env=self.env, check=True)
+
+    def ctl(self, *args):
+        result = subprocess.run([HOME / '.local/bin/tern', 'ctl', '--control', BASE / 'control.sock', *map(str, args)],
+                                env=self.ctl_env, text=True, capture_output=True, timeout=7)
+        if result.returncode:
+            raise RuntimeError(f'{args}: {result.stdout}{result.stderr}')
+        return result.stdout
+
+    def tree(self, selector):
+        return json.loads(self.ctl('tree', selector)).get('nodes') or []
+
+    def node(self, selector, text=None, missing=False):
+        for _ in range(24):
+            matches = [n for n in self.tree(selector) if min(n['rect'][2:]) > 0 and (text is None or n.get('text') == text)]
+            if missing and not matches:
+                return
+            if not missing and matches:
+                return matches[0]
+            time.sleep(.1)
+        raise RuntimeError(f'{"Still visible" if missing else "Missing"}: {selector} {text or ""}')
+
+    def click(self, selector):
+        x, y, w, h = self.node(selector)['rect']
+        x, y = int(x + w / 2), int(y + h / 2)
+        if self.size == 'phone':
+            self.ctl('touch', 'down', 1, x, y)
+            time.sleep(.09)
+            self.ctl('touch', 'up', 1, x, y)
+        else:
+            self.ctl('click', x, y)
+        time.sleep(.38 if self.size == 'phone' else .12)
+
+    def show_row(self):
+        selector = '[title="Source details: papertrail/agent-skills"]'
+        row = self.node(selector)
+        view = self.node('.kit-mx-b' if self.size != 'phone' else '.kit-ph')
+        _, top, _, height = view['rect']
+        x, y, w, h = row['rect']
+        if top <= y and y + h <= top + height:
+            return
+        self.ctl('move', int(x + w / 2), int(top + height / 2))
+        self.ctl('wheel', 0, int(y - top - height * .38))
+        time.sleep(.3)
+
+    def shot(self, label, selector):
+        self.node(selector)
+        self.ctl('move', 4, 4)
+        self.serial += 1
+        png = Path(json.loads(self.ctl('shot', f'kit_sources_12_{self.serial}'))['png'])
+        if not png.is_absolute():
+            png = BASE / png
+        folder = self.out / 'live' / f'{self.size}-{self.theme}'
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.move(png, folder / f'{label}.png')
+        png.with_suffix('.layout.json').unlink(missing_ok=True)
+
+    def close(self, selector='.ks-layer .ks-foot [title="Close"]'):
+        self.click(selector)
+        self.node('.ks-sheet', missing=True)
+
+    def context(self, size, theme):
+        self.size, self.theme = size, theme
+        self.ctl('phone', 'on' if size == 'phone' else 'off')
+        self.ctl('home-indicator', 34 if size == 'phone' else 0)
+        self.ctl('resize', *SIZES[size])
+        self.ctl('plugins', 'run', 'appearance:' + theme)
+        for _ in range(12):
+            if json.loads(self.ctl('state'))['theme'] == theme:
+                return
+            time.sleep(.1)
+        raise RuntimeError(f'Tern did not switch to {theme}')
+
+    def capture(self):
+        if self.tree('[title="Skip tour"]'):
+            self.click('[title="Skip tour"]')
+        self.show_row()
+        self.shot('kit', '.ks-bundle .ks-update')
+        self.node('.ks-short-commit', 'f20c1a7')
+        self.node('.kit-pk-r')
+        if self.size != 'phone':
+            self.node('.kit-sh-n', 'No own bundle')
+            self.node('.ks-footer .ks-add-trigger')
+        if self.size == 'wide':
+            self.node('.kit-sum-total', '16 items · ≈12k')
+        self.click('[title="Source details: papertrail/agent-skills"]')
+        self.shot('source-detail', '.ks-screen-detail')
+        self.click('.ks-pin')
+        self.shot('tracking', '.ks-screen-pin')
+        self.click('.ks-foot [title="Back"]')
+        self.click('.ks-remove')
+        self.shot('remove', '.ks-screen-remove')
+        self.click('.ks-foot [title="Back"]')
+        self.click('.ks-screen-detail [title="Use my Git login"]')
+        self.shot('source-login', '.ks-screen-login')
+        self.click('.ks-foot [title="Back"]')
+        self.click('.ks-screen-detail .ks-update')
+        self.node('.ks-mode', '100644 → 100755')
+        self.node('.ks-screen-diff .kit-g-t', 'pr-review → diff-review')
+        self.node('.ks-screen-diff [title="changelog-lint"] .ks-check:not(.is-on)')
+        self.shot('update-draft', '.ks-screen-diff')
+        self.click('.ks-screen-diff .ks-file[title="scripts/collect.sh"]')
+        self.shot('file-change', '.ks-screen-file')
+        self.click('.ks-file-back')
+        if self.size == 'wide' and self.theme == 'dark':
+            self.click('.ks-screen-diff [title="changelog-lint"]')
+            self.click('.ks-screen-diff [title="Keep mine"]')
+            self.click('.ks-foot [title="Review choices"]')
+            self.node('.ks-screen-diff [title="changelog-lint"] .ks-check.is-on')
+            self.node('.ks-foot .ks-update-apply[title="Follow rename"]')
+        self.click('.ks-foot [title="Back"]')
+        self.close('.ks-detail-close' if self.size == 'wide' else '.ks-foot [title="Close"]')
+        self.click('.ks-clash')
+        self.shot('skill-order', '.ks-screen-diff')
+        self.click('.ks-foot [title="Back"]')
+        self.close('.ks-detail-close' if self.size == 'wide' else '.ks-foot [title="Close"]')
+        self.click('.ks-add-trigger')
+        self.node('.ks-screen-paste')
+        editor = '.ks-screen-paste [data-role="kit-in-m"]'
+        self.click(editor)
+        self.ctl('type', json.dumps('https://skills.sh/fieldwork/docs-skills/link-check'))
+        self.node(editor, 'https://skills.sh/fieldwork/docs-skills/link-check')
+        self.shot('add-source', '.ks-screen-paste')
+        self.click('.ks-next')
+        self.node('.ks-screen-skills [title="link-check"] .ks-check.is-on')
+        self.click('.ks-screen-skills [title="docs-review"]')
+        self.shot('choose-skills', '.ks-screen-skills')
+        self.click('.ks-next')
+        self.click('.ks-screen-spheres [title="acme"]')
+        self.click('.ks-screen-spheres [title="docs"]')
+        self.shot('choose-spheres', '.ks-screen-spheres')
+        self.click('.ks-next')
+        self.node('.ks-screen-add .ks-path', 'scripts/check-links.py')
+        self.shot('add-draft', '.ks-screen-add')
+        self.click('.ks-foot [title="Back"]')
+        self.click('.ks-foot [title="Back"]')
+        self.click('.ks-foot [title="Back"]')
+        self.close('.ks-foot [title="Cancel"]')
+        self.click('.ks-import-trigger')
+        self.shot('import', '.ks-screen-import .ks-adopt')
+        self.click('.ks-screen-import .ks-adopt')
+        self.click('.ks-screen-spheres [title="docs"]')
+        self.click('.ks-next')
+        self.shot('adopt-draft', '.ks-screen-add')
+        self.click('.ks-foot [title="Back"]')
+        self.click('.ks-foot [title="Back"]')
+        self.close()
+
+
+def compose(out, reference, sizes, themes):
+    if not shutil.which('magick'):
+        raise RuntimeError('ImageMagick is required for the pixel comparisons')
+    def magick(*args):
+        subprocess.run(['magick', *args], check=True)
+    ref_out = out / 'prototype-A'
+    ref_out.mkdir(exist_ok=True)
+    diffs = out / 'diff'
+    diffs.mkdir(exist_ok=True)
+    font = '/System/Library/Fonts/Helvetica.ttc'
+    for size in sizes:
+        for theme in themes:
+            context = f'{size}-{theme}'
+            (ref_out / context).mkdir(exist_ok=True)
+            (diffs / context).mkdir(exist_ok=True)
+            pairs = []
+            for name in SCREENS:
+                baseline = reference / context / f'{name}.png'
+                live = out / 'live' / context / f'{name}.png'
+                if not live.exists():
+                    continue
+                pair = diffs / context / f'{name}-pair.png'
+                if baseline.exists():
+                    old = ref_out / context / baseline.name
+                    shutil.copyfile(baseline, old)
+                    diff = diffs / context / f'{name}-diff.png'
+                    magick(old, live, '-compose', 'difference', '-composite', diff)
+                    magick(old, live, diff, '-resize', '360x260', '-background', '#17191f', '-gravity', 'center',
+                           '-extent', '368x268', '+append', '-gravity', 'northwest', '-splice', '0x24',
+                           '-font', font, '-pointsize', '14', '-fill', 'white', '-annotate', '+8+4',
+                           f'{name} | Variant A / Live Kit / Pixel difference', pair)
+                else:
+                    magick(live, '-resize', '360x260', '-background', '#17191f', '-gravity', 'center', '-extent', '1104x268',
+                           '-gravity', 'northwest', '-splice', '0x24', '-font', font, '-pointsize', '14', '-fill', 'white',
+                           '-annotate', '+8+4', f'{name} | Live Kit only', pair)
+                pairs.append(pair)
+            if pairs:
+                magick('montage', *pairs, '-tile', '1x', '-geometry', '+2+2', '-background', '#17191f', out / f'{context}-pixel-sheet.png')
+    sheets = [out / f'{s}-{t}-pixel-sheet.png' for s in sizes for t in themes if (out / f'{s}-{t}-pixel-sheet.png').exists()]
+    if sheets:
+        magick('montage', *sheets, '-thumbnail', '400x1500', '-tile', '3x', '-geometry', '+4+4', '-background', '#17191f',
+               out / 'contact-sheet.png')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', type=Path, default=HOME / '.cache/simul-kit-sources-12')
+    parser.add_argument('--reference', type=Path, default=HOME / '.cache/simul-kit-sources/A')
+    parser.add_argument('--prototype', type=Path, default=HOME / '.omp/wt/simul-kit-sources/prototype/kit-sources')
+    parser.add_argument('--size', choices=SIZES, action='append')
+    parser.add_argument('--theme', choices=THEMES, action='append')
+    parser.add_argument('--compose-only', action='store_true')
+    args = parser.parse_args()
+    sizes, themes = args.size or list(SIZES), args.theme or THEMES
+    args.out.mkdir(parents=True, exist_ok=True)
+    if not args.compose_only:
+        if (BASE / 'control.sock').exists():
+            raise SystemExit(f'A screenshot sandbox is already open at {BASE}')
+        with tempfile.TemporaryDirectory(prefix='kit-source-shots-') as tmp:
+            root = Path(tmp)
+            plugin, home = root / 'plugin', root / 'home'
+            for key in ('cfg', 'state', 'agent'):
+                (home / key).mkdir(parents=True)
+            for side in ('before', 'after'):
+                target = home / 'review' / side
+                target.mkdir(parents=True)
+                (target / 'collect.sh').write_text('git log --oneline\n')
+                (target / 'SKILL.md').write_text(f'List the changes ({side}).\n')
+            shutil.copytree(ROOT / 'spheres', plugin, ignore=shutil.ignore_patterns('node_modules', 'tern.d.luau', 'tests'))
+            shutil.copyfile(args.prototype / 'fixture.json', plugin / 'kit-source-fixture.json')
+            shutil.copyfile(ROOT / 'tools/kit-source-shot-fixture.ts', plugin / 'src/kit/read-cli.ts')
+            capture = Capture(args.out, plugin, home)
+            try:
+                capture.sandbox('start')
+                capture.sandbox('pump', 'start')
+                capture.node('.kit-mx')
+                for size in sizes:
+                    for theme in themes:
+                        capture.context(size, theme)
+                        capture.capture()
+                        print(size, theme, flush=True)
+            except Exception:
+                print(capture.tree('.ks-sheet') or capture.tree('.kit-a'), flush=True)
+                capture.sandbox('log')
+                raise
+            finally:
+                capture.sandbox('stop')
+    compose(args.out, args.reference, sizes, themes)
+
+
+if __name__ == '__main__':
+    main()

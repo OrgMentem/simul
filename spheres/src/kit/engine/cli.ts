@@ -14,14 +14,16 @@ import { authorize, changeConsent, ConsentRequired, localState, undoConsent, typ
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
-import { buildPlan, ClaimedProjectsFolder, compareSetup, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
+import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
-import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
+import { document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
-import { assertAdoptionUnmanaged } from "../scan-owners";
+import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
+import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from "../source-cli";
+import { SOURCE_RECORD } from "../../source-generation";
 
 export const KIT_PROTOCOL = 1;
 
@@ -36,6 +38,7 @@ function viewResult(result: unknown): unknown {
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
+		source: journal.plan.source,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
@@ -63,18 +66,33 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 		(journal.plan.op === "undo-new-sphere" &&
 			(journal.cursor >= journal.plan.steps.length || journal.plan.steps.every(step => step.type === "hold-folders")));
 	const check = () => {
+		const paths = new Set<string>(), through = new Set<string>();
+		const checkHost: HostOwnerCheck | false = folderOwnerChecks(journal.plan.op) ? false : (files, behind = []) => {
+			for (const file of files) paths.add(file);
+			for (const file of behind) through.add(file);
+		};
+		const remaining = journal.plan.steps.slice(journal.cursor);
+		const effects = journal.cursor ? remaining.flatMap(stepPaths) : undefined;
 		for (const entry of journal.plan.access) {
 			if (foldersOnly && entry.use === "policy") continue;
-			const current = authorize(ctx, entry.path, entry.use);
+			// A completed move is not a write target when Finish resumes the next one.
+			const needed = !effects || effects.some(file => [entry.path, entry.owner.physical].some(
+				target => under(file, target) || under(target, file)));
+			// A completed entry still needs its owner compared, so a link behind it stays allowed without a second host check.
+			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}));
 			const sameChez = current.kind === "chezmoi" && entry.owner.kind === "chezmoi" && equal(current.enrollment, entry.owner.enrollment);
 			if (!sameChez && !equal(current, entry.owner)) refuse(`Ownership changed for ${entry.path}`, "Make a new plan", "Open source");
+		}
+		if (checkHost) {
+			checkExtraOwners(checkHost, ctx, journal.plan.op, journal.plan.access, remaining);
+			checkHostOwners(os.homedir(), [...paths], [...through]);
 		}
 	};
 	check();
 	if (configParents) { fn(); return; }
 	const policy = journal.plan.access.find(access => access.use === "policy");
 	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
-	if (!policy && !journal.request && !change && !foldersOnly) { fn(); return; }
+	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly) { fn(); return; }
 	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
 	const target = next ? linkTarget(next) : previous;
 	const lock = `${target}.lock`;
@@ -102,6 +120,15 @@ function tempFor(j: Journal, step: Step, index: number) {
 }
 
 function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
+	// Done recovery can resume here after every step already has a receipt.
+	// Check the actual cleanup targets, not the paths of completed moves.
+	const removals = new Set<string>();
+	for (const step of j.plan.steps) {
+		if (step.type === "hold-folders") removals.add(step.to);
+		if (step.type === "retire") { removals.add(step.tomb); removals.add(step.stage); }
+		if (step.type === "drop-copy" || step.type === "stage-tree" || step.type === "restore-original") removals.add(step.stage);
+	}
+	checkHostOwners(os.homedir(), [...removals].filter(exists));
 	if (j.returnFrom) for (const [index, step] of j.returnFrom.steps.entries()) {
 		if (step.type !== "patch" || !step.staged) continue;
 		const temp = tempFor(j, step, index);
@@ -146,13 +173,8 @@ function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
 	return kept;
 }
 
-function checkFolderOwners(steps: readonly Step[]) {
-	const paths = new Set<string>();
-	for (const step of steps) {
-		if (step.type === "check-staged" || step.type === "deploy" || step.type === "patch" && step.format === "policy") continue;
-		for (const file of stepPaths(step)) paths.add(file);
-	}
-	assertAdoptionUnmanaged(os.homedir(), [...paths]);
+function checkFolderOwners(ctx: LocalState, op: string, steps: readonly Step[]) {
+	checkExtraOwners(files => checkHostOwners(os.homedir(), files), ctx, op, [], steps);
 }
 
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
@@ -179,10 +201,11 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			const patch = j.plan.steps[0];
 			if (patch?.type === "patch" && !patchHasPublished(j, patch, 0)) checkedPatch(patch, j.intent === 0);
 		}
+		if (j.plan.source && j.phase === "planned" && j.parent) requireSourceUndo(load(ctx, j.parent));
 		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
-		const folderWrite = folderOperations.includes(j.plan.op.startsWith("undo-") ? j.plan.op.slice(5) : j.plan.op);
-		if (folderWrite) checkFolderOwners(j.plan.steps.slice(j.cursor));
+		const folderWrite = folderOwnerChecks(j.plan.op);
+		if (folderWrite) checkFolderOwners(ctx, j.plan.op, j.plan.steps.slice(j.cursor));
 		if (j.plan.op === "adopt-bundle" || j.plan.op === "undo-adopt-bundle") {
 			const index = steps.findIndex((step, i) => i >= j.cursor && step.type === "patch" && step.format === "policy");
 			const policy = steps[index];
@@ -204,7 +227,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			if (step.type === "check-staged") verify?.();
 			if (step.type === "publish-bundle" && adoption) {
 				verify?.();
-				checkFolderOwners(j.plan.steps.slice(j.cursor));
+				checkFolderOwners(ctx, j.plan.op, j.plan.steps.slice(j.cursor));
 				if (exists(step.from)) runStep(adoption, false, "", fds, () => {}, () => {});
 			}
 			const writingPolicy = step.type === "deploy" || step.type === "patch" && step.format === "policy" && (!step.staged || !sameInode(step.path, step.staged));
@@ -222,11 +245,16 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				if (hold?.type === "hold-original" && (exists(hold.from) || !matches(evidence(hold.to), hold.item) || !matches(evidence(hold.copy), hold.item, true)))
 					refuse(`The Shelf changed: kept the original at ${hold.to}`, "Stage again", "Open in editor");
 			}
+			const sourceMarker = j.plan.source && path.join(j.plan.source.bundle, SOURCE_RECORD);
+			if (sourceMarker && "path" in step && step.path === sourceMarker && (step.type === "patch" && step.format === "json" && !patchHasPublished(j, step, i) ||
+				step.type === "source-marker" && step.create && (!step.created || !sameInode(step.path, step.created)))) {
+				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
+			}
 			checkpoint(`intent:${i}`);
 			j.inverse[i] = runStep(step, resumed, tempFor(j, step, i), fds, next => {
 				j.plan.steps[i] = next;
 				persist();
-				checkpoint(`${(next.type === "file" && !next.created || next.type === "patch" && !next.staged) ? "scratch" : "prepared"}:${i}`);
+				checkpoint(`${((next.type === "file" || next.type === "source-marker") && !next.created || next.type === "patch" && !next.staged) ? "scratch" : "prepared"}:${i}`);
 			}, point => checkpoint(`${point ?? "staged"}:${i}`));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
@@ -304,6 +332,7 @@ function finishParent(ctx: LocalState, j: Journal, kept: string[] = []) {
 }
 
 function completed(ctx: LocalState, j: Journal, kept: string[]) {
+	settleSource(ctx, j);
 	finishParent(ctx, j, kept);
 	return { ...show(j), kept };
 }
@@ -323,8 +352,7 @@ function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, i
 	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
 }
 
-const folderOperations = ["setup-folder", "adopt-bundle", "init-existing"];
-const folderOperation = (j: Journal) => folderOperations.includes(j.plan.op);
+const folderOperation = (j: Journal) => !j.plan.op.startsWith("undo-") && folderOwnerChecks(j.plan.op);
 
 function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 	const i = j.intent;
@@ -350,7 +378,7 @@ function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 			: step.type === "check-staged" ? false
 			: refuse("Finish the owner step before putting it back", "Finish");
 		if (ran) {
-			checkFolderOwners([step]);
+			checkFolderOwners(ctx, j.plan.op, [step]);
 			j.inverse[i] = runStep(step, true, temp, policyFd === undefined ? [fd] : [fd, policyFd], () => {}, () => {});
 			j.cursor++;
 		} else if (step.type === "hold-original" && step.link !== undefined && exists(step.to)) {
@@ -500,6 +528,11 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 
 function inverse(ctx: LocalState, j: Journal) {
 	const reversed = j.inverse.slice(0, j.cursor).reverse().filter((step): step is Step => step !== null);
+	if (j.plan.op === "source-adopt") {
+		const restore = reversed.filter(step => step.type === "move" || step.type === "link" && step.create);
+		const rest = reversed.filter(step => !restore.includes(step));
+		reversed.splice(0, reversed.length, ...restore, ...rest);
+	}
 	// A deployment follows its inverse source edit, not the reverse of their execution order.
 	for (let i = 0; i < reversed.length; i++) {
 		const deploy = reversed[i], edit = reversed[i + 1];
@@ -695,7 +728,7 @@ function readArgument(file: string | undefined) {
 	if (info.size > 1024 * 1024) refuse("The Kit request is too large");
 	const input = fs.readFileSync(file === "-" ? 0 : file, "utf8");
 	if (input.length > 1024 * 1024) refuse("The Kit request is too large");
-	const raw: unknown = JSON.parse(input);
+	const raw = parseKitJson(input, "The Kit request is not valid JSON");
 	if (!isMap(raw)) refuse("Expected a Kit request object");
 	return raw;
 }
@@ -750,9 +783,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
 					"done PLAN_ID --yes", "init --existing PATH", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
+				source: "kit source list|resolve|add|adopt|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
 				requests: {
-					"move|file-in|replace": ["path", "destination", "name (for a file with multiple items)"],
-					"remove|delete": ["path", "name (for a file with multiple items)"],
+					move: ["path and name (or items)", "destination"],
+					replace: ["path", "name (for a file with multiple items)", "destination"],
+					"remove|delete": ["path and name (or items)"],
 					"edit|rename": ["path", "name (current item)", "fields (new values)"],
 					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere)", "spheres"],
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
@@ -773,6 +808,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return 0;
 		}
 		const profile = ompProfile(), ctx = localState(profile);
+		if (command === "source" && arg === "list" && choice && rest.length === 2) {
+			const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), { draft: show, apply: () => refuse("List does not apply a draft") });
+			print({ version: KIT_PROTOCOL, ...result });
+			return 0;
+		}
 		if (command === "rule-support") {
 			if (rest.length) refuse("Use kit rule-support");
 			const home = os.homedir(), support = ruleProfileSupport(home, profile);
@@ -781,6 +821,17 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return support.supported ? 0 : 1;
 		}
 		const run = (fd: number) => {
+			if (command === "source" && arg && choice && rest.length === 2) {
+				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
+					draft: show,
+					apply(j) {
+						operation = j;
+						active = j.plan.id;
+						execute(ctx, j, fd, () => checkSourcePlan(ctx, j, scanKit({ chezmoi: false })));
+					},
+				});
+				return { version: KIT_PROTOCOL, ...result };
+			}
 			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
 				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
 					phase: "planned", cursor: 0, inverse: [], request };
@@ -796,7 +847,21 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (!(error instanceof ConsentRequired)) throw error;
 					const roots = scan.bundles.filter(bundle => under(error.file, bundle.path) && stat(bundle.path)?.isDirectory());
 					roots.sort((a, b) => b.path.length - a.path.length);
-					const folder = roots[0]?.path ?? path.dirname(error.file);
+					let folder = roots[0]?.path ?? path.dirname(error.file);
+					// Behind a link, ask for the folder that holds the bytes: the first link at or below the bundle.
+					const physical = real(error.file);
+					if (physical !== error.file && !under(physical, folder)) {
+						let dir = folder;
+						for (const part of ["", ...path.relative(folder, error.file).split(path.sep)]) {
+							dir = path.join(dir, part);
+							const reached = real(dir);
+							if (reached === dir) continue;
+							folder = stat(reached)?.isDirectory() ? reached : path.dirname(reached);
+							break;
+						}
+						// A second link can lead out of that folder. Consent must cover where the bytes are.
+						if (!under(physical, folder)) folder = path.dirname(physical);
+					}
 					throw new ConsentRequired(error.file, stat(folder)?.isDirectory() ? folder : undefined);
 				}
 				return savePlan(plan, request, createdAt);
@@ -815,7 +880,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (raw.items !== undefined && (!Array.isArray(raw.items) || raw.items.length < 2 || raw.items.length > 24 ||
 					!["move", "remove", "file-in", "delete"].includes(raw.op) ||
 					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
-					refuse("Pick two to twenty-four items for a batch move, filing, removal or deletion");
+					refuse("Pick two to twenty-four items for a batch move, removal or deletion");
 				return show(record(raw as Request));
 			}
 			if (command === "init" && arg === "--existing" && choice && rest.length === 2) {
@@ -855,12 +920,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.phase === "done" || j.phase === "undone") return show(j);
 				if (j.phase === "planned" && hash(JSON.stringify(j.plan)) !== j.effect) throw new ChangedDraft();
 				if (j.phase !== "planned") refuse(`Operation ${arg} is ${j.phase}; use kit recover`);
+				if (j.plan.source) return execute(ctx, j, fd, () => checkSourcePlan(ctx, j, scanKit({ chezmoi: false })));
 				return execute(ctx, j, fd, () => {
 					if (!j.request) throw new ChangedDraft();
 					let fresh;
 					const reservation = j.reservation ?? j.plan.id;
 					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, reservation, j.createdAt); }
 					catch (error) {
+						if (error instanceof ChezmoiOwnerRefusal) throw error;
 						if (!(error instanceof KitRefusal)) throw error;
 						throw new ChangedDraft(undefined, error.message);
 					}
@@ -967,12 +1034,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		return 0;
 	} catch (error) {
-		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),
+		const sourceParse = error instanceof SyntaxError && (command === "source" || operation?.plan.source);
+		print({ version: KIT_PROTOCOL, id: active ?? null, refused: sourceParse ? "Kit could not read source data" : error instanceof Error ? error.message : String(error),
 			retryable: error instanceof JournalBusy || undefined,
 			missingTemplate: error instanceof MissingTemplate ? error.sphere : undefined,
 			folderClaimedBy: error instanceof ClaimedProjectsFolder ? error.sphere : undefined,
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
+			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
 			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });

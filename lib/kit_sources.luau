@@ -1,0 +1,426 @@
+--!nonstrict
+local Edit = require("./textedit")
+local Write = require("./kit_write")
+local S = {}
+
+function S.init(st, lease)
+	st.sources = { by_id = {}, by_bundle = {}, by_sphere = {}, notices = {}, serial = 0,
+		lease = if type(lease) == "string" and lease ~= st.recover_id then lease else nil }
+end
+
+function S.screen(st)
+	return st.sources and st.sources.form and st.sources.form.screen
+end
+
+local function call(st, verb, input, done)
+	st.write_cli("source", { verb }, input, done)
+end
+
+local function remember(st, id)
+	st.sources.lease = id
+	if st.callbacks.save then st.callbacks.save() end
+end
+
+function S.restore(st)
+	local s = st.sources
+	local id = s.lease
+	if not id or id == st.recover_id or s.form or s.busy or s.closing then return end
+	s.closing = true
+	call(st, "close", { draft = id }, function(raw)
+		s.closing = nil
+		if raw and raw.closed and s.lease == id then remember(st, nil) end
+	end)
+end
+
+local function repaint(st)
+	if st.active then st.callbacks.render() end
+end
+
+local function projects(st)
+	local paths, seen = {}, {}
+	for _, col in st.model.columns do
+		if col.project and not seen[col.project] then
+			seen[col.project] = true
+			table.insert(paths, col.project)
+		end
+	end
+	local extra = st.sources.project
+	if extra and not seen[extra] then table.insert(paths, extra) end
+	return if #paths > 0 then paths else nil
+end
+
+function S.refresh(st, lazy)
+	local s = st.sources
+	if s.loading or s.busy or not st.active then return end
+	local now = os.time()
+	if lazy and s.last_read and now - s.last_read < 30 then return end
+	s.last_read = now
+	S.restore(st)
+	s.loading = true
+	local paths = if S.screen(st) == "import" then projects(st) else nil
+	call(st, "list", { projects = paths }, function(raw, why)
+		s.loading = nil
+		if not st.active then return end
+		if raw and not why and raw.sources and raw.notices and raw.imports and raw.spheres then
+			s.serial += 1
+			s.by_id, s.by_bundle, s.by_sphere, s.notices = {}, {}, {}, {}
+			s.orphaned_recovery = {}
+			for _, source in raw.sources do
+				s.by_id[source.id], s.by_bundle[source.bundle] = source, source
+			end
+			for i, notice in raw.notices do
+				local key = s.serial .. ":" .. i
+				s.notices[key] = notice
+				local source = s.by_bundle[notice.bundle]
+				local entry = { key = key, notice = notice }
+				if source then
+					source.notices = source.notices or {}
+					table.insert(source.notices, entry)
+					if notice.kind == "recovery" then source.recovery = true end
+				elseif notice.kind == "recovery" then table.insert(s.orphaned_recovery, entry) end
+				if type(notice.sphere) == "string" then
+					local entries = s.by_sphere[notice.sphere] or {}
+					table.insert(entries, entry)
+					s.by_sphere[notice.sphere] = entries
+				end
+			end
+			s.imports, s.spheres, s.list_error = raw.imports, raw.spheres, nil
+		else s.list_error = why or "Kit could not list the sources" end
+		if s.reload then s.reload = nil; S.refresh(st) end
+		repaint(st)
+	end)
+end
+
+local function refresh_after(st)
+	if st.sources.loading then st.sources.reload = true else S.refresh(st) end
+end
+
+local function request(st, verb, input, done)
+	local s, form = st.sources, st.sources.form
+	if s.busy then return end
+	s.busy = verb
+	if form then form.error = nil end
+	call(st, verb, input, function(raw, why)
+		s.busy = nil
+		if verb == "close" and raw and raw.closed and s.lease == input.draft then remember(st, nil) end
+		if s.form == form and st.active then
+			if why and form then form.error = why end
+			if done then done(raw, why) end
+		elseif raw and raw.draft and type(raw.draft.id) == "string" and raw.draft.id ~= st.recover_id then
+			remember(st, raw.draft.id)
+			S.restore(st)
+		end
+		repaint(st)
+	end)
+end
+
+local function buffer(value)
+	local buf = { text = "", cursor = 0 }
+	Edit.set(buf, value or "")
+	return buf
+end
+
+local function available(st)
+	return not (st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+		or st.write.form or st.write.request or st.write.plan or st.write.parked or st.write.picked)
+end
+
+local function show(st, form)
+	st.sources.form = form
+	st.selected, st.find, st.display, st.project_focus = nil, nil, nil, nil
+	if st.callbacks.focus then st.callbacks.focus("main.app") end
+end
+
+local function release(st, form, next_screen)
+	if not form.draft then
+		if next_screen then form.screen = next_screen else show(st, nil) end
+		return
+	end
+	request(st, "close", { draft = form.draft.id }, function(raw, why)
+		if why or not raw then return end
+		form.draft, form.files, form.choices, form.file = nil, nil, nil, nil
+		if next_screen then form.screen = next_screen else show(st, nil) end
+	end)
+end
+
+function S.leave(st)
+	local s = st.sources
+	s.form = nil
+	if s.busy ~= "apply" and s.busy ~= "undo" then S.restore(st) end
+end
+
+local function detail(st, id)
+	local source = st.sources.by_id[id]
+	if not source then return end
+	show(st, { screen = "detail", id = id })
+	if source.log and source.log.unread then
+		request(st, "open", { id = id }, function(_, why)
+			if not why then refresh_after(st) end
+		end)
+	end
+end
+
+local function selected(set, rows, key)
+	local out = {}
+	for _, row in rows do
+		local value = if key then row[key] else row
+		if set[value] then table.insert(out, value) end
+	end
+	return out
+end
+
+local function stage(st, form, raw, screen)
+	if not (raw and raw.draft and raw.draft.source) then return end
+	local draft = raw.draft
+	form.screen, form.draft = screen, draft
+	form.id = draft.source.id
+	form.files = {}
+	for _, file in draft.source.files or {} do form.files[file.key] = file end
+	form.additions, form.additions_dirty = {}, nil
+	for _, path in draft.source.additions or {} do form.additions[path] = true end
+	remember(st, draft.id)
+end
+
+local function resolve(st, form, login)
+	if form.input.text:match("^%s*$") then form.error = "Enter a source"; return end
+	request(st, "resolve", { input = form.input.text, login = login }, function(raw, why)
+		form.screen = "paste"
+		if why or not (raw and raw.candidate and raw.skills) then return end
+		form.resolved, form.screen, form.focus = raw, "skills", nil
+		form.skills = if raw.selected then { [raw.selected] = true } else {}
+	end)
+end
+
+local function stage_add(st, form)
+	local spheres = selected(form.spheres, st.sources.spheres or {})
+	if #spheres == 0 then return end
+	if form.install then
+		request(st, "adopt", { lock = form.install.lock, name = form.install.name, spheres = spheres }, function(raw, why)
+			if not why then stage(st, form, raw, "add") end
+		end)
+	else
+		local skills = selected(form.skills, form.resolved.skills, "path")
+		if #skills == 0 then return end
+		request(st, "add", { candidate = form.resolved.candidate, skills = skills, spheres = spheres }, function(raw, why)
+			if not why then stage(st, form, raw, "add") end
+		end)
+	end
+end
+
+local function apply(st, form)
+	local s, draft = st.sources, form.draft
+	if not draft or form.additions_dirty or (draft.source.unresolved or 0) > 0 or type(draft.effect) ~= "string" then return end
+	s.busy, form.error = "apply", nil
+	Write.apply_source(st, draft, function(raw, why)
+		s.busy = nil
+		if s.form == form then
+			if not why and raw and raw.phase == "done" then
+				show(st, nil)
+				remember(st, nil)
+			elseif st.recover_id then
+				-- The ordinary Kit journal now owns this operation and its recovery.
+				show(st, nil)
+				remember(st, nil)
+			elseif raw and raw.draft and raw.draft.source then
+				stage(st, form, raw, form.screen)
+				form.error = why
+			else
+				form.error = why or "Kit could not apply the draft"
+			end
+		end
+		if s.form ~= form and s.lease == draft.id and not st.recover_id then S.restore(st) end
+		refresh_after(st)
+	end)
+end
+
+local function review(st, form, verb, input)
+	request(st, verb, input, function(raw, why)
+		if not why then stage(st, form, raw, "diff") end
+	end)
+end
+
+local function run_notice(st, key)
+	local s = st.sources
+	local notice = s.notices[key]
+	local source = notice and s.by_bundle[notice.bundle]
+	local action = notice and notice.action
+	if not action then return end
+	if notice.kind == "recovery" and action.verb == "recover" and type(action.request.id) == "string" then
+		show(st, nil)
+		Write.recover_source(st, action.request.id)
+		return
+	end
+	if not source then return end
+	if action.verb == "open" then detail(st, source.id)
+	else
+		local form = { screen = "detail", id = source.id, notice = notice }
+		show(st, form)
+		if action.verb == "review" or action.verb == "follow" or action.verb == "clash" then
+			review(st, form, action.verb, action.request)
+		elseif action.verb == "check" then
+			request(st, "check", action.request, function() refresh_after(st) end)
+		end
+	end
+end
+
+function S.act(st, act, value)
+	local s = st.sources
+	local form = s.form
+	if act:sub(1, 6) ~= "kit-s-" then
+		return form ~= nil and not (form.screen == "detail" and st.wide and not s.busy and (
+			act == "kit-column" or act == "kit-column-all" or act == "kit-column-step"))
+	end
+	if not available(st) or s.busy then return true end
+	local verb = act:sub(7)
+	if form and form.draft and (verb == "detail" or verb == "update" or verb == "notice" or verb == "new" or verb == "import") then return true end
+	if verb == "new" then show(st, { screen = "paste", input = buffer(), spheres = {} })
+	elseif verb == "import" then
+		show(st, { screen = "import", input = buffer(s.project) })
+		refresh_after(st)
+	elseif verb == "detail" then detail(st, value)
+	elseif verb == "notice" then run_notice(st, value)
+	elseif verb == "update" and s.by_id[value] then
+		form = { screen = "detail", id = value }
+		show(st, form)
+		review(st, form, "review", { id = value })
+	elseif not form then return true
+	elseif verb == "close" then release(st, form)
+	elseif verb == "back" then
+		form.error, form.focus = nil, nil
+		local back = ({ skills = "paste", spheres = if form.install then "import" else "skills", add = "spheres",
+			pin = "detail", remove = "detail", diff = "detail", file = "diff", login = "detail", ["resolve-login"] = "paste" })[form.screen]
+		if back == "import" then show(st, { screen = "import", input = buffer(s.project) }); refresh_after(st)
+		elseif form.screen == "file" then form.screen = "diff"
+		elseif back then release(st, form, back) end
+	elseif verb == "resolve" and form.screen == "paste" then resolve(st, form)
+	elseif verb == "resolve-login" and form.screen == "paste" and form.error then form.screen = "resolve-login"; form.error = nil
+	elseif verb == "resolve-confirm" and form.screen == "resolve-login" then resolve(st, form, true)
+	elseif verb == "example" and form.screen == "paste" then Edit.set(form.input, value); resolve(st, form)
+	elseif verb == "pick" and form.screen == "skills" then form.skills[value] = not form.skills[value] or nil
+	elseif verb == "sphere" and form.screen == "spheres" then form.spheres[value] = not form.spheres[value] or nil
+	elseif verb == "next" and form.screen == "skills" and next(form.skills) then form.screen = "spheres"
+	elseif verb == "next" and form.screen == "spheres" then stage_add(st, form)
+	elseif verb == "project" and form.screen == "import" then
+		local path = form.input.text:match("^%s*(.-)%s*$")
+		if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
+		if path ~= "" and path:sub(1, 1) ~= "/" then form.error = "Enter an absolute project folder path"
+		else s.project, form.error = if path ~= "" then path else nil, nil; refresh_after(st) end
+	elseif verb == "move-to-kit" and form.screen == "import" then
+		local serial, index = (value or ""):match("^(%d+):(%d+)$")
+		local item = tonumber(serial) == s.serial and s.imports[tonumber(index)]
+		if item and not item.problem then show(st, { screen = "spheres", install = item, spheres = {} }) end
+	elseif verb == "apply" then apply(st, form)
+	elseif verb == "file" and form.screen == "diff" and form.files[value] then
+		form.file, form.screen, form.preview = value, "file", {}
+		local file = form.files[value]
+		for _, side in { "mine", "theirs" } do
+			local path = file[side]
+			if type(path) == "string" and path:sub(1, 1) == "/" then
+				local ok, bytes = pcall(st.api.fs.read, path, 16384)
+				if ok and not bytes:find("\0", 1, true) and utf8.len(bytes) then form.preview[side] = bytes end
+			end
+		end
+	elseif (verb == "mine" or verb == "theirs") and form.draft and form.files[value] and form.files[value].conflict then
+		form.choices = form.choices or {}
+		form.choices[value] = if form.choices[value] == verb then nil else verb
+	elseif verb == "addition" and form.screen == "diff" and form.draft then
+		local source = form.draft.source
+		for _, skill in source.available or {} do
+			if skill.path == value then
+				form.additions[value] = not form.additions[value] or nil
+				form.additions_dirty = nil
+				for _, option in source.available do
+					local was_selected = table.find(source.additions or {}, option.path) ~= nil
+					if (form.additions[option.path] == true) ~= was_selected then form.additions_dirty = true; break end
+				end
+				break
+			end
+		end
+	elseif verb == "resolve-conflicts" and form.screen == "diff" and (form.choices or form.additions_dirty) then
+		local paths = if form.additions_dirty then st.api.json.array(selected(form.additions, form.draft.source.available, "path")) else nil
+		local choices = if form.choices and next(form.choices) then form.choices else nil
+		review(st, form, "review", { id = form.id, choices = choices, additions = paths })
+	elseif verb == "both" and form.draft and form.files[value] then
+		local file = form.files[value]
+		for _, path in { file.mine, file.theirs } do
+			if type(path) == "string" and path:sub(1, 1) == "/" then st.callbacks.open(path) end
+		end
+	elseif verb == "skip" and form.screen == "diff" and form.draft then
+		request(st, "skip", { id = form.id }, function(_, why)
+			if not why then form.draft, form.screen = nil, "detail"; remember(st, nil); refresh_after(st) end
+		end)
+	elseif verb == "open-skill" and form.screen == "detail" then form.skill = if form.skill == value then nil else value
+	else
+		local source = s.by_id[form.id]
+		if not source then return true end
+		local function configure(input)
+			input.id = source.id
+			request(st, "configure", input, function(_, why)
+				if not why then form.screen = "detail"; refresh_after(st) end
+			end)
+		end
+		if verb == "setting" and form.screen == "detail" and value ~= source.setting then configure({ setting = value })
+		elseif verb == "login" and form.screen == "detail" then
+			if source.login then configure({ login = false }) else form.screen = "login" end
+		elseif verb == "login-confirm" and form.screen == "login" then configure({ login = true })
+		elseif verb == "check" and form.screen == "detail" then
+			request(st, "check", { id = source.id }, function() refresh_after(st) end)
+		elseif verb == "undo" and form.screen == "detail" and source.undo and source.undo == value then
+			s.busy, form.error = "undo", nil
+			Write.undo_source(st, source.undo, function(raw, why)
+				s.busy = nil
+				if s.form == form then
+					if (not why and raw) or st.recover_id then show(st, nil) else form.error = why end
+				end
+				refresh_after(st)
+			end)
+		elseif verb == "pin" and form.screen == "detail" then
+			form.screen, form.input, form.tracking = "pin", buffer(), if source.ref.kind == "branch" then "commit" else "head"
+		elseif verb == "track" and form.screen == "pin" then form.tracking = value
+		elseif verb == "pin-save" and form.screen == "pin" then
+			local ref = if form.tracking == "head" then "HEAD" elseif form.tracking == "ref" then form.input.text:match("^%s*(.-)%s*$") else nil
+			if ref == "" then form.error = "Enter a branch or tag"; return true end
+			request(st, "pin", { id = source.id, ref = ref }, function(_, why)
+				if not why then form.screen = "detail"; refresh_after(st) end
+			end)
+		elseif verb == "remove" and form.screen == "detail" then
+			request(st, "remove", { id = source.id }, function(raw, why)
+				if not why then stage(st, form, raw, "remove") end
+			end)
+		end
+	end
+	return true
+end
+
+function S.event(st, ev)
+	local form = st.sources.form
+	if not form or not form.input or not ev.id:match("%.kit%-source%.body%.[^.]+%.editor$") then return false end
+	if ev.ev == "focus" then form.focus = true; return true end
+	if ev.ev == "edit" then
+		if Edit.native(form.input, ev, true) == "changed" then
+			form.error = nil
+			if form.screen == "pin" then form.tracking = "ref" end
+		end
+		return true
+	end
+	return false
+end
+
+function S.key(st, key)
+	local form = st.sources.form
+	if not form then return false end
+	local plain = not key.ctrl and not key.meta and not key.alt
+	if plain and key.name == "escape" then S.act(st, "kit-s-close"); return true end
+	if plain and key.name == "tab" then return false end
+	if form.screen == "paste" or form.screen == "import" or (form.screen == "pin" and form.focus) then
+		if plain and key.name == "enter" and form.screen ~= "pin" then
+			S.act(st, if form.screen == "paste" then "kit-s-resolve" else "kit-s-project")
+		elseif key.name ~= "enter" and not st.sources.busy and #(key.text or "") <= 2048 and Edit.key(form.input, key) == "changed" then
+			form.error = nil
+			if form.screen == "pin" then form.tracking = "ref" end
+		end
+	end
+	return plain
+end
+
+return S

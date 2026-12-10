@@ -78,6 +78,19 @@ printf '%s\n' "$S" "$XB" "$XA" > "$tmp/start.jsonl"
 reader "$tmp/start.jsonl" -1 - $big 65536 262144
 check "an ask call's start is a stub with its call id; another tool's start is left out" 'body_is "$XA_STUB"'
 
+# A provider's refusal: omp keeps only a `provider_refusal` entry (omp
+# 19.4.10, as written on 2026-12-10), and the reader turns it into the
+# assistant message that ended the turn with an error, with omp's words.
+# Its own id and time come after its data, which can hold the same keys.
+PR='{"type":"custom","customType":"provider_refusal","data":{"api":"anthropic-messages","stopType":"refusal","category":"cyber","explanation":"Flagged \"x\".","errorMessage":"Refusal (cyber): Flagged \"x\".","timestamp":1796875403126,"content":[{"type":"toolCall","id":"toolu_1","name":"read","arguments":{"path":"a","timestamp":"2020-01-01T00:00:00.000Z","id":"x","parentId":"y"}}]},"id":"25fef63c","parentId":"320ba11c","timestamp":"2026-12-10T04:03:29.782Z","runtime":{"version":"19.4.10"}}'
+PR_STUB='{"type":"message","id":"ts:1796875403126","timestamp":"2026-12-10T04:03:29.782Z","message":{"role":"assistant","stopReason":"error","content":[],"errorMessage":"Refusal (cyber): Flagged \"x\"."}}'
+long_words=$(printf '%*s' 3000 '' | tr ' ' 'w')
+PR_LONG='{"type":"custom","customType":"provider_refusal","data":{"errorMessage":"'"$long_words"'"},"id":"26","parentId":null,"timestamp":"2026-12-10T04:03:30.000Z"}'
+PR_LONG_STUB='{"type":"message","id":"26","timestamp":"2026-12-10T04:03:30.000Z","message":{"role":"assistant","stopReason":"error","content":[]}}'
+printf '%s\n' "$S" "$PR" "$PR_LONG" > "$tmp/refusal.jsonl"
+reader "$tmp/refusal.jsonl" -1 - $big 65536 262144
+check "a refusal is an error stub with the id the feed gives it (else its entry id), its time and words; words too long to keep whole are left out" 'body_is "$PR_STUB" "$PR_LONG_STUB"'
+
 # A continuing read: only the new bytes.
 printf '%s\n' "$U" "$R" >> "$f"
 reader "$f" "$old_next" "$old_id" $big 65536 262144

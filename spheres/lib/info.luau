@@ -19,7 +19,8 @@ local U = require("./view_ui")
 
 local Info = {}
 
-export type Opts = { align: string?, keep: boolean?, class: string?, below: boolean?, act: string?, action: { label: string, act: string }? }
+-- `extra`: nodes after the text, such as a legend's rows.
+export type Opts = { align: string?, keep: boolean?, class: string?, below: boolean?, act: string?, action: { label: string, act: string }?, extra: { any }? }
 
 function Info.open(ui: any, id: string): boolean
 	return ui.info == id
@@ -61,6 +62,7 @@ function Info.mark(ui: any, id: string, label: string, text: { string }, opts: O
 	if open then
 		local paras: { any } = {}
 		for i, p in text do table.insert(paras, U.text("ar-info-p", p, "p" .. i)) end
+		if o.extra then for _, node in o.extra do table.insert(paras, node) end end
 		if o.action then table.insert(paras, U.button("act", o.action.label, o.action.act, { class = "ar-info-act" })) end
 		local pop = U.el("button", {
 			key = "pop",

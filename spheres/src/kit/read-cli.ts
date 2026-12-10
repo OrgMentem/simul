@@ -18,6 +18,7 @@ import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 import { projectTemplate } from "./project-template.ts";
 import { checkpoint, entries, journalPath, load, recordAdoptionRefusal, save, withJournal, type Journal } from "./journal";
 import { localState } from "./owners/index";
+import { sourceGeneration } from "../source-generation";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
@@ -38,6 +39,7 @@ function sourceFacts(file: string): SourceFacts {
 
 function bundleFacts(bundle: KitScan["bundles"][number]) {
 	if (bundle.kind !== "sphere") return bundle;
+	if (sourceGeneration(bundle.path)) return { ...bundle, exists: true };
 	let exists: boolean | undefined, other = false;
 	try {
 		const dir = fs.opendirSync(bundle.path);
@@ -116,7 +118,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
 	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
 	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))
-		return { version: KIT_VERSION, unchanged: true };
+		return { version: KIT_VERSION, unchanged: true, sourceSupport: true };
 	const remoteDependent = policy.present && policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
@@ -167,7 +169,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, sdk?: KitSdkSta
 		}
 	}
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
-	return { version: KIT_VERSION, home, bundles: bundleInfo, items, notices, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
+	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
@@ -347,7 +349,7 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
-	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init"].includes(op)) {
+	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "source"].includes(op)) {
 		const request = takeOpt(options, "--request");
 		if (request !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request) || !["done", "undo", "recover"].includes(op) || !options.includes("--yes")))
 			throw new Usage("--request needs a confirmed adoption action and its request ID");
@@ -375,6 +377,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j, preferred, request);
 			}
 		}
+		if (op === "source") return kitWriteCli(args, scanKit, projectKit);
 		const { project, cleanup } = effectiveProjection();
 		try { return kitWriteCli(args, scanKit, project, request); } finally { cleanup(); }
 	}
@@ -405,7 +408,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), sdk = kitSdkState(scan.home);
 			const { policy, home: _home, baseline: _baseline, ...base } = scan;
-			result = flags.length ? await reach(scan, adoptions, sdk) : { ...base, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept],
+			result = flags.length ? await reach(scan, adoptions, sdk) : { ...base, sourceSupport: true, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept],
 				policy: policy.present ? { present: true, owner: policy.owner,
 					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 		}

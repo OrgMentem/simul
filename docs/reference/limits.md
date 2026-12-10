@@ -177,7 +177,8 @@ omp's startup messages and `simul why` help explain a spheres warning.
 See [Simul keys](keys.md) for lane navigation and
 [Settings › Alerts](../guide/settings.md#alerts) for alert controls.
 
-- A [code block](../guide/agents-view.md#use-a-code-block) offers only **Copy** if Simul does not know the agent's folder or shows only part of the message.
+- A [code block](../guide/agents-view.md#use-a-code-block) offers only **Copy** on the phone and on Windows. It also offers only **Copy** if Simul does not know the agent's folder or shows only part of the message.
+- A plain code block offers **Run** only for one line that starts with a path. Quotes, pipes, redirects, wildcards and variables leave only **Copy**. A block with a shell label, such as `sh`, has no such limit.
 - A short pane can hide rail markers without removing their cards from key
   navigation. If the selected lane empties, card movement needs a lane change.
 - See [Run from a header menu](../guide/run-commands.md#run-from-a-header-menu)
@@ -227,6 +228,12 @@ See [Simul keys](keys.md) for lane navigation and
   clears the alert.
 - Reopening a Tern window clears alerts.
 - A finished turn can lose its mark if Tern lists the pane more than two minutes later.
+- A failed turn shows at most 400 characters of omp's reason. A JSON error
+  shows its `message` only if that field starts in the first 2,000
+  characters. An omp session that started before this note existed takes
+  the reason from the transcript, a few seconds later. With many busy
+  agents, Simul can drop the reason to save room; the card still says
+  **Failed**.
 
 ## Remote hosts and context
 
@@ -305,18 +312,20 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 
 See [Check delivery](../guide/replying.md#check-delivery) for what Simul can confirm.
 
-- `Delivery not confirmed` can mean Simul could not read a long or unreadable
-  transcript. Resending can duplicate a message.
-- For agents other than omp, Tern can confirm acceptance but not receipt
-  by the agent. Simul sends code as plain text; commands need the pane.
+- `Delivery not confirmed` means omp reported nothing about the text for
+  60 seconds, or its reports stopped for 60 seconds (omp quit). Resending
+  can duplicate a message.
+- An omp that started before this Simul release or runs without Simul's
+  extension, and agents other than omp: Tern can confirm acceptance but not
+  receipt by the agent. Simul sends code to other agents as plain text;
+  commands need the pane.
 - omp can refuse a command while another command runs. See
   [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
-- A folded long paste or a reload can hide that omp returned a message to its editor.
 - **interrupt and send** stops waiting after 30 seconds.
 - An attachment in omp's composer can block steers, follow-ups and commands,
   including code commands. Sending or clearing the attachment in the pane
   lets these sends proceed.
-- Simul can miss a new agent's first-message failure after a reload, after two minutes or if omp does not return the text to its editor.
+- Simul can miss a new agent's first-message failure after a reload or after two minutes.
 - The send counts in **Settings › Replies** include sends that Simul queued and the agent refused.
 - A send waiting for an interrupt does not count if Simul reloads before the send goes.
 - With omp, a prompt that **Edit & resend** returns stays in the pane alone

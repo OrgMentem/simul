@@ -139,9 +139,9 @@ send again to avoid a duplicate.
 | Notice | What it means |
 | --- | --- |
 | `Not sent: …` | Simul did not send the reply. Read the reason. |
-| `Not sent: omp put it back in its composer` | omp moved the queued text back to its own field. Check that field. |
-| `Not delivered: …` | Tern reported a delivery error or omp refused the reply. Read the reason. |
-| `Delivery not confirmed` | Simul could not confirm delivery or, for a command, its outcome. Simul keeps the draft and does not retry. |
+| `Not sent: omp put it back in its composer` | omp did not take the text, and it is in omp's own field: you took it back there (`⌥↑`, `esc`), or omp refused it (for example, it has no key for its model). Check that field. |
+| `Not delivered: …` | Tern reported a delivery error. Read the reason. |
+| `Delivery not confirmed` | omp reported nothing about the reply, or, for a command, its outcome. Simul keeps the draft and does not retry. |
 
 When omp refuses a reply, Simul can reopen the card or show the agent's name
 and reason in the dock.
@@ -174,3 +174,26 @@ On the Mac, the item needs its own setup. See
 On the Mac, the hotkey needs the Hammerspoon module. See
 [Load the Hammerspoon module](../guide/bar-and-hotkey.md#load-the-hammerspoon-module).
 The hotkey jumps to an agent who needs you.
+
+## Kit cannot check whether chezmoi manages a path
+
+Kit checks who manages the file on the computer that runs Tern. **Allow** gives Kit permission to change a plain folder. It does not give Kit permission to overwrite a file that chezmoi manages.
+
+Kit runs chezmoi with no network, no other programs and no writes. For a new path, Kit reads the names in the chezmoi source and does not render templates. An ignored source entry also stops a change to a new path.
+
+chezmoi owns a link that it manages, not the folder that the link reaches. When that folder is a top-level folder of the chezmoi source whose name starts with a dot, such as `.agent-bundles`, Kit can change the files in it. chezmoi ignores that folder. Kit does not change source entries, Git files, chezmoi's own control files or files behind any other link.
+
+- **chezmoi manages the path.** Make the change in the chezmoi source. A later chezmoi apply can overwrite a direct edit to the file. A folder can also contain managed files, or a parent folder can tell chezmoi to remove extra files. After you change the source, select **Check again**.
+- **chezmoi does not manage the path.** Kit continues with the normal draft. Review the change before you select **Apply**.
+- **Kit cannot tell who manages the path.** Kit stops the change and gives the cause. **Check again** shows only when the next check can give a different answer.
+
+| Cause | What to do |
+| --- | --- |
+| Kit cannot find the chezmoi program. | Install chezmoi where Tern can find it. Then make the change again. |
+| Kit cannot run chezmoi safely on this computer. | Make the change in the chezmoi source. Kit runs chezmoi only on a Mac. |
+| chezmoi took too long to answer. | Select **Check again**. |
+| chezmoi must start another program to answer, such as a password manager or age. | A template or an encrypted file in the source needs a program that Kit does not let chezmoi start. Make the change in the chezmoi source. |
+| A chezmoi rule for this path uses a template, a pattern or a link. | A remove rule or an external uses a template or a pattern, or a source folder on the path is a link. Make the change in the chezmoi source. |
+| chezmoi did not give a complete answer. | chezmoi stopped with an error. Run `chezmoi managed` in a terminal to see the error, fix it, then make the change again. |
+
+To clear a review entry without changing the file, select **Dismiss**.

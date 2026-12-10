@@ -79,7 +79,8 @@ end
 -- link and image paths resolve under `cwd` even in a cut text (Code.paths).
 function U.md(text: string, key: string?, cwd: string?, cut: boolean?): any
 	local folder = if not cut and Code.folder(cwd) then cwd else nil
-	return U.div("ar-md", { U.builders().md(Code.paths(text, cwd), {
+	local md = Code.paths(text, cwd)
+	return U.div("ar-md", { U.builders().md(if folder then Code.path_runs(md) else md, {
 		cwd = folder,
 		run = if folder == nil then false else nil,
 		icons = true,

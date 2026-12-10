@@ -4,6 +4,7 @@ local C = require("./contracts")
 local Steps = require("./steps")
 local Subagents = require("./subagents")
 local Progress = require("./progress")
+local Failure = require("./failure")
 local Feed = {}
 
 export type Value = { [string]: any }
@@ -285,6 +286,8 @@ function Feed.validate(value: any, path: string): Value?
 		if last.stop ~= "stop" and last.stop ~= "length" and last.stop ~= "error" and last.stop ~= "aborted" then return nil end
 		if last.after ~= nil and not kinds(last.after) then return nil end
 		if last.by_user ~= nil and not boolean(last.by_user) then return nil end
+		-- Why a turn failed is additive detail: a bad value reads as absent.
+		if last.error ~= nil and (last.stop ~= "error" or not bounded(last.error, C.LIMIT.failure_raw)) then last.error = nil end
 	end
 	if turn.replies ~= nil and not array(turn.replies, C.LIMIT.replies, reply) then return nil end
 	local dialog = value.dialog
@@ -350,6 +353,36 @@ function Feed.fresh(value: any, now: number): boolean
 		and value.updated_at <= now + 1 and now - value.updated_at < Feed.FRESH_S
 end
 
+-- omp's receipt for one submission (FEED.md §4.11): the fingerprint of its
+-- text (lib/actions.luau `Actions.fingerprint`), when omp got it, and what
+-- became of it: `held` (queued, or about to be taken), `taken` (it is in the
+-- conversation) or `back` (omp is free and did not take it: it is in omp's
+-- composer, or omp refused it).
+export type Receipt = { fp: string, at: number, state: string, done_at: number? }
+local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true }
+
+-- The receipts of a decoded feed file for session `session`, oldest first;
+-- nil when the file is not that session's fresh feed or its writer keeps no
+-- receipts (an extension from before 0.376.0). A file another pane's omp
+-- wrote (two omps on one session: FEED.md `pane`) holds none of `pane`'s:
+-- an empty list, so a send waits rather than counting as sent. A malformed
+-- row is left out.
+function Feed.receipts(value: any, session: string, now: number, pane: number?): { Receipt }?
+	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
+		or value.session_id ~= session or not Feed.fresh(value, now) then return nil end
+	if pane ~= nil and value.pane ~= nil and value.pane ~= pane then return {} end
+	local sends = value.sends
+	if type(sends) ~= "table" or #sends > 64 then return nil end
+	local out: { Receipt } = {}
+	for _, row in sends do
+		if type(row) == "table" and text(row.fp) and #row.fp <= 40 and string.match(row.fp, "^%d+:%x+$") ~= nil
+			and number(row.at) and text(row.state) and RECEIPT_STATES[row.state] and optional(row.done_at, number) then
+			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state, done_at = row.done_at })
+		end
+	end
+	return out
+end
+
 function Feed.obs(value: Value): any
 	local cache = value.cache
 	return if cache then { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider,
@@ -378,10 +411,13 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	local start_irc = C.read_start_irc(value.turn.start_irc)
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
-		-- Only the user's abort gives a stop (FEED.md `turn.last.by_user`):
-		-- omp's own aborts, an older writer's and every other stop give none.
+		-- Only the user's abort and a failure give a stop (FEED.md
+		-- `turn.last.by_user`, `turn.last.error`): omp's own aborts, an older
+		-- writer's and every other stop give none.
 		text = if last then last.text else nil,
-		stop = if last ~= nil and last.stop == "aborted" and last.by_user == true then "aborted" else nil,
+		stop = if last ~= nil and last.stop == "aborted" and last.by_user == true then "aborted"
+			elseif last ~= nil and last.stop == "error" then "error" else nil,
+		error = if last ~= nil and last.stop == "error" then Failure.text(last.error) else nil,
 		progress = if todo then todo.progress else nil,
 		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, start_irc = start_irc,
@@ -394,6 +430,12 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		facts.handoffs = previous.handoffs
 	end
 	if previous and facts.turn == previous.turn then facts.reason = previous.reason end
+	-- The words a transcript read found for this failure (host.luau, after a
+	-- detail read) stay while the feed has none.
+	if facts.stop == "error" and facts.error == nil and previous and previous.stop == "error"
+		and previous.turn_at == facts.turn_at then
+		facts.error = previous.error
+	end
 	return facts
 end
 

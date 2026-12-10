@@ -44,6 +44,37 @@ check("no folder keeps the native copy head but disables Run",
 local cut = U.md(text, nil, "/repo", true).c[1].p
 check("a cut keeps the native copy head but disables Run", cut.run == false and cut.cwd == nil and cut.icons == true and cut.head == "always")
 
+local path = "~/.omp/wt/simul-kit-sources/prototype/kit-sources/run"
+local plain = "```text\n" .. path .. "\n```"
+local runnable = "```sh\n" .. path .. "\n```"
+check("a text fence with the launcher's path offers native Run without changing its command",
+	U.md(plain, nil, "/repo").c[1].p.text == runnable)
+check("a cut or unknown folder keeps the launcher copy-only",
+	U.md(plain, nil, "/repo", true).c[1].p.text == plain and U.md(plain).c[1].p.text == plain)
+check("only the eligible heads change across adjacent blocks, including an unlabeled fence",
+	Code.path_runs(plain .. "\n~~~\n./check\n~~~~\n```json\n{}\n```")
+		== runnable .. "\n~~~sh\n./check\n~~~~\n```json\n{}\n```")
+check("quoted path blocks keep their quote markers and line endings",
+	Code.path_runs("> ```plaintext\r\n> ../check\r\n> ```") == "> ```sh\r\n> ../check\r\n> ```")
+local indented = "    ```text\n    ./example\n    ```\n\n"
+check("an indented example does not hide the launcher after it", Code.path_runs(indented .. plain) == indented .. runnable)
+for _, command in { "./tools/shots.sh --help", "~/@work/site/prototype/run", "../c++/check --port=8000 a,b host:1 ~/out ",
+	"/opt/tools/check -v docs/guide" } do
+	check("a path with plain arguments, or with @, offers Run: " .. command,
+		Code.path_runs("```text\n" .. command .. "\n```") == "```sh\n" .. command .. "\n```")
+end
+for _, body in { "Some text", "git status", "/tmp/", "/tmp/ dir", "./run\n./next", "./run\n", "./run;id", "./run$(id)", "./run\targ", "./run | cat",
+	"./run \"a b\"", "./run 'a'", "./run *.md", "./run a?", "./run > out", "./run && ./next", "./run #note", "./run $HOME", "./run a\\b",
+	"./run [x]", "./run {a,b}", "./run !x", "./run `id`", "/usr/bin/ld: cannot find -lx", "./a=b c", "./run,x" } do
+	local source = "```text\n" .. body .. "\n```"
+	check("a nonliteral or multiline block stays text: " .. body, Code.path_runs(source) == source)
+end
+for _, source in { "````md\n" .. plain .. "\n````", "~~~\n" .. plain .. "\n~~~", "```text\n./run",
+	"````text\n./run\n```", "```python\n./run\n```", "```text\n./run\n    ```\nsecond line\n```",
+	"    ```text\n    ./run\n    ```" } do
+	check("examples, non-shell languages and incomplete fences keep their source", Code.path_runs(source) == source)
+end
+
 local base = "/Users/me/proj"
 check("relative image sources resolve under the agent's folder in Markdown and <img> tags",
 	Code.paths("![a](docs/x.png) and ![b](./y.png \"t\")", base) == "![a](/Users/me/proj/docs/x.png) and ![b](/Users/me/proj/y.png \"t\")"

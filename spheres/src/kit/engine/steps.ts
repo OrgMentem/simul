@@ -11,9 +11,11 @@ import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, recordedLastWrite, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
-import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, under, type NodeEvidence } from "./disk";
+import { copyTree, equal, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
+import { diskSkills, fingerprint } from "../source-files";
+import type { SourceDraft } from "../source-plan";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
 export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
@@ -26,6 +28,7 @@ export interface RuntimeScope {
 }
 export interface PatternChange { sphere: string; list: string; member: string; mode: "allow" | "deny" | "restricted"; added: boolean }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
+	source?: SourceDraft;
 	folderRefs?: Record<string, string[]>;
 	refreshRename?: { after: number; through: number }; kitFolder?: { path: string; source?: string; portable?: string; convert?: boolean; missing?: string[]; consent?: boolean;
 		identity?: Pick<NodeEvidence, "dev" | "ino" | "birth"> };
@@ -137,6 +140,8 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 interface PatchText { digest: string; text: string }
 type CreatedFolder = { path: string; created: NodeEvidence };
 type Scratch = Pick<NodeEvidence, "dev" | "ino" | "birth">;
+type FileWrite = { path: string; text: string; create: boolean; created?: NodeEvidence; scratch?: Scratch };
+type SourceMarker = { type: "source-marker" } & FileWrite;
 export type Step = FolderStep
 	| ({ type: "move" } & Move)
 	| ({ type: "copy"; stage: string } & Move)
@@ -151,9 +156,11 @@ export type Step = FolderStep
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
 	| { type: "chez-forget"; config: ChezmoiConfig; target: string; source: string; manifest: string; targetDigest: string; backup?: string }
-	| { type: "file"; path: string; text: string; create: boolean; created?: NodeEvidence; scratch?: Scratch }
+	| ({ type: "file" } & FileWrite)
+	| SourceMarker
 	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
-	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true };
+	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true }
+	| { type: "source-proof"; path: string; digest: string };
 
 function changed(...paths: string[]): never {
 	refuse(`The disk does not match the operation at ${paths.join(", ")}`, "Keep the disk as it is", "Open in editor");
@@ -375,10 +382,10 @@ export function deploymentBytes(step: Extract<Step, { type: "deploy" }>) {
 	return { source, desired, needsApply: target !== desired };
 }
 
-export function clearWriteScratch(temp: string, step: Extract<Step, { type: "file" | "patch" }>) {
+export function clearWriteScratch(temp: string, step: Extract<Step, { type: "file" | "source-marker" | "patch" }>) {
 	const info = stat(temp);
 	if (!info) return;
-	const prepared = step.type === "file" ? step.created : step.staged, owned = prepared ?? step.scratch;
+	const prepared = step.type === "patch" ? step.staged : step.created, owned = prepared ?? step.scratch;
 	// Only the empty, private slot can exist before the allocation receipt.
 	if (!info.isFile() || info.nlink !== 1n || (owned ? !sameInode(temp, owned)
 		: info.size !== 0n || info.uid !== BigInt(process.getuid!()) || (info.mode & 0o077n) !== 0n)
@@ -387,11 +394,23 @@ export function clearWriteScratch(temp: string, step: Extract<Step, { type: "fil
 	sync(path.dirname(temp));
 }
 
+function sameSourceRecord(before: string, approved: string) {
+	return equal(document(before, "json").data, document(approved, "json").data);
+}
+
+export function checkSourceMarker(step: SourceMarker) {
+	const present = exists(plainPath(step.path));
+	if (step.create ? present : !present || !sameSourceRecord(readText(step.path), step.text)) changed(step.path);
+}
+
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void,
 	staged: (point?: "scratch-allocated" | "scratch-written") => void): Step | null {
 	const writesLink = step.type === "link" || (step.type === "hold-original" || step.type === "restore-original") && step.link !== undefined;
 	for (const file of stepPaths(step)) plainPath(writesLink ? path.dirname(file) : file);
 	switch (step.type) {
+		case "source-proof":
+			if (fingerprint(diskSkills(step.path)) !== step.digest) changed(step.path);
+			return null;
 		case "move": {
 			const { from, to, item } = step;
 			const at = located(from, to, item);
@@ -595,8 +614,10 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			if (exists(step.source)) changed(step.source);
 			return { type: "chez-add", config: step.config, target: step.target, source: step.source, targetDigest: step.targetDigest, manifest: step.manifest, backup: step.backup };
 		}
-		case "file": {
+		case "file": case "source-marker": {
 			const before = exists(step.path) ? readText(step.path) : undefined;
+			const approved = before !== undefined && (step.type === "source-marker"
+				? sameSourceRecord(before, step.text) : before === step.text && step.created && matches(evidence(step.path), step.created));
 			if (step.create && before === undefined) {
 				if (resumed) clearWriteScratch(temp, step);
 				publishText(step.path, temp, step.text, undefined, 0o600, stagedFile => {
@@ -610,9 +631,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 					step = { ...step, created: undefined, scratch: scratchInode(fd) };
 					prepare(step);
 				});
-			} else if (!step.create && before === step.text && step.created && matches(evidence(step.path), step.created)) {
+			} else if (!step.create && approved) {
 				fs.unlinkSync(step.path); sync(path.dirname(step.path));
-			} else if (!resumed || (step.create ? !step.created || !matches(evidence(step.path), step.created) : before !== undefined)) changed(step.path);
+			} else if (!resumed || (step.create ? !approved : before !== undefined)) changed(step.path);
 			return { ...step, create: !step.create, scratch: undefined };
 		}
 		case "stow-check":

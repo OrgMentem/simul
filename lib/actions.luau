@@ -32,9 +32,8 @@ local simul = require("./simul")
 
 local Actions = {}
 
--- The read of a pane's transcript region that a command's outcome and a
--- send's receipt start from: its top-level nodes (ids and roles), as many
--- as Tern gives.
+-- The read of a pane's transcript region that a command's outcome starts
+-- from: its top-level nodes (ids and roles), as many as Tern gives.
 local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
 -- The read of a pane's dock: omp's composer, its queue and its working label.
 local DOCK_READ = simul.DOCK_READ
@@ -139,6 +138,11 @@ export type Verbs = {
 	-- without a switch of the view. False and why when nothing moved.
 	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
+	-- omp's receipts for the submissions of session `session` in pane
+	-- `pane` (FEED.md §4.11, written by Simul's omp extension), oldest first:
+	-- nil when that session has no fresh feed of that pane's omp, or its
+	-- extension keeps no receipts. Optional: without it no omp keeps receipts.
+	receipts: ((cx: any, session: string, pane: number) -> { Feed.Receipt }?)?,
 	-- A background agent, in a session of the closed window `window`, which no
 	-- window call reaches: `bring` closes its pane there through the Tern CLI,
 	-- waits for its omp to exit (one omp writes a session file), then opens
@@ -232,13 +236,6 @@ local dispatched: { [string]: boolean } = {}
 -- The text of a send between its `sending` ack and its `ask`; the dispatch
 -- record holds only a fingerprint.
 local pending_text: { [string]: string } = {}
--- The text of a send this half asked omp to take, and when, while its
--- receipt runs: omp may hand it back to its composer (`bounced`). `typed`:
--- omp's composer already held that text before the send (typed there, or
--- an earlier hand-back), so finding it there later proves nothing. Kept in
--- memory only, so a reload checks such a send as before (the transcript and
--- the deadline).
-local held_text: { [string]: { text: string, at: number, typed: boolean } } = {}
 -- The ack made for each record, so a record whose ack did not reach the key (a
 -- failed write) gets the same ack again, never a second effect.
 local memo: { [string]: C.Ack } = {}
@@ -282,7 +279,7 @@ Actions.START_WATCH_S = 120
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
-	asked, dispatched, pending_text, held_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+	asked, dispatched, pending_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}
 	fills_dirty = false
 end
 
@@ -298,114 +295,13 @@ local function trim(text: string): string
 	return (string.gsub(string.gsub(text, "^%s+", ""), "%s+$", ""))
 end
 
--- A short fingerprint of a text: its length and the first 64 bits of its
--- SHA-256, over the whole text. Surrounding whitespace does not count (the
--- transcript may trim what was sent). Before 0.131.6 a Luau FNV-1a hashed only
--- the first and last 2048 bytes of a long text, so an edit in its middle kept
--- the fingerprint; a dispatch record from that version matches no new
--- fingerprint and ends `unconfirmed`, never sent twice.
+-- A short fingerprint of a text: its length in bytes and the first 64 bits
+-- of its SHA-256 in lowercase hex, over the whole text. Surrounding ASCII
+-- whitespace does not count. omp's receipts (FEED.md §4.11) name a
+-- submission by the same fingerprint.
 function Actions.fingerprint(text: string): string
 	local body = trim(text)
-	return string.format("%d:%s", #body, string.sub(Actions.sha256(body), 1, 16))
-end
-
--- Whether a transcript read (`cx.agents:transcript`) holds the text among
--- its user messages; nil when the read failed.
-local function holds(messages: { Message }?, text_fp: string): boolean?
-	if messages == nil then
-		return nil
-	end
-	for _, message in messages do
-		if message.role == "user" and type(message.text) == "string" and Actions.fingerprint(message.text) == text_fp then
-			return true
-		end
-	end
-	return false
-end
-
--- The rows a receipt looks through when its anchor is gone (omp drew the
--- transcript again, as after a compaction) or was never read: the newest.
-local REDRAWN_ROWS = 12
-
--- The receipt's anchor in a read of the transcript region (MAIN_ROWS): the
--- id of the newest top-level node with a role that is not a toast. omp drops
--- a role-less node now and then (a sandbox omp 18.20.3 dropped its startup
--- `col` when it showed an error, 2026-11-16) and a toast after a while, and
--- an anchor that is gone proves less. The newest node when none qualifies;
--- nil when the read has none.
-function Actions.anchor(tree: any): string?
-	local main = if type(tree) == "table" then tree.main else nil
-	if type(main) ~= "table" or type(main.c) ~= "table" then
-		return nil
-	end
-	local kids = main.c
-	for i = #kids, 1, -1 do
-		local row = kids[i]
-		local role = if type(row) == "table" and type(row.id) == "string" and type(row.p) == "table" then row.p.role else nil
-		if type(role) == "string" and row.k ~= "toast" and string.sub(role, 1, 10) ~= "omp.toast." then
-			return row.id
-		end
-	end
-	local last = kids[#kids]
-	return if type(last) == "table" and type(last.id) == "string" then last.id else nil
-end
-
--- The rows omp added after node `after` in a read of the transcript region
--- (MAIN_ROWS), oldest first: the ids of its user messages (role `omp.user`)
--- and of its errors (role `omp.notice.error`). omp only adds nodes, and their
--- ids stay until it draws the transcript again, so each of these came after
--- the send, whatever its text and however many rows came between: a
--- repeated quick reply is told from its old copy (user, 2026-11-16: a reply
--- sent, yet "Delivery not confirmed"; the 12-message transcript window before
--- 0.135.6 lost the old copy, and a repeat looked old). With `after` gone or
--- nil, the rows among the newest REDRAWN_ROWS, and `redrawn` is true: they
--- may be older than the send; with `every`, all rows (a fresh omp's whole
--- transcript). Nil when the read has no transcript.
-function Actions.new_rows(tree: any, after: string?, every: boolean?): ({ users: { string }, errors: { string } }?, boolean)
-	local main = if type(tree) == "table" then tree.main else nil
-	if type(main) ~= "table" or type(main.c) ~= "table" then
-		return nil, false
-	end
-	local kids = main.c
-	local from: number? = nil
-	if after ~= nil then
-		for i = #kids, 1, -1 do
-			if type(kids[i]) == "table" and kids[i].id == after then
-				from = i + 1
-				break
-			end
-		end
-	end
-	local users: { string }, errors: { string } = {}, {}
-	for i = from or (if every then 1 else math.max(1, #kids - REDRAWN_ROWS + 1)), #kids do
-		local row = kids[i]
-		local role = if type(row) == "table" and type(row.id) == "string" and type(row.p) == "table" then row.p.role else nil
-		if role == "omp.user" then
-			table.insert(users, row.id)
-		elseif role == "omp.notice.error" then
-			table.insert(errors, row.id)
-		end
-	end
-	return { users = users, errors = errors }, from == nil
-end
-
--- The text of a user message from a read of its row (`root` = the row's
--- id): its `md` node's source, as sent. Probed in a Tern 0.9.22 sandbox with
--- a real omp 18.20.3 (2026-11-16): a `card` with role `omp.user` holds a row
--- of tools (copy, rewind, time), then an `md` whose `p.text` is the message
--- with its line breaks, the text `cx.agents:transcript` gives too. Nil when
--- the read has none.
-function Actions.row_text(tree: any): string?
-	local card = if type(tree) == "table" then tree.main else nil
-	if type(card) ~= "table" or type(card.c) ~= "table" then
-		return nil
-	end
-	for _, child in card.c do
-		if type(child) == "table" and child.k == "md" and type(child.p) == "table" and type(child.p.text) == "string" then
-			return child.p.text
-		end
-	end
-	return nil
+	return string.format("%d:%s", #body, string.lower(string.sub(Actions.sha256(body), 1, 16)))
 end
 
 -- Identity ---------------------------------------------------------------------
@@ -461,8 +357,9 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		pane = d.pane,
 		identity = d.identity,
 		text_fp = d.text_fp,
-		known = d.known,
-		after = d.after,
+		floor = d.floor,
+		receipt = d.receipt,
+		lost = d.lost,
 		deadline = d.deadline,
 		gen = d.gen,
 		state = d.state,
@@ -472,6 +369,62 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		resend = d.resend,
 		command = d.command,
 	}
+end
+
+-- Receipts ---------------------------------------------------------------------
+
+-- omp's receipts for the agent in `pane` (FEED.md §4.11), from its
+-- session's feed: nil when it has no fresh feed that keeps them.
+local function receipts_for(cx: any, ctx: Ctx, pane: number): { Feed.Receipt }?
+	local agent = Model.by_pane(ctx.agents, pane)
+	local session = if agent ~= nil then agent.omp_session else nil
+	if type(session) ~= "string" or ctx.verbs.receipts == nil then
+		return nil
+	end
+	return ctx.verbs.receipts(cx, session, pane)
+end
+
+-- When omp got the newest submission of a receipt list (0 for none), or nil
+-- for no list: a send's receipt comes after it.
+local function newest(list: { Feed.Receipt }?): number?
+	if list == nil then
+		return nil
+	end
+	local at = 0
+	for _, receipt in list do
+		at = math.max(at, receipt.at)
+	end
+	return at
+end
+
+-- The receipt that stands for send `d` (ack `id`): the one it claimed
+-- before, else the oldest with its fingerprint that omp got after the send's
+-- record was made (`floor`) and that no other send to the pane claimed, so
+-- equal texts sent close together take one each, in order. Nil when there
+-- is none (yet), or the claimed one left omp's list.
+local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): Feed.Receipt?
+	if d.receipt ~= nil then
+		for _, receipt in list do
+			if receipt.at == d.receipt and receipt.fp == d.text_fp then
+				return receipt
+			end
+		end
+		return nil
+	end
+	local claimed: { [number]: boolean } = {}
+	for other_id, ack in acks do
+		local other = ack.dispatch
+		if other_id ~= id and other ~= nil and other.pane == d.pane and other.text_fp == d.text_fp and other.receipt ~= nil then
+			claimed[other.receipt] = true
+		end
+	end
+	local floor = d.floor or -1
+	for _, receipt in list do
+		if receipt.fp == d.text_fp and receipt.at > floor and not claimed[receipt.at] then
+			return receipt
+		end
+	end
+	return nil
 end
 
 -- The acks table to work on: a copy of the valid one, else an empty one. The
@@ -664,22 +617,15 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if dispatched[draft] then
 		return make_ack(ctx, "unconfirmed", "already dispatched")
 	end
-	-- The receipt's evidence, read before the send and written with the
-	-- dispatch record, so a reload that adopts the record keeps it: the
-	-- transcript's newest node (the receipt reads the user rows after it),
-	-- and whether the transcript already holds the text (a failed read is
-	-- nil), since a transcript omp draws again proves only a new text.
 	local literal = payload ~= nil and payload.literal == true
 	if not literal then text = C.reply_text(agent.program, text) end
-	local text_fp = Actions.fingerprint(text)
-	local before = ctx.verbs.transcript(cx, record.pane, C.TIME.receipt_last)
 	local dispatch: C.Dispatch = {
 		draft = draft,
 		pane = record.pane,
 		identity = identity,
-		text_fp = text_fp,
-		known = holds(before, text_fp),
-		after = Actions.anchor(ctx.verbs.surface(cx, record.pane, MAIN_ROWS)),
+		text_fp = Actions.fingerprint(text),
+		-- omp's receipts so far: the send's own comes after them.
+		floor = newest(receipts_for(cx, ctx, record.pane)),
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
 		gen = ctx.gen,
 		state = "sending",
@@ -1596,7 +1542,6 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 	prune(asked, live_drafts)
 	prune(dispatched, live_drafts)
 	prune(pending_text, live_drafts)
-	prune(held_text, live_drafts)
 	-- A waiting answer's state goes with its record (ids start with the
 	-- roster's pane, so another roster's stay).
 	local mine = tostring(ctx.roster_pane) .. "."
@@ -1832,13 +1777,6 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 		asked[d.draft] = true
 		local text = pending_text[d.draft]
 		pending_text[d.draft] = nil
-		if text ~= nil then
-			-- An unread composer (no omp surface, a failed read) counts as
-			-- holding it: nothing found there later can then prove a hand-back.
-			local before = simul.composer(ctx.verbs.surface(cx, d.pane, DOCK_READ))
-			local want = trim(text)
-			held_text[d.draft] = { text = text, at = ctx.now, typed = before == nil or (want ~= "" and string.find(before.text, want, 1, true) ~= nil) }
-		end
 		local state: C.Status, detail: string?
 		if text == nil then
 			state, detail = "failed", "the text is gone"
@@ -1913,10 +1851,11 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 				elseif ok and runs then
 					-- Bare /btw opens the history; it does not submit a question.
 					state = "sent"
-				elseif ok and not_omp(ctx, d.pane) then
+				elseif ok and (not_omp(ctx, d.pane) or receipts_for(cx, ctx, d.pane) == nil) then
 					-- Tern keeps no transcript of another agent (Claude Code,
-					-- Codex: `cx.agents:transcript` gives {}), so no receipt
-					-- can come: Tern taking the text is all there is to know.
+					-- Codex), and an omp without a fresh feed (one started
+					-- before Simul's extension, or without it) keeps no
+					-- receipts: Tern taking the text is all there is to know.
 					state = "sent"
 				elseif ok then
 					state = "queued"
@@ -1991,72 +1930,6 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?)
 	return outcome.state, outcome.detail
 end
 
--- Whether omp's transcript shows the send: a user message after the anchor
--- (`Actions.new_rows`) whose text is the sent text. A transcript omp drew
--- again proves it only for a text the transcript did not hold before the
--- send. Nil when that cannot be told (no transcript, or a redrawn one and a
--- known or unread text). The second value is omp's refusal of a plain
--- prompt: an error after the anchor with no such message, in omp's words
--- (its first sentence). A sandbox omp 18.20.3 with no key for its model
--- showed "No API key found for groq." as an `omp.notice.error` row at once
--- and gave the text back to its composer, and Tern then listed the agent as
--- working (2026-11-16). A steer or a follow-up has none: the running turn's
--- own errors land there too, and omp still holds the text.
-local function shown(cx: any, ctx: Ctx, d: C.Dispatch): (boolean?, string?)
-	local rows, redrawn = Actions.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), d.after)
-	if rows == nil or (redrawn and d.known ~= false) then
-		return nil, nil
-	end
-	for _, id in rows.users do
-		local text = Actions.row_text(ctx.verbs.surface(cx, d.pane, { as = "table", root = id, depth = 1, nodes = 40 }))
-		if text ~= nil and Actions.fingerprint(text) == d.text_fp then
-			return true, nil
-		end
-	end
-	if d.mode == nil and not redrawn then
-		for _, id in rows.errors do
-			local words = Commands.text_of(region(ctx.verbs.surface(cx, d.pane, { as = "table", root = id, depth = 8, nodes = 400 })), Commands.TEXT)
-			-- A failed compaction is not the prompt's: omp sends a prompt it
-			-- held for the compaction once that ends, either way.
-			if words ~= "" and string.find(string.lower(words), "compact", 1, true) == nil then
-				return false, string.match(words, "^(.-%.)%s") or words
-			end
-		end
-	end
-	return false, nil
-end
-
--- How long after the send a text in omp's composer counts as handed back:
--- the composer path (`steer`, an `ask` beside typed text) puts the text there
--- itself for the moment before omp's submit.
-local BOUNCE_S = 2
-
--- Whether omp handed a send back to its composer (a dock read, the text as
--- sent): its composer holds the text and its queue does not. On esc omp puts
--- every queued steer and follow-up, and a prompt it held for a compaction,
--- back in its composer, joined by blank lines before what was typed there
--- (omp 18.20.3 `restoreQueuedMessagesToEditor`); Alt+Up does it for the
--- newest. Such a send never arrives unless sent again. A long paste that omp
--- folds into a marker in its composer is not found, and waits as before.
-function Actions.bounced(dock: any, text: string): boolean
-	-- A cut read may leave out the queue row that holds the text.
-	if simul.cut(dock) then
-		return false
-	end
-	local field = simul.composer(dock)
-	local want = trim(text)
-	if field == nil or want == "" or string.find(field.text, want, 1, true) == nil then
-		return false
-	end
-	local shown = simul.queue_text(text)
-	for _, item in simul.queue(dock) do
-		if item.text == shown then
-			return false
-		end
-	end
-	return true
-end
-
 -- Whether a new agent's first message, or a resumed session's text, is
 -- still watched (`watch_starts`).
 function Actions.watching(): boolean
@@ -2090,16 +1963,12 @@ function Actions.restore_fills(saved: any)
 	end
 end
 
--- Looks at each new agent's first message, after BOUNCE_S and for
--- START_WATCH_S: once omp shows it as a message the watch ends; when omp
--- refused it, a toast says so in omp's words. The start's ack is long done
--- (the sheet closed at it), and omp keeps the text in its own field. A fresh
--- omp has no node to anchor on, so its newest rows count. A refusal needs
--- both an error among them and the text back in omp's composer, not queued
--- (`Actions.bounced`): an error omp showed at its start is not one. A
--- sandbox omp 18.20.3 with no key for its model showed "No API key found for
--- groq." as an error row and put the text back in its composer (2026-11-16);
--- an expired login gave the user the same words.
+-- Looks at each new agent's first message for START_WATCH_S, in omp's
+-- receipts (FEED.md §4.11): once omp took it the watch ends; when omp is free
+-- and did not take it (no key for its model, a login that expired), a toast
+-- says so. The start's ack is long done (the sheet closed at it), and omp
+-- keeps the text in its own field. A new omp writes no receipts until its
+-- feed binds, and one with no feed never does: its watch runs out quietly.
 function Actions.watch_starts(cx: any, ctx: Ctx)
 	-- A resumed session's text goes in once omp shows its composer; after
 	-- START_WATCH_S it goes on the clipboard, whole, and a toast says so.
@@ -2128,37 +1997,22 @@ function Actions.watch_starts(cx: any, ctx: Ctx)
 		end
 	end
 	for pane, start in starts do
-		local age = ctx.now - start.at
-		if age > Actions.START_WATCH_S then
+		if ctx.now - start.at > Actions.START_WATCH_S then
 			starts[pane] = nil
-			continue
-		end
-		if age < BOUNCE_S then
-			continue
-		end
-		-- A fresh omp: every row of it counts, so a first message taken a
-		-- dozen rows ago is still found.
-		local rows = Actions.new_rows(ctx.verbs.surface(cx, pane, MAIN_ROWS), nil, true)
-		if rows == nil then
 			continue
 		end
 		local fp = Actions.fingerprint(start.text)
-		local taken = false
-		for _, id in rows.users do
-			local text = Actions.row_text(ctx.verbs.surface(cx, pane, { as = "table", root = id, depth = 1, nodes = 40 }))
-			if text ~= nil and Actions.fingerprint(text) == fp then
-				taken = true
+		for _, receipt in receipts_for(cx, ctx, pane) or {} do
+			if receipt.fp == fp and receipt.at >= start.at - 1 then
+				if receipt.state == "taken" then
+					starts[pane] = nil
+				elseif receipt.state == "back" then
+					starts[pane] = nil
+					if ctx.toast ~= nil then
+						ctx.toast(cx, "The new agent did not take its first message", "The text is back in omp's field.")
+					end
+				end
 				break
-			end
-		end
-		if taken then
-			starts[pane] = nil
-		elseif #rows.errors > 0 and Actions.bounced(ctx.verbs.surface(cx, pane, DOCK_READ), start.text) then
-			starts[pane] = nil
-			local words = Commands.text_of(region(ctx.verbs.surface(cx, pane, { as = "table", root = rows.errors[#rows.errors], depth = 8, nodes = 400 })), Commands.TEXT)
-			if ctx.toast ~= nil then
-				local said = if words ~= "" then (string.match(words, "^(.-%.)%s") or words) .. " " else ""
-				ctx.toast(cx, "The new agent did not take its first message", said .. "The text is back in omp's field.")
 			end
 		end
 	end
@@ -2264,40 +2118,39 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		end
 		return out, true
 	end
-	local seen, refused = shown(cx, ctx, d)
+	-- omp's receipt (FEED.md §4.11): `held` while omp queues the text (a
+	-- steer waits for the running tool, a follow-up for the turn's end, a
+	-- prompt for a compaction), `taken` once omp took it, `back` when omp
+	-- is free and its composer holds it. Tern's own delivery error comes
+	-- first: Tern never handed omp the text.
 	local detail: string? = nil
-	-- omp shows a steered message after the running tool and a follow-up
-	-- after the turn: while the agent works, the receipt waits.
-	local agent = Model.by_pane(ctx.agents, d.pane)
-	if d.mode ~= nil and agent ~= nil and agent.state == "working" then
-		d.deadline = math.max(d.deadline, ctx.now + C.TIME.receipt_timeout_s)
-	end
-	if seen == true then
-		d.state = "sent"
-	elseif refused ~= nil then
-		d.state, detail = "not_delivered", refused
-	else
-		local dock: any? = nil
-		local function read_dock(): any?
-			dock = dock or ctx.verbs.surface(cx, d.pane, DOCK_READ)
-			return dock
-		end
-		local held = held_text[d.draft]
-		local err = ctx.verbs.delivery_error(cx, d.pane)
-		if type(err) == "string" then
-			d.state, detail = "not_delivered", err
-		elseif held ~= nil and not held.typed and ctx.now - held.at >= BOUNCE_S and Actions.bounced(read_dock(), held.text) then
+	local err = ctx.verbs.delivery_error(cx, d.pane)
+	local list = receipts_for(cx, ctx, d.pane)
+	local receipt = if list ~= nil then claim(list, d, pick, out.acks) else nil
+	if type(err) == "string" then
+		d.state, detail = "not_delivered", err
+	elseif receipt ~= nil then
+		d.receipt, d.lost = receipt.at, nil
+		if receipt.state == "taken" then
+			d.state = "sent"
+		elseif receipt.state == "back" then
 			d.state, detail = "refused", "omp put it back in its composer"
 		else
-			-- While omp's dock shows it at work (a turn, or a compaction,
-			-- during which omp holds a prompt it was given and shows it only
-			-- after: `queueCompactionMessage`), the receipt waits too. A
-			-- compaction took 33 s in the user's session (2026-11-16), and that
-			-- prompt showed 47 s after omp resumed.
-			if ctx.now >= d.deadline and Commands.working(region(read_dock())) ~= nil then
-				d.deadline = ctx.now + C.TIME.receipt_timeout_s
-			end
-			d.state = if ctx.now >= d.deadline then "unconfirmed" else "confirming"
+			d.state = "queued"
+		end
+	elseif list ~= nil and d.receipt == nil then
+		-- omp has written none for it yet.
+		d.state = if ctx.now >= d.deadline then "unconfirmed" else "confirming"
+	else
+		-- The evidence went: the feed (omp quit, an extension reload, a read
+		-- that failed) or the receipt the send claimed. What omp did with
+		-- the text is unknown until it comes back, and unconfirmed after
+		-- the wait.
+		d.lost = d.lost or ctx.now
+		if ctx.now - (d.lost :: number) >= C.TIME.receipt_timeout_s then
+			d.state = "unconfirmed"
+		elseif d.state == "sending" then
+			d.state = "confirming"
 		end
 	end
 	local updated: C.Ack = { status = d.state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }

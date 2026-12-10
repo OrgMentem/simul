@@ -23,12 +23,20 @@ end
 -- The agents of closed windows the lanes show: another window's agents, so
 -- all of them with `all_windows` on (user, 2026-11-16: the same rule as an
 -- open window's), else only those a search found (`list` is the search's
--- then); the note counts the others.
+-- then); the note counts the others. A row whose close waits for its undo
+-- time (ctx.held, lib/close_undo.luau) is out, as a card leaves its lane.
 function Top.background(ctx: C.ViewCtx, list: C.List?): { C.Background }
 	if list == nil or (not ctx.settings.all_windows and ctx.matched_projects == nil) then
 		return {}
 	end
-	return list.background or {}
+	local rows = list.background or {}
+	local held = ctx.held
+	if held == nil then return rows end
+	local out = {}
+	for _, row in rows do
+		if held[row.pane] == nil then table.insert(out, row) end
+	end
+	return out
 end
 
 -- Cards per lane: an agent with no crew and a crew card each count once, in

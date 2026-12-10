@@ -73,6 +73,8 @@ type Derived = {
 	step: C.Step?,
 	dialog: C.Dialog?,
 	interrupted: number?, -- the end of this spell's turn, when omp aborted it
+	failed: number?, -- the end of this spell's turn, when it failed
+	failure: string?, -- why it failed (C.Agent.failure)
 }
 
 -- C.Agent.role_overrides in the change key, roles sorted.
@@ -198,15 +200,23 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 			dialog = cut_dialog(facts.dialog)
 		end
 	end
-	-- A turn you interrupted often ends with no text: the open card says why.
-	-- A prompt after it starts a new turn, which the old abort never labels.
-	-- Like the turn's text and reason, the mark can belong to the turn before
-	-- until the host reads a newer one (of_spell's TURN_SLACK).
+	-- A turn you interrupted, or one that failed, often ends with no text:
+	-- the open card says why. A prompt after it starts a new turn, which the
+	-- old stop never labels. Like the turn's text and reason, the mark can
+	-- belong to the turn before until the host reads a newer one (of_spell's
+	-- TURN_SLACK).
 	local interrupted: number? = nil
+	local failed: number? = nil
+	local failure: string? = nil
 	local written = if facts ~= nil then facts.turn_at else nil
-	if facts ~= nil and facts.stop == "aborted" and of_spell(agent, facts) and type(written) == "number"
+	if facts ~= nil and of_spell(agent, facts) and type(written) == "number"
 		and (facts.turn_started == nil or written >= facts.turn_started) then
-		interrupted = written
+		if facts.stop == "aborted" then
+			interrupted = written
+		elseif facts.stop == "error" then
+			failed = written
+			failure = clip_opt(facts.error, LIMIT.failure)
+		end
 	end
 	return {
 		name = agent.name,
@@ -226,6 +236,8 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		step = step,
 		dialog = dialog,
 		interrupted = interrupted,
+		failed = failed,
+		failure = failure,
 	}
 end
 
@@ -510,6 +522,8 @@ function WModel.build(input: Input): C.List
 			rewound_card = if agent.rewound_card == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
 			interrupted = d.interrupted,
+			failed = d.failed,
+			failure = d.failure,
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
@@ -689,7 +703,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),

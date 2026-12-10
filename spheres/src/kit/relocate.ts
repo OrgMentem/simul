@@ -192,7 +192,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 				fields(step, "root", "stagedRoot");
 				for (const entry of step.entries) fields(entry, "source", "copy");
 				break;
-			case "drop-copy": case "mkdir": case "rmdir": fields(step, "path", "stage"); break;
+			case "drop-copy": case "mkdir": case "rmdir": case "source-proof": case "source-marker": fields(step, "path", "stage"); break;
 			case "hold-folders":
 				fields(step, "from", "to");
 				for (const folder of step.folders) fields(folder, "path");
@@ -321,6 +321,8 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		paths(plan.kitFolder, "missing");
 		fields(plan.shelfRelocation, "from", "to");
 		for (const row of plan.shelfRelocation?.nodes ?? []) fields(row, "path");
+		fields(plan.source, "bundle", "original");
+		for (const row of plan.source?.files ?? []) fields(row, "mine", "theirs");
 		for (const row of plan.selection ?? []) fields(row, "path");
 		for (const row of plan.changes ?? []) {
 			fields(row, "project");

@@ -27,7 +27,7 @@ there. With no MODE it captures the full set the docs use. Modes:
   native     split-beside-shell.png, page-*.png
   widget     widget.png
   case       settings-alerts-wide-*.png, phone-needs.png
-  code       code-*.png
+  code       code-wide-*.png
   layers     projects-layers-wide-*.png, projects-layer-sheet-wide-dark.png,
              phone-projects-layers.png, phone-layer-sheet.png
   tour       tour-lanes-wide-dark.png, tour-card-wide-light.png (the
@@ -436,11 +436,18 @@ if [ "${1:-}" = code ]; then
 	scenario code
 	open_title LEDGER
 	t click '.ar-card.is-open .code-run'
-	t ctl tree '.ar-card.is-open .code-out' | jq -e '.count == 1' >/dev/null
-	for spec in wide-dark:1280:860:dark wide-light:1280:860:light narrow:760:900:dark phone:390:844:dark side:874:402:dark; do
-		IFS=: read -r label w h theme <<<"$spec"
-		case "$label" in phone|side) t ctl phone on ;; esac
-		t size "$w" "$h"
+	# Output rows are terminal pixels. Only the exit state is in the tree.
+	for _ in {1..10}; do
+		result=$(t ctl tree '.ar-card.is-open .code-out-state')
+		if jq -e '.nodes[0].text == "Done"' <<<"$result" >/dev/null; then break; fi
+		sleep 0.2
+	done
+	jq -e '.nodes[0].text == "Done"' <<<"$result" >/dev/null || { echo "$result" >&2; exit 1; }
+	# Tern offers Run on the Mac and Linux only: no phone shots, since the
+	# phone shell would show a Run that the phone never has.
+	for spec in wide-dark:dark wide-light:light; do
+		IFS=: read -r label theme <<<"$spec"
+		t size 1280 860
 		t theme "$theme"
 		shot "code-$label"
 	done

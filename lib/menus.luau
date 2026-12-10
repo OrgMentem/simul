@@ -294,9 +294,16 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	end
 	table.insert(out, COPY)
 	-- omp's own commands, sent as typed in the card's field: what they did
-	-- shows under it (lib/commands.luau).
-	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") and agent.undrawn ~= true then
+	-- shows under it (lib/commands.luau). While a dialog waits for you, the
+	-- keys would go to the dialog, so a pick waits for your answer
+	-- (lib/after_dialog.luau; user, 2026-12-10), under a dim line that says so;
+	-- only where the list names the session, which the pick must keep to.
+	local after = require("./after_dialog").waits(agent, "cmd")
+	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true then
 		table.insert(out, "-")
+		if after then
+			table.insert(out, { header = "After you answer" })
+		end
 		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off context"))
 		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
@@ -323,7 +330,9 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- session is on; switching needs two.
 		local on_cycle = now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil
 		if own ~= nil and cycle ~= nil and (#cycle > 1 or on_cycle) then
-			table.insert(out, "-")
+			if not after then
+				table.insert(out, "-")
+			end
 			local whole = ModelRole.whole(own, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, order)
 			local in_place = whole ~= nil and now_on ~= nil and gap == nil and table.find(cycle, now_on) ~= nil
 			if whole ~= nil and not in_place then

@@ -668,6 +668,13 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	if agent ~= nil and agent.state == "working" then
 		table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 	end
+	-- A crew's lead (lib/close_undo.luau keeps its sheet): its workers stay.
+	for _, crew in (if ctx.list ~= nil then ctx.list.crews else nil) or {} do
+		if agent ~= nil and crew.root == agent.pane and #crew.members > 1 then
+			local n = #crew.members - 1
+			table.insert(body, U.text("ar-sheet-p", string.format("Its crew breaks up: %d %s open, loose", n, if n == 1 then "worker stays" else "workers stay"), "crew"))
+		end
+	end
 	local draft = if sheet.pane ~= nil then ctx.ui.drafts[tostring(sheet.pane)] else nil
 	if draft ~= nil and string.find(draft.buf.text, "%S") ~= nil then
 		table.insert(body, U.text("ar-sheet-p", string.format("Its draft (%d characters) is deleted with it", utf8.len(draft.buf.text) or #draft.buf.text), "draft"))

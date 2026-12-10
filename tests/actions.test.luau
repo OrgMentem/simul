@@ -46,11 +46,15 @@ local function assistant(text: string)
 end
 
 -- A fake world: transcripts by pane, the ask dialogs open in panes (as
--- lib/ask.luau reads them), and every verb call recorded.
+-- lib/ask.luau reads them), omp's receipts by pane (FEED.md §4.11), and
+-- every verb call recorded.
 local function new_world()
 	return {
 		calls = {},
 		messages = {},
+		sends = {}, -- omp's receipts by pane, oldest first
+		feed = true, -- false: no fresh feed, so no receipts
+		unreceipted = false, -- true: omp writes no receipt for what it gets
 		fail_reads = 0, -- transcript reads that fail
 		fail_surface = 0, -- surface reads that fail
 		ask_error = nil,
@@ -85,26 +89,37 @@ local function last_call(world, verb: string)
 	return nil
 end
 
--- The reads of omp's transcript region (a receipt check's first read), and
--- the pane of the newest one.
-local function main_reads(world): number
-	local n = 0
-	for _, call in world.calls do
-		if call.verb == "surface" and call.root == "main" then
-			n += 1
-		end
-	end
-	return n
+-- The reads of omp's receipts, and the pane of the newest one.
+local function receipt_reads(world): number
+	return count(world, "receipts")
 end
 
-local function last_main_pane(world): number?
-	for i = #world.calls, 1, -1 do
-		local call = world.calls[i]
-		if call.verb == "surface" and call.root == "main" then
-			return call.pane
+local function last_receipt_pane(world): number?
+	local call = last_call(world, "receipts")
+	return if call ~= nil then call.pane else nil
+end
+
+-- omp gets a text through `ask`, its steer or its follow-up: Simul's
+-- extension writes a `held` receipt for it, as omp/simul-feed.ts does, at
+-- a time in milliseconds that never repeats.
+local function got(world, pane: number, text: string)
+	local body = string.gsub(string.gsub(text, "^%s+", ""), "%s+$", "")
+	if world.unreceipted or body == "" then
+		return
+	end
+	world.ms = (world.ms or 0) + 1
+	world.sends[pane] = world.sends[pane] or {}
+	table.insert(world.sends[pane], { fp = Actions.fingerprint(text), at = (if world.ctx ~= nil then world.ctx.now else NOW) + world.ms / 1000, state = "held" })
+end
+
+-- omp takes (`taken`) or gives back (`back`) the oldest text it holds.
+local function settle(world, pane: number, state: string)
+	for _, receipt in world.sends[pane] or {} do
+		if receipt.state == "held" then
+			receipt.state = state
+			return
 		end
 	end
-	return nil
 end
 
 local function make_verbs(world)
@@ -119,16 +134,19 @@ local function make_verbs(world)
 			if world.ask_error ~= nil then
 				return false, world.ask_error
 			end
+			got(world, pane, text)
 			return true, nil
 		end,
 		steer = function(_cx, pane, text)
 			log("steer", pane, { text = text })
 			local question = string.match(text, "^/btw (.+)$")
 			if question and not world.delay_side then table.insert(world.messages[pane], { role = "side", text = question }) end
+			got(world, pane, text)
 			return true, nil
 		end,
 		follow_up = function(_cx, pane, text)
 			log("follow_up", pane, { text = text })
+			got(world, pane, text)
 			return true, nil
 		end,
 		recall = function(_cx, pane, text)
@@ -288,6 +306,18 @@ local function make_verbs(world)
 			log("delivery_error", pane)
 			return world.delivery_error
 		end,
+		receipts = function(_cx, session)
+			local pane = tonumber(string.match(session, "^s(%d+)$"))
+			log("receipts", pane)
+			if not world.feed then
+				return nil
+			end
+			local out = {}
+			for _, receipt in world.sends[pane] or {} do
+				table.insert(out, table.clone(receipt))
+			end
+			return out
+		end,
 		dialog = function(_cx, pane)
 			log("dialog", pane)
 			return world.dialogs[pane]
@@ -384,7 +414,7 @@ local function make_verbs(world)
 end
 
 local function row(pane: number, state: string?, since: number?, extra)
-	local agent = { pane = pane, state = state or "idle", since = since or 100, cwd = CWD, session = pane * 10 }
+	local agent = { pane = pane, state = state or "idle", since = since or 100, cwd = CWD, session = pane * 10, omp_session = "s" .. pane }
 	for k, v in extra or {} do
 		agent[k] = v
 	end
@@ -406,7 +436,7 @@ local function make_ctx(world, agents, gen: string?)
 		raise = nil,
 		unpark_ok = true,
 	}
-	world.rows = ctx.agents
+	world.rows, world.ctx = ctx.agents, ctx
 	local function log(verb: string, pane, extra)
 		local entry = extra or {}
 		entry.verb, entry.pane = verb, pane
@@ -602,9 +632,9 @@ do
 	check("recall: omp's Edit gets the text as sent", count(world, "recall", 5) == 1 and last_call(world, "recall").text == "use the cache" and ack_of(acks, "900.b1.3").status == "done", show(ack_of(acks, "900.b1.3")))
 	local held = ack_of(acks, "900.b1.2")
 	check("recall: the recalled send's receipt stops", held.status == "done" and held.detail == "recalled" and held.dispatch.state == "done", show(held))
-	local reads = main_reads(world)
+	local reads = receipt_reads(world)
 	acks = tick(acks, ctx)
-	check("recall: a recalled send is never read again", main_reads(world) == reads)
+	check("recall: a recalled send is never read again", receipt_reads(world) == reads)
 	world.recall_fails = true
 	local refused = cycle(box({ rec("900.b1.4", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.9", text = "x" } }) }), acks, ctx)
 	check("recall: omp's refusal fails the recall", ack_of(refused, "900.b1.4").status == "failed" and ack_of(refused, "900.b1.4").detail == "it is not omp's newest queued message", show(ack_of(refused, "900.b1.4")))
@@ -727,15 +757,16 @@ do
 	check("working send: a working agent is never asked", count(world, "ask") == 0)
 	check("working send: the dispatch keeps its mode", ack_of(acks, "900.b1.1").dispatch.mode == "follow_up")
 
-	-- Long after the deadline, the receipt still waits while the agent works.
+	-- omp holds both (a follow-up until the turn ends): its receipt says so,
+	-- also long after the deadline.
 	ctx.now = NOW + C.TIME.receipt_timeout_s * 5
 	acks = tick(acks, ctx)
 	acks = tick(acks, ctx)
-	check("working send: no receipt while it works is not yet unconfirmed", ack_of(acks, "900.b1.1").status == "confirming" and ack_of(acks, "900.b1.2").status == "confirming", show(ack_of(acks, "900.b1.1")))
-	ctx.agents[1].state = "idle"
-	ctx.now += C.TIME.receipt_timeout_s + 1
+	check("working send: a held receipt keeps it queued past the deadline", ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.2").status == "queued", show(ack_of(acks, "900.b1.1")))
+	settle(world, 5, "taken")
 	acks = tick(acks, ctx)
-	check("working send: once it stops working the deadline runs out", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
+	acks = tick(acks, ctx)
+	check("working send: once omp takes it, it is sent", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.2").status == "queued", show(ack_of(acks, "900.b1.1")))
 
 	-- No mode, or a mode the window does not take: refused, nothing sent.
 	Actions.reset()
@@ -800,11 +831,11 @@ do
 	check("unlisted: the same send goes once the list exists", ack_of(later, "900.b1.1") ~= nil and ack_of(later, "900.b1.1").status == "sending", show(ack_of(later, "900.b1.1")))
 end
 
--- A send: sending, queued, confirming, sent. `handle` never asks; `ask` runs once.
+-- A send: sending, queued, sent. `handle` never asks or reads; `ask` runs
+-- once; omp's receipt (FEED.md §4.11) says when omp took the text.
 do
 	Actions.reset()
 	local world = new_world()
-	world.messages[5] = { user("first question"), assistant("first answer") }
 	local ctx = make_ctx(world)
 	local outbox = box({ send_rec("900.b1.1", 5, "hello there") })
 
@@ -816,22 +847,18 @@ do
 		and d.draft == "900.b1.1" and d.pane == 5 and d.state == "sending" and d.gen == "g1"
 		and d.identity.pane == 5 and d.identity.since == 100
 		and d.text_fp == Actions.fingerprint("hello there")
-		and d.deadline == NOW + C.TIME.receipt_timeout_s
-		and d.known == false and d.after == "2", show(d))
-	check("send: the transcript read before it covers the receipt window", last_call(world, "transcript").last == C.TIME.receipt_last)
-	check("send: handle never calls ask", count(world, "ask") == 0)
+		and d.deadline == NOW + C.TIME.receipt_timeout_s and d.floor == 0, show(d))
+	check("send: handle reads only omp's receipts and never calls ask", count(world, "ask") == 0 and receipt_reads(world) == 1 and #world.calls == 1, show(world.calls))
 	check("send: acks carry the schema, window and gen", acks.schema == C.SCHEMA and acks.window == "main" and acks.gen == "g1")
 
 	-- Before its own ask a dispatch is not receipt-checked.
-	local reads = main_reads(world)
 	acks = tick(roundtrip(acks), ctx)
-	check("send: a dispatch waiting for its ask is not checked", main_reads(world) == reads and ack_of(acks, "900.b1.1").status == "sending")
+	check("send: a dispatch waiting for its ask is not checked", receipt_reads(world) == 1 and ack_of(acks, "900.b1.1").status == "sending")
 
 	acks = roundtrip(acks)
 	acks = roundtrip((Actions.dispatch(nil, acks, ctx)))
 	ack = ack_of(acks, "900.b1.1")
 	check("send: dispatch asks once and queues", count(world, "ask") == 1 and ack.status == "queued" and ack.dispatch.state == "queued", show(ack))
-	check("send: the transcript's newest node before the ask is the anchor", ack.dispatch.after == "2", show(ack.dispatch))
 	check("send: ask gets the pane and the text", last_call(world, "ask").pane == 5 and last_call(world, "ask").text == "hello there")
 
 	-- Asking again from the same acks does not ask again.
@@ -842,19 +869,19 @@ do
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
 	ack = ack_of(acks, "900.b1.1")
-	check("send: no new message yet gives confirming", ack.status == "confirming" and ack.dispatch.state == "confirming", show(ack))
+	check("send: omp's held receipt keeps it queued, claimed", ack.status == "queued" and ack.dispatch.receipt == world.sends[5][1].at, show(ack))
 
-	table.insert(world.messages[5], user("hello there"))
+	settle(world, 5, "taken")
 	ctx.now = NOW + 2
 	acks = tick(acks, ctx)
 	ack = ack_of(acks, "900.b1.1")
-	check("send: the new user message gives sent", ack.status == "sent" and ack.dispatch.state == "sent", show(ack))
+	check("send: omp's taken receipt gives sent", ack.status == "sent" and ack.dispatch.state == "sent", show(ack))
 
-	reads = main_reads(world)
+	local reads = receipt_reads(world)
 	ctx.now = NOW + 3
 	acks = tick(acks, ctx)
 	acks = cycle(outbox, acks, ctx)
-	check("send: a sent dispatch is never read, asked or handled again", main_reads(world) == reads and count(world, "ask") == 1 and ack_of(acks, "900.b1.1").status == "sent")
+	check("send: a sent dispatch is never read, asked or handled again", receipt_reads(world) == reads and count(world, "ask") == 1 and ack_of(acks, "900.b1.1").status == "sent")
 end
 
 -- An agent that is not omp (Claude Code) has no transcript in Tern: a send
@@ -930,10 +957,10 @@ do
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello") }), nil, ctx)
 	local ack = ack_of(acks, "900.b1.1")
 	check("ask failure: failed with the error", ack.status == "failed" and ack.detail == "omp needs updating" and ack.dispatch.state == "failed", show(ack))
-	local reads = main_reads(world)
+	local reads = receipt_reads(world)
 	acks = tick(acks, ctx)
 	acks = cycle(box({ send_rec("900.b1.1", 5, "hello") }), acks, ctx)
-	check("ask failure: no read and no second ask", main_reads(world) == reads and count(world, "ask") == 1)
+	check("ask failure: no read and no second ask", receipt_reads(world) == reads and count(world, "ask") == 1)
 end
 
 -- Tern's own alert (its inbox entry) is cleared for the agent a send or an
@@ -981,20 +1008,21 @@ do
 	check("seen: a failed interrupt leaves the alert", count(world, "seen") == 0)
 end
 
--- A reload: a new generation adopts the dispatch, never asks, and confirms.
--- The text is already in the transcript once, so only the anchor written
--- with the record before the ask can tell the new copy from the old one
--- (a sent dispatch whose `queued` ack was lost comes back as `sending`).
+-- A reload: a new generation adopts the dispatch, never asks, and confirms
+-- from omp's receipt (a sent dispatch whose `queued` ack was lost comes back
+-- as `sending`).
 do
 	for _, stage in { "sending", "queued" } do
 		Actions.reset()
 		local world = new_world()
-		world.messages[5] = { user("hello there"), assistant("hi") }
 		local ctx1 = make_ctx(world, nil, "g1")
 		local outbox = box({ send_rec("900.b1.1", 5, "hello there") })
 		local acks = Actions.handle(nil, roundtrip(outbox), nil, ctx1)
 		if stage == "queued" then
 			acks = roundtrip((Actions.dispatch(nil, roundtrip(acks), ctx1)))
+		else
+			-- The old half's ask went; its `queued` ack was lost.
+			got(world, 5, "hello there")
 		end
 		local asks = count(world, "ask")
 		check("reload " .. stage .. ": the old half asked " .. (if stage == "queued" then "once" else "never"), asks == (if stage == "queued" then 1 else 0))
@@ -1009,245 +1037,75 @@ do
 		check("reload " .. stage .. ": dispatch never asks an adopted record", count(world, "ask") == asks and ack_of(acks, "900.b1.1").status == stage)
 
 		acks = tick(acks, ctx2)
-		check("reload " .. stage .. ": the receipt check resumes", ack_of(acks, "900.b1.1").status == "confirming" and count(world, "ask") == asks, show(ack_of(acks, "900.b1.1")))
-		table.insert(world.messages[5], user("hello there"))
+		check("reload " .. stage .. ": the receipt check resumes", ack_of(acks, "900.b1.1").status == "queued" and count(world, "ask") == asks, show(ack_of(acks, "900.b1.1")))
+		settle(world, 5, "taken")
 		ctx2.now = NOW + 6
 		acks = tick(acks, ctx2)
 		check("reload " .. stage .. ": the adopted dispatch ends sent", ack_of(acks, "900.b1.1").status == "sent" and count(world, "ask") == asks, show(ack_of(acks, "900.b1.1")))
 	end
 end
 
--- The same text sent twice: only its new copy confirms.
+-- The same text sent again: a receipt omp wrote before the send's record
+-- never stands for it (an earlier send, or the same words typed in omp's
+-- pane), and two sends of the same text claim one receipt each, in order.
 do
 	Actions.reset()
 	local world = new_world()
-	world.messages[5] = { user("go on"), assistant("working on it"), user("hello there"), assistant("done") }
 	local ctx = make_ctx(world)
+	world.sends[5] = { { fp = Actions.fingerprint("hello there"), at = NOW - 0.5, state = "taken" } }
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	check("repeat: the transcript already holds the text", ack_of(acks, "900.b1.1").dispatch.known == true)
-	for i = 1, 3 do
-		ctx.now = NOW + i
-		acks = tick(acks, ctx)
-	end
-	check("repeat: the old copy never confirms", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
-	table.insert(world.messages[5], assistant("anything else"))
-	ctx.now = NOW + 4
-	acks = tick(acks, ctx)
-	check("repeat: an assistant message does not confirm", ack_of(acks, "900.b1.1").status == "confirming")
-	table.insert(world.messages[5], user("hello there"))
-	ctx.now = NOW + 5
-	acks = tick(acks, ctx)
-	check("repeat: the new copy confirms", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
-end
-
--- A repeated quick reply whose old copy was the only user message among
--- the last 12: the new copy confirms (user, 2026-11-16; before 0.135.6 the
--- old copy left the transcript window and the new one looked old).
-do
-	Actions.reset()
-	local world = new_world()
-	local turn = { user("continue") }
-	for _ = 1, 10 do
-		table.insert(turn, assistant(""))
-	end
-	table.insert(turn, assistant("Done."))
-	world.messages[5] = turn
-	local ctx = make_ctx(world)
-	local acks = cycle(box({ send_rec("900.b1.1", 5, "continue") }), nil, ctx)
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
-	check("repeat slid out: the old copy does not confirm", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
-	table.insert(world.messages[5], user("continue"))
-	for _ = 1, 14 do
-		table.insert(world.messages[5], assistant(""))
-	end
+	check("repeat: an earlier receipt never stands for the new send", ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.1").dispatch.receipt == world.sends[5][2].at, show(ack_of(acks, "900.b1.1")))
+	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there"), send_rec("900.b1.2", 5, "hello there") }), acks, ctx)
 	ctx.now = NOW + 2
 	acks = tick(acks, ctx)
-	check("repeat slid out: the new copy confirms, rows after it or not", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
-end
-
--- A transcript read that fails before the send costs nothing while the
--- anchor holds; with the anchor's read failed too, nothing proves a delivery.
-do
-	Actions.reset()
-	local world = new_world()
-	world.messages[5] = { user("first") }
-	world.fail_reads = 1
-	local ctx = make_ctx(world)
-	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	local ack = ack_of(acks, "900.b1.1")
-	check("failed first read: dispatch goes ahead, the text unknown", ack.status == "queued" and ack.dispatch.known == nil and ack.dispatch.after == "1" and count(world, "ask") == 1, show(ack))
-	table.insert(world.messages[5], user("hello there"))
-	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
-	check("failed first read: the anchor still confirms", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
-
-	Actions.reset()
-	world = new_world()
-	world.messages[5] = { user("first") }
-	world.fail_reads, world.fail_surface = 1, 1
-	ctx = make_ctx(world)
-	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	ack = ack_of(acks, "900.b1.1")
-	check("failed first reads: dispatch goes ahead with no anchor", ack.status == "queued" and ack.dispatch.after == nil and count(world, "ask") == 1, show(ack))
-	table.insert(world.messages[5], user("hello there"))
-	for i = 1, 5 do
-		ctx.now = NOW + i * 10
-		acks = tick(acks, ctx)
-		if i < 5 then
-			check("failed first reads: no sent without either (check " .. i .. ")", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
-		end
-	end
-	ctx.now = NOW + C.TIME.receipt_timeout_s
-	acks = tick(acks, ctx)
-	check("failed first reads: ends unconfirmed", ack_of(acks, "900.b1.1").status == "unconfirmed", ack_of(acks, "900.b1.1").status)
-	check("failed first reads: still one ask", count(world, "ask") == 1)
-end
-
--- omp drew the transcript again (new node ids, as after a compaction): the
--- newest user messages prove a text the transcript did not hold before the
--- send, never one it held.
-do
-	for _, case in { { "a new text", "hello there", "sent" }, { "a known text", "first", "confirming" } } do
-		Actions.reset()
-		local world = new_world()
-		world.messages[5] = { { role = "user", text = "first", id = "a" } }
-		local ctx = make_ctx(world)
-		local acks = cycle(box({ send_rec("900.b1.1", 5, case[2]) }), nil, ctx)
-		world.messages[5] = { { role = "assistant", text = "summary", id = "x" }, { role = "user", text = "first", id = "y" }, { role = "user", text = "hello there", id = "z" } }
-		ctx.now = NOW + 1
-		acks = tick(acks, ctx)
-		check("redrawn, " .. case[1] .. ": " .. case[3], ack_of(acks, "900.b1.1").status == case[3], ack_of(acks, "900.b1.1").status)
-	end
-end
-
--- omp refuses a plain prompt with an error and no user message (a sandbox
--- omp 18.20.3 with no key for its model: "No API key found for groq." then
--- how to add one): not delivered at once, in omp's first sentence. A
--- compaction's error is not the prompt's, and a steer has none.
-do
-	Actions.reset()
-	local world = new_world()
-	world.messages[5] = { user("first"), assistant("ok") }
-	local ctx = make_ctx(world)
-	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	table.insert(world.messages[5], { role = "error", text = "No API key found for groq.\n\nUse /login, set an API key environment variable, or create a key." })
-	ctx.now = NOW + 1
-	acks = tick(acks, ctx)
-	local ack = ack_of(acks, "900.b1.1")
-	check("refused: not delivered, in omp's words", ack.status == "not_delivered" and ack.detail == "No API key found for groq.", show(ack))
-
-	Actions.reset()
-	world = new_world()
-	world.messages[5] = { user("first"), assistant("ok") }
-	ctx = make_ctx(world)
-	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	table.insert(world.messages[5], { role = "error", text = "Compaction failed: the model timed out." })
-	ctx.now = NOW + 1
-	acks = tick(acks, ctx)
-	check("refused: a compaction's error is not the prompt's", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
-	table.insert(world.messages[5], user("hello there"))
-	ctx.now = NOW + 2
-	acks = tick(acks, ctx)
-	check("refused: the prompt omp held then shows", ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
-
-	Actions.reset()
-	world = new_world()
-	world.messages[5] = { user("start") }
-	ctx = make_ctx(world, { row(5, "working") })
-	acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "steer" } }) }), nil, ctx)
-	table.insert(world.messages[5], { role = "error", text = "Rate limited." })
-	ctx.now = NOW + 1
-	acks = tick(acks, ctx)
-	check("refused: a steer waits past the turn's error", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
-end
-
--- While omp's dock shows it at work (a compaction holds the prompt and shows
--- it after), the deadline moves on; once the dock is quiet it runs out.
-do
-	Actions.reset()
-	local world = new_world()
-	world.messages[5] = { user("first"), assistant("ok") }
-	world.dock = { [5] = "Auto-compacting context…" }
-	local ctx = make_ctx(world)
-	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	ctx.now = NOW + C.TIME.receipt_timeout_s
-	acks = tick(acks, ctx)
-	check("compacting: the deadline waits while omp works", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
-	ctx.now = NOW + C.TIME.receipt_timeout_s + 30
-	table.insert(world.messages[5], user("hello there"))
-	acks = tick(acks, ctx)
-	check("compacting: the prompt that shows after it is sent", ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
-
-	Actions.reset()
-	world = new_world()
-	world.messages[5] = { user("first"), assistant("ok") }
-	world.dock = { [5] = "Auto-compacting context…" }
-	ctx = make_ctx(world)
-	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	ctx.now = NOW + C.TIME.receipt_timeout_s
-	acks = tick(acks, ctx)
-	world.dock = nil
-	ctx.now = NOW + 2 * C.TIME.receipt_timeout_s
-	acks = tick(acks, ctx)
-	check("compacting: a quiet dock lets the deadline run out", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
-end
-
--- omp hands a queued steer back to its composer (esc, or its Alt+Up): the
--- send is not sent, with why, once the composer holds it and the queue does
--- not. A text in the composer for the moment of the composer path, or still
--- in omp's queue, is no hand-back.
-do
-	check("bounced: in the composer, not queued", Actions.bounced({ main = { id = "dock", k = "col", c = { { id = "j", k = "row", p = { role = "omp.composer.line" }, c = { { id = "e", k = "editor", p = { text = "use the cache\n\nmy draft" } } } } } } }, "use the cache"))
-	check("bounced: not when queued too", not Actions.bounced({ main = { id = "dock", k = "col", c = {
-		{ id = "q", k = "row", p = { role = "omp.queue.item", title = "Steering" }, c = { { id = "q.t", k = "text", p = { text = "use the cache" } } } },
-		{ id = "j", k = "row", p = { role = "omp.composer.line" }, c = { { id = "e", k = "editor", p = { text = "use the cache" } } } },
-	} } }, "use the cache"))
-	check("bounced: not when the composer lacks it", not Actions.bounced({ main = { id = "dock", k = "col", c = { { id = "j", k = "row", p = { role = "omp.composer.line" }, c = { { id = "e", k = "editor", p = { text = "other" } } } } } } }, "use the cache") and not Actions.bounced(nil, "use the cache"))
-
-	Actions.reset()
-	local world = new_world()
-	world.messages[5] = { user("start") }
-	world.composer = { [5] = "" }
-	local ctx = make_ctx(world, { row(5, "working") })
-	local acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "steer" } }) }), nil, ctx)
-	world.composer = { [5] = "use the cache" }
-	ctx.now = NOW + 1
-	acks = tick(acks, ctx)
-	check("bounced: not in the composer path's moment", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
-	world.queue = { [5] = { "use the cache" } }
+	check("repeat: the second send claims the next receipt", ack_of(acks, "900.b1.2").status == "queued" and ack_of(acks, "900.b1.2").dispatch.receipt == world.sends[5][3].at, show(ack_of(acks, "900.b1.2")))
+	settle(world, 5, "taken")
 	ctx.now = NOW + 3
 	acks = tick(acks, ctx)
-	check("bounced: still queued waits", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
-	world.queue = nil
-	world.composer = { [5] = "use the cache\n\nhalf a thought" }
-	ctx.now = NOW + 4
 	acks = tick(acks, ctx)
-	local ack = ack_of(acks, "900.b1.1")
-	check("bounced: not sent, omp put it back", ack.status == "refused" and ack.detail == "omp put it back in its composer", show(ack))
+	check("repeat: omp taking the first sends only the first", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.2").status == "queued", show(acks.acks))
+end
 
-	-- omp's composer held the text before the send (typed there): finding it
-	-- there later proves no hand-back.
-	Actions.reset()
-	world = new_world()
-	world.messages[5] = { user("start") }
-	world.composer = { [5] = "use the cache, then the rest" }
-	ctx = make_ctx(world, { row(5, "working") })
-	acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "steer" } }) }), nil, ctx)
-	ctx.now = NOW + 5
-	acks = tick(acks, ctx)
-	check("bounced: a text omp's composer held before is no proof", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+-- The evidence goes (omp quits and its feed with it, an extension reload
+-- drops the claimed receipt): nothing says sent; the send stays as it was,
+-- and is unconfirmed once the receipts stay missing for the receipt wait.
+do
+	for _, case in { "feed", "receipt" } do
+		Actions.reset()
+		local world = new_world()
+		local ctx = make_ctx(world, { row(5, "working") })
+		local acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "follow_up" } }) }), nil, ctx)
+		ctx.now = NOW + 1
+		acks = tick(acks, ctx)
+		if case == "feed" then world.feed = false else world.sends[5] = {} end
+		ctx.now = NOW + 2
+		acks = tick(acks, ctx)
+		check("lost " .. case .. ": not sent, still held", ack_of(acks, "900.b1.1").status == "queued", show(ack_of(acks, "900.b1.1")))
+		ctx.now = NOW + 2 + C.TIME.receipt_timeout_s
+		acks = tick(acks, ctx)
+		check("lost " .. case .. ": unconfirmed after the wait", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
+	end
+end
 
-	-- An unread composer before the send is no baseline either.
-	Actions.reset()
-	world = new_world()
-	world.messages[5] = { user("start") }
-	ctx = make_ctx(world, { row(5, "working") })
-	acks = cycle(box({ rec("900.b1.1", "send", { pane = 5, identity = identity(5, "working"), payload = { text = "use the cache", draft = "900.b1.1", mode = "steer" } }) }), nil, ctx)
-	world.composer = { [5] = "use the cache" }
-	ctx.now = NOW + 5
-	acks = tick(acks, ctx)
-	check("bounced: an unread composer before the send is no baseline", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+-- omp gives a text back (its Alt+Up or Esc on a queued steer, or a prompt it
+-- refused: no key for its model): its receipt says `back`, and the send is
+-- not sent, with why.
+do
+	for _, case in { { "idle", nil }, { "working", "steer" } } do
+		Actions.reset()
+		local world = new_world()
+		local ctx = make_ctx(world, { row(5, case[1]) })
+		local record = rec("900.b1.1", "send", { pane = 5, identity = identity(5, case[1]), payload = { text = "use the cache", draft = "900.b1.1", mode = case[2] } })
+		local acks = cycle(box({ record }), nil, ctx)
+		settle(world, 5, "back")
+		ctx.now = NOW + 1
+		acks = tick(acks, ctx)
+		local ack = ack_of(acks, "900.b1.1")
+		check("back (" .. case[1] .. "): not sent, omp put it back", ack.status == "refused" and ack.detail == "omp put it back in its composer", show(ack))
+	end
 end
 
 -- Code (`!…`, `$ …`) goes to omp through its composer, never `ask` (Tern
@@ -1327,44 +1185,33 @@ do
 	check("continue: after the turn it is a follow-up", count(world, "follow_up", 5) == 1 and count(world, "steer") == 0 and ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.1").dispatch.command == nil, show(ack_of(acks, "900.b1.1")))
 end
 
--- The new prompt pushes the one old user message out of the last 12
--- messages (a turn of tool calls is a message per step): it is still sent.
--- The user's session, 2026-11-16: the prompt, 11 step messages, then the send.
+-- An omp with no fresh feed (one started before Simul's extension, or
+-- without it) keeps no receipts: a send this window hands it is sent once
+-- Tern takes it. A send a reload adopted before its ask went proves nothing
+-- that way: it is unconfirmed after the wait.
 do
 	Actions.reset()
 	local world = new_world()
-	local turn = { user("in landscape the x escapes") }
-	for _ = 1, 10 do
-		table.insert(turn, assistant(""))
-	end
-	table.insert(turn, assistant("This is fixed."))
-	world.messages[5] = turn
-	local ctx = make_ctx(world)
-	local acks = cycle(box({ send_rec("900.b1.1", 5, "any other improvements?") }), nil, ctx)
-	table.insert(world.messages[5], user("any other improvements?"))
-	ctx.now = NOW + 1
-	acks = tick(acks, ctx)
-	check("slid out: the new prompt is sent", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
-end
-
--- A transcript read that fails during the receipt gives no sent either.
-do
-	Actions.reset()
-	local world = new_world()
-	world.messages[5] = { user("first") }
+	world.feed = false
 	local ctx = make_ctx(world)
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	world.fail_surface = 2
-	ctx.now = NOW + 1
-	acks = tick(acks, ctx)
-	check("failed receipt read: stays confirming", ack_of(acks, "900.b1.1").status == "confirming")
-	table.insert(world.messages[5], user("hello there"))
-	ctx.now = NOW + 2
-	acks = tick(acks, ctx)
-	check("failed receipt read: a second failed read stays confirming", ack_of(acks, "900.b1.1").status == "confirming")
-	ctx.now = NOW + 3
-	acks = tick(acks, ctx)
-	check("failed receipt read: confirmed once the read works", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
+	check("no feed: sent once Tern takes it", ack_of(acks, "900.b1.1").status == "sent" and count(world, "ask", 5) == 1, show(ack_of(acks, "900.b1.1")))
+
+	Actions.reset()
+	world = new_world()
+	world.feed = false
+	ctx = make_ctx(world, nil, "g1")
+	local outbox = box({ send_rec("900.b1.1", 5, "hello there") })
+	acks = Actions.handle(nil, roundtrip(outbox), nil, ctx)
+	Actions.reset()
+	local ctx2 = make_ctx(world, nil, "g2")
+	acks = roundtrip((Actions.handle(nil, roundtrip(outbox), roundtrip(acks), ctx2)))
+	ctx2.now = NOW + 1
+	acks = tick(acks, ctx2)
+	check("no feed: an adopted send is not taken for sent", ack_of(acks, "900.b1.1").status == "confirming" and count(world, "ask") == 0, show(ack_of(acks, "900.b1.1")))
+	ctx2.now = NOW + 1 + C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx2)
+	check("no feed: and unconfirmed after the wait", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
 end
 
 -- An explicit delivery_error gives not_delivered with the reason.
@@ -1379,16 +1226,17 @@ do
 	acks = tick(acks, ctx)
 	local ack = ack_of(acks, "900.b1.1")
 	check("delivery_error: not_delivered with the reason", ack.status == "not_delivered" and ack.detail == "omp needs updating" and ack.dispatch.state == "not_delivered", show(ack))
-	local asks, reads = count(world, "ask"), main_reads(world)
+	local asks, reads = count(world, "ask"), receipt_reads(world)
 	acks = tick(acks, ctx)
-	check("delivery_error: nothing retries", count(world, "ask") == asks and main_reads(world) == reads)
+	check("delivery_error: nothing retries", count(world, "ask") == asks and receipt_reads(world) == reads)
 end
 
--- The deadline gives unconfirmed, once, and never a retry.
+-- No receipt by the deadline (omp got nothing) gives unconfirmed, once, and
+-- never a retry.
 do
 	Actions.reset()
 	local world = new_world()
-	world.messages[5] = { user("first") }
+	world.unreceipted = true
 	local ctx = make_ctx(world)
 	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
 	ctx.now = NOW + C.TIME.receipt_timeout_s - 1
@@ -1397,22 +1245,22 @@ do
 	ctx.now = NOW + C.TIME.receipt_timeout_s
 	acks = tick(acks, ctx)
 	check("deadline: unconfirmed at it", ack_of(acks, "900.b1.1").status == "unconfirmed" and ack_of(acks, "900.b1.1").dispatch.state == "unconfirmed")
-	local reads = main_reads(world)
+	local reads = receipt_reads(world)
 	ctx.now = NOW + 500
 	acks = tick(acks, ctx)
 	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), acks, ctx)
-	check("deadline: no retry, no more reads", count(world, "ask") == 1 and main_reads(world) == reads and ack_of(acks, "900.b1.1").status == "unconfirmed")
+	check("deadline: no retry, no more reads", count(world, "ask") == 1 and receipt_reads(world) == reads and ack_of(acks, "900.b1.1").status == "unconfirmed")
 
-	-- The last read before the deadline still counts.
+	-- A receipt that is there when the deadline passes still counts.
 	Actions.reset()
 	world = new_world()
-	world.messages[5] = { user("first") }
+	world.unreceipted = true
 	ctx = make_ctx(world)
 	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
-	table.insert(world.messages[5], user("hello there"))
+	world.sends[5] = { { fp = Actions.fingerprint("hello there"), at = NOW, state = "taken" } }
 	ctx.now = NOW + C.TIME.receipt_timeout_s + 5
 	acks = tick(acks, ctx)
-	check("deadline: a delivery seen at the deadline is sent", ack_of(acks, "900.b1.1").status == "sent")
+	check("deadline: a receipt seen at the deadline is sent", ack_of(acks, "900.b1.1").status == "sent")
 end
 
 -- At most one receipt check per tick, the longest-waiting first.
@@ -1427,16 +1275,16 @@ do
 	check("one check: both dispatches queued", ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.2").status == "queued")
 	local order = {}
 	for i = 1, 4 do
-		local before = main_reads(world)
+		local before = receipt_reads(world)
 		ctx.now = NOW + i
 		acks = tick(acks, ctx)
-		check("one check: tick " .. i .. " reads once", main_reads(world) - before == 1, tostring(main_reads(world) - before))
-		table.insert(order, last_main_pane(world))
+		check("one check: tick " .. i .. " reads once", receipt_reads(world) - before == 1, tostring(receipt_reads(world) - before))
+		table.insert(order, last_receipt_pane(world))
 	end
 	check("one check: the panes take turns", order[1] == 5 and order[2] == 6 and order[3] == 5 and order[4] == 6, show(order))
-	local before = main_reads(world)
+	local before = receipt_reads(world)
 	local idle = tick(roundtrip(cycle(box({}), nil, ctx)), ctx)
-	check("one check: nothing pending reads nothing", main_reads(world) == before and final_count(idle) == 0)
+	check("one check: nothing pending reads nothing", receipt_reads(world) == before and final_count(idle) == 0)
 end
 
 -- Close and interrupt: identity first, then exactly one call per record.
@@ -1977,70 +1825,51 @@ do
 	check("start: a failed open moves nothing", count(world, "project") == 4)
 end
 
--- A new agent's first message: omp's refusal (an error, and the text back in
--- its composer) gives one toast in omp's words; the message shown as yours,
--- or an error omp showed at its start with no text handed back, gives none.
+-- A new agent's first message, in omp's receipts: `back` (omp refused it,
+-- as with no key for its model) gives one toast; `taken` ends the watch
+-- quietly. Until the new omp is listed with its session there is nothing to
+-- read, and the watch runs out quietly after START_WATCH_S.
 do
 	local function started(world, ctx)
 		ctx.toast = function(_cx, text, detail)
 			table.insert(world.toasts, { text = text, detail = detail })
 		end
 		world.toasts = {}
-		world.messages[7001] = {}
-		world.composer = { [7001] = "" }
 		cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build the importer" } }) }), nil, ctx)
 		check("watch: a start is watched", Actions.watching())
 	end
 
 	Actions.reset()
 	local world = new_world()
-	local ctx = make_ctx(world)
+	local ctx = make_ctx(world, { row(5), row(6), row(7001) })
 	started(world, ctx)
-	table.insert(world.messages[7001], { role = "error", text = "No API key found for groq.\n\nUse /login, set an API key environment variable." })
-	world.composer[7001] = "build the importer"
 	ctx.now = NOW + 1
 	Actions.watch_starts(nil, ctx)
-	check("watch: not before BOUNCE_S", #world.toasts == 0 and Actions.watching())
-	ctx.now = NOW + 3
+	check("watch: a held first message waits", #world.toasts == 0 and Actions.watching())
+	settle(world, 7001, "back")
 	Actions.watch_starts(nil, ctx)
-	check("watch: omp's refusal is one toast in its words", #world.toasts == 1 and world.toasts[1].detail == "No API key found for groq. The text is back in omp's field." and not Actions.watching(), show(world.toasts))
+	check("watch: omp's refusal is one toast", #world.toasts == 1 and world.toasts[1].text == "The new agent did not take its first message"
+		and world.toasts[1].detail == "The text is back in omp's field." and not Actions.watching(), show(world.toasts))
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5), row(6), row(7001) })
+	started(world, ctx)
+	settle(world, 7001, "taken")
+	ctx.now = NOW + 1
+	Actions.watch_starts(nil, ctx)
+	check("watch: the message omp took ends the watch", #world.toasts == 0 and not Actions.watching())
 
 	Actions.reset()
 	world = new_world()
 	ctx = make_ctx(world)
 	started(world, ctx)
-	table.insert(world.messages[7001], { role = "error", text = "Failed to load an extension." })
 	ctx.now = NOW + 3
 	Actions.watch_starts(nil, ctx)
-	check("watch: an error with no text handed back is not a refusal", #world.toasts == 0 and Actions.watching())
-	table.insert(world.messages[7001], user("build the importer"))
-	ctx.now = NOW + 4
-	Actions.watch_starts(nil, ctx)
-	check("watch: the message shown as yours ends the watch", #world.toasts == 0 and not Actions.watching())
-
-	Actions.reset()
-	world = new_world()
-	ctx = make_ctx(world)
-	started(world, ctx)
+	check("watch: an omp not listed yet is waited for", #world.toasts == 0 and Actions.watching())
 	ctx.now = NOW + Actions.START_WATCH_S + 1
 	Actions.watch_starts(nil, ctx)
 	check("watch: it ends after START_WATCH_S", #world.toasts == 0 and not Actions.watching())
-
-	-- The first message taken, then many rows, an error and the same words in
-	-- a new draft: still taken, no toast.
-	Actions.reset()
-	world = new_world()
-	ctx = make_ctx(world)
-	started(world, ctx)
-	table.insert(world.messages[7001], user("build the importer"))
-	for _ = 1, 20 do
-		table.insert(world.messages[7001], assistant(""))
-	end
-	table.insert(world.messages[7001], { role = "error", text = "Rate limited." })
-	world.composer[7001] = "build the importer again"
-	ctx.now = NOW + 3
-	Actions.watch_starts(nil, ctx)
-	check("watch: a first message taken many rows ago is found", #world.toasts == 0 and not Actions.watching(), show(world.toasts))
 end
 
 do
@@ -2680,7 +2509,7 @@ do
 	acks = cycle(box({}), acks, ctx)
 	check("consumed: the final ack of a removed record goes too", ack_of(acks, "900.b1.2") == nil)
 	check("consumed: a queued dispatch stays without its record", ack_of(acks, "900.b1.3") ~= nil and ack_of(acks, "900.b1.3").status == "queued")
-	table.insert(world.messages[5], user("hello"))
+	settle(world, 5, "taken")
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
 	check("consumed: the dispatch still confirms", ack_of(acks, "900.b1.3").status == "sent")
@@ -2907,7 +2736,7 @@ do
 	stale = Actions.dispatch(nil, roundtrip(stale), ctx)
 	check("no second dispatch: dispatch on the old sending ack never asks", count(world, "ask") == 1)
 	local checked = Actions.tick(nil, roundtrip(stale), ctx)
-	check("no second dispatch: that ack goes on to receipt checks", ack_of(checked, "900.b1.1").status == "confirming")
+	check("no second dispatch: that ack goes on to receipt checks", ack_of(checked, "900.b1.1").status == "queued", show(ack_of(checked, "900.b1.1")))
 
 	-- Two records name one draft: only the first builds a dispatch.
 	Actions.reset()
@@ -2938,60 +2767,6 @@ do
 	table.remove(records, 1)
 	local freed = cycle(box(records), full, ctx)
 	check("escaping: room again after one is consumed", ack_of(freed, "900.b1.new") ~= nil and ack_of(freed, "900.b1.new").status == "done")
-end
-
--- anchor, new_rows and row_text read omp's transcript region as omp 18.20.3
--- draws it (probed in a Tern 0.9.22 sandbox, 2026-11-16).
-do
-	local function tree(ids: { string })
-		local rows = { { id = "m", k = "spacer" }, { id = "1", k = "card", p = { role = "omp.welcome" } } }
-		for _, id in ids do
-			local first = string.sub(id, 1, 1)
-			local role = if first == "u" then "omp.user" elseif first == "e" then "omp.notice.error" elseif first == "s" then nil else "omp.assistant"
-			table.insert(rows, { id = id, k = if first == "u" then "card" else "col", p = if role ~= nil then { role = role } else nil })
-		end
-		return { main = { id = "main", k = "col", c = rows }, surface = { id = "s:1", role = "omp.session" } }
-	end
-	local function same(a: { string }?, b: { string }): boolean
-		return a ~= nil and table.concat(a, ",") == table.concat(b, ",")
-	end
-	local rows, redrawn = Actions.new_rows(tree({ "u1", "a1", "u2", "e1", "a2", "u3" }), "a1")
-	check("new_rows: the user rows and errors after the anchor, oldest first", rows ~= nil and same(rows.users, { "u2", "u3" }) and same(rows.errors, { "e1" }) and redrawn == false, show(rows))
-	rows, redrawn = Actions.new_rows(tree({ "u1", "a1" }), "a1")
-	check("new_rows: none after the anchor", rows ~= nil and same(rows.users, {}) and same(rows.errors, {}) and redrawn == false, show(rows))
-	local many = { "u0" }
-	for i = 1, 20 do
-		table.insert(many, "a" .. i)
-	end
-	table.insert(many, "u9")
-	rows, redrawn = Actions.new_rows(tree(many), "u0")
-	check("new_rows: any number of rows between", rows ~= nil and same(rows.users, { "u9" }) and redrawn == false, show(rows))
-	rows, redrawn = Actions.new_rows(tree(many), "gone")
-	check("new_rows: an anchor that is gone gives the newest rows, redrawn", rows ~= nil and same(rows.users, { "u9" }) and redrawn == true, show(rows))
-	rows, redrawn = Actions.new_rows(tree({ "u1", "a1" }), nil)
-	check("new_rows: no anchor gives the newest rows, redrawn", rows ~= nil and same(rows.users, { "u1" }) and redrawn == true, show(rows))
-	check("new_rows: no transcript is nil", Actions.new_rows(nil, "a1") == nil and Actions.new_rows({ main = { id = "dock", k = "col" } }, "a1") == nil)
-	check("anchor: the newest node with a role", Actions.anchor(tree({ "u1", "a1" })) == "a1")
-	check("anchor: a role-less node at the end is passed over", Actions.anchor(tree({ "u1", "s1" })) == "u1")
-	local toasted = tree({ "u1" })
-	table.insert(toasted.main.c, { id = "t1", k = "toast", p = { role = "omp.toast.status" } })
-	check("anchor: a toast is passed over", Actions.anchor(toasted) == "u1")
-	check("anchor: a fresh omp's welcome card", Actions.anchor(tree({ "s1" })) == "1")
-	check("anchor: no transcript is nil", Actions.anchor(nil) == nil)
-
-	local card = {
-		main = {
-			id = "r",
-			k = "card",
-			p = { role = "omp.user", tone = "user" },
-			c = {
-				{ id = "r.tools", k = "row", p = { role = "omp.user.tools" }, c = { { id = "r.tools/3", k = "text", p = { role = "omp.user.time", spans = { { s = "dim mono", t = "06:39 PM" } } } } } },
-				{ id = "r.1", k = "md", p = { text = "say OK\nand nothing else" } },
-			},
-		},
-	}
-	check("row_text: the md node's source, line breaks kept", Actions.row_text(card) == "say OK\nand nothing else", tostring(Actions.row_text(card)))
-	check("row_text: a row with no md is nil", Actions.row_text({ main = { id = "t", k = "col", c = { { id = "t.1", k = "text", p = { text = "OK" } } } } }) == nil)
 end
 
 -- fingerprint and identity_ok.

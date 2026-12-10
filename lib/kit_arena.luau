@@ -23,6 +23,7 @@ function Arena.select(roster, saved, frame, ask, sphere)
 		ask = ask,
 	})
 	ui.arena_kit = true
+	Kit.enter(st)
 	if st.active then Kit.open(st, sphere); return end
 	if sphere then st.entry_sphere = sphere end
 	if st.presence_pending then
@@ -55,7 +56,7 @@ end
 
 function Arena.layer(ui, cx)
 	local st = Kit.get(ui)
-	return if st and st.active then View.sheet(st, cx) else nil
+	return View.sheet(st, cx)
 end
 
 function Arena.event(roster, ev)

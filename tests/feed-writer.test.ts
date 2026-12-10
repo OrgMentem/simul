@@ -40,6 +40,8 @@ const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
 	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string } | undefined,
 	isIdle: () => true,
+	hasPendingMessages: (() => false) as (() => boolean) | undefined,
+	ui: undefined as { notify(message: string): void; getEditorText?(): string } | undefined,
 	getAsyncJobSnapshot: () => snapshot,
 	getContextUsage: () => usage,
 	setTimeout(callback: () => void, ms: number) {
@@ -111,13 +113,15 @@ const document = (raw: string) => {
 	return { tools: value.tools, jobs: value.jobs === undefined ? undefined : (value.jobs as unknown[]).map(record),
 		subagents: (value.subagents as unknown[]).map(record),
 		commands: value.commands as Array<{ name: string; source: string }> | null,
+		sends: (value.sends as unknown[]).map(record),
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, answersCancelled: turn.answers_cancelled as boolean | undefined,
 			started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
 			task: turn.task as string | null, reQuestion: turn.re_question as boolean | null | undefined,
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
-const flush = () => {
+const readFeed = (session = "fixture") => document(fs.readFileSync(path.join(dir, `${session}.json`), "utf8"));
+const flush = (session = "fixture") => {
 	// Poll timers and debounced writes can share a cadence. Two rounds let a
 	// changed snapshot arm its write without draining the repeating job poll.
 	assert.ok([...timers.values()].some(timer => timer.ms === 250), "a timer is pending");
@@ -128,7 +132,7 @@ const flush = () => {
 			timer.callback();
 		}
 	}
-	return document(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"));
+	return readFeed(session);
 };
 const call = (id: string, name: string) => ({ type: "toolCall", id, name, arguments: { path: "a.ts" } });
 // One poll of every inbox reader (FEED.md §9), and the promise turns its delivery takes.
@@ -352,6 +356,188 @@ try {
 	assert.match(sideTurns[0], /<title-request>/);
 	assert.equal(sessionName, "\ue7a8 PKG: Check the package");
 	console.log("ok   lineage: a spawned omp's task names no lead title, and the omp names itself from its task");
+
+	{
+		// Use the existing inbox timer, but control the clock and queue state.
+		const realNow = Date.now;
+		const hasPending = ctx.hasPendingMessages;
+		const isIdle = ctx.isIdle;
+		const getSessionId = ctx.sessionManager.getSessionId;
+		const getSessionFile = ctx.sessionManager.getSessionFile;
+		let now = realNow() - 601_000;
+		let pending = false;
+		let editor = "";
+		let editorReads = 0;
+		const sends = () => ([...timers.values()].some(timer => timer.ms === 250) ? flush() : readFeed()).sends;
+		const submit = (text: string) => assert.equal(handlers.get("input")!({ text, source: "interactive" }, ctx), undefined);
+		const start = (content: unknown) => emit("message_start", { message: { role: "user", content } });
+		const poll = (ms: number) => { now += ms; tick(); return sends(); };
+		Date.now = () => now;
+		ctx.hasPendingMessages = () => pending;
+		ctx.ui = { notify() {}, getEditorText() { editorReads++; return editor; } };
+		try {
+			submit(" \t\n\v\f\r");
+			submit("continue");
+			now += 1;
+			submit("  héllo wörld 😀\n\n");
+			now += 1;
+			submit("line one\nline two\t ");
+			submit(" \t/compact\r");
+			const first = sends();
+			assert.equal(first.length, 4, "blank inputs make no receipt");
+			assert.deepEqual(first.slice(0, 3), [
+				{ fp: "8:e256ee8e7aff6957", at: (now - 2) / 1000, state: "held" },
+				{ fp: "18:4d51765c5c512fcd", at: (now - 1) / 1000, state: "held" },
+				{ fp: "17:b6858b03a6cae635", at: now / 1000, state: "held" },
+			], "receipts hash the trimmed UTF-8 text");
+			assert.deepEqual(first[3], { fp: first[3].fp, at: now / 1000, state: "held" });
+			assert.match(String(first[3].fp), /^8:[0-9a-f]{16}$/, "a slash command gets a receipt");
+			await handlers.get("before_agent_start")!({ prompt: "continue", reason: "prompt" }, ctx);
+			assert.deepEqual(sends(), first, "a prompt hook does not take a receipt before the message starts");
+			now += 12;
+			start([{ type: "text", text: "\u2003continue\u00a0" }]);
+			assert.deepEqual(sends(), [{ ...first[0], state: "taken", done_at: now / 1000 }, ...first.slice(1)]);
+			start("héllo wörld 😀");
+			start("line one\nline two");
+			assert.deepEqual(sends().map(row => row.state), ["taken", "taken", "taken", "held"]);
+
+			submit("X");
+			now += 1;
+			submit("X");
+			const equal = sends().slice(-2);
+			assert.equal(equal[0].fp, equal[1].fp);
+			now += 1;
+			start("X");
+			const oldestTaken = { ...equal[0], state: "taken", done_at: now / 1000 };
+			assert.deepEqual(sends().slice(-2), [oldestTaken, equal[1]], "one user message takes only the oldest submission");
+			start("X\n\nX");
+			assert.deepEqual(sends().slice(-2), [oldestTaken, equal[1]], "a joined message does not match a shorter submission");
+			now += 1;
+			start("X");
+			assert.deepEqual(sends().at(-1), { ...equal[1], state: "taken", done_at: now / 1000 });
+
+			submit("yes");
+			submit("\u00a0say yes\u2003");
+			const replies = sends().slice(-2);
+			emit("message_start", { message: { role: "user", attribution: "agent", content: "say yes" } });
+			assert.deepEqual(sends().slice(-2), replies, "an agent's message does not take a receipt");
+			start("say yes");
+			assert.deepEqual(sends().slice(-2), [replies[0], { ...replies[1], state: "taken", done_at: now / 1000 }],
+				"a user message takes only a matching receipt, not a substring");
+			start("yes");
+
+			const beforeSwitch = sends();
+			ctx.sessionManager.getSessionId = () => "fixture-switched";
+			ctx.sessionManager.getSessionFile = () => "/fixture/time_fixture-switched.jsonl";
+			emit("session_switch");
+			assert.deepEqual(flush("fixture-switched").sends, beforeSwitch, "the new session file carries the process's receipts");
+			ctx.sessionManager.getSessionId = getSessionId;
+			ctx.sessionManager.getSessionFile = getSessionFile;
+			emit("session_switch");
+			flush();
+
+			submit("Starts this composer");
+			submit("Ends this composer");
+			submit("composer");
+			submit("Not in the editor");
+			submit("\u00a0Return this to my composer\u2003");
+			editor = "\u00a0Starts this composer\n\n=> Return this to my composer\n\nEnds this composer\u2003";
+			const held = sends().slice(-5);
+			assert.deepEqual(poll(250).slice(-5), held);
+			assert.deepEqual(poll(500).slice(-5), held, "two free checks cannot finish a receipt younger than one second");
+			assert.equal(editorReads, 0, "young receipts do not need a composer read");
+
+			ctx.isIdle = () => false;
+			pending = true;
+			const working = poll(250).slice(-5);
+			assert.deepEqual(working, [
+				{ ...held[0], state: "back", done_at: now / 1000 },
+				{ ...held[1], state: "back", done_at: now / 1000 },
+				held[2], held[3],
+				{ ...held[4], state: "back", done_at: now / 1000 },
+			], "a whole composer block goes back at once, even while omp works");
+			assert.equal(editorReads, 1, "one composer read serves all held receipts on the same poll");
+			editor = "";
+			assert.deepEqual(poll(250).slice(-5), working, "clearing the composer before omp is free keeps back receipts");
+			ctx.isIdle = isIdle;
+			poll(250);
+			assert.deepEqual(poll(500).slice(-5), working, "a nonempty queue keeps receipts held if the composer does not hold them");
+			pending = false;
+			emit("auto_compaction_start", {});
+			assert.deepEqual(poll(250).slice(-5), working);
+			assert.deepEqual(poll(500).slice(-5), working, "compaction keeps the remaining receipts held");
+			emit("auto_compaction_end", {});
+			emit("auto_retry_start", {});
+			poll(250);
+			assert.deepEqual(poll(500).slice(-5), working, "a retry keeps the remaining receipts held");
+			emit("auto_retry_end", {});
+			ctx.hasPendingMessages = undefined;
+			poll(250);
+			assert.deepEqual(poll(500).slice(-5), working, "a missing queue check cannot prove omp is free");
+			ctx.hasPendingMessages = () => pending;
+			ctx.isIdle = () => false;
+			poll(250);
+			assert.deepEqual(poll(500).slice(-5), working, "a busy omp keeps the remaining receipts held");
+			ctx.isIdle = isIdle;
+			assert.deepEqual(poll(250).slice(-5), working, "the first free check starts another spell");
+			assert.deepEqual(poll(250).slice(-5), working, "the free checks must be at least half a second apart");
+			const polled = poll(250);
+			assert.deepEqual(polled[3], { ...first[3], state: "taken", done_at: now / 1000 },
+				"a slash command can finish without entering the conversation");
+			assert.deepEqual(polled.slice(-5), [
+				working[0], working[1],
+				{ ...held[2], state: "taken", done_at: now / 1000 },
+				{ ...held[3], state: "taken", done_at: now / 1000 },
+				working[4],
+			], "only remaining held receipts become taken when omp is free");
+
+			submit("Only input");
+			editor = "  Only input\u2003";
+			poll(500);
+			assert.equal(poll(500).at(-1)?.state, "back", "the entire editor can match a receipt");
+
+			submit("No editor method");
+			delete ctx.ui.getEditorText;
+			poll(500);
+			assert.equal(poll(500).at(-1)?.state, "taken", "a missing editor method counts as an empty composer");
+
+			submit("Editor read failed");
+			ctx.ui.getEditorText = () => { throw new Error("fixture editor read failed"); };
+			poll(500);
+			assert.equal(poll(500).at(-1)?.state, "taken", "an editor read that fails counts as an empty composer");
+
+			submit("First held receipt");
+			const firstHeld = sends().at(-1)!;
+			now += 1;
+			submit("A newer completed receipt");
+			start("A newer completed receipt");
+			const batch = Array.from({ length: 16 }, (_, i) => `Held receipt ${i + 1}.`);
+			for (const text of batch.slice(0, 15)) {
+				now += 1;
+				submit(text);
+			}
+			const atCap = sends();
+			assert.equal(atCap.length, 16);
+			assert.deepEqual(atCap[0], firstHeld, "completed receipts leave before any held receipt");
+			now += 1;
+			submit(batch[15]);
+			assert.deepEqual(sends().slice(0, -1), atCap.slice(1), "the oldest held receipt leaves when all 16 slots hold submissions");
+			for (const text of batch) start(text);
+			const completed = sends();
+			assert.equal(completed.length, 16);
+			assert.ok(completed.every(row => row.state === "taken" && row.done_at === now / 1000));
+			assert.deepEqual(poll(600_000), completed, "completed receipts stay for ten minutes");
+			assert.deepEqual(poll(1), [], "the next poll removes expired receipts");
+		} finally {
+			Date.now = realNow;
+			ctx.hasPendingMessages = hasPending;
+			ctx.isIdle = isIdle;
+			ctx.ui = undefined;
+			ctx.sessionManager.getSessionId = getSessionId;
+			ctx.sessionManager.getSessionFile = getSessionFile;
+		}
+		console.log("ok   sends: fingerprints, exact user messages, session switches, composer checks and retention");
+	}
 
 	// The first wake can arrive before the next debounced write replays the session.
 	branch = [];

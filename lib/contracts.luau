@@ -554,7 +554,7 @@ Contracts.TIME = {
 	open_ms = 260, -- the opened new-agent form rises over the roster within this (new-agent.css `ar-a3`, 260 ms)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	stop_wait_s = 30, -- "interrupt and send": a turn still running this long after the interrupt did not stop
-	receipt_last = 12, -- transcript messages read per receipt check
+	receipt_last = 12, -- transcript messages read for a full text (act `text`)
 	-- A failed read of the open card's whole message goes out again after
 	-- each of these, then the card says the message is unavailable. The
 	-- window reads omp's chat, which holds no reply yet while omp loads a
@@ -1404,10 +1404,10 @@ export type Status =
 	| "sending"
 	| "queued"
 	| "confirming"
-	| "sent" -- the transcript shows the text
+	| "sent" -- omp took the text (its receipt), or Tern did where no receipt can come
 	| "not_sent" -- refused before `ask` (the agent changed, or waits for input)
 	| "not_delivered" -- an explicit `delivery_error`
-	| "unconfirmed" -- the receipt timed out; never retried
+	| "unconfirmed" -- no receipt in the wait; never retried
 
 -- Written BEFORE `ask` and complete on its own, so a reload adopts it read-only:
 -- the new window generation resumes the receipt and never calls `ask` again.
@@ -1416,21 +1416,22 @@ export type Dispatch = {
 	draft: string,
 	pane: number,
 	identity: Identity,
-	text_fp: string,
-	-- Whether the transcript held the text among its user messages before the
-	-- send (nil: that read failed): a transcript omp draws again during the
-	-- receipt then proves nothing.
-	known: boolean?,
-	-- The id of the transcript's newest top-level node before the send (nil:
-	-- no transcript, or that read failed); the receipt looks for the text in
-	-- the user messages after it (Actions.user_rows).
-	after: string?,
-	deadline: number,
+	text_fp: string, -- Actions.fingerprint of the text, as omp's receipts name it
+	-- When omp got its newest submission before this record was made (0:
+	-- none; nil: no receipts then): the send's receipt comes after it
+	-- (FEED.md §4.11).
+	floor: number?,
+	-- The `at` of the receipt it claimed, so a later send of the same text
+	-- takes the next one.
+	receipt: number?,
+	-- Epoch s the receipts went missing (the feed, or the claimed one):
+	-- unconfirmed once they stay missing for the receipt wait.
+	lost: number?,
+	deadline: number, -- epoch s by which a receipt must come
 	gen: string, -- the window generation that sent it
 	state: Status,
-	-- A working agent's delivery. Its receipt waits while the agent works:
-	-- omp shows a steered message after the running tool and a follow-up
-	-- after the turn, so the deadline runs from when the agent stops working.
+	-- A working agent's delivery: omp holds a steer until the running tool
+	-- ends and a follow-up until the turn ends (its receipt says `held`).
 	mode: Mode?,
 	literal: boolean?, -- a picked answer for the main agent, not composer input
 	-- The prompt a rewind gave back to omp's composer that the text stands

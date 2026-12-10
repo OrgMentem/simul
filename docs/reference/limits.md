@@ -312,18 +312,20 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 
 See [Check delivery](../guide/replying.md#check-delivery) for what Simul can confirm.
 
-- `Delivery not confirmed` can mean Simul could not read a long or unreadable
-  transcript. Resending can duplicate a message.
-- For agents other than omp, Tern can confirm acceptance but not receipt
-  by the agent. Simul sends code as plain text; commands need the pane.
+- `Delivery not confirmed` means omp reported nothing about the text for
+  60 seconds, or its reports stopped for 60 seconds (omp quit). Resending
+  can duplicate a message.
+- An omp that started before this Simul release or runs without Simul's
+  extension, and agents other than omp: Tern can confirm acceptance but not
+  receipt by the agent. Simul sends code to other agents as plain text;
+  commands need the pane.
 - omp can refuse a command while another command runs. See
   [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
-- A folded long paste or a reload can hide that omp returned a message to its editor.
 - **interrupt and send** stops waiting after 30 seconds.
 - An attachment in omp's composer can block steers, follow-ups and commands,
   including code commands. Sending or clearing the attachment in the pane
   lets these sends proceed.
-- Simul can miss a new agent's first-message failure after a reload, after two minutes or if omp does not return the text to its editor.
+- Simul can miss a new agent's first-message failure after a reload or after two minutes.
 - The send counts in **Settings › Replies** include sends that Simul queued and the agent refused.
 - A send waiting for an interrupt does not count if Simul reloads before the send goes.
 - With omp, a prompt that **Edit & resend** returns stays in the pane alone

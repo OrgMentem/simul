@@ -2,11 +2,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, skill, write } from "./kit-engine-fixture";
-import { kitSourceCli, sourceFixture, upstreamPath } from "./kit-source-fixture";
+import { kitSourceCli, sourceFixture, upstreamPath, type SourceDraft } from "./kit-source-fixture";
 import type { KitNotice } from "../src/kit/types";
 
 function scan(f: { aProject: string; env: Record<string, string | undefined> }, ...args: string[]) {
-	const reply = Bun.spawnSync([process.execPath, kitSourceCli, "scan", ...args, "--json"], { cwd: f.aProject, env: f.env, stdout: "pipe", stderr: "pipe" });
+	const reply = Bun.spawnSync([process.execPath, kitSourceCli, "scan", ...args, "--json"], { cwd: f.aProject, env: f.env, stdout: "pipe", stderr: "pipe", timeout: 4000 });
 	if (!reply.success) throw new Error(reply.stderr.toString());
 	return JSON.parse(reply.stdout.toString());
 }
@@ -43,16 +43,36 @@ test("Package review reads declared npm metadata and local skills without execut
 		json(path.join(outside, "package.json"), { name: "@tanstack/outside", version: "2.1.0" });
 		skill(outside, "outside");
 		fs.symlinkSync(outside, path.join(workspace, "node_modules", "@tanstack/outside"), "dir");
+		expect(Bun.spawnSync(["mkfifo", path.join(workspace, ".kata.toml")]).success).toBe(true);
 		const rows = scan(f).notices.filter((row: KitNotice) => row.kind === "stack-skills");
 		expect(rows).toEqual([
 			expect.objectContaining({ project: workspace, sphere: "a", dependency: "next", packageVersion: "16.5.1", skills: [{ name: "next-routing", path: nextSkill }],
-				action: expect.objectContaining({ label: "Review skills", request: expect.objectContaining({ input: "https://github.com/vercel/next.js/tree/v16.5.1/.agents/skills" }) }) }),
+				action: expect.objectContaining({ label: "Review skills", request: expect.objectContaining({
+					input: "https://github.com/vercel/next.js.git", sourceHint: { tag: "v16.5.1", prefix: ".agents/skills" },
+				}) }) }),
 			expect.objectContaining({ project: workspace, sphere: "a", dependency: "@tanstack/react-router", packageVersion: "1.23.4", skills: [{ name: "typed-router", path: tanstackSkill }],
-				action: expect.objectContaining({ request: expect.objectContaining({ input: "https://github.com/TanStack/router/tree/v1.23.4/packages/react-router/skills" }) }) }),
+				action: expect.objectContaining({ request: expect.objectContaining({
+					input: "https://github.com/TanStack/router.git", sourceHint: { tag: "v1.23.4", prefix: "packages/react-router/skills" },
+				}) }) }),
 			expect.objectContaining({ dependency: "@tanstack/local", skills: [{ name: "local-router", path: localSkill }] }),
 		]);
 		expect(rows[2].action.request.input).toBeUndefined();
 		expect(fs.existsSync(marker)).toBe(false);
+		const policy = JSON.parse(fs.readFileSync(f.policy, "utf8"));
+		policy.spheres.push({ name: "kata", auto_adds: [{ kind: "marker", value: "kata:fixture" }] });
+		json(f.policy, policy);
+		const kata = path.join(workspace, ".kata.toml");
+		expect(scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills")).toEqual([]);
+		fs.unlinkSync(kata);
+		const markerText = '[project]\nname = "fixture"\n';
+		write(path.join(outside, ".kata.toml"), markerText);
+		fs.symlinkSync(path.join(outside, ".kata.toml"), kata);
+		expect(scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills")).toEqual([]);
+		fs.unlinkSync(kata);
+		write(kata, markerText + "#".repeat(128 * 1024));
+		expect(scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills")).toEqual([]);
+		write(kata, markerText);
+		expect(scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills")).toEqual(rows);
 	} finally { f.close(); }
 });
 
@@ -75,12 +95,50 @@ test("The requested Git tree and explicit manifest evidence select suggested sph
 			{ sphere: "a", projects: [go, rust].sort(), stacks: ["go", "rust"] },
 			{ sphere: "b", projects: [python], stacks: ["python"] },
 		]);
+		const input = "https://github.com/fixture/stacks.git";
+		const tagged = f.source("resolve", { input, sourceHint: { tag: "v1.2.3", prefix: ".agents/skills" } });
+		expect(tagged).toMatchObject({ ref: { kind: "tag", name: "v1.2.3" }, skills: [expect.objectContaining({ name: "example" })] });
+		const fallback = f.source("resolve", { input, sourceHint: { tag: "v9.9.9", prefix: ".agents/skills" } });
+		expect(fallback).toMatchObject({ fellBack: true, ref: { kind: "branch", name: "main" }, skills: [expect.objectContaining({ name: "example" })] });
 		const unrelated = f.source<{ suggestedSpheres: unknown[] }>("resolve", { input: "https://github.com/fixture/stacks/tree/v1.2.3/skills" });
 		expect(unrelated.suggestedSpheres).toEqual([]);
 		json(path.join(f.aProject, "package.json"), { dependencies: { next: "^16" } });
 		f.gitConfig(`url.file://${remote.bare}.insteadOf`, "https://github.com/vercel/next.js.git");
 		const curated = f.source<{ suggestedSpheres: unknown[] }>("resolve", { input: "https://github.com/vercel/next.js/tree/v1.2.3/skills" });
 		expect(curated.suggestedSpheres).toEqual([{ sphere: "a", projects: [f.aProject], stacks: ["nextjs"] }]);
+	} finally { f.close(); }
+});
+
+test("A matching installed source offers Attach instead of Add, and Undo removes only the new attachment", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote("next"),
+			input = "https://github.com/vercel/next.js.git", project = f.bProject;
+		f.gitConfig(`url.file://${remote.bare}.insteadOf`, input);
+		const installed = f.install(input, ["a"]);
+		json(path.join(project, "package.json"), { dependencies: { next: "^16" } });
+		const pkg = path.join(project, "node_modules/next");
+		json(path.join(pkg, "package.json"), { name: "next", version: "16.5.1" });
+		skill(path.join(pkg, ".agents"), "fixture-skill");
+		const notices = () => scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills");
+		expect(notices()).toEqual([expect.objectContaining({ existingBundle: installed.bundle, existingSource: installed.id })]);
+		expect(notices()[0].action.request.input).toBeUndefined();
+		const missing = skill(path.join(pkg, ".agents"), "not-installed");
+		const local = notices()[0];
+		expect(local.skills.map((row: { name: string }) => row.name).sort()).toEqual(["fixture-skill", "not-installed"]);
+		expect(local.existingSource).toBeUndefined();
+		expect(local.action.request.input).toBeUndefined();
+		fs.rmSync(path.dirname(missing), { recursive: true });
+		const repeated = f.run(["source", "attach", "-", "--json"], { id: installed.id, spheres: ["a", "b"] });
+		expect(JSON.parse(repeated.stdout).refused).toContain("already uses this source");
+		const { draft } = f.source<{ draft: SourceDraft }>("attach", { id: installed.id, spheres: ["b"] });
+		expect(f.current(installed.id).spheres).toEqual(["a"]);
+		f.apply(draft);
+		expect(f.current(installed.id).spheres.sort()).toEqual(["a", "b"]);
+		expect(notices()).toEqual([]);
+		f.undo(draft.id);
+		expect(f.current(installed.id).spheres).toEqual(["a"]);
+		expect(f.current(installed.id).commit).toBe(installed.commit);
 	} finally { f.close(); }
 });
 
@@ -118,12 +176,13 @@ test("Only verified successful omp skill reads use the cached observation, and a
 		log("two.jsonl", header("second", f.aProject), response("not-requested", "failed-read", newSkill));
 		log("three.jsonl", header("third", f.bProject), prompt("prompt", "shared", shared));
 		log("other-client.jsonl", { type: "session_meta", cwd: f.aProject }, prompt("not-omp", "other-client", otherClient));
+		log("two/unrelated/artifact.jsonl", header("artifact", f.aProject), prompt("not-a-child", "other-client", otherClient));
 		expect(scan(f).notices.some((n: KitNotice) => n.kind === "unused-skill")).toBe(false);
 		const state = f.rel("state/simul/kit-usage");
 		expect(fs.existsSync(state)).toBe(false);
-		const code = `import {scanKit} from ${JSON.stringify(path.resolve(import.meta.dir, "../src/kit/scan.ts"))}; import {refreshSkillUsage,skillUsageNotices} from ${JSON.stringify(path.resolve(import.meta.dir, "../src/kit/skill-usage.ts"))}; const at=Number(process.argv[1]), scan=scanKit({chezmoi:false}); const out=refreshSkillUsage(scan,at); skillUsageNotices(scan,at); console.log(JSON.stringify({...out,notices:scan.notices}));`;
-		const refresh = (at: number) => {
-			const proc = Bun.spawnSync([process.execPath, "-e", code, "--", String(at)], { env: f.env, stdout: "pipe", stderr: "pipe" });
+		const code = `import {scanKit} from ${JSON.stringify(path.resolve(import.meta.dir, "../src/kit/scan.ts"))}; import {refreshSkillUsage,skillUsageNotices} from ${JSON.stringify(path.resolve(import.meta.dir, "../src/kit/skill-usage.ts"))}; const at=Number(process.argv[1]), scan=scanKit({chezmoi:false}); const out=refreshSkillUsage(scan,at,process.argv[2] ? Number(process.argv[2]) : undefined); skillUsageNotices(scan,at); console.log(JSON.stringify({...out,notices:scan.notices}));`;
+		const refresh = (at: number, budget?: number) => {
+			const proc = Bun.spawnSync([process.execPath, "-e", code, "--", String(at), ...(budget === undefined ? [] : [String(budget)])], { env: f.env, stdout: "pipe", stderr: "pipe", timeout: 4000 });
 			if (!proc.success) throw new Error(proc.stderr.toString());
 			return JSON.parse(proc.stdout.toString());
 		};
@@ -146,5 +205,37 @@ test("Only verified successful omp skill reads use the cached observation, and a
 		log("one.jsonl", header("replacement", f.aProject));
 		const replaced = refresh(now + 21 * 3_600_000);
 		expect(unused(replaced).map(n => n.skill).sort()).toEqual(["called", "failed-read", "other-client", "shared"]);
+		const policy = JSON.parse(fs.readFileSync(f.policy, "utf8")), kata = path.join(f.aProject, ".kata.toml");
+		policy.spheres.push({ name: "kata", auto_adds: [{ kind: "marker", value: "kata:fixture" }] });
+		json(f.policy, policy);
+		expect(Bun.spawnSync(["mkfifo", kata]).success).toBe(true);
+		const unknownScope = refresh(now + 22 * 3_600_000);
+		expect(unknownScope.complete).toBe(false);
+		expect(unused(unknownScope)).toEqual([]);
+		fs.unlinkSync(kata);
+		// The same-stem directories hold transcripts; unrelated artifact trees do not.
+		let folder = "two";
+		for (let index = 0; index < 5; index++) {
+			log(`${folder}/child.jsonl`, header(`child-${index}`, f.aProject), prompt(`deep-${index}`, "shared", shared));
+			folder += "/child";
+		}
+		const deep = refresh(now + 28 * 3_600_000);
+		expect(deep.complete).toBe(false);
+		expect(unused(deep)).toEqual([]);
+		expect(cached().rows).toContainEqual({ path: shared, sphere: "a", reads: 4 });
+		fs.rmSync(f.rel("omp/sessions/cwd/two"), { recursive: true });
+		const huge = "q".repeat(24_000), calls = Array.from({ length: 64 }, (_, i) => request(`waiting-${i}`, huge));
+		const pending = log("pending.jsonl", header("pending", f.aProject), ...calls);
+		const limited = refresh(now + 35 * 3_600_000, 4096);
+		const cursorPath = path.join(subdir, "cursors.json");
+		const cursorText = fs.readFileSync(cursorPath, "utf8");
+		expect(limited.complete).toBe(false);
+		expect(Buffer.byteLength(cursorText)).toBeLessThanOrEqual(4096);
+		expect(cursorText).not.toContain(huge);
+		const cursor = JSON.parse(cursorText).cursors[pending];
+		expect(cursor.offset).toBe(fs.statSync(pending).size);
+		expect(cursor.compacted).toBe(true);
+		expect(unused(limited)).toEqual([]);
+		expect(refresh(now + 42 * 3_600_000, 4096).bytes).toBe(0);
 	} finally { f.close(); }
 }, 15_000);

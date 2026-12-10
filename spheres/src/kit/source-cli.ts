@@ -9,7 +9,7 @@ import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_DRAFT_MAR
 import { membership } from "./deny";
 import { entries, journalPath, load, save, type Journal } from "./journal";
 import { combine, discover, diskSkills, fingerprint, materialize, skillFiles, type Skill } from "./source-files";
-import { descends, fetchSource, FetchFailure, gitFiles, parseSource, type Ref } from "./source-git";
+import { descends, fetchSource, FetchFailure, gitFiles, parseSource, type Ref, type SourceTrack } from "./source-git";
 import { importInventory, installAt, type Install } from "./source-import";
 import type { Health, SourceDraft, SourceRename } from "./source-plan";
 import type { LocalState } from "./owners/index";
@@ -24,7 +24,7 @@ const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const DAY = 86_400_000;
 const SETTINGS = ["off", "tell", "text", "everything"] as const;
 type Setting = typeof SETTINGS[number];
-type Resolved = { candidate: string; remote: string; name: string; ref: Ref; commit: string; skills: Skill[]; selected?: string; login: boolean; archived: boolean };
+type Resolved = { candidate: string; remote: string; name: string; ref: Ref; commit: string; skills: Skill[]; selected?: string; login: boolean; archived: boolean; fellBack?: true };
 interface Record {
 	version: 1; kind: "kit-source"; id: string; name: string; remote: string; ref: Ref; commit: string; cache: string;
 	generation: string; skills: string[]; receipt: string; removed?: true; updatedAt?: number; changedFiles?: number;
@@ -106,7 +106,7 @@ function candidate(ctx: LocalState, id: string): Resolved {
 	return data;
 }
 
-function fetch(ctx: LocalState, address: { name: string; remote: string; selected?: string; prefix?: string }, tracking: Ref | string | undefined, login: boolean) {
+function fetch(ctx: LocalState, address: { name: string; remote: string; selected?: string; prefix?: string }, tracking: SourceTrack | undefined, login: boolean) {
 	fs.mkdirSync(plainPath(candidates(ctx)), { recursive: true, mode: 0o700 });
 	const id = randomUUID(), root = candidateRoot(ctx, id), repo = path.join(root, "git");
 	fs.mkdirSync(root, { mode: 0o700 });
@@ -502,6 +502,10 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		if (status.pending?.candidate !== draft.candidate || status.skipped === draft.commit) refuse("The source candidate changed; review it again");
 		if (!equal(draft.spheres, reachSpheres(scan, draft.bundle))) refuse("The spheres that use this source changed; review it again");
 	}
+	if (journal.plan.op === "source-attach") {
+		const attached = new Set(reachSpheres(scan, draft.bundle));
+		if (draft.attachSpheres?.some(name => attached.has(name))) refuse("A chosen sphere already uses this source");
+	}
 	for (const step of journal.plan.steps) {
 		if (step.type === "source-proof" && fingerprint(diskSkills(plainPath(step.path))) !== step.digest)
 			refuse("The source files changed; make a new draft");
@@ -623,7 +627,17 @@ function list(ctx: LocalState, scan: Scan, sources: Managed[], projects: string[
 export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request: Raw, bridge: Bridge) {
 	if (verb === "resolve") {
 		const source = parseSource(request.input);
-		const resolved = fetch(ctx, source, source.wanted, request.login === true);
+		const hint = request.sourceHint;
+		let track: SourceTrack | undefined = source.wanted;
+		if (hint !== undefined) {
+			if (track !== undefined || source.prefix || source.selected || !source.remote.startsWith("https://github.com/") ||
+				!isMap(hint) || typeof hint.tag !== "string" || !/^v\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(hint.tag) ||
+				typeof hint.prefix !== "string" || hint.prefix.length > 512 || hint.prefix.split("/").some(part => !/^\.?[\w-][\w.-]*$/.test(part)))
+				refuse("The reviewed source hint is not valid");
+			track = { kind: "prefer-tag", name: hint.tag };
+			source.prefix = hint.prefix;
+		}
+		const resolved = fetch(ctx, source, track, request.login === true);
 		const tags = resolved.skills.filter(skill => !resolved.selected || resolved.selected === skill.path).flatMap(skill => skill.stacks ?? []);
 		return { ...resolved, suggestedSpheres: suggestedSpheres(scan, resolved.remote, tags) };
 	}
@@ -709,6 +723,15 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	}
 	if (active.length) refuse("Close the source draft first");
 	const receipt = randomUUID(), view = sourceLabel(record.id, bundle, record, reachSpheres(scan, bundle), selectedSkills(candidate(ctx, record.cache), record.skills));
+	if (verb === "attach") {
+		const spheres = approvedSpheres(scan, request.spheres);
+		if (spheres.some(name => view.spheres.includes(name))) refuse("A chosen sphere already uses this source");
+		const policy = attachments(ctx, scan, receipt, bundle, spheres, true);
+		view.spheres.push(...spheres);
+		view.attachSpheres = spheres;
+		view.previousGeneration = record.generation;
+		return { draft: bridge.draft(store(ctx, "attach", receipt, view, policy.steps, policy.access, policy.warnings)) };
+	}
 	if (verb === "remove") {
 		const policy = attachments(ctx, scan, receipt, bundle, directSpheres(scan, bundle), false);
 		const edits = [{ keys: ["removed"], before: { present: false }, after: value(true) }];

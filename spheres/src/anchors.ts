@@ -44,12 +44,17 @@ export function canonicalExisting(p: string): { path: string; exists: boolean } 
 	return { path: canonicalPath(p), exists };
 }
 
-function readText(p: string): string | null {
+// Undefined means absent. Null means the file exists but cannot safely supply facts.
+function readText(p: string, limit = 128 * 1024): string | null | undefined {
+	let fd: number | undefined;
 	try {
-		return fs.readFileSync(p, "utf8").trim();
-	} catch {
-		return null;
-	}
+		fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+		const info = fs.fstatSync(fd);
+		if (!info.isFile() || info.size > limit) return null;
+		const bytes = Buffer.allocUnsafe(info.size);
+		return bytes.toString("utf8", 0, fs.readSync(fd, bytes));
+	} catch (e) { return Object.hasOwn(NOT_THERE, (e as NodeJS.ErrnoException).code ?? "") ? undefined : null; }
+	finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
 function existingDir(p: string): string {
@@ -96,10 +101,10 @@ function repository(dir: string): { top: string; common: string; worktree: Ancho
 		if (stat) {
 			if (stat.isDirectory() && isGitDir(dotGit)) return { top, common: dotGit, worktree: null };
 			if (!stat.isFile()) return null;
-			const m = /^gitdir:\s*(.+)$/m.exec(readText(dotGit) ?? "");
+			const m = /^gitdir:\s*(.+)$/m.exec(readText(dotGit, 8192)?.trim() ?? "");
 			if (!m) return null;
 			const gitdir = path.resolve(top, m[1].trim());
-			const common = readText(path.join(gitdir, "commondir"));
+			const common = readText(path.join(gitdir, "commondir"), 8192)?.trim();
 			const commonDir = path.resolve(gitdir, common ?? ".");
 			const primary = common && path.basename(commonDir) === ".git" ? canonicalPath(path.dirname(commonDir)) : null;
 			return { top, common: commonDir, worktree: primary && primary !== top ? { top, primary } : null };
@@ -138,11 +143,14 @@ export function canonicalSpheresFile(r: SpheresFile): SpheresFile {
 	};
 }
 
-type RootFacts = Omit<ProjectFacts, "anchors">;
+type RootFacts = Omit<ProjectFacts, "anchors"> & { kataUnavailable?: true };
 export type FactsCache = Map<string, RootFacts>;
 
 function gitRemotes(common: string): string[] {
-	const git = Bun.spawnSync(["git", "config", "--no-includes", "--file", path.join(common, "config"), "-z", "--get-regexp", "^remote\\..*\\.url$"], { stderr: "ignore" });
+	const config = readText(path.join(common, "config"));
+	if (config == null) return [];
+	const git = Bun.spawnSync(["git", "config", "--no-includes", "--file", "-", "-z", "--get-regexp", "^remote\\..*\\.url$"],
+		{ stdin: Buffer.from(config), stderr: "ignore", timeout: 1000, maxBuffer: 128 * 1024 });
 	if (git.exitCode !== 0) return [];
 	return git.stdout.toString().split("\0").filter(Boolean).map(entry => entry.slice(entry.indexOf("\n") + 1));
 }
@@ -150,7 +158,7 @@ function gitRemotes(common: string): string[] {
 // A plain git init creates these paths without depending on the template directory.
 const initMarkers: Record<string, true> = { ".git": true, ".git/HEAD": true, ".git/config": true, ".git/objects": true, ".git/refs": true };
 
-export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo = false): ProjectFacts & { worktree: Anchors["worktree"] } {
+export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo = false): ProjectFacts & { worktree: Anchors["worktree"]; kataUnavailable?: true } {
 	const real = canonicalPath(p);
 	const { anchors, repo, worktree } = newRepo ? { anchors: [real], repo: null, worktree: null } : anchorsOfCanonical(real);
 	let root = repo?.top ?? real;
@@ -162,15 +170,18 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 	let facts = cache?.get(root);
 	if (!facts) {
 		let kata_project: string | null = null;
-		try {
-			const toml = Bun.TOML.parse(fs.readFileSync(path.join(root, ".kata.toml"), "utf8")) as { project?: { name?: unknown } };
+		const kata = readText(path.join(root, ".kata.toml"));
+		let kataUnavailable = kata === null;
+		if (typeof kata === "string") try {
+			const toml = Bun.TOML.parse(kata) as { project?: { name?: unknown } };
 			if (typeof toml.project?.name === "string") kata_project = toml.project.name;
-		} catch {}
+		} catch { kataUnavailable = true; }
 		const markers = new Map<string, string | null>();
 		facts = {
 			project_keys: worktree ? [root, worktree.primary] : [root],
 			remotes: git && repo ? gitRemotes(repo.common) : [],
 			kata_project,
+			...(kataUnavailable && { kataUnavailable: true as const }),
 			markerExists: (relative, bridge) => {
 				if (newRepo && Object.hasOwn(initMarkers, path.relative(root, path.resolve(root, relative)))) return true;
 				let target = markers.get(relative);

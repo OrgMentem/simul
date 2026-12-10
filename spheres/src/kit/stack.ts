@@ -5,6 +5,7 @@ import { isUnder } from "../paths";
 import { itemDecision } from "../plan";
 import { isMap } from "../spheres-file";
 import { whichExplain } from "../which";
+import { sourceRecord } from "../source-generation";
 import { projectKit, type KitScan } from "./scan";
 
 const MAX_BYTES = 128 * 1024;
@@ -81,6 +82,7 @@ interface Project { cwd: string; root: string; sphere: string; tags: Set<string>
 function projects(scan: Pick<KitScan, "policy" | "home">) {
 	if (!scan.policy.present) return [];
 	const policy = scan.policy, remote = policy.spheres.some(s => s.auto_adds.some(row => row.kind === "remote"));
+	const kata = policy.spheres.some(s => s.auto_adds.some(row => row.kind === "marker" && row.value.startsWith("kata:")));
 	const candidates = new Map<string, string>(), out: Project[] = [];
 	const add = (dir: string, root = dir) => {
 		if (candidates.size >= PROJECT_LIMIT || !path.isAbsolute(dir)) return;
@@ -104,7 +106,9 @@ function projects(scan: Pick<KitScan, "policy" | "home">) {
 		const go = localFile(cwd, path.join(cwd, "go.mod"));
 		const pnpm = manifest(cwd, path.join(cwd, "pnpm-workspace.yaml"));
 		if (!npm && !cargo && !python && !go && !pnpm) continue;
-		const sphere = whichExplain(projectFacts(cwd, undefined, remote), policy, scan.home).in_sphere;
+		const facts = projectFacts(cwd, undefined, remote);
+		if (kata && facts.kataUnavailable) continue;
+		const sphere = whichExplain(facts, policy, scan.home).in_sphere;
 		if (!sphere) continue;
 		const tags = new Set<string>(), dependencies = new Set<string>();
 		if (npm) {
@@ -149,20 +153,29 @@ function findSkills(root: string, folder: string, limit = SKILL_LIMIT): LocalSki
 }
 
 function publicSource(dependency: string, version: string, pkg: Record<string, unknown>, skillRoot: string) {
-	if (dependency === "next") return `https://github.com/vercel/next.js/tree/v${version}/${skillRoot}`;
+	if (dependency === "next") return { input: "https://github.com/vercel/next.js.git", sourceHint: { tag: `v${version}`, prefix: skillRoot } };
 	const repo = pkg.repository;
 	const url = typeof repo === "string" ? repo : isMap(repo) ? repo.url : undefined;
 	if (typeof url !== "string") return;
-	const slug = /^\s*(?:git\+)?https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?\s*$/.exec(url);
+	const slug = /^\s*(?:git\+)?https:\/\/github\.com\/([\w-]+)\/([\w-][\w.-]*?)(?:\.git)?\/?\s*$/.exec(url);
 	// The package name and the repository must both come from the vetted vendor.
 	if (!slug || slug[1].toLowerCase() !== "tanstack" || !dependency.startsWith("@tanstack/")) return;
 	const dir = isMap(repo) && typeof repo.directory === "string" ? repo.directory : "";
 	if (dir && dir.split("/").some(part => !/^[\w-][\w.-]*$/.test(part))) return;
-	return `https://github.com/${slug[1]}/${slug[2]}/tree/v${version}/${dir ? `${dir}/` : ""}${skillRoot}`;
+	return { input: `https://github.com/${slug[1]}/${slug[2]}.git`, sourceHint: { tag: `v${version}`, prefix: dir ? `${dir}/${skillRoot}` : skillRoot } };
 }
+
+// GitHub repository names ignore case and permit the clone suffix.
+const sourceKey = (remote: string) => remote.toLowerCase().replace(/\/$/, "").replace(/\.git$/, "");
 
 export function stackNotices(scan: KitScan) {
 	let remaining = 32;
+	const installed = new Map<string, { id: string; bundle: string }>();
+	for (const bundle of scan.bundles) if (bundle.managedSource) {
+		const record = sourceRecord(canonicalPath(bundle.path));
+		if (record && !record.removed && typeof record.id === "string" && typeof record.remote === "string")
+			installed.set(sourceKey(record.remote), { id: record.id, bundle: bundle.path });
+	}
 	for (const project of projects(scan)) {
 		if (!project.dependencies.size) continue;
 		const selected = projectKit(scan, project.cwd);
@@ -185,11 +198,15 @@ export function stackNotices(scan: KitScan) {
 			const skillRoot = dependency === "next" ? ".agents/skills" : "skills";
 			const skills = findSkills(root, path.join(root, skillRoot)).filter(skill => !seen.has(skill.name));
 			if (!skills.length) continue;
-			const input = publicSource(dependency, pkg.version, pkg, skillRoot);
+			const origin = publicSource(dependency, pkg.version, pkg, skillRoot);
+			const existing = origin && installed.get(sourceKey(origin.input));
+			const canAttach = existing && !selected.plan.bundles.includes(canonicalPath(existing.bundle)) &&
+				skills.every(skill => scan.items.some(item => item.bundle === existing.bundle && item.kind === "skill" && item.name === skill.name));
+			const destination = canAttach ? { existingBundle: existing.bundle, existingSource: existing.id } : undefined;
 			const evidence = { project: project.cwd, dependency, packageVersion: pkg.version, skills };
 			scan.notices.push({ kind: "stack-skills", bundle: bundle.path, sphere: project.sphere, urgency: "review",
 				message: `${dependency} ${pkg.version} offers ${skills.length === 1 ? "one skill" : `${skills.length} skills`}`,
-				...evidence, action: { verb: "review-skills", label: "Review skills", request: { ...evidence, ...(input && { input }) } } });
+				...evidence, ...destination, action: { verb: "review-skills", label: "Review skills", request: { ...evidence, ...destination, ...(!existing && origin) } } });
 			if (--remaining === 0) return;
 		}
 	}

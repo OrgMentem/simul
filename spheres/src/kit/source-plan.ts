@@ -13,6 +13,7 @@ export interface SourceDraft {
 	before?: string;
 	commit: string;
 	spheres: string[];
+	attachSpheres?: string[];
 	skills: Skill[];
 	renames?: SourceRename[];
 	available?: Skill[];

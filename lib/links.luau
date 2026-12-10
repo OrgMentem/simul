@@ -3,7 +3,7 @@
 local C = require("./contracts")
 local Kv = require("./kv")
 local Primary = require("./primary")
-local L = { GRACE = 60, KEEP = 86400 }
+local L = { GRACE = 60, KEEP = 86400, SAME_TURN = 1 }
 -- `delivered`: the sender's receipt says the receiver's turn took it (Hand.delivered).
 -- `moved`: Links.move carried the edge to a pane an agent moved to.
 export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean?, moved: boolean? }
@@ -579,7 +579,12 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	-- a reply to a follow-up must not hide that request once a prompt from
 	-- you closed it. A turn on no request (the lead's follow-up to a report)
 	-- counts any reply and any message that asks nothing. After all senders,
-	-- whose envelopes the loop above restores.
+	-- whose envelopes the loop above restores. One turn's start read from
+	-- two places differs by milliseconds (a transcript read or a feed replay
+	-- takes the prompt entry's time, the live feed its clock at omp's
+	-- message_end): a flip must not drop the mark (2026-12-11: a worker's
+	-- report its lead took went back to needs you). The mark still names a
+	-- hand of this turn's own `hands`, which each turn's start clears.
 	for pane, a in agents do
 		a.reported = nil
 		local sender, started = a.prompt_sender, a.turn_started
@@ -587,7 +592,8 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		local want, known = request(a)
 		if not known then continue end
 		local prev, receiver = old[tostring(pane)], agents[sender]
-		local kept = if type(prev) == "table" and prev.started == started then prev.reported else nil
+		local kept = if type(prev) == "table" and type(prev.started) == "number" and math.abs(prev.started - started) < L.SAME_TURN
+			then prev.reported else nil
 		for _, hand in a.hands or {} do
 			if hand.id ~= nil and hand.to == sender and reports_on(hand, want)
 				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then

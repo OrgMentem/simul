@@ -585,6 +585,32 @@ do
 	check("the next turn of the worker does not inherit the old report", placed[2].lane == "needs" and placed[2].kind == "unanswered")
 end
 
+-- One turn's start read from two places (the transcript entry's time, the
+-- live feed's clock) differs by milliseconds: the report the lead took stays
+-- kept, after the lead moved on (2026-12-11: HOST sat in needs you).
+do
+	local agents = {
+		agent(1, "idle", 10, "LEAD", { { to = 2, at = 20, id = "build", expects_reply = true } }),
+		spawned(agent(2, "working", 21.88, "W"), 1),
+	}
+	agents[2].prompt_env = envelope("build", 1, true)
+	local saved = step(agents, nil, 30)
+	agents[2].state, agents[2].lane = "idle", "needs"
+	agents[2].hands = { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "build" } }
+	agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 51, {}
+	agents[1].prompt_env = envelope("r9", 2, false, "build")
+	saved = step(agents, saved, 52)
+	agents[1].turn_started, agents[1].prompt_env = 100, nil
+	saved = step(agents, saved, 101)
+	agents[2].turn_started = 21.887
+	local placed
+	saved, placed = step(agents, saved, 102)
+	check("a turn start read again a few ms off keeps the kept report", saved.turns["2"].reported == "r9" and placed[2].lane == "idle")
+	agents[2].turn_started = 21.88
+	saved, placed = step(agents, saved, 103)
+	check("and so does a turn start that moves back", saved.turns["2"].reported == "r9" and placed[2].lane == "idle")
+end
+
 -- A turn that the lead's answer to a question started works on the request
 -- the question was about (`task`): only a reply to that request is kept. A
 -- reply to the answer, once your prompt to the lead closed the request, must

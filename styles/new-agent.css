@@ -780,6 +780,24 @@
 	& .ar-fail { margin-top: 3px; }
 }
 .ar-naf-error-t { min-width: 0; overflow-wrap: anywhere; }
+.ar-app .ar-naf-updates {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	padding: 0 6px;
+	font: 12px/1.4 var(--sans);
+}
+.ar-naf-updates > .sf-icon { width: 14px; height: 14px; flex: none; color: var(--t2); }
+.ar-naf-updates-t { flex: 1 1 0; min-width: 0; }
+.sf-region.sf-region .ar-naf-send.is-labelled {
+	width: auto;
+	padding: 0 10px;
+	color: var(--on-accent, white);
+	white-space: nowrap;
+}
+.sf-region.sf-region .ar-naf-send.is-labelled.is-off { color: var(--t3); }
+.ar-app .ar-naf-bar.has-updates .ar-naf-mc.is-text { flex: 0 1 auto; min-width: 0; }
 
 @keyframes ar-a3 {
 	from { transform: translateY(24px); opacity: 0; }
@@ -855,9 +873,11 @@
 		height: 38px;
 		border-radius: 19px;
 	}
+	.sf-region.sf-region :is(.ar-naf-send.is-labelled, .ar-naf-updates .ar-btn) { min-height: 44px; }
 }
 /* Short windows and the keyboard: the details and the composer share the room. */
 @media (max-height: 500px) {
+	.sf-region.sf-region :is(.ar-naf-send.is-labelled, .ar-naf-updates .ar-btn) { min-height: 44px; }
 	.ar-app {
 		& .ar-naf-panel.is-open > .ar-naf-body {
 			gap: 8px;

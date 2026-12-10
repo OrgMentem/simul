@@ -94,6 +94,11 @@ local function folder_draft(st)
 	return draft and draft.kitFolder and not st.recover_id and draft
 end
 
+local function learned_draft(st)
+	local req = st.write.request
+	return req and req.op == "move-learned" and not st.recover_id and st.write.plan
+end
+
 local function apply_button(draft, button, ready)
 	return button("apply", "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, "is-primary")
 end
@@ -122,6 +127,36 @@ local function error_text(st, button, controls)
 	return if owner.status == "managed" then "chezmoi manages this path. Edit its source instead."
 		else "Kit could not check this path with chezmoi. " .. (unknown_causes[owner.cause] or "chezmoi did not give a complete answer."),
 		Model.short(owner.path, st.model.home)
+end
+
+local function review_learned(st, cx, draft, button, overlay)
+	local req, kids = st.write.request, {}
+	local function field(label, text, key)
+		table.insert(kids, U.div("kit-field", { U.text("kit-fl", label, "label"), U.text("kit-ro", text, "value") }, key))
+	end
+	field("Skill", req.name, "skill")
+	field("From", "Learned", "from")
+	field("To", req.sphere .. " · Own bundle", "to")
+	field("Reach lost", if #draft.lostReach > 0 then table.concat(draft.lostReach, ", ") else "None", "reach")
+	local shadowing = {}
+	for i, path in draft.shadowing do shadowing[i] = Model.short(path, st.model.home) end
+	field("Shadowing", if #shadowing > 0 then table.concat(shadowing, "\n") else "None found", "shadowing")
+	for i, warning in draft.warnings or {} do
+		if warning ~= "This leaves Learned. Every sphere that did not deny it had it." then
+			table.insert(kids, U.text("kit-ro", warning, "warning-" .. i))
+		end
+	end
+	local busy = st.write_busy
+	local cancel = if not busy then "kit-w-clear" else nil
+	local foot = { button("cancel", "Cancel", cancel), apply_button(draft, button, not busy and not Write.owner_result(st)) }
+	if busy then table.insert(foot, U.wait_spinner("Apply")) end
+	if st.write.stale then table.insert(kids, U.text("kit-ro", "The scan changed. Apply checks this draft again.", "stale")) end
+	if st.write.error then
+		local text, path = error_text(st, button, foot)
+		table.insert(kids, U.text("kit-write-error", text, "error"))
+		if path then table.insert(kids, U.text("kit-ro is-mono", path, "owner-path")) end
+	end
+	return overlay(cx, "kit-learned-move", label["move-learned"], "pen", cancel, kids, foot)
 end
 
 local function review_folder(st, cx, draft, button, overlay)
@@ -175,7 +210,7 @@ local function review_folder(st, cx, draft, button, overlay)
 end
 
 function V.bar(st, button, detail)
-	if st.write.form or folder_draft(st) or (st.selected and not st.wide and not detail) then return nil end
+	if st.write.form or folder_draft(st) or learned_draft(st) or (st.selected and not st.wide and not detail) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
 	if not (req or st.write.parked or #items > 0 or st.undo or st.write_busy or st.write.error or st.recover_id or st.recovery) then return nil end
@@ -341,6 +376,8 @@ end
 function V.sheet(st, cx, button, overlay, field, inline)
 	local sheet = st.write.form
 	if not sheet then
+		local learned = learned_draft(st)
+		if learned and not inline then return review_learned(st, cx, learned, button, overlay) end
 		local draft = folder_draft(st)
 		if draft and not inline then return review_folder(st, cx, draft, button, overlay) end
 		return nil

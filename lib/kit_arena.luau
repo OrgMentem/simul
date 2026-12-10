@@ -10,9 +10,8 @@ function Arena.active(ui)
 	return ui.view == "projects" and ui.arena_kit == true and ui.page == nil
 end
 
-function Arena.select(roster, saved, frame, ask, sphere)
-	local ui = roster.ui
-	local st = Kit.init(ui, tern, saved, {
+function Arena.init(roster, saved, frame, ask)
+	return Kit.init(roster.ui, tern, saved, {
 		render = function() pcall(function() roster.cx:render() end) end,
 		focus = function(path) frame(roster, nil, path) end,
 		reveal = function(path, edge) frame(roster, { path }, nil, edge or "nearest") end,
@@ -22,6 +21,12 @@ function Arena.select(roster, saved, frame, ask, sphere)
 		save = function() return pcall(function() roster.cx:save() end) end,
 		ask = ask,
 	})
+end
+
+function Arena.select(roster, saved, frame, ask, sphere)
+	local ui = roster.ui
+	local st = Arena.init(roster, saved, frame, ask)
+	st.callbacks.ask = ask
 	ui.arena_kit = true
 	Kit.enter(st)
 	if st.active then Kit.open(st, sphere); return end

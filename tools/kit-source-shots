@@ -181,7 +181,7 @@ class Capture:
         self.close()
 
 
-def compose(out, reference, sizes, themes):
+def compose(out, reference, sizes, themes, screens=SCREENS):
     if not shutil.which('magick'):
         raise RuntimeError('ImageMagick is required for the pixel comparisons')
     def magick(*args):
@@ -197,7 +197,7 @@ def compose(out, reference, sizes, themes):
             (ref_out / context).mkdir(exist_ok=True)
             (diffs / context).mkdir(exist_ok=True)
             pairs = []
-            for name in SCREENS:
+            for name in screens:
                 baseline = reference / context / f'{name}.png'
                 live = out / 'live' / context / f'{name}.png'
                 if not live.exists():

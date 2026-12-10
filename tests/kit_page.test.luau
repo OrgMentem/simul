@@ -1039,3 +1039,66 @@ do
 	click(page, "kit-tour-next")
 	check("Done returns to Kit without reopening the hint", not View.sheet(page, wide))
 end
+
+do
+	local raw = scan(1)
+	local secret = "fixture-value-no-page-should-have"
+	local opened
+	local function notice(kind, index, fields)
+		fields.kind, fields.path = kind, raw.items[index].path
+		table.insert(raw.notices, fields)
+	end
+	notice("broken-skill", 1, { category = "blank-description", action = { label = "Open skill" } })
+	raw.columns[1].cells["1"] = nil
+	notice("rule-secret", 2, { line = 17, category = "credential-token", value = secret, action = { label = "Review rule" } })
+	notice("learned-skill", 4, { sphere = "alpha", skill = "annotation", message = "Learned in projects in alpha", action = { label = "Review move" } })
+	raw.contextCosts = { { sphere = "alpha", skills = 4, descriptionTokens = 896 } }
+	table.insert(raw.notices, { kind = "high-context-cost", sphere = "alpha", descriptionTokens = 896, medianDescriptionTokens = 120,
+		action = { label = "View in Kit" } })
+	local page = Kit.init({}, api, nil, {
+		render = function() end, focus = function() end, reveal = function() end,
+		open = function(path) opened = path end, save = function() return true end,
+	})
+	Kit.open(page)
+	finish(raw)
+	local cx = { cols = 145, rows = 45 }
+	local function has(node, text, seen)
+		if type(node) == "string" then return node:find(text, 1, true) ~= nil end
+		if type(node) ~= "table" then return false end
+		seen = seen or {}
+		if seen[node] then return false end
+		seen[node] = true
+		for k, value in node do if has(k, text, seen) or has(value, text, seen) then return true end end
+		return false
+	end
+	local body = View.body(page, nil, cx)
+	check("broken skill has a row action", has(body, "Open skill"))
+	Kit.act(page, "kit-proactive", page.stamp .. ":1")
+	check("Open skill opens the manifest represented by the row", opened == raw.items[1].path)
+	Kit.act(page, "kit-proactive", page.stamp .. ":2")
+	local panel = View.sheet(page, cx)
+	check("rule review shows the line and category, not the match", has(panel, "17") and has(panel, "Credential token") and not has(panel, secret))
+	check("neither the live Kit state nor its saved page-state payload holds the match", not has(page, secret) and not has(Kit.save(page), secret))
+	Kit.key(page, { name = "escape" })
+	check("the Spheres panel shows description cost", has(body, "4 skills · ≈896 description tokens") and has(body, "View in Kit"))
+	Kit.act(page, "kit-cost-view", "alpha")
+	check("View in Kit selects the costly sphere", page.only and page.column_name == "alpha")
+	check("a broken item stays beside its attached bundle even when omp does not load it",
+		has(View.body(page, nil, cx), "Open skill"))
+	Kit.act(page, "kit-proactive", page.stamp .. ":3")
+	local argv = requests[1].argv
+	check("Review move asks Kit for the suggested destination", table.find(argv, "move-learned") and argv[#argv] == "alpha")
+	finish({ version = 1, phase = "planned", id = "learned-draft", effect = "preview", op = "move", selection = { raw.items[4] },
+		destination = "/home/alpha/.agents", lostReach = { "beta", "Other" }, shadowing = { "/home/alpha/other/annotation/SKILL.md" } })
+	local move = View.sheet(page, cx)
+	check("move review shows lost reach including Other and the paths that shadow it",
+		has(move, "beta, Other") and has(move, "~/alpha/other/annotation/SKILL.md"))
+	Kit.act(page, "kit-w-apply", "learned-draft:preview")
+	check("Apply uses the reviewed journal effect", page.recover_id == "learned-draft" and table.find(requests[1].argv, "preview"))
+	finish({ version = 1, phase = "done", id = "learned-draft", op = "move" })
+	finish(scan(1))
+	Kit.act(page, "kit-w-undo", "learned-draft")
+	check("Undo uses the move journal", table.find(requests[1].argv, "undo") and table.find(requests[1].argv, "learned-draft"))
+	finish({ version = 1, phase = "done", id = "undo-draft", parent = "learned-draft", op = "move" })
+	finish(scan(1))
+end

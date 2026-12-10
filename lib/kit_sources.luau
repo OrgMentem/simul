@@ -291,7 +291,7 @@ function S.act(st, act, value)
 			pin = "detail", remove = "detail", diff = "detail", file = "diff", login = "detail", ["resolve-login"] = "paste" })[form.screen]
 		if back == "import" then show(st, { screen = "import", input = buffer(s.project) }); refresh_after(st)
 		elseif form.screen == "file" then form.screen = "diff"
-		elseif back then release(st, form, back) end
+		elseif back then release(st, form, if form.launch and form.screen == "diff" then nil else back) end
 	elseif verb == "resolve" and form.screen == "paste" then resolve(st, form)
 	elseif verb == "resolve-login" and form.screen == "paste" and form.error then form.screen = "resolve-login"; form.error = nil
 	elseif verb == "resolve-confirm" and form.screen == "resolve-login" then resolve(st, form, true)
@@ -347,7 +347,11 @@ function S.act(st, act, value)
 		end
 	elseif verb == "skip" and form.screen == "diff" and form.draft then
 		request(st, "skip", { id = form.id }, function(_, why)
-			if not why then form.draft, form.screen = nil, "detail"; remember(st, nil); refresh_after(st) end
+			if not why then
+				if form.launch then show(st, nil) else form.draft, form.screen = nil, "detail" end
+				remember(st, nil)
+				refresh_after(st)
+			end
 		end)
 	elseif verb == "open-skill" and form.screen == "detail" then form.skill = if form.skill == value then nil else value
 	else

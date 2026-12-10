@@ -463,6 +463,14 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .ks-detail-foot { gap: 6px; padding-bottom: 8px; }
 .ks-detail-close .sf-icon { width: 14px; height: 14px; }
 .ks-notice .kit-link { flex: none; }
+.kit-proactive { flex-wrap: nowrap; }
+.kit-proactive-copy { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.kit-proactive-copy > .kit-o { overflow-wrap: anywhere; }
+.kit-proactive.is-info > .sf-icon { color: var(--t3); }
+.kit-proactive.is-error > .sf-icon { color: var(--sf-c-error); }
+.kit-cost-row .kit-sum-t { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.kit-cost-row .kit-sum-total { flex: 0 1 auto; min-width: 0; text-align: right; }
+.kit-cost-tools { align-items: center; }
 .sf-region.sf-region button.ks-log { justify-content: flex-start; padding: 0 8px 0 42px; min-height: 24px; color: var(--t3); background: none; text-align: left; }
 .sf-region.sf-region button.ks-log:hover { background: var(--sf-shade); }
 .ks-row-notice, .ks-change { display: flex; flex-direction: column; min-width: 0; }
@@ -495,4 +503,5 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.sf-layer .kit-layer .ks-sheet { gap: 8px; }
 	.sf-region.sf-region :is(.ks-toolbar .ar-btn,button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash),
 	.sf-layer.sf-layer :is(.ks-choice,.ks-example,.ks-file.is-link) { min-height: 44px; }
+	:is(.sf-region.sf-region,.sf-layer.sf-layer) .kit-proactive .ar-btn { min-height: 44px; }
 }

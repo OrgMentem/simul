@@ -54,13 +54,21 @@ end
 function Kit.command(api, cmd, args, input, done)
 	local argv = if cmd == "source" then { cmd, args[1], "-", "--json" } else { cmd, "--json", "--view" }
 	if cmd ~= "source" then for _, arg in args do table.insert(argv, arg) end end
-	local timeout = if cmd == "regex" then 2000 elseif cmd == "plan" or cmd == "apply" or cmd == "source" then 60000 else 30000
+	local timeout = if cmd == "regex" then 2000
+		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "move-learned" then 60000 else 30000
 	local st = { api = api }
 	cli(st, argv, timeout, function(res)
 		local ok, raw = pcall(api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
 		if ok and type(raw) == "table" and raw.version == 1 then done(raw, raw.refused)
 		else local _, why = result(st, res); done(nil, why or "Update the Simul CLI on this host") end
 	end, if input then api.json.encode(input) else nil)
+end
+
+function Kit.waiting_updates(api, cwd, done)
+	cli({ api = api }, { "waiting-updates", "--project", cwd, "--json" }, 12000, function(res)
+		local raw = result({ api = api }, res)
+		done(if raw and type(raw.notices) == "table" then raw.notices else nil)
+	end)
 end
 
 local function mark(st)
@@ -276,6 +284,7 @@ local function tour_blocked(st)
 	local write = st.write
 	return Sources.screen(st) or st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
+		or st.proactive_panel
 		or (write.picked and #write.picked > 0)
 end
 
@@ -321,6 +330,7 @@ function Kit.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.download, st.owner_open = nil, nil, nil, nil, nil
+	st.proactive_panel = nil
 	st.write_focus = nil
 end
 
@@ -526,6 +536,10 @@ function Kit.act(st, act, value)
 	end
 	if act == "kit-display-stay" then return true end
 	if st.model and Sources.act(st, act, value) then return true end
+	local panel = st.proactive_panel
+	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" then return true end
+	local learned = st.write.request and st.write.request.op == "move-learned"
+	if learned and not st.recover_id and st.write.plan and not st.write.form and act:sub(1, 6) ~= "kit-w-" then return true end
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" and act ~= "kit-info" then
 		st.display = nil
 		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
@@ -561,7 +575,34 @@ function Kit.act(st, act, value)
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-refresh" then return true end
-	if act == "kit-refresh" then scan(st)
+	if act == "kit-proactive-close" then st.proactive_panel = nil
+	elseif act == "kit-proactive-file" then
+		if type(panel) == "table" and panel.kind == "rule-secret" then st.callbacks.open(panel.path) end
+	elseif act == "kit-cost" and st.model then st.proactive_panel = "cost"
+	elseif act == "kit-cost-view" and st.model then
+		for _, col in st.model.columns do
+			if col.name == value then
+				st.selected, st.project_focus, st.project_pending, st.review, st.proactive_panel = nil, nil, nil, nil, nil
+				Edit.set(st.query, "")
+				change_column(st, col.index, true)
+				break
+			end
+		end
+	elseif act == "kit-proactive" and st.model then
+		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
+		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
+		if not notice or notice.path:sub(1, 1) ~= "/" then return true end
+		if notice.kind == "broken-skill" then st.callbacks.open(notice.path)
+		elseif notice.kind == "rule-secret" or notice.kind == "mcp-start-failure" then
+			st.find = nil
+			st.proactive_panel = notice
+			st.callbacks.focus("main.app")
+		elseif notice.kind == "learned-skill" and not (st.download or st.write_busy or st.recover_id or st.recovery
+			or st.consent_pending or st.write.request or st.write.parked or st.write.picked) then
+			st.selected, st.find = nil, nil
+			Write.propose_learned(st, notice)
+		end
+	elseif act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then st.find = true; st.display = nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")
 	elseif act == "kit-find-clear" then Edit.set(st.query, ""); st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st); st.callbacks.focus(if st.find then FIND else "main.app")
@@ -597,7 +638,7 @@ function Kit.act(st, act, value)
 		local item = item_value(st, value)
 		if item and item.mtime then
 			if st.review == "fault" then
-				if not item.notice and (item.fault or item.disabled) then save_seen(st, item, true); st.selected = nil end
+				if not item.notice and not item.proactive_fault and (item.fault or item.disabled) then save_seen(st, item, true); st.selected = nil end
 			elseif st.review and item.group.kind == "learned" then save_seen(st, item, false); st.selected = nil end
 		end
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
@@ -695,6 +736,14 @@ function Kit.key(st, key, bound)
 		return false
 	end
 	if Sources.key(st, key) then return true end
+	if st.proactive_panel then
+		if plain and name == "escape" then st.proactive_panel = nil end
+		return plain and name ~= "tab"
+	end
+	if st.write.request and st.write.request.op == "move-learned" and st.write.plan and not st.write.form and not st.recover_id then
+		if plain and name == "escape" then Kit.act(st, "kit-w-clear") end
+		return plain and name ~= "tab"
+	end
 	if st.model and (st.write.form or not (st.find or st.project_focus or st.download or st.display)) then
 		local item = Write.item(st, st.cursor_key or st.selected)
 		if Write.key(st, key, item) then return true end

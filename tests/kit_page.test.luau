@@ -779,12 +779,14 @@ do
 	do
 		local target = data.items[1].path
 		local local_source = "/home/dotfiles/dot_agents/publish-manual/SKILL.md.tmpl"
-		local blocked = "Kit could not check this path with chezmoi."
+		local blocked = "Kit could not check this path with chezmoi. chezmoi took too long to answer."
+		local lasting = "Kit could not check this path with chezmoi. chezmoi must start another program to answer, such as a password manager or age."
 		local managed = "chezmoi manages this path. Edit its source instead."
-		local function refusal(status, source, journal)
+		local function refusal(status, source, journal, cause)
 			local reply = journal or {}
 			reply.version, reply.refused = 1, "Ownership check refused"
-			reply.chezmoiOwner = { status = status, path = target, source = source }
+			reply.chezmoiOwner = { status = status, path = target, source = source,
+				cause = cause or (if status == "unknown" then "timeout" else nil) }
 			inputs.reply = reply
 			table.remove(requests, 1).done({ status = 1, stdout = "reply" })
 		end
@@ -828,9 +830,18 @@ do
 				not opened and not visible(View.footer(page)[1], "Open source"))
 		end
 		Kit.act(page, "kit-w-owner-retry")
+		refusal("unknown", local_source, nil, "needs-program")
+		bar = View.footer(page)[1]
+		check("an unknown owner names a lasting cause and offers no recheck",
+			visible(bar, lasting) and visible(bar, "~/alpha/.agents/skills/publish-manual/SKILL.md")
+				and not has_action(bar, "kit-w-owner-retry") and not visible(bar, "Apply") and not visible(bar, "Open source"))
+		Kit.act(page, "kit-w-owner-retry")
+		check("a recheck cannot repeat a lasting unknown answer", #requests == 0)
+		Kit.act(page, "kit-w-clear")
+		Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
 		refusal("unknown", local_source)
 		bar = View.footer(page)[1]
-		check("an unknown owner offers only a recheck, not Apply, permission or a source",
+		check("an unknown owner that can pass offers only a recheck, not Apply, permission or a source",
 			visible(bar, blocked) and has_action(bar, "kit-w-owner-retry") and not visible(bar, "Apply")
 				and not visible(bar, "Allow changes…") and not visible(bar, "Open source"))
 		Kit.act(page, "kit-w-owner-retry")
@@ -877,10 +888,11 @@ do
 			inputs.request.projects and inputs.request.projects[1] == extra_project)
 		finish({ version = 1, id = "edit", op = "edit", effect = "old", phase = "planned" })
 		Kit.act(page, "kit-w-apply", "edit:old")
-		refusal("unknown", nil, { id = "edit", phase = "planned" })
-		check("Apply restores the edited form when the owner check fails before any write",
+		refusal("unknown", nil, { id = "edit", phase = "planned" }, "needs-program")
+		check("Apply restores the edited form when the owner check fails before any write, without a recheck for a lasting cause",
 			page.write.form and page.write.form.buffers.description.text == "First edit" and not page.recover_id and not page.project_result
-				and visible(View.sheet(page, phone), blocked) and visible(View.sheet(page, phone), "Check again"))
+				and visible(View.sheet(page, phone), lasting) and visible(View.sheet(page, phone), "Review change")
+				and not visible(View.sheet(page, phone), "Check again"))
 		refresh()
 		Kit.act(page, "kit-w-apply", "edit:old")
 		check("a delayed Apply cannot use the refused preview", #requests == 0)

@@ -179,8 +179,19 @@ The hotkey jumps to an agent who needs you.
 
 Kit checks ownership on the computer that runs Tern. **Allow** gives Kit permission to change a plain folder. It does not give Kit permission to overwrite a file that chezmoi manages.
 
-- **chezmoi manages the path.** Make the change in the chezmoi source. A later chezmoi apply can overwrite a direct edit to the file. A folder can also contain managed files, or a parent folder can tell chezmoi to remove extra files.
+Kit runs chezmoi with no network, no other programs and no writes. For a new path, Kit reads the names in the chezmoi source and does not render templates. An ignored source entry also stops a change to a new path.
+
+- **chezmoi manages the path.** Make the change in the chezmoi source. A later chezmoi apply can overwrite a direct edit to the file. A folder can also contain managed files, or a parent folder can tell chezmoi to remove extra files. After you change the source, select **Check again**.
 - **chezmoi does not manage the path.** Kit continues with the normal draft. Review the change before you select **Apply**.
-- **Kit cannot verify ownership.** Kit stops the change. Check that chezmoi is available to Tern on the host, then try again.
+- **Kit cannot verify ownership.** Kit stops the change and gives the cause. **Check again** shows only when the next check can give a different answer.
+
+| Cause | What to do |
+| --- | --- |
+| Kit cannot find the chezmoi program. | Install chezmoi where Tern can find it. Then make the change again. |
+| Kit cannot run chezmoi safely on this computer. | Make the change in the chezmoi source. Kit runs chezmoi only on a Mac. |
+| chezmoi took too long to answer. | Select **Check again**. |
+| chezmoi must start another program to answer, such as a password manager or age. | A template or an encrypted file in the source needs a program that Kit does not let chezmoi start. Make the change in the chezmoi source. |
+| A chezmoi rule for this path uses a template, a pattern or a link. | A remove rule or an external uses a template or a pattern, or a source folder on the path is a link. Make the change in the chezmoi source. |
+| chezmoi did not give a complete answer. | chezmoi stopped with an error. Run `chezmoi managed` in a terminal to see the error, fix it, then make the change again. |
 
 To clear a review entry without changing the file, select **Dismiss**.

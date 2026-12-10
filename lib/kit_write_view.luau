@@ -102,16 +102,24 @@ local function convert_button(st, button)
 		if not st.write_busy then "kit-w-also-use" else nil)
 end
 
+local unknown_causes = {
+	["no-chezmoi"] = "Kit cannot find the chezmoi program.",
+	["no-sandbox"] = "Kit cannot run chezmoi safely on this computer.",
+	timeout = "chezmoi took too long to answer.",
+	["needs-program"] = "chezmoi must start another program to answer, such as a password manager or age.",
+	rule = "A chezmoi rule for this path uses a template, a pattern or a link.",
+}
+
 local function error_text(st, button, controls)
 	local owner = Write.owner_result(st)
 	if not owner then return st.write.error end
 	local source = Write.owner_source(st)
 	if source then table.insert(controls, button("owner-source", "Open source", "kit-owner-open=" .. source)) end
-	if not st.write_busy and Write.owner_draft(st) then
+	if not st.write_busy and Write.owner_draft(st) and Write.owner_recheck(owner) then
 		table.insert(controls, button("owner-retry", "Check again", "kit-w-owner-retry"))
 	end
 	return if owner.status == "managed" then "chezmoi manages this path. Edit its source instead."
-		else "Kit could not check this path with chezmoi.",
+		else "Kit could not check this path with chezmoi. " .. (unknown_causes[owner.cause] or "chezmoi did not give a complete answer."),
 		Model.short(owner.path, st.model.home)
 end
 
@@ -417,7 +425,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		elseif kind == "new-list" then
 			table.insert(kids, U.div("kit-seg", { button("restricted", "Restricted", "kit-w-restricted", nil, nil, sheet.restricted == true) }, "restriction"))
 		end
-		table.insert(foot, button("review", if Write.owner_result(st) then "Check again" else "Review change",
+		table.insert(foot, button("review", if Write.owner_recheck(Write.owner_result(st)) then "Check again" else "Review change",
 			if not st.write_busy and #sheet.order > 0 and not missing
 			and not (sheet.bad_regex and next(sheet.bad_regex) and Write.conditions_changed(sheet)) then "kit-w-review" else nil, "is-primary"))
 	end

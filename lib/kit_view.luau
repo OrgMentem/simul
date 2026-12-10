@@ -7,6 +7,7 @@ local Nav = require("./navrow")
 local U = require("./view_ui")
 local Write = require("./kit_write")
 local Writes = require("./kit_write_view")
+local SourceView = require("./kit_source_view")
 local V = {}
 local INFO = "Kit shows what a new omp session can use in each sphere's projects folder. Unknown means Kit cannot check that reach."
 local ICONS = { skill = "puzzle", rule = "shield", mcp = "plug", agent = "user", command = "terminal", extension = "code" }
@@ -110,8 +111,10 @@ function V.find(st, cap)
 end
 
 function V.hints(st, mode)
-	if mode == "off" or st.find or st.project_focus or st.download or (st.selected and not st.wide) then return nil end
-	return U.div("ar-hints kit-hints", Keys.hints(), "hints")
+	local hide = mode == "off" or st.find or st.project_focus or st.download or (st.selected and not st.wide)
+	local hints = if not hide then U.div("ar-hints kit-hints", Keys.hints(), "hints") else nil
+	local toolbar = if st.model and not st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
+	return if toolbar then U.div("ks-footer", nodes(if st.wide then hints else nil, toolbar), "kit-controls") else hints
 end
 
 local function tokens(total)
@@ -124,9 +127,10 @@ local function context(col)
 	return tokens(col.tokens) .. (if col.mcp > 0 then "+" else "")
 end
 
-local function count(col)
+local function count(col, short)
 	if not col.checked then return "Unknown" end
-	return (if col.estimated then "Estimate · " else "") .. U.plural(col.count, "item", "items") .. " · " .. context(col) .. " tokens"
+	return (if col.estimated then "Estimate · " else "") .. U.plural(col.count, "item", "items") .. " · " .. context(col)
+		.. (if short then "" else " tokens")
 end
 
 -- Each list has its own control while it has rows or is open.
@@ -311,7 +315,7 @@ local function sphere_row(st)
 		button("prev", "Previous sphere", if st.column > 1 then "kit-column-step=-1" else nil, "kit-ph-b kit-prev", "chev-r"),
 		U.text("kit-ph-t", col.name, "sphere"),
 		button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-ph-b", "chev-r"),
-		U.el("span", { key = "counts", text = draft or "", title = col.reason or count(col), class = "kit-ph-n" }))
+		U.el("span", { key = "counts", text = draft or count(col, true), title = col.reason or count(col), class = "kit-ph-n" }))
 	for _, badge in review_badges(st) do table.insert(kids, badge) end
 	return U.div("kit-srow", kids, "srow")
 end
@@ -326,7 +330,10 @@ local function headings(st, cols)
 		local label = c.name .. " · " .. count(c)
 		table.insert(heads, U.el("button", { key = "c" .. c.index, class = "kit-sh" .. (if on then " is-on" else ""),
 			title = c.reason or label, attrs = { ["aria-pressed"] = tostring(on), ["aria-label"] = label }, actions = { click = "kit-column=" .. c.index },
-		}, { U.text("kit-sh-t", c.name, "name") }))
+		}, {
+			U.text("kit-sh-t", c.name, "name"),
+			U.text("kit-sh-n", if not c.own then "No own bundle" elseif c.checked then tostring(c.count) else "Unknown", "count"),
+		}))
 	end
 	local left = reviews(st, not st.wide)
 	for _, chip in status_chips(st) do table.insert(left, chip) end
@@ -347,6 +354,14 @@ end
 
 local function cell_node(st, item, col)
 	local cell = Model.cell(item, col)
+	local source = st.sources.by_bundle[item.group.path]
+	if source then
+		local clash = SourceView.clashes(source, item.name, col.name, true)
+		if clash[1] then
+			local class = if st.phone then "kit-st" else "kit-c" .. (if st.only and col.index == st.column then " is-col" else "")
+			return U.div(class .. " ks-clash-cell", clash, "c" .. col.index)
+		end
+	end
 	-- An empty cell has nothing to turn off; the item's sheet keeps every sphere.
 	local action = if Write.can_deny(item) and cell.tone ~= "absent" then "kit-w-cell-row=" .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
 	local staged = Writes.deny_mark(st, item, col)
@@ -413,6 +428,7 @@ local function group_head(st, group, index, cols)
 	local path = kind and kind ~= "rest" and kind ~= "outside" and kind ~= "review" and Model.short(source.path, model.home)
 	local span = SPANS[kind]
 	local label = span or (if col and col.own == source then "Own bundle" elseif col and path and col.bundles_by_path[path] then "Also use" else nil)
+	local git = st.sources.by_bundle[source.path]
 	local fold = "kit-fold-group=" .. index
 	local attrs = { role = "button", ["aria-expanded"] = tostring(not folded) }
 	if kind == "rest" and st.phone then
@@ -423,6 +439,9 @@ local function group_head(st, group, index, cols)
 	local has_path = path and (not st.phone or kind == "learned")
 	local icon = if kind == "review" then (if st.review == "fault" then "warn" else "brain")
 		elseif kind ~= "rest" then GROUP_ICONS[kind] or KIND_ICONS[source.label] or "box" else nil
+	local source_nodes = if git then nodes(
+		button("fold", if folded then "Expand bundle" else "Fold bundle", fold, "ks-fold", if folded then "chev-r" else "chev"),
+		SourceView.head(git), SourceView.update(git)) else nil
 	local head = nodes(if not st.phone or folded then U.icon(if folded then "chev-r" else "chev") else nil,
 		if icon then U.icon(icon) else nil,
 		U.text("kit-g-t", source.label, "t"),
@@ -439,7 +458,9 @@ local function group_head(st, group, index, cols)
 		end)
 		if span then table.insert(right.c, U.text("kit-span" .. (if kind == "shelf" then " is-none" else ""), span, "span")) end
 	end
-	return U.div("kit-r kit-g", nodes(U.el("div", { key = "n", class = "kit-n", attrs = attrs, actions = { click = fold } }, head), right), "head")
+	local name = if source_nodes then U.div("kit-n ks-bundle", source_nodes, "n")
+		else U.el("div", { key = "n", class = "kit-n", attrs = attrs, actions = { click = fold } }, head)
+	return U.div("kit-r kit-g", nodes(name, right), "head")
 end
 
 local function auxiliary_row(st, cols, key, class, kids)
@@ -469,6 +490,9 @@ local function grid(st, cols)
 	local groups = { U.div("kit-grid-top", {}, "top") }
 	if st.phone then for _, node in status_rows(st, true) do table.insert(groups, node) end end
 	local base = #groups
+	if not st.review then
+		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
+	end
 	local prev, rows
 	local function finish_group()
 		if not prev or Kit.folded(st, st.groups[prev].source) or st.query.text ~= "" then return end
@@ -484,11 +508,20 @@ local function grid(st, cols)
 			finish_group()
 			prev = entry.group
 			rows = { group_head(st, group, prev, cols) }
+			local source = st.sources.by_bundle[group.source.path]
+			if source then for _, line in SourceView.lines(source) do table.insert(rows, line) end end
 			table.insert(groups, U.div("kit-grp", rows, "g" .. prev))
 		end
 		local item = entry.item
 		if item then
 			table.insert(rows, row(st, item, cols))
+			local source = st.sources.by_bundle[item.group.path]
+			if source and item.kind == "skill" then
+				local col = st.model.columns[st.column]
+				for _, line in SourceView.clashes(source, item.name, if (st.phone or st.only) and col then col.name else nil) do
+					table.insert(rows, U.div("ks-row-notice", { line }, "clashes-" .. item.index .. "-" .. line.p.key))
+				end
+			end
 			if st.review then table.insert(rows, review_line(st, item)) end
 		elseif entry.more then
 			local label = if entry.full then "Show fewer" else "… " .. tostring(entry.more) .. " more"
@@ -550,6 +583,7 @@ local function sphere_inspector(st)
 	if col then
 		table.insert(body, U.text("kit-meta-k", Writes.project(st, col)
 			or (if col.checked then count(col) .. " at the start of a session" else "Unknown"), "total"))
+		for _, line in SourceView.sphere_lines(st, col.name) do table.insert(body, line) end
 		table.insert(body, sum_head("Bundles"))
 		for i, b in st.model.bundles do
 			local sum = col.summary[b]
@@ -572,15 +606,13 @@ local function sphere_inspector(st)
 			table.insert(body, U.div("kit-field", { U.text("kit-fl", "Denies", "l"), U.div("kit-chips", chips, "lists") }, "denies"))
 		end
 	else
-		table.insert(body, sum_head(""))
 		for _, c in st.model.columns do
 			local draft = Writes.project(st, c)
 			table.insert(body, U.el("button", { key = "c" .. c.index, class = "kit-sum", title = c.reason or ("Show only what " .. c.name .. " gets"),
 				actions = { click = "kit-column=" .. c.index } }, nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", c.name, "t"),
 				U.text("kit-sum-p", draft or table.concat(nodes(if not c.own then "No own bundle" else nil,
 					if c.estimated and st.model.sdk.status == "ready" then "Estimate" else nil), " · "), "p"),
-				if draft then nil else U.text("kit-sum-n", if c.checked then tostring(c.count) else "?", "n"),
-				if draft then nil else U.text("kit-sum-n", if c.checked then context(c) else "?", "tokens"))))
+				if draft then nil else U.text("kit-sum-total", count(c, true), "total"))))
 		end
 	end
 	return U.div("kit-insp", { U.div("kit-insp-b", { U.div("kit-ib", body, "ib") }, "body") }, "inspector")
@@ -613,7 +645,8 @@ function V.body(st, status_text, cx)
 		local link = not st.review and based_on(st, model.columns[st.column])
 		if link then table.insert(children, link) end
 	end
-	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true, cx) else sphere_inspector(st)) else nil
+	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true, cx)
+		else SourceView.inspector(st) or sphere_inspector(st)) else nil
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
 	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else ""),
 		actions = if st.display then { click = "kit-outside" } else nil },
@@ -624,7 +657,8 @@ end
 function V.footer(st)
 	if not st.model then return {} end
 	local bar = Writes.bar(st, button, false)
-	return nodes(bar, if st.phone then sphere_row(st) else nil)
+	return nodes(bar, if st.phone then sphere_row(st) else nil,
+		if st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil)
 end
 
 function V.floating(st)
@@ -795,6 +829,7 @@ function V.sheet(st, cx)
 			U.text("kit-ro", "Kit downloads a separate copy of omp " .. st.download .. " and its dependencies from npm to the computer running Tern. After you upgrade omp, Kit can download the matching copy automatically.", "download"),
 		}, { button("cancel", "Not now", "kit-download-cancel"), button("download", "Download · about " .. st.model.sdk.downloadMB .. " MB", "kit-download-ok", "is-primary") })
 	end
+	if st.sources.form then return SourceView.sheet(st, cx) end
 	local guide = kit_hint(st, cx)
 	if guide then return guide end
 	if st.selected and not st.wide then return item_detail(st, false, cx) end

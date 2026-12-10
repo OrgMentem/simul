@@ -4,6 +4,7 @@ local Edit = require("./textedit")
 local Kv = require("./kv")
 local Move = require("./folder_move")
 local Write = require("./kit_write")
+local Sources = require("./kit_sources")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
 local SEEN = "kit_reviewed_v1"
@@ -52,9 +53,9 @@ local function result(st, res)
 end
 
 function Kit.command(api, cmd, args, input, done)
-	local argv = { cmd, "--json", "--view" }
-	for _, arg in args do table.insert(argv, arg) end
-	local timeout = if cmd == "regex" then 2000 elseif cmd == "plan" or cmd == "apply" then 60000 else 30000
+	local argv = if cmd == "source" then { cmd, args[1], "-", "--json" } else { cmd, "--json", "--view" }
+	if cmd ~= "source" then for _, arg in args do table.insert(argv, arg) end end
+	local timeout = if cmd == "regex" then 2000 elseif cmd == "plan" or cmd == "apply" or cmd == "source" then 60000 else 30000
 	local st = { api = api }
 	cli(st, argv, timeout, function(res)
 		local ok, raw = pcall(api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
@@ -87,6 +88,7 @@ function Kit.init(ui, api, saved, callbacks)
 	st.write_cli = function(cmd, args, input, done)
 		Kit.command(api, cmd, args, input, done)
 	end
+	Sources.init(st, saved.source_draft)
 	states[ui] = st
 	return st
 end
@@ -96,7 +98,8 @@ function Kit.save(st)
 	local col = st.model and st.model.columns[st.column]
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
-		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, write = st.write }
+		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending,
+		write = st.write, source_draft = st.sources.lease }
 end
 
 local function merge_scan(st, data, light)
@@ -163,7 +166,7 @@ local function merge_scan(st, data, light)
 	end
 end
 
-local function receive(st, data)
+local function receive(st, data, light)
 	st.model = Model.load(data)
 	if st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
 		st.undo = nil
@@ -179,6 +182,7 @@ local function receive(st, data)
 			end
 		end
 	end
+	if data.sourceSupport then Sources.refresh(st, light) end
 	st.stamp += 1
 	st.error = nil
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
@@ -221,7 +225,10 @@ local function scan(st, light)
 		if not st.active then return end
 		if visit ~= st.visit or st.rescan then st.rescan = nil; scan(st); return end
 		local data, why = result(st, res)
-		if light and data and data.unchanged then return end
+		if light and data and data.unchanged then
+			if data.sourceSupport then Sources.refresh(st, true) end
+			return
+		end
 		if data and type(data.columns) == "table" and type(data.items) == "table" and type(data.bundles) == "table"
 			and type(data.notices) == "table" and (light or type(data.sdk) == "table") then
 			if not light or st.model then
@@ -233,7 +240,7 @@ local function scan(st, light)
 					end
 				end
 				if light and st.write.plan then st.write.stale = true end
-				receive(st, data)
+				receive(st, data, light)
 			end
 		else
 			st.error = why or "Update the Simul CLI on this host"
@@ -264,7 +271,7 @@ end
 
 local function tour_blocked(st)
 	local write = st.write
-	return st.download or st.owner_help or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+	return Sources.screen(st) or st.download or st.owner_help or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
 		or (write.picked and #write.picked > 0)
 end
@@ -307,6 +314,7 @@ end
 
 function Kit.leave(st)
 	if not st then return end
+	Sources.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.download, st.owner_help = nil, nil, nil, nil, nil
@@ -519,6 +527,7 @@ function Kit.act(st, act, value)
 		return false
 	end
 	if act == "kit-display-stay" then return true end
+	if st.model and Sources.act(st, act, value) then return true end
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" and act ~= "kit-info" then
 		st.display = nil
 		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
@@ -655,6 +664,7 @@ function Kit.event(st, ev)
 	if ev.ev == "focus" and ev.id == FIND then return Kit.act(st, "kit-find") end
 	if ev.ev == "focus" and ev.id == "main.app.row.kit-find.x.keep-kit-find-clear.editor" then return Kit.act(st, "kit-find-clear") end
 	if type(ev.id) ~= "string" then return false end
+	if Sources.event(st, ev) then return true end
 	if Write.event(st, ev) then return true end
 	local project = ev.id:match("%.project%-field%.project$") ~= nil
 	if project and ev.ev == "focus" then st.project_focus = true; return true end
@@ -686,6 +696,7 @@ function Kit.key(st, key, bound)
 		if plain and name == "escape" and st.display then st.display = nil; return true end
 		return false
 	end
+	if Sources.key(st, key) then return true end
 	if st.model and (st.write.form or not (st.find or st.project_focus or st.download or st.display)) then
 		local item = Write.item(st, st.cursor_key or st.selected)
 		if Write.key(st, key, item) then return true end

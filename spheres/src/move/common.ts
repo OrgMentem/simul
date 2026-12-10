@@ -191,6 +191,18 @@ export function ompConfigFile(): string {
 	return !fs.existsSync(primary) && fs.existsSync(alternate) ? alternate : primary;
 }
 
+export function ompLogLocations() {
+	const { env, defaultDir } = ompEnv();
+	const dir = env.PI_CODING_AGENT_DIR, configRoot = path.dirname(defaultDir);
+	const state = process.env.XDG_STATE_HOME;
+	let agentState = dir, rootState = configRoot;
+	if (dir === defaultDir && state && (process.platform === "darwin" || process.platform === "linux")) {
+		const root = path.join(state, "omp", ...(env.OMP_PROFILE ? ["profiles", env.OMP_PROFILE] : []));
+		if (fs.existsSync(root)) agentState = rootState = root;
+	}
+	return { debug: path.join(agentState, "omp-debug.log"), rotating: path.join(rootState, "logs") };
+}
+
 export function ompPaths() {
 	const { env, defaultDir } = ompEnv();
 	const dir = env.PI_CODING_AGENT_DIR;

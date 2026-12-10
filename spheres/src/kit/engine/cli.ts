@@ -474,7 +474,7 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 				checked(ctx, j, () => {
 					const live = readActivePolicy(ctx.policy, os.homedir(), () => profile).policy;
 					if (!live.present || JSON.stringify(live.raw) !== (image ??= JSON.stringify(policy)))
-						refuse("The spheres file changed. Check reach again.");
+						refuse("The spheres file changed. Check what loads again.");
 					if (j.reachChecked) {
 						if (project) j.checkedProject = project;
 						if (only) {
@@ -922,7 +922,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
 			if (command === "done") {
 				if (j.phase !== "done" || j.undo || j.parent) refuse(`Operation ${arg} is not ready for Done`);
-				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check reach before closing this adoption", "Check reach");
+				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check what loads before closing this adoption", "Check what loads");
 				j.closed = true;
 				save(journalPath(ctx, arg), j);
 				return show(j);

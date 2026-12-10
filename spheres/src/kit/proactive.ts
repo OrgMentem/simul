@@ -27,37 +27,54 @@ export function provenanceSphere(scan: KitScan, projects: readonly string[]) {
 	return agreed;
 }
 
-export const HIGH_CONTEXT_MULTIPLE = 2;
-export function contextCosts(scan: KitScan, project: typeof projectKit) {
-	const costs = scan.policy.present ? scan.policy.spheres.map(sphere => {
+export const DEFAULT_START_BUDGET = 32_000;
+export interface StartProbe { startTokens: number; baseTokens?: number }
+
+export function contextCosts(scan: KitScan, project: typeof projectKit, startBudget: number | null, probes: ReadonlyMap<string, StartProbe>) {
+	if (!scan.policy.present) return [];
+	const bundles = new Map(scan.bundles.map(bundle => [bundle.path, bundle]));
+	return scan.policy.spheres.map(sphere => {
 		const folder = projectsFolderOf(sphere);
 		const selected = folder ? project(scan, folder, undefined, [], false, `none,+${sphere.name}`) : undefined;
-		const skills = new Set<string>(), contributions = new Map<string, number>();
-		let descriptionTokens = 0;
+		const skills = new Set<string>(), rules = new Set<string>(), contributions = new Map<string, number>();
+		let descriptionTokens = 0, itemTokens = 0, sphereTokens = 0;
 		for (const item of selected?.items ?? scan.items) {
-			if (item.kind !== "skill" || item.disabled || skills.has(item.name) || selected?.filters.ignoredSkills.includes(item.name)
-				|| selected?.filters.disabled.includes(`skill:${item.name}`)) continue;
-			if (!selected && !scan.bundles.some(b => b.path === item.bundle && (b.kind === "global" || b.kind === "learned" || b.spheres.includes(sphere.name)))) continue;
-			if (selected && !itemDecision(scan.policy, selected.plan.allow, selected.plan.deny, { kind: "skill", id: item.name }).open) continue;
-			skills.add(item.name);
-			const tokens = item.hidden ? 0 : item.descriptionTokens ?? Math.ceil((item.description?.replace(/\s+/g, " ").trim().length ?? 0) / 4);
-			descriptionTokens += tokens;
-			if (tokens && item.bundle) contributions.set(item.bundle, tokens + (contributions.get(item.bundle) ?? 0));
+			if (item.kind !== "skill" && item.kind !== "rule" || item.disabled ||
+				selected?.filters.disabled.includes(`${item.kind}:${item.name}`)) continue;
+			const bundle = item.bundle ? bundles.get(item.bundle) : undefined;
+			if (!selected && (!bundle || bundle.kind !== "global" && bundle.kind !== "learned" && !bundle.spheres.includes(sphere.name))) continue;
+			if (selected && !itemDecision(scan.policy, selected.plan.allow, selected.plan.deny, { kind: item.kind, id: item.name }).open) continue;
+			let tokens: number;
+			if (item.kind === "skill") {
+				if (skills.has(item.name) || selected?.filters.ignoredSkills.includes(item.name)) continue;
+				skills.add(item.name);
+				if (item.hidden) continue;
+				const description = item.descriptionTokens ?? Math.ceil((item.description?.replace(/\s+/g, " ").trim().length ?? 0) / 4);
+				descriptionTokens += description;
+				tokens = description + Math.ceil(item.name.length / 4);
+			} else {
+				if (!item.tokens) continue;
+				const file = canonicalPath(item.path);
+				if (rules.has(file)) continue;
+				rules.add(file);
+				tokens = item.tokens;
+			}
+			itemTokens += tokens;
+			if (bundle?.kind === "sphere") sphereTokens += tokens;
+			if (bundle) contributions.set(bundle.path, tokens + (contributions.get(bundle.path) ?? 0));
 		}
-		return { sphere: sphere.name, skills: skills.size, descriptionTokens, contributions };
-	}) : [];
-	const sorted = costs.map(c => c.descriptionTokens).sort((a, b) => a - b);
-	for (const cost of costs) {
-		if (sorted.length < 2) break;
-		const index = sorted.indexOf(cost.descriptionTokens), length = sorted.length - 1;
-		const nth = (i: number) => sorted[i < index ? i : i + 1];
-		const median = (nth(Math.floor((length - 1) / 2)) + nth(Math.floor(length / 2))) / 2;
-		if (cost.descriptionTokens <= HIGH_CONTEXT_MULTIPLE * median) continue;
-		const attached = [...cost.contributions].sort((a, b) => b[1] - a[1]);
-		const bundle = attached.find(([root]) => scan.bundles.some(b => b.kind === "sphere" && canonicalPath(b.path) === canonicalPath(root))) ?? attached[0];
-		if (!bundle) continue;
-		scan.notices.push({ kind: "high-context-cost", bundle: bundle[0], sphere: cost.sphere, urgency: "warning", message: "High context cost",
-			descriptionTokens: cost.descriptionTokens, medianDescriptionTokens: median, action: { verb: "view-kit", label: "View in Kit", request: { bundle: bundle[0] } } });
-	}
-	return costs.map(({ contributions: _contributions, ...cost }) => cost);
+		const probe = probes.get(sphere.name);
+		// An empty-folder baseline already includes the common items.
+		const startTokens = !probe ? itemTokens : probe.baseTokens === undefined ? probe.startTokens
+			: Math.max(probe.startTokens, probe.baseTokens + sphereTokens);
+		if (startBudget !== null && startTokens > startBudget) {
+			const ranked = [...contributions].sort((a, b) => b[1] - a[1]);
+			const bundle = ranked.find(([root]) => bundles.get(root)?.kind === "sphere")?.[0] ?? ranked[0]?.[0] ??
+				scan.bundles.find(entry => entry.ownSphere === sphere.name)?.path ?? scan.agentDir;
+			const message = `High context cost: ${startTokens.toLocaleString("en-US")} tokens vs. ${startBudget.toLocaleString("en-US")} budget${probe ? "" : " (items only, no probe)"}`;
+			scan.notices.push({ kind: "high-context-cost", bundle, sphere: sphere.name, urgency: "warning", message,
+				startTokens, startBudget, estimateOnly: !probe, action: { verb: "view-kit", label: "View in Kit", request: { bundle } } });
+		}
+		return { sphere: sphere.name, skills: skills.size, descriptionTokens, startTokens, estimateOnly: !probe };
+	});
 }

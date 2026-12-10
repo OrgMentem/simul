@@ -193,36 +193,78 @@ test("Undo does not copy a secret already stored in a legacy rule receipt", () =
 	} finally { f.close(); }
 });
 
-test("An omp startup log without a configuration identity does not report a broken MCP server", () => {
+test("Only newer MCP startup failures for the same server show a notice, without error text", () => {
 	const f = fixture();
 	try {
-		json(f.rel("a/mcp.json"), { mcpServers: { same: { command: "/bin/false", args: ["--current"] } } });
-		const timestamp = new Date(Date.now() + 1_000).toISOString();
-		write(f.rel("omp/omp-debug.log"), JSON.stringify({
-			timestamp, level: "error", pid: 42, message: "MCP tool load failed", path: "mcp:same", error: "upstream failed",
-		}) + "\n");
-		const reply = run(f, ["scan"]);
-		expect(reply.status).toBe(0);
-		const { items, notices } = JSON.parse(reply.stdout);
-		expect(items).toContainEqual(expect.objectContaining({ kind: "mcp", name: "same" }));
-		expect(notices.some((n: KitNotice) => n.kind?.includes("mcp"))).toBe(false);
-		expect(reply.stdout + reply.stderr).not.toContain("upstream failed");
+		const marker = f.rel("mcp-started"), config = json(f.rel("a/mcp.json"), {
+			mcpServers: { same: { command: "/bin/sh", args: ["-c", `touch '${marker}'`] } },
+		});
+		fs.utimesSync(config, new Date("2026-12-01T01:00:00Z"), new Date("2026-12-01T01:00:00Z"));
+		const timestamp = "2026-12-01T01:00:01.000Z";
+		const secret = "ghp_" + "Test77Mcp0X1x2x3x4x5x6x7x8";
+		const log = f.rel("omp/omp-debug.log"), rotating = f.rel(".omp/logs/omp.2026-12-01.42.log");
+		const entry = (name: string, message = "MCP tool load failed") => JSON.stringify({
+			timestamp, level: "error", pid: 42, message, path: `mcp:${name}`, error: `upstream failed: ${secret}\nserver stderr`,
+		}) + "\n";
+		function notices(...args: string[]) {
+			const reply = run(f, ["scan", ...args]);
+			expect(reply.status).toBe(0);
+			for (const text of [secret, "upstream failed", "server stderr"]) expect(reply.stdout + reply.stderr).not.toContain(text);
+			const result = JSON.parse(reply.stdout);
+			expect(result.items).toContainEqual(expect.objectContaining({ kind: "mcp", name: "same" }));
+			return result.notices.filter((n: KitNotice) => n.kind === "mcp-start-failure");
+		}
+		expect(notices()).toEqual([]);
+		write(log, entry("other") + entry("same", "MCP reconnect failed"));
+		expect(notices()).toEqual([]);
+		write(log, entry("same"));
+		const want = [expect.objectContaining({ name: "same", path: config, bundle: f.a, sphere: "a",
+			message: "MCP server failed to start", action: { verb: "review-server", label: "View error", request: { path: config, name: "same" } } })];
+		expect(notices()).toEqual(want);
+		fs.mkdirSync(path.dirname(rotating), { recursive: true });
+		fs.renameSync(log, rotating);
+		expect(notices("--refresh")).toEqual(want);
+		fs.utimesSync(config, new Date("2026-12-01T01:00:02Z"), new Date("2026-12-01T01:00:02Z"));
+		expect(notices("--refresh")).toEqual([]);
+		expect(fs.existsSync(marker)).toBe(false);
 	} finally { f.close(); }
 });
 
-test("Context cost counts reachable skills and excludes hidden descriptions; only the outlier warns", () => {
+test("Start cost uses the requested budget and labels an estimate with no probe", () => {
 	const f = fixture();
 	try {
-		skill(f.a, "large", "abcdefghijklmnopqrstuvwx1234567");
+		skill(f.a, "large", "x".repeat(64_000));
+		write(f.rel("a/rules/always.md"), `---\nalwaysApply: true\n---\n${"r".repeat(12)}`);
 		skill(f.b, "small", "tiny");
-		write(f.rel("b/skills/manual/SKILL.md"), "---\nname: manual\ndescription: 1234 times a thousand\ndisableModelInvocation: true\n---\n");
-		const p = run(f, ["scan"]);
-		expect(p.status).toBe(0);
-		const rows = JSON.parse(p.stdout);
-		expect(rows.contextCosts).toEqual([{ sphere: "a", skills: 1, descriptionTokens: 8 }, { sphere: "b", skills: 2, descriptionTokens: 1 }]);
-		expect(rows.notices.filter((n: KitNotice) => n.kind === "high-context-cost")).toEqual([
-			expect.objectContaining({ sphere: "a", bundle: f.a, medianDescriptionTokens: 1, descriptionTokens: 8 }),
+		write(f.rel("b/skills/manual/SKILL.md"), "---\nname: manual\ndescription: Valid but never listed\ndisableModelInvocation: true\n---\n");
+		function scan(...args: string[]) {
+			const p = run(f, ["scan", ...args]);
+			expect(p.status).toBe(0);
+			return JSON.parse(p.stdout);
+		}
+		const warnings = (rows: { notices: KitNotice[] }) => rows.notices.filter(n => n.kind === "high-context-cost");
+		const plain = scan();
+		expect(plain.startBudget).toBe(32000);
+		expect(plain.contextCosts).toEqual([
+			{ sphere: "a", skills: 1, descriptionTokens: 16000, startTokens: 16005, estimateOnly: true },
+			{ sphere: "b", skills: 2, descriptionTokens: 1, startTokens: 3, estimateOnly: true },
 		]);
+		expect(warnings(plain)).toEqual([]);
+		expect(warnings(scan("--start-budget", "16000"))).toEqual([
+			expect.objectContaining({ sphere: "a", bundle: f.a, startTokens: 16005, startBudget: 16000, message: expect.stringContaining("items only, no probe") }),
+		]);
+		skill(f.rel("omp"), "shared", "tiny");
+		const probes = ["--start-probes", JSON.stringify({ a: { baseTokens: 20_000, startTokens: 28_000 }, b: { startTokens: 32_000 } })];
+		const compared = scan("--refresh", ...probes);
+		expect(compared.contextCosts.map((row: { startTokens: number }) => row.startTokens)).toEqual([36005, 32000]);
+		expect(warnings(compared)).toEqual([
+			expect.objectContaining({ sphere: "a", startTokens: 36005, startBudget: 32000, estimateOnly: false, message: "High context cost: 36,005 tokens vs. 32,000 budget" }),
+		]);
+		expect(scan("--refresh", compared.fingerprint, ...probes).unchanged).toBe(true);
+		const off = scan("--refresh", compared.fingerprint, "--start-budget", "off", ...probes);
+		expect(off.startBudget).toBeNull();
+		expect(warnings(off)).toEqual([]);
+		expect(warnings(scan("--start-budget", "48000", ...probes))).toEqual([]);
 	} finally { f.close(); }
 });
 

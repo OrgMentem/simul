@@ -56,6 +56,12 @@ chezmoi can link a bundle folder to a folder in its source whose name starts wit
 
 When you change a file in a plain folder, Kit checks whether chezmoi manages it. You do not need a terminal. If Kit stops the change, see [what the check means](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path).
 
+Kit suggests skills when it finds a matching package in a project's manifest. Select **Review skills** beneath the bundle name. Kit fills in **Add source** for a known public source. Otherwise, it shows the local skill files. Kit does not run the package.
+
+When you add a matching source, Kit selects the suggested spheres and names the projects that match. Change the selection before you select **Review draft**. Kit attaches the source only when you select **Apply**.
+
+**Not read in 30 days** means Kit found no reads of that skill in the sphere's checked omp session records. It does not count reads outside those records. Select **Turn off in** the named sphere to review a deny. The skill file stays in its bundle.
+
 **New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Dismiss**. This clears the review entry and leaves the skill where it is.
 
 **Faults** shows items that need attention. You can dismiss a notice about a disabled item, a namespace or a name clash. The entry returns when its file changes. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file.

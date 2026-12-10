@@ -48,12 +48,14 @@ local function chip(key, label, icon, class, action)
 		{ if icon then U.icon(icon) else nil, U.text("", label, "label") })
 end
 
-local function choice(key, label, meta, action, checked, tail, radio)
+local function choice(key, label, meta, action, checked, tail, radio, reason)
 	return U.el("button", { key = key, title = label, class = "ks-choice",
-		attrs = { role = if radio then "radio" else "checkbox", ["aria-checked"] = tostring(checked) }, actions = { click = action } }, {
+		attrs = { role = if radio then "radio" else "checkbox", ["aria-checked"] = tostring(checked), ["aria-description"] = reason },
+		actions = { click = action } }, {
 		U.div("ks-check" .. (if radio then " is-radio" else "") .. (if checked then " is-on" else ""),
 			if checked and not radio then { U.icon("check") } else {}, "check"),
-		U.div("ks-caption", { U.text("kit-ro", label, "name"), if meta then U.text("kit-meta-p", meta, "meta") else nil }, "text"), tail,
+		U.div("ks-caption", { U.text("kit-ro", label, "name"), if meta then U.text("kit-meta-p", meta, "meta") else nil,
+			if reason then U.text("kit-o", reason, "reason") else nil }, "text"), tail,
 	})
 end
 
@@ -409,14 +411,17 @@ function V.sheet(st, cx, launch)
 			{ back, button("next", "Choose spheres", if next(form.skills) then act("next") else nil, "is-primary ks-next") }, true,
 			form.resolved.name .. " · " .. short(form.resolved.commit))
 	elseif screen == "spheres" then
-		local rows = {}
+		local rows, any = {}, false
 		for i, name in s.spheres or {} do
-			table.insert(rows, choice("sphere-" .. i, name, nil, act("sphere", name), form.spheres[name] == true))
+			local checked = form.spheres[name] == true
+			local reason = form.suggestions and form.suggestions[name]
+			table.insert(rows, choice("sphere-" .. i, name, nil, act("sphere", name), checked, nil, nil, reason))
+			any = any or checked
 		end
 		if #rows == 0 then table.insert(rows, U.text("kit-o", "Set up a sphere before you add a source", "empty")) end
 		local selected = form.resolved or form.install
 		return sheet(st, cx, "Choose spheres", "globe", { section("scope", "Also use", rows) },
-			{ back, button("next", "Review draft", if not busy and next(form.spheres) then act("next") else nil, "is-primary ks-next") }, false,
+			{ back, button("next", "Review draft", if not busy and any then act("next") else nil, "is-primary ks-next") }, false,
 			selected.name .. " · " .. short(selected.commit))
 	elseif screen == "add" then
 		local draft = form.draft.source

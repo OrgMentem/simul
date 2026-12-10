@@ -1223,3 +1223,106 @@ do
 	check("Follow rename stages the rename rather than a normal update", source_verb == "follow")
 	env.tern = nil
 end
+
+do
+	local next_url = "https://github.com/vercel/next.js/tree/v16.5.1/.agents/skills"
+	local function stack(sphere, dep, source, project)
+		return { kind = "stack-skills", sphere = sphere, bundle = "/home/" .. sphere .. "/.agents",
+			project = project, dependency = dep, packageVersion = "16.5.1", message = dep .. " 16.5.1",
+			skills = { { name = "router", path = project .. "/node_modules/router/skills/router/SKILL.md" } },
+			action = { label = "Review skills", request = if source then { input = source } else nil } }
+	end
+	local raw = scan(1)
+	raw.sourceSupport = true
+	table.insert(raw.bundles, { kind = "sphere", path = "/home/gamma/.agents", exists = false })
+	table.insert(raw.columns, { name = "gamma", project = "/home/gamma", checked = true, cells = {} })
+	raw.columns[1].cells["1"] = { state = "open" }
+	raw.notices = {
+		stack("alpha", "next", next_url, "/home/alpha/site"), stack("beta", "next", next_url, "/home/beta/store"),
+		stack("gamma", "next", next_url, "/home/gamma/docs"), stack("beta", "@tanstack/router", nil, "/home/beta/store"),
+		{ kind = "unused-skill", sphere = "alpha", path = raw.items[1].path, skill = raw.items[1].name,
+			message = "Not read in 30 days", action = { label = "Turn off in alpha" } },
+	}
+	local opened
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		open = function(path) opened = path end, save = function() return true end })
+	local cx = { cols = 145, rows = 45 }
+	local function node(root, check_props)
+		if not root then return nil end
+		if root.p and check_props(root.p) then return root.p end
+		for _, child in root.c or {} do
+			local found = node(child, check_props)
+			if found then return found end
+		end
+	end
+	local function text(root, value)
+		return node(root, function(p) return p.text == value end)
+	end
+	local function click(act)
+		Kit.event(page, { ev = "action", act = act })
+	end
+	local function notice(i)
+		click("kit-proactive=" .. page.stamp .. ":" .. i)
+	end
+	Kit.open(page)
+	finish(raw)
+	finish({ version = 1, sources = {}, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" } })
+	local body = View.body(page, nil, cx)
+	check("Kit shows a stack suggestion and its version without treating it or an unread skill as a fault",
+		text(body, "Next.js skills for 3 spheres") and text(body, "next 16.5.1") and text(body, "Not read in 30 days") and page.faults == 0)
+
+	notice(1)
+	local paste = View.sheet(page, cx)
+	check("Review skills fills Add source without fetching anything",
+		node(paste, function(p) return p.head == "Add source" end) and text(paste, next_url) and #requests == 0)
+	click("kit-s-resolve")
+	check("Find skills resolves the exact source the notice supplied", inputs.request.input == next_url)
+	finish({ version = 1, candidate = "candidate", name = "Next.js", commit = "d98b4c1", selected = "skills/next",
+		skills = { { name = "next", path = "skills/next", files = {} } },
+		suggestedSpheres = {
+			{ sphere = "alpha", projects = { "/home/alpha/site", "/home/alpha/blog" }, stacks = { "nextjs" } },
+			{ sphere = "beta", projects = { "/home/beta/store" }, stacks = { "nextjs" } },
+			{ sphere = "gamma", projects = { "/home/gamma/docs" }, stacks = { "nextjs" } },
+			{ sphere = "missing", projects = { "/home/old/past" }, stacks = { "nextjs" } },
+		} })
+	click("kit-s-next")
+	local scopes = View.sheet(page, cx)
+	check("matched spheres start checked beside their matching projects",
+		node(scopes, function(p) return p.title == "alpha" and p.attrs["aria-checked"] == "true" end)
+			and text(scopes, "Next.js: site, blog"))
+	click("kit-s-sphere=beta")
+	click("kit-s-back")
+	click("kit-s-next")
+	click("kit-s-next")
+	check("the source draft uses only the current choices and does not apply anything",
+		#requests == 1 and table.find(requests[1].argv, "add")
+			and table.concat(inputs.request.spheres, ",") == "alpha,gamma")
+	finish({ version = 1 })
+	click("kit-s-close")
+
+	click("kit-column=3")
+	check("the suggestion has a row even when the selected sphere has no bundle folder",
+		text(View.body(page, nil, cx), "Next.js skills for 3 spheres"))
+	click("kit-column=2")
+	notice(4)
+	local local_review = View.sheet(page, cx)
+	check("the local package route opens a review without fetching or adopting anything",
+		text(local_review, "router") and text(local_review, "@tanstack/router 16.5.1") and #requests == 0)
+	click("kit-proactive-skill=1")
+	check("local review opens only the selected skill file", opened == raw.notices[4].skills[1].path)
+	click("kit-proactive-close")
+	notice(5)
+	check("a delayed unused action from another sphere cannot start a draft",
+		not text(View.body(page, nil, cx), "Not read in 30 days") and #requests == 0)
+	click("kit-column=1")
+	notice(5)
+	check("Turn off starts a deny draft for the exact skill and sphere, not an apply",
+		#requests == 1 and table.find(requests[1].argv, "plan") and inputs.request.op == "deny"
+			and inputs.request.path == raw.items[1].path and table.concat(inputs.request.spheres, ",") == "alpha")
+	finish({ version = 1, id = "deny", op = "deny", phase = "planned", effect = "checked",
+		before = { projects = {} }, after = { projects = {} }, selection = { raw.items[1] }, steps = {}, warnings = {},
+		reach = { item = "skill:publish-manual", spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } }, copies = {} } })
+	check("the reviewed deny names the skill and sphere before Apply",
+		text({ c = View.footer(page) }, "Deny · publish-manual in alpha") and #requests == 0)
+	Kit.leave(page)
+end

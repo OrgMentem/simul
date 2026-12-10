@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture Part 1 in the two production plugin shells, with an isolated fixture CLI."""
+"""Capture proactive Kit in the production plugin shells with an isolated fixture CLI."""
 import argparse
 import json
 import os
@@ -18,13 +18,14 @@ SIZES = {'wide': (1280, 894), 'narrow': (760, 934), 'phone': (402, 908)}
 THEMES = ('dark', 'light')
 KIT = ('06-spheres-context', '07-broken-items', '08-secret-review', '09-learned-skill', '10-move-draft')
 NEW = ('11-new-agent', '12-review-updates', '13-update-draft')
+PART2 = ('01-kit-rows', '02-add-source', '03-suggested-spheres', '04-unused-skill', '05-turn-off')
 SHARED = runpy.run_path(TOOLS / 'kit-source-shots', run_name='source_shot_helpers')
 
 
 class Capture(SHARED['Capture']):
-    def __init__(self, out, plugin, home, plugin_id, command):
+    def __init__(self, out, plugin, home, plugin_id, command, part):
         super().__init__(out, plugin, home)
-        self.name = 'kit-proactive-14-shots'
+        self.name = f'kit-proactive-part{part}-shots'
         self.command = command
         self.base = Path('/tmp/tern-sandbox') / plugin_id / self.name
         self.ctl_env.update(TERN_CONFIG_DIR=str(self.base / 'config'),
@@ -63,7 +64,7 @@ class Capture(SHARED['Capture']):
         self.node(selector)
         self.ctl('move', 4, 4)
         self.serial += 1
-        png = Path(json.loads(self.ctl('shot', f'part1_{self.serial}'))['png'])
+        png = Path(json.loads(self.ctl('shot', f'proactive_{self.serial}'))['png'])
         if not png.is_absolute():
             png = self.base / png
         folder = self.out / 'live' / f'{self.size}-{self.theme}'
@@ -112,6 +113,39 @@ class Capture(SHARED['Capture']):
         self.click('[title="Show all items"]')
         if wide:
             self.click('[title="Show all spheres"]')
+
+    def part2_scenes(self):
+        if self.tree('[title="Skip tour"]'):
+            self.click('[title="Skip tour"]')
+        review = '.kit-proactive [title="Review skills"]'
+        self.node('.kit-proactive .kit-nt-t', 'Next.js skills for 3 spheres')
+        self.shot(PART2[0], review)
+        self.click(review)
+        self.shot(PART2[1], '.ks-screen-paste')
+        self.click('.ks-next[title="Find skills"]')
+        self.click('.ks-choice[title="next-best-practices"]')
+        self.click('.ks-next[title="Choose spheres"]')
+        for sphere in ('Studio', 'Storefront', 'Docs'):
+            self.node(f'.ks-screen-spheres .ks-choice[title="{sphere}"] .ks-check.is-on')
+        self.node('.ks-screen-spheres .ks-choice[title="Lab"] .ks-check.is-on', missing=True)
+        self.node('.ks-screen-spheres .kit-o', 'Next.js: design-system, site')
+        self.shot(PART2[2], '.ks-screen-spheres')
+        self.click('.ks-foot [title="Back"]')
+        self.node('.ks-screen-skills')
+        self.click('.ks-foot [title="Back"]')
+        self.node('.ks-screen-paste')
+        self.click('.ks-foot [title="Cancel"]')
+        self.node('.ks-layer', missing=True)
+        self.click('.kit-find .ar-row-field .sf-input')
+        self.ctl('type', json.dumps('legacy-webpack'))
+        unused = '.kit-proactive [title="Turn off in Studio"]'
+        self.node('.kit-proactive .kit-nt-t', 'Not read in 30 days')
+        self.shot(PART2[3], unused)
+        self.click(unused)
+        self.node('.kit-draft .kit-strong', 'Deny · legacy-webpack in Studio')
+        self.shot(PART2[4], '.kit-bar [title="Apply"]')
+        self.click('.kit-bar [title="Cancel draft"]')
+        self.click('[title="Clear Find"]')
 
     def open_composer(self, seed):
         self.click('.ar-row-new')
@@ -170,7 +204,9 @@ class Capture(SHARED['Capture']):
 
 
 def capture(args, sizes, themes):
-    seed = json.loads(args.fixture.read_text())['project']
+    fixture = json.loads(args.fixture.read_text())
+    fixture['part'] = args.part
+    seed = fixture['project']
     with tempfile.TemporaryDirectory(prefix='kit-proactive-14-') as tmp:
         work = Path(tmp)
         plugin, home = work / 'simul', work / 'home'
@@ -179,11 +215,11 @@ def capture(args, sizes, themes):
         (home / 'state/tern-plugin-kit/onboarding.json').write_text('{"version":1}\n')
         shutil.copytree(ROOT, plugin, ignore=shutil.ignore_patterns('.git', 'node_modules', 'tern.d.luau', 'docs', 'tests', 'dev'))
         spheres = plugin / 'spheres'
-        shutil.copyfile(args.fixture, spheres / 'kit-proactive-fixture.json')
+        (spheres / 'kit-proactive-fixture.json').write_text(json.dumps(fixture))
         shutil.copyfile(TOOLS / 'kit-proactive-shot-fixture.ts', spheres / 'src/kit/read-cli.ts')
-        kit = Capture(args.out, spheres, home, 'spheres', 'plugin.spheres.kit')
-        new = Capture(args.out, plugin, home, 'simul', 'plugin.simul.open')
-        for app in (kit, new):
+        kit = Capture(args.out, spheres, home, 'spheres', 'plugin.spheres.kit', args.part)
+        new = Capture(args.out, plugin, home, 'simul', 'plugin.simul.open', args.part) if args.part == 1 else None
+        for app in ((kit, new) if new else (kit,)):
             try:
                 app.sandbox('start')
                 app.sandbox('pump', 'start')
@@ -194,6 +230,8 @@ def capture(args, sizes, themes):
                         app.context(size, theme)
                         if app is new:
                             app.new_scenes(seed, home)
+                        elif args.part == 2:
+                            app.part2_scenes()
                         else:
                             app.kit_scenes()
                         print(app is kit and 'Kit' or 'New agent', size, theme, flush=True)
@@ -207,7 +245,8 @@ def capture(args, sizes, themes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--out', type=Path, default=HOME / '.cache/simul-kit-proactive-14')
+    parser.add_argument('--part', type=int, choices=(1, 2), default=1)
+    parser.add_argument('--out', type=Path)
     parser.add_argument('--reference', type=Path, default=BASELINE)
     parser.add_argument('--fixture', type=Path,
         default=HOME / '.omp/wt/simul-kit-proactive/prototype/kit-proactive/fixture.json')
@@ -215,11 +254,13 @@ def main():
     parser.add_argument('--theme', choices=THEMES, action='append')
     parser.add_argument('--compose-only', action='store_true')
     args = parser.parse_args()
+    if args.out is None:
+        args.out = HOME / ('.cache/simul-kit-proactive-14' if args.part == 1 else '.cache/simul-kit-proactive-14b')
     sizes, themes = args.size or list(SIZES), args.theme or THEMES
     args.out.mkdir(exist_ok=True, parents=True)
     if not args.compose_only:
         capture(args, sizes, themes)
-    SHARED['compose'](args.out, args.reference, sizes, themes, KIT + NEW)
+    SHARED['compose'](args.out, args.reference, sizes, themes, KIT + NEW if args.part == 1 else PART2)
 
 
 if __name__ == '__main__':

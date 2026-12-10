@@ -2,6 +2,8 @@
 local Edit = require("./textedit")
 local Write = require("./kit_write")
 local S = {}
+local STACK_LABELS = { nextjs = "Next.js", tanstack = "TanStack", typescript = "TypeScript", javascript = "JavaScript",
+	rust = "Rust", go = "Go", python = "Python" }
 
 function S.init(st, lease)
 	st.sources = { by_id = {}, by_bundle = {}, by_sphere = {}, notices = {}, serial = 0,
@@ -188,6 +190,16 @@ local function resolve(st, form, login)
 		if why or not (raw and raw.candidate and raw.skills) then return end
 		form.resolved, form.screen, form.focus = raw, "skills", nil
 		form.skills = if raw.selected then { [raw.selected] = true } else {}
+		form.spheres, form.suggestions = {}, {}
+		for _, suggestion in raw.suggestedSpheres or {} do
+			local projects = {}
+			for _, path in suggestion.projects do table.insert(projects, path:gsub("/+$", ""):match("[^/]+$") or path) end
+			if #projects == 0 then continue end
+			local stacks = {}
+			for i, tag in suggestion.stacks do stacks[i] = STACK_LABELS[tag] or tag end
+			form.suggestions[suggestion.sphere] = (if #stacks == 0 then "" else table.concat(stacks, ", ") .. ": ") .. table.concat(projects, ", ")
+			form.spheres[suggestion.sphere] = true
+		end
 	end)
 end
 
@@ -273,7 +285,7 @@ function S.act(st, act, value)
 	if not available(st) or s.busy then return true end
 	local verb = act:sub(7)
 	if form and form.draft and (verb == "detail" or verb == "update" or verb == "follow" or verb == "notice" or verb == "new" or verb == "import") then return true end
-	if verb == "new" then show(st, { screen = "paste", input = buffer(), spheres = {} })
+	if verb == "new" then show(st, { screen = "paste", input = buffer(value), spheres = {} })
 	elseif verb == "import" then
 		show(st, { screen = "import", input = buffer(s.project) })
 		refresh_after(st)

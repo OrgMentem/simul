@@ -625,6 +625,8 @@ function Kit.act(st, act, value)
 		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
 		if not notice then return true end
 		if notice.kind == "stack-skills" then
+			local col = (st.only or st.phone) and st.model.columns[st.column]
+			if col and col.name ~= notice.sphere then return true end
 			if notice.input or notice.existing_source then
 				Sources.review_stack(st, notice)
 			else

@@ -508,7 +508,8 @@ local function row_notice(st, index)
 	end
 	local needs_draft = kind == "learned-skill" or kind == "unused-skill"
 	local ready = not needs_draft or Kit.can_propose(st)
-	return notice_line("proactive-" .. index, title, detail, icon, n.action.label,
+	local label = if kind == "unused-skill" then "Turn off in " .. n.sphere else n.action.label
+	return notice_line("proactive-" .. index, title, detail, icon, label,
 		if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil)
 end
 
@@ -518,12 +519,12 @@ local function bundle_notices(st, path, shown)
 	for _, index in st.model.stack_by_bundle[path] or {} do
 		local notice = st.model.row_notices[index]
 		if col and notice.sphere ~= col.name then continue end
-		local key = notice.input or (notice.existing_source and notice.existing_source .. "\0" .. notice.sphere)
+		local key = notice.stack_key or (notice.existing_source and notice.existing_source .. "\0" .. notice.sphere)
 		if key and shown[key] then continue end
 		local title = notice.stack .. " skills"
 		if key then shown[key] = true end
-		if notice.input then
-			local count = st.model.stack_scopes[notice.input]
+		if notice.stack_key then
+			local count = st.model.stack_scopes[notice.stack_key]
 			if count > 1 then title ..= " for " .. U.plural(count, "sphere", "spheres") end
 		end
 		rows = rows or {}

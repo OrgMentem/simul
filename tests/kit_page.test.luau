@@ -1242,11 +1242,14 @@ do
 		stack("alpha", "next", next_url, "/home/alpha/site"), stack("beta", "next", next_url, "/home/beta/store"),
 		stack("gamma", "next", next_url, "/home/gamma/docs"), stack("beta", "@tanstack/router", nil, "/home/beta/store"),
 		{ kind = "unused-skill", sphere = "alpha", path = raw.items[1].path, skill = raw.items[1].name,
-			message = "Not read in 30 days", action = { label = "Turn off in alpha" } },
+			message = "Not read in 30 days", action = { label = "Turn off in that sphere" } },
 	}
 	local installed_bundle, installed_id = "/home/kit/bundles/router", "11111111-1111-4111-8111-111111111111"
 	raw.notices[6] = stack("gamma", "@tanstack/router", nil, "/home/gamma/docs")
 	raw.notices[6].existingBundle, raw.notices[6].existingSource = installed_bundle, installed_id
+	raw.notices[7] = stack("gamma", "next", next_url, "/home/gamma/other")
+	raw.notices[7].action.request.sourceHint = { tag = "v16.6.0", prefix = hint.prefix }
+	raw.notices[7].message = "next 16.6.0"
 	local opened
 	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
 		open = function(path) opened = path end, save = function() return true end })
@@ -1274,6 +1277,8 @@ do
 	local body = View.body(page, nil, cx)
 	check("Kit shows a stack suggestion and its version without treating it or an unread skill as a fault",
 		text(body, "Next.js skills for 3 spheres") and text(body, "next 16.5.1") and text(body, "Not read in 30 days") and page.faults == 0)
+	check("a different version stays distinct and the deny names its sphere",
+		text(body, "next 16.6.0") and node(body, function(p) return p.title == "Turn off in alpha" end))
 
 	notice(1)
 	local paste = View.sheet(page, cx)

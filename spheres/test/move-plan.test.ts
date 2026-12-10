@@ -39,7 +39,8 @@ test("plan finds edits, F's file search, and manual rows without duplicate refer
 		put(path.join(search, p), from);
 	put(path.join(from, "build", "ignored.txt"), from);
 	put(path.join(search, "huge.txt"), from + "x".repeat(1024 * 1024));
-	const p = f.plan([other]);
+	// This checks the Docker result, not how fast the fixture commands run.
+	const p = f.plan([other], moveClock());
 	expect(p.refuse).toBeNull();
 	expect(p.searched.complete).toBe(true);
 	expect(p.changes.map(c => c.id)).toEqual(["omp", `wt:${wt}`, `link:${abs}`, `link:${path.join(from, "self")}`, `link:${link}`,

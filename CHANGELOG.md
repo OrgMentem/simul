@@ -1,5 +1,192 @@
 # Simul and Spheres changelog
 
+## Changes in 0.377.0
+
+- **Sources in Kit.** Add a source, review the items it supplies, and resolve
+  conflicts before applying a change.
+- **Known limits:**
+  - Kit does not offer a conflict choice when a file and a folder need the same path.
+  - **Undo Add** leaves old downloaded files on disk.
+  - **Use my Git login** runs Git with an empty home folder. Helpers that need
+    files there can fail, such as `store` without `--file`.
+  - **Make this one win** can refuse if it needs to reorder an inherited unmanaged bundle.
+
+## Changes in 0.376.0
+
+- **omp tells Simul when it takes your reply.** Simul's omp extension now
+  reports each message omp gets: held in its queue, taken into the
+  conversation, or given back to its own field. Simul no longer reads omp's
+  screen for this, so a long session, a repeated text or a redrawn
+  transcript no longer ends in `Delivery not confirmed`.
+- **An omp that started before this version, or runs without Simul's
+  extension, counts a reply as sent once Tern takes it,** as other agents
+  do. Its next start brings the reports.
+- **A refused prompt says where your text is.** When omp refuses a prompt
+  (for example, it has no key for its model) or you take a queued message
+  back, the card says `omp put it back in its composer`.
+
+## Changes in 0.375.5
+
+- **The same text as your last send goes with one send.** The field no
+  longer says `You sent this text before`, and a repeated reply such as
+  `continue` no longer needs a second send. A send whose delivery is
+  uncertain, and code that runs, still ask for a second send.
+
+## Changes in 0.375.4
+
+- **Kit can change skills that chezmoi links into its source.** When chezmoi links a bundle folder to a top-level folder of its source whose name starts with a dot, such as `.agent-bundles`, Kit changes the files in that folder. **Allow** names it. chezmoi ignores that folder, so a later apply does not overwrite the change. Source entries, Git files, chezmoi's control files and other links stay closed.
+
+## Changes in 0.375.2
+
+- **A pick made while a question waits runs in the right session.** Simul
+  offers the pick only once it knows the agent's session, so a pick can no
+  longer run in a session you resumed later. A full outbox, a stale list or
+  a send that may have arrived keeps the pick waiting instead of losing it;
+  the card then says "when it can send". A role switch does not wait on a
+  send in doubt. Putting back a role's own level says so on the card.
+
+## Changes in 0.375.1
+
+- **Kit tells you who owns more chezmoi paths.** A broken link in the chezmoi source no longer stops the check. For a new path, Kit reads the names in the chezmoi source, so a template that needs a password manager or an encrypted file no longer blocks it.
+- **Kit says why it could not check a path.** The message gives the cause, such as a missing chezmoi program or a template that needs another program. **Check again** shows only when the next check can give a different answer.
+
+## Changes in 0.375.0
+
+- **A failed turn says why.** When a turn stops with an error, its open
+  card shows **Failed**, how long ago, and omp's reason: a provider error,
+  a used-up quota, a sign-in problem or a refusal. A long JSON or HTML
+  error shows only its message or page title. When Simul has no reason
+  to show, the card still says that the turn failed.
+
+## Changes in 0.374.0
+
+- **Hand off, compact or switch roles while a dialog waits.** The menu of
+  an omp card with an open question now offers **Hand off context**,
+  **Compact context** and **Switch to** under **After you answer**. Simul
+  runs your pick once you answer and the agent is back at its prompt. Until
+  then the foot of the card shows it, with a × that cancels it.
+
+## Changes in 0.373.0
+
+- **Close a crew worker with an undo.** `x` or × on a crew worker's tab now
+  closes it at once: its tab, lamp and count go, the next tab opens, and
+  **Undo** `u` brings it back. The lead still asks first, and its sheet says
+  how many workers stay open as loose workers.
+- **Undo in Arena and on closed windows' rows.** A close there
+  also happens at once and waits six seconds for **Undo**. A working agent
+  still asks first.
+
+## Changes in 0.372.2
+
+- Kit checks whether chezmoi manages a file before changing it in a plain folder. You no longer need to copy a command to the host.
+- The info icon now sits at the top right of **Kit display**, like the one in Focus. Select it for the legend or to restart the Kit tour.
+
+## Changes in 0.372.1
+
+- **Run a script with arguments.** On the Mac, a plain code block now
+  offers **Run** for a path with plain arguments, such as
+  `./tools/check --fast docs`. The path can contain `@`. Quotes, pipes,
+  redirects, wildcards and variables still leave only **Copy**.
+- **The phone shows only Copy on a code block.** Tern offers **Run** on the
+  Mac and Linux. The guide now says so.
+
+## Changes in 0.372.0
+
+- **Move learned skills.** Use **Move to…** for one skill or several items together. The checkmarks show your picks. Kit warns if the current view hides a pick. **Dismiss** clears a review entry without changing the item.
+- **Kit tour.** The first visit offers a short tour. Open **Kit display › Kit hint** for the legend or to take the tour again.
+- **Check with omp.** Before you download, Kit explains which omp package it needs, where it goes and what it checks. You can keep using estimates.
+- **Files that chezmoi may manage.** When Kit cannot verify the owner, select **How to check…** for the command and the next step.
+
+## Changes in 0.371.2
+
+- **Run a script from its path.** When an agent puts a path such as `./run`
+  or `~/tools/check` alone in a plain code block, click **Run** on the Mac.
+  The output appears below the command, just as it does for shell blocks.
+
+## Changes in 0.371.1
+
+- **One card for a project whose agent works in a subfolder.** An agent
+  in a subfolder of a repository no longer adds a second card with the
+  parent folder in brackets, such as `site (org)`. Only a different folder
+  with the same name gets the brackets.
+
+## Changes in 0.371.0
+
+Kit has a new layout on the Mac and the phone. It keeps the same matrix:
+spheres are columns and bundles are groups of rows.
+
+- **Rows are quieter.** An item's icon is also its pick control. On the
+  Mac, point at a row to see the ring. On the phone, tap the icon. The
+  ring on every row is gone. The pointer shades the whole row, and the
+  marks sit beside the names in a wide window.
+- **Counts have labels.** The pane beside the matrix lists each sphere's
+  **Items** and **Context**, and what each bundle adds to the sphere in
+  view. The headings row shows names only. The figure that stood in a
+  bundle's heading is gone. Without the pane, the info button (ⓘ) shows
+  the counts.
+- **Each mark has one meaning.** A slashed circle is a deny, a lock is a
+  restricted list, and a power mark is a file that turns the item off. A
+  lost item shows the word. The info button shows the legend. Kit's
+  display control has its own icon, not the layers icon of Projects.
+- **Learned skills and faults have a control each.** Each control opens
+  its own list. A fault count now equals its rows: the faults list also
+  shows scan notices, such as a file that Kit cannot read, and you can
+  open that file from there.
+  **Leave as it is** also clears an item that is off in its file, has a
+  namespace or is lost, until that file changes.
+- **A cell denies in one click on the Mac.** Select a dot to draft a deny.
+  Select a denied cell to draft the lift. Select the cell again to take
+  the draft back.
+- **Kit asks before its first change to a folder.** The **Consent in
+  place…** button is gone. When a change needs your permission, Kit asks,
+  and **Allow** continues with the same change.
+- **The details follow the cursor.** In a wide window, `j` and `k` change
+  the item that the pane shows. In the **Move to…** sheet, the arrow keys
+  choose a bundle and Return selects it.
+- **An estimate is a chip, not a banner.** The line above the matrix is
+  now **Estimated reach** in the headings row. On the phone it leads the
+  list and scrolls with it.
+- **A draft says what it does first**, for example "Deny · deploy in
+  acme". The line beside **Undo** repeats it.
+- **Empty placeholders are gone.** A sphere with no bundle folder has no
+  group in the matrix. **Move to…** still lists it.
+- **The phone.** Every Kit control is at least 44 px tall. A sheet is as
+  tall as its content. With the phone on its side, the list has two
+  columns.
+
+## Changes in 0.370.5
+
+- **Kit's headings row drops the context count.** With one sphere in view
+  and no side panel, the row no longer shows "N items · ≈Nk". The info
+  button (ⓘ) now names the sphere's items and context first, on the phone
+  too. A pending change still shows in the row.
+
+## Changes in 0.370.4
+
+- **The phone's sphere row stays on one line.** It no longer shows the item
+  and context counts, which wrapped beside a long sphere name. The review
+  badge keeps its count, and a pending change still shows in the row.
+
+## Changes in 0.370.3
+
+- **Kit on the phone has one row less.** The review control is now a round
+  button in the sphere row. A badge on it shows how many items wait. When
+  the review is on, the button is filled and the sphere row counts the
+  items to review.
+
+## Changes in 0.370.2
+
+- **Kit folds only long groups.** A bundle shows all its skills up to 20.
+  Past 20, it shows 12 and folds the rest behind "… N more". Before, Kit
+  folded every bundle after 5 skills.
+
+## Changes in 0.370.1
+
+- **Kit has no page row.** Kit shows up to 300 rows, then one "… N more rows"
+  row at the end of the list. Press it, or move past the last item with `j`,
+  to see more. The rows you see stay in place. The arrows for more than six
+  spheres sit in the headings row.
+
 ## Changes in 0.370.0
 
 - **New project:** Simul suggests a sphere to base the project on and shows what

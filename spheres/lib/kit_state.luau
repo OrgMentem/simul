@@ -82,7 +82,8 @@ function Kit.init(ui, api, saved, callbacks)
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending
-	st.write = if type(saved.write) == "table" then saved.write else {}
+	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
+		elseif type(saved.write) == "table" then saved.write else {}
 	if st.write.plan then st.write.stale = true end
 	st.write_cli = function(cmd, args, input, done)
 		Kit.command(api, cmd, args, input, done)
@@ -95,10 +96,13 @@ end
 function Kit.save(st)
 	if not st then return nil end
 	local col = st.model and st.model.columns[st.column]
+	local undo = st.undo
+	if undo and type(undo.op) == "string" and undo.op:match("^source%-") then undo = { id = undo.id, op = undo.op } end
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
-		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending,
-		write = st.write, source_draft = st.sources.lease }
+		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending,
+		write = if not st.write.source_only then st.write else nil,
+		source_recovery = if st.write.source_only and st.recover_id then true else nil, source_draft = st.sources.lease }
 end
 
 local function merge_scan(st, data, light)

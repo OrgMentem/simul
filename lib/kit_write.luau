@@ -27,7 +27,7 @@ function Write.picks(st)
 	local items = {}
 	for _, key in st.write.picked or {} do
 		local item = Write.item(st, key)
-		if item then table.insert(items, item) end
+		if item and Write.can_move(item) then table.insert(items, item) end
 	end
 	return items
 end
@@ -54,7 +54,8 @@ end
 
 function Write.can_move(item)
 	local kind = item.group.kind
-	return Write.can_item(item) and (kind == "shelf" or kind == "sphere" or kind == "global" or kind == "learned")
+	return not item.group.managedSource and Write.can_item(item)
+		and (kind == "shelf" or kind == "sphere" or kind == "global" or kind == "learned")
 end
 
 function Write.can_deny(item)
@@ -250,9 +251,10 @@ end
 
 local function applied(st, raw)
 	local plan = st.write.plan
-	if not raw.closed then st.undo = { id = raw.id, op = raw.op, what = if plan and plan.id == raw.id and st.model then Write.summary(st, plan) else nil }
+	if not raw.closed then st.undo = { id = raw.id, op = raw.op,
+		what = if not st.write.source_only and plan and plan.id == raw.id and st.model then Write.summary(st, plan) else nil }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
-	st.write = {}
+	st.write = { source_only = st.write.source_only }
 	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
 		st.write.form = fields_sheet("consent")
 		st.write.form.target = raw.kitFolder.path
@@ -451,7 +453,7 @@ local function change(st, cmd, id, choice, open_undo, complete)
 					applied(st, raw)
 				elseif st.undo and (kept_closes_undo(raw, st.undo.id) or raw.op ~= "restore-new-sphere-folders"
 					and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id)) then st.undo = nil end
-				if from_apply and choice == "put-back" then st.write = {} end
+				if from_apply and choice == "put-back" then st.write = { source_only = write.source_only } end
 				st.recovery, st.recover_id = nil, nil
 				st.recover_op = nil
 				kept_notice(st, raw)
@@ -510,20 +512,39 @@ local function change(st, cmd, id, choice, open_undo, complete)
 end
 
 function Write.apply_source(st, draft, complete)
-	-- Persist only the journal reference. The source plan can contain file
-	-- evidence that must not enter Tern's saved page state.
-	change(st, "apply", draft.id, draft.effect, nil, function(raw, why)
-		if st.undo and st.undo.id == draft.id then st.undo.what = Write.summary(st, draft) end
-		complete(raw, why)
-	end)
+	st.write = { source_only = true }
+	change(st, "apply", draft.id, draft.effect, nil, complete)
 end
 
 function Write.undo_source(st, id, complete)
+	st.write = { source_only = true }
 	change(st, "undo", id, nil, nil, complete)
 end
 
+function Write.recover_source(st, id)
+	st.write = { source_only = true }
+	st.recover_id, st.recover_op = id, "apply"
+	persist(st)
+	return Write.restore(st)
+end
+
+local function source_op(op)
+	return type(op) == "string" and op:match("^source%-") ~= nil
+end
+
 local function move_target(bundle, learned)
-	return bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf" and not learned
+	return not bundle.managedSource and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf" and not learned)
+end
+
+function Write.can_replace(st)
+	local req, why = st.write.request, st.write.error
+	if not req or not req.destination or req.items or Write.owner_result(st)
+		or (req.op ~= "move" and req.op ~= "file-in") or not (why and why:find("use Replace", 1, true)) then return false end
+	for _, bundle in st.model.bundles do
+		if bundle.path == req.destination and bundle.managedSource then return false end
+	end
+	local item = if req.path and req.kind and req.name then Write.item(st, Model.key(req)) else nil
+	return not item or not item.group.managedSource
 end
 
 -- The rows of a sheet that offers a choice: where an item moves, which bundle
@@ -555,7 +576,7 @@ function Write.choices(st, sheet)
 		choice("new", labels["new-bundle"], "kit-w-new-bundle", "plus")
 	elseif kind == "adopt-bundle" and not sheet.target then
 		for _, bundle in st.model.bundles do
-			if bundle.adoptable and bundle.exists then
+			if not bundle.managedSource and bundle.adoptable and bundle.exists then
 				choice("give" .. (#out + 1), bundle.ownSphere or bundle.label, "kit-w-folder-pick=" .. bundle.path, "box", Model.short(bundle.path, st.model.home))
 			end
 		end
@@ -606,6 +627,9 @@ function Write.act(st, act, value, row_item)
 		end
 		return true
 	end
+	-- Source failures stay visible until the next ordinary write. They must
+	-- not become part of a durable draft when that next write starts.
+	if st.write.source_only and not st.recover_id then st.write = {} end
 	local sheet = st.write.form
 	if sheet and sheet.kind == "file-in" then sheet.kind = "move" end
 	local write = st.write
@@ -682,15 +706,13 @@ function Write.act(st, act, value, row_item)
 		for _, b in st.model.bundles do if b.path == value then bundle = b; break end end
 		if #sources > 0 and bundle then
 			for _, source in sources do
-				if bundle.path == source.group.path or not move_target(bundle, source.group.kind == "learned") then return true end
+				if not Write.can_move(source) or bundle.path == source.group.path or not move_target(bundle, source.group.kind == "learned") then return true end
 			end
 			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else "move")
 			draft.destination = bundle.path
 			plan(st, draft)
 		end
-	elseif act == "kit-w-replace" and write.request and write.request.destination and not write.request.items
-		and not Write.owner_result(st) and (write.request.op == "move" or write.request.op == "file-in")
-		and write.error and write.error:find("use Replace", 1, true) then
+	elseif act == "kit-w-replace" and Write.can_replace(st) then
 		local draft = table.clone(write.request)
 		draft.op = "replace"
 		draft.replace = nil
@@ -749,7 +771,7 @@ function Write.act(st, act, value, row_item)
 		st.write.form = fields_sheet("adopt-bundle")
 	elseif act == "kit-w-folder-pick" and sheet and sheet.kind == "adopt-bundle" then
 		for _, bundle in st.model.bundles do
-			if bundle.path == value and bundle.adoptable and bundle.exists then
+			if bundle.path == value and not bundle.managedSource and bundle.adoptable and bundle.exists then
 				if bundle.ownSphere then plan(st, { op = "adopt-bundle", path = bundle.path })
 				else
 					sheet.target = bundle.path
@@ -914,9 +936,11 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
 		if st.undo.receipt then
 			consent_change(st, { action = "undo", receipt = st.undo.receipt })
+		elseif source_op(st.undo.op) then Write.undo_source(st, st.undo.id)
 		else change(st, "undo", st.undo.id) end
 	elseif act == "kit-w-done" then
 		if st.undo and st.undo.id then
+			if source_op(st.undo.op) then st.write = { source_only = true } end
 			request(st, "done", { st.undo.id, "--yes" }, nil, function(raw, why)
 				if raw and st.undo then st.undo.remaining = raw.remaining end
 				if not why then

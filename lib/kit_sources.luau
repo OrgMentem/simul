@@ -64,6 +64,7 @@ function S.refresh(st, lazy)
 		if raw and not why and raw.sources and raw.notices and raw.imports and raw.spheres then
 			s.serial += 1
 			s.by_id, s.by_bundle, s.by_sphere, s.notices = {}, {}, {}, {}
+			s.orphaned_recovery = {}
 			for _, source in raw.sources do
 				s.by_id[source.id], s.by_bundle[source.bundle] = source, source
 			end
@@ -71,13 +72,15 @@ function S.refresh(st, lazy)
 				local key = s.serial .. ":" .. i
 				s.notices[key] = notice
 				local source = s.by_bundle[notice.bundle]
+				local entry = { key = key, notice = notice }
 				if source then
 					source.notices = source.notices or {}
-					table.insert(source.notices, { key = key, notice = notice })
-				end
+					table.insert(source.notices, entry)
+					if notice.kind == "recovery" then source.recovery = true end
+				elseif notice.kind == "recovery" then table.insert(s.orphaned_recovery, entry) end
 				if type(notice.sphere) == "string" then
 					local entries = s.by_sphere[notice.sphere] or {}
-					table.insert(entries, { key = key, notice = notice })
+					table.insert(entries, entry)
 					s.by_sphere[notice.sphere] = entries
 				end
 			end
@@ -241,7 +244,13 @@ local function run_notice(st, key)
 	local notice = s.notices[key]
 	local source = notice and s.by_bundle[notice.bundle]
 	local action = notice and notice.action
-	if not (source and action) then return end
+	if not action then return end
+	if notice.kind == "recovery" and action.verb == "recover" and type(action.request.id) == "string" then
+		show(st, nil)
+		Write.recover_source(st, action.request.id)
+		return
+	end
+	if not source then return end
 	if action.verb == "open" then detail(st, source.id)
 	else
 		local form = { screen = "detail", id = source.id, notice = notice }

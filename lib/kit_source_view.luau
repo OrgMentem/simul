@@ -154,7 +154,7 @@ function V.index(st)
 	local rows, ids = {}, {}
 	local col = (st.phone or st.only) and st.model.columns[st.column]
 	for id, source in st.sources.by_id do
-		if not present[source.bundle] and (not col or table.find(source.spheres, col.name))
+		if not present[source.bundle] and (source.recovery or not col or table.find(source.spheres, col.name))
 			and (st.query.text == "" or source.name:lower():find(st.query.text:lower(), 1, true)) then
 			table.insert(ids, id)
 		end
@@ -165,6 +165,16 @@ function V.index(st)
 		local children = { U.div("kit-r kit-g", { U.div("kit-n", { V.head(source), V.update(source) }, "n") }, "head") }
 		for _, line in V.lines(source) do table.insert(children, line) end
 		table.insert(rows, U.div("kit-grp ks-index", children, id))
+	end
+	for _, entry in st.sources.orphaned_recovery or {} do
+		local notice = entry.notice
+		local name = notice.name or notice.bundle
+		if st.query.text == "" or name:lower():find(st.query.text:lower(), 1, true) then
+			table.insert(rows, U.div("kit-grp ks-index", {
+				U.div("kit-r kit-g", { U.div("kit-n", { U.icon("branch"), U.text("kit-g-t", name, "title") }, "n") }, "head"),
+				notice_line(entry, "recovery"),
+			}, "recover-" .. entry.key))
+		end
 	end
 	return rows
 end

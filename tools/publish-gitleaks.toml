@@ -18,3 +18,15 @@ regexes = [
     '''^0000000000000000000000E002$''',
     '''^0000000000000000000000E001$''',
 ]
+
+# These exact test strings exercise Kit's credential detector and redaction.
+[[allowlists]]
+condition = "AND"
+paths = ['''(?:^|/)spheres/test/kit-proactive\.test\.ts$''']
+regexes = [
+    '''^fixtUR3_07bhF0xWJcn_b0dY$''',
+    '''^Fold3d_kJ4G9hE8w9Qe_24TwN$''',
+    '''^Payl04d_8zXTjC4Jikygcb3f$''',
+    '''^AddeD_Secr3t_4rU3v9ewnUu3$''',
+    '''^KePt_0ldS3cret_tHtYwkw3Wn2$''',
+]

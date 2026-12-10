@@ -12,7 +12,7 @@ import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, r
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
 import { copyTree, equal, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, under, type NodeEvidence } from "./disk";
-import { compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
+import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import type { SourceDraft } from "../source-plan";
@@ -522,6 +522,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						const candidate = exact ?? (step.format === "policy" && (source || hasBasedOnPolicy(doc.data))
 							? `${JSON.stringify(prepareBasedOn(source ?? null, doc.data, "published"), null, 2)}\n`
 							: doc.render());
+						if (step.format === "rule") checkRuleEdit(candidate);
 						reverseText = baseline !== undefined ? { digest: hash(candidate), text: baseline }
 							: step.format === "policy" ? { digest: hash(candidate), text: EMPTY_SPHERES_FILE } : undefined;
 						if (step.format === "policy") {

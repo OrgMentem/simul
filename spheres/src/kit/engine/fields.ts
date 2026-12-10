@@ -2,15 +2,20 @@ import { parseWriterJson } from "../../json-text";
 import { isMap, type Raw } from "../../spheres-file";
 import { equal, refuse } from "./disk";
 import { renderMcp } from "./jsonc";
+import { ruleSecrets, secretValue } from "../rule-secrets";
 
 export type Key = string | { sphere: string };
 export interface Value { present: boolean; value?: unknown }
 export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; sphere?: string; position?: number; omitEmpty?: boolean; parents?: number[] }
-export type Format = "policy" | "json" | "mcp" | "markdown";
+export type Format = "policy" | "json" | "mcp" | "markdown" | "rule";
 
 export function parseKitJson(text: string, message: string): unknown {
 	try { return JSON.parse(text); }
 	catch { refuse(message); }
+}
+
+export function checkRuleEdit(text: string, edits?: unknown) {
+	if (ruleSecrets(text).length || secretValue(edits)) refuse("Review this rule in an editor", "Open source");
 }
 
 export function document(text: string, format: Format) {
@@ -20,7 +25,7 @@ export function document(text: string, format: Format) {
 		const data = structuredClone(original);
 		return { data, render: () => renderMcp(text, original, data) };
 	}
-	if (format !== "markdown") {
+	if (format !== "markdown" && format !== "rule") {
 		let data: unknown;
 		try { data = parseWriterJson(text); }
 		catch (error) {
@@ -30,9 +35,13 @@ export function document(text: string, format: Format) {
 		if (!isMap(data)) refuse("Expected a JSON object");
 		return { data, render: () => `${JSON.stringify(data, null, 2)}\n` };
 	}
+	if (format === "rule") checkRuleEdit(text);
 	const front = /^(?:\uFEFF)?---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(text);
 	if (front?.index !== 0) refuse("The item has no YAML frontmatter", "Open in editor");
-	const yaml = front[1], parsed = Bun.YAML.parse(yaml) ?? Object.create(null);
+	const yaml = front[1];
+	let parsed: unknown;
+	try { parsed = Bun.YAML.parse(yaml) ?? Object.create(null); }
+	catch { refuse("Kit cannot read the YAML frontmatter", "Open in editor"); }
 	if (!isMap(parsed)) refuse("Expected a YAML frontmatter mapping", "Open in editor");
 	const data: Raw = Object.assign(Object.create(null), parsed);
 	const keys = [...yaml.matchAll(/^([A-Za-z_][\w-]*):(?:[ \t]|$)/gm)];

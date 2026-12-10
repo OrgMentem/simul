@@ -13,7 +13,8 @@ import { ownerIndex } from "./scan-owners.ts";
 import { localState, plainConsent } from "./owners/index.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
 import { managedSourceAt, scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
-import { itemNotice, provenanceSphere, ruleSecrets } from "./proactive.ts";
+import { itemNotice, provenanceSphere } from "./proactive.ts";
+import { ruleSecrets } from "./rule-secrets.ts";
 
 const MAX_ITEMS = 3_000;
 const MAX_FILE = 256 * 1024;

@@ -7,24 +7,6 @@ import { itemDecision } from "../plan";
 import type { projectKit, KitScan } from "./scan";
 import type { KitBundle, KitNotice } from "./types";
 
-const credential = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:ant-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{16,})\b/;
-const privateKey = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
-const assignment = /\b(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*["']?([A-Za-z0-9/+_.=-]{20,})/i;
-
-export function ruleSecrets(text: string): { line: number; category: string }[] {
-	const rows = [];
-	let line = 0;
-	for (const value of text.split("\n")) {
-		line++;
-		const match = assignment.exec(value)?.[1];
-		const category = privateKey.test(value) ? "private-key" : credential.test(value) ? "credential-token"
-			: match && /[a-z]/i.test(match) && /\d/.test(match) ? "credential-assignment" : undefined;
-		if (category) rows.push({ line, category });
-		if (rows.length === 16) break;
-	}
-	return rows;
-}
-
 export function itemNotice(bundle: KitBundle, file: string, kind: string, message: string, verb: string, label: string, extra: Partial<KitNotice> = {}): KitNotice {
 	return { kind, bundle: bundle.path, sphere: bundle.ownSphere ?? bundle.spheres[0] ?? null, urgency: "warning", path: file,
 		message, action: { verb, label, request: { path: file } }, ...extra };

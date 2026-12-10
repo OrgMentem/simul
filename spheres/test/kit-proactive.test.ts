@@ -18,6 +18,22 @@ function movedSkill(f: ReturnType<typeof fixture>, name: string, projects: strin
 		`---\nname: ${name}\ndescription: Learned skill\nx-omp-provenance:\n  projects: ${JSON.stringify(projects)}\n---\nPrivate instructions\n`);
 }
 
+function expectNoStoredSecret(root: string, ...secrets: string[]) {
+	const dirs = ["state", "cache", "data", "config", "omp"].map(dir => path.join(root, dir));
+	while (dirs.length) {
+		const dir = dirs.pop()!;
+		if (!fs.existsSync(dir)) continue;
+		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+			const file = path.join(dir, entry.name);
+			if (entry.isDirectory()) dirs.push(file);
+			else if (entry.isFile()) {
+				const payload = fs.readFileSync(file);
+				for (const secret of secrets) expect(payload.includes(secret)).toBe(false);
+			}
+		}
+	}
+}
+
 test("Kit shows bounded detector and provenance evidence without exporting credentials or skill bodies", () => {
 	const f = fixture();
 	try {
@@ -31,6 +47,9 @@ test("Kit shows bounded detector and provenance evidence without exporting crede
 		const rule = write(f.rel("a/rules/key.md"), `---\ndescription: ${secret}\n---\npassword: \${RULE_PASSWORD}\n`);
 		const bodySecret = "fixtUR3_07bhF0xWJcn_b0dY";
 		const bodyRule = write(f.rel("a/rules/body-key.md"), `---\ndescription: Local configuration\n---\nclient_secret: ${bodySecret}\n`);
+		const foldedSecret = "Fold3d_kJ4G9hE8w9Qe_24TwN";
+		const folded = write(f.rel("a/rules/folded.md"), `---\ndescription: >-\n  password:\n  ${foldedSecret}\n---\n`);
+		const escaped = write(f.rel("a/rules/escaped.md"), `---\ndescription: "gh\\u0070${secret.slice(3)}"\n---\n`);
 		write(f.rel("a/rules/example.md"), "Use password: ${RULE_PASSWORD} or an example placeholder.\n");
 		write(f.rel("a/skills/missing/SKILL.md"), "No front matter\n");
 		write(f.rel("a/skills/invalid/SKILL.md"), "---\nname: [invalid\n---\n");
@@ -46,9 +65,8 @@ test("Kit shows bounded detector and provenance evidence without exporting crede
 		for (const flags of [[], ["--refresh"], ["--reach"]]) {
 			const p = run(f, ["scan", ...flags]);
 			expect(p.status).toBe(0);
-			expect(p.stdout + p.stderr).not.toContain(secret);
+			for (const value of [secret, bodySecret, foldedSecret]) expect(p.stdout + p.stderr).not.toContain(value);
 			expect(p.stdout).not.toContain("Private instructions");
-			expect(p.stdout + p.stderr).not.toContain(bodySecret);
 			const { notices, columns } = JSON.parse(p.stdout) as { notices: KitNotice[]; columns?: { name: string; checked: boolean }[] };
 			if (sdk && flags.includes("--reach")) expect(columns?.find(col => col.name === "a")?.checked).toBe(true);
 			expect(notices.filter(n => n.kind === "broken-skill").map(n => [path.basename(path.dirname(n.path!)), n.category]).sort()).toEqual([
@@ -57,42 +75,59 @@ test("Kit shows bounded detector and provenance evidence without exporting crede
 			expect(notices.filter(n => n.kind === "rule-secret")).toEqual(expect.arrayContaining([
 				expect.objectContaining({ path: rule, line: 2, category: "credential-token", action: expect.objectContaining({ verb: "review-rule" }) }),
 				expect.objectContaining({ path: bodyRule, line: 4, category: "credential-assignment" }),
+				expect.objectContaining({ path: folded, line: 2, category: "credential-assignment" }),
+				expect.objectContaining({ path: escaped, line: 2, category: "credential-token" }),
 			]));
-			expect(notices.filter(n => n.kind === "rule-secret")).toHaveLength(2);
+			expect(notices.filter(n => n.kind === "rule-secret")).toHaveLength(4);
 			expect(notices.filter(n => n.kind === "learned-skill")).toEqual([
 				expect.objectContaining({ path: learned, sphere: "a", message: "Learned in projects in a" }),
 			]);
 			expect(notices.some(n => n.kind?.includes("mcp"))).toBe(false);
 		}
-		const fields = run(f, ["fields", "-"], { path: rule, kind: "rule", name: "key" });
-		expect(fields.status).toBe(1);
-		expect(JSON.parse(fields.stdout).refused).toContain("Review this rule in an editor");
-		expect(fields.stdout + fields.stderr).not.toContain(secret);
+		for (const [file, name, value] of [[rule, "key", secret], [folded, "folded", foldedSecret], [escaped, "escaped", secret]]) {
+			const fields = run(f, ["fields", "-"], { path: file, kind: "rule", name });
+			expect(fields.status).toBe(1);
+			expect(JSON.parse(fields.stdout).refused).toContain("Review this rule in an editor");
+			expect(fields.stdout + fields.stderr).not.toContain(value);
+		}
 		const ownBundle = path.join(f.aProject, ".agents");
 		fs.mkdirSync(ownBundle);
 		f.grant(ownBundle);
 		const view = run(f, ["move-learned", "--skill", "learned", "--sphere", "a", "--view"]);
 		expect(view.status).toBe(0);
 		expect(typeof JSON.parse(view.stdout).effect).toBe("string");
-		expect(view.stdout + view.stderr).not.toContain(secret);
-		expect(view.stdout + view.stderr).not.toContain(bodySecret);
+		for (const value of [secret, bodySecret, foldedSecret]) expect(view.stdout + view.stderr).not.toContain(value);
 		expect(fs.existsSync(marker)).toBe(false);
-		const dirs = [f.rel("state"), f.rel("cache"), f.rel("data"), f.rel("config"), f.rel("omp")];
-		while (dirs.length) {
-			const dir = dirs.pop()!;
-			if (!fs.existsSync(dir)) continue;
-			for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-				const file = path.join(dir, entry.name);
-				if (entry.isDirectory()) dirs.push(file);
-				else if (entry.isFile()) {
-					const payload = fs.readFileSync(file);
-					expect(payload.includes(secret)).toBe(false);
-					expect(payload.includes(bodySecret)).toBe(false);
-				}
-			}
-		}
+		expectNoStoredSecret(f.root, secret, bodySecret, foldedSecret);
 	} finally { f.close(); }
 }, 15_000);
+
+test("Planning and recovery refuse a secret-bearing rule before saving its contents in a journal", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const clean = "---\ndescription: Local rule\n---\nSafe rule body\n";
+		const file = write(f.rel("a/rules/local.md"), clean);
+		const secret = "Payl04d_8zXTjC4Jikygcb3f";
+		const request = { op: "edit", path: file, fields: { description: "Changed rule description" } };
+		f.refuse(["plan", "-"], /Review this rule in an editor/, { ...request, fields: { description: `password: ${secret}` } });
+		const first = f.plan(request), guarded = `${clean}password: ${secret}\n`;
+		write(file, guarded);
+		f.refuse(["plan", "-"], /Review this rule in an editor/, request);
+		f.refuse(["apply", first.id, first.effect, "--yes"], /Review this rule in an editor/);
+		expect(read(file)).toBe(guarded);
+		write(file, clean);
+		const second = f.plan(request);
+		expect(f.cli(["apply", second.id, second.effect, "--yes"], undefined, "intent:0").crash).toBe("SIGKILL");
+		write(file, guarded);
+		const result = run(f, ["recover", second.id, "finish", "--yes"]);
+		expect(result.status).toBe(1);
+		expect(JSON.parse(result.stdout).refused).toContain("Review this rule in an editor");
+		expect(result.stdout + result.stderr).not.toContain(secret);
+		expect(read(file)).toBe(guarded);
+		expectNoStoredSecret(f.root, secret);
+	} finally { f.close(); }
+});
 
 test("An omp startup log without a configuration identity does not report a broken MCP server", () => {
 	const f = fixture();

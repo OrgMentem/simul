@@ -214,9 +214,10 @@ function notices(ctx: LocalState, scan: Scan, sources: Managed[], includeClashes
 
 export function waitingUpdates(ctx: LocalState, scan: Scan, roots: readonly string[], sphere: string | null) {
 	const attached = new Set(roots);
-	const sources = managed(ctx, scan).filter(source => attached.has(source.bundle));
-	const rows = notices(ctx, scan, sources, false).filter(row =>
-		(row.kind === "update" || row.kind === "conflict") && attached.has(row.bundle));
+	const sources = managed(ctx, scan).filter(({ bundle, status, record }) =>
+		attached.has(bundle) && status.pending && status.pending.commit !== record.commit);
+	if (!sources.length) return { count: 0, notices: [] };
+	const rows = notices(ctx, scan, sources, false).filter(row => row.action.verb === "review" || row.action.verb === "follow");
 	return { count: rows.length, notices: rows.map(row => ({ ...row, sphere })) };
 }
 

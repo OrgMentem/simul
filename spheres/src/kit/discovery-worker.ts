@@ -8,7 +8,7 @@ import type { KitKind } from "./types.ts";
 import { under } from "./engine/disk.ts";
 import { discoveryEntries } from "./preview-files.ts";
 import type { StartupSource } from "../plan";
-import { ruleSecrets } from "./proactive.ts";
+import { ruleSecrets, secretValue } from "./rule-secrets.ts";
 
 export interface WorkerRow {
 	kind: KitKind;
@@ -196,7 +196,7 @@ if (mode === "provider") {
 			const admitted = buckets.bucketRules(rules.items.filter(rule => !disabledRules.has(rule.name)), manager, { ...ttsrOptions, agentName: "main" });
 			const always = new Set(admitted.alwaysApplyRules);
 			const safeRuleDescriptions = new Map<string, string | undefined>();
-			for (const rule of rules.all) if (rule.description && !ruleSecrets(rule.description).length &&
+			for (const rule of rules.all) if (rule.description && !secretValue(rule.description) &&
 				(typeof rule.content !== "string" || !ruleSecrets(rule.content.slice(0, 256 * 1024)).length))
 				safeRuleDescriptions.set(rule.path, rule.description);
 			for (const rule of rules.all) if (path.isAbsolute(rule.path)) candidates.push(row("rule", rule.name, rule.path, safeRuleDescriptions.get(rule.path), rule._source?.provider));

@@ -771,12 +771,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			const scan = scanKit({ chezmoi: false });
 			const item = scan.items.find(item => item.path === file && item.name === name && item.kind === kind);
 			if (!item) refuse("Kit cannot find this item");
-			if (item.kind === "rule" && "notices" in scan && Array.isArray(scan.notices) &&
-				scan.notices.some(notice => notice.kind === "rule-secret" && notice.path === item.path))
-				refuse("Review this rule in an editor", "Open source");
 			const keys = editableFields(item.kind);
 			if (!keys.length) refuse("Open this item in an editor");
-			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : "markdown").data;
+			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : item.kind === "rule" ? "rule" : "markdown").data;
 			const fields = keys.map(key => ({ key, ...get(data, mcp ? ["mcpServers", item.name, key] : [key]),
 				display: key === "name" ? item.name : undefined }));
 			if (mcp) fields.unshift({ key: "name", present: false, value: undefined, display: item.name });

@@ -15,7 +15,7 @@ import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../den
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
-import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
+import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { folderReferences } from "./folders";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
@@ -1009,8 +1009,10 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				const src = p.owner(sourcePath, learned ? "learned" : "item");
 				if (op === "edit" || op === "rename") {
 					if (from.kind === "shelf") refuse("Move the item out of the Shelf before editing");
-					const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : "markdown";
-					const editOwner = sourcePath === item.path ? src : p.owner(item.path), doc = document(readText(editOwner.physical), format);
+					const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : item.kind === "rule" ? "rule" : "markdown";
+					const editOwner = sourcePath === item.path ? src : p.owner(item.path);
+					if (format === "rule") checkRuleEdit("", request);
+					const doc = document(readText(editOwner.physical), format);
 					const edits: Edit[] = [];
 					for (const [key, field] of Object.entries(request.fields ?? {})) {
 						if (item.kind === "mcp" && key === "name") continue;

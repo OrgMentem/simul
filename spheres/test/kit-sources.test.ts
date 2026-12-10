@@ -107,6 +107,10 @@ test("A force-pushed ref waits for review even under Everything", () => {
 		expect(row.pending?.commit).toBe(commit);
 		expect(read(skillFile(row))).toBe(remote.base);
 		expect(notices).toContainEqual(expect.objectContaining({ kind: "ref-moved", bundle: before.bundle }));
+		expect(f.ok(["waiting-updates", "--project", f.aProject, "--json"])).toEqual({
+			count: 1, notices: [expect.objectContaining({ kind: "ref-moved", action: expect.objectContaining({ verb: "review", request: { id: before.id } }) })],
+		});
+		expect(f.ok(["waiting-updates", "--project", f.bProject, "--json"])).toEqual({ count: 0, notices: [] });
 	} finally { f.close(); }
 });
 
@@ -132,6 +136,9 @@ test("Follow adopts an upstream folder rename and keeps the same spheres", () =>
 		const { row, notices } = f.check(before.id);
 		expect(row.commit).toBe(remote.initial);
 		expect(notices).toContainEqual(expect.objectContaining({ kind: "renamed", bundle: before.bundle }));
+		expect(f.ok(["waiting-updates", "--project", f.bProject, "--json"])).toEqual({
+			count: 1, notices: [expect.objectContaining({ kind: "renamed", action: expect.objectContaining({ verb: "follow", request: { id: before.id } }) })],
+		});
 		const { draft } = f.source<{ draft: SourceDraft }>("follow", { id: before.id });
 		expect(draft.source.skills).toContainEqual(expect.objectContaining({ name: skillName, path: renamed }));
 		expect(draft.source.renames).toContainEqual({

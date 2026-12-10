@@ -3,8 +3,8 @@
 -- A command picked from a card's menu while its agent waits on a dialog
 -- (lib/after_dialog.luau): it waits through the dialog and the turn after
 -- it, runs once the agent is at its prompt in the same session with room to
--- send, and never runs for an agent that is gone, closed or on another
--- session.
+-- send, one a pass, and never runs for an agent that is gone, closed or on
+-- another session.
 local AfterDialog = require("../lib/after_dialog")
 local T = require("./helpers/check")
 local check = T.check
@@ -19,51 +19,87 @@ local function picked(session: string?): any
 	return ui
 end
 
+local function unbound(): any
+	local ui: any = { drafts = {} }
+	AfterDialog.put(ui, agent(5, "waiting_input", nil), "cmd", "5:handoff", 100)
+	return ui
+end
+
 check("a command on a dialog waits; one at the prompt does not",
 	AfterDialog.waits(agent(5, "waiting_input", "s1"), "cmd") and not AfterDialog.waits(agent(5, "idle", "s1"), "cmd")
 		and not AfterDialog.waits(agent(5, "waiting_input", "s1"), "dismiss"))
 
 do
 	local ui = picked()
-	check("it holds while the dialog is open", #AfterDialog.due(ui, { agent(5, "waiting_input", "s1") }, true) == 0 and AfterDialog.of(ui, 5) ~= nil)
-	check("it holds while the turn the answer resumed runs", #AfterDialog.due(ui, { agent(5, "working", "s1") }, true) == 0 and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while the dialog is open", AfterDialog.due(ui, { agent(5, "waiting_input", "s1") }, true) == nil and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while the turn the answer resumed runs", AfterDialog.due(ui, { agent(5, "working", "s1") }, true) == nil and AfterDialog.of(ui, 5) ~= nil)
 	ui.drafts["5"] = { state = "sending" }
-	check("it holds while a send of the card's is on its way", #AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == 0 and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while a send of the card's is on its way", AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == nil and AfterDialog.of(ui, 5) ~= nil)
 	ui.drafts["5"] = { state = "unconfirmed" }
-	check("it holds while a send of the card's may have arrived", #AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == 0 and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while a send of the card's may have arrived", AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == nil and AfterDialog.of(ui, 5) ~= nil)
 	ui.drafts["5"] = nil
-	check("it holds while the outbox is full", #AfterDialog.due(ui, { agent(5, "idle", "s1") }, false) == 0 and AfterDialog.of(ui, 5) ~= nil)
-	check("it holds while the list names no session", #AfterDialog.due(ui, { agent(5, "idle", nil) }, true) == 0 and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while the outbox has no room", AfterDialog.due(ui, { agent(5, "idle", "s1") }, false) == nil and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while the list names no session", AfterDialog.due(ui, { agent(5, "idle", nil) }, true) == nil and AfterDialog.of(ui, 5) ~= nil)
 	local due = AfterDialog.due(ui, { agent(5, "idle", "s1") }, true)
-	check("it runs once, at the prompt", #due == 1 and due[1].act == "cmd" and due[1].value == "5:compact"
-		and #AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == 0)
+	check("it runs once, at the prompt", due ~= nil and due.act == "cmd" and due.value == "5:compact"
+		and AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == nil)
 end
 
 do
 	local ui: any = { drafts = {} }
-	AfterDialog.put(ui, agent(5, "waiting_input", nil), "cmd", "5:handoff", 100)
-	check("a pick made before the session was known takes the one the turn names",
-		#AfterDialog.due(ui, { agent(5, "waiting_input", "s1") }, true) == 0 and AfterDialog.of(ui, 5) ~= nil
-			and #AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == 1)
-	ui = { drafts = {} }
-	AfterDialog.put(ui, agent(5, "waiting_input", nil), "cmd", "5:handoff", 100)
+	AfterDialog.put(ui, agent(5, "waiting_input", "s1"), "cmd", "5:compact", 100)
+	AfterDialog.put(ui, agent(6, "waiting_input", "s6"), "cmd", "6:compact", 100)
+	local agents = { agent(5, "idle", "s1"), agent(6, "idle", "s6") }
+	local first = AfterDialog.due(ui, agents, true)
+	local second = AfterDialog.due(ui, agents, true)
+	check("two ready picks go one a pass", first ~= nil and second ~= nil and first.value ~= second.value
+		and AfterDialog.due(ui, agents, true) == nil)
+end
+
+do
+	local ui = unbound()
+	check("a pick made before the session was known takes the one the dialog names",
+		AfterDialog.due(ui, { agent(5, "waiting_input", "s1") }, true) == nil and AfterDialog.of(ui, 5) ~= nil
+			and AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) ~= nil)
+	ui = unbound()
+	check("a session named first in a later turn drops it",
+		AfterDialog.due(ui, { agent(5, "working", "s2") }, true) == nil and AfterDialog.of(ui, 5) == nil)
+	ui = unbound()
 	check("a session named first at the prompt drops it",
-		#AfterDialog.due(ui, { agent(5, "idle", "s2") }, true) == 0 and AfterDialog.of(ui, 5) == nil)
-	ui = { drafts = {} }
-	AfterDialog.put(ui, agent(5, "waiting_input", nil), "cmd", "5:handoff", 100)
-	check("with no session ever named it runs at the prompt", #AfterDialog.due(ui, { agent(5, "idle", nil) }, true) == 1)
+		AfterDialog.due(ui, { agent(5, "idle", "s2") }, true) == nil and AfterDialog.of(ui, 5) == nil)
+	ui = unbound()
+	check("with no session ever named it runs at the prompt", AfterDialog.due(ui, { agent(5, "idle", nil) }, true) ~= nil)
 end
 
 do
 	local ui = picked()
-	check("another session drops it", #AfterDialog.due(ui, { agent(5, "idle", "s2") }, true) == 0 and AfterDialog.of(ui, 5) == nil)
+	check("another session drops it", AfterDialog.due(ui, { agent(5, "idle", "s2") }, true) == nil and AfterDialog.of(ui, 5) == nil)
 	ui = picked()
-	check("a gone agent drops it", #AfterDialog.due(ui, {}, true) == 0 and AfterDialog.of(ui, 5) == nil)
+	check("a gone agent drops it", AfterDialog.due(ui, {}, true) == nil and AfterDialog.of(ui, 5) == nil)
 	ui = picked()
-	check("an exited agent drops it", #AfterDialog.due(ui, { agent(5, "exited", "s1") }, true) == 0 and AfterDialog.of(ui, 5) == nil)
+	check("an exited agent drops it", AfterDialog.due(ui, { agent(5, "exited", "s1") }, true) == nil and AfterDialog.of(ui, 5) == nil)
 	ui = picked()
 	AfterDialog.drop(ui, 5)
-	check("the × drops it", #AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == 0)
+	check("the × drops it", AfterDialog.due(ui, { agent(5, "idle", "s1") }, true) == nil)
+end
+
+do
+	local ui = picked()
+	local ran = {}
+	local perform = AfterDialog.perform
+	local room = AfterDialog.room
+	AfterDialog.perform = function(_roster: any, act: string, value: string)
+		table.insert(ran, act .. "=" .. value)
+	end
+	AfterDialog.room = function(_roster: any): boolean
+		return true
+	end
+	local roster: any = { ui = ui, list = nil }
+	check("a roster with no list yet keeps the pick", not AfterDialog.run(roster) and AfterDialog.of(ui, 5) ~= nil)
+	roster.list = { agents = { agent(5, "idle", "s1") } }
+	check("a look at the prompt runs it", AfterDialog.run(roster) and #ran == 1 and ran[1] == "cmd=5:compact" and not AfterDialog.run(roster))
+	AfterDialog.perform = perform
+	AfterDialog.room = room
 end
 
 do

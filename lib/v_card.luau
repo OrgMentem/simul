@@ -1462,7 +1462,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- drops it.
 	local after = require("./after_dialog").of(ctx.ui, agent.pane)
 	if after ~= nil then
-		local label = after.label .. (if agent.state == "waiting_input" then " after you answer" else " after the turn")
+		local label = after.label .. (if agent.state == "waiting_input" then " after you answer" elseif agent.state == "working" then " after the turn" else " when it can send")
 		table.insert(out, U.div("ar-queue ar-after-dialog", {
 			U.el("div", { class = "ar-draft-state is-pending", key = "after" }, {
 				U.wait_glyph("clock", label, "g"),

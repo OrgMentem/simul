@@ -2524,6 +2524,11 @@ local function look(roster: Roster): boolean
 			break
 		end
 	end
+	-- A pick that waited on a dialog whose way cleared without a new list or
+	-- ack (a draft you cleared, room back in the outbox) goes now.
+	if require("./lib/after_dialog").run(roster) then
+		due = true
+	end
 	if full_moved(roster, now) then
 		due = true
 	end
@@ -5613,6 +5618,11 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 			})
 		end
 	end
+end
+
+require("./lib/after_dialog").room = function(roster: Roster): boolean
+	return #roster.outbox < C.LIMIT.out_records
+		and #tern.json.encode(outbox_value(roster)) + C.LIMIT.after_dialog_bytes <= C.LIMIT.out_bytes
 end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)

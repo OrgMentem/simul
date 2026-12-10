@@ -60,35 +60,36 @@ function AfterDialog.drop(ui: C.Ui, pane: number)
 	end
 end
 
--- The picks whose agents are back at their prompt, in the session they were
--- picked in, with no send of their card's on its way or in doubt, taken out
--- of the hold; none while `room` is false (a full outbox refuses a send). A
--- pick whose agent is gone, closed or on another session goes without
--- running. A pick made before the list named the session takes the one it
--- names while the turn lasts (waiting or working); named first at the prompt,
--- where you may have resumed another session, it goes without running.
-function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, room: boolean): { Entry }
-	local out: { Entry } = {}
+-- The first pick whose agent is back at its prompt, in the session it was
+-- picked in, with no send of its card's on its way or in doubt, taken out of
+-- the hold; none while `room` is false (a full outbox refuses a send). One a
+-- pass: each send takes room, and the next pass looks again. A pick whose
+-- agent is gone, closed or on another session goes without running. A pick
+-- made before the list named the session takes the one it names while the
+-- dialog is open; a session named first after it, where you may have resumed
+-- another one, drops it.
+function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, room: boolean): Entry?
 	local held = ui.after_dialog
 	if held == nil then
-		return out
+		return nil
 	end
+	local found: Entry? = nil
 	for key, entry in table.clone(held) do
 		local agent = Model.by_pane(agents, tonumber(key))
-		if entry.session == nil and agent ~= nil and agent.state ~= "idle" then
+		if entry.session == nil and agent ~= nil and agent.state == "waiting_input" then
 			entry.session = agent.omp_session
 		end
 		local draft = ui.drafts[key]
 		if agent == nil or agent.state == "exited" or agent.state == "parked" or agent.undrawn == true
 			or (agent.omp_session ~= nil and agent.omp_session ~= entry.session) then
 			held[key] = nil
-		elseif room and agent.state == "idle" and agent.omp_session == entry.session and Model.can_send(agent)
+		elseif found == nil and room and agent.state == "idle" and agent.omp_session == entry.session and Model.can_send(agent)
 			and (draft == nil or (not Reply.in_flight(draft) and draft.state ~= "unconfirmed")) then
 			held[key] = nil
-			table.insert(out, entry)
+			found = entry
 		end
 	end
-	return out
+	return found
 end
 
 -- What runs a due pick and a tap's pick alike: roster.luau sets it to its
@@ -96,15 +97,26 @@ end
 -- close no search, field or callout).
 function AfterDialog.perform(_roster: any, _act: string, _value: string) end
 
--- Runs the due picks of `roster`'s list.
-function AfterDialog.run(roster: any)
-	if roster.ui.after_dialog == nil then
-		return
+-- Whether `roster`'s outbox takes one more small record, by count and by
+-- bytes: roster.luau sets it, as the bytes need its outbox's encoding.
+function AfterDialog.room(_roster: any): boolean
+	return true
+end
+
+-- Runs the first due pick of `roster`'s list; whether one ran. Called where
+-- the list changes or an ack lands (`send_stopped`), and on each look while
+-- picks wait, so a way cleared by hand (a draft cleared) is not missed.
+function AfterDialog.run(roster: any): boolean
+	local held = roster.ui.after_dialog
+	if held == nil or next(held) == nil or roster.list == nil then
+		return false
 	end
-	local room = #roster.outbox < C.LIMIT.out_records
-	for _, entry in AfterDialog.due(roster.ui, if roster.list ~= nil then roster.list.agents else nil, room) do
-		AfterDialog.perform(roster, entry.act, entry.value)
+	local entry = AfterDialog.due(roster.ui, if roster.list ~= nil then roster.list.agents else nil, AfterDialog.room(roster))
+	if entry == nil then
+		return false
 	end
+	AfterDialog.perform(roster, entry.act, entry.value)
+	return true
 end
 
 return AfterDialog

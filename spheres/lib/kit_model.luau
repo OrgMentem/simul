@@ -150,6 +150,8 @@ function Model.load(raw)
 	for _, kind in ORDER do model.kinds[kind] = { path = kind, label = Model.KINDS[kind], rows = {} } end
 	for i, item in model.items do
 		item.index, item.key = i, Model.key(item)
+		-- A light refresh carries discovered rows forward from the last model; drop what that load derived.
+		item.proactive, item.proactive_fault, item.fault, item.fault_label = nil, nil, nil, nil
 		item.group = by_path[item.bundle] or outside
 		item.find = string.lower(item.name .. " " .. (item.description or "") .. " " .. item.group.label)
 		for _, index in proactive_by_path[item.path] or {} do

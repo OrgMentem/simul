@@ -279,6 +279,19 @@ test("Git config origins separate included and shared URLs from editable local U
 	expect(check.manual.map(r => r.file)).toEqual([other, global]);
 });
 
+test("the check after the move still names a nested repository's shared remote config", () => {
+	f = fixture();
+	const { from, search } = f, app = path.join(from, "app"), include = path.join(search, "include.cfg");
+	put(include, `[remote "included"]\nurl = ${from}/bare.git\n`);
+	repo(app);
+	git(app, "config", "include.path", include);
+	const p = f.plan();
+	expect(p.manual.filter(r => r.kind === "remote_config").map(r => r.file)).toEqual([include]);
+	expect(f.apply(p, "nested")).toMatchObject({ outcome: "success", failed: [] });
+	const check = f.json<{ manual: Manual[] }>(["check", "--exec-id", "nested"]);
+	expect(check.manual.filter(r => r.kind === "remote_config").map(r => r.file)).toEqual([include]);
+});
+
 test("a local Git config that another known project includes stays unchanged", () => {
 	f = fixture();
 	const a = path.join(f.root, "private"), b = path.join(f.root, "reader");

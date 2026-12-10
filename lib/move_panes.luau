@@ -1,6 +1,7 @@
 --!nonstrict
 -- Pane facts and exact-session restart shared by Simul and Spheres.
 local Kv = require("./kv")
+local Paths = require("./move_paths")
 local Pane = {}
 
 -- How an omp agent runs, from `tern process` on its pane: what the host half
@@ -236,17 +237,18 @@ function Pane.launch(info: any, file: string?, stamped: string?): Launch?
 end
 
 -- omp's launch flags, from `packages/coding-agent/src/cli/flag-tables.ts`
--- (omp 18.12.6): the flags that take a value whatever follows, the optional-
--- value ones, the one that yields to a flag-looking successor, and the ones
--- that never take a value. A long flag in none of them may be an extension's,
--- which takes a successor that does not start with "-".
+-- (omp 18.12.6, and `--skill` from 19.4.11): the flags that take a value
+-- whatever follows, the optional-value ones, the one that yields to a
+-- flag-looking successor, and the ones that never take a value. A long flag
+-- in none of them may be an extension's, which takes a successor that does
+-- not start with "-".
 local STRING_VALUE_FLAGS: { [string]: boolean } = {}
 for _, flag in {
 	"--cwd", "--config", "--add-dir", "--mode", "--fork", "--provider", "--model", "--smol", "--slow",
 	"--goal", "--plan", "--prewalk-into", "--plan-yolo-into", "--max-time", "--service-tier", "--api-key",
 	"--system-prompt", "--system-prompt-template", "--append-system-prompt", "--provider-session-id",
 	"--prompt-cache-key", "--session-dir", "--models", "--tools", "--thinking", "--export", "--hook",
-	"--extension", "-e", "--trusted-extension", "--plugin-dir", "--skills", "--approval-mode",
+	"--extension", "-e", "--trusted-extension", "--plugin-dir", "--skills", "--skill", "--approval-mode",
 } do
 	STRING_VALUE_FLAGS[flag] = true
 end
@@ -381,9 +383,85 @@ function Pane.stop(cx, entry, current, now)
 	return ok and signal.signaled == true, if ok then nil else tostring(signal)
 end
 
-function Pane.resume(cx, entry, file, cwd, info, physical, profile_env, gate, new_tab)
+-- An absolute `path` with its `.` and `..` parts resolved, so that
+-- `/p/app/../shared/x` reads as `/p/shared/x`, outside `/p/app`.
+local function normal(path: string): string
+	local parts: { string } = {}
+	for part in string.gmatch(path, "[^/]+") do
+		if part == ".." then
+			table.remove(parts)
+		elseif part ~= "." then
+			table.insert(parts, part)
+		end
+	end
+	return "/" .. table.concat(parts, "/")
+end
+
+-- `path` under `to` when it names a place in the moved folder `from`, else nil.
+function Pane.moved_path(path: string, from: string, to: string): string?
+	if string.sub(path, 1, 1) ~= "/" then return nil end
+	return Paths.path(normal(path), from, to)
+end
+
+-- omp's launch flags whose value is a path (true), or text that names a
+-- file when one is there ("text": `--system-prompt` and its kin take either).
+local PATH_FLAGS: { [string]: true | "text" } = {}
+for _, flag in {
+	"--cwd", "--config", "--add-dir", "--session-dir", "--export", "--hook", "--extension", "-e",
+	"--trusted-extension", "--plugin-dir", "--skill",
+} do
+	PATH_FLAGS[flag] = true
+end
+for _, flag in { "--system-prompt", "--system-prompt-template", "--append-system-prompt" } do
+	PATH_FLAGS[flag] = "text"
+end
+
+-- A launch's argv after a move of folder `from` to `to`: the program and the
+-- value of each path flag (`--add-dir /p/app/lib`, `--config=/p/app/c.json`)
+-- that names a place in the folder name it under `to`, so the resumed agent
+-- finds its executable, config and extensions. A prompt flag's value moves
+-- only when `is_file` finds a file at its new place; else it is the prompt's
+-- text. Every other argument stays as it is, even one that looks like a path
+-- (`--prompt-cache-key=/p/app`).
+function Pane.moved_argv(argv: { string }, from: string, to: string, is_file: ((string) -> boolean)?): { string }
+	local function rebase(flag: string, value: string): string?
+		local kind = PATH_FLAGS[flag]
+		local moved = if kind ~= nil then Pane.moved_path(value, from, to) else nil
+		if moved ~= nil and kind == "text" and not (is_file ~= nil and is_file(moved)) then return nil end
+		return moved
+	end
+	local out: { string } = table.move(argv, 1, #argv, 1, {})
+	if out[1] ~= nil then out[1] = Pane.moved_path(out[1], from, to) or out[1] end
+	local i = 2
+	while i <= #out do
+		local arg = out[i]
+		if arg == "--" then break end
+		if string.sub(arg, 1, 1) == "-" then
+			local flag, value = string.match(arg, "^(%-%-[^=]+)=(.*)$")
+			if flag ~= nil then
+				local moved = rebase(flag, value :: string)
+				if moved ~= nil then out[i] = flag .. "=" .. moved end
+			elseif consumes_value(arg, out[i + 1]) then
+				i += 1
+				out[i] = rebase(arg, out[i]) or out[i]
+			end
+		end
+		i += 1
+	end
+	return out
+end
+
+-- `move` ({from, to, is_file}): the folder move the agent's session moved
+-- with; its launch paths in the folder then name the new place
+-- (Pane.moved_argv).
+function Pane.resume(cx, entry, file, cwd, info, physical, profile_env, gate, new_tab, move)
 	local launch = Kv.shallow(entry)
 	launch.file, launch.cwd = file, cwd
+	local bin = entry.executable or entry.argv[1]
+	if move then
+		launch.argv = Pane.moved_argv(entry.argv, move.from, move.to, move.is_file)
+		bin = Pane.moved_path(bin, move.from, move.to) or bin
+	end
 	if new_tab then
 		-- The caller has verified the stopped pane through the daemon. Only
 		-- a guarded move claim may start its replacement in another window.
@@ -395,7 +473,7 @@ function Pane.resume(cx, entry, file, cwd, info, physical, profile_env, gate, ne
 	elseif not info or info.exited == nil then
 		return nil, "The original agent pane is no longer available"
 	end
-	local argv = Pane.restart_command(launch, entry.executable or entry.argv[1], true)
+	local argv = Pane.restart_command(launch, bin, true)
 	if not argv then return nil, "The resume command cannot run" end
 	local quote = Pane.shell_quote
 	local words = {}

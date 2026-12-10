@@ -146,7 +146,7 @@ do
 	s.ui.sheet = draft
 	B.begin(s.ui)
 	B.state(s.ui).rerender = function() end
-	B.open_setup(s, draft, { pane = 27 })
+	B.open_setup(s, draft, {})
 	local setup = B.setup(s.ui)
 	assert(setup)
 	require("../lib/project_setup").cancel(setup)

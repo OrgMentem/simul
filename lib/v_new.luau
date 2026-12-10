@@ -251,7 +251,7 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 				class = "ar-naf-line is-past",
 				title = "Resume " .. past.title,
 				-- As an agent's row: the click resumes, the field keeps the keyboard.
-				actions = if inert then nil else { click = "new-resume=" .. i },
+				actions = if inert then nil else { click = "new-resume=" .. past.file },
 			}, kids))
 		end
 		-- More sessions than the three lines: `N older ›` opens the session

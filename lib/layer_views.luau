@@ -343,7 +343,11 @@ function LayerViews.fold_history(ui: any, history_off: boolean)
 	local mine: Choice = views.agents or {}
 	mine.place = nil
 	mine.head = if same(head, { "new" }) then nil elseif #head == 0 then { NONE } else head
-	mine.row = if same(row, { LayerViews.LINES, "session" }) then nil elseif #row == 0 then { NONE } else row
+	-- Agents' own row, {LINES, "session"}, as slots() reads it back: LINES
+	-- stands for every lane since 0.275.0.
+	local own_row = table.clone(LayerViews.LANES)
+	table.insert(own_row, "session")
+	mine.row = if same(row, own_row) then nil elseif #row == 0 then { NONE } else row
 	views.history = nil
 	views.agents = if next(mine :: any) ~= nil then mine else nil
 	ui.layer_views = if next(views) ~= nil then views else nil

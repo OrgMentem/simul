@@ -380,6 +380,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		if (loaded.size) reasons.add("deny_skipped");
 		if (p.policyState.reason) reasons.add(p.policyState.reason);
 		state.policyState = policyState(spheresFile, reasons);
+		// A bundle module that failed to bind stays unbound for the life of the process; a reset must keep its restart.
+		let bindFailed = false;
 		const update = (holding?: readonly string[], reason?: UnavailableReason | DegradedReason) => {
 			if (reason) reasons.add(reason);
 			else if (holding && !holding.length) {
@@ -388,6 +390,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				reasons.delete("rollback_failed");
 				reasons.delete("deny_skipped");
 				if (loaded.size) reasons.add("deny_skipped");
+				if (bindFailed) reasons.add("needs_restart");
 				if (p.policyState.reason) reasons.add(p.policyState.reason);
 			}
 			const { allow, deny } = tree.state;
@@ -460,6 +463,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			state.warnings.push(warning);
 			p.warnings.push(warning);
 			pi.logger.warn(warning);
+			bindFailed = true;
 			update(undefined, "needs_restart");
 			return true;
 		});

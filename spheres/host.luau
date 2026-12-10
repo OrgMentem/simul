@@ -254,7 +254,7 @@ local block = {
 			reveal = function(path, edge) frame({ "reveal", path, edge or "nearest" }) end,
 			open = function(path) ctx.cx:open(path) end,
 			copy = function(text) ctx.cx:copy(text) end,
-			check_write = function(done) Presence.check(tern, ctx.cx.pane, done) end,
+			check_write = function(done) Presence.check(tern, done) end,
 			budget = function()
 				local ok, value = pcall(tern.kv.get, START_BUDGET_KEY)
 				return if ok and StartBudget.valid(value) then value else StartBudget.DEFAULT

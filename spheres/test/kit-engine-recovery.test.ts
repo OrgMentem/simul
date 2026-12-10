@@ -719,3 +719,28 @@ test.skipIf(!volume)("cross-volume copy, publish and source retirement recover a
 		} finally { fs.rmSync(dest, { recursive: true, force: true }); f.close(); }
 	}
 });
+
+test("recover marks a journal that is gone as missing so the page can release it", () => {
+	const f = fixture();
+	try {
+		const id = "00000000-0000-4000-8000-000000000000";
+		const result = f.cli(["recover", id]);
+		expect(result).toMatchObject({ status: 1, reply: { missing: true, refused: `No Kit operation with ID ${id} exists on this host` } });
+		expect(result.reply?.phase).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("recover does not call the requested journal missing when only its linked Undo is gone", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const p = f.plan({ op: "edit", path: skill(f.a, "item"), fields: { description: "Edited" } });
+		f.apply(p);
+		const file = f.rel("state", "simul", "kit-journal", `${p.id}.json`);
+		json(file, { ...JSON.parse(read(file)), undo: "00000000-0000-4000-8000-000000000001" });
+		fs.chmodSync(file, 0o600);
+		const result = f.cli(["recover", p.id]);
+		expect(result.reply?.refused).toContain("00000000-0000-4000-8000-000000000001");
+		expect(result.reply?.missing).toBeUndefined();
+	} finally { f.close(); }
+});

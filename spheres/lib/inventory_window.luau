@@ -30,13 +30,18 @@ end
 
 function Window.install(api)
 	if api.runtime.os == "ios" then return end
-	local published
+	-- The request stamp is the host's tern.now(); this app's clock starts at
+	-- another time, so a request's age is measured here from when this window
+	-- first saw its stamp.
+	local published, seen, seen_at
 	local function tick(cx)
 		api.timer(2000, tick)
 		pcall(Kv.check, api)
 		if not cx then return end
 		local ok, at = pcall(api.kv.get, Window.REQUEST)
-		if not ok or type(at) ~= "number" or at == published or api.now() - at > TTL then return end
+		if not ok or type(at) ~= "number" or at == published then return end
+		if at ~= seen then seen, seen_at = at, api.now() end
+		if api.now() - seen_at > TTL then return end
 		local read, rows = pcall(facts, cx)
 		if read then
 			Kv.shared(api, Window.PREFIX .. cx:window_key(), { at = at, rows = rows })

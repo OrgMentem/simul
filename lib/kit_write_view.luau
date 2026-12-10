@@ -360,6 +360,7 @@ function V.bar(st, button, detail)
 			if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
 			line("Last change · " .. last)
 		end
+		local action = action and not Write.source_end_blocked(st)
 		local undo_id = st.undo.receipt or st.undo.id
 		table.insert(controls, button("undo", if st.undo.receipt then "Undo permission" else "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
 		if not req then table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Done", if action then "kit-w-done" else nil)) end -- c11-ok: ends Undo.

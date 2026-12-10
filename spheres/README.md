@@ -73,6 +73,7 @@ Run these commands from `spheres/`:
 | `bun probes/safety.ts` | Stops a diagnostic run and checks that an unrelated omp session stays alive. |
 | `bun scripts/mutate.ts` | Checks that tests fail when expected guards change. |
 | `bun scripts/mutate-probes.ts` | Checks that selected probes fail when expected guards change. |
+| `--check` (both mutation scripts) | Checks only that the code of each mutation occurs once. It runs no tests or probes. |
 | `bun bench/touch.ts` | Measures touch checks on a set of tool calls. |
 
 The probes use temporary omp configuration. They do not stop processes by

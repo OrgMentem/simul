@@ -1,10 +1,82 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
-import { withJournal } from "../src/kit/journal";
+import { hostId, withJournal } from "../src/kit/journal";
 
 const exists = fs.existsSync;
+
+test("Kit keeps loading journals and consent saved under this hostname before it stored a host ID", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "legacy"), text = read(file);
+		const draft = f.plan({ op: "remove", path: file });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const dir = f.rel("state", "simul", "kit-journal"), consent = f.rel("state", "simul", "kit-consent.json");
+		for (const saved of [consent, path.join(dir, `${draft.id}.json`)]) json(saved, { ...JSON.parse(read(saved)), host: os.hostname() });
+		fs.rmSync(path.join(dir, ".host-id"));
+		f.undo(draft);
+		expect(read(file)).toBe(text);
+		expect(read(path.join(dir, ".host-id")).trim()).toBe(os.hostname());
+		expect(fs.statSync(path.join(dir, ".host-id")).nlink).toBe(1);
+	} finally { f.close(); }
+});
+
+test("A new grant replaces consent saved for another host, which Kit never honours or revokes", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const consent = f.rel("state", "simul", "kit-consent.json");
+		json(consent, { ...JSON.parse(read(consent)), host: "other-host" });
+		const request = { op: "edit", path: skill(f.a, "foreign"), fields: { description: "New text" } };
+		expect(f.cli(["plan", "-"], request).reply?.refused).toMatch(/Consent is not for this host/);
+		expect(f.cli(["consent", "revoke", f.a, "--yes"]).reply?.refused).toMatch(/Consent is not for this host/);
+		expect(JSON.parse(read(consent)).host).toBe("other-host");
+		f.grant(f.a);
+		f.plan(request);
+		expect(JSON.parse(read(consent)).host).toBe(read(f.rel("state", "simul", "kit-journal", ".host-id")).trim());
+	} finally { f.close(); }
+});
+
+test("Kit does not store its host ID through a linked journal directory", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "kit-host-"));
+	try {
+		const outside = path.join(root, "outside"), dir = path.join(root, "kit-journal");
+		fs.mkdirSync(outside, { mode: 0o700 });
+		fs.symlinkSync(outside, dir);
+		expect(() => hostId(dir, path.join(root, "kit-consent.json"))).toThrow(/private journal directory/);
+		expect(fs.readdirSync(outside)).toEqual([]);
+	} finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("Kit adopts a legacy host only when it is this hostname", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "kit-host-"));
+	const saved = (file: string, value: object) => { fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 }); };
+	const journal = (dir: string, host: string, version = 1) => {
+		const id = crypto.randomUUID();
+		saved(path.join(dir, `${id}.json`), { version, host, plan: { id } });
+	};
+	const install = (name: string) => {
+		const dir = path.join(root, name, "kit-journal");
+		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+		return { dir, consent: path.join(root, name, "kit-consent.json") };
+	};
+	const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+	try {
+		const foreign = install("foreign");
+		saved(foreign.consent, { version: 1, host: "other-host", grants: [] });
+		journal(foreign.dir, "old-name");
+		journal(foreign.dir, os.hostname(), 2);
+		expect(hostId(foreign.dir, foreign.consent)).toMatch(uuid);
+		const own = install("own");
+		saved(own.consent, { version: 1, host: "other-host", grants: [] });
+		journal(own.dir, "old-name");
+		journal(own.dir, os.hostname());
+		expect(hostId(own.dir, own.consent)).toBe(os.hostname());
+	} finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 test("Apply refuses an old move preview after another sphere attaches the destination", () => {
 	const f = fixture();

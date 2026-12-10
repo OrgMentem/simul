@@ -388,7 +388,10 @@ local function relink()
 			end
 		end
 	end
-	local function finish(found: { [string]: { cache.Listed } })
+	-- `listed`: whether the transcript listing answered (or nothing needed it).
+	-- A listing that failed or timed out is no proof that a transcript changed
+	-- (as for a failed look, run_inspect): each pane it was for keeps its link.
+	local function finish(found: { [string]: { cache.Listed } }, listed: boolean)
 		relinking = false
 		local out: { [number]: Link } = {}
 		local function put(pane: number, via: string, path: string?)
@@ -409,6 +412,21 @@ local function relink()
 		end
 		for pane, match in cache.fallback(panes, exact, newest) do
 			put(pane, match.via, match.path)
+		end
+		if not listed then
+			-- As cache.fallback: a transcript Tern now names exactly for some
+			-- pane is that pane's, never a kept directory match.
+			local taken: { [string]: boolean } = {}
+			for _, path in exact do
+				taken[path] = true
+			end
+			for _, row in panes do
+				local old = links[row.pane]
+				if out[row.pane] == nil and old ~= nil and exact[row.pane] == nil and folders[row.cwd] ~= nil
+					and (old.path == nil or not taken[old.path]) then
+					out[row.pane] = old
+				end
+			end
 		end
 		-- A link that goes keeps its facts a while; drop_pane adds its reason
 		-- (lib/moves.luau).
@@ -447,7 +465,7 @@ local function relink()
 		end
 	end
 	if #list == 0 then
-		finish({})
+		finish({}, true)
 		return
 	end
 	relinking = true
@@ -458,12 +476,13 @@ local function relink()
 	local started, err = pcall(function()
 		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			local found: { [string]: { cache.Listed } } = {}
-			if result.status == 0 then
+			local listed = result.status == 0 and result.timed_out ~= true
+			if listed then
 				found = cache.listed(result.stdout)
 			else
 				warn_once("newest", "listing transcripts failed", result.status, result.stderr)
 			end
-			local ok, failure = pcall(finish, found)
+			local ok, failure = pcall(finish, found, listed)
 			if not ok then
 				relinking = false
 				warn_once("relink", "cannot link transcripts", tostring(failure))
@@ -472,7 +491,7 @@ local function relink()
 	end)
 	if not started then
 		warn_once("newest-spawn", "cannot run /bin/sh", tostring(err))
-		finish({})
+		finish({}, false)
 	end
 end
 

@@ -9,7 +9,7 @@ end
 -- The settings rows' layout when saved and now.
 local function restored(value, saved_rows: string?, rows: string?)
 	local target = ui()
-	return V.restore(V.dump(value or target, nil, nil, nil, saved_rows or "sound:1"), target, rows or "sound:1"), target
+	return V.restore(V.dump(value or target, nil, nil, saved_rows or "sound:1"), target, rows or "sound:1"), target
 end
 
 do
@@ -173,9 +173,9 @@ end
 do
 	local source = ui()
 	source.cursor_file = "/session/b"
-	source.sheet = { kind = "sessions", cwd = "/project", sel = 2 }
+	source.sheet = { kind = "sessions", cwd = "/project", sel = 2, sel_file = "/session/b" }
 	local past = { ["/project"] = { { file = "/session/a" }, { file = "/session/b" } } }
-	local saved = V.dump(source, past, nil, past["/project"])
+	local saved = V.dump(source, past, nil)
 	local target = ui()
 	local state = V.restore(saved, target)
 	-- The store leaves out a directory with no sessions: only the coverage of a
@@ -187,11 +187,14 @@ do
 	check("another project's load cannot erase the historical cursor",
 		V.wait_past(state, target, { ["/other"] = { { file = "/session/x" } } }, only("/other")))
 	check("another save while loading retains the cursor's project", V.dump(target, {}, state).cursor_cwd == "/project")
-	check("session explorer does not clamp its row against unloaded data", not V.sessions(target.sheet, {}) and target.sheet.sel == 2)
-	check("session explorer retains its selected file while loading", target.sheet.restore_file == "/session/b")
+	local Sessions = require("../lib/v_sessions")
+	Sessions.sync({ past = {} }, target.sheet)
+	Sessions.move({ past = {} }, target.sheet, 1)
+	check("session explorer does not clamp or move its row against unloaded data", target.sheet.sel == 2)
+	check("session explorer retains its selected file while loading", target.sheet.sel_file == "/session/b")
 	local reordered = { ["/project"] = { { file = "/session/b" }, { file = "/session/a" } } }
-	check("session explorer follows its file after the list changes", V.sessions(target.sheet, reordered) and target.sheet.sel == 1)
-	check("loaded session selection consumes the restore marker", target.sheet.restore_file == nil)
+	Sessions.sync({ past = reordered }, target.sheet)
+	check("session explorer follows its file after the list changes", target.sheet.sel == 1 and target.sheet.sel_file == "/session/b")
 	check("the historical cursor repairs only after its directory loads", not V.wait_past(state, target, reordered, none))
 	state = V.restore(saved, target)
 	check("a look that covered the directory and found no sessions ends the wait",
@@ -202,13 +205,13 @@ do
 end
 
 do
-	-- A search filters the explorer: row 1 shows /session/b, not the first of all.
-	local source = ui()
-	source.sheet = { kind = "sessions", cwd = "/project", sel = 1 }
-	local past = { ["/project"] = { { file = "/session/a" }, { file = "/session/b" } } }
-	local saved = V.dump(source, past, nil, { { file = "/session/b" } })
-	check("a filtered explorer saves the file its selected row shows", saved.choices.sheet.restore_file == "/session/b")
-	check("an explorer that shows nothing saves no file", V.dump(source, past, nil, {}).choices.sheet.restore_file == nil)
+	-- A view state saved before sel_file named the explorer's file restore_file.
+	local target = ui()
+	V.restore({ schema = V.dump(ui()).schema, choices = { sheet = { kind = "sessions", cwd = "/project", sel = 2, restore_file = "/session/b" } } }, target)
+	local Sessions = require("../lib/v_sessions")
+	Sessions.sync({ past = { ["/project"] = { { file = "/session/b" }, { file = "/session/a" } } } }, target.sheet)
+	check("an older release's saved explorer file is still followed", target.sheet.sel == 1 and target.sheet.sel_file == "/session/b"
+		and target.sheet.restore_file == nil)
 end
 
 do

@@ -265,6 +265,16 @@ check("reopening asks the journal about an in-flight Apply", requests[1].argv[6]
 Kit.leave(reloaded)
 finish({ version = 1, id = "saved-plan", op = "move", phase = "done" })
 check("reopening after a completed Apply restores its Undo", reloaded.undo.id == "saved-plan" and not reloaded.recover_id)
+do
+	local gone = Kit.init({}, api, { recover_id = "gone", recover_op = "apply" }, { render = function() end, focus = function() end })
+	Kit.open(gone)
+	check("reopening asks the journal about the saved change", requests[1].argv[6] == "recover")
+	Kit.leave(gone)
+	finish({ version = 1, id = "gone", refused = "No Kit operation with ID gone exists on this host", missing = true })
+	local saved_gone = Kit.save(gone)
+	check("a missing journal releases the saved recovery", not gone.recover_id and not saved_gone.recover_id
+		and gone.write.error == "No Kit operation with ID gone exists on this host")
+end
 local before = scan(10)
 before.fingerprint, before.policyFile = "new", "/home/spheres.json"
 before.items[5].discovered = true
@@ -305,6 +315,21 @@ finish(light)
 check("the timer preserves measured reach and discovery-only rows",
 	reloaded.model.reach_stale and not reloaded.model.columns[1].estimated and #reloaded.model.items == 5
 	and Model.cell(reloaded.model.items[1], reloaded.model.columns[1]).tone == "restricted")
+do
+	local function noticed(notices)
+		local data = scan(14)
+		data.items[5] = { name = "custom", kind = "skill", path = "/custom/SKILL.md", bundle = "/home/alpha/.agents", discovered = true }
+		data.notices = notices
+		return data
+	end
+	local full = Model.load(noticed({ { kind = "broken-skill", path = "/custom/SKILL.md", message = "Bad frontmatter", action = { label = "Open" } } }))
+	check("a broken skill notice marks the discovered row", full.items[5].proactive and full.items[5].proactive_fault)
+	local carried = noticed({})
+	carried.items[5] = table.clone(full.items[5])
+	local light_model = Model.load(carried)
+	check("a light refresh drops notice marks the carried discovered row no longer has",
+		light_model.items[5].proactive == nil and not light_model.items[5].proactive_fault)
+end
 
 local shelfScan = scan(12)
 table.insert(shelfScan.bundles, { kind = "shelf", path = "/shelf" })
@@ -1222,4 +1247,56 @@ do
 	Waiting.sync(roster)
 	check("Follow rename stages the rename rather than a normal update", source_verb == "follow")
 	env.tern = nil
+end
+do
+	local caps = {}
+	for _, hint in Keys.hints() do caps[hint.p.key] = hint.c[1].p.keys end
+	check("the footer names the keys that Pick and Move use", caps.Pick[1] == "space" and #caps.Pick == 1
+		and caps.Move[1] == "m" and #caps.Move == 1)
+end
+do
+	local Presence = require("../lib/spheres_presence")
+	local runs, got = {}, {}
+	local host = {
+		kv = { get = function() return "tern" end }, getenv = function() return nil end,
+		json = { decode = function() return { plugins = {} } end },
+		process = { run = function(_, _, done) table.insert(runs, done) end },
+	}
+	Presence.check(host, function(status) got.write = status end)
+	Presence.check(host, function(status) got.arena = status end)
+	for _, done in runs do done({ status = 0, stdout = "{}" }) end
+	check("a second Spheres check still answers the Kit write that waits on the first",
+		got.write == "Install Spheres" and got.arena == "Install Spheres")
+end
+do
+	local Write = require("../lib/kit_write")
+	local parked = { kind = "edit", buffers = { description = { text = "Typed text" } } }
+	local calls = 0
+	local page = { write = { parked = parked, picked = { "a" } }, undo = { id = "source-change", op = "source-add" },
+		callbacks = {}, write_cli = function() calls += 1 end }
+	Write.act(page, "kit-w-done")
+	Write.act(page, "kit-w-undo", "source-change")
+	check("source Done and Undo keep a parked draft and picks instead of replacing them",
+		page.write.parked == parked and page.write.picked[1] == "a" and calls == 0 and page.write.error ~= nil and page.undo ~= nil)
+end
+do
+	local Waiting = require("../lib/new_kit_waiting")
+	local timers = {}
+	local api = {
+		plugin = { id = "simul", dir = "/simul" }, getenv = function() return nil end,
+		kv = { get = function() return nil end, set = function() end },
+		timer = function(_, callback) table.insert(timers, callback) end,
+		json = { decode = function() return nil end },
+		process = { run = function() end },
+	}
+	local env = getfenv(Waiting.sync)
+	local saved_tern = env.tern
+	env.tern = api
+	local ui = { view = "agents", sheet = { kind = "new", step = 2, form = { cwd = "/fixture/closed" } } }
+	Waiting.sync({ ui = ui, cx = { render = function() end } })
+	check("an open New agent form arms the waiting check", #timers == 1)
+	Waiting.close(ui)
+	table.remove(timers, 1)()
+	check("a closed roster's waiting check does not arm again", #timers == 0)
+	env.tern = saved_tern
 end

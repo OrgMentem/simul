@@ -355,7 +355,8 @@ end
 -- be read. `Kv.check` first: when another process's write lost a folder
 -- move's rekey that this window made (lib/move_keys.luau), it puts the
 -- rekey back before a pin builds on the older value. A move that another
--- Tern window ran keeps its guard there, so that window repairs it.
+-- Tern window ran keeps its guard there, where this window cannot see it;
+-- `pin` waits for the move to end instead.
 local function pins_now(): { [string]: { string } }?
 	pcall(Kv.check, tern)
 	local ok, raw = pcall(tern.kv.get, C.RUN_PINS_KEY)
@@ -367,7 +368,12 @@ end
 -- `cwd`, or move it up (`up`) to just above `before`, the pin above it on
 -- the roster's screen. Each changes nothing when the outbox delivers it
 -- again: a pin already there keeps its place. A pin for a folder that is
--- gone (a move retired it since the tap) writes nothing.
+-- gone (a move retired it since the tap) writes nothing. Until a folder
+-- move ends, a pin in any folder writes nothing, unless the move's folder
+-- did not move: the move's window may have to put back a rekey that
+-- another process's write lost, and a write here, with its new stamp,
+-- would end that repair with the old map. The move record ends after its
+-- rekey (simul-b84740ea38f74372).
 local function pin(p: any, up: boolean): (boolean, string?)
 	local cwd, key = p.cwd, p.key
 	if type(cwd) ~= "string" or type(key) ~= "string" then return false, "needs a folder and a command" end
@@ -377,6 +383,7 @@ local function pin(p: any, up: boolean): (boolean, string?)
 		local ok, exists = pcall(tern.fs.exists, cwd)
 		if not ok or not exists then return false, "that folder is gone" end
 	end
+	if Move.rekey_pending() then return false, "A folder move is updating your pins. Pin again when it ends." end
 	local all = pins_now()
 	if all == nil then return false, "Simul could not read your pins" end
 	local list: { string } = {}

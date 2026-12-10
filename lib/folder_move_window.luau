@@ -605,6 +605,11 @@ local function pane_proof(cmd)
 		pid = entry.pid, started = entry.started, session = entry.session, file = entry.file, resume_token = cmd.resume_token or entry.resume_token }
 end
 
+-- A file, not a folder, at `path`.
+local function is_file(path)
+	return tern.fs.exists(path) and not tern.fs.exists(path .. "/.")
+end
+
 local function resume_agent(cx, cmd, done)
 	local r, entry = cmd.move, cmd.entry
 	local moved = cmd.moved
@@ -665,8 +670,9 @@ local function resume_agent(cx, cmd, done)
 						if permit and permit.waiting then return done("blocked", "The replacement pane is still running.") end
 						if not claimed then return done(nil, err) end
 						cmd.resume_revision, cmd.resume_token = revision, cmd.token
+						local move = if moved then { from = r.from, to = r.to, is_file = is_file } else nil
 						local ok, pane, problem = pcall(Pane.resume, fresh, entry, file, cwd, fresh.session:pane(entry.pane),
-							identity[cwd].path, cmd.omp_env, permit.gate, remote)
+							identity[cwd].path, cmd.omp_env, permit.gate, remote, move)
 						if not ok or not pane then return done(false, tostring(problem or pane)) end
 						tern.timer(250, function(later) look(file, later, clock() + 6000, pane, state == "reclaim" or entry.resume_reclaimed) end)
 					end)

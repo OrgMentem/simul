@@ -90,6 +90,14 @@ function Waiting.sync(roster)
 	tern.timer(30000, refresh)
 end
 
+-- A closed roster ends its waiting check, so the 30-second refresh does not arm again.
+function Waiting.close(ui)
+	local state = states[ui]
+	if not state then return end
+	leave_kit(state)
+	states[ui] = nil
+end
+
 function Waiting.count(ui)
 	local state = states[ui]
 	local sheet, cwd = target(ui)

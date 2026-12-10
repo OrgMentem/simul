@@ -2688,6 +2688,8 @@ local function publish_blocks()
 			roster.pivot_hold = nil
 			require("./lib/model_pick").unwatch((roster :: any).mp_api)
 			require("./lib/health_layers").close(roster.ui)
+			require("./lib/new_kit_waiting").close(roster.ui)
+			require("./lib/kit_arena").leave(roster.ui)
 			Past.want(pane, nil)
 			Layers.want(pane, nil)
 		end
@@ -5868,7 +5870,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local Setup = require("./lib/project_setup")
 		if act == "bx-add" and sheet ~= nil and sheet.kind == "new" then
 			SpheresEditor.open_setup(ctx_of(roster), Route.extra(sheet), {
-				pane = roster.cx.pane,
 				focus = function(path: string) queue_frame(roster, nil, path) end,
 				outstanding = function()
 					local st = require("./lib/kit_state").get(ui) or (roster :: any).restored_kit_view
@@ -6293,6 +6294,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if ui.sheet.kind == "settings" then
 				local first, last = Sheets.page_bounds(ctx_of(roster))
 				ui.sheet.sel = math.clamp(ui.sheet.sel + (n or 1), first, math.max(first, last))
+			elseif ui.sheet.kind == "sessions" then
+				require("./lib/v_sessions").move(ctx_of(roster), ui.sheet, n or 1)
 			else
 				Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
 			end
@@ -6391,9 +6394,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- The session after the form's last line, found by its file.
 		local project = New.project(ctx, extra.form.cwd)
 		local after = if project ~= nil then project.past[(tonumber(value) or 0) + 1] else nil
-		for i, session in Sessions.list(ctx, explorer) do
-			if after ~= nil and session.file == after.file then explorer.sel = i end
-		end
+		if after ~= nil then Sessions.choose(ctx, explorer, after.file) end
 		ui.sheet = explorer
 		queue_frame(roster, { Sessions.row_path(explorer.sel) }, "main.app")
 	elseif act == "new-open" or act == "new-resume" then
@@ -6404,10 +6405,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 		if extra == nil or extra.step ~= 2 or extra.pending ~= nil then return end
 		if act == "new-resume" then
+			-- The line's session by its file (the list can change under the
+			-- form): one that left it (claimed, now live) is not resumed.
 			local project = New.project(ctx_of(roster), extra.form.cwd)
-			local session = if project ~= nil then project.past[tonumber(value) or 0] else nil
-			if session == nil then return end
-			resume_from_form(roster, sheet :: C.Sheet, session.file)
+			for _, session in if project ~= nil then project.past else {} do
+				if session.file == value then
+					resume_from_form(roster, sheet :: C.Sheet, session.file)
+					return
+				end
+			end
 			return
 		end
 		local pane = tonumber(value)
@@ -6853,7 +6859,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "sessions-pick" or act == "sessions-back" or act == "sessions-more" then
 		-- A row of the session explorer, its back control (the phone), or its
 		-- `Show more` row.
-		require("./lib/v_sessions").act(ui.sheet, act, value, Sheets.rows(ctx_of(roster)))
+		require("./lib/v_sessions").act(ctx_of(roster), ui.sheet, act, value)
 	elseif act == "fold" then
 		-- A project card's header (`fold=p:<project name>`).
 		toggle_fold(roster, value)
@@ -7427,10 +7433,6 @@ local function dump(roster: Roster): any
 			table.insert(dismissed, id)
 		end
 	end
-	-- The open session explorer saves its row as the file it shows there
-	-- (the search may filter the list), not by index into every session.
-	local sheet = ui.sheet
-	local shown = if sheet ~= nil and sheet.kind == "sessions" then require("./lib/v_sessions").list(ctx_of(roster), sheet) else nil
 	return {
 		view = ui.view,
 		lane = ui.lane,
@@ -7448,7 +7450,9 @@ local function dump(roster: Roster): any
 		layer_schema = require("./lib/layer_views").SCHEMA,
 		btw_dismissed = dismissed,
 		focus = Search.Focus.dump(roster, tern.json.array),
-		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, Sheets.layout()),
+		-- The open session explorer's selection saves as its session's file
+		-- (lib/v_sessions.luau `sel_file`, on the sheet), not by index.
+		view_state = ViewState.dump(ui, Past.all(), roster.view_state, Sheets.layout()),
 		kit_view = require("./lib/kit_arena").save(ui) or (roster :: any).restored_kit_view,
 	}
 end

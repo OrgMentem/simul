@@ -90,10 +90,11 @@ the symbols and counts you see. A check on the source row confirms the copy.
 
 The context and role entries need an omp agent whose pane Tern still draws.
 The agent must be idle, working or waiting on a question. On a question,
-the entries appear under **After you answer**. Simul runs your pick once you
-answer the question and the agent is back at its prompt. Until then the foot
-of the open card shows the pick with a × that cancels it. A reload of Simul
-also cancels it.
+the entries appear under **After you answer**. Simul runs your pick once the
+question closes and the agent is back at its prompt in the same session. A
+cancelled question also runs it: the pick asked for the command. Until then
+the foot of the open card shows the pick with a × that cancels it. A reload
+of Simul also cancels it, and so does a change to another session.
 
 | Command | Does |
 | --- | --- |

@@ -272,17 +272,17 @@ function S.act(st, act, value)
 	end
 	if not available(st) or s.busy then return true end
 	local verb = act:sub(7)
-	if form and form.draft and (verb == "detail" or verb == "update" or verb == "notice" or verb == "new" or verb == "import") then return true end
+	if form and form.draft and (verb == "detail" or verb == "update" or verb == "follow" or verb == "notice" or verb == "new" or verb == "import") then return true end
 	if verb == "new" then show(st, { screen = "paste", input = buffer(), spheres = {} })
 	elseif verb == "import" then
 		show(st, { screen = "import", input = buffer(s.project) })
 		refresh_after(st)
 	elseif verb == "detail" then detail(st, value)
 	elseif verb == "notice" then run_notice(st, value)
-	elseif verb == "update" and s.by_id[value] then
+	elseif (verb == "update" or verb == "follow") and s.by_id[value] then
 		form = { screen = "detail", id = value }
 		show(st, form)
-		review(st, form, "review", { id = value })
+		review(st, form, if verb == "follow" then "follow" else "review", { id = value })
 	elseif not form then return true
 	elseif verb == "close" then release(st, form)
 	elseif verb == "back" then

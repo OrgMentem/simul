@@ -355,7 +355,7 @@ local function imports(st, cx, form)
 				if item.remote then U.text("kit-meta-p", item.remote, "remote") else nil,
 				if item.commit then U.text("kit-meta-p", short(item.commit), "sha") else nil }, "text"),
 			if item.problem then U.text("kit-o", item.problem, "status")
-			else button("adopt", "Adopt", act("adopt", s.serial .. ":" .. i), "ks-adopt")
+			else button("move-to-kit", "Move to Kit", act("move-to-kit", s.serial .. ":" .. i), "ks-adopt")
 		}, "install-" .. i))
 	end
 	if #rows == 0 and not s.loading and not s.list_error then table.insert(rows, U.text("kit-o", "No installs in skills CLI locks", "empty")) end
@@ -417,7 +417,7 @@ function V.sheet(st, cx)
 			selected.name .. " · " .. short(selected.commit))
 	elseif screen == "add" then
 		local draft = form.draft.source
-		return sheet(st, cx, if form.install then "Adopt draft" else "Add source draft", "pen", {
+		return sheet(st, cx, if form.install then "Move to Kit" else "Add source draft", "pen", {
 			field("Also use", table.concat(draft.spheres, ", "), "scope"),
 			if form.install then field("Original install", draft.original or form.install.path or form.install.lock, "original", true) else nil,
 			if form.install then field("Remove from lock", form.install.lock, "lock", true) else nil,
@@ -434,12 +434,12 @@ function V.sheet(st, cx)
 	elseif screen == "login" and source then
 		return sheet(st, cx, "Use my Git login?", "lock", {
 			field("Remote", source.remote, "remote", true),
-			U.text("kit-ro", "Kit will use your Git credential helper for this host when it checks this source.", "scope"),
+			U.text("kit-ro", "Kit will use your Git login for this host when it checks this source.", "scope"),
 		}, { back, button("confirm", "Use my Git login", if not busy then act("login-confirm") else nil, "is-primary") }, true, source.name)
 	elseif screen == "resolve-login" then
 		return sheet(st, cx, "Use my Git login?", "lock", {
 			field("Source", form.input.text, "remote", true),
-			U.text("kit-ro", "Kit will use your Git credential helper for the host of this source.", "scope"),
+			U.text("kit-ro", "Kit will use your Git login to find skills on this host.", "scope"),
 		}, { back, button("confirm", "Use my Git login", if not busy then act("resolve-confirm") else nil, "is-primary") }, true)
 	elseif screen == "remove" then
 		local draft = form.draft.source

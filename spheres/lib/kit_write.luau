@@ -10,7 +10,7 @@ labels.relink = "Use template"
 labels["new-sphere"] = "Set up project"
 labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Give to Simul", "Use existing Kit folder"
 labels["source-add"], labels["source-adopt"], labels["source-update"], labels["source-remove"], labels["source-clash"] =
-	"Add source", "Adopt source", "Update source", "Remove source", "Change skill order"
+	"Add source", "Move to Kit", "Update source", "Remove source", "Change skill order"
 Write.labels = labels
 
 local function buffer(value)

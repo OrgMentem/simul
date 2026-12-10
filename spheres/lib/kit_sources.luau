@@ -305,7 +305,7 @@ function S.act(st, act, value)
 		if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
 		if path ~= "" and path:sub(1, 1) ~= "/" then form.error = "Enter an absolute project folder path"
 		else s.project, form.error = if path ~= "" then path else nil, nil; refresh_after(st) end
-	elseif verb == "adopt" and form.screen == "import" then
+	elseif verb == "move-to-kit" and form.screen == "import" then
 		local serial, index = (value or ""):match("^(%d+):(%d+)$")
 		local item = tonumber(serial) == s.serial and s.imports[tonumber(index)]
 		if item and not item.problem then show(st, { screen = "spheres", install = item, spheres = {} }) end

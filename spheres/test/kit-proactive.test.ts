@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { kitSourceCli, sourceFixture } from "./kit-source-fixture";
 import type { KitNotice } from "../src/kit/types";
+import type { Journal } from "../src/kit/journal";
 
 function run(f: { aProject: string; env: Record<string, string | undefined>; root: string }, args: string[], input?: unknown) {
 	const p = Bun.spawnSync([process.execPath, kitSourceCli, ...args, "--json"], {
@@ -125,6 +126,43 @@ test("Planning and recovery refuse a secret-bearing rule before saving its conte
 		expect(JSON.parse(result.stdout).refused).toContain("Review this rule in an editor");
 		expect(result.stdout + result.stderr).not.toContain(secret);
 		expect(read(file)).toBe(guarded);
+		expectNoStoredSecret(f.root, secret);
+	} finally { f.close(); }
+});
+
+for (const undo of [false, true]) test(`Legacy rule ${undo ? "Undo" : "recovery"} refuses an added secret and can resume after removal`, () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const clean = "---\ndescription: Local rule\n---\nBody\n";
+		const file = write(f.rel("a/rules/local.md"), clean);
+		const draft = f.plan({ op: "edit", path: file, fields: { description: "Changed rule description" } });
+		const apply = ["apply", draft.id, draft.effect, "--yes"];
+		if (undo) f.ok(apply);
+		else expect(f.cli(apply, undefined, "intent:0").crash).toBe("SIGKILL");
+		const receipt = f.rel("state", "simul", "kit-journal", `${draft.id}.json`);
+		const legacy = JSON.parse(read(receipt)) as Journal;
+		for (const step of [...legacy.plan.steps, ...legacy.inverse]) if (step?.type === "patch" && step.path === file) step.format = "markdown";
+		json(receipt, legacy);
+		const before = read(file), secret = "AddeD_Secr3t_4rU3v9ewnUu3";
+		const guarded = `${before}client_secret: ${secret}\n`;
+		write(file, guarded);
+		const recovery = ["recover", draft.id, "finish", "--yes"];
+		const result = run(f, undo ? ["undo", draft.id, "--yes"] : recovery);
+		expect(result.status).toBe(1);
+		expect(JSON.parse(result.stdout).refused).toContain("Review this rule in an editor");
+		expect(result.stdout + result.stderr).not.toContain(secret);
+		expect(read(file)).toBe(guarded);
+		expectNoStoredSecret(f.root, secret);
+		write(file, before);
+		expect(run(f, recovery).status).toBe(0);
+		if (undo) expect(read(file)).toBe(clean);
+		else {
+			const fields = run(f, ["fields", "-"], { path: file, name: "local", kind: "rule" });
+			expect(fields.status).toBe(0);
+			expect(JSON.parse(fields.stdout).fields).toContainEqual(expect.objectContaining({ key: "description", value: "Changed rule description" }));
+			expect(read(file)).toEndWith("\nBody\n");
+		}
 		expectNoStoredSecret(f.root, secret);
 	} finally { f.close(); }
 });

@@ -17,7 +17,7 @@ import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readByte
 import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
-import { document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
+import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
@@ -178,6 +178,16 @@ function checkFolderOwners(ctx: LocalState, op: string, steps: readonly Step[]) 
 	checkExtraOwners(files => checkHostOwners(os.homedir(), files), ctx, op, [], steps);
 }
 
+function protectLegacyRulePatch(plan: Plan, step: Step): Step {
+	if (step.type !== "patch" || step.format !== "markdown" || !plan.selection?.some(item => item.kind === "rule" &&
+		(item.path === step.path || item.path === step.deploy?.target || plan.access.some(entry => entry.path === item.path && entry.owner.physical === step.path))))
+		return step;
+	// Old drafts and their inverse steps used the same format for rules and skills.
+	checkRuleEdit(step.exact?.text ?? "", step.edits);
+	if (step.reverseText) checkRuleEdit(step.reverseText.text);
+	return { ...step, format: "rule" };
+}
+
 function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	let kept: string[] = [];
@@ -222,7 +232,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		}
 		checkpoint("pending");
 		while (j.cursor < end) {
-			const i = j.cursor, step = j.plan.steps[i], resumed = j.intent === i;
+			const i = j.cursor, step = protectLegacyRulePatch(j.plan, steps[i]), resumed = j.intent === i;
 			j.intent = i;
 			persist();
 			if (step.type === "check-staged") verify?.();

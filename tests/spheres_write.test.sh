@@ -38,6 +38,13 @@ t=$(newtmp '{"v":2}')
 sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg"
 check "the text read still there: replaced" $([ $? = 0 ] && [ "$(cat "$reg")" = '{"v":2}' ] && echo 0 || echo 1)
 
+# The policy keeps the mode the person gave it; a new file is 0600.
+check "no file: the new file is 0600" $([ "$(perl -e 'printf "%o", (stat shift)[2] & 07777' "$reg")" = 600 ] && echo 0 || echo 1)
+chmod 640 "$reg"
+t=$(newtmp '{"v":2}'); chmod 666 "$t"
+sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg"
+check "a write keeps the file's mode" $([ $? = 0 ] && [ "$(perl -e 'printf "%o", (stat shift)[2] & 07777' "$reg")" = 640 ] && echo 0 || echo 1)
+
 # Another program changed it after the read: exit 4, nothing written.
 t=$(newtmp '{"v":3}')
 printf '%s\n' '{"v":2,"other":true}' >"$tmp/seen-by-other"

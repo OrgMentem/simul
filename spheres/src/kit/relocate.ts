@@ -208,17 +208,23 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 			case "patch":
 				fields(step, "path");
 				if (step.format === "policy") {
-					for (const edit of step.edits) for (const side of [edit.before, edit.after]) {
+					for (const edit of step.edits) {
 						const leaf = edit.keys.at(-1);
-						if (leaf === "projects_folder" && typeof side.value === "string") side.value = folder(side.value);
-						else if (leaf === "auto_adds") folderRules(side.value);
-						else if (leaf === "kit_folder") fields(side, "value");
-						else if (leaf === "bundles") paths(side, "value");
-						else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
-						else if (edit.keys[0] === "editors" && edit.keys[2] === "based_on") basedOnEntry(side.value);
-						else if (edit.keys[0] === "editors" && edit.keys[2] === "bundle_sources" && Array.isArray(side.value))
-							side.value = relocateBundleRoles(side.value, at);
-						else if (edit.sphere) sphereRow(side.value);
+						// A list membership edit keeps the bundle path in its member. Its sides hold only true or false.
+						if (typeof edit.member === "string" && (leaf === "bundles"
+							|| (edit.keys[0] === "editors" && edit.keys[2] === "based_on" && edit.keys[4] === "overrides" && edit.keys[5] === "bundles")))
+							edit.member = at(edit.member);
+						for (const side of [edit.before, edit.after]) {
+							if (leaf === "projects_folder" && typeof side.value === "string") side.value = folder(side.value);
+							else if (leaf === "auto_adds") folderRules(side.value);
+							else if (leaf === "kit_folder") fields(side, "value");
+							else if (leaf === "bundles") paths(side, "value");
+							else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
+							else if (edit.keys[0] === "editors" && edit.keys[2] === "based_on") basedOnEntry(side.value);
+							else if (edit.keys[0] === "editors" && edit.keys[2] === "bundle_sources" && Array.isArray(side.value))
+								side.value = relocateBundleRoles(side.value, at);
+							else if (edit.sphere) sphereRow(side.value);
+						}
 					}
 					if (step.policyGuard) {
 						const guard = step.policyGuard;

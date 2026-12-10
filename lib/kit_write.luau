@@ -11,6 +11,7 @@ labels["new-sphere"] = "Set up project"
 labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Give to Simul", "Use existing Kit folder"
 labels["source-add"], labels["source-adopt"], labels["source-update"], labels["source-remove"], labels["source-clash"] =
 	"Add source", "Move to Kit", "Update source", "Remove source", "Change skill order"
+labels["source-attach"] = "Also use"
 labels["move-learned"] = "Move learned skill"
 Write.labels = labels
 
@@ -292,6 +293,9 @@ function Write.restore(st)
 				show_kept_folders(st, raw)
 				persist(st)
 			end
+		elseif raw and raw.missing then
+			st.recovery, st.recover_id, st.recover_op = nil, nil, nil
+			persist(st)
 		end
 		st.write_scan()
 	end)
@@ -488,6 +492,7 @@ local function change(st, cmd, id, choice, open_undo, complete)
 				st.recover_id, st.recover_op = nil, nil
 				st.write.plan, st.write.stale = raw.draft, nil
 				if not raw.draft and st.write.pending then restore_pending(st) end
+			elseif raw and raw.missing then st.recovery, st.recover_id, st.recover_op = nil, nil, nil
 			elseif raw and raw.phase == "planned" then st.recover_id, st.recover_op = nil, nil
 			else
 				st.recover_id = if cmd == "recover" and not st.write.stage_again then id else raw and type(raw.id) == "string" and raw.id or id
@@ -547,6 +552,14 @@ end
 local function source_op(op)
 	return type(op) == "string" and op:match("^source%-") ~= nil
 end
+
+-- Source Undo and Done replace st.write, so they wait while an item draft or picks would be lost.
+function Write.source_end_blocked(st)
+	local write = st.write
+	return st.undo ~= nil and source_op(st.undo.op) and not write.source_only
+		and (write.parked or write.form or write.request or write.plan or write.picked and next(write.picked)) ~= nil
+end
+local SOURCE_END_BLOCKED = "Finish or discard the draft and clear the picks before you end the source change"
 
 local function move_target(bundle, learned)
 	return not bundle.managedSource and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf" and not learned)
@@ -949,6 +962,7 @@ function Write.act(st, act, value, row_item)
 			kept_notice(st, raw)
 		end)
 	elseif act == "kit-w-review-stale" and write.request then plan(st, write.request)
+	elseif (act == "kit-w-undo" or act == "kit-w-done") and Write.source_end_blocked(st) then write.error = SOURCE_END_BLOCKED
 	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
 		if st.undo.receipt then
 			consent_change(st, { action = "undo", receipt = st.undo.receipt })
@@ -968,7 +982,8 @@ function Write.act(st, act, value, row_item)
 		persist(st)
 	elseif act == "kit-w-recover" and st.recover_id then
 		request(st, "recover", { st.recover_id }, nil, function(raw)
-			if raw and raw.actions and #raw.actions > 0 then st.recovery = raw
+			if raw and raw.missing then st.recovery, st.recover_id, st.recover_op = nil, nil, nil
+			elseif raw and raw.actions and #raw.actions > 0 then st.recovery = raw
 			elseif raw and raw.phase == "done" and st.recover_op == "undo" and raw.id == (st.undo and st.undo.id) and type(raw.undo) ~= "string" then
 				st.recover_id, st.recover_op = nil, nil
 				st.write.error = "Undo did not start. Review the error before you try again."

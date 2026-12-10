@@ -17,7 +17,7 @@ end
 LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
-return { parked = parked_agents }
+return { parked = parked_agents, dismiss = dismiss_agent, set_agents = function(list) agents = list end }
 end
 T.run(entry(T.tern))
 LUA

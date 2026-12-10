@@ -121,6 +121,7 @@ do
 	end
 	local plain = fold(nil, nil, false)
 	check("nothing saved: Agents keeps the lines of every lane and the last-session line in its row", list(LayerViews.slots(plain, merged).row) == "needs,working,idle,session")
+	check("nothing saved: Agents' row and header stay the layer's own, not saved as yours", plain.layer_views == nil)
 	local off = fold(nil, nil, true)
 	check("History was off: Agents' row leaves the last-session line out", list(LayerViews.slots(off, merged).row) == "needs,working,idle" and list(LayerViews.slots(off, merged).head) == "new")
 	local both = fold({ agents = { row = { "-lines", "new" } }, history = { head = { "last" } } }, { "git", "history", "agents" }, false)

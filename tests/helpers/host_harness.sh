@@ -22,7 +22,7 @@ done
 # host.luau requires the roster first; the roster is only loaded here.
 echo 'return {}' >> "$copy/roster.luau"
 cat >> "$copy/host.luau" <<'LUA'
-return {tick=tick,busy=function() return inspect_busy end}
+return {tick=tick,busy=function() return inspect_busy end,links=function() return links end}
 LUA
 printf 'require("./tests/helpers/%s").run()\n' "$cases" > "$copy/run.luau"
 (cd "$copy" && luau run.luau)

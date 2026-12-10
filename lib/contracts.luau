@@ -135,7 +135,11 @@ end
 -- its list or its acks changed: the block looks at its keys at once.
 Contracts.WAKE_ACT = "simul-wake"
 
--- A roster block's outbox of actions. Writer: that block.
+-- A roster block's outbox of actions. Writer: that block (`Kv.set`). The
+-- window that served it deletes it (`Kv.set`) once the roster closed: its
+-- list (`list_key`) is still that window's or gone (window.luau
+-- `wind_down`). It never deletes it while another window's list says that
+-- window serves the roster now.
 function Contracts.out_key(roster_pane: number): string
 	return "roster_out_v2:" .. tostring(roster_pane)
 end
@@ -1019,8 +1023,8 @@ export type Task = { text: string, status: string, phase: string? }
 export type Subagent = { name: string, kind: string?, path: string?, task: string?, state: string, tool: Tool?, started: number?, ended: number? }
 
 -- One item of the open working card's stream, in the turn's order:
---   text   omp's message (`text`, cut at LIMIT.stream_text; the turn's ended
---          reply as the last item can stand whole, up to LIMIT.reply_tail)
+--   text   omp's message (`text`, cut at LIMIT.stream_text; a reply of the
+--          turn, wherever it stands, can stand whole, up to LIMIT.reply_tail)
 --   think  a thinking block: `title` (its bold heading, else its first words,
 --          at most LIMIT.stream_title) and `text` (cut at LIMIT.stream_think;
 --          nil when omp wrote none, a redacted block)
@@ -1190,6 +1194,13 @@ export type Agent = {
 	queue: number?, -- 1-based place in simul.attention; nil when not queued
 	seen: boolean,
 	dismissed: boolean,
+	-- When it was dismissed (os.time()); nil for a dismissal stored before
+	-- 0.378.3. `snooze_return` at `back` returns only a card dismissed before
+	-- its wake time (Snooze.to_wake).
+	dismissed_at: number?,
+	-- The `snooze_alert` setting when it was dismissed, which judges whether
+	-- that came after its wake time (Snooze.to_wake); nil before 0.378.3.
+	dismissed_alert: string?,
 	-- The dismissal was automatic: the experimental `auto_dismiss` setting took
 	-- a finished turn the classifier read as a report out of the queue. Nil otherwise.
 	auto_dismissed: boolean?,
@@ -1560,6 +1571,9 @@ export type Draft = {
 	at: number,
 	last_sent: string?, -- the text of the last send to this agent
 	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
+	-- An edit since that send reached into its text (Reply `touched`): a
+	-- queued steer or follow-up leaves the field whole, not only what follows.
+	sent_edited: boolean?,
 	-- A send with long pastes (lib/pastes.luau): its pastes as they went (a
 	-- queued send keeps them).
 	sent_pastes: { Paste }?,
@@ -1898,7 +1912,8 @@ export type Settings = {
 	-- Snooze (0.79.0): the alert time in minutes of cache left ("5" default;
 	-- a snoozed card wakes then, and since 0.83.0 sets its own), and what then
 	-- happens to a card marked done: `stay` (default; the idle lane's rail pip
-	-- and count turn red) or `back` (it wakes into the queue).
+	-- and count turn red) or `back` (it wakes into the queue, once a spell,
+	-- when it was dismissed before that time: Snooze.to_wake).
 	snooze_alert: string?,
 	snooze_return: string?,
 	-- On a narrow screen, the side of the one row's lane toggle and of the

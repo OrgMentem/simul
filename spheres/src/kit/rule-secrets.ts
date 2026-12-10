@@ -1,13 +1,14 @@
 const credential = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:ant-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{16,})\b/;
 const privateKey = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
-const assignment = /\b(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*["']?([A-Za-z0-9/+_.=-]{20,})/i;
+// `_` is a word character, so `\b` would miss prefixed names such as DB_PASSWORD or STRIPE_API_KEY.
+const assignment = /(?<![A-Za-z0-9])(?:api[_-]?key|client[_-]?secret|secret[_-]?key|access[_-]?key|access[_-]?token|auth[_-]?token|password|passwd)\s*[:=]\s*["']?([A-Za-z0-9/+_.=-]{20,})/gi;
 const frontmatter = /^(?:\uFEFF)?---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m;
 
 function category(text: string) {
 	if (privateKey.test(text)) return "private-key";
 	if (credential.test(text)) return "credential-token";
-	const match = assignment.exec(text)?.[1];
-	if (match && /[a-z]/i.test(match) && /\d/.test(match)) return "credential-assignment";
+	// A placeholder value earlier on the line must not hide a real one after it.
+	for (const [, value] of text.matchAll(assignment)) if (/[a-z]/i.test(value) && /\d/.test(value)) return "credential-assignment";
 }
 
 export function secretValue(value: unknown, key?: string) {

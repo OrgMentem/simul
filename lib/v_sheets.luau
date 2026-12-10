@@ -185,8 +185,6 @@ function Sheets.rows(ctx: C.ViewCtx): number
 		return Sheets.last_row(#(ctx.settings.actions or {}))
 	elseif sheet.kind == "new" then
 		return #New.rows(ctx, Route.extra(sheet).filter.text)
-	elseif sheet.kind == "sessions" then
-		return Sessions.rows(ctx, sheet)
 	end
 	return 0
 end

@@ -354,6 +354,33 @@ do
 	Runs.act(cx, { op = "pin", cwd = "/w/x", key = "npm:a", on = true })
 	check("pins: a pin after a lost rekey keeps the rekey",
 		store.run_pins_v1["/w/new"] == nil and store.run_pins_v1["/w/moved"] ~= nil and store.run_pins_v1["/w/x"] ~= nil, pins())
+	-- A move that another window runs keeps its repair guard there: no pin
+	-- writes, in any folder, until the move ends, unless its folder did not
+	-- move (simul-b84740ea38f74372).
+	local Move = require("../lib/folder_move")
+	getfenv(Move.active_fence).tern = api
+	local function moving(fields: any)
+		local r: any = { id = "m", phase = "resuming", from = "/w/a", to = "/w/b", agents = {} }
+		for k, v in fields do r[k] = v end
+		store.folder_moves_v1 = { active = r }
+	end
+	moving({ disk = { outcome = "success" } })
+	local held = store.run_pins_v1
+	local ok_moving = Runs.act(cx, { op = "pin", cwd = "/w/x", key = "npm:b", on = true })
+	check("pins: no pin writes while a folder move may still rekey them", ok_moving == false and store.run_pins_v1 == held, pins())
+	moving({ phase = "stopping" })
+	check("pins: nor before the folder moved", Runs.act(cx, { op = "pin", cwd = "/w/x", key = "npm:b", on = true }) == false and store.run_pins_v1 == held, pins())
+	-- `keys` says the rekey ran, not that its write survived.
+	moving({ disk = { outcome = "success" }, keys = true })
+	check("pins: nor after the move's record notes the rekey", Runs.act(cx, { op = "pin", cwd = "/w/x", key = "npm:b", on = true }) == false
+		and store.run_pins_v1 == held, pins())
+	moving({ phase = "rollback-blocked", disk = { outcome = "refused", rollback = {} } })
+	check("pins: a move whose folder did not move holds no pin back", Runs.act(cx, { op = "pin", cwd = "/w/x", key = "npm:b", on = true }) == true
+		and table.concat(store.run_pins_v1["/w/x"], ",") == "npm:a,npm:b", pins())
+	store.folder_moves_v1 = {}
+	check("pins: a pin writes once the move ended", Runs.act(cx, { op = "pin", cwd = "/w/x", key = "npm:c", on = true }) == true
+		and table.concat(store.run_pins_v1["/w/x"], ",") == "npm:a,npm:b,npm:c", pins())
+	getfenv(Move.active_fence).tern = nil
 	getfenv(Runs.act).tern = nil
 end
 

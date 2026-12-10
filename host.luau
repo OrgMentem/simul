@@ -373,14 +373,17 @@ local function relink()
 		return
 	end
 	local panes = omp_panes()
+	-- Keyed by the folder (Probe.canon), as cache.fallback counts the panes
+	-- of one: `/private/tmp/app` and `/tmp/app` are one directory.
 	local folders: { [string]: string } = {}
 	local list: { string } = {}
 	local listed_folder: { [string]: boolean } = {}
 	for _, row in panes do
-		if exact[row.pane] == nil and folders[row.cwd] == nil then
+		local key = Probe.canon(row.cwd)
+		if exact[row.pane] == nil and folders[key] == nil then
 			local dir = folder_of(row.cwd)
 			if dir ~= nil then
-				folders[row.cwd] = dir
+				folders[key] = dir
 				if not listed_folder[dir] then
 					listed_folder[dir] = true
 					table.insert(list, dir)
@@ -388,7 +391,10 @@ local function relink()
 			end
 		end
 	end
-	local function finish(found: { [string]: { cache.Listed } })
+	-- `listed`: whether the transcript listing answered (or nothing needed it).
+	-- A listing that failed or timed out is no proof that a transcript changed
+	-- (as for a failed look, run_inspect): each pane it was for keeps its link.
+	local function finish(found: { [string]: { cache.Listed } }, listed: boolean)
 		relinking = false
 		local out: { [number]: Link } = {}
 		local function put(pane: number, via: string, path: string?)
@@ -404,11 +410,26 @@ local function relink()
 			put(pane, "exact", path)
 		end
 		local function newest(cwd: string): string?
-			local dir = folders[cwd]
+			local dir = folders[Probe.canon(cwd)]
 			return if dir ~= nil then cache.newest_for(found[dir], cwd, Probe.canon) else nil
 		end
 		for pane, match in cache.fallback(panes, exact, newest) do
 			put(pane, match.via, match.path)
+		end
+		if not listed then
+			-- As cache.fallback: a transcript Tern now names exactly for some
+			-- pane is that pane's, never a kept directory match.
+			local taken: { [string]: boolean } = {}
+			for _, path in exact do
+				taken[path] = true
+			end
+			for _, row in panes do
+				local old = links[row.pane]
+				if out[row.pane] == nil and old ~= nil and exact[row.pane] == nil and folders[Probe.canon(row.cwd)] ~= nil
+					and (old.path == nil or not taken[old.path]) then
+					out[row.pane] = old
+				end
+			end
 		end
 		-- A link that goes keeps its facts a while; drop_pane adds its reason
 		-- (lib/moves.luau).
@@ -447,7 +468,7 @@ local function relink()
 		end
 	end
 	if #list == 0 then
-		finish({})
+		finish({}, true)
 		return
 	end
 	relinking = true
@@ -458,12 +479,13 @@ local function relink()
 	local started, err = pcall(function()
 		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			local found: { [string]: { cache.Listed } } = {}
-			if result.status == 0 then
+			local listed = result.status == 0 and result.timed_out ~= true
+			if listed then
 				found = cache.listed(result.stdout)
 			else
 				warn_once("newest", "listing transcripts failed", result.status, result.stderr)
 			end
-			local ok, failure = pcall(finish, found)
+			local ok, failure = pcall(finish, found, listed)
 			if not ok then
 				relinking = false
 				warn_once("relink", "cannot link transcripts", tostring(failure))
@@ -472,7 +494,7 @@ local function relink()
 	end)
 	if not started then
 		warn_once("newest-spawn", "cannot run /bin/sh", tostring(err))
-		finish({})
+		finish({}, false)
 	end
 end
 
@@ -4532,6 +4554,19 @@ else
 		end)
 	end
 	tern.timer(0, tick)
+	do
+		local function refresh_kit_usage()
+			tern.timer(300000, refresh_kit_usage)
+			local config = tern.getenv("TERN_CONFIG_DIR")
+			if not primary.owns() or config and config:find("/tmp/tern-sandbox/", 1, true) then return end
+			local args = { "/usr/bin/nice", "-n", "15" }
+			for _, arg in Probing.Move.bun_args(tern.plugin.dir .. "/bin/simul", { "kit", "usage-refresh", "--json" }) do
+				table.insert(args, arg)
+			end
+			pcall(tern.process.run, args, { timeout_ms = 60_000 }, function() end)
+		end
+		tern.timer(15000, refresh_kit_usage)
+	end
 end
 
 -- A reload or turning the plugin off ends the classifier's omp children

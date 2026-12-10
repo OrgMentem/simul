@@ -60,13 +60,29 @@ check("the last reply uses native Markdown in the session folder", md.p.text == 
 ctx.summaries["/s/ledger-1.jsonl"].outcome_cut = true
 check("a cut last reply never offers Run", outcome(render()).p.run == false)
 
-Sessions.act(sheet, "sessions-pick", "2", 2)
+Sessions.act(ctx, sheet, "sessions-pick", "/s/ledger-2.jsonl")
 local selected = render()
 check("phone selection shows its detail and keeps the pane key", Route.extra(sheet).detail == true
 	and Fake.by_key(selected, "d2") ~= nil and Fake.has_class(Fake.by_key(selected, "row-2"), "is-sel")
-	and Fake.act(Fake.by_key(selected, "back")) == "sessions-back")
-Sessions.act(sheet, "sessions-back", nil, 2)
+	and Fake.act(Fake.by_key(selected, "back")) == "sessions-back"
+	and Fake.act(Fake.by_key(selected, "row-1")) == "sessions-pick=/s/ledger-1.jsonl")
+Sessions.act(ctx, sheet, "sessions-back", nil)
 check("back returns to the list", not Fake.has_class(render(), "is-detail"))
+
+-- The list is made again from the live store while the sheet is open: a
+-- session that finishes joins it at the top, a claimed one leaves it. The
+-- selection stays on its session, so Resume resumes the one the user chose.
+local past = ctx.past[cwd]
+table.insert(past, 1, { file = "/s/ledger-0.jsonl", title = "Just finished", at = sample.now - 10 })
+local after = render()
+check("a session that joins the list keeps the selection on its session", sheet.sel == 3
+	and Fake.has_class(Fake.by_key(after, "row-3"), "is-sel") and Sessions.selected(ctx, sheet).file == "/s/ledger-2.jsonl")
+Sessions.move(ctx, sheet, -1)
+check("a move steps from the session's row", Sessions.selected(ctx, sheet).file == "/s/ledger-1.jsonl")
+table.remove(past, 1)
+check("a session that leaves the list keeps the selection on its session", Sessions.selected(ctx, sheet).file == "/s/ledger-1.jsonl" and sheet.sel == 1)
+Sessions.act(ctx, sheet, "sessions-pick", "/s/claimed.jsonl")
+check("a tap on a session that left the list changes nothing", Sessions.selected(ctx, sheet).file == "/s/ledger-1.jsonl" and Route.extra(sheet).detail == false)
 
 local Sheets = require("../lib/v_sheets")
 local layer = Sheets.render(ctx)

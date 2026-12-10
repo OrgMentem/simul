@@ -21,7 +21,7 @@ check() {
 		failures=$((failures + 1))
 	fi
 }
-mode() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 # publish BODY DIR [SKETCHYBAR]: what the channel spawns, with the shell's umask
 # the way a daemon has it (022).
 publish() {

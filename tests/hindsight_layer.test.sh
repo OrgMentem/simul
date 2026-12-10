@@ -197,6 +197,30 @@ jq -e --arg w "$w" --argjson now "$now" '.dirs as $d |
 	|| fail "missed: $(jq -c --arg w "$w" '.dirs | with_entries(select(.key | test("/(simul|wt|ran)$")))' "$out")"
 echo "ok   missed sessions: idle, recent, with a prompt and no document; not a running, empty, old or other folder's session"
 
+# The mtime of a session file with GNU stat, whose -f (filesystem status)
+# prints to stdout before it fails on the format, and with a BSD stat
+# without -c.
+for kind in gnu bsd; do
+	mkdir -p "$tmp/$kind"
+	cat >"$tmp/$kind/stat" <<SH
+#!/bin/sh
+case "$kind \$1" in
+"gnu -c" | "bsd -f") exec date -r "\$3" +%s ;;
+"gnu -f") printf '  File: "%s"\n    ID: 1000004 Namelen: 255 Type: ext2/ext3\n' "\$3"
+	echo "stat: cannot read file system information for '\$2': No such file or directory" >&2 ;;
+*) echo "stat: illegal option -- \${1#-}" >&2 ;;
+esac
+exit 1
+SH
+	chmod +x "$tmp/$kind/stat"
+	run "stat_$kind" PATH="$tmp/$kind:$tmp/bin:/usr/bin:/bin" -- "$req"
+	ok "stat_$kind"
+	jq -e --arg w "$w" '.dirs as $d | ($d["\($w)/simul"].lines.missed | map(.key)) == ["s-missed"]
+		and ($d["\($w)/ran"].lines.missed | map(.key)) == ["s-ran"]' "$tmp/run/stat_$kind.out" >/dev/null \
+		|| fail "$kind stat: $(jq -c '.dirs | map_values(.lines.missed)' "$tmp/run/stat_$kind.out")"
+done
+echo "ok   missed sessions with GNU stat and with a BSD stat"
+
 jq -e --arg w "$w" '.dirs as $d |
 	($d["\($w)/simul"].lines.models == [{ key: "project-decisions-simul", text: "Project Decisions", sub: "refreshed 1h ago" }])
 	and ($d["\($w)/Big"] | .tones.models == "warn"

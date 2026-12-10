@@ -478,7 +478,7 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 	S.setup, S.error = setup, nil
 	set_name("")
 	setup.pending = true
-	require("./spheres_presence").check(t(), opts.pane, function(status: string)
+	require("./spheres_presence").check(t(), function(status: string)
 		if not setup.active() then return end
 		setup.pending = nil
 		setup.can_create = status == "ready"

@@ -34,34 +34,39 @@ export function contextCosts(scan: KitScan, project: typeof projectKit, startBud
 	if (!scan.policy.present) return [];
 	const bundles = new Map(scan.bundles.map(bundle => [bundle.path, bundle]));
 	return scan.policy.spheres.map(sphere => {
-		const folder = projectsFolderOf(sphere);
-		const selected = folder ? project(scan, folder, undefined, [], false, `none,+${sphere.name}`) : undefined;
-		const skills = new Set<string>(), rules = new Set<string>(), contributions = new Map<string, number>();
+		const selected = project(scan, projectsFolderOf(sphere) ?? scan.home, undefined, [], false, `none,+${sphere.name}`);
+		const sources = new Map(selected.plan.sources.bundles.map((entry, index) => [canonicalPath(entry.path), { index, path: entry.loadPath }]));
+		const skills = new Map<string, { order: number; item: KitScan["items"][number] }>();
+		const rules = new Set<string>(), contributions = new Map<string, number>();
 		let descriptionTokens = 0, itemTokens = 0, sphereTokens = 0;
-		for (const item of selected?.items ?? scan.items) {
+		const add = (root: string | null, tokens: number) => {
+			itemTokens += tokens;
+			if (!root) return;
+			if (bundles.get(root)?.kind === "sphere") sphereTokens += tokens;
+			contributions.set(root, tokens + (contributions.get(root) ?? 0));
+		};
+		for (const item of selected.items) {
 			if (item.kind !== "skill" && item.kind !== "rule" || item.disabled ||
-				selected?.filters.disabled.includes(`${item.kind}:${item.name}`)) continue;
-			const bundle = item.bundle ? bundles.get(item.bundle) : undefined;
-			if (!selected && (!bundle || bundle.kind !== "global" && bundle.kind !== "learned" && !bundle.spheres.includes(sphere.name))) continue;
-			if (selected && !itemDecision(scan.policy, selected.plan.allow, selected.plan.deny, { kind: item.kind, id: item.name }).open) continue;
-			let tokens: number;
+				selected.filters.disabled.includes(`${item.kind}:${item.name}`)) continue;
+			if (!itemDecision(scan.policy, selected.plan.allow, selected.plan.deny, { kind: item.kind, id: item.name }).open) continue;
 			if (item.kind === "skill") {
-				if (skills.has(item.name) || selected?.filters.ignoredSkills.includes(item.name)) continue;
-				skills.add(item.name);
-				if (item.hidden) continue;
-				const description = item.descriptionTokens ?? Math.ceil((item.description?.replace(/\s+/g, " ").trim().length ?? 0) / 4);
-				descriptionTokens += description;
-				tokens = description + Math.ceil(item.name.length / 4);
-			} else {
-				if (!item.tokens) continue;
+				if (selected.filters.ignoredSkills.includes(item.name)) continue;
+				const source = item.bundle ? sources.get(canonicalPath(item.bundle)) : undefined;
+				if (source?.path && !fs.existsSync(path.join(source.path, path.basename(path.dirname(item.path)), "SKILL.md"))) continue;
+				const order = source?.index ?? Infinity, winner = skills.get(item.name);
+				if (!winner || order < winner.order) skills.set(item.name, { order, item });
+			} else if (item.tokens) {
 				const file = canonicalPath(item.path);
 				if (rules.has(file)) continue;
 				rules.add(file);
-				tokens = item.tokens;
+				add(item.bundle, item.tokens);
 			}
-			itemTokens += tokens;
-			if (bundle?.kind === "sphere") sphereTokens += tokens;
-			if (bundle) contributions.set(bundle.path, tokens + (contributions.get(bundle.path) ?? 0));
+		}
+		for (const { item } of skills.values()) {
+			if (item.hidden) continue;
+			const description = item.descriptionTokens ?? Math.ceil((item.description?.replace(/\s+/g, " ").trim().length ?? 0) / 4);
+			descriptionTokens += description;
+			add(item.bundle, description + Math.ceil(item.name.length / 4));
 		}
 		const probe = probes.get(sphere.name);
 		// An empty-folder baseline already includes the common items.

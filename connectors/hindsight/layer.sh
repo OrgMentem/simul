@@ -280,7 +280,9 @@ done >"$tmp/other_tags"
 # The sessions that should be in memory: in one of Simul's folders, from
 # the window, idle for IDLE_S, with a prompt of yours.
 now=$(date +%s)
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
+# GNU first: GNU stat -f is filesystem status and prints to stdout before it
+# fails, while BSD stat -c fails with nothing on stdout.
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 find "$sessions_dir" -maxdepth 2 -type f -name '*.jsonl' -mtime -8 2>/dev/null >"$tmp/recent"
 awk -F "$tab" 'FILENAME == ARGV[1] { dir[$0] = 1; next } FILENAME == ARGV[2] { recent[$0] = 1; next }
 	($2 in dir) && ($3 in recent)' "$tmp/dirs" "$tmp/recent" "$tmp/sessions" | while IFS="$tab" read -r id cwd file start title; do

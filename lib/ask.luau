@@ -1045,6 +1045,20 @@ local function fold_shows(value: string, text: string): boolean
 	return dots > 0 and value == string.rep("•", dots) and dots == (utf8.len(text) or #text)
 end
 
+-- Whether a folded choice's Other pill (omp 19, see the header) shows `own`:
+-- omp shows it with whitespace collapsed and cuts a pill past 20 characters
+-- to its start and "…". A cut pill confirms only a field that was open once
+-- (`settled`), since its start cannot tell two answers apart.
+local function pill_shows(typed: string, own: string, settled: boolean): boolean
+	local full = collapsed(own)
+	if typed == own or typed == full then
+		return true
+	end
+	local head = string.match(typed, "^(.-)…$")
+	return settled and head ~= nil and head ~= ""
+		and (string.sub(own, 1, #head) == head or string.sub(full, 1, #head) == head)
+end
+
 -- omp 19's folded choice (see the header): its pills pick and check without
 -- opening it. What they cannot show opens it: Other's text, notes, and options
 -- past the pills (`settled`: it was open once, so only what they show counts).
@@ -1060,7 +1074,7 @@ local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks
 			typed = item.detail or ""
 		end
 	end
-	local open = typed ~= own
+	local open = not pill_shows(typed, own, settled)
 	if not settled then
 		open = open or have.partial == true
 		for _, note in (if type(want.notes) == "table" then want.notes else {}) :: { [string]: any } do
@@ -1126,7 +1140,9 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 		end
 	end
 	if other ~= nil then
-		local typed = if other.picked then other.detail or "" else ""
+		-- Other's open input holds omp's text as it is; its row's label shows
+		-- that text trimmed, each line break as a space.
+		local typed = if not other.picked then "" elseif have.editor ~= nil then have.text or "" else other.detail or ""
 		if typed ~= own then
 			if have.editor ~= nil then
 				-- Other's input is open: its text (blank takes Other back).

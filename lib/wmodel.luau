@@ -507,6 +507,8 @@ function WModel.build(input: Input): C.List
 			queue = queue_index[agent.pane],
 			seen = seen,
 			dismissed = agent.dismissed == true,
+			dismissed_at = if agent.dismissed == true then agent.dismissed_at else nil,
+			dismissed_alert = if agent.dismissed == true then agent.dismissed_alert else nil,
 			auto_dismissed = if agent.dismissed == true and agent.auto_dismissed == true then true else nil,
 			snoozed = if agent.dismissed == true and agent.snoozed == true then true else nil,
 			snooze_alert = if agent.dismissed == true and agent.snoozed == true then agent.snooze_alert else nil,
@@ -703,7 +705,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),

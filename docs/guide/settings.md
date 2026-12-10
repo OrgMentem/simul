@@ -21,7 +21,7 @@ for access there.
 | Simul arrival banner | On | Shows the name of an agent that enters **Needs you**. If you turn off the banner, Simul still highlights the card's arrival and pulses its rail pip. |
 | Tern agent banners | Hide | **Hide** suppresses Tern's banners for finished, failed or waiting agents. **Show** allows them. **Fallback** allows them when Simul cannot show its own. |
 | Snooze alert | 5m | Sets how long before the cache goes cold a snoozed card wakes by default. Choose **2m**, **5m**, **10m** or **15m**. You can change the alert per card. Simul can adjust the wake time before idle compaction or when little cache time remains. See [Snooze before compaction](../decides/prompt-cache.md#snooze-before-compaction). |
-| Dismissed cards | Stay idle | At the snooze alert, **Stay idle** leaves the card in **Idle** and turns its rail pip and the Idle count red. **Return** moves the card back to **Needs you**. |
+| Dismissed cards | Stay idle | At the snooze alert, **Stay idle** leaves the card in **Idle** and turns its rail pip and the Idle count red. **Return** moves the card back to **Needs you**, once. A card that you dismiss after its snooze alert stays in **Idle**, also after it came back. |
 | Check for updates | On | Asks GitHub once a day for the newest Simul version. See [Update or remove Simul](../install.md#update-or-remove-simul) and [Privacy and data](../reference/privacy.md#update-check). |
 | Install patches automatically | Off | Installs newer patches when **Check for updates** is on. |
 

@@ -62,7 +62,7 @@ check() {
 		failures=$((failures + 1))
 	fi
 }
-mode() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 yes_no() { if eval "$1"; then echo ok; else echo no; fi; }
 
 state="$tmp/state" # SIMUL_STATE

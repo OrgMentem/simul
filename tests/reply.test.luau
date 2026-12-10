@@ -598,6 +598,41 @@ do
 	check("plain: an idle agent's send is not pinned", idle.flights == nil and Reply.text(idle) == "hello" and idle.state == "queued")
 end
 
+-- A queued steer leaves an edit that reached into the sent text whole: only
+-- typing on after it is cut from the field (`ok` typed over as `okay now`).
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5, "working"), 1000)
+	typed(draft, "ok")
+	local first = Reply.action(ui, draft, 3, 2000, nil, nil, "steer")
+	draft.buf.anchor = 0
+	typed(draft, "okay now")
+	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 2001, dispatch = { draft = first.id } })
+	check("queued: a field typed over the sent text stays whole", draft.flights ~= nil and draft.flights[1].text == "ok" and Reply.text(draft) == "okay now", Reply.text(draft))
+	Reply.clear(draft)
+	typed(draft, "go")
+	local second = Reply.action(ui, draft, 3, 2002, nil, nil, "follow_up")
+	Reply.native(draft, { ev = "edit", from = 0, to = 2, len = 2, text = "go on" })
+	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 2003, dispatch = { draft = second.id } })
+	check("queued: a native edit over the sent text stays whole", draft.flights[2].text == "go" and Reply.text(draft) == "go on", Reply.text(draft))
+end
+
+-- Taking out an image added after the sent text (its ×, Reply.replace) is no
+-- edit of the sent text: the queued steer still cuts it from the field.
+do
+	local Images = require("../lib/images")
+	local TextEdit = require("../lib/textedit")
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5, "working"), 1000)
+	typed(draft, "check the cache")
+	local sent = Reply.action(ui, draft, 3, 2000, nil, nil, "steer")
+	typed(draft, " next")
+	Reply.insert(draft, Images.attach(draft.buf, TextEdit.before(draft.buf), "/tmp/simul/a.png"))
+	Reply.replace(draft, Images.without_token(draft.buf.text, 1))
+	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 2001, dispatch = { draft = sent.id } })
+	check("queued: an image taken out after the send leaves only the new text", draft.flights[1].text == "check the cache" and string.match(Reply.text(draft), "^next%s*$") ~= nil, Reply.text(draft))
+end
+
 -- A queued send's images come back with it, numbered after the field's own.
 do
 	local Images = require("../lib/images")

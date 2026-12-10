@@ -11,7 +11,9 @@ import { repoCopy, runIn } from "./copy.ts";
 import { EDIT_MUTATIONS } from "./mutate-4c2a.ts";
 import { LAUNCH_MUTATIONS, WORD_MUTATIONS } from "./mutate-4c2b.ts";
 
-const ROOT = repoCopy();
+// `--check`: only check that each mutation's code occurs exactly once in the repo; no copy, no test run.
+const CHECK = process.argv.includes("--check");
+const ROOT = CHECK ? path.resolve(import.meta.dir, "..") : repoCopy();
 
 export interface Mutation {
 	name: string;
@@ -127,11 +129,11 @@ const MUTATIONS: Mutation[] = [
 	{ name: "no model policy: the spawn check does nothing", file: "src/tree.ts", from: "\tif (noModelPolicy(t)) return undefined;\n", to: "", test: "a tree with nothing to change (brief 3B2a follow-up) > with no model policy the model checks do nothing, also for a model the person's own disabledProviders denies" },
 	{ name: "no model policy: the correction does nothing", file: "src/tree.ts", from: "\tif (noModelPolicy(t)) return Promise.resolve();\n", to: "", test: "a tree with nothing to change (brief 3B2a follow-up) > with no model policy the model checks do nothing, also for a model the person's own disabledProviders denies" },
 	{ name: "a model policy is a pattern", file: "src/tree.ts", from: "return t.rule.restricted.length === 0 && (", to: "return (", test: "a tree with nothing to change (brief 3B2a follow-up) > with no model policy the model checks do nothing, also for a model the person's own disabledProviders denies" },
-	{ name: "a model policy is a deny", file: "src/tree.ts", from: "(!reg.present || reg.spheres.every(d => d.deny.length === 0))", to: "true", test: "a tree with nothing to change (brief 3B2a follow-up) > with no model policy the model checks do nothing, also for a model the person's own disabledProviders denies" },
+	{ name: "a model policy is a deny", file: "src/tree.ts", from: "d.deny.every(name => !reg.lists[name]?.items.some(item => item.startsWith(\"model:\") || item.startsWith(\"provider:\"))))", to: "true)", test: "a tree with nothing to change (brief 3B2a follow-up) > with no model policy the model checks do nothing, also for a model the person's own disabledProviders denies" },
 	// Brief 4A: the kept facts and the report (dev/spheres/design-history.md "See the policy").
-	{ name: "a bundle keeps its sphere", file: "src/plan.ts", from: "sources.bundles.push({ path: key, sphere: sphere.name });", to: "sources.bundles.push({ path: key, sphere: \"other\" });", test: ["kept facts > a startup plan keeps the sphere of each bundle, remove entry and settings entry, the deny spheres, and the value before each write", "the report > a start with an allow, before and after a touch"] },
-	{ name: "a remove entry keeps its setting", file: "src/plan.ts", from: "sources.remove.push({ sphere, list, id, setting: \"task.disabledAgents\", value: name });", to: "sources.remove.push({ sphere, list, id, setting: \"disabledExtensions\", value: name });", test: ["kept facts > a startup plan keeps the sphere of each bundle, remove entry and settings entry, the deny spheres, and the value before each write"] },
-	{ name: "a settings entry keeps its sphere", file: "src/plan.ts", from: "\t\t\t\taddAll(id, value as unknown[]);\n\t\t\t\tsources.settings.push({ sphere: name, id, value });", to: "\t\t\t\taddAll(id, value as unknown[]);", test: ["kept facts > a startup plan keeps the sphere of each bundle, remove entry and settings entry, the deny spheres, and the value before each write"] },
+	{ name: "a bundle keeps its sphere", file: "src/plan.ts", from: "sources.bundles.push({ path: key, sphere: sphere.name, ", to: "sources.bundles.push({ path: key, sphere: \"other\", ", test: ["kept facts > a startup plan keeps the sphere of each bundle, remove entry and settings entry, the deny spheres, and the value before each write", "the report > a start with an allow, before and after a touch"] },
+	{ name: "a remove entry keeps its setting", file: "src/plan.ts", from: "sources.remove.push({ sphere: denySpheres[list]?.[0], list, id, setting, value });", to: "sources.remove.push({ sphere: denySpheres[list]?.[0], list, id, setting: \"disabledExtensions\", value });", test: ["kept facts > a startup plan keeps the sphere of each bundle, remove entry and settings entry, the deny spheres, and the value before each write"] },
+	{ name: "a settings entry keeps its sphere", file: "src/plan.ts", from: "\t\t\t\taddAll(id, value as unknown[], true);\n\t\t\t\tsources.settings.push({ sphere: name, id, value });", to: "\t\t\t\taddAll(id, value as unknown[], true);", test: ["kept facts > a startup plan keeps the sphere of each bundle, remove entry and settings entry, the deny spheres, and the value before each write"] },
 	{ name: "the SIMUL_SPHERES change is kept", file: "src/plan.ts", from: "const envSpheres: SpheresChange | null = text ?", to: "const envSpheres: SpheresChange | null = false ?", test: ["kept facts > SIMUL_SPHERES: the change, and the spheres of the denies it adds", "the report > SIMUL_SPHERES in the report and in the text"] },
 	{ name: "a deny of an added sphere names that sphere", file: "src/plan.ts", from: "[...start.hits.map(h => [h.name, h.deny] as const), ...added.map(n => [n, byName.get(n)!.deny] as const)]", to: "[...start.hits.map(h => [h.name, h.deny] as const)]", test: ["kept facts > SIMUL_SPHERES: the change, and the spheres of the denies it adds"] },
 	{ name: "a write keeps the value before", file: "src/plan.ts", from: ", before: s.base });", to: ", before: s.value });", test: ["kept facts > a startup plan keeps the sphere of each bundle, remove entry and settings entry, the deny spheres, and the value before each write", "kept facts > a touch keeps its time and the spheres of each deny it adds; the value before stays the person's across replacements", "the report > a start with an allow, before and after a touch", "the report > a start in no sphere with role writes", "the report > a start with a deny: its spheres, its pattern and its providers"] },
@@ -199,7 +201,7 @@ const MUTATIONS: Mutation[] = [
 	{ name: "a failed check of a grown list reports degraded policy", file: "src/tree.ts", from: "t.onPolicy?.(undefined, \"rewrite_failed\");\n\t\t\tquiet(() => t.trace(\"grow\", { error: message }));", to: "quiet(() => t.trace(\"grow\", { error: message }));", test: `${GROW}a check or a replacement that fails reports a rewrite failure` },
 	{ name: "a failed replacement of a grown list reports degraded policy", file: "src/tree.ts", from: "if (!t.broken) t.onPolicy?.(undefined, \"rewrite_failed\");\n\t\t\tquiet(() => t.trace(\"grow\", { error: plan, checkMs }));", to: "quiet(() => t.trace(\"grow\", { error: plan, checkMs }));", test: `${GROW}a check or a replacement that fails reports a rewrite failure` },
 	{ name: "a grown list that changed the policy gives one warning line", file: "src/tree.ts", from: "quiet(() => mainEntry(t)?.notify(`simul-spheres: omp's model list changed", to: "quiet(() => void (`simul-spheres: omp's model list changed", test: [`${GROW}a role that the start plan left alone is written when the list grows, with one warning line`, `${LATER}a prompt whose count of the list differs from the last check's runs the check before its own correction; the same count runs no pass`] },
-	{ name: "the text says that the list is loading", file: "src/why.ts", from: "\t\tif (p.listLoading) out.push(", to: "\t\tif (false) out.push(", test: "the report > a report counted while omp's model refresh runs says so, in the JSON and in the text (brief 4C1)" },
+	{ name: "the text says that the list is loading", file: "src/why.ts", from: "\t\tif (p.modelPolicy && p.listLoading) out.push(", to: "\t\tif (false) out.push(", test: "the report > a report counted while omp's model refresh runs says so, in the JSON and in the text (brief 4C1)" },
 	{ name: "the JSON carries the reading of the refresh", file: "src/why.ts", from: "listLoading: input.listLoading,", to: "listLoading: false,", test: "the report > a report counted while omp's model refresh runs says so, in the JSON and in the text (brief 4C1)" },
 	// Brief 4C1 follow-up: simul why counts a final list; a later refresh seen at a prompt.
 	{ name: "simul why waits for omp's model refresh", file: "src/why-cli.ts", from: "{ after: s => s.responses.models !== undefined && ((pos", to: "{ after: s => ((pos", test: "simul why against a fake omp > /why goes out only after omp answered get_available_models (its model refresh ended); with no answer, exit 2 at the timeout and no prompt" },
@@ -225,11 +227,11 @@ const MUTATIONS: Mutation[] = [
  */
 const DOWNSTREAM = ["tool_call > ", "subagents, a model picked by hand, /new > ", "the main session's start > ", "a tree with nothing to change (brief 3B2a follow-up) > ", "kept facts > ", "the report > ", GROW, LATER];
 
-const only = process.argv.slice(2);
+const only = process.argv.slice(2).filter(a => a !== "--check");
 const unknown = only.filter(n => !MUTATIONS.some(m => m.name === n));
 if (unknown.length) {
 	console.error(`no mutation named: ${unknown.map(n => JSON.stringify(n)).join(", ")}; nothing run`);
-	fs.rmSync(path.dirname(ROOT), { recursive: true, force: true });
+	if (!CHECK) fs.rmSync(path.dirname(ROOT), { recursive: true, force: true });
 	process.exit(2);
 }
 let bad = 0;
@@ -242,6 +244,7 @@ for (const m of MUTATIONS.filter(x => !only.length || only.includes(x.name))) {
 		bad++;
 		continue;
 	}
+	if (CHECK) continue;
 	let failed: string[];
 	try {
 		fs.writeFileSync(file, original.replace(m.from, () => m.to));
@@ -257,6 +260,10 @@ for (const m of MUTATIONS.filter(x => !only.length || only.includes(x.name))) {
 	const ok = JSON.stringify([...failed].sort()) === JSON.stringify(want);
 	if (!ok) bad++;
 	console.log(`${ok ? "✓" : "✗"} ${m.name}: ${failed.length ? failed.join(" | ") : "no test failed"}`);
+}
+if (CHECK) {
+	console.log(bad ? `${bad} mutation(s) out of date` : "every mutation's code occurs once");
+	process.exit(bad ? 1 : 0);
 }
 console.log(bad ? `${bad} guard(s) not pinned by exactly their test` : "every guard is pinned by exactly its test");
 fs.rmSync(path.dirname(ROOT), { recursive: true, force: true });

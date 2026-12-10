@@ -50,7 +50,7 @@ run "2026-10-03T00-00-00-000Z_s3.jsonl" 10 4096
 check "folders in the order given, each with its marker" '[ "$(grep -c "^@@@ dir " "$tmp/out")" = 3 ]'
 check "newest first by modification time, the live file left out" '[ "$(files | sed "s|.*_||" | tr "\n" " ")" = "s2.jsonl s4.jsonl s1.jsonl s5.jsonl " ]'
 check "no subagent file, no other file" '! grep -q "0-Task\|notes.txt" "$tmp/out"'
-check "the mtime is epoch seconds" '[ "$(grep "_s4.jsonl" "$tmp/out" | cut -d" " -f3)" = "$(stat -f %m "$a/2026-10-04T00-00-00-000Z_s4.jsonl" 2>/dev/null || stat -c %Y "$a/2026-10-04T00-00-00-000Z_s4.jsonl")" ]'
+check "the mtime is epoch seconds" '[ "$(grep "_s4.jsonl" "$tmp/out" | cut -d" " -f3)" = "$(stat -c %Y "$a/2026-10-04T00-00-00-000Z_s4.jsonl" 2>/dev/null || stat -f %m "$a/2026-10-04T00-00-00-000Z_s4.jsonl")" ]'
 check "a folder with a space in its path" 'grep -q "^@@@ file [0-9]* $b/2026-10-05T00-00-00-000Z_s5.jsonl$" "$tmp/out"'
 check "each session prints its first lines" 'grep -q "\"title\":\"fourth\"" "$tmp/out" && grep -q "\"type\":\"session\"" "$tmp/out"'
 check "a missing folder prints its marker and nothing else" 'grep -q "^@@@ dir $tmp/sessions/-@dev-missing$" "$tmp/out" && [ "$(tail -n 1 "$tmp/out")" = "@@@ dir $tmp/sessions/-@dev-missing" ]'

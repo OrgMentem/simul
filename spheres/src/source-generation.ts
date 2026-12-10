@@ -11,7 +11,7 @@ const leaseFile = ".lease";
 let kernel: { symbols: { flock(fd: number, how: number): number } } | undefined;
 const leased = new Set<string>();
 
-function recordOf(bundle: string) {
+export function sourceRecord(bundle: string) {
 	const marker = path.join(bundle, SOURCE_RECORD);
 	let fd: number;
 	try { fd = fs.openSync(marker, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); }
@@ -23,21 +23,21 @@ function recordOf(bundle: string) {
 		const info = fs.fstatSync(fd);
 		if (!info.isFile() || info.size > 64 * 1024) return null;
 		const record = JSON.parse(fs.readFileSync(fd, "utf8"));
-		return record?.kind === "kit-source" && record.version === 1 ? record as { id: string; generation: string; removed?: boolean } : undefined;
+		return record?.kind === "kit-source" && record.version === 1 ? record as { id: string; generation: string; remote?: unknown; removed?: boolean } : undefined;
 	} catch { return null; }
 	finally { fs.closeSync(fd); }
 }
 
 export function managedSourceAt(file: string) {
 	for (let folder = file; ; folder = path.dirname(folder)) {
-		if (recordOf(folder) !== undefined) return true;
+		if (sourceRecord(folder) !== undefined) return true;
 		if (folder === path.dirname(folder)) return false;
 	}
 }
 
 /** Missing marker: ordinary bundle. Inactive marker: do not fall back to its folder. */
 export function sourceGeneration(bundle: string): string | null | undefined {
-	const record = recordOf(bundle);
+	const record = sourceRecord(bundle);
 	if (!record) return record;
 	if (record.removed || typeof record.generation !== "string" || !GENERATION_ID.test(record.generation)) return null;
 	const folder = path.join(bundle, "generations", record.generation, "skills");
@@ -63,7 +63,7 @@ export function scopedSourceSkills(bundle: string, policy: SpheresFile, spheres:
 	const skills = sourceGeneration(bundle);
 	if (!skills) return skills;
 	if (pin && pinSourceGeneration(skills) === null) return null;
-	const record = recordOf(bundle);
+	const record = sourceRecord(bundle);
 	if (!record) return null;
 	const denied = sourceDenies(policy, record.id, spheres);
 	if (!denied.size) return skills;

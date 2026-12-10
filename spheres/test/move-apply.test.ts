@@ -121,6 +121,38 @@ test("source replacement and concurrent changes never overwrite unexpected value
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).placements[f.from]).toBeNull();
 });
 
+test("a repository in the moved folder keeps its remotes on the same places", () => {
+	f = fixture();
+	const { from, to } = f;
+	const app = path.join(from, "app"), bare = path.join(from, "bare.git"), outside = path.join(path.dirname(from), "outside.git");
+	repo(app);
+	git(app, "remote", "add", "origin", bare);
+	git(app, "remote", "add", "up", path.relative(app, outside));
+	git(app, "remote", "add", "peer", "../bare.git");
+	const p = f.plan();
+	const ids = p.changes.map(c => c.id).filter(id => id.startsWith("remote:"));
+	expect(ids.sort()).toEqual([`remote:${app}:origin:fetch`, `remote:${app}:up:fetch`]);
+	expect(p.change_projects).toEqual([]);
+	expect(f.apply(p, "inside-remotes")).toMatchObject({ outcome: "success", failed: [] });
+	const moved = path.join(to, "app");
+	expect(git(moved, "config", "--get", "remote.origin.url")).toBe(path.join(to, "bare.git"));
+	expect(path.resolve(moved, git(moved, "config", "--get", "remote.up.url"))).toBe(outside);
+	expect(git(moved, "config", "--get", "remote.peer.url")).toBe("../bare.git");
+});
+
+test("a relative remote that spells the old folder's name is rewritten", () => {
+	f = fixture();
+	const { from, root } = f, to = path.join(root, "new", "renamed");
+	repo(from);
+	git(from, "remote", "add", "origin", "../app/bare.git");
+	git(from, "remote", "add", "peer", "./bare.git");
+	const p = f.json<Plan>(["plan", "--from", from, "--to", to, "--projects", "-"], []);
+	expect(p.changes.filter(c => c.kind === "remote").map(c => c.id)).toEqual([`remote:${from}:origin:fetch`]);
+	expect(f.apply(p, "renamed")).toMatchObject({ outcome: "success", failed: [] });
+	expect(path.resolve(to, git(to, "config", "--get", "remote.origin.url"))).toBe(path.join(to, "bare.git"));
+	expect(git(to, "config", "--get", "remote.peer.url")).toBe("./bare.git");
+});
+
 test("a changed destination rule does not discard the hand placement", () => {
 	f = fixture();
 	const d = changesFixture(f), plan = f.plan([d.other]);
@@ -419,6 +451,28 @@ test("moving a Kit bundle refuses the full copy bridge before staging but admits
 	expect(fs.readFileSync(f.spheres)).toEqual(before);
 	kit(["undo", bundle.id, "--yes"]);
 	expect(fs.existsSync(from)).toBe(false);
+});
+
+test("Undo of a bundle attach drops the moved path after a folder move", () => {
+	f = fixture();
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	const kit = kitCommand(f), setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const bundle = kit(["plan", "-"], { op: "new-bundle", name: "library", spheres: ["work"] });
+	kit(["apply", bundle.id, bundle.effect, "--yes"]);
+	const from = path.join(setup.kitFolder.path, "bundles/library"), to = path.join(setup.kitFolder.path, "bundles/shelved");
+	const move = f.json<Plan>(["plan", "--from", from, "--to", to]);
+	expect(move.refuse).toBeNull();
+	expect(f.apply(move, "attached-bundle")).toMatchObject({ outcome: "success", failed: [] });
+	const bundles = () => {
+		const policy = readSpheresFile(f!.spheres, f!.home);
+		return policy.present ? policy.spheres.find(row => row.name === "work")?.bundles ?? [] : [];
+	};
+	expect(bundles()).toContain(to);
+	expect(kit(["undo", bundle.id, "--yes"])).toMatchObject({ phase: "done" });
+	expect(bundles()).not.toContain(to);
+	expect(bundles()).not.toContain(from);
+	expect(fs.existsSync(to)).toBe(false);
 });
 
 test.each(["folder rule", "hand placement", "link chain"])("an unrelated open adoption survives a source-only move with a %s", kind => {

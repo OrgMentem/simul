@@ -4,7 +4,7 @@ import fs from "node:fs";
 type Item = { kind: string; name: string; tokens: number };
 type Bundle = { key: string; label: string; kind: string; spheres: string[]; items: Item[] };
 type Update = { id: string; before: string; after: string; skill: string; path: string; script: boolean };
-const input: { spheres: string[]; bundles: Bundle[]; updates: Update[] } =
+const input: { spheres: string[]; bundles: Bundle[]; updates: Update[]; part: number } =
 	JSON.parse(fs.readFileSync(new URL("../../kit-proactive-fixture.json", import.meta.url), "utf8"));
 const home = process.env.HOME!;
 const names: string[] = input.spheres;
@@ -24,6 +24,14 @@ const source = input.updates.map(update => ({ id: update.id, bundle: root(update
 const waiting = source.map((row, i) => ({ kind: "update", bundle: row.bundle,
 	sphere: "Studio", urgency: "review", name: row.name, message: i === 0 ? "Script changed" : "Skill instructions changed",
 	action: act("review", "Review update", { id: row.id }) }));
+const nextUrl = "https://github.com/vercel/next.js.git";
+const sourceHint = { tag: "v16.5.1", prefix: ".agents/skills" };
+const nextSkill = { name: "next-best-practices", path: ".agents/skills/next-best-practices", files: [] };
+const matching = [
+	{ sphere: "Studio", projects: [`${project("Studio")}/design-system`, `${project("Studio")}/site`], stacks: ["nextjs"] },
+	{ sphere: "Storefront", projects: [`${project("Storefront")}/shop`], stacks: ["nextjs"] },
+	{ sphere: "Docs", projects: [`${project("Docs")}/handbook`], stacks: ["nextjs"] },
+];
 
 function scan(startBudget: number | null) {
 	const moved = fs.existsSync(statePath);
@@ -53,7 +61,23 @@ function scan(startBudget: number | null) {
 				action: act("review-server", "View error") });
 			if (item.name === learned && !moved) notices.push({ ...common, kind: "learned-skill", skill: learned,
 				message: "Learned in projects in Studio", action: act("move-learned", "Review move") });
+			if (input.part === 2 && item.name === "legacy-webpack") notices.push({ ...common, kind: "unused-skill", skill: item.name,
+				urgency: "info", message: "Not read in 30 days", action: act("turn-off", "Turn off in that sphere",
+					{ op: "deny", path, name: item.name, kind: "skill", spheres: ["Studio"] }) });
 		}
+	}
+	if (input.part === 2) {
+		for (const { sphere, projects } of matching) for (const cwd of projects) {
+			const dig = { project: cwd, dependency: "next", packageVersion: "16.5.1",
+				skills: [{ name: nextSkill.name, path: `${cwd}/node_modules/next/${nextSkill.path}/SKILL.md` }] };
+			notices.push({ ...dig, kind: "stack-skills", bundle: root(sphere.toLowerCase()), sphere, urgency: "review",
+				message: "next 16.5.1 offers one skill", action: act("review-skills", "Review skills", { ...dig, input: nextUrl, sourceHint }) });
+		}
+		const project = `${home}/Lab/atlas`;
+		const dig = { project, dependency: "@tanstack/react-router", packageVersion: "1.171.0",
+			skills: [{ name: "router", path: `${project}/node_modules/@tanstack/react-router/skills/router/SKILL.md` }] };
+		notices.push({ ...dig, kind: "stack-skills", bundle: root("lab"), sphere: "Lab", urgency: "review",
+			message: "@tanstack/react-router 1.171.0 offers one skill", action: act("review-skills", "Review skills", dig) });
 	}
 	const contextCosts = names.map((sphere, i) => ({ sphere, skills: [8, 4, 3, 4][i],
 		descriptionTokens: [8760, 1015, 685, 770][i], startTokens: [47260, 12150, 9750, 8900][i], estimateOnly: true }));
@@ -79,15 +103,29 @@ function run([verb, arg, ...args]: string[]) {
 			const notices = args[0]?.endsWith("/design-system") ? waiting : [];
 			return { count: notices.length, notices };
 		}
+		case "plan": {
+			const req = JSON.parse(fs.readFileSync(0, "utf8"));
+			if (req.op !== "deny" || req.name !== "legacy-webpack" || req.path !== skillPath("studio", req.name) ||
+				req.kind !== "skill" || JSON.stringify(req.spheres) !== '["Studio"]') throw new Error("Unexpected deny request");
+			const cwd = `${project("Studio")}/design-system`;
+			return { id: "deny-draft", op: "deny", phase: "planned", effect: "reviewed",
+				before: { projects: [{ path: cwd, checked: true, count: 10, tokens: 8760 }] },
+				after: { projects: [{ path: cwd, checked: true, count: 9, tokens: 8420 }] },
+				selection: [req], steps: [], warnings: [], reach: { item: `skill:${req.name}`, list: "Studio", copies: [],
+					spheres: [{ sphere: "Studio", before: { open: true }, after: { open: false } }] } };
+		}
 		case "move-learned": return { id: "move-draft", op: "move", phase: "planned", effect: "reviewed",
 			selection: [{ name: learned }], destination: root("studio"), before: { projects: [] }, after: { projects: [] },
 			lostReach: ["Storefront", "Docs", "Lab", "Other"], shadowing: [skillPath("web", learned)], warnings: [] };
 		case "apply": fs.writeFileSync(statePath, ""); return { id: "move-draft", op: "move", phase: "done" };
 		case "undo": fs.rmSync(statePath); return { id: "undo-draft", parent: "move-draft", op: "move", phase: "done" };
 		case "source": {
-			const req: { id: string } = JSON.parse(fs.readFileSync(0, "utf8"));
+			const req: { id: string; input?: string; sourceHint?: typeof sourceHint } = JSON.parse(fs.readFileSync(0, "utf8"));
 			if (arg === "list") return { sources: source, notices: [], imports: [], spheres: names };
 			if (arg === "close") return { closed: true };
+			if (arg === "resolve" && req.input === nextUrl && req.sourceHint?.tag === sourceHint.tag && req.sourceHint?.prefix === sourceHint.prefix) {
+				return { candidate: "next", name: "Next.js", commit: "d98b4c1", skills: [nextSkill], suggestedSpheres: matching };
+			}
 			if (arg === "review") {
 				const row = source.find(s => s.id === req.id)!;
 				const file = input.updates.find(update => update.id === req.id)!;

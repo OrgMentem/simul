@@ -63,7 +63,7 @@ function Arena.init(roster, saved, frame, ask)
 		reveal = function(path, edge) frame(roster, { path }, nil, edge or "nearest") end,
 		open = function(target) roster.cx:open(target) end,
 		copy = function(text) roster.cx:copy(text) end,
-		check_write = function(done) Presence.check(tern, roster.cx.pane, done) end,
+		check_write = function(done) Presence.check(tern, done) end,
 		budget = function() return tostring(C.budget(roster.settings) or "off") end,
 		start_probes = function() return start_probes(roster) end,
 		save = function() return pcall(function() roster.cx:save() end) end,
@@ -84,7 +84,7 @@ function Arena.select(roster, saved, frame, ask, sphere)
 	end
 	local request = {}
 	st.presence_pending, st.status = request, nil
-	Presence.check(tern, roster.cx.pane, function(status)
+	Presence.check(tern, function(status)
 		if st.presence_pending ~= request then return end
 		st.presence_pending, st.status = nil, status
 		if not Arena.active(ui) then return end

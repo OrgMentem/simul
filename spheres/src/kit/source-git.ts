@@ -7,6 +7,7 @@ import { isUnder } from "../paths";
 import { real, refuse } from "./engine/disk";
 
 export type Ref = { kind: "branch" | "tag" | "commit"; name: string };
+export type SourceTrack = Ref | string | { kind: "prefer-tag"; name: string };
 export const OID = /^[0-9a-f]{40}$/;
 const MB = 1024 * 1024;
 const FETCH_BYTES = 128 * MB;
@@ -18,11 +19,19 @@ export function parseSource(input: unknown) {
 	if (typeof input !== "string" || input.length > 2048) refuse("Enter an owner/repo, Git URL, or skills.sh page");
 	let [address, wanted] = input.trim().split("#", 2);
 	let selected: string | undefined;
+	let prefix: string | undefined;
 	if (/^[\w.-]+\/[\w.-]+$/.test(address)) address = `https://github.com/${address.replace(/\.git$/, "")}.git`;
 	const scp = /^([\w-]+)@([\w.-]+):([\w./-]+)$/.exec(address);
 	if (scp) address = `ssh://${scp[1]}@${scp[2]}/${scp[3]}`;
 	let url: URL;
 	try { url = new URL(address); } catch { refuse("Enter an owner/repo, Git URL, or skills.sh page"); }
+	const tree = url.origin === "https://github.com" && !url.username && !url.password && !url.search &&
+		/^\/([\w.-]+)\/([\w.-]+)\/tree\/([\w.+-]+)\/((?:\.?[\w-][\w.-]*\/)*\.?[\w-][\w.-]*)\/?$/.exec(url.pathname);
+	if (tree) {
+		wanted ??= tree[3];
+		prefix = tree[4];
+		url = new URL(`https://github.com/${tree[1]}/${tree[2].replace(/\.git$/, "")}.git`);
+	}
 	if (url.origin === "https://skills.sh" && !url.username && !url.password && !url.search) {
 		const [, owner, repo, skill, tail] = url.pathname.split("/");
 		if (!owner || !repo || !skill || tail || ![owner, repo, skill].every(part => NAME.test(part) && part !== "." && part !== ".."))
@@ -36,7 +45,7 @@ export function parseSource(input: unknown) {
 	const name = path.posix.basename(url.pathname).replace(/\.git$/, "");
 	if (!name || name === "." || name === "..") refuse("The Git source needs a repository name");
 	if (wanted === "") wanted = undefined;
-	return { name, remote: url.href, selected, wanted };
+	return { name, remote: url.href, selected, wanted, prefix };
 }
 
 function environment(home = "/var/empty"): NodeJS.ProcessEnv {
@@ -125,7 +134,7 @@ function qualified(text: string): Ref | undefined {
 
 const qualifiedName = (ref: Ref) => ref.kind === "commit" ? ref.name : `refs/${ref.kind === "branch" ? "heads" : "tags"}/${ref.name}`;
 
-export function fetchSource(repo: string, remote: string, track: Ref | string | undefined, login = false, fetchBytes = FETCH_BYTES, gitInstallation?: string) {
+export function fetchSource(repo: string, remote: string, track: SourceTrack | undefined, login = false, fetchBytes = FETCH_BYTES, gitInstallation?: string) {
 	const { options, fixture, credentialHelpers } = hostOptions(remote, login);
 	fs.mkdirSync(repo, { mode: 0o700 });
 	output(git(repo, ["init", "--bare", "--quiet", "--template="]), "Kit cannot create the Git cache");
@@ -139,13 +148,18 @@ export function fetchSource(repo: string, remote: string, track: Ref | string | 
 		if (fs.statSync(helper, { throwIfNoEntry: false })?.isFile()) fs.symlinkSync(helper, path.join(execPath, name));
 	}
 	fs.writeFileSync(path.join(execPath, "git-http-fetch"), "#!/bin/sh\nexit 1\n", { flag: "wx", mode: 0o700 });
-	let ref: Ref | undefined = typeof track === "string" ? qualified(track) : track;
+	const preferred = typeof track === "object" && track.kind === "prefer-tag" ? `refs/tags/${track.name}` : undefined;
+	let ref: Ref | undefined = typeof track === "string" ? qualified(track) : track?.kind === "prefer-tag" ? undefined : track;
 	const runRemote = (args: string[]) => git(repo, args, options, undefined, MB, FETCH_BYTES, execPath);
 	if (!ref) {
 		const wanted = typeof track === "string" ? track : "HEAD";
 		if (wanted === "HEAD") {
-			const head = output(runRemote(["ls-remote", "--symref", "--", remote, "HEAD"]), "The repository is gone or unreachable").toString();
-			const name = /^ref: (refs\/heads\/[^\t\n]+)\tHEAD$/m.exec(head)?.[1];
+			const head = output(runRemote(["ls-remote", "--symref", "--", remote, "HEAD", ...(preferred ? [preferred] : [])]), "The repository is gone or unreachable").toString();
+			const tag = preferred && head.split("\n").some(line => {
+				const [oid, name] = line.split("\t");
+				return name === preferred && OID.test(oid);
+			});
+			const name = tag ? preferred : /^ref: (refs\/heads\/[^\t\n]+)\tHEAD$/m.exec(head)?.[1];
 			ref = name ? qualified(name) : undefined;
 		} else {
 			const names = [`refs/heads/${wanted}`, `refs/tags/${wanted}`];
@@ -181,7 +195,7 @@ export function fetchSource(repo: string, remote: string, track: Ref | string | 
 	output(result, "The repository or ref is unreachable, or the fetch exceeds Kit's size or time limit");
 	const commit = output(git(repo, ["rev-parse", "--verify", `${selected}^{commit}`]), "The ref does not name a commit").toString().trim();
 	if (!OID.test(commit)) refuse("The ref does not name a supported Git commit");
-	return { ref, commit, archived: !fixture && isArchived(remote) };
+	return { ref, commit, archived: !fixture && isArchived(remote), ...(preferred && ref.kind !== "tag" && { fellBack: true as const }) };
 }
 
 function isArchived(remote: string) {

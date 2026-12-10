@@ -291,9 +291,9 @@ do
 	local sheet = NewAgent.create(ctx)
 	local extra = Route.extra(sheet)
 	TextEdit.set(extra.filter, "  fix the flaky test ")
-	check("a carried message has no cursor until an arrow chose a project", not NewAgent.may_pick(sheet, ctx) and NewAgent.cursor(sheet, ctx, 3) == 0)
+	check("a carried message has no cursor until an arrow chose a project", not NewAgent.may_pick(sheet, ctx) and NewAgent.cursor(sheet, ctx, NewAgent.rows(ctx, extra.filter.text)) == 0)
 	check("the first arrow only chooses the newest project", NewAgent.first_arrow(sheet, ctx) and sheet.sel == 1 and extra.moved == extra.filter.text)
-	check("then the cursor shows and the pick is allowed", NewAgent.may_pick(sheet, ctx) and NewAgent.cursor(sheet, ctx, 3) == 1)
+	check("then the cursor shows and the pick is allowed", NewAgent.may_pick(sheet, ctx) and NewAgent.cursor(sheet, ctx, NewAgent.rows(ctx, extra.filter.text)) == 1)
 	check("a second arrow is the arrow's own", not NewAgent.first_arrow(sheet, ctx))
 	TextEdit.set(extra.filter, "fix the flaky test!")
 	check("a changed message needs a new arrow", not NewAgent.may_pick(sheet, ctx))
@@ -306,7 +306,7 @@ do
 	check("a second message is added on a new line", extra.form.prompt.text == "fix the flaky test!\nand add a test")
 	local plain = NewAgent.create(ctx)
 	TextEdit.set(Route.extra(plain).filter, "alp")
-	check("a filter that matches needs no arrow", NewAgent.may_pick(plain, ctx) and NewAgent.cursor(plain, ctx, 1) == 1)
+	check("a filter that matches needs no arrow", NewAgent.may_pick(plain, ctx) and NewAgent.cursor(plain, ctx, NewAgent.rows(ctx, "alp")) == 1)
 	NewAgent.select(plain, ctx, "/work/alpha")
 	check("a filter is not carried into the message", Route.extra(plain).form.prompt.text == "")
 end
@@ -406,4 +406,44 @@ do
 	end
 end
 
+-- The cursor follows its project when the list sorts again while the sheet
+-- is open: ⏎ (`new-next`) takes the project under it, not the row number.
+do
+	local function sorted(beta_at: number)
+		return { list = { agents = {}, places = {
+			{ name = "Alpha", cwd = "/work/alpha" },
+			{ name = "Beta", cwd = "/work/beta" },
+		} }, now = 1000, past = {
+			["/work/alpha"] = { { file = "/sessions/a", title = "a", at = 800 } },
+			["/work/beta"] = { { file = "/sessions/b", title = "b", at = beta_at } },
+		} }
+	end
+	local before = sorted(700)
+	local open = NewAgent.create(before)
+	open.sel = NewAgent.move(open.sel, 1, #NewAgent.rows(before, ""))
+	local rows = NewAgent.rows(before, "")
+	check("re-sort: the arrow puts the cursor on Beta", rows[NewAgent.cursor(open, before, rows)].cwd == "/work/beta")
+	local after = sorted(950)
+	local now = NewAgent.rows(after, "")
+	check("re-sort: the cursor stays on Beta when it sorts first", now[NewAgent.sync(open, now)].cwd == "/work/beta" and open.sel == 1)
+	check("re-sort: an arrow moves on from Beta", now[NewAgent.move(open.sel, 1, #now)].cwd == "/work/alpha")
+	local gone = NewAgent.rows(after, "alpha")
+	check("re-sort: a project gone from the list leaves the cursor on a neighbour", NewAgent.sync(open, gone) == 1 and #gone == 1)
+end
+
+-- A refresh that shows no projects leaves the cursor and its mark alone:
+-- when the same list comes back, ⏎ still takes the project you chose.
+do
+	local ctx = { list = { agents = {}, places = {
+		{ name = "Alpha", cwd = "/work/alpha" },
+		{ name = "Beta", cwd = "/work/beta" },
+	} }, now = 1000, past = {} }
+	local open = NewAgent.create(ctx)
+	local rows = NewAgent.rows(ctx, "")
+	open.sel = NewAgent.move(open.sel, 1, #rows)
+	local chosen = rows[NewAgent.cursor(open, ctx, rows)].cwd
+	NewAgent.sync(open, {})
+	check("empty refresh: the cursor stays on the second project", open.sel == 2, open.sel)
+	check("empty refresh: the same list back keeps the chosen project", rows[NewAgent.cursor(open, ctx, rows)].cwd == chosen and chosen == rows[2].cwd)
+end
 T.done()

@@ -59,6 +59,33 @@ do
 	value.turn.last.by_user = "yes"
 	check("a by_user flag that is not a boolean fails validation", Feed.validate(value, PATH) == nil)
 end
+-- A failed turn carries its stop and omp's words as the card says them
+-- (FEED.md `turn.last.error`); words a transcript read found stay while the
+-- feed has none.
+do
+	local value: any = sample()
+	value.turn.last.stop, value.turn.last.error = "error", '429 {"error":{"message":"Rate limited"}}'
+	local feed = Feed.validate(value, PATH)
+	local facts = if feed ~= nil then Feed.facts(feed, NOW) else nil
+	check("a failed turn carries its stop and its words", facts ~= nil and facts.stop == "error" and facts.error == "429: Rate limited", facts and tostring(facts.error))
+	value = sample()
+	value.turn.last.stop, value.turn.last.error = "error", string.rep("x", 2001)
+	local long = Feed.validate(value, PATH)
+	local cut = if long ~= nil then Feed.facts(long, NOW) else nil
+	check("words over the cap read as absent; the failure stays", cut ~= nil and cut.stop == "error" and cut.error == nil)
+	value = sample()
+	value.turn.last.stop = "error"
+	local legacy = Feed.validate(value, PATH)
+	local held = if legacy ~= nil then Feed.facts(legacy, NOW, { at = NOW, turn = "turn-1", turn_at = 970, stop = "error", error = "Overloaded" }) else nil
+	check("an older writer's failure keeps the words a read found", held ~= nil and held.stop == "error" and held.error == "Overloaded")
+	local other = if legacy ~= nil then Feed.facts(legacy, NOW, { at = NOW, turn = "turn-0", turn_at = 900, stop = "error", error = "Old" }) else nil
+	check("an older failure's words do not carry over", other ~= nil and other.error == nil)
+	value = sample()
+	value.turn.last.error = "stray"
+	local done = Feed.validate(value, PATH)
+	local fine = if done ~= nil then Feed.facts(done, NOW) else nil
+	check("a turn that did not fail has no stop and no words", fine ~= nil and fine.stop == nil and fine.error == nil)
+end
 do
 	local value: any = sample()
 	value.sphere_policy = { state = "degraded", reason = "needs_restart" }

@@ -67,6 +67,7 @@ const OMP_USER_INTERRUPT = "Interrupted by user";
 // Characters (Unicode code points), as Simul's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
+	error: 2000, // turn.last.error (LIMIT.failure_raw)
 	report: 6000, // a worker's automatic report to its parent (the rest stays in its pane)
 	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of each earlier reply
 	guard_tail: 1500, // a later earlier reply's tail when the size guard needs room (LIMIT.reply_later)
@@ -224,6 +225,9 @@ const SPAWN_ENV = "SIMUL_SPAWN";
 const LINEAGE = "tern-radar-lineage";
 // A worker's report answered this request (`reply_to`): a replay keeps it answered.
 const REPORTED = "simul-answered";
+// omp's session entry for a refused message (omp 19.4.10 PROVIDER_REFUSAL_CUSTOM_TYPE):
+// it keeps no assistant message for it.
+const PROVIDER_REFUSAL = "provider_refusal";
 type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
 function lineageOf(value: unknown): Lineage | null {
 	const v = obj(value);
@@ -3202,6 +3206,16 @@ class Feed {
 			} else if (entry.type === "model_change") {
 				owners.clear();
 				this.modelChange(str(entry.model), at);
+			} else if (entry.type === "custom" && entry.customType === PROVIDER_REFUSAL) {
+				// omp keeps a refused message only as this entry (live, the
+				// writer saw the message itself at `message_end`): it ended the
+				// turn with an error. Its id is the one a live turn gets, from
+				// the refused message's time.
+				owners.clear();
+				const data = obj(entry.data);
+				const ts = num(data?.timestamp);
+				this.foldMessage({ role: "assistant", stopReason: "error", errorMessage: data?.errorMessage, content: [], timestamp: ts },
+					at, ts !== null ? `ts:${ts}` : str(entry.id));
 			} else if (entry.type === "custom" && entry.customType === REPORTED) {
 				const data = obj(entry.data);
 				const answered = str(data?.reply_to);
@@ -3351,6 +3365,7 @@ class Feed {
 							...(last.view ??= lastView(last.raw)),
 							...(last.after !== null ? { after: last.after } : {}),
 							...(last.stop === "aborted" ? { by_user: last.by_user } : {}),
+							...(last.stop === "error" && last.error !== null ? { error: clip(last.error, LIMIT.error) } : {}),
 						}
 					: null,
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),

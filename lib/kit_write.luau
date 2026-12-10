@@ -197,6 +197,12 @@ function Write.owner_draft(st)
 		and write.request or nil
 end
 
+-- An edit to the chezmoi source can change a managed answer. Of the unknown
+-- causes, only a timeout can pass without a change on the host.
+function Write.owner_recheck(owner)
+	return owner ~= nil and (owner.status == "managed" or owner.cause == "timeout")
+end
+
 -- The host verifies the file and its mode. Restrict the native opener to
 -- ordinary text paths, not a scheme, a file location suffix or a program.
 local text_suffixes = { conf = true, ini = true, json = true, jsonc = true, md = true, tmpl = true,
@@ -212,7 +218,8 @@ local function request(st, cmd, args, input, done)
 		write.error = why
 		local evidence = why and raw and raw.chezmoiOwner
 		if type(evidence) == "table" and (evidence.status == "managed" or evidence.status == "unknown") and type(evidence.path) == "string" then
-			local owner = { status = evidence.status, path = evidence.path, reason = why, replan = cmd == "plan" }
+			local owner = { status = evidence.status, path = evidence.path, reason = why, replan = cmd == "plan",
+				cause = if type(evidence.cause) == "string" then evidence.cause else nil }
 			write.owner_result = owner
 			local source = evidence.source
 			if st.active and st.visit == visit and owner.status == "managed" and type(source) == "string"
@@ -910,7 +917,7 @@ function Write.act(st, act, value, row_item)
 		end)
 	elseif act == "kit-w-owner-retry" then
 		local draft = Write.owner_draft(st)
-		if draft then plan(st, draft, write.quick_cell) end
+		if draft and Write.owner_recheck(Write.owner_result(st)) then plan(st, draft, write.quick_cell) end
 	elseif act == "kit-w-apply" and not Write.owner_result(st) and write.plan and type(write.plan.effect) == "string"
 		and value == write.plan.id .. ":" .. write.plan.effect then change(st, "apply", write.plan.id, write.plan.effect)
 	elseif act == "kit-w-review-journal" and write.openUndo then

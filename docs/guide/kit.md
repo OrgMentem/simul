@@ -50,6 +50,8 @@ Select an item to see its source, reach and startup context. Wide windows show t
 
 **Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
+chezmoi can link a bundle folder to a folder in its source whose name starts with a dot, such as `.agent-bundles`. Kit changes the files there, and **Allow** names that folder. Kit does not change files behind any other link.
+
 When you change a file in a plain folder, Kit checks whether chezmoi manages it. You do not need a terminal. See [what the ownership check means](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path) if Kit stops the change.
 
 **New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Dismiss**. This clears the review entry and leaves the skill where it is.

@@ -527,6 +527,36 @@ do
 	check("stop: a prompt clears the ended turn's abort", esc2.stop == "aborted" and next_turn.stop == nil, tostring(next_turn.stop))
 	check("stop: a turn that finished gives no stop", stop_of({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Hi" } }, timestamp = 1002000 }) == nil)
 	check("stop: an unknown stopReason never goes out", stop_of({ role = "assistant", stopReason = string.rep("x", 600), content = { { type = "text", text = "Hi" } }, timestamp = 1002000 }) == nil)
+	-- A failed turn (user, 2026-12-10: "this session stopped with an error,
+	-- but the card doesnt show the error text"): its stop and omp's words.
+	local failed = Transcript.parse(5961, {
+		entry({ role = "user", content = "Go", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "error", errorMessage = '529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', content = {}, timestamp = 1002000 }),
+	}, nil, 1003)
+	check("error: a failed turn carries its stop and its words", failed.stop == "error" and failed.error == "529: Overloaded" and failed.turn_at == 1002, tostring(failed.error))
+	local wordless = Transcript.parse(5962, {
+		entry({ role = "user", content = "Go", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "error", content = {}, timestamp = 1002000 }),
+	}, nil, 1003)
+	check("error: a failure without words still carries its stop", wordless.stop == "error" and wordless.error == nil)
+	local again = Transcript.parse(5961, { entry({ role = "user", content = "retry", timestamp = 1004000 }) }, failed, 1005)
+	check("error: a prompt clears the failure", again.stop == nil and again.error == nil)
+	-- The reader's stand-in for a refusal (omp keeps only a `provider_refusal`
+	-- entry; tests/reader.test.sh), then the calls omp never ran.
+	local refused = Transcript.parse(5963, {
+		entry({ role = "user", content = "Go", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = "c1", name = "read", arguments = {} } }, timestamp = 1001000 }),
+		entry({ role = "toolResult", toolCallId = "c1", timestamp = 1001500 }),
+		{ type = "message", id = "25fef63c", timestamp = "1970-01-01T00:16:42.000Z", message = { role = "assistant", stopReason = "error", content = {}, errorMessage = "Refusal (cyber): Cyber safeguards flagged this message." } },
+		entry({ role = "toolResult", toolCallId = "c2", isError = true, timestamp = 1002100 }),
+	}, nil, 1003)
+	check("error: a refusal ends the turn with its words", refused.stop == "error" and refused.turn == "25fef63c" and refused.turn_at == 1002
+		and refused.error == "Refusal (cyber): Cyber safeguards flagged this message.", tostring(refused.error))
+	local fallback = Transcript.parse(5963, {
+		entry({ role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = "c3", name = "read", arguments = {} } }, timestamp = 1004000 }),
+		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1005000 }),
+	}, refused, 1006)
+	check("error: a turn that goes on to finish (omp's fallback model) drops the failure", fallback.stop == nil and fallback.error == nil)
 	-- Simul 0.213.0: a message arrives as an agent's aside (no steering
 	-- flag). While the turn works it joins that turn; with no turn working it
 	-- starts one. An agent's message without an envelope stays hidden.

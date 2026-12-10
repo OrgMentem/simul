@@ -66,9 +66,11 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 		(journal.plan.op === "undo-new-sphere" &&
 			(journal.cursor >= journal.plan.steps.length || journal.plan.steps.every(step => step.type === "hold-folders")));
 	const check = () => {
-		const paths = new Set<string>();
-		const checkHost: HostOwnerCheck | false = folderOwnerChecks(journal.plan.op) ? false
-			: files => { for (const file of files) paths.add(file); };
+		const paths = new Set<string>(), through = new Set<string>();
+		const checkHost: HostOwnerCheck | false = folderOwnerChecks(journal.plan.op) ? false : (files, behind = []) => {
+			for (const file of files) paths.add(file);
+			for (const file of behind) through.add(file);
+		};
 		const remaining = journal.plan.steps.slice(journal.cursor);
 		const effects = journal.cursor ? remaining.flatMap(stepPaths) : undefined;
 		for (const entry of journal.plan.access) {
@@ -76,13 +78,14 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			// A completed move is not a write target when Finish resumes the next one.
 			const needed = !effects || effects.some(file => [entry.path, entry.owner.physical].some(
 				target => under(file, target) || under(target, file)));
-			const current = authorize(ctx, entry.path, entry.use, needed && checkHost);
+			// A completed entry still needs its owner compared, so a link behind it stays allowed without a second host check.
+			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}));
 			const sameChez = current.kind === "chezmoi" && entry.owner.kind === "chezmoi" && equal(current.enrollment, entry.owner.enrollment);
 			if (!sameChez && !equal(current, entry.owner)) refuse(`Ownership changed for ${entry.path}`, "Make a new plan", "Open source");
 		}
 		if (checkHost) {
 			checkExtraOwners(checkHost, ctx, journal.plan.op, journal.plan.access, remaining);
-			checkHostOwners(os.homedir(), [...paths]);
+			checkHostOwners(os.homedir(), [...paths], [...through]);
 		}
 	};
 	check();
@@ -844,7 +847,21 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (!(error instanceof ConsentRequired)) throw error;
 					const roots = scan.bundles.filter(bundle => under(error.file, bundle.path) && stat(bundle.path)?.isDirectory());
 					roots.sort((a, b) => b.path.length - a.path.length);
-					const folder = roots[0]?.path ?? path.dirname(error.file);
+					let folder = roots[0]?.path ?? path.dirname(error.file);
+					// Behind a link, ask for the folder that holds the bytes: the first link at or below the bundle.
+					const physical = real(error.file);
+					if (physical !== error.file && !under(physical, folder)) {
+						let dir = folder;
+						for (const part of ["", ...path.relative(folder, error.file).split(path.sep)]) {
+							dir = path.join(dir, part);
+							const reached = real(dir);
+							if (reached === dir) continue;
+							folder = stat(reached)?.isDirectory() ? reached : path.dirname(reached);
+							break;
+						}
+						// A second link can lead out of that folder. Consent must cover where the bytes are.
+						if (!under(physical, folder)) folder = path.dirname(physical);
+					}
 					throw new ConsentRequired(error.file, stat(folder)?.isDirectory() ? folder : undefined);
 				}
 				return savePlan(plan, request, createdAt);

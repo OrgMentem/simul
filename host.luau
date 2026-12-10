@@ -952,16 +952,19 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 		end
 	end
 	if level >= 1 then
-		-- The interruption mark goes first, also from the embedded feed: it
-		-- never displaces older facts.
-		out.stop = nil
+		-- The interruption mark and the failure's words go first, also from
+		-- the embedded feed: they never displace older facts. The failure
+		-- itself stays (a few bytes): its card still says the turn failed.
+		if out.stop ~= "error" then out.stop = nil end
+		out.error = nil
 		local feed = out.feed
 		local last = if type(feed) == "table" and type(feed.turn) == "table" then feed.turn.last else nil
-		if type(last) == "table" and last.by_user ~= nil then
+		if type(last) == "table" and (last.by_user ~= nil or last.error ~= nil) then
 			local Kv = require("./lib/kv")
 			local turn = Kv.shallow(feed.turn)
 			local cut = Kv.shallow(last)
 			cut.by_user = nil
+			cut.error = nil
 			turn.last = cut
 			local copy = Kv.shallow(feed)
 			copy.turn = turn
@@ -1001,7 +1004,7 @@ local TRIM_LEVELS = 8
 -- Stores `turns_v2` when the facts changed, at most every TICK_MS, under
 -- LIMIT.turns_bytes. When the encoded value is over it, the least useful facts
 -- go first, one level at a time over the panes whose transcript changed longest
--- ago: the interruption mark, the message times and the turn's text (cards then show Tern's last
+-- ago: the interruption mark and a failure's words, the message times and the turn's text (cards then show Tern's last
 -- message), the last tool, the to-do detail (the counts stay), the dialog's
 -- options, the reason's sentence, the prompt prefix, the progress. The turn,
 -- its time, the message, the dialog's question and the reason's kind stay. A
@@ -1087,12 +1090,14 @@ local function publish_turns()
 		end
 		for _, pane in order do
 			levels[pane] = level
-			-- Level 1 drops only the interruption mark: a pane without one
-			-- keeps its encoding (no pass of its own over a big value).
+			-- Level 1 drops only the interruption mark and the failure's
+			-- words: a pane without them keeps its encoding (no pass of its
+			-- own over a big value).
 			local facts = facts_of[pane]
 			local feed = (facts :: any).feed
-			local marked = facts.stop ~= nil or (type(feed) == "table" and type(feed.turn) == "table"
-				and type(feed.turn.last) == "table" and feed.turn.last.by_user ~= nil)
+			local last = if type(feed) == "table" and type(feed.turn) == "table" then feed.turn.last else nil
+			local marked = facts.stop == "aborted" or facts.error ~= nil
+				or (type(last) == "table" and (last.by_user ~= nil or last.error ~= nil))
 			if level ~= 1 or marked then
 				total -= sizes[pane]
 				measure(pane)
@@ -1678,6 +1683,8 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 			if link.feed_value.turn.hands == nil and link.facts and facts.turn_started == link.facts.turn_started then
 				link.facts.handoffs = facts.handoffs
 			end
+			-- A failed turn whose feed has no words takes this read's.
+			require("./lib/failure").adopt(link.facts, facts)
 			Transcript.adopt_feed(pane, link.feed_value, true)
 		else
 			link.facts = facts
@@ -3546,6 +3553,7 @@ local function poll_feeds(now: number)
 					Proc.dirty = true
 				end
 				link.facts = Feed.facts(value, now, link.facts or carried_turns[pane])
+				require("./lib/failure").adopt(link.facts, link.detail_facts)
 				Transcript.adopt_feed(pane, value, not changed or preserve)
 				carried_cache[pane], carried_turns[pane] = nil, nil
 				settle(pane, link.facts :: Contracts.TurnFacts)

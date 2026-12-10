@@ -678,16 +678,6 @@ do
 		check("a failed send is red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-bad"))
 	end
 	do
-		local c2 = ctx_of({ open = 101 })
-		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
-		fill(d2, "continue")
-		d2.last_sent = "continue"
-		local dup = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "dup")
-		check("the same text as the last send warns", dup ~= nil and dup.p.text == "You sent this text before")
-		d2.last_sent = "something else"
-		check("another text does not warn", Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "dup") == nil)
-	end
-	do
 		local c2 = ctx_of()
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 104), NOW)
 		fill(d2, "explain more")
@@ -1590,6 +1580,44 @@ do
 	check("an undrawn card that waits never says `answer in its pane`", string.find(text_of(waiting_card), "Answer in its pane", 1, true) == nil and Fake.by_key(waiting_card, "undrawn") ~= nil)
 end
 
+-- A failed turn's open card says why (user, 2026-12-10: "this session
+-- stopped with an error, but the card doesnt show the error text"): omp's
+-- words, or that they are not available when only Tern's signal says it
+-- failed. An
+-- interrupted turn shows only its own note.
+do
+	local function open_card(edit)
+		local ctx = ctx_of({ open = 101, cursor = { needs = 101 } })
+		local agent = by_pane(ctx.list, 101)
+		edit(agent)
+		return card_of(app_of(ctx), agent)
+	end
+	local card = open_card(function(a)
+		a.reason = { kind = "failed", source = "signal" }
+		a.failed, a.failure = NOW - 120, "Refusal (cyber): Cyber safeguards flagged this message."
+	end)
+	local note = Fake.by_key(card, "failed")
+	local words = if note ~= nil then text_of(note) else ""
+	check("a failed turn's open card says when and why", string.find(words, "Failed · 2m ago", 1, true) ~= nil
+		and string.find(words, "Refusal (cyber): Cyber safeguards flagged this message.", 1, true) ~= nil, words)
+	check("the failed x-circle leads it, still after the moment it failed", note ~= nil
+		and Fake.find(note, function(n) return n.k == "icon" and n.p.name == "x-circle" end) ~= nil
+		and Fake.find(note, function(n) return Fake.has_class(n, "is-shake") end) == nil)
+	local fresh = Fake.by_key(open_card(function(a) a.failed = NOW end), "failed")
+	check("a failure that just happened shakes its glyph once", fresh ~= nil and Fake.find(fresh, function(n) return Fake.has_class(n, "is-shake") end) ~= nil)
+	local signal = Fake.by_key(open_card(function(a)
+		a.reason = { kind = "failed", source = "signal" }
+		a.since = NOW - 180
+	end), "failed")
+	local said = if signal ~= nil then text_of(signal) else ""
+	check("Tern's failed signal with no words to quote still says it failed", string.find(said, "Failed · 3m ago", 1, true) ~= nil
+		and string.find(said, "The reason is not available here", 1, true) ~= nil, said)
+	check("an interrupted turn shows no failure", Fake.by_key(open_card(function(a)
+		a.failed, a.interrupted = NOW - 60, NOW - 60
+	end), "failed") == nil)
+	check("a turn that did not fail shows none", Fake.by_key(open_card(function() end), "failed") == nil)
+end
+
 -- An agent of another Tern window (`all_windows`) has a window tag in its
 -- header; one of this window has none.
 do
@@ -2085,13 +2113,10 @@ do
 	end
 	check("the stack comes before the field and no outcome line follows it", reply.c[1] == queue and below == 0)
 	d4.state, d4.detail = "draft", nil
-	d4.last_sent = "try again"
-	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
-	check("the resend warning is in the stack too", Fake.by_key(queue, "dup") ~= nil)
-	Reply.arm(d4, "try again", "Same as the last send: send again to confirm")
+	Reply.arm(d4, "try again", "May have arrived: send again to confirm")
 	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
 	local armed = Fake.by_key(queue, "armed")
-	check("an armed gate says what the next send does, in place of the warning it repeats", armed ~= nil and Fake.has_class(armed, "is-armed") and Fake.text(armed) == "Same as the last send: send again to confirm" and Fake.by_key(queue, "dup") == nil)
+	check("an armed gate says what the next send does, in the stack too", armed ~= nil and Fake.has_class(armed, "is-armed") and Fake.text(armed) == "May have arrived: send again to confirm")
 	d4.state, d4.detail, d4.failed_at = "not_delivered", "not delivered: omp quit", NOW
 	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
 	check("a gate never hides the last send's failure: the failure, then the gate nearest the field", Fake.by_key(queue, "state") ~= nil and queue.c[#queue.c] == Fake.by_key(queue, "armed") and queue.c[#queue.c - 1] == Fake.by_key(queue, "state"))

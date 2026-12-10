@@ -435,6 +435,11 @@ Contracts.LIMIT = {
 	project = 40,
 	context_total = 12, -- the context window as omp writes it ("1M")
 	text = 600, -- a card's last message
+	-- Why a turn failed, as its open card says it (lib/failure.luau); omp's
+	-- own text of it in the feed (FEED.md `turn.last.error`) is cut at
+	-- `failure_raw`.
+	failure = 400,
+	failure_raw = 2000,
 	need = 160, -- the classifier's quote on a card
 	prediction = 600, -- omp's predicted next message (its composer's ghost text)
 	-- A prompt a rewind gave back to omp's composer (lib/rewound.luau), which
@@ -471,6 +476,10 @@ Contracts.LIMIT = {
 	list_bytes = 4194304, -- bounded file-backed roster list
 	out_records = 20,
 	out_bytes = 8192,
+	-- The room a pick that waited on a dialog keeps free in the outbox beside
+	-- its agent's identity before it goes (lib/after_dialog.luau): the rest
+	-- of a command's or a model-cycle chord's record is a few hundred bytes.
+	after_dialog_bytes = 1024,
 	-- A send's or a start's text: one that would pass out_bytes goes beside
 	-- the outbox in a file (lib/spill.luau).
 	send_bytes = 1048576,
@@ -1215,6 +1224,11 @@ export type Agent = {
 	-- Its last turn was interrupted (omp's `aborted`): when that turn ended,
 	-- epoch s. The open card says so, as such a turn often has no text.
 	interrupted: number?,
+	-- Its last turn failed (omp's `error`: a provider error, a refusal, a
+	-- quota): when that turn ended, epoch s, and why (`failure`, cut at
+	-- LIMIT.failure; nil when omp gave no words). The open card says so.
+	failed: number?,
+	failure: string?,
 	-- omp works on a /handoff sent from a roster (lib/handoffs.luau), sent at
 	-- this epoch s: the agent keeps its real state but sits in the working
 	-- lane until the handoff ends. Nil for every other agent.
@@ -1486,9 +1500,13 @@ export type TurnFacts = {
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
 	-- "aborted" when the user stopped `turn` (omp's errorMessage
-	-- Contracts.OMP_USER_INTERRUPT), else nil: omp's own aborts, other stops and
+	-- Contracts.OMP_USER_INTERRUPT), "error" when it failed (omp's `error`,
+	-- a provider's refusal too), else nil: omp's own aborts, other stops and
 	-- a turn the next prompt replaced carry none.
 	stop: string?,
+	-- With stop "error": why, as lib/failure.luau puts it (nil when omp gave
+	-- no words).
+	error: string?,
 }
 
 -- `sessions`: a window's view of `turns_v2` adds every omp session it names,
@@ -1538,14 +1556,11 @@ export type Draft = {
 	state: DraftState,
 	detail: string?,
 	at: number,
-	last_sent: string?, -- the text of the last send to this agent: a resend of it warns
+	last_sent: string?, -- the text of the last send to this agent
 	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
 	-- A send with long pastes (lib/pastes.luau): its pastes as they went (a
-	-- queued send keeps them), and fingerprints of its text and of the last
-	-- such send's (a resend of the same text asks again).
+	-- queued send keeps them).
 	sent_pastes: { Paste }?,
-	sent_digest: string?,
-	last_digest: string?,
 	-- The agent's prediction while the editor holds it unedited (Reply.sync):
 	-- the card styles it apart and sends it as it is. Any edit makes it text.
 	predicted: string?,
@@ -1601,9 +1616,9 @@ export type Draft = {
 	-- Epoch s (whole) the send was last taken, saved: a turn that starts after
 	-- it ends a slash command's outcome line (Reply.draft).
 	outcome_at: number?,
-	-- A send gate's warning (code that runs, a resend, a send that may have
-	-- arrived): `text` goes on the next send, and the field says `said` above
-	-- it until then; an edit drops it (not saved).
+	-- A send gate's warning (code that runs, a send that may have arrived):
+	-- `text` goes on the next send, and the field says `said` above it until
+	-- then; an edit drops it (not saved).
 	armed: { text: string, said: string }?,
 }
 -- One queued send (Draft.flights): its action id, the field text it had
@@ -1611,7 +1626,7 @@ export type Draft = {
 -- queued or confirming while omp holds it; not_delivered, unconfirmed or
 -- failed when it did not go through (the text can come back to the field).
 -- `refusal`: why omp did not give a held one back (its row says it).
-export type Flight = { id: string, text: string, images: { string }?, pastes: { Paste }?, digest: string?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string? } -- pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved); digest: Draft.sent_digest
+export type Flight = { id: string, text: string, images: { string }?, pastes: { Paste }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string? } -- pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved)
 -- A long text pasted into a field (lib/pastes.luau): its file, its size,
 -- its first line, and how the send puts it in (`inline`, `wrapped`, `file`).
 export type Paste = { path: string, lines: number, chars: number, head: string, mode: string }
@@ -1820,6 +1835,10 @@ export type Ui = {
 	-- (`text`) while the session's model and role stay as they were then
 	-- (`seen`, RoleSwitch.seen), until the next switch of that pane.
 	role_refused: { pane: number, text: string, at: number, seen: string }?,
+	-- omp's context and model commands picked from a card's menu while its
+	-- agent waits on a dialog, by pane: they go once it answered
+	-- (lib/after_dialog.luau). Not saved.
+	after_dialog: { [string]: { act: string, value: string, label: string, session: string?, at: number } }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

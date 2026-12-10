@@ -96,8 +96,12 @@
    clients apart, so a desktop window draws that drawer as the Mac's 560 px
    sheet on the right. Tern has no `min-width` media feature: the phone and
    short blocks below give the drawer back (Tern's own `.side-bottom`
-   values). The other sheets keep their drawer there: they are short. */
-.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role='ar.settings'] {
+   values). The other sheets keep their drawer there: they are short.
+   `:not(.ph)`: Tern 0.9.50 marks a sheet opened in its phone shell with
+   `.ph` and draws it as a real phone sheet (fits its content, all corners
+   round, the handle pulls it to full height). These rules would undo that,
+   so they skip it; an older iPhone app has no `.ph` and keeps them. */
+.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role='ar.settings']:not(.ph) {
 	flex-direction: row;
 	justify-content: flex-end;
 	& > .sf-ov-card { flex: none; width: 560px; padding-top: 0; border-radius: 0; animation-name: sf-sheet-r; }
@@ -105,7 +109,7 @@
 	& .sf-ov-head { min-height: 0; }
 }
 @media (max-width: 520px) {
-	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role] {
+	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role]:not(.ph) {
 		flex-direction: column;
 		justify-content: flex-end;
 		& > .sf-ov-card { flex: 0 0 var(--ov-size); width: auto; padding-top: 10px; border-radius: var(--r-panel) var(--r-panel) 0 0; animation-name: sf-sheet-b; }
@@ -114,7 +118,7 @@
 	}
 }
 @media (max-height: 500px) {
-	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role] {
+	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role]:not(.ph) {
 		flex-direction: column;
 		justify-content: flex-end;
 		& > .sf-ov-card { flex: 0 0 var(--ov-size); width: auto; padding-top: 10px; border-radius: var(--r-panel) var(--r-panel) 0 0; animation-name: sf-sheet-b; }

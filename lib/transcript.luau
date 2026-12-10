@@ -34,6 +34,7 @@ local C = require("./contracts")
 local Progress = require("./progress")
 local Subagents = require("./subagents")
 local Feed = require("./feed")
+local Failure = require("./failure")
 local Reasons = require("./reasons")
 local Steps = require("./steps")
 local Kv = require("./kv")
@@ -161,6 +162,35 @@ index($0, "{\"type\":\"custom_message\"") == 1 {
     }
   }
   print "{" kind "\"type\":\"custom_message\"}"
+  next
+}
+# The last match of a pattern in a line: the outer keys of an entry come
+# after its data, which can hold the same keys (a tool call argument).
+function last_of(line, pattern, found) {
+  found = ""
+  while (match(line, pattern)) {
+    found = substr(line, RSTART, RLENGTH)
+    line = substr(line, RSTART + RLENGTH)
+  }
+  return found
+}
+# A refusal of the provider: omp keeps no assistant message for it, only
+# this entry, so it stands in for one that ended the turn with an error,
+# with the words of omp for it when they are short enough to keep whole.
+# Its id is the one the feed gives it (`ts:` and the time of the refused
+# message, the first number timestamp, which comes before the data content),
+# else the id of the entry.
+index($0, "{\"type\":\"custom\",\"customType\":\"provider_refusal\"") == 1 {
+  said = (match($0, /"errorMessage":"([^"\\]|\\.)*"/) && RLENGTH <= 2048) ? "," substr($0, RSTART, RLENGTH) : ""
+  if (match($0, /"timestamp":[0-9]+[,}]/)) {
+    id = "\"id\":\"ts:" substr($0, RSTART + 12, RLENGTH - 13) "\","
+  } else {
+    id = last_of($0, "\"id\":\"[^\"]*\",\"parentId\":")
+    if (id != "") id = substr(id, 1, length(id) - 12) ","
+  }
+  ts = last_of($0, "\"timestamp\":\"[^\"]*\"")
+  if (ts != "") ts = ts ","
+  print "{\"type\":\"message\"," id ts "\"message\":{\"role\":\"assistant\",\"stopReason\":\"error\",\"content\":[]" said "}}"
   next
 }
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
@@ -1261,6 +1291,12 @@ function Transcript.feed_needs_detail(value: any): boolean
 	if last ~= nil and (last.final_chars > 6000 or (last.final_chars > 0 and last.final_tail == nil)) then
 		return true
 	end
+	-- A failed turn's words come from the transcript when the feed has none
+	-- (a writer before Simul 0.375.0, which a running omp keeps until it
+	-- restarts, or a value over the cap).
+	if last ~= nil and last.stop == "error" and last.error == nil then
+		return true
+	end
 	for _, reply in value.turn.replies or {} do
 		if partial_reply(reply) then
 			return true
@@ -1859,6 +1895,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.dialog = prev.dialog
 		facts.text = prev.text
 		facts.stop = prev.stop
+		facts.error = prev.error
 		memo = memos[pane] or memo
 		fold = folds[pane] or fold
 	else
@@ -1889,6 +1926,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		-- The ended turn's stop is not this turn's (a prompt the reader cut
 		-- has no time, so `turn_started` alone cannot tell them apart).
 		facts.stop = nil
+		facts.error = nil
 		facts.dialog = nil
 		memo.ask = nil
 		asked[pane] = nil
@@ -1937,6 +1975,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.turn_at = nil
 				facts.text = nil
 				facts.stop = nil
+				facts.error = nil
 				facts.handoffs = nil
 				table.clear(hand_seen)
 				facts.turn_started = nil
@@ -1978,9 +2017,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- An answer the reader left out ends its call's posts, as a read
 				-- one does (the `toolResult` below).
 				if gap == "answer" then posts[pane] = nil end
-				-- A cut entry may be a later turn's end: the user's stop may no
-				-- longer be the last turn's, so the card makes no claim.
-				if gap == "line" then facts.stop = nil end
+				-- A cut entry may be a later turn's end: the user's stop or the
+				-- failure may no longer be the last turn's, so the card makes no claim.
+				if gap == "line" then facts.stop, facts.error = nil, nil end
 			end
 			continue
 		end
@@ -2221,10 +2260,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				r.final_id, r.final = facts.turn, memo.final
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = stopped
-				-- Only the user's abort goes out (the card's interruption note; no
+				-- Only the user's abort and a failure go out (the card's note; no
 				-- other stop is worth `turns_v2` bytes): omp's own aborts (its resume
 				-- notice, a failed edit preview) are no interruption.
-				facts.stop = if stopped == "aborted" and message.errorMessage == C.OMP_USER_INTERRUPT then "aborted" else nil
+				facts.stop = if stopped == "aborted" and message.errorMessage == C.OMP_USER_INTERRUPT then "aborted"
+					elseif stopped == "error" then "error" else nil
+				facts.error = if stopped == "error" then Failure.text(message.errorMessage) else nil
 				memo.working = false
 				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length", at)
 				if irc_end ~= nil and facts.turn == irc_end then fold.irc_end = irc_end end

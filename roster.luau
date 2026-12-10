@@ -4679,6 +4679,7 @@ send_stopped = function(roster: Roster)
 	if roster.list == nil then
 		return
 	end
+	require("./lib/after_dialog").run(roster)
 	for _, draft in roster.ui.drafts do
 		local resend = draft.resend
 		local now = os.time()
@@ -5533,6 +5534,85 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 			roster.cx:save()
 		end)
 	end)
+end
+
+-- omp's commands and role switches (`cmd`, `role-switch`, `role-level`):
+-- from a tap through `perform`, and with none of a tap's other effects
+-- (search, field, callout) once a dialog they waited for is answered
+-- (lib/after_dialog.luau `run`).
+require("./lib/after_dialog").perform = function(roster: Roster, act: string, value: string)
+	if act == "cmd" then
+		-- An omp command from a card's menu or the context row
+		-- (`cmd=<pane>:handoff`, `…:compact`, `…:switch <model>`): it goes as
+		-- typed in the card's field, so it waits for a working agent's turn
+		-- to end where omp refuses it then, and its outcome shows under the
+		-- field (lib/commands.luau). Text you typed there stays: the command
+		-- goes beside it, now or not at all.
+		local pane_text, command = string.match(value or "", "^(%d+):(.+)$")
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
+		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
+			or command == "compact snapcompact" or command == "compact remote"
+			or command == "simul-uncompact snapcompact" or command == "simul-uncompact full"
+			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
+		if agent ~= nil and text ~= nil then
+			local draft = Reply.draft(roster.ui, agent, os.time())
+			if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
+				Reply.replace(draft, text)
+				do_send(roster, agent.pane, nil)
+			else
+				do_send(roster, agent.pane, text)
+			end
+		end
+	else
+		-- A role from a card's menu (`role-switch=<pane>:<role>`, also a cold
+		-- choice's): omp's own model-cycle chord, one press at a time. The
+		-- menu's `role-level` for the role the session is on puts its own
+		-- level back with omp's thinking chord (lib/role_switch.luau).
+		local pane_text, role = string.match(value or "", "^(%d+):([%w_%-]+)$")
+		local pane = tonumber(pane_text)
+		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
+		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
+		local ok_cycle, cycle = pcall(tern.kv.get, "model_cycle")
+		if pane ~= nil and role ~= nil and ok_roles and type(roles) == "table" then
+			local function current(): any
+				return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+			end
+			local RoleSwitch = require("./lib/role_switch")
+			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
+				roster.ui.role_refused = nil
+			end
+			local started = current()
+			local session = if started ~= nil then started.session_file else nil
+			RoleSwitch.start(pane, role, {
+				roles = roles,
+				order = require("./lib/model_role").order(if ok_cycle then cycle else nil),
+				keys = require("./lib/omp_keys").read(if ok_keys then keys else nil),
+				level = act == "role-level",
+				agent = current,
+				press = function(chord: string): boolean
+					local agent = current()
+					return agent ~= nil and make_action(roster, "model-cycle", pane, identity_of(agent), { chord = chord }) ~= nil
+				end,
+				-- On the card above its reply field (C17), while the pane runs
+				-- the session the switch began in; a short notice too when that
+				-- field is not in sight: another card is open, or this one draws
+				-- a dialog or no field (lib/v_card.luau answer_area).
+				refuse = function(text: string)
+					local agent = current()
+					local same = agent ~= nil and session ~= nil and agent.session_file == session
+					if same then
+						roster.ui.role_refused = { pane = pane, text = text, at = os.time(), seen = RoleSwitch.seen(agent) }
+					end
+					local on_card = same and C.card_on_screen(roster.ui, pane) and agent.undrawn ~= true
+						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
+					if not on_card then notice(roster, text) end
+					pcall(function() roster.cx:render() end)
+				end,
+				now = function(): number return tern.now() / 1000 end,
+				after = function(ms: number, fn: () -> ()) tern.timer(ms, fn) end,
+			})
+		end
+	end
 end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
@@ -6564,77 +6644,25 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				end
 			end
 		end
-	elseif act == "cmd" then
-		-- An omp command from a card's menu or the context row
-		-- (`cmd=<pane>:handoff`, `…:compact`, `…:switch <model>`): it goes as
-		-- typed in the card's field, so it waits for a working agent's turn
-		-- to end where omp refuses it then, and its outcome shows under the
-		-- field (lib/commands.luau). Text you typed there stays: the command
-		-- goes beside it, now or not at all.
-		local pane_text, command = string.match(value or "", "^(%d+):(.+)$")
-		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
-		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
-			or command == "compact snapcompact" or command == "compact remote"
-			or command == "simul-uncompact snapcompact" or command == "simul-uncompact full"
-			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
-		if agent ~= nil and text ~= nil then
-			local draft = Reply.draft(roster.ui, agent, os.time())
-			if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
-				Reply.replace(draft, text)
-				do_send(roster, agent.pane, nil)
-			else
-				do_send(roster, agent.pane, text)
-			end
+	elseif (act == "cmd" or act == "role-switch" or act == "role-level") and value ~= nil
+		and require("./lib/after_dialog").waits(Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value, "^(%d+):"))), act) then
+		-- Picked while the agent waits on a dialog: what it would type now goes
+		-- to the dialog, so it runs once the dialog is answered
+		-- (lib/after_dialog.luau). The open card shows it with a ×; a card
+		-- not on screen has only the notice to say so.
+		local AfterDialog = require("./lib/after_dialog")
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value, "^(%d+):"))) :: C.Agent
+		AfterDialog.put(ui, agent, act, value, os.time())
+		if not C.card_on_screen(ui, agent.pane) then
+			notice(roster, AfterDialog.label(act, value) .. " after you answer")
 		end
-	elseif act == "role-switch" or act == "role-level" then
-		-- A role from a card's menu (`role-switch=<pane>:<role>`, also a cold
-		-- choice's): omp's own model-cycle chord, one press at a time. The
-		-- menu's `role-level` for the role the session is on puts its own
-		-- level back with omp's thinking chord (lib/role_switch.luau).
-		local pane_text, role = string.match(value or "", "^(%d+):([%w_%-]+)$")
-		local pane = tonumber(pane_text)
-		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
-		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
-		local ok_cycle, cycle = pcall(tern.kv.get, "model_cycle")
-		if pane ~= nil and role ~= nil and ok_roles and type(roles) == "table" then
-			local function current(): any
-				return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-			end
-			local RoleSwitch = require("./lib/role_switch")
-			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
-				roster.ui.role_refused = nil
-			end
-			local started = current()
-			local session = if started ~= nil then started.session_file else nil
-			RoleSwitch.start(pane, role, {
-				roles = roles,
-				order = require("./lib/model_role").order(if ok_cycle then cycle else nil),
-				keys = require("./lib/omp_keys").read(if ok_keys then keys else nil),
-				level = act == "role-level",
-				agent = current,
-				press = function(chord: string): boolean
-					local agent = current()
-					return agent ~= nil and make_action(roster, "model-cycle", pane, identity_of(agent), { chord = chord }) ~= nil
-				end,
-				-- On the card above its reply field (C17), while the pane runs
-				-- the session the switch began in; a short notice too when that
-				-- field is not in sight: another card is open, or this one draws
-				-- a dialog or no field (lib/v_card.luau answer_area).
-				refuse = function(text: string)
-					local agent = current()
-					local same = agent ~= nil and session ~= nil and agent.session_file == session
-					if same then
-						roster.ui.role_refused = { pane = pane, text = text, at = os.time(), seen = RoleSwitch.seen(agent) }
-					end
-					local on_card = same and C.card_on_screen(roster.ui, pane) and agent.undrawn ~= true
-						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
-					if not on_card then notice(roster, text) end
-					pcall(function() roster.cx:render() end)
-				end,
-				now = function(): number return tern.now() / 1000 end,
-				after = function(ms: number, fn: () -> ()) tern.timer(ms, fn) end,
-			})
+	elseif act == "after-dialog-drop" then
+		local pane = tonumber(value)
+		if pane ~= nil then
+			require("./lib/after_dialog").drop(ui, pane)
 		end
+	elseif act == "cmd" or act == "role-switch" or act == "role-level" then
+		require("./lib/after_dialog").perform(roster, act, value or "")
 	elseif act == "jump" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then

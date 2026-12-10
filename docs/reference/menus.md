@@ -88,8 +88,11 @@ the symbols and counts you see. A check on the source row confirms the copy.
 
 ## Change omp's context or model
 
-The context and role entries need an idle or working omp agent whose pane
-Tern still draws.
+The context and role entries need an omp agent whose pane Tern still draws.
+The agent must be idle, working or waiting on a question. On a question,
+the entries appear under **After you answer**. Simul runs your pick once you
+answer the question. Until then the foot of the open card shows the pick
+with a × that cancels it. A reload of Simul also cancels it.
 
 | Command | Does |
 | --- | --- |

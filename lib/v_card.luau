@@ -1457,6 +1457,19 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		table.insert(out, undrawn_area(agent))
 		return
 	end
+	-- A command picked from the menu while a dialog waits, which runs once you
+	-- answer (lib/after_dialog.luau), with a × that drops it.
+	local after = require("./after_dialog").of(ctx.ui, agent.pane)
+	if after ~= nil then
+		local label = after.label .. " after you answer"
+		table.insert(out, U.div("ar-queue ar-after-dialog", {
+			U.el("div", { class = "ar-draft-state is-pending", key = "after" }, {
+				U.wait_glyph("clock", label, "g"),
+				U.text("ar-draft-text", label, "t"),
+				U.ibutton("drop", "x", "Do not run it", "after-dialog-drop=" .. agent.pane, "ar-after-drop"),
+			}),
+		}, "afterdlg"))
+	end
 	if Model.answer_field(ctx.ui, agent) then
 		-- live_nodes owns the persistent editor for the dialog's tapped field.
 		return

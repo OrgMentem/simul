@@ -1,0 +1,53 @@
+--!strict
+-- Run with: luau tests/after_dialog.test.luau
+-- A command picked from a card's menu while its agent waits on a dialog
+-- (lib/after_dialog.luau): it waits through the dialog, runs once the agent
+-- is at its prompt or working in the same session, and never runs for an
+-- agent that is gone, closed or on another session.
+local AfterDialog = require("../lib/after_dialog")
+local T = require("./helpers/check")
+local check = T.check
+
+local function agent(pane: number, state: string, session: string?): any
+	return { pane = pane, state = state, omp_session = session, lane = "needs", cwd = "/w", title = "a", since = 0 }
+end
+
+local function picked(): any
+	local ui: any = {}
+	AfterDialog.put(ui, agent(5, "waiting_input", "s1"), "cmd", "5:compact", 100)
+	return ui
+end
+
+check("a command on a dialog waits; one at the prompt does not",
+	AfterDialog.waits(agent(5, "waiting_input", "s1"), "cmd") and not AfterDialog.waits(agent(5, "idle", "s1"), "cmd")
+		and not AfterDialog.waits(agent(5, "waiting_input", "s1"), "dismiss"))
+
+do
+	local ui = picked()
+	check("it holds while the dialog is open", #AfterDialog.due(ui, { agent(5, "waiting_input", "s1") }) == 0 and AfterDialog.of(ui, 5) ~= nil)
+	local due = AfterDialog.due(ui, { agent(5, "working", "s1") })
+	check("it runs once, after the answer", #due == 1 and due[1].act == "cmd" and due[1].value == "5:compact"
+		and #AfterDialog.due(ui, { agent(5, "idle", "s1") }) == 0)
+end
+
+do
+	local ui = picked()
+	check("another session drops it", #AfterDialog.due(ui, { agent(5, "idle", "s2") }) == 0 and AfterDialog.of(ui, 5) == nil)
+	ui = picked()
+	check("a gone agent drops it", #AfterDialog.due(ui, {}) == 0 and AfterDialog.of(ui, 5) == nil)
+	ui = picked()
+	check("an exited agent drops it", #AfterDialog.due(ui, { agent(5, "exited", "s1") }) == 0 and AfterDialog.of(ui, 5) == nil)
+	ui = picked()
+	AfterDialog.drop(ui, 5)
+	check("the × drops it", #AfterDialog.due(ui, { agent(5, "idle", "s1") }) == 0)
+end
+
+do
+	local ui = picked()
+	AfterDialog.put(ui, agent(5, "waiting_input", "s1"), "role-switch", "5:slow", 101)
+	local held = AfterDialog.of(ui, 5)
+	check("a later pick replaces the earlier", held ~= nil and held.act == "role-switch" and held.label == "Switch to slow")
+	check("labels name the menu's verb", AfterDialog.label("cmd", "5:handoff") == "Hand off context" and AfterDialog.label("cmd", "5:compact") == "Compact context")
+end
+
+T.done()

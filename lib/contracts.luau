@@ -1820,6 +1820,10 @@ export type Ui = {
 	-- (`text`) while the session's model and role stay as they were then
 	-- (`seen`, RoleSwitch.seen), until the next switch of that pane.
 	role_refused: { pane: number, text: string, at: number, seen: string }?,
+	-- omp's context and model commands picked from a card's menu while its
+	-- agent waits on a dialog, by pane: they go once it answered
+	-- (lib/after_dialog.luau). Not saved.
+	after_dialog: { [string]: { act: string, value: string, label: string, session: string?, at: number } }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

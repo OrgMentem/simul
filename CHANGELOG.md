@@ -1,5 +1,20 @@
 # Simul and Spheres changelog
 
+## Changes in 0.378.0
+
+- **Start budget.** Kit shows the estimated context cost for each sphere and
+  compares it with the Start budget. Set the budget in Simul Settings or in
+  **Kit display** in Spheres.
+- **Broken items.** Kit flags skills with no description or invalid front
+  matter. It gives only the line number for a possible secret in a rule.
+  It also shows an MCP server if omp logged a failure since its config last changed.
+- **Updates before you start.** The new-agent form shows **N updates waiting**.
+  Select **Review** to check them or **Start anyway** to start the agent.
+- **Learned skills.** Move a learned skill to its sphere. Select **Undo** to
+  reverse the move. Kit no longer uses the term “reach.”
+- **Known limit:** If two skills share a name, the context estimate can include
+  the skill that does not win.
+
 ## Changes in 0.377.0
 
 - **Sources in Kit.** Add a source, review the items it supplies, and resolve

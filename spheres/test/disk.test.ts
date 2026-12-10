@@ -409,6 +409,9 @@ describe("anchors", () => {
 		git("config", "--add", "remote.origin.url", "ssh://git@GITHUB.com:2222/Acme/Tide.git");
 		git("config", "--add", "remote.origin.url", "https://example.test/Team/Tide.git");
 		git("worktree", "add", "-q", worktree);
+		const gitConfig = path.join(repo, ".git", "config");
+		fs.renameSync(gitConfig, path.join(repo, ".git", "common-config"));
+		fs.symlinkSync("common-config", gitConfig);
 		fs.mkdirSync(path.join(worktree, "sub"));
 		fs.writeFileSync(path.join(worktree, ".kata.toml"), '[project]\nname = "tide"\n');
 		fs.writeFileSync(path.join(worktree, "sub", "marker"), "");

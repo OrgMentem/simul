@@ -422,6 +422,24 @@ test("an isolated worker without a snapshot or spheres file keeps its tools", ()
 	}
 }));
 
+test("a Kata link inside the checkout applies its sphere at startup", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work");
+	fs.mkdirSync(cwd);
+	fs.writeFileSync(path.join(cwd, "kata-project.toml"), '[project]\nname = "client"\n');
+	fs.symlinkSync("kata-project.toml", path.join(cwd, ".kata.toml"));
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "client", auto_adds: [{ kind: "marker", value: "kata:client" }], deny: ["no-read"] }],
+		lists: { "no-read": { items: ["tool:read"] } },
+	}));
+	const h = host(cwd);
+	await h.bind();
+	try {
+		await h.emit("session_start");
+		expect(h.toolChanges).toEqual([["write", "grep"]]);
+		expect((await h.report()).policy).toMatchObject({ deny: { start: ["no-read"], now: ["no-read"] } });
+	} finally { await h.emit("session_shutdown"); }
+}));
+
 test("a file touch finds its folder marker and /why reports tool-only narrowing", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
 	fs.mkdirSync(cwd); fs.mkdirSync(other);

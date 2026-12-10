@@ -76,6 +76,10 @@ test("Package review reads declared npm metadata and local skills without execut
 		fs.symlinkSync(path.join(outside, ".kata.toml"), kata);
 		expect(scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills")).toEqual([]);
 		fs.unlinkSync(kata);
+		expect(Bun.spawnSync(["mkfifo", path.join(workspace, "kata-pipe")]).success).toBe(true);
+		fs.symlinkSync("kata-pipe", kata);
+		expect(scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills")).toEqual([]);
+		fs.unlinkSync(kata);
 		write(kata, markerText + "#".repeat(128 * 1024));
 		expect(scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills")).toEqual([]);
 		write(kata, markerText);
@@ -143,9 +147,17 @@ test("A matching installed source offers Attach instead of Add, and Undo removes
 		f.apply(draft);
 		expect(f.current(installed.id).spheres.sort()).toEqual(["a", "b"]);
 		expect(notices()).toEqual([]);
+		for (const body of ["First automatic update.", "Second automatic update."]) {
+			const commit = remote.markdown(body);
+			const { row } = f.check(installed.id);
+			expect(row.commit).toBe(commit);
+		}
+		expect(fs.existsSync(installed.generation)).toBe(false);
+		const updated = f.current(installed.id);
 		f.undo(draft.id);
 		expect(f.current(installed.id).spheres).toEqual(["a"]);
-		expect(f.current(installed.id).commit).toBe(installed.commit);
+		expect(f.current(installed.id).commit).toBe(updated.commit);
+		expect(fs.readFileSync(path.join(updated.generation, upstreamPath, "SKILL.md"), "utf8")).toContain("Second automatic update.");
 	} finally { f.close(); }
 });
 

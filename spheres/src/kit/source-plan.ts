@@ -24,5 +24,6 @@ export interface SourceDraft {
 	health?: Health;
 	generation?: string;
 	previousGeneration?: string;
+	applyGeneration?: string;
 	candidate?: string;
 }

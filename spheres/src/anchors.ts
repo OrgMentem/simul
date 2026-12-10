@@ -44,16 +44,27 @@ export function canonicalExisting(p: string): { path: string; exists: boolean } 
 	return { path: canonicalPath(p), exists };
 }
 
+const FACT_BYTES = 128 * 1024;
+
 // Undefined means absent. Null means the file exists but cannot safely supply facts.
-function readText(p: string, limit = 128 * 1024): string | null | undefined {
-	let fd: number | undefined;
+function readText(p: string, limit = FACT_BYTES, within?: string): string | null | undefined {
+	let fd: number | undefined, found = false;
 	try {
+		let info = fs.lstatSync(p, { throwIfNoEntry: false });
+		if (!info) return undefined;
+		found = true;
+		if (info.isSymbolicLink()) {
+			p = fs.realpathSync(p);
+			if (within && !isUnder(p, within)) return null;
+			info = fs.lstatSync(p);
+		}
+		if (!info.isFile() || info.size > limit) return null;
 		fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-		const info = fs.fstatSync(fd);
+		info = fs.fstatSync(fd);
 		if (!info.isFile() || info.size > limit) return null;
 		const bytes = Buffer.allocUnsafe(info.size);
 		return bytes.toString("utf8", 0, fs.readSync(fd, bytes));
-	} catch (e) { return Object.hasOwn(NOT_THERE, (e as NodeJS.ErrnoException).code ?? "") ? undefined : null; }
+	} catch (e) { return !found && Object.hasOwn(NOT_THERE, (e as NodeJS.ErrnoException).code ?? "") ? undefined : null; }
 	finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
@@ -150,7 +161,7 @@ function gitRemotes(common: string): string[] {
 	const config = readText(path.join(common, "config"));
 	if (config == null) return [];
 	const git = Bun.spawnSync(["git", "config", "--no-includes", "--file", "-", "-z", "--get-regexp", "^remote\\..*\\.url$"],
-		{ stdin: Buffer.from(config), stderr: "ignore", timeout: 1000, maxBuffer: 128 * 1024 });
+		{ stdin: Buffer.from(config), stderr: "ignore", timeout: 1000, maxBuffer: FACT_BYTES });
 	if (git.exitCode !== 0) return [];
 	return git.stdout.toString().split("\0").filter(Boolean).map(entry => entry.slice(entry.indexOf("\n") + 1));
 }
@@ -170,7 +181,7 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 	let facts = cache?.get(root);
 	if (!facts) {
 		let kata_project: string | null = null;
-		const kata = readText(path.join(root, ".kata.toml"));
+		const kata = readText(path.join(root, ".kata.toml"), FACT_BYTES, root);
 		let kataUnavailable = kata === null;
 		if (typeof kata === "string") try {
 			const toml = Bun.TOML.parse(kata) as { project?: { name?: unknown } };

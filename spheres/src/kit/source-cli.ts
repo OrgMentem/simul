@@ -493,10 +493,11 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 	if (!holdsDraft(journal)) refuse("This source draft is closed or expired");
 	if (draft.unresolved) refuse("Choose how to resolve each file conflict");
 	const generation = readOptional<Record>(marker(draft.bundle));
+	const expectedGeneration = draft.applyGeneration ?? draft.previousGeneration;
 	if (journal.plan.op === "source-add" || journal.plan.op === "source-adopt" && !draft.previousGeneration) {
 		if (generation) refuse("The source bundle already exists");
 	} else if (generation?.id !== draft.id || generation.commit !== (draft.before ?? draft.commit) || generation.removed ||
-		draft.previousGeneration && generation.generation !== draft.previousGeneration) refuse("The source changed; make a new draft");
+		expectedGeneration && generation.generation !== expectedGeneration) refuse("The source changed; make a new draft");
 	if (journal.plan.op === "source-update") {
 		const status = statusOf(ctx, draft.id);
 		if (status.pending?.candidate !== draft.candidate || status.skipped === draft.commit) refuse("The source candidate changed; review it again");
@@ -729,7 +730,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		const policy = attachments(ctx, scan, receipt, bundle, spheres, true);
 		view.spheres.push(...spheres);
 		view.attachSpheres = spheres;
-		view.previousGeneration = record.generation;
+		view.applyGeneration = record.generation;
 		return { draft: bridge.draft(store(ctx, "attach", receipt, view, policy.steps, policy.access, policy.warnings)) };
 	}
 	if (verb === "remove") {

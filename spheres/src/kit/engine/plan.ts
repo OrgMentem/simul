@@ -409,6 +409,12 @@ class Planner {
 	}
 }
 
+export function sourcePolicySteps(ctx: LocalState, scan: Scan, id: string, edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
+	const plan = new Planner(ctx, scan, id);
+	plan.policyEdit(edits, guard);
+	return { steps: plan.builder.steps, access: plan.access, warnings: [...plan.warnings] };
+}
+
 /** Include the pending roots the projects page shows in its first write. */
 function seedProjectRoots(raw: Raw, seeds: unknown, home: string): { raw: Raw; rows?: { name: string; projects_folder: string }[] } {
 	const editor = isMap(raw.editors) && isMap(raw.editors.simul) ? raw.editors.simul : {};
@@ -735,14 +741,14 @@ export function compareSetup(plan: Plan, prior: Plan) {
 	];
 }
 
-function trash(item: Item, suffix: string, timestamp: Date) {
+export function trash(file: string, suffix: string, timestamp: Date) {
 	const mac = process.platform === "darwin", home = real(os.homedir());
 	const dir = mac ? path.join(home, ".Trash") : path.join(real(process.env.XDG_DATA_HOME || path.join(home, ".local/share")), "Trash");
-	const name = `${path.basename(itemRoot(item))}-${suffix}`;
+	const name = `${path.basename(file)}-${suffix}`;
 	const target = path.join(dir, ...(mac ? [] : ["files"]), name);
 	const info = mac ? null : path.join(dir, "info", `${name}.trashinfo`);
 	const local = new Date(timestamp.getTime() - timestamp.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
-	return { target, info, text: `[Trash Info]\nPath=${encodeURIComponent(itemRoot(item)).replaceAll("%2F", "/")}\nDeletionDate=${local}\n` };
+	return { target, info, text: `[Trash Info]\nPath=${encodeURIComponent(file).replaceAll("%2F", "/")}\nDeletionDate=${local}\n` };
 }
 
 interface ProjectCell {
@@ -980,7 +986,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					if (from.kind === "global") p.warnings.add("Every agent on this host gets this");
 				} else if (op === "delete") {
 					destinationLabel = "Trash";
-					const t = trash(item, p.reserve(), new Date(createdAt));
+					const t = trash(itemRoot(item), p.reserve(), new Date(createdAt));
 					p.warnings.add(`Move ${item.name} to the Trash at ${t.target}`);
 					if (t.info) { p.builder.mkdir(path.dirname(t.info)); p.builder.steps.push({ type: "file", path: t.info, text: t.text, create: true }); }
 					if (item.kind === "mcp") {

@@ -26,6 +26,7 @@ import { modelName, roleResolver } from "./roles.ts";
 import { readWorkerStartup, removeWorkerStartup, writeWorkerStartup, type WorkerStartup, type WorkerTools } from "./worker-startup.ts";
 import type { ItemDecision } from "../src/plan.ts";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
+import { scopedSourceSkills } from "../src/source-generation.ts";
 
 const STATE = Symbol.for("simul-spheres.startup");
 
@@ -141,6 +142,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	};
 
 	const facts: FactsCache = new Map();
+	const generations = new Map<string, string | null>();
 	const plan = () => {
 		const { policy, warnings } = readActivePolicy(files().spheresFile, HOME, getAgentDir, handle("disabledExtensions")?.type === "array");
 		const spheresFile = canonicalSpheresFile(policy);
@@ -165,6 +167,12 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			},
 			isDir,
 			pathKey,
+			sourceSkills(bundle, spheres) {
+				if (generations.has(bundle)) return generations.get(bundle);
+				const skills = scopedSourceSkills(bundle, spheresFile, spheres, true);
+				if (skills !== undefined) generations.set(bundle, skills);
+				return skills;
+			},
 		});
 		p.warnings.push(...warnings);
 		return { plan: p, spheresFile, remotes };

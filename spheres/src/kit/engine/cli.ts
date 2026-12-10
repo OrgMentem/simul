@@ -22,6 +22,7 @@ import { isLink, sameInode } from "./folder-steps";
 import { assertAdoptionUnmanaged } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
+import { checkSourcePlan, settleSource, sourceCommand } from "../source-cli";
 
 export const KIT_PROTOCOL = 1;
 
@@ -36,6 +37,7 @@ function viewResult(result: unknown): unknown {
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
+		source: journal.plan.source,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
@@ -74,7 +76,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	if (configParents) { fn(); return; }
 	const policy = journal.plan.access.find(access => access.use === "policy");
 	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
-	if (!policy && !journal.request && !change && !foldersOnly) { fn(); return; }
+	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly) { fn(); return; }
 	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
 	const target = next ? linkTarget(next) : previous;
 	const lock = `${target}.lock`;
@@ -304,6 +306,7 @@ function finishParent(ctx: LocalState, j: Journal, kept: string[] = []) {
 }
 
 function completed(ctx: LocalState, j: Journal, kept: string[]) {
+	settleSource(ctx, j);
 	finishParent(ctx, j, kept);
 	return { ...show(j), kept };
 }
@@ -750,6 +753,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
 					"done PLAN_ID --yes", "init --existing PATH", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
+				source: "kit source list|resolve|add|adopt|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
 				requests: {
 					move: ["path and name (or items)", "destination"],
 					replace: ["path", "name (for a file with multiple items)", "destination"],
@@ -774,6 +778,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return 0;
 		}
 		const profile = ompProfile(), ctx = localState(profile);
+		if (command === "source" && arg === "list" && choice && rest.length === 2) {
+			const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), { draft: show, apply: () => refuse("List does not apply a draft") });
+			print({ version: KIT_PROTOCOL, ...result });
+			return 0;
+		}
 		if (command === "rule-support") {
 			if (rest.length) refuse("Use kit rule-support");
 			const home = os.homedir(), support = ruleProfileSupport(home, profile);
@@ -782,6 +791,17 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return support.supported ? 0 : 1;
 		}
 		const run = (fd: number) => {
+			if (command === "source" && arg && choice && rest.length === 2) {
+				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
+					draft: show,
+					apply(j) {
+						operation = j;
+						active = j.plan.id;
+						execute(ctx, j, fd, () => checkSourcePlan(ctx, j, scanKit({ chezmoi: false })));
+					},
+				});
+				return { version: KIT_PROTOCOL, ...result };
+			}
 			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
 				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
 					phase: "planned", cursor: 0, inverse: [], request };
@@ -856,6 +876,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.phase === "done" || j.phase === "undone") return show(j);
 				if (j.phase === "planned" && hash(JSON.stringify(j.plan)) !== j.effect) throw new ChangedDraft();
 				if (j.phase !== "planned") refuse(`Operation ${arg} is ${j.phase}; use kit recover`);
+				if (j.plan.source) return execute(ctx, j, fd, () => checkSourcePlan(ctx, j, scanKit({ chezmoi: false })));
 				return execute(ctx, j, fd, () => {
 					if (!j.request) throw new ChangedDraft();
 					let fresh;

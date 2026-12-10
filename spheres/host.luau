@@ -17,6 +17,7 @@ local Text = require("./lib/textedit")
 local Edits = require("./lib/sphere_edits")
 local canon = require("./lib/spheres").place_key
 local U = require("./lib/view_ui")
+local FolderMove = require("./lib/folder_move")
 local Mode = Editor.mode
 local Source = { standalone = true }
 local EMPTY = {}
@@ -35,6 +36,19 @@ local function tick()
 	for ctx in pages do ctx.rerender() end
 end
 tern.timer(1500, tick)
+
+-- The CLI keeps the per-source day and holds the host journal lock across each check.
+local function check_sources()
+	tern.timer(300000, check_sources)
+	local config = tern.getenv("TERN_CONFIG_DIR")
+	if config and config:find("/tmp/tern-sandbox/", 1, true) then return end
+	local home = Store.home(tern.getenv)
+	local state = tern.getenv("XDG_STATE_HOME") or home .. "/.local/state"
+	if not tern.fs.exists(state .. "/simul/kit-sources") then return end
+	local argv = FolderMove.bun_args(tern.plugin.dir .. "/src/kit/read-cli.ts", { "source", "check", "-", "--json" })
+	pcall(tern.process.run, argv, { stdin = "{}", timeout_ms = 240000 }, function() end)
+end
+tern.timer(15000, check_sources)
 
 function Source.projects(ctx, reg, home, text)
 	ctx.inventory_fenced = MoveView.run.active_fence() ~= nil

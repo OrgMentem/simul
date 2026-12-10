@@ -6,7 +6,7 @@ import { renderMcp } from "./jsonc";
 export type Key = string | { sphere: string };
 export interface Value { present: boolean; value?: unknown }
 export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; sphere?: string; position?: number; omitEmpty?: boolean; parents?: number[] }
-export type Format = "policy" | "mcp" | "markdown";
+export type Format = "policy" | "json" | "mcp" | "markdown";
 
 export function document(text: string, format: Format) {
 	if (format === "mcp") {

@@ -12,6 +12,7 @@ import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
 import { localState, plainConsent } from "./owners/index.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
+import { scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
 
 const MAX_ITEMS = 3_000;
 const MAX_FILE = 256 * 1024;
@@ -130,6 +131,12 @@ function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number
 		for (const name of directory(dir, notices, budget)) manifest(root, path.join(dir, name, "SKILL.md"), "skill", notices, add);
 		return;
 	}
+	const generation = sourceGeneration(dir);
+	if (generation !== undefined) {
+		if (generation) for (const name of directory(generation, notices, budget))
+			manifest(root, path.join(generation, name, "SKILL.md"), "skill", notices, add);
+		return;
+	}
 	const includes = (name: string) => !selected || selected.includes(name);
 	const skills = path.join(dir, "skills");
 	const walk = (folder: string, depth: number) => {
@@ -234,8 +241,13 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	const kitBundles = path.join(selectedFolder, "bundles");
 	for (const name of directory(kitBundles, notices, { left: MAX_ENTRIES })) {
 		const root = path.join(kitBundles, name);
-		try { if (fs.lstatSync(root).isDirectory()) addRoot(root, "sphere"); }
+		try { if (fs.lstatSync(root).isDirectory() && sourceGeneration(root) !== null) addRoot(root, "sphere"); }
 		catch { /* The folder disappeared while scanning. */ }
+	}
+	const localSources = path.join(path.dirname(state.dir), "kit-sources", "bundles");
+	for (const name of directory(localSources, notices, { left: MAX_ENTRIES })) {
+		const root = path.join(localSources, name);
+		if (sourceGeneration(root)) addRoot(root, "sphere");
 	}
 	const config = profileConfig(agentDir, notices);
 	for (const pkg of configuredPackages(config, home)) addRoot(pkg, "package");
@@ -291,6 +303,7 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 			catch { return false; }
 		},
 		pathKey: p => canonicalPath(path.resolve(project, p === "~" ? home : p.startsWith("~/") ? home + p.slice(1) : p)),
+		sourceSkills: (bundle, spheres) => scopedSourceSkills(bundle, policy, spheres),
 		...settings,
 	});
 }

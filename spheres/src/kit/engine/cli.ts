@@ -22,7 +22,8 @@ import { isLink, sameInode } from "./folder-steps";
 import { assertAdoptionUnmanaged } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
-import { checkSourcePlan, settleSource, sourceCommand } from "../source-cli";
+import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from "../source-cli";
+import { SOURCE_RECORD } from "../../source-generation";
 
 export const KIT_PROTOCOL = 1;
 
@@ -223,6 +224,11 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				const hold = j.plan.steps.find(step => step.type === "hold-original");
 				if (hold?.type === "hold-original" && (exists(hold.from) || !matches(evidence(hold.to), hold.item) || !matches(evidence(hold.copy), hold.item, true)))
 					refuse(`The Shelf changed: kept the original at ${hold.to}`, "Stage again", "Open in editor");
+			}
+			const sourceMarker = j.plan.source && path.join(j.plan.source.bundle, SOURCE_RECORD);
+			if (sourceMarker && "path" in step && step.path === sourceMarker && (step.type === "patch" && step.format === "json" && !patchHasPublished(j, step, i) ||
+				step.type === "file" && step.create && (!step.created || !sameInode(step.path, step.created)))) {
+				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			}
 			checkpoint(`intent:${i}`);
 			j.inverse[i] = runStep(step, resumed, tempFor(j, step, i), fds, next => {
@@ -898,6 +904,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (command === "undo") {
 				if (j.phase === "undone") return show(j);
 				if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
+				if (j.plan.source) requireSourceUndo(j);
 				if (j.undo) {
 					const previous = load(ctx, j.undo);
 					active = j.undo;

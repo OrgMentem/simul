@@ -5,7 +5,7 @@ import { canonicalPath } from "../anchors";
 import { normalize, portablePath } from "../paths";
 import { planStartup, startupRemovalApplies } from "../plan";
 import { array, isMap, kitFolderOf, type Raw } from "../spheres-file";
-import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_RECORD, sourceDenies } from "../source-generation";
+import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_DRAFT_MARKER, SOURCE_RECORD, sourceDenies } from "../source-generation";
 import { membership } from "./deny";
 import { entries, journalPath, load, save, type Journal } from "./journal";
 import { combine, discover, diskSkills, fingerprint, materialize, skillFiles, type Skill } from "./source-files";
@@ -20,6 +20,7 @@ import { sourcePolicySteps, trash, type Scan } from "./engine/plan";
 import { checkedPatch, StepBuilder, type Plan, type Step } from "./engine/steps";
 
 const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const DAY = 86_400_000;
 const SETTINGS = ["off", "tell", "text", "everything"] as const;
 type Setting = typeof SETTINGS[number];
 type Resolved = { candidate: string; remote: string; name: string; ref: Ref; commit: string; skills: Skill[]; selected?: string; login: boolean; archived: boolean };
@@ -84,7 +85,9 @@ function managed(ctx: LocalState, scan: Scan, all = false): Managed[] {
 	for (const bundle of scan.bundles) bundles.add(canonicalPath(bundle.path));
 	const sources: Managed[] = [];
 	for (const bundle of bundles) {
-		const record = readOptional<Record>(marker(bundle));
+		const file = marker(bundle), info = stat(file);
+		if (!info?.isFile() || info.size > 64n * 1024n) continue;
+		const record = readOptional<Record>(file);
 		if (record?.kind !== "kit-source" || record?.version !== 1 || !ID.test(record.id) || !GENERATION_ID.test(record.generation) || record.removed && !all) continue;
 		sources.push({ bundle, record, status: statusOf(ctx, record.id) });
 	}
@@ -140,6 +143,16 @@ function reachSpheres(scan: Scan, bundle: string) {
 	return scan.policy.spheres.filter(sphere => spherePlan(scan, sphere.name).bundles.includes(bundle)).map(sphere => sphere.name);
 }
 
+function hasPrevious(journal: Journal) {
+	const draft = journal.plan.source;
+	return !draft?.previousGeneration || stat(path.join(generationRoot(draft.bundle, draft.previousGeneration), "skills"))?.isDirectory();
+}
+
+export function requireSourceUndo(journal: Journal) {
+	if (!hasPrevious(journal)) refuse("Kit no longer has the generation for this Undo");
+	for (const step of journal.inverse) if (step?.type === "patch") checkedPatch(step, false);
+}
+
 function sourceInfo(ctx: LocalState, scan: Scan, { bundle, record, status }: Managed) {
 	const { id, name, remote, commit, cache, skills, receipt, updatedAt, changedFiles } = record;
 	const generation = generationRoot(bundle, record.generation), ref = status.ref ?? record.ref;
@@ -148,7 +161,7 @@ function sourceInfo(ctx: LocalState, scan: Scan, { bundle, record, status }: Man
 	return { id, bundle, name, remote, ref, commit, generation, skills: selectedSkills(candidate(ctx, cache), skills), spheres: reachSpheres(scan, bundle),
 		setting: status.setting ?? "text", login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
 		pending: pending && { commit: pending.commit, changes: pending.changes, conflicts: pending.conflicts },
-		undo: journal?.phase === "done" && !journal.undo && !journal.closed ? receipt : undefined,
+		undo: journal?.phase === "done" && !journal.undo && !journal.closed && hasPrevious(journal) ? receipt : undefined,
 		log: updatedAt && { at: updatedAt, files: changedFiles, unread: status.seen !== record.generation } };
 }
 
@@ -257,23 +270,28 @@ function sourceLabel(id: string, bundle: string, { name, remote, ref, commit }: 
 
 function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string[], spheres: string[], from?: Install & { path: string }) {
 	if (!paths.length) refuse("Choose at least one skill");
-	if (managed(ctx, scan).some(source => source.record.remote === resolved.remote) || [...entries(ctx)].some(j => j.plan.source?.remote === resolved.remote &&
-		["source-add", "source-adopt"].includes(j.plan.op) && (j.phase === "pending" || j.phase === "planned" && !j.closed)))
+	const previous = managed(ctx, scan).find(source => source.record.remote === resolved.remote);
+	if (previous && (!from || previous.record.commit !== resolved.commit || openDrafts(ctx, previous.record.id).length) ||
+		[...entries(ctx)].some(j => j.plan.source?.remote === resolved.remote && ["source-add", "source-adopt"].includes(j.plan.op) && holdsDraft(j)))
 		refuse("This Git source already has a bundle or an open draft");
-	const id = randomUUID(), receipt = randomUUID();
+	const id = previous?.record.id ?? randomUUID(), receipt = randomUUID();
 	const parent = kitFolderOf(scan.policy, scan.home) ? path.join(ctx.kit, "bundles") : path.join(local(ctx), "bundles");
-	const bundle = plainPath(path.join(parent, `${resolved.name}-${id.slice(0, 8)}`));
-	if (exists(bundle)) refuse(`A bundle already exists: ${bundle}`);
-	const skills = selectedSkills(resolved, paths), source = sourceLabel(id, bundle, resolved, spheres, skills);
+	const bundle = previous?.bundle ?? plainPath(path.join(parent, `${resolved.name}-${id.slice(0, 8)}`));
+	if (!previous && exists(bundle)) refuse(`A bundle already exists: ${bundle}`);
+	const chosen = selectedSkills(resolved, paths);
+	const oldPaths = previous?.record.skills ?? [];
+	const allPaths = [...new Set([...oldPaths, ...paths])];
+	const source = sourceLabel(id, bundle, previous?.record ?? resolved, [...new Set([...reachSpheres(scan, bundle), ...spheres])], selectedSkills(resolved, allPaths));
 	const policy = attachments(ctx, scan, receipt, bundle, spheres, true);
-	const storeAccess = parent.startsWith(`${ctx.kit}/`) ? [{ use: "create" as const, path: bundle, owner: authorize(ctx, bundle, "create") }] : [];
-	const files = contents(ctx, resolved, skills), generation = `${resolved.commit}-${receipt}`;
-	const record: Record = { version: 1, kind: "kit-source", id, name: resolved.name, remote: resolved.remote, ref: resolved.ref,
-		commit: resolved.commit, cache: resolved.candidate, generation, skills: paths, receipt };
+	const storeAccess = !previous && parent.startsWith(`${ctx.kit}/`) ? [{ use: "create" as const, path: bundle, owner: authorize(ctx, bundle, "create") }] : [];
+	let files = contents(ctx, resolved, chosen);
+	const generation = `${resolved.commit}-${receipt}`;
+	const record: Record = { ...previous?.record, version: 1, kind: "kit-source", id, name: source.name, remote: source.remote, ref: source.ref,
+		commit: resolved.commit, cache: resolved.candidate, generation, skills: allPaths, receipt };
 	const steps = new StepBuilder();
 	if (from) {
 		source.original = from.path;
-		verifyInstall(from.path, skills[0].name, files);
+		verifyInstall(from.path, chosen[0].name, files);
 		const t = trash(from.path, receipt, new Date());
 		const original = evidence(plainPath(from.path));
 		if (!original) refuse("The CLI's skill copy no longer exists");
@@ -285,13 +303,35 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 		steps.move(from.path, t.target, original);
 		steps.steps.push({ type: "patch", path: plainPath(from.lock), format: "json", edits: [{ keys: ["skills", from.name], before: value(from.entry), after: { present: false } }] });
 	}
+	const proofs: Step[] = [];
+	let publish: Step;
+	if (previous) {
+		source.previousGeneration = previous.record.generation;
+		const old = path.join(generationRoot(bundle, previous.record.generation), "skills"), localFiles = diskSkills(old);
+		proofs.push({ type: "source-proof", path: old, digest: fingerprint(localFiles) });
+		const added = new Set(chosen.filter(skill => !oldPaths.includes(skill.path)).map(skill => skill.name));
+		const existing = new Set<string>();
+		for (const key of localFiles.keys()) existing.add(key.split("/")[0].normalize("NFC").toLowerCase());
+		for (const name of added) if (existing.has(name.normalize("NFC").toLowerCase())) refuse(`This bundle already has a skill named ${name}`);
+		for (const [key, file] of files) if (added.has(key.split("/")[0])) localFiles.set(key, file);
+		files = localFiles;
+		const edits = ["cache", "generation", "skills", "receipt"].flatMap((key): Edit[] => {
+			const keys = [key], before = get(previous.record as unknown as Raw, keys), after = get(record as unknown as Raw, keys);
+			return compare(before, after) ? [] : [{ keys, before, after }];
+		});
+		publish = { type: "patch", path: marker(bundle), format: "json", edits };
+	} else {
+		fs.mkdirSync(path.dirname(bundle), { recursive: true, mode: 0o700 });
+		fs.mkdirSync(bundle, { mode: 0o700 });
+		fs.closeSync(fs.openSync(path.join(bundle, SOURCE_DRAFT_MARKER), "wx", 0o600));
+		publish = { type: "file", path: marker(bundle), text: JSON.stringify(record) + "\n", create: true };
+	}
 	const proof = stage(bundle, generation, files);
 	source.generation = generation;
 	source.candidate = resolved.candidate;
-	if (resolved.login || resolved.archived) putStatus(ctx, id, { login: resolved.login || undefined,
+	if (!previous && (resolved.login || resolved.archived)) putStatus(ctx, id, { login: resolved.login || undefined,
 		...(resolved.archived && { health: { kind: "archived", message: "GitHub archived this repository" } }) });
-	return store(ctx, from ? "adopt" : "add", receipt, source, [proof, ...steps.steps,
-		{ type: "file", path: marker(bundle), text: JSON.stringify(record) + "\n", create: true }, ...policy.steps], [...storeAccess, ...policy.access], policy.warnings);
+	return store(ctx, from ? "adopt" : "add", receipt, source, [...proofs, proof, ...steps.steps, publish, ...policy.steps], [...storeAccess, ...policy.access], policy.warnings);
 }
 
 function verifyInstall(folder: string, skill: string, files: Parameters<typeof materialize>[1]) {
@@ -304,8 +344,12 @@ function verifyInstall(folder: string, skill: string, files: Parameters<typeof m
 	})) refuse("The installed skill differs from the recorded Git commit", "Review the installed files");
 }
 
+function holdsDraft(j: Journal) {
+	return j.phase === "pending" || j.phase === "planned" && !j.closed && Date.now() - (j.createdAt ?? 0) < DAY;
+}
+
 function openDrafts(ctx: LocalState, id: string) {
-	return [...entries(ctx)].filter(j => j.plan.source?.id === id && (j.phase === "pending" || j.phase === "planned" && !j.closed));
+	return [...entries(ctx)].filter(j => j.plan.source?.id === id && holdsDraft(j));
 }
 
 function close(ctx: LocalState, j: Journal) {
@@ -386,10 +430,10 @@ function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolve
 
 export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 	const draft = journal.plan.source!;
-	if (journal.closed) refuse("This source draft is closed");
+	if (!holdsDraft(journal)) refuse("This source draft is closed or expired");
 	if (draft.unresolved) refuse("Choose how to resolve each file conflict");
 	const generation = readOptional<Record>(marker(draft.bundle));
-	if (journal.plan.op === "source-add" || journal.plan.op === "source-adopt") {
+	if (journal.plan.op === "source-add" || journal.plan.op === "source-adopt" && !draft.previousGeneration) {
 		if (generation) refuse("The source bundle already exists");
 	} else if (generation?.id !== draft.id || generation.commit !== (draft.before ?? draft.commit) || generation.removed ||
 		draft.previousGeneration && generation.generation !== draft.previousGeneration) refuse("The source changed; make a new draft");
@@ -404,6 +448,8 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		if (step.type === "patch") checkedPatch(step, false);
 		if (journal.plan.op === "source-adopt" && (step.type === "move" || step.type === "copy") && !matches(evidence(step.from), step.item))
 			refuse("The installed skill changed; make a new adoption draft");
+		if (journal.plan.op === "source-adopt" && step.type === "link" && (stat(step.path)?.isSymbolicLink() !== true || fs.readlinkSync(step.path) !== step.target))
+			refuse("An installed skill link changed; make a new adoption draft");
 	}
 }
 
@@ -411,9 +457,12 @@ export function settleSource(ctx: LocalState, j: Journal) {
 	if (j.plan.op !== "undo-source-update" && j.plan.op !== "source-update") return;
 	const draft = j.plan.source!;
 	const status = statusOf(ctx, draft.id);
-	if (status.pending?.candidate === draft.candidate) delete status.pending;
+	const current = status.pending?.candidate === draft.candidate;
+	if (current) {
+		delete status.pending;
+		if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed") delete status.health;
+	}
 	if (j.plan.op === "undo-source-update") status.skipped = draft.commit;
-	if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed") delete status.health;
 	putStatus(ctx, draft.id, status);
 }
 
@@ -435,10 +484,32 @@ function collect(ctx: LocalState, source: Managed) {
 	}
 }
 
+function collectFetches(ctx: LocalState, scan: Scan) {
+	const dir = candidates(ctx);
+	if (!stat(dir)?.isDirectory()) return;
+	const used = new Set<string>();
+	for (const { record, status } of managed(ctx, scan, true)) {
+		used.add(record.cache);
+		if (status.pending) used.add(status.pending.candidate);
+	}
+	for (const j of entries(ctx)) {
+		const source = j.plan.source;
+		if (!source) continue;
+		if (j.phase === "planned" && !j.closed && !holdsDraft(j)) close(ctx, j);
+		if (source.candidate && (holdsDraft(j) || source.generation && stat(generationRoot(source.bundle, source.generation))?.isDirectory()))
+			used.add(source.candidate);
+	}
+	for (const bucket of fs.readdirSync(dir, { withFileTypes: true })) {
+		if (!bucket.isDirectory() || !ID.test(bucket.name) || used.has(bucket.name)) continue;
+		const root = candidateRoot(ctx, bucket.name);
+		if (Date.now() - fs.statSync(root).mtimeMs > DAY) fs.rmSync(plainPath(root), { recursive: true });
+	}
+}
+
 function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, manual: boolean) {
 	const { record, status } = source, ref = status.ref ?? record.ref;
 	const priorHealth = status.health;
-	if (status.setting === "off" || openDrafts(ctx, record.id).length || !manual && Date.now() - (status.checkedAt ?? 0) < 86_400_000) return false;
+	if (status.setting === "off" || openDrafts(ctx, record.id).length || !manual && Date.now() - (status.checkedAt ?? 0) < DAY) return false;
 	status.checkedAt = Date.now();
 	let next: Resolved;
 	try { next = fetch(ctx, record, ref, status.login ?? false); }
@@ -460,10 +531,8 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 			if (renamed) status.health = { kind: "renamed", message: "A chosen skill moved upstream" };
 			const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
 			if (merge.changes.length || renamed || missing || force) {
-				const old = status.pending;
 				status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed, changes: merge.changes.length, conflicts: merge.unresolved };
 				putStatus(ctx, record.id, status);
-				if (old && old.candidate !== record.cache) fs.rmSync(candidateRoot(ctx, old.candidate), { recursive: true, force: true });
 				keep = true;
 				if (!renamed && !force && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
 					const draft = draftUpdate(ctx, scan, source, next, paths, {}, receipt, merge);
@@ -498,7 +567,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	if (verb === "add") return { draft: bridge.draft(startAdd(ctx, scan, candidate(ctx, token(request.candidate)), names(request.skills, "skills"), approvedSpheres(scan, request.spheres))) };
 	if (verb === "adopt") {
 		const install = installAt(absolute(request.lock), scan.home, typeof request.name === "string" ? request.name : "");
-		const address = parseSource(install.remote), resolved = fetch(ctx, address, install.commit, false);
+		const address = parseSource(install.remote), resolved = fetch(ctx, address, install.commit, request.login === true);
 		const skills = resolved.skills.filter(skill => skill.path === install.skill || !install.skill && skill.name === install.name);
 		if (skills.length !== 1) refuse("The lock does not identify one skill at the recorded commit");
 		return { draft: bridge.draft(startAdd(ctx, scan, resolved, [skills[0].path], approvedSpheres(scan, request.spheres), install)) };
@@ -508,10 +577,11 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	if (verb === "check") {
 		const checked: string[] = [], skipped: string[] = [];
 		for (const source of chosen ? [chosen] : sources) {
-			(check(ctx, scan, source, bridge, !!chosen) ? checked : skipped).push(source.record.id);
+			((chosen || checked.length < 4) && check(ctx, scan, source, bridge, !!chosen) ? checked : skipped).push(source.record.id);
 			const current = readOptional<Record>(marker(source.bundle));
 			if (current) collect(ctx, { ...source, record: current });
 		}
+		if (!chosen) collectFetches(ctx, scan);
 		const refreshed = managed(ctx, scan);
 		return { checked, skipped, sources: refreshed.map(source => sourceInfo(ctx, scan, source)), notices: notices(scan, refreshed) };
 	}

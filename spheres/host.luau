@@ -43,7 +43,8 @@ local function check_sources()
 	local config = tern.getenv("TERN_CONFIG_DIR")
 	if config and config:find("/tmp/tern-sandbox/", 1, true) then return end
 	local home = Store.home(tern.getenv)
-	local state = tern.getenv("XDG_STATE_HOME") or home .. "/.local/state"
+	local state = tern.getenv("XDG_STATE_HOME")
+	if not state or state == "" then state = home .. "/.local/state" end
 	if not tern.fs.exists(state .. "/simul/kit-sources") then return end
 	local argv = FolderMove.bun_args(tern.plugin.dir .. "/src/kit/read-cli.ts", { "source", "check", "-", "--json" })
 	pcall(tern.process.run, argv, { stdin = "{}", timeout_ms = 240000 }, function() end)

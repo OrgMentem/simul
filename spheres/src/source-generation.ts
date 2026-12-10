@@ -5,6 +5,7 @@ import { dlopen } from "bun:ffi";
 import { isMap, type SpheresFile } from "./spheres-file";
 
 export const SOURCE_RECORD = "kit-source.json";
+export const SOURCE_DRAFT_MARKER = ".kit-source-draft";
 export const GENERATION_ID = /^[a-f0-9]{40}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const leaseFile = ".lease";
 let kernel: { symbols: { flock(fd: number, how: number): number } } | undefined;
@@ -14,7 +15,9 @@ function recordOf(bundle: string) {
 	const marker = path.join(bundle, SOURCE_RECORD);
 	let fd: number;
 	try { fd = fs.openSync(marker, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); }
-	catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : null; }
+	catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT" && !fs.existsSync(path.join(bundle, SOURCE_DRAFT_MARKER)) ? undefined : null;
+	}
 	try {
 		const info = fs.fstatSync(fd);
 		if (!info.isFile() || info.size > 64 * 1024) return null;

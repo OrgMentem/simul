@@ -43,6 +43,7 @@ function environment(home = "/var/empty"): NodeJS.ProcessEnv {
 		HOME: home, XDG_CONFIG_HOME: "/var/empty", PATH: "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
 		LANG: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_SYSTEM: "/dev/null", GIT_CONFIG_GLOBAL: "/dev/null",
 		GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "/usr/bin/false", SSH_ASKPASS: "/usr/bin/false", GIT_NO_REPLACE_OBJECTS: "1",
+		GCM_INTERACTIVE: "never",
 		GIT_LFS_SKIP_SMUDGE: "1", GIT_SSH_COMMAND: "ssh -F /dev/null -o BatchMode=yes -o IdentityAgent=none -o IdentitiesOnly=yes -o IdentityFile=none -o StrictHostKeyChecking=yes",
 	};
 }
@@ -94,6 +95,7 @@ function git(repo: string, args: string[], options: string[] = [], input?: strin
 	const cmd = ["git", "-C", repo,
 		"-c", "core.hooksPath=/dev/null", "-c", "init.templateDir=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
 		"-c", "protocol.http.allow=always", "-c", "protocol.ssh.allow=always", "-c", "http.followRedirects=false",
+		"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=15", "-c", "fetch.fsckObjects=true", "-c", "fetch.unpackLimit=1",
 		"-c", "credential.helper=", "-c", "submodule.recurse=false", "-c", "gc.auto=0", ...options, ...args];
 	// Limit the pack and its index in the child. The fresh bare repo receives one pack.
 	return spawnSync("/bin/sh", ["-c", 'ulimit -f "$1" || exit 1; shift; exec "$@"', "git-kit", String(FETCH_BYTES / 512), ...cmd], {

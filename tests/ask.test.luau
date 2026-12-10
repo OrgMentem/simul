@@ -160,6 +160,55 @@ do
 	check("omp's error after Submit refuses the answer", status2 == "refused" and why == "First: Required", why)
 	ev, status = step(card("note"), { exact }, { submitted = true })
 	check("after Submit, a note editor that opens receives no action", ev == "" and status == "wait", ev)
+	-- Other's open input holds omp's text as it is; its row's label shows it
+	-- trimmed, each line break as a space (omp 19.4.11 html-form.tsx). A
+	-- typed answer of two lines matched only the input, so the card's Submit
+	-- sent the same edit until FORM_S refused it.
+	local function choice(label: string, other: Ask.Item, extra: any): Ask.Field
+		local f: any = { label = label, kind = "choice", list = label, multi = false,
+			items = { { id = label .. "/o0", kind = "option", n = 1, label = "Yes", picked = false, recommended = false }, other } }
+		for k, v in extra do
+			f[k] = v
+		end
+		return f
+	end
+	local function form(fields: { Ask.Field }): Ask.Read
+		return { step = "question", question = "", items = {}, multi = false, tabs = {}, answers = {}, buttons = { submit = "s" },
+			labels = { submit = "Submit" }, form = true, card = true, fields = fields } :: any
+	end
+	local lines = "i use bitwarden on\nmy phone"
+	local typed = form({ choice("A", { id = "A/other", kind = "other", label = "Other: i use bitwarden on my phone", picked = true,
+		recommended = false, detail = "i use bitwarden on my phone" }, { editor = "in", text = lines }) })
+	ev, status = step(typed, { want(1, { own = lines }) })
+	check("Other's two lines in its open input: Submit", ev == "action s submit" and status == "wait", ev)
+	local other_was = form({ choice("A", { id = "A/other", kind = "other", label = "Other: old", picked = true,
+		recommended = false, detail = "old" }, { editor = "in", text = "old" }) })
+	ev = step(other_was, { want(1, { own = lines }) })
+	check("Other's input with other text takes the lines exactly", ev == "edit in 0-3/3 27 " .. lines, ev)
+	-- omp cuts a folded field's pill to 20 characters and "…": two long
+	-- Other answers opened each other's field in turn until FORM_S.
+	local long_a, long_b = "first answer of my own", "second answer of my own"
+	local function cut(own: string): Ask.Item
+		local shown = string.sub(own, 1, 12) .. "…"
+		return { id = "pill", kind = "other", label = "Other: " .. shown, picked = true, recommended = false, detail = shown }
+	end
+	local both = form({
+		choice("A", { id = "A/other", kind = "other", label = "Other: " .. long_a, picked = true, recommended = false, detail = long_a },
+			{ editor = "in", text = long_a }),
+		choice("B", cut(long_b), { fold = "fb", open_act = "open:1" }),
+	})
+	local wants = { want(1, { own = long_a }), want(2, { own = long_b }) }
+	ev = step(both, wants, { submitted = false, settled = { [2] = true } })
+	check("a cut pill of a field that was open confirms its Other: Submit", ev == "action s submit", ev)
+	ev = step(both, wants)
+	check("a cut pill of a field never open opens it", ev == "action fb open:1", ev)
+	local other_b = form({
+		choice("A", { id = "A/other", kind = "other", label = "Other: " .. long_a, picked = true, recommended = false, detail = long_a },
+			{ editor = "in", text = long_a }),
+		choice("B", cut("second thought, not mine"), { fold = "fb", open_act = "open:1" }),
+	})
+	ev = step(other_b, wants, { submitted = false, settled = { [2] = true } })
+	check("a cut pill that starts otherwise still opens", ev == "action fb open:1", ev)
 end
 -- A form of 19 questions (2026-11-26, ARENA's): the card lists them all.
 do

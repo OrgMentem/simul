@@ -9,12 +9,13 @@ function Nav.field(text: string, cursor: number, placeholder: string, closed: bo
 	}, "field")
 end
 
-function Nav.display(key: string, title: string, act: string, open: boolean, class: string?): any
+-- `icon`: the page's own mark for what it shows; the layers mark is Projects'.
+function Nav.display(key: string, title: string, act: string, open: boolean, class: string?, icon: string?): any
 	return U.el("button", {
 		key = key, class = "ar-fc-scope ar-vm-eye is-layers" .. (if open then " is-on" else "") .. (if class then " " .. class else ""),
 		title = title, attrs = { ["aria-label"] = title, ["aria-expanded"] = tostring(open), ["aria-haspopup"] = "dialog" },
 		actions = { click = act },
-	}, { U.div("ar-fc-eye", { U.icon("layers") }, "badge"), U.icon(if open then "chev-up" else "chev") })
+	}, { U.div("ar-fc-eye", { U.icon(icon or "layers") }, "badge"), U.icon(if open then "chev-up" else "chev") })
 end
 
 type Find = {

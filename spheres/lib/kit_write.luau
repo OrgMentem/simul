@@ -60,6 +60,38 @@ function Write.can_deny(item)
 	return Write.can_item(item) and item.group.kind ~= "shelf"
 end
 
+local verbs = { move = "Move", ["file-in"] = "File", remove = "Move to the Shelf", delete = "Move to the Trash",
+	edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list", ["other-list"] = "Other list" }
+
+-- A change in one line: what it does, to which items, and where. A draft
+-- starts with it and, after Apply, the line beside Undo repeats it.
+function Write.summary(st, draft)
+	local verb = verbs[draft.op] or labels[draft.op] or draft.op or "Change"
+	if draft.op == "relink" and draft.proposal and draft.proposal.link then
+		verb = "Use " .. draft.proposal.link.sphere .. " for " .. draft.proposal.sphere.name
+	end
+	local target = draft.destination or (draft.kitFolder and draft.kitFolder.path)
+	if target then for _, b in st.model.bundles do if b.path == target then target = b.label; break end end end
+	local selected = draft.selection or {}
+	local names = if #selected > 1 then tostring(#selected) .. " items" elseif selected[1] then selected[1].name else nil
+	local reach = draft.reach
+	local where
+	if reach and not target then
+		if not names and type(reach.item) == "string" then names = reach.item:match("^[^:]+:(.*)$") or reach.item end
+		-- Only the spheres whose reach the change turns: a list can stay on another.
+		local spheres = {}
+		for _, change in reach.spheres or {} do
+			local before, after = change.before, change.after
+			if type(change.sphere) == "string" and (not before or not after or before.open ~= after.open) then
+				table.insert(spheres, change.sphere)
+			end
+		end
+		if names and #spheres > 0 then where = table.concat(spheres, ", ") end
+	end
+	return verb .. (if names then " · " .. names else "")
+		.. (if target then " → " .. Model.short(target, st.model.home) elseif where then " in " .. where else "")
+end
+
 local function item_request(item, op)
 	return { op = op, kind = item.kind, path = item.path, name = item.name }
 end
@@ -181,7 +213,8 @@ local function kept_notice(st, raw)
 end
 
 local function applied(st, raw)
-	if not raw.closed then st.undo = { id = raw.id, op = raw.op }
+	local plan = st.write.plan
+	if not raw.closed then st.undo = { id = raw.id, op = raw.op, what = if plan and plan.id == raw.id and st.model then Write.summary(st, plan) else nil }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	st.write = {}
 	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
@@ -219,7 +252,9 @@ function Write.restore(st)
 	return true
 end
 
-local function plan(st, draft)
+-- `refused`: called when the CLI refuses the draft for a reason that no
+-- question of Kit's answers (not consent, not an open Undo).
+local function plan(st, draft, refused)
 	local result = st.project_result
 	if result and result.checked then
 		for _, ref in draft.items or { draft } do
@@ -248,6 +283,18 @@ local function plan(st, draft)
 		write.openUndo = raw and raw.openUndo
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
 		if write.plan and not st.wide then st.selected = nil end
+		if write.plan or write.form or st.write ~= write then return end
+		-- The first change to a plain folder asks once (decision 20.2): the
+		-- refusal opens the question, and the answer plans this draft again.
+		-- Not over a recovery or the download question, which own the page:
+		-- there the bar keeps the refusal and its button.
+		if write.consentTarget then
+			if not st.recover_id and not st.recovery and not st.download then
+				write.form = fields_sheet("consent")
+				write.form.target, write.form.retry = write.consentTarget, draft
+				write.error = nil
+			end
+		elseif refused and why and not write.openUndo then refused(why) end
 	end)
 end
 
@@ -353,6 +400,50 @@ local function change(st, cmd, id, choice)
 			else st.write.error = why or "Update the Simul CLI on this host"; st.callbacks.render() end
 		end)
 	end)
+end
+
+-- The rows of a sheet that offers a choice: where an item moves, which bundle
+-- to give, what a cell does. A row with no `act` is the current place. The
+-- view draws them and the keys walk them, so both read one list.
+function Write.choices(st, sheet)
+	local out = {}
+	local function choice(key, text, act, icon, hint)
+		table.insert(out, { key = key, text = text, act = act, icon = icon, hint = hint })
+	end
+	local kind = sheet.kind
+	if kind == "move" or kind == "file-in" then
+		local sources = {}
+		for _, key in sheet.items or { sheet.item } do
+			local source = Write.item(st, key)
+			if source then sources[source.group.path] = true end
+		end
+		for i, bundle in st.model.bundles do
+			if bundle.kind ~= "sphere" and bundle.kind ~= "global" and (bundle.kind ~= "shelf" or kind == "file-in") then continue end
+			local current = sources[bundle.path]
+			local who = if current then "Current" elseif bundle.kind == "global" then "Every agent on this host"
+				elseif bundle.kind == "shelf" then "No sphere" elseif bundle.exists == false then "Makes " .. Model.short(bundle.path, st.model.home)
+				elseif bundle.spheres and #bundle.spheres > 0 then table.concat(bundle.spheres, " + ") else "No sphere"
+			choice("to" .. i, bundle.label, if current then nil else "kit-w-target=" .. bundle.path, if bundle.kind == "global" then "laptop" else "box", who)
+		end
+		choice("new", labels["new-bundle"], "kit-w-new-bundle", "plus")
+	elseif kind == "adopt-bundle" and not sheet.target then
+		for _, bundle in st.model.bundles do
+			if bundle.adoptable and bundle.exists then
+				choice("give" .. (#out + 1), bundle.ownSphere or bundle.label, "kit-w-folder-pick=" .. bundle.path, "box", Model.short(bundle.path, st.model.home))
+			end
+		end
+	elseif kind == "cell" and Write.item(st, sheet.item) then
+		if sheet.limits then
+			choice("limits", "Edit restriction in spheres…", st.model.policy_path and "kit-w-edit-limits", "pen")
+		elseif sheet.list then choice("deny", labels.lift, "kit-w-lift", "undo")
+		else choice("deny", labels.deny, "kit-w-deny", "slash-circle") end
+		for i, list in st.lists do
+			if sheet.limits and list == sheet.list then continue end
+			choice("list" .. i, list, "kit-w-other-list=" .. list, "list", "Other list…")
+		end
+		choice("new-list", labels["new-list"], "kit-w-new-list", "plus")
+	end
+	return out
 end
 
 local form_actions = {
@@ -545,14 +636,40 @@ function Write.act(st, act, value, row_item)
 		st.write.form = fields_sheet("new-bundle")
 		add_field(st.write.form, "name", "")
 		add_field(st.write.form, "path", "")
-	elseif act == "kit-w-cell" and item and Write.can_deny(item) then
+	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick") and item and Write.can_deny(item) then
 		local col = st.model.columns[tonumber(value) or 0]
 		if not col then return true end
-		st.write.form = fields_sheet("cell", item)
-		st.write.form.column = col.name
 		local cell = Model.cell(item, col)
-		st.write.form.list = cell.list
-		st.write.form.limits = if cell.manual then cell.reason else nil
+		local lift = cell.tone == "deny" and cell.list ~= nil
+		local function choices(of)
+			write.form = fields_sheet("cell", of)
+			write.form.column = col.name
+			write.form.list = cell.list
+			write.form.limits = if cell.manual then cell.reason else nil
+		end
+		local waiting = write.request
+		if act == "kit-w-cell-quick" and waiting and (waiting.op == "deny" or waiting.op == "lift") and waiting.path == item.path
+			and waiting.name == item.name and waiting.kind == item.kind and waiting.spheres and waiting.spheres[1] == col.name then
+			-- A second click on the cell takes its draft back. The picks stay.
+			st.write = { picked = write.picked }
+			st.write_focus = nil
+		elseif act == "kit-w-cell-quick" and not waiting and not cell.manual and (cell.tone == "open" or lift) then
+			local draft = item_request(item, if lift then "lift" else "deny")
+			draft.spheres = { col.name }
+			if lift then draft.list = cell.list end
+			local key = item.key
+			plan(st, draft, function()
+				-- The default list cannot take the item (a restricted list has
+				-- its name, say): the choices offer another list, under the reason.
+				local again = Write.item(st, key)
+				if not again or write.request ~= draft then return end
+				write.request = nil
+				choices(again)
+			end)
+		else
+			-- Another draft waits, or the cell needs a choice: a click replaces nothing.
+			choices(item)
+		end
 	elseif (act == "kit-w-deny" or act == "kit-w-lift") and sheet then
 		local source = Write.item(st, sheet.item)
 		if not source then return true end
@@ -737,6 +854,29 @@ function Write.key(st, key, item)
 				st.write.form.test, st.write.error = nil, nil
 				if st.write_focus:match("^regex%-") then validate_regex(st, st.write.form) end
 				persist(st)
+			end
+		end
+		-- A sheet of choices has no field: the arrows walk its rows and Return takes one.
+		if not buf and plain then
+			local form = st.write.form
+			local rows = Write.choices(st, form)
+			local name = key.name or key.text
+			local step = if name == "down" or name == "j" then 1 elseif name == "up" or name == "k" then -1 else nil
+			-- The cursor is the choice itself (`form.choice`, its act), not its
+			-- place: a scan can add a bundle above it between two keys.
+			local at = 0
+			for i, row in rows do if row.act and row.act == form.choice then at = i; break end end
+			if step and #rows > 0 then
+				local i = if at > 0 then at elseif step == 1 then 0 else #rows + 1
+				for _ = 1, #rows do
+					i = (i + step - 1) % #rows + 1
+					if rows[i].act then form.choice = rows[i].act; break end
+				end
+				persist(st)
+			elseif name == "enter" then
+				if at == 0 then form.choice = nil; return plain end
+				local act, value = form.choice:match("^([^=]+)=(.*)$")
+				return Write.act(st, act or form.choice, value)
 			end
 		end
 		return plain

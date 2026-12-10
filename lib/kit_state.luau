@@ -7,6 +7,7 @@ local Write = require("./kit_write")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
 local SEEN = "kit_reviewed_v1"
+local LEFT = "kit_faults_left_v1"
 local MAX_OUTPUT = 4 * 1024 * 1024
 local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
@@ -72,7 +73,10 @@ function Kit.init(ui, api, saved, callbacks)
 	local st = { api = api, callbacks = callbacks, query = { text = "", cursor = 0 }, project = { text = "", cursor = 0 },
 		folds = {}, column = 1, column_name = saved.sphere, only = saved.only == true, by_kind = saved.by_kind == true,
 		hide_shelf = saved.hide_shelf == true, restoring = saved.item, cursor_key = saved.cursor, selected = nil, limit = Kit.ROW_STEP,
-		review = saved.review == true, seen = {}, stamp = 0, visit = 0, dirty = true, review_count = 0 }
+		-- The review shows one list: "new" (learned skills to file) or "fault".
+		-- A record from before the split holds `true`; `progress` resolves it.
+		review = if saved.review == "new" or saved.review == "fault" or saved.review == true then saved.review else nil,
+		seen = {}, left = {}, stamp = 0, visit = 0, dirty = true, review_count = 0 }
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending
@@ -256,6 +260,8 @@ function Kit.open(st, sphere)
 	st.active = true
 	local ok, records = pcall(st.api.kv.get, SEEN)
 	st.seen = if ok and type(records) == "table" then records else {}
+	ok, records = pcall(st.api.kv.get, LEFT)
+	st.left = if ok and type(records) == "table" then records else {}
 	st.visit += 1
 	st.write_scan = function()
 		st.visit += 1
@@ -282,8 +288,9 @@ end
 function Kit.progress(st)
 	if not st.model or not st.dirty then return end
 	st.dirty = false
-	st.new, st.faults = Model.review(st.model, st.seen)
+	st.new, st.faults = Model.review(st.model, st.seen, st.left)
 	st.review_count = st.new + st.faults
+	if st.review == true then st.review = if st.new > 0 or st.faults == 0 then "new" else "fault" end
 	st.groups = Model.groups(st)
 	st.visible = {}
 	local flattened = {}
@@ -347,18 +354,22 @@ function Kit.progress(st)
 	end
 end
 
-local function save_seen(st, item)
-	local ok, raw = pcall(st.api.kv.get, SEEN)
-	local records = Kv.shallow(if ok and type(raw) == "table" then raw else st.seen)
+-- Learned skills to file and faults left as they are keep a record each,
+-- with 512 entries each, so a fault never pushes a learned skill back in.
+local function save_seen(st, item, fault)
+	local name = if fault then LEFT else SEEN
+	local ok, raw = pcall(st.api.kv.get, name)
+	local records = Kv.shallow(if ok and type(raw) == "table" then raw else (if fault then st.left else st.seen))
 	local size, oldest, mtime = 0, nil, math.huge
 	for path, stamp in records do
 		size += 1
 		if stamp < mtime then oldest, mtime = path, stamp end
 	end
-	if size >= 512 and oldest and not records[item.path] then records[oldest] = nil end
-	records[item.path] = item.mtime
-	Kv.shared(st.api, SEEN, records)
-	st.seen = records
+	local key = if fault then Model.seen_key(item) else item.path
+	if size >= 512 and oldest and not records[key] then records[oldest] = nil end
+	records[key] = item.mtime
+	Kv.shared(st.api, name, records)
+	if fault then st.left = records else st.seen = records end
 	mark(st)
 end
 
@@ -428,6 +439,12 @@ local function cursor(st, dir)
 	local item = st.visible[if i == 0 then 1 else math.clamp(i + dir, 1, math.max(1, #st.visible))]
 	if not item then return end
 	st.cursor_key = item.key
+	-- Beside the matrix, the open item follows the cursor: one highlight, one item.
+	if st.wide and st.selected and st.selected ~= item.key and not st.write.form then
+		st.selected, st.project_result, st.project_error, st.project_pending = item.key, nil, nil, nil
+		local col = st.model.columns[st.column]
+		Edit.set(st.project, col and Model.short(col.project or "", st.model.home) or "")
+	end
 	for _, row in st.rows do
 		if row.item == item then
 			st.callbacks.reveal("main.app.body.kit.matrix.grid.g" .. row.group .. ".r" .. item.index)
@@ -452,7 +469,9 @@ function Kit.act(st, act, value)
 		if act == "kit-w-cell-row" then
 			local id, column = (value or ""):match("^(%d+:%d+):(%d+)$")
 			local item = id and item_value(st, id)
-			if item then return Write.act(st, "kit-w-cell", column, item) end
+			-- On the Mac a click on a cell drafts a plain deny or lift at once;
+			-- a tap on the phone opens the choices, since a finger also scrolls there.
+			if item then return Write.act(st, if st.phone then "kit-w-cell" else "kit-w-cell-quick", column, item) end
 			return true
 		end
 		local directed = act == "kit-w-pick" or act:match("^kit%-w%-row%-")
@@ -466,7 +485,7 @@ function Kit.act(st, act, value)
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-refresh" then return true end
-	if act ~= "kit-info" and act ~= "kit-notices" then st.tip = nil end
+	if act ~= "kit-info" then st.tip = nil end
 	if act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then st.find = true; st.display = nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")
@@ -474,29 +493,37 @@ function Kit.act(st, act, value)
 	elseif act == "kit-display" then
 		if st.find then st.find = nil; st.callbacks.focus("main.app") end
 		st.display = not st.display or nil
-	elseif act == "kit-info" or act == "kit-notices" then st.tip = if st.tip == act then nil else act
+	elseif act == "kit-info" then st.tip = if st.tip == act then nil else act
 	elseif act == "kit-download-cancel" then st.download = nil
 	elseif act == "kit-download-ok" then download(st)
 	elseif not st.model then return true
-	elseif act == "kit-download" and not st.installing then st.download = st.model.sdk.installedVersion
+	elseif act == "kit-download" and not st.installing and not st.write_busy then st.download = st.model.sdk.installedVersion
 	elseif act == "kit-group" or act == "kit-shelf" then
 		if act == "kit-group" then st.by_kind = not st.by_kind else st.hide_shelf = not st.hide_shelf end
 		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
 		mark(st)
+	elseif act == "kit-notice-open" then
+		-- A file in the faults list that Kit cannot read: open it to fix it.
+		local stamp, index = string.match(value or "", "^(%d+):(%d+)$")
+		local notice = st.review == "fault" and tonumber(stamp) == st.stamp and st.model.orphans and st.model.orphans[tonumber(index)]
+		if notice and notice.path and notice.path:sub(1, 1) == "/" then st.callbacks.open(notice.path) end
 	elseif act == "kit-other" then
 		for _, bundle in st.model.bundles do
 			if bundle.path == value and bundle.other then st.callbacks.open(bundle.path); break end
 		end
 	elseif act == "kit-review" then
-		st.review, st.limit, st.cursor_key, st.selected = not st.review, Kit.ROW_STEP, nil, nil
+		local mode = if value == "fault" then "fault" else "new"
+		st.review, st.limit, st.cursor_key, st.selected = if st.review == mode then nil else mode, Kit.ROW_STEP, nil, nil
 		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
 		mark(st)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
 	elseif act == "kit-close" then st.selected, st.project_focus, st.project_pending = nil, nil, nil; st.callbacks.focus("main.app")
 	elseif act == "kit-seen" then
 		local item = item_value(st, value)
-		if st.review and item and item.group.kind == "learned" and item.mtime then
-			save_seen(st, item); st.selected = nil
+		if item and item.mtime then
+			if st.review == "fault" then
+				if not item.notice and (item.fault or item.disabled) then save_seen(st, item, true); st.selected = nil end
+			elseif st.review and item.group.kind == "learned" then save_seen(st, item, false); st.selected = nil end
 		end
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
 		local item = item_value(st, value)
@@ -587,7 +614,7 @@ function Kit.key(st, key, bound)
 		elseif st.tip then st.tip = nil
 		elseif st.find then Kit.act(st, "kit-find-close")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
-		elseif st.review then Kit.act(st, "kit-review")
+		elseif st.review then Kit.act(st, "kit-review", st.review)
 		elseif st.only then Kit.act(st, "kit-column-all")
 		elseif st.cursor_key then st.cursor_key = nil
 		else return false end

@@ -606,19 +606,185 @@ local permissions = owner_scan("unmanaged", "new source", checked)
 permissions.items[1].owner = { kind = "unmanaged", writable = false }
 Kit.act(owner_page, "kit-refresh")
 finish(permissions)
-check("an unmanaged source offers consent", visible(View.sheet(owner_page, cx), "Consent in place…"))
+check("an unmanaged source says that the first change asks", visible(View.sheet(owner_page, cx), "Kit asks before its first change here"))
 local granted = owner_scan("consented", "new source", unchecked, true)
 granted.items[1].owner = { kind = "consented", writable = true }
 tick()
 finish(granted)
-check("the timer uses current consent instead of offering a second grant",
-	not visible(View.sheet(owner_page, cx), "Consent in place…"))
+check("the timer uses current consent instead of the first-change note",
+	not visible(View.sheet(owner_page, cx), "Kit asks before its first change here"))
 Kit.act(owner_page, "kit-close")
 Kit.act(owner_page, "kit-row", owner_page.stamp .. ":2")
 local managed_consent = owner_scan("managed-consent", "new source", { kind = "consented", writable = true }, true)
 tick()
 finish(managed_consent)
 sheet = View.sheet(owner_page, cx)
-check("a new grant hides the consent action without hiding the checked template warning",
-	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and not visible(sheet, "Consent in place…"))
+check("a new grant hides the first-change note without hiding the checked template warning",
+	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and not visible(sheet, "Kit asks before its first change here"))
 Kit.leave(Kit.get(owner_pane))
+
+-- The review is two lists, a cell is a control, and a sheet of choices takes keys.
+do
+	table.clear(requests)
+	table.clear(timers)
+	local opened
+	local function page_with(data, saved_state)
+		local st = Kit.init({}, api, saved_state, { render = function() end, focus = function() end,
+			reveal = function() end, open = function(path) opened = path end })
+		Kit.open(st)
+		finish(data)
+		Kit.progress(st)
+		return st
+	end
+	local data = scan(4242)
+	data.columns[1].cells["4"] = { state = "open", tokens = 77 }
+	table.insert(data.items, { name = "sentry", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents", disabled = true, mtime = 5 })
+	table.insert(data.items, { name = "datadog", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents", disabled = true, mtime = 5 })
+	data.notices = { { path = "/home/alpha/.agents/skills/broken/SKILL.md", message = "Cannot read frontmatter" } }
+	table.insert(data.bundles, { kind = "sphere", path = "/home/gamma/.agents", exists = false })
+	table.insert(data.bundles, { kind = "sphere", path = "/home/delta/.agents", exists = true })
+	local page = page_with(data)
+	local labels = {}
+	for _, group in page.groups do labels[group.source.label] = true end
+	check("a bundle with no folder has no group, and a new empty bundle has one", labels.delta and not labels.gamma)
+	check("each fault is one row of its list: two servers off in their file and one scan notice",
+		page.new == 1 and page.faults == 3 and #page.model.orphans == 1)
+	Kit.act(page, "kit-review", "fault")
+	Kit.progress(page)
+	check("the faults list holds only faults", #page.visible == 2 and page.visible[1].name == "sentry")
+	local wide, phone = { cols = 160, rows = 45 }, { cols = 48, rows = 45 }
+	verify_children(View.body(page, nil, wide))
+	check("the faults list names the file Kit cannot read", visible(View.body(page, nil, wide), "Cannot read frontmatter"))
+	verify_children(View.body(page, nil, phone))
+	Kit.act(page, "kit-notice-open", (page.stamp - 1) .. ":1")
+	check("a notice line from an old scan opens nothing", opened == nil)
+	Kit.act(page, "kit-notice-open", page.stamp .. ":1")
+	check("that file opens from its line", opened == "/home/alpha/.agents/skills/broken/SKILL.md")
+	Kit.act(page, "kit-find")
+	Kit.key(page, { name = "b", text = "broken" })
+	check("Find keeps a notice whose path matches", visible(View.body(page, nil, wide), "Cannot read frontmatter"))
+	Kit.key(page, { name = "z", text = "zzz" })
+	check("Find hides a notice that does not match", not visible(View.body(page, nil, wide), "Cannot read frontmatter"))
+	Kit.act(page, "kit-find-clear")
+	Kit.act(page, "kit-find-close")
+	Kit.progress(page)
+	Kit.act(page, "kit-seen", page.stamp .. ":6")
+	Kit.progress(page)
+	check("Leave as it is clears one server and keeps the other server of the same file",
+		page.faults == 2 and #page.visible == 1 and page.visible[1].name == "datadog")
+	Kit.act(page, "kit-review", "new")
+	Kit.progress(page)
+	check("the learned list holds only learned skills to file",
+		page.review == "new" and #page.visible == 1 and page.visible[1].name == "annotation")
+	verify_children(View.body(page, nil, wide))
+	Kit.key(page, { name = "escape" })
+	check("Escape leaves the review", page.review == nil)
+	verify_children(View.body(page, nil, wide))
+	verify_children(View.body(page, nil, phone))
+	for _, node in View.footer(page) do verify_children(node) end
+	page.phone = false
+
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+	check("a click on an open cell plans the deny with no sheet between",
+		page.write.form == nil and #requests == 1 and requests[1].argv[6] == "plan"
+			and inputs.request.op == "deny" and inputs.request.spheres[1] == "alpha")
+	finish({ version = 1, id = "deny", op = "deny", effect = "hash", phase = "planned" })
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+	check("a second click on that cell takes the draft back", page.write.request == nil and page.write.plan == nil and #requests == 0)
+	page.phone = true
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+	check("a tap on the phone opens the choices instead", page.write.form.kind == "cell" and #requests == 0)
+	Kit.act(page, "kit-w-close")
+	page.phone = false
+
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })
+	check("a refused first change asks at once and keeps the draft for the answer",
+		page.write.form ~= nil and page.write.form.kind == "consent" and page.write.form.target == "/home/alpha/.agents"
+			and page.write.form.retry.op == "remove" and page.write.error == nil)
+	verify_children(View.sheet(page, wide))
+	Kit.act(page, "kit-w-close")
+	check("Cancel on that question drops the draft", page.write.request == nil and page.write.form == nil)
+
+	Kit.key(page, { name = "j" }, Keys.command({ name = "j" }))
+	Kit.key(page, { name = "m" }, Keys.command({ name = "m" }))
+	check("m opens the Move sheet for the item under the cursor", page.write.form.kind == "move")
+	Kit.key(page, { name = "enter" })
+	check("Return chooses nothing before a row has the cursor", #requests == 0 and page.write.form.kind == "move")
+	Kit.key(page, { name = "down" })
+	verify_children(View.sheet(page, wide))
+	Kit.key(page, { name = "enter" })
+	check("the arrows skip the current bundle and Return moves the item to the next",
+		#requests == 1 and inputs.request.op == "move" and inputs.request.destination == "/home/beta/.agents")
+	finish({ version = 1, id = "move", op = "move", effect = "hash", phase = "planned", destination = "/home/beta/.agents",
+		selection = { { name = "publish-manual" } }, before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+	check("a draft starts with what it does, to what, and where", visible(View.footer(page)[1], "Move · publish-manual → beta"))
+	Kit.act(page, "kit-w-clear")
+
+	Kit.act(page, "kit-w-pick", page.stamp .. ":1")
+	Kit.act(page, "kit-w-pick", page.stamp .. ":2")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+	finish({ version = 1, id = "deny", op = "deny", effect = "hash", phase = "planned" })
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+	check("taking a cell's draft back keeps the picked items", page.write.request == nil and #page.write.picked == 2)
+	Kit.key(page, { name = "escape" })
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+	finish({ version = 1, id = "remove", op = "remove", effect = "hash", phase = "planned" })
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+	check("a cell click does not replace another draft: it offers the choices",
+		#requests == 0 and page.write.plan.id == "remove" and page.write.form.kind == "cell")
+	Kit.act(page, "kit-w-close")
+	Kit.act(page, "kit-w-clear")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+	finish({ version = 1, refused = "Off in alpha is a restricted list. Select Other list." })
+	check("a deny that its default list refuses opens the choices under the reason",
+		page.write.request == nil and page.write.form.kind == "cell" and page.write.form.column == "alpha"
+			and visible(View.sheet(page, wide), "Off in alpha is a restricted list. Select Other list."))
+	Kit.act(page, "kit-w-close")
+
+	page.recover_id = "journal"
+	Kit.act(page, "kit-w-recover")
+	finish({ version = 1, id = "journal", phase = "planned" })
+	page.recover_id = nil
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+	page.recover_id = "journal"
+	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })
+	check("a question never covers a recovery: the bar keeps the refusal and its button",
+		page.write.form == nil and page.write.error ~= nil and visible(View.footer(page)[1], "Allow changes…"))
+	page.recover_id = nil
+	Kit.act(page, "kit-w-clear")
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+	page.download = "19.4.8"
+	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })
+	check("nor the question about the omp check, which still closes", page.write.form == nil)
+	Kit.act(page, "kit-download-cancel")
+	Kit.act(page, "kit-w-clear")
+
+	page.wide = true
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	Kit.key(page, { name = "j" }, Keys.command({ name = "j" }))
+	check("beside the matrix the open item follows the cursor",
+		page.selected == page.cursor_key and page.selected ~= page.model.items[1].key)
+	Kit.leave(page)
+
+	-- A learned skill that also has a fault: one list never answers for the other.
+	local both = scan(4245)
+	both.columns[1].cells["4"] = { state = "open", loadedAs = "omp-plugins/annotation" }
+	local twin = page_with(both)
+	check("a learned skill under a namespace is in both lists", twin.new == 1 and twin.faults == 1)
+	Kit.act(twin, "kit-review", "new")
+	Kit.act(twin, "kit-seen", twin.stamp .. ":4")
+	Kit.progress(twin)
+	check("leaving it as a learned skill keeps its fault", twin.new == 0 and twin.faults == 1)
+	Kit.act(twin, "kit-review", "fault")
+	Kit.act(twin, "kit-seen", twin.stamp .. ":4")
+	Kit.progress(twin)
+	check("leaving the fault clears it", twin.faults == 0)
+	Kit.leave(twin)
+
+	local old = page_with(scan(4243), { review = true })
+	check("a review saved before the split opens the learned list", old.review == "new")
+	Kit.leave(old)
+	table.clear(requests)
+	table.clear(timers)
+end

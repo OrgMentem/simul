@@ -12,6 +12,7 @@ Keys.rows = {
 	{ scope = "kit", keys = { "esc" }, label = "Close the sheet or clear the filter" },
 	{ scope = "kit", keys = { "space" }, label = "Pick item" },
 	{ scope = "kit", keys = { "m" }, label = "Move to another bundle" },
+	{ scope = "kit", keys = { "↑", "↓", "⏎" }, label = "Choose in a sheet of choices" },
 	{ scope = "kit", keys = { "x" }, label = "Move to the Shelf" },
 	{ scope = "kit", keys = { "u" }, label = "Undo last change" },
 } :: { {scope: string, keys: {string}, label: string, act: string?} }

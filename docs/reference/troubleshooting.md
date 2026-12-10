@@ -174,3 +174,22 @@ On the Mac, the item needs its own setup. See
 On the Mac, the hotkey needs the Hammerspoon module. See
 [Load the Hammerspoon module](../guide/bar-and-hotkey.md#load-the-hammerspoon-module).
 The hotkey jumps to an agent who needs you.
+
+## Kit cannot check whether chezmoi manages a path
+
+Kit found a chezmoi source folder on the computer that runs Tern. That does not tell Kit whether chezmoi manages this particular path. **Allow** gives Kit folder permission, but does not tell it which chezmoi configuration to trust.
+
+If you only want to clear the Kit review entry, select **Dismiss**. That does not change the file.
+
+To change the file, use a terminal on the host. With your usual **trusted** chezmoi configuration, run:
+
+```sh
+chezmoi --refresh-externals=never managed --path-style=all
+```
+
+Find the destination path in the output. Check its parent folders too: a source folder with the `exact_` prefix controls its contents. For a folder, also check the entries inside it. If the command fails, stop. An error does not establish that the path is unmanaged.
+
+- **chezmoi manages the path:** Make the change through your usual chezmoi source workflow. A later apply can overwrite a direct edit to the deployed file.
+- **chezmoi does not manage the folder:** Give Kit the trusted configuration so it can check before writing. Run `simul kit --help` for the consent fields. Set `kind` to `plain`, `target` to the full folder path, and `config` to your chezmoi paths (`source`, `destination`, `config`, `state`, `cache`, and optionally `binary`). Save the request as `request.json`. Review it, then run `simul kit consent grant request.json --yes` and retry the change.
+
+If you do not recognise the chezmoi setup, do not grant access. You can still inspect the item in Kit.

@@ -10,11 +10,13 @@ Kit shows which skills, rules, MCP servers and subagents a new omp session can u
 
 On the phone, the Arena toggle returns to the page you last used. In Kit, use the arrows in the sphere row to see another sphere.
 
+Kit offers a short tour on your first visit. To take it again, select **Kit display › Kit hint › Show the tour**.
+
 ## Read what a sphere gets
 
 The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
 
-In a wide window, the pane beside the matrix lists each sphere's items and its context at the start of a session. Select a sphere to see what each bundle adds. In a narrow window and on the phone, select the info button for the same counts. A plus after a count means that an MCP server has no cached tools, so Kit cannot count it.
+In a wide window, the pane lists each sphere's items and startup context. Select a sphere to see what each bundle adds. In a narrow window or on the phone, open **Kit display › Kit hint** for the counts. A plus means Kit cannot count the tools for an MCP server.
 
 Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 
@@ -23,7 +25,7 @@ Use **Find** to look for an item by name, description or bundle. Use the display
 
 ![Spheres shows one sphere at a time in Kit on the phone](../assets/screenshots/kit-phone-dark.webp)
 
-Each cell has one mark. The info button shows the marks. On the phone, a row shows the mark for the sphere in view, with the state's name unless the sphere gets the item.
+Each cell has one mark. **Kit hint** shows the legend. On the phone, each row shows the mark for the sphere in view.
 
 | Mark | State | What it means |
 | --- | --- | --- |
@@ -40,7 +42,7 @@ In a bundle's heading row, a large dot marks the sphere's own bundle and a ring 
 
 To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
 
-If Kit lacks the check for the host's omp version, it estimates reach. On the Mac, the headings row shows **Estimated reach**. Select it. On the phone, select **Get omp check** above the list. Kit names the version and shows the approximate size before you confirm the download.
+**Estimated reach** means Kit has not checked what omp loads. To use omp's own rules, select **Estimated reach** on the Mac or **Check with omp…** on the phone. Kit offers to download a matching copy of omp and its dependencies to the host. It does not replace your omp installation, start MCP servers or run providers. After you upgrade omp, Kit can download the matching copy automatically. Select **Not now** to keep using Kit without the download.
 
 ## Inspect an item
 
@@ -48,13 +50,17 @@ Select an item to see its source, reach and startup context. Wide windows show t
 
 **Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
-Two review controls show what needs a decision: learned skills to file, and faults. On the Mac they sit in the headings row. On the phone they are round buttons in the sphere row, and the badge on each shows how many items wait. Select a control to see its list, and select it again to see all items.
+If Kit cannot tell whether chezmoi manages a file, select **How to check…**. You can copy the command to [check its owner](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path) on the host. Folder permission alone does not establish who owns a file.
 
-Select **Leave as it is** on a learned skill to clear its entry. You can also leave an item that is off in its file, has a namespace or is lost. The entry returns when the source file changes. The faults list also shows scan notices, such as a file that Kit cannot read. Select a notice with a file to open that file. A notice stays in the list until its cause is fixed.
+**New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Dismiss**. This clears the review entry and leaves the skill where it is.
+
+**Faults** shows items that need attention. You can dismiss a notice about a disabled item, a namespace or a name clash. The entry returns when its file changes. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file.
+
+On the Mac, select a review control above the table. On the phone, use the buttons beside the sphere name. Select the same control again to return to all items.
 
 ## Change a bundle
 
-Open an item for its actions. Use **File in…** to put a learned skill in a bundle. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash.
+Select **Move to…** to choose a bundle for any movable item, including a learned skill. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash.
 
 To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap the item's icon. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
 

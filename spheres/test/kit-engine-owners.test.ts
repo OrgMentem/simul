@@ -10,9 +10,16 @@ test("a standalone project does not bypass the ownership check for an unenrolled
 	try {
 		fs.mkdirSync(f.rel("data", "chezmoi", "exact_owned"), { recursive: true });
 		const destination = f.rel("owned", "clients"), bytes = read(f.policy);
-		f.refuse(["plan", "-"], /unenrolled chezmoi source may own/, { op: "new-sphere", name: "clients", destination, createFolder: true });
+		const request = { op: "new-sphere", name: "clients", destination, createFolder: true };
+		const refused = f.cli(["plan", "-"], request);
+		expect(refused.status).toBe(1);
+		expect(refused.reply?.refused).toBe(`Kit stopped the projects folder setup at ${destination}. A local chezmoi source may manage this path. Choose an existing projects folder, or check ownership with your trusted chezmoi setup.`);
+		expect(refused.reply?.chezmoiCheckPath).toBe(destination);
 		expect(fs.existsSync(destination)).toBe(false);
 		expect(read(f.policy)).toBe(bytes);
+		fs.mkdirSync(destination, { recursive: true });
+		f.apply(f.plan(request));
+		expect(JSON.parse(read(f.policy)).spheres).toContainEqual(expect.objectContaining({ name: "clients" }));
 	} finally { f.close(); }
 });
 
@@ -368,12 +375,54 @@ test.skipIf(!chez)("Plain consent can prove a folder unmanaged without giving ch
 		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""), state: f.rel("state.db"), cache: f.rel("chez-cache") };
 		const file = skill(f.a, "plain"), request = { op: "edit", path: file, fields: { description: "Proved unmanaged" } };
 		f.grant(f.a);
-		f.refuse(["plan", "-"], /unenrolled chezmoi source/, request);
-		f.refuse(["consent", "grant", "-", "--yes"], /chezmoi owns/, { target: f.b, config });
+		f.refuse(["plan", "-"], /Kit stopped the change.*may manage this path.*simul kit --help/, request);
+		f.refuse(["consent", "grant", "-", "--yes"], /matching chezmoi source entry.*choose an unmanaged folder/, { target: f.b, config });
+		const badConfig = { ...config, config: write(f.rel("chez-conf/invalid.toml"), "[invalid\n") };
+		f.refuse(["consent", "grant", "-", "--yes"], /could not check chezmoi ownership.*Check your trusted chezmoi setup/, { target: f.a, config: badConfig });
+		f.refuse(["plan", "-"], /may manage this path/, request);
 		f.ok(["consent", "grant", "-", "--yes"], { target: f.a, config });
-		const p = f.plan(request); f.apply(p);
+		const p = f.plan(request);
+		const source = write(path.join(src, "a/skills/plain/SKILL.md.tmpl"), "Managed template\n");
+		f.refuse(["plan", "-"], /chezmoi reports managed entries here/, request);
+		f.refuse(["apply", p.id, p.effect, "--yes"], /chezmoi reports managed entries here/);
+		expect(read(file)).toContain("A short description");
+		expect(read(source)).toBe("Managed template\n");
+		fs.rmSync(path.join(src, "a"), { recursive: true });
+		f.apply(p);
 		expect(read(file)).toContain("Proved unmanaged");
 		expect(fs.existsSync(path.join(src, "a"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test.skipIf(!chez)("trusted plain consent refuses paths below an exact chezmoi directory", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("data/chezmoi"), target = f.rel("owned", "bundle"), file = skill(target, "local");
+		const config = { binary: chez, source: src, destination: f.root, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		fs.mkdirSync(src, { recursive: true });
+		json(f.policy, { version: 2, owner: "tools", lists: {}, spheres: [{ ...f.spheres[0], bundles: [target] }] });
+		f.ok(["consent", "grant", "-", "--yes"], { target, config });
+		write(path.join(src, "exact_owned", "keep"), "Managed\n");
+		f.refuse(["consent", "grant", "-", "--yes"], /exact parent.*can remove extra files/, { target, config });
+		f.refuse(["plan", "-"], /exact parent.*can remove extra files/, { op: "edit", path: file, fields: { description: "Must stay local" } });
+		const destination = path.join(target, "new");
+		f.refuse(["plan", "-"], /exact parent.*can remove extra files/, { op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(fs.existsSync(destination)).toBe(false);
+		expect(read(file)).toContain("A short description");
+		fs.rmSync(path.join(src, "exact_owned"), { recursive: true });
+		write(path.join(src, ".chezmoiroot"), "home\n");
+		write(path.join(src, "home", "exact_owned", "keep"), "Managed under the active source root\n");
+		f.refuse(["plan", "-"], /exact parent.*can remove extra files/, { op: "new-sphere", name: "clients", destination, createFolder: true });
+		expect(fs.existsSync(destination)).toBe(false);
+		fs.renameSync(path.join(src, "home", "exact_owned"), path.join(src, "home", "owned"));
+		write(path.join(src, "home", ".chezmoiignore"), "owned\n");
+		const ignored = skill(path.join(src, "home", "owned", "bundle"), "local", "Ignored source");
+		f.ok(["consent", "grant", "-", "--yes"], { target, config });
+		const edit = f.plan({ op: "edit", path: file, fields: { description: "Local edit" } });
+		f.apply(edit);
+		expect(read(file)).toContain("Local edit");
+		expect(read(ignored)).toContain("Ignored source");
 	} finally { f.close(); }
 });
 

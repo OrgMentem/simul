@@ -203,9 +203,8 @@ function Model.project_cell(model, item, result)
 	return { label = "Unknown", reason = notice and notice.message, tone = "unknown" }
 end
 
--- The record of a fault left as it is: the item's kind, name and path, since
--- one MCP file holds several servers. Learned skills to file keep their own
--- record, by path (`st.seen`), so one list never answers for the other.
+-- Keep a dismissal for each server, since one MCP file can hold several.
+-- New learned skills keep a separate record by path in `st.seen`.
 function Model.seen_key(item)
 	return item.kind .. "\t" .. item.name .. "\t" .. item.path
 end
@@ -223,8 +222,7 @@ function Model.is_fault(st, item)
 	return not (item.mtime ~= nil and st.left ~= nil and st.left[Model.seen_key(item)] == item.mtime)
 end
 
--- Learned skills to file, then faults. Each fault is one row of the review:
--- an item, or a scan notice whose file is no item (`model.orphans`).
+-- Each fault has one row: an item or a scan notice with no item.
 function Model.review(model, seen, left)
 	local st = { seen = seen, left = left }
 	local new, faults, paths = 0, 0, {}
@@ -245,7 +243,7 @@ function Model.groups(st)
 	local sources = model.bundles
 	if st.review then
 		sources = { { path = "@review", kind = "review", rows = model.items,
-			label = if st.review == "fault" then "Faults" else "Learned skills to file" } }
+			label = if st.review == "fault" then "Faults" else "New learned skills" } }
 	elseif st.by_kind then
 		sources = {}
 		for _, kind in ORDER do table.insert(sources, model.kinds[kind]) end

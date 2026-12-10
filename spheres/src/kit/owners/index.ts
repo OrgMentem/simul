@@ -8,7 +8,7 @@ import { kitFolderOf, readSpheresFile } from "../../spheres-file";
 import { checkMoveFence, entries } from "../journal";
 import { sameInode } from "../engine/folder-steps";
 import { gitOwner } from "./git";
-import { managed, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
+import { assertUnmanaged, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
 import { stowBinding, type StowConfig } from "./stow";
 
 export interface Scope { target: string; source: string; exact: boolean }
@@ -23,6 +23,9 @@ export class ConsentRequired extends KitRefusal {
 	constructor(readonly file: string, readonly folder?: string) {
 		super(`No local consent to change ${file}`, ["Grant consent to the exact item folder", "Open in editor"]);
 	}
+}
+export class UncheckedChezmoiPath extends KitRefusal {
+	constructor(readonly file: string, message: string) { super(message); }
 }
 interface Anchor { path: string; dev: string; ino: string; birth?: string }
 interface Grant { enrollment: Enrollment; anchors: Anchor[]; receipt?: string }
@@ -126,11 +129,6 @@ function chezConfig(value: unknown, target: string, anchors: Anchor[]) {
 	return config;
 }
 
-function unmanaged(config: ChezmoiConfig, file: string) {
-	if (exists(sourceDestination(config, file)) || Object.keys(managed(config, file)).length)
-		refuse(`chezmoi owns an entry at ${file}`, "Enroll the chezmoi adapter", "Open source");
-}
-
 export function undoConsent(ctx: LocalState, receipt: string, save: (file: string, value: unknown) => void) {
 	if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(receipt)) refuse("Expected a consent receipt from this host");
 	const state = consent(ctx);
@@ -175,7 +173,7 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 		plainPath(target);
 		if (exact || source !== target || !stat(target)?.isDirectory()) refuse("Plain consent applies to a real item folder");
 		const config = value.config === undefined ? undefined : chezConfig(value.config, target, anchors);
-		if (config) unmanaged(config, target);
+		if (config) assertUnmanaged(config, target);
 		enrollment = { kind, target, source, exact, config };
 	} else if (kind === "chezmoi") {
 		const config = chezConfig(value.config, target, anchors);
@@ -264,9 +262,13 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	// An installed but unenrolled source can contain executable ignore rules. Do not query it implicitly.
 	const home = real(os.homedir()), data = process.env.XDG_DATA_HOME || path.join(home, ".local", "share");
 	const checkConfig = enrolled?.config;
-	if (checkConfig) unmanaged(checkConfig, file);
-	else if (under(file, home) && exists(path.join(data, "chezmoi")))
-		refuse(`An unenrolled chezmoi source may own ${file}`, "Grant plain consent with the trusted chezmoi config for an ownership check", "Enroll the chezmoi adapter");
+	if (checkConfig) assertUnmanaged(checkConfig, file);
+	else if (under(file, home) && exists(path.join(data, "chezmoi"))) {
+		const stopped = use === "projects-folder" ? "Kit stopped the projects folder setup" : "Kit stopped the change";
+		const next = use === "projects-folder" ? "Choose an existing projects folder, or check ownership with your trusted chezmoi setup."
+			: "Check ownership with your trusted chezmoi setup. Run simul kit --help on this host for consent options.";
+		throw new UncheckedChezmoiPath(file, `${stopped} at ${file}. A local chezmoi source may manage this path. ${next}`);
+	}
 	const git = gitOwner(file);
 	const base = enrolled?.target ?? file;
 	return git ? { kind: "git", git, base, physical: file, checkConfig } : { kind: "plain", base, physical: file, checkConfig };

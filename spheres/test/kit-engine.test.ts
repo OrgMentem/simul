@@ -131,16 +131,22 @@ test("Undo consent cannot remove a later grant and restores the grant it replace
 	} finally { f.close(); }
 });
 
-test("Learned replacement keeps File in reach and Undo restores both sources", () => {
+test("Learned replacement checks the Shelf and Undo restores both sources", () => {
 	const f = fixture();
 	try {
 		f.grant(f.b);
 		const file = write(f.rel("omp/managed-skills/recent/SKILL.md"), "---\nname: recent\ndescription: Learned source\n---\n"),
 			target = skill(f.b, "recent", "Previous source");
-		const request = { op: "file-in", path: file, destination: f.b };
+		const request = { op: "move", path: file, destination: f.b };
 		f.refuse(["plan", "-"], /use Replace/, request);
-		const draft = f.plan({ ...request, replace: true });
-		expect(draft.warnings.join(" ")).toContain("leaves Learned");
+		const shelved = write(path.join(f.shelf, "skills/other-path/SKILL.md"), "---\nname: recent\n---\nExisting Shelf source\n");
+		const replace = { ...request, op: "replace" };
+		f.refuse(["plan", "-"], /The Shelf already has recent/, replace);
+		expect(read(shelved)).toContain("Existing Shelf source");
+		expect(read(target)).toContain("Previous source");
+		fs.rmSync(path.dirname(shelved), { recursive: true });
+		const draft = f.plan(replace);
+		expect(draft.warnings).toContain("New sessions that do not use this bundle may lose the moved Learned skills.");
 		expect(draft.warnings.join(" ")).toContain("Shelf");
 		f.apply(draft);
 		expect(read(target)).toContain("Learned source");
@@ -304,16 +310,92 @@ test("Delete uses the Trash and Undo refuses a missing or reused Trash name", ()
 	} finally { f.close(); }
 });
 
-test("File in moves a Learned item without consenting to manage Learned", () => {
+test("one Move takes two Learned skills out with provenance and Undo restores them", () => {
 	const f = fixture();
 	try {
 		f.grant(f.a);
-		const file = write(f.rel("omp/managed-skills/learned/SKILL.md"), "---\nname: learned\n---\nLearned body\n");
-		f.refuse(["plan", "-"], /Use File in/, { op: "remove", path: file });
-		const p = f.plan({ op: "file-in", path: file, destination: f.a }); f.apply(p);
-		expect(read(path.join(f.a, "skills/learned/SKILL.md"))).toContain("Learned body");
+		const learned = f.rel("omp/managed-skills");
+		const items = ["first", "second"].map(name => ({
+			path: write(path.join(learned, name, "SKILL.md"), `---\nname: ${name}\nx-omp-provenance: fixture\n---\n${name} body\n`),
+			name, kind: "skill",
+		}));
+		const sibling = write(path.join(path.dirname(items[0].path), "notes.txt"), "a sibling file");
+		for (const op of ["remove", "delete", "edit"]) f.refuse(["plan", "-"], /Learned skills can only move to a bundle/, { op, path: items[0].path });
+		for (const destination of [learned, f.shelf]) f.refuse(["plan", "-"], /Kit does not write to this bundle/, { op: "move", destination, items });
+		const p = f.plan({ op: "move", destination: f.a, items });
+		expect(p.warnings.filter(warning => warning.includes("moved Learned skills"))).toHaveLength(1);
+		f.apply(p);
+		for (const item of items) {
+			expect(exists(item.path)).toBe(false);
+			expect(read(path.join(f.a, "skills", item.name, "SKILL.md"))).toContain("x-omp-provenance: fixture");
+		}
+		expect(read(path.join(f.a, "skills/first/notes.txt"))).toBe("a sibling file");
 		f.undo(p);
-		expect(read(file)).toContain("Learned body");
+		for (const item of items) expect(read(item.path)).toContain(`${item.name} body`);
+		expect(read(sibling)).toBe("a sibling file");
+	} finally { f.close(); }
+});
+
+test("consent does not make a bundle inside Learned a move destination", () => {
+	const f = fixture();
+	try {
+		const learned = f.rel("omp/managed-skills"), nested = path.join(learned, "holder");
+		write(path.join(nested, "SKILL.md"), "---\nname: holder\n---\n");
+		f.grant(f.a); f.grant(nested);
+		const policy = JSON.parse(read(f.policy));
+		policy.spheres[1].bundles.push(nested);
+		json(f.policy, policy);
+		const file = skill(f.a, "ordinary");
+		f.refuse(["plan", "-"], /can only move learned skills out of Learned/, { op: "move", path: file, destination: nested });
+		expect(exists(file)).toBe(true);
+		expect(exists(path.join(nested, "skills"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test("one Move covers a Learned skill, a regular item and a Shelf item", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const items = [
+			{ path: write(f.rel("omp/managed-skills/learned/SKILL.md"), "---\nname: learned\n---\n"), kind: "skill", name: "learned" },
+			{ path: write(path.join(f.a, "rules/regular.md"), "Rule body\n"), kind: "rule", name: "regular" },
+			{ path: skill(f.shelf, "shelved"), kind: "skill", name: "shelved" },
+		];
+		const targets = ["skills/learned/SKILL.md", "rules/regular.md", "skills/shelved/SKILL.md"].map(file => path.join(f.b, file));
+		const request = { op: "move", destination: f.b, items };
+		const contents = items.map(item => read(item.path));
+		const draft = f.plan(request);
+		write(targets[2], "---\nname: shelved\n---\nA later collision\n");
+		f.refuse(["apply", draft.id, draft.effect, "--yes"], /The draft changed/);
+		expect(items.map(item => read(item.path))).toEqual(contents);
+		expect(exists(targets[0])).toBe(false);
+		expect(exists(targets[1])).toBe(false);
+		expect(read(targets[2])).toContain("A later collision");
+		fs.rmSync(path.dirname(targets[2]), { recursive: true });
+		const approved = f.plan(request);
+		f.apply(approved);
+		expect(targets.map(read)).toEqual(contents);
+		for (const item of items) expect(exists(item.path)).toBe(false);
+		f.undo(approved);
+		expect(items.map(item => read(item.path))).toEqual(contents);
+		for (const target of targets) expect(exists(target)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("batch Delete accepts only Shelf items and one Undo restores the whole batch", () => {
+	const f = fixture();
+	try {
+		const items = ["first", "second"].map(name => ({ path: skill(f.shelf, name), kind: "skill", name }));
+		const regular = { path: skill(f.a, "regular"), kind: "skill", name: "regular" };
+		f.refuse(["plan", "-"], /Delete only moves items from the Shelf/, { op: "delete", items: [items[0], regular] });
+		const contents = items.map(item => read(item.path));
+		const draft = f.plan({ op: "delete", items });
+		expect(items.map(item => read(item.path))).toEqual(contents);
+		f.apply(draft);
+		for (const item of items) expect(exists(item.path)).toBe(false);
+		expect(read(regular.path)).toContain("name: regular");
+		f.undo(draft);
+		expect(items.map(item => read(item.path))).toEqual(contents);
 	} finally { f.close(); }
 });
 
@@ -393,6 +475,7 @@ test("Replacing from the Shelf swaps two items with the same name", () => {
 	try {
 		f.grant(f.b);
 		const source = skill(f.shelf, "item", "Shelf item"), target = skill(f.b, "item", "Active item");
+		const other = write(path.join(f.shelf, "skills/other/SKILL.md"), "---\nname: item\n---\nUnrelated Shelf copy\n");
 		const p = f.plan({ op: "replace", path: source, destination: f.b });
 		f.apply(p);
 		expect(read(source)).toContain("Active item");
@@ -400,6 +483,7 @@ test("Replacing from the Shelf swaps two items with the same name", () => {
 		f.undo(p);
 		expect(read(source)).toContain("Shelf item");
 		expect(read(target)).toContain("Active item");
+		expect(read(other)).toContain("Unrelated Shelf copy");
 	} finally { f.close(); }
 });
 

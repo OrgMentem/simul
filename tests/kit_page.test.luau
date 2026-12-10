@@ -113,7 +113,7 @@ check("Review shows learned items that the current sphere does not get",
 state.phone, state.column, model.columns[2].checked = false, previous_column, false
 Kit.act(state, "kit-row", state.stamp .. ":4")
 Kit.act(state, "kit-seen", state.stamp .. ":4")
-check("Leave as it is hides the same source and modification time", Model.review(model, state.seen) == 0)
+check("Dismiss hides the review entry without changing the learned skill", Model.review(model, state.seen) == 0 and Model.cell(model.items[4], first).tone == "open" and #requests == 0)
 Kit.act(state, "kit-refresh")
 finish(scan(3))
 check("an update to the learned source returns it to review", Model.review(state.model, state.seen) == 1)
@@ -128,6 +128,9 @@ check("the download does not start before confirmation", #requests == 0)
 Kit.act(state, "kit-download-ok")
 local argv = requests[1].argv
 check("the download uses the version from the approval", argv[#argv - 1] == "--omp-version" and argv[#argv] == "19.4.8")
+table.remove(requests, 1).done({ status = 1, stderr = "Kit: omp changed from 19.4.8 to 19.4.9" })
+check("a version change reports the installer's reason without another download",
+	state.error == "Kit: omp changed from 19.4.8 to 19.4.9" and not state.installing and #requests == 0)
 
 Kit.leave(state)
 table.clear(requests)
@@ -540,7 +543,7 @@ local function owner_scan(fingerprint, stamp, owner, light)
 end
 local function visible(node, text)
 	if not node then return false end
-	if node.p.title == text or node.p.text == text then return true end
+	if node.p.title == text or node.p.text == text or node.p.head == text then return true end
 	for _, child in node.c or {} do if visible(child, text) then return true end end
 	return false
 end
@@ -670,13 +673,27 @@ do
 	Kit.progress(page)
 	Kit.act(page, "kit-seen", page.stamp .. ":6")
 	Kit.progress(page)
-	check("Leave as it is clears one server and keeps the other server of the same file",
+	check("Dismiss clears one server and keeps the other server of the same file",
 		page.faults == 2 and #page.visible == 1 and page.visible[1].name == "datadog")
 	Kit.act(page, "kit-review", "new")
 	Kit.progress(page)
-	check("the learned list holds only learned skills to file",
+	check("the learned list holds only new or changed learned skills",
 		page.review == "new" and #page.visible == 1 and page.visible[1].name == "annotation")
 	verify_children(View.body(page, nil, wide))
+	Kit.act(page, "kit-w-pick", page.stamp .. ":4")
+	local pick_bar = View.footer(page)[1]
+	check("a learned pick offers Move without repeating the row or offering a second move",
+		visible(pick_bar, "Move to…") and not visible(pick_bar, "1 picked · annotation")
+			and not visible(View.body(page, nil, phone), "Move to…"))
+	Kit.act(page, "kit-find")
+	Kit.key(page, { name = "x", text = "missing" })
+	Kit.progress(page)
+	check("Find warns when a pick is no longer visible", visible(View.footer(page)[1], "1 pick outside this view"))
+	Kit.act(page, "kit-find-clear")
+	Kit.act(page, "kit-find-close")
+	Kit.progress(page)
+	check("the warning goes away when the pick is visible", not visible(View.footer(page)[1], "1 pick outside this view"))
+	Kit.act(page, "kit-w-clear")
 	Kit.key(page, { name = "escape" })
 	check("Escape leaves the review", page.review == nil)
 	verify_children(View.body(page, nil, wide))
@@ -759,6 +776,19 @@ do
 	check("nor the question about the omp check, which still closes", page.write.form == nil)
 	Kit.act(page, "kit-download-cancel")
 	Kit.act(page, "kit-w-clear")
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+	finish({ version = 1, refused = "Unverified", chezmoiCheckPath = "/home/alpha/.agents/mcp.json" })
+	check("an unknown owner offers help instead of a write", visible(View.footer(page)[1], "How to check…"))
+	local request = page.write.request
+	Kit.act(page, "kit-owner-help")
+	check("owner help identifies the file and the command", visible(View.sheet(page, phone), Kit.CHEZMOI_CHECK))
+	local copied
+	page.callbacks.copy = function(text) copied = text end
+	Kit.act(page, "kit-owner-copy")
+	Kit.key(page, { name = "escape" })
+	check("copying the check and closing help never writes or drops the draft",
+		copied == Kit.CHEZMOI_CHECK and not page.owner_help and page.write.request == request and #requests == 0)
+	Kit.act(page, "kit-w-clear")
 
 	page.wide = true
 	Kit.act(page, "kit-row", page.stamp .. ":1")
@@ -787,4 +817,53 @@ do
 	Kit.leave(old)
 	table.clear(requests)
 	table.clear(timers)
+end
+
+do
+	local terrain = {}
+	local tour_api = { kv = {
+		get = function(k) return terrain[k] end,
+		set = function(k, v) terrain[k] = v end,
+	} }
+	local wide, phone = { cols = 150, rows = 45 }, { cols = 45, rows = 45 }
+	local function visit(saved)
+		local page = Kit.init({}, tour_api, saved, {})
+		Kit.enter(page)
+		return page
+	end
+	local function click(page, act)
+		return Kit.event(page, { ev = "action", act = act })
+	end
+	local recovering = visit({ recover_id = "pending" })
+	local drafting = visit({ write = { request = { op = "move" } } })
+	check("the first visit leaves unfinished work in front of the tour",
+		not View.sheet(recovering, phone) and not View.sheet(drafting, wide))
+	drafting.model = { columns = {} }
+	drafting.write.form = { kind = "edit", item = "old" }
+	check("a stored model cannot open an old editor before Kit becomes active", not View.sheet(drafting, wide))
+
+	local page = visit()
+	check("the first visit shows the tour before the scan starts", visible(View.sheet(page, phone), "What Kit shows"))
+	check("Next explains the learned review",
+		click(page, "kit-tour-next") and visible(View.sheet(page, wide), "New learned skills"))
+	Kit.key(page, { name = "right" })
+	check("Right explains moving skills", visible(View.sheet(page, phone), "Move to…"))
+	Kit.key(page, { name = "left" })
+	check("Left returns to the preceding step", visible(View.sheet(page, phone), "New learned skills"))
+	Kit.key(page, { name = "escape" })
+	check("Escape returns to Kit and another visit does not show the tour",
+		not View.sheet(page, phone) and not View.sheet(visit(), wide))
+
+	click(page, "kit-display")
+	check("Kit display has the Kit hint during load", visible(View.floating(page), "Kit hint"))
+	click(page, "kit-info")
+	check("the Kit hint has the legend during load", visible(View.sheet(page, phone), "Gets the item"))
+	page.model = { columns = { { index = 1, name = "alpha", checked = true, count = 2, tokens = 100, mcp = 0 } } }
+	check("the Kit hint keeps the sphere counts", visible(View.sheet(page, phone), "alpha: 2 items · ≈100 tokens · no own bundle"))
+	click(page, "kit-tour-show")
+	check("the Kit hint restarts the tour", visible(View.sheet(page, wide), "What Kit shows"))
+	click(page, "kit-tour-next")
+	click(page, "kit-tour-next")
+	click(page, "kit-tour-next")
+	check("Done returns to Kit without reopening the hint", not View.sheet(page, wide))
 end

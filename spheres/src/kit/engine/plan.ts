@@ -199,7 +199,9 @@ class Planner {
 		this.builder = new StepBuilder(this.reserve);
 	}
 	owner(file: string, use: Access["use"] = "item") {
+		if (use === "item" && under(file, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
 		const owner = authorize(this.ctx, file, use);
+		if (use === "item" && under(owner.physical, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
 		if (!this.access.some(x => x.path === file && x.use === use)) this.access.push({ path: file, use, owner });
 		const warning = owner.kind === "git" ? `Git: ${owner.git}. Kit leaves changes uncommitted.`
 			: owner.kind === "chezmoi" ? `chezmoi: ${owner.enrollment.source}. Kit runs targeted apply, add or forget as shown in the steps.`
@@ -930,10 +932,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			else {
 				const from = bundleAt(scan, item);
 				const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
-				if (from.kind === "learned" && op !== "file-in") refuse("Use File in to move an item out of Learned");
-				if (op === "file-in" && from.kind !== "learned") refuse("File in only moves items out of Learned");
+				const learned = from.kind === "learned";
+				if (learned && op !== "move" && op !== "replace" && op !== "file-in") refuse("Learned skills can only move to a bundle");
+				// Keep the old request readable so an approved draft can still be rebuilt.
+				if (op === "file-in" && !learned) refuse("This legacy operation only moves items out of Learned");
 				if (op === "delete" && from.kind !== "shelf") refuse("Delete only moves items from the Shelf to the Trash");
-				const src = p.owner(sourcePath, from.kind === "learned" ? "learned" : "item");
+				const src = p.owner(sourcePath, learned ? "learned" : "item");
 				if (op === "edit" || op === "rename") {
 					if (from.kind === "shelf") refuse("Move the item out of the Shelf before editing");
 					const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : "markdown";
@@ -1000,9 +1004,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);
 					const dst = p.owner(to);
 					if (dest.kind === "global") p.warnings.add("Every agent on this host gets this");
-					if (op === "file-in") p.warnings.add("This leaves Learned. Every sphere that did not deny it had it.");
+					if (learned) p.warnings.add(op === "file-in" ? "This leaves Learned. Every sphere that did not deny it had it."
+						: "New sessions that do not use this bundle may lose the moved Learned skills.");
 					if (conflict) {
 						const fromShelf = from.kind === "shelf";
+						const onShelf = !fromShelf && p.preview.find(other => other.bundle === ctx.shelf && other.kind === item.kind && other.name === item.name);
+						if (onShelf) refuse(`The Shelf already has ${item.name} at ${onShelf.path}. Move or delete that copy first.`);
 						const shelved = fromShelf ? sourcePath : targetOf(conflict, dest as Bundle, ctx.shelf), shelvedOwner = p.owner(shelved);
 						p.warnings.add(`Replace moves ${conflict.path} to the Shelf`);
 						if (item.kind === "mcp") {

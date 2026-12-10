@@ -8,11 +8,13 @@ local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
 local SEEN = "kit_reviewed_v1"
 local LEFT = "kit_faults_left_v1"
+local TOUR_SEEN = "kit_tour_seen_v1"
 local MAX_OUTPUT = 4 * 1024 * 1024
 local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
 Kit.COLUMNS = 6
+Kit.CHEZMOI_CHECK = "chezmoi --refresh-externals=never managed --path-style=all"
 -- A group folds only when it is long: past FOLD_OVER skills (or rows, for a
 -- group without a bundle) it shows FOLD_SHOW and folds the rest.
 local FOLD_OVER, FOLD_SHOW = 20, 12
@@ -254,6 +256,37 @@ local function watch(api)
 	api.timer(10000, tick)
 end
 
+function Kit.enter(st)
+	if st.entered then return end
+	st.entered = true
+	st.tour_pending = st.api.kv.get(TOUR_SEEN) ~= 1
+end
+
+local function tour_blocked(st)
+	local write = st.write
+	return st.download or st.owner_help or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
+		or (write.picked and #write.picked > 0)
+end
+
+function Kit.can_start_tour(st)
+	return not tour_blocked(st)
+end
+
+function Kit.tour_step(st)
+	if tour_blocked(st) then return nil end
+	if st.tour_pending and not (st.display or st.tip or st.find or st.project_focus or st.selected or st.restoring) then
+		st.tour_pending = nil
+		st.tour = if st.api.kv.get(TOUR_SEEN) ~= 1 then 1 else nil
+	end
+	return st.tour
+end
+
+local function end_tour(st)
+	st.tour, st.tour_pending = nil, nil
+	Kv.shared(st.api, TOUR_SEEN, 1)
+end
+
 function Kit.open(st, sphere)
 	if sphere then select_sphere(st, sphere) end
 	if st.active then return end
@@ -273,9 +306,10 @@ function Kit.open(st, sphere)
 end
 
 function Kit.leave(st)
-	if not st or not st.active then return end
+	if not st then return end
+	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
-	st.selected, st.project_result, st.project_pending, st.download = nil, nil, nil, nil
+	st.selected, st.project_result, st.project_pending, st.download, st.owner_help = nil, nil, nil, nil, nil
 	st.write_focus = nil
 end
 
@@ -293,6 +327,7 @@ function Kit.progress(st)
 	if st.review == true then st.review = if st.new > 0 or st.faults == 0 then "new" else "fault" end
 	st.groups = Model.groups(st)
 	st.visible = {}
+	st.layout_generation = (st.layout_generation or 0) + 1
 	local flattened = {}
 	for gi, group in st.groups do
 		local fold = st.folds[group.source.path]
@@ -345,7 +380,10 @@ function Kit.progress(st)
 	for i = 1, math.min(#flattened, st.limit) do
 		local row = flattened[i]
 		table.insert(st.rows, row)
-		if row.item then table.insert(st.visible, row.item) end
+		if row.item then
+			row.item.shown_at = st.layout_generation
+			table.insert(st.visible, row.item)
+		end
 	end
 	st.hidden_rows = #flattened - #st.rows
 	if st.cursor_key then
@@ -414,7 +452,10 @@ local function download(st)
 		st.installing = nil
 		if not st.active then return end
 		if res.status == 0 then scan(st)
-		else st.error = "Could not get the omp " .. ver .. " check. Open Kit again if omp changed." end
+		else
+			local _, reason = result(st, res)
+			st.error = reason or ("Kit could not download omp " .. ver)
+		end
 		st.callbacks.render()
 	end)
 end
@@ -454,8 +495,31 @@ local function cursor(st, dir)
 end
 
 function Kit.act(st, act, value)
+	if st.owner_help then
+		if act == "kit-owner-close" then st.owner_help = nil
+		elseif act == "kit-owner-copy" then st.callbacks.copy(Kit.CHEZMOI_CHECK) end
+		return true
+	end
+	if st.tour and not tour_blocked(st) then
+		if act == "kit-tour-dismiss" then end_tour(st)
+		elseif act == "kit-tour-back" and st.tour > 1 then st.tour -= 1
+		elseif act == "kit-tour-next" then
+			if st.tour < 3 then st.tour += 1 else end_tour(st) end
+		end
+		return true
+	end
+	if st.tip then
+		if act == "kit-info-close" then st.tip = nil
+		elseif act == "kit-tour-show" and not tour_blocked(st) then
+			st.tip, st.tour_pending, st.tour = nil, nil, 1
+		end
+		return true
+	end
+	if not st.active and act ~= "kit-display" and act ~= "kit-display-stay" and act ~= "kit-info" and act ~= "kit-outside" then
+		return false
+	end
 	if act == "kit-display-stay" then return true end
-	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" then
+	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find" and act ~= "kit-info" then
 		st.display = nil
 		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
 			["kit-w-opens-folder"] = true, ["kit-w-setup-folder"] = true, ["kit-w-adopt-folder"] = true, ["kit-w-init-existing"] = true,
@@ -464,6 +528,7 @@ function Kit.act(st, act, value)
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
 	if st.download and act ~= "kit-download-ok" and act ~= "kit-download-cancel" then return true end
+	if act == "kit-owner-help" then st.owner_help = Write.unchecked_owner(st); return true end
 	if st.model and act:match("^kit%-w%-") then
 		if st.project_focus then st.project_focus = nil; st.callbacks.focus("main.app") end
 		if act == "kit-w-cell-row" then
@@ -485,7 +550,6 @@ function Kit.act(st, act, value)
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-refresh" then return true end
-	if act ~= "kit-info" then st.tip = nil end
 	if act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then st.find = true; st.display = nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")
@@ -493,7 +557,7 @@ function Kit.act(st, act, value)
 	elseif act == "kit-display" then
 		if st.find then st.find = nil; st.callbacks.focus("main.app") end
 		st.display = not st.display or nil
-	elseif act == "kit-info" then st.tip = if st.tip == act then nil else act
+	elseif act == "kit-info" and st.display then st.tip, st.display = true, nil
 	elseif act == "kit-download-cancel" then st.download = nil
 	elseif act == "kit-download-ok" then download(st)
 	elseif not st.model then return true
@@ -581,12 +645,13 @@ function Kit.act(st, act, value)
 end
 
 function Kit.event(st, ev)
-	if not st or not st.active then return false end
+	if not st or not st.entered and not st.active then return false end
 	if ev.ev == "action" and type(ev.act) == "string" then
 		local act, value = ev.act:match("^([^=]+)=(.*)$")
 		if act then return Kit.act(st, act, value) end
 		return Kit.act(st, ev.act, ev.value)
 	end
+	if not st.active then return false end
 	if ev.ev == "focus" and ev.id == FIND then return Kit.act(st, "kit-find") end
 	if ev.ev == "focus" and ev.id == "main.app.row.kit-find.x.keep-kit-find-clear.editor" then return Kit.act(st, "kit-find-clear") end
 	if type(ev.id) ~= "string" then return false end
@@ -600,10 +665,28 @@ function Kit.event(st, ev)
 end
 
 function Kit.key(st, key, bound)
-	if not st or not st.active or type(key) ~= "table" then return false end
+	if not st or not st.entered and not st.active or type(key) ~= "table" then return false end
 	local name = key.name
 	local plain = not key.alt and not key.meta and not key.ctrl
-	if st.model and (st.write.form or not (st.find or st.project_focus or st.download or st.display or st.tip)) then
+	if st.owner_help then
+		if plain and name == "escape" then st.owner_help = nil end
+		return plain
+	end
+	if st.tour and not tour_blocked(st) then
+		if plain and name == "escape" then Kit.act(st, "kit-tour-dismiss")
+		elseif plain and (name == "right" or name == "enter") then Kit.act(st, "kit-tour-next")
+		elseif plain and name == "left" then Kit.act(st, "kit-tour-back") end
+		return plain
+	end
+	if st.tip then
+		if plain and name == "escape" then Kit.act(st, "kit-info-close") end
+		return plain
+	end
+	if not st.active then
+		if plain and name == "escape" and st.display then st.display = nil; return true end
+		return false
+	end
+	if st.model and (st.write.form or not (st.find or st.project_focus or st.download or st.display)) then
 		local item = Write.item(st, st.cursor_key or st.selected)
 		if Write.key(st, key, item) then return true end
 	end
@@ -611,7 +694,6 @@ function Kit.key(st, key, bound)
 		if st.download then st.download = nil
 		elseif st.selected then Kit.act(st, "kit-close")
 		elseif st.display then st.display = nil
-		elseif st.tip then st.tip = nil
 		elseif st.find then Kit.act(st, "kit-find-close")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review", st.review)

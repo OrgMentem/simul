@@ -10,7 +10,7 @@ import { ClaimedSphereName, MissingTemplate } from "../../based-on";
 import { checkpoint, entries, JournalBusy, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
-import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
+import { authorize, changeConsent, ConsentRequired, localState, UncheckedChezmoiPath, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
@@ -751,8 +751,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"done PLAN_ID --yes", "init --existing PATH", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				requests: {
-					"move|file-in|replace": ["path", "destination", "name (for a file with multiple items)"],
-					"remove|delete": ["path", "name (for a file with multiple items)"],
+					move: ["path and name (or items)", "destination"],
+					replace: ["path", "name (for a file with multiple items)", "destination"],
+					"remove|delete": ["path and name (or items)"],
 					"edit|rename": ["path", "name (current item)", "fields (new values)"],
 					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere)", "spheres"],
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
@@ -815,7 +816,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (raw.items !== undefined && (!Array.isArray(raw.items) || raw.items.length < 2 || raw.items.length > 24 ||
 					!["move", "remove", "file-in", "delete"].includes(raw.op) ||
 					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
-					refuse("Pick two to twenty-four items for a batch move, filing, removal or deletion");
+					refuse("Pick two to twenty-four items for a batch move, removal or deletion");
 				return show(record(raw as Request));
 			}
 			if (command === "init" && arg === "--existing" && choice && rest.length === 2) {
@@ -973,6 +974,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			folderClaimedBy: error instanceof ClaimedProjectsFolder ? error.sphere : undefined,
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
+			chezmoiCheckPath: error instanceof UncheckedChezmoiPath ? error.file : undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
 			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });

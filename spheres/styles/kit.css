@@ -123,8 +123,6 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-pages { display: flex; flex: none; align-items: center; gap: 8px; }
 .kit-prev .sf-icon { transform: rotate(180deg); }
 .kit-sum-c { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.kit-info .ar-info-pop { width: 300px; }
-.sf-region.sf-region .kit-info .ar-info-pop { max-height: min(460px, 70vh); }
 
 /* The tip's legend: each mark as the table draws it, and what it means. */
 .kit-lgs { display: flex; flex-direction: column; gap: 5px; padding-top: 2px; }
@@ -254,8 +252,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-mx.is-phone { padding: 0; }
 .kit-ph { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; padding: 0 10px 24px; overflow-y: auto; }
 .kit-srow { display: flex; flex: none; align-items: center; gap: 6px; padding: 6px 8px 0; }
-.kit-srow > .kit-info { flex: none; }
-/* The name gives way first: two reviews, the tip and the arrows keep 44 px each. */
+/* The name gives way first: the reviews and arrows keep 44 px each. */
 .kit-ph-t { flex: 0 1 auto; min-width: 0; max-width: 130px; overflow: hidden; font: 600 17px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .sf-region.sf-region .kit-ph-b { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); color: var(--t2); }
 .kit-ph-b .sf-icon { width: 15px; height: 15px; }

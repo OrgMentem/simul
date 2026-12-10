@@ -3,7 +3,6 @@ local Kit = require("./kit_state")
 local Model = require("./kit_model")
 local Keys = require("./kit_keys")
 local Edit = require("./textedit")
-local Info = require("./info")
 local Nav = require("./navrow")
 local U = require("./view_ui")
 local Write = require("./kit_write")
@@ -32,8 +31,8 @@ end
 local TONES = { open = "on", namespace = "ns", restricted = "locked", deny = "off", off = "file" }
 local SPANS = { global = "Every agent", learned = "Every agent", shelf = "No sphere" }
 local REVIEWS = {
-	{ id = "new", icon = "brain", count = "new", what = "learned skills to file" },
-	{ id = "fault", icon = "warn", count = "faults", what = "faults" },
+	{ id = "new", icon = "brain", count = "new" },
+	{ id = "fault", icon = "warn", count = "faults" },
 }
 local item_detail
 
@@ -82,6 +81,7 @@ local function display(st, phone)
 				U.el("button", U.slide({ key = "by", class = "ar-vm-pivot", title = title,
 					attrs = { ["aria-label"] = title }, actions = { click = "kit-group" } }), halves) }, "head"),
 			U.div("ar-vm-list", nodes(
+				option("hint", "Kit hint", "info", "kit-info"),
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
 				if model then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
 				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
@@ -129,12 +129,11 @@ local function count(col)
 	return (if col.estimated then "Estimate · " else "") .. U.plural(col.count, "item", "items") .. " · " .. context(col) .. " tokens"
 end
 
--- The review is two lists with one job each: learned skills to file, and
--- faults. Each has its own control, shown while it has rows or is open.
+-- Each list has its own control while it has rows or is open.
 local function review_title(st, r)
 	local n = st[r.count]
 	if st.review == r.id then return "Show all items" end
-	return "Show " .. (if r.id == "new" then U.plural(n, "learned skill", "learned skills") .. " to file" else U.plural(n, "fault", "faults"))
+	return "Show " .. (if r.id == "new" then U.plural(n, "new learned skill", "new learned skills") else U.plural(n, "fault", "faults"))
 end
 
 local function reviews(st, short)
@@ -142,7 +141,8 @@ local function reviews(st, short)
 	for _, r in REVIEWS do
 		local n, on = st[r.count] or 0, st.review == r.id
 		if n > 0 or on then
-			local label = if r.id == "fault" then U.plural(n, "fault", "faults") else tostring(n) .. (if short then " to file" else " learned to file")
+			local label = if r.id == "fault" then U.plural(n, "fault", "faults")
+				elseif short then tostring(n) .. " new" else U.plural(n, "new skill", "new skills")
 			local title = review_title(st, r)
 			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-tag is-" .. r.id .. (if on then " is-on" else ""),
 				title = title, attrs = { ["aria-label"] = title, ["aria-pressed"] = tostring(on) },
@@ -183,8 +183,8 @@ local function status(st)
 		for _, col in st.model.columns do estimated = estimated or col.estimated == true end
 		if ver then
 			table.insert(out, { text = if estimated then "Estimated reach" else "Reach not checked", short = if estimated then "Estimate" else "Not checked",
-				label = "Get omp check", busy = st.installing, more = " Select to get the check.",
-				title = "Kit has no check for omp " .. ver .. " on this host" .. (if estimated then ", so it estimates reach." else "."),
+				label = "Check with omp…", busy = st.installing, more = " Select to see the download size.",
+				title = "Kit needs its own copy of omp " .. ver .. " to check what each project loads.",
 				-- Not while a scan runs: the download would refuse to start then.
 				act = if st.installing or st.pending then nil else "kit-download" })
 		else
@@ -244,31 +244,31 @@ local function legend_row(key, mark, text)
 	return U.div("kit-lg", { U.el("span", { key = "m", class = "kit-lg-m" }, { mark }), U.text("kit-lg-t", text, "t") }, key)
 end
 
-local function pop_tip(st, phone)
-	local lines, legend = {}, {}
-	-- No inspector: the counts live here, not in a row. One sphere in view
-	-- names that sphere; the matrix names them all.
-	local cols = if phone or (st.only and not st.wide) then { st.model.columns[st.column] } elseif not st.wide then st.model.columns else {}
-	local plus = false
-	for _, col in cols do
-		table.insert(lines, col.name .. ": " .. count(col) .. (if col.own then "" else " · no own bundle"))
-		plus = plus or (col.checked and col.mcp > 0)
+local function hint_body(st)
+	local legend = {
+		legend_row("own", U.el("span", { class = "kit-dot is-own" }), "The sphere's own bundle"),
+		legend_row("also", U.el("span", { class = "kit-dot is-own is-also" }), "A bundle from Also use"),
+		legend_row("on", U.el("span", { class = "kit-dot" }), "Gets the item"),
+		legend_row("ns", U.el("span", { class = "kit-half" }), "Gets it under a namespace"),
+		legend_row("deny", U.icon(STATE_ICONS.deny), "Denied by a list"),
+		legend_row("locked", U.icon(STATE_ICONS.restricted), "Not allowed by a restricted list"),
+		legend_row("off", U.icon(STATE_ICONS.off), "Off in its file"),
+	}
+	local body = { U.text("kit-ro", INFO, "intro"), U.text("kit-strong", "Legend", "legend-title"), U.div("kit-lgs", legend, "legend") }
+	local cols = st.model and st.model.columns
+	if cols and #cols > 0 then
+		local counts, plus = {}, false
+		for _, col in cols do
+			table.insert(counts, U.text("kit-ro", col.name .. ": " .. count(col) .. (if col.own then "" else " · no own bundle"), "c" .. col.index))
+			plus = plus or (col.checked and col.mcp > 0)
+		end
+		table.insert(body, U.text("kit-strong", "Sphere counts", "counts-title"))
+		table.insert(body, U.div("kit-lgs", counts, "counts"))
+		if plus then
+			table.insert(body, U.text("kit-ro", "A plus after a token count means Kit cannot count an MCP server's tools.", "plus"))
+		end
 	end
-	table.insert(lines, INFO)
-	if plus or st.wide then table.insert(lines, "A plus after a context count means an MCP server has no cached tools, so Kit cannot count it.") end
-	if phone then table.insert(lines, "Tap an item's icon to pick it for a move.") end
-	if not phone then
-		table.insert(legend, legend_row("own", U.el("span", { class = "kit-dot is-own" }), "The sphere's own bundle"))
-		table.insert(legend, legend_row("also", U.el("span", { class = "kit-dot is-own is-also" }), "A bundle from Also use"))
-	end
-	table.insert(legend, legend_row("on", U.el("span", { class = "kit-dot" }), "Gets the item"))
-	table.insert(legend, legend_row("ns", U.el("span", { class = "kit-half" }), "Gets it under a namespace"))
-	table.insert(legend, legend_row("deny", U.icon(STATE_ICONS.deny), "Denied by a list"))
-	table.insert(legend, legend_row("locked", U.icon(STATE_ICONS.restricted), "Not allowed by a restricted list"))
-	table.insert(legend, legend_row("off", U.icon(STATE_ICONS.off), "Off in its file"))
-	return Info.mark({ info = if st.tip then "kit-info" else nil }, "kit-info", "What Kit shows", lines,
-		{ align = if phone then "end" else "start", below = not phone, class = "kit-info", act = "kit-info",
-			extra = { U.div("kit-lgs", legend, "legend") } })
+	return body
 end
 
 local function based_on(st, col)
@@ -306,15 +306,13 @@ local function sphere_row(st)
 	local col = st.model.columns[st.column]
 	if not col then return nil end
 	local draft = Writes.project(st, col)
-	-- Only a pending draft has words here; the span otherwise pushes the
-	-- reviews and the tip to the end, and the counts sit in the tip.
+	-- The spacer keeps the review controls at the end of the sphere row.
 	local kids = nodes(
 		button("prev", "Previous sphere", if st.column > 1 then "kit-column-step=-1" else nil, "kit-ph-b kit-prev", "chev-r"),
 		U.text("kit-ph-t", col.name, "sphere"),
 		button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-ph-b", "chev-r"),
 		U.el("span", { key = "counts", text = draft or "", title = col.reason or count(col), class = "kit-ph-n" }))
 	for _, badge in review_badges(st) do table.insert(kids, badge) end
-	table.insert(kids, pop_tip(st, true))
 	return U.div("kit-srow", kids, "srow")
 end
 
@@ -333,7 +331,6 @@ local function headings(st, cols)
 	local left = reviews(st, not st.wide)
 	for _, chip in status_chips(st) do table.insert(left, chip) end
 	if draft then table.insert(left, U.text("kit-o kit-sum-c", draft, "total")) end
-	table.insert(left, pop_tip(st, false))
 	local pager = column_pager(st, cols)
 	if pager then table.insert(left, pager) end
 	return U.div("kit-r kit-mx-h", { U.div("kit-n", left, "n"), U.div("kit-cells", heads, "cells") }, "headings")
@@ -388,7 +385,7 @@ end
 local function row(st, item, cols)
 	local value = st.stamp .. ":" .. item.index
 	local kids = nodes(Writes.pick(st, item, ICONS[item.kind] or "file"), U.text("kit-nm", item.name, "name"),
-		if st.by_kind or st.review == "fault" then U.text("kit-o", item.group.label, "bundle") else nil,
+		if st.review == "fault" or (st.by_kind and not st.review) then U.text("kit-o", item.group.label, "bundle") else nil,
 		if st.review ~= "new" and Model.is_new(st, item) then U.div("kit-tag is-new", { U.icon("flame"), U.text("", "New", "t") }, "new") else nil,
 		if item.notice and st.review ~= "fault" then U.el("span", { class = "kit-tag is-bad", key = "warning", title = item.notice }, { U.icon("warn") }) else nil,
 		Writes.mark(st, item))
@@ -452,18 +449,20 @@ end
 -- Under a row of a review: why the item is there, then what to do with it.
 -- The row itself opens the details, so no verb repeats that.
 local function review_line(st, item)
+	local picking = st.write.picked and #st.write.picked > 0
+	if picking and st.review ~= "fault" then return nil end
 	local value = st.stamp .. ":" .. item.index
-	local acts = Writes.verbs(st, item, button, true, true)
+	local acts = if picking then {} else Writes.verbs(st, item, button, true, true)
 	local why
 	if st.review == "fault" then
 		local icon = if item.notice then "warn" elseif item.disabled then STATE_ICONS.off else "info"
 		local reason = item.notice or (if item.disabled then "Off in its file" else item.fault or item.fault_label or "Review")
 		why = U.div("kit-why", { U.icon(icon), U.text("", U.sentence(reason), "t") }, "why")
-		if not item.notice and item.mtime then table.insert(acts, button("seen", "Leave as it is", "kit-seen=" .. value, "kit-quiet")) end
-	else
-		table.insert(acts, button("seen", "Leave as it is", "kit-seen=" .. value, "kit-quiet"))
 	end
-	return U.div("kit-rvw" .. (if item.notice then " is-warn" else ""), nodes(why, U.div("kit-acts", acts, "acts")), "review-" .. item.index)
+	if not picking and item.mtime and (st.review ~= "fault" or not item.notice) then
+		table.insert(acts, button("seen", "Dismiss", "kit-seen=" .. value, "kit-quiet"))
+	end
+	return U.div("kit-rvw" .. (if item.notice then " is-warn" else ""), nodes(why, if #acts > 0 then U.div("kit-acts", acts, "acts") else nil), "review-" .. item.index)
 end
 
 local function grid(st, cols)
@@ -530,7 +529,7 @@ local function grid(st, cols)
 	end
 	if #groups == base then
 		table.insert(groups, U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
-			elseif st.review == "fault" then "No faults" elseif st.review then "Nothing to file" else "Kit is empty", "t") }, "empty"))
+			elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty"))
 	end
 	return U.div(if st.phone then "kit-ph" else "kit-mx-b", groups, "grid")
 end
@@ -617,7 +616,7 @@ function V.body(st, status_text, cx)
 	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true, cx) else sphere_inspector(st)) else nil
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
 	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else ""),
-		actions = if st.display or st.tip then { click = "kit-outside" } else nil },
+		actions = if st.display then { click = "kit-outside" } else nil },
 		nodes(U.div("kit-mx" .. (if phone then " is-phone" else "") .. (if st.only then " has-col" else "")
 			.. (if shown > 0 then " is-c" .. shown else "") .. (if picking then " is-picking" else ""), children, "matrix"), panel))
 end
@@ -645,6 +644,36 @@ local function overlay(cx, key, title, icon, close, children, foot, compact)
 		actions = { outside = close }, foot = "layer.scrim." .. key .. ".foot",
 	}, { U.div("ar-sheet-b kit-sheet", children, "body"), U.div("ar-sheet-f kit-acts", foot, "foot") })
 	return U.node("col", nil, { U.div("ar-sheet-layer kit-layer", { panel }, "scrim") })
+end
+
+local TOUR = {
+	{ "What Kit shows", "Choose a sphere to see which skills, rules and tools its projects can load. Select an item to see where it comes from." },
+	{ "New learned skills", "Learned skills are available across projects. Dismiss a review entry to keep the skill in Learned. It returns to the review if the file changes." },
+	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Select several item icons to move them together. Review the change before you apply it." },
+}
+
+local function kit_hint(st, cx)
+	local step = Kit.tour_step(st)
+	if step then
+		local copy = TOUR[step]
+		return overlay(cx, "kit-tour", copy[1], "table", "kit-tour-dismiss", {
+			U.div("kit-ib", {
+				U.text("kit-fl", "Kit tour · " .. step .. " of " .. #TOUR, "step"),
+				U.text("kit-ro", copy[2], "copy"),
+			}, "guide"),
+		}, nodes(button("dismiss", "Skip tour", "kit-tour-dismiss"),
+			if step > 1 then button("back", "Back", "kit-tour-back") else nil,
+			button("next", if step < #TOUR then "Next" else "Done", "kit-tour-next", "is-primary")), true)
+	end
+	if st.tip then
+		return overlay(cx, "kit-hint", "Kit hint", "info", "kit-info-close", {
+			U.div("kit-ib", hint_body(st), "guide"),
+		}, {
+			button("close", "Close", "kit-info-close"),
+			button("tour", "Show the tour", if Kit.can_start_tour(st) then "kit-tour-show" else nil, "is-primary"),
+		}, true)
+	end
+	return nil
 end
 
 item_detail = function(st, wide, cx)
@@ -731,7 +760,7 @@ item_detail = function(st, wide, cx)
 	if draft then table.insert(children, draft) end
 	local foot = edits or Writes.verbs(st, item, button, false)
 	if st.review and not editing and item.mtime and (if st.review == "fault" then not item.notice and Model.is_fault(st, item) else Model.is_new(st, item)) then
-		table.insert(foot, button("seen", "Leave as it is", "kit-seen=" .. value))
+		table.insert(foot, button("seen", "Dismiss", "kit-seen=" .. value))
 	end
 	local content = U.div("kit-ib", children, "ib")
 	if not wide then
@@ -745,17 +774,29 @@ item_detail = function(st, wide, cx)
 end
 
 function V.sheet(st, cx)
-	if not st.model then return nil end
+	if not st then return nil end
+	if not st.active or not st.model then return kit_hint(st, cx) end
+	if st.owner_help then
+		return overlay(cx, "kit-owner-help", "Who manages this path?", "info", "kit-owner-close", { U.div("kit-ib", {
+			U.text("kit-folder-path", Model.short(st.owner_help, st.model.home), "path"),
+			U.text("kit-ro", "On the computer that runs Tern, use your trusted chezmoi setup to list the paths it manages:", "why"),
+			U.text("kit-folder-path", Kit.CHEZMOI_CHECK, "command"),
+			U.text("kit-ro", "If chezmoi manages this path or an exact parent folder, make the change in the chezmoi source.", "managed"),
+			U.text("kit-ro", "If the folder is unmanaged, give Kit the same configuration for its ownership check. Run simul kit --help for the consent fields. If you are unsure, leave the file unchanged.", "plain"),
+		}, "guide") }, { button("close", "Close", "kit-owner-close"), button("copy", "Copy check command", "kit-owner-copy") })
+	end
 	if (st.write.plan and st.write.plan.kitFolder and not st.recover_id)
 		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, cx, button, overlay, textfield)
 	end
 	if st.download then
-		return overlay(cx, "kit-download", "Check reach with omp " .. st.download, "arrow-down", "kit-download-cancel", {
-			U.text("kit-ro", "Until Kit has the check for this omp version, it can only estimate reach. The check is a download of about "
-				.. st.model.sdk.downloadMB .. " MB to this host. It does not start MCP servers or executable providers.", "download"),
-		}, { button("cancel", "Cancel", "kit-download-cancel"), button("download", "Get the check", "kit-download-ok", "is-primary") })
+		return overlay(cx, "kit-download", "Download omp for Kit?", "arrow-down", "kit-download-cancel", {
+			U.text("kit-ro", "Kit uses omp’s own rules to check which skills, rules and tools each project can load. Without them, Kit can only estimate.", "why"),
+			U.text("kit-ro", "Kit downloads a separate copy of omp " .. st.download .. " and its dependencies from npm to the computer running Tern. After you upgrade omp, Kit can download the matching copy automatically.", "download"),
+		}, { button("cancel", "Not now", "kit-download-cancel"), button("download", "Download · about " .. st.model.sdk.downloadMB .. " MB", "kit-download-ok", "is-primary") })
 	end
+	local guide = kit_hint(st, cx)
+	if guide then return guide end
 	if st.selected and not st.wide then return item_detail(st, false, cx) end
 	return nil
 end

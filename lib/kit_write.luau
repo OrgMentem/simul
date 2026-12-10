@@ -2,8 +2,9 @@
 local Edit = require("./textedit")
 local Model = require("./kit_model")
 local Write = {}
-local labels = { move = "Move to…", ["file-in"] = "File in…", remove = "Remove", delete = "Delete", replace = "Replace",
+local labels = { move = "Move to…", remove = "Remove", delete = "Delete", replace = "Replace",
 	edit = "Edit fields", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
+labels["file-in"] = labels.move -- Old journal entries can still be undone.
 labels["break-link"] = "Break link"
 labels.relink = "Use template"
 labels["new-sphere"] = "Set up project"
@@ -29,15 +30,13 @@ function Write.picks(st)
 	return items
 end
 
-function Write.pick_set(items)
+function Write.pick_actions(items)
 	local learned, shelf = 0, 0
 	for _, item in items do
 		if item.group.kind == "learned" then learned += 1 end
 		if item.group.kind == "shelf" then shelf += 1 end
 	end
-	local count = #items
-	return if learned == count then "file-in" elseif learned == 0 then "move" else nil,
-		shelf == count, learned == 0 and shelf == 0
+	return shelf == #items, learned == 0 and shelf == 0
 end
 
 function Write.pick_token(st, items)
@@ -60,7 +59,7 @@ function Write.can_deny(item)
 	return Write.can_item(item) and item.group.kind ~= "shelf"
 end
 
-local verbs = { move = "Move", ["file-in"] = "File", remove = "Move to the Shelf", delete = "Move to the Trash",
+local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf", delete = "Move to the Trash",
 	edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list", ["other-list"] = "Other list" }
 
 -- A change in one line: what it does, to which items, and where. A draft
@@ -178,12 +177,18 @@ function Write.resume_edit(st)
 	if sheet and sheet.rule then validate_regex(st, sheet) end
 end
 
+function Write.unchecked_owner(st)
+	local check = st.write.owner_check
+	return check and st.write.error == check.reason and check.path or nil
+end
+
 local function request(st, cmd, args, input, done)
 	if st.write_busy then return end
 	st.write_busy, st.write.error = true, nil
 	st.write_cli(cmd, args, input, function(raw, why)
 		st.write_busy = nil
 		st.write.error = why
+		st.write.owner_check = if why and raw and raw.chezmoiCheckPath then { path = raw.chezmoiCheckPath, reason = why } else nil
 		done(raw, why)
 		if st.callbacks.save then st.callbacks.save() end
 		if st.active then st.callbacks.render() end
@@ -402,6 +407,10 @@ local function change(st, cmd, id, choice)
 	end)
 end
 
+local function move_target(bundle, learned)
+	return bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf" and not learned
+end
+
 -- The rows of a sheet that offers a choice: where an item moves, which bundle
 -- to give, what a cell does. A row with no `act` is the current place. The
 -- view draws them and the keys walk them, so both read one list.
@@ -412,13 +421,16 @@ function Write.choices(st, sheet)
 	end
 	local kind = sheet.kind
 	if kind == "move" or kind == "file-in" then
-		local sources = {}
+		local sources, learned = {}, false
 		for _, key in sheet.items or { sheet.item } do
 			local source = Write.item(st, key)
-			if source then sources[source.group.path] = true end
+			if source then
+				sources[source.group.path] = true
+				learned = learned or source.group.kind == "learned"
+			end
 		end
 		for i, bundle in st.model.bundles do
-			if bundle.kind ~= "sphere" and bundle.kind ~= "global" and (bundle.kind ~= "shelf" or kind == "file-in") then continue end
+			if not move_target(bundle, learned) then continue end
 			local current = sources[bundle.path]
 			local who = if current then "Current" elseif bundle.kind == "global" then "Every agent on this host"
 				elseif bundle.kind == "shelf" then "No sphere" elseif bundle.exists == false then "Makes " .. Model.short(bundle.path, st.model.home)
@@ -449,7 +461,6 @@ end
 local form_actions = {
 	edit = { ["kit-w-add-regex"] = true, ["kit-w-drop-regex"] = true, ["kit-w-try"] = true, ["kit-w-review"] = true },
 	move = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
-	["file-in"] = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
 	cell = { ["kit-w-deny"] = true, ["kit-w-lift"] = true, ["kit-w-edit-limits"] = true, ["kit-w-new-list"] = true, ["kit-w-other-list"] = true },
 	["new-list"] = { ["kit-w-restricted"] = true, ["kit-w-review"] = true },
 	["new-bundle"] = { ["kit-w-sphere"] = true, ["kit-w-review"] = true },
@@ -481,6 +492,7 @@ function Write.act(st, act, value, row_item)
 		return true
 	end
 	local sheet = st.write.form
+	if sheet and sheet.kind == "file-in" then sheet.kind = "move" end
 	local write = st.write
 	if not sheet and write.pending and write.request and act ~= "kit-w-clear" and act ~= "kit-w-apply"
 		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit"
@@ -530,14 +542,14 @@ function Write.act(st, act, value, row_item)
 		local items = Write.picks(st)
 		if #items == 0 then return true end
 		if #items ~= #st.write.picked then st.write.error = "A picked item is no longer in Kit"; return true end
-		local op, delete, remove = Write.pick_set(items)
-		if act == "kit-w-picks-move" and op then
-			st.write.form = fields_sheet(op)
+		local delete, remove = Write.pick_actions(items)
+		if act == "kit-w-picks-move" then
+			st.write.form = fields_sheet("move")
 			st.write.form.items = table.clone(st.write.picked)
 		elseif act == "kit-w-picks-delete" and delete and value == Write.pick_token(st, items) then plan(st, picks_request(items, "delete"))
 		elseif act == "kit-w-picks-remove" and remove then plan(st, picks_request(items, "remove")) end
 	elseif act == "kit-w-move" and item and Write.can_move(item) then
-		st.write.form = fields_sheet(if item.group.kind == "learned" then "file-in" else "move", item)
+		st.write.form = fields_sheet("move", item)
 	elseif act == "kit-w-target" and sheet then
 		local sources = {}
 		if sheet.items then
@@ -552,19 +564,23 @@ function Write.act(st, act, value, row_item)
 		end
 		local bundle
 		for _, b in st.model.bundles do if b.path == value then bundle = b; break end end
-		if #sources > 0 and bundle and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf") then
-			for _, source in sources do if bundle.path == source.group.path then return true end end
-			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else sheet.kind)
+		if #sources > 0 and bundle then
+			for _, source in sources do
+				if bundle.path == source.group.path or not move_target(bundle, source.group.kind == "learned") then return true end
+			end
+			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else "move")
 			draft.destination = bundle.path
 			plan(st, draft)
 		end
-	elseif act == "kit-w-replace" and st.write.request and st.write.request.destination and st.write.error and st.write.error:find("use Replace", 1, true) then
-		local draft = table.clone(st.write.request)
-		if draft.op == "file-in" then draft.replace = true else draft.op = "replace" end
+	elseif act == "kit-w-replace" and write.request and write.request.destination and not write.request.items
+		and (write.request.op == "move" or write.request.op == "file-in") and write.error and write.error:find("use Replace", 1, true) then
+		local draft = table.clone(write.request)
+		draft.op = "replace"
+		draft.replace = nil
 		plan(st, draft)
 	elseif act == "kit-w-delete" and row_item and row_item.group.kind == "shelf" then
 		plan(st, item_request(row_item, "delete"))
-	elseif act == "kit-w-remove" and item and Write.can_move(item) then
+	elseif act == "kit-w-remove" and item and Write.can_move(item) and (item.group.kind == "sphere" or item.group.kind == "global") then
 		plan(st, item_request(item, "remove"))
 	elseif act == "kit-w-edit" and item and Write.can_move(item) then
 		st.selected, st.cursor_key = item.key, item.key

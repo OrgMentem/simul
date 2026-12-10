@@ -43,6 +43,29 @@ for (const op of ["edit", "rename", "remove", "delete", "replace", "file-in", "m
 	});
 }
 
+test("Put back reverses a mixed Move after it moves the Learned skill but not the regular item", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const learned = write(f.rel("omp/managed-skills/first/SKILL.md"), "---\nname: first\n---\nLearned contents\n");
+		const regular = skill(f.a, "second");
+		const target = path.join(f.b, "skills/first/SKILL.md"), regularTarget = path.join(f.b, "skills/second/SKILL.md");
+		const items = [{ path: learned, name: "first", kind: "skill" }, { path: regular, name: "second", kind: "skill" }];
+		const before = items.map(item => read(item.path));
+		const draft = f.plan({ op: "move", destination: f.b, items });
+		const firstMove = draft.steps.findIndex(step => step.type === "move");
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `receipt:${firstMove}`).crash).toBe("SIGKILL");
+		expect(fs.existsSync(learned)).toBe(false);
+		expect(read(target)).toBe(before[0]);
+		expect(read(regular)).toBe(before[1]);
+		expect(fs.existsSync(regularTarget)).toBe(false);
+		expect(f.ok(["recover", draft.id, "put-back", "--yes"]).phase).toBe("done");
+		expect(items.map(item => read(item.path))).toEqual(before);
+		expect(fs.existsSync(target)).toBe(false);
+		expect(fs.existsSync(regularTarget)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("standalone setup recovers its folder and policy through publication and Undo", () => {
 	for (const point of ["intent:0", "prepared:0", "staged:0", "effect:0", "receipt:0",
 		"intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"]) {

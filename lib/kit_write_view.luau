@@ -55,7 +55,7 @@ function V.verbs(st, item, button, row, review)
 	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
 	local prefix = if row then "kit-w-row-" else "kit-w-"
 	local source = item.group.kind
-	table.insert(out, button("move", if source == "learned" then label["file-in"] else label.move, prefix .. "move" .. suffix))
+	table.insert(out, button("move", label.move, prefix .. "move" .. suffix))
 	if source == "shelf" then
 		if not row then table.insert(out, button("delete", label.delete, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index)) end
 	elseif source ~= "learned" then
@@ -102,6 +102,13 @@ local function convert_button(st, button)
 		if not st.write_busy then "kit-w-also-use" else nil)
 end
 
+local function error_text(st, button, controls)
+	local path = Write.unchecked_owner(st)
+	if not path then return st.write.error end
+	table.insert(controls, button("owner-check", "How to check…", "kit-owner-help"))
+	return "chezmoi may manage " .. Model.short(path, st.model.home)
+end
+
 local function review_folder(st, cx, draft, button, overlay)
 	local kids, foot = {}, { button("cancel", "Cancel", if not st.write_busy then "kit-w-clear" else nil) }
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
@@ -141,7 +148,7 @@ local function review_folder(st, cx, draft, button, overlay)
 	end
 	for i, warning in draft.warnings do add(warning, "warning" .. i) end
 	if st.write.stale then add("The scan changed. Apply checks this draft again.", "stale") end
-	if st.write.error then add(st.write.error, "error", "kit-write-error") end
+	if st.write.error then add(error_text(st, button, foot), "error", "kit-write-error") end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if draft.kitFolder.convert then table.insert(foot, convert_button(st, button)) end
 	table.insert(foot, apply_button(draft, button, not st.write_busy))
@@ -230,7 +237,10 @@ function V.bar(st, button, detail)
 			end
 		end
 		if #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
-		for _, warning in draft.warnings do line(warning) end
+		for _, warning in draft.warnings do
+			line(if warning == "This leaves Learned. Every sphere that did not deny it had it."
+				then "New sessions that do not use this bundle may lose the moved Learned skills." else warning)
+		end
 		for _, change in draft.changes or {} do
 			line(Model.short(change.project, st.model.home), "kit-strong")
 			for _, item in change.items do
@@ -250,16 +260,17 @@ function V.bar(st, button, detail)
 		table.insert(controls, button("resume", "Resume draft", "kit-w-resume", "is-primary"))
 		table.insert(controls, button("discard", "Discard draft", "kit-w-discard"))
 	elseif #items > 0 then
-		line(tostring(#items) .. " picked" .. (if #items == 1 then " · " .. items[1].name else ""))
-		local op, delete, remove = Write.pick_set(items)
-		if op then table.insert(controls, button("move", label[op], "kit-w-picks-move")) end
+		local hidden = 0
+		for _, item in items do if item.shown_at ~= st.layout_generation then hidden += 1 end end
+		if hidden > 0 then line(tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")) end
+		local delete, remove = Write.pick_actions(items)
+		table.insert(controls, button("move", label.move, "kit-w-picks-move"))
 		if delete then
 			local act = if #items == 1 then "kit-w-row-delete=" .. st.stamp .. ":" .. items[1].index
 				else "kit-w-picks-delete=" .. Write.pick_token(st, items)
 			table.insert(controls, button("delete", "Delete", act))
 		end
 		if remove then table.insert(controls, button("remove", "Remove", "kit-w-picks-remove")) end
-		if not op then line("File Learned items separately.") end
 	end
 	if st.write.openUndo then
 		line("An earlier change still has Undo")
@@ -267,7 +278,7 @@ function V.bar(st, button, detail)
 	end
 	if st.write.error then
 		if st.write.stage_again and st.recover_id then table.insert(controls, button("stage-again", "Stage again", "kit-w-stage-again")) end
-		if not changed and not st.write.openUndo then line(st.write.error, "kit-write-error") end
+		if not changed and not st.write.openUndo then line(error_text(st, button, controls), "kit-write-error") end
 		if req and req.destination and not req.items and st.write.error:find("use Replace", 1, true) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
 		if req and st.write.consentTarget then
@@ -282,12 +293,16 @@ function V.bar(st, button, detail)
 	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
 	if st.consent_pending and not st.write_busy then
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
-	elseif st.undo and not st.recover_id and not draft and #items == 0 then
+	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and Write.unchecked_owner(st)) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
-		line(if st.undo.target then "Kit can change " .. Model.short(st.undo.target, st.model.home)
-			else "Last change · " .. (st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))))
+		if st.undo.target then line("Folder permission · " .. Model.short(st.undo.target, st.model.home))
+		else
+			local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
+			if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
+			line("Last change · " .. last)
+		end
 		local undo_id = st.undo.receipt or st.undo.id
-		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
+		table.insert(controls, button("undo", if st.undo.receipt then "Undo permission" else "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
 		if not req then table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Done", if action then "kit-w-done" else nil)) end -- c11-ok: ends Undo.
 	end
 	if #lines > 0 then
@@ -306,7 +321,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		if draft and not inline then return review_folder(st, cx, draft, button, overlay) end
 		return nil
 	end
-	local kind = sheet.kind
+	local kind = if sheet.kind == "file-in" then "move" else sheet.kind
 	local item = Write.item(st, sheet.item)
 	local close_text = if st.consent_pending then "Close" else "Cancel"
 	local kids, foot = {}, { button("cancel", close_text, "kit-w-close") }
@@ -321,9 +336,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		end
 		return #rows
 	end
-	if kind == "move" or kind == "file-in" then
-		if sheet.items then add(tostring(#sheet.items) .. " items", "item", "kit-strong")
-		elseif item then add(item.name, "item", "kit-strong") end
+	if kind == "move" then
 		choices()
 	elseif kind == "adopt-bundle" and not sheet.target then
 		if choices() == 0 then add("No bundles to give", "none") end
@@ -391,12 +404,11 @@ function V.sheet(st, cx, button, overlay, field, inline)
 			and not (sheet.bad_regex and next(sheet.bad_regex) and Write.conditions_changed(sheet)) then "kit-w-review" else nil, "is-primary"))
 	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
-	if st.write.error then add(st.write.error, "error", "kit-write-error") end
+	if st.write.error then add(error_text(st, button, foot), "error", "kit-write-error") end
 	local form = U.div("kit-ib", kids, "kit-write")
 	if inline then return form, foot end
 	return overlay(cx, "kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Let Kit change this folder"),
-		if kind == "move" or kind == "file-in" then "arrow-right" else "pen", "kit-w-close", { form }, foot,
-		kind == "move" or kind == "file-in" or kind == "cell")
+		if kind == "move" then "arrow-right" else "pen", "kit-w-close", { form }, foot, kind == "move" or kind == "cell")
 end
 
 return V

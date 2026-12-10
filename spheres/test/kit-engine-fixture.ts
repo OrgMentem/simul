@@ -6,6 +6,7 @@ import { expect } from "bun:test";
 import type { Plan } from "../src/kit/engine/steps";
 import type { CopyListEdit } from "../src/kit/deny";
 export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; before: unknown;
+	chezmoiCheckPath?: string;
 	keptFolders?: string[]; kept?: string[]; openUndo?: { id: string; op: string };
 	proposal?: Plan["proposal"]; manualEdit?: CopyListEdit["manualEdit"]; actions?: string[];
 	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; steps: { type: string; paths: string[]; target?: string }[] };

@@ -793,6 +793,14 @@ do
 	check("projects: assigning a card name preserves repository facts and leaves discovery unchanged",
 		copy ~= nil and copy.t == 22 and copy.s == 3 and copy.l == "2026-11-21" and repos[2].n == "app")
 	check("projects: the project with an agent does not carry the repository marker", Model.projects(list, NOW)[1].repo == nil)
+	local sub = list_of({ agent(2, "idle", "idle", NOW, { project = "site", cwd = "/org/site/motion" }) })
+	local site = Model.projects(sub, NOW, Model.named_repos(sub, {
+		{ n = "site", c = "/org/site", t = 0 },
+		{ n = "site", c = "/other/site", t = 0 },
+		{ n = "site", c = "/org/site-old", t = 0 },
+	}))
+	check("projects: the repository around an agent's subfolder is that agent's project, not a second card",
+		names(site) == "site,site (org),site (other)" and site[1].repo == nil)
 end
 
 -- read: background rows keep a pane, a window key and a session file; the

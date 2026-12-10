@@ -2125,6 +2125,8 @@ local function poll(cx: WindowCx)
 			agent.program = pane_program(infos[item.pane])
 		end
 		agent.dismissed = entry.dismissed
+		agent.dismissed_at = entry.dismissed_at
+		agent.dismissed_alert = entry.dismissed_alert
 		agent.auto_dismissed = entry.auto
 		agent.snoozed = entry.snoozed
 		agent.snooze_alert = entry.snooze_alert
@@ -2200,6 +2202,8 @@ local function poll(cx: WindowCx)
 			end
 			if entry ~= nil then
 				agent.dismissed = entry.dismissed
+				agent.dismissed_at = entry.dismissed_at
+				agent.dismissed_alert = entry.dismissed_alert
 				agent.auto_dismissed = entry.auto
 				agent.snoozed = entry.snoozed
 				agent.snooze_alert = entry.snooze_alert
@@ -2223,13 +2227,16 @@ local function poll(cx: WindowCx)
 	-- Tern's own alert stays: clearing it passes the focus through the pane.
 	local auto = WModel.auto_dismissals(list, view, settings.auto_dismiss)
 	if #auto > 0 then
+		-- The dismissal keeps the alert setting: read it fresh, as another
+		-- window may have changed it since this one last read the settings.
+		load_shared()
 		local stored = current
 		for _, agent in auto do
 			local built = times[tostring(agent.pane)]
-			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 })
+			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert)
 			if marked ~= stored then
 				stored = marked
-				agent.dismissed, agent.auto_dismissed = true, true
+				agent.dismissed, agent.dismissed_at, agent.dismissed_alert, agent.auto_dismissed = true, os.time(), settings.snooze_alert, true
 			end
 		end
 		if stored ~= current then
@@ -3002,9 +3009,12 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			end
 		end
 		agent.woke_group = agent.snooze_group or agent.woke_group
-		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert, agent.snoozed_at = nil, nil, nil, nil, nil
+		agent.dismissed, agent.dismissed_at, agent.dismissed_alert, agent.auto_dismissed, agent.snoozed, agent.snooze_alert, agent.snoozed_at = nil, nil, nil, nil, nil, nil, nil
 		agent.snooze_group, agent.snooze_panes = nil, nil
 	else
+		-- The dismissal keeps the alert setting: read it fresh, as another
+		-- window may have changed it since this one last read the settings.
+		load_shared()
 		if fixture.enabled then
 			fixture.dismiss(agent.pane, nil, mode == "snooze")
 			if mode == "snooze" and alert ~= nil then
@@ -3018,7 +3028,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
 			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, agent.pane, os.time()))
 		else
-			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze")
+			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze", settings.snooze_alert)
 			if mode == "snooze" and alert ~= nil then
 				since = simul.snooze_alert(since, agent.pane, alert)
 			end
@@ -3029,6 +3039,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			Alert.clear(cx, agent.pane)
 		end
 		agent.dismissed = true
+		agent.dismissed_at, agent.dismissed_alert = os.time(), settings.snooze_alert
 		agent.snoozed = if mode == "snooze" then true else nil
 		agent.snooze_alert = if mode == "snooze" then alert else nil
 		agent.snoozed_at = if mode == "snooze" then os.time() else nil

@@ -1522,6 +1522,24 @@ do
 	local back_woke = Snooze.to_wake(open, {})
 	check("a done card wakes at its wake time with the setting at back", #back_woke == 1 and back_woke[1] == 109)
 	check("and once per spell", #Snooze.to_wake(open, { [109] = o_agent.since }) == 0)
+	-- Only a card dismissed before its wake time comes back (0.378.3): with
+	-- 4 minutes left and the wake at 5, that time was a minute ago.
+	o_agent.dismissed_at = open.now - 2 * 60
+	check("a done card dismissed before its wake time comes back", #Snooze.to_wake(open, {}) == 1)
+	o_agent.dismissed_at = open.now - 60
+	check("one dismissed at its wake time stays done", #Snooze.to_wake(open, {}) == 0)
+	o_agent.dismissed_at = open.now
+	check("one dismissed after it, as again after it came back, stays done", #Snooze.to_wake(open, {}) == 0)
+	o_agent.snoozed = true
+	check("a snooze made after that time still wakes", #Snooze.to_wake(open, {}) == 1)
+	o_agent.snoozed = nil
+	-- Judged by the setting at the dismissal: a later change of the setting
+	-- moves the return, not the verdict.
+	o_agent.dismissed_alert = "2"
+	check("a card dismissed before its wake time at 2 minutes comes back once the setting is 5", #Snooze.to_wake(open, {}) == 1)
+	o_agent.dismissed_at, o_agent.dismissed_alert = open.now - 2 * 60, "10"
+	check("one dismissed after its wake time at 10 minutes stays done at 5", #Snooze.to_wake(open, {}) == 0)
+	o_agent.dismissed_at, o_agent.dismissed_alert = nil, nil
 	open.settings.snooze_return = nil
 	o_agent.snoozed = true
 	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600 }

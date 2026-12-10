@@ -1190,6 +1190,13 @@ export type Agent = {
 	queue: number?, -- 1-based place in simul.attention; nil when not queued
 	seen: boolean,
 	dismissed: boolean,
+	-- When it was dismissed (os.time()); nil for a dismissal stored before
+	-- 0.378.3. `snooze_return` at `back` returns only a card dismissed before
+	-- its wake time (Snooze.to_wake).
+	dismissed_at: number?,
+	-- The `snooze_alert` setting when it was dismissed, which judges whether
+	-- that came after its wake time (Snooze.to_wake); nil before 0.378.3.
+	dismissed_alert: string?,
 	-- The dismissal was automatic: the experimental `auto_dismiss` setting took
 	-- a finished turn the classifier read as a report out of the queue. Nil otherwise.
 	auto_dismissed: boolean?,
@@ -1898,7 +1905,8 @@ export type Settings = {
 	-- Snooze (0.79.0): the alert time in minutes of cache left ("5" default;
 	-- a snoozed card wakes then, and since 0.83.0 sets its own), and what then
 	-- happens to a card marked done: `stay` (default; the idle lane's rail pip
-	-- and count turn red) or `back` (it wakes into the queue).
+	-- and count turn red) or `back` (it wakes into the queue, once a spell,
+	-- when it was dismissed before that time: Snooze.to_wake).
 	snooze_alert: string?,
 	snooze_return: string?,
 	-- On a narrow screen, the side of the one row's lane toggle and of the

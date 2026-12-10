@@ -96,7 +96,11 @@ do
 	check("the first clock ran out after an undo: nothing goes yet", #sent == 0)
 	advance(4000 + CloseUndo.MS)
 	check("the clock the undo started sends the rest", #sent == 1 and sent[1] == 1, table.concat(sent, ","))
-	check("nothing is held after the send", CloseUndo.view(r) == nil)
+	local after = CloseUndo.view(r)
+	check("a sent card stays out of sight while the list holds it, with no Undo", after ~= nil and after[1] ~= nil and CloseUndo.newest(r) == nil
+		and not CloseUndo.held(r, 1) and r.ui.close_held[1] == true)
+	table.remove(r.list.agents, 1)
+	check("the list drops it: nothing is out of sight", CloseUndo.view(r) == nil and r.ui.close_held == nil)
 	check("u with nothing held does nothing", CloseUndo.undo(r, nil, h) == nil)
 end
 
@@ -138,10 +142,28 @@ do
 	check("the clocks the earlier closes started send nothing", #sent == 0, table.concat(sent, ","))
 	advance(2000 + CloseUndo.MS)
 	check("when the clock runs out every held close goes, oldest first", table.concat(sent, ",") == "1,2,3", table.concat(sent, ","))
-	check("nothing is held after the batch", CloseUndo.view(r) == nil and not CloseUndo.held(r, 1) and not CloseUndo.held(r, 3))
+	check("nothing is held after the batch", CloseUndo.newest(r) == nil and not CloseUndo.held(r, 1) and not CloseUndo.held(r, 3))
 	check("the lanes' order refreshes once after the batch", #opened == held + 1, tostring(#opened - held))
 	advance(120000)
 	check("no later timer sends a close again", table.concat(sent, ",") == "1,2,3" and #opened == held + 1)
+	check("a sent card the list still holds shows again after SENT_MS", CloseUndo.view(r) == nil)
+end
+
+-- An agent that starts to work during the undo time is not closed: its
+-- close is dropped and its card comes back. A refused close shows at once.
+do
+	timers, clock = {}, 0
+	local r, sent, opened = roster(), {}, {}
+	local h = hooks(sent, opened)
+	hold(r, h, 3)
+	r.list.agents[3].lane = "working"
+	advance(CloseUndo.MS)
+	check("a close whose agent began to work is dropped", #sent == 0 and CloseUndo.view(r) == nil and r.leaving_at[3] == nil)
+	hold(r, h, 1)
+	advance(clock + CloseUndo.MS)
+	check("a sent close hides its card", CloseUndo.view(r) ~= nil)
+	CloseUndo.refused(r, 1)
+	check("a refused close shows its card again at once", CloseUndo.view(r) == nil and r.ui.close_held == nil)
 end
 
 -- A close held again while it is held goes once, as the newest.

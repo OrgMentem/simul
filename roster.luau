@@ -2074,6 +2074,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- Not closed: the folded card shows again, and its closed row goes.
 				roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
 				require("./lib/recent_closed").landed(roster.rc_landing, pane, nil)
+				require("./lib/close_undo").refused(roster, pane)
 			end
 		elseif record.act == "start" then
 			-- A completed start closes the form; a failure keeps its project
@@ -4207,6 +4208,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		if held ~= nil and outcome.pane ~= nil then
 			roster.leaving_at[outcome.pane], roster.leaving_from[outcome.pane] = nil, nil
 			require("./lib/recent_closed").landed(roster.rc_landing, outcome.pane, nil)
+			require("./lib/close_undo").refused(roster, outcome.pane)
 		end
 		return
 	end
@@ -6067,8 +6069,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local back = require("./lib/close_undo").undo(roster, tonumber(value), { api = tern, confirm = sheet_confirm, refresh = refilter })
 		if back ~= nil then
 			-- Back in its lane's order, and open; a filter that hides it goes,
-			-- as row-open's does.
-			local hidden = roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, back) == nil
+			-- as row-open's does. A closed window's row counts among the found.
+			local found = roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, back) ~= nil
+			for _, row in (if roster.filtered ~= nil then roster.filtered.list.background else nil) or {} do
+				if row.pane == back then found = true end
+			end
+			local hidden = roster.filtered ~= nil and not found
 			if hidden then
 				close_search(roster, true)
 			end

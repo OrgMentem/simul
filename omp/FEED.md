@@ -599,6 +599,47 @@ knows an `eval` cell's ask by the cell's call (`cell`). The transcript is
 still read while an ask is open: the text the agent wrote before the form
 and the masked answers come only from there.
 
+### 4.11 Receipts of submissions
+
+`sends` is an array of at most 16 receipts, oldest first. Each receipt has
+`{ fp: S, at: T, state: "held" | "taken" | "back", done_at?: T }`. Older
+writers omit `sends`. The schema stays at 1.
+
+The writer records one receipt for each `input` event in the main binding.
+It removes ASCII whitespace (space, tab, line feed, vertical tab, form feed,
+and carriage return) from both ends of the text. It skips empty text and text
+that starts with `/`. The receipt starts in `held`, with `at` set to the input
+time. `fp` has the form `<bytes>:<hex16>`. The first part is the UTF-8 byte
+length of the trimmed text. The second part is the first 16 lowercase hex
+digits of its SHA-256 hash. For example, `continue` gives `8:e256ee8e7aff6957`.
+The receipt does not contain the text.
+
+Simul matches a send by `fp` and an `at` no earlier than the time of the send.
+Simul claims each matching receipt only once.
+
+- `held`: omp has the text in its queue or is about to take it. The receipt
+  has no `done_at` yet.
+- `taken`: the text entered the conversation. At `before_agent_start` with
+  reason `"prompt"`, the writer matches held receipts oldest first against
+  nonoverlapping occurrences of their trimmed text in the prompt. One `X`
+  matches only the oldest held `X`; `X\n\nX` can match two. A `"revive"` event
+  takes no receipts.
+- `back`: omp is free and did not take the text. The text can be back in
+  omp's composer (Alt+Up or Esc), or omp can have refused it. The receipt
+  must be at least 1 s old. On two checks at least 0.5 s apart,
+  `ctx.isIdle()` must return `true` and `ctx.hasPendingMessages()` must return
+  `false`. Neither compaction nor a retry can be in progress. Each poll
+  that fails these conditions resets the wait. If
+  `ctx.hasPendingMessages()` is missing, the writer cannot mark a receipt
+  `back`. These checks run on the 250 ms inbox timer.
+
+The writer sets `done_at` when it marks a receipt `taken` or `back`.
+It drops receipts more than 600 s after `done_at`. At the 16-receipt limit,
+it drops the oldest `taken` or `back` receipt first. If all receipts are
+`held`, it drops the oldest `held` receipt. Receipts carry over when the
+process switches sessions. Changes to `sends` follow the usual 250 ms
+write interval. The size guard keeps `sends`.
+
 
 ## 5. Mapping to Simul, by consumer
 

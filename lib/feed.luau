@@ -353,6 +353,32 @@ function Feed.fresh(value: any, now: number): boolean
 		and value.updated_at <= now + 1 and now - value.updated_at < Feed.FRESH_S
 end
 
+-- omp's receipt for one submission (FEED.md §4.11): the fingerprint of its
+-- text (lib/actions.luau `Actions.fingerprint`), when omp got it, and what
+-- became of it: `held` (queued, or about to be taken), `taken` (it is in the
+-- conversation) or `back` (omp is free and did not take it: it is in omp's
+-- composer, or omp refused it).
+export type Receipt = { fp: string, at: number, state: string, done_at: number? }
+local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true }
+
+-- The receipts of a decoded feed file for session `session`, oldest first;
+-- nil when the file is not that session's fresh feed or its writer keeps no
+-- receipts (an extension from before 0.376.0). A malformed row is left out.
+function Feed.receipts(value: any, session: string, now: number): { Receipt }?
+	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
+		or value.session_id ~= session or not Feed.fresh(value, now) then return nil end
+	local sends = value.sends
+	if type(sends) ~= "table" or #sends > 64 then return nil end
+	local out: { Receipt } = {}
+	for _, row in sends do
+		if type(row) == "table" and text(row.fp) and #row.fp <= 40 and string.match(row.fp, "^%d+:%x+$") ~= nil
+			and number(row.at) and text(row.state) and RECEIPT_STATES[row.state] and optional(row.done_at, number) then
+			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state, done_at = row.done_at })
+		end
+	end
+	return out
+end
+
 function Feed.obs(value: Value): any
 	local cache = value.cache
 	return if cache then { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider,

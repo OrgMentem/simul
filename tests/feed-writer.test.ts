@@ -40,6 +40,7 @@ const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
 	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string } | undefined,
 	isIdle: () => true,
+	hasPendingMessages: (() => false) as (() => boolean) | undefined,
 	getAsyncJobSnapshot: () => snapshot,
 	getContextUsage: () => usage,
 	setTimeout(callback: () => void, ms: number) {
@@ -111,13 +112,15 @@ const document = (raw: string) => {
 	return { tools: value.tools, jobs: value.jobs === undefined ? undefined : (value.jobs as unknown[]).map(record),
 		subagents: (value.subagents as unknown[]).map(record),
 		commands: value.commands as Array<{ name: string; source: string }> | null,
+		sends: (value.sends as unknown[]).map(record),
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, answersCancelled: turn.answers_cancelled as boolean | undefined,
 			started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
 			task: turn.task as string | null, reQuestion: turn.re_question as boolean | null | undefined,
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
-const flush = () => {
+const readFeed = (session = "fixture") => document(fs.readFileSync(path.join(dir, `${session}.json`), "utf8"));
+const flush = (session = "fixture") => {
 	// Poll timers and debounced writes can share a cadence. Two rounds let a
 	// changed snapshot arm its write without draining the repeating job poll.
 	assert.ok([...timers.values()].some(timer => timer.ms === 250), "a timer is pending");
@@ -128,7 +131,7 @@ const flush = () => {
 			timer.callback();
 		}
 	}
-	return document(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"));
+	return readFeed(session);
 };
 const call = (id: string, name: string) => ({ type: "toolCall", id, name, arguments: { path: "a.ts" } });
 // One poll of every inbox reader (FEED.md §9), and the promise turns its delivery takes.
@@ -352,6 +355,131 @@ try {
 	assert.match(sideTurns[0], /<title-request>/);
 	assert.equal(sessionName, "\ue7a8 PKG: Check the package");
 	console.log("ok   lineage: a spawned omp's task names no lead title, and the omp names itself from its task");
+
+	{
+		// Use the existing inbox timer, but control the clock and queue state.
+		const realNow = Date.now;
+		const hasPending = ctx.hasPendingMessages;
+		const isIdle = ctx.isIdle;
+		const getSessionId = ctx.sessionManager.getSessionId;
+		const getSessionFile = ctx.sessionManager.getSessionFile;
+		let now = realNow() - 601_000;
+		let pending = false;
+		const sends = () => ([...timers.values()].some(timer => timer.ms === 250) ? flush() : readFeed()).sends;
+		const submit = (text: string) => assert.equal(handlers.get("input")!({ text, source: "interactive" }, ctx), undefined);
+		const start = (prompt: string, reason = "prompt") => handlers.get("before_agent_start")!({ prompt, reason }, ctx);
+		const poll = (ms: number) => { now += ms; tick(); return sends(); };
+		Date.now = () => now;
+		ctx.hasPendingMessages = () => pending;
+		try {
+			submit(" \t/compact\r");
+			submit(" \t\n\v\f\r");
+			submit("continue");
+			now += 1;
+			submit("  héllo wörld 😀\n\n");
+			now += 1;
+			submit("line one\nline two\t ");
+			const first = sends();
+			assert.deepEqual(first, [
+				{ fp: "8:e256ee8e7aff6957", at: (now - 2) / 1000, state: "held" },
+				{ fp: "18:4d51765c5c512fcd", at: (now - 1) / 1000, state: "held" },
+				{ fp: "17:b6858b03a6cae635", at: now / 1000, state: "held" },
+			], "receipts hash the trimmed UTF-8 text and skip blanks and slash commands");
+			await start("continue", "revive");
+			assert.deepEqual(sends(), first, "revival does not take a submission");
+			now += 12;
+			await start("continue");
+			assert.deepEqual(sends(), [{ ...first[0], state: "taken", done_at: now / 1000 }, ...first.slice(1)]);
+			await start("héllo wörld 😀\n\nline one\nline two");
+			assert.deepEqual(sends().map(row => row.state), ["taken", "taken", "taken"]);
+
+			submit("X");
+			now += 1;
+			submit("X");
+			const equal = sends().slice(-2);
+			assert.equal(equal[0].fp, equal[1].fp);
+			now += 1;
+			await start("X");
+			const oldestTaken = { ...equal[0], state: "taken", done_at: now / 1000 };
+			assert.deepEqual(sends().slice(-2), [oldestTaken, equal[1]], "one occurrence takes only the oldest submission");
+			submit("X");
+			now += 1;
+			await start("X\n\nX");
+			const joined = sends().slice(-3);
+			assert.deepEqual(joined.map(row => [row.state, row.done_at]), [
+				["taken", oldestTaken.done_at], ["taken", now / 1000], ["taken", now / 1000],
+			], "two occurrences take both held submissions");
+
+			const beforeSwitch = sends();
+			ctx.sessionManager.getSessionId = () => "fixture-switched";
+			ctx.sessionManager.getSessionFile = () => "/fixture/time_fixture-switched.jsonl";
+			emit("session_switch");
+			assert.deepEqual(flush("fixture-switched").sends, beforeSwitch, "the new session file carries the process's receipts");
+			ctx.sessionManager.getSessionId = getSessionId;
+			ctx.sessionManager.getSessionFile = getSessionFile;
+			emit("session_switch");
+			flush();
+
+			submit("Return this to my composer");
+			const returned = sends().at(-1)!;
+			assert.deepEqual(poll(250).at(-1), returned);
+			assert.deepEqual(poll(500).at(-1), returned, "two free checks cannot finish a receipt younger than one second");
+			pending = true;
+			assert.deepEqual(poll(250).at(-1), returned, "pending messages break the free spell");
+			assert.deepEqual(poll(500).at(-1), returned, "a nonempty queue keeps the receipt held");
+			pending = false;
+			emit("auto_compaction_start", {});
+			assert.deepEqual(poll(250).at(-1), returned);
+			assert.deepEqual(poll(500).at(-1), returned, "compaction keeps the receipt held");
+			emit("auto_compaction_end", {});
+			emit("auto_retry_start", {});
+			poll(250);
+			assert.deepEqual(poll(500).at(-1), returned, "a retry keeps the receipt held");
+			emit("auto_retry_end", {});
+			ctx.hasPendingMessages = undefined;
+			poll(250);
+			assert.deepEqual(poll(500).at(-1), returned, "a missing queue check cannot prove omp is free");
+			ctx.hasPendingMessages = () => pending;
+			ctx.isIdle = () => false;
+			poll(250);
+			assert.deepEqual(poll(500).at(-1), returned, "a busy omp keeps the receipt held");
+			ctx.isIdle = isIdle;
+			assert.deepEqual(poll(250).at(-1), returned, "the first free check starts another spell");
+			assert.deepEqual(poll(250).at(-1), returned, "the free checks must be at least half a second apart");
+			const back = poll(250).at(-1);
+			assert.deepEqual(back, { ...returned, state: "back", done_at: now / 1000 });
+
+			submit("First held receipt");
+			const firstHeld = sends().at(-1)!;
+			now += 1;
+			submit("A newer completed receipt");
+			await start("A newer completed receipt");
+			const batch = Array.from({ length: 16 }, (_, i) => `Held receipt ${i + 1}.`);
+			for (const text of batch.slice(0, 15)) {
+				now += 1;
+				submit(text);
+			}
+			const atCap = sends();
+			assert.equal(atCap.length, 16);
+			assert.deepEqual(atCap[0], firstHeld, "completed receipts leave before any held receipt");
+			now += 1;
+			submit(batch[15]);
+			assert.deepEqual(sends().slice(0, -1), atCap.slice(1), "the oldest held receipt leaves when all 16 slots hold submissions");
+			await start(batch.join("\n\n"));
+			const completed = sends();
+			assert.equal(completed.length, 16);
+			assert.ok(completed.every(row => row.state === "taken" && row.done_at === now / 1000));
+			assert.deepEqual(poll(600_000), completed, "completed receipts stay for ten minutes");
+			assert.deepEqual(poll(1), [], "the next poll removes expired receipts");
+		} finally {
+			Date.now = realNow;
+			ctx.hasPendingMessages = hasPending;
+			ctx.isIdle = isIdle;
+			ctx.sessionManager.getSessionId = getSessionId;
+			ctx.sessionManager.getSessionFile = getSessionFile;
+		}
+		console.log("ok   sends: fingerprints, duplicate prompts, session switches, idle checks and retention");
+	}
 
 	// The first wake can arrive before the next debounced write replays the session.
 	branch = [];

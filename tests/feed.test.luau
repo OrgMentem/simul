@@ -856,6 +856,28 @@ do
 	check("ask: a file of another session gives none", reader:ask(PATH, "c1") == nil)
 end
 
+-- omp's receipts (FEED.md §4.11): the session's fresh feed only, its rows
+-- checked one by one; a writer that keeps none gives nil, not an empty list.
+do
+	local value = sample()
+	value.sends = {
+		{ fp = "8:E256EE8E7AFF6957", at = 990.5, state = "held" },
+		{ fp = "8:e256ee8e7aff6957", at = 991, state = "taken", done_at = 991.2 },
+		{ fp = "not a fingerprint", at = 992, state = "held" },
+		{ fp = "3:abc", at = 993, state = "lost" },
+	}
+	local list = Feed.receipts(value, "alpha", NOW)
+	check("receipts: valid rows, oldest first, fingerprints in lowercase", list ~= nil and #list == 2 and list[1].fp == "8:e256ee8e7aff6957"
+		and list[1].state == "held" and list[2].done_at == 991.2)
+	check("receipts: another session's feed gives none", Feed.receipts(value, "beta", NOW) == nil)
+	check("receipts: a stale feed gives none", Feed.receipts(value, "alpha", NOW + Feed.FRESH_S) == nil)
+	value.sends = nil
+	check("receipts: a writer without receipts gives none", Feed.receipts(value, "alpha", NOW) == nil)
+	value.sends = {}
+	local empty = Feed.receipts(value, "alpha", NOW)
+	check("receipts: no receipt yet is an empty list", empty ~= nil and #empty == 0)
+end
+
 print("feed tests passed")
 
 T.done()

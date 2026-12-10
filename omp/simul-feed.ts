@@ -16,7 +16,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const SCHEMA = 1;
 const WRITER = "tern-radar-feed";
@@ -33,6 +33,11 @@ const INBOX_VERSION = 2; // the feed's `inbox`: this writer takes messages from 
 const SPAWN_INBOX = path.join(INBOX_DIR, ".spawn"); // a spawned omp's first prompt waits here, named by its spawn id
 const INBOX_POLL_MS = 250;
 const INBOX_MAX_BYTES = 1 << 20;
+// Submission receipts (FEED.md §4.11).
+const SENDS_MAX = 16;
+const SEND_KEEP_S = 600;
+const SEND_MIN_HELD_S = 1;
+const SEND_FREE_S = 0.5;
 // The open ask's form file beside the feed file (FEED.md §4.10), at most this
 // many bytes (the host reads no more).
 const ASK_FILE_BYTES = 262144;
@@ -113,6 +118,8 @@ type Obj = Record<string, unknown>;
 // One slash command of omp's catalog: its name and the source omp gives
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
+
+type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number };
 
 interface FeedCtx {
 	mode?: unknown;
@@ -1714,6 +1721,10 @@ class Feed {
 	#jobTimer: unknown = undefined;
 	#watchTimer: unknown = undefined;
 	#inboxTimer: unknown = undefined;
+	#sends: SendReceipt[] = [];
+	// Keep the full text only while matching it to a prompt. Never write it in a receipt.
+	#heldSends = new Map<SendReceipt, string>();
+	#sendFreeSince: number | undefined;
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
 	#needsReplay = true;
@@ -1923,9 +1934,78 @@ class Feed {
 		}, ms);
 	}
 
-	// The inbox check (FEED.md §9), every INBOX_POLL_MS; it stops with this feed.
+	// Poll the inbox (FEED.md §9) and the submission receipts on the same timer.
 	listen(callback: () => void): void {
-		this.#inboxTimer = this.ctx.setInterval?.(callback, INBOX_POLL_MS);
+		this.#inboxTimer = this.ctx.setInterval?.(() => {
+			try {
+				this.#pollSends();
+			} catch (err) {
+				this.#sendFreeSince = undefined;
+				report(this.pi, "submission receipts", err);
+			}
+			callback();
+		}, INBOX_POLL_MS);
+	}
+
+	recordSend(text: string): void {
+		const at = round3(nowS())!;
+		const fp = `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
+		const receipt: SendReceipt = { fp, at, state: "held" };
+		this.#sends.push(receipt);
+		this.#heldSends.set(receipt, text);
+		if (this.#sends.length > SENDS_MAX) {
+			const done = this.#sends.findIndex(send => send.state !== "held");
+			const [oldest] = this.#sends.splice(done < 0 ? 0 : done, 1);
+			this.#heldSends.delete(oldest);
+		}
+		this.dirty();
+	}
+
+	takeSends(prompt: string): void {
+		let used: Array<[number, number]> | undefined;
+		let now: number | undefined;
+		for (const [receipt, text] of this.#heldSends) {
+			let start = prompt.indexOf(text);
+			while (start !== -1) {
+				const end = start + text.length;
+				const overlap = used?.find(([from, to]) => start < to && from < end);
+				if (overlap === undefined) {
+					(used ??= []).push([start, end]);
+					this.#completeSend(receipt, "taken", now ??= nowS());
+					break;
+				}
+				start = prompt.indexOf(text, overlap[1]);
+			}
+		}
+	}
+
+	#completeSend(receipt: SendReceipt, state: "taken" | "back", now: number): void {
+		this.#heldSends.delete(receipt);
+		if (this.#heldSends.size === 0) this.#sendFreeSince = undefined;
+		receipt.state = state;
+		receipt.done_at = round3(now)!;
+		this.dirty();
+	}
+
+	#pollSends(): void {
+		if (this.closed || this.#sends.length === 0) return;
+		const now = nowS();
+		for (let i = this.#sends.length - 1; i >= 0; i--) {
+			const done = this.#sends[i].done_at;
+			if (done === undefined || now <= done + SEND_KEEP_S) continue;
+			this.#sends.splice(i, 1);
+			this.dirty();
+		}
+		if (this.#heldSends.size === 0 || this.compacting || this.retrying
+			|| this.ctx.isIdle?.() !== true || this.ctx.hasPendingMessages?.() !== false) {
+			this.#sendFreeSince = undefined;
+			return;
+		}
+		const since = this.#sendFreeSince ??= now;
+		if (now < since + SEND_FREE_S) return;
+		for (const receipt of this.#heldSends.keys()) {
+			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "back", now);
+		}
 	}
 
 	// Coalesce changes: the first change arms one FLUSH_MS timer; later changes
@@ -3325,6 +3405,7 @@ class Feed {
 			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since) } : null,
 			compacting: this.compacting,
 			retrying: this.retrying,
+			sends: this.#sends,
 			run: {
 				started_at: round3(this.run.started_at),
 				ended_at: round3(this.run.ended_at),
@@ -4515,17 +4596,21 @@ export default function simulFeed(pi: FeedApi) {
 	// continuation, never typed) bring none. `typed` holds what you submitted
 	// and its turn has not started yet (a queued message waits there).
 	const typed: string[] = [];
-	pi.on("input", (event, ctx) => {
-		const text = str(obj(event)?.text)?.trim() ?? "";
-		if (bind(ctx) !== "main" || text === "" || text.startsWith("/")) return undefined;
-		typed.push(text);
+	on("input", (event, ctx) => {
+		if (bind(ctx) !== "main") return;
+		const text = str(event.text)?.replace(/^[\t-\r ]+|[\t-\r ]+$/g, "") ?? "";
+		if (text !== "" && !text.startsWith("/") && feed !== undefined && !feed.closed) feed.recordSend(text);
+		const reminder = text.trim();
+		if (reminder === "" || reminder.startsWith("/")) return;
+		typed.push(reminder);
 		if (typed.length > 8) typed.shift();
-		return undefined;
 	});
 	pi.on("before_agent_start", async (event, ctx) => {
 		try {
 			if (bind(ctx) !== "main") return undefined;
-			const prompt = str(obj(event)?.prompt) ?? "";
+			const start = obj(event);
+			const prompt = str(start?.prompt) ?? "";
+			if (start?.reason === "prompt" && feed !== undefined && !feed.closed) feed.takeSends(prompt);
 			// omp joins queued messages into one prompt: every input it delivers
 			// goes (up to the last one in it), so none can vouch for a later prompt.
 			const at = typed.findLastIndex(text => prompt.includes(text.slice(0, 80)));

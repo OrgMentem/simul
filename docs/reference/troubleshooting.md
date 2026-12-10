@@ -139,9 +139,9 @@ send again to avoid a duplicate.
 | Notice | What it means |
 | --- | --- |
 | `Not sent: …` | Simul did not send the reply. Read the reason. |
-| `Not sent: omp put it back in its composer` | omp moved the queued text back to its own field. Check that field. |
-| `Not delivered: …` | Tern reported a delivery error or omp refused the reply. Read the reason. |
-| `Delivery not confirmed` | Simul could not confirm delivery or, for a command, its outcome. Simul keeps the draft and does not retry. |
+| `Not sent: omp put it back in its composer` | omp did not take the text, and it is in omp's own field: you took it back there (`⌥↑`, `esc`), or omp refused it (for example, it has no key for its model). Check that field. |
+| `Not delivered: …` | Tern reported a delivery error. Read the reason. |
+| `Delivery not confirmed` | omp reported nothing about the reply, or, for a command, its outcome. Simul keeps the draft and does not retry. |
 
 When omp refuses a reply, Simul can reopen the card or show the agent's name
 and reason in the dock.

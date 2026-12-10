@@ -156,9 +156,11 @@ message.
 
 Simul confirms each send in the way the agent allows:
 
-- An ordinary message to omp: the text appears in the transcript.
+- An ordinary message to omp: omp says it took the text. Simul's omp
+  extension reports this, so Simul does not read omp's screen.
 - A command to omp: an outcome appears.
-- Any other agent: Tern accepted the text.
+- Any other agent, or an omp that runs without Simul's extension: Tern
+  accepted the text.
 
 A confirmed typed reply clears the draft if you have not changed it, while a
 [quick reply](reply-actions.md#quick-replies) leaves the draft alone. The

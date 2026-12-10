@@ -39,11 +39,14 @@ local function tick()
 end
 tern.timer(1500, tick)
 
--- The CLI keeps the per-source day and holds the host journal lock across each check.
+-- The CLI keeps each source's schedule and leases the usage scanner separately.
 local function check_sources()
 	tern.timer(300000, check_sources)
 	local config = tern.getenv("TERN_CONFIG_DIR")
 	if config and config:find("/tmp/tern-sandbox/", 1, true) then return end
+	local usage = { "/usr/bin/nice", "-n", "15" }
+	for _, arg in FolderMove.bun_args(tern.plugin.dir .. "/src/kit/read-cli.ts", { "usage-refresh", "--json" }) do table.insert(usage, arg) end
+	pcall(tern.process.run, usage, { timeout_ms = 60_000 }, function() end)
 	local home = Store.home(tern.getenv)
 	local state = tern.getenv("XDG_STATE_HOME")
 	if not state or state == "" then state = home .. "/.local/state" end

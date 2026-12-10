@@ -6,11 +6,12 @@ import { errno, refuse, sync, under } from "./engine/disk";
 import { blobs, gitFiles, TREE_BYTES, type GitFile } from "./source-git";
 
 export interface SkillFile { path: string; mode: string; script: boolean }
-export interface Skill { name: string; path: string; files: SkillFile[] }
+export interface Skill { name: string; path: string; files: SkillFile[]; stacks?: string[] }
 interface File { mode: string; bytes: Buffer }
 type Files = Map<string, File>;
 const MAX_PATHS = 12_000;
 const decoder = new TextDecoder("utf-8", { fatal: true });
+const STACK_TAGS: Record<string, true> = { nextjs: true, tanstack: true, typescript: true, javascript: true, rust: true, go: true, python: true };
 const byPath = (a: string, b: string) => a < b ? -1 : a === b ? 0 : 1;
 
 function safePart(name: string) {
@@ -40,15 +41,19 @@ export function discover(repo: string, commit: string) {
 		const folder = path.posix.dirname(entry.path), name = path.posix.basename(folder);
 		const frontMatter = front({ bytes: manifests.get(entry.oid)!, mode: entry.mode });
 		let named: string | undefined;
+		let stacks: string[] | undefined;
 		if (frontMatter) {
 			try {
 				const parsed = Bun.YAML.parse(frontMatter);
 				if (parsed && typeof parsed === "object" && "name" in parsed && typeof parsed.name === "string") named = parsed.name.trim();
+				const tags = parsed && typeof parsed === "object" && "x-simul-stacks" in parsed && parsed["x-simul-stacks"];
+				if (Array.isArray(tags)) stacks = [...new Set(tags.slice(0, 32).filter((tag): tag is string =>
+					typeof tag === "string" && Object.hasOwn(STACK_TAGS, tag)))].sort();
 			} catch { /* The folder name is the fallback for invalid metadata. */ }
 		}
 		const display = named || (name === "." ? "" : name);
 		if (!safePart(display) || display.startsWith(".") || folder !== "." && !folder.split("/").every(safePart)) continue;
-		index.set(folder, { name: display, path: folder, files: [] });
+		index.set(folder, { name: display, path: folder, files: [], ...(stacks?.length && { stacks }) });
 	}
 	if (index.size) for (const file of files) {
 		for (let folder = path.posix.dirname(file.path); ; folder = path.posix.dirname(folder)) {

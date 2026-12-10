@@ -4532,6 +4532,19 @@ else
 		end)
 	end
 	tern.timer(0, tick)
+	do
+		local function refresh_kit_usage()
+			tern.timer(300000, refresh_kit_usage)
+			local config = tern.getenv("TERN_CONFIG_DIR")
+			if not primary.owns() or config and config:find("/tmp/tern-sandbox/", 1, true) then return end
+			local args = { "/usr/bin/nice", "-n", "15" }
+			for _, arg in Probing.Move.bun_args(tern.plugin.dir .. "/bin/simul", { "kit", "usage-refresh", "--json" }) do
+				table.insert(args, arg)
+			end
+			pcall(tern.process.run, args, { timeout_ms = 60_000 }, function() end)
+		end
+		tern.timer(15000, refresh_kit_usage)
+	end
 end
 
 -- A reload or turning the plugin off ends the classifier's omp children

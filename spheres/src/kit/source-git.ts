@@ -18,11 +18,19 @@ export function parseSource(input: unknown) {
 	if (typeof input !== "string" || input.length > 2048) refuse("Enter an owner/repo, Git URL, or skills.sh page");
 	let [address, wanted] = input.trim().split("#", 2);
 	let selected: string | undefined;
+	let prefix: string | undefined;
 	if (/^[\w.-]+\/[\w.-]+$/.test(address)) address = `https://github.com/${address.replace(/\.git$/, "")}.git`;
 	const scp = /^([\w-]+)@([\w.-]+):([\w./-]+)$/.exec(address);
 	if (scp) address = `ssh://${scp[1]}@${scp[2]}/${scp[3]}`;
 	let url: URL;
 	try { url = new URL(address); } catch { refuse("Enter an owner/repo, Git URL, or skills.sh page"); }
+	const tree = url.origin === "https://github.com" && !url.username && !url.password && !url.search &&
+		/^\/([\w.-]+)\/([\w.-]+)\/tree\/([\w.+-]+)\/((?:\.?[\w-][\w.-]*\/)*\.?[\w-][\w.-]*)\/?$/.exec(url.pathname);
+	if (tree) {
+		wanted ??= tree[3];
+		prefix = tree[4];
+		url = new URL(`https://github.com/${tree[1]}/${tree[2].replace(/\.git$/, "")}.git`);
+	}
 	if (url.origin === "https://skills.sh" && !url.username && !url.password && !url.search) {
 		const [, owner, repo, skill, tail] = url.pathname.split("/");
 		if (!owner || !repo || !skill || tail || ![owner, repo, skill].every(part => NAME.test(part) && part !== "." && part !== ".."))
@@ -36,7 +44,7 @@ export function parseSource(input: unknown) {
 	const name = path.posix.basename(url.pathname).replace(/\.git$/, "");
 	if (!name || name === "." || name === "..") refuse("The Git source needs a repository name");
 	if (wanted === "") wanted = undefined;
-	return { name, remote: url.href, selected, wanted };
+	return { name, remote: url.href, selected, wanted, prefix };
 }
 
 function environment(home = "/var/empty"): NodeJS.ProcessEnv {

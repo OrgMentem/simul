@@ -13,7 +13,7 @@ import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
 import { providerMoves, providerPathType, retainedImports } from "./module-closure";
-import { deliveredCopy, hostName, managedOn } from "../kit-owner";
+import { ClaimInSource, deliveredCopy, hostName, managedOn } from "../kit-owner";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -23,6 +23,8 @@ interface FolderPlanner {
 	shelfRelocation?: Plan["shelfRelocation"];
 	policy: SpheresFile;
 	warnings: Set<string>; preview: Item[];
+	/** The one policy edit changes only the owner record (`authorize`'s `ownerField`). */
+	ownerField: boolean;
 }
 
 const root = ["editors", "simul"];
@@ -292,6 +294,9 @@ export function claimOwner(p: FolderPlanner) {
 	if (host === undefined) refuse("This host already manages this Kit");
 	if (deliveredCopy(kit.path, scan.home)) refuse(`This Kit is a copy omp-devbox-sync delivers from ${host}. The next push would replace any change here. Change Kit on ${host}.`);
 	p.ownerField = true;
+	// A claim and its Undo stay recoverable only as one owner-record patch: no chezmoi deployment step.
+	const writer = p.owner(ctx.policy, "policy");
+	if (writer.kind === "chezmoi") throw new ClaimInSource(writer.physical);
 	p.policyEdit([policyEdit(p, [...root, "kit_owner"], { id: ctx.host, name: hostName() }, [0, 1])], { kind: "kit", key: kit.path });
 	p.warnings.add(`${host} stops managing this Kit once it reads this spheres file`);
 }

@@ -311,6 +311,35 @@ test("a linked clone claims the Kit without Kit folder consent, which every othe
 	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+const chez = Bun.which("chezmoi");
+test.skipIf(!chez)("kit owner claim refuses a spheres file chezmoi deploys, before any write, and names the source", () => {
+	const f = mac(), d = copied(f);
+	try {
+		const src = d.rel("chez-source"), dest = d.rel("config");
+		const config = { binary: chez, source: src, destination: dest, config: write(d.rel("chez-conf/config.toml"), ""),
+			state: d.rel("chez-state.db"), cache: d.rel("chez-cache") };
+		const owned = JSON.parse(read(d.policy)), { kit_owner: _owner, ...editor } = owned.editors.simul;
+		const source = path.join(src, "simul/spheres.json");
+		const deploy = (doc: unknown) => {
+			write(source, JSON.stringify(doc, null, 2) + "\n");
+			const run = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+				"--refresh-externals=never", "--no-tty", "--force", "apply"], { env: d.env });
+			if (!run.success) throw new Error(run.stderr.toString());
+		};
+		// The enrollment was made while no host managed the Kit; the synced source now names the Mac.
+		deploy({ ...owned, editors: { ...owned.editors, simul: editor } });
+		expect(d.cli(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: d.policy, source, exact: true, config }).status).toBe(0);
+		deploy(owned);
+		const before = [read(source), read(d.policy)];
+		const { status, reply } = d.cli(["owner", "claim", "--yes"]);
+		expect(status).toBe(1);
+		expect(reply).toMatchObject({ code: "owner", refused: expect.stringContaining(source) });
+		expect([read(source), read(d.policy)]).toEqual(before);
+		const dir = d.rel("state/simul/kit-journal");
+		expect(fs.readdirSync(dir).some(name => name.endsWith(".json") && JSON.parse(read(path.join(dir, name))).plan?.op === "claim-owner")).toBe(false);
+	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
+});
+
 test("kit owner claim refuses a Kit that omp-devbox-sync delivers", () => {
 	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
 	try {

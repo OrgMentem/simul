@@ -27,7 +27,7 @@ import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { checkSecretUndo, clearSecretScratch, PlaintextSecret, rewindSecretStep, SecretRefusal, type SecretStep } from "../secret-steps";
 import { captureApply, commitApply, gitCommand, gitView, GitRefusal, recordAfter } from "../kit-git";
-import { KitManagedElsewhere, managedOn, refuseElsewhere } from "../kit-owner";
+import { ClaimInSource, KitManagedElsewhere, managedOn, refuseElsewhere } from "../kit-owner";
 
 export const KIT_PROTOCOL = 1;
 
@@ -1161,7 +1161,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
-			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
 			manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,

@@ -28,7 +28,7 @@ import { refusePlaintextWrites } from "../secrets";
 
 type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
-export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
+export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean; unavailable?: string }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
 export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: false }
 export interface FileProjection { scan: Scan; access: Access[]; steps: Step[] }
@@ -145,7 +145,7 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 			if (canonical === undefined) { canonical = canonicalPath(path); paths.set(path, canonical); }
 			return `${kind}\0${canonical}\0${kind === "mcp" || kind === "command" ? name : ""}`;
 		};
-		const known = new Map<string, Pick<Item, "path" | "kind" | "name" | "tokens" | "disabled"> & { unavailable?: string }>();
+		const known = new Map<string, Pick<Item, "path" | "kind" | "name" | "tokens" | "disabled" | "unavailable">>();
 		const loaded = new Map<string, WorkerRow>();
 		const winner = new Map<string, string>();
 		for (const item of items) known.set(index(item), item);
@@ -692,7 +692,7 @@ function setupEstimate(items: readonly Item[], bundles: string[], filters: Start
 	let tokens = 0;
 	for (const item of items) {
 		const names = item.kind === "skill" ? skills : item.kind === "mcp" ? mcp : undefined;
-		if (!names || item.disabled || names.has(item.name) || !item.bundle || !dirs.has(canonicalPath(item.bundle))
+		if (!names || item.disabled || item.unavailable || names.has(item.name) || !item.bundle || !dirs.has(canonicalPath(item.bundle))
 			|| blockedAtStart(filters, item.kind, item.name)) continue;
 		names.add(item.name);
 		tokens += item.tokens ?? 0;

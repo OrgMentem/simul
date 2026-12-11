@@ -16,6 +16,14 @@ export class KitManagedElsewhere extends KitRefusal {
 	constructor(readonly host: string) { super(`This Kit is managed on ${host}`); }
 }
 
+/** Claim refuses a spheres file that chezmoi deploys: the owner record changes in the chezmoi source. */
+export class ClaimInSource extends KitRefusal {
+	readonly code = "owner";
+	constructor(readonly source: string) {
+		super(`chezmoi deploys this spheres file. To manage this Kit on this host, set editors.simul.kit_owner in ${source}, then apply it.`, ["Open source"]);
+	}
+}
+
 /** The name people know this host by. SIMUL_KIT_TEST_HOST stands in for another host in tests. */
 export function hostName() {
 	return process.env.SIMUL_KIT_TEST_HOST || os.hostname().split(".")[0] || "this host";

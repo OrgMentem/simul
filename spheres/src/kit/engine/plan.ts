@@ -24,6 +24,7 @@ import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
 import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
+import { refusePlaintextWrites } from "../secrets";
 
 type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
@@ -1325,5 +1326,6 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		if (previous.plan.op !== op || hash(JSON.stringify(previous.plan)) !== previous.effect) refuse("Choose the reviewed setup draft");
 		compareSetup(plan, previous.plan);
 	}
+	refusePlaintextWrites(plan.steps);
 	return plan;
 }

@@ -24,6 +24,8 @@ import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from "../source-cli";
 import { SOURCE_RECORD } from "../../source-generation";
+import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
+import { PlaintextSecret, SecretRefusal } from "../secret-steps";
 
 export const KIT_PROTOCOL = 1;
 
@@ -38,7 +40,7 @@ function viewResult(result: unknown): unknown {
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
-		source: journal.plan.source,
+		source: journal.plan.source, secret: journal.plan.secret,
 		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
@@ -798,6 +800,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"done PLAN_ID --yes", "init --existing PATH", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				source: "kit source list|resolve|add|adopt|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
+				secret: "kit secret status|init-key|check|store|move|keychain|add-recipient|scan REQUEST.json|- --json (store reads its request from stdin)",
 				requests: {
 					move: ["path and name (or items)", "destination"],
 					replace: ["path", "name (for a file with multiple items)", "destination"],
@@ -827,6 +830,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...result });
 			return 0;
 		}
+		if (command === "secret" && arg && choice && rest.length === 2 && Object.hasOwn(SECRET_READS, arg)) {
+			print({ version: KIT_PROTOCOL, ...secretRead(ctx, arg, readArgument(choice), () => scanKit({ chezmoi: false }).items.flatMap(item => item.kind === "mcp" ? [item.path] : [])) });
+			return 0;
+		}
 		if (command === "rule-support") {
 			if (rest.length) refuse("Use kit rule-support");
 			const home = os.homedir(), support = ruleProfileSupport(home, profile);
@@ -845,6 +852,13 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					},
 				});
 				return { version: KIT_PROTOCOL, ...result };
+			}
+			if (command === "secret" && arg && choice && rest.length === 2) {
+				return { version: KIT_PROTOCOL, ...secretDraft(ctx, arg, readArgument(choice), choice === "-", plan => {
+					const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt: Date.now(), phase: "planned", cursor: 0, inverse: [] };
+					save(journalPath(ctx, plan.id), journal);
+					return show(journal);
+				}) };
 			}
 			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
 				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
@@ -935,6 +949,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.phase === "done" || j.phase === "undone") return show(j);
 				if (j.phase === "planned" && hash(JSON.stringify(j.plan)) !== j.effect) throw new ChangedDraft();
 				if (j.phase !== "planned") refuse(`Operation ${arg} is ${j.phase}; use kit recover`);
+				if (j.plan.secret) return execute(ctx, j, fd, () => checkSecretPlan(j));
 				if (j.plan.source) return execute(ctx, j, fd, () => checkSourcePlan(ctx, j, scanKit({ chezmoi: false })));
 				return execute(ctx, j, fd, () => {
 					if (!j.request) throw new ChangedDraft();
@@ -942,7 +957,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					const reservation = j.reservation ?? j.plan.id;
 					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, reservation, j.createdAt); }
 					catch (error) {
-						if (error instanceof ChezmoiOwnerRefusal) throw error;
+						if (error instanceof ChezmoiOwnerRefusal || error instanceof PlaintextSecret) throw error;
 						if (!(error instanceof KitRefusal)) throw error;
 						throw new ChangedDraft(undefined, error.message);
 					}
@@ -1058,7 +1073,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
-			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
+			manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
 			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });
 		return 1;

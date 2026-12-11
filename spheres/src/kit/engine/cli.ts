@@ -25,7 +25,7 @@ import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from "../source-cli";
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
-import { PlaintextSecret, SecretRefusal } from "../secret-steps";
+import { checkSecretUndo, clearSecretScratch, PlaintextSecret, rewindSecretStep, SecretRefusal, type SecretStep } from "../secret-steps";
 import { captureApply, commitApply, gitCommand, gitView, GitRefusal, recordAfter } from "../kit-git";
 import { KitManagedElsewhere, managedOn, refuseElsewhere } from "../kit-owner";
 
@@ -648,6 +648,8 @@ function cancelReturn(ctx: LocalState, j: Journal) {
 
 function keepRecovery(ctx: LocalState, j: Journal) {
 	if (j.phase !== "kept") {
+		// A secret step's scratch can hold the restored plaintext of an interrupted Undo.
+		if (j.plan.secret) j.plan.steps.forEach((step, i) => clearSecretScratch(tempFor(j, step, i), step as SecretStep));
 		j.keptFolders = j.plan.steps.flatMap(step =>
 			step.type === "hold-folders" && exists(step.to) ? [step.to]
 				: step.type === "return-folder" && folderStillHeld(step) ? [step.from] : []);
@@ -680,7 +682,7 @@ function recoveryView(ctx: LocalState, j: Journal) {
 	if (restoring && canCancelReturn(undo ?? j)) actions.push("cancel-put-back");
 	const next = j.plan.steps[j.intent ?? j.cursor];
 	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" &&
-		(folderOperation(j) && j.intent !== undefined ||
+		(folderOperation(j) && j.intent !== undefined || j.plan.secret !== undefined && !j.parent ||
 			(next?.type === "deploy" ? deploymentRollback(j.plan.steps, j) : j.intent === undefined || next?.type === "stow-check"))) actions.push("put-back");
 	return { ...show(j), actions };
 }
@@ -960,6 +962,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			const beginInverse = (source = j) => {
 				const undo = inverse(ctx, source);
+				// Every secret step is checked, and every removed value proven recoverable, before the first write.
+				if (source.plan.secret) checkSecretUndo(undo.plan.steps);
 				return execute(ctx, undo, fd, () => {
 					save(journalPath(ctx, undo.plan.id), undo);
 					j.undo = undo.plan.id;
@@ -1057,6 +1061,15 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (choice === "put-back") {
 				if (j.plan.op === "undo-new-sphere") return returnHeld(ctx, j, fd);
 				if (folderOperation(j)) rewindFolderIntent(ctx, j, fd);
+				if (j.plan.secret && j.intent !== undefined) {
+					const i = j.intent, step = j.plan.steps[i] as SecretStep;
+					checked(ctx, j, () => {
+						j.inverse[i] = rewindSecretStep(step, tempFor(j, step, i));
+						if (j.inverse[i]) j.cursor++;
+						delete j.intent;
+						save(journalPath(ctx, j.plan.id), j);
+					});
+				}
 				const source = deploymentRollback(j.plan.steps, j);
 				if (!source && j.plan.steps[j.intent ?? j.cursor]?.type === "deploy")
 					refuse("Finish the owner deployment before putting it back", "Finish", "Keep the disk as it is");

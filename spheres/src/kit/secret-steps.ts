@@ -23,13 +23,16 @@ function changed(file: string): never {
 }
 
 export interface Keychain { service: string; account?: string; keychain?: string }
-interface FieldSource { sops?: { name: string; store: string }; keychain?: Keychain }
+/** Where Undo gets a removed value again: the SOPS store, or a copy sealed with age to this host's Kit key. */
+interface FieldSource { sops?: { name: string; store: string }; sealed?: string }
 /** One side of a field change. `plain` holds no value, only an HMAC keyed by this host's Kit key and where to fetch the value again. */
 export type Field = { kind: "absent"; container: boolean } | { kind: "ref"; ref: string } | { kind: "plain"; mac: string; key: string; source: FieldSource };
 interface Text { digest: string; text: string }
+/** The inode of a step's scratch file, saved when Kit allocates it, so recovery removes only that file. */
+interface Scratch { dev: string; ino: string; birth: string }
 export type SecretStep =
-	| { type: "secret-file"; path: string; before: Text | null; after: Text | null }
-	| { type: "secret-ref"; path: string; server: string; in: "env" | "headers"; key: string; before: Field; after: Field };
+	| { type: "secret-file"; path: string; before: Text | null; after: Text | null; scratch?: Scratch }
+	| { type: "secret-ref"; path: string; server: string; in: "env" | "headers"; key: string; before: Field; after: Field; scratch?: Scratch };
 
 export const fieldKeys = (step: { server: string; in: string; key: string }) => ["mcpServers", step.server, step.in, step.key];
 
@@ -65,32 +68,36 @@ export function sops(key: string, args: string[], { stdin, stdout = "pipe", cwd,
 		recipient: /failed to get the data key|no identity matched|could not decrypt data key|0 successful groups/i.test(err) };
 }
 
+function age(args: string[], stdin: string) {
+	const bin = Bun.which("age") ?? secretRefuse("no-age", "age is not installed on this host");
+	const out = Bun.spawnSync([bin, ...args], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+	return out.success ? out.stdout.toString() : undefined;
+}
+/** Seal a value to this host's Kit recipient. The value goes through stdin; the result is ASCII-armoured ciphertext. */
+export function seal(recipient: string, secret: string) {
+	return age(["-a", "-r", recipient], secret) ?? secretRefuse("no-age", "age could not keep an encrypted copy of the old value");
+}
+
 export const extractArg = (name: string) => `["${name}"]`;
 function reveal(side: Extract<Field, { kind: "plain" }>): string {
 	let secret: string | undefined;
 	if (side.source.sops) {
 		const out = sops(side.key, ["-d", "--extract", extractArg(side.source.sops.name), side.source.sops.store], { quiet: true });
 		if (out.ok) secret = out.stdout;
-	} else if (side.source.keychain) secret = keychainValue(side.source.keychain);
+	} else if (side.source.sealed !== undefined && stat(side.key)?.isFile()) secret = age(["-d", "-i", side.key], side.source.sealed);
 	if (secret === undefined || mac(side.key, secret) !== side.mac)
 		secretRefuse("changed", "The stored secret no longer matches the item; Undo cannot put the value back", "Keep the disk as it is");
 	return secret;
 }
 
 /** Options go before the keychain path: `security` reads every word after the first path as another keychain. */
-function keychainArgs(k: Keychain, options: string[] = []) {
-	return ["find-generic-password", "-s", k.service, ...(k.account !== undefined ? ["-a", k.account] : []), ...options, ...(k.keychain ? [k.keychain] : [])];
+function keychainArgs(k: Keychain) {
+	return ["find-generic-password", "-s", k.service, ...(k.account !== undefined ? ["-a", k.account] : []), ...(k.keychain ? [k.keychain] : [])];
 }
 /** Existence only: without -w or -g `security` does not read the password. */
 export function keychainExists(k: Keychain) {
 	if (process.platform !== "darwin") return false;
 	return Bun.spawnSync(["/usr/bin/security", ...keychainArgs(k)], { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 10_000 }).success;
-}
-/** Read once, only for Undo of a change that removed plaintext. */
-function keychainValue(k: Keychain) {
-	if (process.platform !== "darwin") secretRefuse("not-mac", "Keychain entries exist only on a Mac");
-	const out = Bun.spawnSync(["/usr/bin/security", ...keychainArgs(k, ["-w"])], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 30_000 });
-	return out.success ? out.stdout.toString().replace(/\n$/, "") : undefined;
 }
 
 function fieldIs(side: Field, current: Value) {
@@ -107,30 +114,73 @@ function readField(step: Extract<SecretStep, { type: "secret-ref" }>) {
 	return { text, doc, current };
 }
 
-/** Check that a step can still start: its before side is on disk (or, when resumed, its after side). */
-export function checkSecretStep(step: SecretStep) {
-	if (step.type === "secret-file") {
-		const current = exists(step.path) ? readText(step.path) : null;
-		if (step.before === null ? current !== null : current === null || hash(current) !== step.before.digest) changed(step.path);
-		return;
-	}
-	if (!fieldIs(step.before, readField(step).current)) changed(step.path);
-}
-
-export function runSecretStep(step: SecretStep, resumed: boolean, temp: string, staged: (point?: "scratch-allocated" | "scratch-written") => void): SecretStep {
-	// A scratch file left by a crash belongs to this step; it may hold the item text.
-	if (resumed) fs.rmSync(temp, { force: true });
+/** Which side of a step the disk holds: its before side, its after side, or a later edit. */
+function sideOf(step: SecretStep): "before" | "after" | "other" {
 	if (step.type === "secret-file") {
 		const current = exists(step.path) ? readText(step.path) : null;
 		const is = (side: Text | null) => side === null ? current === null : current !== null && hash(current) === side.digest;
-		const inverse: SecretStep = { ...step, before: step.after, after: step.before };
-		if (is(step.after)) { if (!resumed) changed(step.path); return inverse; }
-		if (!is(step.before)) changed(step.path);
+		return is(step.before) ? "before" : is(step.after) ? "after" : "other";
+	}
+	let current: Value;
+	try { current = readField(step).current; } catch (error) { if (error instanceof KitRefusal) return "other"; throw error; }
+	return fieldIs(step.before, current) ? "before" : fieldIs(step.after, current) ? "after" : "other";
+}
+
+/** Check that a step can still start: its before side is on disk. */
+export function checkSecretStep(step: SecretStep) {
+	if (sideOf(step) !== "before") changed(step.path);
+}
+
+/** Undo and Put back check every step before the first write: each file still holds the side the operation left, and Kit
+ * can still get back every value it removed. Without this, a later step's refusal could leave a value already restored. */
+export function checkSecretUndo(steps: readonly { type: string }[]) {
+	for (const step of steps) {
+		if (step.type !== "secret-file" && step.type !== "secret-ref") secretRefuse("changed", "The operation is not a secret change");
+		const secret = step as SecretStep;
+		checkSecretStep(secret);
+		if (secret.type === "secret-ref" && secret.after.kind === "plain") reveal(secret.after);
+	}
+}
+
+export function invertSecret(step: SecretStep): SecretStep {
+	const { scratch: _, ...rest } = step;
+	return { ...rest, before: step.after, after: step.before } as SecretStep;
+}
+
+/** Remove a scratch file only when it is this step's: the inode Kit recorded, or the empty private file Kit makes before
+ * recording it. Undo's scratch can hold the restored plaintext, so recovery and Keep both call this. */
+export function clearSecretScratch(temp: string, step: SecretStep) {
+	const info = stat(temp);
+	if (!info) return;
+	const own = step.scratch ? String(info.dev) === step.scratch.dev && String(info.ino) === step.scratch.ino && String(info.birthtimeNs) === step.scratch.birth
+		: info.size === 0n && info.uid === BigInt(process.getuid!()) && (info.mode & 0o077n) === 0n;
+	if (!info.isFile() || info.nlink !== 1n || !own) changed(temp);
+	fs.unlinkSync(temp);
+	sync(path.dirname(temp));
+}
+
+/** Put back of an interrupted step: the inverse when the step reached its after side, else null. A later edit stays. */
+export function rewindSecretStep(step: SecretStep, temp: string) {
+	clearSecretScratch(temp, step);
+	return sideOf(step) === "after" ? invertSecret(step) : null;
+}
+
+export function runSecretStep(step: SecretStep, resumed: boolean, temp: string, prepare: (next: SecretStep) => void,
+	staged: (point?: "scratch-allocated" | "scratch-written") => void): SecretStep {
+	if (resumed) clearSecretScratch(temp, step);
+	const allocated = (fd: number) => {
+		const info = fs.fstatSync(fd, { bigint: true });
+		prepare({ ...step, scratch: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } });
+	};
+	const inverse = invertSecret(step);
+	if (step.type === "secret-file") {
+		const side = sideOf(step);
+		if (side === "after") { if (!resumed) changed(step.path); return inverse; }
+		if (side !== "before") changed(step.path);
 		if (step.after === null) { fs.unlinkSync(step.path); sync(path.dirname(step.path)); }
-		else if (!publishText(step.path, temp, step.after.text, step.before?.text, 0o600, () => staged("scratch-written"))) changed(step.path);
+		else if (!publishText(step.path, temp, step.after.text, step.before?.text, 0o600, () => staged("scratch-written"), allocated)) changed(step.path);
 		return inverse;
 	}
-	const inverse: SecretStep = { ...step, before: step.after, after: step.before };
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const { text, doc, current } = readField(step);
 		if (fieldIs(step.after, current)) { if (!resumed) changed(step.path); return inverse; }
@@ -140,7 +190,7 @@ export function runSecretStep(step: SecretStep, resumed: boolean, temp: string, 
 		const create = !get(doc.data, fieldKeys(step).slice(0, 3)).present;
 		set(doc.data, fieldKeys(step), next, next.present ? (create ? [2] : undefined) : (after.kind === "absent" && !after.container ? [2] : undefined));
 		const info = stat(step.path)!;
-		if (publishText(step.path, temp, doc.render(), text, mode(info), () => staged("scratch-written"))) return inverse;
+		if (publishText(step.path, temp, doc.render(), text, mode(info), () => staged("scratch-written"), allocated)) return inverse;
 	}
 	secretRefuse("changed", `The file keeps changing during Apply: ${step.path}`, "Retry when the other editor is idle");
 }

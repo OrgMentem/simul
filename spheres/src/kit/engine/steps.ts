@@ -414,7 +414,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 	for (const file of stepPaths(step)) plainPath(writesLink ? path.dirname(file) : file);
 	switch (step.type) {
 		case "secret-file": case "secret-ref":
-			return runSecretStep(step, resumed, temp, staged);
+			return runSecretStep(step, resumed, temp, prepare, staged);
 		case "source-proof":
 			if (fingerprint(diskSkills(step.path)) !== step.digest) changed(step.path);
 			return null;

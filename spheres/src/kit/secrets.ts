@@ -14,7 +14,7 @@ import { save } from "./journal";
 import { authorize, ConsentRequired, type LocalState } from "./owners/index";
 import { checkHostOwners } from "./scan-owners";
 import { ruleSecrets, secretValue } from "./rule-secrets";
-import { checkSecretStep, extractArg, keychainExists, mac, PlaintextSecret, secretRefuse, sops, type Field, type Keychain, type SecretStep } from "./secret-steps";
+import { checkSecretStep, extractArg, keychainExists, mac, PlaintextSecret, seal, secretRefuse, sops, type Field, type Keychain, type SecretStep } from "./secret-steps";
 
 export interface ItemRef { path: string; server: string; in: "env" | "headers"; key: string }
 export interface SecretDraft { verb: "store" | "move" | "keychain" | "add-recipient"; name?: string; item?: ItemRef; keychain?: Keychain; recipient?: string }
@@ -92,6 +92,27 @@ function storeData(text: string): Raw {
 	if (!isMap(data) || !isMap(data.sops)) secretRefuse("changed", "secrets.sops.yaml is not a SOPS file", "Open in editor");
 	return data;
 }
+
+// Kit's store format: one `ENC[…]` string per name, SOPS metadata that encrypts every key (`encrypted_regex: ^`), and no
+// plaintext comment. SOPS's default leaves a key ending in `_unencrypted` in plaintext, so Kit makes its store with the
+// explicit rule and checks each store text before it reaches a draft or journal. A refusal never quotes the text.
+const ENC = String.raw`ENC\[AES256_GCM,data:[A-Za-z0-9+/=]*,iv:[A-Za-z0-9+/=]+,tag:[A-Za-z0-9+/=]+,type:`;
+const ENTRY = new RegExp(String.raw`^[A-Za-z_][A-Za-z0-9_]{0,63}: ${ENC}str\]$`), VALUE = new RegExp(String.raw`^${ENC}str\]$`);
+const COMMENT = new RegExp(String.raw`^\s*#${ENC}comment\]$`);
+const OTHER_RULES = ["unencrypted_suffix", "encrypted_suffix", "unencrypted_regex", "encrypted_comment_regex", "unencrypted_comment_regex"];
+function encryptedStore(text: string) {
+	const data = storeData(text), meta = data.sops as Raw;
+	const sealed = meta.encrypted_regex === "^" && !OTHER_RULES.some(rule => Object.hasOwn(meta, rule))
+		&& Object.entries(data).every(([name, v]) => name === "sops" || NAME.test(name) && typeof v === "string" && VALUE.test(v))
+		&& text.split("\n").every(line => !line || line === "sops:" || ENTRY.test(line) || COMMENT.test(line) || /^\s/.test(line) && !line.includes("#"));
+	if (!sealed) secretRefuse("bad-store", "Kit cannot show that every value in secrets.sops.yaml is encrypted; Kit leaves this store unchanged", "Open in editor");
+	return text;
+}
+/** `.sops.yaml` text goes into a draft too: refuse one with a plaintext secret, such as a token in a comment. */
+function plainConfig(text: string) {
+	if (scanBlobs([{ path: ".sops.yaml", text }]).length) secretRefuse("bad-store", "Kit found a plaintext secret in .sops.yaml; Kit leaves it unchanged", "Open in editor");
+	return text;
+}
 const storeNames = (text: string) => Object.keys(storeData(text)).filter(key => key !== "sops");
 function storeRecipients(text: string): string[] {
 	const age = storeData(text).sops as Raw;
@@ -109,6 +130,7 @@ function configText(recipients: string[]) {
 	return `# Kit secrets: one age recipient per host. Add a host with "spheres kit secret add-recipient".
 creation_rules:
   - path_regex: '(^|/)secrets\\.sops\\.yaml$'
+    encrypted_regex: '^'
     age: ${JSON.stringify(recipients.join(","))}
 `;
 }
@@ -131,7 +153,7 @@ function encrypt(files: SecretFiles, store: string | null, recipients: string[],
 		if (store === null) {
 			const empty = path.join(dir, "empty.yaml");
 			fs.writeFileSync(empty, "{}\n", { mode: 0o600 });
-			const made = sops(files.key, ["-e", "--age", recipients.join(","), "--input-type", "yaml", "--output-type", "yaml", empty], { cwd: dir });
+			const made = sops(files.key, ["-e", "--encrypted-regex", "^", "--age", recipients.join(","), "--input-type", "yaml", "--output-type", "yaml", empty], { cwd: dir });
 			if (!made.ok) secretRefuse("changed", `sops could not make the store: ${made.error}`);
 			fs.writeFileSync(file, made.stdout, { mode: 0o600 });
 		} else fs.writeFileSync(file, store, { mode: 0o600 });
@@ -145,14 +167,14 @@ function encrypt(files: SecretFiles, store: string | null, recipients: string[],
 /** Steps that put `name` in the store, making `.sops.yaml` for this host first when it is missing. */
 function storeSteps(files: SecretFiles, name: string, secret: string) {
 	const ours = requireKey(files);
-	const config = current(files.config), store = current(files.store);
+	const config = current(files.config), stored = current(files.store), store = stored === null ? null : encryptedStore(stored);
 	const recipients = config === null ? [ours] : configRecipients(config);
 	if (!recipients.includes(ours) || (store !== null && !storeRecipients(store).includes(ours)))
 		secretRefuse("not-recipient", "This host's Kit key is not a recipient of the store", "Add this host's recipient from another host");
 	if (store !== null && storeNames(store).includes(name)) secretRefuse("name-taken", `The store already has a secret named ${name}`);
 	const steps: SecretStep[] = [];
 	if (config === null) steps.push({ type: "secret-file", path: files.config, before: null, after: textOf(configText(recipients)) });
-	steps.push({ type: "secret-file", path: files.store, before: store === null ? null : textOf(store), after: textOf(encrypt(files, store, recipients, name, secret)) });
+	steps.push({ type: "secret-file", path: files.store, before: store === null ? null : textOf(store), after: textOf(encryptedStore(encrypt(files, store, recipients, name, secret))) });
 	return steps;
 }
 
@@ -168,9 +190,13 @@ const fromShell = (file: string) => file.startsWith("$HOME/") ? path.join(real(o
 export function sopsReference(files: SecretFiles, name: string) {
 	return `!SOPS_AGE_KEY_FILE="${shellPath(files.key)}" sops -d --extract '${extractArg(name)}' "${shellPath(files.store)}"`;
 }
+/** omp expands `${VAR}` and `${VAR:-default}` in the whole value when it loads the server, before the shell sees the
+ * single quotes (dev/kit/probe-secrets.md). So a Keychain field takes no `${`, and no quote or line break for the shell. */
 function keychainReference(k: Keychain) {
 	for (const part of [k.service, k.account ?? "", k.keychain ?? ""]) if (/['\n\0]/.test(part)) secretRefuse("unsafe-path", "A Keychain field cannot contain a quote or a line break");
-	return `!security find-generic-password -s '${k.service}'${k.account !== undefined ? ` -a '${k.account}'` : ""} -w${k.keychain ? ` '${k.keychain}'` : ""}`;
+	const ref = `!security find-generic-password -s '${k.service}'${k.account !== undefined ? ` -a '${k.account}'` : ""} -w${k.keychain ? ` '${k.keychain}'` : ""}`;
+	if (ref.includes("${")) secretRefuse("unsafe-path", "A Keychain field cannot contain ${, because omp would replace it before the command runs");
+	return ref;
 }
 
 const SOPS_REF = /^!SOPS_AGE_KEY_FILE="([^"]+)" sops -d --extract '\["([A-Za-z_][A-Za-z0-9_]{0,63})"\]' "([^"]+)"$/;
@@ -431,12 +457,13 @@ function keychainDraft(ctx: LocalState, request: Raw) {
 	const target = readItem(ctx, item), files = secretFiles(ctx);
 	const value = target.value;
 	if (value !== undefined && typeof value !== "string") secretRefuse("bad-item", "The field is not a string");
-	if (value !== undefined && !value.startsWith("!")) requireKey(files);
+	const recipient = value !== undefined && !value.startsWith("!") ? requireKey(files) : undefined;
+	// The old value goes into the draft sealed to this host's Kit key, so Undo never depends on what the Keychain entry holds.
 	const before: Field = value === undefined ? { kind: "absent", container: target.container }
-		: value.startsWith("!") ? { kind: "ref", ref: value }
-		: { kind: "plain", mac: mac(files.key, value), key: files.key, source: { keychain: k } };
+		: recipient === undefined ? { kind: "ref", ref: value }
+		: { kind: "plain", mac: mac(files.key, value), key: files.key, source: { sealed: seal(recipient, value) } };
 	if (before.kind === "ref" && before.ref === ref) secretRefuse("bad-item", "The field already uses this Keychain entry");
-	const warnings = before.kind === "plain" ? ["Undo reads the Keychain entry once to put the old value back"] : [];
+	const warnings = before.kind === "plain" ? ["Kit keeps the old value, encrypted to this host's Kit key, so Undo can put it back"] : [];
 	return draftPlan("keychain", [refStep(item, target.physical, before, { kind: "ref", ref })], [target.access], { verb: "keychain", item, keychain: k }, warnings);
 }
 
@@ -446,11 +473,11 @@ function recipientDraft(ctx: LocalState, request: Raw) {
 	const recipient = typeof request.recipient === "string" ? request.recipient.trim() : "";
 	if (!RECIPIENT.test(recipient)) secretRefuse("bad-recipient", "Give an age recipient (age1…)");
 	const ours = requireKey(files);
-	const config = current(files.config), store = current(files.store);
+	const config = current(files.config), stored = current(files.store), store = stored === null ? null : encryptedStore(stored);
 	const recipients = config === null ? [ours] : configRecipients(config);
 	if (recipients.includes(recipient)) secretRefuse("recipient-present", "The store already has this recipient");
 	const nextConfig = configText([...recipients, recipient]);
-	const steps: SecretStep[] = [{ type: "secret-file", path: files.config, before: config === null ? null : textOf(config), after: textOf(nextConfig) }];
+	const steps: SecretStep[] = [{ type: "secret-file", path: files.config, before: config === null ? null : textOf(plainConfig(config)), after: textOf(nextConfig) }];
 	if (store !== null) {
 		if (!storeRecipients(store).includes(ours)) secretRefuse("not-recipient", "This host's Kit key cannot decrypt the store", "Add this host's recipient from another host");
 		const updated = scratch(files, dir => {
@@ -461,7 +488,7 @@ function recipientDraft(ctx: LocalState, request: Raw) {
 				: secretRefuse("changed", `sops could not update the recipients: ${out.error}`);
 			return readText(path.join(dir, "secrets.sops.yaml"));
 		});
-		steps.push({ type: "secret-file", path: files.store, before: textOf(store), after: textOf(updated) });
+		steps.push({ type: "secret-file", path: files.store, before: textOf(store), after: textOf(encryptedStore(updated)) });
 	}
 	return draftPlan("add-recipient", steps, [], { verb: "add-recipient", recipient });
 }

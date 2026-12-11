@@ -160,12 +160,12 @@ test.skipIf(!tools)(`Store as secret takes the value on stdin only and Undo remo
 /** A scratch Keychain with one entry. The value goes to `security -i` on stdin, never as an argument. */
 function scratchKeychain(file: string, service: string, account: string, value: string) {
 	expect(Bun.spawnSync(["/usr/bin/security", "create-keychain", "-p", "kit-test", file], { stdout: "ignore", stderr: "ignore" }).success).toBe(true);
-	const add = Bun.spawnSync(["/usr/bin/security", "-i"], { stdin: Buffer.from(`add-generic-password -s ${service} -a ${account} -w ${value} ${file}\n`), stdout: "ignore", stderr: "ignore" });
+	const add = Bun.spawnSync(["/usr/bin/security", "-i"], { stdin: Buffer.from(`add-generic-password -s '${service}' -a '${account}' -w ${value} ${file}\n`), stdout: "ignore", stderr: "ignore" });
 	expect(add.success).toBe(true);
 	return () => { Bun.spawnSync(["/usr/bin/security", "delete-keychain", file], { stdout: "ignore", stderr: "ignore" }); };
 }
 
-test.skipIf(!mac || !tools)(`Use Keychain entry checks the entry, writes a reference, and Undo reads it once${toolNote}`, () => {
+test.skipIf(!mac || !tools)(`Use Keychain entry checks the entry, writes a reference, and Undo puts the old value back${toolNote}`, () => {
 	const h = harness();
 	const keychain = h.f.rel("scratch.keychain-db");
 	const drop = scratchKeychain(keychain, "kit-s8", "fixture", TOKEN);
@@ -288,7 +288,9 @@ const sdk = ompSdk();
 test.skipIf(!tools || !sdk)(`An MCP server in a scratch omp gets the value from SOPS and from a scratch Keychain${!tools || !sdk ? " [skipped: needs sops, age and the omp SDK]" : ""}`, () => {
 	const h = harness({ MODE: "fast" });
 	const keychain = h.f.rel("scratch.keychain-db");
-	const drop = mac ? scratchKeychain(keychain, "kit-s8", "fixture", TOKEN) : () => {};
+	// `$`, `{` and `}` are literal for omp (it replaces only `${…}`) and inside the shell's single quotes.
+	const service = "kit-$HOME-{s8}";
+	const drop = mac ? scratchKeychain(keychain, service, "fixture", TOKEN) : () => {};
 	try {
 		const mark = h.f.rel("mark");
 		// The server records only a hash of what it received.
@@ -335,12 +337,109 @@ process.exit(0);`;
 		expect(received.every(line => line === sha(TOKEN))).toBe(true);
 
 		if (mac) {
-			const chain = h.ok(["secret", "keychain", "-"], { item, service: "kit-s8", account: "fixture", keychain }).draft;
+			const chain = h.ok(["secret", "keychain", "-"], { item, service, account: "fixture", keychain }).draft;
 			h.ok(["apply", chain.id, chain.effect, "--yes"]);
 			expect(connect().every(line => line === sha(TOKEN))).toBe(true);
 		}
 		expect(h.leaks([keychain])).toEqual([]);
 	} finally { drop(); h.close(); }
+});
+
+test.skipIf(!tools)(`Kit encrypts a name with SOPS's unencrypted suffix and refuses a store with a plaintext value${toolNote}`, () => {
+	const h = harness({ MODE: "fast" });
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const { draft } = h.ok(["secret", "store", "-"], { name: "api_unencrypted", value: TOKEN });
+		h.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(read(h.store)).toContain("encrypted_regex: ^");
+		expect(read(h.config)).toContain("encrypted_regex: '^'");
+		expect(h.decrypt("api_unencrypted") === TOKEN).toBe(true);
+		expect(h.leaks([])).toEqual([]);
+
+		// A plaintext entry, as SOPS's default rule leaves for a name ending in `_unencrypted`, reaches no draft.
+		write(h.store, read(h.store).replace("sops:\n", `note_unencrypted: ${TOKEN}\nsops:\n`));
+		const second = h.ok(["secret", "init-key", "-"], {}, { state: "state-b" }).key.recipient;
+		h.refused(["secret", "store", "-"], { name: "other", value: "another-value" }, "bad-store");
+		h.refused(["secret", "add-recipient", "-"], { recipient: second }, "bad-store");
+		expect(h.leaks([h.store])).toEqual([]);
+	} finally { h.close(); }
+});
+
+test.skipIf(!mac || !tools)(`Undo of a Keychain change puts back the old value from its sealed copy, whatever the entry holds${toolNote}`, () => {
+	const h = harness();
+	const keychain = h.f.rel("scratch.keychain-db");
+	// The person picks an entry that holds another credential: Apply must not lose the old value.
+	const drop = scratchKeychain(keychain, "kit-s8", "fixture", "rotated-credential-value");
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const { draft } = h.ok(["secret", "keychain", "-"], { item: h.item, service: "kit-s8", account: "fixture", keychain });
+		h.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(h.field()).toStartWith("!security find-generic-password");
+		expect(h.leaks([])).toEqual([]);
+		h.ok(["undo", draft.id, "--yes"]);
+		expect(h.field() === TOKEN).toBe(true);
+		expect(h.leaks([h.mcp])).toEqual([]);
+	} finally { drop(); h.close(); }
+});
+
+test.skipIf(!mac)("A Keychain reference refuses ${ in a field, which omp would replace before the shell runs", () => {
+	const h = harness();
+	try {
+		h.refused(["secret", "keychain", "-"], { item: h.item, service: "kit-${HOME}", account: "fixture" }, "unsafe-path");
+		h.refused(["secret", "keychain", "-"], { item: h.item, service: "kit-s8", account: "${USER:-fixture}" }, "unsafe-path");
+		h.refused(["secret", "keychain", "-"], { item: h.item, service: "kit-s8", account: "fixture", keychain: h.f.rel("${HOME}.keychain-db") }, "unsafe-path");
+		expect(h.field() === TOKEN).toBe(true);
+	} finally { h.close(); }
+});
+
+test.skipIf(!tools)(`Undo of Move refuses before any write when a later change wrote the store${toolNote}`, () => {
+	const h = harness();
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const move = h.ok(["secret", "move", "-"], { item: h.item }).draft;
+		h.ok(["apply", move.id, move.effect, "--yes"]);
+		const later = h.ok(["secret", "store", "-"], { name: "later", value: "another-value" }).draft;
+		h.ok(["apply", later.id, later.effect, "--yes"]);
+		h.refused(["undo", move.id, "--yes"], undefined, "changed");
+		expect(h.field()).toStartWith("!SOPS_AGE_KEY_FILE=");
+		expect(h.ok(["recover", move.id])).toMatchObject({ phase: "done", undo: null });
+		expect(h.scratchFiles()).toEqual([]);
+		expect(h.leaks([])).toEqual([]);
+	} finally { h.close(); }
+});
+
+test.skipIf(!tools)(`Put back after a crash in the field step keeps a later edit and takes the value out of the store${toolNote}`, () => {
+	const h = harness();
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const { draft } = h.ok(["secret", "move", "-"], { item: h.item });
+		expect(h.run(["apply", draft.id, draft.effect, "--yes"], undefined, { crash: "intent:2" }).crash).toBe("SIGKILL");
+		write(h.mcp, read(h.mcp).replace(TOKEN, "edited-after-crash"));
+		h.refused(["recover", draft.id, "finish", "--yes"], undefined, "changed");
+		expect(h.ok(["recover", draft.id]).actions).toContain("put-back");
+		h.ok(["recover", draft.id, "put-back", "--yes"]);
+		expect(h.field()).toBe("edited-after-crash");
+		expect(fs.existsSync(h.store) || fs.existsSync(h.config)).toBe(false);
+		expect(h.scratchFiles()).toEqual([]);
+		expect(h.leaks([])).toEqual([]);
+	} finally { h.close(); }
+});
+
+test.skipIf(!tools)(`Keep after a crash in Undo removes the scratch copy of the restored value${toolNote}`, () => {
+	const h = harness();
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const { draft } = h.ok(["secret", "move", "-"], { item: h.item });
+		h.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(h.run(["undo", draft.id, "--yes"], undefined, { crash: "scratch-written:0" }).crash).toBe("SIGKILL");
+		// Undo's first step writes the value back: its scratch next to the MCP file holds it.
+		expect(h.scratchFiles()).toHaveLength(1);
+		expect(h.ok(["recover", draft.id]).actions).toContain("keep");
+		h.ok(["recover", draft.id, "keep", "--yes"]);
+		expect(h.scratchFiles()).toEqual([]);
+		expect(h.leaks([])).toEqual([]);
+		expect(h.moveState()).toBe("after");
+	} finally { h.close(); }
 });
 
 test("An item edit refuses a plaintext secret before it reaches a draft or journal", () => {

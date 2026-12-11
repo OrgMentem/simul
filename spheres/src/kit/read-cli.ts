@@ -388,7 +388,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		try { return kitWriteCli(["plan", ...options.filter(flag => flag === "--json" || flag === "--view")], scanKit, project, undefined, { op: "file-in", name, learnedSphere }); }
 		finally { cleanup(); }
 	}
-	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "source"].includes(op)) {
+	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "source", "git"].includes(op)) {
 		const request = takeOpt(options, "--request");
 		if (request !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request) || !["done", "undo", "recover"].includes(op) || !options.includes("--yes")))
 			throw new Usage("--request needs a confirmed adoption action and its request ID");
@@ -416,7 +416,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j, preferred, request);
 			}
 		}
-		if (op === "source") return kitWriteCli(args, scanKit, projectKit);
+		if (op === "source" || op === "git") return kitWriteCli(args, scanKit, projectKit);
 		const { project, cleanup } = effectiveProjection();
 		try { return kitWriteCli(args, scanKit, project, request); } finally { cleanup(); }
 	}

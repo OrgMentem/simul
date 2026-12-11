@@ -16,6 +16,8 @@ import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, ty
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import type { SourceDraft } from "../source-plan";
+import { runSecretStep, type SecretStep } from "../secret-steps";
+import type { SecretDraft } from "../secrets";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
 export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
@@ -29,6 +31,7 @@ export interface RuntimeScope {
 export interface PatternChange { sphere: string; list: string; member: string; mode: "allow" | "deny" | "restricted"; added: boolean }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
 	source?: SourceDraft;
+	secret?: SecretDraft;
 	folderRefs?: Record<string, string[]>;
 	refreshRename?: { after: number; through: number }; kitFolder?: { path: string; source?: string; portable?: string; convert?: boolean; missing?: string[]; consent?: boolean;
 		identity?: Pick<NodeEvidence, "dev" | "ino" | "birth"> };
@@ -161,7 +164,8 @@ export type Step = FolderStep
 	| SourceMarker
 	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
 	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true }
-	| { type: "source-proof"; path: string; digest: string };
+	| { type: "source-proof"; path: string; digest: string }
+	| SecretStep;
 
 function changed(...paths: string[]): never {
 	refuse(`The disk does not match the operation at ${paths.join(", ")}`, "Keep the disk as it is", "Open in editor");
@@ -409,6 +413,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 	const writesLink = step.type === "link" || (step.type === "hold-original" || step.type === "restore-original") && step.link !== undefined;
 	for (const file of stepPaths(step)) plainPath(writesLink ? path.dirname(file) : file);
 	switch (step.type) {
+		case "secret-file": case "secret-ref":
+			return runSecretStep(step, resumed, temp, prepare, staged);
 		case "source-proof":
 			if (fingerprint(diskSkills(step.path)) !== step.digest) changed(step.path);
 			return null;

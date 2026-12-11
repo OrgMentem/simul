@@ -98,6 +98,16 @@ function Crew.order(crew: C.Crew): { number }
 	return out
 end
 
+-- The member `;` `'` step to from the picked one (`n` -1 or 1): the next in
+-- Crew.order, held at the first and the last tab, so a step past an end
+-- never jumps to the other end (user, 2026-12-11: "cycling tabs back to
+-- the start should not overshoot and go back to the end"). Nil at an end.
+function Crew.step(order: { number }, picked: number, n: number): number?
+	local at = table.find(order, picked) or 1
+	local to = math.clamp(at + n, 1, #order)
+	return if to ~= at then order[to] else nil
+end
+
 -- Each member's name on its tab, lamp, loose mark and buttons: its tag
 -- (Crew.short). Members that share a tag (a forked session, two titles that
 -- start the same, untitled `omp`s) add the first word of 3 to 12 letters
@@ -221,14 +231,33 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		-- left as a line along its top edge (user, 2026-11-29: "just the top
 		-- line for cache ttl", prototype/crew-tab-meters).
 		local tabs = {}
+		-- A crew whose members run from more than one project gives each tab
+		-- its member's project mark, as the card header draws it (its tile
+		-- with the reason or spinner badge, Card.head_parts), in place of the
+		-- lane dot, and the project in the tab's title (user, 2026-12-11,
+		-- prototype/crew-tabs design A: "shouldnt we match card headers?").
+		local seen: { [string]: boolean }, projects = {}, 0
+		for _, pane in crew.members do
+			local member = Crew.agent(ctx.list, pane)
+			if member ~= nil and not seen[member.project] then
+				seen[member.project], projects = true, projects + 1
+			end
+		end
+		local mixed = projects > 1
+		local function header_mark(member: C.Agent): any?
+			local parts = Card.head_parts(ctx, member)
+			local first = if parts ~= nil then parts.lead[1] else nil
+			return if first ~= nil and first.p ~= nil and first.p.key == "mark" then first else nil
+		end
 		for _, pane in Crew.order(crew) do
 			local member = Crew.agent(ctx.list, pane)
 			if member ~= nil then
 				local needs = table.find(crew.needs, pane) ~= nil
 				local line = Model.cache_line(member.cache, ctx.now)
 				local name = names[pane] or Crew.short(member)
+				local mark = if mixed then header_mark(member) else nil
 				local label = {
-					U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"),
+					mark or U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"),
 					U.text("", name, "name"),
 				}
 				if member.loose and not needs then table.insert(label, U.text("is-n", "· loose", "n")) end
@@ -237,10 +266,12 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 						U.el("i", { key = "f", class = Model.width_class(line.value) }),
 					}))
 				end
+				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
+				local title = name .. (if mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
 				table.insert(tabs, U.el("button", {
 					key = "t" .. pane,
 					class = "ar-ct" .. (if pane == picked.pane then " is-on" else ""),
-					title = if line ~= nil then name .. " · cache " .. line.left .. " left" else name,
+					title = title,
 					actions = { click = "crew-pick=" .. root.pane .. ":" .. pane },
 				}, label))
 			end

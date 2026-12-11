@@ -1,0 +1,422 @@
+--!nonstrict
+-- Git in the Kit folder (slice 9): the state line in the headings row, the
+-- Set up Git sheet, the Git sheet (remote and push), Commit outside changes,
+-- and the secret rows that block a commit or a push.
+local Edit = require("./textedit")
+local Model = require("./kit_model")
+local U = require("./view_ui")
+local Write = require("./kit_write")
+local G = {}
+
+function G.init(st)
+	st.git = { status = nil }
+end
+
+local function repaint(st)
+	if st.active then st.callbacks.render() end
+end
+
+local function call(st, args, yes, done)
+	local argv = { "git" }
+	for _, arg in args do table.insert(argv, arg) end
+	table.insert(argv, "--json")
+	if yes then table.insert(argv, "--yes") end
+	st.write_cli("git", argv, nil, done)
+end
+
+local function buffer(value)
+	local buf = { text = "", cursor = 0 }
+	Edit.set(buf, value or "")
+	return buf
+end
+
+-- Read `kit git status` again. Only a Kit folder can have Git, and only the
+-- host that manages the Kit commits to it.
+function G.refresh(st, lazy)
+	local g = st.git
+	if not st.model or not st.model.kit_folder or st.model.managed_on then g.status = nil; return end
+	local now = os.time()
+	if lazy and g.last_read and now - g.last_read < 30 then return end
+	g.last_read = now
+	if g.loading then g.reload = true; return end
+	g.loading = true
+	call(st, { "status" }, false, function(raw, why)
+		g.loading = nil
+		if raw and not why and raw.repo ~= nil then g.status, g.error = raw, nil
+		elseif why then g.error = why end
+		if g.reload then g.reload = nil; G.refresh(st) end
+		repaint(st)
+	end)
+end
+
+function G.short(id)
+	return if type(id) == "string" then id:sub(1, 7) else ""
+end
+
+local function plural(n, one, many)
+	return n .. " " .. (if n == 1 then one else many)
+end
+
+-- One state for the headings row: the most urgent one first.
+-- Returns { text, label?, act?, title }.
+function G.state(st)
+	local s = st.git and st.git.status
+	if not s or not st.model or not st.model.kit_folder or st.model.managed_on then return nil end
+	if not s.repo then
+		if s.inside then
+			return { text = "Inside another Git repository", title = "The Kit folder is inside " .. Model.short(s.inside, st.model.home) .. ". Kit does not commit there." }
+		end
+		return { text = "Not a Git folder", label = "Set up Git", act = "kit-g-setup", title = "The Kit folder has no Git history." }
+	end
+	local pending = s.pending or {}
+	if #pending > 0 then
+		local first = pending[1]
+		return { text = "Applied, not committed", label = "Retry", act = "kit-g-retry=" .. first.id,
+			title = first.reason or "Kit applied a change but could not commit it." }
+	end
+	if (s.outside or 0) > 0 then
+		return { text = "Outside changes: " .. plural(s.outside, "file", "files"), label = "Commit", act = "kit-g-outside",
+			title = "Files in the Kit folder that Kit did not commit." }
+	end
+	if s.remote and (s.ahead or 0) > 0 then
+		return { text = plural(s.ahead, "commit", "commits") .. " not pushed", label = "Push", act = "kit-g-push",
+			title = "origin does not have " .. plural(s.ahead, "commit", "commits") .. " yet." }
+	end
+	return { text = (s.branch or "Detached") .. " · " .. (if s.head then G.short(s.head) else "No commits"),
+		label = "Git", act = "kit-g-open", quiet = true,
+		title = if s.remote then "Remote: " .. s.remote.url else "No remote" }
+end
+
+local function available(st)
+	return not (st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+		or st.write.form or st.write.request or st.write.plan or st.write.parked
+		or (st.sources and st.sources.form))
+end
+
+local function show(st, form)
+	st.git.form = form
+	if form then
+		st.selected, st.find, st.display, st.project_focus = nil, nil, nil, nil
+		if st.callbacks.focus then st.callbacks.focus("main.app") end
+	end
+end
+
+function G.screen(st)
+	return st.git and st.git.form and st.git.form.screen
+end
+
+-- A refusal: keep its words and any blocking secrets on the form.
+local function refused(form, raw, why)
+	form.error = why
+	form.secrets = raw and raw.secrets or nil
+	form.push = raw and raw.push or nil
+end
+
+local function request(st, form, args, yes, done)
+	local g = st.git
+	if g.busy then return end
+	g.busy, form.error, form.secrets = args[1], nil, nil
+	call(st, args, yes, function(raw, why)
+		g.busy = nil
+		if g.form == form then
+			if why then refused(form, raw, why) else done(raw) end
+		end
+		G.refresh(st)
+		repaint(st)
+	end)
+end
+
+local function remote_url(form)
+	return form.remote.text:match("^%s*(.-)%s*$")
+end
+
+-- Kit stores no credentials: a user part in an HTTP(S) or FTP URL, or a
+-- user:password part in any other, is refused before Git sees it.
+function G.credential_url(url)
+	local scheme, user = url:match("^(%a[%w+.-]*)://([^/?#]*)@")
+	if not scheme then return false end
+	scheme = scheme:lower()
+	return scheme == "http" or scheme == "https" or scheme == "ftp" or scheme == "ftps" or user:find(":", 1, true) ~= nil
+end
+
+local CREDENTIAL = "Take the name and password out of the URL. Git signs in through its credential store or an SSH agent."
+
+local function set_remote(st, form, url, done)
+	request(st, form, { "remote", "set", url }, true, done)
+end
+
+local function list_outside(st, form)
+	request(st, form, { "outside" }, false, function(raw)
+		form.files, form.token, form.stale = raw.files or {}, raw.token, nil
+	end)
+end
+
+local function push(st, form)
+	form.screen = "push"
+	form.result = nil
+	request(st, form, { "push" }, true, function(raw)
+		form.result = raw
+	end)
+end
+
+function G.act(st, act, value)
+	local g = st.git
+	if not g then return false end
+	local form = g.form
+	if act:sub(1, 6) ~= "kit-g-" then
+		-- A Git sheet is modal.
+		return form ~= nil
+	end
+	local verb = act:sub(7)
+	if verb == "close" then
+		if not g.busy then show(st, nil) end
+		return true
+	end
+	if g.busy then return true end
+	local s = g.status
+	if not form and not available(st) then return true end
+	if verb == "setup" and s and not s.repo and not s.inside then
+		show(st, { screen = "setup", remote = buffer(s.suggested or ""), suggested = s.suggested ~= nil })
+	elseif verb == "open" and s and s.repo then
+		show(st, { screen = "repo", remote = buffer(if s.remote then s.remote.url else s.suggested or "") })
+	elseif verb == "retry" and s and s.repo and value then
+		local entry
+		for _, p in s.pending or {} do if p.id == value then entry = p end end
+		if not entry then return true end
+		local f = { screen = "retry", id = value, reason = entry.reason, secrets = entry.secrets }
+		show(st, f)
+	elseif verb == "outside" and s and s.repo then
+		local f = { screen = "outside" }
+		show(st, f)
+		list_outside(st, f)
+	elseif verb == "push" and s and s.repo and s.remote then
+		local f = form or { screen = "push" }
+		show(st, f)
+		push(st, f)
+	elseif not form then return true
+	elseif verb == "init" and form.screen == "setup" then
+		local url = remote_url(form)
+		if G.credential_url(url) then form.error = CREDENTIAL; return true end
+		request(st, form, { "init" }, true, function(raw)
+			form.screen, form.init = "done", raw
+			if url ~= "" then
+				set_remote(st, form, url, function(r) form.remote_set = r.remote end)
+			end
+		end)
+	elseif verb == "remote" and form.screen == "repo" then
+		local url = remote_url(form)
+		if url == "" then form.error = "Enter a Git remote URL"; return true end
+		if G.credential_url(url) then form.error = CREDENTIAL; return true end
+		set_remote(st, form, url, function(r) form.saved = r.remote end)
+	elseif verb == "unremote" and form.screen == "repo" and s and s.remote then
+		request(st, form, { "remote", "remove" }, true, function()
+			form.saved = nil
+			Edit.set(form.remote, s.suggested or "")
+		end)
+	elseif verb == "do-retry" and form.screen == "retry" then
+		request(st, form, { "retry", form.id }, true, function(raw)
+			local git = raw.git or {}
+			if git.state == "not-committed" then
+				form.reason, form.secrets = git.reason, git.secrets
+				form.error = git.reason or "Kit could not commit the change"
+			else form.screen, form.done = "retried", git end
+		end)
+	elseif verb == "commit" and form.screen == "outside" and form.token then
+		request(st, form, { "outside", form.token }, true, function(raw)
+			form.screen, form.committed = "committed", raw
+		end)
+	elseif verb == "review" and form.screen == "outside" then list_outside(st, form)
+	elseif verb == "move" and value then
+		-- Move to secrets leaves the Git sheet for slice 8's draft, on exactly the field the hit names.
+		local field = G.field(st, (form.secrets or {})[tonumber(value) or 0])
+		if field and Write.secret_move(st, field) then show(st, nil) end
+	elseif verb == "file" and value and st.model.kit_folder then
+		st.callbacks.open(st.model.kit_folder .. "/" .. value)
+	end
+	return true
+end
+
+function G.event(st, ev)
+	local form = st.git and st.git.form
+	if not form or not form.remote or not ev.id:match("%.kit%-git%..-%.remote%.editor$") then return false end
+	if ev.ev == "focus" then return true end
+	if ev.ev == "edit" then
+		if Edit.native(form.remote, ev, true) == "changed" then form.error = nil end
+		return true
+	end
+	return false
+end
+
+function G.key(st, key)
+	local form = st.git and st.git.form
+	if not form then return false end
+	local plain = not key.ctrl and not key.meta and not key.alt
+	if plain and key.name == "escape" then G.act(st, "kit-g-close"); return true end
+	if plain and key.name == "tab" then return false end
+	if form.remote and (form.screen == "setup" or form.screen == "repo") and not st.git.busy then
+		if plain and key.name == "enter" then G.act(st, if form.screen == "setup" then "kit-g-init" else "kit-g-remote")
+		elseif key.name ~= "enter" and #(key.text or "") <= 2048 and Edit.key(form.remote, key) == "changed" then form.error = nil end
+	end
+	return plain
+end
+
+function G.leave(st)
+	if st.git and not st.git.busy then st.git.form = nil end
+end
+
+-- View ----------------------------------------------------------------
+
+local function line(text, key, class)
+	return U.text("kit-ro" .. (if class then " " .. class else ""), text, key)
+end
+
+local function field(label, value, key, mono)
+	return U.div("kit-field", { U.text("kit-fl", label, "label"), U.text("kit-ro" .. (if mono then " is-mono" else ""), value, "value") }, key)
+end
+
+local function editor(label, buf, key, placeholder)
+	return U.div("kit-field", { U.text("kit-fl", label, "label"), U.node("editor", {
+		key = "editor", role = "kit-in-m", text = buf.text, cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf),
+		maxLines = 1, nowrap = true, placeholder = placeholder,
+	}) }, key)
+end
+
+-- The current MCP field a Git secret hit names, checked again against the
+-- secret status: same file, line, server, group and key. Nil for a hit in a
+-- past commit, in a file that is not MCP, or with no single field.
+function G.field(st, secret)
+	if not secret or secret.commit or not secret.server or not st.model.kit_folder then return nil end
+	local file = st.model.kit_folder .. "/" .. secret.path
+	local status = st.secrets and st.secrets.status
+	for _, f in (status and status.findings) or {} do
+		if f.path == file and f.line == secret.line and f.server == secret.server
+			and f["in"] == secret["in"] and f.key == secret.key then return f end
+	end
+	return nil
+end
+
+-- A secret that blocks a commit or a push: file, line, and the ways out.
+-- Move to secrets shows only for a current MCP field the secrets sheet can
+-- move; a hit in a past commit says that editing the file cannot remove it.
+function G.secret_rows(st, secrets, button)
+	local rows = {}
+	local root = st.model.kit_folder
+	for i, secret in secrets or {} do
+		local where = secret.path .. " · line " .. tostring(secret.line)
+			.. (if secret.commit then " · " .. secret.commit else "")
+		local acts = { button("open", "Open in editor", "kit-g-file=" .. secret.path, "kit-link") }
+		if G.field(st, secret) then table.insert(acts, button("move", "Move to secrets", "kit-g-move=" .. i, "kit-link")) end
+		local cells = {
+			U.text("kit-fl", "Plaintext secret" .. (if secret.category then " · " .. tostring(secret.category):gsub("-", " ") else ""), "label"),
+			U.text("kit-ro is-mono", where, "value"),
+		}
+		if secret.commit then
+			table.insert(cells, U.text("kit-ro", "The value is in commit " .. secret.commit
+				.. ". Editing the file now does not remove it from the history.", "history"))
+		end
+		table.insert(cells, U.div("kit-acts kit-links", acts, "acts"))
+		table.insert(rows, U.div("kit-field", cells, "secret-" .. i))
+	end
+	return rows
+end
+
+local CHANGE = { added = "Added", changed = "Changed", removed = "Removed" }
+
+function G.sheet(st, cx, button, overlay)
+	local g = st.git
+	local form = g.form
+	if not form or not st.model then return nil end
+	local s = g.status or {}
+	local close = "kit-g-close"
+	local busy = g.busy ~= nil
+	local body, foot, title, icon = {}, {}, "Git", "branch"
+	local folder = Model.short(st.model.kit_folder, st.model.home)
+	if form.screen == "setup" then
+		title = "Set up Git"
+		table.insert(body, line("Kit starts a Git history in the Kit folder and writes .gitignore. Each Apply then becomes one commit.", "why"))
+		table.insert(body, line("Kit commits only .gitignore now. Files already in the Kit folder show as outside changes, and you commit them after you read the list.", "outside"))
+		table.insert(body, editor("Remote (optional)", form.remote, "remote", "Any Git URL; leave empty for no remote"))
+		if form.suggested then table.insert(body, line("Suggested from your Git settings.", "hint", "kit-fl")) end
+		foot = { button("cancel", "Not now", close), button("init", "Set up Git", if busy then nil else "kit-g-init", "is-primary") }
+	elseif form.screen == "done" then
+		title = "Set up Git"
+		local init = form.init or {}
+		table.insert(body, line(if init.committed then "Git is set up. Kit committed .gitignore · " .. G.short(init.commit)
+			else "Git is set up. Kit could not make the first commit: " .. (init.reason or "Git refused"), "result"))
+		for i, w in init.warnings or {} do table.insert(body, line(w, "warn-" .. i)) end
+		if form.remote_set then table.insert(body, field("Remote", form.remote_set.url, "remote", true)) end
+		if (s.outside or 0) > 0 then
+			table.insert(body, line("Outside changes: " .. plural(s.outside, "file", "files") .. ". Commit them after you read the list.", "outside"))
+		end
+		foot = { button("close", "Close", close),
+			if (s.outside or 0) > 0 then button("outside", "Review outside changes", "kit-g-outside", "is-primary") else nil }
+	elseif form.screen == "repo" then
+		table.insert(body, field("Branch", (s.branch or "Detached") .. " · " .. (if s.head then G.short(s.head) else "No commits"), "head", true))
+		if s.remote and s.ahead then
+			table.insert(body, field("Not pushed", if s.ahead == 0 then "Nothing to push" else plural(s.ahead, "commit", "commits"), "ahead"))
+		end
+		table.insert(body, editor("Remote", form.remote, "remote", "Any Git remote URL"))
+		if form.saved then table.insert(body, line("Remote saved: " .. form.saved.url, "saved")) end
+		foot = { button("close", "Close", close),
+			if s.remote then button("unremote", "Remove remote", if busy then nil else "kit-g-unremote") else nil,
+			button("remote", "Save remote", if busy then nil else "kit-g-remote"),
+			if s.remote then button("push", "Push", if busy then nil else "kit-g-push", "is-primary") else nil }
+	elseif form.screen == "retry" or form.screen == "retried" then
+		title = "Applied, not committed"
+		if form.screen == "retried" then
+			local done = form.done or {}
+			table.insert(body, line(if done.state == "unchanged" then "The files already match the last commit. Nothing to commit."
+				else "Committed · " .. G.short(done.commit), "result"))
+			foot = { button("close", "Close", close) }
+		else
+			table.insert(body, line("Kit applied this change, but the commit failed. Retry commits it without applying it again.", "why"))
+			if form.reason then table.insert(body, field("Reason", form.reason, "reason")) end
+			foot = { button("close", "Close", close), button("retry", "Retry commit", if busy then nil else "kit-g-do-retry", "is-primary") }
+		end
+	elseif form.screen == "outside" or form.screen == "committed" then
+		title = "Commit outside changes"
+		if form.screen == "committed" then
+			local c = form.committed or {}
+			table.insert(body, line("Committed " .. plural(#(c.files or {}), "file", "files") .. " · " .. G.short(c.commit), "result"))
+			foot = { button("close", "Close", close) }
+		else
+			table.insert(body, line("These files in the Kit folder changed outside Kit. The commit holds them as they are now.", "why"))
+			for i, file in form.files or {} do
+				table.insert(body, U.div("kit-field", {
+					U.text("kit-fl", (CHANGE[file.change] or file.change) .. (if file.kit then " · applied, not committed" else ""), "label"),
+					button("path", file.path, if file.change ~= "removed" then "kit-g-file=" .. file.path else nil, "kit-link"),
+				}, "file-" .. i))
+			end
+			if form.files and #form.files == 0 then table.insert(body, line("Nothing changed outside Kit.", "none")) end
+			foot = { button("close", "Not now", close),
+				if form.error and not form.secrets then button("review", "Review again", if busy then nil else "kit-g-review") else nil,
+				button("commit", "Commit", if busy or not form.token or #(form.files or {}) == 0 then nil else "kit-g-commit", "is-primary") }
+		end
+	elseif form.screen == "push" then
+		title = "Push"
+		local r = form.result
+		if busy then table.insert(body, line("Pushing to " .. (if s.remote then s.remote.url else "origin") .. "…", "busy"))
+		elseif r and r.pushed then
+			table.insert(body, line("Pushed " .. (r.branch or "") .. " to " .. r.remote.name .. " · " .. G.short(r.commit), "result"))
+			table.insert(body, field("Remote", r.remote.url, "remote", true))
+		elseif form.push then
+			table.insert(body, line("Push rejected: " .. (form.push.reason or "Git refused"), "result", "kit-write-error"))
+			if form.push.detail then table.insert(body, field("Git says", form.push.detail, "detail", true)) end
+			table.insert(body, line("Nothing changed in the Kit folder.", "local"))
+		end
+		foot = { button("close", "Close", close),
+			if not busy and not (r and r.pushed) then button("push", "Push again", "kit-g-push", "is-primary") else nil }
+	end
+	if form.secrets and #form.secrets > 0 then
+		table.insert(body, line("A plaintext secret blocks this. Move it to secrets, or remove it, then try again.", "secret-why"))
+		for _, row in G.secret_rows(st, form.secrets, button) do table.insert(body, row) end
+	end
+	if form.error and not form.push then table.insert(body, U.text("kit-write-error", form.error, "error")) end
+	if folder then table.insert(body, 1, U.text("kit-meta-p", folder, "folder")) end
+	local clean = {}
+	for i = 1, table.maxn(foot) do if foot[i] then table.insert(clean, foot[i]) end end
+	if busy then table.insert(clean, U.wait_spinner(title)) end
+	return overlay(cx, "kit-git", title, icon, close, { U.div("kit-ib", body, "ib") }, clean, form.screen ~= "outside")
+end
+
+return G

@@ -215,8 +215,13 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 	return result;
 }
 
+/**
+ * `ownerField`: the write changes only the owner record of the configured spheres file (`kit owner claim` and its
+ * Undo). Its confirmation stands in for the Kit folder consent a linked clone's spheres file needs; the host has no
+ * other way to get that consent, because only the managing host may grant it.
+ */
 export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" | "projects-folder",
-	checkHost: HostOwnerCheck | false): Owner {
+	checkHost: HostOwnerCheck | false, ownerField = false): Owner {
 	if (use === "policy") file = policyTarget(ctx, file);
 	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p.toLowerCase())))
 		refuse(`Kit cannot write this managed path: ${file}`, "Open source");
@@ -227,7 +232,7 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	const grants = consent(ctx).grants;
 	let grant: Grant | undefined;
 	if (use === "policy") {
-		assertKitPolicyConsent(ctx, real(file));
+		if (!ownerField) assertKitPolicyConsent(ctx, real(file));
 		const exact = grants.filter(({ enrollment }) => enrollment.exact && policyTarget(ctx, enrollment.target) === file);
 		if (exact.length > 1) refuse(`The policy has more than one owner enrollment: ${file}`, "Enroll the owner again");
 		grant = exact[0] ?? grantFor(grants, file);

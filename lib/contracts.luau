@@ -582,6 +582,11 @@ Contracts.TIME = {
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
 	places_s = 5, -- the window looks at its Tern sessions' projects at most this often
 	answer_wait_s = 15, -- an answered dialog's card waits this long for the list to show the next question or step
+	-- An open card whose agent changes lane this soon after one of Simul's
+	-- own acts on it (Contracts.MOVING_ACTS) hands on to the nearest card of
+	-- its old lane; a later move, or one with no act, takes the card along
+	-- (roster.luau `repair`).
+	own_move_ms = 15000,
 	ask_text_s = 2, -- an ask call the host read is the dialog the list shows when the waiting began within this of the call
 	-- A window half that stopped: Tern drops one whose load runs past its
 	-- budget and loads it again only at the next reload (Model.revive_next).
@@ -1386,6 +1391,16 @@ export type ActKind =
 	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
 	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
+
+-- The acts that can move their agent to another lane: a turn starts or
+-- stops, or the card leaves needs you. When the list shows the open card's
+-- agent in another lane within TIME.own_move_ms of one, the act moved it,
+-- and the open card hands on in its old lane (roster.luau `repair`); `text`,
+-- `consumed` and the rest never move an agent.
+Contracts.MOVING_ACTS = {
+	dismiss = true, send = true, answer = true, interrupt = true, close = true, unpark = true,
+	restart = true, recall = true, ["edit-turn"] = true, ["undo-rewind"] = true,
+} :: { [string]: boolean }
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).

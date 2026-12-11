@@ -46,7 +46,7 @@ function* logs() {
 }
 
 export function mcpStartupNotices(scan: KitScan) {
-	const servers = scan.items.filter(item => item.kind === "mcp" && !item.disabled);
+	const servers = scan.items.filter(item => item.kind === "mcp" && !item.disabled && !item.unavailable);
 	if (!servers.length) return;
 	const names = new Set(servers.map(item => `mcp:${item.name}`)), failures = new Map<string, number>();
 	for (const file of logs()) for (const line of logTail(file).split("\n")) {

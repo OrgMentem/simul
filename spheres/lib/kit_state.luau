@@ -53,10 +53,10 @@ local function result(st, res)
 end
 
 function Kit.command(api, cmd, args, input, done)
-	local argv = if cmd == "source" then { cmd, args[1], "-", "--json" } else { cmd, "--json", "--view" }
-	if cmd ~= "source" then for _, arg in args do table.insert(argv, arg) end end
+	local argv = if cmd == "source" or cmd == "secret" then { cmd, args[1], "-", "--json" } else { cmd, "--json", "--view" }
+	if cmd ~= "source" and cmd ~= "secret" then for _, arg in args do table.insert(argv, arg) end end
 	local timeout = if cmd == "regex" then 2000
-		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "move-learned" then 60000 else 30000
+		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "secret" or cmd == "move-learned" then 60000 else 30000
 	local st = { api = api }
 	cli(st, argv, timeout, function(res)
 		local ok, raw = pcall(api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
@@ -197,6 +197,7 @@ local function receive(st, data, light)
 		end
 	end
 	if data.sourceSupport then Sources.refresh(st, light) end
+	if not light then Write.secret_status(st, data) end
 	st.stamp += 1
 	st.error = nil
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
@@ -294,7 +295,7 @@ local function tour_blocked(st)
 	local write = st.write
 	return Sources.screen(st) or st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
-		or st.proactive_panel
+		or st.proactive_panel or (st.secrets and st.secrets.form)
 		or (write.picked and #write.picked > 0)
 end
 
@@ -342,6 +343,7 @@ function Kit.leave(st)
 	st.selected, st.project_result, st.project_pending, st.download, st.owner_open = nil, nil, nil, nil, nil
 	st.proactive_panel = nil
 	st.write_focus = nil
+	st.secrets = nil
 end
 
 function Kit.folded(st, source)
@@ -568,7 +570,8 @@ function Kit.act(st, act, value)
 		and act ~= "kit-s-detail" and act ~= "kit-s-close" then return true end
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
-	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill" then return true end
+	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill"
+		and not act:match("^kit%-w%-secret") then return true end
 	local learned = st.write.request and st.write.request.op == "move-learned"
 	if learned and not st.recover_id and st.write.plan and not st.write.form and act:sub(1, 6) ~= "kit-w-" then return true end
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find"

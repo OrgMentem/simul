@@ -49,6 +49,12 @@ local function finish(raw)
 	inputs.reply = raw
 	table.remove(requests, 1).done({ status = 0, stdout = "reply" })
 end
+-- A scan with MCP servers or a possible secret asks for the secret status next.
+local function drain_secrets()
+	if requests[1] and table.find(requests[1].argv, "secret") then
+		finish({ version = 1, key = { present = true }, store = { present = false }, items = {}, findings = {} })
+	end
+end
 local revealed
 local state = Kit.init({}, api, nil, {
 	render = function() end, focus = function() end, open = function() end, copy = function() end,
@@ -661,6 +667,7 @@ do
 			reveal = function() end, open = function(path) opened = path end })
 		Kit.open(st)
 		finish(data)
+		drain_secrets()
 		Kit.progress(st)
 		return st
 	end
@@ -826,6 +833,7 @@ do
 			local fresh = scan(4242)
 			fresh.columns[1].cells["4"] = { state = "open", tokens = 77 }
 			finish(fresh)
+			drain_secrets()
 		end
 		opened = nil
 		Kit.act(page, "kit-w-row-remove", item)
@@ -1094,6 +1102,7 @@ do
 	local budget_arg = table.find(requests[1].argv, "--start-budget")
 	check("the first Kit scan passes the selected start budget", budget_arg and requests[1].argv[budget_arg + 1] == "32000")
 	finish(raw)
+	drain_secrets()
 	local cx = { cols = 145, rows = 45 }
 	local function has(node, text, seen)
 		if type(node) == "string" then return node:find(text, 1, true) ~= nil end
@@ -1481,4 +1490,182 @@ do
 	check("write verbs and keys start no draft on another host's Kit",
 		#requests == before and not page.write.form and not page.write.picked and not page.sources.form)
 	Kit.leave(page)
+end
+
+do
+	-- Slice 8: secret states, Move to secrets, Use Keychain entry, Store as
+	-- secret, and the host key. A value never reaches page state or argv.
+	local calls, decoded = {}, {}
+	local secret_api = {
+		plugin = { id = "spheres", dir = "/spheres" }, getenv = function() return nil end,
+		kv = { get = function() return nil end, set = function() end },
+		json = { decode = function(k) return decoded[k] end, encode = function(value) decoded.sent = value; return "stdin-request" end },
+		process = { run = function(argv, opts, done) table.insert(calls, { argv = argv, stdin = opts.stdin, done = done }) end },
+	}
+	local function reply(raw)
+		decoded.reply = raw
+		return table.remove(calls, 1).done({ status = 0, stdout = "reply" })
+	end
+	local function verb()
+		local argv = calls[1] and calls[1].argv
+		local at = argv and table.find(argv, "secret")
+		return at and argv[at + 1]
+	end
+	local function has(node, text, seen)
+		if type(node) == "string" then return node:find(text, 1, true) ~= nil end
+		if type(node) ~= "table" then return false end
+		seen = seen or {}
+		if seen[node] then return false end
+		seen[node] = true
+		for k, value in node do if has(k, text, seen) or has(value, text, seen) then return true end end
+		return false
+	end
+	local mcp = "/home/alpha/.agents/mcp.json"
+	local function servers()
+		local data = scan(11)
+		for _, name in { "github", "linear", "sentry", "plain" } do
+			table.insert(data.items, { name = name, kind = "mcp", path = mcp, bundle = "/home/alpha/.agents" })
+		end
+		return data
+	end
+	local raw = servers()
+	local function status(present)
+		return { version = 1, key = { path = "/state/simul/kit-age.txt", present = present, recipient = if present then "age1fixturehost" else nil },
+			tools = { sops = true, age = true }, store = { present = true, config = true, recipients = {}, names = { "github_token" } },
+			items = {
+				{ path = mcp, server = "github", ["in"] = "env", key = "GITHUB_TOKEN", state = "set", name = "github_token" },
+				{ path = mcp, server = "linear", ["in"] = "env", key = "LINEAR_KEY", state = "keychain", keychain = { service = "linear", account = "user" } },
+				{ path = mcp, server = "sentry", ["in"] = "headers", key = "Authorization", state = "not-readable", reason = "not-recipient" },
+			},
+			findings = { { path = mcp, line = 14, category = "credential-token", server = "plain", ["in"] = "env", key = "PLAIN_TOKEN" } } }
+	end
+	local saved_state, page
+	page = Kit.init({}, secret_api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		open = function() end, save = function() saved_state = Kit.save(page); return true end })
+	page.wide = true
+	Kit.open(page)
+	reply(raw)
+	check("a scan with MCP servers asks for the secret status", verb() == "status")
+	reply(status(false))
+	Kit.progress(page)
+	local wide = { cols = 160, rows = 45 }
+	local body = View.body(page, nil, wide)
+	check("an MCP server whose reference this host can read shows Secret · set", has(body, "Secret · set"))
+	check("an MCP server with an existing Keychain entry shows Secret · Keychain", has(body, "Secret · Keychain"))
+	check("an MCP server this host cannot decrypt shows Secret not readable on this host", has(body, "Secret not readable on this host"))
+	check("a plaintext value in an MCP file shows a Possible secret notice with its line", has(body, "Possible secret") and has(body, "Line 14"))
+
+	Kit.act(page, "kit-w-secret-review", mcp .. ":14")
+	local panel = View.sheet(page, wide)
+	check("without a Kit key the notice offers Set up secrets on this host first",
+		has(panel, "Set up secrets on this host") and not has(panel, "Move to secrets"))
+	Kit.act(page, "kit-w-secret-setup")
+	check("Set up secrets on this host runs init-key", verb() == "init-key")
+	reply({ version = 1, key = { path = "/state/simul/kit-age.txt", present = true, recipient = "age1fixturehost" }, created = true })
+	check("a new key asks for the status again", verb() == "status")
+	reply(status(true))
+	panel = View.sheet(page, wide)
+	check("with a key the notice offers Move to secrets and Use Keychain entry",
+		has(panel, "Move to secrets") and has(panel, "Use Keychain entry"))
+
+	Kit.act(page, "kit-w-secret-move", mcp .. ":14")
+	check("Move to secrets sends the item reference and no value",
+		verb() == "move" and decoded.sent.item.server == "plain" and decoded.sent.item.key == "PLAIN_TOKEN" and decoded.sent.value == nil)
+	local move_draft = { version = 1, draft = { version = 1, id = "secret-move-1", op = "secret-move", effect = "fx", phase = "planned", steps = {},
+		secret = { verb = "move", name = "plain_token", item = { path = mcp, server = "plain", ["in"] = "env", key = "PLAIN_TOKEN" } } } }
+	reply(move_draft)
+	local review = View.sheet(page, wide)
+	check("the Move draft shows the file and line, the field and Apply",
+		has(review, "~/alpha/.agents/mcp.json · Line 14") and has(review, "PLAIN_TOKEN") and has(review, "Apply"))
+	Kit.act(page, "kit-w-apply", "secret-move-1:fx")
+	local argv = calls[1].argv
+	check("Apply of a secret draft uses the normal apply command", table.find(argv, "apply") and table.find(argv, "secret-move-1"))
+	reply({ version = 1, id = "secret-move-1", op = "secret-move", phase = "done" })
+	local refetched = false
+	while calls[1] do
+		if verb() == "status" then refetched = true; reply(status(true)) else reply(servers()) end
+	end
+	Kit.progress(page)
+	check("an applied secret draft offers Undo and the status is read again", page.undo and page.undo.id == "secret-move-1"
+		and has(View.footer(page), "kit-w-undo=secret-move-1") and refetched)
+
+	Kit.act(page, "kit-w-secret-keychain", mcp .. ":14")
+	check("Use Keychain entry opens a form with the file and line", has(View.sheet(page, wide), "Line 14") and has(View.sheet(page, wide), "Service"))
+	local function type_in(name, text)
+		local id = "main.app.layer.scrim.body.kit-secret.field-" .. name .. ".editor"
+		Kit.event(page, { ev = "focus", id = id })
+		Kit.event(page, { ev = "edit", id = id, from = 0, to = 0, text = text, cursor = #text, len = 0 })
+	end
+	type_in("service", "fixture-service")
+	type_in("account", "fixture-account")
+	Kit.act(page, "kit-w-secret-ok")
+	check("Use Keychain entry sends the entry and the item", verb() == "keychain" and decoded.sent.service == "fixture-service"
+		and decoded.sent.item.key == "PLAIN_TOKEN")
+	reply({ version = 1, draft = { version = 1, id = "secret-kc-1", op = "secret-keychain", effect = "fx", phase = "planned", steps = {},
+		secret = { verb = "keychain", item = decoded.sent.item, keychain = { service = "fixture-service", account = "fixture-account" } } } })
+	check("the Keychain draft names the entry", has(View.sheet(page, wide), "fixture-service · fixture-account"))
+	Kit.act(page, "kit-w-clear")
+
+	local value = "fixture-secret-value-kit-must-not-keep"
+	Kit.act(page, "kit-row", page.stamp .. ":" .. #raw.items)
+	check("an MCP item offers Store as secret and Add this host",
+		has(View.sheet(page, wide) or View.body(page, nil, wide), "Store as secret") and has(View.body(page, nil, wide), "Add this host"))
+	Kit.act(page, "kit-w-secret-store")
+	type_in("name", "plain_token")
+	type_in("key", "PLAIN_TOKEN")
+	type_in("value", value)
+	local form = View.sheet(page, wide)
+	check("the value field shows dots, never the value", not has(form, value) and has(form, string.rep("•", #value)))
+	check("neither the live page state nor its saved payload holds the typed value",
+		not has(page.write, value) and not has(Kit.save(page), value) and not (saved_state and has(saved_state, value)))
+	Kit.act(page, "kit-w-secret-ok")
+	local store = calls[1]
+	check("Store as secret sends the value on stdin only", verb() == "store" and decoded.sent.value == value
+		and store.stdin == "stdin-request" and not has(store.argv, value))
+	reply({ version = 1, draft = { version = 1, id = "secret-store-1", op = "secret-store", effect = "fx", phase = "planned", steps = {},
+		secret = { verb = "store", name = "plain_token", item = { path = mcp, server = "plain", ["in"] = "env", key = "PLAIN_TOKEN" } } } })
+	check("after the draft no page state holds the value", not has(page, value) and not has(Kit.save(page), value)
+		and not has(View.sheet(page, wide), value))
+	Kit.act(page, "kit-w-clear")
+
+	Kit.act(page, "kit-w-secret-host")
+	check("Add this host asks for the other host's recipient", has(View.sheet(page, wide), "Recipient of the other host"))
+	type_in("recipient", "age1otherhost")
+	Kit.act(page, "kit-w-secret-ok")
+	check("Add this host plans add-recipient", verb() == "add-recipient" and decoded.sent.recipient == "age1otherhost")
+	reply({ version = 1, draft = { version = 1, id = "secret-host-1", op = "secret-add-recipient", effect = "fx", phase = "planned", steps = {},
+		secret = { verb = "add-recipient", recipient = "age1otherhost" } } })
+	check("the Add this host draft shows the recipient and Apply", has(View.sheet(page, wide), "age1otherhost") and has(View.sheet(page, wide), "Apply"))
+	Kit.act(page, "kit-w-clear")
+
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	check("an ordinary item change plans with kit plan", calls[1] and table.find(calls[1].argv, "plan"))
+	reply({ version = 1, refused = "This file holds a plaintext secret", code = "plaintext-secret",
+		finding = { path = mcp, line = 14, category = "credential-token" }, actions = { "Move to secrets", "Store as secret", "Open in editor" } })
+	local bar = View.footer(page)
+	check("a plaintext-secret refusal shows file and line with Move to secrets, Store as secret and Open in editor",
+		has(bar, "~/alpha/.agents/mcp.json · Line 14") and has(bar, "kit-w-secret-move=" .. mcp .. ":14")
+			and has(bar, "kit-w-secret-store") and has(bar, "kit-w-secret-open=" .. mcp))
+	Kit.act(page, "kit-w-secret-move", mcp .. ":14")
+	check("Move to secrets from the refusal runs kit secret move", verb() == "move" and decoded.sent.item.key == "PLAIN_TOKEN")
+	reply({ version = 1, refused = "Fixture stop", code = "changed" })
+	page.secrets.status.findings = {}
+	Kit.act(page, "kit-w-clear")
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	reply({ version = 1, refused = "This file holds a plaintext secret", code = "plaintext-secret", actions = { "Move to secrets" },
+		finding = { path = mcp, line = 21, category = "credential-token", server = "plain", ["in"] = "headers", key = "Authorization" } })
+	check("a refusal that names the server field enables Move to secrets without a status row",
+		has(View.footer(page), "kit-w-secret-move=" .. mcp .. ":21"))
+	Kit.act(page, "kit-w-secret-move", mcp .. ":21")
+	check("that Move sends the refusal's field", verb() == "move" and decoded.sent.item["in"] == "headers" and decoded.sent.item.key == "Authorization")
+	reply({ version = 1, refused = "Fixture stop", code = "changed" })
+	Kit.act(page, "kit-w-clear")
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	reply({ version = 1, refused = "The edited value is a plaintext secret", code = "plaintext-secret",
+		finding = { path = mcp, line = 22, category = "credential-token" } })
+	check("a typed value without a server field keeps Move to secrets disabled",
+		has(View.footer(page), "Move to secrets") and not has(View.footer(page), "kit-w-secret-move="))
+	table.clear(calls)
+	Kit.leave(page)
+	check("leaving Kit drops the secret status and any open form", page.secrets == nil)
 end

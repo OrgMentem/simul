@@ -13,7 +13,7 @@ import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
 import { providerMoves, providerPathType, retainedImports } from "./module-closure";
-import { hostName } from "../kit-owner";
+import { hostName, managedOn } from "../kit-owner";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -282,24 +282,36 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Plan["kitFolder"]> {
 	const { ctx, scan, builder } = p;
 	const existing = absolute(request.destination);
-	strictDirectory(existing);
-	localSafety(ctx, existing);
-	const cloned = path.join(existing, "spheres.json");
+	// A host that does not manage the Kit gets it delivered at its configured path, often as a link to the
+	// owner's current generation (omp-devbox-sync). Links go through that stable path, never into one
+	// generation, and this host writes nothing inside the Kit: the owner ships the rest.
+	const alias = fs.lstatSync(existing, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+	const phys = alias ? real(existing) : existing;
+	strictDirectory(phys);
+	localSafety(ctx, phys);
+	const cloned = path.join(phys, "spheres.json");
 	const present = scan.policy.present;
 	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(exists(cloned) ? readText(plainPath(cloned)) : null, scan.home);
 	const kit = checkedKitFolder(policy, scan.home);
 	if (!kit || policy.problems.length) refuse("This host needs the spheres file with the Kit folder and adopted bundles", "Copy the spheres file from the first host");
+	const elsewhere = managedOn(policy, scan.home) !== undefined;
+	// Only the delivered Kit path itself may be a link, and only on a host that does not manage the Kit.
+	if (alias && !(elsewhere && kit.path === existing)) plainPath(existing);
+	const kitRoots = [existing, phys, kit.path, real(kit.path)];
+	const insideKit = (file: string) => kitRoots.some(root => under(file, root) || under(real(path.dirname(file)), root));
+	/** A path below the Kit, checked for links at its physical place. */
+	const inKit = (file: string) => { plainPath(path.join(phys, path.relative(existing, file))); return file; };
 	const missing = new Map<string, string>();
 	const need = (file: string, kind?: "file" | "dir") => {
 		if (kind || !missing.has(file)) missing.set(file, kind ? `This host needs a ${kind === "dir" ? "folder" : "file"} at ${file}` : `This host needs ${file}`);
 	};
 	for (const name of ["bundles", "shelf"]) {
-		const file = plainPath(path.join(existing, name));
+		const file = plainPath(path.join(phys, name));
 		if (!exists(file)) need(file); else strictDirectory(file);
 	}
 	if (!present) builder.mkdir(ctx.config);
 	function link(file: string, target: string) {
-		if (real(file) === target && stat(file)?.isSymbolicLink()) return;
+		if (real(file) === real(target) && stat(file)?.isSymbolicLink()) return;
 		plainPath(path.dirname(file));
 		if (exists(file)) refuse(`The link path is occupied: ${file}`, "Open in editor");
 		if (!disk(path.dirname(file)) && !builder.made.has(path.dirname(file))) { need(path.dirname(file)); return; }
@@ -308,6 +320,10 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	}
 	const newLinks: string[] = [];
 	const add = (file: string, target: string) => {
+		if (elsewhere && insideKit(file)) {
+			if (!(real(file) === real(target) && stat(file)?.isSymbolicLink())) need(file);
+			return;
+		}
 		if (link(file, target)) newLinks.push(file);
 	};
 	if (kit.path !== existing) {
@@ -364,7 +380,7 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 				: `Keep provider helpers in ${record.source}`);
 		}
 		for (const entry of record.entries) {
-			const target = plainPath(path.join(dest, entry));
+			const target = inKit(path.join(dest, entry));
 			if (!exists(target)) { need(target); continue; }
 			const file = path.join(record.source, entry);
 			add(file, target);

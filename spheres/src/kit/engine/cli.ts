@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
 import { linkTarget } from "../../paths";
-import { isMap, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
+import { isMap, kitFolderOf, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
 import { ClaimedSphereName, MissingTemplate } from "../../based-on";
 import { checkpoint, entries, JournalBusy, JournalMissing, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
@@ -468,6 +468,17 @@ function linksHost(ctx: LocalState, command: string, id: string | undefined) {
 	catch { return false; }
 }
 
+/** On a host that does not manage the Kit, a link draft writes only this host's links, never inside the Kit folder. */
+function checkHostLocal(ctx: LocalState, j: Journal) {
+	const home = os.homedir(), kit = kitFolderOf(readSpheresFile(ctx.policy, home), home)?.path;
+	const roots = [kit, j.plan.kitFolder?.path].flatMap(root => root ? [root, real(root)] : []);
+	for (const step of j.plan.steps) {
+		const at = "path" in step && typeof step.path === "string" ? step.path : undefined;
+		if (!["link", "mkdir", "rmdir"].includes(step.type) || !at || roots.some(root => under(at, root) || under(real(path.dirname(at)), root)))
+			refuse(`This Kit is managed on another host; this host writes only its own links, not ${at ?? step.type}`);
+	}
+}
+
 interface ReachProof { policy: Raw; bundles: ReadonlySet<string>; adoptions: ReadonlySet<string>; only?: string; project?: string }
 
 /** A successful reach scan may remove only unchanged originals from completed adoptions. */
@@ -875,6 +886,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		// linking this host to a copied Kit, so the plan request is read first.
 		const planned = command === "plan" ? inlinePlan ?? readArgument(arg) : undefined;
 		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg)) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+		const hostLocal = managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined;
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
 				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
@@ -947,6 +959,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (command === "init" && arg === "--existing" && choice && rest.length === 2) {
 				const j = record({ op: "init-existing", destination: choice });
+				if (hostLocal) checkHostLocal(ctx, j);
 				operation = j;
 				active = j.plan.id;
 				return execute(ctx, j, fd);
@@ -954,6 +967,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (!["apply", "undo", "recover", "done"].includes(command) || !arg || rest.length > (command === "undo" || command === "done" ? 1 : 2)) refuse("Use kit plan, apply, undo or recover; see kit --help");
 			requested = arg;
 			const j = load(ctx, arg);
+			if (hostLocal) checkHostLocal(ctx, j);
 			operation = j;
 			active = arg;
 			if (requestToken) {

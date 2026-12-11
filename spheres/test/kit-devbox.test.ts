@@ -177,6 +177,31 @@ test("a host that does not manage the Kit still links itself to the copy, and on
 	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
 });
 
+test("a delivered Kit link: project links go through the stable path, and the Kit's own attachment stays the owner's", () => {
+	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	try {
+		// omp-devbox-sync's layout: the spheres file and the Kit folder path are links into the live generation.
+		const d = devbox(root), gen = d.rel("gens/current/config/simul");
+		fs.cpSync(f.rel("config/simul"), gen, { recursive: true, verbatimSymlinks: true });
+		fs.mkdirSync(path.dirname(d.policy), { recursive: true });
+		fs.symlinkSync(path.join(gen, "spheres.json"), d.policy);
+		fs.symlinkSync(path.join(gen, "kit"), d.kit);
+		// The attachment alias inside the Kit is missing on this copy; only the owner may make it.
+		const attachment = path.join(gen, "kit/bundles/.attach/a/.agents");
+		fs.unlinkSync(attachment);
+		fs.mkdirSync(d.rel("ap/.agents"));
+		const before = tree(d.rel("gens")).map(file => [file, fs.lstatSync(file).isSymbolicLink() ? fs.readlinkSync(file) : ""]);
+		const { status, reply } = d.cli(["init", "--existing", d.kit]);
+		expect(reply.refused).toBeUndefined();
+		expect(status).toBe(0);
+		const own = d.rel("ap/.agents/skills");
+		expect(path.resolve(path.dirname(own), fs.readlinkSync(own))).toBe(path.join(d.kit, "bundles/a/skills"));
+		expect(reply.warnings).toContain(`This host needs ${path.join(d.kit, "bundles/.attach/a/.agents")}`);
+		expect(fs.existsSync(attachment)).toBe(false);
+		expect(tree(d.rel("gens")).map(file => [file, fs.lstatSync(file).isSymbolicLink() ? fs.readlinkSync(file) : ""])).toEqual(before);
+	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a host with the owner's name but another host ID does not manage the Kit", () => {
 	const f = mac(), d = copied(f, ownHost);
 	try {

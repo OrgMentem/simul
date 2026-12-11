@@ -533,7 +533,7 @@ local function row_notice(st, index)
 	if kind == "broken-skill" then
 		title, detail, icon = "Broken skill", BROKEN[n.category] or "Check the front matter", "warn"
 	elseif kind == "rule-secret" then
-		title, detail, icon = "Possible secret in rule", n.line and ("Line " .. tostring(n.line)), "warn"
+		title, detail, icon = "Possible secret", n.line and ("Line " .. tostring(n.line)), "warn"
 	elseif kind == "mcp-start-failure" then
 		title, icon = "MCP server failed to start", "x-circle"
 	else
@@ -1043,7 +1043,7 @@ function V.sheet(st, cx)
 			{ button("close", "Close", "kit-proactive-close") })
 	elseif panel then
 		local rule = panel.kind == "rule-secret"
-		return overlay(cx, "kit-proactive", if rule then "Possible secret in rule" else "MCP server failed to start",
+		return overlay(cx, "kit-proactive", if rule then "Possible secret" else "MCP server failed to start",
 			if rule then "warn" else "x-circle", "kit-proactive-close", nodes(
 				field("File", Model.short(panel.path, st.model.home), "path", true),
 				if rule and panel.line then field("Line", tostring(panel.line), "line") else nil,

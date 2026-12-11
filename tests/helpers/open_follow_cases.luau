@@ -94,6 +94,31 @@ function Cases.run(R)
 	take(R, roster, moved(list, 108, "working", "working"), 1000)
 	check("a move long after your act stays with the card", where(roster) == "working:108", where(roster))
 
+	-- Leave crew on the only worker that needs you on an open crew card:
+	-- the choice goes to kv, not the outbox, and the next poll puts the crew
+	-- back in its working lead's lane. Your act moved it: the card hands on.
+	roster = R.init(H.cx, nil)
+	roster.ui.view, roster.ui.lane = "agents", "needs"
+	local crew = copy(sample.list)
+	crew.at = os.time()
+	local lead, worker = by_pane(crew, 105), by_pane(crew, 101)
+	lead.own_lane, lead.lane, lead.crew = "working", "needs", 105
+	worker.crew, worker.hidden_in_crew, worker.omp_session = 105, true, "worker-101"
+	worker.lineage = { parent_session = "lead-105", parent_pane = 105, reports_to = "parent", spawn_id = "s1", at = os.time() - 60 }
+	crew.crews = { { root = 105, members = { 105, 101 }, needs = { 101 }, lane = "needs", edges = { { from = 105, to = 101, at = os.time() - 60, awaits = true } } } }
+	take(R, roster, crew, 0)
+	R.perform(roster, "head", "105", nil, nil)
+	check("the tap opens the crew card", where(roster) == "needs:105", where(roster))
+	R.perform(roster, "crew-leave", "101", nil, nil)
+	check("the leave is saved", H.values[C.report_key("worker-101")] ~= nil)
+	local apart = copy(crew)
+	apart.crews = nil
+	local lead_now, worker_now = by_pane(apart, 105), by_pane(apart, 101)
+	lead_now.lane, lead_now.own_lane, lead_now.crew = "working", nil, nil
+	worker_now.crew, worker_now.hidden_in_crew = nil, nil
+	take(R, roster, apart, 2000)
+	check("leaving a crew hands the open crew card on", roster.ui.lane == "needs" and roster.ui.open ~= nil and roster.ui.open ~= 105, where(roster))
+
 	-- A dismissed card still hands on: you sent it away.
 	roster, list = fresh(R)
 	R.perform(roster, "head", "101", nil, nil)

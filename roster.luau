@@ -167,7 +167,7 @@ type Roster = {
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
 	leaving_from: { [number]: string }, -- pane -> the lane its card leaves (a close; a dismissal leaves needs)
-	acted_at: { [number]: number }, -- pane (and its crew's root) -> tern.now() of this roster's last act that can move that agent (Contracts.MOVING_ACTS; `repair`)
+	acted_at: { [number]: number }, -- pane (and the crew card it sits on) -> tern.now() of your last act on it that can move it to another lane (lib/own_moves.luau; `repair`)
 	attached_at: { [string]: number },
 	copied_at: { [string]: number }, -- row origin -> a copy came from it (lib/fx.luau)
 	started_at: { [number]: number }, -- pane -> the new-agent form started it and the list shows it
@@ -1130,8 +1130,7 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 				-- reply or answer that did not fold the card, a send to an
 				-- idle card) hands the open card on to the nearest card of its
 				-- old lane, and so does a dismissal.
-				local acted = roster.acted_at[pane]
-				local yours = acted ~= nil and (tern.now() :: number) - acted <= C.TIME.own_move_ms
+				local yours = require("./lib/own_moves").yours(roster.acted_at, pane, tern.now() :: number)
 				local follow = (target == nil or ui.editing == pane or not yours) and lane == ui.lane
 				local moved = if follow then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
 				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane) then
@@ -1756,22 +1755,13 @@ local function append(roster: Roster, record: C.Action): boolean
 		return false
 	end
 	roster.out_dirty = false
-	-- An act that can move its agent to another lane: when the list shows the
-	-- open card's agent moved soon after, `repair` hands the card on. A
-	-- crew's card stands for its members, so its root counts too.
-	local pane = record.pane
-	if pane ~= nil and C.MOVING_ACTS[record.act] then
-		local now = tern.now() :: number
-		for other, at in roster.acted_at do
-			if now - at > C.TIME.own_move_ms then
-				roster.acted_at[other] = nil
-			end
-		end
-		roster.acted_at[pane] = now
-		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-		if agent ~= nil and agent.crew ~= nil then
-			roster.acted_at[agent.crew] = now
-		end
+	-- An act that can move its agent to another lane: when the list shows
+	-- the open card's agent moved soon after, `repair` hands the card on
+	-- (lib/own_moves.luau).
+	local OwnMoves = require("./lib/own_moves")
+	local moving = OwnMoves.panes(record)
+	if #moving > 0 then
+		OwnMoves.note(roster.acted_at, moving, roster.list, Search.current(roster, os.time()), tern.now() :: number)
 	end
 	wake_window(roster)
 	return true
@@ -6792,6 +6782,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				cancelled = if #cancelled > 0 then cancelled else nil }
 			if not pcall(require("./lib/kv").shared, tern, key, row) then
 				notice(roster, "Could not save the crew change")
+			else
+				-- The crew card moves at the next poll: your act (lib/own_moves.luau).
+				require("./lib/own_moves").note(roster.acted_at, { agent.pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number)
 			end
 		end
 	elseif act == "snooze-alert" then

@@ -563,6 +563,9 @@ function Kit.act(st, act, value)
 		return false
 	end
 	if act == "kit-display-stay" then return true end
+	-- The CLI refuses these too; the page offers none of them.
+	if st.model and st.model.managed_on and act:match("^kit%-[ws]%-") and act ~= "kit-w-opens-folder"
+		and act ~= "kit-s-detail" and act ~= "kit-s-close" then return true end
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
 	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill" then return true end

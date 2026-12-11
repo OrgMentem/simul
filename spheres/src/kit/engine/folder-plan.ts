@@ -13,6 +13,7 @@ import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
 import { providerMoves, providerPathType, retainedImports } from "./module-closure";
+import { hostName, refuseElsewhere } from "../kit-owner";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -136,13 +137,16 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 		}
 		p.warnings.add(`Move the Shelf to ${nextShelf}`);
 	} else builder.mkdir(nextShelf);
+	// The host that sets up the Kit folder owns it: other hosts show it read-only.
+	const owner = { id: ctx.host, name: hostName() };
 	if (!scan.policy.present && scan.policy.reason === "no file") {
 		const file = plainPath(ctx.policy);
 		p.checkChezmoi([file]);
-		const text = JSON.stringify({ version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portablePath(dest, scan.home) } } }, null, 2) + "\n";
+		const text = JSON.stringify({ version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portablePath(dest, scan.home), kit_owner: owner } } }, null, 2) + "\n";
 		builder.steps.push({ type: "file", path: file, text, create: true });
 		p.policy = parseSpheresFile(text, scan.home);
-	} else p.policyEdit([policyEdit(p, [...root, "kit_folder"], portablePath(dest, scan.home), [0, 1])], { kind: "kit", key: dest });
+	} else p.policyEdit([policyEdit(p, [...root, "kit_folder"], portablePath(dest, scan.home), [0, 1]), policyEdit(p, [...root, "kit_owner"], owner, [0, 1])],
+		{ kind: "kit", key: dest });
 	return { path: dest, ...(current && { identity: { dev: String(current.dev), ino: String(current.ino), birth: String(current.birthtimeNs) } }) };
 }
 
@@ -285,6 +289,7 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(exists(cloned) ? readText(plainPath(cloned)) : null, scan.home);
 	const kit = checkedKitFolder(policy, scan.home);
 	if (!kit || policy.problems.length) refuse("This host needs the spheres file with the Kit folder and adopted bundles", "Copy the spheres file from the first host");
+	refuseElsewhere(policy, scan.home);
 	const missing = new Map<string, string>();
 	const need = (file: string, kind?: "file" | "dir") => {
 		if (kind || !missing.has(file)) missing.set(file, kind ? `This host needs a ${kind === "dir" ? "folder" : "file"} at ${file}` : `This host needs ${file}`);

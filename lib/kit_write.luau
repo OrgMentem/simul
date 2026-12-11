@@ -50,7 +50,7 @@ function Write.pick_token(st, items)
 end
 
 function Write.can_item(item)
-	return item.path:sub(1, 1) == "/" and (item.kind == "skill" or item.kind == "rule" or item.kind == "mcp"
+	return not item.read_only and item.path:sub(1, 1) == "/" and (item.kind == "skill" or item.kind == "rule" or item.kind == "mcp"
 		or item.kind == "agent" or item.kind == "command")
 end
 

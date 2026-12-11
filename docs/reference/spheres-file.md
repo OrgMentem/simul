@@ -306,11 +306,12 @@ in your text, including unknown keys. It does not restore deleted keys.
 
 ### Kit folder records
 
-Simul keeps two optional keys under `editors.simul`.
+Simul keeps three optional keys under `editors.simul`.
 
 | Key | Meaning |
 | --- | --- |
 | `kit_folder` | Absolute or `~/` path to the Kit folder. The spheres file stays at its current path. |
+| `kit_owner` | The host that set up the Kit folder: `id` is Kit's ID for that host and `name` is its host name. Kit changes files only on that host. Other hosts show Kit read-only. |
 | `adopted_bundles` | Maps bundle names to records. Kit keeps the files for each name in `bundles/<name>/` inside the Kit folder. |
 
 Each record has a `source` path and an `entries` array of the names at that path

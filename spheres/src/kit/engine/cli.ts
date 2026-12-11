@@ -27,6 +27,7 @@ import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { PlaintextSecret, SecretRefusal } from "../secret-steps";
 import { captureApply, commitApply, gitCommand, gitView, GitRefusal } from "../kit-git";
+import { KitManagedElsewhere, refuseElsewhere } from "../kit-owner";
 
 export const KIT_PROTOCOL = 1;
 
@@ -849,6 +850,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
 			return support.supported ? 0 : 1;
 		}
+		// Every verb below writes, or drafts a write: another host's Kit is read-only here.
+		refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
 				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
@@ -1081,11 +1084,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
-			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
 			manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
-			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });
+			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined,
+			managedOn: error instanceof KitManagedElsewhere ? error.host : undefined });
 		return 1;
 	}
 }

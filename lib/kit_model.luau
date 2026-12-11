@@ -115,6 +115,8 @@ function Model.load(raw)
 		row_notices = {}, stack_by_bundle = {}, stack_scopes = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
 	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
 	model.kit_folder, model.default_kit_folder = raw.kitFolder, raw.defaultKitFolder
+	-- Another host owns this Kit: the page shows it and changes nothing.
+	model.managed_on = raw.managedOn
 	local by_path, proactive_by_path, stack_spheres = {}, {}, {}
 	for _, cost in raw.contextCosts or {} do
 		model.cost_by_sphere[cost.sphere] = cost
@@ -175,6 +177,7 @@ function Model.load(raw)
 		-- A light refresh carries discovered rows forward from the last model; drop what that load derived.
 		item.proactive, item.proactive_fault, item.fault, item.fault_label = nil, nil, nil, nil
 		item.group = by_path[item.bundle] or outside
+		item.read_only = if model.managed_on then true else nil
 		item.find = string.lower(item.name .. " " .. (item.description or "") .. " " .. item.group.label)
 		for _, index in proactive_by_path[item.path] or {} do
 			local notice = model.row_notices[index]

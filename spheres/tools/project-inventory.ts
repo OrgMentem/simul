@@ -70,11 +70,17 @@ function children(dir: string, max: number, gap: string, missing = false) {
 	} catch (err) { if (!missing || (err as NodeJS.ErrnoException).code !== "ENOENT") gaps.add(gap); }
 	return out.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }
+// No reply from a child process before its limit records the time gap here,
+// so callers can tell a slow machine (undefined) from a command that could
+// not start (null) or failed (a nonzero exit).
 function run(argv: string[], ms: number, env = process.env) {
 	const timeout = Math.min(ms, Math.ceil(deadline - performance.now()));
-	if (timeout <= 0) return undefined;
-	try { return Bun.spawnSync(argv, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout, maxBuffer: 1024 * 1024 }); }
-	catch { return undefined; }
+	if (timeout <= 0) { gaps.add(TIME); return undefined; }
+	try {
+		const result = Bun.spawnSync(argv, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout, maxBuffer: 1024 * 1024 });
+		if (result.exitedDueToTimeout) { gaps.add(TIME); return undefined; }
+		return result;
+	} catch { return null; }
 }
 
 // The store that holds an omp session file. omp keeps each cwd's sessions in
@@ -170,7 +176,7 @@ for (const pane of panes.values()) {
 // Keep explicit paths and live panes ahead of automatic roots and history.
 const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 for (const key of Object.keys(gitEnv)) if (["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CEILING_DIRECTORIES"].includes(key)) delete (gitEnv as Record<string, string | undefined>)[key];
-function git(dir: string, ...args: string[]) { return run(["git", "-C", dir, ...args], 350, gitEnv); }
+function git(dir: string, ...args: string[]) { return run(["git", "-C", dir, ...args], request.deep ? 1400 : 350, gitEnv); }
 const repos = new Map<string, Repo>();
 const checked = new Map<string, Repo | null>();
 function gitRoot(dir: string) {
@@ -235,15 +241,15 @@ function repository(dir: string) {
 			return checkout;
 		}
 	}
-	if (!alive()) return undefined;
+	if (!alive()) { gaps.add(TIME); return undefined; }
 	const before = dirs && `${ownStamp(dirs.own)}\n${sharedStamp(dirs.common)}`;
 	const result = git(root, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--is-inside-work-tree");
-	if (result?.exitCode !== 0) { gaps.add(alive() ? "Git checkout relationships" : TIME); checked.set(root, null); return undefined; }
+	if (result?.exitCode !== 0) { if (result !== undefined) gaps.add("Git checkout relationships"); checked.set(root, null); return undefined; }
 	const output = result.stdout.toString();
 	if (!output.startsWith(root + "\n") || !output.endsWith("\ntrue\n")) { gaps.add("Git checkout relationships"); return undefined; }
 	const common = output.slice(root.length + 1, -6);
 	const key = abs(common) && real(common, false);
-	if (!key) return undefined;
+	if (!key) { gaps.add("Git checkout relationships"); return undefined; }
 	let repo = repos.get(key);
 	if (!repo) {
 		const list = git(root, "worktree", "list", "--porcelain", "-z");
@@ -264,7 +270,7 @@ function repository(dir: string) {
 				const branch = fields.find(f => f.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "");
 				trees.push({ path: actual ?? spelling, exists: !!actual, branch });
 			}
-		} else gaps.add("Git checkout relationships");
+		} else if (list !== undefined) gaps.add("Git checkout relationships");
 		const first = trees[0];
 		// A bare common directory has no primary checkout. Do not mistake its
 		// first linked checkout for a primary merely because the bare row is skipped.
@@ -441,7 +447,7 @@ for (const src of sources.values()) {
 	const canonical = real(src.path);
 	const root = canonical && gitRoot(canonical);
 	const repo = root && (checked.get(root) ?? repository(canonical));
-	if (root && !repo) gaps.add(alive() ? "Git checkout relationships" : TIME);
+	// repository() records why it found no checkout: the time limit or a Git fault.
 	rows.push({ ...src, real: canonical, repo: repo?.key, checkout: repo?.root });
 }
 if (Object.values(touched).some(set => set.size > 0)) {

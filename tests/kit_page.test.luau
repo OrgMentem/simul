@@ -1616,7 +1616,7 @@ do
 			tools = { sops = true, age = true }, store = { present = true, config = true, recipients = {}, names = { "github_token" } },
 			items = {
 				{ path = mcp, server = "github", ["in"] = "env", key = "GITHUB_TOKEN", state = "set", name = "github_token" },
-				{ path = mcp, server = "linear", ["in"] = "env", key = "LINEAR_KEY", state = "keychain", keychain = { service = "linear", account = "user" } },
+				{ path = mcp, server = "linear", ["in"] = "env", key = "LINEAR_KEY", state = "keychain", keychain = { service = "linear", account = "me" } },
 				{ path = mcp, server = "sentry", ["in"] = "headers", key = "Authorization", state = "not-readable", reason = "not-recipient" },
 			},
 			findings = { { path = mcp, line = 14, category = "credential-token", server = "plain", ["in"] = "env", key = "PLAIN_TOKEN" } } }
@@ -1782,7 +1782,7 @@ do
 	end
 	local function status(fields)
 		local raw = { version = 1, repo = true, root = "/home/kit", remote = nil,
-			suggested = "https://forgejo.a private site/user/kit.git", pending = {}, outside = 0 }
+			suggested = "https://git.example.com/me/kit.git", pending = {}, outside = 0 }
 		for k, v in fields do raw[k] = v end
 		return raw
 	end
@@ -1805,7 +1805,7 @@ do
 
 	click("kit-g-setup")
 	local sheet = View.sheet(page, mac)
-	check("Set up Git opens with the Forgejo remote prefilled", find(sheet, "Set up Git") ~= nil and page.git.form.remote.text == "https://forgejo.a private site/user/kit.git")
+	check("Set up Git opens with the suggested remote prefilled", find(sheet, "Set up Git") ~= nil and page.git.form.remote.text == "https://git.example.com/me/kit.git")
 	check("the phone shows Set up Git as a bottom sheet", find(View.sheet(page, phone), "Set up Git") ~= nil)
 	check("Git sheets show the Kit folder from home, like every Kit sheet", find(sheet, "~/kit") ~= nil and not find(sheet, "/home/kit"))
 	Edit.set(page.git.form.remote, "https://kit:hunter2@example.org/me/kit.git")

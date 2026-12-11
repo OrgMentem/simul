@@ -873,7 +873,9 @@ function push(ctx: LocalState) {
 }
 
 function status(ctx: LocalState) {
-	const root = kitRepo(ctx), suggested = `https://forgejo.a private site/user/${path.basename(ctx.kit)}.git`;
+	// The suggestion is the user's own setting; Simul names no host of its own.
+	const remote = run(process.cwd(), ["config", "--global", "--get", "simul.kitRemote"]).out.trim();
+	const root = kitRepo(ctx), suggested = remote || null;
 	if (!root) {
 		const outer = stat(ctx.kit)?.isDirectory() ? run(ctx.kit, ["rev-parse", "--show-toplevel"]) : undefined;
 		return { repo: false, root: ctx.kit, ...(outer?.code === 0 && { inside: outer.out.trim() }), remote: null, suggested, pending: [], outside: 0 };

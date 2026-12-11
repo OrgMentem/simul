@@ -176,7 +176,7 @@ function G.act(st, act, value)
 	local s = g.status
 	if not form and not available(st) then return true end
 	if verb == "setup" and s and not s.repo and not s.inside then
-		show(st, { screen = "setup", remote = buffer(s.suggested or "") })
+		show(st, { screen = "setup", remote = buffer(s.suggested or ""), suggested = s.suggested ~= nil })
 	elseif verb == "open" and s and s.repo then
 		show(st, { screen = "repo", remote = buffer(if s.remote then s.remote.url else s.suggested or "") })
 	elseif verb == "retry" and s and s.repo and value then
@@ -335,8 +335,8 @@ function G.sheet(st, cx, button, overlay)
 		title = "Set up Git"
 		table.insert(body, line("Kit starts a Git history in the Kit folder and writes .gitignore. Each Apply then becomes one commit.", "why"))
 		table.insert(body, line("Kit commits only .gitignore now. Files already in the Kit folder show as outside changes, and you commit them after you read the list.", "outside"))
-		table.insert(body, editor("Remote (optional)", form.remote, "remote", "Any Git remote URL"))
-		table.insert(body, line("Kit suggests a private repository on your Forgejo. Any Git URL works. Leave it empty for no remote.", "hint", "kit-fl"))
+		table.insert(body, editor("Remote (optional)", form.remote, "remote", "Any Git URL; leave empty for no remote"))
+		if form.suggested then table.insert(body, line("Suggested from your Git settings.", "hint", "kit-fl")) end
 		foot = { button("cancel", "Not now", close), button("init", "Set up Git", if busy then nil else "kit-g-init", "is-primary") }
 	elseif form.screen == "done" then
 		title = "Set up Git"

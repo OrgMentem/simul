@@ -37,11 +37,22 @@ Press `⏎` or double-click the header to jump to the pane. Use the pane when
 the card says **The rest is in the pane** or **Message unavailable · open the pane**.
 For phone gestures, see [Phone](phone.md#browse-and-open-cards).
 
-The open card stays with its agent. If the agent moves to another lane by
-itself, the card moves with it and stays open. For example, a message from
-another agent can start its next turn while you read. After your own act
-moves the agent, such as a dismissal or an answer, the next card of the
-lane opens. See [Known limits](../reference/limits.md#display-and-alerts).
+The open card stays with its agent when the agent moves to another lane by
+itself. For example, a message from another agent can start its next turn
+while you read.
+
+- If you type in the card, the card moves with the agent and stays open.
+- If you tapped or pressed a key in the last 10 seconds, the card stays
+  where it is with a **Now Working** chip (or the agent's new lane). Tap the
+  chip to follow the card. The card follows by itself when you stop for 10
+  seconds, or after one minute. If you switch to the new lane, that card
+  opens there.
+- Otherwise, the card moves with the agent and stays open.
+
+After your own act moves the agent, such as an answer or a send to an idle
+card, the next card of the lane opens. The agent's card is then the selected
+card of its new lane, so the lane toggle opens it. A dismissed card does not
+come back. See [Known limits](../reference/limits.md#display-and-alerts).
 
 | Command | Does |
 | --- | --- |

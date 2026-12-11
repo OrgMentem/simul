@@ -587,6 +587,11 @@ Contracts.TIME = {
 	-- its old lane; a later move, or one with no act, takes the card along
 	-- (roster.luau `repair`).
 	own_move_ms = 15000,
+	-- The open card whose agent moved by itself stays in its old lane while
+	-- you tap or press keys this often, at most open_hold_max_ms
+	-- (lib/open_hold.luau).
+	open_hold_quiet_ms = 10000,
+	open_hold_max_ms = 60000,
 	ask_text_s = 2, -- an ask call the host read is the dialog the list shows when the waiting began within this of the call
 	-- A window half that stopped: Tern drops one whose load runs past its
 	-- budget and loads it again only at the next reload (Model.revive_next).
@@ -2778,6 +2783,9 @@ export type ViewCtx = {
 	-- The cards that came into the needs-you lane a moment ago and their
 	-- banners (lib/arrival.luau `Arrival.view`), once per render.
 	arrival: any?,
+	-- The open card held in its old lane, and its agent's lane now
+	-- (lib/open_hold.luau `view`).
+	open_hold: { pane: number, to: string }?,
 	layers: Layers?,
 	-- The classifier's last failure (kv `classifier_v1`), read by the roster
 	-- while the settings sheet is open.

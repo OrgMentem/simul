@@ -188,6 +188,10 @@ See [Simul keys](keys.md) for lane navigation and
   of your act on the card in Simul. After a later change, or an answer
   that you type in the agent's pane, the open card follows the agent to
   its new lane. The next card of the old lane does not open.
+- Simul sees your taps and keys, but not your scrolling. If you only scroll
+  while you read, the open card follows its agent with no chip.
+- A crew card, and every card while a Focus picks agents, follow the agent
+  at once with no chip.
 - If the whole message for an open idle card or a card with an open dialog
   is missing locally, Simul can ask the agent's home window for it. The
   successive retries become due 2, 5 and 10 seconds after each failed read.

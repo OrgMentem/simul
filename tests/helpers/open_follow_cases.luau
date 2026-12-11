@@ -8,6 +8,8 @@
 -- top card"; an IRC message had started that agent's next turn).
 local H = require("./focus_runtime")
 local C = require("../../lib/contracts")
+local OpenHold = require("../../lib/open_hold")
+local Fake = require("./fake_ui")
 local sample = require("../samples/model")
 local Cases = {}
 
@@ -85,6 +87,92 @@ function Cases.run(R)
 	local after_send = moved(list, 108, "working", "working")
 	take(R, roster, after_send, 2000)
 	check("a move your own act caused hands the open card on", roster.ui.lane == "idle" and roster.ui.open ~= nil and roster.ui.open ~= 108, where(roster))
+	check("the working lane's cursor lands on the card", roster.ui.cursor.working == 108, tostring(roster.ui.cursor.working))
+	R.perform(roster, "lane", "working", nil, nil)
+	check("the lane toggle opens the card", where(roster) == "working:108", where(roster))
+
+	-- The same send with more text in its draft: you are still writing to
+	-- the agent, so the card goes along.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "108", nil, nil)
+	R.send(roster, 108, "Check the backups again", nil)
+	roster.ui.editing = nil
+	roster.ui.drafts["108"] = { pane = 108, buf = { text = "and the logs" } }
+	take(R, roster, moved(list, 108, "working", "working"), 2000)
+	check("a draft with text takes the card along", where(roster) == "working:108", where(roster))
+
+	-- You tap while the agent moves by itself: the card holds in its lane
+	-- with its chip; the chip follows it.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	H.clock += 2000
+	roster.open_hold.input_at = H.clock -- a tap, as the block's hooks note it
+	local woke = moved(list, 101, "working", "working")
+	local copy_list, held = OpenHold.hold(roster, woke, "k1", H.clock)
+	check("a move while you tap holds the card", held and by_pane(copy_list, 101).lane == "needs")
+	R.adopt(roster, copy_list, os.time())
+	check("the held card stays open in its lane", where(roster) == "needs:101", where(roster))
+	local shown = OpenHold.view(roster.open_hold)
+	check("its chip names the new lane", shown ~= nil and shown.pane == 101 and shown.to == "working")
+	local chip = Fake.by_class(R.render(roster, R.ctx(roster)), "ar-of")[1]
+	check("the held card shows its chip", chip ~= nil and Fake.text(chip) == "Now Working" and Fake.act(chip) == "open-follow", if chip then Fake.text(chip) .. " " .. tostring(Fake.act(chip)) else "none")
+	R.perform(roster, "open-follow", nil, nil, nil)
+	check("the chip follows the card", where(roster) == "working:101", where(roster))
+	check("the hold ends", OpenHold.view(roster.open_hold) == nil)
+
+	-- The lane toggle over a held card lands on it.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	H.clock += 2000
+	roster.open_hold.input_at = H.clock -- a tap, as the block's hooks note it
+	R.adopt(roster, (OpenHold.hold(roster, moved(list, 101, "working", "working"), "k1", H.clock)), os.time())
+	R.perform(roster, "lane", "working", nil, nil)
+	check("the lane toggle over a held card opens it", where(roster) == "working:101", where(roster))
+	check("its old lane's cursor goes to the nearest card", roster.ui.cursor.needs == 104, tostring(roster.ui.cursor.needs))
+	-- The lane switch is not an act on the agent: its turn ends soon after,
+	-- and the card goes along again.
+	take(R, roster, moved(list, 101, "needs", "idle"), 3000)
+	check("a move soon after the lane switch takes the card along", where(roster) == "needs:101", where(roster))
+
+	-- Any other act on a held card ends the hold: the card goes along,
+	-- and the act goes, so you see the agent as it is first.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	H.clock += 2000
+	roster.open_hold.input_at = H.clock
+	R.adopt(roster, (OpenHold.hold(roster, moved(list, 101, "working", "working"), "k1", H.clock)), os.time())
+	R.perform(roster, "row-note", nil, nil, nil)
+	check("another act ends the hold and the card goes along", where(roster) == "working:101" and OpenHold.view(roster.open_hold) == nil, where(roster))
+
+	-- Which acts were meant for the held record and go.
+	check("a key that acts on the open card goes", OpenHold.stale(101, "quick", nil))
+	check("a button that names the held card goes", OpenHold.stale(101, "quick", "101:2"))
+	check("a button of another card runs", not OpenHold.stale(101, "quick", "104:2"))
+	check("a name that starts with digits is not a card", not OpenHold.stale(42, "fc-sphere", "42-work"))
+	check("a view key runs", not OpenHold.stale(101, "view-projects", nil))
+
+	-- An idle card that an agent's message wakes shows the chip too.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "108", nil, nil)
+	H.clock += 2000
+	roster.open_hold.input_at = H.clock
+	R.adopt(roster, (OpenHold.hold(roster, moved(list, 108, "working", "working"), "k1", H.clock)), os.time())
+	local idle_chip = Fake.by_class(R.render(roster, R.ctx(roster)), "ar-of")[1]
+	check("a held idle card shows its chip", where(roster) == "idle:108" and idle_chip ~= nil, where(roster))
+
+	-- You stop tapping: the hold ends and the card goes along.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	H.clock += 2000
+	roster.open_hold.input_at = H.clock -- a tap, as the block's hooks note it
+	woke = moved(list, 101, "working", "working")
+	R.adopt(roster, (OpenHold.hold(roster, woke, "k1", H.clock)), os.time())
+	H.clock += C.TIME.open_hold_quiet_ms
+	local real
+	real, held = OpenHold.hold(roster, woke, "k1", H.clock)
+	check("a quiet thumb ends the hold", not held)
+	R.adopt(roster, real, os.time())
+	check("the card then goes along", where(roster) == "working:101", where(roster))
 
 	-- The same send long before the move: the agent moved by itself.
 	roster, list = fresh(R)

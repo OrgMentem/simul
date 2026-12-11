@@ -1,13 +1,13 @@
 --!strict
 -- PROTOTYPE (crew tabs, 2026-12-11). The user: "if members of a crew card run
 -- from different projects we should probably show the project icon on their
--- tabs. proto".
+-- tabs. proto", then of a first round of new tab layouts: "shouldnt we match
+-- card headers?". Each design reuses the card header's project mark (its
+-- tile with the reason or spinner badge on the corner, Card.head_parts).
 --   0 today    today's tabs: the lane dot and the name
---   A every    the project's mark between the dot and the name, on every tab
---   B others   the mark only on the tabs of members outside the lead's
---              project (the crew's title names that one)
---   C lamp     the mark in place of the lane dot; the dot is its badge
---   D groups   the tabs grouped by project, one mark before each group
+--   A every    every tab: the header's mark in place of the lane dot
+--   B others   the header's mark on the tabs of members outside the lead's
+--              project (the crew's title names that one); the dot on the rest
 -- Every design draws today's tabs while all the members share one project,
 -- and names the member's project in the tab's title.
 --
@@ -24,10 +24,8 @@ Bar.setup({
 	default = "all",
 	designs = {
 		{ key = "today", letter = "0", label = "today" },
-		{ key = "all", letter = "A", label = "mark on every tab" },
-		{ key = "others", letter = "B", label = "mark outside the lead's project" },
-		{ key = "lamp", letter = "C", label = "mark as the lamp" },
-		{ key = "groups", letter = "D", label = "grouped by project" },
+		{ key = "all", letter = "A", label = "header mark on every tab" },
+		{ key = "others", letter = "B", label = "header mark outside the lead's project" },
 	},
 })
 

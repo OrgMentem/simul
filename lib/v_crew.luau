@@ -221,31 +221,87 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		-- left as a line along its top edge (user, 2026-11-29: "just the top
 		-- line for cache ttl", prototype/crew-tab-meters).
 		local tabs = {}
-		for _, pane in Crew.order(crew) do
+		-- PROTOTYPE (crew tabs): the project's mark on a member's tab when the
+		-- crew's members run from more than one project
+		-- (prototype/crew-tabs/proto.luau). `proto`: nil or "today" draws
+		-- today's tabs; "all" a mark on every tab; "others" on the tabs of
+		-- members outside the lead's project; "lamp" the mark in place of the
+		-- lane dot, the dot as its badge; "groups" the tabs grouped by project
+		-- behind one mark each.
+		local proto: string? = (ctx :: any).proto_crew_tabs
+		local order = Crew.order(crew)
+		local seen: { [string]: boolean }, projects = {}, 0
+		for _, pane in order do
+			local member = Crew.agent(ctx.list, pane)
+			if member ~= nil and not seen[member.project] then
+				seen[member.project], projects = true, projects + 1
+			end
+		end
+		if projects < 2 or proto == "today" then proto = nil end
+		local function tile(project: string, key: string, class: string): any?
+			local label = C.project_label(ctx.settings, project)
+			local mark = U.tile(project, ctx.logos, label, ctx.settings)
+			if mark == nil then return nil end
+			return U.el("span", { key = key, class = class .. " is-c" .. tostring(U.tile_color(project, ctx.settings)), title = "Project: " .. label }, { mark })
+		end
+		if proto == "groups" then
+			local groups: { { string } } = {}
+			local grouped: { [string]: { number } } = {}
+			for _, pane in order do
+				local member = Crew.agent(ctx.list, pane)
+				local project = if member ~= nil then member.project else ""
+				if grouped[project] == nil then
+					grouped[project] = {}
+					table.insert(groups, { project })
+				end
+				table.insert(grouped[project], pane)
+			end
+			order = {}
+			for _, group in groups do
+				for _, pane in grouped[group[1]] do table.insert(order, pane) end
+			end
+		end
+		local last_project: string? = nil
+		for _, pane in order do
 			local member = Crew.agent(ctx.list, pane)
 			if member ~= nil then
 				local needs = table.find(crew.needs, pane) ~= nil
 				local line = Model.cache_line(member.cache, ctx.now)
 				local name = names[pane] or Crew.short(member)
-				local label = {
-					U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"),
-					U.text("", name, "name"),
-				}
+				local dot = U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot")
+				local label = { dot, U.text("", name, "name") }
+				if proto == "all" or (proto == "others" and member.project ~= root.project) then
+					local mark = tile(member.project, "tile", "ar-ct-tile")
+					if mark ~= nil then table.insert(label, 2, mark) end
+				elseif proto == "lamp" then
+					local mark = tile(member.project, "tile", "ar-ct-tile has-dot")
+					if mark ~= nil then
+						dot.p.class ..= " ar-ct-badge"
+						table.insert(mark.c, dot)
+						label[1] = mark
+					end
+				elseif proto == "groups" and member.project ~= last_project then
+					local head = tile(member.project, "g" .. pane, "ar-ct-group" .. (if last_project ~= nil then " is-next" else ""))
+					if head ~= nil then table.insert(tabs, head) end
+				end
+				last_project = member.project
 				if member.loose and not needs then table.insert(label, U.text("is-n", "· loose", "n")) end
 				if line ~= nil then
 					table.insert(label, U.el("i", { key = "ttl", class = "ar-crew-ttl" .. (if line.tone == "expiring" then " is-expiring" else "") }, {
 						U.el("i", { key = "f", class = Model.width_class(line.value) }),
 					}))
 				end
+				local title = if line ~= nil then name .. " · cache " .. line.left .. " left" else name
+				if proto ~= nil then title = name .. " · " .. C.project_label(ctx.settings, member.project) .. (if line ~= nil then " · cache " .. line.left .. " left" else "") end
 				table.insert(tabs, U.el("button", {
 					key = "t" .. pane,
 					class = "ar-ct" .. (if pane == picked.pane then " is-on" else ""),
-					title = if line ~= nil then name .. " · cache " .. line.left .. " left" else name,
+					title = title,
 					actions = { click = "crew-pick=" .. root.pane .. ":" .. pane },
 				}, label))
 			end
 		end
-		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs" }, tabs))
+		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if proto ~= nil then "is-proto-" .. proto else nil }, tabs))
 		if picked.loose then table.insert(kids, Crew.loose_actions(ctx, picked, names)) end
 		local member_ctx = table.clone(ctx)
 		member_ctx.ui = table.clone(ctx.ui)

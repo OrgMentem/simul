@@ -1,0 +1,18 @@
+/* PROTOTYPE (crew tabs): a project's mark on a crew member's tab, in the
+   project's colour as on the card header (lib/v_crew.luau, `proto_crew_tabs`).
+   Design C puts the lane dot on the mark's corner; design D draws one mark
+   before each project's tabs, a hairline between the groups. */
+.ar-card.ar-crew [data-role='ar.crew-tabs'] {
+	& .ar-ct-tile, & .ar-ct-group { display: flex; flex: none; align-items: center; }
+	& :is(.ar-ct-tile, .ar-ct-group) .ar-ptile { width: 15px; height: 15px; border-radius: 4px; font-size: 9px; }
+	& :is(.ar-ct-tile, .ar-ct-group) .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--_g) 32%, transparent); }
+	& .ar-ct-tile.has-dot { position: relative; margin-right: 2px; }
+	& .ar-ct-badge { position: absolute; right: -4px; bottom: -4px; box-shadow: 0 0 0 1.5px var(--l1); }
+	& .ar-ct-badge:not(.is-kind) { width: 6px; height: 6px; }
+	& .ar-ct-badge.is-kind { border-radius: 50%; background: var(--l1); padding: 1px; }
+	& .ar-ct-badge.is-kind .sf-icon { width: 8px; height: 8px; }
+	& .ar-ct.is-on .ar-ct-badge { box-shadow: 0 0 0 1.5px light-dark(var(--card), var(--l2)); }
+	& .ar-ct.is-on .ar-ct-badge.is-kind { background: light-dark(var(--card), var(--l2)); }
+	& .ar-ct-group { padding: 0 3px 0 6px; }
+	& .ar-ct-group.is-next { margin-left: 4px; padding-left: 9px; border-left: 1px solid var(--l2); }
+}

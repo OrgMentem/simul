@@ -310,7 +310,7 @@ export function refusePlaintextWrites(steps: readonly Step[]) {
 	}
 }
 
-function mcpFindings(file: string, text: string): Finding[] {
+export function mcpFindings(file: string, text: string): Finding[] {
 	const rows: Finding[] = [];
 	for (const hit of jsonFindings(text)) {
 		const [root, server, group, key] = hit.keys;

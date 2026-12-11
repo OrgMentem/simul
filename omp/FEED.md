@@ -445,37 +445,18 @@ summary or its branch.
 
 `tree` is `null` until the active branch moves inside this session binding
 (omp's `session_tree` event); a session switch or branch clears it. omp 19.5
-rewinds this way (Edit & resend, Esc Esc's rewind page), and so do its Undo,
-`/tree` and `/simul-unrewind` (`/simul-uncompact` clears it again). omp 19.4
-rewound to a new session file instead, which shows as a new `session_id`.
+rewinds this way (Edit & resend, Esc Esc's rewind page), and so do its Undo
+and `/tree` (`/simul-uncompact` clears it again). omp 19.4 rewound to a new
+session file instead, which shows as a new `session_id`. Simul reads it to
+mirror the prompt a rewind gave back (lib/rewound.luau); it offers no Undo of
+such a move: omp's own Undo and its rewind page undo it.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `tree.from` | S | The leaf entry id before the move, at most 256 bytes (a longer one writes `tree` as `null`). `/simul-unrewind` goes back there. |
+| `tree.from` | S | The leaf entry id before the move, at most 256 bytes (a longer one writes `tree` as `null`). |
 | `tree.to` | S? | The leaf entry id after the move; `null` when the branch is empty or the id is over 256 bytes. |
 | `tree.at` | T | When the writer saw the move. |
-| `tree.prompt` | S? | The user message omp put back in its composer (cut at `LIMIT.prompt` = 2000): the move's target (`session_before_tree`'s `preparation.targetId`) when that is a user message, which omp 19.5 gives back as it goes to its parent (Edit & resend, the rewind page, `/tree` on a prompt). `null` for any other target: a `/tree` pick of an answer, omp's Undo, `/simul-unrewind`. |
-| `tree.undo` | S | `none` when `from` is a user message: omp's tree navigation to a user message lands on its parent, so nothing can return to `from` (omp leaves it so when a rewind stopped a turn before any answer). Otherwise `ok`. |
-
-`shell` is `true` while a `!` or `$` command you typed in omp runs. omp tells
-only its start (`user_bash`, `user_python`); the writer checks every second
-and writes `false` once the command's `bashExecution` or `pythonExecution`
-result is in the session. omp's own rewind waits for such a command, and so
-does Simul's **Undo** (Tern lists the agent as idle meanwhile).
-
-`/simul-unrewind SESSION FROM TO [resend]` names one move: the session id,
-`tree.from` and `tree.to` (`-` for `null`). It goes to FROM with
-`ctx.navigateTree(FROM, { summarize: false })`, as omp's own Undo of a rewind
-does, and leaves the composer alone. It refuses, with a notification and no
-change: for another session; while the agent works, holds queued messages,
-compacts, retries, or runs a `!` or `$` command (omp tells only their start,
-`user_bash` and `user_python`; one counts as over once its `bashExecution` or
-`pythonExecution` result is in the session); when FROM is missing or a user
-message; and unless omp is still where the move put it: its leaf is TO, or,
-with `resend`, the branch after TO holds exactly one message of yours (the
-card's resend). After the move it reports an error when omp's leaf is not
-FROM. Simul's card types it into omp's composer for **Undo**
-(lib/rewound.luau).
+| `tree.prompt` | S? | The user message omp put back in its composer (cut at `LIMIT.prompt` = 2000): the move's target (`session_before_tree`'s `preparation.targetId`) when that is a user message, which omp 19.5 gives back as it goes to its parent (Edit & resend, the rewind page, `/tree` on a prompt). `null` for any other target: a `/tree` pick of an answer, omp's Undo. |
 
 
 `tools/cold-recommend` accepts one JSON object on stdin:

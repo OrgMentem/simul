@@ -15,10 +15,10 @@ do
 	check("a poll that did not read the composer keeps it", Rewound.observe(1, "s2", nil, 112) == "Fix the parser")
 	check("it stays while the composer holds it", Rewound.observe(1, "s2", "Fix the parser", 115) == "Fix the parser")
 	check("held gives it to a send", Rewound.held(1) == "Fix the parser")
-	check("Undo resumes the session the rewind left", Rewound.undo(1) == "/resume s1")
+	check("from names the session the rewind left", Rewound.from(1) == "s1")
 	check("an edit in the pane ends it", Rewound.observe(1, "s2", "Fix the parser now", 118) == nil)
 	check("it does not come back with the same text", Rewound.observe(1, "s2", "Fix the parser", 121) == nil)
-	check("no linked prompt has no Undo", Rewound.undo(1) == nil)
+	check("no linked prompt names no session", Rewound.from(1) == nil)
 end
 
 -- The prompt must show within ARM_S of the session change.
@@ -43,7 +43,7 @@ do
 	Rewound.arm(11, "Go on", 101)
 	check("the card's prompt counts before the session change", Rewound.observe(11, "a", "Go on", 102) == "Go on" and not Rewound.rewinding(11))
 	check("the session change keeps it linked", Rewound.observe(11, "b", "Go on", 105) == "Go on")
-	check("the card's rewind left the session it armed in", Rewound.undo(11) == "/resume a")
+	check("the card's rewind left the session it armed in", Rewound.from(11) == "a")
 	check("a card's rewind says so", select(3, Rewound.observe(11, "b", "Go on", 106)) == true)
 end
 
@@ -55,7 +55,7 @@ do
 	local text, _, card = Rewound.observe(12, "b", "Go on", 102)
 	check("a pane rewind is no card's", text == "Go on" and card ~= true)
 	Rewound.observe(12, "c", "Go on", 105)
-	check("a second rewind with the same words leaves from its own session", Rewound.held(12) == "Go on" and Rewound.undo(12) == "/resume b")
+	check("a second rewind with the same words leaves from its own session", Rewound.held(12) == "Go on" and Rewound.from(12) == "b")
 end
 
 -- The card's own Edit & resend: nothing shows until omp's composer changes
@@ -183,139 +183,74 @@ do
 	Rewound.observe(30, "a", "Fix it", 102)
 	Rewound.resent(30, "Fix it better")
 	Rewound.forget(30)
-	local command, why = Rewound.resent_undo(30)
-	check("resent: before the host tells the new session, Undo waits and hides", command == nil and why ~= nil and Rewound.resent_id(30) == nil, why)
+	local from, why = Rewound.resent_from(30)
+	check("resent: before the host tells the new session, Undo waits", from == nil and why ~= nil, why)
 	Rewound.observe(30, "b", "", 110)
-	local back, sent = Rewound.resent_undo(30)
-	check("resent: in the new session, Undo resumes the old one", back == "/resume a" and sent == "Fix it better" and Rewound.resent_id(30) == "resume:a>b")
+	local back, sent = Rewound.resent_from(30)
+	check("resent: in the new session, Undo goes back to the old one", back == "a" and sent == "Fix it better" and Rewound.can_unresend(30))
 	Rewound.observe(30, "c", "", 120)
-	command = Rewound.resent_undo(30)
-	check("resent: once omp moved on, Undo refuses", command == nil and Rewound.resent_id(30) == nil)
+	from = Rewound.resent_from(30)
+	check("resent: once omp moved on, Undo refuses", from == nil)
 	Rewound.observe(31, "x", "", 100)
-	check("resent: no resend, no Undo", Rewound.resent_undo(31) == nil)
+	check("resent: no resend, no Undo", Rewound.resent_from(31) == nil)
 end
 
 -- omp 19.5 rewinds inside its session: the feed tells the branch move
--- (omp/FEED.md `tree`), and Undo goes back to the entry the move left.
-local function move(from: string, to: string?, at: number, prompt: string?, undo: string?)
-	return { from = from, to = to, at = at, prompt = prompt, undo = undo }
+-- (omp/FEED.md `tree`) and its own clock. Only a move made after this half
+-- first read the pane's feed counts.
+local function move(from: string, to: string?, at: number, prompt: string?)
+	return { from = from, to = to, at = at, prompt = prompt }
 end
 
 -- A rewind in the pane (Esc Esc): omp fills its composer before the feed
--- tells the move, so the composer read before it holds the prompt.
+-- tells the move, so the composer read before it holds the prompt. It stays
+-- in its session, so the card offers no Undo (omp's own Undo does it).
 do
-	check("tree: first sight of a pane tells no rewind", Rewound.observe(40, "s", "", 100, move("e1", "e0", 99, "Old prompt")) == nil and not Rewound.armed(40))
-	check("tree: the prompt before the feed tells the move tells nothing", Rewound.observe(40, "s", "Fix the parser", 101, move("e1", "e0", 99, "Old prompt")) == nil)
-	local text, _, card = Rewound.observe(40, "s", "Fix the parser", 102, move("e9", "e4", 101.5, "Fix the parser"))
-	check("tree: the move links the prompt omp's composer shows", text == "Fix the parser" and card ~= true)
-	check("tree: Undo names the session and the move, back to the entry it left", Rewound.undo(40) == "/simul-unrewind s e9 e4")
-	check("tree: the prompt's identity is that move", Rewound.consumes(40, "Fix the parser", Rewound.key("Fix the parser", "s#e9>e4@101.5"))
-		and not Rewound.consumes(40, "Fix the parser", Rewound.key("Fix the parser", "s")))
-	check("tree: the same move told again changes nothing", Rewound.observe(40, "s", nil, 103, move("e9", "e4", 101.5, "Fix the parser")) == "Fix the parser" and not Rewound.armed(40))
-	check("tree: a move that gave nothing back (Undo) ends it", Rewound.observe(40, "s", "Fix the parser", 106, move("e4", "e9", 105, nil)) == nil and not Rewound.armed(40))
-	check("tree: and has no Undo", Rewound.undo(40) == nil)
+	check("tree: a move already in the first feed read tells no rewind", Rewound.observe(40, "s", "", 100, move("e1", "e0", 99.2, "Old prompt"), 99.5) == nil and not Rewound.armed(40))
+	check("tree: the prompt before the feed tells the move tells nothing", Rewound.observe(40, "s", "Fix the parser", 101, move("e1", "e0", 99.2, "Old prompt"), 100.4) == nil)
+	local text, shown, card = Rewound.observe(40, "s", "Fix the parser", 102, move("e9", "e4", 101.5, "Fix the parser"), 101.6)
+	check("tree: the move links the prompt omp's composer shows", text == "Fix the parser" and shown == "s" and card ~= true)
+	check("tree: a rewind that stayed in its session has no Undo from the card", Rewound.from(40) == nil)
+	check("tree: the same move told again changes nothing", Rewound.observe(40, "s", nil, 103, move("e9", "e4", 101.5, "Fix the parser"), 102.6) == "Fix the parser" and not Rewound.armed(40))
+	check("tree: a move that gave nothing back (omp's Undo) ends it", Rewound.observe(40, "s", "Fix the parser", 106, move("e4", "e9", 105, nil), 105.1) == nil and not Rewound.armed(40))
 end
 
--- A move is a rewind only when omp's composer shows the message it went
--- back over, within ARM_S; a move back over no message, or an old one (a
--- feed that came back), is none.
+-- A move is a rewind only when omp's composer shows the message omp put
+-- back, within ARM_S; a move that gave nothing back, or an old one, is none.
 do
-	Rewound.observe(41, "s", "my draft", 100)
-	check("tree: the move's message must show in the composer", Rewound.observe(41, "s", "my draft", 101, move("a2", "a1", 100.5, "Fix it")) == nil and Rewound.armed(41))
+	Rewound.observe(41, "s", "my draft", 100, nil, 99.5)
+	check("tree: the move's message must show in the composer", Rewound.observe(41, "s", "my draft", 101, move("a2", "a1", 100.5, "Fix it"), 100.6) == nil and Rewound.armed(41))
 	check("tree: other text never counts", Rewound.observe(41, "s", "my draft", 101 + Rewound.ARM_S + 1) == nil and not Rewound.armed(41))
-	Rewound.observe(42, "s", "my draft", 100)
-	check("tree: a move back over no message is no rewind", Rewound.observe(42, "s", "my draft", 101, move("b1", "b5", 100.5, nil)) == nil and not Rewound.armed(42))
-	check("tree: a move older than ARM_S is no rewind", Rewound.observe(42, "s", "Fix", 130, move("b5", "b1", 110, "Fix")) == nil and not Rewound.armed(42))
+	Rewound.observe(42, "s", "my draft", 100, nil, 99.5)
+	check("tree: a move that gave nothing back is no rewind, and leaves a draft alone", Rewound.observe(42, "s", "my draft", 101, move("b1", "b5", 100.5, nil), 100.6) == nil and not Rewound.armed(42))
+	check("tree: a move older than ARM_S is no rewind", Rewound.observe(42, "s", "Fix", 130, move("b5", "b1", 110, "Fix"), 129) == nil and not Rewound.armed(42))
 end
 
--- The card's own Edit & resend: the feed tells its move after omp's
--- composer showed the prompt, before the resend goes.
+-- A reload in the same second as a move: the feed's own clock, to the
+-- millisecond, tells that the move came before this half's first read.
 do
-	Rewound.observe(43, "s", "", 100)
-	Rewound.arm(43, "Go on", 101)
-	check("tree: the card's prompt counts at once", Rewound.observe(43, "s", "Go on", 102) == "Go on")
-	check("tree: before the feed tells the move, no Undo (the session did not change)", Rewound.undo(43) == nil)
-	Rewound.observe(43, "s", "Go on", 103, move("c7", "c3", 102.2, "Go on"))
-	check("tree: the card's rewind stays the card's", select(3, Rewound.observe(43, "s", "Go on", 104)) == true and not Rewound.armed(43))
-	check("tree: Undo goes back to the entry the card's rewind left", Rewound.undo(43) == "/simul-unrewind s c7 c3")
-	check("tree: the card's prompt keeps the identity its send took", Rewound.consumes(43, "Go on", Rewound.key("Go on", "s")))
-	Rewound.resent(43, "Go on, faster")
-	Rewound.forget(43)
-	local command, sent = Rewound.resent_undo(43)
-	check("tree resent: Undo goes back to that entry, past the resend", command == "/simul-unrewind s c7 c3 resend" and sent == "Go on, faster"
-		and Rewound.resent_id(43) == "tree:s#c7>c3@102.2")
-	Rewound.observe(43, "s", "", 110, move("c9", "c7", 109, nil))
-	check("tree resent: a later move leaves the edit", Rewound.resent_id(43) == nil)
+	check("tree: a move a moment before the first feed read is none", Rewound.observe(43, "s", "Go", 101, move("h2", "h1", 100.7, "Go"), 100.9) == nil and not Rewound.armed(43))
+	check("tree: a pane read before its feed came takes the first feed read as its start",
+		Rewound.observe(44, "s", "Go", 101) == nil and Rewound.observe(44, "s", "Go", 102, move("h2", "h1", 101.7, "Go"), 101.9) == nil and not Rewound.armed(44))
+	check("tree: a move after it counts", Rewound.observe(44, "s", "Go", 103, move("h4", "h1", 102.5, "Go"), 102.6) == "Go")
 end
 
--- The feed can tell the card's move after the resend went.
+-- The card's own Edit & resend in omp 19.5: the feed's move tells nothing
+-- new, the card's prompt stays the card's, and its resend has no Undo (the
+-- session never changes).
 do
-	Rewound.observe(44, "s", "", 100)
-	Rewound.arm(44, "Go on", 101)
-	Rewound.observe(44, "s", "Go on", 102)
-	Rewound.resent(44, "Go on, faster")
-	Rewound.forget(44)
-	check("tree resent: before the move is told, Undo waits and hides", Rewound.resent_undo(44) == nil and Rewound.resent_id(44) == nil)
-	Rewound.observe(44, "s", "", 104, move("d7", "d3", 103, "Go on"))
-	check("tree resent: the rewind's move, told late, gives Undo its entry", Rewound.resent_undo(44) == "/simul-unrewind s d7 d3 resend")
-	check("tree resent: and arms no rewind in the pane", not Rewound.armed(44) and Rewound.held(44) == nil)
-end
-
--- An omp 19.5 whose feed tells no moves (an omp started before this
--- Simul): the card's resend works, but its Undo never shows.
-do
-	Rewound.observe(45, "s", "", 100)
+	Rewound.observe(45, "s", "", 100, nil, 99.5)
 	Rewound.arm(45, "Go on", 101)
-	Rewound.observe(45, "s", "Go on", 102)
-	check("no tree: a linked card prompt has no Undo in the same session", Rewound.undo(45) == nil)
+	check("tree: the card's prompt counts at once", Rewound.observe(45, "s", "Go on", 102) == "Go on")
+	Rewound.observe(45, "s", "Go on", 103, move("c7", "c3", 102.2, "Go on"), 102.3)
+	check("tree: the card's rewind stays the card's", select(3, Rewound.observe(45, "s", "Go on", 104)) == true and not Rewound.armed(45))
+	check("tree: and has no Undo from the card", Rewound.from(45) == nil)
 	Rewound.resent(45, "Go on, faster")
 	Rewound.forget(45)
-	for t = 103, 130 do
+	for t = 105, 130 do
 		Rewound.observe(45, "s", "", t)
 	end
-	check("no tree: the resend's Undo never shows", Rewound.resent_id(45) == nil)
-end
-
--- Two rewinds of the same words in one session are two prompts: each has
--- its own identity and its own Undo.
-do
-	Rewound.observe(46, "s", "", 100)
-	Rewound.observe(46, "s", "Go", 102, move("f3", "f1", 101, "Go"))
-	local _, first = Rewound.observe(46, "s", "Go", 103)
-	Rewound.observe(46, "s", "", 104)
-	Rewound.observe(46, "s", "Go", 106, move("f5", "f1", 105, "Go"))
-	local _, second = Rewound.observe(46, "s", "Go", 107)
-	check("tree: the same words rewound twice are two prompts", first ~= nil and second ~= nil and first ~= second)
-	check("tree: Undo names the second move", Rewound.undo(46) == "/simul-unrewind s f5 f1")
-	check("tree: a send for the first one's prompt does not take the second", not Rewound.consumes(46, "Go", Rewound.key("Go", first)))
-end
-
--- A move omp cannot return from (its `from` is a message of yours): the
--- prompt links, but Undo refuses before anything reaches omp.
-do
-	Rewound.observe(47, "s", "", 100)
-	check("tree: a move with no way back still links its prompt", Rewound.observe(47, "s", "Go", 102, move("g2", "g1", 101, "Go", "none")) == "Go")
-	local command, why = Rewound.undo(47)
-	check("tree: its Undo refuses with why", command == nil and why ~= nil, why)
-end
-
--- While a command you typed in omp runs (the feed's `shell`), Undo refuses
--- before anything reaches omp: Tern lists the agent as idle meanwhile.
-do
-	Rewound.observe(49, "s", "", 100)
-	Rewound.observe(49, "s", "Go", 102, move("k2", "k1", 101, "Go"))
-	Rewound.observe(49, "s", "Go", 103, nil, true)
-	local command, why = Rewound.undo(49)
-	check("tree: Undo waits for a command of yours", command == nil and why ~= nil, why)
-	Rewound.observe(49, "s", "Go", 104, nil, false)
-	check("tree: and goes once it ended", Rewound.undo(49) == "/simul-unrewind s k2 k1")
-end
-
--- A move made before this window half first looked (a reload, a feed that
--- came back) is no rewind, even within ARM_S.
-do
-	Rewound.observe(48, "s", "Go", 101)
-	check("tree: a move from before this half started is ignored", Rewound.observe(48, "s", "Go", 102, move("h2", "h1", 99.5, "Go")) == nil and not Rewound.armed(48))
+	check("tree: the resend's Undo never shows", not Rewound.can_unresend(45))
 end
 
 T.done()

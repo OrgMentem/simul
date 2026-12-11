@@ -2798,70 +2798,15 @@ try {
 		const tree = coldFeed().tree;
 		return tree === null ? null : { ...record(tree), at: 0 };
 	};
-	assert.deepEqual(moveTree("u2", "a2", "a1"), { from: "a2", to: "a1", at: 0, prompt: "Second", undo: "ok" }, "a rewind gives back its target message");
-	assert.deepEqual(moveTree("a2", "a1", "a2"), { from: "a1", to: "a2", at: 0, prompt: null, undo: "ok" }, "a move to a later point (Undo) gives nothing back");
+	assert.deepEqual(moveTree("u2", "a2", "a1"), { from: "a2", to: "a1", at: 0, prompt: "Second" }, "a rewind gives back its target message");
+	assert.deepEqual(moveTree("a2", "a1", "a2"), { from: "a1", to: "a2", at: 0, prompt: null }, "a move to a later point (Undo) gives nothing back");
 	assert.equal(moveTree("a1", "a2", "a1")?.prompt, null, "a /tree pick of an answer gives nothing back, though a prompt of yours follows it");
 	assert.equal(moveTree("u1", "a2", null)?.prompt, "First", "a rewind to before the first message");
 	assert.equal(moveTree("u2", "a2", "sum")?.prompt, "Second", "a rewind with a branch summary");
-	assert.equal(moveTree("u2", "u2", "a1")?.undo, "none", "nothing returns to a message of yours: omp lands on its parent");
 	treeHandlers.get("session_switch")!({}, coldCtx);
 	flush();
 	assert.equal(coldFeed().tree, null, "a session switch clears the move");
-
-	// /simul-unrewind SESSION FROM TO [resend]: only the move it names, while omp is still there and idle.
-	const unrewind = treeCommands.get("simul-unrewind");
-	assert.ok(unrewind);
-	const all = [u1, a1, u2, a2];
-	let current: Entry[] = [u1, a1];
-	let landing: string | undefined;
-	const went: string[] = [];
-	const extraEntries: Entry[] = [];
-	let idle = true;
-	const treeCtx = { ...coldCtx, isIdle: () => idle,
-		sessionManager: { ...ctx.sessionManager, getBranch: () => current, getLeafId: () => current.at(-1)?.id ?? null,
-			getEntry: (id: string) => [...all, ...current].find(e => e.id === id), getEntriesView: () => [...all, ...extraEntries] },
-		async navigateTree(id: string) {
-			went.push(id);
-			const target = landing ?? id;
-			current = all.slice(0, all.findIndex(e => e.id === target) + 1);
-			return { cancelled: false };
-		},
-	};
-	const run = async (args: string) => { await unrewind(args, treeCtx); return notices.pop(); };
-	notices.length = 0;
-	assert.match((await run("a2 a1"))!, /use \/simul-unrewind/);
-	assert.match((await run("other a2 a1"))!, /another session/);
-	idle = false;
-	assert.match((await run("fixture a2 a1"))!, /wait until/);
-	idle = true;
-	treeHandlers.get("user_bash")!({ command: "sleep 9" }, treeCtx);
-	flush();
-	assert.equal(coldFeed().shell, true, "the feed tells a `!` command of yours");
-	const shellCheck = () => { for (const [id, timer] of [...timers]) if (timer.ms === 1000) { timers.delete(id); timer.callback(); } };
-	shellCheck();
-	assert.match((await run("fixture a2 a1"))!, /wait until/, "a `!` command of yours still runs");
-	extraEntries.push({ type: "message", id: "b1", message: { role: "bashExecution", command: "sleep 9", timestamp: Date.now() + 1 } });
-	shellCheck();
-	flush();
-	assert.equal(coldFeed().shell, false, "the feed tells the command ended");
-	assert.match((await run("fixture u2 a1"))!, /cannot return to that exact point/);
-	assert.match((await run("fixture a2 u1"))!, /moved on/, "the leaf is no longer the move's");
-	assert.deepEqual(went, []);
-	assert.equal(await run("fixture a2 a1"), undefined);
-	assert.deepEqual(went, ["a2"], "back to the entry the move left, once the shell command is over");
-	// The card's resend: one message of yours after TO.
-	const u2b = { type: "message", id: "u2b", parentId: "a1", timestamp: at, message: { role: "user", content: "Second, edited" } };
-	const a2b = { type: "message", id: "a2b", parentId: "u2b", timestamp: at, message: { role: "assistant", content: "Two again" } };
-	current = [u1, a1, u2b, a2b];
-	assert.match((await run("fixture a2 a1"))!, /moved on/, "without `resend`, the leaf must be TO");
-	assert.equal(await run("fixture a2 a1 resend"), undefined);
-	assert.deepEqual(went.at(-1), "a2");
-	current = [u1, a1, u2b, a2b, { ...u2b, id: "u3", parentId: "a2b" }];
-	assert.match((await run("fixture a2 a1 resend"))!, /moved on/, "a second message of yours after TO");
-	current = [u1, a1];
-	landing = "a1";
-	assert.match((await run("fixture a2 a1"))!, /did not land/, "a landing elsewhere is reported");
-	console.log("ok   tree: a move's target message and way back, and /simul-unrewind's checks");
+	console.log("ok   tree: a move's leaves and the message omp put back in its composer");
 
 	// The recommender imports without credentials and renders without network.
 	const render = (entries: unknown[], cap = 700000) => {

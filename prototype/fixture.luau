@@ -102,9 +102,6 @@ fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackwa
 fixture.rewound = {} :: { [string]: string }
 -- The panes whose rewind a card's resend asked for (`Agent.rewound_card`).
 fixture.rewound_card = {} :: { [string]: boolean }
--- The panes whose card resend went, until another send or its Undo
--- (`Agent.resend_undo`: the "edited" mark offers Undo).
-fixture.resend_undo = {} :: { [string]: string }
 -- omp's idle-compaction settings as a feed carries them (FEED.md
 -- `idle_compaction`): on, from 200K tokens, 300 s for a short cache, remote first.
 local OMP_IDLE = { enabled = true, threshold = 200000, timeout_s = 300, methods = { "remote", "snapcompact", "soft" } }
@@ -361,7 +358,6 @@ function fixture.set(name: string): boolean
 	put(K.delivered, {})
 	table.clear(fixture.rewound)
 	table.clear(fixture.rewound_card)
-	table.clear(fixture.resend_undo)
 	return true
 end
 
@@ -2901,7 +2897,6 @@ local function agent_of(view: View, t0: number): simul.Agent
 		prediction = if view.state == "idle" and not lost and fixture.rewound[tostring(spec.pane)] == nil then spec.prediction else nil,
 		rewound = fixture.rewound[tostring(spec.pane)],
 		rewound_card = fixture.rewound_card[tostring(spec.pane)],
-		resend_undo = fixture.resend_undo[tostring(spec.pane)],
 		program = "omp",
 		cache = cache_of(view, t0),
 		launch = launch,
@@ -4347,18 +4342,10 @@ function verbs.edit_turn(pane: number, text: string, in_pane: boolean?): (boolea
 	return true, nil
 end
 
--- omp's way back to before a rewind (Undo on the card's mark): the message
--- it gave back leaves omp's composer. With `resend`, Undo on a card
--- resend's "edited" mark.
-function verbs.undo_rewind(pane: number, resend: boolean?): (boolean, string?)
+-- omp's `/resume` of the session a rewind left (Undo on the card's mark):
+-- the message it gave back leaves omp's composer.
+function verbs.undo_rewind(pane: number): (boolean, string?)
 	record("undo_rewind", pane)
-	if resend then
-		if fixture.resend_undo[tostring(pane)] == nil then
-			return false, "Simul no longer knows where that edit came from: undo it in omp"
-		end
-		fixture.resend_undo[tostring(pane)] = nil
-		return true, nil
-	end
 	if fixture.rewound[tostring(pane)] == nil then
 		return false, "omp no longer holds that message"
 	end
@@ -4419,8 +4406,6 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 	if not fixture.enabled then
 		return false, "the fixture is off"
 	end
-	-- A send in the place of the card's own rewind is its resend.
-	fixture.resend_undo[tostring(pane)] = if fixture.rewound_card[tostring(pane)] then "fixture:" .. tostring(pane) else nil
 	fixture.rewound[tostring(pane)] = nil
 	fixture.rewound_card[tostring(pane)] = nil
 	local first, why = first_message(pane, text, now)

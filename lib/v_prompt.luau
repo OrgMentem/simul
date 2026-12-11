@@ -195,11 +195,13 @@ end
 
 -- A rewind made in omp's own pane (lib/rewound.luau; the card's field shows
 -- the message it gave back): a mark at the end of the text box says so, with
--- Undo, back to before the rewind (Rewound.undo). Not for a card's own
--- resend (`rewound_card`, in every roster), nor once this card sent the
--- message. The Undo names the rewind it stands for (Rewound.key). omp keeps
--- the conversation it left whole (omp 19.5 as a branch of the session, omp
--- 19.4 as the old session): the words say "a copy".
+-- Undo, omp 19.4's `/resume` of the session it left (`rewound_undo`). A
+-- rewind that stayed in its session (omp 19.5) has no Undo here: omp's own
+-- Undo and its rewind page undo it. Not for a card's own resend
+-- (`rewound_card`, in every roster), nor once this card sent the message.
+-- The Undo names the rewind it stands for (Rewound.key). omp keeps what it
+-- left whole (omp 19.4 the old session, omp 19.5 a branch): the words say
+-- "a copy".
 local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	local back = agent.rewound
 	if back == nil or agent.rewound_card == true then
@@ -211,14 +213,17 @@ local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 		return nil
 	end
 	local quote = U.clip((string.gsub(back, "%s+", " ")), 60)
-	return U.el("div", { class = "ar-rewind", key = "rewind", title = "Find the first version later on omp's rewind page (Esc Esc)" }, {
+	local kids: { any } = {
 		U.icon("history"),
 		U.div("ar-rewind-t", {
 			U.text("ar-rewind-h", "Rewound in omp's pane", "h"),
 			U.text("ar-rewind-s", "omp went back to before “" .. quote .. "” and keeps a copy", "s"),
 		}, "t"),
-		U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane) .. ":" .. Rewound.key(back, agent.rewound_in)),
-	})
+	}
+	if agent.rewound_undo == true then
+		table.insert(kids, U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane) .. ":" .. Rewound.key(back, agent.rewound_in)))
+	end
+	return U.el("div", { class = "ar-rewind", key = "rewind", title = "Undo it in omp's pane, or find the first version on omp's rewind page (Esc Esc)" }, kids)
 end
 
 -- The band over a resend's turn (lib/resend.luau): what the send takes out
@@ -345,14 +350,15 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			table.insert(foot, U.icon(if opened then "chev" else "chev-r"))
 		end
 		if edited then
-			-- Undo: back to where the resend's rewind came from
-			-- (lib/rewound.luau Rewound.resent_undo), once the turn is over,
-			-- and only where the window knows that place (`resend_undo`).
+			-- Undo: omp 19.4's `/resume` of the session the resend's rewind
+			-- left (lib/rewound.luau Rewound.resent_from), once the turn is
+			-- over. A resend whose rewind stayed in its session (omp 19.5)
+			-- has none (`resend_undo`).
 			local badge: { any } = { U.icon("history"), U.text("", "edited", "t") }
-			if agent.state ~= "working" and agent.resend_undo ~= nil then
-				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane) .. ":" .. agent.resend_undo, { class = "ar-prompt-undo", title = "Go back to the first version" }))
+			if agent.state ~= "working" and agent.resend_undo == true then
+				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane), { class = "ar-prompt-undo", title = "Go back to the first version" }))
 			end
-			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it later on omp's rewind page (Esc Esc)" }, badge))
+			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it on omp's rewind page (Esc Esc)" }, badge))
 		end
 		if pen ~= nil then
 			table.insert(foot, pen)

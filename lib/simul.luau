@@ -88,10 +88,12 @@ export type Agent = {
 	rewound: string?,
 	rewound_in: string?,
 	rewound_card: boolean?,
-	-- Undo on a card resend's "edited" mark can go: Simul knows where that
-	-- resend's rewind came from, and the identity of that rewind
-	-- (lib/rewound.luau `Rewound.resent_id`).
-	resend_undo: string?,
+	-- Undo on the card's rewind mark, and beside a card resend's "edited",
+	-- can go: the rewind moved to a new session (omp 19.4, lib/rewound.luau
+	-- `Rewound.from`, `Rewound.can_unresend`). A rewind that stayed in its
+	-- session (omp 19.5) has no Undo from the card.
+	rewound_undo: boolean?,
+	resend_undo: boolean?,
 	-- The program the agent runs, `simul.program` of its command: "omp" for omp.
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.

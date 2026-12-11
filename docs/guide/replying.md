@@ -43,18 +43,19 @@ omp's own **Edit & resend**: omp rewinds to the point before the prompt and
 keeps the first version as a branch of the session. Simul then sends your
 edited text in its place, and the new prompt reads _edited_. The pen pulses
 while omp rewinds. The pen hides while a send from the card is on its way or
-waits in omp's queue, because omp drops its queue when it rewinds. Once the
-turn is over, **Undo** beside _edited_ returns omp to the first version.
-Later, omp's rewind page (`esc` twice in omp) finds it.
+waits in omp's queue, because omp drops its queue when it rewinds. To go
+back to the first version, use omp's own **Undo**: the "Rewound … · Undo"
+notice that omp shows in its pane right after the rewind, or omp's rewind
+page (`esc` twice in omp), which keeps every version.
 
 **Edit & resend** in omp's own pane, or a rewind from omp's rewind page, puts
 the prompt in the card's empty field too, and a mark at the end of the card
 says omp went back and keeps a copy. The prompt then sits in both fields and
 stays linked: a send or a change in the pane empties the card's copy, and a
 send from the card empties omp's field. An edit in the card makes the prompt
-your draft. **Undo** on the mark returns omp to where it was before the
-rewind, as omp's own **Undo** does: the prompt leaves omp's field, and the
-card's unedited copy goes with it.
+your draft. To undo the rewind, use omp's own **Undo** in its pane (the
+"Rewound … · Undo" notice) or its rewind page. omp's Undo also takes the
+prompt out of its field, and the card's unedited copy goes with it.
 
 ![A prompt being edited for a resend, with the band over the dimmed turn](../assets/screenshots/reply-rewind.png)
 

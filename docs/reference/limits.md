@@ -350,27 +350,25 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   10 seconds of the rewind. A Simul reload at that moment misses it.
 - With omp 19.5, Simul's omp extension reports each rewind. An omp that
   started before a Simul update with that report runs the older extension: a
-  rewind in its pane does not fill the card's field, and **Undo** beside
-  _edited_ does not show. Restart that omp to load the new extension.
+  rewind in its pane does not fill the card's field. Restart that omp to load
+  the new extension.
 - The card's pen edits the newest prompt of yours only, one of 2,000
   characters or fewer, and only while omp's queue is empty. Use omp's pane
   for an older or longer prompt.
 - An edit for a resend is not kept when Simul reloads: the field keeps its
   text as a plain draft.
-- **Undo** on a rewind's mark works while omp's field still holds the prompt
-  as the rewind gave it back. After an edit or a send in the pane, undo the
-  rewind in omp.
-- **Undo** on a rewind's mark or beside _edited_ refuses, and leaves omp's
-  field as it is, while omp works, holds queued messages or runs a `!` or
-  `$` command, and after omp moved to another point or session. With omp
-  19.5 it also refuses for a rewind that stopped a turn before any answer:
-  omp cannot return to that exact point, but its rewind page can.
+- With omp 19.5, the card has no **Undo** for a rewind: omp stays in the
+  same session, and Simul cannot drive omp's branches safely from outside.
+  Use omp's own **Undo** (the "Rewound … · Undo" notice in its pane, shown
+  right after the rewind) or its rewind page (`esc` twice in omp).
+- With omp 19.4, which rewinds to a new session, **Undo** on a rewind's mark
+  works while omp's field still holds the prompt as the rewind gave it back,
+  and **Undo** beside _edited_ shows once the turn is over and works while
+  omp's field is empty and omp is still in the session the rewind made.
+  Neither shows after Simul reloads. Otherwise `/resume` in omp finds the
+  first version.
 - The mark of a rewind in the pane shows only while omp's field holds the
   prompt as the rewind gave it back.
-- **Undo** beside _edited_ shows once the turn is over, and works while
-  omp's field is empty and your edited prompt is still omp's newest. It does
-  not show after Simul reloads. Otherwise omp's rewind page (`esc` twice in
-  omp) finds the first version.
 
 ### Dialogs
 

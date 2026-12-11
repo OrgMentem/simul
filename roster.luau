@@ -7023,8 +7023,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "rewind-undo" then
 		-- Undo on the mark of a rewind made in omp's pane
-		-- (`rewind-undo=7:<its Rewound.key>`): omp goes back to where it
-		-- left (lib/rewound.luau `Rewound.undo`), and the message it gave
+		-- (`rewind-undo=7:<its Rewound.key>`): omp goes back to the session
+		-- it left (lib/rewound.luau `Rewound.from`), and the message it gave
 		-- back leaves the field with omp's copy. The window refuses when omp
 		-- holds another rewind's message by then.
 		local pane_text, key = string.match(value or "", "^(%d+):(.+)$")
@@ -7035,16 +7035,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			make_action(roster, "undo-rewind", agent.pane, draft.identity, { rewound = key })
 		end
 	elseif act == "resend-undo" then
-		-- Undo on a card resend's "edited" mark (`resend-undo=7:<its rewind>`,
-		-- lib/rewound.luau `Rewound.resent_id`): omp goes back to where that
-		-- resend's rewind left (`Rewound.resent_undo`); the window refuses
-		-- once omp moved on, or for another rewind.
-		local pane_text, move = string.match(value or "", "^(%d+):(.+)$")
-		local pane = tonumber(pane_text)
+		-- Undo on a card resend's "edited" mark (`resend-undo=7`): omp goes
+		-- back to the session the resend's rewind left (lib/rewound.luau
+		-- `Rewound.resent_from`); the window refuses once omp moved on.
+		local pane = tonumber(value)
 		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
-		if agent ~= nil and move ~= nil then
+		if agent ~= nil then
 			local draft = Reply.draft(ui, agent, os.time())
-			make_action(roster, "undo-rewind", agent.pane, draft.identity, { resend = true, move = move })
+			make_action(roster, "undo-rewind", agent.pane, draft.identity, { resend = true })
 		end
 	elseif act == "recall" or act == "unqueue" then
 		-- A pinned queued send (`recall=7:<id>`): the newest one omp holds

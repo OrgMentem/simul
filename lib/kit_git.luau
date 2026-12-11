@@ -3,6 +3,7 @@
 -- Set up Git sheet, the Git sheet (remote and push), Commit outside changes,
 -- and the secret rows that block a commit or a push.
 local Edit = require("./textedit")
+local Model = require("./kit_model")
 local U = require("./view_ui")
 local Write = require("./kit_write")
 local G = {}
@@ -63,7 +64,7 @@ function G.state(st)
 	if not s or not st.model or not st.model.kit_folder or st.model.managed_on then return nil end
 	if not s.repo then
 		if s.inside then
-			return { text = "Inside another Git repository", title = "The Kit folder is inside " .. s.inside .. ". Kit does not commit there." }
+			return { text = "Inside another Git repository", title = "The Kit folder is inside " .. Model.short(s.inside, st.model.home) .. ". Kit does not commit there." }
 		end
 		return { text = "Not a Git folder", label = "Set up Git", act = "kit-g-setup", title = "The Kit folder has no Git history." }
 	end
@@ -321,7 +322,7 @@ function G.sheet(st, cx, button, overlay)
 	local close = "kit-g-close"
 	local busy = g.busy ~= nil
 	local body, foot, title, icon = {}, {}, "Git", "branch"
-	local folder = st.model.kit_folder
+	local folder = Model.short(st.model.kit_folder, st.model.home)
 	if form.screen == "setup" then
 		title = "Set up Git"
 		table.insert(body, line("Kit starts a Git history in the Kit folder and writes .gitignore. Each Apply then becomes one commit.", "why"))

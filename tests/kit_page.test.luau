@@ -1744,6 +1744,7 @@ do
 	local sheet = View.sheet(page, mac)
 	check("Set up Git opens with the Forgejo remote prefilled", find(sheet, "Set up Git") ~= nil and page.git.form.remote.text == "https://forgejo.a private site/user/kit.git")
 	check("the phone shows Set up Git as a bottom sheet", find(View.sheet(page, phone), "Set up Git") ~= nil)
+	check("Git sheets show the Kit folder from home, like every Kit sheet", find(sheet, "~/kit") ~= nil and not find(sheet, "/home/kit"))
 	Edit.set(page.git.form.remote, "https://kit:hunter2@example.org/me/kit.git")
 	click("kit-g-init")
 	check("a remote URL with a password is refused before Git runs", #queue == 0 and page.git.form.error ~= nil

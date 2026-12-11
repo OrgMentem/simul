@@ -5,6 +5,7 @@ local Kv = require("./kv")
 local Move = require("./folder_move")
 local Write = require("./kit_write")
 local Sources = require("./kit_sources")
+local Git = require("./kit_git")
 local StartBudget = require("./start_budget")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
@@ -53,10 +54,10 @@ local function result(st, res)
 end
 
 function Kit.command(api, cmd, args, input, done)
-	local argv = if cmd == "source" then { cmd, args[1], "-", "--json" } else { cmd, "--json", "--view" }
-	if cmd ~= "source" then for _, arg in args do table.insert(argv, arg) end end
+	local argv = if cmd == "source" then { cmd, args[1], "-", "--json" } elseif cmd == "git" then args else { cmd, "--json", "--view" }
+	if cmd ~= "source" and cmd ~= "git" then for _, arg in args do table.insert(argv, arg) end end
 	local timeout = if cmd == "regex" then 2000
-		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "move-learned" then 60000 else 30000
+		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "git" or cmd == "move-learned" then 60000 else 30000
 	local st = { api = api }
 	cli(st, argv, timeout, function(res)
 		local ok, raw = pcall(api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
@@ -100,6 +101,7 @@ function Kit.init(ui, api, saved, callbacks)
 		Kit.command(api, cmd, args, input, done)
 	end
 	Sources.init(st, saved.source_draft)
+	Git.init(st)
 	states[ui] = st
 	return st
 end
@@ -197,6 +199,7 @@ local function receive(st, data, light)
 		end
 	end
 	if data.sourceSupport then Sources.refresh(st, light) end
+	Git.refresh(st, light)
 	st.stamp += 1
 	st.error = nil
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
@@ -248,6 +251,7 @@ local function scan(st, light)
 		local data, why = result(st, res)
 		if light and data and data.unchanged then
 			if data.sourceSupport then Sources.refresh(st, true) end
+			Git.refresh(st, true)
 			return
 		end
 		if data and type(data.columns) == "table" and type(data.items) == "table" and type(data.bundles) == "table"
@@ -292,7 +296,7 @@ end
 
 local function tour_blocked(st)
 	local write = st.write
-	return Sources.screen(st) or st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+	return Sources.screen(st) or Git.screen(st) or st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
 		or st.proactive_panel
 		or (write.picked and #write.picked > 0)
@@ -337,6 +341,7 @@ end
 function Kit.leave(st)
 	if not st then return end
 	Sources.leave(st)
+	Git.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.download, st.owner_open = nil, nil, nil, nil, nil
@@ -563,6 +568,7 @@ function Kit.act(st, act, value)
 		return false
 	end
 	if act == "kit-display-stay" then return true end
+	if st.model and Git.act(st, act, value) then return true end
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
 	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill" then return true end
@@ -756,6 +762,7 @@ function Kit.event(st, ev)
 	if ev.ev == "focus" and ev.id == FIND then return Kit.act(st, "kit-find") end
 	if ev.ev == "focus" and ev.id == "main.app.row.kit-find.x.keep-kit-find-clear.editor" then return Kit.act(st, "kit-find-clear") end
 	if type(ev.id) ~= "string" then return false end
+	if Git.event(st, ev) then return true end
 	if Sources.event(st, ev) then return true end
 	if Write.event(st, ev) then return true end
 	local project = ev.id:match("%.project%-field%.project$") ~= nil
@@ -784,6 +791,7 @@ function Kit.key(st, key, bound)
 		if plain and name == "escape" and st.display then st.display = nil; return true end
 		return false
 	end
+	if Git.key(st, key) then return true end
 	if Sources.key(st, key) then return true end
 	if st.proactive_panel then
 		if plain and name == "escape" then st.proactive_panel = nil end

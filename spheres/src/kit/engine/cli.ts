@@ -84,7 +84,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			const needed = !effects || effects.some(file => [entry.path, entry.owner.physical].some(
 				target => under(file, target) || under(target, file)));
 			// A completed entry still needs its owner compared, so a link behind it stays allowed without a second host check.
-			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}));
+			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}), entry.use === "policy" && ownerOnly(journal));
 			const sameChez = current.kind === "chezmoi" && entry.owner.kind === "chezmoi" && equal(current.enrollment, entry.owner.enrollment);
 			if (!sameChez && !equal(current, entry.owner)) refuse(`Ownership changed for ${entry.path}`, "Make a new plan", "Open source");
 		}
@@ -466,6 +466,21 @@ function linksHost(ctx: LocalState, command: string, id: string | undefined) {
 	if (!id || !["apply", "undo", "recover", "done"].includes(command)) return false;
 	// Reading the journal names this host; a host with no journal has not linked anything yet.
 	try { return !!stat(journalPath(ctx, id)) && load(ctx, id).plan.op.replace(/^undo-/, "") === "init-existing"; }
+	catch { return false; }
+}
+
+/** A claim and its Undo patch only the owner record (`editors.simul.kit_owner`) of the spheres file. */
+function ownerOnly(j: Journal) {
+	const record = (v: { present: boolean; value?: unknown }) => !v.present || isMap(v.value) && typeof v.value.id === "string" && typeof v.value.name === "string";
+	return j.plan.op.replace(/^undo-/, "") === "claim-owner" && j.plan.steps.length > 0 && j.plan.steps.every(step =>
+		step.type === "patch" && step.format === "policy" && step.edits.every(edit =>
+			equal(edit.keys, ["editors", "simul", "kit_owner"]) && record(edit.before) && record(edit.after)));
+}
+
+/** The host that made a claim may finish, put back or undo that journal even while another host manages the Kit. */
+function claimJournal(ctx: LocalState, command: string, id: string | undefined) {
+	if (!id || !["apply", "undo", "recover", "done"].includes(command)) return false;
+	try { return !!stat(journalPath(ctx, id)) && ownerOnly(load(ctx, id)); }
 	catch { return false; }
 }
 
@@ -890,7 +905,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		// linking this host to a copied Kit, so the plan request is read first.
 		const planned = command === "plan" ? inlinePlan ?? readArgument(arg) : undefined;
 		// `owner claim` is how a host that does not manage the Kit takes it over (after a confirm).
-		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg) && !(command === "owner" && arg === "claim")) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg) && !(command === "owner" && arg === "claim") && !claimJournal(ctx, command, arg)) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const hostLocal = managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined;
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
@@ -979,7 +994,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (!["apply", "undo", "recover", "done"].includes(command) || !arg || rest.length > (command === "undo" || command === "done" ? 1 : 2)) refuse("Use kit plan, apply, undo or recover; see kit --help");
 			requested = arg;
 			const j = load(ctx, arg);
-			if (hostLocal) checkHostLocal(ctx, j);
+			if (hostLocal && !ownerOnly(j)) checkHostLocal(ctx, j);
 			operation = j;
 			active = arg;
 			if (requestToken) {

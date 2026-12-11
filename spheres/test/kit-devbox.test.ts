@@ -49,10 +49,10 @@ function devbox(root: string, host = "devbox") {
 		SIMUL_KIT_TEST_HOST: host };
 	fs.mkdirSync(rel("ap"), { recursive: true });
 	fs.mkdirSync(rel("omp"), { recursive: true });
-	function cli(args: string[], input?: unknown) {
-		const p = Bun.spawnSync([process.execPath, "-e", code, "--", ...args], { env,
+	function cli(args: string[], input?: unknown, crash?: string) {
+		const p = Bun.spawnSync([process.execPath, "-e", code, "--", ...args], { env: { ...env, SIMUL_KIT_TEST_CRASH: crash },
 			stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)), stdout: "pipe", stderr: "pipe" });
-		return { status: p.exitCode, reply: JSON.parse(p.stdout.toString() || "null") };
+		return { status: p.exitCode, signal: p.signalCode, reply: JSON.parse(p.stdout.toString() || "null") };
 	}
 	return { rel, env, cli, policy: rel("config/simul/spheres.json"), kit: rel("config/simul/kit") };
 }
@@ -259,6 +259,56 @@ test("kit owner claim makes a host that copied the Kit manage it, after a confir
 		write(f.policy, read(d.policy).replaceAll(d.root, f.root));
 		expect(f.cli(["plan", "-"], { op: "new-bundle", name: "other", spheres: ["a"] }).reply).toMatchObject({ code: "managed-elsewhere", managedOn: "devbox" });
 	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
+});
+
+test("the claiming host finishes a stopped claim and a stopped Undo of it, for the owner record only", () => {
+	const f = mac(), d = copied(f);
+	try {
+		const owner = () => JSON.parse(read(d.policy)).editors.simul.kit_owner;
+		const mine = () => ({ id: read(d.rel("state/simul/kit-journal/.host-id")).trim(), name: "devbox" });
+		const original = owner();
+		const journal = (op: string) => {
+			const dir = d.rel("state/simul/kit-journal");
+			return fs.readdirSync(dir).filter(name => name.endsWith(".json")).map(name => JSON.parse(read(path.join(dir, name))))
+				.find(entry => entry.plan?.op === op);
+		};
+		// Stopped before the owner record changed: this host does not manage the Kit yet, and still finishes its claim.
+		expect(d.cli(["owner", "claim", "--yes"], undefined, "intent:0").signal).toBe("SIGKILL");
+		expect(owner()).toEqual(original);
+		const claim = journal("claim-owner");
+		const finished = d.cli(["recover", claim.plan.id, "finish", "--yes"]);
+		expect(finished.reply.refused).toBeUndefined();
+		expect(owner()).toEqual(mine());
+		// Undo stopped after it put the Mac back as owner: this host finishes that Undo.
+		expect(d.cli(["undo", claim.plan.id, "--yes"], undefined, "effect:0").signal).toBe("SIGKILL");
+		expect(owner()).toEqual(original);
+		const undo = journal("undo-claim-owner");
+		const done = d.cli(["recover", undo.plan.id, "finish", "--yes"]);
+		expect(done.reply.refused).toBeUndefined();
+		expect(owner()).toEqual(original);
+		// Every other write stays with the managing host.
+		expect(d.cli(["plan", "-"], { op: "new-bundle", name: "fresh", spheres: ["a"] }).reply.code).toBe("managed-elsewhere");
+	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
+});
+
+test("a linked clone claims the Kit without Kit folder consent, which every other write still needs", () => {
+	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	try {
+		const d = devbox(root), clone = d.rel("clone");
+		fs.cpSync(f.kit, clone, { recursive: true, verbatimSymlinks: true });
+		fs.copyFileSync(f.policy, path.join(clone, "spheres.json"));
+		fs.mkdirSync(d.rel("ap/.agents"));
+		expect(d.cli(["init", "--existing", clone]).status).toBe(0);
+		expect(fs.realpathSync(d.policy)).toBe(path.join(clone, "spheres.json"));
+		const { status, reply } = d.cli(["owner", "claim", "--yes"]);
+		expect(reply.refused).toBeUndefined();
+		expect(status).toBe(0);
+		expect(JSON.parse(read(path.join(clone, "spheres.json"))).editors.simul.kit_owner.name).toBe("devbox");
+		expect(fs.existsSync(d.rel("state/simul/kit-consent.json"))).toBe(false);
+		const write = d.cli(["plan", "-"], { op: "new-bundle", name: "fresh", spheres: ["a"] }).reply;
+		expect(write.code).not.toBe("managed-elsewhere");
+		expect(write.refused).toBeDefined();
+	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test("kit owner claim refuses a Kit that omp-devbox-sync delivers", () => {

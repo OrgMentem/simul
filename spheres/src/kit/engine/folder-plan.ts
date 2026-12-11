@@ -291,6 +291,7 @@ export function claimOwner(p: FolderPlanner) {
 	const host = managedOn(scan.policy, scan.home);
 	if (host === undefined) refuse("This host already manages this Kit");
 	if (deliveredCopy(kit.path, scan.home)) refuse(`This Kit is a copy omp-devbox-sync delivers from ${host}. The next push would replace any change here. Change Kit on ${host}.`);
+	p.ownerField = true;
 	p.policyEdit([policyEdit(p, [...root, "kit_owner"], { id: ctx.host, name: hostName() }, [0, 1])], { kind: "kit", key: kit.path });
 	p.warnings.add(`${host} stops managing this Kit once it reads this spheres file`);
 }

@@ -210,6 +210,8 @@ class Planner {
 		for (const file of files) this.chezmoiPaths.add(file);
 		for (const file of through) this.chezmoiThrough.add(file);
 	};
+	/** Set by `claimOwner`: the one policy edit is the owner record (authorize's `ownerField`). */
+	ownerField = false;
 	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string, private readonly folderAuthorization: boolean) {
 		this.preview = scan.items.slice();
 		this.policy = scan.policy;
@@ -219,7 +221,7 @@ class Planner {
 		if (use === "item" && under(file, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
 		const physical = use !== "policy" ? real(file) : undefined;
 		if (physical && managedSourceAt(physical)) refuse("Kit manages this path through its Git source", "Open source");
-		const owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi);
+		const owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi, use === "policy" && this.ownerField);
 		if (physical && owner.physical !== physical && managedSourceAt(owner.physical))
 			refuse("Kit manages this path through its Git source", "Open source");
 		if (use === "item" && under(owner.physical, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");

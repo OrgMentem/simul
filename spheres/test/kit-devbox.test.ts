@@ -112,6 +112,12 @@ test.skipIf(!staging)("a server whose Kit secret stays on the Mac is not in the 
 		expect(Object.keys(JSON.parse(read(copy)).mcpServers)).toEqual(["tools"]);
 		const scanned = JSON.parse(Bun.spawnSync([process.execPath, simul, "kit", "scan", "--json"], { env: d.env }).stdout.toString());
 		expect(scanned.items).toContainEqual(expect.objectContaining({ kind: "mcp", name: "vault", path: copy, unavailable: "secret-not-readable-on-devbox" }));
+		// What loads: closed with its reason, never counted as a server that starts.
+		const reach = JSON.parse(Bun.spawnSync([process.execPath, simul, "kit", "scan", "--reach", "--json"], { env: d.env }).stdout.toString());
+		const vault = reach.items.findIndex((item: { name: string }) => item.name === "vault");
+		expect(vault).toBeGreaterThanOrEqual(0);
+		const column = reach.columns.find((col: { name: string }) => col.name === "a");
+		expect(column.cells[vault + 1]).toMatchObject({ state: "closed", reason: "Not on this host: its secret is not readable here" });
 		const { reply } = d.cli(["secret", "status", "-"], {});
 		expect(reply.items).toContainEqual(expect.objectContaining({ path: copy, server: "vault", in: "env", key: "KEY", state: "not-readable", name: "vault_key" }));
 	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }

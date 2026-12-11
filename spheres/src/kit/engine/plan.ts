@@ -145,7 +145,7 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 			if (canonical === undefined) { canonical = canonicalPath(path); paths.set(path, canonical); }
 			return `${kind}\0${canonical}\0${kind === "mcp" || kind === "command" ? name : ""}`;
 		};
-		const known = new Map<string, Pick<Item, "path" | "kind" | "name" | "tokens" | "disabled">>();
+		const known = new Map<string, Pick<Item, "path" | "kind" | "name" | "tokens" | "disabled"> & { unavailable?: string }>();
 		const loaded = new Map<string, WorkerRow>();
 		const winner = new Map<string, string>();
 		for (const item of items) known.set(index(item), item);
@@ -161,7 +161,9 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 				winner.set(`${item.kind}:${item.name}`, item.path);
 			}
 		}
-		const cells = [...known].map(([id, { path, name, kind, tokens, disabled }]) => {
+		const cells = [...known].map(([id, { path, name, kind, tokens, disabled, unavailable }]) => {
+			// Only in the devbox record: omp has no definition for it, so it never loads here.
+			if (unavailable) return { path, name, kind, tokens: null, open: false, reason: "unavailable", list: null };
 			const live = loaded.get(id);
 			const removal = disabled || live ? undefined : remove.find(entry => startupRemovalApplies(entry, kind, name));
 			const setting = kind === "extension" ? `extension-module:${name}` : `${kind}:${name}`;

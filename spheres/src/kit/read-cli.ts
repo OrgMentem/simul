@@ -26,6 +26,7 @@ import { waitingUpdates } from "./source-cli";
 import { stackNotices } from "./stack";
 import { refreshSkillUsage, skillUsageNotices } from "./skill-usage";
 import { deliveredCopy, managedOn } from "./kit-owner";
+import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
@@ -176,6 +177,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 				if (index === undefined) continue;
 				cells[index + 1] = { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
 					reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.reason === "disabled in settings" ? "Disabled in omp settings"
+						: cell.reason === "unavailable" ? UNAVAILABLE_REASON
 						: cell.list ? cell.reason : "Estimate of what loads",
 					policyClose: cell.member ? { reason: cell.reason === "restricted" ? "restricted" : "deny", member: cell.member } : undefined,
 					tokens: cell.tokens ?? undefined };

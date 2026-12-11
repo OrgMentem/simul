@@ -8,6 +8,8 @@ import { isMap } from "../spheres-file";
  * command Kit wrote (`!SOPS_AGE_KEY_FILE=… sops -d …` or `!security …`), never a secret.
  */
 export const UNAVAILABLE_SUFFIX = ".kit-unavailable.json";
+/** The cell reason for such a server, in estimated and checked results alike. */
+export const UNAVAILABLE_REASON = "Not on this host: its secret is not readable here";
 
 export interface UnavailableServer {
 	server: string;

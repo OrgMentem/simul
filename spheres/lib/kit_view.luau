@@ -8,6 +8,7 @@ local U = require("./view_ui")
 local Write = require("./kit_write")
 local Writes = require("./kit_write_view")
 local SourceView = require("./kit_source_view")
+local Git = require("./kit_git")
 local StartBudget = require("./start_budget")
 local V = {}
 local INFO = "Kit shows what a new omp session can use in each sphere's projects folder. Unknown means Kit cannot check what loads there."
@@ -62,6 +63,7 @@ end
 
 local function display(st, phone)
 	local model = st.model
+	local writable = model and not model.managed_on
 	local function option(key, label, icon, act, checked)
 		return U.div("ar-vm-line", { U.el("div", { key = "t", class = "ar-vm-row" .. (if checked then " is-on" else ""),
 			title = label, attrs = { role = "button", ["aria-label"] = label, ["aria-pressed"] = if checked ~= nil then tostring(checked) else nil },
@@ -98,10 +100,11 @@ local function display(st, phone)
 			U.div("ar-vm-list", nodes(
 				budget_row,
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
-				if model then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
+				if writable then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
 				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
-					elseif model and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
-				if model and model.kit_folder then option("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
+					elseif writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
+				if writable and model.kit_folder then option("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
+				-- Linking this host to a copied Kit is host-local, so a host that does not manage the Kit offers it too.
 				if model and model.default_kit_folder then option("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
 			), "list"),
 		}, "sec"),
@@ -126,8 +129,12 @@ end
 
 function V.hints(st, mode)
 	local hide = mode == "off" or st.find or st.project_focus or st.download or (st.selected and not st.wide)
-	local hints = if not hide then U.div("ar-hints kit-hints", Keys.hints(), "hints") else nil
-	local toolbar = if st.model and not st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
+	local writable = st.model and not st.model.managed_on
+	local keys = Keys.hints()
+	-- Pick and Move change Kit; another host's Kit keeps the moving keys only.
+	if st.model and not writable then keys = { keys[1], keys[2] } end
+	local hints = if not hide then U.div("ar-hints kit-hints", keys, "hints") else nil
+	local toolbar = if writable and not st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
 	return if toolbar then U.div("ks-footer", nodes(if st.wide then hints else nil, toolbar), "kit-controls") else hints
 end
 
@@ -192,6 +199,20 @@ end
 -- way to the check. Only a failed check takes a row, with its cause.
 local function status(st)
 	local sdk, out = st.model.sdk, {}
+	-- The Kit header says first that changes happen on the owning host.
+	local owner = st.model.managed_on
+	if owner then
+		-- One chip with its action, so the header stays clear of the sphere headings; Manage here asks
+		-- in a sheet. A copy omp-devbox-sync delivers stays read-only: the next push would replace a change here.
+		local delivered = st.model.delivered
+		table.insert(out, { text = "This Kit is managed on " .. owner, joined = not delivered,
+			label = if delivered then nil else "Manage here", act = if delivered or st.owner_claim then nil else "kit-owner-claim",
+			title = "Change Kit on " .. owner .. "." .. (if delivered then " omp-devbox-sync delivers this copy, so this host shows it read-only."
+				else " This host shows it read-only until you manage it here.") })
+	end
+	if owner and st.owner_claim_error then
+		table.insert(out, { bad = true, text = "Kit stays managed on " .. owner, title = st.owner_claim_error })
+	end
 	if st.error then
 		table.insert(out, { bad = true, text = "Check failed", title = st.error, label = "Try again", act = "kit-refresh" })
 	elseif sdk.status ~= "ready" then
@@ -220,6 +241,8 @@ local function status(st)
 				title = table.concat(names, ", ") .. ": " .. (why or "omp has not checked what loads") })
 		end
 	end
+	local git = Git.state(st)
+	if git then table.insert(out, { text = git.text, label = git.label, act = git.act, title = git.title, joined = true }) end
 	if st.model.reach_stale then
 		table.insert(out, { text = "May have changed", short = "Check with omp", label = "Check with omp",
 			title = "What omp loads may have changed. Check with omp.", act = if st.pending then nil else "kit-refresh" })
@@ -233,6 +256,7 @@ local function status_chips(st)
 	for i, s in status(st) do
 		if s.bad then continue end
 		local label = if st.wide then s.text else s.short or s.text
+		if s.joined and s.label then label = label .. " · " .. s.label end
 		local kids = nodes(if s.busy then U.wait_spinner(s.label) else nil, U.text("", label, "t"))
 		-- A control stays a button while it waits, so its box does not change.
 		table.insert(out, U.el(if s.label then "button" else "span", { key = "status-" .. i, class = "kit-tag kit-est" .. (if s.label and not s.act then " is-off" else ""),
@@ -298,13 +322,13 @@ local function based_on(st, col)
 		elseif link.state == "missing" then "Template missing: " .. link.sphere
 		else "Template cycle: " .. link.sphere
 	local ready = not st.write.request and not st.write.form and not st.write_busy and not st.recover_id
-	return U.div("kit-row2 kit-based-on", {
+	return U.div("kit-row2 kit-based-on", nodes(
 		U.text("kit-o", state, "template"),
-		U.div("kit-acts", nodes(
+		if not st.model.managed_on then U.div("kit-acts", nodes(
 			if parent then button("relink", "Use " .. parent, if ready then "kit-w-relink=" .. col.name .. ":" .. parent else nil) else nil,
 			button("break", "Break link", if ready then "kit-w-break-link=" .. col.name else nil)
-		), "actions"),
-	}, "based-on")
+		), "actions") else nil
+	), "based-on")
 end
 
 -- Six sphere columns fit at a time; the step sits at the right end of the
@@ -411,12 +435,21 @@ local function cells(st, cols, draw)
 	return U.div("kit-cells", kids, "cells")
 end
 
+-- An MCP server's secret references: one quiet word, the worst state of its fields.
+local function secret_state(st, item)
+	local entry = Write.secret_item(st, item)
+	if not entry then return nil end
+	return U.el("span", { key = "secret", class = "kit-o", title = Write.SECRET_REASONS[entry.reason] or Write.SECRET_STATES[entry.state],
+		text = Write.SECRET_STATES[entry.state] })
+end
+
 local function row(st, item, cols)
 	local value = st.stamp .. ":" .. item.index
 	local kids = nodes(Writes.pick(st, item, ICONS[item.kind] or "file"), U.text("kit-nm", item.name, "name"),
 		if st.review == "fault" or (st.by_kind and not st.review) then U.text("kit-o", item.group.label, "bundle") else nil,
 		if st.review ~= "new" and Model.is_new(st, item) then U.div("kit-tag is-new", { U.icon("flame"), U.text("", "New", "t") }, "new") else nil,
 		if item.notice and st.review ~= "fault" then U.el("span", { class = "kit-tag is-bad", key = "warning", title = item.notice }, { U.icon("warn") }) else nil,
+		secret_state(st, item),
 		Writes.mark(st, item))
 	local col = st.model.columns[st.column]
 	local right
@@ -500,7 +533,7 @@ local function row_notice(st, index)
 	if kind == "broken-skill" then
 		title, detail, icon = "Broken skill", BROKEN[n.category] or "Check the front matter", "warn"
 	elseif kind == "rule-secret" then
-		title, detail, icon = "Possible secret in rule", n.line and ("Line " .. tostring(n.line)), "warn"
+		title, detail, icon = "Possible secret", n.line and ("Line " .. tostring(n.line)), "warn"
 	elseif kind == "mcp-start-failure" then
 		title, icon = "MCP server failed to start", "x-circle"
 	else
@@ -590,6 +623,11 @@ local function grid(st, cols)
 			for _, index in item.proactive or {} do
 				local notice = row_notice(st, index)
 				if notice then table.insert(rows, notice) end
+			end
+			for i, finding in Write.secret_findings(st, item) do
+				table.insert(rows, notice_line("secret-" .. item.index .. "-" .. i, "Possible secret",
+					"Line " .. tostring(finding.line) .. (if finding.key then " · " .. finding.key else ""), "warn", "Review",
+					"kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line)))
 			end
 			local source = st.sources.by_bundle[item.group.path]
 			if source and item.kind == "skill" then
@@ -769,9 +807,10 @@ end
 
 function V.footer(st)
 	if not st.model then return {} end
-	local bar = Writes.bar(st, button, false)
+	local writable = not st.model.managed_on
+	local bar = if writable then Writes.bar(st, button, false) else nil
 	local costs = not st.wide and not st.write.form and next(st.model.cost_by_sphere)
-	local sources = if st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
+	local sources = if writable and st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
 	local toolbar = if costs then U.div("ks-toolbar kit-cost-tools", nodes(
 		button("cost", "Spheres", "kit-cost", "kit-cost-trigger"), sources), "cost-tools") else sources
 	return nodes(bar, if st.phone then sphere_row(st) else nil, toolbar)
@@ -802,6 +841,23 @@ local TOUR = {
 	{ "New learned skills", "Learned skills are available across projects. Dismiss a review entry to keep the skill in Learned. It returns to the review if the file changes." },
 	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Select several item icons to move them together. Review the change before you apply it." },
 }
+
+-- Move to secrets and Use Keychain entry need a value in an MCP server's env
+-- or headers; without a Kit key, the first step is to set one up.
+local function secret_actions(st, panel, foot)
+	if panel.kind ~= "rule-secret" then return foot end
+	local finding = Write.secret_finding(st, panel.path, panel.line)
+	if not (finding and finding.server) then return foot end
+	local key = Write.secret_key(st)
+	local value = finding.path .. ":" .. tostring(finding.line)
+	if key and not key.present then
+		table.insert(foot, button("setup", "Set up secrets on this host", if not st.write_busy then "kit-w-secret-setup" else nil, "is-primary"))
+	elseif not st.model.managed_on then
+		table.insert(foot, button("keychain", "Use Keychain entry", if not st.write_busy then "kit-w-secret-keychain=" .. value else nil))
+		table.insert(foot, button("move", "Move to secrets", if not st.write_busy then "kit-w-secret-move=" .. value else nil, "is-primary"))
+	end
+	return foot
+end
 
 local function kit_hint(st, cx)
 	local step = Kit.tour_step(st)
@@ -874,6 +930,20 @@ item_detail = function(st, wide, cx)
 	if owner then table.insert(children, field("Source owner", owner, "owner")) end
 	if item.owner_stale then table.insert(children, field("Source changed", "Check the source owner again.", "owner-stale")) end
 	if item.notice then table.insert(children, field("Scan notice", item.notice, "notice")) end
+	if item.unavailable then
+		table.insert(children, field("Not on this host",
+			"omp-devbox-sync left this server out of the copy omp loads here, because its secret stays on the managing host.", "unavailable"))
+	end
+	local secret = Write.secret_item(st, item)
+	if secret then
+		table.insert(children, field(Write.SECRET_STATES[secret.state],
+			Write.SECRET_REASONS[secret.reason] or (secret.name or (secret.keychain and secret.keychain.service) or ""), "secret"))
+	end
+	-- Another host's Kit still sets up this host's key and shows its recipient for the owner to add.
+	local key = item.kind == "mcp" and not item.unavailable and (Write.can_item(item) or (item.read_only and item.path:sub(1, 1) == "/")) and Write.secret_key(st)
+	if key and key.present and key.recipient then
+		table.insert(children, field("This host's recipient", key.recipient, "recipient", true))
+	end
 	for _, detail in details do table.insert(children, detail) end
 	if col and model.sdk.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension" then
 		table.insert(children, U.div("kit-field", {
@@ -906,6 +976,15 @@ item_detail = function(st, wide, cx)
 			table.insert(links, ask)
 		end
 	end
+	if key and not editing then
+		local busy = st.write_busy
+		if not key.present then
+			table.insert(links, button("secret-setup", "Set up secrets on this host", if not busy then "kit-w-secret-setup" else nil, "kit-link"))
+		elseif not model.managed_on then
+			table.insert(links, button("secret-store", "Store as secret", if not busy then "kit-w-secret-store" else nil, "kit-link"))
+			table.insert(links, button("secret-host", "Add this host", if not busy then "kit-w-secret-host" else nil, "kit-link"))
+		end
+	end
 	if #links > 0 then table.insert(children, U.div("kit-acts kit-links", links, "links")) end
 	local draft = if not wide then Writes.bar(st, button, true) else nil
 	if draft then table.insert(children, draft) end
@@ -927,9 +1006,19 @@ end
 function V.sheet(st, cx)
 	if not st then return nil end
 	if not st.active or not st.model then return kit_hint(st, cx) end
-	if (st.write.plan and not st.recover_id and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
+	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
+		or (st.write.plan and not st.recover_id and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
 		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, cx, button, overlay, textfield)
+	end
+	local owner = st.model.managed_on
+	if owner and st.owner_claim then
+		local busy = st.owner_claim == "busy"
+		return overlay(cx, "kit-owner-claim", "Manage this Kit here?", "link", if busy then nil else "kit-owner-claim-no", nodes(
+			U.text("kit-ro", owner .. " stops managing this Kit once it reads this spheres file. Kit on this host can then change it.", "why"),
+			if busy then U.wait_spinner("Manage here") else nil
+		), { button("cancel", "Cancel", if busy then nil else "kit-owner-claim-no"),
+			button("claim", "Manage here", if busy then nil else "kit-owner-claim-yes", "is-primary") })
 	end
 	if st.download then
 		return overlay(cx, "kit-download", "Download omp for Kit?", "arrow-down", "kit-download-cancel", {
@@ -938,6 +1027,7 @@ function V.sheet(st, cx)
 		}, { button("cancel", "Not now", "kit-download-cancel"), button("download", "Download · about " .. st.model.sdk.downloadMB .. " MB", "kit-download-ok", "is-primary") })
 	end
 	if st.sources.form then return SourceView.sheet(st, cx) end
+	if st.git.form then return Git.sheet(st, cx, button, overlay) end
 	local panel = st.proactive_panel
 	if panel == "cost" then
 		return overlay(cx, "kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true),
@@ -953,14 +1043,14 @@ function V.sheet(st, cx)
 			{ button("close", "Close", "kit-proactive-close") })
 	elseif panel then
 		local rule = panel.kind == "rule-secret"
-		return overlay(cx, "kit-proactive", if rule then "Possible secret in rule" else "MCP server failed to start",
+		return overlay(cx, "kit-proactive", if rule then "Possible secret" else "MCP server failed to start",
 			if rule then "warn" else "x-circle", "kit-proactive-close", nodes(
 				field("File", Model.short(panel.path, st.model.home), "path", true),
 				if rule and panel.line then field("Line", tostring(panel.line), "line") else nil,
 				if not rule and panel.name then field("Server", panel.name, "name")
 					elseif panel.category then field("Category", U.sentence(panel.category:gsub("-", " ")), "category") else nil
-			), nodes(button("close", "Close", "kit-proactive-close"),
-				if rule then button("open", "Open in editor", "kit-proactive-file") else nil), true)
+			), secret_actions(st, panel, nodes(button("close", "Close", "kit-proactive-close"),
+				if rule then button("open", "Open in editor", "kit-proactive-file") else nil)), true)
 	end
 	local guide = kit_hint(st, cx)
 	if guide then return guide end

@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { takeOpt, Usage } from "../cli-args.ts";
-import { isMap } from "../spheres-file.ts";
+import { isMap, readSpheresFile } from "../spheres-file.ts";
 import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
@@ -24,6 +25,8 @@ import { mcpStartupNotices } from "./mcp-startup";
 import { waitingUpdates } from "./source-cli";
 import { stackNotices } from "./stack";
 import { refreshSkillUsage, skillUsageNotices } from "./skill-usage";
+import { deliveredCopy, managedOn } from "./kit-owner";
+import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
@@ -174,6 +177,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 				if (index === undefined) continue;
 				cells[index + 1] = { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
 					reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.reason === "disabled in settings" ? "Disabled in omp settings"
+						: cell.reason === "unavailable" ? UNAVAILABLE_REASON
 						: cell.list ? cell.reason : "Estimate of what loads",
 					policyClose: cell.member ? { reason: cell.reason === "restricted" ? "restricted" : "deny", member: cell.member } : undefined,
 					tokens: cell.tokens ?? undefined };
@@ -200,7 +204,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	}
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
 	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
-		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder,
+		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
+		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
@@ -388,7 +393,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		try { return kitWriteCli(["plan", ...options.filter(flag => flag === "--json" || flag === "--view")], scanKit, project, undefined, { op: "file-in", name, learnedSphere }); }
 		finally { cleanup(); }
 	}
-	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "source"].includes(op)) {
+	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "owner", "source", "git", "secret"].includes(op)) {
 		const request = takeOpt(options, "--request");
 		if (request !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request) || !["done", "undo", "recover"].includes(op) || !options.includes("--yes")))
 			throw new Usage("--request needs a confirmed adoption action and its request ID");
@@ -413,10 +418,12 @@ export async function kitReadCli(args: string[]): Promise<number> {
 				let j: Journal | undefined;
 				try { j = load(localState(profile), operands[0]); }
 				catch (error) { if (!(error instanceof KitRefusal)) throw error; }
-				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j, preferred, request);
+				// On a host that does not manage the Kit, the write CLI refuses Done before any check or progress record.
+				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo && managedOn(readSpheresFile(localState(profile).policy, os.homedir()), os.homedir()) === undefined)
+					return finishAdoption(profile, j, preferred, request);
 			}
 		}
-		if (op === "source") return kitWriteCli(args, scanKit, projectKit);
+		if (op === "source" || op === "git" || op === "secret") return kitWriteCli(args, scanKit, projectKit);
 		const { project, cleanup } = effectiveProjection();
 		try { return kitWriteCli(args, scanKit, project, request); } finally { cleanup(); }
 	}
@@ -460,7 +467,8 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			}
 			const costs = flags.length ? undefined : contextCosts(scan, projectKit, context.startBudget, context.probes);
 			const { policy, home: _home, baseline: _baseline, ...base } = scan;
-			result = flags.length ? await reach(scan, adoptions, context, sdk) : { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept],
+			result = flags.length ? await reach(scan, adoptions, context, sdk) : { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept], managedOn: managedOn(policy, scan.home),
+				deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, scan.home) : false,
 				policy: policy.present ? { present: true, owner: policy.owner,
 					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 		}

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
 import { linkTarget } from "../../paths";
-import { isMap, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
+import { isMap, kitFolderOf, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
 import { ClaimedSphereName, MissingTemplate } from "../../based-on";
 import { checkpoint, entries, JournalBusy, JournalMissing, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
@@ -24,6 +24,10 @@ import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from "../source-cli";
 import { SOURCE_RECORD } from "../../source-generation";
+import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
+import { checkSecretUndo, clearSecretScratch, PlaintextSecret, rewindSecretStep, SecretRefusal, type SecretStep } from "../secret-steps";
+import { captureApply, commitApply, gitCommand, gitView, GitRefusal, recordAfter } from "../kit-git";
+import { ClaimInSource, KitManagedElsewhere, managedOn, refuseElsewhere } from "../kit-owner";
 
 export const KIT_PROTOCOL = 1;
 
@@ -38,7 +42,7 @@ function viewResult(result: unknown): unknown {
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
-		source: journal.plan.source,
+		source: journal.plan.source, secret: journal.plan.secret, git: gitView(journal.git),
 		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
@@ -80,7 +84,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			const needed = !effects || effects.some(file => [entry.path, entry.owner.physical].some(
 				target => under(file, target) || under(target, file)));
 			// A completed entry still needs its owner compared, so a link behind it stays allowed without a second host check.
-			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}));
+			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}), entry.use === "policy" && ownerOnly(journal));
 			const sameChez = current.kind === "chezmoi" && entry.owner.kind === "chezmoi" && equal(current.enrollment, entry.owner.enrollment);
 			if (!sameChez && !equal(current, entry.owner)) refuse(`Ownership changed for ${entry.path}`, "Make a new plan", "Open source");
 		}
@@ -227,6 +231,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
 		}
 		if (j.phase === "planned") {
+			captureApply(ctx, j);
 			j.phase = "pending";
 			persist();
 		}
@@ -307,6 +312,8 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			}
 			j.cursor++;
 			delete j.intent;
+			// The after-image goes into the same save as the last receipt; a resumed last step cannot prove its result.
+			if (j.cursor === steps.length && !resumed) recordAfter(ctx, j);
 			persist();
 			checkpoint(`receipt:${i}`);
 		}
@@ -345,6 +352,7 @@ function finishParent(ctx: LocalState, j: Journal, kept: string[] = []) {
 function completed(ctx: LocalState, j: Journal, kept: string[]) {
 	settleSource(ctx, j);
 	finishParent(ctx, j, kept);
+	if (commitApply(ctx, j)) save(journalPath(ctx, j.plan.id), j);
 	return { ...show(j), kept };
 }
 
@@ -449,6 +457,47 @@ function shelfUndo(ctx: LocalState, j: Journal) {
 	return { ...j, inverse: j.inverse.map(move), plan: { ...j.plan, access } };
 }
 
+/**
+ * `init --existing`, its draft, Apply, Undo and Done only link this host to a copied Kit: local links,
+ * never the Kit contents, the policy or the owner record. A host that does not manage the Kit may run them.
+ */
+function linksHost(ctx: LocalState, command: string, id: string | undefined) {
+	if (command === "init") return id === "--existing";
+	if (!id || !["apply", "undo", "recover", "done"].includes(command)) return false;
+	// Reading the journal names this host; a host with no journal has not linked anything yet.
+	try { return !!stat(journalPath(ctx, id)) && load(ctx, id).plan.op.replace(/^undo-/, "") === "init-existing"; }
+	catch { return false; }
+}
+
+/** A claim and its Undo patch only the owner record (`editors.simul.kit_owner`) of the spheres file. */
+function ownerOnly(j: Journal) {
+	const record = (v: { present: boolean; value?: unknown }) => !v.present || isMap(v.value) && typeof v.value.id === "string" && typeof v.value.name === "string";
+	return j.plan.op.replace(/^undo-/, "") === "claim-owner" && j.plan.steps.length > 0 && j.plan.steps.every(step =>
+		step.type === "patch" && step.format === "policy" && step.edits.every(edit =>
+			equal(edit.keys, ["editors", "simul", "kit_owner"]) && record(edit.before) && record(edit.after)));
+}
+
+/** The host that made a claim may finish, put back or undo that journal even while another host manages the Kit. */
+function claimJournal(ctx: LocalState, command: string, id: string | undefined) {
+	if (!id || !["apply", "undo", "recover", "done"].includes(command)) return false;
+	try { return !!stat(journalPath(ctx, id)) && ownerOnly(load(ctx, id)); }
+	catch { return false; }
+}
+
+/** On a host that does not manage the Kit, a link draft writes only this host's links, never inside the Kit folder. */
+function checkHostLocal(ctx: LocalState, j: Journal) {
+	const home = os.homedir(), kit = kitFolderOf(readSpheresFile(ctx.policy, home), home)?.path;
+	const roots = [kit, j.plan.kitFolder?.path].flatMap(root => root ? [root, real(root)] : []);
+	const copy = j.plan.kitFolder?.path;
+	for (const step of j.plan.steps) {
+		const at = "path" in step && typeof step.path === "string" ? step.path : undefined;
+		// Making or removing the configured Kit path as this host's alias to a copy elsewhere touches no Kit.
+		if (step.type === "link" && at === kit && copy && !under(copy, kit) && path.resolve(path.dirname(at), step.target) === copy) continue;
+		if (!["link", "mkdir", "rmdir"].includes(step.type) || !at || roots.some(root => under(at, root) || under(real(path.dirname(at)), root)))
+			refuse(`This Kit is managed on another host; this host writes only its own links, not ${at ?? step.type}`);
+	}
+}
+
 interface ReachProof { policy: Raw; bundles: ReadonlySet<string>; adoptions: ReadonlySet<string>; only?: string; project?: string }
 
 /** A successful reach scan may remove only unchanged originals from completed adoptions. */
@@ -459,6 +508,9 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 	let image: string | undefined;
 	try {
 		withJournal(ctx, () => {
+			// Disposal deletes originals and moves the journal on: only the managing host does it. Checked under
+			// the journal lock, because a synced spheres file can hand the Kit to another host at any time.
+			if (managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined) return;
 			for (const j of entries(ctx)) {
 				if (only && j.plan.id !== only) continue;
 				if ((j.plan.op !== "adopt-bundle" && !(j.plan.op === "setup-folder" && j.closed && j.plan.shelfRelocation)) || j.phase !== "done" || j.undo) continue;
@@ -597,7 +649,7 @@ function returnHeld(ctx: LocalState, j: Journal, fd: number) {
 	const steps: Step[] = safe.folders.map(step => ({ type: "return-folder", from: step.to, to: step.from, created: step.folders.at(-1)!.created }));
 	if (safe.source) steps.unshift(safe.source);
 	const restore: Journal = { ...j, plan: { ...j.plan, op: "restore-new-sphere-folders", steps },
-		phase: "planned", cursor: 0, intent: undefined, inverse: [],
+		phase: "planned", cursor: 0, intent: undefined, inverse: [], git: undefined,
 		returnFrom: { steps: j.plan.steps, cursor: j.cursor, intent: j.intent, inverse: j.inverse } };
 	return execute(ctx, restore, fd);
 }
@@ -626,6 +678,8 @@ function cancelReturn(ctx: LocalState, j: Journal) {
 
 function keepRecovery(ctx: LocalState, j: Journal) {
 	if (j.phase !== "kept") {
+		// A secret step's scratch can hold the restored plaintext of an interrupted Undo.
+		if (j.plan.secret) j.plan.steps.forEach((step, i) => clearSecretScratch(tempFor(j, step, i), step as SecretStep));
 		j.keptFolders = j.plan.steps.flatMap(step =>
 			step.type === "hold-folders" && exists(step.to) ? [step.to]
 				: step.type === "return-folder" && folderStillHeld(step) ? [step.from] : []);
@@ -658,7 +712,7 @@ function recoveryView(ctx: LocalState, j: Journal) {
 	if (restoring && canCancelReturn(undo ?? j)) actions.push("cancel-put-back");
 	const next = j.plan.steps[j.intent ?? j.cursor];
 	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" &&
-		(folderOperation(j) && j.intent !== undefined ||
+		(folderOperation(j) && j.intent !== undefined || j.plan.secret !== undefined && !j.parent ||
 			(next?.type === "deploy" ? deploymentRollback(j.plan.steps, j) : j.intent === undefined || next?.type === "stow-check"))) actions.push("put-back");
 	return { ...show(j), actions };
 }
@@ -795,9 +849,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
-					"done PLAN_ID --yes", "init --existing PATH", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
+					"done PLAN_ID --yes", "init --existing PATH", "owner claim --yes", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				source: "kit source list|resolve|add|adopt|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
+				secret: "kit secret status|init-key|check|store|move|keychain|add-recipient|scan REQUEST.json|- --json (store reads its request from stdin)",
+				git: "kit git status|init|retry PLAN_ID|outside [TOKEN]|remote set URL|remote remove|push --json (--yes to change)",
 				requests: {
 					move: ["path and name (or items)", "destination"],
 					replace: ["path", "name (for a file with multiple items)", "destination"],
@@ -822,9 +878,19 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return 0;
 		}
 		const profile = ompProfile(), ctx = localState(profile);
+		if (command === "git") {
+			// Only status reads; every other git verb commits, pushes or drafts one.
+			if (arg !== "status") refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+			print({ version: KIT_PROTOCOL, ...gitCommand(ctx, rest, yes, show) });
+			return 0;
+		}
 		if (command === "source" && arg === "list" && choice && rest.length === 2) {
 			const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), { draft: show, apply: () => refuse("List does not apply a draft") });
 			print({ version: KIT_PROTOCOL, ...result });
+			return 0;
+		}
+		if (command === "secret" && arg && choice && rest.length === 2 && Object.hasOwn(SECRET_READS, arg)) {
+			print({ version: KIT_PROTOCOL, ...secretRead(ctx, arg, readArgument(choice), () => scanKit({ chezmoi: false }).items.flatMap(item => item.kind === "mcp" ? [item.path] : [])) });
 			return 0;
 		}
 		if (command === "rule-support") {
@@ -834,6 +900,13 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
 			return support.supported ? 0 : 1;
 		}
+		// Every verb below writes, or drafts a write: another host's Kit is read-only here. The secret reads
+		// above stay open: a host key belongs to this host, and the owner adds its recipient. So does
+		// linking this host to a copied Kit, so the plan request is read first.
+		const planned = command === "plan" ? inlinePlan ?? readArgument(arg) : undefined;
+		// `owner claim` is how a host that does not manage the Kit takes it over (after a confirm).
+		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg) && !(command === "owner" && arg === "claim") && !claimJournal(ctx, command, arg)) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+		const hostLocal = managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined;
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
 				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
@@ -845,6 +918,13 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					},
 				});
 				return { version: KIT_PROTOCOL, ...result };
+			}
+			if (command === "secret" && arg && choice && rest.length === 2) {
+				return { version: KIT_PROTOCOL, ...secretDraft(ctx, arg, readArgument(choice), choice === "-", plan => {
+					const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt: Date.now(), phase: "planned", cursor: 0, inverse: [] };
+					save(journalPath(ctx, plan.id), journal);
+					return show(journal);
+				}) };
 			}
 			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
 				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
@@ -887,7 +967,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return { version: KIT_PROTOCOL, ...changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save) };
 			}
 			if (command === "plan") {
-				const raw = inlinePlan ?? readArgument(arg);
+				const raw = planned!;
 				if (raw.alsoUse !== undefined && typeof raw.alsoUse !== "boolean") refuse("Also use must be on or off");
 				if (typeof raw.op !== "string" || [raw.fields, raw.expected, raw.expectedPresent].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");
@@ -897,8 +977,16 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					refuse("Pick two to twenty-four items for a batch move, removal or deletion");
 				return show(record(raw as Request));
 			}
+			if (command === "owner" && arg === "claim" && rest.length === 1) {
+				if (!yes) refuse("Confirm kit owner claim with --yes");
+				const j = record({ op: "claim-owner" });
+				operation = j;
+				active = j.plan.id;
+				return execute(ctx, j, fd);
+			}
 			if (command === "init" && arg === "--existing" && choice && rest.length === 2) {
 				const j = record({ op: "init-existing", destination: choice });
+				if (hostLocal) checkHostLocal(ctx, j);
 				operation = j;
 				active = j.plan.id;
 				return execute(ctx, j, fd);
@@ -906,6 +994,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (!["apply", "undo", "recover", "done"].includes(command) || !arg || rest.length > (command === "undo" || command === "done" ? 1 : 2)) refuse("Use kit plan, apply, undo or recover; see kit --help");
 			requested = arg;
 			const j = load(ctx, arg);
+			if (hostLocal && !ownerOnly(j)) checkHostLocal(ctx, j);
 			operation = j;
 			active = arg;
 			if (requestToken) {
@@ -914,6 +1003,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			const beginInverse = (source = j) => {
 				const undo = inverse(ctx, source);
+				// Every secret step is checked, and every removed value proven recoverable, before the first write.
+				if (source.plan.secret) checkSecretUndo(undo.plan.steps);
 				return execute(ctx, undo, fd, () => {
 					save(journalPath(ctx, undo.plan.id), undo);
 					j.undo = undo.plan.id;
@@ -935,6 +1026,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.phase === "done" || j.phase === "undone") return show(j);
 				if (j.phase === "planned" && hash(JSON.stringify(j.plan)) !== j.effect) throw new ChangedDraft();
 				if (j.phase !== "planned") refuse(`Operation ${arg} is ${j.phase}; use kit recover`);
+				if (j.plan.secret) return execute(ctx, j, fd, () => checkSecretPlan(j));
 				if (j.plan.source) return execute(ctx, j, fd, () => checkSourcePlan(ctx, j, scanKit({ chezmoi: false })));
 				return execute(ctx, j, fd, () => {
 					if (!j.request) throw new ChangedDraft();
@@ -942,7 +1034,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					const reservation = j.reservation ?? j.plan.id;
 					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, reservation, j.createdAt); }
 					catch (error) {
-						if (error instanceof ChezmoiOwnerRefusal) throw error;
+						if (error instanceof ChezmoiOwnerRefusal || error instanceof PlaintextSecret) throw error;
 						if (!(error instanceof KitRefusal)) throw error;
 						throw new ChangedDraft(undefined, error.message);
 					}
@@ -1010,6 +1102,15 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (choice === "put-back") {
 				if (j.plan.op === "undo-new-sphere") return returnHeld(ctx, j, fd);
 				if (folderOperation(j)) rewindFolderIntent(ctx, j, fd);
+				if (j.plan.secret && j.intent !== undefined) {
+					const i = j.intent, step = j.plan.steps[i] as SecretStep;
+					checked(ctx, j, () => {
+						j.inverse[i] = rewindSecretStep(step, tempFor(j, step, i));
+						if (j.inverse[i]) j.cursor++;
+						delete j.intent;
+						save(journalPath(ctx, j.plan.id), j);
+					});
+				}
 				const source = deploymentRollback(j.plan.steps, j);
 				if (!source && j.plan.steps[j.intent ?? j.cursor]?.type === "deploy")
 					refuse("Finish the owner deployment before putting it back", "Finish", "Keep the disk as it is");
@@ -1037,7 +1138,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 		});
 		print(flags.includes("--view") ? viewResult(result) : result);
-		if (command === "init" && !flags.includes("--json") && process.stdin.isTTY && operation?.plan.kitFolder?.consent) {
+		// Consent lets this host change the Kit, which only the managing host does.
+		if (command === "init" && !flags.includes("--json") && process.stdin.isTTY && operation?.plan.kitFolder?.consent
+			&& managedOn(readSpheresFile(localState(profile).policy, os.homedir()), os.homedir()) === undefined) {
 			const target = operation.plan.kitFolder.path;
 			fs.writeSync(2, `Allow Kit on this host to change files in ${target}? [y/N] `);
 			const answer = Buffer.alloc(16);
@@ -1058,9 +1161,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
-			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
+			manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
+			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
-			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });
+			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined,
+			managedOn: error instanceof KitManagedElsewhere ? error.host : undefined });
 		return 1;
 	}
 }

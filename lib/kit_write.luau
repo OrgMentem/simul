@@ -13,6 +13,8 @@ labels["source-add"], labels["source-adopt"], labels["source-update"], labels["s
 	"Add source", "Move to Kit", "Update source", "Remove source", "Change skill order"
 labels["source-attach"] = "Also use"
 labels["move-learned"] = "Move learned skill"
+labels["secret-store"], labels["secret-move"], labels["secret-keychain"], labels["secret-add-recipient"] =
+	"Store as secret", "Move to secrets", "Use Keychain entry", "Add this host"
 Write.labels = labels
 
 local function buffer(value)
@@ -50,7 +52,7 @@ function Write.pick_token(st, items)
 end
 
 function Write.can_item(item)
-	return item.path:sub(1, 1) == "/" and (item.kind == "skill" or item.kind == "rule" or item.kind == "mcp"
+	return not item.read_only and item.path:sub(1, 1) == "/" and (item.kind == "skill" or item.kind == "rule" or item.kind == "mcp"
 		or item.kind == "agent" or item.kind == "command")
 end
 
@@ -71,6 +73,11 @@ local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf
 -- starts with it and, after Apply, the line beside Undo repeats it.
 function Write.summary(st, draft)
 	local verb = verbs[draft.op] or labels[draft.op] or draft.op or "Change"
+	if type(draft.secret) == "table" then
+		local item = draft.secret.item
+		local what = draft.secret.name or (item and item.server and item.key and item.server .. " · " .. item.key)
+		return verb .. (if what then " · " .. what else "")
+	end
 	if draft.source then return verb .. " · " .. draft.source.name end
 	if draft.op == "relink" and draft.proposal and draft.proposal.link then
 		verb = "Use " .. draft.proposal.link.sphere .. " for " .. draft.proposal.sphere.name
@@ -218,6 +225,11 @@ local function request(st, cmd, args, input, done)
 		st.write_busy = nil
 		if st.write ~= write then return end
 		write.error = why
+		-- `plan` and the rebuild at `apply` refuse an item with a plaintext secret: file and line, never the value.
+		local finding = why and raw and raw.code == "plaintext-secret" and raw.finding
+		write.plaintext = if type(finding) == "table" and type(finding.path) == "string" and type(finding.line) == "number"
+			then { path = finding.path, line = finding.line, category = finding.category,
+				server = finding.server, ["in"] = finding["in"], key = finding.key } else nil
 		local evidence = why and raw and raw.chezmoiOwner
 		if type(evidence) == "table" and (evidence.status == "managed" or evidence.status == "unknown") and type(evidence.path) == "string" then
 			local owner = { status = evidence.status, path = evidence.path, reason = why, replan = cmd == "plan",
@@ -264,7 +276,8 @@ local function applied(st, raw)
 		what = if not st.write.source_only and plan and plan.id == raw.id and st.model then Write.summary(st, plan) else nil }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	st.write = { source_only = st.write.source_only }
-	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
+	-- Consent lets this host write the Kit; a host that does not manage it writes nothing there.
+	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent and not (st.model and st.model.managed_on) then
 		st.write.form = fields_sheet("consent")
 		st.write.form.target = raw.kitFolder.path
 		st.write.form.missing = raw.kitFolder.missing
@@ -648,6 +661,10 @@ function Write.act(st, act, value, row_item)
 	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" then return true end
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then return true end
+	if act:match("^kit%-w%-secret") then return Write.secret_act(st, act, value, row_item) end
+	-- After a secret change the next full scan reads the status again.
+	if (act == "kit-w-apply" and Write.secret_draft(st)) or (act == "kit-w-undo" and st.undo and type(st.undo.op) == "string"
+		and st.undo.op:match("^secret%-")) then st.secrets = st.secrets or {}; st.secrets.stale = true end
 	if st.consent_pending then
 		if act == "kit-w-recover-consent" then Write.restore_consent(st)
 		elseif act == "kit-w-close" then
@@ -1002,7 +1019,225 @@ function Write.act(st, act, value, row_item)
 	return true
 end
 
+-- Secrets (slice 8, dev/kit/secrets-contract.md). The status, the open
+-- form and its typed value live in `st.secrets`, which Kit.save never
+-- keeps; a value goes to the CLI on stdin only and never into a draft.
+Write.SECRET_STATES = { set = "Secret · set", keychain = "Secret · Keychain", ["not-readable"] = "Secret not readable on this host" }
+Write.SECRET_REASONS = {
+	["no-key"] = "This host has no Kit key. Set up secrets on this host.",
+	["no-sops"] = "sops is not installed on this host.",
+	["no-store"] = "The Kit folder has no secrets file.",
+	["missing-name"] = "The secrets file has no entry with this name.",
+	["not-recipient"] = "This host's key cannot read the secrets file. Add this host from a host that has a key.",
+	["not-mac"] = "Keychain entries are only on a Mac.",
+	["no-entry"] = "The Keychain entry does not exist.",
+}
+local SECRET_RANK = { set = 1, keychain = 1, ["not-readable"] = 2 }
+local SECRET_FIELDS = { store = { "name", "key", "value" }, keychain = { "service", "account" }, ["add-host"] = { "recipient" } }
+
+local function secrets(st)
+	st.secrets = st.secrets or {}
+	return st.secrets
+end
+
+function Write.secret_draft(st)
+	local plan = st.write.plan
+	return plan and type(plan.op) == "string" and plan.op:match("^secret%-") and not st.recover_id and plan or nil
+end
+
+function Write.secret_item(st, item)
+	local by_item = st.secrets and st.secrets.by_item
+	return by_item and item.kind == "mcp" and by_item[item.path .. "\0" .. item.name] or nil
+end
+
+function Write.secret_key(st)
+	local status = st.secrets and st.secrets.status
+	return status and status.key
+end
+
+-- Detector findings of the status: by file and line, or all of an MCP server.
+function Write.secret_finding(st, path, line)
+	local status = st.secrets and st.secrets.status
+	for _, finding in (status and status.findings) or {} do
+		if finding.path == path and finding.line == line then return finding end
+	end
+	return nil
+end
+
+function Write.secret_findings(st, item)
+	local status, out = st.secrets and st.secrets.status, {}
+	if item.kind ~= "mcp" then return out end
+	for _, finding in (status and status.findings) or {} do
+		if finding.path == item.path and finding.server == item.name then table.insert(out, finding) end
+	end
+	return out
+end
+
+local function needs_status(data)
+	for _, item in data.items do if item.kind == "mcp" then return true end end
+	for _, notice in data.notices do if notice.kind == "rule-secret" then return true end end
+	return false
+end
+
+function Write.secret_status(st, data)
+	-- From a scan: once a visit (Kit.leave drops it), and again after a secret change.
+	if data and (st.secrets and not st.secrets.stale or not needs_status(data)) then return end
+	local sec = secrets(st)
+	if sec.loading then return end
+	sec.loading, sec.stale = true, nil
+	st.write_cli("secret", { "status" }, {}, function(raw, why)
+		sec.loading = nil
+		if st.secrets ~= sec then return end
+		if raw and not why and type(raw.items) == "table" then
+			sec.status = { key = raw.key, store = raw.store, tools = raw.tools,
+				findings = if type(raw.findings) == "table" then raw.findings else {} }
+			sec.by_item, sec.error = {}, nil
+			for _, entry in raw.items do
+				if type(entry.path) == "string" and type(entry.server) == "string" and Write.SECRET_STATES[entry.state] then
+					local key = entry.path .. "\0" .. entry.server
+					local old = sec.by_item[key]
+					if not old or SECRET_RANK[entry.state] > SECRET_RANK[old.state] then sec.by_item[key] = entry end
+				end
+			end
+		else sec.error = why end
+		if st.active then st.callbacks.render() end
+	end)
+end
+
+local function finding_ref(finding)
+	if not (finding and finding.server and finding["in"] and finding.key) then return nil end
+	return { path = finding.path, server = finding.server, ["in"] = finding["in"], key = finding.key }
+end
+
+-- The status finding, or the plaintext-secret refusal of the open draft:
+-- that one names the server field when the value is already in the file.
+function Write.secret_target(st, path, line)
+	local finding = Write.secret_finding(st, path, line)
+	if finding and finding.server then return finding end
+	local plaintext = st.write.plaintext
+	if plaintext and plaintext.path == path and plaintext.line == line and plaintext.server then return plaintext end
+	return finding
+end
+
+local function finding_value(st, value)
+	local path, line = (value or ""):match("^(/.*):(%d+)$")
+	return path and Write.secret_target(st, path, tonumber(line))
+end
+
+local function open_form(st, kind, extra)
+	local form = { kind = kind, buffers = {} }
+	for _, name in SECRET_FIELDS[kind] do form.buffers[name] = buffer("") end
+	for k, v in extra or {} do form[k] = v end
+	secrets(st).form, st.proactive_panel, st.write.error = form, nil, nil
+	st.callbacks.focus("main.app")
+end
+
+-- A secret verb returns a normal Kit draft; Apply, Undo and recovery are the
+-- existing commands. The draft holds no value: only names, file and line.
+local function secret_draft(st, verb, input)
+	request(st, "secret", { verb }, input, function(raw, why)
+		if why or not raw or type(raw.draft) ~= "table" then return end
+		local sec = secrets(st)
+		sec.form = nil
+		st.write = { request = { op = raw.draft.op, secret = true }, plan = raw.draft, picked = st.write.picked }
+		if not st.wide then st.selected = nil end
+	end)
+end
+
+-- Move one current MCP field to secrets (the Git sheet passes a finding it
+-- matched on file, line, server, group and key).
+function Write.secret_move(st, finding)
+	local ref = finding_ref(finding)
+	if not ref then return false end
+	st.proactive_panel = nil
+	secret_draft(st, "move", { item = ref })
+	return true
+end
+
+function Write.secret_act(st, act, value, row_item)
+	local sec = secrets(st)
+	local form = sec.form
+	if act == "kit-w-secret-close" then
+		sec.form, st.write.error = nil, nil
+		st.callbacks.focus("main.app")
+	elseif act == "kit-w-secret-review" then
+		local finding = finding_value(st, value)
+		if finding then st.proactive_panel = { kind = "rule-secret", path = finding.path, line = finding.line, category = finding.category } end
+	elseif act == "kit-w-secret-move" then
+		local ref = finding_ref(finding_value(st, value))
+		if ref then
+			st.proactive_panel = nil
+			secret_draft(st, "move", { item = ref })
+		end
+	elseif act == "kit-w-secret-keychain" then
+		local ref = finding_ref(finding_value(st, value))
+		if ref then open_form(st, "keychain", { item = ref, line = tonumber(value:match(":(%d+)$")) }) end
+	elseif act == "kit-w-secret-store" then
+		local item = row_item or Write.item(st, st.selected)
+		if item and item.kind == "mcp" and Write.can_item(item) then
+			open_form(st, "store", { item = { path = item.path, server = item.name, ["in"] = "env" } })
+		end
+	elseif act == "kit-w-secret-host" then open_form(st, "add-host")
+	elseif act == "kit-w-secret-open" then
+		local plaintext = st.write.plaintext
+		if plaintext and value == plaintext.path and value:sub(1, 1) == "/" then st.callbacks.open(value) end
+	elseif act == "kit-w-secret-setup" then
+		request(st, "secret", { "init-key" }, {}, function(raw, why)
+			if why or not raw or type(raw.key) ~= "table" then return end
+			sec.status = sec.status or { findings = {} }
+			sec.status.key = raw.key
+			Write.secret_status(st)
+		end)
+	elseif act == "kit-w-secret-ok" and form then
+		local text = {}
+		for name, buf in form.buffers do text[name] = buf.text end
+		if form.kind == "store" then
+			if text.name == "" or text.key == "" or text.value == "" then return true end
+			local item = table.clone(form.item)
+			item.key = text.key
+			-- The request goes on stdin (Kit.command); `store` refuses a request file with a value.
+			secret_draft(st, "store", { name = text.name, value = text.value, item = item })
+		elseif form.kind == "keychain" then
+			if text.service == "" or text.account == "" then return true end
+			secret_draft(st, "keychain", { item = form.item, service = text.service, account = text.account })
+		elseif form.kind == "add-host" and text.recipient ~= "" then
+			secret_draft(st, "add-recipient", { recipient = text.recipient })
+		end
+	end
+	return true
+end
+
+-- The value field shows one dot for each character. Tern's native edits
+-- address that shown text, so its offsets are character offsets here; a
+-- pasted dot is the mask, never part of a value.
+local function masked_edit(buf, ev)
+	local n = utf8.len(buf.text) or #buf.text
+	if type(ev.from) ~= "number" or type(ev.to) ~= "number" or (type(ev.len) == "number" and ev.len ~= n) then return end
+	local text = (if type(ev.text) == "string" then ev.text else ""):gsub("[\r\n]", "")
+	if text:find("•", 1, true) then return end
+	local from, to = math.clamp(ev.from, 0, n), math.clamp(ev.to, 0, n)
+	if to < from then from, to = to, from end
+	local function at(i) return utf8.offset(buf.text, i + 1) or #buf.text + 1 end
+	buf.text = buf.text:sub(1, at(from) - 1) .. text .. buf.text:sub(at(to))
+	buf.cursor, buf.anchor = from + (utf8.len(text) or #text), nil
+end
+
+function Write.secret_event(st, ev)
+	local form = st.secrets and st.secrets.form
+	if not form or type(ev.id) ~= "string" then return false end
+	local name = ev.id:match("%.kit%-secret%.field%-(.-)%.editor$")
+	local buf = name and form.buffers[name]
+	if not buf then return false end
+	if ev.ev == "focus" then form.focus = name
+	elseif ev.ev == "edit" then
+		if name == "value" then masked_edit(buf, ev) else Edit.native(buf, ev, true) end
+		st.write.error = nil
+	end
+	return true
+end
+
 function Write.event(st, ev)
+	if Write.secret_event(st, ev) then return true end
 	local sheet = st.write.form
 	if not sheet or not ev.id then return false end
 	local name = ev.id:match("%.kit%-write%.field%-(.-)%.editor$")
@@ -1020,6 +1255,14 @@ end
 
 function Write.key(st, key, item)
 	local plain = not key.alt and not key.meta and not key.ctrl
+	local secret_form = st.secrets and st.secrets.form
+	if secret_form then
+		if plain and key.name == "escape" then return Write.secret_act(st, "kit-w-secret-close") end
+		if plain and key.name == "enter" then return Write.secret_act(st, "kit-w-secret-ok") end
+		local buf = secret_form.focus and secret_form.buffers[secret_form.focus]
+		if buf and #(key.text or "") <= 2048 and Edit.key(buf, key) == "changed" then st.write.error = nil end
+		return plain
+	end
 	if plain and key.name == "escape" then
 		if st.write.form then return Write.act(st, "kit-w-close") end
 		if st.write.request or st.write.picked then return Write.act(st, "kit-w-clear") end

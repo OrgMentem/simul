@@ -20,14 +20,15 @@ import { folderReferences } from "./folders";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
-import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
+import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
 import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
+import { refusePlaintextWrites } from "../secrets";
 
 type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
-export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
+export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean; unavailable?: string }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
 export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: false }
 export interface FileProjection { scan: Scan; access: Access[]; steps: Step[] }
@@ -144,7 +145,7 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 			if (canonical === undefined) { canonical = canonicalPath(path); paths.set(path, canonical); }
 			return `${kind}\0${canonical}\0${kind === "mcp" || kind === "command" ? name : ""}`;
 		};
-		const known = new Map<string, Pick<Item, "path" | "kind" | "name" | "tokens" | "disabled">>();
+		const known = new Map<string, Pick<Item, "path" | "kind" | "name" | "tokens" | "disabled" | "unavailable">>();
 		const loaded = new Map<string, WorkerRow>();
 		const winner = new Map<string, string>();
 		for (const item of items) known.set(index(item), item);
@@ -160,7 +161,9 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 				winner.set(`${item.kind}:${item.name}`, item.path);
 			}
 		}
-		const cells = [...known].map(([id, { path, name, kind, tokens, disabled }]) => {
+		const cells = [...known].map(([id, { path, name, kind, tokens, disabled, unavailable }]) => {
+			// Only in the devbox record: omp has no definition for it, so it never loads here.
+			if (unavailable) return { path, name, kind, tokens: null, open: false, reason: "unavailable", list: null };
 			const live = loaded.get(id);
 			const removal = disabled || live ? undefined : remove.find(entry => startupRemovalApplies(entry, kind, name));
 			const setting = kind === "extension" ? `extension-module:${name}` : `${kind}:${name}`;
@@ -207,6 +210,8 @@ class Planner {
 		for (const file of files) this.chezmoiPaths.add(file);
 		for (const file of through) this.chezmoiThrough.add(file);
 	};
+	/** Set by `claimOwner`: the one policy edit is the owner record (authorize's `ownerField`). */
+	ownerField = false;
 	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string, private readonly folderAuthorization: boolean) {
 		this.preview = scan.items.slice();
 		this.policy = scan.policy;
@@ -216,7 +221,7 @@ class Planner {
 		if (use === "item" && under(file, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
 		const physical = use !== "policy" ? real(file) : undefined;
 		if (physical && managedSourceAt(physical)) refuse("Kit manages this path through its Git source", "Open source");
-		const owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi);
+		const owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi, use === "policy" && this.ownerField);
 		if (physical && owner.physical !== physical && managedSourceAt(owner.physical))
 			refuse("Kit manages this path through its Git source", "Open source");
 		if (use === "item" && under(owner.physical, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
@@ -687,7 +692,7 @@ function setupEstimate(items: readonly Item[], bundles: string[], filters: Start
 	let tokens = 0;
 	for (const item of items) {
 		const names = item.kind === "skill" ? skills : item.kind === "mcp" ? mcp : undefined;
-		if (!names || item.disabled || names.has(item.name) || !item.bundle || !dirs.has(canonicalPath(item.bundle))
+		if (!names || item.disabled || item.unavailable || names.has(item.name) || !item.bundle || !dirs.has(canonicalPath(item.bundle))
 			|| blockedAtStart(filters, item.kind, item.name)) continue;
 		names.add(item.name);
 		tokens += item.tokens ?? 0;
@@ -949,6 +954,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined;
 	if (op === "setup-folder") kitFolder = setupFolder(p, request);
 	else if (op === "init-existing") kitFolder = linkExisting(p, request);
+	else if (op === "claim-owner") claimOwner(p);
 	else if (op === "adopt-bundle") {
 		adoption = adoptFolder(p, request);
 		kitFolder = { path: adoption.dest, source: adoption.source };
@@ -1147,7 +1153,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
 	// not only the one folder the person named.
-	const paths = op === "init-existing" || op === "setup-folder" ? [] : !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
+	const paths = op === "init-existing" || op === "setup-folder" || op === "claim-owner" ? [] : !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
 		: request.projects ? [...request.projects] : (sampleFolder ? [sampleFolder] : []);
 	if (op === "new-sphere" && sampleFolder && !paths.includes(sampleFolder)) paths.push(sampleFolder);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
@@ -1325,5 +1331,6 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		if (previous.plan.op !== op || hash(JSON.stringify(previous.plan)) !== previous.effect) refuse("Choose the reviewed setup draft");
 		compareSetup(plan, previous.plan);
 	}
+	refusePlaintextWrites(plan.steps);
 	return plan;
 }

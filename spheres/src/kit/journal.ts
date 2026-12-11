@@ -10,11 +10,28 @@ import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
 export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true;
+	git?: KitCommit;
 	reachChecked?: true; checkedProject?: string; retained?: { path: string; message: string }[];
 	adoptionRefusals?: Record<string, { choice: "done" | "undo"; why: string }>;
 	reachProgress?: { key: string; remaining: number; unchecked: { path: string; message: string }[] };
 	keptFolders?: string[]; returnFrom?: FolderReturn }
 interface FolderReturn { steps: Step[]; cursor: number; intent?: number; inverse: (Step | null)[] }
+/** A blob Kit recorded in the Kit folder's repository: Git's mode string and object ID. */
+export interface GitBlob { mode: string; oid: string }
+/** A plaintext secret found before a commit or push: never the value. */
+/** `server`, `in` and `key` name the MCP field when a current hit is exactly one such field. */
+export interface SecretHit { path: string; line: number; category: string; commit?: string; server?: string; in?: "env" | "headers"; key?: string }
+/** One operation's commit in a Kit folder with Git. `before` is recorded before the first write and `after` with the last
+ * step's receipt, both relative to `root`; an absent `before` or `after` means Kit could not record it, never an
+ * empty folder. Their contents live only in `images`: files sealed to the host's Kit key (without a key, only in the
+ * process that ran the operation). Kit rebuilds Git objects from them in a temporary store for each commit.
+ * `publishing` names the commit and the exact ref before Kit moves the ref, so recovery can finish it.
+ * "not-committed" is "applied, not committed": a retry commits `after` onto the current HEAD and never applies the
+ * operation again. */
+export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>;
+	images?: { before?: string; after?: string };
+	publishing?: { ref: string; old?: string; commit: string; changes: { path: string; to: GitBlob | null }[] };
+	state: "applying" | "committed" | "unchanged" | "not-committed"; commit?: string; reason?: string; secrets?: SecretHit[]; notices?: string[] }
 
 export interface OpenAdoption { id: string; source: string; phase: "pending" | "done" | "undoing"; undo?: string; remaining?: number }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });

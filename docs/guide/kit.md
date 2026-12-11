@@ -114,13 +114,23 @@ The Kit folder and the configured spheres file must stay outside the move.
 
 ## Use the Kit folder on another host
 
-Copy the spheres file and the Kit folder to that host. Run `simul kit init --existing PATH` with the path to the Kit folder.
-The command makes links and lists the files or folders the host still needs.
+The host that sets up the Kit folder manages it. The spheres file records that host by its host ID, not by its name.
+Copy the spheres file and the Kit folder to the other host. Leave out `secrets.sops.yaml`, `.git` and the host key.
+On the other host, the Kit page says **This Kit is managed on** and the name of the managing host.
+The page shows what omp loads, but it has no change actions.
+A Kit command that changes files stops there and names the managing host.
+Make the change on the managing host, then copy the files again.
+An item whose secret the other host cannot read shows **Secret not readable on this host**.
+
+To link the other host to the copy, run `simul kit init --existing PATH` there with the path to the Kit folder.
+You can also use **Kit display › Use existing Kit folder**.
+The command makes this host's links into the Kit folder and lists the files or folders the host still needs.
+It does not change the Kit folder, the spheres file or the managing host.
 If this host already has a Shelf, Kit shows its items under **Local Shelf**.
 
-On a terminal, it separately asks whether Kit can change files in the folder.
+A Kit folder from an older Simul does not name a managing host. For that folder, the command also
+asks on a terminal whether Kit can change files in the folder.
 Until you allow it, Kit cannot change the cloned files or a spheres file that links into the clone.
-To review the links in Kit, use **Kit display › Use existing Kit folder**.
 
 ## Share a bundle with another person
 

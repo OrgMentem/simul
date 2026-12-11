@@ -115,6 +115,10 @@ function Model.load(raw)
 		row_notices = {}, stack_by_bundle = {}, stack_scopes = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
 	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
 	model.kit_folder, model.default_kit_folder = raw.kitFolder, raw.defaultKitFolder
+	-- Another host owns this Kit: the page shows it and changes nothing.
+	model.managed_on = raw.managedOn
+	-- omp-devbox-sync delivers this copy: the next push replaces it, so this host cannot take it over.
+	model.delivered = raw.deliveredCopy == true
 	local by_path, proactive_by_path, stack_spheres = {}, {}, {}
 	for _, cost in raw.contextCosts or {} do
 		model.cost_by_sphere[cost.sphere] = cost
@@ -175,6 +179,8 @@ function Model.load(raw)
 		-- A light refresh carries discovered rows forward from the last model; drop what that load derived.
 		item.proactive, item.proactive_fault, item.fault, item.fault_label = nil, nil, nil, nil
 		item.group = by_path[item.bundle] or outside
+		-- A server only in the devbox record is not in any file Kit could change.
+		item.read_only = if model.managed_on or item.unavailable then true else nil
 		item.find = string.lower(item.name .. " " .. (item.description or "") .. " " .. item.group.label)
 		for _, index in proactive_by_path[item.path] or {} do
 			local notice = model.row_notices[index]
@@ -275,6 +281,8 @@ end
 -- a file sets on purpose (off in file, a namespace, a loss) can be left as it
 -- is, and returns when the file changes.
 function Model.is_fault(st, item)
+	-- Left out on purpose by the devbox copy: the detail says why; it is not a fault here.
+	if item.unavailable then return false end
 	if item.notice or item.proactive_fault then return true end
 	if not (item.fault or item.disabled) then return false end
 	return not (item.mtime ~= nil and st.left ~= nil and st.left[Model.seen_key(item)] == item.mtime)

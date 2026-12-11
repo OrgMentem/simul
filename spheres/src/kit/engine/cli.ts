@@ -312,12 +312,13 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			}
 			j.cursor++;
 			delete j.intent;
+			// The after-image goes into the same save as the last receipt; a resumed last step cannot prove its result.
+			if (j.cursor === steps.length && !resumed) recordAfter(ctx, j);
 			persist();
 			checkpoint(`receipt:${i}`);
 		}
 		verify?.();
 		if (end !== steps.length) return;
-		recordAfter(ctx, j);
 		j.phase = "done";
 		persist();
 		checkpoint("done");

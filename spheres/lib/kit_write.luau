@@ -1144,6 +1144,16 @@ local function secret_draft(st, verb, input)
 	end)
 end
 
+-- Move one current MCP field to secrets (the Git sheet passes a finding it
+-- matched on file, line, server, group and key).
+function Write.secret_move(st, finding)
+	local ref = finding_ref(finding)
+	if not ref then return false end
+	st.proactive_panel = nil
+	secret_draft(st, "move", { item = ref })
+	return true
+end
+
 function Write.secret_act(st, act, value, row_item)
 	local sec = secrets(st)
 	local form = sec.form

@@ -1820,12 +1820,23 @@ do
 	check("a changed list offers Review again", find(View.sheet(page, mac), "Review again") ~= nil)
 	while #queue > 0 do reply(status({ outside = 3 })) end
 	click("kit-w-secret-move=/home/kit/rules/a.md:12")
-	check("Move to secrets without a current MCP field keeps the Git sheet", page.git.form ~= nil)
+	check("the Git sheet is modal for another sheet's Move to secrets", page.git.form ~= nil and #queue == 0)
 	page.secrets = page.secrets or {}
-	page.secrets.status = { findings = { { path = "/home/kit/mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "GH_TOKEN" } } }
+	-- Two MCP fields on one line: only the one the hit names may move.
+	page.secrets.status = { findings = {
+		{ path = "/home/kit/mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "OTHER" },
+		{ path = "/home/kit/mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "GH_TOKEN" },
+	} }
 	page.git.form.secrets = { { path = "mcp/gh.json", line = 4, category = "github-token" } }
+	check("a hit without a field offers no Move to secrets", find(View.sheet(page, mac), "Move to secrets") == nil)
+	click("kit-g-move=1")
+	check("Move to secrets without a field keeps the Git sheet", page.git.form ~= nil and #queue == 0)
+	page.git.form.secrets = { { path = "mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "GONE" } }
+	check("a field that is no longer in the secret status offers no Move to secrets", find(View.sheet(page, mac), "Move to secrets") == nil)
+	page.git.form.secrets = { { path = "mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "GH_TOKEN" } }
 	check("a current MCP field offers Move to secrets", find(View.sheet(page, mac), "Move to secrets") ~= nil)
-	click("kit-w-secret-move=/home/kit/mcp/gh.json:4")
+	click("kit-g-move=1")
 	moved = page.git.form == nil
+	check("Move to secrets drafts a move of exactly that field", #queue == 1 and queue[1].argv:find("secret move", 1, true) ~= nil)
 	check("Move to secrets leaves the Git sheet for the secrets flow", moved)
 end

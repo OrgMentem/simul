@@ -164,15 +164,7 @@ function G.act(st, act, value)
 	if not g then return false end
 	local form = g.form
 	if act:sub(1, 6) ~= "kit-g-" then
-		-- A Git sheet is modal; Move to secrets leaves it for slice 8's sheet.
-		-- It leaves only for a current MCP field that sheet can move.
-		if form and act == "kit-w-secret-move" then
-			local path, line = (value or ""):match("^(/.*):(%d+)$")
-			local target = path and Write.secret_target(st, path, tonumber(line))
-			if not (target and target.server) then return true end
-			show(st, nil)
-			return false
-		end
+		-- A Git sheet is modal.
 		return form ~= nil
 	end
 	local verb = act:sub(7)
@@ -234,6 +226,10 @@ function G.act(st, act, value)
 			form.screen, form.committed = "committed", raw
 		end)
 	elseif verb == "review" and form.screen == "outside" then list_outside(st, form)
+	elseif verb == "move" and value then
+		-- Move to secrets leaves the Git sheet for slice 8's draft, on exactly the field the hit names.
+		local field = G.field(st, (form.secrets or {})[tonumber(value) or 0])
+		if field and Write.secret_move(st, field) then show(st, nil) end
 	elseif verb == "file" and value and st.model.kit_folder then
 		st.callbacks.open(st.model.kit_folder .. "/" .. value)
 	end
@@ -285,6 +281,20 @@ local function editor(label, buf, key, placeholder)
 	}) }, key)
 end
 
+-- The current MCP field a Git secret hit names, checked again against the
+-- secret status: same file, line, server, group and key. Nil for a hit in a
+-- past commit, in a file that is not MCP, or with no single field.
+function G.field(st, secret)
+	if not secret or secret.commit or not secret.server or not st.model.kit_folder then return nil end
+	local file = st.model.kit_folder .. "/" .. secret.path
+	local status = st.secrets and st.secrets.status
+	for _, f in (status and status.findings) or {} do
+		if f.path == file and f.line == secret.line and f.server == secret.server
+			and f["in"] == secret["in"] and f.key == secret.key then return f end
+	end
+	return nil
+end
+
 -- A secret that blocks a commit or a push: file, line, and the ways out.
 -- Move to secrets shows only for a current MCP field the secrets sheet can
 -- move; a hit in a past commit says that editing the file cannot remove it.
@@ -294,10 +304,8 @@ function G.secret_rows(st, secrets, button)
 	for i, secret in secrets or {} do
 		local where = secret.path .. " · line " .. tostring(secret.line)
 			.. (if secret.commit then " · " .. secret.commit else "")
-		local value = root .. "/" .. secret.path .. ":" .. tostring(secret.line)
-		local target = not secret.commit and Write.secret_target(st, root .. "/" .. secret.path, secret.line)
 		local acts = { button("open", "Open in editor", "kit-g-file=" .. secret.path, "kit-link") }
-		if target and target.server then table.insert(acts, button("move", "Move to secrets", "kit-w-secret-move=" .. value, "kit-link")) end
+		if G.field(st, secret) then table.insert(acts, button("move", "Move to secrets", "kit-g-move=" .. i, "kit-link")) end
 		local cells = {
 			U.text("kit-fl", "Plaintext secret" .. (if secret.category then " · " .. tostring(secret.category):gsub("-", " ") else ""), "label"),
 			U.text("kit-ro is-mono", where, "value"),

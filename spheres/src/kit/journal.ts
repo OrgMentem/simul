@@ -19,14 +19,17 @@ interface FolderReturn { steps: Step[]; cursor: number; intent?: number; inverse
 /** A blob Kit recorded in the Kit folder's repository: Git's mode string and object ID. */
 export interface GitBlob { mode: string; oid: string }
 /** A plaintext secret found before a commit or push: never the value. */
-export interface SecretHit { path: string; line: number; category: string; commit?: string }
-/** One operation's commit in a Kit folder with Git. `before` is recorded before the first write and `after` in the same
- * save as phase "done", both relative to `root`; an absent `before` or `after` means Kit could not record it, never an
- * empty folder. Their blobs live in the private object store `objects` until a scanned commit imports them.
+/** `server`, `in` and `key` name the MCP field when a current hit is exactly one such field. */
+export interface SecretHit { path: string; line: number; category: string; commit?: string; server?: string; in?: "env" | "headers"; key?: string }
+/** One operation's commit in a Kit folder with Git. `before` is recorded before the first write and `after` with the last
+ * step's receipt, both relative to `root`; an absent `before` or `after` means Kit could not record it, never an
+ * empty folder. Their contents live only in `images`: files sealed to the host's Kit key (or, without a key, kept
+ * plain only when the scan finds no secret). Kit rebuilds Git objects from them in a temporary store for each commit.
  * `publishing` names the commit and the exact ref before Kit moves the ref, so recovery can finish it.
  * "not-committed" is "applied, not committed": a retry commits `after` onto the current HEAD and never applies the
  * operation again. */
-export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>; objects?: string;
+export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>;
+	images?: { before?: string; after?: string };
 	publishing?: { ref: string; old?: string; commit: string; changes: { path: string; to: GitBlob | null }[] };
 	state: "applying" | "committed" | "unchanged" | "not-committed"; commit?: string; reason?: string; secrets?: SecretHit[]; notices?: string[] }
 

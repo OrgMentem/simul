@@ -1574,7 +1574,7 @@ do
 	reply({ version = 1, refused = "The list changed" })
 	check("a changed list offers Review again", find(View.sheet(page, mac), "Review again") ~= nil)
 	while #queue > 0 do reply(status({ outside = 3 })) end
-	click("kit-secret-move=/home/kit/rules/a.md:12")
+	click("kit-w-secret-move=/home/kit/rules/a.md:12")
 	moved = page.git.form == nil
 	check("Move to secrets leaves the Git sheet for the secrets flow", moved)
 end

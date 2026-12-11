@@ -151,7 +151,7 @@ function G.act(st, act, value)
 	local form = g.form
 	if act:sub(1, 6) ~= "kit-g-" then
 		-- A Git sheet is modal; Move to secrets leaves it for slice 8's sheet.
-		if form and act == "kit-secret-move" then show(st, nil); return false end
+		if form and act == "kit-w-secret-move" then show(st, nil); return false end
 		return form ~= nil
 	end
 	local verb = act:sub(7)
@@ -274,7 +274,7 @@ function G.secret_rows(st, secrets, button)
 			U.text("kit-ro is-mono", where, "value"),
 			U.div("kit-acts kit-links", {
 				button("open", "Open in editor", "kit-g-file=" .. secret.path, "kit-link"),
-				button("move", "Move to secrets", "kit-secret-move=" .. root .. "/" .. secret.path .. ":" .. tostring(secret.line), "kit-link"),
+				button("move", "Move to secrets", "kit-w-secret-move=" .. root .. "/" .. secret.path .. ":" .. tostring(secret.line), "kit-link"),
 			}, "acts"),
 		}, "secret-" .. i))
 	end

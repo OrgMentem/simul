@@ -228,7 +228,8 @@ local function request(st, cmd, args, input, done)
 		-- `plan` and the rebuild at `apply` refuse an item with a plaintext secret: file and line, never the value.
 		local finding = why and raw and raw.code == "plaintext-secret" and raw.finding
 		write.plaintext = if type(finding) == "table" and type(finding.path) == "string" and type(finding.line) == "number"
-			then { path = finding.path, line = finding.line, category = finding.category } else nil
+			then { path = finding.path, line = finding.line, category = finding.category,
+				server = finding.server, ["in"] = finding["in"], key = finding.key } else nil
 		local evidence = why and raw and raw.chezmoiOwner
 		if type(evidence) == "table" and (evidence.status == "managed" or evidence.status == "unknown") and type(evidence.path) == "string" then
 			local owner = { status = evidence.status, path = evidence.path, reason = why, replan = cmd == "plan",
@@ -1107,9 +1108,19 @@ local function finding_ref(finding)
 	return { path = finding.path, server = finding.server, ["in"] = finding["in"], key = finding.key }
 end
 
+-- The status finding, or the plaintext-secret refusal of the open draft:
+-- that one names the server field when the value is already in the file.
+function Write.secret_target(st, path, line)
+	local finding = Write.secret_finding(st, path, line)
+	if finding and finding.server then return finding end
+	local plaintext = st.write.plaintext
+	if plaintext and plaintext.path == path and plaintext.line == line and plaintext.server then return plaintext end
+	return finding
+end
+
 local function finding_value(st, value)
 	local path, line = (value or ""):match("^(/.*):(%d+)$")
-	return path and Write.secret_finding(st, path, tonumber(line))
+	return path and Write.secret_target(st, path, tonumber(line))
 end
 
 local function open_form(st, kind, extra)

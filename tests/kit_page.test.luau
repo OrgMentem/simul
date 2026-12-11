@@ -1621,6 +1621,23 @@ do
 	Kit.act(page, "kit-w-secret-move", mcp .. ":14")
 	check("Move to secrets from the refusal runs kit secret move", verb() == "move" and decoded.sent.item.key == "PLAIN_TOKEN")
 	table.clear(calls)
+	page.secrets.status.findings = {}
+	Kit.act(page, "kit-w-clear")
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	reply({ version = 1, refused = "This file holds a plaintext secret", code = "plaintext-secret", actions = { "Move to secrets" },
+		finding = { path = mcp, line = 21, category = "credential-token", server = "plain", ["in"] = "headers", key = "Authorization" } })
+	check("a refusal that names the server field enables Move to secrets without a status row",
+		has(View.footer(page), "kit-w-secret-move=" .. mcp .. ":21"))
+	Kit.act(page, "kit-w-secret-move", mcp .. ":21")
+	check("that Move sends the refusal's field", verb() == "move" and decoded.sent.item["in"] == "headers" and decoded.sent.item.key == "Authorization")
+	table.clear(calls)
+	Kit.act(page, "kit-w-clear")
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	reply({ version = 1, refused = "The edited value is a plaintext secret", code = "plaintext-secret",
+		finding = { path = mcp, line = 22, category = "credential-token" } })
+	check("a typed value without a server field keeps Move to secrets disabled",
+		has(View.footer(page), "Move to secrets") and not has(View.footer(page), "kit-w-secret-move="))
+	table.clear(calls)
 	Kit.leave(page)
 	check("leaving Kit drops the secret status and any open form", page.secrets == nil)
 end

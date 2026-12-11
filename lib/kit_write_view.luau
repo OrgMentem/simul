@@ -224,7 +224,7 @@ local function plaintext_controls(st, button, lines, controls)
 	table.insert(lines, U.text("kit-folder-path", Model.short(plaintext.path, st.model.home) .. " · Line " .. plaintext.line
 		.. (if type(plaintext.category) == "string" then " · " .. U.sentence((plaintext.category:gsub("-", " "))) else ""), "plaintext"))
 	local busy = st.write_busy
-	local finding = Write.secret_finding(st, plaintext.path, plaintext.line)
+	local finding = Write.secret_target(st, plaintext.path, plaintext.line)
 	local key = Write.secret_key(st)
 	table.insert(controls, button("secret-open", "Open in editor", if not busy then "kit-w-secret-open=" .. plaintext.path else nil))
 	if key and not key.present then

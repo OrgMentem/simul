@@ -1608,6 +1608,19 @@ do
 	reply({ version = 1, draft = { version = 1, id = "secret-host-1", op = "secret-add-recipient", effect = "fx", phase = "planned", steps = {},
 		secret = { verb = "add-recipient", recipient = "age1otherhost" } } })
 	check("the Add this host draft shows the recipient and Apply", has(View.sheet(page, wide), "age1otherhost") and has(View.sheet(page, wide), "Apply"))
+	Kit.act(page, "kit-w-clear")
+
+	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	check("an ordinary item change plans with kit plan", calls[1] and table.find(calls[1].argv, "plan"))
+	reply({ version = 1, refused = "This file holds a plaintext secret", code = "plaintext-secret",
+		finding = { path = mcp, line = 14, category = "credential-token" }, actions = { "Move to secrets", "Store as secret", "Open in editor" } })
+	local bar = View.footer(page)
+	check("a plaintext-secret refusal shows file and line with Move to secrets, Store as secret and Open in editor",
+		has(bar, "~/alpha/.agents/mcp.json · Line 14") and has(bar, "kit-w-secret-move=" .. mcp .. ":14")
+			and has(bar, "kit-w-secret-store") and has(bar, "kit-w-secret-open=" .. mcp))
+	Kit.act(page, "kit-w-secret-move", mcp .. ":14")
+	check("Move to secrets from the refusal runs kit secret move", verb() == "move" and decoded.sent.item.key == "PLAIN_TOKEN")
+	table.clear(calls)
 	Kit.leave(page)
 	check("leaving Kit drops the secret status and any open form", page.secrets == nil)
 end

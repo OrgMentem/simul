@@ -225,6 +225,10 @@ local function request(st, cmd, args, input, done)
 		st.write_busy = nil
 		if st.write ~= write then return end
 		write.error = why
+		-- `plan` and the rebuild at `apply` refuse an item with a plaintext secret: file and line, never the value.
+		local finding = why and raw and raw.code == "plaintext-secret" and raw.finding
+		write.plaintext = if type(finding) == "table" and type(finding.path) == "string" and type(finding.line) == "number"
+			then { path = finding.path, line = finding.line, category = finding.category } else nil
 		local evidence = why and raw and raw.chezmoiOwner
 		if type(evidence) == "table" and (evidence.status == "managed" or evidence.status == "unknown") and type(evidence.path) == "string" then
 			local owner = { status = evidence.status, path = evidence.path, reason = why, replan = cmd == "plan",
@@ -1152,6 +1156,9 @@ function Write.secret_act(st, act, value, row_item)
 			open_form(st, "store", { item = { path = item.path, server = item.name, ["in"] = "env" } })
 		end
 	elseif act == "kit-w-secret-host" then open_form(st, "add-host")
+	elseif act == "kit-w-secret-open" then
+		local plaintext = st.write.plaintext
+		if plaintext and value == plaintext.path and value:sub(1, 1) == "/" then st.callbacks.open(value) end
 	elseif act == "kit-w-secret-setup" then
 		request(st, "secret", { "init-key" }, {}, function(raw, why)
 			if why or not raw or type(raw.key) ~= "table" then return end

@@ -216,6 +216,28 @@ local function secret_line(st, item)
 	return nil
 end
 
+-- A plan or Apply refused for a plaintext secret offers the secret actions.
+-- Move needs the status finding that names the server field.
+local function plaintext_controls(st, button, lines, controls)
+	local plaintext = st.write.plaintext
+	if not plaintext then return end
+	table.insert(lines, U.text("kit-folder-path", Model.short(plaintext.path, st.model.home) .. " · Line " .. plaintext.line
+		.. (if type(plaintext.category) == "string" then " · " .. U.sentence((plaintext.category:gsub("-", " "))) else ""), "plaintext"))
+	local busy = st.write_busy
+	local finding = Write.secret_finding(st, plaintext.path, plaintext.line)
+	local key = Write.secret_key(st)
+	table.insert(controls, button("secret-open", "Open in editor", if not busy then "kit-w-secret-open=" .. plaintext.path else nil))
+	if key and not key.present then
+		table.insert(controls, button("secret-setup", "Set up secrets on this host", if not busy then "kit-w-secret-setup" else nil))
+		return
+	end
+	local item = Write.item(st, st.selected)
+	table.insert(controls, button("secret-store", "Store as secret",
+		if not busy and item and item.kind == "mcp" then "kit-w-secret-store" else nil))
+	table.insert(controls, button("secret-move", "Move to secrets",
+		if not busy and finding and finding.server then "kit-w-secret-move=" .. plaintext.path .. ":" .. plaintext.line else nil, "is-primary"))
+end
+
 -- A secret draft names the file, the line and the field; never a value.
 local function review_secret(st, cx, draft, button, overlay)
 	local kids = {}
@@ -420,6 +442,7 @@ function V.bar(st, button, detail)
 			line(text, "kit-write-error")
 			if path then line(path, "kit-folder-path") end
 		end
+		plaintext_controls(st, button, lines, controls)
 		if Write.can_replace(st) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
 		if not owner and req and st.write.consentTarget then
@@ -557,6 +580,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		local text, path = error_text(st, button, foot)
 		add(text, "error", "kit-write-error")
 		if path then add(path, "owner-path", "kit-folder-path") end
+		plaintext_controls(st, button, kids, foot)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	if inline then return form, foot end

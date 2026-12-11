@@ -37,6 +37,12 @@ Press `⏎` or double-click the header to jump to the pane. Use the pane when
 the card says **The rest is in the pane** or **Message unavailable · open the pane**.
 For phone gestures, see [Phone](phone.md#browse-and-open-cards).
 
+The open card stays with its agent. If the agent moves to another lane by
+itself, the card moves with it and stays open. For example, a message from
+another agent can start its next turn while you read. After your own act
+moves the agent, such as a dismissal or an answer, the next card of the
+lane opens. See [Known limits](../reference/limits.md#display-and-alerts).
+
 | Command | Does |
 | --- | --- |
 | **Dismiss** `d` | Leaves the pane open and keeps the card out of **Needs you** until the agent changes. A check in **Idle** marks a dismissed card. |

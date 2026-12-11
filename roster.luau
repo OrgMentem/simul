@@ -167,6 +167,7 @@ type Roster = {
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
 	leaving_from: { [number]: string }, -- pane -> the lane its card leaves (a close; a dismissal leaves needs)
+	acted_at: { [number]: number }, -- pane (and its crew's root) -> tern.now() of this roster's last act that can move that agent (Contracts.MOVING_ACTS; `repair`)
 	attached_at: { [string]: number },
 	copied_at: { [string]: number }, -- row origin -> a copy came from it (lib/fx.luau)
 	started_at: { [number]: number }, -- pane -> the new-agent form started it and the list shows it
@@ -1119,10 +1120,19 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 			set_cursor(ui, lane, target)
 			if ui.open == pane and ui.open_in_projects ~= true then
 				ui.open = target
-				-- A card you type in follows its agent to its new lane (a
-				-- handoff that started, a prompt from elsewhere), so the field
-				-- stays open; another card left behind hands on as before.
-				local follow = (target == nil or ui.editing == pane) and lane == ui.lane
+				-- The open card stays with its agent when the agent moves to
+				-- another lane by itself (a message from another agent starts
+				-- its turn, the turn you watch ends), when it was its lane's
+				-- last card, and when you type in it (a handoff that started):
+				-- the card goes to the new lane and the field stays open
+				-- (user, 2026-12-11: "when reading i was yanked to the top
+				-- card"). A move that your own act caused a moment before (a
+				-- reply or answer that did not fold the card, a send to an
+				-- idle card) hands the open card on to the nearest card of its
+				-- old lane, and so does a dismissal.
+				local acted = roster.acted_at[pane]
+				local yours = acted ~= nil and (tern.now() :: number) - acted <= C.TIME.own_move_ms
+				local follow = (target == nil or ui.editing == pane or not yours) and lane == ui.lane
 				local moved = if follow then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
 				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane) then
 					ui.lane, ui.open = moved.lane, pane
@@ -1746,6 +1756,23 @@ local function append(roster: Roster, record: C.Action): boolean
 		return false
 	end
 	roster.out_dirty = false
+	-- An act that can move its agent to another lane: when the list shows the
+	-- open card's agent moved soon after, `repair` hands the card on. A
+	-- crew's card stands for its members, so its root counts too.
+	local pane = record.pane
+	if pane ~= nil and C.MOVING_ACTS[record.act] then
+		local now = tern.now() :: number
+		for other, at in roster.acted_at do
+			if now - at > C.TIME.own_move_ms then
+				roster.acted_at[other] = nil
+			end
+		end
+		roster.acted_at[pane] = now
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+		if agent ~= nil and agent.crew ~= nil then
+			roster.acted_at[agent.crew] = now
+		end
+	end
 	wake_window(roster)
 	return true
 end
@@ -7566,6 +7593,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		rc_landing = {},
 		leaving_at = {},
 		leaving_from = {},
+		acted_at = {},
 		attached_at = {},
 		copied_at = {},
 		started_at = {},

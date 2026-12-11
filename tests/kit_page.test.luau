@@ -1479,7 +1479,7 @@ do
 	local body = View.body(page, nil, wide)
 	verify_children(body)
 	check("the Kit header says which host manages this Kit",
-		visible(body, "This Kit is managed on studio") and visible(View.body(page, nil, phone), "This Kit is managed on studio"))
+		visible(body, "This Kit is managed on studio · Manage here") and visible(View.body(page, nil, phone), "This Kit is managed on studio"))
 	View.body(page, nil, wide)
 	check("another host's Kit has no draft bar, no source toolbar and no Pick or Move hints",
 		#View.footer(page) == 0 and not visible(View.hints(page), "Add source") and not visible(View.hints(page), "Move"))
@@ -1508,13 +1508,28 @@ do
 	Kit.act(page, "kit-w-review")
 	local plan_req = requests[#requests]
 	check("Use existing Kit folder drafts a plan on another host's Kit", #requests == asked + 1 and table.find(plan_req.argv, "plan") ~= nil)
-	-- Manage this Kit on this host: a confirm, then kit owner claim.
-	check("the header offers Manage this Kit on this host", visible(View.body(page, nil, wide), "Manage this Kit on this host"))
+	-- Manage this Kit on this host: one header chip with its action, then a confirm sheet, then kit owner claim.
+	local function count(node, text)
+		if type(node) ~= "table" or not node.p then return 0 end
+		local n = if node.p.text == text or node.p.head == text then 1 else 0
+		for _, child in node.c or {} do n += count(child, text) end
+		return n
+	end
+	check("the wide header joins the managing host and Manage here in one chip",
+		visible(View.body(page, nil, wide), "This Kit is managed on studio · Manage here"))
 	asked = #requests
 	Kit.act(page, "kit-owner-claim")
-	check("Manage this Kit on this host asks first", #requests == asked and visible(View.body(page, nil, wide), "Manage this Kit here?"))
+	local sheet = View.sheet(page, wide)
+	check("Manage here asks first, in a sheet", #requests == asked and count(sheet, "Manage this Kit here?") == 1
+		and count(sheet, "Manage here") == 1 and count(sheet, "Cancel") == 1)
+	page.phone = true
+	local phone_body, phone_sheet = View.body(page, nil, phone), View.sheet(page, phone)
+	check("on the phone the confirm has one question and two different buttons",
+		count(phone_body, "Cancel") == 0 and count(phone_body, "Manage this Kit here? · Manage here") == 0
+		and count(phone_sheet, "Manage this Kit here?") == 1 and count(phone_sheet, "Manage here") == 1 and count(phone_sheet, "Cancel") == 1)
+	page.phone = nil
 	Kit.act(page, "kit-owner-claim-no")
-	check("Cancel keeps the Kit managed elsewhere", page.owner_claim == nil and #requests == asked)
+	check("Cancel keeps the Kit managed elsewhere", page.owner_claim == nil and #requests == asked and count(View.sheet(page, wide), "Manage this Kit here?") == 0)
 	Kit.act(page, "kit-owner-claim")
 	Kit.act(page, "kit-owner-claim-yes")
 	local claim = requests[#requests]
@@ -1524,7 +1539,7 @@ do
 	page.owner_claim, page.model.delivered = nil, true
 	Kit.act(page, "kit-owner-claim")
 	check("a delivered copy offers no takeover", page.owner_claim == nil
-		and not visible(View.body(page, nil, wide), "Manage this Kit on this host")
+		and not visible(View.body(page, nil, wide), "This Kit is managed on studio · Manage here")
 		and visible(View.body(page, nil, wide), "This Kit is managed on studio"))
 	Kit.leave(page)
 end

@@ -202,22 +202,13 @@ local function status(st)
 	-- The Kit header says first that changes happen on the owning host.
 	local owner = st.model.managed_on
 	if owner then
-		-- A copy omp-devbox-sync delivers stays read-only: the next push would replace a change here.
+		-- One chip with its action, so the header stays clear of the sphere headings; Manage here asks
+		-- in a sheet. A copy omp-devbox-sync delivers stays read-only: the next push would replace a change here.
 		local delivered = st.model.delivered
-		table.insert(out, { text = "This Kit is managed on " .. owner,
+		table.insert(out, { text = "This Kit is managed on " .. owner, joined = not delivered,
+			label = if delivered then nil else "Manage here", act = if delivered or st.owner_claim then nil else "kit-owner-claim",
 			title = "Change Kit on " .. owner .. "." .. (if delivered then " omp-devbox-sync delivers this copy, so this host shows it read-only."
-				else " This host shows it read-only.") })
-		if st.owner_claim then
-			local busy = st.owner_claim == "busy"
-			table.insert(out, { text = "Manage this Kit here?", label = "Manage here", busy = busy,
-				act = if busy then nil else "kit-owner-claim-yes",
-				title = owner .. " stops managing this Kit once it reads this spheres file. Kit on this host can then change it." })
-			table.insert(out, { text = "Cancel", label = "Cancel", act = if busy then nil else "kit-owner-claim-no",
-				title = "Keep this Kit managed on " .. owner })
-		elseif not delivered then
-			table.insert(out, { text = "Manage this Kit on this host", label = "Manage here", act = "kit-owner-claim",
-				title = "Manage this Kit here instead of on " .. owner .. ". Kit asks first." })
-		end
+				else " This host shows it read-only until you manage it here.") })
 	end
 	if owner and st.owner_claim_error then
 		table.insert(out, { bad = true, text = "Kit stays managed on " .. owner, title = st.owner_claim_error })
@@ -1019,6 +1010,15 @@ function V.sheet(st, cx)
 		or (st.write.plan and not st.recover_id and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
 		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, cx, button, overlay, textfield)
+	end
+	local owner = st.model.managed_on
+	if owner and st.owner_claim then
+		local busy = st.owner_claim == "busy"
+		return overlay(cx, "kit-owner-claim", "Manage this Kit here?", "link", if busy then nil else "kit-owner-claim-no", nodes(
+			U.text("kit-ro", owner .. " stops managing this Kit once it reads this spheres file. Kit on this host can then change it.", "why"),
+			if busy then U.wait_spinner("Manage here") else nil
+		), { button("cancel", "Cancel", if busy then nil else "kit-owner-claim-no"),
+			button("claim", "Manage here", if busy then nil else "kit-owner-claim-yes", "is-primary") })
 	end
 	if st.download then
 		return overlay(cx, "kit-download", "Download omp for Kit?", "arrow-down", "kit-download-cancel", {

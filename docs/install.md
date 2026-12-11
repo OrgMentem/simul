@@ -170,7 +170,7 @@ shortcut on the Mac.
 
 Start each command ID with `plugin.simul.` and add one of these names:
 `open`, `settings`, `queue-head`, `next-attention`, `attention-head`,
-`next-waiting`, `next-idle`, `back`, `prev-attention`, `previous-agent`,
+`next-idle`, `back`, `prev-attention`, `previous-agent`,
 `dismiss`, `marker-1` to `marker-5`, `restart-outdated` and `restart-agent`.
 
 - On the Mac, see [Simul keys](reference/keys.md#global) for the default shortcuts.

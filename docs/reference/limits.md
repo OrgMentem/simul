@@ -227,6 +227,15 @@ See [Simul keys](keys.md) for lane navigation and
 - Hiding Tern's agent banners also hides crew workers' banners.
 - An unchanged **Needs you** card may get no new banner if it leaves the list for a minute or less.
 - A Tern update can break banner hiding. A banner that resembles a shell command can still appear.
+- Tern's needs-you cards for agents (questions, approvals, sign-ins) stay
+  until you handle them. Simul hides them only while it has focus. When you
+  leave Simul, each card that is still open shows again at the top right.
+  Tern's **Notification Center** ⇧⌘I (Ctrl+Shift+I) always lists them.
+- Simul knows a card is an agent's by the program that Tern detects in its
+  pane. If Tern does not detect a coding agent, its cards still show. A
+  plugin's cards and failed shell commands always show.
+- In a group of cards, the count on the group still includes the hidden
+  agent cards.
 - Clearing an alert can leave the agent's tab selected in its Tern session.
 - Parking a pane does not clear its alert. **Bring back** opens the pane and
   clears the alert.

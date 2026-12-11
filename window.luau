@@ -3297,15 +3297,6 @@ tern.command({
 })
 
 tern.command({
-	id = "next-waiting",
-	title = "Jump to next agent waiting for input",
-	icon = "bell",
-	run = function(cx: WindowCx)
-		jump(cx, "waiting_input", "No agent is waiting for input")
-	end,
-})
-
-tern.command({
 	id = "next-idle",
 	title = "Jump to next idle agent",
 	icon = "pause",

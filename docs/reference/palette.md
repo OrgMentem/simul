@@ -10,7 +10,6 @@ A jump can switch Tern sessions.
 | Simul settings | Open Simul and show **Settings** unless another sheet is open. |
 | Jump to next agent that needs you | Cycle forward through the **Needs you** queue. From outside the queue, go to the first agent. |
 | Jump to the agent that needs you most | Go to the first agent in the queue. |
-| Jump to next agent waiting for input | Cycle through waiting agents, longest wait first. |
 | Jump to next idle agent | Cycle through idle agents, most recently idle first. |
 | Back to the pane before the jump | Return to the pane you left, even if it has no agent. Use the command again to go forward. |
 | Jump to previous agent that needs you | Cycle backward through the queue. From outside the queue, go to the last agent. |
@@ -19,6 +18,8 @@ A jump can switch Tern sessions.
 | Jump to the agent at bar marker 1<br>Jump to the agent at bar marker 2<br>Jump to the agent at bar marker 3<br>Jump to the agent at bar marker 4<br>Jump to the agent at bar marker 5 | Go to the agent at that marker. A marker is a line or dot in SketchyBar for an agent or crew. Without the bar, the command uses that number in this window's queue. See [The bar item and the hotkey](../guide/bar-and-hotkey.md). |
 
 **All agents clear** means this window's queue is empty.
+To cycle through the agents that wait for input, longest wait first, use
+Tern's own **Peek next waiting** ⇧⌘U (Ctrl+Alt+U).
 The queue follows the active Focus when Simul follows it.
 See [Shown spheres and Focus](../guide/spheres-and-focus.md).
 

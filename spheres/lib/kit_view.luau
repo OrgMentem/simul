@@ -62,6 +62,7 @@ end
 
 local function display(st, phone)
 	local model = st.model
+	local writable = model and not model.managed_on
 	local function option(key, label, icon, act, checked)
 		return U.div("ar-vm-line", { U.el("div", { key = "t", class = "ar-vm-row" .. (if checked then " is-on" else ""),
 			title = label, attrs = { role = "button", ["aria-label"] = label, ["aria-pressed"] = if checked ~= nil then tostring(checked) else nil },
@@ -98,11 +99,11 @@ local function display(st, phone)
 			U.div("ar-vm-list", nodes(
 				budget_row,
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
-				if model then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
+				if writable then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
 				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
-					elseif model and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
-				if model and model.kit_folder then option("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
-				if model and model.default_kit_folder then option("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
+					elseif writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
+				if writable and model.kit_folder then option("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
+				if writable and model.default_kit_folder then option("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
 			), "list"),
 		}, "sec"),
 	})
@@ -126,8 +127,12 @@ end
 
 function V.hints(st, mode)
 	local hide = mode == "off" or st.find or st.project_focus or st.download or (st.selected and not st.wide)
-	local hints = if not hide then U.div("ar-hints kit-hints", Keys.hints(), "hints") else nil
-	local toolbar = if st.model and not st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
+	local writable = st.model and not st.model.managed_on
+	local keys = Keys.hints()
+	-- Pick and Move change Kit; another host's Kit keeps the moving keys only.
+	if st.model and not writable then keys = { keys[1], keys[2] } end
+	local hints = if not hide then U.div("ar-hints kit-hints", keys, "hints") else nil
+	local toolbar = if writable and not st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
 	return if toolbar then U.div("ks-footer", nodes(if st.wide then hints else nil, toolbar), "kit-controls") else hints
 end
 
@@ -192,6 +197,12 @@ end
 -- way to the check. Only a failed check takes a row, with its cause.
 local function status(st)
 	local sdk, out = st.model.sdk, {}
+	-- The Kit header says first that changes happen on the owning host.
+	local owner = st.model.managed_on
+	if owner then
+		table.insert(out, { text = "This Kit is managed on " .. owner,
+			title = "Change Kit on " .. owner .. ". This host shows it read-only." })
+	end
 	if st.error then
 		table.insert(out, { bad = true, text = "Check failed", title = st.error, label = "Try again", act = "kit-refresh" })
 	elseif sdk.status ~= "ready" then
@@ -298,13 +309,13 @@ local function based_on(st, col)
 		elseif link.state == "missing" then "Template missing: " .. link.sphere
 		else "Template cycle: " .. link.sphere
 	local ready = not st.write.request and not st.write.form and not st.write_busy and not st.recover_id
-	return U.div("kit-row2 kit-based-on", {
+	return U.div("kit-row2 kit-based-on", nodes(
 		U.text("kit-o", state, "template"),
-		U.div("kit-acts", nodes(
+		if not st.model.managed_on then U.div("kit-acts", nodes(
 			if parent then button("relink", "Use " .. parent, if ready then "kit-w-relink=" .. col.name .. ":" .. parent else nil) else nil,
 			button("break", "Break link", if ready then "kit-w-break-link=" .. col.name else nil)
-		), "actions"),
-	}, "based-on")
+		), "actions") else nil
+	), "based-on")
 end
 
 -- Six sphere columns fit at a time; the step sits at the right end of the
@@ -769,9 +780,10 @@ end
 
 function V.footer(st)
 	if not st.model then return {} end
-	local bar = Writes.bar(st, button, false)
+	local writable = not st.model.managed_on
+	local bar = if writable then Writes.bar(st, button, false) else nil
 	local costs = not st.wide and not st.write.form and next(st.model.cost_by_sphere)
-	local sources = if st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
+	local sources = if writable and st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
 	local toolbar = if costs then U.div("ks-toolbar kit-cost-tools", nodes(
 		button("cost", "Spheres", "kit-cost", "kit-cost-trigger"), sources), "cost-tools") else sources
 	return nodes(bar, if st.phone then sphere_row(st) else nil, toolbar)

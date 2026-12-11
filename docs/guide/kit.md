@@ -114,7 +114,16 @@ The Kit folder and the configured spheres file must stay outside the move.
 
 ## Use the Kit folder on another host
 
-Copy the spheres file and the Kit folder to that host. Run `simul kit init --existing PATH` with the path to the Kit folder.
+The host that sets up the Kit folder manages it. The spheres file records that host.
+Copy the spheres file and the Kit folder to the other host. Leave out `secrets.sops.yaml`, `.git` and the host key.
+On the other host, the Kit page says **This Kit is managed on** and the name of the managing host.
+The page shows what omp loads, but it has no change actions.
+A Kit command that changes files stops there and names the managing host.
+Make the change on the managing host, then copy the files again.
+An item whose secret the other host cannot read shows **Secret not readable on this host**.
+
+A Kit folder from an older Simul does not name a managing host.
+For that folder, run `simul kit init --existing PATH` on the other host with the path to the Kit folder.
 The command makes links and lists the files or folders the host still needs.
 If this host already has a Shelf, Kit shows its items under **Local Shelf**.
 

@@ -24,6 +24,7 @@ import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from "../source-cli";
 import { SOURCE_RECORD } from "../../source-generation";
+import { KitManagedElsewhere, refuseElsewhere } from "../kit-owner";
 
 export const KIT_PROTOCOL = 1;
 
@@ -834,6 +835,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
 			return support.supported ? 0 : 1;
 		}
+		// Every verb below writes, or drafts a write: another host's Kit is read-only here.
+		refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
 				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
@@ -1060,7 +1063,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
-			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });
+			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined,
+			code: error instanceof KitManagedElsewhere ? error.code : undefined, managedOn: error instanceof KitManagedElsewhere ? error.host : undefined });
 		return 1;
 	}
 }

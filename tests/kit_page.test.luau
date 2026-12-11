@@ -1454,3 +1454,31 @@ do
 	check("a closed roster's waiting check does not arm again", #timers == 0)
 	env.tern = saved_tern
 end
+-- Another host owns the Kit: the header names it and the page offers no change.
+do
+	table.clear(requests)
+	local data = scan(30)
+	data.managedOn = "studio"
+	data.kitFolder = "/home/.config/simul/kit"
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function() end })
+	Kit.open(page)
+	finish(data)
+	Kit.progress(page)
+	local wide, phone = { cols = 160, rows = 45 }, { cols = 48, rows = 45 }
+	local body = View.body(page, nil, wide)
+	verify_children(body)
+	check("the Kit header says which host manages this Kit",
+		visible(body, "This Kit is managed on studio") and visible(View.body(page, nil, phone), "This Kit is managed on studio"))
+	View.body(page, nil, wide)
+	check("another host's Kit has no draft bar, no source toolbar and no Pick or Move hints",
+		#View.footer(page) == 0 and not visible(View.hints(page), "Add source") and not visible(View.hints(page), "Move"))
+	local before = #requests
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	Kit.key(page, { name = "space" })
+	Kit.key(page, { name = "m", text = "m" })
+	Kit.act(page, "kit-w-new-bundle")
+	Kit.act(page, "kit-s-new")
+	check("write verbs and keys start no draft on another host's Kit",
+		#requests == before and not page.write.form and not page.write.picked and not page.sources.form)
+	Kit.leave(page)
+end

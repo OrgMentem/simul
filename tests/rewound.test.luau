@@ -253,4 +253,33 @@ do
 	check("tree: the resend's Undo never shows", not Rewound.can_unresend(45))
 end
 
+-- A link a branch move made never gives Undo: a later change to a session
+-- the pane never had, with the same words in its composer, ends the link
+-- instead of telling a rewind from the old session.
+do
+	Rewound.observe(46, "A", "", 100, nil, 99.5)
+	check("tree link: the move links the prompt", Rewound.observe(46, "A", "Go", 102, move("m2", "m1", 101.5, "Go"), 101.6) == "Go")
+	check("tree link: the session change ends it", Rewound.observe(46, "B", "Go", 104) == nil and Rewound.held(46) == nil)
+	check("tree link: and tells no rewind from A", not Rewound.armed(46) and Rewound.from(46) == nil and Rewound.observe(46, "B", "Go", 106) == nil)
+end
+
+-- The card's own rewind gets Undo only from the session change it made,
+-- told within ARM_S (omp 19.4). A session change long after it, or after
+-- the feed told a branch move, ends the link and gives the resend no Undo.
+do
+	Rewound.observe(47, "A", "", 100)
+	Rewound.arm(47, "Go", 101)
+	Rewound.observe(47, "A", "Go", 102)
+	check("card link: a session change long after the rewind ends the link", Rewound.observe(47, "B", "Go", 101 + Rewound.ARM_S + 5) == nil and Rewound.from(47) == nil)
+
+	Rewound.observe(48, "A", "", 100, nil, 99.5)
+	Rewound.arm(48, "Go", 101)
+	Rewound.observe(48, "A", "Go", 102)
+	Rewound.observe(48, "A", "Go", 103, move("n2", "n1", 102.5, "Go"), 102.6)
+	Rewound.resent(48, "Go faster")
+	Rewound.forget(48)
+	Rewound.observe(48, "B", "", 105)
+	check("card link: a resend whose rewind the feed told stayed in A: no Undo after a session change", not Rewound.can_unresend(48))
+end
+
 T.done()

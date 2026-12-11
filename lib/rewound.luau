@@ -50,6 +50,8 @@ local SEEN = 16
 -- `tree`, lib/feed.luau `Feed.tree`).
 export type Tree = { from: string, to: string?, at: number, prompt: string? }
 
+type Via = "session" | "tree" | "card"
+
 type Pane = {
 	session: string?,
 	-- The sessions this pane had, at most SEEN.
@@ -65,6 +67,15 @@ type Pane = {
 	move: string?,
 	-- Epoch s a rewind began, while its text has not shown in omp's composer.
 	armed: number?,
+	-- How the rewind that is armed, or whose prompt is linked, was told: a
+	-- change to a session the pane never had (omp 19.4), a branch move in the
+	-- same session (omp 19.5), or the card's own Edit & resend while neither
+	-- was told yet. Only a session change gives Undo (Rewound.from), and a
+	-- later session change ends a link a branch move made.
+	arm_via: Via?,
+	via: Via?,
+	-- Epoch s of the card's own Edit & resend (Rewound.arm).
+	arm_at: number?,
 	-- While armed by the card's own Edit & resend: the composer text before
 	-- it, which is not the prompt, and omp's text of the message it chose:
 	-- omp's composer counts once it changed to that message (omp puts it
@@ -90,8 +101,11 @@ type Pane = {
 	-- message): no roster marks it as a rewind made in the pane.
 	card: boolean?,
 	-- The card's resend went after its rewind (Rewound.resent): `from` the
-	-- session the rewind left, `to` the one it made, once the host told it.
-	resent: { from: string, to: string?, text: string }?,
+	-- session the rewind left, `to` the one it made, once the host told it
+	-- within ARM_S of the card's Edit & resend (`at`), and how the rewind
+	-- was told (`via`): one a branch move told stayed in its session and
+	-- never gets a `to`.
+	resent: { from: string, to: string?, text: string, via: Via?, at: number? }?,
 }
 
 local panes: { [number]: Pane } = {}
@@ -135,17 +149,25 @@ local function moved(p: Pane, tree: Tree, now: number)
 		end
 		return
 	end
+	-- The card's own rewind stays in its session too: its link, and a resend
+	-- that went already, get no Undo.
+	local resent = p.resent
+	if resent ~= nil and resent.via == "card" and resent.at ~= nil and now - (resent.at :: number) <= Rewound.ARM_S then
+		resent.via = "tree"
+	end
 	if p.armed ~= nil and p.expect ~= nil then
 		-- The card's own Edit & resend: this is its move.
+		p.arm_via = "tree"
 		return
 	end
 	if p.text ~= nil and p.card and Rewound.matches(p.text :: string, back) then
 		-- The card's rewind, whose prompt showed before the feed told it.
+		p.via = "tree"
 		return
 	end
 	-- A rewind made in the pane: it stays in the session, so it has no
 	-- `from` to resume (Rewound.from).
-	p.armed, p.before, p.expect, p.want, p.text = now, nil, nil, back, nil
+	p.armed, p.before, p.expect, p.want, p.text, p.arm_via = now, nil, nil, back, nil, "tree"
 	p.from, p.card = p.session, nil
 end
 
@@ -166,15 +188,29 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 		-- composer still holds (or that no read has shown gone) stays.
 		if not first and p.session ~= nil and not p.seen[session] then
 			local linked = p.text ~= nil and (composer == nil or composer == p.text)
-			if p.armed == nil and not linked then
-				p.armed, p.text, p.from = now, nil, p.session
+			if p.text ~= nil and p.via == "tree" then
+				-- A link a branch move made belongs to the session it was
+				-- made in: a session change ends it, and its words in the
+				-- new session's composer are no rewind from the old one.
+				p.text = nil
+			elseif linked and p.via == "card" then
+				-- The card's own rewind, linked before the host told its
+				-- session change (omp 19.4: seconds later). A change long
+				-- after it is another move, which ends the link.
+				if p.arm_at ~= nil and now - (p.arm_at :: number) <= Rewound.ARM_S then
+					p.via = "session"
+				else
+					p.text = nil
+				end
+			elseif p.armed == nil and not linked then
+				p.armed, p.text, p.from, p.arm_via = now, nil, p.session, "session"
 			elseif linked and p.from ~= p.shown_in then
 				-- The prompt showed in a session the pane reached by a rewind:
 				-- this is a second rewind that gave back the same words. It is
 				-- another prompt (its own key) from another session, made in
 				-- the pane. (The card's own rewind, seen before the host tells
 				-- the change, showed in the session it left: it stays.)
-				p.from, p.shown_in, p.card = p.session, session, nil
+				p.from, p.shown_in, p.card, p.via = p.session, session, nil, "session"
 			end
 		elseif p.armed == nil then
 			p.text = nil
@@ -184,7 +220,8 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 		end
 		saw(p, session)
 		local resent = p.resent
-		if resent ~= nil and resent.to == nil and session ~= resent.from then
+		if resent ~= nil and resent.to == nil and session ~= resent.from and resent.via ~= "tree"
+			and resent.at ~= nil and now - (resent.at :: number) <= Rewound.ARM_S then
 			resent.to = session
 		end
 		p.session = session
@@ -211,6 +248,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			-- An attachment's marker cannot travel: the card leaves that
 			-- one to the pane (simul.attached).
 			p.card = p.expect ~= nil
+			p.via = p.arm_via
 			disarm(p)
 			p.text = if simul.attached(composer) then nil else composer
 			p.shown_in = p.session
@@ -235,6 +273,7 @@ end
 function Rewound.arm(pane: number, expect: string?, now: number)
 	local p = pane_of(pane)
 	p.armed, p.before, p.expect, p.want, p.text, p.from = now, p.last, expect, nil, nil, p.session
+	p.arm_via, p.arm_at = "card", now
 end
 
 -- The omp session a pane's linked prompt was rewound from, while omp's
@@ -245,7 +284,7 @@ end
 -- (omp 19.5: no Undo from the card).
 function Rewound.from(pane: number): string?
 	local p = panes[pane]
-	return if p ~= nil and p.text ~= nil and p.from ~= p.session then p.from else nil
+	return if p ~= nil and p.text ~= nil and p.via == "session" and p.from ~= p.session then p.from else nil
 end
 
 -- The identity of a rewound prompt that a card's send stands for
@@ -301,7 +340,7 @@ end
 function Rewound.resent(pane: number, text: string)
 	local p = panes[pane]
 	if p ~= nil and p.from ~= nil then
-		p.resent = { from = p.from, to = if p.session ~= p.from then p.session else nil, text = text }
+		p.resent = { from = p.from, to = if p.session ~= p.from and p.via ~= "tree" then p.session else nil, text = text, via = p.via, at = p.arm_at }
 	end
 end
 

@@ -1508,6 +1508,24 @@ do
 	Kit.act(page, "kit-w-review")
 	local plan_req = requests[#requests]
 	check("Use existing Kit folder drafts a plan on another host's Kit", #requests == asked + 1 and table.find(plan_req.argv, "plan") ~= nil)
+	-- Manage this Kit on this host: a confirm, then kit owner claim.
+	check("the header offers Manage this Kit on this host", visible(View.body(page, nil, wide), "Manage this Kit on this host"))
+	asked = #requests
+	Kit.act(page, "kit-owner-claim")
+	check("Manage this Kit on this host asks first", #requests == asked and visible(View.body(page, nil, wide), "Manage this Kit here?"))
+	Kit.act(page, "kit-owner-claim-no")
+	check("Cancel keeps the Kit managed elsewhere", page.owner_claim == nil and #requests == asked)
+	Kit.act(page, "kit-owner-claim")
+	Kit.act(page, "kit-owner-claim-yes")
+	local claim = requests[#requests]
+	check("Manage here runs kit owner claim --yes", #requests == asked + 1 and table.find(claim.argv, "owner") ~= nil
+		and table.find(claim.argv, "claim") ~= nil and table.find(claim.argv, "--yes") ~= nil)
+	-- A copy omp-devbox-sync delivers has no such action.
+	page.owner_claim, page.model.delivered = nil, true
+	Kit.act(page, "kit-owner-claim")
+	check("a delivered copy offers no takeover", page.owner_claim == nil
+		and not visible(View.body(page, nil, wide), "Manage this Kit on this host")
+		and visible(View.body(page, nil, wide), "This Kit is managed on studio"))
 	Kit.leave(page)
 end
 

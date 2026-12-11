@@ -25,7 +25,7 @@ import { mcpStartupNotices } from "./mcp-startup";
 import { waitingUpdates } from "./source-cli";
 import { stackNotices } from "./stack";
 import { refreshSkillUsage, skillUsageNotices } from "./skill-usage";
-import { managedOn } from "./kit-owner";
+import { deliveredCopy, managedOn } from "./kit-owner";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
@@ -203,6 +203,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
 	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
+		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
@@ -390,7 +391,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		try { return kitWriteCli(["plan", ...options.filter(flag => flag === "--json" || flag === "--view")], scanKit, project, undefined, { op: "file-in", name, learnedSphere }); }
 		finally { cleanup(); }
 	}
-	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "source", "git", "secret"].includes(op)) {
+	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "owner", "source", "git", "secret"].includes(op)) {
 		const request = takeOpt(options, "--request");
 		if (request !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request) || !["done", "undo", "recover"].includes(op) || !options.includes("--yes")))
 			throw new Usage("--request needs a confirmed adoption action and its request ID");
@@ -465,6 +466,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			const costs = flags.length ? undefined : contextCosts(scan, projectKit, context.startBudget, context.probes);
 			const { policy, home: _home, baseline: _baseline, ...base } = scan;
 			result = flags.length ? await reach(scan, adoptions, context, sdk) : { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept], managedOn: managedOn(policy, scan.home),
+				deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, scan.home) : false,
 				policy: policy.present ? { present: true, owner: policy.owner,
 					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 		}

@@ -139,7 +139,7 @@ function G.credential_url(url)
 	return scheme == "http" or scheme == "https" or scheme == "ftp" or scheme == "ftps" or user:find(":", 1, true) ~= nil
 end
 
-local CREDENTIAL = "Remove the user name or password from the URL. Sign in with a Git credential helper or SSH agent."
+local CREDENTIAL = "Take the name and password out of the URL. Git signs in through its credential store or an SSH agent."
 
 local function set_remote(st, form, url, done)
 	request(st, form, { "remote", "set", url }, true, done)

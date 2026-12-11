@@ -238,6 +238,41 @@ test("a host that does not manage the Kit links its configured Kit path to a cop
 	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
 });
 
+test("kit owner claim makes a host that copied the Kit manage it, after a confirm", () => {
+	const f = mac(), d = copied(f);
+	try {
+		expect(f.cli(["owner", "claim", "--yes"]).reply).toMatchObject({ refused: "This host already manages this Kit" });
+		expect(d.cli(["owner", "claim"]).reply).toMatchObject({ refused: "Confirm kit owner claim with --yes" });
+		const { status, reply } = d.cli(["owner", "claim", "--yes"]);
+		expect(reply.refused).toBeUndefined();
+		expect(status).toBe(0);
+		const owner = JSON.parse(read(d.policy)).editors.simul.kit_owner;
+		expect(owner).toEqual({ id: read(d.rel("state/simul/kit-journal/.host-id")).trim(), name: "devbox" });
+		expect(d.cli(["plan", "-"], { op: "new-bundle", name: "fresh", spheres: ["a"] }).reply.code).not.toBe("managed-elsewhere");
+		// The Mac reads the new owner with the spheres file and turns read-only.
+		write(f.policy, read(d.policy).replaceAll(d.root, f.root));
+		expect(f.cli(["plan", "-"], { op: "new-bundle", name: "other", spheres: ["a"] }).reply).toMatchObject({ code: "managed-elsewhere", managedOn: "devbox" });
+	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
+});
+
+test("kit owner claim refuses a Kit that omp-devbox-sync delivers", () => {
+	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	try {
+		const d = devbox(root), gen = d.rel(".local/state/omp-devbox-sync/kit/current/config/simul");
+		fs.cpSync(f.rel("config/simul"), gen, { recursive: true, verbatimSymlinks: true });
+		fs.mkdirSync(path.dirname(d.policy), { recursive: true });
+		fs.symlinkSync(path.join(gen, "spheres.json"), d.policy);
+		fs.symlinkSync(path.join(gen, "kit"), d.kit);
+		const before = read(d.policy);
+		const { status, reply } = d.cli(["owner", "claim", "--yes"]);
+		expect(status).toBe(1);
+		expect(reply.refused).toContain("a copy omp-devbox-sync delivers");
+		expect(read(d.policy)).toBe(before);
+		const scanned = JSON.parse(Bun.spawnSync([process.execPath, simul, "kit", "scan", "--json"], { env: d.env }).stdout.toString());
+		expect(scanned).toMatchObject({ managedOn: ownHost, deliveredCopy: true });
+	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a host with the owner's name but another host ID does not manage the Kit", () => {
 	const f = mac(), d = copied(f, ownHost);
 	try {

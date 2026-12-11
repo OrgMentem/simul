@@ -202,8 +202,25 @@ local function status(st)
 	-- The Kit header says first that changes happen on the owning host.
 	local owner = st.model.managed_on
 	if owner then
+		-- A copy omp-devbox-sync delivers stays read-only: the next push would replace a change here.
+		local delivered = st.model.delivered
 		table.insert(out, { text = "This Kit is managed on " .. owner,
-			title = "Change Kit on " .. owner .. ". This host shows it read-only." })
+			title = "Change Kit on " .. owner .. "." .. (if delivered then " omp-devbox-sync delivers this copy, so this host shows it read-only."
+				else " This host shows it read-only.") })
+		if st.owner_claim then
+			local busy = st.owner_claim == "busy"
+			table.insert(out, { text = "Manage this Kit here?", label = "Manage here", busy = busy,
+				act = if busy then nil else "kit-owner-claim-yes",
+				title = owner .. " stops managing this Kit once it reads this spheres file. Kit on this host can then change it." })
+			table.insert(out, { text = "Cancel", label = "Cancel", act = if busy then nil else "kit-owner-claim-no",
+				title = "Keep this Kit managed on " .. owner })
+		elseif not delivered then
+			table.insert(out, { text = "Manage this Kit on this host", label = "Manage here", act = "kit-owner-claim",
+				title = "Take over this Kit from " .. owner .. ". Kit asks first." })
+		end
+	end
+	if owner and st.owner_claim_error then
+		table.insert(out, { bad = true, text = "Kit stays managed on " .. owner, title = st.owner_claim_error })
 	end
 	if st.error then
 		table.insert(out, { bad = true, text = "Check failed", title = st.error, label = "Try again", act = "kit-refresh" })

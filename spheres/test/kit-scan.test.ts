@@ -719,6 +719,11 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 		expect(skills(after, name)).toEqual(skills(before, name));
 		if (name === "a") expect(fs.readFileSync(second.p(`clone-${name}.json.module`), "utf8")).toBe("relative dependency works");
 	}
+	// The first host manages this Kit; the second host takes it over before it changes anything.
+	expect(() => cli(second, ["plan", "-"], { op: "new-bundle", name: "early", spheres: ["c"] })).toThrow("managed-elsewhere");
+	cli(second, ["owner", "claim", "--yes"]);
+	expect(JSON.parse(fs.readFileSync(policyPath(second), "utf8")).editors.simul.kit_owner.id)
+		.toBe(fs.readFileSync(second.p("state/simul/kit-journal/.host-id"), "utf8").trim());
 	// An attachment created on the clone has only a planned physical path.
 	// omp still reads its declared path, which links into this clone.
 	const sourceRef = second.p("shared/ref");

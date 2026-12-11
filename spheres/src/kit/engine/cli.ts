@@ -834,7 +834,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
 				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
-					"done PLAN_ID --yes", "init --existing PATH", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
+					"done PLAN_ID --yes", "init --existing PATH", "owner claim --yes", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				source: "kit source list|resolve|add|adopt|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
 				secret: "kit secret status|init-key|check|store|move|keychain|add-recipient|scan REQUEST.json|- --json (store reads its request from stdin)",
@@ -889,7 +889,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		// above stay open: a host key belongs to this host, and the owner adds its recipient. So does
 		// linking this host to a copied Kit, so the plan request is read first.
 		const planned = command === "plan" ? inlinePlan ?? readArgument(arg) : undefined;
-		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg)) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+		// `owner claim` is how a host that does not manage the Kit takes it over (after a confirm).
+		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg) && !(command === "owner" && arg === "claim")) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const hostLocal = managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined;
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
@@ -960,6 +961,13 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
 					refuse("Pick two to twenty-four items for a batch move, removal or deletion");
 				return show(record(raw as Request));
+			}
+			if (command === "owner" && arg === "claim" && rest.length === 1) {
+				if (!yes) refuse("Confirm kit owner claim with --yes");
+				const j = record({ op: "claim-owner" });
+				operation = j;
+				active = j.plan.id;
+				return execute(ctx, j, fd);
 			}
 			if (command === "init" && arg === "--existing" && choice && rest.length === 2) {
 				const j = record({ op: "init-existing", destination: choice });

@@ -20,7 +20,7 @@ import { folderReferences } from "./folders";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
-import { adoptFolder, linkExisting, setupFolder } from "./folder-plan";
+import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
 import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
@@ -950,6 +950,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined;
 	if (op === "setup-folder") kitFolder = setupFolder(p, request);
 	else if (op === "init-existing") kitFolder = linkExisting(p, request);
+	else if (op === "claim-owner") claimOwner(p);
 	else if (op === "adopt-bundle") {
 		adoption = adoptFolder(p, request);
 		kitFolder = { path: adoption.dest, source: adoption.source };
@@ -1148,7 +1149,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
 	// not only the one folder the person named.
-	const paths = op === "init-existing" || op === "setup-folder" ? [] : !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
+	const paths = op === "init-existing" || op === "setup-folder" || op === "claim-owner" ? [] : !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
 		: request.projects ? [...request.projects] : (sampleFolder ? [sampleFolder] : []);
 	if (op === "new-sphere" && sampleFolder && !paths.includes(sampleFolder)) paths.push(sampleFolder);
 	if (paths.length) p.warnings.add("Other projects are unchecked");

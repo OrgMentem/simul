@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { files } from "../paths";
 import { isMap, type SpheresFile } from "../spheres-file";
-import { KitRefusal } from "./engine/disk";
+import { KitRefusal, real, under } from "./engine/disk";
 
 /**
  * The host that set up the Kit folder (`editors.simul.kit_owner`). Kit writes only there; every other
@@ -46,6 +46,11 @@ export function managedOn(file: SpheresFile, home: string): string | undefined {
 	try { id = fs.readFileSync(path.join(path.dirname(files(process.env, home).focus), "kit-journal", ".host-id"), "utf8").trim() || undefined; }
 	catch { /* A host without an ID has never written Kit, so it owns nothing. */ }
 	return kitManagedOn(file, id);
+}
+
+/** The Kit path leads into omp-devbox-sync's generation store: a copy the next push replaces. */
+export function deliveredCopy(kitPath: string, home: string) {
+	return under(real(kitPath), path.join(real(home), ".local", "state", "omp-devbox-sync", "kit"));
 }
 
 export function refuseElsewhere(file: SpheresFile, home: string) {

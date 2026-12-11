@@ -570,6 +570,23 @@ function Kit.act(st, act, value)
 		return false
 	end
 	if act == "kit-display-stay" then return true end
+	-- Manage this Kit on this host: a confirm, then `kit owner claim`, then a new scan.
+	if act == "kit-owner-claim" then
+		if st.model and st.model.managed_on and not st.model.delivered and not st.owner_claim then st.owner_claim, st.owner_claim_error = true, nil end
+		return true
+	elseif act == "kit-owner-claim-no" then
+		if st.owner_claim == true then st.owner_claim = nil end
+		return true
+	elseif act == "kit-owner-claim-yes" then
+		if st.owner_claim ~= true then return true end
+		st.owner_claim = "busy"
+		st.write_cli("owner", { "claim", "--yes" }, nil, function(_, why)
+			st.owner_claim, st.owner_claim_error = nil, why
+			if not why then scan(st) end
+			if st.active then st.callbacks.render() end
+		end)
+		return true
+	end
 	-- The CLI refuses these too; the page offers none of them. A host key
 	-- belongs to this host: another host's Kit still sets one up to be added.
 	-- Use existing Kit folder only links this host to the copy, so it stays open too.

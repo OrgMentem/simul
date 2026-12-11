@@ -13,7 +13,7 @@ import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
 import { providerMoves, providerPathType, retainedImports } from "./module-closure";
-import { hostName, managedOn } from "../kit-owner";
+import { deliveredCopy, hostName, managedOn } from "../kit-owner";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -277,6 +277,22 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	if (providers.modules.size || adoptedEntries.some(name => /\.[jt]s$/.test(name))) p.warnings.add("Executable providers are not checked");
 	p.warnings.add("Keep the original files until Kit confirms what loads");
 	return { source, dest, converts };
+}
+
+/**
+ * `kit owner claim`: this host manages the Kit from now on. The host that managed it reads the change with the
+ * spheres file, and its own copy then turns read-only. A copy omp-devbox-sync delivers is refused: the next
+ * push would replace every change made here.
+ */
+export function claimOwner(p: FolderPlanner) {
+	const { ctx, scan } = p;
+	const kit = checkedKitFolder(scan.policy, scan.home);
+	if (!kit || !scan.policy.present) refuse("Set up the Kit folder first");
+	const host = managedOn(scan.policy, scan.home);
+	if (host === undefined) refuse("This host already manages this Kit");
+	if (deliveredCopy(kit.path, scan.home)) refuse(`This Kit is a copy omp-devbox-sync delivers from ${host}. The next push would replace any change here. Change Kit on ${host}.`);
+	p.policyEdit([policyEdit(p, [...root, "kit_owner"], { id: ctx.host, name: hostName() }, [0, 1])], { kind: "kit", key: kit.path });
+	p.warnings.add(`${host} stops managing this Kit once it reads this spheres file`);
 }
 
 export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Plan["kitFolder"]> {

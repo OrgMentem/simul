@@ -117,6 +117,8 @@ function Model.load(raw)
 	model.kit_folder, model.default_kit_folder = raw.kitFolder, raw.defaultKitFolder
 	-- Another host owns this Kit: the page shows it and changes nothing.
 	model.managed_on = raw.managedOn
+	-- omp-devbox-sync delivers this copy: the next push replaces it, so this host cannot take it over.
+	model.delivered = raw.deliveredCopy == true
 	local by_path, proactive_by_path, stack_spheres = {}, {}, {}
 	for _, cost in raw.contextCosts or {} do
 		model.cost_by_sphere[cost.sphere] = cost

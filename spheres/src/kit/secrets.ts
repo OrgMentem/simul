@@ -15,6 +15,7 @@ import { authorize, ConsentRequired, type LocalState } from "./owners/index";
 import { checkHostOwners } from "./scan-owners";
 import { ruleSecrets, secretValue } from "./rule-secrets";
 import { checkSecretStep, extractArg, keychainExists, mac, PlaintextSecret, seal, secretRefuse, sops, type Field, type Keychain, type SecretStep } from "./secret-steps";
+import { unavailableServers } from "./devbox-unavailable";
 
 export interface ItemRef { path: string; server: string; in: "env" | "headers"; key: string }
 export interface SecretDraft { verb: "store" | "move" | "keychain" | "add-recipient"; name?: string; item?: ItemRef; keychain?: Keychain; recipient?: string }
@@ -351,6 +352,11 @@ export function secretStatus(ctx: LocalState, mcpFiles: string[]) {
 				const ref = typeof value === "string" ? parseReference(value) : undefined;
 				if (ref) items.push({ path: file, server, in: group, key: field, ...referenceState(files, ref) });
 			}
+		}
+		// Servers the devbox copy left out of the file: their recorded references, never a definition omp runs.
+		for (const { server, references } of unavailableServers(file)) for (const row of references) {
+			const ref = parseReference(row.value);
+			if (ref) items.push({ path: file, server, in: row.in, key: row.key, ...referenceState(files, ref) });
 		}
 	}
 	if (stat(ctx.policy)?.isFile()) {

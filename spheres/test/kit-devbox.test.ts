@@ -99,6 +99,24 @@ test.skipIf(!staging)("the devbox gets the Kit rewritten to its home, with no se
 	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test.skipIf(!staging)("a server whose Kit secret stays on the Mac is not in the devbox copy omp loads, and Kit still shows it and why", () => {
+	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-"))), home = path.join(root, "dev");
+	try {
+		const file = path.join(f.kit, "bundles/a/mcp.json"), mcp = JSON.parse(read(file));
+		const ref = `!SOPS_AGE_KEY_FILE="$HOME/state/simul/kit-age.txt" sops -d --extract '["vault_key"]' "$HOME/config/simul/kit/secrets.sops.yaml"`;
+		mcp.mcpServers.vault = { command: "vault-mcp", env: { KEY: ref } };
+		write(file, JSON.stringify(mcp) + "\n");
+		const staged = Bun.spawnSync(["/bin/bash", script, "kit-stage", home, home], { env: { ...f.env, OMP_DEVBOX_SYNC_BUN: process.execPath, OMP_DEVBOX_SYNC_SIMUL: simul } });
+		expect(staged.exitCode).toBe(0);
+		const d = devbox(home), copy = path.join(d.kit, "bundles/a/mcp.json");
+		expect(Object.keys(JSON.parse(read(copy)).mcpServers)).toEqual(["tools"]);
+		const scanned = JSON.parse(Bun.spawnSync([process.execPath, simul, "kit", "scan", "--json"], { env: d.env }).stdout.toString());
+		expect(scanned.items).toContainEqual(expect.objectContaining({ kind: "mcp", name: "vault", path: copy, disabled: true }));
+		const { reply } = d.cli(["secret", "status", "-"], {});
+		expect(reply.items).toContainEqual(expect.objectContaining({ path: copy, server: "vault", in: "env", key: "KEY", state: "not-readable", name: "vault_key" }));
+	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test.skipIf(!staging)("a credential in the Kit folder stages nothing and names only its place", () => {
 	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-"))), home = path.join(root, "dev");
 	try {

@@ -216,7 +216,7 @@ local function status(st)
 				title = "Keep this Kit managed on " .. owner })
 		elseif not delivered then
 			table.insert(out, { text = "Manage this Kit on this host", label = "Manage here", act = "kit-owner-claim",
-				title = "Take over this Kit from " .. owner .. ". Kit asks first." })
+				title = "Manage this Kit here instead of on " .. owner .. ". Kit asks first." })
 		end
 	end
 	if owner and st.owner_claim_error then

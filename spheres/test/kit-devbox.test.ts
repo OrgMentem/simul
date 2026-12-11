@@ -78,7 +78,11 @@ test.skipIf(!staging)("the devbox gets the Kit rewritten to its home, with no se
 		for (const file of files) expect(read(file)).not.toContain(f.root);
 		for (const file of tree(home).filter(file => fs.lstatSync(file).isSymbolicLink())) expect(fs.readlinkSync(file)).not.toContain(f.root);
 		const policy = JSON.parse(read(d.policy));
-		expect(policy.spheres[0].projects_folder).toBe(d.rel("ap"));
+		// Kit keeps paths below the home portable (`~/ap`); an absolute one names the devbox home.
+		// Either way the devbox reads its own project folder.
+		expect(policy.spheres[0].projects_folder).not.toContain(f.root);
+		const parsed = parseSpheresFile(read(d.policy), home);
+		expect(parsed.present && parsed.spheres[0].projects_folder).toBe(d.rel("ap"));
 		expect(policy.editors.simul.kit_owner.name).toBe(ownHost);
 		const mcp = JSON.parse(read(path.join(d.kit, "bundles/a/mcp.json")));
 		expect(mcp.mcpServers.tools).toEqual({ command: d.rel("tools/server"), env: { TOKEN: "${TOOLS_TOKEN}" } });

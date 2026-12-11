@@ -470,3 +470,23 @@ test("The outgoing scan names files and lines, never values", () => {
 	]);
 	expect(JSON.stringify(rows)).not.toContain("Payl04d");
 });
+
+test("The outgoing scan finds a credential under a quoted key in YAML and JSON, and an escaped YAML value", () => {
+	const value = "Payl04d8zXTjC4Jikygcb3fQ";
+	const rows = scanBlobs([
+		{ path: "bundles/tool/config.yaml", text: `name: tool\n"password": "${value}"\n` },
+		{ path: "bundles/tool/other.yml", text: `name: tool\n'access_token': '${value}'\n` },
+		{ path: "bundles/tool/settings.json", text: `{\n  "api_key": "${value}"\n}\n` },
+		{ path: "bundles/tool/plain.txt", text: `'api_key' = ${value}\n` },
+		// The escape splits the raw line; only the decoded YAML value shows the credential.
+		{ path: "bundles/tool/escaped.yaml", text: `name: tool\nauth_token: "Payl\\u0030d8zXTjC4Jikygcb3fQ"\n` },
+	]);
+	expect(rows).toEqual([
+		{ path: "bundles/tool/config.yaml", line: 2, category: "credential-assignment" },
+		{ path: "bundles/tool/other.yml", line: 2, category: "credential-assignment" },
+		{ path: "bundles/tool/settings.json", line: 2, category: "credential-assignment" },
+		{ path: "bundles/tool/plain.txt", line: 1, category: "credential-assignment" },
+		{ path: "bundles/tool/escaped.yaml", line: 2, category: "credential-assignment" },
+	]);
+	expect(JSON.stringify(rows)).not.toContain("Payl04d");
+});

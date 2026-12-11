@@ -257,14 +257,14 @@ export function checkNames(files: SecretFiles, store: string, key: string, names
 
 function lineOf(lines: string[], key: string | number | undefined) {
 	if (typeof key !== "string") return 1;
-	const at = lines.findIndex(line => line.includes(JSON.stringify(key)) || line.trimStart().startsWith(`${key}:`));
+	const at = lines.findIndex(line => line.includes(JSON.stringify(key)) || line.includes(`'${key}'`) || line.trimStart().startsWith(`${key}:`));
 	return at < 0 ? 1 : at + 1;
 }
 
-/** Plaintext secrets among decoded JSON string values. References (`!command`) are not plaintext. */
-function jsonFindings(text: string) {
+/** Plaintext secrets among decoded string values of a JSON, JSONC or YAML file. References (`!command`) are not plaintext. */
+function jsonFindings(text: string, parse: (text: string) => unknown = Bun.JSONC.parse) {
 	let data: unknown;
-	try { data = Bun.JSONC.parse(text); } catch { return []; }
+	try { data = parse(text); } catch { return []; }
 	const lines = text.split("\n"), found: { keys: (string | number)[]; line: number; category: string }[] = [];
 	const todo: [unknown, (string | number)[]][] = [[data, []]];
 	while (todo.length && found.length < 16) {
@@ -279,12 +279,14 @@ function jsonFindings(text: string) {
 	return found;
 }
 
-/** Outgoing-secret scan for commits and pushes: the slice 14 detector over lines, plus decoded JSON values. */
+/** Outgoing-secret scan for commits, pushes and devbox delivery: the slice 14 detector over lines, plus decoded JSON,
+ * JSONC and YAML values, so a quoted or escaped key or value is still found. */
 export function scanBlobs(blobs: { path: string; text: string }[]): { path: string; line: number; category: string }[] {
 	const rows: { path: string; line: number; category: string }[] = [];
 	for (const { path: file, text } of blobs) {
 		const own = ruleSecrets(text).map(row => ({ path: file, ...row }));
-		if (/\.jsonc?$/.test(file)) for (const hit of jsonFindings(text))
+		const parse = /\.jsonc?$/.test(file) ? Bun.JSONC.parse : /\.ya?ml$/.test(file) ? Bun.YAML.parse : undefined;
+		if (parse) for (const hit of jsonFindings(text, parse))
 			if (!own.some(row => row.line === hit.line && row.category === hit.category)) own.push({ path: file, line: hit.line, category: hit.category });
 		rows.push(...own);
 	}

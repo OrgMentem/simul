@@ -10,11 +10,21 @@ import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
 export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true;
+	git?: KitCommit;
 	reachChecked?: true; checkedProject?: string; retained?: { path: string; message: string }[];
 	adoptionRefusals?: Record<string, { choice: "done" | "undo"; why: string }>;
 	reachProgress?: { key: string; remaining: number; unchecked: { path: string; message: string }[] };
 	keptFolders?: string[]; returnFrom?: FolderReturn }
 interface FolderReturn { steps: Step[]; cursor: number; intent?: number; inverse: (Step | null)[] }
+/** A blob Kit recorded in the Kit folder's repository: Git's mode string and object ID. */
+export interface GitBlob { mode: string; oid: string }
+/** A plaintext secret found before a commit or push: never the value. */
+export interface SecretHit { path: string; line: number; category: string; commit?: string }
+/** One operation's commit in a Kit folder with Git. `before` is recorded before the first write and `after` once the
+ * operation is done, both relative to `root`. "not-committed" is "applied, not committed": a retry commits `after`
+ * onto the current HEAD and never applies the operation again. */
+export interface KitCommit { root: string; paths: string[]; before: Record<string, GitBlob>; after?: Record<string, GitBlob>;
+	state: "applying" | "committed" | "unchanged" | "not-committed"; commit?: string; reason?: string; secrets?: SecretHit[]; notices?: string[] }
 
 export interface OpenAdoption { id: string; source: string; phase: "pending" | "done" | "undoing"; undo?: string; remaining?: number }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });

@@ -26,6 +26,7 @@ import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from 
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { PlaintextSecret, SecretRefusal } from "../secret-steps";
+import { captureApply, commitApply, gitCommand, gitView, GitRefusal } from "../kit-git";
 
 export const KIT_PROTOCOL = 1;
 
@@ -40,7 +41,7 @@ function viewResult(result: unknown): unknown {
 function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
-		source: journal.plan.source, secret: journal.plan.secret,
+		source: journal.plan.source, secret: journal.plan.secret, git: gitView(journal.git),
 		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
@@ -229,6 +230,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
 		}
 		if (j.phase === "planned") {
+			captureApply(ctx, j);
 			j.phase = "pending";
 			persist();
 		}
@@ -347,6 +349,7 @@ function finishParent(ctx: LocalState, j: Journal, kept: string[] = []) {
 function completed(ctx: LocalState, j: Journal, kept: string[]) {
 	settleSource(ctx, j);
 	finishParent(ctx, j, kept);
+	if (commitApply(j)) save(journalPath(ctx, j.plan.id), j);
 	return { ...show(j), kept };
 }
 
@@ -599,7 +602,7 @@ function returnHeld(ctx: LocalState, j: Journal, fd: number) {
 	const steps: Step[] = safe.folders.map(step => ({ type: "return-folder", from: step.to, to: step.from, created: step.folders.at(-1)!.created }));
 	if (safe.source) steps.unshift(safe.source);
 	const restore: Journal = { ...j, plan: { ...j.plan, op: "restore-new-sphere-folders", steps },
-		phase: "planned", cursor: 0, intent: undefined, inverse: [],
+		phase: "planned", cursor: 0, intent: undefined, inverse: [], git: undefined,
 		returnFrom: { steps: j.plan.steps, cursor: j.cursor, intent: j.intent, inverse: j.inverse } };
 	return execute(ctx, restore, fd);
 }
@@ -801,6 +804,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				source: "kit source list|resolve|add|adopt|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
 				secret: "kit secret status|init-key|check|store|move|keychain|add-recipient|scan REQUEST.json|- --json (store reads its request from stdin)",
+				git: "kit git status|init|retry PLAN_ID|outside [TOKEN]|remote set URL|remote remove|push --json (--yes to change)",
 				requests: {
 					move: ["path and name (or items)", "destination"],
 					replace: ["path", "name (for a file with multiple items)", "destination"],
@@ -825,6 +829,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return 0;
 		}
 		const profile = ompProfile(), ctx = localState(profile);
+		if (command === "git") {
+			print({ version: KIT_PROTOCOL, ...gitCommand(ctx, rest, yes, show) });
+			return 0;
+		}
 		if (command === "source" && arg === "list" && choice && rest.length === 2) {
 			const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), { draft: show, apply: () => refuse("List does not apply a draft") });
 			print({ version: KIT_PROTOCOL, ...result });
@@ -1075,6 +1083,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
 			manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
+			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
 			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });
 		return 1;

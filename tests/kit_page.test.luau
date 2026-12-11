@@ -1528,6 +1528,36 @@ do
 		and visible(View.body(page, nil, wide), "This Kit is managed on studio"))
 	Kit.leave(page)
 end
+-- A server only in the devbox record: read-only detail with the reason, no fault.
+do
+	table.clear(requests)
+	local data = scan(30)
+	table.insert(data.items, { name = "vault", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents",
+		unavailable = "secret-not-readable-on-devbox" })
+	data.columns[1].cells[tostring(#data.items)] = { state = "closed", reason = "Not in the file omp loads" }
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function() end })
+	Kit.open(page)
+	finish(data)
+	Kit.progress(page)
+	local wide = { cols = 160, rows = 45 }
+	local function has(node, text, seen)
+		if type(node) == "string" then return node:find(text, 1, true) ~= nil end
+		if type(node) ~= "table" then return false end
+		seen = seen or {}
+		if seen[node] then return false end
+		seen[node] = true
+		for k, v in node do if has(k, text, seen) or has(v, text, seen) then return true end end
+		return false
+	end
+	local before = has(View.body(page, nil, wide), "fault")
+	Kit.act(page, "kit-row", page.stamp .. ":" .. #data.items)
+	local body = View.body(page, nil, wide)
+	check("a server left out on the devbox shows why", has(body, "Not on this host"))
+	check("a server left out on the devbox offers no write action", not has(body, "Store as secret") and not has(body, "Add this host")
+		and not has(body, "kit-w-move") and not has(body, "kit-w-remove") and not has(body, "kit-w-edit") and not has(body, "Set up secrets"))
+	check("a server left out on the devbox is not a fault", not before and not has(View.body(page, nil, wide), "fault"))
+	Kit.leave(page)
+end
 
 do
 	-- Slice 8: secret states, Move to secrets, Use Keychain entry, Store as

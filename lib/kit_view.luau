@@ -939,13 +939,17 @@ item_detail = function(st, wide, cx)
 	if owner then table.insert(children, field("Source owner", owner, "owner")) end
 	if item.owner_stale then table.insert(children, field("Source changed", "Check the source owner again.", "owner-stale")) end
 	if item.notice then table.insert(children, field("Scan notice", item.notice, "notice")) end
+	if item.unavailable then
+		table.insert(children, field("Not on this host",
+			"omp-devbox-sync left this server out of the copy omp loads here, because its secret stays on the managing host.", "unavailable"))
+	end
 	local secret = Write.secret_item(st, item)
 	if secret then
 		table.insert(children, field(Write.SECRET_STATES[secret.state],
 			Write.SECRET_REASONS[secret.reason] or (secret.name or (secret.keychain and secret.keychain.service) or ""), "secret"))
 	end
 	-- Another host's Kit still sets up this host's key and shows its recipient for the owner to add.
-	local key = item.kind == "mcp" and (Write.can_item(item) or (item.read_only and item.path:sub(1, 1) == "/")) and Write.secret_key(st)
+	local key = item.kind == "mcp" and not item.unavailable and (Write.can_item(item) or (item.read_only and item.path:sub(1, 1) == "/")) and Write.secret_key(st)
 	if key and key.present and key.recipient then
 		table.insert(children, field("This host's recipient", key.recipient, "recipient", true))
 	end

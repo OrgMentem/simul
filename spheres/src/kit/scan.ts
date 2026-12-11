@@ -143,8 +143,8 @@ function readMcp(root: KitBundle, file: string, notices: KitNotice[], add: (i: K
 		for (const [name, value] of Object.entries(parsed.mcpServers)) if (isMap(value))
 			add({ kind: "mcp", name, path: file, bundle: root.path, ...(value.enabled === false && { disabled: true }) });
 		// A server the devbox copy left out still shows in Kit, off; its secret status says why.
-		for (const { server } of unavailableServers(file)) if (!Object.hasOwn(parsed.mcpServers, server))
-			add({ kind: "mcp", name: server, path: file, bundle: root.path, disabled: true });
+		for (const { server, reason } of unavailableServers(file)) if (!Object.hasOwn(parsed.mcpServers, server))
+			add({ kind: "mcp", name: server, path: file, bundle: root.path, unavailable: reason });
 	} catch { notices.push({ path: file, message: "Cannot read MCP configuration" }); }
 }
 

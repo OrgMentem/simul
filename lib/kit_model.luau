@@ -179,7 +179,8 @@ function Model.load(raw)
 		-- A light refresh carries discovered rows forward from the last model; drop what that load derived.
 		item.proactive, item.proactive_fault, item.fault, item.fault_label = nil, nil, nil, nil
 		item.group = by_path[item.bundle] or outside
-		item.read_only = if model.managed_on then true else nil
+		-- A server only in the devbox record is not in any file Kit could change.
+		item.read_only = if model.managed_on or item.unavailable then true else nil
 		item.find = string.lower(item.name .. " " .. (item.description or "") .. " " .. item.group.label)
 		for _, index in proactive_by_path[item.path] or {} do
 			local notice = model.row_notices[index]
@@ -280,6 +281,8 @@ end
 -- a file sets on purpose (off in file, a namespace, a loss) can be left as it
 -- is, and returns when the file changes.
 function Model.is_fault(st, item)
+	-- Left out on purpose by the devbox copy: the detail says why; it is not a fault here.
+	if item.unavailable then return false end
 	if item.notice or item.proactive_fault then return true end
 	if not (item.fault or item.disabled) then return false end
 	return not (item.mtime ~= nil and st.left ~= nil and st.left[Model.seen_key(item)] == item.mtime)

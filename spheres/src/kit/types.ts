@@ -22,6 +22,8 @@ export interface KitItem {
 	hidden?: boolean;
 	/** Explicitly disabled in the source file. */
 	disabled?: boolean;
+	/** Only in the devbox record (devbox-unavailable.ts): the file omp loads has no such server. Read-only. */
+	unavailable?: string;
 	owner?: KitOwner;
 }
 

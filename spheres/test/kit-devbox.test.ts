@@ -111,7 +111,7 @@ test.skipIf(!staging)("a server whose Kit secret stays on the Mac is not in the 
 		const d = devbox(home), copy = path.join(d.kit, "bundles/a/mcp.json");
 		expect(Object.keys(JSON.parse(read(copy)).mcpServers)).toEqual(["tools"]);
 		const scanned = JSON.parse(Bun.spawnSync([process.execPath, simul, "kit", "scan", "--json"], { env: d.env }).stdout.toString());
-		expect(scanned.items).toContainEqual(expect.objectContaining({ kind: "mcp", name: "vault", path: copy, disabled: true }));
+		expect(scanned.items).toContainEqual(expect.objectContaining({ kind: "mcp", name: "vault", path: copy, unavailable: "secret-not-readable-on-devbox" }));
 		const { reply } = d.cli(["secret", "status", "-"], {});
 		expect(reply.items).toContainEqual(expect.objectContaining({ path: copy, server: "vault", in: "env", key: "KEY", state: "not-readable", name: "vault_key" }));
 	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }

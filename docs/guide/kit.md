@@ -128,7 +128,7 @@ The command makes this host's links into the Kit folder and lists the files or f
 It does not change the Kit folder, the spheres file or the managing host.
 If this host already has a Shelf, Kit shows its items under **Local Shelf**.
 
-A Kit folder from an older Simul does not name a managing host. On that host, the command also
+A Kit folder from an older Simul does not name a managing host. For that folder, the command also
 asks on a terminal whether Kit can change files in the folder.
 Until you allow it, Kit cannot change the cloned files or a spheres file that links into the clone.
 

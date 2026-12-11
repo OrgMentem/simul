@@ -1083,7 +1083,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 		});
 		print(flags.includes("--view") ? viewResult(result) : result);
-		if (command === "init" && !flags.includes("--json") && process.stdin.isTTY && operation?.plan.kitFolder?.consent) {
+		// Consent lets this host change the Kit, which only the managing host does.
+		if (command === "init" && !flags.includes("--json") && process.stdin.isTTY && operation?.plan.kitFolder?.consent
+			&& managedOn(readSpheresFile(localState(profile).policy, os.homedir()), os.homedir()) === undefined) {
 			const target = operation.plan.kitFolder.path;
 			fs.writeSync(2, `Allow Kit on this host to change files in ${target}? [y/N] `);
 			const answer = Buffer.alloc(16);

@@ -4,6 +4,7 @@
 -- and the secret rows that block a commit or a push.
 local Edit = require("./textedit")
 local U = require("./view_ui")
+local Write = require("./kit_write")
 local G = {}
 
 function G.init(st)
@@ -128,6 +129,17 @@ local function remote_url(form)
 	return form.remote.text:match("^%s*(.-)%s*$")
 end
 
+-- Kit stores no credentials: a user part in an HTTP(S) or FTP URL, or a
+-- user:password part in any other, is refused before Git sees it.
+function G.credential_url(url)
+	local scheme, user = url:match("^(%a[%w+.-]*)://([^/?#]*)@")
+	if not scheme then return false end
+	scheme = scheme:lower()
+	return scheme == "http" or scheme == "https" or scheme == "ftp" or scheme == "ftps" or user:find(":", 1, true) ~= nil
+end
+
+local CREDENTIAL = "Remove the user name or password from the URL. Sign in with a Git credential helper or SSH agent."
+
 local function set_remote(st, form, url, done)
 	request(st, form, { "remote", "set", url }, true, done)
 end
@@ -152,7 +164,14 @@ function G.act(st, act, value)
 	local form = g.form
 	if act:sub(1, 6) ~= "kit-g-" then
 		-- A Git sheet is modal; Move to secrets leaves it for slice 8's sheet.
-		if form and act == "kit-w-secret-move" then show(st, nil); return false end
+		-- It leaves only for a current MCP field that sheet can move.
+		if form and act == "kit-w-secret-move" then
+			local path, line = (value or ""):match("^(/.*):(%d+)$")
+			local target = path and Write.secret_target(st, path, tonumber(line))
+			if not (target and target.server) then return true end
+			show(st, nil)
+			return false
+		end
 		return form ~= nil
 	end
 	local verb = act:sub(7)
@@ -184,6 +203,7 @@ function G.act(st, act, value)
 	elseif not form then return true
 	elseif verb == "init" and form.screen == "setup" then
 		local url = remote_url(form)
+		if G.credential_url(url) then form.error = CREDENTIAL; return true end
 		request(st, form, { "init" }, true, function(raw)
 			form.screen, form.init = "done", raw
 			if url ~= "" then
@@ -193,6 +213,7 @@ function G.act(st, act, value)
 	elseif verb == "remote" and form.screen == "repo" then
 		local url = remote_url(form)
 		if url == "" then form.error = "Enter a Git remote URL"; return true end
+		if G.credential_url(url) then form.error = CREDENTIAL; return true end
 		set_remote(st, form, url, function(r) form.saved = r.remote end)
 	elseif verb == "unremote" and form.screen == "repo" and s and s.remote then
 		request(st, form, { "remote", "remove" }, true, function()
@@ -264,20 +285,28 @@ local function editor(label, buf, key, placeholder)
 end
 
 -- A secret that blocks a commit or a push: file, line, and the ways out.
+-- Move to secrets shows only for a current MCP field the secrets sheet can
+-- move; a hit in a past commit says that editing the file cannot remove it.
 function G.secret_rows(st, secrets, button)
 	local rows = {}
 	local root = st.model.kit_folder
 	for i, secret in secrets or {} do
 		local where = secret.path .. " · line " .. tostring(secret.line)
 			.. (if secret.commit then " · " .. secret.commit else "")
-		table.insert(rows, U.div("kit-field", {
+		local value = root .. "/" .. secret.path .. ":" .. tostring(secret.line)
+		local target = not secret.commit and Write.secret_target(st, root .. "/" .. secret.path, secret.line)
+		local acts = { button("open", "Open in editor", "kit-g-file=" .. secret.path, "kit-link") }
+		if target and target.server then table.insert(acts, button("move", "Move to secrets", "kit-w-secret-move=" .. value, "kit-link")) end
+		local cells = {
 			U.text("kit-fl", "Plaintext secret" .. (if secret.category then " · " .. tostring(secret.category):gsub("-", " ") else ""), "label"),
 			U.text("kit-ro is-mono", where, "value"),
-			U.div("kit-acts kit-links", {
-				button("open", "Open in editor", "kit-g-file=" .. secret.path, "kit-link"),
-				button("move", "Move to secrets", "kit-w-secret-move=" .. root .. "/" .. secret.path .. ":" .. tostring(secret.line), "kit-link"),
-			}, "acts"),
-		}, "secret-" .. i))
+		}
+		if secret.commit then
+			table.insert(cells, U.text("kit-ro", "The value is in commit " .. secret.commit
+				.. ". Editing the file now does not remove it from the history.", "history"))
+		end
+		table.insert(cells, U.div("kit-acts kit-links", acts, "acts"))
+		table.insert(rows, U.div("kit-field", cells, "secret-" .. i))
 	end
 	return rows
 end

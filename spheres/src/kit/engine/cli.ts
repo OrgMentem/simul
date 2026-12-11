@@ -26,7 +26,7 @@ import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from 
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { PlaintextSecret, SecretRefusal } from "../secret-steps";
-import { captureApply, commitApply, gitCommand, gitView, GitRefusal } from "../kit-git";
+import { captureApply, commitApply, gitCommand, gitView, GitRefusal, recordAfter } from "../kit-git";
 import { KitManagedElsewhere, managedOn, refuseElsewhere } from "../kit-owner";
 
 export const KIT_PROTOCOL = 1;
@@ -317,6 +317,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		}
 		verify?.();
 		if (end !== steps.length) return;
+		recordAfter(ctx, j);
 		j.phase = "done";
 		persist();
 		checkpoint("done");
@@ -350,7 +351,7 @@ function finishParent(ctx: LocalState, j: Journal, kept: string[] = []) {
 function completed(ctx: LocalState, j: Journal, kept: string[]) {
 	settleSource(ctx, j);
 	finishParent(ctx, j, kept);
-	if (commitApply(j)) save(journalPath(ctx, j.plan.id), j);
+	if (commitApply(ctx, j)) save(journalPath(ctx, j.plan.id), j);
 	return { ...show(j), kept };
 }
 

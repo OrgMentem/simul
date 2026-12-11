@@ -13,7 +13,7 @@ const ITEM = "bundles/new/skills/item/SKILL.md";
 const body = Array.from({ length: 20 }, (_, i) => `Body line ${i + 1}`);
 const text = (lines = body, description = "A short description") => `---\nname: item\ndescription: ${description}\n---\n${lines.join("\n")}\n`;
 
-function repo() {
+function repo(start = true) {
 	const f = fixture();
 	for (const key of Object.keys(f.env)) if (key.startsWith("GIT_")) delete f.env[key];
 	Object.assign(f.env, { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: f.rel(".gitconfig") });
@@ -29,10 +29,12 @@ function repo() {
 	};
 	const kitGit = (...args: string[]) => f.cli(["git", ...args]);
 	const ok = (...args: string[]) => f.ok(["git", ...args]) as unknown as Reply;
-	expect(ok("init", "--yes").committed).toBe(true);
-	const outside = ok("outside");
-	expect(outside.files).toContainEqual({ path: ITEM, change: "added" });
-	ok("outside", outside.token!, "--yes");
+	if (start) {
+		expect(ok("init", "--yes").committed).toBe(true);
+		const outside = ok("outside");
+		expect(outside.files).toContainEqual({ path: ITEM, change: "added" });
+		ok("outside", outside.token!, "--yes");
+	}
 	const edit = (description: string) => {
 		const draft = f.plan({ op: "edit", path: file, fields: { description } });
 		return f.ok(["apply", draft.id, draft.effect, "--yes"]) as unknown as Reply;
@@ -42,7 +44,13 @@ function repo() {
 		const dir = f.rel("state/simul/kit-journal");
 		for (const name of fs.readdirSync(dir)) if (name.endsWith(".json")) expect(fs.readFileSync(path.join(dir, name), "utf8")).not.toContain(TOKEN);
 	};
-	return { ...f, kit, file, sh, kitGit, gitOk: ok, edit, count, journalsWithoutToken };
+	// Whether the Kit folder's own object store holds these bytes.
+	const stored = (bytes: string) => {
+		const oid = Bun.spawnSync(["git", "hash-object", "--stdin"], { cwd: kit, env: f.env, stdin: Buffer.from(bytes), stdout: "pipe" }).stdout.toString().trim();
+		return Bun.spawnSync(["git", "cat-file", "-e", oid], { cwd: kit, env: f.env }).exitCode === 0;
+	};
+	const journal = (id: string) => f.rel(`state/simul/kit-journal/${id}.json`);
+	return { ...f, kit, file, sh, kitGit, gitOk: ok, edit, count, journalsWithoutToken, stored, journal };
 }
 
 test("an Apply commits only Kit's change and keeps staged and unstaged changes in the same file", () => {
@@ -158,6 +166,8 @@ test("a token written outside Kit blocks an Undo commit, an outside commit and a
 		expect(JSON.stringify(outside.reply)).not.toContain(TOKEN);
 		expect((outside.reply as unknown as Reply).secrets).toEqual([{ path: notes, line: 1, category: "credential-token" }]);
 		expect(f.count()).toBe(before);
+		// Neither the Undo's recorded files nor the refused outside commit put the token in Git's object store.
+		expect(f.stored(`Fixture token ${TOKEN}\n`)).toBe(false);
 
 		// A commit made outside Kit still cannot leave through Kit's push.
 		f.sh(["add", "-A"]);
@@ -217,5 +227,120 @@ test("init ignores the Shelf and Kit's scratch files but keeps the SOPS file", (
 		write(path.join(f.kit, "bundles/new/.kit-write-scratch"), "scratch\n");
 		expect(f.gitOk("outside").files).toEqual([{ path: "secrets.sops.yaml", change: "added" }]);
 		expect(f.kitGit("init", "--yes").reply?.refused).toMatch(/already has Git/);
+	} finally { f.close(); }
+});
+
+test("init leaves a linked .gitignore alone and does not commit one with a token in it", () => {
+	const f = repo(false);
+	try {
+		const target = f.rel("elsewhere-ignore");
+		write(target, "*.log\n");
+		fs.symlinkSync(target, path.join(f.kit, ".gitignore"));
+		const linked = f.gitOk("init", "--yes") as Reply & { reason?: string };
+		expect(linked.committed).toBe(false);
+		expect(linked.reason).toMatch(/link to another file/);
+		expect(fs.readFileSync(target, "utf8")).toBe("*.log\n");
+		expect(fs.lstatSync(path.join(f.kit, ".gitignore")).isSymbolicLink()).toBe(true);
+	} finally { f.close(); }
+	const g = repo(false);
+	try {
+		write(path.join(g.kit, ".gitignore"), `# old login ${TOKEN}\n*.yaml\n`);
+		const init = g.gitOk("init", "--yes");
+		expect(JSON.stringify(init)).not.toContain(TOKEN);
+		expect(init.committed).toBe(false);
+		expect(init.secrets).toEqual([{ path: ".gitignore", line: 1, category: "credential-token" }]);
+		expect(g.stored(fs.readFileSync(path.join(g.kit, ".gitignore"), "utf8"))).toBe(false);
+		// An earlier `*.yaml` rule does not keep the SOPS store out of the history.
+		write(path.join(g.kit, "secrets.sops.yaml"), "token: ENC[AES256_GCM,data:abc,iv:def,tag:ghi,type:str]\n");
+		expect(g.gitOk("outside").files).toContainEqual({ path: "secrets.sops.yaml", change: "added" });
+	} finally { g.close(); }
+});
+
+test("a retry finishes a commit Kit published before it stopped, on the branch it reviewed", () => {
+	const f = repo();
+	try {
+		const done = f.edit("Published value");
+		const commit = done.git!.commit!, before = f.count();
+		const j = JSON.parse(fs.readFileSync(f.journal(done.id), "utf8"));
+		const [mode, , oid] = f.sh(["ls-tree", "HEAD", "--", ITEM]).split(/\s+/);
+		j.git = { ...j.git, state: "not-committed", commit: undefined,
+			publishing: { ref: "refs/heads/main", old: f.sh(["rev-parse", "HEAD^"]).trim(), commit, changes: [{ path: ITEM, to: { mode, oid } }] } };
+		fs.writeFileSync(f.journal(done.id), JSON.stringify(j));
+		f.sh(["checkout", "-q", "-b", "other"]);
+		const retried = f.gitOk("retry", done.id, "--yes");
+		expect(retried.git).toMatchObject({ state: "committed", commit });
+		expect(retried.git?.notices?.join(" ")).toMatch(/no longer on main/);
+		expect(f.count()).toBe(before);
+		expect(f.sh(["rev-parse", "main"]).trim()).toBe(commit);
+	} finally { f.close(); }
+});
+
+test("a retry without a recorded baseline refuses instead of committing outside work", () => {
+	const f = repo();
+	try {
+		f.sh(["config", "user.name", ""]);
+		const done = f.edit("No baseline");
+		expect(done.git?.state).toBe("not-committed");
+		const j = JSON.parse(fs.readFileSync(f.journal(done.id), "utf8"));
+		delete j.git.before;
+		fs.writeFileSync(f.journal(done.id), JSON.stringify(j));
+		f.sh(["config", "--unset", "user.name"]);
+		const before = f.count();
+		const retry = f.kitGit("retry", done.id, "--yes");
+		expect(retry.status).toBe(1);
+		expect(retry.reply?.refused).toMatch(/no record of these files before Apply/);
+		expect(f.count()).toBe(before);
+	} finally { f.close(); }
+});
+
+test("an outside commit keeps a staged version that differs from the working tree", () => {
+	const f = repo();
+	try {
+		write(f.file, text(body.with(9, "Staged line")));
+		f.sh(["add", ITEM]);
+		write(f.file, text(body.with(9, "Working line")));
+		const list = f.gitOk("outside");
+		const done = f.gitOk("outside", list.token!, "--yes") as Reply & { notices?: string[] };
+		expect(f.sh(["show", `HEAD:${ITEM}`])).toContain("Working line");
+		expect(f.sh(["show", `:${ITEM}`])).toContain("Staged line");
+		expect(done.notices?.join(" ")).toMatch(/staged change was kept/);
+	} finally { f.close(); }
+});
+
+test("push scans what the new destination lacks, even when old tracking refs have it", () => {
+	const f = repo();
+	try {
+		const old = f.rel("old.git"), fresh = f.rel("fresh.git");
+		f.sh(["init", "--bare", "-q", old], f.root);
+		f.sh(["init", "--bare", "-q", fresh], f.root);
+		f.gitOk("remote", "set", old, "--yes");
+		write(path.join(f.kit, "notes.md"), `Fixture token ${TOKEN}\n`);
+		f.sh(["add", "notes.md"]);
+		f.sh(["commit", "-q", "-m", "Hand commit"]);
+		f.sh(["push", "-q", "origin", "main"]);
+		f.gitOk("remote", "set", fresh, "--yes");
+		const push = f.kitGit("push", "--yes");
+		expect(push.status).toBe(1);
+		expect(JSON.stringify(push.reply)).not.toContain(TOKEN);
+		expect((push.reply as unknown as Reply).secrets?.[0]).toMatchObject({ path: "notes.md", line: 1 });
+		expect(Bun.spawnSync(["git", "--git-dir", fresh, "rev-parse", "--verify", "-q", "refs/heads/main"], { env: f.env }).exitCode).not.toBe(0);
+	} finally { f.close(); }
+});
+
+test("remote set refuses a URL with a password or token and never stores or echoes it", () => {
+	const f = repo();
+	try {
+		for (const url of ["https://kit:hunter2pass@example.org/kit.git", `https://${TOKEN}@github.com/me/kit.git`, "ssh://kit:hunter2pass@example.org/kit.git"]) {
+			const refused = f.kitGit("remote", "set", url, "--yes");
+			expect(refused.status).toBe(1);
+			expect(refused.reply?.refused).toMatch(/credential helper/);
+			expect(JSON.stringify(refused.reply)).not.toContain("hunter2pass");
+			expect(JSON.stringify(refused.reply)).not.toContain(TOKEN);
+		}
+		const config = fs.readFileSync(path.join(f.kit, ".git/config"), "utf8");
+		expect(config).not.toContain("hunter2pass");
+		expect(config).not.toContain(TOKEN);
+		expect(f.gitOk("remote", "set", "ssh://git@example.org/me/kit.git", "--yes")).toMatchObject({ remote: { name: "origin" } });
+		expect(f.sh(["remote", "get-url", "origin"]).trim()).toBe("ssh://git@example.org/me/kit.git");
 	} finally { f.close(); }
 });

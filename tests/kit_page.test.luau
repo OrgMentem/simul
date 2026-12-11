@@ -1744,6 +1744,13 @@ do
 	local sheet = View.sheet(page, mac)
 	check("Set up Git opens with the Forgejo remote prefilled", find(sheet, "Set up Git") ~= nil and page.git.form.remote.text == "https://forgejo.a private site/user/kit.git")
 	check("the phone shows Set up Git as a bottom sheet", find(View.sheet(page, phone), "Set up Git") ~= nil)
+	Edit.set(page.git.form.remote, "https://kit:hunter2@example.org/me/kit.git")
+	click("kit-g-init")
+	check("a remote URL with a password is refused before Git runs", #queue == 0 and page.git.form.error ~= nil
+		and not page.git.form.error:find("hunter2", 1, true))
+	check("SSH and plain HTTPS URLs pass the credential check", not Git.credential_url("ssh://git@example.org/me/kit.git")
+		and not Git.credential_url("https://example.org/me/kit.git") and not Git.credential_url("git@example.org:me/kit.git")
+		and Git.credential_url("https://tok@example.org/me/kit.git"))
 	Edit.set(page.git.form.remote, "ssh://git@example.org/me/kit.git")
 	click("kit-g-init")
 	check("Set up Git runs init with --yes", queue[1].argv:find("git init --json --yes", 1, true) ~= nil)
@@ -1775,7 +1782,9 @@ do
 	reply({ version = 1, refused = "A plaintext secret blocks the push", secrets = { { path = "mcp/gh.json", line = 4, category = "github-token", commit = "abc1234" } } })
 	sheet = View.sheet(page, mac)
 	check("a secret that blocks a push shows its file and line", find(sheet, "mcp/gh.json · line 4 · abc1234") ~= nil)
-	check("the secret row routes to Move to secrets", find(sheet, "Move to secrets") ~= nil)
+	check("a secret in a past commit offers no Move to secrets", find(sheet, "Move to secrets") == nil)
+	check("a secret in a past commit says editing the file cannot remove it",
+		find(sheet, "The value is in commit abc1234. Editing the file now does not remove it from the history.") ~= nil)
 	while #queue > 0 do reply(status({})) end
 	click("kit-g-file=mcp/gh.json")
 	check("Open in editor opens the file in the Kit folder", opened == "/home/kit/mcp/gh.json")
@@ -1787,6 +1796,7 @@ do
 	click("kit-g-retry=plan-7")
 	sheet = View.sheet(page, mac)
 	check("Retry shows the blocking secret with file and line", find(sheet, "rules/a.md · line 12") ~= nil and find(sheet, "A plaintext secret") ~= nil)
+	check("a secret in a rule file offers no Move to secrets", find(sheet, "Move to secrets") == nil)
 	click("kit-g-do-retry")
 	check("Retry commits the recorded plan", queue[1].argv:find("git retry plan-7 --json --yes", 1, true) ~= nil)
 	reply({ version = 1, git = { state = "committed", commit = "fedcba987" } })
@@ -1801,12 +1811,20 @@ do
 	reply({ version = 1, head = "abc", token = "tok-1", files = { { path = "a.md", change = "added" }, { path = "b.md", change = "changed" }, { path = "c.md", change = "removed" } } })
 	sheet = View.sheet(page, mac)
 	check("the list shows each file", find(sheet, "a.md") ~= nil and find(sheet, "c.md") ~= nil)
+	-- Status reads go to the read CLI, so the refresh after the list does not wait behind a write.
+	while #queue > 0 do reply(status({ outside = 3 })) end
 	click("kit-g-commit")
 	check("Commit sends the list's token", queue[1].argv:find("git outside tok-1 --json --yes", 1, true) ~= nil)
 	reply({ version = 1, refused = "The list changed" })
 	check("a changed list offers Review again", find(View.sheet(page, mac), "Review again") ~= nil)
 	while #queue > 0 do reply(status({ outside = 3 })) end
 	click("kit-w-secret-move=/home/kit/rules/a.md:12")
+	check("Move to secrets without a current MCP field keeps the Git sheet", page.git.form ~= nil)
+	page.secrets = page.secrets or {}
+	page.secrets.status = { findings = { { path = "/home/kit/mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "GH_TOKEN" } } }
+	page.git.form.secrets = { { path = "mcp/gh.json", line = 4, category = "github-token" } }
+	check("a current MCP field offers Move to secrets", find(View.sheet(page, mac), "Move to secrets") ~= nil)
+	click("kit-w-secret-move=/home/kit/mcp/gh.json:4")
 	moved = page.git.form == nil
 	check("Move to secrets leaves the Git sheet for the secrets flow", moved)
 end

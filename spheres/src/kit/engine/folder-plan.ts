@@ -13,7 +13,7 @@ import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
 import { providerMoves, providerPathType, retainedImports } from "./module-closure";
-import { hostName, refuseElsewhere } from "../kit-owner";
+import { hostName } from "../kit-owner";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -289,7 +289,6 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(exists(cloned) ? readText(plainPath(cloned)) : null, scan.home);
 	const kit = checkedKitFolder(policy, scan.home);
 	if (!kit || policy.problems.length) refuse("This host needs the spheres file with the Kit folder and adopted bundles", "Copy the spheres file from the first host");
-	refuseElsewhere(policy, scan.home);
 	const missing = new Map<string, string>();
 	const need = (file: string, kind?: "file" | "dir") => {
 		if (kind || !missing.has(file)) missing.set(file, kind ? `This host needs a ${kind === "dir" ? "folder" : "file"} at ${file}` : `This host needs ${file}`);

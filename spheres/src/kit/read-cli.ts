@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { takeOpt, Usage } from "../cli-args.ts";
-import { isMap } from "../spheres-file.ts";
+import { isMap, readSpheresFile } from "../spheres-file.ts";
 import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS } from "./discover.ts";
 import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
 import { projectKit, scanKit, type KitScan } from "./scan.ts";
@@ -414,7 +415,9 @@ export async function kitReadCli(args: string[]): Promise<number> {
 				let j: Journal | undefined;
 				try { j = load(localState(profile), operands[0]); }
 				catch (error) { if (!(error instanceof KitRefusal)) throw error; }
-				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo) return finishAdoption(profile, j, preferred, request);
+				// On a host that does not manage the Kit, the write CLI refuses Done before any check or progress record.
+				if (j?.plan.op === "adopt-bundle" && j.phase === "done" && !j.closed && !j.undo && managedOn(readSpheresFile(localState(profile).policy, os.homedir()), os.homedir()) === undefined)
+					return finishAdoption(profile, j, preferred, request);
 			}
 		}
 		if (op === "source" || op === "git" || op === "secret") return kitWriteCli(args, scanKit, projectKit);

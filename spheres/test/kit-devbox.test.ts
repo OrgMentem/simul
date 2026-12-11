@@ -42,11 +42,11 @@ function mac() {
 }
 
 /** A devbox scratch home: what the Mac home holds below `config`, plus a clone of the project. */
-function devbox(root: string) {
+function devbox(root: string, host = "devbox") {
 	const rel = (...p: string[]) => path.join(root, ...p);
 	const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: rel("config"), XDG_CONFIG_DIRS: rel("config-dirs"), XDG_STATE_HOME: rel("state"),
 		XDG_DATA_HOME: rel("data"), XDG_DATA_DIRS: rel("data-dirs"), XDG_CACHE_HOME: rel("cache"), OMP_PROFILE: "", PI_CODING_AGENT_DIR: rel("omp"),
-		SIMUL_KIT_TEST_HOST: "devbox" };
+		SIMUL_KIT_TEST_HOST: host };
 	fs.mkdirSync(rel("ap"), { recursive: true });
 	fs.mkdirSync(rel("omp"), { recursive: true });
 	function cli(args: string[], input?: unknown) {
@@ -127,7 +127,6 @@ test("Kit on a host that did not set it up refuses every write verb and says whi
 			[["plan", "-"], { op: "new-bundle", name: "fresh", spheres: ["a"] }],
 			[["plan", "-"], { op: "edit", path: item, name: "item", fields: { description: "Edited" } }],
 			[["plan", "-"], { op: "setup-folder" }],
-			[["init", "--existing", d.kit]],
 			[["consent", "grant", "-", "--yes"], { target: d.kit }],
 			[["apply", "00000000-0000-4000-8000-000000000000", "effect", "--yes"]],
 			[["undo", "00000000-0000-4000-8000-000000000000", "--yes"]],
@@ -147,4 +146,71 @@ test("Kit on a host that did not set it up refuses every write verb and says whi
 		// The owning host still writes.
 		expect(f.cli(["plan", "-"], { op: "new-bundle", name: "fresh", spheres: ["a"] }).status).toBe(0);
 	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+/** A copy of the Mac's config on a second host, as the push delivers it. */
+function copied(f: ReturnType<typeof mac>, host?: string) {
+	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	const d = devbox(root, host);
+	fs.cpSync(f.rel("config"), d.rel("config"), { recursive: true, verbatimSymlinks: true });
+	return { ...d, root, snapshot: () => tree(d.rel("config")).map(file => [file, fs.lstatSync(file).isFile() ? read(file) : fs.lstatSync(file).isSymbolicLink() ? fs.readlinkSync(file) : ""]) };
+}
+
+test("a host that does not manage the Kit still links itself to the copy, and only that", () => {
+	const f = mac(), d = copied(f);
+	try {
+		const before = d.snapshot();
+		fs.mkdirSync(d.rel("ap/.agents"));
+		const { status, reply } = d.cli(["init", "--existing", d.kit]);
+		expect(reply.refused).toBeUndefined();
+		expect(status).toBe(0);
+		// Local links into the project, nothing in the Kit, the policy or the owner record.
+		const own = d.rel("ap/.agents/skills");
+		expect(fs.lstatSync(own).isSymbolicLink()).toBe(true);
+		expect(fs.realpathSync(path.join(own, "item/SKILL.md"))).toBe(path.join(d.kit, "bundles/a/skills/item/SKILL.md"));
+		expect(d.snapshot()).toEqual(before);
+		// Undo of the link stays open; every other draft and Apply stays refused.
+		expect(d.cli(["undo", reply.id, "--yes"]).status).toBe(0);
+		expect(fs.existsSync(own)).toBe(false);
+		const plan = d.cli(["plan", "-"], { op: "setup-folder" });
+		expect(plan.reply).toMatchObject({ code: "managed-elsewhere", managedOn: ownHost });
+	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
+});
+
+test("a host with the owner's name but another host ID does not manage the Kit", () => {
+	const f = mac(), d = copied(f, ownHost);
+	try {
+		const { status, reply } = d.cli(["plan", "-"], { op: "new-bundle", name: "fresh", spheres: ["a"] });
+		expect(status).toBe(1);
+		expect(reply).toMatchObject({ code: "managed-elsewhere", managedOn: ownHost });
+	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
+});
+
+test("an open adoption keeps its originals when a synced spheres file hands the Kit to another host", () => {
+	const f = mac();
+	try {
+		const dir = f.rel("state/simul/kit-journal");
+		const j = fs.readdirSync(dir).filter(name => name.endsWith(".json")).map(name => JSON.parse(read(path.join(dir, name))))
+			.find(entry => entry.plan?.op === "adopt-bundle");
+		const held: string[] = j.plan.steps.filter((step: { type: string }) => step.type === "hold-original").map((step: { to: string }) => step.to);
+		expect(held.length).toBeGreaterThan(0);
+		for (const file of held) expect(fs.existsSync(file)).toBe(true);
+		const raw = JSON.parse(read(f.policy));
+		raw.editors.simul.kit_owner = { id: "another-host-id", name: "studio" };
+		json(f.policy, raw);
+		const journal = () => read(path.join(dir, `${j.plan.id}.json`));
+		const before = journal();
+		const done = Bun.spawnSync([process.execPath, simul, "kit", "done", j.plan.id, "--yes", "--json"], { env: f.env });
+		expect(done.exitCode).not.toBe(0);
+		expect(JSON.parse(done.stdout.toString())).toMatchObject({ code: "managed-elsewhere", managedOn: "studio" });
+		// A reach scan reads; it disposes of nothing and records no progress.
+		const cli = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
+		const call = `import {checkRetained} from ${JSON.stringify(cli)};
+			const [profile, policy, bundle, id] = JSON.parse(process.argv[1]);
+			console.log(JSON.stringify(checkRetained(profile, { policy, bundles: new Set([bundle]), adoptions: new Set([id]) })));`;
+		const reach = Bun.spawnSync([process.execPath, "-e", call, "--", JSON.stringify([f.env.PI_CODING_AGENT_DIR, raw, j.plan.kitFolder.path, j.plan.id])], { env: f.env });
+		expect(reach.exitCode).toBe(0);
+		for (const file of held) expect(fs.existsSync(file)).toBe(true);
+		expect(journal()).toBe(before);
+	} finally { f.close(); }
 });

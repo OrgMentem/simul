@@ -1499,6 +1499,15 @@ do
 	Kit.act(page, "kit-w-secret-setup")
 	local last = requests[#requests]
 	check("another host's Kit still sets up this host's secret key", #requests == before + 1 and table.find(last.argv, "init-key") ~= nil)
+	-- Use existing Kit folder only links this host to the copy: it stays open, and its draft can be reviewed.
+	page.write, page.write_busy = { source_only = page.write.source_only }, nil
+	Kit.act(page, "kit-w-init-existing")
+	check("another host's Kit still offers Use existing Kit folder", page.write.form ~= nil and page.write.form.kind == "init-existing")
+	page.write.form.buffers.folder.text = "/home/kit-copy"
+	local asked = #requests
+	Kit.act(page, "kit-w-review")
+	local plan_req = requests[#requests]
+	check("Use existing Kit folder drafts a plan on another host's Kit", #requests == asked + 1 and table.find(plan_req.argv, "plan") ~= nil)
 	Kit.leave(page)
 end
 

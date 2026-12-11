@@ -276,7 +276,8 @@ local function applied(st, raw)
 		what = if not st.write.source_only and plan and plan.id == raw.id and st.model then Write.summary(st, plan) else nil }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	st.write = { source_only = st.write.source_only }
-	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent then
+	-- Consent lets this host write the Kit; a host that does not manage it writes nothing there.
+	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent and not (st.model and st.model.managed_on) then
 		st.write.form = fields_sheet("consent")
 		st.write.form.target = raw.kitFolder.path
 		st.write.form.missing = raw.kitFolder.missing

@@ -27,7 +27,7 @@ import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { PlaintextSecret, SecretRefusal } from "../secret-steps";
 import { captureApply, commitApply, gitCommand, gitView, GitRefusal } from "../kit-git";
-import { KitManagedElsewhere, refuseElsewhere } from "../kit-owner";
+import { KitManagedElsewhere, managedOn, refuseElsewhere } from "../kit-owner";
 
 export const KIT_PROTOCOL = 1;
 
@@ -455,6 +455,18 @@ function shelfUndo(ctx: LocalState, j: Journal) {
 	return { ...j, inverse: j.inverse.map(move), plan: { ...j.plan, access } };
 }
 
+/**
+ * `init --existing`, its draft, Apply, Undo and Done only link this host to a copied Kit: local links,
+ * never the Kit contents, the policy or the owner record. A host that does not manage the Kit may run them.
+ */
+function linksHost(ctx: LocalState, command: string, id: string | undefined) {
+	if (command === "init") return id === "--existing";
+	if (!id || !["apply", "undo", "recover", "done"].includes(command)) return false;
+	// Reading the journal names this host; a host with no journal has not linked anything yet.
+	try { return !!stat(journalPath(ctx, id)) && load(ctx, id).plan.op.replace(/^undo-/, "") === "init-existing"; }
+	catch { return false; }
+}
+
 interface ReachProof { policy: Raw; bundles: ReadonlySet<string>; adoptions: ReadonlySet<string>; only?: string; project?: string }
 
 /** A successful reach scan may remove only unchanged originals from completed adoptions. */
@@ -465,6 +477,9 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 	let image: string | undefined;
 	try {
 		withJournal(ctx, () => {
+			// Disposal deletes originals and moves the journal on: only the managing host does it. Checked under
+			// the journal lock, because a synced spheres file can hand the Kit to another host at any time.
+			if (managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined) return;
 			for (const j of entries(ctx)) {
 				if (only && j.plan.id !== only) continue;
 				if ((j.plan.op !== "adopt-bundle" && !(j.plan.op === "setup-folder" && j.closed && j.plan.shelfRelocation)) || j.phase !== "done" || j.undo) continue;
@@ -853,8 +868,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return support.supported ? 0 : 1;
 		}
 		// Every verb below writes, or drafts a write: another host's Kit is read-only here. The secret reads
-		// above stay open: a host key belongs to this host, and the owner adds its recipient.
-		refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+		// above stay open: a host key belongs to this host, and the owner adds its recipient. So does
+		// linking this host to a copied Kit, so the plan request is read first.
+		const planned = command === "plan" ? inlinePlan ?? readArgument(arg) : undefined;
+		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg)) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
 				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
@@ -915,7 +932,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return { version: KIT_PROTOCOL, ...changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save) };
 			}
 			if (command === "plan") {
-				const raw = inlinePlan ?? readArgument(arg);
+				const raw = planned!;
 				if (raw.alsoUse !== undefined && typeof raw.alsoUse !== "boolean") refuse("Also use must be on or off");
 				if (typeof raw.op !== "string" || [raw.fields, raw.expected, raw.expectedPresent].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");

@@ -572,7 +572,10 @@ function Kit.act(st, act, value)
 	if act == "kit-display-stay" then return true end
 	-- The CLI refuses these too; the page offers none of them. A host key
 	-- belongs to this host: another host's Kit still sets one up to be added.
-	if st.model and st.model.managed_on and act:match("^kit%-[wsg]%-") and act ~= "kit-w-opens-folder"
+	-- Use existing Kit folder only links this host to the copy, so it stays open too.
+	local form, req = st.write.form, st.write.request
+	local host_local = act == "kit-w-init-existing" or (form and form.kind == "init-existing") or (req and req.op == "init-existing")
+	if st.model and st.model.managed_on and act:match("^kit%-[wsg]%-") and act ~= "kit-w-opens-folder" and not host_local
 		and act ~= "kit-s-detail" and act ~= "kit-s-close" and act ~= "kit-w-secret-review"
 		and act ~= "kit-w-secret-setup" and act ~= "kit-w-secret-close" then return true end
 	if st.model and Git.act(st, act, value) then return true end

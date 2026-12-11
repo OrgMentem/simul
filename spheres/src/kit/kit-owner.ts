@@ -30,12 +30,12 @@ export function kitOwnerOf(file: SpheresFile): KitOwner | undefined {
 }
 
 /**
- * The owner's name when another host owns this Kit. The host ID survives a renamed host; the name keeps
- * scratch homes on one machine (a second profile, the tests) one host.
+ * The owner's name when another host owns this Kit. Only the persistent host ID grants ownership: two
+ * hosts can share a short name, so the name is for display. An owner record without an ID names no host.
  */
 function kitManagedOn(file: SpheresFile, hostId: string | undefined): string | undefined {
 	const owner = kitOwnerOf(file);
-	if (!owner || (owner.id && owner.id === hostId) || owner.name.toLowerCase() === hostName().toLowerCase()) return;
+	if (!owner || (owner.id && owner.id === hostId)) return;
 	return owner.name;
 }
 

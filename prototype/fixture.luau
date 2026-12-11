@@ -104,7 +104,7 @@ fixture.rewound = {} :: { [string]: string }
 fixture.rewound_card = {} :: { [string]: boolean }
 -- The panes whose card resend went, until another send or its Undo
 -- (`Agent.resend_undo`: the "edited" mark offers Undo).
-fixture.resend_undo = {} :: { [string]: boolean }
+fixture.resend_undo = {} :: { [string]: string }
 -- omp's idle-compaction settings as a feed carries them (FEED.md
 -- `idle_compaction`): on, from 200K tokens, 300 s for a short cache, remote first.
 local OMP_IDLE = { enabled = true, threshold = 200000, timeout_s = 300, methods = { "remote", "snapcompact", "soft" } }
@@ -4420,7 +4420,7 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 		return false, "the fixture is off"
 	end
 	-- A send in the place of the card's own rewind is its resend.
-	fixture.resend_undo[tostring(pane)] = fixture.rewound_card[tostring(pane)]
+	fixture.resend_undo[tostring(pane)] = if fixture.rewound_card[tostring(pane)] then "fixture:" .. tostring(pane) else nil
 	fixture.rewound[tostring(pane)] = nil
 	fixture.rewound_card[tostring(pane)] = nil
 	local first, why = first_message(pane, text, now)

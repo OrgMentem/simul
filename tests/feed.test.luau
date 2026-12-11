@@ -349,9 +349,9 @@ end
 -- drops the field and never the feed.
 do
 	local value: any = sample()
-	value.tree = { from = "a2c4", to = "a1", at = 1767225720.5, prompt = "Fix the parser" }
+	value.tree = { from = "a2c4", to = "a1", at = 1767225720.5, prompt = "Fix the parser", undo = "none" }
 	local valid = Feed.validate(value, PATH)
-	check("tree: a valid move validates", valid ~= nil and valid.tree.from == "a2c4" and valid.tree.prompt == "Fix the parser")
+	check("tree: a valid move validates", valid ~= nil and valid.tree.from == "a2c4" and valid.tree.prompt == "Fix the parser" and valid.tree.undo == "none")
 	value.tree = { from = "a2c4", at = 1767225720.5 }
 	valid = Feed.validate(value, PATH)
 	check("tree: a move that gave nothing back keeps no prompt", valid ~= nil and valid.tree ~= nil and valid.tree.prompt == nil and valid.tree.to == nil)
@@ -363,6 +363,9 @@ do
 		{ from = string.rep("a", 257), at = 1 },
 		{ from = "a", at = "now" },
 		{ from = "a", at = 1, to = 7 },
+		{ from = "a", at = 1, to = "has space" },
+		{ from = "a", at = 1, to = string.rep("b", 257) },
+		{ from = "a", at = 1, undo = "maybe" },
 		{ from = "a", at = 1, prompt = string.rep("界", 2001) },
 	} do
 		local copy: any = sample()

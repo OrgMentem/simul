@@ -1187,12 +1187,13 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			-- card's field shows too (lib/reply.luau `Reply.sync`).
 			-- omp 19.5 rewinds inside its session: the feed tells the branch
 			-- move (omp/FEED.md `tree`). Undo on a card resend's "edited" mark
-			-- shows only where Simul knows how to go back (Rewound.can_unresend).
+			-- shows only where Simul knows how to go back, and names that
+			-- rewind (Rewound.resent_id).
 			if agent.program == nil or agent.program == "omp" then
 				local feed = if facts ~= nil then facts.feed else nil
 				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now,
-					if type(feed) == "table" then feed.tree else nil)
-				agent.resend_undo = if Rewound.can_unresend(agent.pane) then true else nil
+					if type(feed) == "table" then feed.tree else nil, type(feed) == "table" and feed.shell == true)
+				agent.resend_undo = Rewound.resent_id(agent.pane)
 			end
 		end
 	end
@@ -3774,18 +3775,32 @@ local real_verbs = {
 	-- own Undo lives in a toast no plugin can press). With `resend`, Undo on
 	-- a card resend's "edited" mark: where that resend's rewind came from,
 	-- while omp is still on the resend and its composer is empty.
-	undo_rewind = function(cx: any, pane: number, rewound: string?, resend: boolean?): (boolean, string?)
+	undo_rewind = function(cx: any, pane: number, rewound: string?, resend: boolean?, move: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local Rewound = require("./lib/rewound")
 		-- `info`: why there is no command, or the text a resend sent.
 		local command: string?, info: string? = nil, nil
 		if resend then
+			-- Only the rewind the mark showed (Rewound.resent_id).
+			if move == nil or Rewound.resent_id(pane) ~= move then
+				return false, "omp has moved on from that edit: undo it in omp"
+			end
 			command, info = Rewound.resent_undo(pane)
 		else
-			command = Rewound.undo(pane)
+			command, info = Rewound.undo(pane)
 		end
 		if command == nil then
 			return false, info or "omp no longer holds that message"
+		end
+		-- omp refuses the command while messages wait in its queue: say so
+		-- before the linked prompt leaves omp's composer.
+		local docked, dock = pcall(function()
+			return cx.session:surface(pane, simul.DOCK_READ)
+		end)
+		if not docked or simul.cut(dock) then
+			return false, "its pane cannot be read"
+		elseif #simul.queue(dock) > 0 then
+			return false, "omp holds queued messages: let them go first"
 		end
 		-- The session Simul last heard of comes late: omp's pane itself must
 		-- still end with the resend's message (another session or a later
@@ -4322,7 +4337,7 @@ local fixture_verbs = {
 	fill = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.fill(pane, text)
 	end,
-	undo_rewind = function(_cx: any, pane: number, _rewound: string?, resend: boolean?): (boolean, string?)
+	undo_rewind = function(_cx: any, pane: number, _rewound: string?, resend: boolean?, _move: string?): (boolean, string?)
 		return fixture.verbs.undo_rewind(pane, resend)
 	end,
 	transcript = function(_cx: any, pane: number, last: number): { { role: string, text: string } }?

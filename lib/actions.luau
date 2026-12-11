@@ -73,8 +73,9 @@ export type Verbs = {
 	-- omp 19.5's `/simul-unrewind`, omp 19.4's `/resume`), while omp's
 	-- composer still holds the message it gave back (`rewound`, its
 	-- Rewound.key): omp shows the conversation as it was, and the message
-	-- leaves its composer.
-	undo_rewind: (cx: any, pane: number, rewound: string?, resend: boolean?) -> (boolean, string?),
+	-- leaves its composer. With `resend`, Undo on a card resend's "edited"
+	-- mark for the rewind `move` names (Rewound.resent_id).
+	undo_rewind: (cx: any, pane: number, rewound: string?, resend: boolean?, move: string?) -> (boolean, string?),
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),
 	stop: (cx: any, pane: number) -> (boolean, string?),
@@ -1374,8 +1375,10 @@ end
 local function act_undo_rewind(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local key = if record.payload ~= nil then record.payload.rewound else nil
 	local resend = record.payload ~= nil and record.payload.resend == true
+	local move = if record.payload ~= nil then record.payload.move else nil
 	local identity = record.identity
-	if (not resend and (type(key) ~= "string" or key == "")) or record.pane == nil or identity == nil then
+	if (not resend and (type(key) ~= "string" or key == "")) or (resend and (type(move) ~= "string" or move == ""))
+		or record.pane == nil or identity == nil then
 		return make_ack(ctx, "failed", "no rewind named")
 	end
 	local agent = Model.by_pane(ctx.agents, record.pane)
@@ -1387,11 +1390,13 @@ local function act_undo_rewind(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if not ok then
 		return make_ack(ctx, "refused", reason)
 	end
-	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true, not resend)
+	-- Only an omp at its prompt: omp refuses the command while it works,
+	-- after the window put it in place of the linked prompt.
+	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true)
 	if not fresh then
 		return make_ack(ctx, "refused", why)
 	end
-	local worked, err = ctx.verbs.undo_rewind(cx, record.pane, if resend then nil else key, resend)
+	local worked, err = ctx.verbs.undo_rewind(cx, record.pane, if resend then nil else key, resend, if resend then move else nil)
 	return verb_ack(ctx, worked, err)
 end
 

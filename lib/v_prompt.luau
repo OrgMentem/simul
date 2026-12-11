@@ -349,8 +349,8 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			-- (lib/rewound.luau Rewound.resent_undo), once the turn is over,
 			-- and only where the window knows that place (`resend_undo`).
 			local badge: { any } = { U.icon("history"), U.text("", "edited", "t") }
-			if agent.state ~= "working" and agent.resend_undo == true then
-				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane), { class = "ar-prompt-undo", title = "Go back to the first version" }))
+			if agent.state ~= "working" and agent.resend_undo ~= nil then
+				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane) .. ":" .. agent.resend_undo, { class = "ar-prompt-undo", title = "Go back to the first version" }))
 			end
 			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it later on omp's rewind page (Esc Esc)" }, badge))
 		end

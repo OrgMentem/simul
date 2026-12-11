@@ -360,6 +360,11 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - **Undo** on a rewind's mark works while omp's field still holds the prompt
   as the rewind gave it back. After an edit or a send in the pane, undo the
   rewind in omp.
+- **Undo** on a rewind's mark or beside _edited_ refuses, and leaves omp's
+  field as it is, while omp works, holds queued messages or runs a `!` or
+  `$` command, and after omp moved to another point or session. With omp
+  19.5 it also refuses for a rewind that stopped a turn before any answer:
+  omp cannot return to that exact point, but its rewind page can.
 - The mark of a rewind in the pane shows only while omp's field holds the
   prompt as the rewind gave it back.
 - **Undo** beside _edited_ shows once the turn is over, and works while

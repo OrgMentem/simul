@@ -47,7 +47,12 @@ local SEEN = 16
 
 -- A move of the session's active branch, as the feed tells it (omp/FEED.md
 -- `tree`, lib/feed.luau `Feed.tree`).
-export type Tree = { from: string, to: string?, at: number, prompt: string? }
+export type Tree = { from: string, to: string?, at: number, prompt: string?, undo: string? }
+
+-- One move in the session it was made in, and its identity (`from`, `to` and
+-- `at`): Undo names exactly that move (`/simul-unrewind`), never another
+-- with the same words, nor a fork of the session that kept its entry ids.
+type Move = { session: string, tree: Tree, key: string }
 
 type Pane = {
 	session: string?,
@@ -56,7 +61,7 @@ type Pane = {
 	seen_n: number,
 	-- omp's composer text at the last read outside a rewind.
 	last: string?,
-	-- The newest branch move seen (its `from`, `to` and `at`).
+	-- The newest branch move seen (Move.key).
 	move: string?,
 	-- Epoch s a rewind began, while its text has not shown in omp's composer.
 	armed: number?,
@@ -70,32 +75,41 @@ type Pane = {
 	-- already holds the prompt.
 	before: string?,
 	expect: string?,
-	-- While armed by a branch move made in the pane: the message it went
-	-- back over, which omp's composer must show.
+	-- While armed by a branch move made in the pane: the message omp put
+	-- back in its composer, which the composer must show.
 	want: string?,
-	-- The prompt the rewind gave back, while omp's composer holds it, and
-	-- the session the pane was in when it showed (its identity with the
-	-- text: Rewound.key).
+	-- The prompt the rewind gave back, while omp's composer holds it, the
+	-- session the pane was in when it showed and, for a rewind in the pane
+	-- that omp 19.5's feed told, its move (Move.key): with the text, its
+	-- identity (Rewound.key).
 	text: string?,
 	shown_in: string?,
+	shown_move: string?,
 	-- The session the pane had before the rewind: omp 19.4's `/resume` of it
 	-- undoes the rewind (Rewound.undo).
 	from: string?,
-	-- The entry omp 19.5's rewind left (the move's `from`): `/simul-unrewind`
-	-- of it undoes the rewind (Rewound.undo).
-	leaf: string?,
+	-- omp 19.5's move that made the rewind: `/simul-unrewind` of it undoes
+	-- the rewind (Rewound.undo).
+	rewind: Move?,
 	-- The card's own resend asked for this rewind (Rewound.arm with the
 	-- message): no roster marks it as a rewind made in the pane.
 	card: boolean?,
 	-- The card's resend went after its rewind (Rewound.resent): `from` the
 	-- session the rewind left, `to` the one it made once the host told it
-	-- (omp 19.4), `leaf` the entry it left once the feed told it (omp 19.5),
-	-- `back` the message the rewind gave back and `text` what the resend
-	-- sent in its place.
-	resent: { from: string, to: string?, leaf: string?, back: string?, text: string }?,
+	-- (omp 19.4), `rewind` its move once the feed told it (omp 19.5), `back`
+	-- the message the rewind gave back and `text` what the resend sent in its
+	-- place.
+	resent: { from: string, to: string?, rewind: Move?, back: string?, text: string }?,
+	-- A `!` or `$` command you typed in omp runs (the feed's `shell`): Tern
+	-- lists the agent as idle, but omp refuses a rewind's Undo meanwhile.
+	shell: boolean?,
 }
 
 local panes: { [number]: Pane } = {}
+
+-- When this window half first looked (epoch s): a move made before it, which
+-- a reload or a feed that came back can still show, is no rewind of its own.
+local started: number? = nil
 
 local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
@@ -125,17 +139,25 @@ local function disarm(p: Pane)
 	p.armed, p.before, p.expect, p.want = nil, nil, nil, nil
 end
 
+-- The identity of the linked prompt's rewind (Rewound.key's `session`).
+local function shown(p: Pane): string?
+	if p.shown_move == nil then
+		return p.shown_in
+	end
+	return (p.shown_in or "") .. "#" .. (p.shown_move :: string)
+end
+
 -- A branch move of omp 19.5 (Tree) in a pane the window already watched.
-local function moved(p: Pane, tree: Tree, now: number)
-	local back = tree.prompt
+local function moved(p: Pane, move: Move, now: number)
+	local back = move.tree.prompt
 	local resent = p.resent
-	if resent ~= nil and resent.leaf == nil and resent.to == nil then
+	if resent ~= nil and resent.rewind == nil and resent.to == nil then
 		-- The card resend's own rewind, told after the resend went.
 		if back ~= nil and resent.back ~= nil and Rewound.matches(back, resent.back :: string) then
-			resent.leaf = tree.from
+			resent.rewind = move
 			return
 		end
-	elseif resent ~= nil and resent.leaf ~= nil then
+	elseif resent ~= nil and resent.rewind ~= nil then
 		-- Any later move leaves the resent message's branch.
 		p.resent = nil
 	end
@@ -149,28 +171,32 @@ local function moved(p: Pane, tree: Tree, now: number)
 	end
 	if p.armed ~= nil and p.expect ~= nil then
 		-- The card's own Edit & resend: this is its move.
-		p.leaf = tree.from
+		p.rewind = move
 		return
 	end
-	if p.text ~= nil and p.card and p.leaf == nil and Rewound.matches(p.text :: string, back) then
+	if p.text ~= nil and p.card and p.rewind == nil and Rewound.matches(p.text :: string, back) then
 		-- The card's rewind, whose prompt showed before the feed told it.
-		p.leaf = tree.from
+		p.rewind = move
 		return
 	end
 	-- A rewind made in the pane.
 	p.armed, p.before, p.expect, p.want, p.text = now, nil, nil, back, nil
-	p.from, p.leaf, p.card = p.session, tree.from, nil
+	p.from, p.rewind, p.card = p.session, move, nil
 end
 
 -- One look at a pane: its omp session now (nil: unknown this poll), the
 -- text of omp's composer when it was read this poll (nil: not read) and the
 -- newest move of the session's active branch the feed tells (nil: none or
--- no feed). Returns the prompt the card's field should mirror, the session
--- it showed in (Rewound.key) and whether the card's own resend asked for
--- it, or nil.
-function Rewound.observe(pane: number, session: string?, composer: string?, now: number, tree: Tree?): (string?, string?, boolean?)
+-- no feed), and whether a command you typed in omp runs (the feed's
+-- `shell`). Returns the prompt the card's field should mirror, its identity
+-- (Rewound.key: the session it showed in, and the move for a rewind in the
+-- pane that omp 19.5's feed told) and whether the card's own resend asked
+-- for it, or nil.
+function Rewound.observe(pane: number, session: string?, composer: string?, now: number, tree: Tree?, shell: boolean?): (string?, string?, boolean?)
+	started = started or now
 	local first = panes[pane] == nil
 	local p = pane_of(pane)
+	p.shell = if shell then true else nil
 	if session ~= nil and session ~= p.session then
 		-- First sight (a new pane, a reload) tells no rewind; a return to a
 		-- session the pane had is none either. The card's own Edit & resend
@@ -180,14 +206,14 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 		if not first and p.session ~= nil and not p.seen[session] then
 			local linked = p.text ~= nil and (composer == nil or composer == p.text)
 			if p.armed == nil and not linked then
-				p.armed, p.text, p.from, p.leaf, p.want = now, nil, p.session, nil, nil
+				p.armed, p.text, p.from, p.rewind, p.want = now, nil, p.session, nil, nil
 			elseif linked and p.from ~= p.shown_in then
 				-- The prompt showed in a session the pane reached by a rewind:
 				-- this is a second rewind that gave back the same words. It is
 				-- another prompt (its own key) from another session, made in
 				-- the pane. (The card's own rewind, seen before the host tells
 				-- the change, showed in the session it left: it stays.)
-				p.from, p.shown_in, p.card, p.leaf = p.session, session, nil, nil
+				p.from, p.shown_in, p.shown_move, p.card, p.rewind = p.session, session, nil, nil, nil
 			end
 		elseif p.armed == nil then
 			p.text = nil
@@ -197,17 +223,17 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 		end
 		saw(p, session)
 		local resent = p.resent
-		if resent ~= nil and resent.to == nil and resent.leaf == nil and session ~= resent.from then
+		if resent ~= nil and resent.to == nil and resent.rewind == nil and session ~= resent.from then
 			resent.to = session
 		end
 		p.session = session
 	end
 	if tree ~= nil then
-		local move = tree.from .. ">" .. (tree.to or "") .. "@" .. tostring(tree.at)
-		if move ~= p.move then
-			p.move = move
-			if not first and now - tree.at <= Rewound.ARM_S then
-				moved(p, tree, now)
+		local key = tree.from .. ">" .. (tree.to or "") .. "@" .. tostring(tree.at)
+		if key ~= p.move then
+			p.move = key
+			if not first and p.session ~= nil and tree.at >= (started :: number) and now - tree.at <= Rewound.ARM_S then
+				moved(p, { session = p.session :: string, tree = tree, key = key }, now)
 			end
 		end
 	end
@@ -218,6 +244,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			-- An attachment's marker cannot travel: the card leaves that
 			-- one to the pane (simul.attached).
 			p.card = p.expect ~= nil
+			p.shown_move = if p.want ~= nil and p.rewind ~= nil then (p.rewind :: Move).key else nil
 			disarm(p)
 			p.text = if simul.attached(composer) then nil else composer
 			p.shown_in = p.session
@@ -226,7 +253,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			disarm(p)
 			p.text = nil
 		end
-		return p.text, if p.text ~= nil then p.shown_in else nil, if p.text ~= nil then p.card else nil
+		return p.text, if p.text ~= nil then shown(p) else nil, if p.text ~= nil then p.card else nil
 	end
 	if composer ~= nil then
 		p.last = composer
@@ -234,14 +261,14 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			p.text = nil
 		end
 	end
-	return p.text, if p.text ~= nil then p.shown_in else nil, if p.text ~= nil then p.card else nil
+	return p.text, if p.text ~= nil then shown(p) else nil, if p.text ~= nil then p.card else nil
 end
 
 -- The card's Edit & resend went to omp for its message `expect` (omp's own
 -- text of it): the prompt counts once omp's composer changed to it.
 function Rewound.arm(pane: number, expect: string?, now: number)
 	local p = pane_of(pane)
-	p.armed, p.before, p.expect, p.want, p.text, p.from, p.leaf = now, p.last, expect, nil, nil, p.session, nil
+	p.armed, p.before, p.expect, p.want, p.text, p.from, p.rewind = now, p.last, expect, nil, nil, p.session, nil
 end
 
 -- An entry id or session id fit to type after a command.
@@ -249,32 +276,58 @@ local function id_ok(id: string?): boolean
 	return id ~= nil and #id <= 256 and string.match(id, "^[%w_%-]+$") ~= nil
 end
 
--- The command that undoes a rewind which left `leaf` (omp 19.5) or the
--- session `from` while the pane is in `now_in` (omp 19.4), or nil.
-local function undo_command(leaf: string?, from: string?, now_in: string?): string?
-	if leaf ~= nil then
-		-- omp 19.5 (probed 2026-12-11): the extension's navigateTree to that
-		-- entry; the pane shows the conversation as it was before the rewind.
-		return if id_ok(leaf) then "/simul-unrewind " .. leaf else nil
+-- Why Undo waits while a command you typed in omp runs.
+local SHELL = "omp runs a command of yours: undo when it ends"
+
+-- omp 19.5's way back from `move` (lib/rewound.luau Move), typed into omp's
+-- composer: `/simul-unrewind` (omp/FEED.md) checks the session and that omp
+-- is still where the move put it (with `resend`, one message of yours after
+-- it) before it navigates. Nil and why when it cannot.
+local function unrewind(move: Move, resend: boolean): (string?, string?)
+	local tree = move.tree
+	if tree.undo == "none" then
+		-- omp's navigation to a message of yours lands on its parent.
+		return nil, "omp cannot return to that exact point: use its rewind page"
+	elseif not id_ok(move.session) or not id_ok(tree.from) or (tree.to ~= nil and not id_ok(tree.to)) then
+		return nil, "omp no longer holds that message"
 	end
-	-- omp 19.4 (probed 2026-12-05): `/resume` brings the old session back
-	-- whole, with an empty composer. Never in the same session: that would
-	-- only open it again.
+	return "/simul-unrewind " .. move.session .. " " .. tree.from .. " " .. (tree.to or "-") .. (if resend then " resend" else ""), nil
+end
+
+-- omp 19.4's way back: `/resume` brings the old session back whole, with an
+-- empty composer (probed 2026-12-05). Never in the same session: that would
+-- only open it again.
+local function resume(from: string?, now_in: string?): string?
 	return if id_ok(from) and from ~= now_in then "/resume " .. (from :: string) else nil
 end
 
 -- The omp command that undoes the rewind of a pane's linked prompt, while
--- omp's composer holds that prompt, typed into omp's composer. Nil when no
--- prompt is linked or where it came from is not known (an omp 19.5 whose
--- feed has no branch moves: an omp started before this Simul).
-function Rewound.undo(pane: number): string?
+-- omp's composer holds that prompt and omp made no move since, typed into
+-- omp's composer; else nil and why. Nil also where it came from is not
+-- known (an omp 19.5 whose feed has no branch moves: an omp started before
+-- this Simul).
+function Rewound.undo(pane: number): (string?, string?)
 	local p = panes[pane]
-	return if p ~= nil and p.text ~= nil then undo_command(p.leaf, p.from, p.session) else nil
+	if p == nil or p.text == nil then
+		return nil, "omp no longer holds that message"
+	elseif p.shell then
+		return nil, SHELL
+	end
+	local move = p.rewind
+	if move ~= nil then
+		if p.move ~= move.key or p.session ~= move.session then
+			return nil, "omp has moved since that rewind: use its rewind page"
+		end
+		return unrewind(move, false)
+	end
+	local command = resume(p.from, p.session)
+	return command, if command == nil then "omp no longer holds that message" else nil
 end
 
 -- The identity of a rewound prompt that a card's send stands for
--- (Draft.from_rewind, Dispatch.rewound): its digest and the session omp
--- rewound to, so the same words rewound again later are another prompt.
+-- (Draft.from_rewind, Dispatch.rewound): its digest and where omp rewound
+-- to (`session`: the session, and the move for a rewind in the pane), so
+-- the same words rewound again later are another prompt.
 function Rewound.key(text: string, session: string?): string
 	return require("./pastes").digest(text) .. "@" .. (session or "")
 end
@@ -285,7 +338,7 @@ end
 function Rewound.consumes(pane: number, typed: string, key: string?): boolean
 	local p = panes[pane]
 	local held = if p ~= nil then p.text else nil
-	return key ~= nil and held ~= nil and p ~= nil and typed == held and Rewound.key(held, p.shown_in) == key
+	return key ~= nil and held ~= nil and p ~= nil and typed == held and Rewound.key(held, shown(p)) == key
 end
 
 -- Whether the card's own Edit & resend waits for omp: a send from any
@@ -325,7 +378,7 @@ end
 function Rewound.resent(pane: number, text: string)
 	local p = panes[pane]
 	if p ~= nil and p.from ~= nil then
-		p.resent = { from = p.from, to = if p.session ~= p.from then p.session else nil, leaf = p.leaf, back = p.text, text = text }
+		p.resent = { from = p.from, to = if p.session ~= p.from then p.session else nil, rewind = p.rewind, back = p.text, text = text }
 	end
 end
 
@@ -337,23 +390,42 @@ function Rewound.resent_undo(pane: number): (string?, string?)
 	local resent = if p ~= nil then p.resent else nil
 	if p == nil or resent == nil then
 		return nil, "Simul no longer knows where that edit came from: undo it in omp"
-	elseif resent.leaf == nil and resent.to == nil then
+	elseif p.shell then
+		return nil, SHELL
+	end
+	local move = resent.rewind
+	if move ~= nil then
+		if p.session ~= move.session then
+			return nil, "omp has moved on from that edit: undo it in omp"
+		end
+		local command, why = unrewind(move, true)
+		if command == nil then
+			return nil, why
+		end
+		return command, resent.text
+	elseif resent.to == nil then
 		return nil, "omp is still moving to the edit: try again in a moment"
-	elseif p.session ~= (resent.to or resent.from) then
+	elseif p.session ~= resent.to then
 		return nil, "omp has moved on from that edit: undo it in omp"
 	end
-	local command = undo_command(resent.leaf, resent.from, resent.to)
+	local command = resume(resent.from, resent.to)
 	if command == nil then
 		return nil, "Simul no longer knows where that edit came from: undo it in omp"
 	end
 	return command, resent.text
 end
 
--- Whether Undo on a resend's mark can go (Rewound.resent_undo): Simul knows
--- where the resend's rewind came from. An omp 19.5 whose feed tells no
--- branch moves never says, so its card shows no Undo.
-function Rewound.can_unresend(pane: number): boolean
-	return (Rewound.resent_undo(pane)) ~= nil
+-- The identity of the rewind Undo on a resend's mark would undo, while it
+-- can (Rewound.resent_undo): the card shows Undo with it and the action
+-- carries it back, so Undo never reaches another rewind. Nil hides Undo: an
+-- omp 19.5 whose feed tells no branch moves never gives one.
+function Rewound.resent_id(pane: number): string?
+	if Rewound.resent_undo(pane) == nil then
+		return nil
+	end
+	local resent = (panes[pane] :: Pane).resent :: any
+	local move = resent.rewind
+	return if move ~= nil then "tree:" .. move.session .. "#" .. move.key else "resume:" .. resent.from .. ">" .. tostring(resent.to)
 end
 
 -- Undo went: the mark's rewind is history.

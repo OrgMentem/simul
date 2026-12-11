@@ -365,6 +365,8 @@ do
 	end
 	check("tree: a rewind to an empty branch shows no text, not the abandoned reply", text_of(tf({ feed = move })) == nil)
 	check("tree: the branch's own reply shows, also from an older turn", text_of(tf({ feed = move, turn_at = since - 600, text = "OK" })) == "OK")
+	local trimmed = { tree = move.tree, turn = { last = { text = "OK" } } }
+	check("tree: facts the host trimmed keep the feed's reply of the branch", text_of(tf({ feed = trimmed, turn_at = since - 600 })) == "OK")
 	check("tree: without a move Tern's last message still stands in", text_of(tf({ feed = {} })) == "YES" and text_of(nil) == "YES")
 end
 

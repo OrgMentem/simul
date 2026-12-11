@@ -156,10 +156,14 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	-- can belong to the branch omp left (2026-12-11 sandbox, omp 19.5.0: after
 	-- a rewind of the first prompt the card showed the abandoned reply). After
 	-- such a move (the feed's `tree`) the feed's text, which follows the
-	-- branch, is the only one: none while the branch holds no reply.
+	-- branch, is the only one: the facts' text, or the feed's own last reply
+	-- when the host trimmed that text from the facts; none only while the
+	-- branch holds no reply.
 	local feed = if facts ~= nil then facts.feed else nil
 	if type(feed) == "table" and feed.tree ~= nil then
-		source = if facts ~= nil and type(facts.text) == "string" then facts.text else nil
+		local last = if type(feed.turn) == "table" then feed.turn.last else nil
+		local reply = if type(last) == "table" and type(last.text) == "string" then last.text else nil
+		source = if facts ~= nil and type(facts.text) == "string" then facts.text else reply
 	end
 	if source ~= nil and source ~= "" then
 		local plain = simul.clip(simul.plain(source), LIMIT.text)
@@ -532,7 +536,7 @@ function WModel.build(input: Input): C.List
 			rewound = if agent.rewound ~= nil and (utf8.len(agent.rewound) or math.huge) <= LIMIT.rewound then agent.rewound else nil,
 			rewound_in = agent.rewound_in,
 			rewound_card = if agent.rewound_card == true then true else nil,
-			resend_undo = if agent.resend_undo == true then true else nil,
+			resend_undo = agent.resend_undo,
 			undrawn = if agent.undrawn == true then true else nil,
 			interrupted = d.interrupted,
 			failed = d.failed,

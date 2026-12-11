@@ -224,12 +224,16 @@ end
 -- The newest move of the session's active branch (FEED.md `tree`): omp
 -- 19.5's rewind, its Undo, /tree. Nil when absent or malformed (additive
 -- detail: it never rejects the feed).
-function Feed.tree(v: any): { from: string, to: string?, at: number, prompt: string? }?
-	if type(v) ~= "table" or type(v.from) ~= "string" or string.match(v.from, "^[%w_%-]+$") == nil or #v.from > 256
-		or not number(v.at) or not optional(v.to, text) or (v.prompt ~= nil and not bounded(v.prompt, C.LIMIT.prompt)) then
+function Feed.tree(v: any): { from: string, to: string?, at: number, prompt: string?, undo: string? }?
+	local function entry_id(id: any): boolean
+		return type(id) == "string" and #id <= 256 and string.match(id, "^[%w_%-]+$") ~= nil
+	end
+	if type(v) ~= "table" or not entry_id(v.from) or (v.to ~= nil and not entry_id(v.to))
+		or not number(v.at) or (v.prompt ~= nil and not bounded(v.prompt, C.LIMIT.prompt))
+		or (v.undo ~= nil and v.undo ~= "ok" and v.undo ~= "none") then
 		return nil
 	end
-	return { from = v.from, to = v.to, at = v.at, prompt = v.prompt }
+	return { from = v.from, to = v.to, at = v.at, prompt = v.prompt, undo = v.undo }
 end
 
 -- Reject the entire payload rather than letting malformed nested values reach consumers.
@@ -272,6 +276,7 @@ function Feed.validate(value: any, path: string): Value?
 	if value.compaction ~= nil then value.compaction = require("./cold").compaction(value.compaction) end
 	if value.restore ~= nil then value.restore = require("./cold").restore(value.restore) end
 	value.tree = Feed.tree(value.tree)
+	if type(value.shell) ~= "boolean" then value.shell = nil end
 	value.sphere_policy = C.read_sphere_policy(value.sphere_policy)
 	-- omp's settings, keys and model prices this omp holds (FEED.md §4.9): bad reads as absent.
 	value.idle_compaction = require("./idle").read(value.idle_compaction)

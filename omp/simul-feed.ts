@@ -428,32 +428,30 @@ function reasonOf(value: unknown): CompactionReason | null {
 	return value === "idle" || value === "threshold" || value === "overflow" || value === "manual" ? value : null;
 }
 // A move of the active branch inside the session (FEED.md `tree`), from omp's
-// `session_tree` event. `prompt` is the user message the move went back over:
-// the child of the new leaf (of the parent of omp's branch summary, when it
-// wrote one) on the path to the old leaf. omp 19.5 puts that message in its
-// composer when it rewinds to before it. A move to a later point (omp's Undo,
-// /simul-unrewind) goes back over no message.
-type TreeMove = { from: string; to: string | null; at: number; prompt: string | null };
-function treeMove(event: Obj, ctx: FeedCtx | undefined): TreeMove | null {
+// `session_tree` event and the target its `session_before_tree` named.
+// `prompt` is the user message omp put back in its composer: omp 19.5 does
+// that only when the target is a user message (Edit & resend, the rewind
+// page, /tree on a prompt), and goes to its parent (or a branch summary on
+// it). A /tree pick of an answer, omp's Undo or /simul-unrewind gives
+// nothing back. `undo` is "none" when `from` is a user message: omp's tree
+// navigation to it would land on its parent, so nothing can return there.
+type TreeMove = { from: string; to: string | null; at: number; prompt: string | null; undo: "ok" | "none" };
+function isUserEntry(entry: Obj | undefined): boolean {
+	return entry?.type === "message" && obj(entry.message)?.role === "user";
+}
+function treeMove(event: Obj, target: string | null, ctx: FeedCtx | undefined): TreeMove | null {
 	const from = bounded(str(event.oldLeafId), RESTORE_FROM_BYTES);
 	if (from === null) return null;
-	const to = str(event.newLeafId);
 	const sm = ctx?.sessionManager;
-	const target = to === null ? undefined : obj(sm?.getEntry?.(to));
-	const anchor = target?.type === "branch_summary" ? str(target.parentId) : to;
-	let prompt: string | null = null;
-	let entry = obj(sm?.getEntry?.(from));
-	for (let steps = 0; entry !== undefined && steps < 100_000; steps += 1) {
-		const parent = str(entry.parentId);
-		if (parent === anchor) {
-			const message = entry.type === "message" ? obj(entry.message) : undefined;
-			if (message?.role === "user") prompt = clip(textOf(message.content), LIMIT.prompt) || null;
-			break;
-		}
-		if (parent === null) break;
-		entry = obj(sm?.getEntry?.(parent));
-	}
-	return { from, to: bounded(to, RESTORE_FROM_BYTES), at: Math.round(nowS() * 1000) / 1000, prompt };
+	const picked = target === null ? undefined : obj(sm?.getEntry?.(target));
+	const prompt = isUserEntry(picked) ? clip(textOf(obj(picked!.message)?.content), LIMIT.prompt) || null : null;
+	return {
+		from,
+		to: bounded(str(event.newLeafId), RESTORE_FROM_BYTES),
+		at: Math.round(nowS() * 1000) / 1000,
+		prompt,
+		undo: isUserEntry(obj(sm?.getEntry?.(from))) ? "none" : "ok",
+	};
 }
 
 function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: Obj } | undefined {
@@ -2015,6 +2013,9 @@ class Feed {
 	// The newest move of the active branch inside this session (FEED.md `tree`): omp 19.5's
 	// rewind, its Undo, /tree, /simul-unrewind. Set after the reset of that move.
 	tree: TreeMove | null = null;
+	// A `!` or `$` command of yours runs (FEED.md `shell`): omp's own rewind
+	// and /simul-unrewind wait for it.
+	shell = false;
 	autoReason: CompactionReason | null = null;
 	autoCompactionId: string | null = null;
 	readonly compactionCache = new Map<string, Omit<CompactionInfo, "user_since" | "undo">>();
@@ -3769,6 +3770,7 @@ class Feed {
 			models: this.#catalog(),
 			restore: this.restore !== null && bounded(this.restore.from, RESTORE_FROM_BYTES) === null ? null : this.restore,
 			tree: this.tree,
+			shell: this.shell,
 			subagents: this.#subRows(sessionFile),
 			jobs: this.jobs,
 			commands: this.commands,
@@ -4476,29 +4478,98 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	main("session_switch", (f, _event, ctx) => resession(f, ctx));
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
+	// The entry a tree move goes to (omp's `preparation.targetId`); the
+	// `session_tree` event names only the leaves.
+	let treeTarget: string | null = null;
+	on("session_before_tree", event => {
+		treeTarget = str(obj(event.preparation)?.targetId);
+	});
+	// `!` and `$` commands you run in omp: omp's own rewind waits while one runs
+	// (its `isBusyForSnapshot`), and so does /simul-unrewind. omp tells their
+	// start only (`user_bash`, `user_python`); one is over once its result
+	// (`bashExecution`, `pythonExecution`) is in the session.
+	// The feed says so (`shell`) until a check every second finds it over.
+	const shellRuns: number[] = [];
+	let shellWatch: unknown;
+	const shellStarted = (ctx: FeedCtx | undefined) => {
+		shellRuns.push(Date.now());
+		if (ctx === undefined || feed === undefined || feed.closed || shellWatch !== undefined) return;
+		feed.shell = true;
+		feed.dirty();
+		const check = () => {
+			shellWatch = undefined;
+			if (feed === undefined || feed.closed) return;
+			if (shellRunning(ctx)) { shellWatch = ctx.setTimeout?.(check, 1000); return; }
+			feed.shell = false;
+			feed.dirty();
+		};
+		shellWatch = ctx.setTimeout?.(check, 1000);
+	};
+	on("user_bash", (_event, ctx) => shellStarted(ctx));
+	on("user_python", (_event, ctx) => shellStarted(ctx));
+	const shellRunning = (ctx: FeedCtx): boolean => {
+		if (shellRuns.length === 0) return false;
+		const first = Math.min(...shellRuns);
+		const view = ctx.sessionManager?.getEntriesView?.() ?? ctx.sessionManager?.getEntries?.();
+		const entries = Array.isArray(view) ? view : [];
+		let done = 0;
+		for (let i = entries.length - 1; i >= 0 && i >= entries.length - 2000; i -= 1) {
+			const message = obj(obj(entries[i])?.message);
+			const role = message?.role;
+			if ((role === "bashExecution" || role === "pythonExecution") && typeof message?.timestamp === "number" && message.timestamp >= first) done += 1;
+		}
+		if (done >= shellRuns.length) shellRuns.length = 0;
+		return shellRuns.length > 0;
+	};
 	main("session_tree", (f, event, ctx) => {
 		resession(f, ctx);
-		f.tree = treeMove(event, ctx);
+		f.tree = treeMove(event, treeTarget, ctx);
+		treeTarget = null;
 	});
 
 	// Undo of a rewind for Simul's card (FEED.md `tree`): omp 19.5 rewinds inside
-	// the session, so `/resume` cannot go back; this goes to the entry the rewind
-	// left (`tree.from`), as omp's own Undo does, and leaves the composer alone.
+	// the session, so `/resume` cannot go back. `/simul-unrewind SESSION FROM TO
+	// [resend]` names one move: this session, the leaf it left (`tree.from`) and
+	// the one it made (`tree.to`, `-` for none). It goes back to FROM, as omp's
+	// own Undo does, only while omp is still where that move put it: at TO, or
+	// with `resend` one message of yours after TO (the card's resend). It leaves
+	// the composer alone and refuses, changing nothing, while omp is busy.
 	pi.registerCommand?.("simul-unrewind", {
 		description: "Go back to where an omp rewind left this session (Simul's Undo).",
 		async handler(args, ctx) {
-			const id = args.trim();
 			const notify = (text: string, type: "info" | "warning" | "error" = "warning") => ctx.ui?.notify(text, type);
-			if (!/^[\w-]{1,64}$/.test(id)) { notify("Simul: use /simul-unrewind <entry id>."); return; }
-			if (ctx.isIdle?.() === false || ctx.hasPendingMessages?.() === true) {
-				notify("Simul: wait until the agent finishes before undoing the rewind. Nothing changed.");
+			const [session, from, to, mode, extra] = args.trim().split(/\s+/);
+			const id = /^[\w-]{1,256}$/;
+			if (extra !== undefined || !id.test(session ?? "") || !id.test(from ?? "") || !(to === "-" || id.test(to ?? ""))
+				|| (mode !== undefined && mode !== "resend")) {
+				notify("Simul: use /simul-unrewind <session> <from> <to> [resend].");
 				return;
 			}
-			if (ctx.sessionManager?.getEntry?.(id) == null) { notify("Simul: that point is not in this session. Nothing changed."); return; }
+			const sm = ctx.sessionManager;
+			if (str(sm?.getSessionId?.()) !== session) { notify("Simul: that rewind was in another session. Nothing changed."); return; }
+			if (ctx.isIdle?.() === false || ctx.hasPendingMessages?.() === true || feed?.compacting || feed?.retrying || shellRunning(ctx)) {
+				notify("Simul: wait until the agent and its commands finish before undoing the rewind. Nothing changed.");
+				return;
+			}
+			const back = obj(sm?.getEntry?.(from!));
+			if (back === undefined) { notify("Simul: that point is not in this session. Nothing changed."); return; }
+			if (isUserEntry(back)) { notify("Simul: omp cannot return to that exact point; use its rewind page. Nothing changed."); return; }
+			const made = to === "-" ? null : to!;
+			const leaf = str(sm?.getLeafId?.());
+			let still = leaf === made;
+			if (mode === "resend" && !still) {
+				// The resend's one message of yours, and what followed it, hang below TO.
+				const branch = sm?.getBranch?.();
+				const ids = Array.isArray(branch) ? (branch as Obj[]) : [];
+				const at = made === null ? -1 : ids.findIndex(e => str(e.id) === made);
+				still = (made === null || at >= 0) && ids.slice(at + 1).filter(isUserEntry).length === 1;
+			}
+			if (!still) { notify("Simul: omp has moved on from that rewind; use its rewind page. Nothing changed."); return; }
 			if (!ctx.navigateTree) { notify("Simul: this omp version cannot undo a rewind. Nothing changed."); return; }
 			try {
-				const result = await ctx.navigateTree(id, { summarize: false });
-				if (result.cancelled) notify("Simul: the undo was cancelled. Nothing changed.");
+				const result = await ctx.navigateTree(from!, { summarize: false });
+				if (result.cancelled) { notify("Simul: the undo was cancelled. Nothing changed."); return; }
+				if (str(sm?.getLeafId?.()) !== from) notify("Simul: omp did not land on the point before the rewind; check its rewind page.", "error");
 			} catch (err) {
 				notify(`Simul: cannot undo the rewind: ${err instanceof Error ? err.message : String(err)}`, "error");
 			}

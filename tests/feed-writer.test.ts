@@ -2774,16 +2774,16 @@ try {
 	assert.equal(record(coldFeed().compaction).reason, "overflow", "a reload uses the prior feed's reason for that id");
 	console.log("ok   cold feed: goals, cached cover, active branch, reasons, user_since, undo and uncompact refusal/full/snap paths");
 
-	// omp 19.5 rewinds inside the session: `tree` names the entry the move left
-	// and the message it went back over (omp's composer then holds it).
+	// omp 19.5 rewinds inside the session: `tree` names the move's leaves and,
+	// only when omp's target was a message of yours, that message (omp put it
+	// back in its composer).
 	const at = new Date().toISOString();
-	branch = [
-		{ type: "message", id: "u1", timestamp: at, message: { role: "user", content: "First" } },
-		{ type: "message", id: "a1", parentId: "u1", timestamp: at, message: { role: "assistant", content: "One" } },
-		{ type: "message", id: "u2", parentId: "a1", timestamp: at, message: { role: "user", content: [{ type: "text", text: "Second" }] } },
-		{ type: "message", id: "a2", parentId: "u2", timestamp: at, message: { role: "assistant", content: "Two" } },
-		{ type: "branch_summary", id: "sum", parentId: "a1", timestamp: at, summary: "Left: Second" },
-	];
+	const u1 = { type: "message", id: "u1", timestamp: at, message: { role: "user", content: "First" } };
+	const a1 = { type: "message", id: "a1", parentId: "u1", timestamp: at, message: { role: "assistant", content: "One" } };
+	const u2 = { type: "message", id: "u2", parentId: "a1", timestamp: at, message: { role: "user", content: [{ type: "text", text: "Second" }] } };
+	const a2 = { type: "message", id: "a2", parentId: "u2", timestamp: at, message: { role: "assistant", content: "Two" } };
+	const sum = { type: "branch_summary", id: "sum", parentId: "a1", timestamp: at, summary: "Left: Second" };
+	branch = [u1, a1, u2, a2, sum];
 	// A fresh binding: the cold one above is no longer the main one.
 	const treeHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 	const treeCommands = new Map<string, (args: string, context: typeof ctx) => Promise<void>>();
@@ -2791,30 +2791,77 @@ try {
 		registerCommand(name, options) { treeCommands.set(name, options.handler); } });
 	treeHandlers.get("session_start")!({}, coldCtx);
 	flush();
-	const moveTree = (oldLeafId: string, newLeafId: string | null) => {
+	const moveTree = (target: string, oldLeafId: string, newLeafId: string | null) => {
+		treeHandlers.get("session_before_tree")!({ preparation: { targetId: target } }, coldCtx);
 		treeHandlers.get("session_tree")!({ oldLeafId, newLeafId }, coldCtx);
 		flush();
 		const tree = coldFeed().tree;
 		return tree === null ? null : { ...record(tree), at: 0 };
 	};
-	assert.deepEqual(moveTree("a2", "a1"), { from: "a2", to: "a1", at: 0, prompt: "Second" }, "a rewind gives back the message after the new leaf");
-	assert.deepEqual(moveTree("a1", "a2"), { from: "a1", to: "a2", at: 0, prompt: null }, "a move to a later point (Undo) gives nothing back");
-	assert.equal(moveTree("a2", null)?.prompt, "First", "a rewind to before the first message");
-	assert.equal(moveTree("a2", "sum")?.prompt, "Second", "a rewind with a branch summary hangs it on the summary's parent");
+	assert.deepEqual(moveTree("u2", "a2", "a1"), { from: "a2", to: "a1", at: 0, prompt: "Second", undo: "ok" }, "a rewind gives back its target message");
+	assert.deepEqual(moveTree("a2", "a1", "a2"), { from: "a1", to: "a2", at: 0, prompt: null, undo: "ok" }, "a move to a later point (Undo) gives nothing back");
+	assert.equal(moveTree("a1", "a2", "a1")?.prompt, null, "a /tree pick of an answer gives nothing back, though a prompt of yours follows it");
+	assert.equal(moveTree("u1", "a2", null)?.prompt, "First", "a rewind to before the first message");
+	assert.equal(moveTree("u2", "a2", "sum")?.prompt, "Second", "a rewind with a branch summary");
+	assert.equal(moveTree("u2", "u2", "a1")?.undo, "none", "nothing returns to a message of yours: omp lands on its parent");
 	treeHandlers.get("session_switch")!({}, coldCtx);
 	flush();
 	assert.equal(coldFeed().tree, null, "a session switch clears the move");
+
+	// /simul-unrewind SESSION FROM TO [resend]: only the move it names, while omp is still there and idle.
 	const unrewind = treeCommands.get("simul-unrewind");
 	assert.ok(unrewind);
-	navigation.length = 0;
-	await unrewind("", coldCtx);
-	assert.match(notices.pop()!, /use \/simul-unrewind/);
-	await unrewind("gone", coldCtx);
-	assert.match(notices.pop()!, /not in this session/);
-	assert.deepEqual(navigation, []);
-	await unrewind(" a2 ", coldCtx);
-	assert.deepEqual(navigation, [["a2", { summarize: false }]]);
-	console.log("ok   tree: a branch move's entry and message, and /simul-unrewind to that entry");
+	const all = [u1, a1, u2, a2];
+	let current: Entry[] = [u1, a1];
+	let landing: string | undefined;
+	const went: string[] = [];
+	const extraEntries: Entry[] = [];
+	let idle = true;
+	const treeCtx = { ...coldCtx, isIdle: () => idle,
+		sessionManager: { ...ctx.sessionManager, getBranch: () => current, getLeafId: () => current.at(-1)?.id ?? null,
+			getEntry: (id: string) => [...all, ...current].find(e => e.id === id), getEntriesView: () => [...all, ...extraEntries] },
+		async navigateTree(id: string) {
+			went.push(id);
+			const target = landing ?? id;
+			current = all.slice(0, all.findIndex(e => e.id === target) + 1);
+			return { cancelled: false };
+		},
+	};
+	const run = async (args: string) => { await unrewind(args, treeCtx); return notices.pop(); };
+	notices.length = 0;
+	assert.match((await run("a2 a1"))!, /use \/simul-unrewind/);
+	assert.match((await run("other a2 a1"))!, /another session/);
+	idle = false;
+	assert.match((await run("fixture a2 a1"))!, /wait until/);
+	idle = true;
+	treeHandlers.get("user_bash")!({ command: "sleep 9" }, treeCtx);
+	flush();
+	assert.equal(coldFeed().shell, true, "the feed tells a `!` command of yours");
+	const shellCheck = () => { for (const [id, timer] of [...timers]) if (timer.ms === 1000) { timers.delete(id); timer.callback(); } };
+	shellCheck();
+	assert.match((await run("fixture a2 a1"))!, /wait until/, "a `!` command of yours still runs");
+	extraEntries.push({ type: "message", id: "b1", message: { role: "bashExecution", command: "sleep 9", timestamp: Date.now() + 1 } });
+	shellCheck();
+	flush();
+	assert.equal(coldFeed().shell, false, "the feed tells the command ended");
+	assert.match((await run("fixture u2 a1"))!, /cannot return to that exact point/);
+	assert.match((await run("fixture a2 u1"))!, /moved on/, "the leaf is no longer the move's");
+	assert.deepEqual(went, []);
+	assert.equal(await run("fixture a2 a1"), undefined);
+	assert.deepEqual(went, ["a2"], "back to the entry the move left, once the shell command is over");
+	// The card's resend: one message of yours after TO.
+	const u2b = { type: "message", id: "u2b", parentId: "a1", timestamp: at, message: { role: "user", content: "Second, edited" } };
+	const a2b = { type: "message", id: "a2b", parentId: "u2b", timestamp: at, message: { role: "assistant", content: "Two again" } };
+	current = [u1, a1, u2b, a2b];
+	assert.match((await run("fixture a2 a1"))!, /moved on/, "without `resend`, the leaf must be TO");
+	assert.equal(await run("fixture a2 a1 resend"), undefined);
+	assert.deepEqual(went.at(-1), "a2");
+	current = [u1, a1, u2b, a2b, { ...u2b, id: "u3", parentId: "a2b" }];
+	assert.match((await run("fixture a2 a1 resend"))!, /moved on/, "a second message of yours after TO");
+	current = [u1, a1];
+	landing = "a1";
+	assert.match((await run("fixture a2 a1"))!, /did not land/, "a landing elsewhere is reported");
+	console.log("ok   tree: a move's target message and way back, and /simul-unrewind's checks");
 
 	// The recommender imports without credentials and renders without network.
 	const render = (entries: unknown[], cap = 700000) => {

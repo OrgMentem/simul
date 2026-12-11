@@ -7035,14 +7035,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			make_action(roster, "undo-rewind", agent.pane, draft.identity, { rewound = key })
 		end
 	elseif act == "resend-undo" then
-		-- Undo on a card resend's "edited" mark (`resend-undo=7`): omp goes
-		-- back to where the resend's rewind left (lib/rewound.luau
-		-- `Rewound.resent_undo`); the window refuses once omp moved on.
-		local pane = tonumber(value)
+		-- Undo on a card resend's "edited" mark (`resend-undo=7:<its rewind>`,
+		-- lib/rewound.luau `Rewound.resent_id`): omp goes back to where that
+		-- resend's rewind left (`Rewound.resent_undo`); the window refuses
+		-- once omp moved on, or for another rewind.
+		local pane_text, move = string.match(value or "", "^(%d+):(.+)$")
+		local pane = tonumber(pane_text)
 		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
-		if agent ~= nil then
+		if agent ~= nil and move ~= nil then
 			local draft = Reply.draft(ui, agent, os.time())
-			make_action(roster, "undo-rewind", agent.pane, draft.identity, { resend = true })
+			make_action(roster, "undo-rewind", agent.pane, draft.identity, { resend = true, move = move })
 		end
 	elseif act == "recall" or act == "unqueue" then
 		-- A pinned queued send (`recall=7:<id>`): the newest one omp holds

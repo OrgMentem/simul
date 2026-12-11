@@ -459,8 +459,10 @@ test("An item edit refuses a plaintext secret before it reaches a draft or journ
 
 test("The outgoing scan names files and lines, never values", () => {
 	const age = "AGE-SECRET-KEY-" + "1QFWZ7LJ4V0K9X8C6E5R3T2Y1U0I9O8P7A6S5D4F3G2H1J0K9L8Z7X6C5V4B3N";
+	// Split so the release scan does not read the fixture as a live key.
+	const value = "Payl04d8" + "zXTjC4Jikygcb3fQ";
 	const rows = scanBlobs([
-		{ path: "bundles/tool/mcp.json", text: `{\n  "mcpServers": {\n    "x": { "env": { "API_KEY": "Payl04d8zXTjC4Jikygcb3fQ" } }\n  }\n}\n` },
+		{ path: "bundles/tool/mcp.json", text: `{\n  "mcpServers": {\n    "x": { "env": { "API_KEY": "${value}" } }\n  }\n}\n` },
 		{ path: "notes.md", text: `# Notes\n${age}\n` },
 		{ path: "bundles/tool/ok.json", text: `{ "env": { "TOKEN": "!sops -d --extract '[\\"t\\"]' secrets.sops.yaml" } }\n` },
 	]);
@@ -472,14 +474,14 @@ test("The outgoing scan names files and lines, never values", () => {
 });
 
 test("The outgoing scan finds a credential under a quoted key in YAML and JSON, and an escaped YAML value", () => {
-	const value = "Payl04d8zXTjC4Jikygcb3fQ";
+	const value = "Payl04d8" + "zXTjC4Jikygcb3fQ";
 	const rows = scanBlobs([
 		{ path: "bundles/tool/config.yaml", text: `name: tool\n"password": "${value}"\n` },
 		{ path: "bundles/tool/other.yml", text: `name: tool\n'access_token': '${value}'\n` },
 		{ path: "bundles/tool/settings.json", text: `{\n  "api_key": "${value}"\n}\n` },
 		{ path: "bundles/tool/plain.txt", text: `'api_key' = ${value}\n` },
 		// The escape splits the raw line; only the decoded YAML value shows the credential.
-		{ path: "bundles/tool/escaped.yaml", text: `name: tool\nauth_token: "Payl\\u0030d8zXTjC4Jikygcb3fQ"\n` },
+		{ path: "bundles/tool/escaped.yaml", text: `name: tool\nauth_token: "Payl${"\\u0030"}d8zXTjC4Jikygcb3fQ"\n` },
 	]);
 	expect(rows).toEqual([
 		{ path: "bundles/tool/config.yaml", line: 2, category: "credential-assignment" },

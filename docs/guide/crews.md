@@ -23,6 +23,14 @@ queue position come after those with one. Ties follow pane order.
 A dot shows the lane, except that an agent that needs you shows an icon
 for its reason. A ring marks a wait for a busy agent.
 
+If the members run in more than one project, each tab shows the
+member's project mark in place of the dot, as on the card header. A
+badge on the mark shows the reason of an agent that needs you, and a
+spinner shows an agent at work. The tab's tooltip names the project.
+
+`;` and `'` go to the previous and the next tab. They stop at the first
+and the last tab.
+
 A worker sends task questions to its parent. It reports a failure after
 any retries, and only for a turn its parent started. You see the failure
 if you started the turn, cancelled a retry or Simul cannot report it

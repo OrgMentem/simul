@@ -700,9 +700,6 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- the lanes; the newest is the row's Undo.
 		held = require("./lib/close_undo").view(roster),
 		undo = require("./lib/close_undo").newest(roster),
-		-- PROTOTYPE (crew tabs): the bar's design for a crew's member tabs
-		-- (prototype/crew-tabs/proto.luau, lib/v_crew.luau).
-		proto_crew_tabs = if fixture.enabled then require("./prototype/crew-tabs/proto").design() else nil,
 		-- The idle lane's closed sessions (lib/recent_closed.luau, kept by the
 		-- host), whether one came after the last open fold, and whether their
 		-- fold line is open.
@@ -6051,9 +6048,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if crew ~= nil then
 			local pick = tonumber(pane)
 			if act == "crew-step" then
-				local order = Route.Crew.order(Route.Crew.shown(ui, crew))
-				local at = table.find(order, Route.Crew.picked(ui, crew)) or 1
-				pick = order[(at - 1 + (n or 1)) % #order + 1]
+				-- Held at the first and the last tab (Crew.step).
+				pick = Route.Crew.step(Route.Crew.order(Route.Crew.shown(ui, crew)), Route.Crew.picked(ui, crew), n or 1)
 			end
 			if pick ~= nil and Route.Crew.choose(ui, list, crew.root, pick) then
 				leave_editor(roster)
@@ -8086,8 +8082,6 @@ tern.block.define("roster", {
 			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
-		-- PROTOTYPE (crew tabs): the prototype bar under the dock.
-		if fixture.enabled then view.dock = require("./prototype/crew-tabs/proto").dock(view.dock, function() pcall(function() cx:render() end) end) end
 		if roster.view_state.pending then
 			local sheet = ui.sheet
 			local focus = if sheet ~= nil then Sheets.field_path(sheet)
@@ -8135,8 +8129,6 @@ tern.block.define("roster", {
 	-- would come after the focus a tap on a field sends.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
-		-- PROTOTYPE (crew tabs): the prototype bar's readout.
-		if fixture.enabled then require("./prototype/crew-tabs/proto").resized(function() pcall(function() cx:render() end) end) end
 		roster.view_state.prompt_shown = nil
 		C.note_size(roster.ui, cols, rows, tern.now())
 		-- The new-agent form's search sits in the one row on a narrow pane.
@@ -8196,11 +8188,6 @@ tern.block.define("roster", {
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
-		-- PROTOTYPE (crew tabs): the bar's keys.
-		if fixture.enabled and roster.ui.editing == nil and not roster.ui.search_open and roster.ui.sheet == nil
-			and require("./prototype/crew-tabs/proto").key(key, function() cx:render() end) then
-			return true
-		end
 		-- A tap on the open card's text left its field; what the phone's
 		-- keyboard still types goes back into it, and esc only ends the wait
 		-- (lib/text_leave.luau).
@@ -8436,10 +8423,6 @@ tern.block.define("roster", {
 				ui.closed_all, ui.closed_drawn = nil, nil
 			end
 			cx:render()
-			return
-		end
-		-- PROTOTYPE (crew tabs): the bar's acts.
-		if fixture.enabled and ev.ev == "action" and require("./prototype/crew-tabs/proto").event(ev, function() cx:render() end) then
 			return
 		end
 		-- The tour card's buttons (lib/tour.luau), with the layout that drew them.

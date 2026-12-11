@@ -148,7 +148,7 @@ fixture.SCENARIOS = {
 	"crew-both",
 	"crew-loose",
 	"crew-many",
-	"crew-projects", -- PROTOTYPE (crew tabs)
+	"crew-projects",
 	"empty",
 	"calm",
 	"busy3",
@@ -2553,7 +2553,7 @@ local function specs_of(name: string): { Spec }
 			end
 		end
 	elseif name == "crew-projects" then
-		-- PROTOTYPE (crew tabs): LEAD's workers run from three projects. W1
+		-- LEAD's workers run from three projects, so each tab shows its project's mark. W1
 		-- checks the notes in ledger-app (a logo), W3 runs the tests in
 		-- atlas-docs (an initial); LEAD and W2 stay in release.
 		built = baseline()

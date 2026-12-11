@@ -8,6 +8,7 @@ local U = require("./view_ui")
 local Write = require("./kit_write")
 local Writes = require("./kit_write_view")
 local SourceView = require("./kit_source_view")
+local Git = require("./kit_git")
 local StartBudget = require("./start_budget")
 local V = {}
 local INFO = "Kit shows what a new omp session can use in each sphere's projects folder. Unknown means Kit cannot check what loads there."
@@ -231,6 +232,8 @@ local function status(st)
 				title = table.concat(names, ", ") .. ": " .. (why or "omp has not checked what loads") })
 		end
 	end
+	local git = Git.state(st)
+	if git then table.insert(out, { text = git.text, label = git.label, act = git.act, title = git.title, joined = true }) end
 	if st.model.reach_stale then
 		table.insert(out, { text = "May have changed", short = "Check with omp", label = "Check with omp",
 			title = "What omp loads may have changed. Check with omp.", act = if st.pending then nil else "kit-refresh" })
@@ -244,6 +247,7 @@ local function status_chips(st)
 	for i, s in status(st) do
 		if s.bad then continue end
 		local label = if st.wide then s.text else s.short or s.text
+		if s.joined and s.label then label = label .. " · " .. s.label end
 		local kids = nodes(if s.busy then U.wait_spinner(s.label) else nil, U.text("", label, "t"))
 		-- A control stays a button while it waits, so its box does not change.
 		table.insert(out, U.el(if s.label then "button" else "span", { key = "status-" .. i, class = "kit-tag kit-est" .. (if s.label and not s.act then " is-off" else ""),
@@ -1000,6 +1004,7 @@ function V.sheet(st, cx)
 		}, { button("cancel", "Not now", "kit-download-cancel"), button("download", "Download · about " .. st.model.sdk.downloadMB .. " MB", "kit-download-ok", "is-primary") })
 	end
 	if st.sources.form then return SourceView.sheet(st, cx) end
+	if st.git.form then return Git.sheet(st, cx, button, overlay) end
 	local panel = st.proactive_panel
 	if panel == "cost" then
 		return overlay(cx, "kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true),

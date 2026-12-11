@@ -3,6 +3,8 @@ local Kit = require("../lib/kit_state")
 local Model = require("../lib/kit_model")
 local View = require("../lib/kit_view")
 local Keys = require("../lib/kit_keys")
+local Git = require("../lib/kit_git")
+local Edit = require("../lib/textedit")
 
 local function check(label, ok)
 	assert(ok, label)
@@ -1668,4 +1670,126 @@ do
 	table.clear(calls)
 	Kit.leave(page)
 	check("leaving Kit drops the secret status and any open form", page.secrets == nil)
+end
+
+do
+	-- Slice 9: Git in the Kit folder.
+	local queue, replies = {}, {}
+	local git_api = {
+		plugin = { id = "spheres", dir = "/spheres" }, getenv = function() return nil end,
+		kv = { get = function() return 1 end, set = function() end },
+		json = { decode = function(k) return replies[k] end, encode = function() return "{}" end },
+		process = { run = function(argv, _, done) table.insert(queue, { argv = table.concat(argv, " "), done = done }) end },
+		timer = function() end,
+	}
+	local function reply(raw)
+		replies.reply = raw
+		table.remove(queue, 1).done({ status = 0, stdout = "reply" })
+	end
+	local opened, moved
+	local page = Kit.init({}, git_api, nil, { render = function() end, focus = function() end, open = function(p) opened = p end })
+	local mac, phone = { cols = 145, rows = 45 }, { cols = 48, rows = 45 }
+	local function find(root, value)
+		if not root then return nil end
+		if root.p and (root.p.text == value or root.p.head == value or root.p.title == value) then return root.p end
+		for _, child in root.c or {} do
+			local found = find(child, value)
+			if found then return found end
+		end
+	end
+	local function chip(text)
+		return find(View.body(page, nil, mac), text)
+	end
+	local function status(fields)
+		local raw = { version = 1, repo = true, root = "/home/kit", remote = nil,
+			suggested = "https://forgejo.a private site/user/kit.git", pending = {}, outside = 0 }
+		for k, v in fields do raw[k] = v end
+		return raw
+	end
+	local function refresh(raw)
+		Git.refresh(page)
+		check("Kit asks git status", queue[1].argv:find("git status --json", 1, true) ~= nil)
+		reply(raw)
+	end
+	local function click(act) Kit.event(page, { ev = "action", act = act }) end
+	local raw = scan(1)
+	raw.kitFolder = "/home/kit"
+	Kit.open(page)
+	reply(raw)
+	check("a scan with a Kit folder reads its Git state", queue[1].argv:find("git status", 1, true) ~= nil)
+	reply(status({ repo = false }))
+	check("a Kit folder without Git offers Set up Git", chip("Not a Git folder · Set up Git") ~= nil)
+	local rows = View.body(page, nil, phone)
+	check("the phone shows the state as a row with its own button",
+		find(rows, "Not a Git folder") ~= nil and find(rows, "Set up Git") ~= nil)
+
+	click("kit-g-setup")
+	local sheet = View.sheet(page, mac)
+	check("Set up Git opens with the Forgejo remote prefilled", find(sheet, "Set up Git") ~= nil and page.git.form.remote.text == "https://forgejo.a private site/user/kit.git")
+	check("the phone shows Set up Git as a bottom sheet", find(View.sheet(page, phone), "Set up Git") ~= nil)
+	Edit.set(page.git.form.remote, "ssh://git@example.org/me/kit.git")
+	click("kit-g-init")
+	check("Set up Git runs init with --yes", queue[1].argv:find("git init --json --yes", 1, true) ~= nil)
+	reply({ version = 1, repo = true, root = "/home/kit", ignored = {}, committed = true, commit = "abc1234def", warnings = {} })
+	check("any remote URL is accepted and sent as typed",
+		queue[1].argv:find("git remote set ssh://git@example.org/me/kit.git --json --yes", 1, true) ~= nil)
+	reply({ version = 1, remote = { name = "origin", url = "ssh://git@example.org/me/kit.git" } })
+	check("the result names the first commit", find(View.sheet(page, mac), "Git is set up. Kit committed .gitignore · abc1234") ~= nil)
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main" })) end
+	click("kit-g-close")
+
+	refresh(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 0 }))
+	check("a clean Kit folder shows branch and commit", chip("main · abc1234 · Git") ~= nil)
+
+	refresh(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 }))
+	check("unpushed commits offer Push", chip("2 commits not pushed · Push") ~= nil)
+	click("kit-g-push")
+	check("Push runs with --yes", queue[1].argv:find("git push --json --yes", 1, true) ~= nil)
+	reply({ version = 1, pushed = true, remote = { name = "origin", url = "u" }, branch = "main", commit = "abc1234def" })
+	check("a push shows its success line", find(View.sheet(page, mac), "Pushed main to origin · abc1234") ~= nil)
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 })) end
+	click("kit-g-push")
+	reply({ version = 1, refused = "Push rejected", push = { reason = "non-fast-forward", detail = "Updates were rejected" } })
+	sheet = View.sheet(page, mac)
+	check("a rejected push shows the reason and Git's words",
+		find(sheet, "Push rejected: non-fast-forward") ~= nil and find(sheet, "Updates were rejected") ~= nil)
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 })) end
+	click("kit-g-push")
+	reply({ version = 1, refused = "A plaintext secret blocks the push", secrets = { { path = "mcp/gh.json", line = 4, category = "github-token", commit = "abc1234" } } })
+	sheet = View.sheet(page, mac)
+	check("a secret that blocks a push shows its file and line", find(sheet, "mcp/gh.json · line 4 · abc1234") ~= nil)
+	check("the secret row routes to Move to secrets", find(sheet, "Move to secrets") ~= nil)
+	while #queue > 0 do reply(status({})) end
+	click("kit-g-file=mcp/gh.json")
+	check("Open in editor opens the file in the Kit folder", opened == "/home/kit/mcp/gh.json")
+	click("kit-g-close")
+
+	refresh(status({ head = "abc1234def", branch = "main",
+		pending = { { id = "plan-7", op = "move", reason = "A plaintext secret", secrets = { { path = "rules/a.md", line = 12, category = "api-key" } } } } }))
+	check("an uncommitted Apply offers Retry", chip("Applied, not committed · Retry") ~= nil)
+	click("kit-g-retry=plan-7")
+	sheet = View.sheet(page, mac)
+	check("Retry shows the blocking secret with file and line", find(sheet, "rules/a.md · line 12") ~= nil and find(sheet, "A plaintext secret") ~= nil)
+	click("kit-g-do-retry")
+	check("Retry commits the recorded plan", queue[1].argv:find("git retry plan-7 --json --yes", 1, true) ~= nil)
+	reply({ version = 1, git = { state = "committed", commit = "fedcba987" } })
+	check("a retried commit shows its ID", find(View.sheet(page, mac), "Committed · fedcba9") ~= nil)
+	while #queue > 0 do reply(status({})) end
+	click("kit-g-close")
+
+	refresh(status({ head = "abc1234def", branch = "main", outside = 3 }))
+	check("outside changes offer Commit", chip("Outside changes: 3 files · Commit") ~= nil)
+	click("kit-g-outside")
+	check("Commit lists the outside changes first", queue[1].argv:find("git outside --json", 1, true) ~= nil)
+	reply({ version = 1, head = "abc", token = "tok-1", files = { { path = "a.md", change = "added" }, { path = "b.md", change = "changed" }, { path = "c.md", change = "removed" } } })
+	sheet = View.sheet(page, mac)
+	check("the list shows each file", find(sheet, "a.md") ~= nil and find(sheet, "c.md") ~= nil)
+	click("kit-g-commit")
+	check("Commit sends the list's token", queue[1].argv:find("git outside tok-1 --json --yes", 1, true) ~= nil)
+	reply({ version = 1, refused = "The list changed" })
+	check("a changed list offers Review again", find(View.sheet(page, mac), "Review again") ~= nil)
+	while #queue > 0 do reply(status({ outside = 3 })) end
+	click("kit-w-secret-move=/home/kit/rules/a.md:12")
+	moved = page.git.form == nil
+	check("Move to secrets leaves the Git sheet for the secrets flow", moved)
 end

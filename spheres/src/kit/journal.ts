@@ -23,8 +23,8 @@ export interface GitBlob { mode: string; oid: string }
 export interface SecretHit { path: string; line: number; category: string; commit?: string; server?: string; in?: "env" | "headers"; key?: string }
 /** One operation's commit in a Kit folder with Git. `before` is recorded before the first write and `after` with the last
  * step's receipt, both relative to `root`; an absent `before` or `after` means Kit could not record it, never an
- * empty folder. Their contents live only in `images`: files sealed to the host's Kit key (or, without a key, kept
- * plain only when the scan finds no secret). Kit rebuilds Git objects from them in a temporary store for each commit.
+ * empty folder. Their contents live only in `images`: files sealed to the host's Kit key (without a key, only in the
+ * process that ran the operation). Kit rebuilds Git objects from them in a temporary store for each commit.
  * `publishing` names the commit and the exact ref before Kit moves the ref, so recovery can finish it.
  * "not-committed" is "applied, not committed": a retry commits `after` onto the current HEAD and never applies the
  * operation again. */

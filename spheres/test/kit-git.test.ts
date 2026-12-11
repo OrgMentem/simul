@@ -54,7 +54,11 @@ function repo(start = true) {
 		return Bun.spawnSync(["git", "cat-file", "-e", oid], { cwd: kit, env: f.env }).exitCode === 0;
 	};
 	const journal = (id: string) => f.rel(`state/simul/kit-journal/${id}.json`);
-	return { ...f, kit, file, sh, kitGit, gitOk: ok, edit, count, journalsWithoutToken, stored, journal };
+	const hostKey = () => {
+		const made = Bun.spawnSync(["age-keygen", "-o", f.rel("state/simul/kit-age.txt")], { stderr: "pipe" });
+		if (!made.success) throw new Error("age-keygen failed");
+	};
+	return { ...f, kit, file, sh, kitGit, gitOk: ok, edit, count, journalsWithoutToken, stored, journal, hostKey };
 }
 
 test("an Apply commits only Kit's change and keeps staged and unstaged changes in the same file", () => {
@@ -87,6 +91,8 @@ test("an Apply commits only Kit's change and keeps staged and unstaged changes i
 test("a failed commit leaves the Apply applied, not committed, and a retry commits without applying again", () => {
 	const f = repo();
 	try {
+		// A retry in a later process needs the sealed images, so this host has a Kit key.
+		f.hostKey();
 		f.sh(["config", "user.name", ""]);
 		const before = f.count();
 		const done = f.edit("Retried value");
@@ -145,7 +151,7 @@ for (const sealed of Bun.which("age-keygen") ? [true, false] : [false])
 test(`a token written outside Kit blocks an Undo commit, an outside commit and a push, and never appears in a reply (${sealed ? "sealed" : "no key"})`, () => {
 	const f = repo();
 	try {
-		if (sealed) Bun.spawnSync(["age-keygen", "-o", f.rel("state/simul/kit-age.txt")], { stderr: "pipe" });
+		if (sealed) f.hostKey();
 		const bare = f.rel("remote.git"), notes = path.join(path.dirname(ITEM), "notes.md");
 		f.sh(["init", "--bare", "-q", bare], f.root);
 		f.gitOk("remote", "set", bare, "--yes");
@@ -276,10 +282,11 @@ test("a retry finishes a commit Kit published before it stopped, on the branch i
 			publishing: { ref: "refs/heads/main", old: f.sh(["rev-parse", "HEAD^"]).trim(), commit, changes: [{ path: ITEM, to: { mode, oid } }] } };
 		fs.writeFileSync(f.journal(done.id), JSON.stringify(j));
 		f.sh(["checkout", "-q", "-b", "other"]);
+		f.sh(["commit", "-q", "--allow-empty", "-m", "Other branch"]);
 		const retried = f.gitOk("retry", done.id, "--yes");
 		expect(retried.git).toMatchObject({ state: "committed", commit });
 		expect(retried.git?.notices?.join(" ")).toMatch(/no longer on main/);
-		expect(f.count()).toBe(before);
+		expect(f.count()).toBe(before + 1);
 		expect(f.sh(["rev-parse", "main"]).trim()).toBe(commit);
 	} finally { f.close(); }
 });
@@ -446,5 +453,82 @@ test("init puts the SOPS store exception after an earlier *.yaml rule", () => {
 		expect(f.gitOk("init", "--yes").committed).toBe(true);
 		write(path.join(f.kit, "secrets.sops.yaml"), "token: ENC[AES256_GCM,data:abc,iv:def,tag:ghi,type:str]\n");
 		expect(f.gitOk("outside").files).toContainEqual({ path: "secrets.sops.yaml", change: "added" });
+	} finally { f.close(); }
+});
+
+test("without a host key Kit keeps no snapshot image on disk, and clears a temporary store a stopped command left", () => {
+	const f = repo();
+	try {
+		const stale = f.rel("state/simul/kit-journal/git-objects/run-stopped/ab/cdef");
+		write(stale, "plaintext candidate\n");
+		f.sh(["config", "user.name", ""]);
+		const done = f.edit("Kept in memory");
+		expect(done.git?.state).toBe("not-committed");
+		expect(fs.existsSync(stale)).toBe(false);
+		const images = f.rel("state/simul/kit-journal/git-images");
+		expect(fs.existsSync(images) ? fs.readdirSync(images) : []).toEqual([]);
+		f.sh(["config", "--unset", "user.name"]);
+		expect(f.kitGit("retry", done.id, "--yes").reply?.refused).toMatch(/no longer has its record/);
+	} finally { f.close(); }
+});
+
+test("an Apply that stopped before its steps and finished later is not committed with a later edit", () => {
+	const f = repo();
+	try {
+		const before = f.count();
+		const draft = f.plan({ op: "edit", path: f.file, fields: { description: "Stopped value" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "pending").crash).toBeTruthy();
+		write(f.file, fs.readFileSync(f.file, "utf8").replace("Body line 3", "Editor line"));
+		const done = f.ok(["recover", draft.id, "finish", "--yes"]) as unknown as Reply;
+		expect(done.git?.state).toBe("not-committed");
+		expect(done.git?.reason).toMatch(/stopped and finished later/);
+		expect(f.count()).toBe(before);
+	} finally { f.close(); }
+});
+
+test("a commit moves the branch through Git's HEAD check, and leaves no Kit lock files", () => {
+	const f = repo();
+	try {
+		write(path.join(f.kit, ".git/kit-lock-stopped"), "kit:999999:0b7c6d1e-1111-4222-8333-944455556666\n");
+		const done = f.edit("Checked value");
+		expect(done.git?.state).toBe("committed");
+		expect(f.sh(["rev-parse", "main"]).trim()).toBe(done.git!.commit!);
+		expect(fs.readdirSync(path.join(f.kit, ".git")).filter(name => name.startsWith("kit-lock-") || name === "index.lock")).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("push refuses when a pushInsteadOf rewrite adds credentials, without echoing them", () => {
+	const f = repo();
+	try {
+		f.gitOk("remote", "set", "https://example.invalid/me/kit.git", "--yes");
+		f.sh(["config", "url.https://kit:hunter2pass@example.invalid/.pushInsteadOf", "https://example.invalid/"]);
+		const push = f.kitGit("push", "--yes");
+		expect(push.status).toBe(1);
+		expect(push.reply?.refused).toMatch(/credential helper/);
+		expect(JSON.stringify(push.reply)).not.toContain("hunter2pass");
+	} finally { f.close(); }
+});
+
+test("push never forces: replaced history does not pass as a fast-forward", () => {
+	const f = repo();
+	try {
+		const bare = f.rel("remote.git"), other = f.rel("other");
+		f.sh(["init", "--bare", "-q", bare], f.root);
+		f.gitOk("remote", "set", bare, "--yes");
+		f.gitOk("push", "--yes");
+		f.sh(["clone", "-q", bare, other], f.root);
+		write(path.join(other, "notes.md"), "From another host\n");
+		f.sh(["add", "notes.md"], other);
+		f.sh(["commit", "-q", "-m", "Other host"], other);
+		f.sh(["push", "-q", "origin", "main"], other);
+		const remote = f.sh(["--git-dir", bare, "rev-parse", "refs/heads/main"], f.root).trim();
+		f.sh(["fetch", "-q", "origin"]);
+		const local = f.edit("Diverged value").git!.commit!;
+		// A replacement makes the local commit look like a child of the remote tip.
+		f.sh(["replace", "--graft", local, remote]);
+		const push = f.kitGit("push", "--yes");
+		expect(push.status).toBe(1);
+		expect((push.reply as unknown as Reply).push?.reason).toBe("non-fast-forward");
+		expect(f.sh(["--git-dir", bare, "rev-parse", "refs/heads/main"], f.root).trim()).toBe(remote);
 	} finally { f.close(); }
 });

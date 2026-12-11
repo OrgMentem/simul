@@ -30,7 +30,9 @@ interface Store { dir: string; repo: string }
 interface Options { input?: string; index?: string; objects?: Store }
 
 function run(root: string, args: string[], options: Options = {}): Run {
-	const env: Record<string, string | undefined> = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+	// Kit reads the real history: replacement refs and grafts never stand in for the commits that leave the repository.
+	const env: Record<string, string | undefined> = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0",
+		GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: "/dev/null" };
 	for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE"])
 		delete env[key];
 	if (options.index) env.GIT_INDEX_FILE = options.index;
@@ -78,8 +80,10 @@ function openStore(root: string, dir: string): Store {
 	return { dir, repo: gitPath(root, "objects") };
 }
 
-/** A store for one command, removed when it returns. */
+/** A store for one command, removed when it returns. Every caller holds the journal lock and none nests, so a store
+ * already on disk is from a command that stopped: it can hold plaintext candidates, and Kit removes it first. */
 function withStore<T>(ctx: LocalState, root: string, body: (store: Store) => T): T {
+	fs.rmSync(path.join(ctx.dir, "git-objects"), { recursive: true, force: true });
 	const dir = path.join(ctx.dir, "git-objects", `run-${randomUUID()}`);
 	try { return body(openStore(root, dir)); }
 	finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -88,11 +92,15 @@ function withStore<T>(ctx: LocalState, root: string, body: (store: Store) => T):
 // ---- Snapshot images ----
 // A before-image can hold a value that the operation moves into secrets. Kit never leaves Git objects of a snapshot on
 // disk: it keeps each image as one file sealed to this host's Kit key, and rebuilds the objects in a temporary store
-// for the commit. Without a key, an image stays plain only when the scan finds no secret in it; otherwise it lives
-// in this process alone, and after a stop the user commits with Commit outside changes.
+// for the commit. Without a key (or when age fails), an image lives in this process alone: a retry in a later
+// process refuses, and the user commits with Commit outside changes.
 
 type Image = Map<string, Buffer>;
 const held = new Map<string, Image>();
+/** Operations whose every step ran in this process since Kit recorded `before`. Only these record `after`: after a
+ * stop between any two steps, someone may have edited a file that an earlier step wrote, and no later step rewrites
+ * it, so the live files no longer prove the operation's result. */
+const unbroken = new Set<string>();
 
 function hostRecipient(ctx: LocalState) {
 	const key = secretFiles(ctx).key, info = stat(key);
@@ -148,11 +156,9 @@ function captureImage(ctx: LocalState, j: Journal, side: "before" | "after", ski
 		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 		const recipient = hostRecipient(ctx);
 		const sealed = recipient && age(["-r", recipient], Buffer.from(text));
-		const plain = !sealed && !scanBlobs([...image.values()].filter(bytes => !bytes.includes(0))
-			.map((bytes, i) => ({ path: `${i}`, text: bytes.toString("utf8") }))).length;
-		if (sealed || plain) {
-			const file = path.join(dir, `${j.plan.id}-${side}.${sealed ? "age" : "json"}`);
-			save(file, sealed ? sealed.toString("base64") : text);
+		if (sealed) {
+			const file = path.join(dir, `${j.plan.id}-${side}.age`);
+			save(file, sealed.toString("base64"));
 			(record.images ??= {})[side] = file;
 		}
 		return blobs;
@@ -164,12 +170,9 @@ function loadImage(ctx: LocalState, j: Journal, side: "before" | "after"): Image
 	if (kept) return kept;
 	const file = j.git!.images?.[side];
 	if (!file || !stat(file)?.isFile()) return;
-	let text = JSON.parse(fs.readFileSync(file, "utf8")) as string;
-	if (file.endsWith(".age")) {
-		const open = age(["-d", "-i", secretFiles(ctx).key], Buffer.from(text, "base64"));
-		if (!open) return;
-		text = open.toString("utf8");
-	}
+	const open = age(["-d", "-i", secretFiles(ctx).key], Buffer.from(JSON.parse(fs.readFileSync(file, "utf8")) as string, "base64"));
+	if (!open) return;
+	const text = open.toString("utf8");
 	return new Map(Object.entries(JSON.parse(text) as Record<string, string>).map(([oid, data]) => [oid, Buffer.from(data, "base64")]));
 }
 
@@ -201,8 +204,6 @@ function dropImages(j: Journal) {
 /** Remove the images of operations that need no commit any more: committed, unchanged, undone or kept. The journal
  * keeps its `images` names; a missing file reads as no record. */
 function sweepImages(ctx: LocalState) {
-	// Temporary stores of a command that stopped; every command that makes one holds the journal lock, as this one does.
-	fs.rmSync(path.join(ctx.dir, "git-objects"), { recursive: true, force: true });
 	for (const j of entries(ctx)) {
 		const record = j.git;
 		if (!record?.images) continue;
@@ -364,6 +365,12 @@ const secretMessage = (hits: SecretHit[]) =>
 
 /** One commit on the reviewed branch from a temporary index, built in `store`. Kit imports its objects, lets `publish`
  * record it, then moves `target.ref` only if HEAD still names that ref and the ref is still `target.old`. */
+/** The branch that holds `commit` at its tip, or else the first branch that contains it. */
+function landedOn(root: string, commit: string) {
+	const tip = git(root, ["for-each-ref", "--format=%(refname)", `--points-at=${commit}`, "refs/heads/"]).split("\n").find(Boolean);
+	return tip ?? git(root, ["for-each-ref", "--format=%(refname)", `--contains=${commit}`, "refs/heads/"]).split("\n").find(Boolean);
+}
+
 function commitChanges(root: string, target: Target, changes: Change[], message: string, store: Store, publish?: (commit: string) => void): string | undefined {
 	const index = path.join(gitPath(root, "."), `kit-index-${randomUUID()}`);
 	let tree: string;
@@ -379,18 +386,12 @@ function commitChanges(root: string, target: Target, changes: Change[], message:
 	const commit = git(root, ["commit-tree", tree, ...(target.old ? ["-p", target.old] : []), "-F", "-"], { input: message, objects: store }).trim();
 	importObjects(root, store, commit, target.old);
 	publish?.(commit);
-	const switched = () => new GitFailed("The Kit folder switched to another branch; retry commits on the branch it is on now");
-	if (symbolicHead(root) !== target.ref) throw switched();
-	// One ref transaction checks that HEAD still names the reviewed branch and that the branch is still `old`.
-	const zero = "0".repeat(commit.length);
-	const subject = message.split("\n")[0];
-	let moved = run(root, ["update-ref", "-m", subject, "--stdin"], {
-		input: `start\nsymref-verify HEAD ${target.ref}\nupdate ${target.ref} ${commit} ${target.old ?? zero}\nprepare\ncommit\n` });
-	// Git before 2.47 has no symref-verify: the exact ref and its old value still guard the update.
-	if (moved.code !== 0 && /unknown command|symref-verify/i.test(moved.err) && symbolicHead(root) === target.ref)
-		moved = run(root, ["update-ref", "-m", subject, target.ref, commit, target.old ?? ""]);
-	if (moved.code !== 0 && symbolicHead(root) !== target.ref) throw switched();
-	if (moved.code !== 0 || refValue(root, target.ref) !== commit)
+	if (symbolicHead(root) !== target.ref) throw new GitFailed("The Kit folder switched to another branch; retry commits on the branch it is on now");
+	// Kit moves HEAD, not a branch by name: Git locks HEAD and the branch it names in one transaction, so a checkout
+	// cannot switch between the check and the update, and only the checked-out branch can move. Git refuses to verify
+	// HEAD and update its branch by name in one transaction, so this is the form that keeps the branch stable.
+	const moved = run(root, ["update-ref", "-m", message.split("\n")[0], "HEAD", commit, target.old ?? ""]);
+	if (moved.code !== 0 || !landedOn(root, commit))
 		throw new GitFailed("Someone committed in the Kit folder at the same time; retry commits on top of it");
 	return commit;
 }
@@ -413,8 +414,7 @@ function readIndex(root: string, names: string[], index: string) {
 function reconcileIndex(root: string, ref: string, old: Map<string, GitBlob>, changes: Change[]) {
 	const notices: string[] = [], rows: Change[] = [];
 	const file = gitPath(root, "index"), lock = `${file}.lock`;
-	const fd = lockIndex(lock);
-	if (fd === undefined) return ["Another Git command was using the staging area; Kit left it as it was, so it may still show Kit's change"];
+	if (!lockIndex(lock)) return ["Another Git command was using the staging area; Kit left it as it was, so it may still show Kit's change"];
 	const temp = path.join(path.dirname(file), `kit-index-${randomUUID()}`);
 	try {
 		// A checkout takes this lock too: with it held, HEAD cannot move to another branch under Kit.
@@ -437,7 +437,6 @@ function reconcileIndex(root: string, ref: string, old: Map<string, GitBlob>, ch
 			else fs.renameSync(temp, file);
 		}
 	} finally {
-		fs.closeSync(fd);
 		fs.rmSync(temp, { force: true });
 		fs.rmSync(`${temp}.lock`, { force: true });
 		fs.rmSync(lock, { force: true });
@@ -445,24 +444,30 @@ function reconcileIndex(root: string, ref: string, old: Map<string, GitBlob>, ch
 	return notices;
 }
 
-/** Take Git's index lock. Kit writes `kit:PID:nonce` into its own lock, so a lock left by a Kit process that is gone
- * can be cleared; a live or unknown lock is never touched. */
-function lockIndex(lock: string): number | undefined {
-	for (let tries = 0; tries < 2; tries++) {
-		try {
-			const fd = fs.openSync(lock, "wx", 0o644);
-			fs.writeSync(fd, `kit:${process.pid}:${randomUUID()}\n`);
-			return fd;
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST" || tries) return;
-			let text: string;
-			try { text = fs.readFileSync(lock, "utf8"); } catch { continue; }
-			const pid = /^kit:(\d+):[0-9a-f-]+\n$/.exec(text)?.[1];
-			if (!pid || alive(Number(pid))) return;
-			// Clear exactly that lock: it must still hold the same text.
-			try { if (fs.readFileSync(lock, "utf8") !== text) return; fs.unlinkSync(lock); } catch { continue; }
+/** Take Git's index lock. Kit writes `kit:PID:nonce` into a private file first and links it to `index.lock`, which fails
+ * when the lock exists: the lock never appears without its marker. A lock left by a Kit process that is gone can be
+ * cleared; a live or unknown lock is never touched. Returns whether Kit holds the lock. */
+function lockIndex(lock: string): boolean {
+	const dir = path.dirname(lock);
+	// Marked files that a stopped Kit left (every caller holds the journal lock, so none is in use).
+	for (const name of fs.readdirSync(dir)) if (name.startsWith("kit-lock-")) fs.rmSync(path.join(dir, name), { force: true });
+	const marked = path.join(dir, `kit-lock-${randomUUID()}`);
+	fs.writeFileSync(marked, `kit:${process.pid}:${randomUUID()}\n`, { flag: "wx", mode: 0o644 });
+	try {
+		for (let tries = 0; tries < 2; tries++) {
+			try { fs.linkSync(marked, lock); return true; }
+			catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST" || tries) return false;
+				let text: string;
+				try { text = fs.readFileSync(lock, "utf8"); } catch { continue; }
+				const pid = /^kit:(\d+):[0-9a-f-]+\n$/.exec(text)?.[1];
+				if (!pid || alive(Number(pid))) return false;
+				// Clear exactly that lock: it must still hold the same text.
+				try { if (fs.readFileSync(lock, "utf8") !== text) return false; fs.unlinkSync(lock); } catch { continue; }
+			}
 		}
-	}
+		return false;
+	} finally { fs.rmSync(marked, { force: true }); }
 }
 
 function alive(pid: number) {
@@ -470,8 +475,11 @@ function alive(pid: number) {
 	catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
 }
 
-/** After the ref moved: reconcile the index only while HEAD still names the reviewed branch. */
-function finish(root: string, ref: string, old: Map<string, GitBlob>, changes: Change[]) {
+/** After the commit landed: reconcile the index only while HEAD still names the branch whose tip it is. */
+function finish(root: string, commit: string, old: Map<string, GitBlob>, changes: Change[]) {
+	const tips = git(root, ["for-each-ref", "--format=%(refname)", `--points-at=${commit}`, "refs/heads/"]).split("\n").filter(Boolean);
+	const head = symbolicHead(root), ref = head && tips.includes(head) ? head : tips[0];
+	if (!ref) return ["Later commits are on top of Kit's commit; Kit left the staging area as it was"];
 	return reconcileIndex(root, ref, old, changes);
 }
 
@@ -492,7 +500,10 @@ export function captureApply(ctx: LocalState, j: Journal) {
 		.filter(file => file !== root && under(file, root)).map(file => slash(root, file)))];
 	if (!names.length) return;
 	j.git = { root, paths: names, state: "applying" };
-	try { j.git.before = captureImage(ctx, j, "before", hostOnly(ctx, root)); }
+	try {
+		j.git.before = captureImage(ctx, j, "before", hostOnly(ctx, root));
+		unbroken.add(j.plan.id);
+	}
 	catch (error) {
 		j.git.state = "not-committed";
 		j.git.reason = `Kit could not read Git before Apply: ${reason(error)}`;
@@ -500,11 +511,17 @@ export function captureApply(ctx: LocalState, j: Journal) {
 }
 
 /** Right after the last step's effect, before its receipt is saved: record the files the operation left, so the
- * commit holds that result and never a later edit. A resumed last step does not call this: after a stop Kit cannot
- * tell its result from a later edit, so the operation stays applied, not committed. */
+ * commit holds that result and never a later edit. Only an operation whose steps all ran in this process records it
+ * (a resumed last step does not call this at all); after any stop Kit cannot tell the result from a later edit, so
+ * the operation stays applied, not committed. */
 export function recordAfter(ctx: LocalState, j: Journal) {
 	const record = j.git;
 	if (!record || record.state !== "applying" || record.after || !record.before) return;
+	if (!unbroken.has(j.plan.id)) {
+		record.state = "not-committed";
+		record.reason = "Apply stopped and finished later, so Kit cannot tell its result from a later edit; use Commit outside changes";
+		return;
+	}
 	try {
 		record.after = captureImage(ctx, j, "after", new Set([...hostOnly(ctx, record.root), ...cleanupNames(record.root, j)]));
 	} catch (error) {
@@ -541,7 +558,7 @@ function buildFrom(j: Journal, store: Store, persist: () => void) {
 		persist();
 	}) : undefined;
 	if (!commit) { record.state = "unchanged"; return; }
-	settle(record, commit, finish(root, target.ref, tree, changes));
+	settle(record, commit, finish(root, commit, tree, changes));
 }
 
 function settle(record: KitCommit, commit: string, notices: string[]) {
@@ -554,12 +571,10 @@ function settle(record: KitCommit, commit: string, notices: string[]) {
 /** A commit Kit recorded before it moved the ref: report it when the ref has it, and finish the index work only
  * when the ref is still exactly that commit. Returns whether it was published. */
 function settlePublished(record: KitCommit) {
-	const p = record.publishing!, root = record.root, now = refValue(root, p.ref);
-	const landed = now === p.commit || (!!now && run(root, ["merge-base", "--is-ancestor", p.commit, now]).code === 0);
+	const p = record.publishing!, root = record.root;
 	delete record.publishing;
-	if (!landed) return false;
-	settle(record, p.commit, now === p.commit ? finish(root, p.ref, treeOf(root, p.old), p.changes)
-		: ["Later commits are on top of Kit's commit; Kit left the staging area as it was"]);
+	if (!landedOn(root, p.commit)) return false;
+	settle(record, p.commit, finish(root, p.commit, treeOf(root, p.old), p.changes));
 	return true;
 }
 
@@ -639,7 +654,7 @@ function commitOutside(ctx: LocalState, token: string) {
 			}
 			catch (error) { refuse(reason(error)); }
 			if (!commit) refuse("There are no outside changes to commit");
-			const notices = finish(root, target.ref, tree, changes);
+			const notices = finish(root, commit, tree, changes);
 			const settled: string[] = [];
 			const next = treeOf(root, commit);
 			for (const j of pending(ctx, root)) {
@@ -757,7 +772,7 @@ function init(ctx: LocalState) {
 					const blob = git(root, ["hash-object", "-w", "--stdin"], { input: text, objects: store }).trim();
 					const change = [{ path: ".gitignore", to: { mode: "100644", oid: blob } }], target = targetOf(root);
 					const made = commitChanges(root, target, change, "Kit: start the Kit folder history\n", store);
-					if (made) warnings.push(...finish(root, target.ref, new Map(), change));
+					if (made) warnings.push(...finish(root, made, new Map(), change));
 					return made;
 				});
 			} catch (error) { failure = reason(error); }
@@ -791,8 +806,8 @@ function setRemote(ctx: LocalState, url: string | undefined) {
 	return { remote: { name: REMOTE, url: scrub(url) } };
 }
 
-/** The one URL Git would push `origin` to, after `pushurl` and `pushInsteadOf`. Kit refuses one with credentials before
- * any Git command gets it, and binds the probe, the scan and the push to this exact URL. */
+/** The one URL Git pushes `origin` to, after `pushurl`, `insteadOf` and `pushInsteadOf`. Kit refuses one with
+ * credentials before a transport gets it. The push names `origin`, so Git resolves it once, the same way. */
 function pushDestination(root: string) {
 	const urls = run(root, ["remote", "get-url", "--push", "--all", REMOTE]).out.split("\n").filter(Boolean);
 	if (!urls.length) refuse("Set a remote first", "Set remote");
@@ -803,9 +818,9 @@ function pushDestination(root: string) {
 	return url;
 }
 
-function outgoingSecrets(root: string, head: string, has: string[]) {
+function outgoingSecrets(root: string, head: string) {
 	const hits: SecretHit[] = [], seen = new Set<string>();
-	const commits = git(root, ["rev-list", "--reverse", head, ...(has.length ? ["--not", ...has] : [])]).split("\n").filter(Boolean);
+	const commits = git(root, ["rev-list", "--reverse", head]).split("\n").filter(Boolean);
 	for (const commit of commits) {
 		const fields = git(root, ["diff-tree", "-r", "-m", "-z", "--root", "--no-commit-id", "--no-renames", commit]).split("\0");
 		const changes: Change[] = [];
@@ -841,22 +856,15 @@ function push(ctx: LocalState) {
 	const branch = ref.slice("refs/heads/".length);
 	remoteUrl(root) ?? refuse("Set a remote first", "Set remote");
 	const url = pushDestination(root);
+	if (git(root, ["rev-parse", "--is-shallow-repository"]).trim() === "true")
+		refuse("The Kit folder has a shallow history; Kit cannot scan what a push sends. Push from a full clone", "Open in Terminal");
 	const head = refValue(root, ref) ?? refuse("There is nothing to push yet");
-	// What the destination's branch holds now. The push leases exactly that value, so the history Kit leaves out of
-	// the scan is still on the destination when the objects go.
-	const probe = run(root, ["ls-remote", "--", url, ref]);
-	if (probe.code !== 0) { const why = pushReason("", probe.err); rejected(why, scrub(probe.err.trim())); }
-	const theirs = probe.out.split("\n").map(row => row.split("\t")).find(row => row[1] === ref)?.[0];
-	if (theirs && !refValue(root, theirs)) rejected("fetch first", "The remote branch has commits this Kit folder does not have; fetch them first");
-	if (theirs && run(root, ["merge-base", "--is-ancestor", theirs, head]).code !== 0)
-		rejected("non-fast-forward", "The remote branch has commits that are not in this Kit folder's branch");
-	const secrets = outgoingSecrets(root, head, theirs ? [theirs] : []);
+	// Kit cannot prove which history the destination already has without forcing, so it scans all of it.
+	const secrets = outgoingSecrets(root, head);
 	if (secrets.length) throw new GitRefusal(`${secretMessage(secrets)}; the push did not start`, { secrets }, ["Open in editor", "Store as secret"]);
-	// Exactly the scanned commit, to exactly one branch of exactly that URL: no tags, no other refs.
-	const r = run(root, ["push", "--porcelain", "--no-follow-tags", `--force-with-lease=${ref}:${theirs ?? ""}`, "--", url, `${head}:${ref}`]);
+	// An ordinary push: Git refuses a non-fast-forward. Exactly the scanned commit to one branch; no tags, no other refs.
+	const r = run(root, ["push", "--porcelain", "--no-follow-tags", REMOTE, `${head}:${ref}`]);
 	if (r.code !== 0) rejected(pushReason(r.out, r.err), scrub(r.err.trim()));
-	if (run(root, ["remote", "get-url", "--push", REMOTE]).out.trim() === url)
-		run(root, ["update-ref", "-m", "Kit: push", `refs/remotes/${REMOTE}/${branch}`, head]);
 	run(root, ["config", `branch.${branch}.remote`, REMOTE]);
 	run(root, ["config", `branch.${branch}.merge`, ref]);
 	return { pushed: true, remote: { name: REMOTE, url: scrub(url) }, branch, commit: head };

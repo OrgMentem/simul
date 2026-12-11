@@ -862,6 +862,8 @@ function push(ctx: LocalState) {
 	// Kit cannot prove which history the destination already has without forcing, so it scans all of it.
 	const secrets = outgoingSecrets(root, head);
 	if (secrets.length) throw new GitRefusal(`${secretMessage(secrets)}; the push did not start`, { secrets }, ["Open in editor", "Store as secret"]);
+	// Read the destination again just before the push: a change made outside Kit during the scan refuses the push.
+	if (pushDestination(root) !== url) refuse("origin changed while Kit checked the push; review the remote, then push again", "Set remote");
 	// An ordinary push: Git refuses a non-fast-forward. Exactly the scanned commit to one branch; no tags, no other refs.
 	const r = run(root, ["push", "--porcelain", "--no-follow-tags", REMOTE, `${head}:${ref}`]);
 	if (r.code !== 0) rejected(pushReason(r.out, r.err), scrub(r.err.trim()));
@@ -896,8 +898,9 @@ export function gitCommand(ctx: LocalState, args: string[], yes: boolean, show: 
 		return { ...(head && { head }), token, files: files.map(({ blob: _blob, ...row }) => row) };
 	}
 	if (verb === "outside" && first && !second) { confirm(); return commitOutside(ctx, first); }
-	if (verb === "remote" && first === "set" && second !== undefined && !extra.length) { confirm(); return setRemote(ctx, second); }
-	if (verb === "remote" && first === "remove" && second === undefined) { confirm(); return setRemote(ctx, undefined); }
-	if (verb === "push" && !first) { confirm(); return push(ctx); }
+	// Save remote and push hold the journal lock: no Kit command can redirect `origin` while a push scans and sends.
+	if (verb === "remote" && first === "set" && second !== undefined && !extra.length) { confirm(); return withJournal(ctx, () => setRemote(ctx, second)); }
+	if (verb === "remote" && first === "remove" && second === undefined) { confirm(); return withJournal(ctx, () => setRemote(ctx, undefined)); }
+	if (verb === "push" && !first) { confirm(); return withJournal(ctx, () => push(ctx)); }
 	refuse("Use kit git status|init|retry PLAN_ID|outside [TOKEN]|remote set URL|remote remove|push");
 }

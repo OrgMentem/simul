@@ -532,3 +532,24 @@ test("push never forces: replaced history does not pass as a fast-forward", () =
 		expect(f.sh(["--git-dir", bare, "rev-parse", "refs/heads/main"], f.root).trim()).toBe(remote);
 	} finally { f.close(); }
 });
+
+test("Save remote waits for the Kit lock that a push holds, so a push cannot be redirected mid-scan", () => {
+	const f = repo();
+	try {
+		const bare = f.rel("remote.git"), other = f.rel("other.git");
+		f.sh(["init", "--bare", "-q", bare], f.root);
+		f.gitOk("remote", "set", bare, "--yes");
+		// This process holds the journal lock, as a push does while it scans and sends.
+		const { dlopen } = require("bun:ffi") as typeof import("bun:ffi");
+		const libc = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
+		const fd = fs.openSync(f.rel("state/simul/kit-journal/.lock"), "r+");
+		try {
+			expect(libc.symbols.flock(fd, 2 | 4)).toBe(0);
+			const busy = f.kitGit("remote", "set", other, "--yes");
+			expect(busy.status).toBe(1);
+			expect(busy.reply?.refused).toMatch(/Another Kit command/);
+			expect(f.kitGit("push", "--yes").reply?.refused).toMatch(/Another Kit command/);
+		} finally { fs.closeSync(fd); libc.close(); }
+		expect(f.sh(["remote", "get-url", "origin"]).trim()).toBe(bare);
+	} finally { f.close(); }
+});

@@ -411,12 +411,21 @@ local function cells(st, cols, draw)
 	return U.div("kit-cells", kids, "cells")
 end
 
+-- An MCP server's secret references: one quiet word, the worst state of its fields.
+local function secret_state(st, item)
+	local entry = Write.secret_item(st, item)
+	if not entry then return nil end
+	return U.el("span", { key = "secret", class = "kit-o", title = Write.SECRET_REASONS[entry.reason] or Write.SECRET_STATES[entry.state],
+		text = Write.SECRET_STATES[entry.state] })
+end
+
 local function row(st, item, cols)
 	local value = st.stamp .. ":" .. item.index
 	local kids = nodes(Writes.pick(st, item, ICONS[item.kind] or "file"), U.text("kit-nm", item.name, "name"),
 		if st.review == "fault" or (st.by_kind and not st.review) then U.text("kit-o", item.group.label, "bundle") else nil,
 		if st.review ~= "new" and Model.is_new(st, item) then U.div("kit-tag is-new", { U.icon("flame"), U.text("", "New", "t") }, "new") else nil,
 		if item.notice and st.review ~= "fault" then U.el("span", { class = "kit-tag is-bad", key = "warning", title = item.notice }, { U.icon("warn") }) else nil,
+		secret_state(st, item),
 		Writes.mark(st, item))
 	local col = st.model.columns[st.column]
 	local right
@@ -590,6 +599,11 @@ local function grid(st, cols)
 			for _, index in item.proactive or {} do
 				local notice = row_notice(st, index)
 				if notice then table.insert(rows, notice) end
+			end
+			for i, finding in Write.secret_findings(st, item) do
+				table.insert(rows, notice_line("secret-" .. item.index .. "-" .. i, "Possible secret",
+					"Line " .. tostring(finding.line) .. (if finding.key then " · " .. finding.key else ""), "warn", "Review",
+					"kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line)))
 			end
 			local source = st.sources.by_bundle[item.group.path]
 			if source and item.kind == "skill" then
@@ -803,6 +817,23 @@ local TOUR = {
 	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Select several item icons to move them together. Review the change before you apply it." },
 }
 
+-- Move to secrets and Use Keychain entry need a value in an MCP server's env
+-- or headers; without a Kit key, the first step is to set one up.
+local function secret_actions(st, panel, foot)
+	if panel.kind ~= "rule-secret" then return foot end
+	local finding = Write.secret_finding(st, panel.path, panel.line)
+	if not (finding and finding.server) then return foot end
+	local key = Write.secret_key(st)
+	local value = finding.path .. ":" .. tostring(finding.line)
+	if key and not key.present then
+		table.insert(foot, button("setup", "Set up secrets on this host", if not st.write_busy then "kit-w-secret-setup" else nil, "is-primary"))
+	else
+		table.insert(foot, button("keychain", "Use Keychain entry", if not st.write_busy then "kit-w-secret-keychain=" .. value else nil))
+		table.insert(foot, button("move", "Move to secrets", if not st.write_busy then "kit-w-secret-move=" .. value else nil, "is-primary"))
+	end
+	return foot
+end
+
 local function kit_hint(st, cx)
 	local step = Kit.tour_step(st)
 	if step then
@@ -874,6 +905,15 @@ item_detail = function(st, wide, cx)
 	if owner then table.insert(children, field("Source owner", owner, "owner")) end
 	if item.owner_stale then table.insert(children, field("Source changed", "Check the source owner again.", "owner-stale")) end
 	if item.notice then table.insert(children, field("Scan notice", item.notice, "notice")) end
+	local secret = Write.secret_item(st, item)
+	if secret then
+		table.insert(children, field(Write.SECRET_STATES[secret.state],
+			Write.SECRET_REASONS[secret.reason] or (secret.name or (secret.keychain and secret.keychain.service) or ""), "secret"))
+	end
+	local key = item.kind == "mcp" and Write.can_item(item) and Write.secret_key(st)
+	if key and key.present and key.recipient then
+		table.insert(children, field("This host's recipient", key.recipient, "recipient", true))
+	end
 	for _, detail in details do table.insert(children, detail) end
 	if col and model.sdk.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension" then
 		table.insert(children, U.div("kit-field", {
@@ -906,6 +946,15 @@ item_detail = function(st, wide, cx)
 			table.insert(links, ask)
 		end
 	end
+	if key and not editing then
+		local busy = st.write_busy
+		if not key.present then
+			table.insert(links, button("secret-setup", "Set up secrets on this host", if not busy then "kit-w-secret-setup" else nil, "kit-link"))
+		else
+			table.insert(links, button("secret-store", "Store as secret", if not busy then "kit-w-secret-store" else nil, "kit-link"))
+			table.insert(links, button("secret-host", "Add this host", if not busy then "kit-w-secret-host" else nil, "kit-link"))
+		end
+	end
 	if #links > 0 then table.insert(children, U.div("kit-acts kit-links", links, "links")) end
 	local draft = if not wide then Writes.bar(st, button, true) else nil
 	if draft then table.insert(children, draft) end
@@ -927,7 +976,8 @@ end
 function V.sheet(st, cx)
 	if not st then return nil end
 	if not st.active or not st.model then return kit_hint(st, cx) end
-	if (st.write.plan and not st.recover_id and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
+	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
+		or (st.write.plan and not st.recover_id and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
 		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, cx, button, overlay, textfield)
 	end
@@ -959,8 +1009,8 @@ function V.sheet(st, cx)
 				if rule and panel.line then field("Line", tostring(panel.line), "line") else nil,
 				if not rule and panel.name then field("Server", panel.name, "name")
 					elseif panel.category then field("Category", U.sentence(panel.category:gsub("-", " ")), "category") else nil
-			), nodes(button("close", "Close", "kit-proactive-close"),
-				if rule then button("open", "Open in editor", "kit-proactive-file") else nil), true)
+			), secret_actions(st, panel, nodes(button("close", "Close", "kit-proactive-close"),
+				if rule then button("open", "Open in editor", "kit-proactive-file") else nil)), true)
 	end
 	local guide = kit_hint(st, cx)
 	if guide then return guide end

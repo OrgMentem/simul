@@ -1491,6 +1491,14 @@ do
 	Kit.act(page, "kit-s-new")
 	check("write verbs and keys start no draft on another host's Kit",
 		#requests == before and not page.write.form and not page.write.picked and not page.sources.form)
+	local asked_git = false
+	for _, r in requests do if table.find(r.argv, "git") then asked_git = true end end
+	Kit.act(page, "kit-g-setup")
+	check("another host's Kit reads no Git state and opens no Git sheet", not asked_git and not page.git.form
+		and not visible(View.body(page, nil, wide), "Not a Git folder"))
+	Kit.act(page, "kit-w-secret-setup")
+	local last = requests[#requests]
+	check("another host's Kit still sets up this host's secret key", #requests == before + 1 and table.find(last.argv, "init-key") ~= nil)
 	Kit.leave(page)
 end
 

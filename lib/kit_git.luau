@@ -28,10 +28,11 @@ local function buffer(value)
 	return buf
 end
 
--- Read `kit git status` again. Only a Kit folder can have Git.
+-- Read `kit git status` again. Only a Kit folder can have Git, and only the
+-- host that manages the Kit commits to it.
 function G.refresh(st, lazy)
 	local g = st.git
-	if not st.model or not st.model.kit_folder then g.status = nil; return end
+	if not st.model or not st.model.kit_folder or st.model.managed_on then g.status = nil; return end
 	local now = os.time()
 	if lazy and g.last_read and now - g.last_read < 30 then return end
 	g.last_read = now
@@ -58,7 +59,7 @@ end
 -- Returns { text, label?, act?, title }.
 function G.state(st)
 	local s = st.git and st.git.status
-	if not s or not st.model or not st.model.kit_folder then return nil end
+	if not s or not st.model or not st.model.kit_folder or st.model.managed_on then return nil end
 	if not s.repo then
 		if s.inside then
 			return { text = "Inside another Git repository", title = "The Kit folder is inside " .. s.inside .. ". Kit does not commit there." }

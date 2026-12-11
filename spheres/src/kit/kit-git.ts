@@ -1,11 +1,10 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { exists, hash, KitRefusal, real, refuse, stat, under } from "./engine/disk";
 import { stepPaths } from "./engine/steps";
 import { entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
-import { ruleSecrets } from "./rule-secrets";
+import { scanBlobs, secretFiles } from "./secrets";
 import type { LocalState } from "./owners/index";
 
 /** Git in the Kit folder (slice 9). Kit commits only what it wrote, from HEAD in a
@@ -21,12 +20,6 @@ export class GitRefusal extends KitRefusal {
 
 /** Git ran but did not do what Kit asked. The message is Git's own, never file content. */
 class GitFailed extends Error {}
-
-/** The plaintext-secret scan, in the shape of slice 8's `scanBlobs` (`secrets.ts`).
- * When slice 8 lands, replace this function with its import; nothing else changes. */
-export function scanBlobs(blobs: { path: string; text: string }[]): { path: string; line: number; category: string }[] {
-	return blobs.flatMap(blob => ruleSecrets(blob.text).map(row => ({ path: blob.path, ...row })));
-}
 
 interface Run { code: number; out: string; bytes: Uint8Array; err: string }
 
@@ -361,7 +354,7 @@ function retryCommit(ctx: LocalState, id: string) {
 function ignoreLines(ctx: LocalState, root: string) {
 	const lines: string[] = [];
 	// The host age key (slice 8) lives outside the Kit folder; ignore it if a layout puts it inside.
-	const key = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "simul", "kit-age.txt");
+	const key = secretFiles(ctx).key;
 	if (under(key, root)) lines.push(`/${slash(root, key)}`);
 	if (under(ctx.shelf, root) && ctx.shelf !== root) lines.push(`/${slash(root, ctx.shelf)}/`);
 	lines.push(".kit-*", ".DS_Store", "*~", "*.swp");

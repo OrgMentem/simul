@@ -843,7 +843,7 @@ local function secret_actions(st, panel, foot)
 	local value = finding.path .. ":" .. tostring(finding.line)
 	if key and not key.present then
 		table.insert(foot, button("setup", "Set up secrets on this host", if not st.write_busy then "kit-w-secret-setup" else nil, "is-primary"))
-	else
+	elseif not st.model.managed_on then
 		table.insert(foot, button("keychain", "Use Keychain entry", if not st.write_busy then "kit-w-secret-keychain=" .. value else nil))
 		table.insert(foot, button("move", "Move to secrets", if not st.write_busy then "kit-w-secret-move=" .. value else nil, "is-primary"))
 	end
@@ -926,7 +926,8 @@ item_detail = function(st, wide, cx)
 		table.insert(children, field(Write.SECRET_STATES[secret.state],
 			Write.SECRET_REASONS[secret.reason] or (secret.name or (secret.keychain and secret.keychain.service) or ""), "secret"))
 	end
-	local key = item.kind == "mcp" and Write.can_item(item) and Write.secret_key(st)
+	-- Another host's Kit still sets up this host's key and shows its recipient for the owner to add.
+	local key = item.kind == "mcp" and (Write.can_item(item) or (item.read_only and item.path:sub(1, 1) == "/")) and Write.secret_key(st)
 	if key and key.present and key.recipient then
 		table.insert(children, field("This host's recipient", key.recipient, "recipient", true))
 	end
@@ -966,7 +967,7 @@ item_detail = function(st, wide, cx)
 		local busy = st.write_busy
 		if not key.present then
 			table.insert(links, button("secret-setup", "Set up secrets on this host", if not busy then "kit-w-secret-setup" else nil, "kit-link"))
-		else
+		elseif not model.managed_on then
 			table.insert(links, button("secret-store", "Store as secret", if not busy then "kit-w-secret-store" else nil, "kit-link"))
 			table.insert(links, button("secret-host", "Add this host", if not busy then "kit-w-secret-host" else nil, "kit-link"))
 		end

@@ -114,7 +114,7 @@ test("Undo after Done is a new commit", () => {
 });
 
 // Slice 8 refuses an item write that carries a plaintext value before anything is journaled.
-test.skipIf(!fs.existsSync(path.join(import.meta.dir, "../src/kit/secrets.ts")))("an item edit with a plaintext token is refused before it reaches a journal", () => {
+test("an item edit with a plaintext token is refused before it reaches a journal", () => {
 	const f = repo();
 	try {
 		const before = f.count();

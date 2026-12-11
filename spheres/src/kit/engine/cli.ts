@@ -831,6 +831,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		const profile = ompProfile(), ctx = localState(profile);
 		if (command === "git") {
+			// Only status reads; every other git verb commits, pushes or drafts one.
+			if (arg !== "status") refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 			print({ version: KIT_PROTOCOL, ...gitCommand(ctx, rest, yes, show) });
 			return 0;
 		}
@@ -850,7 +852,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
 			return support.supported ? 0 : 1;
 		}
-		// Every verb below writes, or drafts a write: another host's Kit is read-only here.
+		// Every verb below writes, or drafts a write: another host's Kit is read-only here. The secret reads
+		// above stay open: a host key belongs to this host, and the owner adds its recipient.
 		refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {

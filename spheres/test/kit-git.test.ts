@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { fixture, write } from "./kit-engine-fixture";
 
 type Git = { state: string; commit?: string; reason?: string; secrets?: { path: string; line: number; category: string; commit?: string }[]; notices?: string[] };
-type Reply = { id: string; effect: string; refused?: string; git?: Git; secrets?: Git["secrets"]; push?: { reason: string; detail: string };
+type Reply = { id: string; effect: string; refused?: string; code?: string; git?: Git; secrets?: Git["secrets"]; push?: { reason: string; detail: string };
 	token?: string; files?: { path: string; change: string; kit?: string }[]; pending?: { id: string }[]; settled?: string[]; ahead?: number; committed?: boolean };
 
 // A recognisable fixture token; it must never appear in a reply.
@@ -38,7 +38,11 @@ function repo() {
 		return f.ok(["apply", draft.id, draft.effect, "--yes"]) as unknown as Reply;
 	};
 	const count = () => Number(sh(["rev-list", "--count", "HEAD"]).trim());
-	return { ...f, kit, file, sh, kitGit, gitOk: ok, edit, count };
+	const journalsWithoutToken = () => {
+		const dir = f.rel("state/simul/kit-journal");
+		for (const name of fs.readdirSync(dir)) if (name.endsWith(".json")) expect(fs.readFileSync(path.join(dir, name), "utf8")).not.toContain(TOKEN);
+	};
+	return { ...f, kit, file, sh, kitGit, gitOk: ok, edit, count, journalsWithoutToken };
 }
 
 test("an Apply commits only Kit's change and keeps staged and unstaged changes in the same file", () => {
@@ -109,40 +113,61 @@ test("Undo after Done is a new commit", () => {
 	} finally { f.close(); }
 });
 
-test("a plaintext token blocks an Apply commit, an outside commit and a push, and never appears in a reply", () => {
+// Slice 8 refuses an item write that carries a plaintext value before anything is journaled.
+test.skipIf(!fs.existsSync(path.join(import.meta.dir, "../src/kit/secrets.ts")))("an item edit with a plaintext token is refused before it reaches a journal", () => {
 	const f = repo();
 	try {
-		const bare = f.rel("remote.git");
+		const before = f.count();
+		const refused = f.cli(["plan", "-"], { op: "edit", path: f.file, fields: { description: `token ${TOKEN}` } });
+		expect(refused.status).toBe(1);
+		expect((refused.reply as unknown as Reply).code).toBe("plaintext-secret");
+		expect(JSON.stringify(refused.reply)).not.toContain(TOKEN);
+		expect(f.count()).toBe(before);
+		f.journalsWithoutToken();
+	} finally { f.close(); }
+});
+
+test("a token written outside Kit blocks an Undo commit, an outside commit and a push, and never appears in a reply", () => {
+	const f = repo();
+	try {
+		const bare = f.rel("remote.git"), notes = path.join(path.dirname(ITEM), "notes.md");
 		f.sh(["init", "--bare", "-q", bare], f.root);
 		f.gitOk("remote", "set", bare, "--yes");
+		// The user saves a token in the item folder; Kit's own writes never carry it.
+		write(path.join(f.kit, notes), `Fixture token ${TOKEN}\n`);
+		const remove = f.plan({ op: "remove", path: f.file });
+		const removed = f.ok(["apply", remove.id, remove.effect, "--yes"]) as unknown as Reply;
+		expect(removed.git?.state).toBe("committed");
 		const before = f.count();
-		const done = f.edit(`token ${TOKEN}`);
-		expect(JSON.stringify(done)).not.toContain(TOKEN);
-		expect(done.git?.state).toBe("not-committed");
-		expect(done.git?.secrets).toEqual([{ path: ITEM, line: 3, category: "credential-token" }]);
+		// Undo brings the folder back with the token file in it: that commit must not happen.
+		const undone = f.undo(remove) as unknown as Reply;
+		expect(JSON.stringify(undone)).not.toContain(TOKEN);
+		expect(undone.git?.state).toBe("not-committed");
+		expect(undone.git?.secrets).toEqual([{ path: notes, line: 1, category: "credential-token" }]);
+		expect(fs.existsSync(f.file)).toBe(true);
 		expect(f.count()).toBe(before);
-		const retry = f.kitGit("retry", done.id, "--yes");
+		const retry = f.kitGit("retry", undone.id, "--yes");
 		expect(retry.status).toBe(1);
 		expect(JSON.stringify(retry.reply)).not.toContain(TOKEN);
-		expect((retry.reply as unknown as Reply).secrets?.[0]).toMatchObject({ path: ITEM, line: 3 });
+		expect((retry.reply as unknown as Reply).secrets).toEqual([{ path: notes, line: 1, category: "credential-token" }]);
 
 		const list = f.gitOk("outside");
-		expect(list.files).toEqual([{ path: ITEM, change: "changed", kit: done.id }]);
+		expect(list.files).toEqual([{ path: ITEM, change: "added", kit: undone.id }, { path: notes, change: "added", kit: undone.id }]);
 		const outside = f.kitGit("outside", list.token!, "--yes");
 		expect(outside.status).toBe(1);
 		expect(JSON.stringify(outside.reply)).not.toContain(TOKEN);
-		expect((outside.reply as unknown as Reply).secrets).toEqual([{ path: ITEM, line: 3, category: "credential-token" }]);
+		expect((outside.reply as unknown as Reply).secrets).toEqual([{ path: notes, line: 1, category: "credential-token" }]);
 		expect(f.count()).toBe(before);
 
 		// A commit made outside Kit still cannot leave through Kit's push.
-		f.sh(["commit", "-q", "-am", "Hand commit"]);
+		f.sh(["add", "-A"]);
+		f.sh(["commit", "-q", "-m", "Hand commit"]);
 		const push = f.kitGit("push", "--yes");
 		expect(push.status).toBe(1);
 		expect(JSON.stringify(push.reply)).not.toContain(TOKEN);
-		expect((push.reply as unknown as Reply).secrets?.[0]).toMatchObject({ path: ITEM, line: 3, commit: f.sh(["rev-parse", "--short=7", "HEAD"]).trim() });
+		expect((push.reply as unknown as Reply).secrets).toEqual([{ path: notes, line: 1, category: "credential-token", commit: f.sh(["rev-parse", "--short=7", "HEAD"]).trim() }]);
 		expect(Bun.spawnSync(["git", "--git-dir", bare, "rev-parse", "--verify", "-q", "refs/heads/main"], { env: f.env }).exitCode).not.toBe(0);
-		for (const file of fs.readdirSync(f.rel("state/simul/kit-journal")))
-			if (file.endsWith(".json")) expect(fs.readFileSync(path.join(f.rel("state/simul/kit-journal"), file), "utf8")).not.toContain(TOKEN);
+		f.journalsWithoutToken();
 	} finally { f.close(); }
 });
 

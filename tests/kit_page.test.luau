@@ -1620,7 +1620,7 @@ do
 			and has(bar, "kit-w-secret-store") and has(bar, "kit-w-secret-open=" .. mcp))
 	Kit.act(page, "kit-w-secret-move", mcp .. ":14")
 	check("Move to secrets from the refusal runs kit secret move", verb() == "move" and decoded.sent.item.key == "PLAIN_TOKEN")
-	table.clear(calls)
+	reply({ version = 1, refused = "Fixture stop", code = "changed" })
 	page.secrets.status.findings = {}
 	Kit.act(page, "kit-w-clear")
 	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
@@ -1630,7 +1630,7 @@ do
 		has(View.footer(page), "kit-w-secret-move=" .. mcp .. ":21"))
 	Kit.act(page, "kit-w-secret-move", mcp .. ":21")
 	check("that Move sends the refusal's field", verb() == "move" and decoded.sent.item["in"] == "headers" and decoded.sent.item.key == "Authorization")
-	table.clear(calls)
+	reply({ version = 1, refused = "Fixture stop", code = "changed" })
 	Kit.act(page, "kit-w-clear")
 	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
 	reply({ version = 1, refused = "The edited value is a plaintext secret", code = "plaintext-secret",

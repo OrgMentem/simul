@@ -69,7 +69,7 @@ function sessionSkills(policy: string, home: string, project: string) {
 test.skipIf(!staging)("the devbox gets the Kit rewritten to its home, with no secret file or value, and loads the Mac's skills", () => {
 	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-"))), home = path.join(root, "dev");
 	try {
-		const staged = Bun.spawnSync(["/bin/bash", script, "kit-stage", home, home], { env: { ...f.env, OMP_DEVBOX_SYNC_BUN: process.execPath } });
+		const staged = Bun.spawnSync(["/bin/bash", script, "kit-stage", home, home], { env: { ...f.env, OMP_DEVBOX_SYNC_BUN: process.execPath, OMP_DEVBOX_SYNC_SIMUL: simul } });
 		expect(staged.stderr.toString()).toBe("");
 		expect(staged.stdout.toString()).toBe("spheres config/simul/spheres.json\nkit config/simul/kit\n");
 		const d = devbox(home);
@@ -104,7 +104,7 @@ test.skipIf(!staging)("a credential in the Kit folder stages nothing and names o
 	try {
 		const token = "ghp_" + "Q".repeat(36);
 		write(path.join(f.kit, "bundles/a/skills/item/notes.md"), `Use ${token}\n`);
-		const staged = Bun.spawnSync(["/bin/bash", script, "kit-stage", home, home], { env: { ...f.env, OMP_DEVBOX_SYNC_BUN: process.execPath } });
+		const staged = Bun.spawnSync(["/bin/bash", script, "kit-stage", home, home], { env: { ...f.env, OMP_DEVBOX_SYNC_BUN: process.execPath, OMP_DEVBOX_SYNC_SIMUL: simul } });
 		expect(staged.exitCode).toBe(1);
 		expect(staged.stdout.toString()).toBe("");
 		expect(staged.stderr.toString()).toContain("config/simul/kit/bundles/a/skills/item/notes.md:1 credential-token");

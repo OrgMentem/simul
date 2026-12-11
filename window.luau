@@ -1185,8 +1185,14 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			agent.prediction = if held then simul.prediction(held.composer, agent.state) else nil
 			-- The prompt a rewind gave back to omp's composer, which the
 			-- card's field shows too (lib/reply.luau `Reply.sync`).
+			-- omp 19.5 rewinds inside its session: the feed tells the branch
+			-- move (omp/FEED.md `tree`). Undo on a card resend's "edited" mark
+			-- shows only where Simul knows how to go back (Rewound.can_unresend).
 			if agent.program == nil or agent.program == "omp" then
-				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now)
+				local feed = if facts ~= nil then facts.feed else nil
+				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now,
+					if type(feed) == "table" then feed.tree else nil)
+				agent.resend_undo = if Rewound.can_unresend(agent.pane) then true else nil
 			end
 		end
 	end
@@ -3700,10 +3706,11 @@ local real_verbs = {
 		end)
 	end,
 	-- omp's Edit & resend on its newest user message, when that message is
-	-- `text` as the card shows it: omp moves to a new session that ends
-	-- before the message and puts the message in its composer (an `action`
-	-- event on the message's pen does what a click does; probed 2026-12-05,
-	-- omp 19.4.4). The card's field shows the prompt from the next list on
+	-- `text` as the card shows it: omp goes back to before the message (omp
+	-- 19.4 in a new session, omp 19.5 on a new branch of the same one) and
+	-- puts the message in its composer (an `action` event on the message's
+	-- pen does what a click does; probed 2026-12-05, omp 19.4.4; 2026-12-11,
+	-- omp 19.5.0). The card's field shows the prompt from the next list on
 	-- (lib/rewound.luau).
 	edit_turn = function(cx: any, pane: number, text: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
@@ -3757,25 +3764,27 @@ local real_verbs = {
 			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = now, cursor = Ask.utf16_len(now), len = len, sf = field.sf })
 		end)
 	end,
-	-- Undo on the card's mark of a rewind made in omp's pane: omp's `/resume`
-	-- of the session it left (lib/rewound.luau `Rewound.from`), through its
-	-- composer, which drops the message the rewind gave back while it still
-	-- holds it as given (`rewound`, its Rewound.key): omp opens the old
-	-- session whole, with an empty composer (probed 2026-12-05, omp 19.4.4;
-	-- omp's own Undo lives in a toast no plugin can press). With `resend`,
-	-- Undo on a card resend's "edited" mark: the session that resend's rewind
-	-- left, while omp is still in the one it made and its composer is empty.
+	-- Undo on the card's mark of a rewind made in omp's pane: the command
+	-- that goes back to before the rewind (lib/rewound.luau `Rewound.undo`:
+	-- omp 19.5's `/simul-unrewind` of the entry it left, omp 19.4's `/resume`
+	-- of the session it left), through its composer, which drops the message
+	-- the rewind gave back while it still holds it as given (`rewound`, its
+	-- Rewound.key): omp shows the conversation as it was, with an empty
+	-- composer (probed 2026-12-05, omp 19.4.4; 2026-12-11, omp 19.5.0; omp's
+	-- own Undo lives in a toast no plugin can press). With `resend`, Undo on
+	-- a card resend's "edited" mark: where that resend's rewind came from,
+	-- while omp is still on the resend and its composer is empty.
 	undo_rewind = function(cx: any, pane: number, rewound: string?, resend: boolean?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local Rewound = require("./lib/rewound")
-		-- `info`: why there is no session, or the text a resend sent.
-		local from: string?, info: string? = nil, nil
+		-- `info`: why there is no command, or the text a resend sent.
+		local command: string?, info: string? = nil, nil
 		if resend then
-			from, info = Rewound.resent_from(pane)
+			command, info = Rewound.resent_undo(pane)
 		else
-			from = Rewound.from(pane)
+			command = Rewound.undo(pane)
 		end
-		if from == nil or string.match(from, "^[%w%-]+$") == nil then
+		if command == nil then
 			return false, info or "omp no longer holds that message"
 		end
 		-- The session Simul last heard of comes late: omp's pane itself must
@@ -3792,18 +3801,18 @@ local real_verbs = {
 				return if ok then row else nil
 			end, info :: string)
 			if not shows then
-				return false, "omp has moved on from that edit: use /resume in omp"
+				return false, "omp has moved on from that edit: undo it in omp"
 			end
 		end
 		local field, unread = read_composer(cx, pane)
 		if field == nil then
 			return false, unread
 		elseif resend and string.find(field.text, "%S") ~= nil then
-			return false, "omp's field has text: use /resume in omp"
+			return false, "omp's field has text: undo it in omp"
 		elseif not resend and not Rewound.consumes(pane, field.text, rewound) then
 			return false, "omp's field changed: use Undo in the pane"
 		end
-		local ok, err = through_composer(cx, pane, "/resume " .. from, function(composer: simul.Composer)
+		local ok, err = through_composer(cx, pane, command :: string, function(composer: simul.Composer)
 			cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
 		end, rewound)
 		if ok and resend then
@@ -4313,8 +4322,8 @@ local fixture_verbs = {
 	fill = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.fill(pane, text)
 	end,
-	undo_rewind = function(_cx: any, pane: number, _rewound: string?, _resend: boolean?): (boolean, string?)
-		return fixture.verbs.undo_rewind(pane)
+	undo_rewind = function(_cx: any, pane: number, _rewound: string?, resend: boolean?): (boolean, string?)
+		return fixture.verbs.undo_rewind(pane, resend)
 	end,
 	transcript = function(_cx: any, pane: number, last: number): { { role: string, text: string } }?
 		return fixture.verbs.transcript(pane, { last = last })

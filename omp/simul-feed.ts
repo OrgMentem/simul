@@ -427,6 +427,35 @@ const TOK_RE = /(?:[A-Za-z_][A-Za-z0-9_]*[_./-][A-Za-z0-9_./-]+|[A-Za-z]+[A-Z][a
 function reasonOf(value: unknown): CompactionReason | null {
 	return value === "idle" || value === "threshold" || value === "overflow" || value === "manual" ? value : null;
 }
+// A move of the active branch inside the session (FEED.md `tree`), from omp's
+// `session_tree` event. `prompt` is the user message the move went back over:
+// the child of the new leaf (of the parent of omp's branch summary, when it
+// wrote one) on the path to the old leaf. omp 19.5 puts that message in its
+// composer when it rewinds to before it. A move to a later point (omp's Undo,
+// /simul-unrewind) goes back over no message.
+type TreeMove = { from: string; to: string | null; at: number; prompt: string | null };
+function treeMove(event: Obj, ctx: FeedCtx | undefined): TreeMove | null {
+	const from = bounded(str(event.oldLeafId), RESTORE_FROM_BYTES);
+	if (from === null) return null;
+	const to = str(event.newLeafId);
+	const sm = ctx?.sessionManager;
+	const target = to === null ? undefined : obj(sm?.getEntry?.(to));
+	const anchor = target?.type === "branch_summary" ? str(target.parentId) : to;
+	let prompt: string | null = null;
+	let entry = obj(sm?.getEntry?.(from));
+	for (let steps = 0; entry !== undefined && steps < 100_000; steps += 1) {
+		const parent = str(entry.parentId);
+		if (parent === anchor) {
+			const message = entry.type === "message" ? obj(entry.message) : undefined;
+			if (message?.role === "user") prompt = clip(textOf(message.content), LIMIT.prompt) || null;
+			break;
+		}
+		if (parent === null) break;
+		entry = obj(sm?.getEntry?.(parent));
+	}
+	return { from, to: bounded(to, RESTORE_FROM_BYTES), at: Math.round(nowS() * 1000) / 1000, prompt };
+}
+
 function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: Obj } | undefined {
 	const got = ctx.sessionManager?.getBranch?.();
 	if (!Array.isArray(got)) return undefined;
@@ -1983,6 +2012,9 @@ class Feed {
 	compacted: CompactionInfo | null = null;
 	// What the last /simul-uncompact did to the summary `from` (Simul's shake fallback reads `refused`).
 	restore: { from: string; outcome: "running" | "done" | "refused"; at: number } | null = null;
+	// The newest move of the active branch inside this session (FEED.md `tree`): omp 19.5's
+	// rewind, its Undo, /tree, /simul-unrewind. Set after the reset of that move.
+	tree: TreeMove | null = null;
 	autoReason: CompactionReason | null = null;
 	autoCompactionId: string | null = null;
 	readonly compactionCache = new Map<string, Omit<CompactionInfo, "user_since" | "undo">>();
@@ -2257,6 +2289,7 @@ class Feed {
 		this.waits.clear();
 		this.compacting = false;
 		this.restore = null;
+		this.tree = null;
 		this.autoReason = null;
 		this.autoCompactionId = null;
 		this.retrying = false;
@@ -3735,6 +3768,7 @@ class Feed {
 			keys: KEYS,
 			models: this.#catalog(),
 			restore: this.restore !== null && bounded(this.restore.from, RESTORE_FROM_BYTES) === null ? null : this.restore,
+			tree: this.tree,
 			subagents: this.#subRows(sessionFile),
 			jobs: this.jobs,
 			commands: this.commands,
@@ -4442,7 +4476,34 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	main("session_switch", (f, _event, ctx) => resession(f, ctx));
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
-	main("session_tree", (f, _event, ctx) => resession(f, ctx));
+	main("session_tree", (f, event, ctx) => {
+		resession(f, ctx);
+		f.tree = treeMove(event, ctx);
+	});
+
+	// Undo of a rewind for Simul's card (FEED.md `tree`): omp 19.5 rewinds inside
+	// the session, so `/resume` cannot go back; this goes to the entry the rewind
+	// left (`tree.from`), as omp's own Undo does, and leaves the composer alone.
+	pi.registerCommand?.("simul-unrewind", {
+		description: "Go back to where an omp rewind left this session (Simul's Undo).",
+		async handler(args, ctx) {
+			const id = args.trim();
+			const notify = (text: string, type: "info" | "warning" | "error" = "warning") => ctx.ui?.notify(text, type);
+			if (!/^[\w-]{1,64}$/.test(id)) { notify("Simul: use /simul-unrewind <entry id>."); return; }
+			if (ctx.isIdle?.() === false || ctx.hasPendingMessages?.() === true) {
+				notify("Simul: wait until the agent finishes before undoing the rewind. Nothing changed.");
+				return;
+			}
+			if (ctx.sessionManager?.getEntry?.(id) == null) { notify("Simul: that point is not in this session. Nothing changed."); return; }
+			if (!ctx.navigateTree) { notify("Simul: this omp version cannot undo a rewind. Nothing changed."); return; }
+			try {
+				const result = await ctx.navigateTree(id, { summarize: false });
+				if (result.cancelled) notify("Simul: the undo was cancelled. Nothing changed.");
+			} catch (err) {
+				notify(`Simul: cannot undo the rewind: ${err instanceof Error ? err.message : String(err)}`, "error");
+			}
+		},
+	});
 
 	const uncompact: Parameters<NonNullable<FeedApi["registerCommand"]>>[1] = {
 		description: "Restore the context before the latest summary; optionally snapcompact it without a model call.",

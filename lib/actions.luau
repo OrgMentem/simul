@@ -61,16 +61,19 @@ export type Verbs = {
 	-- then gets back what was typed there, so the text leaves omp altogether.
 	recall: (cx: any, pane: number, text: string) -> (boolean, string?),
 	-- omp's Edit & resend on its newest user message, when that message is
-	-- `text` as the card shows it (a cut one ends in "…"): omp moves to a new
-	-- session that ends before the message and puts it in its composer.
+	-- `text` as the card shows it (a cut one ends in "…"): omp goes back to
+	-- before the message (omp 19.4 in a new session, omp 19.5 on a new
+	-- branch of the same one) and puts it in its composer.
 	edit_turn: (cx: any, pane: number, text: string) -> (boolean, string?),
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
 	fill: (cx: any, pane: number, text: string) -> (boolean, string?),
-	-- omp's `/resume` of the session a rewind left, while omp's composer
-	-- still holds the message it gave back (`rewound`, its Rewound.key): omp
-	-- opens that session again, and the message leaves its composer.
+	-- omp's way back to before a rewind (lib/rewound.luau `Rewound.undo`:
+	-- omp 19.5's `/simul-unrewind`, omp 19.4's `/resume`), while omp's
+	-- composer still holds the message it gave back (`rewound`, its
+	-- Rewound.key): omp shows the conversation as it was, and the message
+	-- leaves its composer.
 	undo_rewind: (cx: any, pane: number, rewound: string?, resend: boolean?) -> (boolean, string?),
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),

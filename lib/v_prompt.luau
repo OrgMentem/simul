@@ -195,10 +195,11 @@ end
 
 -- A rewind made in omp's own pane (lib/rewound.luau; the card's field shows
 -- the message it gave back): a mark at the end of the text box says so, with
--- Undo, omp's `/resume` of the session it left. Not for a card's own resend
--- (`rewound_card`, in every roster), nor once this card sent the message.
--- The Undo names the rewind it stands for (Rewound.key). omp's rewind moves
--- to a new session and keeps the old one whole: the words say "a copy".
+-- Undo, back to before the rewind (Rewound.undo). Not for a card's own
+-- resend (`rewound_card`, in every roster), nor once this card sent the
+-- message. The Undo names the rewind it stands for (Rewound.key). omp keeps
+-- the conversation it left whole (omp 19.5 as a branch of the session, omp
+-- 19.4 as the old session): the words say "a copy".
 local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	local back = agent.rewound
 	if back == nil or agent.rewound_card == true then
@@ -210,7 +211,7 @@ local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 		return nil
 	end
 	local quote = U.clip((string.gsub(back, "%s+", " ")), 60)
-	return U.el("div", { class = "ar-rewind", key = "rewind", title = "Find the first version later with /resume in omp" }, {
+	return U.el("div", { class = "ar-rewind", key = "rewind", title = "Find the first version later on omp's rewind page (Esc Esc)" }, {
 		U.icon("history"),
 		U.div("ar-rewind-t", {
 			U.text("ar-rewind-h", "Rewound in omp's pane", "h"),
@@ -344,13 +345,14 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			table.insert(foot, U.icon(if opened then "chev" else "chev-r"))
 		end
 		if edited then
-			-- Undo: omp's `/resume` of the session the resend's rewind left
-			-- (lib/rewound.luau Rewound.resent_from), once the turn is over.
+			-- Undo: back to where the resend's rewind came from
+			-- (lib/rewound.luau Rewound.resent_undo), once the turn is over,
+			-- and only where the window knows that place (`resend_undo`).
 			local badge: { any } = { U.icon("history"), U.text("", "edited", "t") }
-			if agent.state ~= "working" then
+			if agent.state ~= "working" and agent.resend_undo == true then
 				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane), { class = "ar-prompt-undo", title = "Go back to the first version" }))
 			end
-			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it later with /resume in omp" }, badge))
+			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it later on omp's rewind page (Esc Esc)" }, badge))
 		end
 		if pen ~= nil then
 			table.insert(foot, pen)

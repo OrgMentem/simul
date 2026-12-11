@@ -151,6 +151,16 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	if facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
 		source = facts.text
 	end
+	-- omp 19.5 moves its branch inside the session file (a rewind, its Undo,
+	-- /tree), and Tern's last message is the newest text of that file, which
+	-- can belong to the branch omp left (2026-12-11 sandbox, omp 19.5.0: after
+	-- a rewind of the first prompt the card showed the abandoned reply). After
+	-- such a move (the feed's `tree`) the feed's text, which follows the
+	-- branch, is the only one: none while the branch holds no reply.
+	local feed = if facts ~= nil then facts.feed else nil
+	if type(feed) == "table" and feed.tree ~= nil then
+		source = if facts ~= nil and type(facts.text) == "string" then facts.text else nil
+	end
 	if source ~= nil and source ~= "" then
 		local plain = simul.clip(simul.plain(source), LIMIT.text)
 		if plain ~= "" then
@@ -522,6 +532,7 @@ function WModel.build(input: Input): C.List
 			rewound = if agent.rewound ~= nil and (utf8.len(agent.rewound) or math.huge) <= LIMIT.rewound then agent.rewound else nil,
 			rewound_in = agent.rewound_in,
 			rewound_card = if agent.rewound_card == true then true else nil,
+			resend_undo = if agent.resend_undo == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
 			interrupted = d.interrupted,
 			failed = d.failed,
@@ -707,7 +718,7 @@ function WModel.key(list: C.List): string
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
-			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
+			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.resend_undo), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))

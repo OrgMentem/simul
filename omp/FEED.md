@@ -443,6 +443,26 @@ snapcompact refuses, the full context remains and a notification gives the
 reason. Tree navigation changes the active branch; it does not delete the old
 summary or its branch.
 
+`tree` is `null` until the active branch moves inside this session binding
+(omp's `session_tree` event); a session switch or branch clears it. omp 19.5
+rewinds this way (Edit & resend, Esc Esc's rewind page), and so do its Undo,
+`/tree` and `/simul-unrewind` (`/simul-uncompact` clears it again). omp 19.4
+rewound to a new session file instead, which shows as a new `session_id`.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `tree.from` | S | The leaf entry id before the move, at most 256 bytes (a longer one writes `tree` as `null`). `/simul-unrewind <tree.from>` goes back there. |
+| `tree.to` | S? | The leaf entry id after the move; `null` when the branch is empty or the id is over 256 bytes. |
+| `tree.at` | T | When the writer saw the move. |
+| `tree.prompt` | S? | The user message the move went back over (cut at `LIMIT.prompt` = 2000): the child of the new leaf, or of the parent of omp's branch summary, on the path to the old leaf. omp puts that message in its composer when it rewinds to before it. `null` for a move to a later point or to another branch. |
+
+`/simul-unrewind <entry id>` goes to that entry with
+`ctx.navigateTree(id, { summarize: false })`, as omp's own Undo of a rewind
+does, and leaves the composer alone. It refuses, with a notification and no
+change, while the agent works or holds queued messages, and for an id that is
+not in the session. Simul's card types it into omp's composer for **Undo**
+(lib/rewound.luau).
+
 
 `tools/cold-recommend` accepts one JSON object on stdin:
 `{"session_file":"…","compaction_id":"…","message":"…"}`. It prints one JSON

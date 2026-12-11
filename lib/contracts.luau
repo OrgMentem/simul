@@ -1235,6 +1235,10 @@ export type Agent = {
 	rewound: string?,
 	rewound_in: string?,
 	rewound_card: boolean?,
+	-- Undo on a card resend's "edited" mark can go back (lib/rewound.luau
+	-- `Rewound.can_unresend`); nil hides it (an omp 19.5 whose feed tells no
+	-- branch moves, a Simul reload).
+	resend_undo: boolean?,
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
@@ -1388,7 +1392,7 @@ export type ActKind =
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
-	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
+	| "undo-rewind" -- omp's way back to before a rewind (Rewound.undo), payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
 	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
 

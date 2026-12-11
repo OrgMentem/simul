@@ -347,7 +347,11 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   characters.
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
-  10 seconds of the session change. A Simul reload at that moment misses it.
+  10 seconds of the rewind. A Simul reload at that moment misses it.
+- With omp 19.5, Simul's omp extension reports each rewind. An omp that
+  started before a Simul update with that report runs the older extension: a
+  rewind in its pane does not fill the card's field, and **Undo** beside
+  _edited_ does not show. Restart that omp to load the new extension.
 - The card's pen edits the newest prompt of yours only, one of 2,000
   characters or fewer, and only while omp's queue is empty. Use omp's pane
   for an older or longer prompt.
@@ -358,9 +362,10 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   rewind in omp.
 - The mark of a rewind in the pane shows only while omp's field holds the
   prompt as the rewind gave it back.
-- **Undo** beside _edited_ works once the turn is over, while omp's field is
-  empty and omp is still in the session the rewind made, and not after Simul
-  reloads. Otherwise `/resume` in omp finds the first version.
+- **Undo** beside _edited_ shows once the turn is over, and works while
+  omp's field is empty and your edited prompt is still omp's newest. It does
+  not show after Simul reloads. Otherwise omp's rewind page (`esc` twice in
+  omp) finds the first version.
 
 ### Dialogs
 

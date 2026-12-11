@@ -221,6 +221,17 @@ function Feed.ask_file(raw: any): { call: string, bytes: number, cell: string? }
 	return { call = raw.call, bytes = raw.bytes, cell = raw.cell }
 end
 
+-- The newest move of the session's active branch (FEED.md `tree`): omp
+-- 19.5's rewind, its Undo, /tree. Nil when absent or malformed (additive
+-- detail: it never rejects the feed).
+function Feed.tree(v: any): { from: string, to: string?, at: number, prompt: string? }?
+	if type(v) ~= "table" or type(v.from) ~= "string" or string.match(v.from, "^[%w_%-]+$") == nil or #v.from > 256
+		or not number(v.at) or not optional(v.to, text) or (v.prompt ~= nil and not bounded(v.prompt, C.LIMIT.prompt)) then
+		return nil
+	end
+	return { from = v.from, to = v.to, at = v.at, prompt = v.prompt }
+end
+
 -- Reject the entire payload rather than letting malformed nested values reach consumers.
 function Feed.validate(value: any, path: string): Value?
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed" then return nil end
@@ -260,6 +271,7 @@ function Feed.validate(value: any, path: string): Value?
 	if value.commands ~= nil and not array(value.commands, 200, command) then value.commands = nil end
 	if value.compaction ~= nil then value.compaction = require("./cold").compaction(value.compaction) end
 	if value.restore ~= nil then value.restore = require("./cold").restore(value.restore) end
+	value.tree = Feed.tree(value.tree)
 	value.sphere_policy = C.read_sphere_policy(value.sphere_policy)
 	-- omp's settings, keys and model prices this omp holds (FEED.md §4.9): bad reads as absent.
 	value.idle_compaction = require("./idle").read(value.idle_compaction)

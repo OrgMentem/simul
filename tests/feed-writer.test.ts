@@ -2774,6 +2774,48 @@ try {
 	assert.equal(record(coldFeed().compaction).reason, "overflow", "a reload uses the prior feed's reason for that id");
 	console.log("ok   cold feed: goals, cached cover, active branch, reasons, user_since, undo and uncompact refusal/full/snap paths");
 
+	// omp 19.5 rewinds inside the session: `tree` names the entry the move left
+	// and the message it went back over (omp's composer then holds it).
+	const at = new Date().toISOString();
+	branch = [
+		{ type: "message", id: "u1", timestamp: at, message: { role: "user", content: "First" } },
+		{ type: "message", id: "a1", parentId: "u1", timestamp: at, message: { role: "assistant", content: "One" } },
+		{ type: "message", id: "u2", parentId: "a1", timestamp: at, message: { role: "user", content: [{ type: "text", text: "Second" }] } },
+		{ type: "message", id: "a2", parentId: "u2", timestamp: at, message: { role: "assistant", content: "Two" } },
+		{ type: "branch_summary", id: "sum", parentId: "a1", timestamp: at, summary: "Left: Second" },
+	];
+	// A fresh binding: the cold one above is no longer the main one.
+	const treeHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+	const treeCommands = new Map<string, (args: string, context: typeof ctx) => Promise<void>>();
+	install({ ...api, on(name, handler) { treeHandlers.set(name, handler); },
+		registerCommand(name, options) { treeCommands.set(name, options.handler); } });
+	treeHandlers.get("session_start")!({}, coldCtx);
+	flush();
+	const moveTree = (oldLeafId: string, newLeafId: string | null) => {
+		treeHandlers.get("session_tree")!({ oldLeafId, newLeafId }, coldCtx);
+		flush();
+		const tree = coldFeed().tree;
+		return tree === null ? null : { ...record(tree), at: 0 };
+	};
+	assert.deepEqual(moveTree("a2", "a1"), { from: "a2", to: "a1", at: 0, prompt: "Second" }, "a rewind gives back the message after the new leaf");
+	assert.deepEqual(moveTree("a1", "a2"), { from: "a1", to: "a2", at: 0, prompt: null }, "a move to a later point (Undo) gives nothing back");
+	assert.equal(moveTree("a2", null)?.prompt, "First", "a rewind to before the first message");
+	assert.equal(moveTree("a2", "sum")?.prompt, "Second", "a rewind with a branch summary hangs it on the summary's parent");
+	treeHandlers.get("session_switch")!({}, coldCtx);
+	flush();
+	assert.equal(coldFeed().tree, null, "a session switch clears the move");
+	const unrewind = treeCommands.get("simul-unrewind");
+	assert.ok(unrewind);
+	navigation.length = 0;
+	await unrewind("", coldCtx);
+	assert.match(notices.pop()!, /use \/simul-unrewind/);
+	await unrewind("gone", coldCtx);
+	assert.match(notices.pop()!, /not in this session/);
+	assert.deepEqual(navigation, []);
+	await unrewind(" a2 ", coldCtx);
+	assert.deepEqual(navigation, [["a2", { summarize: false }]]);
+	console.log("ok   tree: a branch move's entry and message, and /simul-unrewind to that entry");
+
 	// The recommender imports without credentials and renders without network.
 	const render = (entries: unknown[], cap = 700000) => {
 		const result = spawnSync("python3", ["-B", "-c",

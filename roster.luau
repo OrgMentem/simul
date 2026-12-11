@@ -1808,6 +1808,16 @@ local function local_text(pane: number, asking: C.Agent?): (string?, { C.AskPost
 	if fixture.enabled then
 		return fixture.final_text(pane), if asking ~= nil then fixture.ask_posts(pane) else nil
 	end
+	-- omp 19.5 moved its branch inside the session (the feed's `tree`: a
+	-- rewind, its Undo, /tree) to a point with no reply. The window's read,
+	-- Tern's transcript of the session file, would give the newest reply of
+	-- the whole file, which can be on the branch omp left (2026-12-11 sandbox,
+	-- omp 19.5.0: after a rewind of the first prompt the card showed the
+	-- abandoned reply). The branch has no message to show.
+	local feed = if asking == nil then Transcript.feed(pane, os.time()) else nil
+	if feed ~= nil and feed.tree ~= nil and feed.turn.last == nil then
+		return "", nil
+	end
 	if Transcript.finished(pane) then
 		local text = Transcript.full_final_text(pane)
 		if text == nil and asking == nil then
@@ -7013,8 +7023,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "rewind-undo" then
 		-- Undo on the mark of a rewind made in omp's pane
-		-- (`rewind-undo=7:<its Rewound.key>`): omp goes back to the session
-		-- it left (lib/rewound.luau `Rewound.from`), and the message it gave
+		-- (`rewind-undo=7:<its Rewound.key>`): omp goes back to where it
+		-- left (lib/rewound.luau `Rewound.undo`), and the message it gave
 		-- back leaves the field with omp's copy. The window refuses when omp
 		-- holds another rewind's message by then.
 		local pane_text, key = string.match(value or "", "^(%d+):(.+)$")
@@ -7026,8 +7036,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "resend-undo" then
 		-- Undo on a card resend's "edited" mark (`resend-undo=7`): omp goes
-		-- back to the session the resend's rewind left (lib/rewound.luau
-		-- `Rewound.resent_from`); the window refuses once omp moved on.
+		-- back to where the resend's rewind left (lib/rewound.luau
+		-- `Rewound.resent_undo`); the window refuses once omp moved on.
 		local pane = tonumber(value)
 		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
 		if agent ~= nil then

@@ -354,6 +354,20 @@ do
 	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == nil)
 end
 
+-- omp 19.5 rewinds inside the session file: Tern's last message is the file's
+-- newest text, which can belong to the branch omp left. After a branch move
+-- (the feed's `tree`) only the feed's text, which follows the branch, counts.
+do
+	local since = NOW - 1000
+	local move = { tree = { from = "e9", to = "e1", at = NOW - 5, prompt = "Reply with the single word OK" } }
+	local function text_of(facts: C.TurnFacts?): string?
+		return find(build({ finished(1, since, { last_message = "YES" }) }, if facts then { [1] = facts } else nil), 1).text
+	end
+	check("tree: a rewind to an empty branch shows no text, not the abandoned reply", text_of(tf({ feed = move })) == nil)
+	check("tree: the branch's own reply shows, also from an older turn", text_of(tf({ feed = move, turn_at = since - 600, text = "OK" })) == "OK")
+	check("tree: without a move Tern's last message still stands in", text_of(tf({ feed = {} })) == "YES" and text_of(nil) == "YES")
+end
+
 -- A closed card's preview drops tables; `text` keeps them for every other reader.
 do
 	local since = NOW - 1000

@@ -88,6 +88,9 @@ export type Agent = {
 	rewound: string?,
 	rewound_in: string?,
 	rewound_card: boolean?,
+	-- Undo on a card resend's "edited" mark can go: Simul knows where that
+	-- resend's rewind came from (lib/rewound.luau `Rewound.can_unresend`).
+	resend_undo: boolean?,
 	-- The program the agent runs, `simul.program` of its command: "omp" for omp.
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.

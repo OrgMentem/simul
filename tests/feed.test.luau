@@ -345,6 +345,33 @@ do
 	check("commands: more than 200 rows drops the field", kept ~= nil and kept.commands == nil)
 end
 
+-- omp 19.5's branch move (FEED.md `tree`): additive detail, so a bad value
+-- drops the field and never the feed.
+do
+	local value: any = sample()
+	value.tree = { from = "a2c4", to = "a1", at = 1767225720.5, prompt = "Fix the parser" }
+	local valid = Feed.validate(value, PATH)
+	check("tree: a valid move validates", valid ~= nil and valid.tree.from == "a2c4" and valid.tree.prompt == "Fix the parser")
+	value.tree = { from = "a2c4", at = 1767225720.5 }
+	valid = Feed.validate(value, PATH)
+	check("tree: a move that gave nothing back keeps no prompt", valid ~= nil and valid.tree ~= nil and valid.tree.prompt == nil and valid.tree.to == nil)
+	for _, bad in {
+		"tree",
+		{ at = 1 },
+		{ from = "", at = 1 },
+		{ from = "has space", at = 1 },
+		{ from = string.rep("a", 257), at = 1 },
+		{ from = "a", at = "now" },
+		{ from = "a", at = 1, to = 7 },
+		{ from = "a", at = 1, prompt = string.rep("界", 2001) },
+	} do
+		local copy: any = sample()
+		copy.tree = bad
+		local kept = Feed.validate(copy, PATH)
+		check("tree: a bad value drops the field, never the feed", kept ~= nil and kept.tree == nil)
+	end
+end
+
 local malformed = {
 	{ "schema", function(v) v.schema = 2 end },
 	{ "writer", function(v) v.writer = "other" end },

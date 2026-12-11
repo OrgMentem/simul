@@ -202,6 +202,24 @@ test("a delivered Kit link: project links go through the stable path, and the Ki
 	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test("a host that does not manage the Kit links its configured Kit path to a copy elsewhere, and Undo removes only that link", () => {
+	const f = mac(), d = copied(f);
+	try {
+		const clone = d.rel("clone");
+		fs.renameSync(d.kit, clone);
+		fs.mkdirSync(d.rel("ap/.agents"));
+		const { status, reply } = d.cli(["init", "--existing", clone]);
+		expect(reply.refused).toBeUndefined();
+		expect(status).toBe(0);
+		expect(fs.readlinkSync(d.kit)).toBe("../../clone");
+		expect(reply.warnings.filter((text: string) => text === `This host needs ${d.kit}`)).toEqual([]);
+		expect(fs.realpathSync(d.rel("ap/.agents/skills/item/SKILL.md"))).toBe(path.join(clone, "bundles/a/skills/item/SKILL.md"));
+		expect(d.cli(["undo", reply.id, "--yes"]).status).toBe(0);
+		expect(fs.existsSync(d.kit)).toBe(false);
+		expect(fs.existsSync(path.join(clone, "bundles/a/skills/item/SKILL.md"))).toBe(true);
+	} finally { f.close(); fs.rmSync(d.root, { recursive: true, force: true }); }
+});
+
 test("a host with the owner's name but another host ID does not manage the Kit", () => {
 	const f = mac(), d = copied(f, ownHost);
 	try {

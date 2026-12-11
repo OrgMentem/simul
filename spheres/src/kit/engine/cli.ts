@@ -473,8 +473,11 @@ function linksHost(ctx: LocalState, command: string, id: string | undefined) {
 function checkHostLocal(ctx: LocalState, j: Journal) {
 	const home = os.homedir(), kit = kitFolderOf(readSpheresFile(ctx.policy, home), home)?.path;
 	const roots = [kit, j.plan.kitFolder?.path].flatMap(root => root ? [root, real(root)] : []);
+	const copy = j.plan.kitFolder?.path;
 	for (const step of j.plan.steps) {
 		const at = "path" in step && typeof step.path === "string" ? step.path : undefined;
+		// Making or removing the configured Kit path as this host's alias to a copy elsewhere touches no Kit.
+		if (step.type === "link" && at === kit && copy && !under(copy, kit) && path.resolve(path.dirname(at), step.target) === copy) continue;
 		if (!["link", "mkdir", "rmdir"].includes(step.type) || !at || roots.some(root => under(at, root) || under(real(path.dirname(at)), root)))
 			refuse(`This Kit is managed on another host; this host writes only its own links, not ${at ?? step.type}`);
 	}

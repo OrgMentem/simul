@@ -320,7 +320,8 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	}
 	const newLinks: string[] = [];
 	const add = (file: string, target: string) => {
-		if (elsewhere && insideKit(file)) {
+		// The one write at the Kit path itself: the configured path, absent, as this host's alias to the copy.
+		if (elsewhere && !(file === kit.path && target === existing) && insideKit(file)) {
 			if (!(real(file) === real(target) && stat(file)?.isSymbolicLink())) need(file);
 			return;
 		}

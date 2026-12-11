@@ -148,6 +148,7 @@ fixture.SCENARIOS = {
 	"crew-both",
 	"crew-loose",
 	"crew-many",
+	"crew-projects",
 	"empty",
 	"calm",
 	"busy3",
@@ -2550,6 +2551,15 @@ local function specs_of(name: string): { Spec }
 				spec.cache = { age = 120, ttl = 3600 }
 				spec.text = nil
 			end
+		end
+	elseif name == "crew-projects" then
+		-- LEAD's workers run from three projects, so each tab shows its project's mark. W1
+		-- checks the notes in ledger-app (a logo), W3 runs the tests in
+		-- atlas-docs (an initial); LEAD and W2 stay in release.
+		built = baseline()
+		for _, spec in built do
+			if spec.pane == 9004 then spec.project = "ledger-app" end
+			if spec.pane == 9007 then spec.project = "atlas-docs" end
 		end
 	elseif name == "crew-many" then
 		-- LEAD's crew grows to nine: a fork of the lead with its title, two

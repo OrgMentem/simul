@@ -1,7 +1,9 @@
 const credential = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:ant-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{16,})\b/;
-const privateKey = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
-// `_` is a word character, so `\b` would miss prefixed names such as DB_PASSWORD or STRIPE_API_KEY.
-const assignment = /(?<![A-Za-z0-9])(?:api[_-]?key|client[_-]?secret|secret[_-]?key|access[_-]?key|access[_-]?token|auth[_-]?token|password|passwd)\s*[:=]\s*["']?([A-Za-z0-9/+_.=-]{20,})/gi;
+// age identities (classic and post-quantum) are private keys too: a Kit folder push must never carry one.
+const privateKey = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{20,}/;
+// `_` is a word character, so `\b` would miss prefixed names such as DB_PASSWORD or STRIPE_API_KEY. A quoted key
+// (`"api_key": …` in JSON, `'password': …` in YAML) closes its quote before the separator.
+const assignment = /(?<![A-Za-z0-9])(?:api[_-]?key|client[_-]?secret|secret[_-]?key|access[_-]?key|access[_-]?token|auth[_-]?token|password|passwd)["']?\s*[:=]\s*["']?([A-Za-z0-9/+_.=-]{20,})/gi;
 const frontmatter = /^(?:\uFEFF)?---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m;
 
 function category(text: string) {

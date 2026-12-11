@@ -7,6 +7,7 @@ import { boundedOutput, discoveryEnv, discoveryLimit, DISCOVERY_TIMEOUT, isolate
 import type { WorkerResult, WorkerRow } from "./discovery-worker.ts";
 import { projectKit, scanKit, sourceBundle, type KitScan } from "./scan.ts";
 import { KIT_VERSION, type KitCell, type KitItem, type KitNotice } from "./types.ts";
+import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 
 const WORKER = path.join(import.meta.dir, "discovery-worker.ts");
 const MAX_OUTPUT = 2 * 1024 * 1024;
@@ -52,6 +53,7 @@ function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerRe
 	if (row) return { ...item, state: "open", loadedAs: row.name, loadedFrom: row.path, tokens: row.tokens };
 	if (item.kind === "extension") return { ...item, state: "unknown", reason: "Executable provider did not run" };
 	if (item.disabled) return { ...item, state: "closed", reason: "Off in its source file" };
+	if (item.unavailable) return { ...item, state: "closed", reason: UNAVAILABLE_REASON };
 	const remove = result.removals.find(entry => startupRemovalApplies(entry, item.kind, item.name));
 	if (remove) {
 		return { ...item, state: "closed", list: remove.list,

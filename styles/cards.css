@@ -2923,6 +2923,19 @@
 	& > i { display: block; height: 100%; background: rgb(from var(--t1) r g b / 42%); }
 	&.is-expiring > i { background: var(--bad); }
 }
+/* A crew of several projects: each tab's project mark, the card header's
+   (`.ar-hd-tile` above, Crew.card), scaled to the 24 px tab: a 16 px tile,
+   its badge inside the tab's top edge, which clips what passes it. */
+.ar-card.ar-crew [data-role='ar.crew-tabs'] .ar-ct {
+	& > .ar-hd-tile { margin-right: 1px; }
+	& > .ar-hd-tile .ar-ptile { width: 16px; height: 16px; border-radius: 4px; font-size: 9.5px; }
+	& > .ar-hd-tile.has-badge > .ar-hd-badge { top: -4px; right: -4px; width: 11px; height: 11px; }
+	& > .ar-hd-tile.has-badge > .ar-hd-badge.is-spin { top: -4px; right: -5px; width: 13px; height: 13px; }
+}
+.sf-region.sf-region .ar-card.ar-crew [data-role='ar.crew-tabs'] .ar-ct > .ar-hd-tile.has-badge > .ar-hd-badge {
+	& :is(.sf-icon, svg) { width: 7.5px; height: 7.5px; }
+	&.is-spin .sf-spinner { transform: scale(.9); }
+}
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 @media (max-width: 520px) {
 	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; --m: 6px; }

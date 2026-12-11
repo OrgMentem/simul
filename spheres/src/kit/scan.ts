@@ -15,6 +15,7 @@ import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice
 import { managedSourceAt, scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
 import { itemNotice, provenanceSphere } from "./proactive.ts";
 import { ruleSecrets } from "./rule-secrets.ts";
+import { unavailableServers } from "./devbox-unavailable";
 
 const MAX_ITEMS = 3_000;
 const MAX_FILE = 256 * 1024;
@@ -141,6 +142,9 @@ function readMcp(root: KitBundle, file: string, notices: KitNotice[], add: (i: K
 		if (!isMap(parsed) || !isMap(parsed.mcpServers)) return;
 		for (const [name, value] of Object.entries(parsed.mcpServers)) if (isMap(value))
 			add({ kind: "mcp", name, path: file, bundle: root.path, ...(value.enabled === false && { disabled: true }) });
+		// A server the devbox copy left out still shows in Kit, off; its secret status says why.
+		for (const { server, reason } of unavailableServers(file)) if (!Object.hasOwn(parsed.mcpServers, server))
+			add({ kind: "mcp", name: server, path: file, bundle: root.path, unavailable: reason });
 	} catch { notices.push({ path: file, message: "Cannot read MCP configuration" }); }
 }
 

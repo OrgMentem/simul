@@ -1,0 +1,908 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { deflateSync } from "node:zlib";
+import { exists, hash, KitRefusal, real, refuse, stat, under } from "./engine/disk";
+import { stepPaths } from "./engine/steps";
+import { entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
+import { mcpFindings, scanBlobs, secretFiles } from "./secrets";
+import type { LocalState } from "./owners/index";
+
+/** Git in the Kit folder (slice 9). Kit commits only what it wrote, from HEAD in a
+ * temporary index, and never writes the user's working tree. See dev/kit/git-contract.md. */
+
+const REMOTE = "origin";
+
+export class GitRefusal extends KitRefusal {
+	constructor(message: string, readonly detail: { secrets?: SecretHit[]; push?: { reason: string; detail: string } }, actions: string[] = []) {
+		super(message, actions);
+	}
+}
+
+/** Git ran but did not do what Kit asked. The message is Git's own, never file content. */
+class GitFailed extends Error {}
+
+interface Run { code: number; out: string; bytes: Uint8Array; err: string }
+
+/** A private object store: Kit writes blobs, trees and commits here and reads the repository's objects through an
+ * alternate. Only objects of a commit that passed the secret scan reach the repository (see importObjects). */
+interface Store { dir: string; repo: string }
+interface Options { input?: string; index?: string; objects?: Store }
+
+function run(root: string, args: string[], options: Options = {}): Run {
+	// Kit reads the real history: replacement refs and grafts never stand in for the commits that leave the repository.
+	const env: Record<string, string | undefined> = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0",
+		GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: "/dev/null" };
+	for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE"])
+		delete env[key];
+	if (options.index) env.GIT_INDEX_FILE = options.index;
+	if (options.objects) { env.GIT_OBJECT_DIRECTORY = options.objects.dir; env.GIT_ALTERNATE_OBJECT_DIRECTORIES = options.objects.repo; }
+	const p = Bun.spawnSync(["git", ...args], { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
+		stdout: "pipe", stderr: "pipe" });
+	return { code: p.exitCode ?? 1, out: p.stdout.toString(), bytes: p.stdout, err: p.stderr.toString() };
+}
+
+/** Git's last fatal or error line, with any password in a URL removed. */
+function brief(err: string) {
+	const lines = err.split("\n").map(line => line.trim()).filter(Boolean);
+	const fatal = lines.filter(line => /^(?:fatal|error):/.test(line)).at(-1) ?? lines.at(-1) ?? "Git failed";
+	return scrub(fatal.replace(/^(?:fatal|error):\s*/, ""));
+}
+
+const scrub = (text: string) => text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, "$1");
+
+function git(root: string, args: string[], options: Options = {}) {
+	const r = run(root, args, options);
+	if (r.code !== 0) throw new GitFailed(brief(r.err));
+	return r.out;
+}
+
+const reason = (error: unknown) => error instanceof GitFailed || error instanceof KitRefusal ? error.message
+	: `Kit could not commit: ${error instanceof Error ? error.message : String(error)}`;
+
+/** The Kit folder when it is the top of its own repository; Kit never commits to an enclosing one. */
+export function kitRepo(ctx: LocalState): string | undefined {
+	const root = ctx.kit;
+	if (!stat(root)?.isDirectory() || !exists(path.join(root, ".git"))) return;
+	const r = run(root, ["rev-parse", "--show-toplevel"]);
+	return r.code === 0 && real(r.out.trim()) === real(root) ? root : undefined;
+}
+
+function requireRepo(ctx: LocalState) {
+	return kitRepo(ctx) ?? refuse("The Kit folder has no Git history", "Start Git history");
+}
+
+const slash = (root: string, file: string) => path.relative(root, file).split(path.sep).join("/");
+const gitPath = (root: string, name: string) => path.resolve(root, git(root, ["rev-parse", "--git-path", name]).trim());
+
+function openStore(root: string, dir: string): Store {
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	return { dir, repo: gitPath(root, "objects") };
+}
+
+/** A store for one command, removed when it returns. Every caller holds the journal lock and none nests, so a store
+ * already on disk is from a command that stopped: it can hold plaintext candidates, and Kit removes it first. */
+function withStore<T>(ctx: LocalState, root: string, body: (store: Store) => T): T {
+	fs.rmSync(path.join(ctx.dir, "git-objects"), { recursive: true, force: true });
+	const dir = path.join(ctx.dir, "git-objects", `run-${randomUUID()}`);
+	try { return body(openStore(root, dir)); }
+	finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// ---- Snapshot images ----
+// A before-image can hold a value that the operation moves into secrets. Kit never leaves Git objects of a snapshot on
+// disk: it keeps each image as one file sealed to this host's Kit key, and rebuilds the objects in a temporary store
+// for the commit. Without a key (or when age fails), an image lives in this process alone: a retry in a later
+// process refuses, and the user commits with Commit outside changes.
+
+type Image = Map<string, Buffer>;
+const held = new Map<string, Image>();
+/** Operations whose every step ran in this process since Kit recorded `before`. Only these record `after`: after a
+ * stop between any two steps, someone may have edited a file that an earlier step wrote, and no later step rewrites
+ * it, so the live files no longer prove the operation's result. */
+const unbroken = new Set<string>();
+
+function hostRecipient(ctx: LocalState) {
+	const key = secretFiles(ctx).key, info = stat(key);
+	if (!info?.isFile() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) return;
+	return /^# public key: (age1[0-9a-z]+)$/m.exec(fs.readFileSync(key, "utf8"))?.[1];
+}
+
+function age(args: string[], input: Buffer) {
+	const p = Bun.spawnSync(["age", ...args], { stdin: input, stdout: "pipe", stderr: "pipe" });
+	return p.exitCode === 0 ? Buffer.from(p.stdout) : undefined;
+}
+
+/** Contents of `oids` from `store`, read in one `cat-file --batch`. */
+function readObjects(root: string, store: Store, oids: string[]): Image {
+	const image: Image = new Map();
+	const wanted = [...new Set(oids)];
+	if (!wanted.length) return image;
+	const r = run(root, ["cat-file", "--batch"], { input: wanted.join("\n") + "\n", objects: store });
+	if (r.code !== 0) throw new GitFailed(brief(r.err));
+	const out = Buffer.from(r.bytes);
+	let at = 0;
+	while (at < out.length) {
+		const eol = out.indexOf(10, at);
+		const [oid, type, size] = out.subarray(at, eol).toString().split(" ");
+		if (type !== "blob") throw new GitFailed(`Kit could not read the snapshot of ${oid}`);
+		image.set(oid, Buffer.from(out.subarray(eol + 1, eol + 1 + Number(size))));
+		at = eol + 1 + Number(size) + 1;
+	}
+	return image;
+}
+
+/** Write one blob as a loose object into `store`; the object ID must match the recorded one. */
+function writeBlob(store: Store, algorithm: string, oid: string, content: Buffer) {
+	const body = Buffer.concat([Buffer.from(`blob ${content.length}\0`), content]);
+	if (createHash(algorithm).update(body).digest("hex") !== oid) throw new GitFailed("Kit's snapshot does not match its record; use Commit outside changes");
+	const file = path.join(store.dir, oid.slice(0, 2), oid.slice(2));
+	if (exists(file)) return;
+	fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+	fs.writeFileSync(file, deflateSync(body), { mode: 0o400 });
+}
+
+const imageKey = (j: Journal, side: "before" | "after") => `${j.plan.id}:${side}`;
+
+/** Snapshot `names` and keep the image: sealed, plain when no secret is in it, or in this process only. */
+function captureImage(ctx: LocalState, j: Journal, side: "before" | "after", skip: Set<string>) {
+	const record = j.git!, root = record.root;
+	return withStore(ctx, root, store => {
+		const blobs = snapshot(root, record.paths, store, skip);
+		const image = readObjects(root, store, Object.values(blobs).map(blob => blob.oid));
+		held.set(imageKey(j, side), image);
+		const text = JSON.stringify(Object.fromEntries([...image].map(([oid, bytes]) => [oid, bytes.toString("base64")])));
+		const dir = path.join(ctx.dir, "git-images");
+		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+		const recipient = hostRecipient(ctx);
+		const sealed = recipient && age(["-r", recipient], Buffer.from(text));
+		if (sealed) {
+			const file = path.join(dir, `${j.plan.id}-${side}.age`);
+			save(file, sealed.toString("base64"));
+			(record.images ??= {})[side] = file;
+		}
+		return blobs;
+	});
+}
+
+function loadImage(ctx: LocalState, j: Journal, side: "before" | "after"): Image | undefined {
+	const kept = held.get(imageKey(j, side));
+	if (kept) return kept;
+	const file = j.git!.images?.[side];
+	if (!file || !stat(file)?.isFile()) return;
+	const open = age(["-d", "-i", secretFiles(ctx).key], Buffer.from(JSON.parse(fs.readFileSync(file, "utf8")) as string, "base64"));
+	if (!open) return;
+	const text = open.toString("utf8");
+	return new Map(Object.entries(JSON.parse(text) as Record<string, string>).map(([oid, data]) => [oid, Buffer.from(data, "base64")]));
+}
+
+/** Rebuild the recorded images' objects in `store`. */
+function restoreImages(ctx: LocalState, j: Journal, root: string, store: Store) {
+	const algorithm = git(root, ["rev-parse", "--show-object-format"]).trim() === "sha256" ? "sha256" : "sha1";
+	for (const side of ["before", "after"] as const) {
+		const blobs = j.git![side]!, image = loadImage(ctx, j, side);
+		if (!image) throw new GitFailed(`Kit no longer has its record of these files ${side} Apply; use Commit outside changes`);
+		for (const blob of Object.values(blobs)) {
+			const bytes = image.get(blob.oid);
+			if (!bytes) throw new GitFailed(`Kit no longer has its record of these files ${side} Apply; use Commit outside changes`);
+			writeBlob(store, algorithm, blob.oid, bytes);
+		}
+	}
+}
+
+function dropImages(j: Journal) {
+	const record = j.git;
+	if (!record) return;
+	for (const side of ["before", "after"] as const) {
+		held.delete(imageKey(j, side));
+		const file = record.images?.[side];
+		if (file) fs.rmSync(file, { force: true });
+	}
+	delete record.images;
+}
+
+/** Remove the images of operations that need no commit any more: committed, unchanged, undone or kept. The journal
+ * keeps its `images` names; a missing file reads as no record. */
+function sweepImages(ctx: LocalState) {
+	for (const j of entries(ctx)) {
+		const record = j.git;
+		if (!record?.images) continue;
+		if (j.phase === "undone" || j.phase === "kept" || record.state === "committed" || record.state === "unchanged")
+			for (const file of Object.values(record.images)) if (file) fs.rmSync(file, { force: true });
+	}
+}
+
+/** Copy the objects that `commit` adds over `old` from the private store into the repository. */
+function importObjects(root: string, store: Store, commit: string, old: string | undefined) {
+	const rows = git(root, ["rev-list", "--objects", commit, ...(old ? ["--not", old] : [])], { objects: store });
+	for (const row of rows.split("\n")) {
+		const oid = row.split(" ")[0];
+		if (!oid) continue;
+		const from = path.join(store.dir, oid.slice(0, 2), oid.slice(2)), to = path.join(store.repo, oid.slice(0, 2), oid.slice(2));
+		if (!exists(from) || exists(to)) continue;
+		fs.mkdirSync(path.dirname(to), { recursive: true });
+		const temp = path.join(path.dirname(to), `tmp_kit_${randomUUID()}`);
+		try { fs.copyFileSync(from, temp); fs.chmodSync(temp, 0o444); fs.renameSync(temp, to); }
+		finally { fs.rmSync(temp, { force: true }); }
+	}
+}
+
+function refValue(root: string, ref: string) {
+	const r = run(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
+	return r.code === 0 ? r.out.trim() : undefined;
+}
+
+function headOf(root: string) {
+	return refValue(root, "HEAD");
+}
+
+/** The full ref HEAD names, or undefined when HEAD is detached. */
+function symbolicHead(root: string) {
+	const r = run(root, ["symbolic-ref", "-q", "HEAD"]);
+	return r.code === 0 ? r.out.trim() : undefined;
+}
+
+function branchOf(root: string) {
+	return symbolicHead(root)?.replace(/^refs\/heads\//, "");
+}
+
+/** The branch Kit reviewed and its commit; the ref update compares both. */
+interface Target { ref: string; old?: string }
+
+function targetOf(root: string): Target {
+	const ref = symbolicHead(root);
+	if (!ref?.startsWith("refs/heads/")) throw new GitFailed("HEAD is detached in the Kit folder; switch to a branch, then retry");
+	const old = refValue(root, ref);
+	return { ref, ...(old && { old }) };
+}
+
+function treeOf(root: string, commit: string | undefined) {
+	const map = new Map<string, GitBlob>();
+	if (!commit) return map;
+	for (const row of git(root, ["ls-tree", "-r", "-z", "--full-tree", commit]).split("\0")) {
+		const tab = row.indexOf("\t");
+		if (tab < 0) continue;
+		const [mode, type, oid] = row.slice(0, tab).split(" ");
+		if (type === "blob") map.set(row.slice(tab + 1), { mode, oid });
+	}
+	return map;
+}
+
+const same = (a?: GitBlob | null, b?: GitBlob | null) => (a ?? undefined)?.oid === (b ?? undefined)?.oid && (a ?? undefined)?.mode === (b ?? undefined)?.mode;
+
+function ignoredNames(root: string, names: string[]) {
+	if (!names.length) return new Set<string>();
+	const r = run(root, ["check-ignore", "-z", "--stdin"], { input: names.map(name => `${name}\0`).join("") });
+	if (r.code > 1) throw new GitFailed(brief(r.err));
+	return new Set(r.out.split("\0").filter(Boolean));
+}
+
+/** Files that stay on this host whatever the ignore rules say: the host key and the readable secret cache. */
+function hostOnly(ctx: LocalState, root: string) {
+	const files = secretFiles(ctx);
+	return new Set([files.key, files.cache].filter(file => under(file, root)).map(file => slash(root, file)));
+}
+
+/** Paths an operation's cleanup removes after Done: never part of its result. */
+function cleanupNames(root: string, j: Journal) {
+	const out: string[] = [];
+	for (const step of j.plan.steps) {
+		if (step.type === "hold-folders") out.push(step.to);
+		if (step.type === "retire") out.push(step.tomb, step.stage);
+		if (step.type === "drop-copy" || step.type === "stage-tree" || step.type === "restore-original") out.push(step.stage);
+	}
+	return out.filter(file => under(file, root)).map(file => slash(root, file));
+}
+
+interface Found { mode: string; link?: string }
+
+function walk(root: string, file: string, out: Map<string, Found>, skip: Set<string>) {
+	const info = fs.lstatSync(file, { throwIfNoEntry: false });
+	if (!info || file === root || !under(file, root)) return;
+	const name = slash(root, file);
+	if (name.split("/").includes(".git") || name.includes("\n") || skip.has(name)) return;
+	if (info.isSymbolicLink()) out.set(name, { mode: "120000", link: fs.readlinkSync(file) });
+	else if (info.isFile()) out.set(name, { mode: info.mode & 0o111 ? "100755" : "100644" });
+	else if (info.isDirectory()) for (const child of fs.readdirSync(file)) walk(root, path.join(file, child), out, skip);
+}
+
+/** Blobs for the files under `names` (paths relative to the root). With a store, Kit writes them there and never to the
+ * repository; without one it only hashes them. */
+function snapshot(root: string, names: string[], store: Store | undefined, skip: Set<string>): Record<string, GitBlob> {
+	const found = new Map<string, Found>();
+	for (const name of names) walk(root, path.join(root, name), found, skip);
+	const ignored = ignoredNames(root, [...found.keys()]);
+	const kept = [...found].filter(([name]) => !ignored.has(name));
+	const files = kept.filter(([, entry]) => entry.mode !== "120000").map(([name]) => name);
+	const write = store ? ["-w"] : [];
+	const oids = files.length ? git(root, ["hash-object", ...write, "--stdin-paths"], { input: files.join("\n") + "\n", objects: store }).trim().split("\n") : [];
+	const out: Record<string, GitBlob> = {};
+	files.forEach((name, i) => { out[name] = { mode: found.get(name)!.mode, oid: oids[i] }; });
+	for (const [name, entry] of kept) {
+		if (entry.mode === "120000") out[name] = { mode: entry.mode, oid: git(root, ["hash-object", ...write, "--stdin"], { input: entry.link, objects: store }).trim() };
+	}
+	return out;
+}
+
+/** Changes from `base` to `next` carried onto `current`: a new entry, null to remove, undefined for none, false when they overlap. */
+function forward(root: string, current: GitBlob | undefined, base: GitBlob | undefined, next: GitBlob | undefined, objects?: Store): GitBlob | null | undefined | false {
+	if (same(next, base) || same(current, next)) return undefined;
+	if (same(current, base)) return next ?? null;
+	if (!current || !base || !next || [current, base, next].some(blob => blob.mode === "120000")) return false;
+	const r = run(root, ["merge-file", "--object-id", current.oid, base.oid, next.oid], { objects });
+	if (r.code !== 0) return false;
+	return { mode: next.mode === base.mode ? current.mode : next.mode, oid: r.out.trim() };
+}
+
+interface Change { path: string; to: GitBlob | null }
+
+function indexInfo(root: string, rows: Change[]) {
+	const zero = "0".repeat(git(root, ["rev-parse", "--show-object-format"]).trim() === "sha256" ? 64 : 40);
+	return rows.map(row => row.to ? `${row.to.mode} ${row.to.oid}\t${row.path}\0` : `0 ${zero}\t${row.path}\0`).join("");
+}
+
+/** The secret scan over the blobs a commit or push adds. A current hit (no `commit`) on an MCP field also names that
+ * field, so Move to secrets acts on exactly it. */
+function scanChanges(root: string, changes: Change[], objects?: Store, commit?: string): SecretHit[] {
+	const blobs: { path: string; text: string }[] = [];
+	for (const change of changes) {
+		if (!change.to || change.to.mode === "120000") continue;
+		const blob = run(root, ["cat-file", "blob", change.to.oid], { objects });
+		if (blob.code !== 0) throw new GitFailed(brief(blob.err));
+		if (!blob.bytes.includes(0)) blobs.push({ path: change.path, text: new TextDecoder("utf-8").decode(blob.bytes) });
+	}
+	const fields = new Map<string, ReturnType<typeof mcpFindings>>();
+	if (!commit) for (const blob of blobs) if (/\.json$/.test(blob.path)) fields.set(blob.path, mcpFindings(blob.path, blob.text).filter(row => row.server));
+	return scanBlobs(blobs).map(hit => {
+		const field = fields.get(hit.path)?.filter(row => row.line === hit.line && row.category === hit.category);
+		const one = field?.length === 1 ? field[0] : undefined;
+		return { path: hit.path, line: hit.line, category: hit.category, ...(commit && { commit }), ...(one && { server: one.server, in: one.in, key: one.key }) };
+	});
+}
+
+const secretMessage = (hits: SecretHit[]) =>
+	`Plaintext secret in ${hits[0].path} line ${hits[0].line}${hits[0].commit ? ` (commit ${hits[0].commit})` : ""}${hits.length > 1 ? ` and ${hits.length - 1} more` : ""}`;
+
+/** One commit on the reviewed branch from a temporary index, built in `store`. Kit imports its objects, lets `publish`
+ * record it, then moves `target.ref` only if HEAD still names that ref and the ref is still `target.old`. */
+/** The branch that holds `commit` at its tip, or else the first branch that contains it. */
+function landedOn(root: string, commit: string) {
+	const tip = git(root, ["for-each-ref", "--format=%(refname)", `--points-at=${commit}`, "refs/heads/"]).split("\n").find(Boolean);
+	return tip ?? git(root, ["for-each-ref", "--format=%(refname)", `--contains=${commit}`, "refs/heads/"]).split("\n").find(Boolean);
+}
+
+function commitChanges(root: string, target: Target, changes: Change[], message: string, store: Store, publish?: (commit: string) => void): string | undefined {
+	const index = path.join(gitPath(root, "."), `kit-index-${randomUUID()}`);
+	let tree: string;
+	try {
+		git(root, target.old ? ["read-tree", target.old] : ["read-tree", "--empty"], { index, objects: store });
+		git(root, ["update-index", "-z", "--index-info"], { index, input: indexInfo(root, changes), objects: store });
+		tree = git(root, ["write-tree"], { index, objects: store }).trim();
+	} finally {
+		fs.rmSync(index, { force: true });
+		fs.rmSync(`${index}.lock`, { force: true });
+	}
+	if (target.old && tree === git(root, ["rev-parse", `${target.old}^{tree}`]).trim()) return undefined;
+	const commit = git(root, ["commit-tree", tree, ...(target.old ? ["-p", target.old] : []), "-F", "-"], { input: message, objects: store }).trim();
+	importObjects(root, store, commit, target.old);
+	publish?.(commit);
+	if (symbolicHead(root) !== target.ref) throw new GitFailed("The Kit folder switched to another branch; retry commits on the branch it is on now");
+	// Kit moves HEAD, not a branch by name: Git locks HEAD and the branch it names in one transaction, so a checkout
+	// cannot switch between the check and the update, and only the checked-out branch can move. Git refuses to verify
+	// HEAD and update its branch by name in one transaction, so this is the form that keeps the branch stable.
+	const moved = run(root, ["update-ref", "-m", message.split("\n")[0], "HEAD", commit, target.old ?? ""]);
+	if (moved.code !== 0 || !landedOn(root, commit))
+		throw new GitFailed("Someone committed in the Kit folder at the same time; retry commits on top of it");
+	return commit;
+}
+
+function readIndex(root: string, names: string[], index: string) {
+	const map = new Map<string, { mode: string; oid: string; stage: string }[]>();
+	if (!names.length) return map;
+	for (const row of git(root, ["ls-files", "-s", "-z", "--", ...names.map(name => `:(literal)${name}`)], { index }).split("\0")) {
+		const tab = row.indexOf("\t");
+		if (tab < 0) continue;
+		const [mode, oid, stage] = row.slice(0, tab).split(" "), name = row.slice(tab + 1);
+		map.set(name, [...map.get(name) ?? [], { mode, oid, stage }]);
+	}
+	return map;
+}
+
+/** Bring the real index forward without dropping the user's staged work: an entry that matched the old HEAD takes the
+ * new blob; a staged change gets the commit's change merged in, or stays and gets a notice. Kit holds Git's index lock
+ * from the read to the replacement, so a `git add` cannot fall between them. */
+function reconcileIndex(root: string, ref: string, old: Map<string, GitBlob>, changes: Change[]) {
+	const notices: string[] = [], rows: Change[] = [];
+	const file = gitPath(root, "index"), lock = `${file}.lock`;
+	if (!lockIndex(lock)) return ["Another Git command was using the staging area; Kit left it as it was, so it may still show Kit's change"];
+	const temp = path.join(path.dirname(file), `kit-index-${randomUUID()}`);
+	try {
+		// A checkout takes this lock too: with it held, HEAD cannot move to another branch under Kit.
+		if (symbolicHead(root) !== ref) return [`The Kit folder is no longer on ${ref.replace(/^refs\/heads\//, "")}; Kit left the staging area as it was`];
+		if (exists(file)) fs.copyFileSync(file, temp);
+		const index = readIndex(root, changes.map(change => change.path), temp);
+		for (const change of changes) {
+			const found = index.get(change.path);
+			if (found?.some(entry => entry.stage !== "0")) { notices.push(`${change.path}: a merge is in progress in the staging area; Kit left it as it was`); continue; }
+			const staged = found?.[0], was = old.get(change.path), to = change.to ?? undefined;
+			if (same(staged, to)) continue;
+			if (same(staged, was)) { rows.push(change); continue; }
+			const merged = staged && was && to ? forward(root, staged, was, to) : false;
+			if (merged) rows.push({ path: change.path, to: merged });
+			else notices.push(`${change.path}: your staged change was kept as it was; it does not include the committed change`);
+		}
+		if (rows.length) {
+			const r = run(root, ["update-index", "-z", "--index-info"], { input: indexInfo(root, rows), index: temp });
+			if (r.code !== 0) notices.push(`Kit could not update the staging area: ${brief(r.err)}`);
+			else fs.renameSync(temp, file);
+		}
+	} finally {
+		fs.rmSync(temp, { force: true });
+		fs.rmSync(`${temp}.lock`, { force: true });
+		fs.rmSync(lock, { force: true });
+	}
+	return notices;
+}
+
+/** Take Git's index lock. Kit writes `kit:PID:nonce` into a private file first and links it to `index.lock`, which fails
+ * when the lock exists: the lock never appears without its marker. A lock left by a Kit process that is gone can be
+ * cleared; a live or unknown lock is never touched. Returns whether Kit holds the lock. */
+function lockIndex(lock: string): boolean {
+	const dir = path.dirname(lock);
+	// Marked files that a stopped Kit left (every caller holds the journal lock, so none is in use).
+	for (const name of fs.readdirSync(dir)) if (name.startsWith("kit-lock-")) fs.rmSync(path.join(dir, name), { force: true });
+	const marked = path.join(dir, `kit-lock-${randomUUID()}`);
+	fs.writeFileSync(marked, `kit:${process.pid}:${randomUUID()}\n`, { flag: "wx", mode: 0o644 });
+	try {
+		for (let tries = 0; tries < 2; tries++) {
+			try { fs.linkSync(marked, lock); return true; }
+			catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST" || tries) return false;
+				let text: string;
+				try { text = fs.readFileSync(lock, "utf8"); } catch { continue; }
+				const pid = /^kit:(\d+):[0-9a-f-]+\n$/.exec(text)?.[1];
+				if (!pid || alive(Number(pid))) return false;
+				// Clear exactly that lock: it must still hold the same text.
+				try { if (fs.readFileSync(lock, "utf8") !== text) return false; fs.unlinkSync(lock); } catch { continue; }
+			}
+		}
+		return false;
+	} finally { fs.rmSync(marked, { force: true }); }
+}
+
+function alive(pid: number) {
+	try { process.kill(pid, 0); return true; }
+	catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+}
+
+/** After the commit landed: reconcile the index only while HEAD still names the branch whose tip it is. */
+function finish(root: string, commit: string, old: Map<string, GitBlob>, changes: Change[]) {
+	const tips = git(root, ["for-each-ref", "--format=%(refname)", `--points-at=${commit}`, "refs/heads/"]).split("\n").filter(Boolean);
+	const head = symbolicHead(root), ref = head && tips.includes(head) ? head : tips[0];
+	if (!ref) return ["Later commits are on top of Kit's commit; Kit left the staging area as it was"];
+	return reconcileIndex(root, ref, old, changes);
+}
+
+function commitMessage(j: Journal) {
+	const op = j.plan.op.startsWith("undo-") ? `undo ${j.plan.op.slice(5)}` : j.plan.op;
+	const names = [...new Set((j.plan.selection ?? []).map(item => item.name))];
+	const what = names.length ? ` ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}` : "";
+	return `Kit: ${op}${what}\n\nKit-Operation: ${j.plan.id}\n`;
+}
+
+/** Before Apply writes: record the blobs of every file in the Kit folder the operation names. */
+export function captureApply(ctx: LocalState, j: Journal) {
+	if (j.git) return;
+	const root = kitRepo(ctx);
+	if (!root) return;
+	// A step path through a linked parent still names the file Git sees.
+	const names = [...new Set(j.plan.steps.flatMap(stepPaths).map(file => path.join(real(path.dirname(file)), path.basename(file)))
+		.filter(file => file !== root && under(file, root)).map(file => slash(root, file)))];
+	if (!names.length) return;
+	j.git = { root, paths: names, state: "applying" };
+	try {
+		j.git.before = captureImage(ctx, j, "before", hostOnly(ctx, root));
+		unbroken.add(j.plan.id);
+	}
+	catch (error) {
+		j.git.state = "not-committed";
+		j.git.reason = `Kit could not read Git before Apply: ${reason(error)}`;
+	}
+}
+
+/** Right after the last step's effect, before its receipt is saved: record the files the operation left, so the
+ * commit holds that result and never a later edit. Only an operation whose steps all ran in this process records it
+ * (a resumed last step does not call this at all); after any stop Kit cannot tell the result from a later edit, so
+ * the operation stays applied, not committed. */
+export function recordAfter(ctx: LocalState, j: Journal) {
+	const record = j.git;
+	if (!record || record.state !== "applying" || record.after || !record.before) return;
+	if (!unbroken.has(j.plan.id)) {
+		record.state = "not-committed";
+		record.reason = "Apply stopped and finished later, so Kit cannot tell its result from a later edit; use Commit outside changes";
+		return;
+	}
+	try {
+		record.after = captureImage(ctx, j, "after", new Set([...hostOnly(ctx, record.root), ...cleanupNames(record.root, j)]));
+	} catch (error) {
+		record.state = "not-committed";
+		record.reason = `Kit could not read Git after Apply: ${reason(error)}`;
+	}
+}
+
+function buildCommit(ctx: LocalState, j: Journal, persist: () => void) {
+	const record = j.git!, root = record.root;
+	withStore(ctx, root, store => {
+		restoreImages(ctx, j, root, store);
+		buildFrom(j, store, persist);
+	});
+}
+
+function buildFrom(j: Journal, store: Store, persist: () => void) {
+	const record = j.git!, root = record.root, before = record.before!, after = record.after!;
+	const target = targetOf(root), tree = treeOf(root, target.old);
+	const changes: Change[] = [], overlap: string[] = [];
+	for (const name of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+		const next = forward(root, tree.get(name), before[name], after[name], store);
+		if (next === false) overlap.push(name);
+		else if (next !== undefined) changes.push({ path: name, to: next });
+	}
+	if (overlap.length) throw new GitFailed(`Outside changes in ${overlap.join(", ")} overlap Kit's change; use Commit outside changes, then retry`);
+	const secrets = scanChanges(root, changes, store);
+	if (secrets.length) {
+		record.secrets = secrets;
+		throw new GitFailed(secretMessage(secrets));
+	}
+	const commit = changes.length ? commitChanges(root, target, changes, commitMessage(j), store, id => {
+		record.publishing = { ...target, commit: id, changes };
+		persist();
+	}) : undefined;
+	if (!commit) { record.state = "unchanged"; return; }
+	settle(record, commit, finish(root, commit, tree, changes));
+}
+
+function settle(record: KitCommit, commit: string, notices: string[]) {
+	if (notices.length) record.notices = notices;
+	record.state = "committed";
+	record.commit = commit;
+	delete record.publishing;
+}
+
+/** A commit Kit recorded before it moved the ref: report it when the ref has it, and finish the index work only
+ * when the ref is still exactly that commit. Returns whether it was published. */
+function settlePublished(record: KitCommit) {
+	const p = record.publishing!, root = record.root;
+	delete record.publishing;
+	if (!landedOn(root, p.commit)) return false;
+	settle(record, p.commit, finish(root, p.commit, treeOf(root, p.old), p.changes));
+	return true;
+}
+
+function attempt(ctx: LocalState, j: Journal) {
+	const record = j.git!, persist = () => save(journalPath(ctx, j.plan.id), j);
+	delete record.reason; delete record.secrets; delete record.notices;
+	try {
+		if (!(record.publishing && settlePublished(record))) {
+			if (!record.before) throw new GitFailed("Kit has no record of these files before Apply; use Commit outside changes");
+			if (!record.after) throw new GitFailed("Kit has no record of these files after Apply; use Commit outside changes");
+			buildCommit(ctx, j, persist);
+		}
+	} catch (error) {
+		record.state = "not-committed";
+		record.reason = reason(error);
+	}
+	if (record.state === "committed" || record.state === "unchanged") dropImages(j);
+}
+
+/** After Apply (or Undo) finishes: one commit. A failure leaves it "applied, not committed". Returns whether the journal changed. */
+export function commitApply(ctx: LocalState, j: Journal) {
+	if (j.phase !== "done" || j.git?.state !== "applying") return false;
+	attempt(ctx, j);
+	sweepImages(ctx);
+	return true;
+}
+
+export function gitView(record?: KitCommit) {
+	if (!record) return undefined;
+	const { state, commit, reason, secrets, notices } = record;
+	return { state: state === "applying" ? "not-committed" : state, commit, reason, secrets, notices };
+}
+
+function pending(ctx: LocalState, root: string) {
+	return [...entries(ctx)].filter(j => j.phase === "done" && j.git?.root === root && (j.git.state === "not-committed" || j.git.state === "applying"));
+}
+
+interface Outside { path: string; change: "added" | "changed" | "removed"; kit?: string; blob: GitBlob | null }
+
+function outsideFiles(ctx: LocalState, root: string, store?: Store) {
+	const head = headOf(root), tree = treeOf(root, head);
+	const names = new Set<string>();
+	const status = git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"]);
+	for (const row of status.split("\0")) if (row.length > 3) names.add(row.slice(3));
+	const skip = hostOnly(ctx, root);
+	const present = [...names].filter(name => !name.endsWith("/") && !skip.has(name) && exists(path.join(root, name)));
+	const now = snapshot(root, present, store, skip);
+	const owners = pending(ctx, root);
+	const files: Outside[] = [];
+	for (const name of [...names].sort()) {
+		if (name.endsWith("/") || skip.has(name)) continue;
+		const blob = now[name] ?? null, was = tree.get(name);
+		if (same(blob, was) || !blob && exists(path.join(root, name))) continue;
+		const kit = owners.find(j => j.git!.paths.some(owned => name === owned || name.startsWith(`${owned}/`)))?.plan.id;
+		files.push({ path: name, change: !blob ? "removed" : was ? "changed" : "added", ...(kit && { kit }), blob });
+	}
+	const ref = symbolicHead(root) ?? null;
+	return { head, ref, tree, files, token: hash(JSON.stringify([ref, head ?? null, files])) };
+}
+
+function commitOutside(ctx: LocalState, token: string) {
+	return withJournal(ctx, () => {
+		const root = requireRepo(ctx);
+		return withStore(ctx, root, store => {
+			const { head, ref, tree, files, token: now } = outsideFiles(ctx, root, store);
+			if (now !== token) refuse("The outside changes changed: review them again", "Review again");
+			if (!files.length) refuse("There are no outside changes to commit");
+			if (!symbolicHead(root)) refuse("HEAD is detached in the Kit folder; switch to a branch first");
+			const changes = files.map(file => ({ path: file.path, to: file.blob }));
+			const secrets = scanChanges(root, changes, store);
+			if (secrets.length) throw new GitRefusal(secretMessage(secrets), { secrets }, ["Open in editor", "Store as secret"]);
+			const target = targetOf(root);
+			if (target.ref !== ref || target.old !== head) refuse("Someone committed in the Kit folder at the same time: review the outside changes again", "Review again");
+			let commit: string | undefined;
+			try {
+				commit = commitChanges(root, target, changes, `Kit: commit outside changes\n\n${files.map(file => `${file.change} ${file.path}`).join("\n")}\n`, store);
+			}
+			catch (error) { refuse(reason(error)); }
+			if (!commit) refuse("There are no outside changes to commit");
+			const notices = finish(root, commit, tree, changes);
+			const settled: string[] = [];
+			const next = treeOf(root, commit);
+			for (const j of pending(ctx, root)) {
+				const record = j.git!;
+				if (!record.after || !record.before) continue;
+				const names = new Set([...Object.keys(record.before), ...Object.keys(record.after)]);
+				if (![...names].every(name => same(record.after![name], record.before![name]) || same(next.get(name), record.after![name]))) continue;
+				record.state = "committed";
+				record.commit = commit;
+				delete record.reason; delete record.secrets;
+				dropImages(j);
+				save(journalPath(ctx, j.plan.id), j);
+				settled.push(j.plan.id);
+			}
+			return { commit, files: files.map(({ blob: _blob, ...row }) => row), settled, ...(notices.length && { notices }) };
+		});
+	});
+}
+
+function retryCommit(ctx: LocalState, id: string) {
+	return withJournal(ctx, () => {
+		const j = load(ctx, id), record = j.git;
+		if (!record || (record.state !== "not-committed" && record.state !== "applying")) refuse(`Operation ${id} has no commit to retry`);
+		if (j.phase === "undone") {
+			if (record.images) { dropImages(j); save(journalPath(ctx, id), j); }
+			refuse("Undo replaced this change; there is nothing to commit");
+		}
+		if (j.phase !== "done") refuse(`Operation ${id} is ${j.phase}; use kit recover`);
+		if (kitRepo(ctx) !== record.root) refuse("The Kit folder no longer has this Git history");
+		attempt(ctx, j);
+		save(journalPath(ctx, id), j);
+		if (record.state === "not-committed") throw new GitRefusal(record.reason ?? "Kit could not commit", { secrets: record.secrets }, ["Retry commit", "Commit outside changes"]);
+		return j;
+	});
+}
+
+/** A path as one literal Git ignore pattern anchored at the root. */
+const literal = (name: string) => `/${name.replace(/[\\*?[\]!#]/g, "\\$&").replace(/ +$/, spaces => spaces.replace(/ /g, "\\ "))}`;
+
+function ignoreLines(ctx: LocalState, root: string) {
+	const lines: string[] = [];
+	// The host age key and readable cache (slice 8) live outside the Kit folder; ignore them if a layout puts them inside.
+	for (const name of hostOnly(ctx, root)) lines.push(literal(name));
+	if (under(ctx.shelf, root) && ctx.shelf !== root) lines.push(`${literal(slash(root, ctx.shelf))}/`);
+	lines.push(".kit-*", ".DS_Store", "*~", "*.swp");
+	// The SOPS store is ciphertext and belongs in the history, whatever an earlier rule such as `*.yaml` says.
+	const store = secretFiles(ctx).store;
+	if (under(store, root)) lines.push(`!${literal(slash(root, store))}`);
+	return lines;
+}
+
+/** Check the rules Git will apply: host-only files ignored, the SOPS store kept. */
+function checkIgnores(ctx: LocalState, root: string) {
+	const warnings: string[] = [];
+	const shelf = under(ctx.shelf, root) && ctx.shelf !== root ? [slash(root, ctx.shelf)] : [];
+	const hidden = [...hostOnly(ctx, root), ...shelf];
+	const store = secretFiles(ctx).store, kept = under(store, root) ? [slash(root, store)] : [];
+	const ignored = ignoredNames(root, [...hidden, ...kept]);
+	for (const name of hidden) if (!ignored.has(name)) warnings.push(`.gitignore does not ignore ${name}; add the line ${literal(name)}`);
+	for (const name of kept) if (ignored.has(name)) warnings.push(`.gitignore ignores ${name}, so its ciphertext stays out of the history; remove the rule that matches it`);
+	return warnings;
+}
+
+function init(ctx: LocalState) {
+	return withJournal(ctx, () => {
+		const root = ctx.kit;
+		if (!stat(root)?.isDirectory()) refuse("Set up the Kit folder first", "Set up Kit folder");
+		if (exists(path.join(root, ".git"))) refuse("The Kit folder already has Git");
+		const warnings: string[] = [];
+		const outer = run(root, ["rev-parse", "--show-toplevel"]);
+		if (outer.code === 0) warnings.push(`The Kit folder is inside the Git repository at ${outer.out.trim()}; Kit commits only to its own`);
+		const named = run(root, ["config", "--get", "init.defaultBranch"]).code === 0;
+		git(root, ["init", "-q", ...(named ? [] : ["--initial-branch=main"])]);
+		const ignored = ignoreLines(ctx, root), file = path.join(root, ".gitignore");
+		const info = fs.lstatSync(file, { throwIfNoEntry: false });
+		// A link, a hard-linked file or another user's file belongs to someone else: Kit leaves it and says what to add.
+		const owned = !info || info.isFile() && info.nlink === 1 && info.uid === process.getuid!();
+		let candidate: string | undefined, failure: string | undefined, secrets: SecretHit[] | undefined;
+		if (!owned) {
+			failure = `.gitignore in the Kit folder ${info!.isSymbolicLink() ? "is a link to another file" : "belongs to another tool"}; Kit left it as it was. Add these lines where it comes from: ${ignored.join("  ")}`;
+		} else {
+			let existing = "";
+			if (info) {
+				const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+				try { existing = fs.readFileSync(fd, "utf8"); } finally { fs.closeSync(fd); }
+			}
+			const rules = existing.split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+			const have = new Set(rules);
+			// The SOPS store exception must be the last rule, or a later `*.yaml` would ignore the store again.
+			const keep = ignored.find(line => line.startsWith("!"));
+			const missing = ignored.filter(line => !have.has(line) || line === keep && rules.at(-1) !== keep);
+			const header = existing ? "" : "# Kit: files that stay on this host. secrets.sops.yaml is ciphertext and stays in the history.\n";
+			candidate = missing.length ? `${existing}${existing && !existing.endsWith("\n") ? "\n" : ""}${header}${missing.join("\n")}\n` : existing;
+			if (missing.length) {
+				const temp = path.join(root, `.kit-gitignore-${randomUUID()}`);
+				try {
+					const fd = fs.openSync(temp, "wx", info ? Number(info.mode) & 0o777 : 0o644);
+					try { fs.writeFileSync(fd, candidate); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+					fs.renameSync(temp, file);
+				} finally { fs.rmSync(temp, { force: true }); }
+			}
+			const hits = scanBlobs([{ path: ".gitignore", text: candidate }]);
+			if (hits.length) {
+				secrets = hits.map(hit => ({ path: hit.path, line: hit.line, category: hit.category }));
+				failure = `${secretMessage(secrets)}; Kit did not commit .gitignore`;
+				candidate = undefined;
+			}
+		}
+		warnings.push(...checkIgnores(ctx, root));
+		let commit: string | undefined;
+		if (candidate !== undefined) {
+			const text = candidate;
+			try {
+				commit = withStore(ctx, root, store => {
+					const blob = git(root, ["hash-object", "-w", "--stdin"], { input: text, objects: store }).trim();
+					const change = [{ path: ".gitignore", to: { mode: "100644", oid: blob } }], target = targetOf(root);
+					const made = commitChanges(root, target, change, "Kit: start the Kit folder history\n", store);
+					if (made) warnings.push(...finish(root, made, new Map(), change));
+					return made;
+				});
+			} catch (error) { failure = reason(error); }
+		}
+		return { repo: true, root, ignored, committed: !!commit, ...(commit && { commit }), ...(failure && { reason: failure }), ...(secrets && { secrets }), warnings };
+	});
+}
+
+function remoteUrl(root: string) {
+	const r = run(root, ["remote", "get-url", REMOTE]);
+	return r.code === 0 ? r.out.trim() : undefined;
+}
+
+/** A URL that carries a password or token: any user part in an HTTP(S) or FTP URL, a `user:password` part in any other. */
+export function credentialUrl(url: string) {
+	const m = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)@/i.exec(url);
+	return !!m && (/^(?:https?|ftps?)$/i.test(m[1]) || m[2].includes(":"));
+}
+
+const CREDENTIAL_URL = "The remote URL holds a user name or password; remove it and sign in with a Git credential helper or SSH agent";
+
+function setRemote(ctx: LocalState, url: string | undefined) {
+	const root = requireRepo(ctx);
+	if (url === undefined) {
+		if (remoteUrl(root) !== undefined) git(root, ["remote", "remove", REMOTE]);
+		return { remote: null };
+	}
+	if (!url || url.startsWith("-") || url.trim() !== url || /[\0-\x1f\x7f]/.test(url)) refuse("Give a Git remote URL");
+	if (credentialUrl(url)) refuse(CREDENTIAL_URL);
+	git(root, remoteUrl(root) === undefined ? ["remote", "add", REMOTE, url] : ["remote", "set-url", REMOTE, url]);
+	return { remote: { name: REMOTE, url: scrub(url) } };
+}
+
+/** The one URL Git pushes `origin` to, after `pushurl`, `insteadOf` and `pushInsteadOf`. Kit refuses one with
+ * credentials before a transport gets it. The push names `origin`, so Git resolves it once, the same way. */
+function pushDestination(root: string) {
+	const urls = run(root, ["remote", "get-url", "--push", "--all", REMOTE]).out.split("\n").filter(Boolean);
+	if (!urls.length) refuse("Set a remote first", "Set remote");
+	if (urls.some(credentialUrl)) refuse(CREDENTIAL_URL, "Set remote");
+	if (urls.length > 1) refuse("origin has more than one push URL; Kit pushes to one destination. Keep one push URL, then push again", "Open in Terminal");
+	const url = urls[0];
+	if (url.startsWith("-") || /[\0-\x1f\x7f]/.test(url)) refuse("Give a Git remote URL", "Set remote");
+	return url;
+}
+
+function outgoingSecrets(root: string, head: string) {
+	const hits: SecretHit[] = [], seen = new Set<string>();
+	const commits = git(root, ["rev-list", "--reverse", head]).split("\n").filter(Boolean);
+	for (const commit of commits) {
+		const fields = git(root, ["diff-tree", "-r", "-m", "-z", "--root", "--no-commit-id", "--no-renames", commit]).split("\0");
+		const changes: Change[] = [];
+		for (let i = 0; i + 1 < fields.length; i += 2) {
+			const [, mode, , oid, status] = fields[i].split(" ");
+			if (status === "D" || seen.has(oid) || !/^100(?:644|755)$/.test(mode)) continue;
+			seen.add(oid);
+			changes.push({ path: fields[i + 1], to: { mode, oid } });
+		}
+		hits.push(...scanChanges(root, changes, undefined, commit.slice(0, 7)));
+	}
+	return hits;
+}
+
+function pushReason(out: string, err: string) {
+	for (const line of out.split("\n")) {
+		if (!line.startsWith("!")) continue;
+		const summary = line.split("\t")[2] ?? "";
+		return /\((.+)\)\s*$/.exec(summary)?.[1] ?? summary.replace(/^\[|\]$/g, "");
+	}
+	if (/terminal prompts disabled|Authentication failed|could not read Username|Permission denied/i.test(err)) return "authentication failed";
+	return brief(err);
+}
+
+function rejected(why: string, detail: string): never {
+	throw new GitRefusal(`The remote refused the push: ${why}`, { push: { reason: why, detail } }, ["Open in Terminal"]);
+}
+
+function push(ctx: LocalState) {
+	const root = requireRepo(ctx);
+	const ref = symbolicHead(root);
+	if (!ref?.startsWith("refs/heads/")) refuse("HEAD is detached in the Kit folder; switch to a branch first");
+	const branch = ref.slice("refs/heads/".length);
+	remoteUrl(root) ?? refuse("Set a remote first", "Set remote");
+	const url = pushDestination(root);
+	if (git(root, ["rev-parse", "--is-shallow-repository"]).trim() === "true")
+		refuse("The Kit folder has a shallow history; Kit cannot scan what a push sends. Push from a full clone", "Open in Terminal");
+	const head = refValue(root, ref) ?? refuse("There is nothing to push yet");
+	// Kit cannot prove which history the destination already has without forcing, so it scans all of it.
+	const secrets = outgoingSecrets(root, head);
+	if (secrets.length) throw new GitRefusal(`${secretMessage(secrets)}; the push did not start`, { secrets }, ["Open in editor", "Store as secret"]);
+	// Read the destination again just before the push: a change made outside Kit during the scan refuses the push.
+	if (pushDestination(root) !== url) refuse("origin changed while Kit checked the push; review the remote, then push again", "Set remote");
+	// An ordinary push: Git refuses a non-fast-forward. Exactly the scanned commit to one branch; no tags, no other refs.
+	const r = run(root, ["push", "--porcelain", "--no-follow-tags", REMOTE, `${head}:${ref}`]);
+	if (r.code !== 0) rejected(pushReason(r.out, r.err), scrub(r.err.trim()));
+	run(root, ["config", `branch.${branch}.remote`, REMOTE]);
+	run(root, ["config", `branch.${branch}.merge`, ref]);
+	return { pushed: true, remote: { name: REMOTE, url: scrub(url) }, branch, commit: head };
+}
+
+function status(ctx: LocalState) {
+	// The suggestion is the user's own setting; Simul names no host of its own.
+	const remote = run(process.cwd(), ["config", "--global", "--get", "simul.kitRemote"]).out.trim();
+	const root = kitRepo(ctx), suggested = remote || null;
+	if (!root) {
+		const outer = stat(ctx.kit)?.isDirectory() ? run(ctx.kit, ["rev-parse", "--show-toplevel"]) : undefined;
+		return { repo: false, root: ctx.kit, ...(outer?.code === 0 && { inside: outer.out.trim() }), remote: null, suggested, pending: [], outside: 0 };
+	}
+	const head = headOf(root), branch = branchOf(root), url = remoteUrl(root);
+	const ahead = url === undefined ? undefined : head ? Number(git(root, ["rev-list", "--count", head, "--not", `--remotes=${REMOTE}`]).trim()) : 0;
+	return { repo: true, root, ...(branch && { branch }), ...(head && { head }), remote: url === undefined ? null : { name: REMOTE, url: scrub(url) }, suggested,
+		...(ahead !== undefined && { ahead }),
+		pending: pending(ctx, root).map(j => ({ id: j.plan.id, op: j.plan.op, reason: j.git!.reason ?? "Kit has not committed this operation yet", ...(j.git!.secrets && { secrets: j.git!.secrets }) })),
+		outside: outsideFiles(ctx, root).files.length };
+}
+
+/** `kit git VERB …`. `show` renders an operation the way apply does. */
+export function gitCommand(ctx: LocalState, args: string[], yes: boolean, show: (j: Journal) => object): object {
+	const [verb, first, second, ...extra] = args;
+	const confirm = () => { if (!yes) refuse(`Confirm kit git ${verb} with --yes`); };
+	if (verb === "status" && !first) return status(ctx);
+	if (verb === "init" && !first) { confirm(); return init(ctx); }
+	if (verb === "retry" && first && !second) { confirm(); return show(retryCommit(ctx, first)); }
+	if (verb === "outside" && !first) {
+		const { head, files, token } = outsideFiles(ctx, requireRepo(ctx));
+		return { ...(head && { head }), token, files: files.map(({ blob: _blob, ...row }) => row) };
+	}
+	if (verb === "outside" && first && !second) { confirm(); return commitOutside(ctx, first); }
+	// Save remote and push hold the journal lock: no Kit command can redirect `origin` while a push scans and sends.
+	if (verb === "remote" && first === "set" && second !== undefined && !extra.length) { confirm(); return withJournal(ctx, () => setRemote(ctx, second)); }
+	if (verb === "remote" && first === "remove" && second === undefined) { confirm(); return withJournal(ctx, () => setRemote(ctx, undefined)); }
+	if (verb === "push" && !first) { confirm(); return withJournal(ctx, () => push(ctx)); }
+	refuse("Use kit git status|init|retry PLAN_ID|outside [TOKEN]|remote set URL|remote remove|push");
+}

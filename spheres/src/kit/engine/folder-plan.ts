@@ -13,6 +13,7 @@ import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
 import { sameInode } from "./folder-steps";
 import { providerMoves, providerPathType, retainedImports } from "./module-closure";
+import { ClaimInSource, deliveredCopy, hostName, managedOn } from "../kit-owner";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -22,6 +23,8 @@ interface FolderPlanner {
 	shelfRelocation?: Plan["shelfRelocation"];
 	policy: SpheresFile;
 	warnings: Set<string>; preview: Item[];
+	/** The one policy edit changes only the owner record (`authorize`'s `ownerField`). */
+	ownerField: boolean;
 }
 
 const root = ["editors", "simul"];
@@ -136,13 +139,16 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 		}
 		p.warnings.add(`Move the Shelf to ${nextShelf}`);
 	} else builder.mkdir(nextShelf);
+	// The host that sets up the Kit folder owns it: other hosts show it read-only.
+	const owner = { id: ctx.host, name: hostName() };
 	if (!scan.policy.present && scan.policy.reason === "no file") {
 		const file = plainPath(ctx.policy);
 		p.checkChezmoi([file]);
-		const text = JSON.stringify({ version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portablePath(dest, scan.home) } } }, null, 2) + "\n";
+		const text = JSON.stringify({ version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: portablePath(dest, scan.home), kit_owner: owner } } }, null, 2) + "\n";
 		builder.steps.push({ type: "file", path: file, text, create: true });
 		p.policy = parseSpheresFile(text, scan.home);
-	} else p.policyEdit([policyEdit(p, [...root, "kit_folder"], portablePath(dest, scan.home), [0, 1])], { kind: "kit", key: dest });
+	} else p.policyEdit([policyEdit(p, [...root, "kit_folder"], portablePath(dest, scan.home), [0, 1]), policyEdit(p, [...root, "kit_owner"], owner, [0, 1])],
+		{ kind: "kit", key: dest });
 	return { path: dest, ...(current && { identity: { dev: String(current.dev), ino: String(current.ino), birth: String(current.birthtimeNs) } }) };
 }
 
@@ -275,27 +281,59 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	return { source, dest, converts };
 }
 
+/**
+ * `kit owner claim`: this host manages the Kit from now on. The host that managed it reads the change with the
+ * spheres file, and its own copy then turns read-only. A copy omp-devbox-sync delivers is refused: the next
+ * push would replace every change made here.
+ */
+export function claimOwner(p: FolderPlanner) {
+	const { ctx, scan } = p;
+	const kit = checkedKitFolder(scan.policy, scan.home);
+	if (!kit || !scan.policy.present) refuse("Set up the Kit folder first");
+	const host = managedOn(scan.policy, scan.home);
+	if (host === undefined) refuse("This host already manages this Kit");
+	if (deliveredCopy(kit.path, scan.home)) refuse(`This Kit is a copy omp-devbox-sync delivers from ${host}. The next push would replace any change here. Change Kit on ${host}.`);
+	p.ownerField = true;
+	// A claim and its Undo stay recoverable only as one owner-record patch: no chezmoi deployment step.
+	const writer = p.owner(ctx.policy, "policy");
+	if (writer.kind === "chezmoi") throw new ClaimInSource(writer.physical);
+	p.policyEdit([policyEdit(p, [...root, "kit_owner"], { id: ctx.host, name: hostName() }, [0, 1])], { kind: "kit", key: kit.path });
+	p.warnings.add(`${host} stops managing this Kit once it reads this spheres file`);
+}
+
 export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Plan["kitFolder"]> {
 	const { ctx, scan, builder } = p;
 	const existing = absolute(request.destination);
-	strictDirectory(existing);
-	localSafety(ctx, existing);
-	const cloned = path.join(existing, "spheres.json");
+	// A host that does not manage the Kit gets it delivered at its configured path, often as a link to the
+	// owner's current generation (omp-devbox-sync). Links go through that stable path, never into one
+	// generation, and this host writes nothing inside the Kit: the owner ships the rest.
+	const alias = fs.lstatSync(existing, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+	const phys = alias ? real(existing) : existing;
+	strictDirectory(phys);
+	localSafety(ctx, phys);
+	const cloned = path.join(phys, "spheres.json");
 	const present = scan.policy.present;
 	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(exists(cloned) ? readText(plainPath(cloned)) : null, scan.home);
 	const kit = checkedKitFolder(policy, scan.home);
 	if (!kit || policy.problems.length) refuse("This host needs the spheres file with the Kit folder and adopted bundles", "Copy the spheres file from the first host");
+	const elsewhere = managedOn(policy, scan.home) !== undefined;
+	// Only the delivered Kit path itself may be a link, and only on a host that does not manage the Kit.
+	if (alias && !(elsewhere && kit.path === existing)) plainPath(existing);
+	const kitRoots = [existing, phys, kit.path, real(kit.path)];
+	const insideKit = (file: string) => kitRoots.some(root => under(file, root) || under(real(path.dirname(file)), root));
+	/** A path below the Kit, checked for links at its physical place. */
+	const inKit = (file: string) => { plainPath(path.join(phys, path.relative(existing, file))); return file; };
 	const missing = new Map<string, string>();
 	const need = (file: string, kind?: "file" | "dir") => {
 		if (kind || !missing.has(file)) missing.set(file, kind ? `This host needs a ${kind === "dir" ? "folder" : "file"} at ${file}` : `This host needs ${file}`);
 	};
 	for (const name of ["bundles", "shelf"]) {
-		const file = plainPath(path.join(existing, name));
+		const file = plainPath(path.join(phys, name));
 		if (!exists(file)) need(file); else strictDirectory(file);
 	}
 	if (!present) builder.mkdir(ctx.config);
 	function link(file: string, target: string) {
-		if (real(file) === target && stat(file)?.isSymbolicLink()) return;
+		if (real(file) === real(target) && stat(file)?.isSymbolicLink()) return;
 		plainPath(path.dirname(file));
 		if (exists(file)) refuse(`The link path is occupied: ${file}`, "Open in editor");
 		if (!disk(path.dirname(file)) && !builder.made.has(path.dirname(file))) { need(path.dirname(file)); return; }
@@ -304,6 +342,11 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	}
 	const newLinks: string[] = [];
 	const add = (file: string, target: string) => {
+		// The one write at the Kit path itself: the configured path, absent, as this host's alias to the copy.
+		if (elsewhere && !(file === kit.path && target === existing) && insideKit(file)) {
+			if (!(real(file) === real(target) && stat(file)?.isSymbolicLink())) need(file);
+			return;
+		}
 		if (link(file, target)) newLinks.push(file);
 	};
 	if (kit.path !== existing) {
@@ -360,7 +403,7 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 				: `Keep provider helpers in ${record.source}`);
 		}
 		for (const entry of record.entries) {
-			const target = plainPath(path.join(dest, entry));
+			const target = inKit(path.join(dest, entry));
 			if (!exists(target)) { need(target); continue; }
 			const file = path.join(record.source, entry);
 			add(file, target);

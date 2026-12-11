@@ -209,8 +209,112 @@ local function review_folder(st, cx, draft, button, overlay)
 	return overlay(cx, "kit-write", label[draft.op], "pen", if not st.write_busy then "kit-w-clear" else nil, kids, foot, false)
 end
 
+local function secret_line(st, item)
+	for _, finding in Write.secret_findings(st, { kind = "mcp", path = item.path, name = item.server }) do
+		if finding.key == item.key and finding["in"] == item["in"] then return finding.line end
+	end
+	return nil
+end
+
+-- A plan or Apply refused for a plaintext secret offers the secret actions.
+-- Move needs the status finding that names the server field.
+local function plaintext_controls(st, button, lines, controls)
+	local plaintext = st.write.plaintext
+	if not plaintext then return end
+	table.insert(lines, U.text("kit-folder-path", Model.short(plaintext.path, st.model.home) .. " · Line " .. plaintext.line
+		.. (if type(plaintext.category) == "string" then " · " .. U.sentence((plaintext.category:gsub("-", " "))) else ""), "plaintext"))
+	local busy = st.write_busy
+	local finding = Write.secret_target(st, plaintext.path, plaintext.line)
+	local key = Write.secret_key(st)
+	table.insert(controls, button("secret-open", "Open in editor", if not busy then "kit-w-secret-open=" .. plaintext.path else nil))
+	if key and not key.present then
+		table.insert(controls, button("secret-setup", "Set up secrets on this host", if not busy then "kit-w-secret-setup" else nil))
+		return
+	end
+	local item = Write.item(st, st.selected)
+	table.insert(controls, button("secret-store", "Store as secret",
+		if not busy and item and item.kind == "mcp" then "kit-w-secret-store" else nil))
+	table.insert(controls, button("secret-move", "Move to secrets",
+		if not busy and finding and finding.server then "kit-w-secret-move=" .. plaintext.path .. ":" .. plaintext.line else nil, "is-primary"))
+end
+
+-- A secret draft names the file, the line and the field; never a value.
+local function review_secret(st, cx, draft, button, overlay)
+	local kids = {}
+	local function field(label_text, text, key, mono)
+		table.insert(kids, U.div("kit-field", { U.text("kit-fl", label_text, "label"), U.text("kit-ro" .. (if mono then " is-mono" else ""), text, "value") }, key))
+	end
+	local secret = draft.secret
+	local item = secret.item
+	if item then
+		local line = secret_line(st, item)
+		field("File", Model.short(item.path, st.model.home) .. (if line then " · Line " .. line else ""), "file", true)
+		field("Server", item.server .. " · " .. item["in"] .. " · " .. item.key, "server")
+	end
+	if secret.name then field("Secret name", secret.name, "name", true) end
+	if secret.keychain then
+		field("Keychain entry", secret.keychain.service .. " · " .. secret.keychain.account, "keychain", true)
+	end
+	if secret.recipient then field("Recipient", secret.recipient, "recipient", true) end
+	for i, step in draft.steps or {} do
+		for j, path in step.paths or {} do
+			table.insert(kids, U.text("kit-folder-path", Model.short(path, st.model.home), "step" .. i .. "-" .. j))
+		end
+	end
+	for i, warning in draft.warnings or {} do table.insert(kids, U.text("kit-ro", warning, "warning-" .. i)) end
+	local busy = st.write_busy
+	local cancel = if not busy then "kit-w-clear" else nil
+	local foot = { button("cancel", "Cancel", cancel), apply_button(draft, button, not busy and not Write.owner_result(st)) }
+	if busy then table.insert(foot, U.wait_spinner("Apply")) end
+	if st.write.stale then table.insert(kids, U.text("kit-ro", "The scan changed. Apply checks this draft again.", "stale")) end
+	if st.write.error then
+		local text, path = error_text(st, button, foot)
+		table.insert(kids, U.text("kit-write-error", text, "error"))
+		if path then table.insert(kids, U.text("kit-ro is-mono", path, "owner-path")) end
+	end
+	return overlay(cx, "kit-secret-draft", label[draft.op] or "Secret", "lock", cancel, kids, foot)
+end
+
+local secret_titles = { store = label["secret-store"], keychain = label["secret-keychain"], ["add-host"] = label["secret-add-recipient"] }
+local secret_fields = { name = "Secret name", key = "Env variable", value = "Value", service = "Service", account = "Account",
+	recipient = "Recipient of the other host" }
+local secret_notes = {
+	store = "Kit encrypts the value into the Kit folder's secrets file and puts a reference in the server's env.",
+	keychain = "Kit checks that the Keychain entry exists, never its value.",
+	["add-host"] = "On the other host, select Set up secrets on this host and copy its recipient.",
+}
+
+-- The value field draws one dot per character; the text never enters a node.
+local function masked(buf)
+	local n = utf8.len(buf.text) or #buf.text
+	return U.node("editor", { key = "editor", role = "kit-in-m", text = string.rep("•", n), cursor = buf.cursor,
+		placeholder = "Paste or type the value", maxLines = 1 })
+end
+
+local function secret_form(st, cx, form, button, overlay, editor)
+	local kids = { U.text("kit-note-text", secret_notes[form.kind], "note") }
+	local item = form.item
+	if item then
+		table.insert(kids, U.div("kit-field", { U.text("kit-fl", "File", "label"), U.text("kit-ro is-mono",
+			Model.short(item.path, st.model.home) .. (if form.line then " · Line " .. form.line else ""), "value") }, "file"))
+		table.insert(kids, U.div("kit-field", { U.text("kit-fl", "Server", "label"), U.text("kit-ro",
+			item.server .. (if item.key then " · " .. item["in"] .. " · " .. item.key else ""), "value") }, "server"))
+	end
+	for _, name in ({ store = { "name", "key", "value" }, keychain = { "service", "account" }, ["add-host"] = { "recipient" } })[form.kind] do
+		local buf = form.buffers[name]
+		table.insert(kids, U.div("kit-field", { U.text("kit-fl", secret_fields[name], "label"),
+			if name == "value" then masked(buf) else editor(buf, "editor", secret_fields[name], name ~= "account" and name ~= "service") }, "field-" .. name))
+	end
+	local busy = st.write_busy
+	if busy then table.insert(kids, U.wait_spinner("Kit")) end
+	if st.write.error then table.insert(kids, U.text("kit-write-error", st.write.error, "error")) end
+	local close = if not busy then "kit-w-secret-close" else nil
+	local foot = { button("cancel", "Cancel", close), button("ok", "Review change", if not busy then "kit-w-secret-ok" else nil, "is-primary") }
+	return overlay(cx, "kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
+end
+
 function V.bar(st, button, detail)
-	if st.write.form or folder_draft(st) or learned_draft(st) or (st.selected and not st.wide and not detail) then return nil end
+	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) or (st.selected and not st.wide and not detail) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
 	if not (req or st.write.parked or #items > 0 or st.undo or st.write_busy or st.write.error or st.recover_id or st.recovery) then return nil end
@@ -338,6 +442,7 @@ function V.bar(st, button, detail)
 			line(text, "kit-write-error")
 			if path then line(path, "kit-folder-path") end
 		end
+		plaintext_controls(st, button, lines, controls)
 		if Write.can_replace(st) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
 		if not owner and req and st.write.consentTarget then
@@ -375,7 +480,11 @@ function V.bar(st, button, detail)
 end
 
 function V.sheet(st, cx, button, overlay, field, inline)
+	local secret = st.secrets and st.secrets.form
+	if secret and not inline then return secret_form(st, cx, secret, button, overlay, field) end
 	local sheet = st.write.form
+	local secret_plan = not sheet and not inline and Write.secret_draft(st)
+	if secret_plan then return review_secret(st, cx, secret_plan, button, overlay) end
 	if not sheet then
 		local learned = learned_draft(st)
 		if learned and not inline then return review_learned(st, cx, learned, button, overlay) end
@@ -471,6 +580,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		local text, path = error_text(st, button, foot)
 		add(text, "error", "kit-write-error")
 		if path then add(path, "owner-path", "kit-folder-path") end
+		plaintext_controls(st, button, kids, foot)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	if inline then return form, foot end

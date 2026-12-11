@@ -2604,6 +2604,28 @@ do
 	check("the crew keeps one cache edge first with its root's header action", crew_card.c[1].p.key == "cache"
 		and Fake.act(crew_card.c[1]) == "head=106" and #Fake.by_class(crew_card, "ar-card-cache") == 1)
 	check("crew tabs default to first need", Fake.by_key(Fake.by_key(tree, "crew-tabs"), "t101").p.class == "ar-ct is-on")
+	-- A crew of one project keeps the lane dot; one of several projects
+	-- puts each member's header mark (its project tile) in its place.
+	local function tab_mark(t: any, pane: number): any?
+		local tab = Fake.by_key(Fake.by_key(t, "crew-tabs"), "t" .. pane)
+		return if tab ~= nil then tab.c[1] else nil
+	end
+	local projects = { root.project, w3.project, w2.project }
+	root.project, w3.project, w2.project = "release", "release", "release"
+	local one = app_of(ctx)
+	check("a one-project crew's tabs keep the lane dot", tab_mark(one, 101) ~= nil and tab_mark(one, 101).p.key == "dot" and tab_mark(one, 106).p.key == "dot")
+	w3.project = "ledger-app"
+	local mixed = app_of(ctx)
+	local w3_mark, root_mark = tab_mark(mixed, 101), tab_mark(mixed, 106)
+	check("a crew of several projects puts the header's project mark on every tab",
+		w3_mark ~= nil and w3_mark.p.key == "mark" and Fake.has_class(w3_mark, "ar-hd-tile")
+		and root_mark ~= nil and root_mark.p.key == "mark")
+	check("a mixed crew's tab names its project in its title",
+		string.find(Fake.by_key(Fake.by_key(mixed, "crew-tabs"), "t101").p.title, "ledger-app", 1, true) ~= nil)
+	root.project, w3.project, w2.project = projects[1], projects[2], projects[3]
+	check("crew steps hold at the first and the last tab",
+		Crew.step({ 106, 101, 104 }, 106, -1) == nil and Crew.step({ 106, 101, 104 }, 104, 1) == nil
+		and Crew.step({ 106, 101, 104 }, 101, -1) == 106 and Crew.step({ 106, 101, 104 }, 101, 1) == 104)
 	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
 	check("a crew counts once, in its card's lane", Top.counts(ctx.list).needs == #Model.lane(ctx.list, "needs")
 		and Top.counts(ctx.list).working == #Model.lane(ctx.list, "working") and Top.counts(ctx.list).idle == #Model.lane(ctx.list, "idle"))

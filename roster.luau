@@ -167,6 +167,7 @@ type Roster = {
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
 	leaving_from: { [number]: string }, -- pane -> the lane its card leaves (a close; a dismissal leaves needs)
+	acted_at: { [number]: number }, -- pane (and the crew card it sits on) -> tern.now() of your last act on it that can move it to another lane (lib/own_moves.luau; `repair`)
 	attached_at: { [string]: number },
 	copied_at: { [string]: number }, -- row origin -> a copy came from it (lib/fx.luau)
 	started_at: { [number]: number }, -- pane -> the new-agent form started it and the list shows it
@@ -1119,10 +1120,18 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 			set_cursor(ui, lane, target)
 			if ui.open == pane and ui.open_in_projects ~= true then
 				ui.open = target
-				-- A card you type in follows its agent to its new lane (a
-				-- handoff that started, a prompt from elsewhere), so the field
-				-- stays open; another card left behind hands on as before.
-				local follow = (target == nil or ui.editing == pane) and lane == ui.lane
+				-- The open card stays with its agent when the agent moves to
+				-- another lane by itself (a message from another agent starts
+				-- its turn, the turn you watch ends), when it was its lane's
+				-- last card, and when you type in it (a handoff that started):
+				-- the card goes to the new lane and the field stays open
+				-- (user, 2026-12-11: "when reading i was yanked to the top
+				-- card"). A move that your own act caused a moment before (a
+				-- reply or answer that did not fold the card, a send to an
+				-- idle card) hands the open card on to the nearest card of its
+				-- old lane, and so does a dismissal.
+				local yours = require("./lib/own_moves").yours(roster.acted_at, pane, tern.now() :: number)
+				local follow = (target == nil or ui.editing == pane or not yours) and lane == ui.lane
 				local moved = if follow then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
 				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane) then
 					ui.lane, ui.open = moved.lane, pane
@@ -1746,6 +1755,14 @@ local function append(roster: Roster, record: C.Action): boolean
 		return false
 	end
 	roster.out_dirty = false
+	-- An act that can move its agent to another lane: when the list shows
+	-- the open card's agent moved soon after, `repair` hands the card on
+	-- (lib/own_moves.luau).
+	local OwnMoves = require("./lib/own_moves")
+	local moving = OwnMoves.panes(record)
+	if #moving > 0 then
+		OwnMoves.note(roster.acted_at, moving, roster.list, Search.current(roster, os.time()), tern.now() :: number)
+	end
 	wake_window(roster)
 	return true
 end
@@ -6031,9 +6048,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if crew ~= nil then
 			local pick = tonumber(pane)
 			if act == "crew-step" then
-				local order = Route.Crew.order(Route.Crew.shown(ui, crew))
-				local at = table.find(order, Route.Crew.picked(ui, crew)) or 1
-				pick = order[(at - 1 + (n or 1)) % #order + 1]
+				-- Held at the first and the last tab (Crew.step).
+				pick = Route.Crew.step(Route.Crew.order(Route.Crew.shown(ui, crew)), Route.Crew.picked(ui, crew), n or 1)
 			end
 			if pick ~= nil and Route.Crew.choose(ui, list, crew.root, pick) then
 				leave_editor(roster)
@@ -6765,6 +6781,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				cancelled = if #cancelled > 0 then cancelled else nil }
 			if not pcall(require("./lib/kv").shared, tern, key, row) then
 				notice(roster, "Could not save the crew change")
+			else
+				-- The crew card moves at the next poll: your act (lib/own_moves.luau).
+				require("./lib/own_moves").note(roster.acted_at, { agent.pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number)
 			end
 		end
 	elseif act == "snooze-alert" then
@@ -7566,6 +7585,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		rc_landing = {},
 		leaving_at = {},
 		leaving_from = {},
+		acted_at = {},
 		attached_at = {},
 		copied_at = {},
 		started_at = {},

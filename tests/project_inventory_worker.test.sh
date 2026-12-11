@@ -23,9 +23,11 @@ printf '{"type":"session","cwd":"%s","parentSession":"subagent"}\n' "$root/ignor
 # omp writes a padded title record before the session record of a named session.
 printf '{"type":"title","v":1,"title":"Named","pad":"    "}\n{"type":"session","cwd":"%s"}\n' "$root/titled" > "$root/custom/titled.jsonl"
 
+# Every request asks for a deep pass: its wider per-command limits keep a
+# loaded machine from turning a slow git into a gap these checks do not expect.
 env -i HOME="$HOME" PATH="$PATH" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
   bun spheres/tools/project-inventory.ts > "$root/report" <<JSON
-{"v":1,"panes":[],"roots":[{"path":"$root/projects","folders":false}],"fixed":[{"path":"$p/nested/demo","explicit":true}]}
+{"v":1,"deep":true,"panes":[],"roots":[{"path":"$root/projects","folders":false}],"fixed":[{"path":"$p/nested/demo","explicit":true}]}
 JSON
 jq -e --arg root "$root" '
   .v == 1 and (.gaps | length) == 0 and (.repos | length) == 2 and
@@ -45,7 +47,7 @@ ln -s "$(command -v bun)" "$root/bin/bun"
 again() {
   env -i HOME="$HOME" PATH="${1:-$root/bin}" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
     "$root/bin/bun" spheres/tools/project-inventory.ts <<JSON
-{"v":1,"panes":[],"roots":[{"path":"$root/projects","folders":false}],"fixed":[{"path":"$p/nested/demo","explicit":true}]}
+{"v":1,"deep":true,"panes":[],"roots":[{"path":"$root/projects","folders":false}],"fixed":[{"path":"$p/nested/demo","explicit":true}]}
 JSON
 }
 again > "$root/warm"
@@ -70,6 +72,12 @@ again "$root/flaky:$root/bin" > "$root/flaky.json"
 jq -e '.gaps == ["Git checkout relationships"]' "$root/flaky.json" >/dev/null
 again > "$root/stale"
 jq -e '.gaps == ["Git checkout relationships"]' "$root/stale" >/dev/null
+# A git that answers after its limit is the time limit, not a Git fault.
+mkdir "$root/slow"
+printf '#!/bin/sh\n[ "$3" = rev-parse ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(command -v git)" > "$root/slow/git"
+chmod +x "$root/slow/git"
+again "$root/slow:$root/bin" > "$root/slow.json"
+jq -e '.gaps == ["Scan time limit"]' "$root/slow.json" >/dev/null
 printf 'ok a later pass reuses Git facts until the checkout changes\n'
 
 # A live pane's session file names its store. omp keeps each cwd's sessions in
@@ -86,7 +94,7 @@ STUB
 chmod +x "$root/stub/tern"
 env -i HOME="$HOME" PATH="$root/stub:$PATH" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
   bun spheres/tools/project-inventory.ts > "$root/live" <<JSON
-{"v":1,"panes":[{"pane":7,"cwd":"$p","program":"omp"}],"roots":[],"fixed":[]}
+{"v":1,"deep":true,"panes":[{"pane":7,"cwd":"$p","program":"omp"}],"roots":[],"fixed":[]}
 JSON
 jq -e --arg root "$root" '.gaps == [] and any(.rows[]; .path == ($root + "/found"))' "$root/live" >/dev/null
 printf 'ok a live pane names its session store, not its cwd folder\n'

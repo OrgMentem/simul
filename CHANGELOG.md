@@ -1,5 +1,49 @@
 # Simul and Spheres changelog
 
+## Changes in 0.382.0
+
+- **Secrets for MCP servers.** Move a password or token out of a server's
+  environment or headers. Kit encrypts the value with SOPS and age. On a
+  Mac, you can use an existing Keychain entry instead. Kit shows whether
+  this host can use the secret without showing its value.
+- **Git in the Kit folder.** Turn on Git to record changes you apply or undo.
+  Review changes you made outside Kit before committing them. Push when you
+  are ready to share. Kit checks for secrets before it commits or pushes.
+  A spheres file outside the Kit folder has no Kit commit.
+- **Kit on the devbox.** The devbox receives the bundles and spheres file,
+  without the secrets. Sessions start without servers whose secrets the
+  devbox cannot read. Kit names the host that manages changes. To manage
+  your own copy on another host, select **Manage here** and confirm.
+- **Limits.** Do not run `git remote set-url` during a push: it can change
+  where Git sends the files after Kit checks the address. After a crash,
+  temporary Git files can contain unencrypted values until the next Kit Git
+  command. **Manage here** stops if chezmoi supplies the spheres file.
+  The first switch to Kit on the devbox can interrupt service until the
+  next delivery run.
+
+## Changes in 0.381.0
+
+- **Crew tabs show each member's project.** When the members of a crew
+  run in more than one project, each tab shows the member's project mark
+  in place of the lane dot. It is the mark of the card header: the
+  project tile, with the reason badge or the working spinner on its
+  corner. The tab's tooltip names the project. A crew in one project
+  keeps the dots.
+- **`;` and `'` stop at the first and the last crew tab.** Before, a step
+  past the last tab went back to the first, and a step before the first
+  went to the last.
+
+## Changes in 0.380.2
+
+- **The open card stays with its agent.** When an agent moves to another
+  lane by itself, its open card goes along and stays open. For example,
+  a message from another agent can start its next turn while you read
+  its reply, or the turn you watch can end. Before, Simul opened the
+  nearest card of the old lane, so the card changed while you read. A
+  move that your own act causes still opens the next card. Examples
+  are a dismissal, an answer that keeps the card in place, or a send to
+  an idle card.
+
 ## Changes in 0.380.1
 
 - Opening Spheres from Projects no longer raises an error.

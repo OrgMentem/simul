@@ -19,7 +19,7 @@ OWNER = (
     "lib/spheres_presence.luau",
     "lib/kit_keys.luau", "lib/kit_model.luau", "lib/kit_state.luau", "lib/kit_view.luau",
     "lib/kit_write.luau", "lib/kit_write_view.luau",
-    "lib/kit_sources.luau", "lib/kit_source_view.luau",
+    "lib/kit_sources.luau", "lib/kit_source_view.luau", "lib/kit_git.luau",
     "lib/start_budget.luau",
     "lib/navrow.luau",
     "lib/v_move.luau", "lib/folder_move.luau", "lib/folder_move_window.luau",

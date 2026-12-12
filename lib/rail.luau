@@ -62,6 +62,24 @@ function Rail.subject(ctx: C.ViewCtx, list: C.List, agent: C.Agent): C.Agent
 	return Crew.agent(list, pane) or agent
 end
 
+-- The agent whose cache a lane card's line shows: for a crew the member that
+-- needs you first (v_crew.luau's card line, whichever member is picked),
+-- else the card itself. The warm sleeve follows that line, so picking a
+-- member never moves the crew's pip in or out of it.
+local function cache_face(ctx: C.ViewCtx, list: C.List, agent: C.Agent): C.Agent
+	local crew = Crew.find(list, agent.pane)
+	if crew ~= nil then crew = Crew.shown(ctx.ui, crew) end
+	local pane = if crew ~= nil then crew.needs[1] else nil
+	return if pane ~= nil then Crew.agent(list, pane) or agent else agent
+end
+
+-- Whether `agent`'s cache deadline is still ahead: a warm cache line. Not
+-- Model.idle_tier, which also counts a snoozed card with no cache left.
+local function warm_cache(agent: C.Agent, now: number): boolean
+	local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
+	return deadline ~= nil and deadline > now
+end
+
 -- The pips of `lane`, in lane order; nil unless the agents view has an open
 -- card in that lane and the lane holds at least two cards.
 function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
@@ -89,7 +107,9 @@ function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
 			open = agent.pane == ctx.ui.open,
 			tone = mark.tone,
 			unseen = unseen,
-			warm = Model.idle_tier(subject, ctx.now) == 0,
+			-- Only needs you ranks by cache; working sorts by time and its
+			-- caches stay warm while it works (lib/rail_tiers.luau).
+			warm = lane == "needs" and warm_cache(cache_face(ctx, list, agent), ctx.now),
 			title = agent.title .. (if label ~= nil then " · " .. string.lower(label) else "") .. (if unseen then " · not seen" else ""),
 		})
 	end

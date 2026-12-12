@@ -390,7 +390,10 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 				local left = Snooze.left(face, ctx.now)
 				local tone = if left == nil then "mute" elseif left <= near then "due" else "warm"
 				table.insert(rows, { agent = agent, open = open, tone = tone, left = left })
-				table.insert(warms, tier.n == 0)
+				-- The sleeve holds the pips with cache left, the warm and due
+				-- ones: a snoozed card whose cache ran out (or is unknown)
+				-- stays in its tier but out of the sleeve.
+				table.insert(warms, left ~= nil)
 			end
 		end
 	end

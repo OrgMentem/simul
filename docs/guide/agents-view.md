@@ -123,8 +123,10 @@ for palette colours.
 In **Needs you** and **Idle**, the pips of cards with a warm cache sit in a
 faint orange band. Warm cards come first, so the band ends where the cold
 cards start, and a small gap marks that point. A card whose cache time is
-not known counts as cold. The band does not change a pip's own colour or
-dimming.
+not known counts as cold. In Idle, a snoozed card stays first after its
+cache runs out, but outside the band. A crew card's pip follows the cache
+line on the card. The band does not change a pip's own colour or dimming.
+The **Working** rail has no band, because it sorts by time.
 
 ![The rail beside an open card in the Signal palette](../assets/screenshots/rail-signal-wide-light.png#only-light)
 ![The rail beside an open card in the Signal palette](../assets/screenshots/rail-signal-wide-dark.png#only-dark)

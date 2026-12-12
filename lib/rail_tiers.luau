@@ -6,9 +6,11 @@
 -- run of warm pips sits in a faint warm sleeve (rail.css `.ar-rail-trk`),
 -- rounded at the run's ends, with a small gap before the first pip after
 -- the edge. A pip is warm when its card's cache deadline is still ahead
--- (Model.idle_tier 0); an unknown cache counts as cold, as the queue ranks
--- it (simul.luau QUEUE_RANK). The sleeve shows every warm pip, also when
--- the whole rail is warm, and leaves the pips' own colours and dimming alone.
+-- (in needs you the agent of the card's cache line; in idle a pip with
+-- cache left); an unknown cache counts as cold, as the queue ranks it
+-- (simul.luau QUEUE_RANK). The working rail has no sleeve: it sorts by
+-- time. The sleeve shows every warm pip, also when the whole rail is warm,
+-- and leaves the pips' own colours and dimming alone.
 
 local U = require("./ui")
 

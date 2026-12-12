@@ -51,6 +51,8 @@ mock.module("@oh-my-pi/pi-coding-agent/session/context-settings", () => ({
 mock.module("@oh-my-pi/pi-coding-agent/session/compaction/registry", () => ({
 	resolveCompactionMethodOrder: orderOf,
 	requiresWarmPrefix: (id: string) => WARM.has(id),
+	resolveMethodSettings: (settings: object, method: string) => ({ ...settings, remoteEnabled: method === "remote" }),
+	canUseRemoteCompaction: (model: { provider?: string }, settings: { remoteEnabled?: boolean }) => settings.remoteEnabled === true && model.provider !== "text",
 	resolveIdleCompactionPlan(model: { provider?: string }, settings: { idleMethodOrder: unknown }) {
 		planCalls += 1;
 		const usable = orderOf(settings.idleMethodOrder).filter(id => id !== "remote" || model.provider !== "text");
@@ -185,7 +187,7 @@ try {
 	const idle = snapshot.idle_compaction;
 	assert.deepEqual(idle.order, ["remote", "smolscan", "snapcompact", "shake"], "known ids, once each");
 	assert.deepEqual(idle.warm, ["remote"]);
-	assert.deepEqual(idle.plan, { timer: ["remote"], cold: ["smolscan", "snapcompact", "shake"], persistent: false });
+	assert.deepEqual(idle.plan, { timer: ["remote"], cold: ["smolscan", "snapcompact", "shake"], persistent: false, server: true });
 	const calls = planCalls;
 	usage = { ...usage, thresholds: { warn: 0.11, bad: 0.45 } };
 	tick();
@@ -194,7 +196,7 @@ try {
 	values.set("compaction.idleMethodOrder", ["smolscan", "remote"]);
 	change("compaction.idleMethodOrder");
 	snapshot = flush();
-	assert.deepEqual(snapshot.idle_compaction.plan, { timer: [], cold: ["smolscan"], persistent: false }, "a cold method first arms no timer");
+	assert.deepEqual(snapshot.idle_compaction.plan, { timer: [], cold: ["smolscan"], persistent: false, server: true }, "a cold method first arms no timer");
 	values.set("compaction.idleMethodOrder", ["remote", "smolscan", "snapcompact", "shake"]);
 	change("compaction.idleMethodOrder");
 	ctx.model = { provider: "openai-codex", id: "gpt", contextWindow: 2000000 };
@@ -204,7 +206,7 @@ try {
 	ctx.model = { provider: "text", id: "chat", contextWindow: 2000000 };
 	tick();
 	snapshot = flush();
-	assert.deepEqual(snapshot.idle_compaction.plan, { timer: [], cold: ["smolscan", "snapcompact", "shake"], persistent: false }, "no server compaction: no timer");
+	assert.deepEqual(snapshot.idle_compaction.plan, { timer: [], cold: ["smolscan", "snapcompact", "shake"], persistent: false, server: false }, "no server compaction: no timer");
 	ctx.model = { provider: "fixture", id: "model", contextWindow: 1000000 };
 	tick();
 	flush();

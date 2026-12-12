@@ -247,7 +247,7 @@ check("in the cache's last quarter the note says when omp compacts it, grey in t
 local cached = note({ tone = "cold", ttl = 3600, undo_until = now + 300 }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("compacted, the full context still cached: a grey note with the summary and the time left, a tap opens the choices",
 	string.find(cached.total, "compacted 369K→37K · full context 5m", 1, true) ~= nil and string.sub(cached.role, 1, 16) == "ar.context.model"
-	and cached.actions.click == "cold-pop=3")
+	and cached.actions.click == "compact-open=3:auto")
 local paid = note({ tone = "cold", ttl = 3600 }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
 local manual = { id = "m1", method = "snapcompact", reason = "manual", at = now - 60, before = 74000, after = 36000, goals = {}, user_since = 0, undo = "none" }
@@ -263,38 +263,29 @@ local prompted = table.clone(manual)
 prompted.user_since = 1
 check("a prompt since takes the compaction's note away", string.find(note({ tone = "warm", deadline = now + 3000, ttl = 3600 }, { compaction = prompted }).total, "74K", 1, true) == nil)
 
--- A crew tab draws its member with a copy of the roster's `ui` (Crew.card),
--- under the crew's card: the context choices a tap opened (the roster's own
--- state, VCold.act) still show there, under that card's path, and a tap on
--- one of their rows reaches the member, not the crew's lead (0.267.0).
+-- A crew tab draws its member with a copy of the roster's `ui` (Crew.card):
+-- the compaction sheet a tap opened (the roster's own state, written by its
+-- act) still shows for that member (0.267.0).
 do
 	local U = require("../lib/ui")
 	local Fake = require("./helpers/fake_ui")
 	U.use(Fake.ui)
-	local CREW_PATH = "main.app.body.lanes.a.needs.body.inner.a7"
-	local worker: any = { pane = 3, lane = "needs", state = "idle", model_key = "anthropic/claude-opus-5-5", current_model = "anthropic/claude-opus-5-5",
-		context = 0.037, context_total = "1M", context_tokens = 37000, compaction = summary,
+	local Sheet = require("../lib/compact_sheet")
+	local worker: any = { pane = 3, lane = "needs", state = "idle", omp = { version = "19.5.1" }, model_key = "anthropic/claude-opus-5-5",
+		current_model = "anthropic/claude-opus-5-5", context = 0.037, context_total = "1M", context_tokens = 37000, compaction = summary,
 		cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }
-	local function drawn(shared: boolean): ({ any }, any)
+	local list = { agents = { worker } }
+	local function drawn(shared: boolean): any
 		local roster_ui: any = { view = "agents", open = 7, crew_active = 3, drafts = {} }
-		local base = { now = now, ui = roster_ui, ui_root = if shared then roster_ui else nil,
-			card_path = function(_agent: any): string return CREW_PATH end,
-			cold = { settings = Cold.settings(nil), catalog = { models = { ["anthropic/claude-opus-5-5"] = model } } } }
-		VCold.act({ ui = roster_ui }, "cold-pop", "3", function() end)
-		local tab = table.clone(base)
-		tab.ui = table.clone(roster_ui)
-		tab.ui.open, tab.ui.crew_active = 3, nil
-		local out = { U.div("ctx-stub", nil, "ctx"), U.div("reply-stub", nil, "reply") }
-		VCold.decorate(tab, worker, out)
-		return out, roster_ui
+		Sheet.act({ ui = roster_ui, list = list }, "compact-open", "3:auto", function() end)
+		local tab_ui = table.clone(roster_ui)
+		tab_ui.open, tab_ui.crew_active = 3, nil
+		return Sheet.layer({ now = now, ui = tab_ui, ui_root = if shared then roster_ui else nil, list = list }, nil, nil)
 	end
-	check("a copy of ui with no roster ui of its own finds no open choices", #(drawn(false)) == 3)
-	local out, roster_ui = drawn(true)
-	check("a crew tab draws the choices a tap opened", #out == 4)
-	local lists = Fake.all(U.div("", out, "root"), function(n: any) return n.k == "list" and type(n.p.selected) == "string" end)
-	check("their lit row's path is under the crew's card", #lists > 0 and string.sub(lists[1].p.selected, 1, #CREW_PATH + 1) == CREW_PATH .. ".")
-	check("a tap on a row there reaches the worker's choices", VCold.select({ ui = roster_ui, list = { agents = { worker } } },
-		{ ev = "select", id = CREW_PATH .. ".quick.drawer.warm", item = CREW_PATH .. ".quick.drawer.warm.warm-full" }))
+	check("a copy of ui with no roster ui of its own finds no open sheet", drawn(false) == nil)
+	local layer = drawn(true)
+	check("a crew tab draws the sheet a tap opened, before the member's next send", layer ~= nil
+		and string.find(Fake.text(layer), "Before your message", 1, true) ~= nil and Fake.by_key(layer, "r-keep") ~= nil)
 end
 
 T.done()

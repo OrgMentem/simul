@@ -7,13 +7,11 @@
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }
 .sf-region.sf-region button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
 
-/* The choices of a cold card with no summary, in the roster's layer
-   (lib/v_cold.luau VCold.popover; user, 2026-11-17, prototype cold-sep C):
-   Tern's modal backdrop dims and blurs the whole block, the dock too,
-   and closes on a tap. A bottom
-   drawer on a phone, anchored on the context line elsewhere (held inside the
-   pane: the panel starts at the line's left edge). The choices are filled
-   buttons, 8% text over the panel and 14% on hover, no ring. */
+/* The compaction sheet's frame, in the roster's layer (lib/compact_sheet.luau;
+   its rows: compact.css; user, 2026-11-17, prototype cold-sep C): Tern's
+   modal backdrop dims and blurs the whole block, the dock too, and closes
+   on a tap. A bottom drawer on a phone, anchored on the context line or in
+   the middle elsewhere (held inside the pane). */
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-cold-layer {
 		position: absolute; inset: 0; font-family: var(--sans); color: var(--t1);
@@ -36,40 +34,6 @@
 }
 .ar-cold-head { display: flex; flex: none; align-items: center; gap: 8px; }
 .ar-cold-title { flex: auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--t1); }
-/* A tab per role of omp's cycle (user, 2026-11-29: any of them): each as
-   wide as its role and model:level, the tabs wrap to a second row rather than
-   cut the level off. */
-.ar-cold-tabs { display: flex; flex: none; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--t1) 6%, transparent); }
-.ar-cold-pop {
-	& button.ar-cold-tab.ar-cold-tab {
-		display: flex; flex: auto; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 40px; padding: 0 8px;
-		border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--t2); font-size: 12px; white-space: nowrap; cursor: pointer;
-	}
-}
-.ar-cold-tab-l, .ar-cold-tab-s { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.ar-cold-tab-l { font-weight: 600; line-height: 15px; }
-/* The model:effort under the role (user, 2026-11-17: "put it newline on button"). */
-.ar-cold-tab-s { font-size: 10px; line-height: 13px; color: var(--t3); }
-/* Under the tabs, on another role's tab: the switch comes first and stays. */
-.ar-cold-advice { display: flex; flex: none; align-items: flex-start; gap: 6px; margin: -2px 4px 2px; color: var(--t3); }
-.ar-cold-pop .ar-cold-advice .sf-icon { width: 12px; height: 12px; margin-top: 2px; }
-.ar-cold-advice-t { font-size: 11.5px; line-height: 16px; white-space: normal; }
-.ar-cold-opts { display: flex; flex: none; flex-direction: column; gap: 6px; }
-.ar-cold-pop button.ar-cold-opt.ar-cold-opt {
-	display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 10px; min-height: 48px; height: auto; padding: 7px 12px;
-	border: 0; border-radius: 8px; box-shadow: none; text-align: left; cursor: pointer;
-	background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1);
-
-	&:hover { background: color-mix(in srgb, var(--t1) 14%, transparent); }
-	&.is-off { opacity: 0.45; cursor: default; }
-}
-.ar-cold-opt > .sf-icon { color: var(--t2); }
-.ar-cold-pop .ar-cold-opt > .sf-icon { width: 16px; height: 16px; }
-.ar-cold-opt-l { font-size: 13px; font-weight: 600; color: var(--t1); white-space: nowrap; }
-.ar-cold-opt-s { font-size: 11px; line-height: 15px; color: var(--t3); }
-.ar-cold-opt-r { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 1px; }
-.ar-cold-now { font: 600 13px var(--mono); color: var(--t1); white-space: nowrap; }
-.ar-cold-after { font: 10px var(--mono); color: var(--t3); white-space: nowrap; }
 .ar-cold-setting .ar-choice-segments { flex-wrap: wrap; justify-content: flex-end; }
 /* A held send's steps, in the quick replies' place. */
 .ar-cold-held {
@@ -88,82 +52,9 @@
 @media (max-width: 640px) {
 	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
 }
-
-/* With the summary the choices sit in the open card in omp's ask drawer's
-   shape (lib/v_cold.luau ask_drawer). Tern's stylesheet draws its parts by
-   role; these rules place it and give back what the roster's button reset
-   takes from omp's buttons outside a dock. The drawer itself has its own
-   role (`ar.cold.ask`), not omp's `omp.editor.ask`: on the phone a tap on
-   anything in an `omp.editor.ask` but a list row raised the keyboard, a
-   tab too (user, 2026-12-02: "only pops on tapping a tab"). So the frame
-   takes the fill Tern gives `omp.editor.ask` (its `light-dark()` below), and
-   the 14 px over the tabs it had (Tern's `omp.ask.head` takes 6 px back). */
-/* A card shorter than the drawer (a phone) keeps the drawer inside it: the
-   card's text gives way first, down to the 18 px the context line fades
-   over (cards.css; with none the line would cover the card's reason row),
-   not to its usual 64 px floor, which left a phone's steps a row and a
-   half (user, 2026-11-29: "give the menu more height on mobile"). Its
-   shrink weight dwarfs the drawer's (a weight under 1 would leave space
-   unshrunk); then the drawer's steps scroll and its buttons stay at its
-   foot (user, 2026-11-21: "i cant scroll to click submit"). The selector
-   outweighs the phone's `.ar-card.is-open > *`, the text's floor and the
-   phone's typing rule (cards.css `.ar-app.is-replying`, seven classes),
-   which gave the text an even share with the drawer while the keyboard was
-   up: the text kept half the card and the steps a row (user, 2026-12-02:
-   "space gets lost so i cant see the response options"). `:not(#x)`
-   weighs as an id and matches every card: the bytes a class chain would
-   take are not left under the styles' margin (tests/styles.test.sh). The
-   frame takes omp's drawer's place (Tern's own `0 12px 8px` margin moves
-   into the frame's) and draws its edge with `::after`: Tern draws a
-   scroller's shadow at its scrolled place, so on the drawer the edge slid
-   away with the steps. */
-.ar-card.is-open:not(#x):has(> .ar-cold-ask) > :is(.ar-card-body,.ar-card-scroll) { flex-shrink: 1000; min-height: 18px; }
-.ar-card.is-open > .ar-cold-ask {
-	position: relative; display: flex; flex: 0 1 auto; min-height: 0; flex-direction: column;
-	margin: 6px 22px 12px; border-radius: 12px; overflow: hidden;
-}
-.ar-cold-ask::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--l1); pointer-events: none; }
-.ar-cold-ask {
-	& > .sf-col[data-role='ar.cold.ask'] {
-		flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-		gap: 10px; margin: 0; padding: 20px 6px 0; border: 0; border-radius: 0; box-shadow: none;
-		background: light-dark(rgb(from var(--pop-bg) r g b / 100%), var(--raise));
-
-		& > .sf-row[data-role='omp.actions']:last-child {
-			position: sticky; bottom: 0; z-index: 1; flex: none; background: inherit;
-			flex-wrap: nowrap; justify-content: flex-end; gap: 8px; margin: 2px -6px 0; padding: 10px; box-shadow: inset 0 1px 0 var(--l1);
-		}
-	}
-	& > .sf-col > :is(.sf-md[data-role='omp.ask.question'], [data-role='omp.ask.notice']) { padding: 2px 12px; }
-}
-[data-surface='plugin.simul.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] {
-	display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px;
-	border-radius: 999px; font: 500 12.5px/1 var(--sans); white-space: nowrap;
-
-	&:not([data-tone]) { color: var(--t2); box-shadow: inset 0 0 0 1px var(--l2); }
-	&[disabled] { opacity: 0.45; }
-}
-/* The "Recommended" badge after a row's label: an accent span (Tern keeps
-   only its own span tokens, as `sf-t-<token>`) drawn as a pill. */
-.ar-cold-ask .sf-item-label .sf-t-accent {
-	display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px;
-	font-size: 10.5px; font-weight: 600; line-height: 16px; vertical-align: 2px;
-	color: var(--sf-c-accent); background: rgb(from var(--accent) r g b / 16%);
-}
-/* "Always follow the recommendation" under the Review: a quiet link. */
-[data-surface='plugin.simul.roster'] .ar-cold-ask button.ar-cold-follow.ar-cold-follow {
-	align-self: flex-start; height: auto; margin: -4px 12px 2px; padding: 4px 0; border: 0; background: none;
-	color: var(--sf-c-accent); font: 500 12.5px/16px var(--sans); cursor: pointer;
-
-	&:hover { text-decoration: underline; }
-}
 @media (max-width: 520px) {
-	.ar-cold-pop button.ar-cold-tab.ar-cold-tab { min-height: 44px; height: 44px; }
 	.ar-cold-held { padding: 8px 10px; }
-	.ar-card.is-open > .ar-cold-ask { margin: 6px 18px 12px; }
-	[data-surface='plugin.simul.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] { height: 40px; padding: 0 16px; }
 }
 @media (max-height: 500px) {
-	.ar-cold-pop button.ar-cold-tab.ar-cold-tab { min-height: 44px; }
 	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
 }

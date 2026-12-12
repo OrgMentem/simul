@@ -12,7 +12,6 @@
 -- opens its confirmation sheet.
 
 local C = require("./contracts")
-local Commands = require("./commands")
 local Keys = require("./keys")
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
@@ -197,21 +196,6 @@ local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
 	end
 end
 
--- omp's compaction methods (Commands.COMPACT_METHODS) after its own method
--- order, a bare /compact (user, 2026-12-12): a submenu on the Mac, whose
--- parent row sends nothing. A small pane gets them in the menu itself, each
--- named "Compact: …", as add_run does: Tern 0.9.50's iPhone app also opened
--- the submenu off the screen (user, 2026-12-12). Snapcompact stands first,
--- outside the submenu: it makes no model call, so it is the cheap one to
--- reach at once (user, 2026-12-12: "the only one that may deserve a top
--- level"). Handoff is one of the methods, with no row of its own. Only for
--- a model that takes images (`images`, C.Agent.model_images; user,
--- 2026-12-12): snapcompact draws the history as pictures, and omp refuses it
--- for any other model. Spotlight likewise only where omp can run it
--- (C.Agent.spotlight: a Stencil credential and Spotlight not turned off;
--- user, 2026-12-12). Unknown (an older feed): shown.
-local SNAPCOMPACT = "compact snapcompact"
-local SPOTLIGHT = "compact spotlight"
 -- Whether the agent's menu offers omp's commands: an omp at its prompt,
 -- working, or on a dialog that a pick can wait for (lib/after_dialog.luau).
 function Menus.takes_compact(agent: C.Agent): boolean
@@ -219,38 +203,12 @@ function Menus.takes_compact(agent: C.Agent): boolean
 	return agent.omp ~= nil and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true
 end
 
--- The compaction methods behind Compact context: omp's default order first,
--- then each method in that order (Commands.COMPACT_METHODS). Snapcompact has
--- its own row at the top level, and Spotlight goes where omp cannot run it.
-function Menus.compact_choices(agent: C.Agent): { Commands.Method }
-	local out: { Commands.Method } = { { cmd = "compact", label = "Default order" } }
-	for _, method in Commands.COMPACT_METHODS do
-		if method.cmd ~= SNAPCOMPACT and (method.cmd ~= SPOTLIGHT or agent.spotlight ~= false) then
-			table.insert(out, method)
-		end
-	end
-	return out
-end
-
--- A small pane gets one row that opens the methods in Simul's own drawer
--- (lib/compact_pick.luau): the phone drew the submenu off the screen, and
--- the methods as rows filled the menu's height (user, 2026-12-12).
-local function add_compact(out: { Entry }, pane: string, place: Place?, agent: C.Agent)
-	if agent.model_images ~= false then
-		table.insert(out, item("cmd=" .. pane .. ":" .. SNAPCOMPACT, "Snapcompact (no model call)"))
-	end
-	if place ~= nil and place.narrow == true then
-		table.insert(out, item("compact-pick=" .. pane, "Compact context…"))
-		return
-	end
-	local methods: { Entry } = {}
-	for i, method in Menus.compact_choices(agent) do
-		table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, method.label))
-		if i == 1 then
-			table.insert(methods, "-")
-		end
-	end
-	table.insert(out, item("cmd", "Compact context", nil, { items = methods }))
+-- One row opens Simul's compaction sheet (lib/compact_sheet.luau) on every
+-- size (user, 2026-12-13, design A of the compaction prototype): Tern drew
+-- a submenu off the iPhone's screen, and the methods as rows filled the
+-- menu's height (user, 2026-12-12).
+local function add_compact(out: { Entry }, pane: string)
+	table.insert(out, item("compact-open=" .. pane .. ":now", "Compact context…"))
 end
 
 -- An agent's card or line. Only what no click or tap on the card reaches:
@@ -361,7 +319,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		if after then
 			table.insert(out, { header = "After you answer" })
 		end
-		add_compact(out, pane, place, agent)
+		add_compact(out, pane)
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
 		-- /switch would record "temporary". One line for each role in omp's

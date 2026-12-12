@@ -84,6 +84,16 @@ local function read_spheres(v: any): { string }?
 	return if type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_%-]*$") then { name } else {}
 end
 
+-- omp's compaction method ids (C.Agent.cold_plan), at most 8; others are dropped.
+local function read_methods(v: any): { string }?
+	if type(v) ~= "table" then return nil end
+	local out: { string } = {}
+	for _, id in v do
+		if type(id) == "string" and #id <= 32 and #out < 8 then table.insert(out, id) end
+	end
+	return out
+end
+
 -- role -> model selector (C.Agent.role_overrides); bad entries are dropped.
 local function read_selectors(v: any): { [string]: string }?
 	if type(v) ~= "table" then return nil end
@@ -490,6 +500,8 @@ local function read_agent(v: any): C.Agent?
 		current_model = str(t.current_model),
 		model_images = if type(t.model_images) == "boolean" then t.model_images else nil,
 		spotlight = if type(t.spotlight) == "boolean" then t.spotlight else nil,
+		compact_server = if type(t.compact_server) == "boolean" then t.compact_server else nil,
+		cold_plan = read_methods(t.cold_plan),
 		model_role = str(t.model_role),
 		cycle_role = str(t.cycle_role),
 		role_overrides = read_selectors(t.role_overrides),

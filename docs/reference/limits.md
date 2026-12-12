@@ -43,6 +43,15 @@ recommendations, compaction and when a cold-return plan clears.
   [identifier check](../decides/prompt-cache.md#after-the-cache-expires)
   for how Simul decides without a judge verdict.
 - A draft in omp's editor can delay compaction without Simul seeing it.
+- Smolscan and Spotlight picked in **Before your message** run as `/compact`
+  commands before your message is sent, so they may not use your message to
+  choose what to keep.
+- **Send as is** and a pick other than omp's default cancel omp's own
+  compaction for that send by its composer chip. An omp without the chip
+  (before 19.5) compacts anyway. If the cancel fails, Simul shows **Not done**
+  and the message still goes, so omp can compact first.
+- Without omp's answer on server compaction (an older omp), Simul assumes
+  the Anthropic, OpenAI and OpenAI Codex providers have it.
 - If the card lacks a compaction point, the session may need a restart to
   load the current feed.
 - A window can miss the compaction animation if it learns of compaction late.

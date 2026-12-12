@@ -670,6 +670,36 @@ do
 	check("recall: omp's refusal fails the recall", ack_of(refused, "900.b1.4").status == "failed" and ack_of(refused, "900.b1.4").detail == "it is not omp's newest queued message", show(ack_of(refused, "900.b1.4")))
 end
 
+do
+	-- `cold-skip`: omp's own compaction before the next send is cancelled
+	-- by a click on its composer chip (omp 19.5.1), to the surface it was read from.
+	local chip = { id = "dock.mode", k = "chip", p = { role = "omp.composer.mode", actions = { click = "compaction.cancel" } } }
+	local function dock(with_chip: boolean)
+		return function(_pane, opts)
+			if opts.root ~= "dock" then return nil end
+			return { surface = { id = "s:4" }, main = { id = "dock", k = "col", c = { { id = "dock.composer", k = "row", c = if with_chip then { chip } else {} } } } }
+		end
+	end
+	Actions.reset()
+	local world = new_world()
+	world.surface = dock(true)
+	local ctx = make_ctx(world, { row(6, "idle") })
+	local acks = cycle(box({ rec("900.b1.1", "cold-skip", { pane = 6, identity = identity(6, "idle") }) }), nil, ctx)
+	local clicked = last_call(world, "event")
+	check("cold-skip: the chip's cancel goes to omp as its click, stamped with the surface", ack_of(acks, "900.b1.1").status == "done" and clicked ~= nil
+		and clicked.ev.ev == "action" and clicked.ev.id == "dock.mode" and clicked.ev.act == "compaction.cancel" and clicked.ev.sf == "s:4", show(ack_of(acks, "900.b1.1")))
+	world = new_world()
+	world.surface = dock(false)
+	ctx = make_ctx(world, { row(6, "idle") })
+	acks = cycle(box({ rec("900.b1.2", "cold-skip", { pane = 6, identity = identity(6, "idle") }) }), nil, ctx)
+	check("cold-skip: no chip, nothing to cancel", ack_of(acks, "900.b1.2").status == "done" and count(world, "event") == 0)
+	world = new_world()
+	world.surface = dock(true)
+	ctx = make_ctx(world, { row(6, "working") })
+	acks = cycle(box({ rec("900.b1.3", "cold-skip", { pane = 6, identity = identity(6, "idle") }) }), nil, ctx)
+	check("cold-skip: an agent that is no longer the one picked for is refused, nothing clicked", ack_of(acks, "900.b1.3").status == "refused" and count(world, "event") == 0)
+end
+
 -- A handoff's outcome comes from omp's events through the feed (FEED.md
 -- §4.12), never from omp's screen: its run, claimed by the fingerprint of
 -- the text omp got and its place after the runs omp had before the send.

@@ -62,7 +62,7 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	}
 }
 }
-:is(.ar-card-head, .ar-crew-heading, .ar-mk-top, .ar-mk-steps, .ar-naf-card-top, .ar-qa-prev-row, .ar-cold-opt-top) {
+:is(.ar-card-head, .ar-crew-heading, .ar-mk-top, .ar-mk-steps, .ar-naf-card-top, .ar-qa-prev-row) {
 	display: flex;
 	align-items: center;
 	gap: 8px;

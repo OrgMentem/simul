@@ -1880,14 +1880,16 @@ let swept = false;
 // without them.
 type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; order: string[] | null; warm: string[] | null; changed_at: number | null };
 // omp's own idle plan for one model (FEED.md `idle_compaction.plan`).
-type IdlePlan = { timer: string[]; cold: string[]; persistent: boolean };
+type IdlePlan = { timer: string[]; cold: string[]; persistent: boolean; server: boolean | null };
 type Keys = { model_next: string[]; model_prev: string[]; thinking: string[] };
 let IDLE: IdleCompaction | null = null;
 // omp's functions that make its idle plan, from its own modules (omp
 // 19.5): `cfgCompaction.get` reads the settings that omp's idle gate reads,
 // `resolveIdleCompactionPlan` drops what a model cannot run and splits the
 // order, `isPromptCachePersistent` names the models omp never compacts
-// while idle. Null until loaded, and for an omp without them.
+// while idle, `canUseRemoteCompaction` with `resolveMethodSettings` says
+// whether `/compact remote` runs on the provider (null without them). Null
+// until loaded, and for an omp without them.
 type PlanApi = {
 	settings(scope: unknown): unknown;
 	plan(model: unknown, settings: unknown, availability: { spotlightAvailable?: boolean }): { warmPrefixMethods: unknown; coldResumeMethods: unknown; armsIdleTimer: unknown };
@@ -1895,6 +1897,7 @@ type PlanApi = {
 	// omp's `resolveCompactionMethodOrder`: the known ids of a raw order, once each.
 	order(raw: unknown): unknown;
 	warm(method: string): unknown;
+	server: ((model: unknown, settings: unknown) => unknown) | null;
 };
 let PLAN_API: PlanApi | null = null;
 // Every read of a setting that the plan depends on bumps it, so each feed
@@ -1967,10 +1970,11 @@ function watchSettings(pi: FeedApi): void {
 				import("@oh-my-pi/pi-catalog/compat/prompt-cache-persistent"),
 			]).then(([context, compaction, cache]: [
 				{ cfgCompaction?: { get?(scope: unknown): unknown } },
-				{ resolveIdleCompactionPlan?: PlanApi["plan"]; resolveCompactionMethodOrder?: PlanApi["order"]; requiresWarmPrefix?: PlanApi["warm"] },
+				{ resolveIdleCompactionPlan?: PlanApi["plan"]; resolveCompactionMethodOrder?: PlanApi["order"]; requiresWarmPrefix?: PlanApi["warm"];
+					canUseRemoteCompaction?(model: unknown, settings: unknown): unknown; resolveMethodSettings?(settings: unknown, method: string): unknown },
 				{ isPromptCachePersistent?: PlanApi["persistent"] },
 			]) => {
-				const { cfgCompaction } = context, { resolveIdleCompactionPlan, resolveCompactionMethodOrder, requiresWarmPrefix } = compaction;
+				const { cfgCompaction } = context, { resolveIdleCompactionPlan, resolveCompactionMethodOrder, requiresWarmPrefix, canUseRemoteCompaction, resolveMethodSettings } = compaction;
 				const { isPromptCachePersistent } = cache;
 				if (typeof cfgCompaction?.get !== "function" || typeof resolveIdleCompactionPlan !== "function" || typeof resolveCompactionMethodOrder !== "function"
 					|| typeof requiresWarmPrefix !== "function" || typeof isPromptCachePersistent !== "function") return;
@@ -1980,6 +1984,8 @@ function watchSettings(pi: FeedApi): void {
 					persistent: isPromptCachePersistent,
 					order: resolveCompactionMethodOrder,
 					warm: requiresWarmPrefix,
+					server: typeof canUseRemoteCompaction === "function" && typeof resolveMethodSettings === "function"
+						? (model, settings) => canUseRemoteCompaction(model, resolveMethodSettings(settings, "remote")) : null,
 				};
 				read();
 			}).catch(err => report(pi, "idle compaction plan", err));
@@ -2109,9 +2115,11 @@ function catalogRow(value: unknown): [string, CatalogModel] | undefined {
 function idlePlan(model: unknown, spotlight: boolean | null): IdlePlan | null {
 	if (PLAN_API === null || SETTINGS_SCOPE === undefined || model === undefined || model === null) return null;
 	try {
-		const plan = PLAN_API.plan(model, PLAN_API.settings(SETTINGS_SCOPE), spotlight === false ? { spotlightAvailable: false } : {});
+		const settings = PLAN_API.settings(SETTINGS_SCOPE);
+		const plan = PLAN_API.plan(model, settings, spotlight === false ? { spotlightAvailable: false } : {});
 		const ids = (list: unknown) => Array.isArray(list) ? list.filter((m): m is string => typeof m === "string").slice(0, 8) : [];
-		return { timer: plan.armsIdleTimer === true ? ids(plan.warmPrefixMethods) : [], cold: ids(plan.coldResumeMethods), persistent: PLAN_API.persistent(model) === true };
+		return { timer: plan.armsIdleTimer === true ? ids(plan.warmPrefixMethods) : [], cold: ids(plan.coldResumeMethods), persistent: PLAN_API.persistent(model) === true,
+			server: PLAN_API.server === null ? null : PLAN_API.server(model, settings) === true };
 	} catch {
 		return null;
 	}

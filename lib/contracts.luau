@@ -1147,6 +1147,8 @@ export type Agent = {
 	current_model: string?, -- fresh feed.model; nil for older feed writers
 	model_images: boolean?, -- fresh feed.images: the current model takes images; nil when unknown
 	spotlight: boolean?, -- fresh feed.spotlight: false when omp's Spotlight compaction cannot run; nil when unknown
+	compact_server: boolean?, -- fresh feed.idle_compaction.plan.server: `/compact remote` runs on the provider; nil when unknown
+	cold_plan: { string }?, -- what omp runs before the next send once the cache is cold (its plan's cold step at or above its idle threshold); empty for none, nil when unknown
 	model_role: string?, -- display role or the marker for an unassigned pick
 	cycle_role: string?, -- raw marker when the Ctrl+P position differs from the display role
 	-- The roles this agent's omp runs on selectors other than the global
@@ -1300,7 +1302,7 @@ export type Facts = {
 	-- `Idle.Settings`) from the first listed agent's fresh feed that has
 	-- them, one with omp's idle order before one without; nil when none has.
 	idle: { enabled: boolean, threshold: number, timeout_s: number, order: { string }?, warm: { string }?,
-		plan: { timer: { string }, cold: { string }, persistent: boolean }?, changed_at: number? }?,
+		plan: { timer: { string }, cold: { string }, persistent: boolean, server: boolean? }?, changed_at: number? }?,
 }
 
 -- The facts' lane counts (Facts.counts) from a list's agents: needs you
@@ -1404,6 +1406,7 @@ export type ActKind =
 	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
 	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
+	| "cold-skip" -- cancels omp's own compaction before the next send of an idle omp by its composer chip (lib/v_cold.luau run_choice)
 	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
 	| "read" -- you read the needs-you card of agent `pane` in Simul (lib/read.luau): its spell payload.at (the card's `since`) counts as seen; no feedback
 
@@ -1908,8 +1911,6 @@ export type Ui = {
 	-- pane, and the pop-out open by a mark. Not saved.
 	asks: { [string]: AskUi }?,
 	ask_pop: { pane: number, n: number, turn: string }?,
-	-- The pane whose compaction methods show in a drawer (lib/compact_pick.luau). Not saved.
-	compact_pick: number?,
 	-- The card whose dialog takes the keys (lib/ask_keys.luau): its cursor's
 	-- stop on the question it was on. Not saved.
 	ask_keys: AskKeys?,

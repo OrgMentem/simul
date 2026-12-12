@@ -30,7 +30,7 @@ local ACTS: { [string]: boolean } = {
 	["crew-leave"] = true,
 	["crew-join"] = true,
 	["cmd"] = true,
-	["compact-pick"] = true,
+	["compact-open"] = true,
 	["role-switch"] = true,
 	["role-level"] = true,
 	["dismiss"] = true,
@@ -178,92 +178,21 @@ check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle",
 -- for a role omp names a model for.
 local roles = { default = "anthropic/claude-haiku-5-5", smol = "openai-codex/gpt-6.1-terra", slow = "bad model; rm -rf" }
 local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles) or {}
-check("an omp's menu snapcompacts at the top level", has(omp_menu, "cmd=20:compact snapcompact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
 do
-	-- Every compaction method after omp's own order (user, 2026-12-12): a
-	-- submenu on the Mac; on a small pane one row that opens them in Simul's
-	-- drawer (the iPhone app opened the submenu off the screen, and the
-	-- methods as rows filled the menu's height). Snapcompact at the top
-	-- level, handoff among the methods, each only once.
-	local function compact_ids(menu: { any }): string?
-		for _, e in menu do
-			if type(e) == "table" and e.label == "Compact context" and e.items ~= nil then
-				return table.concat(ids(e.items), " ")
-			end
+	-- One row opens the compaction sheet (lib/compact_sheet.luau) on every
+	-- size (user, 2026-12-13): no submenu, no method rows of their own.
+	local small = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles, nil, { narrow = true }) or {}
+	local function compact_rows(menu: { any }): string
+		local out: { string } = {}
+		for _, id in ids(menu) do
+			if string.match(id, "^compact") ~= nil or string.match(id, "^cmd=20:") ~= nil then table.insert(out, id) end
 		end
-		return nil
+		return table.concat(out, " ")
 	end
-	local want = "cmd=20:compact cmd=20:compact remote cmd=20:handoff cmd=20:compact spotlight"
-		.. " cmd=20:compact shake cmd=20:compact smolscan cmd=20:compact soft"
-	check("Compact context is a submenu of omp's order and every method", compact_ids(omp_menu) == want and not has(omp_menu, "cmd=20:compact"), compact_ids(omp_menu))
-	local small_agent = agent(20, "working", "working", { omp = current })
-	local small = Menus.agent(small_agent, "agents", NOW, roles, nil, { narrow = true }) or {}
-	local methods: { string } = {}
-	for _, e in small do
-		if type(e) == "table" and type(e.id) == "string" and e.id ~= "cmd=20:compact snapcompact"
-			and (string.match(e.id, "^cmd=20:compact") ~= nil or e.id == "cmd=20:handoff") then
-			table.insert(methods, e.id)
-		end
-	end
-	check("a small pane opens the methods in a drawer from one row, Compact context…",
-		compact_ids(small) == nil and #methods == 0 and entry(small, "compact-pick=20") ~= nil
-			and entry(small, "compact-pick=20").label == "Compact context…" and wellformed(small) and tidy(small), table.concat(methods, " "))
-	-- The drawer (lib/compact_pick.luau): the same methods as the submenu, in
-	-- the same order; a pick closes it and runs the menu's `cmd`; a tap on
-	-- the backdrop, its x or Esc only closes it.
-	local Pick = require("../lib/compact_pick")
-	local list = { agents = { small_agent } } :: any
-	local ui = { compact_pick = 20, settings_cols = 40, settings_rows = 50 } :: any
-	local layer = Pick.layer({ ui = ui, list = list } :: any)
-	local overlay = if layer ~= nil then Fake.find(layer, function(n) return n.k == "overlay" end) else nil
-	local acts: { string } = {}
-	for _, b in if layer ~= nil then Fake.by_class(layer, "ar-cold-opt") else {} do
-		table.insert(acts, (string.gsub(Fake.act(b) or "", "^compact%-go=", "cmd=")))
-	end
-	check("the drawer lists the submenu's methods, a bottom drawer on a phone that a tap outside closes",
-		table.concat(acts, " ") == want and overlay ~= nil and overlay.p.side == "bottom" and overlay.p.modal == true
-			and overlay.p.actions.outside == "compact-pick=" and string.find(Fake.text(layer), "/compact smolscan", 1, true) ~= nil, table.concat(acts, " "))
-	local ran: { string } = {}
-	local function run(a: string, v: string) table.insert(ran, a .. "=" .. v) end
-	local picked = Pick.act(ui, "compact-go", "20:compact smolscan", run)
-	check("a pick in the drawer closes it and runs the method as the menu's row does", picked and ui.compact_pick == nil and table.concat(ran, " ") == "cmd=20:compact smolscan")
-	Pick.act(ui, "compact-pick", "20", run)
-	local opened = ui.compact_pick == 20
-	Pick.act(ui, "compact-pick", "", run)
-	local closed = ui.compact_pick == nil
-	Pick.act(ui, "compact-pick", "20", run)
-	check("the menu row opens the drawer; the backdrop, the x and Esc only close it", opened and closed and Pick.key(ui, { name = "escape" }) and ui.compact_pick == nil and #ran == 1)
-	ui.compact_pick = 20
-	local gone = Pick.layer({ ui = ui, list = { agents = {} } } :: any)
-	check("a drawer whose agent has gone closes", gone == nil and ui.compact_pick == nil)
-	local function count(menu: { any }, id: string): number
-		local n = 0
-		for _, e in menu do
-			if type(e) == "table" and (e.id == id or (e.items ~= nil and has(e.items, id))) then
-				n += 1
-			end
-		end
-		return n
-	end
-	check("handoff and snapcompact have one row each, snapcompact at the top level, on the Mac and on a small pane",
-		count(omp_menu, "cmd=20:handoff") == 1 and not has(omp_menu, "cmd=20:handoff")
-			and count(omp_menu, "cmd=20:compact snapcompact") == 1 and count(small, "cmd=20:compact snapcompact") == 1
-			and entry(omp_menu, "cmd=20:compact snapcompact").label == "Snapcompact (no model call)")
-	-- omp runs snapcompact only for a model that takes images (user, 2026-12-12).
-	local text_only = agent(20, "working", "working", { omp = current, model_images = false })
-	local text_mac = Menus.agent(text_only, "agents", NOW, roles) or {}
-	local text_small = Menus.agent(text_only, "agents", NOW, roles, nil, { narrow = true }) or {}
-	check("a model that takes no images gets no snapcompact row, on the Mac or a small pane",
-		count(text_mac, "cmd=20:compact snapcompact") == 0 and count(text_small, "cmd=20:compact snapcompact") == 0
-			and compact_ids(text_mac) == want and wellformed(text_small) and tidy(text_small))
-	local no_stencil = agent(20, "working", "working", { omp = current, spotlight = false })
-	local no_spotlight: { string } = {}
-	for _, method in Menus.compact_choices(no_stencil) do table.insert(no_spotlight, method.cmd) end
-	check("an omp that cannot run Spotlight gets no Spotlight row, in the submenu or the drawer",
-		compact_ids(Menus.agent(no_stencil, "agents", NOW, roles) or {}) == string.gsub(want, " cmd=20:compact spotlight", "")
-			and table.find(no_spotlight, "compact spotlight") == nil and table.find(no_spotlight, "compact shake") ~= nil)
-	check("a model that takes images keeps it",
-		has(Menus.agent(agent(20, "working", "working", { omp = current, model_images = true }), "agents", NOW, roles) or {}, "cmd=20:compact snapcompact"))
+	check("Compact context… is one row that opens the sheet, on the Mac and on a small pane",
+		compact_rows(omp_menu) == "compact-open=20:now" and compact_rows(small) == "compact-open=20:now"
+			and entry(omp_menu, "compact-open=20:now").label == "Compact context…" and entry(omp_menu, "compact-open=20:now").items == nil
+			and wellformed(omp_menu) and tidy(omp_menu) and wellformed(small) and tidy(small), compact_rows(omp_menu))
 end
 check("a role's entry switches this session to the role", has(omp_menu, "role-switch=20:default") and has(omp_menu, "role-switch=20:smol"))
 do
@@ -361,8 +290,8 @@ do
 			and has(ideas, "role-switch=26:smol"), table.concat(ids(ideas), " "))
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
-check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:compact snapcompact")
-	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:compact snapcompact"))
+check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "compact-open=21:now")
+	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "compact-open=22:now"))
 do
 	-- On a dialog the keys would go to it: the entries say they run after the answer.
 	local menu = Menus.agent(agent(22, "needs", "waiting_input", { omp = current, omp_session = "s22" }), "agents", NOW, roles) or {}
@@ -371,10 +300,10 @@ do
 		if type(e) == "table" and e.header == "After you answer" then at = i end
 	end
 	check("an omp agent on a dialog offers its commands under 'After you answer'",
-		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "cmd=22:compact snapcompact" and type(menu[at + 2]) == "table" and menu[at + 2].label == "Compact context")
+		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "compact-open=22:now" and menu[at + 1].label == "Compact context…")
 	-- The pick keeps to the session it was made in: none before the list names it.
 	local unnamed = Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}
-	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "cmd=22:compact snapcompact"))
+	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "compact-open=22:now"))
 end
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.
@@ -476,7 +405,7 @@ end
 do
 	check("the copy entries are one group, the copy row last in it", group_of(menu, "copy") == "copy-path=a7|/work/ledger copy-text=7 copy" and entry(menu, "copy").label == "Copy card text", group_of(menu, "copy"))
 	local busy = Menus.agent(agent(20, "working", "working", { omp = current, text = "done" }), "agents", NOW, roles) or {}
-	check("the copy group comes before omp's commands", group_of(busy, "copy") == "copy-path=a20|/work/ledger copy-text=20 copy" and (table.find(ids(busy), "copy") :: number) < (table.find(ids(busy), "cmd=20:compact snapcompact") :: number), table.concat(ids(busy), " "))
+	check("the copy group comes before omp's commands", group_of(busy, "copy") == "copy-path=a20|/work/ledger copy-text=20 copy" and (table.find(ids(busy), "copy") :: number) < (table.find(ids(busy), "compact-open=20:now") :: number), table.concat(ids(busy), " "))
 	local line = Menus.agent(needs, "projects", NOW, nil, nil, { noun = "line" }) or {}
 	check("an agent's line names a line", entry(line, "copy").label == "Copy line text")
 	check("an open card names its header", entry(Menus.agent(needs, "agents", NOW, nil, nil, { noun = "header" }) or {}, "copy").label == "Copy header text")

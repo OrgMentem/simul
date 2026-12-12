@@ -430,7 +430,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 /* ---------------------------------------------------------- shared parts */
 
 /* Labels with a description underneath. */
-:is(.ar-ask-txt, .ar-rewind-t, .ar-set-b, .ar-naf-card-text, .ar-cold-opt-b) {
+:is(.ar-ask-txt, .ar-rewind-t, .ar-set-b, .ar-naf-card-text) {
 	display: flex;
 	flex: auto;
 	flex-direction: column;

@@ -243,4 +243,4 @@ To change what Return does on its own, see [**Settings › Replies**](../guide/s
 
 For an agent in a closed window, use the [row controls](troubleshooting.md#an-agent-is-in-a-closed-window).
 
-For the cold-return drawer, see [Plan before you send](../decides/prompt-cache.md#plan-before-you-send).
+For the compaction sheet, see [Before your message](../decides/prompt-cache.md#before-your-message).

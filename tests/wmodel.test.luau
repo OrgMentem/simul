@@ -695,6 +695,14 @@ do
 	custom_key = WModel.key(steps)
 	steps.agents[1].context_thresholds.bad = 0.62
 	check("the key changes on an error-step change alone", WModel.key(steps) ~= custom_key)
+	-- The compaction sheet routes and marks by these (lib/compact_sheet.luau).
+	custom_key = WModel.key(steps)
+	steps.agents[1].compact_server = false
+	check("the key changes when omp's server compaction answer changes alone", WModel.key(steps) ~= custom_key)
+	custom_key = WModel.key(steps)
+	steps.agents[1].cold_plan = { "smolscan" }
+	check("the key changes when omp's cold step for the agent changes alone", WModel.key(steps) ~= custom_key)
+	steps.agents[1].compact_server, steps.agents[1].cold_plan = nil, nil
 	steps.agents[1].context_thresholds = nil
 	check("the key changes when resolved steps disappear", WModel.key(steps) == base)
 	local queued = build({ finished(1, NOW - 100) })

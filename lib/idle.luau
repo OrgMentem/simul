@@ -47,6 +47,9 @@ export type Plan = {
 	cold: { string },
 	-- The model's cache does not expire: omp never compacts it while idle.
 	persistent: boolean,
+	-- `/compact remote` runs on the provider (omp's `canUseRemoteCompaction`);
+	-- nil from an omp without it.
+	server: boolean?,
 }
 
 -- The feed's `idle_compaction`.
@@ -91,7 +94,7 @@ local function read_plan(raw: any): Plan?
 	if timer == nil or cold == nil then
 		return nil
 	end
-	return { timer = timer, cold = cold, persistent = raw.persistent }
+	return { timer = timer, cold = cold, persistent = raw.persistent, server = if type(raw.server) == "boolean" then raw.server else nil }
 end
 
 -- The feed's `idle_compaction`, or nil for anything else (an older writer,

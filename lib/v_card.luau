@@ -65,6 +65,7 @@ local Stream = require("./v_stream")
 local Prompt = require("./v_prompt")
 local ScrollMemory = require("./scroll_memory")
 local VCold = require("./v_cold")
+local CompactSheet = require("./compact_sheet")
 local VDrawer = require("./v_drawer")
 local Marks = require("./v_marks")
 local Snooze = require("./snooze")
@@ -1728,9 +1729,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 		if anchor ~= nil then
 			table.insert(out, anchor)
 		end
-		table.insert(out, VCold.line(ctx, agent))
+		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
+		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -1864,9 +1866,10 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 				table.insert(out, box)
 			end
 		end
-		table.insert(out, VCold.line(ctx, agent))
+		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
+		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -1936,9 +1939,10 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { a
 		if #body > 0 then
 			table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
 		end
-		table.insert(out, VCold.line(ctx, agent))
+		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
+		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out

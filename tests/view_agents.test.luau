@@ -2227,6 +2227,10 @@ do
 		elseif name == "pivot" then
 			-- The layers menu changes what a project card stands for.
 			ok = value == "project" or value == "layer"
+		elseif name == "compact-open" then
+			-- The open card's context line opens the compaction sheet (lib/compact_sheet.luau).
+			local mode = string.match(value or "", "^%d+:(%a+)$")
+			ok = mode == "auto" or mode == "now" or mode == "send"
 		elseif name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil then
 			-- A working agent's delivery mode (lib/contracts.luau Mode).
 			local mode = string.match(value, "^%d+:([%a_]+)$")

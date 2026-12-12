@@ -1469,12 +1469,57 @@ local function act_model_cycle(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return verb_ack(ctx, sent, err)
 end
 
+-- omp's chip on its composer while it would compact before the next send
+-- (omp 19.5: role `omp.composer.mode`, "… on send (cold resume) · ⌫ at start
+-- or click to cancel"), found in a read of the pane's dock.
+local function cold_chip(node: any): any?
+	if type(node) ~= "table" then return nil end
+	local p = node.p
+	if type(p) == "table" and p.role == "omp.composer.mode" and type(p.actions) == "table" and p.actions.click == "compaction.cancel" then
+		return node
+	end
+	for _, child in if type(node.c) == "table" then node.c else {} do
+		local found = cold_chip(child)
+		if found ~= nil then return found end
+	end
+	return nil
+end
+
+-- omp's own compaction before the next send of an idle agent, cancelled by
+-- a click on its composer chip, as Tern's own click would (verified with
+-- omp 19.5.1, 2026-12-13: the next send then runs no cold compaction). No
+-- chip: omp has nothing to cancel.
+local function act_cold_skip(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local identity = record.identity
+	if record.pane == nil or identity == nil then
+		return make_ack(ctx, "failed", "no agent")
+	end
+	local ok, reason = Actions.identity_ok(Model.by_pane(ctx.agents, record.pane), identity)
+	if not ok then
+		return make_ack(ctx, "refused", reason)
+	end
+	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true)
+	if not fresh then
+		return make_ack(ctx, "refused", why)
+	end
+	local tree = ctx.verbs.surface(cx, record.pane, { as = "table", root = "dock", depth = 12, nodes = 5000 })
+	local chip = cold_chip(if type(tree) == "table" then tree.main else nil)
+	if chip == nil then
+		return make_ack(ctx, "done", nil)
+	end
+	local ev = Ask.stamp({ { ev = "action", id = chip.id, act = "compaction.cancel" } }, Ask.surface_id(tree))[1]
+	local sent, err = ctx.verbs.event(cx, record.pane, ev)
+	return verb_ack(ctx, sent, err)
+end
+
 local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	local kind = record.act
 	local pane = record.pane
 	local payload = record.payload
 	if kind == "send" then
 		return act_send(cx, record, ctx)
+	elseif kind == "cold-skip" then
+		return act_cold_skip(cx, record, ctx)
 	elseif kind == "answer" then
 		return act_answer(cx, record, ctx)
 	elseif kind == "recall" then

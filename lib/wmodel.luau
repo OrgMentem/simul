@@ -590,6 +590,16 @@ function WModel.build(input: Input): C.List
 			-- first feed that carries omp's idle order.
 			local cached = row.cache
 			local settings = Idle.read(feed.idle_compaction)
+			local plan = if settings ~= nil then settings.plan else nil
+			row.compact_server = if plan ~= nil then plan.server else nil
+			-- What omp runs before this agent's next send once its cache is
+			-- cold: its own plan's cold step, at or above its threshold
+			-- (lib/compact_sheet.luau); none for a model whose cache never
+			-- expires. Unknown without the feed's token count (the sheet
+			-- then reads the window's settings against the meter).
+			row.cold_plan = if settings == nil or plan == nil or row.context_tokens == nil then nil
+				elseif settings.enabled and settings.threshold > 0 and (row.context_tokens or 0) >= settings.threshold and not plan.persistent then plan.cold
+				else {}
 			if idle_settings == nil or (idle_settings.order == nil and settings ~= nil and settings.order ~= nil) then
 				idle_settings = settings
 			end
@@ -749,6 +759,7 @@ function WModel.key(list: C.List): string
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
 		end
 		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
+		table.insert(parts, "compact:" .. field(agent.compact_server) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
 		if agent.sphere_local then table.insert(parts, "sphere-local") end
 		local policy = agent.sphere_policy
 		if policy ~= nil then table.insert(parts, "sphere-policy:" .. policy.state .. ":" .. (policy.reason or "")) end

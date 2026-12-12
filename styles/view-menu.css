@@ -65,7 +65,6 @@
 }
 
 .ar-key-row.is-now,
-.ar-cold-pop button.ar-cold-tab.is-on,
 .ar-app .ar-vm-so.is-on,
 .ar-app .ar-vm-lorder.is-open.is-open {
 	background: var(--_j);

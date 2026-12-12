@@ -5898,9 +5898,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(value) :: number
 		require("./lib/ask_bubble").toggle(pane, (ui.asks or {})[tostring(pane)], function() pcall(function() roster.cx:render() end) end)
 	end
-	-- The compaction drawer of a small pane (lib/compact_pick.luau).
-	if require("./lib/compact_pick").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
+	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
+	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
+	if act == "cold-skip" then
+		-- omp's own compaction before the next send stays out, by its
+		-- composer chip's cancel (lib/actions.luau `cold-skip`; lib/v_cold.luau
+		-- `run_choice`, before a pick's message).
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(value))
+		if agent ~= nil then make_action(roster, "cold-skip", agent.pane, identity_of(agent), nil, true) end
+		return
+	end
 	if string.sub(act, 1, 7) == "update-" then
 		-- The update row in Settings › Alerts (lib/update.luau).
 		if act == "update-restart" then
@@ -8160,11 +8168,9 @@ tern.block.define("roster", {
 				ui.ask_pop = nil
 			end
 		end
-		-- The compaction drawer (lib/compact_pick.luau) when no sheet is up.
-		if layer == nil and ui.sheet == nil then layer = require("./lib/compact_pick").layer(ctx) end
-		-- The cold choices (lib/v_cold.luau) when no sheet or pop-out is up.
-		if layer == nil and ui.sheet == nil and open_agent ~= nil then
-			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
+		-- The compaction sheet (lib/compact_sheet.luau) when no sheet or pop-out is up.
+		if layer == nil and ui.sheet == nil then
+			layer = require("./lib/compact_sheet").layer(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		if roster.view_state.pending then
@@ -8303,8 +8309,8 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
-		-- Esc closes the compaction drawer (lib/compact_pick.luau).
-		if require("./lib/compact_pick").key(roster.ui, key) then
+		-- Esc closes the compaction sheet (lib/compact_sheet.luau).
+		if require("./lib/compact_sheet").key(roster, key, function(a, v) perform(roster, a, v, nil, nil) end) then
 			cx:render()
 			return true
 		end
@@ -8569,10 +8575,7 @@ tern.block.define("roster", {
 				end,
 			}
 		end
-		if ev.ev == "select" and require("./lib/v_cold").select(roster, ev) then
-			-- The cold choices' drawer in the card: a step's tab or a row.
-			return
-		elseif ev.ev == "select" and type((ev :: any).item) == "string" and string.match(ev.id or "", "%.l%-[^%.]+%.table") ~= nil then
+		if ev.ev == "select" and type((ev :: any).item) == "string" and string.match(ev.id or "", "%.l%-[^%.]+%.table") ~= nil then
 			-- A row of a layer's table card (lib/v_layer_shapes.luau): its
 			-- folder's line, as a tap on a list's line.
 			perform(roster, "stop-go", (ev :: any).item, nil, nil)

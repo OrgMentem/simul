@@ -18,7 +18,7 @@ See [Why an agent needs you](../decides/index.md) for how Simul reads finished t
 
 ## Cold-return recommendations
 
-With omp, [choose a plan before you send](../decides/prompt-cache.md#plan-before-you-send) to skip the request for a reply.
+With omp, [choose a plan before you send](../decides/prompt-cache.md#before-your-message) to skip the request for a reply.
 If you have an eligible idle summary and no plan, Simul can request a recommendation when you first choose **Send**.
 When Simul uses the cache-only choice, it sends no request.
 

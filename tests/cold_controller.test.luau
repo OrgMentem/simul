@@ -1,11 +1,10 @@
 -- Run with: luau tests/cold_controller.test.luau
 -- Synthetic receipts and clocks; no process, session or network access.
 local V = require("../lib/v_cold")
+local Sheet = require("../lib/compact_sheet")
 local Reply = require("../lib/reply")
 local Bridge = require("../lib/cold_window")
 local Cold = require("../lib/cold")
-local RoleSwitch = require("../lib/role_switch")
-local OmpKeys = require("../lib/omp_keys")
 local Fake = require("./helpers/fake_ui")
 require("../lib/ui").use(Fake.ui)
 local T = require("./helpers/check")
@@ -27,7 +26,8 @@ local function make()
 		process = { run = function(argv, opts, cb) table.insert(writes, { argv = argv, opts = opts }); cb({ status = 0 }) end },
 	}
 	getfenv(V.act).tern = api
-	local agent = { pane = 7, omp_session = "session", session_file = "/fixture/session.jsonl", state = "idle", since = 1, cwd = "/fixture", title = "Fixture",
+	getfenv(Sheet.act).tern = api
+	local agent = { pane = 7, omp = { version = "19.5.1" }, omp_session = "session", session_file = "/fixture/session.jsonl", state = "idle", since = 1, cwd = "/fixture", title = "Fixture",
 		model_key = OPUS, current_model = OPUS, model = "claude-opus-5-5", context = 0.037, context_total = "1M", context_tokens = 37000,
 		cache = { tone = "cold", ttl = 3600 }, compaction = { id = "summary", method = "remote", reason = "idle", at = 1,
 			before = 369000, after = 37000, goals = {}, cover = 0.22, user_since = 0, undo = "ok" } }
@@ -46,56 +46,6 @@ local function make()
 	return roster, agent, calls, advance, writes, encoded, store
 end
 
--- The roster's act runner for a test: it records each act, and a role
--- switch runs lib/role_switch.luau as the roster does, its presses taken
--- at once and its clock the test's.
-local function runner(agent: any, acts: { any }): ((string, string?) -> (), () -> string?)
-	local api = getfenv(V.act).tern
-	local refused: string? = nil
-	return function(act: string, value: string?)
-		table.insert(acts, { act = act, value = value })
-		if act == "role-switch" then
-			RoleSwitch.start(agent.pane, string.match(value or "", ":(.+)$") :: string, {
-				roles = api.kv.get("model_roles"), keys = OmpKeys.read(nil),
-				agent = function() return agent end, press = function() return true end,
-				refuse = function(text: string) refused = text end,
-				now = function() return api.now() / 1000 end, after = function(ms, fn) api.timer(ms, fn) end,
-			})
-		end
-	end, function() return refused end
-end
-
-do
-	-- A cold card with no summary: a choice runs at once. A role's tab goes
-	-- as the menu's role switch (Ctrl+P, lib/role_switch.luau); the step
-	-- waits until omp counts the session on that role.
-	local roster, agent, calls, advance = make()
-	agent.compaction, agent.context_tokens = nil, 369000
-	local run = runner(agent, calls)
-	check("a role no longer offered runs nothing", V.act(roster, "cold-go", "7:compact:plan", run) == true and #calls == 0)
-	check("popup action is handled", V.act(roster, "cold-go", "7:compact:default", run) == true)
-	check("the role switch goes first, by role", #calls == 1 and calls[1].act == "role-switch" and calls[1].value == "7:default")
-	advance(3000)
-	check("no context step before omp is on the role", #calls == 1)
-	agent.current_model, agent.model_role = SONNET, "default"
-	advance(3300)
-	check("the role reached unlocks the context step", #calls == 2 and calls[2].value == "7:compact remote")
-	agent.current_model, agent.model_role = OPUS, "slow"
-	check("the session's own tab runs the step at once", V.act(roster, "cold-go", "7:shake", run) == true and #calls == 3 and calls[3].value == "7:shake")
-	check("a tab whose role the session reached meanwhile runs its step at once", V.act(roster, "cold-go", "7:shake:slow", run) == true and #calls == 4 and calls[4].value == "7:shake")
-end
-
-do
-	local roster, agent, calls, advance = make()
-	agent.compaction, agent.context_tokens = nil, 369000
-	local run, refused = runner(agent, calls)
-	V.act(roster, "cold-go", "7:compact:default", run)
-	advance(30400)
-	agent.current_model, agent.model_role = SONNET, "default"
-	advance(60000)
-	check("a switch that stops short of the role runs no context step, and says why", #calls == 1 and refused() ~= nil)
-end
-
 -- A send's commands: each gets its receipt at once.
 local function receipts(roster: any, agent: any, calls: { any }): (string) -> ()
 	return function(text)
@@ -103,6 +53,51 @@ local function receipts(roster: any, agent: any, calls: { any }): (string) -> ()
 		local draft = Reply.draft(roster.ui, agent, 1)
 		draft.id, draft.state, draft.last_sent = "c" .. #calls, "sent", "/" .. text
 	end
+end
+
+-- A cold card without omp's idle summary: a pick in the sheet before your
+-- message (lib/compact_sheet.luau) runs nothing; the next send runs its
+-- command, cancels omp's own step (`cold-skip`), then sends the message.
+local function picked(way: string): ({ string }, { string }, { string }, any, any, (number) -> ())
+	local roster, agent, calls, advance = make()
+	agent.compaction, agent.context_tokens = nil, 369000
+	local order, acts = {}, {}
+	local function run(act: string, value: string?) table.insert(acts, act .. "=" .. (value or "")); table.insert(order, act) end
+	V.act(roster, "cold-pick", "7:" .. way, run)
+	return order, acts, calls, roster, agent, advance
+end
+do
+	local order, acts, calls, roster, agent, advance = picked("smolscan")
+	check("a pick for a cold card without the summary runs nothing and names the way", #acts == 0 and #calls == 0 and V.choice(roster.ui, 7) == "smolscan")
+	local sent = {}
+	check("the next send is held for the pick",
+		V.hold(roster, agent, "Go on.", function(text) table.insert(sent, text); table.insert(order, "message") end, receipts(roster, agent, calls)) == true and V.held(roster.ui, 7))
+	check("the pick's command runs first, the message waits", #calls == 1 and calls[1] == "compact smolscan" and #sent == 0)
+	advance(1000)
+	check("then omp's own step is cancelled, then the message goes", table.concat(order, " ") == "cold-skip message" and acts[1] == "cold-skip=7" and sent[1] == "Go on.")
+	check("the pick serves one send", V.choice(roster.ui, 7) == nil and not V.held(roster.ui, 7))
+end
+do
+	local order, _, calls, roster, agent = picked("none")
+	local sent = {}
+	V.hold(roster, agent, "Go on.", function(text) table.insert(sent, text); table.insert(order, "message") end, receipts(roster, agent, calls))
+	check("Send as is runs no command: omp's own step is cancelled, then the message goes", #calls == 0 and table.concat(order, " ") == "cold-skip message" and sent[1] == "Go on.")
+	local _, _, calls2, roster2, agent2 = picked("summary")
+	V.hold(roster2, agent2, "Go on.", function() end, receipts(roster2, agent2, calls2))
+	check("the summary is omp's /compact remote", calls2[1] == "compact remote")
+	local _, acts3, calls3, roster3, agent3 = picked("smolscan")
+	V.act(roster3, "cold-pick", "7:default", function() end)
+	check("a pick of omp's own step clears the pick: the send goes as omp would",
+		V.choice(roster3.ui, 7) == nil and V.hold(roster3, agent3, "Go on.", function() end, receipts(roster3, agent3, calls3)) == false and #calls3 == 0 and #acts3 == 0)
+	local _, _, calls4, roster4, agent4 = picked("shake")
+	agent4.omp_session = "another"
+	check("a pick made in another session is not used",
+		V.hold(roster4, agent4, "Go on.", function() end, receipts(roster4, agent4, calls4)) == false and #calls4 == 0 and V.choice(roster4.ui, 7) == nil)
+	local _, _, calls5, roster5, agent5, advance5 = picked("snapcompact")
+	local sent5 = {}
+	V.hold(roster5, agent5, "Go on.", function(text) table.insert(sent5, text) end, function(text) table.insert(calls5, text) end)
+	advance5(1000)
+	check("a command with no receipt sends nothing and holds no send", #calls5 == 1 and #sent5 == 0 and not V.held(roster5.ui, 7))
 end
 
 do
@@ -140,32 +135,24 @@ local function judged(jev: number, ask: string?, message: string?)
 	advance(100)
 	return roster, agent, calls, advance, sent
 end
--- The drawer in the card (with the summary the choices are not in the layer).
-local function drawer_node(roster: any, agent: any): any
-	agent.lane = agent.lane or "needs"
-	local out = {}
-	V.decorate({ ui = roster.ui, now = 1 }, agent, out)
-	return Fake.find({ k = "col", p = {}, c = out }, function(node) return Fake.has_class(node, "ar-cold-ask") end)
+-- The sheet that asks before the send (lib/compact_sheet.luau) for a send
+-- Simul holds, and its layer.
+local function drawer(roster: any, _agent: any): boolean
+	return V.popped(roster.ui, 7)
 end
-local function drawer(roster: any, agent: any): boolean
-	return drawer_node(roster, agent) ~= nil and V.popover({ ui = roster.ui, now = 1 }, agent, "main.a7") == nil
-end
--- The words of a drawer: its texts, its rows' labels and details, and the Review's answers.
-local function words(node: any): string
-	local t = { Fake.text(node) }
-	Fake.walk(node, function(n)
-		for _, field in { "label", "detail" } do
-			if type(n.p[field]) == "table" then for _, span in n.p[field] do table.insert(t, span.t) end end
-		end
-		if n.k == "kv" then for _, item in n.p.items or {} do table.insert(t, item.k); for _, span in item.v do table.insert(t, span.t) end end end
-	end)
-	return table.concat(t, " ")
+local function sheet(roster: any, agent: any): any
+	return Sheet.layer({ ui = roster.ui, list = roster.list, now = os.time() }, agent, "main.a7")
 end
 do
 	local roster, agent, _, _, sent = judged(0.1, "always", "Where are we?")
-	check("\"Every time\" opens the drawer even when the judge keeps the summary", #sent == 0 and drawer(roster, agent))
-	V.act(roster, "cold-pop", "7", function() end)
-	check("closing that drawer cancels the send", #sent == 0 and not drawer(roster, agent) and not V.held(roster.ui, 7))
+	check("\"Every time\" opens the sheet even when the judge keeps the summary", #sent == 0 and drawer(roster, agent) and sheet(roster, agent) ~= nil)
+	local closed = {}
+	Sheet.act(roster, "compact-close", "7", function(act: string, value: string?)
+		table.insert(closed, act .. "=" .. (value or ""))
+		V.act(roster, act, value, function() end)
+	end)
+	check("closing that sheet cancels the send", table.concat(closed, " ") == "cold-pop=7" and #sent == 0 and not drawer(roster, agent) and not V.held(roster.ui, 7)
+		and sheet(roster, agent) == nil)
 	local roster2, agent2, _, _, sent2 = judged(0.1, nil, "Where are we?")
 	check("by default (When unsure) a sure keep sends with the summary", #sent2 == 1 and not drawer(roster2, agent2))
 	local roster3, agent3, calls3, _, sent3 = judged(0.65, nil)
@@ -177,10 +164,18 @@ do
 	check("the held row shows only a glyph, with its recommendation in the title", cue ~= nil
 		and Fake.text(node3) == "" and string.find(cue.p.title, "Recommended:", 1, true) ~= nil)
 	local roster4, agent4, calls4, _, sent4 = judged(0.35, nil)
-	local node4 = drawer_node(roster4, agent4)
-	check("a verdict in the grey band asks", #sent4 == 0 and #calls4 == 0 and node4 ~= nil)
-	check("the held drawer opens on the Review with the recommendation answered", node4 ~= nil and Fake.by_key(node4, "answers") ~= nil
-		and string.find(words(node4), "Recommended", 1, true) ~= nil and Fake.by_key(node4, "done").p.actions.click == "cold-pick=7:snap")
+	local node4 = sheet(roster4, agent4)
+	local snap4 = if node4 ~= nil then Fake.by_key(node4, "r-snap") else nil
+	check("a verdict in the grey band asks", #sent4 == 0 and #calls4 == 0 and drawer(roster4, agent4) and node4 ~= nil)
+	check("the sheet marks the recommendation, and a tap on it is its pick", snap4 ~= nil
+		and string.find(Fake.text(snap4), "Recommended", 1, true) ~= nil and Fake.act(snap4) == "compact-pick=7:snap"
+		and Fake.has_class(snap4, "is-on") and Fake.by_key(node4, "r-keep") ~= nil and Fake.by_key(node4, "r-full") ~= nil)
+	local ran4 = {}
+	Sheet.act(roster4, "compact-pick", "7:snap", function(act: string, value: string?)
+		table.insert(ran4, act .. "=" .. (value or ""))
+		V.act(roster4, act, value, function() end)
+	end)
+	check("a pick in the sheet runs the held send's plan", table.concat(ran4, " ") == "cold-pick=7:snap" and calls4[1] == UNCOMPACT .. " snapcompact" and not drawer(roster4, agent4))
 	local roster5, agent5, calls5 = judged(0.35, "follow")
 	check("\"Never\" follows even an unsure recommendation", calls5[1] == UNCOMPACT .. " snapcompact" and not drawer(roster5, agent5))
 end
@@ -195,17 +190,6 @@ do
 	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, message, { ok = true, unrecoverable = 0.65 }) }
 	advance(100)
 	check("a role changed during the wait asks instead of following", #calls == 0 and drawer(roster, agent))
-end
-
-do
-	-- "Always follow the recommendation" on the Review: it runs now and sets the setting.
-	local roster, agent, calls, _, sent = judged(0.65, "always")
-	local node = drawer_node(roster, agent)
-	local link = if node ~= nil then Fake.by_key(node, "follow") else nil
-	check("the Review offers to always follow the recommendation", #sent == 0 and link ~= nil and Fake.act(link) == "cold-follow=7:snap")
-	local store = getfenv(V.act).tern.kv
-	V.act(roster, "cold-follow", "7:snap", function() end)
-	check("following takes the recommendation now and sets \"Never\"", calls[1] == UNCOMPACT .. " snapcompact" and store.get(Cold.SETTINGS_KEY).ask == "follow")
 end
 
 do
@@ -326,10 +310,12 @@ do
 	agent.cache.undo_until = os.time() + 3000
 	local held = {}
 	V.hold(roster, agent, "Go on with the fetch.", function(text) table.insert(held, text) end, receipts(roster, agent, calls))
-	local node = drawer_node(roster, agent)
-	check("a send while the full context is cached asks at once, with no judge", #calls == 0 and #held == 0 and store[Bridge.request_key(roster.pane)] == nil and node ~= nil)
-	check("it opens on the Context step, the summary recommended (work ahead unknown)", node ~= nil and string.find(words(node), "Your message waits", 1, true) ~= nil
-		and Fake.by_key(node, "warm-summary") ~= nil and string.find(words(Fake.by_key(node, "warm-summary")), "Recommended", 1, true) ~= nil)
+	local node = sheet(roster, agent)
+	check("a send while the full context is cached asks at once, with no judge", #calls == 0 and #held == 0 and store[Bridge.request_key(roster.pane)] == nil
+		and drawer(roster, agent) and node ~= nil)
+	local keep, full = if node ~= nil then Fake.by_key(node, "r-keep") else nil, if node ~= nil then Fake.by_key(node, "r-full") else nil
+	check("the summary is recommended (work ahead unknown), the full context offered at the cache-read price", keep ~= nil and full ~= nil
+		and string.find(Fake.text(keep), "Recommended", 1, true) ~= nil and string.find(Fake.text(full), "Full context (cached)", 1, true) ~= nil)
 	local roster2, agent2, calls2, _, _, _, store2 = make()
 	store2[Cold.SETTINGS_KEY] = { cost = 1, ask = "follow" }
 	agent2.cache.undo_until = os.time() + 3000
@@ -337,67 +323,19 @@ do
 	V.hold(roster2, agent2, "Go on with the fetch.", function() end, receipts(roster2, agent2, calls2))
 	check("\"Never\" after a short last turn restores the full context", calls2[1] == UNCOMPACT .. " full" and not drawer(roster2, agent2))
 	V.calls = function() return nil end
-	local roster3, agent3, calls3 = make()
-	agent3.cache.undo_until = os.time() + 3000
-	agent3.compaction.before = 780000
-	V.hold(roster3, agent3, "Where are we?", function() end, receipts(roster3, agent3, calls3))
-	local node3 = drawer_node(roster3, agent3)
-	check("near the window the full context row warns", #calls3 == 0 and node3 ~= nil and string.find(words(node3), "Near the window", 1, true) ~= nil)
 end
 
 do
-	-- The drawer's steps by keys: 2 takes the summary, 1 the agent's role
-	-- (first, "(current)"), ⏎ keeps the summary, ⏎ on the Review is Done.
-	local roster, agent = make()
-	agent.cache.undo_until = os.time() + 3000
+	-- Esc on the sheet that holds a send closes it and cancels the send; ⏎
+	-- takes the recommendation.
+	local roster, agent, calls, _, sent = judged(0.35, nil)
 	roster.ui.open = 7
-	V.act(roster, "cold-pop", "7", function() end)
-	check("the drawer opens at the context step", drawer_node(roster, agent) ~= nil)
-	local function key(k: any) return V.key(roster, k, function() end) end
-	key({ name = "2", text = "2" })
-	local node = drawer_node(roster, agent)
-	local here = if node ~= nil then Fake.by_key(node, "m-here") else nil
-	check("the role step lists the agent's role first, as current, then every other role", here ~= nil and here.p.label[1].t == "slow (current)"
-		and Fake.by_key(node, "r-default") ~= nil)
-	key({ name = "1", text = "1" })
-	key({ name = "enter" })
-	check("the review shows before anything runs", V.line({ ui = roster.ui, now = 1 }, agent).p.total ~= "on send: keep summary")
-	key({ name = "enter" })
-	check("⏎ on the review makes the plan and closes the drawer", V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: keep summary" and drawer_node(roster, agent) == nil)
-end
-
--- A plan on another role: Send switches first (the menu's Ctrl+P); the
--- message waits while the switch runs, and goes once the session is on the
--- role. A switch that stops short sends nothing. `menu`: a switch from the
--- card's menu already runs when Send comes.
-local function role_plan(reach: boolean, menu: boolean?): ({ string }, any, { any })
-	local roster, agent, calls, advance = make()
-	roster.ui.open = 7
-	local acts = {}
-	local run = runner(agent, acts)
-	V.act(roster, "cold-pop", "7", run)
-	check("the drawer opens on the role step", drawer_node(roster, agent) ~= nil)
-	local function key(k: any) return V.key(roster, k, function() end) end
-	key({ name = "2", text = "2" })
-	key({ name = "1", text = "1" })
-	key({ name = "enter" })
-	check("the plan names its role", V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: keep summary · default")
-	if menu then run("role-switch", "7:default") end
-	local sent = {}
-	V.hold(roster, agent, "Go on.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
-	if reach then agent.current_model, agent.model_role = SONNET, "default" end
-	advance(20000)
-	return sent, roster, acts
-end
-do
-	local sent, _, acts = role_plan(true)
-	check("Send switches the role first, then the message goes on the role", #acts == 1 and acts[1].act == "role-switch" and acts[1].value == "7:default"
-		and #sent == 1 and sent[1] == "Go on.")
-	local short, roster = role_plan(false)
-	check("a switch that stops short sends nothing and holds no send", #short == 0 and not V.held(roster.ui, 7))
-	local busy, roster2, acts2 = role_plan(true, true)
-	check("while the menu's switch runs, Send starts none, sends nothing and says why on the card", #acts2 == 1 and #busy == 0
-		and not V.held(roster2.ui, 7) and roster2.ui.role_refused ~= nil and roster2.ui.role_refused.pane == 7)
+	local function run(act: string, value: string?) V.act(roster, act, value, function() end) end
+	check("Esc closes the held sheet and cancels the send", Sheet.key(roster, { name = "escape" }, run) and not drawer(roster, agent) and not V.held(roster.ui, 7) and #sent == 0)
+	local roster2, _, calls2 = judged(0.35, nil)
+	roster2.ui.open = 7
+	check("⏎ takes the recommendation", V.key(roster2, { name = "enter" }, function() end) and calls2[1] == UNCOMPACT .. " snapcompact")
+	check("Esc with no sheet is not the sheet's", not Sheet.key(roster, { name = "escape" }, run) and #calls == 0)
 end
 
 do

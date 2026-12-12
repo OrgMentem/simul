@@ -4800,8 +4800,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			settings = simul.toggle(settings, name)
 		end
 	end
-	-- Retire the old choices only when the replacement goes into the same write.
-	saved.quiet, saved.active_card, saved.active_card_phone = nil, nil, nil
 	-- Keep unrelated keys, including ones this version does not know.
 	for key, current in settings do
 		if key ~= "project_root" then saved[key] = current end

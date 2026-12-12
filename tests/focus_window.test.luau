@@ -225,8 +225,8 @@ function T.run(api)
  api.change_setting(cx,"appearance",first)
  api.change_setting(cx,"appearance",second)
  assert(writes==2,"each appearance issues exactly one settings write")
- assert(T.store.settings.other_lanes=="compact" and T.store.settings.quiet==nil and T.store.settings.active_card==nil
-  and T.store.settings.active_card_phone==nil,"an unrelated edit migrates the old display choices together")
+ assert(T.store.settings.other_lanes=="compact" and T.store.settings.quiet==true and T.store.settings.active_card=="spot"
+  and T.store.settings.active_card_phone=="ring","an unrelated edit migrates the choice without losing preferences on rollback")
  api.change_setting(cx,"pins",{second=true})
  local saved=T.store.settings
  assert(saved.mark_kinds.first=="file" and saved.mark_icons.first=="star" and saved.logos.first=="~/marks/one"

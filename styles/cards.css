@@ -2869,10 +2869,9 @@ html.tn-touch .ar-card.is-open {
 .ar-crew-n { margin-left: 2px; }
 .ar-crew-loose { flex: none; color: var(--sf-c-warning); }
 /* Ask a loose worker's parent to land its work. */
-.ar-crew-acts { display: flex; flex: none; margin: 0 10px 8px; }
 .sf-region.sf-region {
 & .ar-crew-act {
-	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
+	display: inline-flex; flex: none; align-items: center; height: 26px; padding: 0 10px;
 	border-radius: var(--_f); background: var(--l2); font-size: 12px; color: var(--t1);
 	&:hover { background: var(--sf-shade); }
 }
@@ -3188,7 +3187,7 @@ html.tn-touch .ar-card.is-open {
 /* Tern's icons in place of Unicode marks (0.98.0). */
 .sf-region.sf-region {
 	& :is(.ar-reason-i, .ar-hd-ri, .ar-draft, .ar-todo-m, .ar-mk-pick) .sf-icon { width: 12px; height: 12px; }
-	& :is(.ar-ask-noted, .ar-crew-act) .sf-icon { width: 11px; height: 11px; }
+	& .ar-ask-noted .sf-icon { width: 11px; height: 11px; }
 	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
 	& :is(.ar-reason-i, .ar-hd-ri).is-dot { width: 4px; height: 4px; margin: 0 2px; border-radius: 2px; background: currentColor; }
 }

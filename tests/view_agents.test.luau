@@ -2743,19 +2743,21 @@ do
 	local tab_label = Fake.text(Fake.by_key(Fake.by_key(open_tree, "crew-tabs"), "t104"))
 	check("a loose worker without a live parent has only its tab close", not string.find(string.lower(tab_label), "loose", 1, true)
 		and Fake.act(Fake.by_key(Fake.by_key(open_tree, "t104"), "close")) == "sheet-close=104"
-		and #Fake.by_class(open_tree, "ar-crew-acts") == 0)
+		and #Fake.by_class(open_tree, "ar-crew-act") == 0)
+	ctx.ui.info = "crew-titles-106"
+	check("no Land action without a live parent", #Fake.by_class(app_of(ctx), "ar-crew-act") == 0)
+	ctx.ui.info = nil
 	-- Land only while a live parent can take it, named by its own tag.
 	root.omp_session = "lead"
 	w2.lineage, w2.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "s", at = 1 }, "parent"
-	check("the open card keeps Land out of the tabs and body", #Fake.by_class(app_of(ctx), "ar-crew-acts") == 0)
+	check("the open card keeps Land out of the tabs and body", #Fake.by_class(app_of(ctx), "ar-crew-act") == 0)
 	ctx.ui.info = "crew-titles-106"
 	local members = Fake.by_class(app_of(ctx), "ar-crew-list")[1]
 	check("the worker row shows its warning", #Fake.by_class(Fake.by_key(members, "t104"), "ar-crew-loose") == 1)
-	local landed = Fake.by_class(members, "ar-crew-acts")[1]
+	local landed = Fake.by_key(Fake.by_key(members, "t104"), "land")
 	ctx.ui.info = nil
-	local rtag = Crew.short(root)
-	check("with a live parent, land asks that parent by its tag", table.find(acts_under(landed), "crew-land=104") ~= nil
-		and string.find(Fake.text(landed), "Ask " .. rtag .. " to land", 1, true) ~= nil)
+	check("Land on the worker row targets that worker and names its parent", Fake.act(landed) == "crew-land=104"
+		and string.find(landed.p.title, "Ask " .. Crew.short(root) .. " to land", 1, true) ~= nil)
 	w2.loose, w2.lineage, w2.reports_to, root.omp_session = nil, nil, nil, nil
 	-- Nobody needs you: a closed crew's line is the lead's step, or whom it waits on.
 	ctx.ui.open = nil

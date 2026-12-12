@@ -271,8 +271,13 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				local mark = if mixed then header_mark(member) else nil
 				local label = {}
 				table.insert(label, mark or U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"))
-				table.insert(label, U.text(if listing then "ar-ct-full" else "", if listing then member.title else name, "name"))
-				if listing and member.loose then table.insert(label, U.text("ar-crew-loose", "Loose", "loose")) end
+				local caption = if listing and member.title ~= Crew.short(member) then member.title else name
+				table.insert(label, U.text(if listing then "ar-ct-full" else "", caption, "name"))
+				if listing and member.loose then
+					table.insert(label, U.text("ar-crew-loose", "Loose", "loose"))
+					local land = Crew.loose_actions(ctx, member, names)
+					if land ~= nil then table.insert(label, land) end
+				end
 				if line ~= nil then
 					table.insert(label, U.el("i", { key = "ttl", class = "ar-crew-ttl" .. (if line.tone == "expiring" then " is-expiring" else "") }, {
 						U.el("i", { key = "f", class = Model.width_class(line.value) }),
@@ -295,10 +300,6 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 					title = title,
 					actions = { click = "crew-pick=" .. root.pane .. ":" .. pane },
 				}, label))
-				if listing and member.loose then
-					local actions = Crew.loose_actions(ctx, member, names)
-					if actions ~= nil then table.insert(tabs, actions) end
-				end
 			end
 		end
 		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, {
@@ -420,10 +421,10 @@ function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent, names: { [number]: 
 	local parent = Crew.parent(ctx.list, member)
 	if parent == nil then return nil end
 	local name = names[member.pane] or Crew.short(member)
-	return U.div("ar-crew-acts", {
-		U.el("button", { key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. member.pane } },
-			{ U.icon("check"), U.text("", "Ask " .. (names[parent.pane] or Crew.short(parent)) .. " to land " .. name, "t") }),
-	}, "acts" .. member.pane)
+	return U.el("button", {
+		key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. member.pane },
+		title = "Ask " .. (names[parent.pane] or Crew.short(parent)) .. " to land " .. name,
+	}, { U.text("", "Land", "t") })
 end
 
 return Crew

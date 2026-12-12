@@ -197,6 +197,30 @@ local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
 	end
 end
 
+-- omp's compaction methods (Commands.COMPACT_METHODS) after its own method
+-- order, a bare /compact (user, 2026-12-12): a submenu on the Mac, whose
+-- parent row sends nothing. A small pane gets them in the menu itself, each
+-- named "Compact: …", as add_run does: Tern 0.9.50's iPhone app also opened
+-- the submenu off the screen (user, 2026-12-12).
+local function add_compact(out: { Entry }, pane: string, place: Place?)
+	local narrow = place ~= nil and place.narrow == true
+	local prefix = if narrow then "Compact: " else ""
+	local methods: { Entry } = { item("cmd=" .. pane .. ":compact", prefix .. (if narrow then "default order" else "Default order")) }
+	if not narrow then
+		table.insert(methods, "-")
+	end
+	for _, method in Commands.COMPACT_METHODS do
+		table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, prefix .. method.label))
+	end
+	if narrow then
+		for _, entry in methods do
+			table.insert(out, entry)
+		end
+	else
+		table.insert(out, item("cmd", "Compact context", nil, { items = methods }))
+	end
+end
+
 -- An agent's card or line. Only what no click or tap on the card reaches:
 -- the new-agent form for this project (agents view; the projects view's plus
 -- is on the project header), its project's commands (`run`, RunLayer.menu;
@@ -306,17 +330,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 			table.insert(out, { header = "After you answer" })
 		end
 		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off context"))
-		-- Every compaction method in a submenu (user, 2026-12-12), on the
-		-- phone too: unlike Run's (add_run), this one tries Tern 0.9.50's
-		-- iPhone app, where the 0.9.42 phone shell drew a submenu off the
-		-- screen. Its first row is omp's own method order (a bare /compact).
-		-- The parent row sends nothing in Tern 0.9.50; a bare `cmd` names no
-		-- pane, so it would do nothing either.
-		local methods: { Entry } = { item("cmd=" .. pane .. ":compact", "Default order"), "-" }
-		for _, method in Commands.COMPACT_METHODS do
-			table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, method.label))
-		end
-		table.insert(out, item("cmd", "Compact context", nil, { items = methods }))
+		add_compact(out, pane, place)
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
 		-- /switch would record "temporary". One line for each role in omp's

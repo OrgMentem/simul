@@ -179,8 +179,9 @@ local roles = { default = "anthropic/claude-haiku-5-5", smol = "openai-codex/gpt
 local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles) or {}
 check("an omp's menu hands off its context", has(omp_menu, "cmd=20:handoff") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
 do
-	-- Every compaction method in one submenu, after omp's own order (user,
-	-- 2026-12-12), on a small pane too (the iPhone trial).
+	-- Every compaction method after omp's own order (user, 2026-12-12): a
+	-- submenu on the Mac, rows of the menu itself on a small pane (the
+	-- iPhone app opened the submenu off the screen). Handoff only once.
 	local function compact_ids(menu: { any }): string?
 		for _, e in menu do
 			if type(e) == "table" and e.label == "Compact context" and e.items ~= nil then
@@ -189,11 +190,30 @@ do
 		end
 		return nil
 	end
-	local want = "cmd=20:compact cmd=20:compact remote cmd=20:compact snapcompact cmd=20:handoff cmd=20:compact spotlight"
+	local want = "cmd=20:compact cmd=20:compact remote cmd=20:compact snapcompact cmd=20:compact spotlight"
 		.. " cmd=20:compact shake cmd=20:compact smolscan cmd=20:compact soft"
 	check("Compact context is a submenu of omp's order and every method", compact_ids(omp_menu) == want and not has(omp_menu, "cmd=20:compact"), compact_ids(omp_menu))
 	local small = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles, nil, { narrow = true }) or {}
-	check("a small pane keeps the compaction submenu", compact_ids(small) == want, compact_ids(small))
+	local flat: { string } = {}
+	local labelled = true
+	for _, e in small do
+		if type(e) == "table" and type(e.id) == "string" and string.match(e.id, "^cmd=20:compact") ~= nil then
+			table.insert(flat, e.id)
+			labelled = labelled and string.sub(e.label, 1, 9) == "Compact: "
+		end
+	end
+	check("a small pane lists the methods in the menu itself, each named Compact: …",
+		compact_ids(small) == nil and table.concat(flat, " ") == want and labelled and wellformed(small) and tidy(small)
+			and entry(small, "cmd=20:compact smolscan").label == "Compact: Smolscan", table.concat(flat, " "))
+	local handoffs = 0
+	for _, menu in { omp_menu, small } do
+		for _, e in menu do
+			if type(e) == "table" and (e.id == "cmd=20:handoff" or (e.items ~= nil and has(e.items, "cmd=20:handoff"))) then
+				handoffs += 1
+			end
+		end
+	end
+	check("the handoff has one row, on the Mac and on a small pane", handoffs == 2, tostring(handoffs))
 end
 check("a role's entry switches this session to the role", has(omp_menu, "role-switch=20:default") and has(omp_menu, "role-switch=20:smol"))
 do

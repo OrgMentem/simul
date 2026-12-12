@@ -1,7 +1,7 @@
 schema = 1
 id = "spheres"
 name = "Spheres"
-version = "0.386.4"
+version = "0.386.5"
 description = "Edit spheres, their projects and what new agents can use."
 icon = "globe"
 host = "host.luau"

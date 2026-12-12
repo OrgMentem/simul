@@ -101,7 +101,7 @@ change to another session.
 | Command | Does |
 | --- | --- |
 | **Hand off context** | Sends `/handoff`. omp prepares the summary without interrupting the response. |
-| **Compact context** | A submenu. **Default order** sends `/compact`, which tries omp's compaction methods in your configured order. Each method below it sends `/compact` with that method: **Server compaction**, **Snapcompact**, **Handoff** (as `/handoff`), **Spotlight**, **Shake**, **Smolscan** and **Soft compaction**. The command runs after the current turn. |
+| **Compact context** | A submenu. **Default order** sends `/compact`, which tries omp's compaction methods in your configured order. Each method below it sends `/compact` with that method: **Server compaction**, **Snapcompact**, **Spotlight**, **Shake**, **Smolscan** and **Soft compaction**. omp's handoff method is **Hand off context**. On a phone or a small pane, the methods are rows of the menu itself, such as **Compact: Smolscan**. The command runs after the current turn. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
 When **Now on** appears, it names the current role, model and thinking level.

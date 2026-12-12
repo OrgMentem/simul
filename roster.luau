@@ -695,6 +695,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- for the settings sheet's classifier row; read only while it is open.
 		classifier = if sheet ~= nil and sheet.kind == "settings" then C.read_classifier(select(2, pcall(tern.kv.get, C.CLASSIFIER_KEY))) else nil,
 		classify_stats = if sheet ~= nil and sheet.kind == "settings" then C.read_classify_stats(select(2, pcall(tern.kv.get, C.CLASSIFY_STATS_KEY))) else nil,
+		tern_prefs = if sheet ~= nil and sheet.kind == "settings" then require("./lib/tern_prefs").read(select(2, pcall(tern.kv.get, "tern_prefs_v1"))) else nil,
 		-- The update check and Update (lib/update.luau): the settings row and
 		-- the view switch's notice.
 		update = require("./lib/update").view(tern, roster.settings.update_check ~= false, sheet ~= nil and sheet.kind == "settings"),
@@ -6318,6 +6319,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		sheet_cancel(roster)
 	elseif act == "settings-close" then
 		close_sheet(roster)
+	elseif act == "tern-pref" then
+		-- Settings › Alerts › Tern (lib/tern_prefs.luau): `<key>:on|off`;
+		-- the window half writes Tern's setting.
+		local key, on = string.match(value or "", "^([%w_%.]+):(%a+)$")
+		if key ~= nil and (on == "on" or on == "off") then
+			roster.cx:open(require("./lib/tern_prefs").url(key, on == "on"))
+		end
 	elseif act == "hints-reset" then
 		-- Settings › Display › Start over (lib/hints.luau): every key hint
 		-- shows again.

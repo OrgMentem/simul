@@ -1963,15 +1963,20 @@ export type Settings = {
 	-- Which banners announce an agent while the roster is the focused pane of
 	-- the tab shown (0.173.0; user, 2026-11-19: "separate to two toggles, one
 	-- for simul and one for tern ... a no banner at all case (zen-like
-	-- mode)"). `arrival_banner` (default on): Simul's own banner for a card
-	-- that comes into the needs-you lane (lib/arrival.luau); off, the card's
-	-- sheen, badge and rail pulse stay. `tern_banners` (Contracts.CHOICES):
-	-- `hide` (default) Tern's finished, failed and waiting banners, `fallback`
-	-- hides them only while Simul's banner can show (root class
-	-- `is-tern-quiet` follows lib/arrival.luau `looking_of`) and hides Simul's banner in a
-	-- roster that is not focused, or `show` them. base.css and arrival.css
-	-- read the root classes.
-	arrival_banner: boolean?,
+	-- mode)"). `arrival_banner` (Contracts.CHOICES; 0.387.0, user,
+	-- 2026-12-12: "banners only show when in needs you. id like to extend
+	-- this to other screens, and make configurable"): Simul's own banner for
+	-- a card that comes into the needs-you lane (lib/arrival.luau),
+	-- `everywhere` (default; also over Arena, Kit, a project page and the
+	-- other lanes), `lane` (Needs you only, as before 0.387.0) or `off` (the
+	-- card's sheen, badge and rail pulse stay). The boolean it was reads as
+	-- `everywhere` (true) or `off` (false). `tern_banners`: `hide` (default)
+	-- Tern's finished, failed and waiting banners and needs-you cards (root
+	-- class `is-tern-quiet`, base.css) or `show` them. `fallback` went in
+	-- 0.387.0 (user, 2026-12-12: "drop fallback"): Tern 0.9.52's needs-you
+	-- cards stay until answered, so they came and went with every field and
+	-- sheet; it reads as `hide`.
+	arrival_banner: string?,
 	tern_banners: string?,
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css). One value for the
@@ -2025,7 +2030,8 @@ Contracts.CHOICES = {
 	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
 	active_card_phone = { { "spot", "Spotlight" }, { "ring", "Ring" } },
 	key_hints = { { "learn", "Learning" }, { "always", "Always" }, { "off", "Off" } },
-	tern_banners = { { "hide", "Hide" }, { "fallback", "Fallback" }, { "show", "Show" } },
+	arrival_banner = { { "everywhere", "Everywhere" }, { "lane", "Needs you" }, { "off", "Off" } },
+	tern_banners = { { "hide", "Hide" }, { "show", "Show" } },
 	start_budget = StartBudget.CHOICES,
 	discovery = { { "7", "7 d" }, { "30", "30 d" }, { "off", "Off" } },
 } :: { [string]: { { string } } }
@@ -2792,6 +2798,9 @@ export type ViewCtx = {
 	classifier: ClassifierFailure?,
 	-- The classifier's last calls (kv `classifier_stats_v1`), read likewise.
 	classify_stats: ClassifyStats?,
+	-- Tern's own alert settings (lib/tern_prefs.luau, kv `tern_prefs_v1`, the
+	-- window writes them); read only while the settings sheet is open.
+	tern_prefs: { [string]: boolean }?,
 	-- Chosen repository projects in view. Their names already distinguish
 	-- them from other projects, including projects outside the current focus.
 	repo_projects: { LayerRepo }?,

@@ -832,11 +832,15 @@ do
 	check("all windows reads a stored boolean only", simul.settings({ all_windows = true }).all_windows and not simul.settings({ all_windows = 1 }).all_windows)
 	check("the quiet carousel is off by default and toggles on and back", not d.quiet and simul.toggle(d, "quiet").quiet and not simul.toggle(simul.toggle(d, "quiet"), "quiet").quiet)
 	check("the quiet carousel reads a stored boolean only", simul.settings({ quiet = true }).quiet and not simul.settings({ quiet = "on" }).quiet)
-	check("the banner settings default to Simul's banner on and Tern's hidden",
-		d.arrival_banner == true and d.tern_banners == "hide"
-			and simul.settings({ tern_banners = "fallback" }).tern_banners == "fallback"
-			and simul.settings({ tern_banners = "loud" }).tern_banners == "hide"
-			and not simul.toggle(d, "arrival_banner").arrival_banner)
+	check("the banner settings default to Simul's banner everywhere and Tern's hidden",
+		d.arrival_banner == "everywhere" and d.tern_banners == "hide"
+			and simul.settings({ tern_banners = "fallback" }).tern_banners == "hide"
+			and simul.settings({ tern_banners = "loud" }).tern_banners == "hide")
+	check("the arrival banner reads its old boolean and its three values",
+		simul.settings({ arrival_banner = true }).arrival_banner == "everywhere"
+			and simul.settings({ arrival_banner = false }).arrival_banner == "off"
+			and simul.settings({ arrival_banner = "lane" }).arrival_banner == "lane"
+			and simul.settings({ arrival_banner = "loud" }).arrival_banner == "everywhere")
 	check("auto dismiss is off by default (reports stay), toggles on and back, and reads a stored boolean only",
 		not d.auto_dismiss and simul.toggle(d, "auto_dismiss").auto_dismiss and not simul.toggle(simul.toggle(d, "auto_dismiss"), "auto_dismiss").auto_dismiss
 			and simul.settings({ auto_dismiss = true }).auto_dismiss and not simul.settings({ auto_dismiss = "on" }).auto_dismiss)

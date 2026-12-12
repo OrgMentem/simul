@@ -1257,10 +1257,11 @@ export type Settings = {
 	bar_hide: boolean,
 	-- 0.234.0 (Contracts.Settings): views follow the Focus; on by default.
 	follow_focus: boolean,
-	-- 0.173.0 (Contracts.Settings): Simul's arrival banner, and which of
-	-- Tern's agent banners show while the roster is focused (`hide`,
-	-- `fallback` or `show`; Contracts.CHOICES).
-	arrival_banner: boolean,
+	-- 0.173.0 (Contracts.Settings): where Simul's arrival banner shows
+	-- (`everywhere`, `lane` or `off` since 0.387.0), and whether Tern's
+	-- agent banners show while the roster is focused (`hide` or `show`;
+	-- Contracts.CHOICES).
+	arrival_banner: string,
 	tern_banners: string?,
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out on the Mac;
 	-- 0.257.0: on the phone.
@@ -1280,7 +1281,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1296,6 +1297,9 @@ function simul.settings(raw: any): Settings
 	out.start_budget = Contracts.read_choice("start_budget", raw.start_budget)
 	out.discovery = Contracts.read_choice("discovery", raw.discovery)
 	out.tern_banners = Contracts.read_choice("tern_banners", raw.tern_banners)
+	-- A boolean from before 0.387.0: on is the new default, off stays off.
+	out.arrival_banner = if raw.arrival_banner == false then "off"
+		else Contracts.read_choice("arrival_banner", raw.arrival_banner)
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound
 	end
@@ -1323,9 +1327,6 @@ function simul.settings(raw: any): Settings
 	if type(raw.follow_focus) == "boolean" then
 		out.follow_focus = raw.follow_focus
 	end
-	if type(raw.arrival_banner) == "boolean" then
-		out.arrival_banner = raw.arrival_banner
-	end
 	out.classify_model = Contracts.read_model(raw.classify_model)
 	return out
 end
@@ -1351,8 +1352,6 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.bar_hide = not settings.bar_hide
 	elseif name == "follow_focus" then
 		out.follow_focus = not settings.follow_focus
-	elseif name == "arrival_banner" then
-		out.arrival_banner = not settings.arrival_banner
 	end
 	return out
 end

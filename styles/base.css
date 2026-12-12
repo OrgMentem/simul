@@ -174,8 +174,8 @@ html.tn-phone {
 }
 
 /* No agent banner from Tern while you are on Simul (the `tern_banners`
-   setting: `hide` by default, `fallback` while the roster's own banner can
-   show, or `show`; root class `is-tern-quiet`, lib/arrival.luau
+   setting: `hide` by default or `show`; `fallback` went in 0.387.0; root
+   class `is-tern-quiet`, lib/arrival.luau
    Arrival.root_class. 0.171.0 hid "Finished", 0.172.0 also "Failed" and the
    waiting ones behind a switch, 0.173.0 split it from Simul's own banner;
    user, 2026-11-18/19: "suppress or disable tern's agent completion

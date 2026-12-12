@@ -59,10 +59,10 @@ Sheets.ALERTS, Sheets.REPLIES, Sheets.DISPLAY, Sheets.PROJECTS = 1, 2, 3, 4
 -- actions are the rows after these (`#Sheets.SETTINGS + n`).
 Sheets.SETTINGS = {
 	{ name = "sound", label = "Arrival sound", hint = "Plays when an agent starts waiting or finishes without a Tern alert", default = false, page = 1 },
-	{ name = "arrival_banner", label = "Simul arrival banner", hint = "Names each agent that enters Needs you", default = true, page = 1 },
-	{ name = "tern_banners", label = "Tern agent banners", hint = "While Simul has focus; Fallback shows one only when Simul cannot", default = "hide", page = 1 },
+	{ name = "arrival_banner", label = "Arrival banner", hint = "Names each agent that enters Needs you; Everywhere also shows it over Arena, Kit and the other lanes", default = "everywhere", page = 1 },
 	{ name = "snooze_alert", label = "Snooze alert", hint = "Wakes snoozed cards this long before their cache goes cold", default = "5", page = 1 },
 	{ name = "snooze_return", label = "Dismissed cards", hint = "Return puts dismissed cards back in Needs you at the snooze alert", default = "stay", page = 1 },
+	{ name = "tern_banners", label = "Agent banners", hint = "Tern's banners and cards for agents while Simul has focus", default = "hide", page = 1, head = "Tern" },
 	{ name = "update_check", label = "Check for updates", hint = "Asks GitHub once a day for the newest Simul version; sends no data about you", default = true, page = 1, head = "Updates" },
 	{ name = "update_auto", label = "Install patches automatically", hint = "Installs newer patch versions when update checks are on", default = false, page = 1 },
 	{ name = "palette", label = "Palette", hint = "Changes the colours of the lane rail, reason pills and project icons", default = "signal", page = 3 },
@@ -392,6 +392,11 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			else
 				if field.head ~= nil then table.insert(body, group(field.head)) end
 				table.insert(body, setting_row(ctx, sheet, i, field))
+				if field.name == "tern_banners" then
+					-- Tern's own alert settings, recommended values marked
+					-- (lib/tern_prefs.luau).
+					for _, node in require("./tern_prefs").rows(ctx.tern_prefs) do table.insert(body, node) end
+				end
 				if field.name == "update_auto" and ctx.update ~= nil then
 					-- What the last check found, and Update (lib/update.luau).
 					local sessions: { string } = {}

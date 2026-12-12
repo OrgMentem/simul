@@ -2345,6 +2345,8 @@ local function safe_poll(cx: WindowCx)
 	if status == "busy" then
 		return
 	end
+	-- Tern's alert settings for Settings › Alerts (lib/tern_prefs.luau).
+	pcall(require("./lib/tern_prefs").publish, cx, tern, os.time())
 	local took = tern.now() - started
 	Perf.add(perf, "poll", took)
 	-- A call past 50 ms of Lua (500 ms with native calls) pauses its hook: the
@@ -4512,6 +4514,9 @@ end))
 tern.route.link(function(link, cx)
 	if string.sub(link.url, 1, #"tern-simul-move://") == "tern-simul-move://" then
 		return require("./lib/v_move").simul_route(link, cx)
+	end
+	if string.sub(link.url, 1, #"tern-simul-tern://") == "tern-simul-tern://" then
+		return require("./lib/tern_prefs").route(link, cx, tern)
 	end
 	return nil
 end)

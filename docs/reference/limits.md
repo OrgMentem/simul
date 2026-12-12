@@ -226,7 +226,7 @@ See [Simul keys](keys.md) for lane navigation and
 - A turn that ends without a completion status can enter the queue without a sound.
 - Tern can stay silent for a second finish or wait in the same pane until you look at it or act on it.
 - A change of focus can briefly show both Tern's banner and Simul's banner.
-- When Tern's banners use **Fallback**, an arrival while you type or view another lane does not get a later Simul banner.
+- The away banner points at the lane toggle by measured places. In the Idle lane on the phone, its point can miss the toggle's **Needs you** half.
 - Recent taps or key presses can delay Simul's banner.
 - Hiding Tern's agent banners also hides crew workers' banners.
 - An unchanged **Needs you** card may get no new banner if it leaves the list for a minute or less.

@@ -18,8 +18,7 @@ for access there.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Arrival sound | Off | Plays when an agent starts waiting for input or when its turn finishes or fails. |
-| Simul arrival banner | On | Shows the name of an agent that enters **Needs you**. If you turn off the banner, Simul still highlights the card's arrival and pulses its rail pip. |
-| Tern agent banners | Hide | **Hide** suppresses Tern's banners for finished, failed or waiting agents, and Tern's needs-you cards for agents that wait on you. **Show** allows them. **Fallback** allows them when Simul cannot show its own. |
+| Arrival banner | Everywhere | Shows the name of an agent that enters **Needs you**. **Everywhere** also shows it when **Needs you** is out of sight. **Needs you** shows it only in that lane. If you choose **Off**, Simul still highlights the card's arrival and pulses its rail pip. |
 | Snooze alert | 5m | Sets how long before the cache goes cold a snoozed card wakes by default. Choose **2m**, **5m**, **10m** or **15m**. You can change the alert per card. Simul can adjust the wake time before idle compaction or when little cache time remains. See [Snooze before compaction](../decides/prompt-cache.md#snooze-before-compaction). |
 | Dismissed cards | Stay idle | At the snooze alert, **Stay idle** leaves the card in **Idle** and turns its rail pip and the Idle count red. **Return** moves the card back to **Needs you**, once. A card that you dismiss after its snooze alert stays in **Idle**, also after it came back. |
 | Check for updates | On | Asks GitHub once a day for the newest Simul version. See [Update or remove Simul](../install.md#update-or-remove-simul) and [Privacy and data](../reference/privacy.md#update-check). |
@@ -44,15 +43,38 @@ pane, for panes Tern already announced and, when following Focus, for panes
 outside that Focus. It usually plays one sound in one window, even if
 several agents start waiting at once.
 
-The two banner settings control announcements while Simul is the focused pane of the visible tab. Tern still shows bells, failed shell commands and the needs-you cards of plugins.
+### Where the arrival banner shows
+
+With **Everywhere**, the banner shows in these places:
+
+- In **Needs you**, on the card under the open one, as before.
+- In a wide window with the cursor in another lane, in the **Needs you**
+  column.
+- Where **Needs you** is out of sight, over the bottom row: in **Arena**,
+  **Kit**, on a project page, and in another lane on the phone or in a
+  narrow pane. Its point shows the control that opens **Needs you**. A tap
+  on the banner opens the card there.
+
+The banner never covers a reply field, **Find**, a sheet or an edit on a
+project page. It waits until you close them, for up to 20 seconds. One
+banner shows at a time, the oldest first, and `+N` counts the others.
+
+### Tern
+
+The **Tern** group shows Tern settings that change how agents reach you
+beside Simul. A tap on a value changes it in Tern. Simul changes nothing
+until you tap.
+
+| Setting | Default | Recommended | What it does |
+| --- | --- | --- | --- |
+| Agent banners | Hide | Hide | **Hide** suppresses Tern's banners for finished, failed or waiting agents, and Tern's needs-you cards for agents that wait on you. **Show** allows them. |
+| Bring to the middle | Tern's value | Off | Tern moves an agent that starts to wait over Simul and gives it the keys. Simul then is not the focused pane, so Tern's cards show again. |
+| Needs attention notification | Tern's value | On | Tern sends a system notification when an agent waits and Tern is not the front app. Simul cannot alert you then. |
+
+**Agent banners** controls announcements while Simul is the focused pane of the visible tab. Tern still shows bells, failed shell commands and the needs-you cards of plugins.
 A hidden needs-you card shows again when you leave Simul, until you answer it.
-
-With **Fallback**, you can get a Tern banner in these cases:
-
-- You are looking at another lane or at **Arena**.
-- You have the reply field, **Find**, a sheet or a project page open.
-- You turn off **Simul arrival banner**.
-- Simul is in an unfocused pane of a split.
+The two Tern rows read Tern's settings from a Mac window. On the phone
+alone they show no value.
 
 ## Replies
 

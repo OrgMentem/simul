@@ -32,6 +32,18 @@ Windows, with `git` and `tern` on `PATH`.
 **Show Simul** in Tern's palette opens Simul. See
 [Jump to an agent](guide/basics.md#jump-to-an-agent).
 
+### Recommended Tern settings
+
+Open Simul's settings, select **Alerts** and look at the **Tern** group. It
+shows the value that Simul recommends for each Tern setting. A tap changes
+the setting in Tern.
+
+- **Bring to the middle**: off. When it is on, a waiting agent covers Simul.
+- **Needs attention notification**: on. It reaches you when Tern is not the
+  front app.
+
+See [Settings](guide/settings.md#tern).
+
 ### Install Spheres
 
 Install Spheres on the host where you edit its policy. Use the `spheres`

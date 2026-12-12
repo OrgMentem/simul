@@ -441,7 +441,7 @@ end
 -- Agents' lines, plus and last-session line (its own default is the dots
 -- alone): the menus ride on them.
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0, layer_views = { agents = { head = { "new" }, row = { "-lines", "session" } } } }
-local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = false, arrival_banner = false, actions = C.default_actions() }
+local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = false, arrival_banner = "off", actions = C.default_actions() }
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end
@@ -660,7 +660,11 @@ do
 		return n.k == "switch"
 	end)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
-	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.t.sw") == 2)
+	local switch_row = 0
+	for i, field in Sheets.SETTINGS do
+		if field.name == "update_check" then switch_row = i end
+	end
+	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-" .. switch_row .. ".r.t.sw") == switch_row)
 	check(
 		"a change on another node names no row",
 		Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-" .. rows_by_name.return_key .. ".r.t.sw") == nil

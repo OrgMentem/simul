@@ -120,6 +120,12 @@ In **Idle**, an orange pip marks a warm cache. A red pip and count mark a
 cache at or past its alert point. See [Display settings](settings.md#display)
 for palette colours.
 
+In **Needs you** and **Idle**, the pips of cards with a warm cache sit in a
+faint orange band. Warm cards come first, so the band ends where the cold
+cards start, and a small gap marks that point. A card whose cache time is
+not known counts as cold. The band does not change a pip's own colour or
+dimming.
+
 ![The rail beside an open card in the Signal palette](../assets/screenshots/rail-signal-wide-light.png#only-light)
 ![The rail beside an open card in the Signal palette](../assets/screenshots/rail-signal-wide-dark.png#only-dark)
 

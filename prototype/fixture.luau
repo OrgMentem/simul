@@ -182,7 +182,7 @@ fixture.SCENARIOS = {
 	-- (Card.top_edge, 0.267.0).
 	"idle-compact-done",
 	-- baseline with two warm idle agents, so the idle lane has two tiers (warm,
-	-- then cold) and its rail a gap before the first cold pip.
+	-- then cold) and its rail a warm sleeve, then a gap before the first cold pip.
 	"tiers",
 	"askdrawer", -- EXPORT (a form with rich text), FORM, SHIP and GALLERY
 	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)

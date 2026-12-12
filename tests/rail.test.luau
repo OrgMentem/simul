@@ -205,6 +205,28 @@ do
 	check("no rail, no node", Rail.node(context(list, nil), list, "needs") == nil)
 end
 
+-- The warm sleeve (0.392.0, lib/rail_tiers.luau): warm caches first, each run
+-- of warm pips in a sleeve, a gap where the edge is; unknown counts as cold.
+do
+	local RailTiers = require("../lib/rail_tiers")
+	local list = clone(sample.list)
+	local needs = Model.lane(list, "needs")
+	check("the sample has three cards in needs you", #needs >= 3)
+	for i, agent in needs do
+		agent.cache = if i <= 2 then { deadline = sample.now + 600 * i } elseif i == 3 then { deadline = sample.now - 60 } else nil
+	end
+	local node = Rail.node(context(list, needs[1].pane), list, "needs")
+	local first, second, third = Fake.by_key(node, "s" .. needs[1].pane), Fake.by_key(node, "s" .. needs[2].pane), Fake.by_key(node, "s" .. needs[3].pane)
+	check("warm pips start and end their run", Fake.has_class(first, "is-run-first") and not Fake.has_class(first, "is-run-last")
+		and Fake.has_class(second, "is-run-last") and not Fake.has_class(second, "is-run-first"))
+	check("each warm pip holds the sleeve; a cold one does not", #Fake.by_class(first, "ar-rail-trk") == 1 and #Fake.by_class(second, "ar-rail-trk") == 1
+		and #Fake.by_class(third, "ar-rail-trk") == 0 and not Fake.has_class(third, "is-warm"))
+	check("the first cold pip starts the new tier", Fake.has_class(third, "is-tier-start") and not Fake.has_class(second, "is-tier-start"))
+	check("all warm: one run, no edge", RailTiers.classes({ true, true }, 1) == " is-warm is-run-first" and RailTiers.classes({ true, true }, 2) == " is-warm is-run-last")
+	check("all cold: nothing", RailTiers.classes({ false, false }, 2) == "")
+	check("cold, then warm: the warm pip starts both its tier and its run", RailTiers.classes({ false, true }, 2) == " is-warm is-tier-start is-run-first is-run-last")
+end
+
 -- In the lanes ---------------------------------------------------------------------------------------
 do
 	local list = clone(sample.list)

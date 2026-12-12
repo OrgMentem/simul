@@ -15,7 +15,8 @@
 -- to wait (the needs-you lane's `seen` flag: you read it in Simul, acted on it,
 -- or focused its pane; lib/read.luau) is drawn at full strength, the others
 -- dimmed. A card this roster just marked read (ctx.read_pending) dims at once,
--- before the window's list says so.
+-- before the window's list says so. Warm caches sit in a sleeve
+-- (lib/rail_tiers.luau, 0.392.0).
 --
 -- The rail is the prototype's design C: each card has an equal slot
 -- (rail.css) with a slim bar, so the slots make a segmented line, centred in
@@ -32,6 +33,7 @@ local Arrival = require("./arrival")
 local Carousel = require("./carousel")
 local Model = require("./model")
 local Palette = require("./palette")
+local RailTiers = require("./rail_tiers")
 local U = require("./ui")
 local Crew = require("./v_crew")
 
@@ -44,6 +46,8 @@ export type Pip = {
 	-- Not seen since it began to wait: drawn at full strength.
 	unseen: boolean,
 	title: string,
+	-- Its card's cache is still warm (lib/rail_tiers.luau).
+	warm: boolean,
 }
 
 -- The agent whose reason a lane card shows (the card itself, or for a crew
@@ -85,14 +89,15 @@ function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
 			open = agent.pane == ctx.ui.open,
 			tone = mark.tone,
 			unseen = unseen,
+			warm = Model.idle_tier(subject, ctx.now) == 0,
 			title = agent.title .. (if label ~= nil then " · " .. string.lower(label) else "") .. (if unseen then " · not seen" else ""),
 		})
 	end
 	return out
 end
 
-local function pip_node(ctx: C.ViewCtx, pip: Pip): any
-	local class = "ar-rail-pip is-t-" .. pip.tone .. (if pip.open then " is-open" else "") .. (if pip.unseen then " is-unseen" else "")
+local function pip_node(ctx: C.ViewCtx, pip: Pip, tiers: string): any
+	local class = "ar-rail-pip is-t-" .. pip.tone .. (if pip.open then " is-open" else "") .. (if pip.unseen then " is-unseen" else "") .. tiers
 	-- A card that just came into the queue (lib/arrival.luau): its bar grows
 	-- and rings go out of it, in a wrapper the bar's own size, so they stay
 	-- centred on the bar in every layout.
@@ -111,7 +116,7 @@ local function pip_node(ctx: C.ViewCtx, pip: Pip): any
 		class = class,
 		title = pip.title,
 		actions = if pip.open then nil else { click = "head=" .. pip.pane },
-	}, { inner })
+	}, RailTiers.kids(pip.warm, inner))
 end
 
 -- The rail node of `lane` (key `rail`), or nil when it has none. Every
@@ -126,8 +131,12 @@ function Rail.node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): any?
 	end
 	local kids: { any } = {}
 	local open = false
-	for _, pip in pips do
-		table.insert(kids, pip_node(ctx, pip))
+	local warms: { boolean } = {}
+	for i, pip in pips do
+		warms[i] = pip.warm
+	end
+	for i, pip in pips do
+		table.insert(kids, pip_node(ctx, pip, RailTiers.classes(warms, i)))
 		open = open or pip.open
 	end
 	if not open then

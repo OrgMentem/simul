@@ -300,6 +300,9 @@ type Mut = {
 	alerts: { [string]: string },
 	-- Agents whose alert the roster cleared (`verbs.seen`), until their state changes.
 	seen: { [string]: boolean },
+	-- Agents whose card you read in Simul (window.luau `mark_read`), until
+	-- their state changes.
+	read: { [string]: boolean },
 	sessions: { [string]: number },
 	started: { Started },
 	-- The HTML forms the events left as they are now, by pane.
@@ -314,7 +317,7 @@ type Mut = {
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, forms = {}, decks = {}, sides = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, read = {}, sessions = {}, started = {}, forms = {}, decks = {}, sides = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -323,7 +326,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "forms", "decks", "sides", "gone", "cold" } do
+	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "read", "sessions", "started", "forms", "decks", "sides", "gone", "cold" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -2654,6 +2657,7 @@ type View = {
 	snoozed: boolean,
 	snooze_alert: string?,
 	seen: boolean,
+	read: boolean,
 	session: number?,
 	started: boolean,
 }
@@ -2682,6 +2686,7 @@ local function views(now: number): { View }
 			snoozed = spec.dismissed ~= true and m.dismissed[key] == true and m.snoozed[key] == true,
 			snooze_alert = if spec.dismissed ~= true and m.dismissed[key] == true and m.snoozed[key] == true then m.alerts[key] else nil,
 			seen = m.seen[key] == true,
+			read = m.read[key] == true,
 			session = m.sessions[key] or spec.session,
 			started = false,
 		}
@@ -2880,6 +2885,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 		since = view.since,
 		from = view.from,
 		looked = spec.looked,
+		read = if view.read then true else nil,
 		-- A finished turn's working spell began five minutes before it ended.
 		from_at = if view.from == "working" then view.since - 300 else nil,
 		dismissed = view.dismissed,
@@ -3634,6 +3640,19 @@ function fixture.dismiss(pane: number, auto: boolean?, snooze: boolean?)
 	put(K.mut, m)
 end
 
+-- You read the agent's card in Simul, as the window's `mark_read` does: it
+-- counts as seen, and Tern's alert for it goes, until its state changes.
+function fixture.read(pane: number)
+	if not fixture.enabled then
+		return
+	end
+	local m = mutations()
+	local read, seen = table.clone(m.read), table.clone(m.seen)
+	read[tostring(pane)], seen[tostring(pane)] = true, true
+	m.read, m.seen = read, seen
+	put(K.mut, m)
+end
+
 -- A snoozed agent's own wake time, as the window's does (nil: the setting's).
 function fixture.snooze_alert(pane: number, alert: string?)
 	if not fixture.enabled then
@@ -3662,11 +3681,17 @@ end
 local function change(pane: number, state: string, from: string?, result: string?, now: number)
 	local m = mutations()
 	m.states[tostring(pane)] = { state = state, at = now, from = from, result = result }
-	-- A new state is a new spell: Tern raises the alert again when a turn ends.
+	-- A new state is a new spell: Tern raises the alert again when a turn
+	-- ends, and the new spell is unread.
 	if m.seen[tostring(pane)] ~= nil then
 		local seen = table.clone(m.seen)
 		seen[tostring(pane)] = nil
 		m.seen = seen
+	end
+	if m.read[tostring(pane)] ~= nil then
+		local read = table.clone(m.read)
+		read[tostring(pane)] = nil
+		m.read = read
 	end
 	put(K.mut, m)
 end

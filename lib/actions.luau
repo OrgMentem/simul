@@ -1,7 +1,7 @@
 --!strict
 -- Window-side actions for one roster (wave 2, Actions slice). Reads the block's
 -- outbox, checks identity and state again, acts, and writes acks with durable
--- dispatch records (lib/contracts.luau). Acts: jump, dismiss, send
+-- dispatch records (lib/contracts.luau). Acts: jump, dismiss, read, send
 -- (cx.agents:ask to an idle agent; to a working omp its steer or follow-up
 -- through its composer; never to waiting_input), answer (the ask dialog open in the
 -- agent's pane, through lib/ask.luau's events), interrupt, close
@@ -183,6 +183,10 @@ export type Ctx = {
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
 	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?) -> (),
+	-- You read the agent's needs-you card in Simul (lib/read.luau): its spell
+	-- that began at `at` (the card's `since`) in `state` counts as seen
+	-- (`simul.mark_read`). False when the window has no such spell.
+	mark_read: (cx: any, pane: number, at: number, state: string?) -> boolean,
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
@@ -1506,6 +1510,20 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return call(ctx, function()
 			ctx.dismiss(cx, pane :: number, mode, alert, group, at)
 		end)
+	elseif kind == "read" then
+		-- 0.388.0: payload.at and payload.state name the spell the card
+		-- showed, so a late read leaves a newer spell unread (two idle
+		-- spells of one pane in the same second, with a turn between them,
+		-- are not told apart). A window half that just loaded has no list
+		-- yet: the read waits for it (`Actions.handle`).
+		local at = if payload ~= nil and type(payload.at) == "number" then payload.at else nil
+		if at == nil then
+			return make_ack(ctx, "failed", "no spell named")
+		end
+		local state = if payload ~= nil and type(payload.state) == "string" then payload.state else nil
+		return call(ctx, function()
+			return ctx.mark_read(cx, pane :: number, at :: number, state)
+		end, "no such spell")
 	elseif kind == "unpark" then
 		return call(ctx, function()
 			return ctx.unpark(cx, pane :: number)
@@ -1611,7 +1629,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			ack = make_ack(ctx, "refused", "expired")
 		elseif full == nil then
 			ack = make_ack(ctx, "failed", gone)
-		elseif ctx.listed == false and (full.identity ~= nil or full.act == "restart") then
+		elseif ctx.listed == false and (full.identity ~= nil or full.act == "restart" or full.act == "read") then
 			-- A window half that just loaded has no list yet, so every agent
 			-- would read as gone: a send right after a release was refused as
 			-- "the agent changed" (user, 2026-11-26). It waits for the list;

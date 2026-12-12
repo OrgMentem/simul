@@ -165,6 +165,7 @@ type Roster = {
 	arrived_at: { [number]: number },
 	arrival: any, -- lib/arrival.luau's state (Arrival.State): landings, banners, the tap guard
 	open_hold: any, -- lib/open_hold.luau's state (OpenHold.State): the open card held in its old lane
+	read: any, -- lib/read.luau's state (Read.State): the needs-you card you read in Simul
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
 	leaving_from: { [number]: string }, -- pane -> the lane its card leaves (a close; a dismissal leaves needs)
@@ -1752,9 +1753,9 @@ end
 -- Appends a record within LIMIT.out_records and out_bytes. A full outbox
 -- refuses (the notice says so); it never drops a record. A long text goes
 -- beside the outbox (lib/spill.luau).
-local function append(roster: Roster, record: C.Action): boolean
+local function append(roster: Roster, record: C.Action, quiet: boolean?): boolean
 	if #roster.outbox >= C.LIMIT.out_records then
-		notice(roster, "Busy, try again")
+		if not quiet then notice(roster, "Busy, try again") end
 		return false
 	end
 	-- An agent of another window is served by that window, not by this roster's
@@ -1776,7 +1777,7 @@ local function append(roster: Roster, record: C.Action): boolean
 			local value = if record.payload ~= nil then record.payload[field] else nil
 			long = long or (type(value) == "string" and #value > Spill.MAX_BYTES)
 		end
-		notice(roster, if long or #roster.outbox == 0 then "Too long to send" else "Busy, try again")
+		if not quiet then notice(roster, if long or #roster.outbox == 0 then "Too long to send" else "Busy, try again") end
 		return false
 	end
 	if not write_outbox(roster) then
@@ -1784,7 +1785,7 @@ local function append(roster: Roster, record: C.Action): boolean
 		-- in `sending` for an action no window will ever see.
 		table.remove(roster.outbox)
 		Spill.drop(record, tern.fs, tern.plugin.data)
-		notice(roster, "Could not store the action, try again")
+		if not quiet then notice(roster, "Could not store the action, try again") end
 		return false
 	end
 	roster.out_dirty = false
@@ -1801,10 +1802,11 @@ local function append(roster: Roster, record: C.Action): boolean
 end
 
 -- One action for the window: an id `<pane>.<gen>.<counter>`. Nothing acts
--- while the list is stale.
-local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?): C.Action?
+-- while the list is stale. `quiet`: an action you did not ask for (a read,
+-- lib/read.luau) shows no notice when it cannot be stored.
+local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?, quiet: boolean?): C.Action?
 	if stale_now(roster) then
-		notice(roster, "Not updating, try again later")
+		if not quiet then notice(roster, "Not updating, try again later") end
 		return nil
 	end
 	local ui = roster.ui
@@ -1817,7 +1819,7 @@ local function make_action(roster: Roster, act: C.ActKind, pane: number?, identi
 		payload = payload,
 		at = os.time(),
 	}
-	if not append(roster, record) then
+	if not append(roster, record, quiet) then
 		return nil
 	end
 	ui.counter += 1
@@ -1967,7 +1969,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.pending[name] = nil
 			end
 		end
-		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" then
+		-- A read (lib/read.luau) shows nothing; one that did not land gives
+		-- its pip back to the list's word.
+		if record.act == "read" and (status == "refused" or status == "failed") then
+			require("./lib/read").settle(roster.read, record.pane, if record.payload ~= nil then record.payload.at else nil)
+		end
+		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" and record.act ~= "read" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "Not done: " .. (detail or status))
 			end
@@ -7679,6 +7686,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		arrived_at = {},
 		arrival = require("./lib/arrival").new(),
 		open_hold = require("./lib/open_hold").new(),
+		read = require("./lib/read").new(),
 		bumped_at = {},
 		rc_landing = {},
 		leaving_at = {},
@@ -8028,6 +8036,15 @@ tern.block.define("roster", {
 		require("./lib/slow_render").mark("blobs")
 		recent(roster, ctx)
 		ctx.arrival = require("./lib/arrival").view(roster, ctx)
+		-- The needs-you card you read here (lib/read.luau): its spell counts as
+		-- seen. Never a notice: with the list stale or the outbox full it
+		-- waits for a later render.
+		require("./lib/read").view(roster, ctx, function(pane: number, since: number, state: string): boolean?
+			if not roster.started or stale_now(roster) or #roster.outbox >= C.LIMIT.out_records then
+				return nil
+			end
+			return make_action(roster, "read", pane, nil, { at = since, state = state }, true) ~= nil
+		end)
 		require("./lib/slow_render").mark("recent+arrival")
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card
 		-- whose cache reached the alert time wakes into the queue, once a spell.
@@ -8286,6 +8303,7 @@ tern.block.define("roster", {
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		require("./lib/open_hold").touch(roster) -- input for the open card's hold
+		require("./lib/read").touch(roster.read, tern.now()) -- input for a card's read
 		check_editing(roster)
 		-- A tap on the open card's text left its field; what the phone's
 		-- keyboard still types goes back into it, and esc only ends the wait
@@ -8482,6 +8500,11 @@ tern.block.define("roster", {
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		require("./lib/open_hold").touch(roster) -- input for the open card's hold
+		-- Input for a card's read, but not Spheres' move link, which arrives
+		-- as an action event without your hand on Simul (lib/v_move.luau).
+		if not (ev.ev == "action" and ev.act == "move-checkout") then
+			require("./lib/read").touch(roster.read, tern.now())
+		end
 		-- A pick or a field of the open card held in its old lane
 		-- (lib/open_hold.luau) meets the agent as the list shows it now.
 		if (ev.ev == "select" or ev.ev == "focus") and require("./lib/open_hold").acts(roster.open_hold, ev.ev) ~= nil then

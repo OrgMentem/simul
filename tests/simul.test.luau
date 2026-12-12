@@ -123,6 +123,40 @@ do
 	check("a new spell in the same second is still another spell", simul.dismiss(same_second, 1, true, { state = "idle", at = 100, from_at = 40 }) == same_second)
 end
 
+-- A card you read in Simul (0.388.0, lib/read.luau): `mark_read` marks the
+-- spell it names, which then counts as seen despite Tern's alert, until a
+-- new spell; a late read of an older spell changes nothing.
+do
+	local since: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working", from_at = 40 } }
+	local read = simul.mark_read(since, 1, 100)
+	check("a read marks the current spell", read["1"].read == true and read["1"].at == 100 and since["1"].read == nil)
+	check("a read of another spell changes nothing", simul.mark_read(since, 1, 90) == since and simul.mark_read(since, 1, 130) == since)
+	check("a read of a pane with no entry changes nothing", simul.mark_read(since, 2, 100) == since)
+	local again, again_ok = simul.mark_read(read, 1, 100)
+	check("a second read changes nothing and says the spell is read", again == read and again_ok)
+	local other_state, other_ok = simul.mark_read(since, 1, 100, "waiting_input")
+	check("a read of the same second in another state changes nothing", other_state == since and not other_ok)
+	local _, idle_ok = simul.mark_read(since, 1, 100, "idle")
+	check("a read that names the spell's state marks it", idle_ok)
+	check("the mark is stored and read back", simul.since(read)["1"].read == true and simul.since({ ["1"] = { state = "idle", at = 1, read = "yes" } })["1"].read == nil)
+	local renewed = simul.track(read, { { pane = 1, state = "idle", alert = true } }, 100 + 61)
+	check("the mark holds while the spell does", renewed["1"].read == true)
+	local working = simul.track(renewed, { { pane = 1, state = "working" } }, 170)
+	check("a new state is a new spell, unread", working["1"].read == nil)
+	-- The first spell a window recorded (no `from`) can show an earlier start
+	-- on its card (the transcript's, simul.state_began): its read matches.
+	local first: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100 } }
+	check("the first spell takes a read of its card's earlier start", simul.mark_read(first, 1, 80)["1"].read == true
+		and simul.mark_read(first, 1, 120) == first)
+	-- During an exit the held idle spell is the card's.
+	local exited: simul.Since = { ["1"] = { state = "exited", at = 150, seen = 150, from = "idle", from_at = 100, held = since["1"] } }
+	local marked = simul.mark_read(exited, 1, 100)
+	check("during an exit the held spell is marked", marked["1"].held ~= nil and (marked["1"].held :: any).read == true and marked["1"].state == "exited")
+	check("a card read in Simul is seen though Tern's alert stays",
+		simul.seen(agent(1, "idle", 100, { from = "working", read = true, alert = true }))
+			and not simul.seen(agent(1, "idle", 100, { from = "working", alert = true })))
+end
+
 -- Snooze (0.79.0): a dismissal marked snoozed; it holds with the spell, goes
 -- with it when the state changes, and wake takes it back.
 do

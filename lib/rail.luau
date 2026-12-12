@@ -12,8 +12,10 @@
 -- a crew card's from the member its header shows: the picked member while it is
 -- open, else the member that needs you first (the crew's root already holds that
 -- member's reason), else the root's own. A card you have not seen since it began
--- to wait (the needs-you lane's `seen` flag) is drawn at full strength, the
--- others dimmed.
+-- to wait (the needs-you lane's `seen` flag: you read it in Simul, acted on it,
+-- or focused its pane; lib/read.luau) is drawn at full strength, the others
+-- dimmed. A card this roster just marked read (ctx.read_pending) dims at once,
+-- before the window's list says so.
 --
 -- The rail is the prototype's design C: each card has an equal slot
 -- (rail.css) with a slim bar, so the slots make a segmented line, centred in
@@ -72,10 +74,11 @@ function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
 		return nil
 	end
 	local out: { Pip } = {}
+	local sent: { [number]: number }? = (ctx :: any).read_pending
 	for _, agent in agents do
 		local subject = Rail.subject(ctx, list, agent)
 		local mark = Palette.mark(ctx.settings.palette, subject.reason)
-		local unseen = lane == "needs" and not subject.seen
+		local unseen = lane == "needs" and not subject.seen and not (sent ~= nil and sent[subject.pane] == subject.since)
 		local label = Model.reason_label(subject)
 		table.insert(out, {
 			pane = agent.pane,

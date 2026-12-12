@@ -1403,6 +1403,7 @@ export type ActKind =
 	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
 	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
+	| "read" -- you read the needs-you card of agent `pane` in Simul (lib/read.luau): its spell payload.at (the card's `since`) counts as seen; no feedback
 
 -- The acts that can move their agent to another lane: a turn starts or
 -- stops, or the card leaves needs you. When the list shows the open card's

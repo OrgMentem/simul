@@ -102,6 +102,20 @@ and at least two cards. Each pip marks one card, in lane order. The open
 card's pip stays wide and bright. In **Needs you**, another bright pip means
 you have not seen that card since it began waiting.
 
+A card counts as seen when one of these happens:
+
+- You open it in Simul with a tap or a key and keep it open for 1.5
+  seconds. You can type in its reply field during that time.
+- You act on it: you send, answer, interrupt or dismiss.
+- You focus its Tern pane.
+
+Cards that you roll past in less than 1.5 seconds stay bright. A card that
+opens by itself, for example when the card before it leaves, stays bright
+until you tap or press a key while it is open. A sheet, a project page or
+the search over the card stops the count. For a crew card, the member that
+the header shows counts as seen. When the agent finishes another turn or
+asks again, its card is bright again. The bar's markers use the same rule.
+
 In **Idle**, an orange pip marks a warm cache. A red pip and count mark a
 cache at or past its alert point. See [Display settings](settings.md#display)
 for palette colours.

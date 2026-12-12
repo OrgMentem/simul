@@ -445,6 +445,10 @@ local function make_ctx(world, agents, gen: string?)
 	ctx.dismiss = function(_cx, pane, mode, alert, group, at)
 		log("dismiss", pane, { mode = mode, alert = alert, group = group, at = at })
 	end
+	ctx.mark_read = function(_cx, pane, at, state)
+		log("read", pane, { at = at, state = state })
+		return pane ~= 7
+	end
 	ctx.restart = function(_cx, targets)
 		log("restart", nil, { targets = targets })
 	end
@@ -829,6 +833,12 @@ do
 	ctx.listed = true
 	local later = Actions.handle(nil, roundtrip(outbox), roundtrip(early), ctx)
 	check("unlisted: the same send goes once the list exists", ack_of(later, "900.b1.1") ~= nil and ack_of(later, "900.b1.1").status == "sending", show(ack_of(later, "900.b1.1")))
+	-- A read (0.388.0) waits for the list too, and holds back nothing else
+	-- of its pane.
+	ctx.listed = false
+	local reads = box({ rec("900.b1.2", "read", { pane = 5, payload = { at = 100, state = "idle" } }), rec("900.b1.3", "dismiss", { pane = 5 }) })
+	local held = Actions.handle(nil, roundtrip(reads), nil, ctx)
+	check("unlisted: a read waits and the pane's next record still goes", ack_of(held, "900.b1.2") == nil and ack_of(held, "900.b1.3") ~= nil)
 end
 
 -- A send: sending, queued, sent. `handle` never asks or reads; `ask` runs
@@ -2469,6 +2479,17 @@ do
 	}), acks, ctx)
 	local woke = last_call(world, "dismiss")
 	check("acts: a wake gives the dismissal it judged", woke.mode == "wake" and woke.at == 1234 and woke.group ~= nil and woke.group.id == "", show(woke))
+
+	-- A read (0.388.0) names the card's spell; one without it marks nothing.
+	acks = cycle(box({
+		rec("900.b1.14", "read", { pane = 6, payload = { at = 4321, state = "idle" } }),
+		rec("900.b1.15", "read", { pane = 5 }),
+	}), acks, ctx)
+	local read = last_call(world, "read")
+	check("acts: a read gives its pane and the spell it names", ack_of(acks, "900.b1.14").status == "done" and read.pane == 6 and read.at == 4321 and read.state == "idle", show(read))
+	check("acts: a read without a spell fails and marks nothing", ack_of(acks, "900.b1.15").status == "failed" and count(world, "read", 5) == 0)
+	acks = cycle(box({ rec("900.b1.16", "read", { pane = 7, payload = { at = 4321, state = "idle" } }) }), acks, ctx)
+	check("acts: a read the window has no spell for fails", ack_of(acks, "900.b1.16").status == "failed")
 end
 
 -- Expiry, other generations and other schemas.

@@ -28,6 +28,9 @@ export type Agent = {
 	from_at: number?,
 	-- Some window has had its pane focused since it entered `state`.
 	looked: boolean?,
+	-- You read its card in Simul during this spell (lib/read.luau,
+	-- `simul.mark_read`): it counts as seen even while Tern's alert stays.
+	read: boolean?,
 	-- The user dismissed it during this spell: it is out of the queue until its
 	-- state changes.
 	dismissed: boolean?,
@@ -176,7 +179,8 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- last listed it (`seen`) and is dropped only once no window has for a while.
 -- `from` is the state before this one and `from_at` when that state began;
 -- `looked` is set once a window has had
--- the pane focused during this spell; `dismissed` once the user dismissed it,
+-- the pane focused during this spell, `read` once you read its card in Simul
+-- (`simul.mark_read`); `dismissed` once the user dismissed it,
 -- with `dismissed_at` (os.time()) and `dismissed_alert` (the `snooze_alert`
 -- setting then) when (lib/snooze.luau `to_wake`), and
 -- `auto` with it when the dismissal was automatic (`auto_dismiss`);
@@ -195,6 +199,7 @@ export type Spell = {
 	from: string?,
 	from_at: number?,
 	looked: boolean?,
+	read: boolean?,
 	dismissed: boolean?,
 	dismissed_at: number?,
 	dismissed_alert: string?,
@@ -259,6 +264,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		from = if type(entry.from) == "string" then entry.from else nil,
 		from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
 		looked = if entry.looked == true then true else nil,
+		read = if entry.read == true then true else nil,
 		dismissed = if entry.dismissed == true then true else nil,
 		dismissed_at = if entry.dismissed == true and type(entry.dismissed_at) == "number" then entry.dismissed_at else nil,
 		dismissed_alert = if entry.dismissed == true and Contracts.read_choice("snooze_alert", entry.dismissed_alert) == entry.dismissed_alert then entry.dismissed_alert else nil,
@@ -455,6 +461,37 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	return put_acted(since, key, entry, marked)
 end
 
+-- `since` with the pane's current spell marked `read`: you read its card in
+-- Simul (lib/read.luau), so it counts as seen (`simul.seen`) until its state
+-- changes, which `simul.track` makes a new spell without the mark. `at` is
+-- the card's spell start: when the stored spell began at another time (a
+-- newer spell, or another window recorded one while the action waited),
+-- nothing changes. The first spell a window recorded for a pane has no
+-- `from`, and the card's start can be earlier than its `at` (the
+-- transcript's time, `simul.state_began`): that spell matches any `at` up to
+-- its own. With `state`, the spell must be in that state too (two spells can
+-- begin in the same second). Unchanged when the pane has no entry or the
+-- spell is read already. During an exit, the held idle spell is the one
+-- marked (`acted`). The second result: the spell is read now (it was
+-- marked here or before); false when there is no such spell.
+function simul.mark_read(since: Since, pane: number, at: number, state: string?): (Since, boolean)
+	local key = tostring(pane)
+	local entry = since[key]
+	if entry == nil then
+		return since, false
+	end
+	local target = acted(entry)
+	if (state ~= nil and target.state ~= state) or not (target.at == at or (target.from == nil and at <= target.at)) then
+		return since, false
+	end
+	if target.read == true then
+		return since, true
+	end
+	local marked = table.clone(target)
+	marked.read = true
+	return put_acted(since, key, entry, marked), true
+end
+
 -- A list of pane numbers as stored (at most 32), or nil.
 function simul.panes(raw: any): { number }?
 	if type(raw) ~= "table" then
@@ -642,7 +679,7 @@ function simul.restart_mark(agent: Agent, now: number): Mark
 	return {
 		began = now,
 		turn = if turn then true else nil,
-		looked = if turn and (agent.looked == true or agent.focused) then true else nil,
+		looked = if turn and (agent.looked == true or agent.read == true or agent.focused) then true else nil,
 	}
 end
 
@@ -842,13 +879,20 @@ function simul.next_agent(agents: { Agent }, state: string, focused: number?): A
 end
 
 -- Whether the user has seen an agent that needs them, for the bar, which dims
--- its marker: a window has its pane focused, or had it focused during this
--- spell (`looked`), and Tern's own alert for it is gone. Tern raises that alert
--- when a turn ends where the user cannot see it, also in the focused pane of a
--- window behind another app (proven in a 0.9.7 sandbox), and keeps it until
--- the user sees the pane, so the focus alone is not enough. After a restart,
--- Tern's alert for the old omp's exit is not one: the turn it carries counts.
+-- its marker, and the rail, which dims its pip: you read its card in Simul
+-- during this spell (`read`, lib/read.luau), or a window has its pane
+-- focused, or had it focused during this spell (`looked`), and Tern's own
+-- alert for it is gone. Tern raises that alert when a turn ends where the
+-- user cannot see it, also in the focused pane of a window behind another
+-- app (proven in a 0.9.7 sandbox), and keeps it until the user sees the pane,
+-- so the focus alone is not enough. A read in Simul needs your taps or keys
+-- there, so Tern's alert does not count against it (`Alert.clear` does not
+-- clear one on Tern 0.9.44, lib/alert.luau). After a restart, Tern's alert for the
+-- old omp's exit is not one: the turn it carries counts.
 function simul.seen(agent: Agent): boolean
+	if agent.read == true then
+		return true
+	end
 	if agent.restarted then
 		return agent.focused or agent.looked == true
 	end

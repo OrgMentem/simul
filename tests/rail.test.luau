@@ -126,6 +126,14 @@ do
 	check("signal: a dialog and an ask are your answer, blocked and failed are stuck", by[102].tone == "you" and by[101].tone == "you" and by[104].tone == "stuck" and by[103].tone == "stuck")
 	check("a card not seen since it began to wait is unseen, one you looked at is not", by[102].unseen and not by[101].unseen and by[104].unseen)
 	check("the title names the agent, the reason and `not seen`", by[102].title == "Publish the release · dialog · not seen" and by[101].title == "Pick a migration path · asks")
+	-- A card this roster just marked read (lib/read.luau) dims at once, only
+	-- for the spell it marked.
+	local since104 = Model.by_pane(list.agents, 104).since
+	local sent = {}
+	for _, pip in Rail.pips(context(list, 102, nil, { read_pending = { [104] = since104, [102] = 1 } }), list, "needs") or {} do
+		sent[pip.pane] = pip
+	end
+	check("a card just read here dims before the list says so; another spell's mark does not", not sent[104].unseen and sent[102].unseen)
 	local mono = context(list, 102, "mono")
 	local m = {}
 	for _, pip in Rail.pips(mono, list, "needs") or {} do

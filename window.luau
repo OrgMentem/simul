@@ -2139,6 +2139,7 @@ local function poll(cx: WindowCx)
 		if agent.program == nil then
 			agent.program = pane_program(infos[item.pane])
 		end
+		agent.read = entry.read
 		agent.dismissed = entry.dismissed
 		agent.dismissed_at = entry.dismissed_at
 		agent.dismissed_alert = entry.dismissed_alert
@@ -2216,6 +2217,7 @@ local function poll(cx: WindowCx)
 				entry = simul.acted(entry)
 			end
 			if entry ~= nil then
+				agent.read = entry.read
 				agent.dismissed = entry.dismissed
 				agent.dismissed_at = entry.dismissed_at
 				agent.dismissed_alert = entry.dismissed_alert
@@ -4826,6 +4828,38 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		end,
 		verbs = active_verbs,
 		dismiss = dismiss_agent,
+		-- You read the agent's needs-you card in Simul (lib/read.luau): the
+		-- spell that began at `at` counts as seen (`read`) at once on the bar
+		-- and the roster's rail, and Tern's own alert for it goes as a
+		-- dismissal's does (`Alert.clear`). A card of another spell is left
+		-- alone: a late read never marks a newer one. False when this window
+		-- has no such spell (the roster's pip shows the list's word again).
+		mark_read = function(read_cx: WindowCx, read_pane: number, at: number, state: string?): boolean
+			local agent = Model.by_pane(agents, read_pane)
+			if agent ~= nil and agent.read == true and agent.since == at then
+				return true
+			end
+			if agent == nil or agent.since ~= at or (state ~= nil and agent.state ~= state) then
+				return false
+			end
+			if fixture.enabled then
+				fixture.read(read_pane)
+			else
+				local stored = load_since()
+				local marked, ok = simul.mark_read(stored, read_pane, at, simul.activity(agent))
+				if not ok then
+					return false
+				end
+				if marked ~= stored then
+					require("./lib/kv").shared(tern, SINCE_KEY, marked)
+					Alert.clear(read_cx, read_pane)
+				end
+			end
+			agent.read = true
+			export(read_cx, os.time(), read_cx.session:focused())
+			dirty = true
+			return true
+		end,
 		restart = restart_agents,
 		unpark = unpark_agent,
 		settings = change_setting,

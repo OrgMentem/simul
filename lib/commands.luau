@@ -95,6 +95,30 @@ function Commands.handoff_alias(args: string): string?
 	return if focus > #args then "/handoff" else "/handoff " .. string.sub(args, focus)
 end
 
+-- omp's compaction methods, as `/compact <mode>` takes them (omp 19.5.1), in
+-- the order of omp's default `compaction.methodOrder` and with omp's own
+-- names. A handoff goes as omp's /handoff alias (Commands.handoff_alias).
+export type Method = { cmd: string, label: string }
+Commands.COMPACT_METHODS = table.freeze({
+	{ cmd = "compact remote", label = "Server compaction" },
+	{ cmd = "compact snapcompact", label = "Snapcompact" },
+	{ cmd = "handoff", label = "Handoff" },
+	{ cmd = "compact spotlight", label = "Spotlight" },
+	{ cmd = "compact shake", label = "Shake" },
+	{ cmd = "compact smolscan", label = "Smolscan" },
+	{ cmd = "compact soft", label = "Soft compaction" },
+} :: { Method })
+
+-- The method that command `cmd` (without its slash) runs; nil for any other.
+function Commands.compact_method(cmd: string): Method?
+	for _, method in Commands.COMPACT_METHODS do
+		if method.cmd == cmd then
+			return method
+		end
+	end
+	return nil
+end
+
 function Commands.kind(name: string): Kind
 	return KINDS[name] or "other"
 end

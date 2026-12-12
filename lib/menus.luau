@@ -12,6 +12,7 @@
 -- opens its confirmation sheet.
 
 local C = require("./contracts")
+local Commands = require("./commands")
 local Keys = require("./keys")
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
@@ -305,7 +306,17 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 			table.insert(out, { header = "After you answer" })
 		end
 		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off context"))
-		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
+		-- Every compaction method in a submenu (user, 2026-12-12), on the
+		-- phone too: unlike Run's (add_run), this one tries Tern 0.9.50's
+		-- iPhone app, where the 0.9.42 phone shell drew a submenu off the
+		-- screen. Its first row is omp's own method order (a bare /compact).
+		-- The parent row sends nothing in Tern 0.9.50; a bare `cmd` names no
+		-- pane, so it would do nothing either.
+		local methods: { Entry } = { item("cmd=" .. pane .. ":compact", "Default order"), "-" }
+		for _, method in Commands.COMPACT_METHODS do
+			table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, method.label))
+		end
+		table.insert(out, item("cmd", "Compact context", nil, { items = methods }))
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
 		-- /switch would record "temporary". One line for each role in omp's

@@ -14,6 +14,7 @@
 -- drops it, as it drops a role switch on its way.
 
 local C = require("./contracts")
+local Commands = require("./commands")
 local Model = require("./model")
 local Reply = require("./reply")
 
@@ -38,7 +39,8 @@ end
 function AfterDialog.label(act: string, value: string): string
 	local rest = string.match(value, "^%d+:(.+)$") or ""
 	if act == "cmd" then
-		return CMD_LABEL[rest] or ("/" .. rest)
+		local method = if CMD_LABEL[rest] == nil then Commands.compact_method(rest) else nil
+		return CMD_LABEL[rest] or (if method ~= nil then "Compact context: " .. method.label else "/" .. rest)
 	end
 	if act == "role-level" then
 		return "Put back " .. rest .. "'s level"

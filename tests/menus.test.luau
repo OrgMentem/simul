@@ -91,11 +91,20 @@ local function entry(menu: { any }, id: string): any
 end
 
 -- Every id is `<act>=<value>` with a known act and a value, or `copy` (Tern's
--- own copy of the held node's text, under the plugin's label).
+-- own copy of the held node's text, under the plugin's label). A submenu's
+-- row sends nothing; its entries are checked instead.
 local function wellformed(menu: { any }): boolean
-	for _, id in ids(menu) do
-		local act, value = string.match(id, "^([^=]+)=(.+)$")
-		if id ~= "copy" and (act == nil or value == nil or not ACTS[act]) then
+	for _, e in menu do
+		if type(e) ~= "table" or e.id == nil then
+			continue
+		elseif e.items ~= nil then
+			if not wellformed(e.items) then
+				return false
+			end
+			continue
+		end
+		local act, value = string.match(e.id, "^([^=]+)=(.+)$")
+		if e.id ~= "copy" and (act == nil or value == nil or not ACTS[act]) then
 			return false
 		end
 	end
@@ -168,7 +177,24 @@ check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle",
 -- for a role omp names a model for.
 local roles = { default = "anthropic/claude-haiku-5-5", smol = "openai-codex/gpt-6.1-terra", slow = "bad model; rm -rf" }
 local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles) or {}
-check("an omp's menu hands off and compacts its context", has(omp_menu, "cmd=20:handoff") and has(omp_menu, "cmd=20:compact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
+check("an omp's menu hands off its context", has(omp_menu, "cmd=20:handoff") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
+do
+	-- Every compaction method in one submenu, after omp's own order (user,
+	-- 2026-12-12), on a small pane too (the iPhone trial).
+	local function compact_ids(menu: { any }): string?
+		for _, e in menu do
+			if type(e) == "table" and e.label == "Compact context" and e.items ~= nil then
+				return table.concat(ids(e.items), " ")
+			end
+		end
+		return nil
+	end
+	local want = "cmd=20:compact cmd=20:compact remote cmd=20:compact snapcompact cmd=20:handoff cmd=20:compact spotlight"
+		.. " cmd=20:compact shake cmd=20:compact smolscan cmd=20:compact soft"
+	check("Compact context is a submenu of omp's order and every method", compact_ids(omp_menu) == want and not has(omp_menu, "cmd=20:compact"), compact_ids(omp_menu))
+	local small = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles, nil, { narrow = true }) or {}
+	check("a small pane keeps the compaction submenu", compact_ids(small) == want, compact_ids(small))
+end
 check("a role's entry switches this session to the role", has(omp_menu, "role-switch=20:default") and has(omp_menu, "role-switch=20:smol"))
 do
 	local labelled = Menus.agent(agent(23, "working", "working", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "default" }), "agents", NOW, { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }) or {}
@@ -275,7 +301,7 @@ do
 		if type(e) == "table" and e.header == "After you answer" then at = i end
 	end
 	check("an omp agent on a dialog offers its commands under 'After you answer'",
-		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "cmd=22:handoff" and has(menu, "cmd=22:compact"))
+		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "cmd=22:handoff" and type(menu[at + 2]) == "table" and menu[at + 2].label == "Compact context")
 	-- The pick keeps to the session it was made in: none before the list names it.
 	local unnamed = Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}
 	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "cmd=22:handoff"))

@@ -5618,7 +5618,8 @@ end
 require("./lib/after_dialog").perform = function(roster: Roster, act: string, value: string)
 	if act == "cmd" then
 		-- An omp command from a card's menu or the context row
-		-- (`cmd=<pane>:handoff`, `…:compact`, `…:switch <model>`): it goes as
+		-- (`cmd=<pane>:handoff`, `…:compact`, `…:compact <method>`,
+		-- `…:switch <model>`): it goes as
 		-- typed in the card's field, so it waits for a working agent's turn
 		-- to end where omp refuses it then, and its outcome shows under the
 		-- field (lib/commands.luau). Text you typed there stays: the command
@@ -5626,7 +5627,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 		local pane_text, command = string.match(value or "", "^(%d+):(.+)$")
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
 		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
-			or command == "compact snapcompact" or command == "compact remote"
+			or require("./lib/commands").compact_method(command) ~= nil
 			or command == "simul-uncompact snapcompact" or command == "simul-uncompact full"
 			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then

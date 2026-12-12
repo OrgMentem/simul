@@ -166,7 +166,7 @@ end
 -- A crew's card, built in place of its root's (lib/links.luau): the crew's
 -- cache line as its top edge, as on every card, a header with the crew's
 -- title and lamps, then, open, the members' tabs and the picked member's own
--- card parts (Card.render). Card.finish gives it the outer node every card
+-- card parts (Card.body_parts). Card.finish gives it the outer node every card
 -- has; `place` as Card.member's.
 function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local Card = require("./v_card")
@@ -206,12 +206,17 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	-- "a crew card should not have a different logo at the start of it's
 	-- header; it should show the project logo of the lead").
 	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
-	local head_title = table.clone(if parts ~= nil then parts.lead else {})
-	table.insert(head_title, U.text("ar-crew-title-t", string.match(root.title, ":%s*(.+)$") or root.title, "t"))
-	local heading = U.div("ar-crew-heading", {
+	local head_title = if parts ~= nil then parts.lead else {}
+	table.insert(head_title, U.text("ar-crew-title-t", root.title, "t"))
+	local row = {
 		U.div("ar-card-title ar-crew-title", head_title, "title"),
 		Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil),
-	}, "head")
+	}
+	if open and picked ~= nil then
+		for _, icon in require("./snooze").corner(ctx, picked, {}) do table.insert(row, icon) end
+	end
+	table.insert(row, U.ibutton("close-crew", "x", "Close all " .. #crew.members .. " crew members", "crew-close=" .. root.pane, "ar-card-x is-close"))
+	local heading = U.div("ar-crew-heading", row, "head")
 	local head = { heading }
 	if not open and crew.needs[1] ~= nil then
 		local need = Crew.agent(ctx.list, crew.needs[1])
@@ -238,6 +243,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		-- left as a line along its top edge (user, 2026-11-29: "just the top
 		-- line for cache ttl", prototype/crew-tab-meters).
 		local tabs = {}
+		local body = {}
 		-- A crew whose members run from more than one project gives each tab
 		-- its member's project mark, as the card header draws it (its tile
 		-- with the reason or spinner badge, Card.head_parts), in place of the
@@ -263,16 +269,22 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				local line = Model.cache_line(member.cache, ctx.now)
 				local name = names[pane] or Crew.short(member)
 				local mark = if mixed then header_mark(member) else nil
-				local label = {
-					mark or U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"),
-					U.text("", name, "name"),
-				}
+				local label = {}
+				table.insert(label, mark or U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"))
+				table.insert(label, U.text("", name, "name"))
 				if member.loose and not needs then table.insert(label, U.text("is-n", "· loose", "n")) end
 				if line ~= nil then
 					table.insert(label, U.el("i", { key = "ttl", class = "ar-crew-ttl" .. (if line.tone == "expiring" then " is-expiring" else "") }, {
 						U.el("i", { key = "f", class = Model.width_class(line.value) }),
 					}))
 				end
+				if pane == picked.pane then
+					local member_ctx = table.clone(ctx)
+					member_ctx.ui = table.clone(ctx.ui)
+					member_ctx.ui.open, member_ctx.ui.crew_active = pane, nil
+					body = Card.body_parts(member_ctx, picked, {}, label)
+				end
+				table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close"))
 				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
 				local title = name .. (if mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
 				table.insert(tabs, U.el("button", {
@@ -284,20 +296,13 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 			end
 		end
 		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs" }, tabs))
-		if picked.loose then table.insert(kids, Crew.loose_actions(ctx, picked, names)) end
-		local member_ctx = table.clone(ctx)
-		member_ctx.ui = table.clone(ctx.ui)
-		member_ctx.ui.open, member_ctx.ui.crew_active = picked.pane, nil
-		-- Its text box is keyed by the member (Card.box_key), so each tab keeps
-		-- its own place (lib/scroll_memory.luau).
-		local marked: any = member_ctx
-		marked.crew_member = root.pane
-		-- Its parts carry no top edge: the crew's line stands for it (Card.member).
-		local body = Card.render(member_ctx, picked)
-		for _, child in body.c or {} do
-			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
-			-- The member's header must not share the crew header's key.
-			if key == "main" then child.p.key = "member-main" end
+		if picked.loose then
+			local actions = Crew.loose_actions(ctx, picked, names)
+			if actions ~= nil then table.insert(kids, actions) end
+		end
+		for _, child in body do
+			-- Only a need or a work update can remain in the member's tap area.
+			if child.p.key == "main" then child.p.key = "member-info" end
 			table.insert(kids, child)
 		end
 		-- The tabs you are not on keep the form tabs omp draws for them
@@ -408,22 +413,15 @@ function Crew.parent(list: C.List?, agent: C.Agent): C.Agent?
 	end)
 end
 
--- A loose worker's ways out, under the tabs while its tab is picked: close
--- it, or ask its parent to land its work (CONTEXT.md: land, close), only while
--- a live parent can take that prompt.
-function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string }): any
-	local name = names[member.pane] or Crew.short(member)
-	local pane = tostring(member.pane)
-	local kids = {
-		U.el("button", { key = "close", class = "ar-crew-act", actions = { click = "sheet-close=" .. pane } },
-			{ U.icon("x"), U.text("", "Close " .. name, "t") }),
-	}
+-- Close lives on the tab. Only a live parent can take the land prompt.
+function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string }): any?
 	local parent = Crew.parent(ctx.list, member)
-	if parent ~= nil then
-		table.insert(kids, U.el("button", { key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. pane } },
-			{ U.icon("check"), U.text("", "Ask " .. (names[parent.pane] or Crew.short(parent)) .. " to land " .. name, "t") }))
-	end
-	return U.div("ar-crew-acts", kids, "acts")
+	if parent == nil then return nil end
+	local name = names[member.pane] or Crew.short(member)
+	return U.div("ar-crew-acts", {
+		U.el("button", { key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. member.pane } },
+			{ U.icon("check"), U.text("", "Ask " .. (names[parent.pane] or Crew.short(parent)) .. " to land " .. name, "t") }),
+	}, "acts")
 end
 
 return Crew

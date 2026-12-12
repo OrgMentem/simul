@@ -2594,9 +2594,9 @@ do
 	check("crew marks show an affected worker's reason", #closed_policy == 1 and string.find(closed_policy[1].p.title, "omp skipped a deny or restriction", 1, true) ~= nil)
 	ctx.ui.open = 106
 	local picked_card = Fake.by_class(app_of(ctx), "ar-crew")[1]
-	check("the picked member's policy moves to its open header without a duplicate",
+	check("the picked member's tab shows its policy once",
 		#Fake.by_class(picked_card, "ar-sphere-policy") == 1
-		and Fake.by_key(Fake.by_key(picked_card, "member-main"), "sphere-policy") ~= nil)
+		and Fake.by_key(Fake.by_key(picked_card, "t101"), "sphere-policy") ~= nil)
 	w3.sphere_policy = nil
 	local tree = app_of(ctx)
 	check("crew draws once", #Fake.by_class(tree, "ar-crew") == 1 and Fake.path(tree, C.path_card("needs", 101)) == nil)
@@ -2634,7 +2634,16 @@ do
 	check("crew steps hold at the first and the last tab",
 		Crew.step({ 106, 101, 104 }, 106, -1) == nil and Crew.step({ 106, 101, 104 }, 104, 1) == nil
 		and Crew.step({ 106, 101, 104 }, 101, -1) == 106 and Crew.step({ 106, 101, 104 }, 101, 1) == 104)
-	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
+	check("the header keeps the lead's full title above another member without a second heading",
+		Fake.text(Fake.by_class(crew_title, "ar-crew-title-t")[1]) == root.title
+		and #Fake.by_class(crew_card, "ar-card-title") == 1)
+	check("the header closes the crew even when a worker is selected",
+		Fake.act(Fake.by_key(Fake.by_key(crew_card, "main"), "close-crew")) == "crew-close=106")
+	for _, pane in crew.members do
+		local tab = Fake.by_key(Fake.by_key(crew_card, "crew-tabs"), "t" .. pane)
+		check("the tab closes only member " .. pane, Fake.act(Fake.by_key(tab, "close")) == "sheet-close=" .. pane
+			and Fake.act(tab) == "crew-pick=106:" .. pane)
+	end
 	check("a crew counts once, in its card's lane", Top.counts(ctx.list).needs == #Model.lane(ctx.list, "needs")
 		and Top.counts(ctx.list).working == #Model.lane(ctx.list, "working") and Top.counts(ctx.list).idle == #Model.lane(ctx.list, "idle"))
 	local in_crews = ctx.list.facts.in_crews
@@ -2695,8 +2704,7 @@ do
 		check("crew: one cache line, the card's first child (" .. (if open > 0 then "open" else "closed") .. ")",
 			#lines == 1 and card.c[1] == lines[1] and #Fake.by_class(Fake.by_key(card, "main"), "ar-card-cache") == 0)
 	end
-	-- A loose worker: named in the crew header, `· loose` on its tab, and its
-	-- close and land under the tabs while picked.
+	-- A loose worker keeps its close on the tab, with Land below if available.
 	crew.needs = {}
 	w2.loose = true
 	ctx.ui.open = nil
@@ -2731,9 +2739,9 @@ do
 	Crew.choose(ctx.ui, ctx.list, 106, 104)
 	local open_tree = app_of(ctx)
 	local tab_label = Fake.text(Fake.by_key(Fake.by_key(open_tree, "crew-tabs"), "t104"))
-	local acts = acts_under(Fake.by_class(open_tree, "ar-crew-acts")[1] or {})
-	check("its tab says loose, and close and land sit under the tabs", string.find(tab_label, "· loose", 1, true) ~= nil
-		and table.find(acts, "sheet-close=104") ~= nil and table.find(acts, "crew-land=104") == nil)
+	check("a loose worker without a live parent has only its tab close", string.find(tab_label, "· loose", 1, true) ~= nil
+		and Fake.act(Fake.by_key(Fake.by_key(open_tree, "t104"), "close")) == "sheet-close=104"
+		and #Fake.by_class(open_tree, "ar-crew-acts") == 0)
 	-- Land only while a live parent can take it, named by its own tag.
 	root.omp_session = "lead"
 	w2.lineage, w2.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "s", at = 1 }, "parent"

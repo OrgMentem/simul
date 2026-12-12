@@ -90,6 +90,7 @@ export type Extra = {
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
+	members: { { identity: C.Identity, title: string } }?,
 	restart_reason: "feed"?,
 	restart_elsewhere: number?,
 	pending: string?,
@@ -1201,6 +1202,22 @@ function Route.sheet(kind: C.SheetKind, pane: number?): C.Sheet
 	return { kind = kind, pane = pane, sel = 1, cancel = false }
 end
 
+-- Freeze just the members on this card, not a hidden branch of the crew
+-- or an agent that joins while the confirmation is open.
+function Route.close_crew(ui: C.Ui, list: C.List?, root: number): C.Sheet?
+	local crew = Crew.find(list, root)
+	if crew == nil or list == nil then return nil end
+	local sheet = Route.sheet("close", root)
+	local members = {}
+	for _, pane in Crew.order(Crew.shown(ui, crew)) do
+		local agent = Model.by_pane(list.agents, pane)
+		if agent == nil then return nil end
+		table.insert(members, { identity = Route.identity(agent), title = agent.title })
+	end
+	Route.extra(sheet).members = members
+	return sheet
+end
+
 function Route.confirmation(kind: C.SheetKind): boolean
 	return CONFIRM[kind] == true
 end
@@ -1219,13 +1236,18 @@ end
 
 -- What the confirm button of a sheet asks for. nil: a confirmation on Cancel
 -- (nothing is asked), a sheet that has nothing to confirm, or a form that is
--- not ready. A confirmed sheet asks for exactly one action.
+-- not ready. A crew close takes one member at a time, the lead last.
 function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 	local extra = Route.extra(sheet)
 	if CONFIRM[sheet.kind] and sheet.cancel then
 		return nil
 	end
 	if sheet.kind == "close" then
+		local members = extra.members
+		if members ~= nil then
+			local identity = members[#members].identity
+			return { act = "close", pane = identity.pane, identity = identity }
+		end
 		-- A background agent's close names its window (no identity: no window
 		-- call reaches it, lib/actions.luau `background_of`).
 		local row = extra.background

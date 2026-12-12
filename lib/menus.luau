@@ -142,7 +142,7 @@ end
 -- 0.9.26 sandbox, 2026-11-18). A closed card's menu sits on all of it.
 local PART: { [string]: string } = {
 	main = "header",
-	["member-main"] = "header",
+	["member-info"] = "update",
 	cache = "cache line",
 	ctx = "context line",
 	quick = "quick replies",

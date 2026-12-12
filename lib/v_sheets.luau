@@ -655,6 +655,23 @@ local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 end
 
 local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local members = Route.extra(sheet).members
+	if members ~= nil then
+		local body = {}
+		for _, member in members do
+			local pane = member.identity.pane
+			local draft = ctx.ui.drafts[tostring(pane)]
+			local row = { U.lamp(member.identity.state), U.text("ar-sheet-agent-t", member.title) }
+			if draft ~= nil and string.find(draft.buf.text, "%S") ~= nil then
+				table.insert(row, U.text("ar-faint", "Draft"))
+			end
+			table.insert(body, U.div("ar-sheet-agent", row, "member-" .. pane))
+		end
+		return Sheets.panel(ctx, "close", "x", "Close the crew?",
+			"This stops the listed agents and deletes their drafts.",
+			U.div("ar-sheet-b", body, "body"),
+			confirm_foot(sheet, "Close " .. #members .. (if #members == 1 then " agent" else " agents"), true, true))
+	end
 	local row = Route.extra(sheet).background
 	if row ~= nil then
 		local body: { any } = { background_line(ctx, row) }

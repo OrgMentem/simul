@@ -4331,29 +4331,31 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	local hand_to: number? = nil
 	if outcome.act == "close" and outcome.pane ~= nil then
 		Lanes.release(ui)
-		-- The draft goes only when the window says the agent is closed. The
-		-- card leaves at once (`is-leaving`, as a dismissal's does) rather
-		-- than when omp has exited and the next list drops it (user,
-		-- 2026-11-12: "a slight delay on closing before the card
-		-- disappears"); a refusal brings it back. An open card hands on to
-		-- its lane's nearest card now (0.94.1 did it at the window's answer).
-		local pane = outcome.pane
-		if record ~= nil then
-			roster.closing[record.id] = pane
-		end
-		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
-			hand_to = fold_out(roster, closed)
-		end
-		-- Its row in the idle lane's closed sessions comes at once, and the
-		-- line there lights (lib/recent_closed.luau, landings; user,
-		-- 2026-12-09: "it would be nice if it appeared immediately with an
-		-- animation").
+		local members = Route.extra(sheet).members
+		-- Fold each card now. Only the window's acknowledgement drops its draft.
 		local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
-		if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
-			roster.bumped_at.closed = tern.now() :: number
-			require("./lib/fx").render_later(roster, BUMPED_MS + 100)
-		end
+		repeat
+			local pane = outcome.pane :: number
+			if record ~= nil then
+				roster.closing[record.id] = pane
+			end
+			local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+			if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
+				hand_to = fold_out(roster, closed)
+			end
+			if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
+				roster.bumped_at.closed = tern.now() :: number
+				require("./lib/fx").render_later(roster, BUMPED_MS + 100)
+			end
+			if members == nil then break end
+			-- Keep the ordinary identity check and acknowledgement per pane.
+			-- If the outbox fills, the sheet lists only the unsent members.
+			table.remove(members)
+			if #members == 0 then break end
+			outcome = Route.outcome(sheet, roster.list) :: Route.Outcome
+			record = make_action(roster, outcome.act, outcome.pane, outcome.identity, nil)
+			if record == nil then return end
+		until false
 	elseif outcome.act == "start" then
 		-- The sheet stays open until the window answers: `done` closes it, a
 		-- failure shows its reason and keeps both fields.
@@ -6250,6 +6252,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		open_sheet(roster, "restart", pick)
 	elseif act == "sheet-new" then
 		open_sheet(roster, "new", value)
+	elseif act == "crew-close" and value ~= nil then
+		local root = tonumber(value)
+		if root ~= nil then
+			ui.sheet = Route.close_crew(ui, Search.current(roster, os.time()), root)
+			if ui.sheet == nil then notice(roster, "That crew is gone") end
+		end
 	elseif act == "sheet-interrupt" or act == "sheet-close" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then

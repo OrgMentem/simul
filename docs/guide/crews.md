@@ -19,7 +19,14 @@ If a parent leaves the list, its child can head a crew with its own workers.
 The header starts with the lead's project mark, as the lead's own card
 does: a badge on the mark shows the lead's reason or a spinner shows that
 it works. The dots at the right end show the workers, then their count.
-When you open the card, it shows a tab for each member.
+The header keeps the lead's full title when you switch tabs.
+Each tab shows the member's short name. Its messages appear below the tabs.
+
+- Select **×** on a tab to close only that agent. If you close the lead,
+  the workers stay open.
+- Select **×** in the card header to close the crew. Check the list of
+  agents before you confirm. Simul stops their turns and deletes their drafts.
+  It leaves agents outside the list open.
 
 The lead's tab comes first, then workers who need you in queue order,
 then the other workers in pane order. Workers who need you but have no

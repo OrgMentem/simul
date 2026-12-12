@@ -1026,6 +1026,19 @@ do
 	ctx.ui.view = "projects"
 	ctx.ui.cursor.projects = 106
 	check("project selection remains independent", Route.selected(ctx).pane == 106)
+	ctx.ui.close_held = { [101] = true }
+	local close = Route.close_crew(ctx.ui, list, 106)
+	local targets = Route.extra(close).members
+	list.crews = nil
+	close.cancel = true
+	check("cancel leaves the entire crew alone", Route.outcome(close, list) == nil)
+	close.cancel = false
+	local worker = Route.outcome(close, list)
+	check("crew close freezes visible members and skips a pending tab close",
+		#targets == 2 and worker.pane == 104 and worker.identity.pane == 104)
+	table.remove(targets)
+	check("crew close takes the lead last even after the crew splits", Route.outcome(close, list).pane == 106)
+	check("a stale header cannot close a different crew", Route.close_crew(ctx.ui, list, 106) == nil)
 end
 
 local sphere_key = require("../lib/spheres_mode").key_act

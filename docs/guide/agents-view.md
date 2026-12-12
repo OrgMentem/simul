@@ -61,8 +61,8 @@ come back. See [Known limits](../reference/limits.md#display-and-alerts).
 | **Close** `x` | Closes the pane, as does **×**. |
 | **Stop** `i` | Asks you to interrupt a working agent. **Interrupt** stops only the turn and leaves the pane open. |
 
-Simul asks you to confirm a close for a working agent and for a crew's lead,
-because the lead's workers stay open as loose workers. Other closes, from a
+Simul asks you to confirm before you close a working agent, a crew's lead
+or a [whole crew](crews.md). Other closes, from a
 card, a crew tab, Arena or a closed window's row, happen at once.
 **Undo** `u` cancels a pending close within six seconds. `⌘Z` also works if
 no field or sheet takes the keys. Each eligible close or undo restarts the

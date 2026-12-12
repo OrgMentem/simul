@@ -1486,9 +1486,11 @@ export type Dispatch = {
 	-- transcript node before the send (nil when that read failed), when it
 	-- went (epoch s), and whether a turn ran then (its notices are not the
 	-- command's).
-	-- `loader_before`: a handoff's loader was in the dock before this send, so
-	-- it is no proof that this send's handoff started.
-	command: { name: string, text: string, after: string?, at: number, beside: boolean?, question_fp: string?, prior_toast: string?, loader_before: boolean? }?,
+	-- A handoff's outcome comes from the feed instead (`feed`; FEED.md
+	-- §4.12): `floor` is the newest run omp had before the send (this send's
+	-- run comes after it; nil when the feed was missing), and `run` the `at`
+	-- of the run it claimed.
+	command: { name: string, text: string, after: string?, at: number, beside: boolean?, question_fp: string?, prior_toast: string?, feed: boolean?, floor: number?, run: number? }?,
 }
 
 -- `check`: an answer that went to omp's dialog, while the window waits to see

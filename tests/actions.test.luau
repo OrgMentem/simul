@@ -6,6 +6,8 @@ local Actions = require("../lib/actions")
 Actions.sha256 = require("./helpers/fake_sha256")
 local json = require("./helpers/json")
 local selectors = require("./samples/selectors")
+local Commands = require("../lib/commands")
+local command_samples = require("./samples/commands")
 
 local T = require("./helpers/check")
 local check = T.check
@@ -53,7 +55,9 @@ local function new_world()
 		calls = {},
 		messages = {},
 		sends = {}, -- omp's receipts by pane, oldest first
+		handoffs = {}, -- omp's handoff runs by pane, oldest first (FEED.md §4.12)
 		feed = true, -- false: no fresh feed, so no receipts
+		feed_handoffs = true, -- false: the feed's writer keeps no handoff runs
 		unreceipted = false, -- true: omp writes no receipt for what it gets
 		fail_reads = 0, -- transcript reads that fail
 		fail_surface = 0, -- surface reads that fail
@@ -305,6 +309,21 @@ local function make_verbs(world)
 		delivery_error = function(_cx, pane)
 			log("delivery_error", pane)
 			return world.delivery_error
+		end,
+		handoffs = function(_cx, session)
+			local pane = tonumber(string.match(session, "^s(%d+)$"))
+			log("handoffs", pane)
+			local written = world.feed_written or NOW + 2
+			if not world.feed then
+				return nil, nil
+			elseif not world.feed_handoffs then
+				return nil, written
+			end
+			local out = {}
+			for _, run in world.handoffs[pane] or {} do
+				table.insert(out, table.clone(run))
+			end
+			return out, written
 		end,
 		receipts = function(_cx, session)
 			local pane = tonumber(string.match(session, "^s(%d+)$"))
@@ -588,47 +607,6 @@ do
 	idle_ctx.now = NOW + 5
 	local settled = tick(model_acks, idle_ctx).acks["900.b1.8"]
 	check("slash: then it counts as run, with no words", settled.status == "sent" and settled.detail == nil, show(settled))
-	-- A handoff: omp's words come back from its surface, read after the
-	-- transcript's newest node before the send.
-	local hand_world = new_world()
-	hand_world.messages[6] = { user("start") }
-	local rows = { { id = "a", k = "card", p = { role = "omp.user" } } }
-	local function node(id: string)
-		for _, r in rows do
-			if r.id == id then
-				return r
-			end
-		end
-		return nil
-	end
-	hand_world.surface = function(_pane, opts)
-		if opts.root == "main" then
-			return { main = { id = "main", k = "col", c = rows } }
-		elseif opts.root == "dock" or opts.root == "layer" then
-			return { main = { id = opts.root, k = "col" } }
-		end
-		return { main = node(opts.root) }
-	end
-	local hand_ctx = make_ctx(hand_world, { row(6, "idle") })
-	local hand_acks = cycle(box({ rec("900.b1.9", "send", { pane = 6, identity = identity(6, "idle"), payload = { text = "/handoff", draft = "900.b1.9" } }) }), nil, hand_ctx)
-	local waiting = ack_of(hand_acks, "900.b1.9")
-	check("handoff: waits, saying what omp does", waiting.status == "confirming" and waiting.detail == "omp is handing off the context" and waiting.dispatch.command.after == "a", show(waiting))
-	table.insert(rows, { id = "b", k = "row", p = { role = "omp.notice.error" }, c = { { id = "b.1", k = "text", p = { spans = { { t = "Compaction failed: Nothing to compact (session too small)" } } } } } })
-	local failed = tick(hand_acks, hand_ctx).acks["900.b1.9"]
-	check("handoff: omp's error is the outcome", failed.status == "failed" and failed.detail == "Compaction failed: Nothing to compact (session too small)", show(failed))
-	-- A native handoff and a card handoff overlap. Only the send whose
-	-- progress we saw before the redraw can claim the completion.
-	local first = send_rec("900.b1.10", 6, "/handoff first", identity(6, "idle"))
-	local first_acks = cycle(box({ first }), nil, hand_ctx)
-	table.insert(rows, { id = "start", k = "toast", p = { role = "omp.toast.status", text = "Compacting context in the background… (esc to cancel)" } })
-	first_acks = tick(first_acks, hand_ctx)
-	local second = send_rec("900.b1.11", 6, "/handoff second", identity(6, "idle"))
-	local second_acks = cycle(box({ second }), nil, hand_ctx)
-	rows = { { id = "end", k = "toast", p = { role = "omp.toast.status", text = "Compaction complete" } } }
-	check("handoff: the confirmed start survives a dispatch round trip and redraw", ack_of(tick(first_acks, hand_ctx), first.id).status == "sent")
-	hand_ctx.now = ack_of(second_acks, second.id).dispatch.deadline
-	check("handoff: a redraw can erase the second refusal; do not credit it with the first completion",
-		ack_of(tick(second_acks, hand_ctx), second.id).status == "unconfirmed")
 	check("slash: plain text waits in omp's queue", ack_of(acks, "900.b1.2").status == "queued")
 	check("slash: only a word after the slash is a command", Actions.command("/btw x") and Actions.command("  /compact") and not Actions.command("/tmp/a.png is broken") and not Actions.command("see /btw"))
 	local recall = rec("900.b1.3", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.2", text = "use the cache" } })
@@ -644,6 +622,9 @@ do
 	check("recall: omp's refusal fails the recall", ack_of(refused, "900.b1.4").status == "failed" and ack_of(refused, "900.b1.4").detail == "it is not omp's newest queued message", show(ack_of(refused, "900.b1.4")))
 end
 
+-- A handoff's outcome comes from omp's events through the feed (FEED.md
+-- §4.12), never from omp's screen: its run, claimed by the fingerprint of
+-- the text omp got and its place after the runs omp had before the send.
 -- Background handoff has no user turn to watch. Silence at its deadline is not success.
 for _, pair in { { "/handoff", "/handoff" }, { "/compact handoff", "/handoff" },
 	{ "/compact handoff\u{A0}focus on tests", "/handoff focus on tests" },
@@ -659,10 +640,170 @@ for _, pair in { { "/handoff", "/handoff" }, { "/compact handoff", "/handoff" },
 	local ack = ack_of(acks, record.id)
 	check(wire .. " uses the draft-safe command and keeps the original card text in the receipt",
 		ack.status == "confirming" and last_call(world, "steer").text == wire
-			and ack.dispatch.command.name == "handoff" and ack.dispatch.command.text == string.sub(text, 1, 600))
+			and ack.dispatch.command.name == "handoff" and ack.dispatch.command.text == string.sub(text, 1, 600)
+			and ack.dispatch.command.feed == true, show(ack))
 	ctx.now = ack.dispatch.deadline
 	local expired = ack_of(tick(acks, ctx), record.id)
 	check(wire .. " stays unconfirmed without evidence", expired.status == "unconfirmed" and expired.detail == "omp did not confirm the handoff", show(expired))
+end
+
+do
+	local fp = Actions.fingerprint("/handoff")
+	local function setup(state: string?)
+		Actions.reset()
+		local world = new_world()
+		world.messages[6] = { user("start") }
+		-- An earlier handoff omp already ended: never this send's.
+		world.handoffs[6] = { { fp = fp, at = NOW - 50, state = "done", started_at = NOW - 50, done_at = NOW - 40 } }
+		local ctx = make_ctx(world, { row(6, state or "idle") })
+		local record = send_rec("900.b1.9", 6, "/handoff", identity(6, state or "idle"))
+		if state == "working" then
+			record.payload.mode = "steer"
+		end
+		local acks = cycle(box({ record }), nil, ctx)
+		return world, ctx, acks, record.id
+	end
+	local world, ctx, acks, id = setup()
+	local waiting = ack_of(acks, id)
+	check("handoff: waits, saying what omp does", waiting.status == "confirming" and waiting.detail == "omp is handing off the context"
+		and waiting.dispatch.command.floor == NOW - 50, show(waiting))
+	check("handoff: an earlier run of the same text is not this send's", ack_of(tick(acks, ctx), id).status == "confirming")
+	table.insert(world.handoffs[6], { fp = fp, at = NOW + 0.2, state = "running", started_at = NOW + 0.2 })
+	acks = tick(acks, ctx)
+	local running = ack_of(acks, id)
+	check("handoff: omp's start moves the card (lib/handoffs.luau)", running.status == "confirming" and running.detail == Commands.HANDOFF_PROGRESS
+		and running.dispatch.command.run == NOW + 0.2, show(running))
+	world.handoffs[6][2].state, world.handoffs[6][2].done_at = "done", NOW + 20
+	local done = ack_of(tick(acks, ctx), id)
+	check("handoff: omp's end is the outcome, with no words", done.status == "sent" and done.detail == nil, show(done))
+
+	for _, case in {
+		{ state = "cancelled", detail = "Handoff cancelled" },
+		{ state = "failed", error = "provider overloaded", detail = "provider overloaded" },
+		{ state = "failed", detail = "the handoff did not finish" },
+		{ state = "not_started", detail = "omp did not start the handoff" },
+	} do
+		world, ctx, acks, id = setup()
+		table.insert(world.handoffs[6], { fp = fp, at = NOW + 0.2, state = case.state, done_at = NOW + 1, error = case.error })
+		local ended = ack_of(tick(acks, ctx), id)
+		check("handoff: " .. case.state .. " is a failure: " .. case.detail, ended.status == "failed" and ended.detail == case.detail, show(ended))
+	end
+
+	-- omp refused it: the card shows omp's own words, read from its screen
+	-- for display only (a real omp 19.5.1 refusal).
+	local refused = json.decode((command_samples :: any).handoff_19_5_refused)
+	local shown = { id = "main", k = "col", c = table.move(refused.c, 1, #refused.c - 1, 1, {}) }
+	Actions.reset()
+	world = new_world()
+	world.surface = function(_pane, opts)
+		if opts.root == "main" then
+			return { main = shown }
+		end
+		for _, node in shown.c do
+			if node.id == opts.root then
+				return { main = node }
+			end
+		end
+		return nil
+	end
+	ctx = make_ctx(world, { row(6, "idle") })
+	acks = cycle(box({ send_rec("900.b1.10", 6, "/handoff", identity(6, "idle")) }), nil, ctx)
+	shown = refused
+	world.handoffs[6] = { { fp = fp, at = NOW + 0.2, state = "not_started", done_at = NOW + 10 } }
+	acks = tick(acks, ctx)
+	local words = ack_of(acks, "900.b1.10")
+	check("handoff: a refusal shows omp's words", words.status == "failed" and words.detail == "Nothing to compact (session too small)", show(words))
+	-- omp's screen changed shape: the state still holds, in Simul's words.
+	world.surface = function() return { main = { id = "main", k = "col", c = { { id = "x", k = "card" } } } } end
+	acks = cycle(box({ send_rec("900.b1.11", 6, "/handoff", identity(6, "idle")) }), acks, ctx)
+	table.insert(world.handoffs[6], { fp = fp, at = NOW + 0.3, state = "not_started", done_at = NOW + 10 })
+	local unseen = ack_of(tick(acks, ctx), "900.b1.11")
+	check("handoff: an unknown screen, still the refusal", unseen.status == "failed" and unseen.detail == "omp did not start the handoff", show(unseen))
+
+	-- Two sends of the same text take one run each, in order.
+	world, ctx, acks, id = setup()
+	acks = cycle(box({ send_rec("900.b1.13", 6, "/handoff", identity(6, "idle")) }), acks, ctx)
+	table.insert(world.handoffs[6], { fp = fp, at = NOW + 0.2, state = "running", started_at = NOW + 0.2 })
+	table.insert(world.handoffs[6], { fp = fp, at = NOW + 0.4, state = "not_started", done_at = NOW + 10 })
+	for _ = 1, 4 do
+		ctx.now += 1
+		acks = tick(acks, ctx)
+	end
+	local first, second = ack_of(acks, id), ack_of(acks, "900.b1.13")
+	check("handoff: two sends claim two runs", first.dispatch.command.run ~= second.dispatch.command.run
+		and first.status ~= second.status, show({ first, second }))
+
+	-- omp applies a handoff written beside a turn when the turn ends: the
+	-- wait goes on while the agent works, and ends once it stops.
+	world, ctx, acks, id = setup("working")
+	table.insert(world.handoffs[6], { fp = fp, at = NOW + 0.2, state = "running", started_at = NOW + 0.2 })
+	ctx.now = ack_of(acks, id).dispatch.deadline
+	acks = tick(acks, ctx)
+	check("handoff: a running handoff beside a turn waits past the deadline", ack_of(acks, id).status == "confirming", show(ack_of(acks, id)))
+	ctx.agents = { row(6, "idle") }
+	ctx.now = ack_of(acks, id).dispatch.deadline
+	check("handoff: once the turn ends, silence at the deadline is unconfirmed", ack_of(tick(acks, ctx), id).status == "unconfirmed")
+
+	-- The feed must hold the send's own input before a run is claimed.
+	world, ctx, acks, id = setup()
+	world.feed_written = NOW + 1
+	table.insert(world.handoffs[6], { fp = fp, at = NOW + 0.2, state = "running", started_at = NOW + 0.2 })
+	acks = tick(acks, ctx)
+	check("handoff: no claim before the feed holds the send's input", ack_of(acks, id).dispatch.command.run == nil, show(ack_of(acks, id)))
+	ctx.now = NOW + 3
+	local quiet = ack_of(tick(acks, ctx), id)
+	check("handoff: a quiet feed holds every input after a moment", quiet.dispatch.command.run == NOW + 0.2, show(quiet))
+
+	-- Runs match by time, not by text (omp can turn `:)` into an emoji), and a
+	-- handoff that omp started beats one it refused: a /handoff typed in the
+	-- pane a moment after the send is not the send's, and of one typed a
+	-- moment before, the started one is the handoff that ran.
+	for _, case in {
+		{ name = "typed after", runs = { { at = NOW + 0.2, state = "running" }, { at = NOW + 0.8, state = "waiting" } }, want = NOW + 0.2 },
+		{ name = "typed before", runs = { { at = NOW - 0.1, state = "running" }, { at = NOW + 0.3, state = "waiting" } }, want = NOW - 0.1 },
+		{ name = "other text", runs = { { at = NOW + 0.2, state = "running", fp = "9:00000000000000ff" } }, want = NOW + 0.2 },
+		{ name = "held by an input hook", runs = { { at = NOW + 4, state = "running" } }, want = NOW + 4 },
+	} do
+		world, ctx, acks, id = setup()
+		world.feed_written = NOW + 5
+		for _, run in case.runs do
+			table.insert(world.handoffs[6], { fp = run.fp or fp, at = run.at, state = run.state, started_at = if run.state == "running" then run.at else nil })
+		end
+		local claimed = ack_of(tick(acks, ctx), id)
+		check("handoff: a pane's /handoff " .. case.name .. ": the run that stands for the send", claimed.dispatch.command.run == case.want, show(claimed))
+	end
+
+	-- No fresh feed at the send (a session switch): the send waits for one.
+	Actions.reset()
+	world = new_world()
+	world.feed = false
+	ctx = make_ctx(world, { row(6, "idle") })
+	acks = cycle(box({ send_rec("900.b1.14", 6, "/handoff\u{A0}", identity(6, "idle")) }), nil, ctx)
+	local blind = ack_of(acks, "900.b1.14")
+	check("handoff: no feed yet, the send waits", blind.status == "confirming" and blind.dispatch.command.floor == nil
+		and last_call(world, "steer").text == "/handoff" and blind.dispatch.command.feed == true, show(blind))
+	world.feed = true
+	world.handoffs[6] = { { fp = fp, at = NOW + 0.2, state = "done", started_at = NOW + 0.2, done_at = NOW + 8 } }
+	check("handoff: the feed comes back with its run", ack_of(tick(acks, ctx), "900.b1.14").status == "sent")
+
+	-- A handoff an older Simul sent: no fingerprint, and silence is no success.
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(6, "idle") })
+	local legacy = { status = "confirming", gen = ctx.gen, at = NOW, detail = "omp is handing off the context", dispatch = {
+		draft = "old", pane = 6, identity = identity(6, "idle"), text_fp = fp, deadline = NOW + 300, gen = ctx.gen, state = "confirming",
+		command = { name = "handoff", text = "/handoff", after = "a", at = NOW } } }
+	local legacy_acks = { schema = C.SCHEMA, window = ctx.window, gen = ctx.gen, acks = { ["900.b1.15"] = legacy } }
+	local unknown = ack_of(tick(legacy_acks, ctx), "900.b1.15")
+	check("handoff: an older Simul's handoff ends unconfirmed", unknown.status == "unconfirmed" and unknown.detail == "omp did not confirm the handoff", show(unknown))
+
+	-- An omp whose extension keeps no handoff runs: Tern taking the text is all there is to know.
+	Actions.reset()
+	world = new_world()
+	world.feed_handoffs = false
+	ctx = make_ctx(world, { row(6, "idle") })
+	local plain = ack_of(cycle(box({ send_rec("900.b1.12", 6, "/handoff", identity(6, "idle")) }), nil, ctx), "900.b1.12")
+	check("handoff: without handoff runs, sent once Tern took it", plain.status == "sent" and plain.dispatch.command == nil and count(world, "steer", 6) == 1, show(plain))
 end
 do
 	Actions.reset()

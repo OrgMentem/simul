@@ -339,6 +339,14 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   commands need the pane.
 - omp can refuse a command while another command runs. See
   [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
+- A `/handoff` that omp does not start within 3 seconds counts as
+  refused. A handoff that you cancel in the pane, or that fails after it
+  starts, keeps the card in **Working** and shows as not confirmed after
+  the wait, up to 5 minutes: omp 19.5 tells its extensions about the start
+  and the end, but not about a cancel or a failure. An omp that started
+  before you updated Simul reports no handoff, so the card counts the send
+  as sent once Tern accepts it. An omp that runs without Simul's extension
+  shows the handoff as not confirmed.
 - **interrupt and send** stops waiting after 30 seconds.
 - An attachment in omp's composer can block steers, follow-ups and commands,
   including code commands. Sending or clearing the attachment in the pane

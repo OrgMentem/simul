@@ -114,6 +114,7 @@ const document = (raw: string) => {
 		subagents: (value.subagents as unknown[]).map(record),
 		commands: value.commands as Array<{ name: string; source: string }> | null,
 		sends: (value.sends as unknown[]).map(record),
+		handoffs: value.handoffs === undefined ? undefined : (value.handoffs as unknown[]).map(record),
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, answersCancelled: turn.answers_cancelled as boolean | undefined,
 			started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
@@ -539,6 +540,105 @@ try {
 			ctx.sessionManager.getSessionFile = getSessionFile;
 		}
 		console.log("ok   sends: fingerprints, exact user messages, session switches, composer checks and retention");
+	}
+
+	{
+		// Handoff runs (FEED.md §4.12): omp's events, as a real omp 19.5.1 gave
+		// them (2026-12-12): the input, then `session.compacting` within
+		// milliseconds, then `session_compact` with the handoff's method. A
+		// refusal and omp's Esc give no event at all.
+		const realNow = Date.now;
+		let now = realNow() - 601_000;
+		Date.now = () => now;
+		const runs = () => ([...timers.values()].some(timer => timer.ms === 250) ? flush() : readFeed()).handoffs!;
+		const submit = (text: string) => handlers.get("input")!({ text, source: "interactive" }, ctx);
+		const poll = (ms: number) => { now += ms; tick(); return runs(); };
+		const start = () => emit("session.compacting", { sessionId: "fixture", messages: [] });
+		const compacted = (method: string) => emit("session_compact", { compactionEntry: { type: "compaction", id: `c-${now}`, method, summary: "s", tokensBefore: 28_000 } });
+		try {
+			assert.ok(!handlers.has("session_before_compact"), "a session_before_compact handler would turn off omp's speculative compaction");
+			const before = runs().length;
+			submit("/handoff keep it short");
+			const [waiting] = runs().slice(before);
+			assert.equal(waiting.state, "waiting");
+			assert.match(String(waiting.fp), /^22:[0-9a-f]{16}$/, "a run carries the input's receipt fingerprint");
+			assert.equal(waiting.at, now / 1000);
+			now += 2;
+			start();
+			assert.deepEqual(runs().at(-1), { ...waiting, state: "running", started_at: now / 1000 });
+			now += 20_000;
+			compacted("handoff");
+			assert.deepEqual(runs().at(-1), { ...waiting, state: "done", started_at: (now - 20_000) / 1000, done_at: now / 1000 });
+			console.log("ok   handoffs: input, start and compaction make a done run");
+
+			submit("/compact HANDOFF focus");
+			start();
+			const first = runs().length - 1;
+			assert.equal(runs()[first].state, "running");
+			submit("/compact soft");
+			start();
+			compacted("soft");
+			emit("auto_compaction_start", { reason: "threshold", action: "context-full" });
+			start();
+			compacted("snapcompact");
+			emit("auto_compaction_end", { aborted: false });
+			assert.equal(runs()[first].state, "running", "another method's compaction, even an automatic one beside it, is not the handoff's end");
+			submit("/handoff");
+			start();
+			assert.deepEqual([runs()[first].state, runs().at(-1)!.state], ["failed", "running"], "omp writes one handoff at a time: the next one's start ends the last");
+			compacted("handoff");
+			assert.equal(runs().at(-1)!.state, "done");
+
+			submit("/handoff");
+			assert.equal(runs().at(-1)!.state, "waiting");
+			assert.equal(poll(2_000).at(-1)!.state, "waiting");
+			assert.deepEqual(poll(1_000).at(-1), { ...runs().at(-1), state: "not_started", done_at: now / 1000 }, "no start in 3 s is a refusal");
+			start();
+			assert.equal(runs().at(-1)!.state, "not_started", "a refusal is final: a later compaction is a speculative one");
+
+			submit("/handoff");
+			submit("summarize the plan");
+			start();
+			assert.equal(runs().at(-1)!.state, "waiting", "a compaction after another input, such as a speculative one a prompt brings, is not the handoff's");
+			submit("/handoff");
+			start();
+			assert.equal(runs().at(-1)!.state, "running");
+			emit("auto_compaction_start", { reason: "threshold", action: "handoff" });
+			compacted("handoff");
+			emit("auto_compaction_end", { aborted: false });
+			assert.equal(runs().at(-1)!.state, "running", "an automatic handoff beside it is not its end");
+			compacted("handoff");
+			assert.equal(runs().at(-1)!.state, "done");
+
+			submit("/handoff");
+			start();
+			emit("manual_compaction_end", { aborted: false, errorMessage: "provider overloaded" });
+			assert.deepEqual([runs().at(-1)!.state, runs().at(-1)!.error], ["failed", "provider overloaded"], "an omp that gives its end event names the failure");
+			submit("/handoff");
+			start();
+			emit("manual_compaction_end", { aborted: true });
+			assert.equal(runs().at(-1)!.state, "cancelled", "and a cancel");
+
+			submit("/handoff");
+			submit("/compact");
+			start();
+			assert.equal(runs().at(-1)!.state, "waiting", "a compaction after another input is not the handoff");
+			submit("/handoff");
+			emit("auto_compaction_start", { reason: "threshold", action: "context-full" });
+			start();
+			assert.equal(runs().at(-1)!.state, "waiting", "an automatic compaction is not the handoff");
+			emit("auto_compaction_end", { aborted: true });
+			const count = runs().length;
+			submit("/handoffs");
+			submit("handoff now");
+			assert.equal(runs().length, count, "other text makes no run");
+			assert.equal(poll(3_000).filter(run => run.state === "waiting").length, 0);
+			assert.ok(runs().length <= 8, "at most eight runs");
+			assert.deepEqual(poll(600_001), [], "ended runs stay for ten minutes");
+			console.log("ok   handoffs: other compactions, the next handoff, refusal, omp's end event and retention");
+		} finally {
+			Date.now = realNow;
+		}
 	}
 
 	// The first wake can arrive before the next debounced write replays the session.
@@ -2460,10 +2560,11 @@ try {
 	await regression("a turn a little over the bound keeps its answers and a prompt cut to 400 code points", async () => {
 		const wide = (n: number) => "界".repeat(n);
 		// Control characters take six bytes each in JSON: the document is about 64 000 bytes before the guard.
+		// The margin is narrow: a field that every document carries (`handoffs`, 0.391.0) moves it.
 		message("user", wide(2000));
 		message("assistant", [{ type: "toolCall", id: "cut-ask", name: "ask", arguments: { html: "<form></form>" } }], { stopReason: "toolUse" });
 		emit("tool_execution_end", { toolCallId: "cut-ask", toolName: "ask", result: { details: {
-			answers: Array.from({ length: 8 }, (_, i) => ({ name: `f${i}`, question: "\u001b".repeat(600), answer: "\u001b".repeat(200) + wide(400) })) } } });
+			answers: Array.from({ length: 8 }, (_, i) => ({ name: `f${i}`, question: "\u001b".repeat(590), answer: "\u001b".repeat(200) + wide(400) })) } } });
 		flush();
 		const raw = fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
 		assert.ok(Buffer.byteLength(raw) <= 61440, `${Buffer.byteLength(raw)} bytes`);

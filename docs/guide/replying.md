@@ -160,7 +160,9 @@ Simul confirms each send in the way the agent allows:
 
 - An ordinary message to omp: omp says it took the text. Simul's omp
   extension reports this, so Simul does not read omp's screen.
-- A command to omp: an outcome appears.
+- A command to omp: an outcome appears. For `/handoff`, Simul's omp
+  extension reports whether omp started, finished or refused it, so the
+  result does not depend on the words omp shows.
 - Any other agent, or an omp that runs without Simul's extension: Tern
   accepted the text.
 

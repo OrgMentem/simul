@@ -398,6 +398,58 @@ function Feed.receipts(value: any, session: string, now: number, pane: number?):
 	return out
 end
 
+-- What omp did with one /handoff it got (FEED.md §4.12), from omp's events:
+-- `waiting` (no start yet), `running`, `done`, `cancelled`, `failed` (with
+-- omp's `error` where omp gives one) or `not_started` (omp refused it). `fp`
+-- and `at` are those of the input's receipt.
+export type Handoff = { fp: string, at: number, state: string, started_at: number?, done_at: number?, error: string? }
+local HANDOFF_STATES: { [string]: boolean } = {
+	waiting = true, running = true, done = true, cancelled = true, failed = true, not_started = true,
+}
+
+-- The handoff runs of a decoded feed file for session `session`, oldest
+-- first, and when the writer wrote the file (`updated_at`). Nil, nil when
+-- the file is not that session's fresh feed; nil and the write time when
+-- its writer keeps no runs (an extension from before 0.391.0). Another
+-- pane's omp on the same session holds none of `pane`'s. A malformed row is
+-- left out.
+function Feed.handoffs(value: any, session: string, now: number, pane: number?): ({ Handoff }?, number?)
+	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
+		or value.session_id ~= session or not Feed.fresh(value, now) then return nil, nil end
+	local written: number = value.updated_at
+	if pane ~= nil and value.pane ~= nil and value.pane ~= pane then return {}, written end
+	local rows = value.handoffs
+	if rows == nil then return nil, written end
+	local out: { Handoff } = {}
+	if type(rows) ~= "table" or #rows > 16 then return out, written end
+	for _, row in rows do
+		if type(row) == "table" and text(row.fp) and #row.fp <= 40 and string.match(row.fp, "^%d+:%x+$") ~= nil
+			and number(row.at) and text(row.state) and HANDOFF_STATES[row.state]
+			and optional(row.started_at, number) and optional(row.done_at, number) then
+			local why = if text(row.error) and row.error ~= "" then row.error else nil
+			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state,
+				started_at = row.started_at, done_at = row.done_at, error = if why ~= nil then Progress.clip(why, 300) else nil })
+		end
+	end
+	return out, written
+end
+
+-- The decoded feed file of session `session` (FEED.md §1), read through
+-- `api` (`tern`: getenv, fs, json); nil when the id is not a file name, or
+-- the file is missing or does not decode. Validation is the caller's.
+function Feed.read_file(api: any, session: string): any?
+	if string.match(session, "^[A-Za-z0-9._%-]+$") == nil then
+		return nil
+	end
+	local dir = api.getenv("SIMUL_FEED_DIR") or ((api.getenv("HOME") or "") .. "/.omp/run/simul")
+	local ok, raw = pcall(api.fs.read, dir .. "/" .. session .. ".json", 65536)
+	if not ok or type(raw) ~= "string" then
+		return nil
+	end
+	local decoded, value = pcall(api.json.decode, raw)
+	return if decoded then value else nil
+end
+
 function Feed.obs(value: Value): any
 	local cache = value.cache
 	return if cache then { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider,

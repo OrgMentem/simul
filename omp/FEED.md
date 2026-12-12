@@ -665,6 +665,50 @@ it drops the oldest `taken` or `back` receipt first. If all receipts are
 process switches sessions. Changes to `sends` follow the usual 250 ms
 write interval. The size guard keeps `sends`.
 
+### 4.12 Handoff runs (lib/actions.luau `handoff_step`)
+
+`handoffs` is an array of at most 8 runs, oldest first. Each run says what
+omp did with one `/handoff` (or `/compact handoff`) that it got as input:
+`{ fp: S, at: T, state: S, started_at?: T, done_at?: T, error?: S }`.
+`fp` and `at` are those of the input's receipt (§4.11). Older writers omit
+`handoffs`; the schema stays at 1.
+
+The states come from omp's extension events only, never from omp's screen.
+omp 19.5.1 gave these in a real TUI omp (2026-12-12): the `input`, then
+`session.compacting` within 4 ms when omp starts the handoff, then
+`session_compact` with `compactionEntry.method` `"handoff"` when it applies
+it (after the running turn ends, for a handoff beside a turn). A refusal
+("Nothing to compact (session too small)", "Already compacted") and omp's
+Esc give no event after the input. The writer never handles
+`session_before_compact`: any handler of that event turns off omp's
+speculative compaction for the whole session (omp 19.5.1
+`session-maintenance.ts`).
+
+| State | Meaning |
+| --- | --- |
+| `waiting` | omp got the text and started no compaction yet. |
+| `running` | `session.compacting` came within 3 s of the input, while this run's input was omp's last input and no automatic compaction ran (`started_at`). |
+| `done` | `session_compact` came while it ran, with the method `handoff` or no method (`done_at`). Another method's compaction, or an automatic handoff (between `auto_compaction_start` with `action` `handoff` and its end), is not its end: omp runs automatic compactions beside a background handoff. |
+| `cancelled` | omp's `manual_compaction_end` said `aborted`. |
+| `failed` | It ended without its result: the next handoff started (omp writes one handoff at a time), or omp's `manual_compaction_end` came without a result, whose `errorMessage` is `error` (at most 300 code points). omp 19.5.1 gives `manual_compaction_end` to its own screen only, so a run that fails or is cancelled after its start stays `running` until the next handoff starts. |
+| `not_started` | No start within 3 s of the input: omp refused it. The state is final: a later `session.compacting` is a speculative compaction. |
+
+The writer drops a run more than 600 s after `done_at`. Past 8 runs it
+drops the oldest ended run first. Runs carry over when the process switches
+sessions, like the receipts. The size guard keeps `handoffs`.
+
+A reader sends a handoff as `/handoff` or `/handoff <focus>`, with no space at
+either end. It claims a run only once the feed holds the send's own input:
+the feed's `updated_at` is 1.5 s past the send's whole-second time, or 3 s
+passed. Runs match by time, not by `fp`: omp can change the text before its
+input hook (emoji autocomplete turns `:)` into an emoji). The reader takes an
+unclaimed run later than the newest run the feed held before the send and
+earlier than 10 s after the send's second; a run omp started beats one it
+did not start, then the newest. So a `/handoff` typed in the pane less than
+a second before the send, which omp then refuses, can stand for it. A
+`running` run beside a turn ends after that turn; a `running` run that
+never ends is an unknown outcome, never a success.
+
 
 ## 5. Mapping to Simul, by consumer
 

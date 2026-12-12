@@ -23,11 +23,12 @@
 --          older notices are gone. A text omp does not run as a command
 --          (`/model haiku`: its /model takes no name) is a new `omp.user` card.
 --   dock   while omp works, `omp.working.label` says what it does
---          ("Working…", "Context overflow detected, Auto server compaction…");
---          while a handoff is written, `omp.loader` ("Generating handoff…
---          (esc to cancel)") instead.
+--          ("Working…", "Context overflow detected, Auto server compaction…").
 --   layer  what a command opens: bare /model opens a `picker` titled "Models"
 --          (omp's role assignment), drawn in the agent's pane.
+-- A handoff's outcome is not read here: omp's extension events give it
+-- (FEED.md §4.12, lib/actions.luau `handoff_step`), so omp's words for a
+-- handoff never decide what the card shows.
 -- omp's icons are private-use characters (Nerd Font glyphs), which a card
 -- cannot draw: they are left out.
 
@@ -87,17 +88,23 @@ function Commands.is_handoff(name: string?, args: string): boolean
 	return name == "handoff" or (name == "compact" and handoff_focus(args) ~= nil)
 end
 
--- Only omp's /handoff alias detaches the submitted draft before input hooks
--- run. /compact handoff could clear the pane draft that Simul restored.
-function Commands.handoff_alias(args: string): string?
-	local focus = handoff_focus(args)
+-- The text Simul sends to omp for a handoff (`name` and `args` from
+-- Commands.parse), or nil for another command. Only omp's /handoff alias
+-- detaches the submitted draft before input hooks run: /compact handoff
+-- could clear the pane draft that Simul restored. The text has no space at
+-- either end, so omp gets it as Simul sent it.
+function Commands.handoff_wire(name: string?, args: string): string?
+	if name == "handoff" then
+		return if args == "" then "/handoff" else "/handoff " .. args
+	end
+	local focus = if name == "compact" then handoff_focus(args) else nil
 	if focus == nil then return nil end
 	return if focus > #args then "/handoff" else "/handoff " .. string.sub(args, focus)
 end
 
 -- omp's compaction methods, as `/compact <mode>` takes them (omp 19.5.1), in
 -- the order of omp's default `compaction.methodOrder` and with omp's own
--- names. A handoff goes as omp's /handoff alias (Commands.handoff_alias).
+-- names. A handoff goes as omp's /handoff alias (Commands.handoff_wire).
 export type Method = { cmd: string, label: string }
 Commands.COMPACT_METHODS = table.freeze({
 	{ cmd = "compact remote", label = "Server compaction" },
@@ -239,13 +246,6 @@ local function plain(text: string): string
 	return string.match(kept, "^%s*(.-)%s*$") or ""
 end
 
--- `words` without the icon omp puts before a compaction method's name: from
--- omp 19.5 a Nerd Font glyph (`plain` drops it), an emoji or nothing, after
--- omp's symbol preset. Leading spaces and non-ASCII characters go.
-local function bare(words: string): string
-	return string.match(words, "^[%s\128-\255]*(.-)$") or words
-end
-
 -- `text` cut at `budget` bytes, never inside a character, with "…" when cut.
 local function cut(text: string, budget: number): string
 	if #text <= budget then
@@ -360,23 +360,20 @@ end
 
 -- What omp shows while it works, from its dock: each loader ("Generating
 -- handoff…", its key hint left out) and working label ("Working…"), in the
--- dock's order, then the background compaction that omp 19.5 shows in its
--- hud beside a running turn (`omp.hud.compaction`, "Handing off in the
--- background (esc to cancel)"), so the first is still the turn's label.
+-- dock's order. Display only: the card's progress title.
 local function labels(dock: any): { string }
 	local found: { string } = {}
-	local background: { string } = {}
 	local function walk(n: any, depth: number)
-		if type(n) ~= "table" or depth > 16 or #found + #background >= 4 then
+		if type(n) ~= "table" or depth > 16 or #found >= 4 then
 			return
 		end
 		local role = role_of(n)
-		if role == "omp.loader" or role == "omp.working.label" or role == "omp.hud.compaction" then
+		if role == "omp.loader" or role == "omp.working.label" then
 			local said = text_of(n, Commands.TEXT)
 			-- "Generating handoff… (esc to cancel)" without its key hint.
 			said = string.match(said, "^(.-)%s*%(.*%)$") or said
 			if said ~= "" then
-				table.insert(if role == "omp.hud.compaction" then background else found, said)
+				table.insert(found, said)
 			end
 			return
 		end
@@ -387,9 +384,6 @@ local function labels(dock: any): { string }
 		end
 	end
 	walk(dock, 0)
-	for _, said in background do
-		table.insert(found, said)
-	end
 	return found
 end
 
@@ -398,49 +392,9 @@ function Commands.working(dock: any): string?
 	return labels(dock)[1]
 end
 
--- omp 19 shows a handoff it runs only in its dock while it writes the
--- summary (`handleCompactCommand` and its `backgroundCompaction`): an
--- `omp.working` row whose `omp.working.label` says "Compacting context in
--- the background…" (sandbox omp 19.2.0, 2026-11-26; Tern lists the agent
--- idle meanwhile). It shows no toast at the start; at the end it draws the
--- transcript again, with the `omp.compaction` divider, and toasts
--- "Compaction complete". A foreground /compact's label is "Compacting
--- context…".
--- omp 19.5 names each compaction method (`session/compaction/labels.ts`),
--- after the method's icon. Sandbox omp 19.5.1, Tern 0.9.53, 2026-12-12: an
--- idle agent's `omp.working.label` says "Handing off in the background…";
--- beside a running turn the label stays "Working…" and the hud's
--- `omp.hud.compaction` row says "Handing off in the background (esc to
--- cancel)". At the end the transcript is drawn again, with the divider headed
--- "Handed off · 6.7K → 7K tokens", and the toast says "Handed off". An
--- automatic handoff says "Handing off automatically in the background".
-local HANDOFF_PROGRESS = "Handing off in the background…"
--- What a handoff's confirming ack says once omp shows that it started
--- (lib/handoffs.luau).
-Commands.HANDOFF_PROGRESS = HANDOFF_PROGRESS
--- How omp's dock names a handoff it writes, up to omp 19.4 and from 19.5.
-local HANDOFF_WORDS = { "Compacting context in the background", "Handing off in the background" }
-
--- Whether omp's words `said` name a handoff it writes in the background.
-local function names_handoff(said: string): boolean
-	local words = bare(said)
-	for _, start in HANDOFF_WORDS do
-		if string.sub(words, 1, #start) == start then
-			return true
-		end
-	end
-	return false
-end
-
--- Whether the dock shows a handoff omp is writing.
-function Commands.handing_off(dock: any): boolean
-	for _, said in labels(dock) do
-		if names_handoff(said) then
-			return true
-		end
-	end
-	return false
-end
+-- What the card says while omp writes a handoff it started (FEED.md §4.12;
+-- lib/handoffs.luau moves the card to the working lane on it).
+Commands.HANDOFF_PROGRESS = "Handing off in the background…"
 
 -- What a command opened over omp's composer (the `layer` region): its title,
 -- or nil when nothing is open.
@@ -498,7 +452,6 @@ export type Look = {
 	-- names the command ("handing off", "Compaction failed").
 	beside: boolean,
 	working: string?, -- the dock's label (Commands.working)
-	handing_off: boolean?, -- the dock shows a handoff omp writes (Commands.handing_off)
 	opened: string?, -- what is open over the composer (Commands.opened)
 	-- The agent is not working and the send is SETTLE_S old: a command that
 	-- shows nothing has run.
@@ -524,80 +477,8 @@ local function names(words: string, name: string): boolean
 	return word ~= nil and string.find(string.lower(words), word, 1, true) ~= nil
 end
 
--- omp's refusal or failure of a handoff, in its words without the method's
--- icon: omp 19.1 to 19.4, then omp 19.5, which names the method ("Handoff
--- failed: …", "Handoff cancelled") and refuses a session with nothing new to
--- compact ("Already compacted", "Nothing to compact (session too small)").
-local function handoff_refused(words: string): boolean
-	return words == "Context compaction is already in progress" or words == "Compaction already in progress"
-		or string.match(words, "^Nothing to compact") ~= nil or words == "Already compacted"
-		or words == "Compaction cancelled" or string.match(words, "^Compaction failed:") ~= nil
-		or words == "Handoff cancelled" or string.match(words, "^Handoff cancelled:") ~= nil
-		or string.match(words, "^Handoff failed:") ~= nil
-		or words == "Conversation is changing; cannot compact"
-		or words == "Conversation changed before /handoff ran; returned it to the editor"
-		or words == "/handoff takes text only; remove the images to run it"
-end
-
--- Whether a compaction divider's head names a handoff: "Handed-off · …" up
--- to omp 19.4, "Handed off · …" after the method's icon from 19.5.
-local function handoff_divider(row: any): boolean
-	local parts: { string } = {}
-	local head = if type(row.p) == "table" then row.p.head else nil
-	for _, span in (if type(head) == "table" then head else {}) do
-		if type(span) == "table" and type(span.t) == "string" and not (type(span.s) == "string" and string.find(span.s, "icon", 1, true)) then
-			table.insert(parts, span.t)
-		end
-	end
-	local words = bare(plain(table.concat(parts)))
-	return string.sub(words, 1, 10) == "Handed-off" or string.sub(words, 1, 10) == "Handed off"
-end
-
--- A handoff starts with its dock loader (Commands.handing_off) or a status
--- toast. The turn keeps drawing its own rows and can even finish before the
--- handoff does.
-local function handoff_outcome(look: Look): Outcome
-	local divider = false
-	local complete = false
-	local started = look.previous == HANDOFF_PROGRESS or look.handing_off == true
-	for _, row in look.rows do
-		local role = role_of(row)
-		if role == "omp.notice.error" or role == "omp.notice.warning" then
-			if look.rebuilt then
-				continue
-			end
-			local words = text_of(row, Commands.TEXT)
-			if handoff_refused(bare(words)) then
-				return { state = "failed", detail = words }
-			end
-		elseif role == "omp.toast.status" then
-			local words = text_of(row, Commands.TEXT)
-			-- omp 19.4 toasts "Compaction complete", 19.5 the method's "Handed off".
-			if bare(words) == "Compaction complete" or bare(words) == "Handed off" then
-				complete = true
-			elseif not look.rebuilt and names_handoff(words) then
-				started = true
-				complete, divider = false, false
-			end
-		elseif role == "omp.compaction" then
-			divider = handoff_divider(row)
-		end
-	end
-	-- A second handoff may be refused just before the first one finishes.
-	-- Its redraw erases that refusal. Require this send's start, not just
-	-- the first handoff's completion toast or divider in the replay. The
-	-- context line shows the result (lib/v_cold.luau `V.line`).
-	if started and (complete or (divider and not look.rebuilt)) then
-		return { state = "sent" }
-	end
-	return { state = "pending", detail = if started then HANDOFF_PROGRESS else RUNNING.handoff }
-end
-
 -- What command `name` (sent as `text`) did, from one look at its pane.
 function Commands.outcome(name: string, text: string, look: Look): Outcome
-	if name == "handoff" or (name == "compact" and Commands.is_handoff(Commands.parse(text))) then
-		return handoff_outcome(look)
-	end
 	local context = Commands.kind(name) == "context"
 	local compacted = false
 	local notice: string? = nil

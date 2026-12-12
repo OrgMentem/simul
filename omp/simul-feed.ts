@@ -38,6 +38,15 @@ const SENDS_MAX = 16;
 const SEND_KEEP_S = 600;
 const SEND_MIN_HELD_S = 1;
 const SEND_FREE_S = 0.5;
+// Handoff runs (FEED.md §4.12): what omp did with each /handoff it got, from
+// omp's events, never from its screen.
+const HANDOFFS_MAX = 8;
+const HANDOFF_KEEP_S = 600;
+// A /handoff that omp starts reaches `session.compacting` within
+// milliseconds of its input (omp 19.5.1); one that omp refuses never does.
+// A later `session.compacting` is a speculative compaction, not the handoff.
+const HANDOFF_START_S = 3;
+const HANDOFF_ERROR_CHARS = 300;
 // The open ask's form file beside the feed file (FEED.md §4.10), at most this
 // many bytes (the host reads no more).
 const ASK_FILE_BYTES = 262144;
@@ -120,6 +129,15 @@ type Obj = Record<string, unknown>;
 type CommandRow = { name: string; source: string };
 
 type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number };
+type HandoffState = "waiting" | "running" | "done" | "cancelled" | "failed" | "not_started";
+type HandoffRun = { fp: string; at: number; state: HandoffState; started_at?: number; done_at?: number; error?: string };
+
+// Whether a submitted text is omp's /handoff, or `/compact handoff` (omp
+// takes the method's name in any case).
+function handoffInput(text: string): boolean {
+	const match = /^\/(handoff|compact\s+(\S+))(?:\s|$)/.exec(text);
+	return match !== null && (match[1] === "handoff" || match[2]?.toLowerCase() === "handoff");
+}
 
 interface FeedCtx {
 	mode?: unknown;
@@ -2007,6 +2025,8 @@ class Feed {
 	// rewind, its Undo, /tree. Set after the reset of that move.
 	tree: TreeMove | null = null;
 	autoReason: CompactionReason | null = null;
+	// The running automatic compaction's method (`auto_compaction_start`'s `action`).
+	autoAction: string | null = null;
 	autoCompactionId: string | null = null;
 	readonly compactionCache = new Map<string, Omit<CompactionInfo, "user_since" | "undo">>();
 
@@ -2190,6 +2210,11 @@ class Feed {
 				this.#sendFreeSince = undefined;
 				report(this.pi, "submission receipts", err);
 			}
+			try {
+				this.#pollHandoffs(nowS());
+			} catch (err) {
+				report(this.pi, "handoff runs", err);
+			}
 			callback();
 		}, INBOX_POLL_MS);
 	}
@@ -2205,7 +2230,83 @@ class Feed {
 			const [oldest] = this.#sends.splice(done < 0 ? 0 : done, 1);
 			this.#heldSends.delete(oldest);
 		}
+		this.#recordHandoff(text, fp, at);
 		this.dirty();
+	}
+
+	// Handoff runs (FEED.md §4.12) --------------------------------------------
+
+	// Each /handoff omp got, and what omp did with it. omp gives an extension
+	// no event for a refusal, a cancel or a failure after the start (19.5.1
+	// mirrors `manual_compaction_end` to its own screen only), so a run that
+	// never starts becomes `not_started` after HANDOFF_START_S. Like the
+	// receipts, the runs belong to the process: a session switch keeps them.
+	#handoffs: HandoffRun[] = [];
+	// The run whose /handoff was omp's last input: only a compaction that
+	// starts right after it is the handoff.
+	#handoffInput: HandoffRun | undefined;
+	#handoffRunning: HandoffRun | undefined;
+
+	// Any later input takes the place of a /handoff that waits for its start:
+	// a compaction that starts after another input is not the handoff's, as a
+	// prompt can bring a speculative one.
+	#recordHandoff(text: string, fp: string, at: number): void {
+		this.#handoffInput = undefined;
+		if (!handoffInput(text)) return;
+		const run: HandoffRun = { fp, at, state: "waiting" };
+		this.#handoffs.push(run);
+		this.#handoffInput = run;
+		while (this.#handoffs.length > HANDOFFS_MAX) {
+			const ended = this.#handoffs.findIndex(one => one.done_at !== undefined);
+			const [gone] = this.#handoffs.splice(ended < 0 ? 0 : ended, 1);
+			if (gone === this.#handoffRunning) this.#handoffRunning = undefined;
+		}
+	}
+
+	// `session.compacting`: omp prepares a summary. Never `session_before_compact`:
+	// any handler of that event turns off omp's speculative compaction (omp
+	// 19.5.1 `session-maintenance.ts`). An automatic compaction (it came after
+	// `auto_compaction_start`) or a speculative one (more than
+	// HANDOFF_START_S after the input) is no /handoff, and it can run beside a
+	// handoff. omp writes one handoff at a time (`compact()` refuses a
+	// second), so a new one means that the last one ended without its result.
+	handoffStarted(): void {
+		const run = this.#handoffInput;
+		if (run === undefined || this.compacting || run.state !== "waiting" || nowS() >= run.at + HANDOFF_START_S) return;
+		this.#handoffInput = undefined;
+		this.handoffEnded("failed");
+		run.state = "running";
+		run.started_at = round3(nowS())!;
+		this.#handoffRunning = run;
+		this.dirty();
+	}
+
+	// The running handoff ended: `session_compact` with the handoff's method
+	// (done), the next handoff's start (failed), or omp's own end event where
+	// omp gives it.
+	handoffEnded(state: "done" | "cancelled" | "failed", error?: string | null): void {
+		const run = this.#handoffRunning;
+		if (run === undefined || run.state !== "running") return;
+		this.#handoffRunning = undefined;
+		run.state = state;
+		run.done_at = round3(nowS())!;
+		if (state === "failed" && error) run.error = clip(error, HANDOFF_ERROR_CHARS);
+		this.dirty();
+	}
+
+	#pollHandoffs(now: number): void {
+		for (let i = this.#handoffs.length - 1; i >= 0; i--) {
+			const run = this.#handoffs[i];
+			if (run.state === "waiting" && now >= run.at + HANDOFF_START_S) {
+				run.state = "not_started";
+				run.done_at = round3(now)!;
+				if (this.#handoffInput === run) this.#handoffInput = undefined;
+				this.dirty();
+			} else if (run.done_at !== undefined && now > run.done_at + HANDOFF_KEEP_S) {
+				this.#handoffs.splice(i, 1);
+				this.dirty();
+			}
+		}
 	}
 
 	takeSend(content: unknown): void {
@@ -2282,6 +2383,7 @@ class Feed {
 		this.restore = null;
 		this.tree = null;
 		this.autoReason = null;
+		this.autoAction = null;
 		this.autoCompactionId = null;
 		this.retrying = false;
 		this.retryCancelled = false;
@@ -3655,6 +3757,7 @@ class Feed {
 			compacting: this.compacting,
 			retrying: this.retrying,
 			sends: this.#sends,
+			handoffs: this.#handoffs,
 			run: {
 				started_at: round3(this.run.started_at),
 				ended_at: round3(this.run.ended_at),
@@ -4544,7 +4647,12 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	pi.registerCommand?.("simul-uncompact", uncompact);
 
+	main("session.compacting", f => f.handoffStarted());
 	main("session_compact", (f, event) => {
+		// Another method's compaction, or an automatic handoff (it runs
+		// between `auto_compaction_start` and its end), is not its end.
+		const method = obj(event.compactionEntry)?.method;
+		if ((method === undefined || method === "handoff") && !(f.compacting && f.autoAction === "handoff")) f.handoffEnded("done");
 		const reason = reasonOf(event.reason) ?? f.autoReason ?? (f.compacting ? null : "manual");
 		f.compacting = false;
 		f.compaction(nowS());
@@ -4552,6 +4660,7 @@ export default function simulFeed(pi: FeedApi) {
 	});
 	main("auto_compaction_start", (f, event) => {
 		f.compacting = true;
+		f.autoAction = str(event.action);
 		f.autoReason = reasonOf(event.reason);
 		f.autoCompactionId = str(activeCompaction(f.ctx)?.entry.id);
 	});
@@ -4563,7 +4672,15 @@ export default function simulFeed(pi: FeedApi) {
 			f.compactionChanged(event, str(latest?.id) !== f.autoCompactionId ? reasonOf(event.reason) ?? f.autoReason : undefined);
 		}
 		f.autoReason = null;
+		f.autoAction = null;
 		f.autoCompactionId = null;
+	});
+	// omp 19.5.1 sends this to its own screen only; an omp that also gives it
+	// to extensions says why a started handoff failed.
+	main("manual_compaction_end", (f, event) => {
+		if (event.result !== undefined && event.result !== null) return;
+		if (event.aborted === true) f.handoffEnded("cancelled");
+		else f.handoffEnded("failed", str(event.errorMessage));
 	});
 	main("auto_retry_start", f => {
 		f.retrying = true;

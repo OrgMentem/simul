@@ -911,6 +911,34 @@ do
 	check("receipts: no receipt yet is an empty list", empty ~= nil and #empty == 0)
 end
 
+-- omp's handoff runs (FEED.md §4.12): the same gates as the receipts; a
+-- writer that keeps none gives nil, a bad row is left out.
+do
+	local value = sample()
+	value.handoffs = {
+		{ fp = "8:E256EE8E7AFF6957", at = 990.5, state = "running", started_at = 990.6 },
+		{ fp = "8:e256ee8e7aff6957", at = 991, state = "failed", done_at = 991.2, error = "provider overloaded" },
+		{ fp = "8:e256ee8e7aff6957", at = 992, state = "lost" },
+		{ fp = "3:abc", at = "soon", state = "done" },
+	}
+	local list = Feed.handoffs(value, "alpha", NOW)
+	check("handoffs: valid rows, oldest first, fingerprints in lowercase", list ~= nil and #list == 2 and list[1].fp == "8:e256ee8e7aff6957"
+		and list[1].state == "running" and list[2].error == "provider overloaded")
+	check("handoffs: another session's feed gives none", Feed.handoffs(value, "beta", NOW) == nil)
+	check("handoffs: a stale feed gives none", Feed.handoffs(value, "alpha", NOW + Feed.FRESH_S) == nil)
+	value.pane = 7
+	local other = Feed.handoffs(value, "alpha", NOW, 8)
+	check("handoffs: another pane's omp on the session gives none of this pane's", other ~= nil and #other == 0)
+	value.pane = nil
+	value.handoffs = nil
+	local none, written = Feed.handoffs(value, "alpha", NOW)
+	check("handoffs: a writer without runs gives none, with its write time", none == nil and written == value.updated_at)
+	check("handoffs: no fresh feed gives no write time either", select(2, Feed.handoffs(value, "beta", NOW)) == nil)
+	value.handoffs = {}
+	local empty = Feed.handoffs(value, "alpha", NOW)
+	check("handoffs: no run yet is an empty list", empty ~= nil and #empty == 0)
+end
+
 print("feed tests passed")
 
 T.done()

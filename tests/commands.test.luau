@@ -1,7 +1,7 @@
 --!nonstrict
 -- Run with: luau tests/commands.test.luau
--- The captured surfaces come from tests/samples/commands.luau. The handoff
--- cases use omp 19's command-controller notices and native compaction label.
+-- The captured surfaces come from tests/samples/commands.luau. A handoff's
+-- outcome comes from the feed (tests/actions.test.luau).
 local Commands = require("../lib/commands")
 local json = require("./helpers/json")
 local samples = require("./samples/commands")
@@ -22,7 +22,6 @@ local function outcome(name: string, text: string, main: any, after: string?, do
 		previous = previous,
 		beside = beside == true,
 		working = Commands.working(dock),
-		handing_off = Commands.handing_off(dock),
 		opened = Commands.opened(layer),
 		settled = settled == true,
 	})
@@ -54,149 +53,6 @@ check("check: plain text is sent", Commands.check("hello", true) == "send")
 check("baseline: the newest row", Commands.baseline(tree("typed_before")) == "1u")
 check("baseline: a read of every region", Commands.baseline({ main = tree("typed_before") }) == "1u")
 check("baseline: no transcript, none", Commands.baseline(nil) == nil and Commands.baseline({ id = "main", k = "col" }) == nil)
-
--- omp 19.1 starts a handoff with a loader in its dock (its turn's label may
--- come first); a start toast counts too. Both spellings use omp's compaction
--- errors and completion toast.
-local function status(id, words)
-	return { id = id, k = "toast", p = { role = "omp.toast.status", text = words } }
-end
-local function notice(role, words)
-	return { id = "error", k = "row", p = { role = role }, c = { { k = "text", p = { spans = { { t = words } } } } } }
-end
-local function divider(label)
-	return { id = "cut", k = "section", p = { role = "omp.compaction", head = {
-		{ t = label }, { t = " · 66K" }, { t = " → " }, { t = "10K tokens" },
-	} } }
-end
-for _, text in { "/handoff keep the plan", "/compact handoff keep the plan" } do
-	local command = Commands.parse(text)
-	local function receipt(rows, after, previous)
-		return outcome(command, text, { k = "col", c = rows }, after or "base", tree("turn_dock"), tree("picker_layer"), true, true, previous)
-	end
-	local base = { id = "base", k = "card" }
-	local started = status("start", "Compacting context in the background… (esc to cancel)")
-	local complete = status("end", "Compaction complete")
-	local handed = divider("Handed-off")
-	local noise = { base, status("switch", "Session-only model: x/y."),
-		notice("omp.notice.warning", "The tool could not handle compact input"), divider("Soft-compacted"),
-		{ id = "note", k = "text", p = { text = "Compaction complete" } },
-		{ id = "reply", k = "col", p = { role = "omp.assistant" } } }
-	local quiet = receipt(noise)
-	check(text .. ": the turn, picker, other toasts and end of the turn prove nothing",
-		quiet.state == "pending" and quiet.detail == Commands.running("handoff"), quiet.detail)
-	table.insert(noise, started)
-	local running = receipt(noise)
-	check(text .. ": the start toast is progress, even after the turn settles",
-		running.state == "pending" and running.detail == Commands.HANDOFF_PROGRESS, running.detail)
-	for _, refusal in {
-		notice("omp.notice.warning", "Context compaction is already in progress"),
-		notice("omp.notice.warning", "Nothing to compact (no messages yet)"),
-		notice("omp.notice.error", "Compaction failed: Nothing to compact (session too small)"),
-		notice("omp.notice.error", "Compaction cancelled"),
-	} do
-		local refused = receipt({ base, started, refusal, handed, complete })
-		check(text .. ": a refusal wins over another handoff's completion",
-			refused.state == "failed" and refused.detail == Commands.text_of(refusal, Commands.TEXT), refused.detail)
-	end
-	local done = receipt({ base, started, complete })
-	check(text .. ": the completion toast ends it, with no words", done.state == "sent" and done.detail == nil)
-	check(text .. ": an earlier completion is not the new handoff's", receipt({ base, complete, started }).state == "pending")
-	local cut = receipt({ base, started, handed })
-	check(text .. ": a fresh handoff divider ends it, with no words (the context line shows it)", cut.state == "sent" and cut.detail == nil)
-	check(text .. ": a rebuild can erase this command's refusal and show the first handoff's result",
-		receipt({ handed, complete }, "gone").state == "pending" and receipt({ started, handed, complete }, "gone").state == "pending")
-	local rebuilt = receipt({ handed, complete }, "gone", running.detail)
-	check(text .. ": an observed start and completion survive separate polls", rebuilt.state == "sent" and rebuilt.detail == nil)
-end
-
--- omp 19's TUI handoff, as a sandbox omp 19.2.0 drew it (2026-11-26): no
--- start toast; while it writes the summary the dock's `omp.working` row holds
--- an `omp.working.label` "Compacting context in the background…" (Tern lists
--- the agent idle); then a redrawn transcript (new ids) with an
--- `omp.compaction` "Handed-off · 12K → 7.6K tokens" and the toast
--- "Compaction complete". FAULTS, 2026-11-25: the card waited out its 300 s
--- and said the handoff was not confirmed.
-do
-	local function working(id, words)
-		return { id = id, k = "row", p = { role = "omp.working" }, c = {
-			{ k = "text", p = { role = "omp.working.sep", text = "·" } },
-			{ k = "shimmer", p = { role = "omp.working.label", text = words } },
-			{ k = "row", p = { role = "omp.working.stop" }, c = { { k = "text", p = { text = "Stop" } } } },
-		} }
-	end
-	local alone = { id = "dock", k = "col", c = { working("w", "Compacting context in the background…") } }
-	local beside = { id = "dock", k = "col", c = { working("t", "Working…"), working("w", "Compacting context in the background…") } }
-	check("handing_off: omp's label", Commands.handing_off(alone) and Commands.working(alone) == "Compacting context in the background…")
-	check("handing_off: the label behind a turn's", Commands.handing_off(beside) and Commands.working(beside) == "Working…")
-	check("handing_off: a turn alone is not a handoff", not Commands.handing_off(tree("turn_dock")))
-	check("handing_off: a foreground /compact is not a handoff",
-		not Commands.handing_off({ id = "dock", k = "col", c = { working("w", "Compacting context…") } }))
-	local base = { id = "base", k = "card" }
-	local writing = outcome("handoff", "/handoff", { k = "col", c = { base } }, "base", alone)
-	check("handoff: the dock label is the start", writing.state == "pending" and writing.detail == Commands.HANDOFF_PROGRESS, writing.detail)
-	local redrawn = { k = "col", c = { { id = "3~1", k = "col", p = { role = "omp.assistant" } }, divider("Handed-off"), status("5~1", "Compaction complete") } }
-	local done = outcome("handoff", "/handoff", redrawn, "base", nil, nil, true, false, writing.detail)
-	check("handoff: the redraw ends it, with no words", done.state == "sent" and done.detail == nil, done.detail)
-end
-
--- omp 19.5's handoff, as a sandbox omp 19.5.1 drew it (Tern 0.9.53,
--- 2026-12-12; tests/samples/commands.luau): its own words after the
--- method's icon. Idle, the working label says "Handing off in the
--- background…"; beside a turn the label stays "Working…" and the hud's
--- compaction row names the handoff. Then a redrawn transcript, its divider
--- headed "Handed off · 6.7K → 7K tokens", and the toast "Handed off".
--- COMPAC, 2026-12-12: the card waited out its 300 s, then said "Delivery
--- not confirmed" for a handoff omp ended in 24 s.
-do
-	local idle_dock, busy_dock = tree("handoff_19_5_dock"), tree("handoff_19_5_busy_dock")
-	check("19.5 handing_off: the idle label", Commands.handing_off(idle_dock) and Commands.working(idle_dock) == "Handing off in the background…", Commands.working(idle_dock))
-	check("19.5 handing_off: the hud row beside a turn, whose label stays first",
-		Commands.handing_off(busy_dock) and Commands.working(busy_dock) == "Working…", Commands.working(busy_dock))
-	check("19.5 handing_off: a turn alone is not a handoff", not Commands.handing_off(tree("turn_dock")))
-	for _, case in {
-		{ name = "idle", before = "handoff_19_5_before", dock = idle_dock, after = "handoff_19_5_after", beside = false },
-		{ name = "beside a turn", before = "handoff_19_5_busy_before", dock = busy_dock, after = "handoff_19_5_busy_after", beside = true },
-	} do
-		local base = Commands.baseline(tree(case.before))
-		local writing = outcome("handoff", "/handoff", tree(case.before), base, case.dock, nil, false, case.beside)
-		check("19.5 handoff " .. case.name .. ": the dock is the start",
-			writing.state == "pending" and writing.detail == Commands.HANDOFF_PROGRESS, writing.detail)
-		local done = outcome("handoff", "/handoff", tree(case.after), base, nil, nil, true, case.beside, writing.detail)
-		check("19.5 handoff " .. case.name .. ": the redraw with omp's toast ends it, with no words",
-			done.state == "sent" and done.detail == nil, done.detail)
-		local unseen = outcome("handoff", "/handoff", tree(case.after), base, nil, nil, true, case.beside, Commands.running("handoff"))
-		check("19.5 handoff " .. case.name .. ": a redraw with no start seen is not this send's", unseen.state == "pending", unseen.detail)
-	end
-	-- The divider ends a handoff whose transcript was not drawn again.
-	local after = tree("handoff_19_5_after")
-	local cut = { k = "col", c = { { id = "base", k = "card" }, after.c[#after.c - 1] } }
-	local divided = outcome("handoff", "/handoff", cut, "base", nil, nil, true, false, Commands.HANDOFF_PROGRESS)
-	check("19.5 handoff: omp's Handed off divider ends it", divided.state == "sent" and divided.detail == nil, divided.detail)
-	-- A session with nothing new to compact: omp refuses with a warning.
-	local refused = tree("handoff_19_5_refused")
-	local small = outcome("handoff", "/handoff", refused, refused.c[#refused.c - 1].id, nil, nil, true)
-	check("19.5 handoff: omp's refusal is the outcome, in its words",
-		small.state == "failed" and small.detail == "Nothing to compact (session too small)", small.detail)
-	-- omp's other symbol presets: an emoji before the words, or none.
-	local base = { id = "base", k = "card" }
-	local function emoji_toast(words)
-		return { id = "t", k = "toast", p = { role = "omp.toast.status", text = "\u{1F91D} " .. words } }
-	end
-	local emoji_dock = { id = "dock", k = "col", c = { { id = "w", k = "row", p = { role = "omp.working" }, c = {
-		{ k = "shimmer", p = { role = "omp.working.label", spans = { { s = "muted", t = "\u{1F91D} Handing off in the background…" } } } } } } } }
-	check("19.5 handing_off: an emoji before the label", Commands.handing_off(emoji_dock))
-	local plain_done = outcome("handoff", "/handoff", { k = "col", c = { base, emoji_toast("Handed off") } }, "base", nil, nil, true, false, Commands.HANDOFF_PROGRESS)
-	check("19.5 handoff: an emoji before omp's toast still ends it", plain_done.state == "sent", plain_done.detail)
-	for _, words in { "\u{F2B5} Handoff failed: provider overloaded", "\u{1F91D} Handoff cancelled", "Already compacted" } do
-		local row = { id = "n", k = "row", p = { role = "omp.notice.error" }, c = { { k = "text", p = { text = words } } } }
-		local failed = outcome("handoff", "/handoff", { k = "col", c = { base, row } }, "base", emoji_dock, nil, false, false, Commands.HANDOFF_PROGRESS)
-		check("19.5 handoff: omp's failure is the outcome: " .. words, failed.state == "failed" and failed.detail == Commands.text_of(row, Commands.TEXT), failed.detail)
-	end
-	local auto = { id = "dock", k = "col", c = { { id = "w", k = "row", p = { role = "omp.working" }, c = {
-		{ k = "shimmer", p = { role = "omp.working.label", spans = { { s = "muted icon", t = "\u{F2B5}" }, { s = "muted", t = "Handing off automatically in the background…" } } } } } } } }
-	check("19.5 handing_off: omp's automatic handoff is not a card's", not Commands.handing_off(auto))
-end
 
 -- /switch: its toast is the success; the context line shows the new model.
 local switched = outcome("switch", "/switch openai-codex/gpt-6.1-terra", tree("switched"), "2k")
@@ -245,7 +101,6 @@ check("no baseline: old rows are not the outcome", unknown.state == "sent" and u
 -- context command.
 local redrawn = outcome("switch", "/switch x", tree("handed_off"), "gone", nil, nil, true)
 check("drawn again: another command's look ignores the old rows", redrawn.state == "sent" and redrawn.detail == nil, redrawn.detail)
-check("drawn again: an old notice does not resolve a handoff", outcome("handoff", "/handoff", tree("failed"), "gone", nil, nil, true).state == "pending")
 
 -- A text with runs of space matches its message as drawn.
 local spaced = { id = "main", k = "col", c = {

@@ -393,7 +393,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 				if field.head ~= nil then table.insert(body, group(field.head)) end
 				table.insert(body, setting_row(ctx, sheet, i, field))
 				if field.name == "tern_banners" then
-					-- Tern's own alert settings, recommended values marked
+					-- Tern settings that conflict with Simul, while they are on
 					-- (lib/tern_prefs.luau).
 					for _, node in require("./tern_prefs").rows(ctx.tern_prefs) do table.insert(body, node) end
 				end

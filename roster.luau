@@ -6329,13 +6329,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		sheet_cancel(roster)
 	elseif act == "settings-close" then
 		close_sheet(roster)
-	elseif act == "tern-pref" then
-		-- Settings › Alerts › Tern (lib/tern_prefs.luau): `<key>:on|off`;
-		-- the window half writes Tern's setting.
-		local key, on = string.match(value or "", "^([%w_%.]+):(%a+)$")
-		if key ~= nil and (on == "on" or on == "off") then
-			roster.cx:open(require("./lib/tern_prefs").url(key, on == "on"))
-		end
+	elseif act == "tern-settings" then
+		-- Settings › Alerts › Open Tern Settings (lib/tern_prefs.luau): the
+		-- window half opens Tern's Settings.
+		roster.cx:open(require("./lib/tern_prefs").OPEN)
 	elseif act == "hints-reset" then
 		-- Settings › Display › Start over (lib/hints.luau): every key hint
 		-- shows again.

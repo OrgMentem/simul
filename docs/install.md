@@ -32,15 +32,18 @@ Windows, with `git` and `tern` on `PATH`.
 **Show Simul** in Tern's palette opens Simul. See
 [Jump to an agent](guide/basics.md#jump-to-an-agent).
 
-### Recommended Tern settings
+### Tern settings that affect Simul
 
-Open Simul's settings, select **Alerts** and look at the **Tern** group. It
-shows the value that Simul recommends for each Tern setting. A tap changes
-the setting in Tern.
+Tern's default settings work with Simul. Simul never changes Tern's
+settings. Change them in Tern's own Settings.
 
-- **Bring to the middle**: off. When it is on, a waiting agent covers Simul.
-- **Needs attention notification**: on. It reaches you when Tern is not the
-  front app.
+- **Bring to the middle** (Settings › Agents › Notifications, off by
+  default): when it is on, a waiting agent covers Simul and takes the keys.
+  While it is on, Simul's **Alerts** settings say so and offer **Open Tern
+  Settings**.
+- **Needs attention** (Settings › Agents › Notifications): Tern posts it
+  only while Tern is not the front app, where Simul's banner does not show.
+  Keep it on or off as you prefer.
 
 See [Settings](guide/settings.md#tern).
 

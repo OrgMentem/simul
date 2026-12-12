@@ -1,15 +1,22 @@
 --!strict
--- Tern's own settings that decide how agent alerts reach you beside Simul
--- (0.387.0; user, 2026-12-12: "may want to recommend best tern settings for
--- users", then "settings check in alerts sounds good"). Settings › Alerts ›
--- Tern shows each one with the value Simul recommends, and a tap there
--- changes it in Tern; nothing changes without that tap.
+-- Tern settings that change how Simul behaves. Simul reads them and explains
+-- them; it never writes them (user, 2026-12-12: changing Tern's settings
+-- from Simul "could be confusing UX"). Tern's settings apply to every
+-- window and plugin, and a change made from Simul would outlive Simul with
+-- nothing to say where it came from. So Settings › Alerts shows one row
+-- while such a setting is on, names where to change it in Tern, and offers
+-- Open Tern Settings (`tern-simul-tern://settings`, which runs Tern's
+-- `preferences` command; Tern has no command for one settings page).
+--
+-- Only settings that conflict with Simul are here. `agents.notify_needs_
+-- attention` is not: Tern posts it only while Tern is not the active app,
+-- where Simul's banner does not show (Tern 0.9.53 `AgentSettings` docs).
 --
 -- `cx.settings` exists in the window half only (tern.d.luau `SettingsCx`),
 -- so the window reads the values (`P.publish`, from its poll) into kv
--- `tern_prefs_v1`, which the roster reads while its settings sheet is open,
--- and a tap sends `tern-simul-tern://set?key=…&on=…` to the window
--- (`P.route`), which writes the setting and publishes again.
+-- `tern_prefs_v1`, which the roster reads while its settings sheet is open.
+-- A failed read (a key Tern renamed) stores nothing, and the row stays
+-- hidden.
 
 local U = require("./ui")
 
@@ -17,19 +24,16 @@ local P = {}
 
 P.KEY = "tern_prefs_v1"
 P.ROUTE = "tern-simul-tern://"
+P.OPEN = P.ROUTE .. "settings"
 
-export type Pref = { key: string, label: string, hint: string, want: boolean }
+export type Pref = { key: string, label: string, hint: string }
 
--- Probed on Tern 0.9.53 (2026-12-12, `cx.settings:describe`). Bring to the
--- middle moves a waiting agent's pane over Simul and takes the keys, so
--- Simul is no longer the focused pane and Tern's cards come back. The
--- notification reaches you while Tern is not the front app, where Simul
--- cannot.
+-- Probed on Tern 0.9.53 (2026-12-12, `cx.settings:describe`; default off).
+-- Bring to the middle moves a waiting agent's pane over Simul and takes the
+-- keys, so Simul is no longer the focused pane and Tern's cards come back.
 P.PREFS = {
-	{ key = "agents.summon_needs_attention", label = "Bring to the middle",
-		hint = "Moves a waiting agent over Simul and takes the keys", want = false },
-	{ key = "agents.notify_needs_attention", label = "Needs attention notification",
-		hint = "Notifies you while Tern is in the background, where Simul cannot", want = true },
+	{ key = "agents.summon_needs_attention", label = "Tern brings waiting agents to the middle",
+		hint = "They cover Simul and take the keys. Change it in Tern › Settings › Agents › Notifications › Bring to the middle" },
 } :: { Pref }
 
 local known: { [string]: boolean } = {}
@@ -56,9 +60,9 @@ local last_at = -math.huge
 local last_text: string? = nil
 
 -- Reads the values from Tern and stores them when they changed; at most
--- once in `every` seconds unless `force`.
-function P.publish(cx: any, api: any, now: number, force: boolean?)
-	if not force and now - last_at < 10 then
+-- once in 10 seconds.
+function P.publish(cx: any, api: any, now: number)
+	if now - last_at < 10 then
 		return
 	end
 	last_at = now
@@ -84,49 +88,33 @@ function P.publish(cx: any, api: any, now: number, force: boolean?)
 	end
 end
 
-function P.url(key: string, on: boolean): string
-	return P.ROUTE .. "set?key=" .. key .. "&on=" .. (if on then "1" else "0")
-end
-
--- The window's link handler: sets one known key and publishes again.
-function P.route(link: any, cx: any, api: any): any?
+-- The window's link handler: Open Tern Settings. Writes nothing.
+function P.route(link: any, cx: any): any?
 	local url = link.url
 	if type(url) ~= "string" or string.sub(url, 1, #P.ROUTE) ~= P.ROUTE then
 		return nil
 	end
-	local key, on = string.match(string.sub(url, #P.ROUTE + 1), "^set%?key=([%w_%.]+)&on=([01])$")
-	if key ~= nil and known[key] then
-		local ok, err = pcall(function() cx.settings:set(key, on == "1") end)
-		if not ok then
-			cx:toast("error", "Simul cannot change Tern's setting", tostring(err))
-		end
-		P.publish(cx, api, os.time(), true)
+	if url == P.OPEN then
+		pcall(function() cx:command("preferences") end)
 	end
 	return { handled = true }
 end
 
--- The rows of Settings › Alerts › Tern, under `tern_banners`
--- (lib/v_sheets.luau): On and Off segments, the recommended one marked; a
--- tap sends `tern-pref=<key>:on|off` (roster.luau).
+-- The rows of Settings › Alerts under `tern_banners` (lib/v_sheets.luau):
+-- one for each known setting that is on, none otherwise.
 function P.rows(values: { [string]: boolean }?): { any }
 	local out: { any } = {}
+	if values == nil then
+		return out
+	end
 	for _, pref in P.PREFS do
-		local value = if values ~= nil then values[pref.key] else nil
-		local segments: { any } = {}
-		for _, option in { { true, "on", "On" }, { false, "off", "Off" } } do
-			local is = option[1] :: boolean
-			local button = U.button(option[2] :: string, option[3] :: string, "tern-pref=" .. pref.key .. ":" .. (option[2] :: string), {
-				class = "ar-choice" .. (if value == is then " is-on" else ""),
-			})
-			table.insert(segments, U.div("ar-set-sw", if is == pref.want
-				then { button, U.text("ar-set-d", "(recommended)", "d") }
-				else { button }))
+		if values[pref.key] == true then
+			local open = U.button("tern-open", "Open Tern Settings", "tern-settings", { class = "ar-choice" })
+			table.insert(out, U.div("ar-set ar-choice-setting", {
+				U.div("ar-set-b", { U.text("ar-set-l", pref.label, "l"), U.text("ar-set-h", pref.hint, "h") }, "b"),
+				U.div("ar-set-r", { U.div("ar-choice-segments", { open }, "segments") }, "r"),
+			}, "tern-" .. (string.gsub(pref.key, "%.", "-"))))
 		end
-		local hint = if value == nil then "Simul has no value from Tern yet" else pref.hint
-		table.insert(out, U.div("ar-set ar-choice-setting", {
-			U.div("ar-set-b", { U.text("ar-set-l", pref.label, "l"), U.text("ar-set-h", hint, "h") }, "b"),
-			U.div("ar-set-r", { U.div("ar-choice-segments", segments, "segments") }, "r"),
-		}, "tern-" .. (string.gsub(pref.key, "%.", "-"))))
 	end
 	return out
 end

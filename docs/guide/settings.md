@@ -61,20 +61,26 @@ banner shows at a time, the oldest first, and `+N` counts the others.
 
 ### Tern
 
-The **Tern** group shows Tern settings that change how agents reach you
-beside Simul. A tap on a value changes it in Tern. Simul changes nothing
-until you tap.
+The **Tern** group controls how Tern's announcements show beside Simul.
+Simul never changes Tern's settings.
 
-| Setting | Default | Recommended | What it does |
-| --- | --- | --- | --- |
-| Agent banners | Hide | Hide | **Hide** suppresses Tern's banners for finished, failed or waiting agents, and Tern's needs-you cards for agents that wait on you. **Show** allows them. |
-| Bring to the middle | Tern's value | Off | Tern moves an agent that starts to wait over Simul and gives it the keys. Simul then is not the focused pane, so Tern's cards show again. |
-| Needs attention notification | Tern's value | On | Tern sends a system notification when an agent waits and Tern is not the front app. Simul cannot alert you then. |
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Agent banners | Hide | **Hide** suppresses Tern's banners for finished, failed or waiting agents, and Tern's needs-you cards for agents that wait on you. **Show** allows them. |
+
+While Tern's **Bring to the middle** is on, a row says so: Tern moves an
+agent that starts to wait over Simul and gives it the keys, so Simul is not
+the focused pane and Tern's cards show again. **Open Tern Settings** opens
+Tern's Settings; change it under Agents › Notifications. The row goes away
+when you turn it off.
+
+Tern's **Needs attention** notification does not affect Simul: Tern posts
+it only while Tern is not the front app.
 
 **Agent banners** controls announcements while Simul is the focused pane of the visible tab. Tern still shows bells, failed shell commands and the needs-you cards of plugins.
 A hidden needs-you card shows again when you leave Simul, until you answer it.
-The two Tern rows read Tern's settings from a Mac window. On the phone
-alone they show no value.
+Simul reads **Bring to the middle** from a Mac window. On the phone alone
+the row does not show.
 
 ## Replies
 

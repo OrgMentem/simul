@@ -4515,7 +4515,7 @@ tern.route.link(function(link, cx)
 		return require("./lib/v_move").simul_route(link, cx)
 	end
 	if string.sub(link.url, 1, #"tern-simul-tern://") == "tern-simul-tern://" then
-		return require("./lib/tern_prefs").route(link, cx, tern)
+		return require("./lib/tern_prefs").route(link, cx)
 	end
 	return nil
 end)

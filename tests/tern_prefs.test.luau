@@ -1,8 +1,8 @@
 --!strict
 -- Run with: luau tests/tern_prefs.test.luau
--- Tern's alert settings in Settings › Alerts (lib/tern_prefs.luau): the
--- window stores them, a tap sets only a known key, and the rows mark the
--- recommended value.
+-- Tern settings that conflict with Simul (lib/tern_prefs.luau): the window
+-- stores what it reads, the route only opens Tern's Settings, and Settings ›
+-- Alerts shows a row only while a conflicting setting is on.
 local P = require("../lib/tern_prefs")
 local Fake = require("./helpers/fake_ui")
 local U = require("../lib/ui")
@@ -26,44 +26,38 @@ local api: any = {
 	log = { warn = function() end },
 	now = function(): number return 0 end,
 }
-local tern_settings: { [string]: any } = { ["agents.summon_needs_attention"] = true }
-local toasts = 0
+local writes = 0
+local commands: { string } = {}
 local cx: any = {
 	settings = {
-		get = function(_self: any, key: string): any return tern_settings[key] end,
-		describe = function(_self: any, key: string): any
-			return { default = if key == "agents.notify_needs_attention" then true else false }
-		end,
-		set = function(_self: any, key: string, value: any) tern_settings[key] = value end,
+		get = function(_self: any, _key: string): any return nil end,
+		describe = function(_self: any, _key: string): any return { default = true } end,
+		set = function() writes += 1 end,
+		set_many = function() writes += 1 end,
 	},
-	toast = function() toasts += 1 end,
+	command = function(_self: any, id: string) table.insert(commands, id) end,
 }
 
 P.publish(cx, api, 100)
 local stored = P.read(store[P.KEY])
-check("publish stores Tern's values, an unset one at its default",
-	stored ~= nil and stored["agents.summon_needs_attention"] == true and stored["agents.notify_needs_attention"] == true)
+check("publish stores Tern's value, an unset one at its default",
+	stored ~= nil and stored["agents.summon_needs_attention"] == true)
+check("the notification setting is not Simul's business", P.read({ ["agents.notify_needs_attention"] = true }) ~= nil
+	and next(P.read({ ["agents.notify_needs_attention"] = true }) :: any) == nil)
 
-local answer = P.route({ url = P.url("agents.summon_needs_attention", false) }, cx, api)
-stored = P.read(store[P.KEY])
-check("a tap sets the known key and publishes again at once",
-	answer ~= nil and answer.handled and tern_settings["agents.summon_needs_attention"] == false
-		and stored ~= nil and stored["agents.summon_needs_attention"] == false)
-
-P.route({ url = P.ROUTE .. "set?key=terminal.font_size&on=1" }, cx, api)
-check("an unknown key changes nothing", tern_settings["terminal.font_size"] == nil and toasts == 0)
-check("another scheme is not this route", P.route({ url = "tern-simul-move://x" }, cx, api) == nil)
-check("read keeps booleans of known keys only",
-	P.read({ ["agents.summon_needs_attention"] = "yes", other = true }) ~= nil
-		and next(P.read({ ["agents.summon_needs_attention"] = "yes", other = true }) :: any) == nil
-		and P.read("x") == nil)
+local answer = P.route({ url = P.OPEN }, cx)
+check("Open Tern Settings runs Tern's preferences command and writes nothing",
+	answer ~= nil and answer.handled and #commands == 1 and commands[1] == "preferences" and writes == 0)
+P.route({ url = P.ROUTE .. "set?key=agents.summon_needs_attention&on=0" }, cx)
+check("the old write link changes nothing", writes == 0 and #commands == 1)
+check("another scheme is not this route", P.route({ url = "tern-simul-move://x" }, cx) == nil)
 
 local rows = P.rows({ ["agents.summon_needs_attention"] = true })
-local first = Fake.by_class(rows[1], "ar-choice")
-check("a row draws On and Off, the value lit and the recommended one marked",
-	#rows == 2 and #first == 2 and Fake.has_class(first[1], "is-on") and not Fake.has_class(first[2], "is-on")
-		and string.find(Fake.text(rows[1]), "(recommended)", 1, true) ~= nil
-		and first[2].p.actions.click == "tern-pref=agents.summon_needs_attention:off")
-check("a value Simul has not read says so", string.find(Fake.text(rows[2]), "no value from Tern", 1, true) ~= nil)
+check("a conflicting setting that is on gets one row with Open Tern Settings",
+	#rows == 1 and string.find(Fake.text(rows[1]), "Bring to the middle", 1, true) ~= nil
+		and string.find(Fake.text(rows[1]), "recommended", 1, true) == nil
+		and Fake.by_class(rows[1], "ar-choice")[1].p.actions.click == "tern-settings")
+check("no row while it is off or unread",
+	#P.rows({ ["agents.summon_needs_attention"] = false }) == 0 and #P.rows(nil) == 0 and #P.rows({}) == 0)
 
 T.done()

@@ -201,16 +201,23 @@ end
 -- order, a bare /compact (user, 2026-12-12): a submenu on the Mac, whose
 -- parent row sends nothing. A small pane gets them in the menu itself, each
 -- named "Compact: …", as add_run does: Tern 0.9.50's iPhone app also opened
--- the submenu off the screen (user, 2026-12-12).
+-- the submenu off the screen (user, 2026-12-12). Snapcompact stands first,
+-- outside the submenu: it makes no model call, so it is the cheap one to
+-- reach at once (user, 2026-12-12: "the only one that may deserve a top
+-- level"). Handoff is one of the methods, with no row of its own.
+local SNAPCOMPACT = "compact snapcompact"
 local function add_compact(out: { Entry }, pane: string, place: Place?)
 	local narrow = place ~= nil and place.narrow == true
 	local prefix = if narrow then "Compact: " else ""
+	table.insert(out, item("cmd=" .. pane .. ":" .. SNAPCOMPACT, "Snapcompact (no model call)"))
 	local methods: { Entry } = { item("cmd=" .. pane .. ":compact", prefix .. (if narrow then "default order" else "Default order")) }
 	if not narrow then
 		table.insert(methods, "-")
 	end
 	for _, method in Commands.COMPACT_METHODS do
-		table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, prefix .. method.label))
+		if method.cmd ~= SNAPCOMPACT then
+			table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, prefix .. method.label))
+		end
 	end
 	if narrow then
 		for _, entry in methods do
@@ -329,7 +336,6 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		if after then
 			table.insert(out, { header = "After you answer" })
 		end
-		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off context"))
 		add_compact(out, pane, place)
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);

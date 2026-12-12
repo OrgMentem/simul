@@ -97,13 +97,12 @@ end
 
 -- omp's compaction methods, as `/compact <mode>` takes them (omp 19.5.1), in
 -- the order of omp's default `compaction.methodOrder` and with omp's own
--- names. Not omp's handoff method: the menu's own Hand off context sends it
--- (as omp's /handoff alias, Commands.handoff_alias), and a second row for it
--- asked "why are there two handoffs?" (user, 2026-12-12).
+-- names. A handoff goes as omp's /handoff alias (Commands.handoff_alias).
 export type Method = { cmd: string, label: string }
 Commands.COMPACT_METHODS = table.freeze({
 	{ cmd = "compact remote", label = "Server compaction" },
 	{ cmd = "compact snapcompact", label = "Snapcompact" },
+	{ cmd = "handoff", label = "Handoff" },
 	{ cmd = "compact spotlight", label = "Spotlight" },
 	{ cmd = "compact shake", label = "Shake" },
 	{ cmd = "compact smolscan", label = "Smolscan" },

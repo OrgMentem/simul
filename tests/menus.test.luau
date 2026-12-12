@@ -177,11 +177,12 @@ check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle",
 -- for a role omp names a model for.
 local roles = { default = "anthropic/claude-haiku-5-5", smol = "openai-codex/gpt-6.1-terra", slow = "bad model; rm -rf" }
 local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles) or {}
-check("an omp's menu hands off its context", has(omp_menu, "cmd=20:handoff") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
+check("an omp's menu snapcompacts at the top level", has(omp_menu, "cmd=20:compact snapcompact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
 do
 	-- Every compaction method after omp's own order (user, 2026-12-12): a
 	-- submenu on the Mac, rows of the menu itself on a small pane (the
-	-- iPhone app opened the submenu off the screen). Handoff only once.
+	-- iPhone app opened the submenu off the screen). Snapcompact at the top
+	-- level, handoff among the methods, each only once.
 	local function compact_ids(menu: { any }): string?
 		for _, e in menu do
 			if type(e) == "table" and e.label == "Compact context" and e.items ~= nil then
@@ -190,14 +191,15 @@ do
 		end
 		return nil
 	end
-	local want = "cmd=20:compact cmd=20:compact remote cmd=20:compact snapcompact cmd=20:compact spotlight"
+	local want = "cmd=20:compact cmd=20:compact remote cmd=20:handoff cmd=20:compact spotlight"
 		.. " cmd=20:compact shake cmd=20:compact smolscan cmd=20:compact soft"
 	check("Compact context is a submenu of omp's order and every method", compact_ids(omp_menu) == want and not has(omp_menu, "cmd=20:compact"), compact_ids(omp_menu))
 	local small = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles, nil, { narrow = true }) or {}
 	local flat: { string } = {}
 	local labelled = true
 	for _, e in small do
-		if type(e) == "table" and type(e.id) == "string" and string.match(e.id, "^cmd=20:compact") ~= nil then
+		if type(e) == "table" and type(e.id) == "string" and e.id ~= "cmd=20:compact snapcompact"
+			and (string.match(e.id, "^cmd=20:compact") ~= nil or e.id == "cmd=20:handoff") then
 			table.insert(flat, e.id)
 			labelled = labelled and string.sub(e.label, 1, 9) == "Compact: "
 		end
@@ -205,15 +207,20 @@ do
 	check("a small pane lists the methods in the menu itself, each named Compact: …",
 		compact_ids(small) == nil and table.concat(flat, " ") == want and labelled and wellformed(small) and tidy(small)
 			and entry(small, "cmd=20:compact smolscan").label == "Compact: Smolscan", table.concat(flat, " "))
-	local handoffs = 0
-	for _, menu in { omp_menu, small } do
+	local function count(menu: { any }, id: string): number
+		local n = 0
 		for _, e in menu do
-			if type(e) == "table" and (e.id == "cmd=20:handoff" or (e.items ~= nil and has(e.items, "cmd=20:handoff"))) then
-				handoffs += 1
+			if type(e) == "table" and (e.id == id or (e.items ~= nil and has(e.items, id))) then
+				n += 1
 			end
 		end
+		return n
 	end
-	check("the handoff has one row, on the Mac and on a small pane", handoffs == 2, tostring(handoffs))
+	check("handoff and snapcompact have one row each, snapcompact at the top level, on the Mac and on a small pane",
+		count(omp_menu, "cmd=20:handoff") == 1 and count(small, "cmd=20:handoff") == 1
+			and not has(omp_menu, "cmd=20:handoff") and entry(small, "cmd=20:handoff").label == "Compact: Handoff"
+			and count(omp_menu, "cmd=20:compact snapcompact") == 1 and count(small, "cmd=20:compact snapcompact") == 1
+			and entry(omp_menu, "cmd=20:compact snapcompact").label == "Snapcompact (no model call)")
 end
 check("a role's entry switches this session to the role", has(omp_menu, "role-switch=20:default") and has(omp_menu, "role-switch=20:smol"))
 do
@@ -311,8 +318,8 @@ do
 			and has(ideas, "role-switch=26:smol"), table.concat(ids(ideas), " "))
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
-check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff")
-	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))
+check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:compact snapcompact")
+	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:compact snapcompact"))
 do
 	-- On a dialog the keys would go to it: the entries say they run after the answer.
 	local menu = Menus.agent(agent(22, "needs", "waiting_input", { omp = current, omp_session = "s22" }), "agents", NOW, roles) or {}
@@ -321,10 +328,10 @@ do
 		if type(e) == "table" and e.header == "After you answer" then at = i end
 	end
 	check("an omp agent on a dialog offers its commands under 'After you answer'",
-		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "cmd=22:handoff" and type(menu[at + 2]) == "table" and menu[at + 2].label == "Compact context")
+		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "cmd=22:compact snapcompact" and type(menu[at + 2]) == "table" and menu[at + 2].label == "Compact context")
 	-- The pick keeps to the session it was made in: none before the list names it.
 	local unnamed = Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}
-	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "cmd=22:handoff"))
+	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "cmd=22:compact snapcompact"))
 end
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.
@@ -426,7 +433,7 @@ end
 do
 	check("the copy entries are one group, the copy row last in it", group_of(menu, "copy") == "copy-path=a7|/work/ledger copy-text=7 copy" and entry(menu, "copy").label == "Copy card text", group_of(menu, "copy"))
 	local busy = Menus.agent(agent(20, "working", "working", { omp = current, text = "done" }), "agents", NOW, roles) or {}
-	check("the copy group comes before omp's commands", group_of(busy, "copy") == "copy-path=a20|/work/ledger copy-text=20 copy" and (table.find(ids(busy), "copy") :: number) < (table.find(ids(busy), "cmd=20:handoff") :: number), table.concat(ids(busy), " "))
+	check("the copy group comes before omp's commands", group_of(busy, "copy") == "copy-path=a20|/work/ledger copy-text=20 copy" and (table.find(ids(busy), "copy") :: number) < (table.find(ids(busy), "cmd=20:compact snapcompact") :: number), table.concat(ids(busy), " "))
 	local line = Menus.agent(needs, "projects", NOW, nil, nil, { noun = "line" }) or {}
 	check("an agent's line names a line", entry(line, "copy").label == "Copy line text")
 	check("an open card names its header", entry(Menus.agent(needs, "agents", NOW, nil, nil, { noun = "header" }) or {}, "copy").label == "Copy header text")

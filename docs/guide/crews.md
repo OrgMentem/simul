@@ -16,6 +16,11 @@ If a parent leaves the list, its child can head a crew with its own workers.
 
 ## Read a crew card
 
+The header starts with the lead's project mark, as the lead's own card
+does: a badge on the mark shows the lead's reason or a spinner shows that
+it works. The dots at the right end show the workers, then their count.
+When you open the card, it shows a tab for each member.
+
 The lead's tab comes first, then workers who need you in queue order,
 then the other workers in pane order. Workers who need you but have no
 queue position come after those with one. Ties follow pane order.

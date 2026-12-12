@@ -3192,7 +3192,6 @@
 	& :is(.ar-reason-i, .ar-hd-ri, .ar-draft, .ar-todo-m, .ar-mk-pick) .sf-icon { width: 12px; height: 12px; }
 	& :is(.ar-ask-noted, .ar-crew-loose, .ar-crew-act) .sf-icon { width: 11px; height: 11px; }
 	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
-	& .ar-crew-title .sf-icon { color: var(--t2); }
 	& :is(.ar-reason-i, .ar-hd-ri).is-dot { width: 4px; height: 4px; margin: 0 2px; border-radius: 2px; background: currentColor; }
 }
 

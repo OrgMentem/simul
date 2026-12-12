@@ -198,11 +198,18 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	else
 		cache, edge = Card.top_edge(ctx, root)
 	end
+	-- The header leads with the lead's own mark, as the lead's card of its
+	-- own would (Card.head_parts in its own lane: its project tile, with its
+	-- reason badge or spinner; the project's name in the tile's tooltip).
+	-- Nothing else marks the crew: the worker lamps and count say it closed,
+	-- the member tabs open (user, 2026-12-12, prototype crew-head design A:
+	-- "a crew card should not have a different logo at the start of it's
+	-- header; it should show the project logo of the lead").
+	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
+	local head_title = table.clone(if parts ~= nil then parts.lead else {})
+	table.insert(head_title, U.text("ar-crew-title-t", string.match(root.title, ":%s*(.+)$") or root.title, "t"))
 	local heading = U.div("ar-crew-heading", {
-		U.div("ar-card-title ar-crew-title", {
-			U.icon("tree"),
-			U.text("ar-crew-title-t", C.project_label(ctx.settings, root.project) .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "t"),
-		}, "title"),
+		U.div("ar-card-title ar-crew-title", head_title, "title"),
 		Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil),
 	}, "head")
 	local head = { heading }

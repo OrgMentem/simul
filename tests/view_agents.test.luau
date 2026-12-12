@@ -2604,6 +2604,14 @@ do
 	check("the crew keeps one cache edge first with its root's header action", crew_card.c[1].p.key == "cache"
 		and Fake.act(crew_card.c[1]) == "head=106" and #Fake.by_class(crew_card, "ar-card-cache") == 1)
 	check("crew tabs default to first need", Fake.by_key(Fake.by_key(tree, "crew-tabs"), "t101").p.class == "ar-ct is-on")
+	-- The crew header leads with the lead's own project mark, and its title
+	-- names no project (the tile's tooltip does).
+	local crew_title = Fake.by_class(Fake.by_class(tree, "ar-crew-heading")[1], "ar-crew-title")[1]
+	local lead_mark = crew_title.c[1]
+	check("the crew header leads with the lead's project mark", lead_mark.p.key == "mark" and Fake.has_class(lead_mark, "ar-hd-tile")
+		and lead_mark.p.title == "Project: " .. C.project_label(ctx.settings, root.project))
+	check("the crew title names no project",
+		string.find(Fake.text(Fake.by_class(crew_title, "ar-crew-title-t")[1]), C.project_label(ctx.settings, root.project) .. " · ", 1, true) == nil)
 	-- A crew of one project keeps the lane dot; one of several projects
 	-- puts each member's header mark (its project tile) in its place.
 	local function tab_mark(t: any, pane: number): any?

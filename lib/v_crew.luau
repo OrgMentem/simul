@@ -208,10 +208,18 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
 	local head_title = if parts ~= nil then parts.lead else {}
 	table.insert(head_title, U.text("ar-crew-title-t", root.title, "t"))
-	local row = {
-		U.div("ar-card-title ar-crew-title", head_title, "title"),
-		Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil),
-	}
+	local id = "crew-titles-" .. root.pane
+	local listing = ctx.ui.info == id
+	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
+	local row = { U.div("ar-card-title ar-crew-title", head_title, "title") }
+	if open then
+		table.insert(row, U.el("button", {
+			key = "titles", class = "ar-crew-titles", title = if listing then "Show tabs" else "Show member titles",
+			attrs = { ["aria-expanded"] = tostring(listing) }, actions = { click = "info=" .. id },
+		}, { lamps, U.icon(if listing then "chevron-up" else "chevron-down") }))
+	else
+		table.insert(row, lamps)
+	end
 	if open and picked ~= nil then
 		for _, icon in require("./snooze").corner(ctx, picked, {}) do table.insert(row, icon) end
 	end
@@ -271,7 +279,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				local mark = if mixed then header_mark(member) else nil
 				local label = {}
 				table.insert(label, mark or U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"))
-				table.insert(label, U.text("", name, "name"))
+				table.insert(label, U.text(if listing then "ar-ct-full" else "", if listing then member.title else name, "name"))
 				if member.loose and not needs then table.insert(label, U.text("is-n", "· loose", "n")) end
 				if line ~= nil then
 					table.insert(label, U.el("i", { key = "ttl", class = "ar-crew-ttl" .. (if line.tone == "expiring" then " is-expiring" else "") }, {
@@ -284,7 +292,9 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 					member_ctx.ui.open, member_ctx.ui.crew_active = pane, nil
 					body = Card.body_parts(member_ctx, picked, {}, label)
 				end
-				table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close"))
+				if (listing and pane ~= root.pane) or (not listing and pane == picked.pane) then
+					table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close"))
+				end
 				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
 				local title = name .. (if mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
 				table.insert(tabs, U.el("button", {
@@ -295,7 +305,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				}, label))
 			end
 		end
-		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs" }, tabs))
+		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, tabs))
 		if picked.loose then
 			local actions = Crew.loose_actions(ctx, picked, names)
 			if actions ~= nil then table.insert(kids, actions) end

@@ -22,7 +22,9 @@ it works. The dots at the right end show the workers, then their count.
 The header keeps the lead's full title when you switch tabs.
 Each tab shows the member's short name. Its messages appear below the tabs.
 
-- Select **×** on a tab to close only that agent. If you close the lead,
+- Tap the worker count to see all titles. Select a row to switch tabs.
+  Each worker row has an **×** to close that worker.
+- Select **×** on the active tab to close only that agent. If you close the lead,
   the workers stay open.
 - Select **×** in the card header to close the crew. Check the list of
   agents before you confirm. Simul stops their turns and deletes their drafts.

@@ -2921,6 +2921,18 @@
 	& .ar-ct:is(:hover, .is-on) { color: var(--t1); }
 	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }
 }
+.sf-region.sf-region .ar-crew .ar-crew-titles {
+	display: inline-flex; align-items: center; gap: 4px; flex: none; height: 32px; margin: -6px 0; color: var(--t2);
+	&:hover { color: var(--t1); }
+	& > .sf-icon { width: 12px; height: 12px; }
+}
+.ar-card.ar-crew .ar-ct:not(.is-on) { padding-right: 10px; }
+.ar-card.ar-crew [data-role='ar.crew-tabs'].ar-crew-list {
+	align-self: stretch; flex-direction: column; max-height: min(200px, 30vh); overflow-y: auto; overflow-x: hidden;
+	& .ar-ct { min-height: 34px; height: auto; align-self: stretch; padding-right: 0; }
+	& .ar-ct-full { flex: 1; min-width: 0; padding: 7px 0; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.25; }
+	& .ar-ct .ar-ct-x { height: 34px; width: 34px; }
+}
 .ar-ct > .is-n { color: var(--warn); }
 .ar-crew-ttl {
 	position: absolute; inset: 0 0 auto; height: 2px; background: rgb(from var(--t1) r g b / 9%);

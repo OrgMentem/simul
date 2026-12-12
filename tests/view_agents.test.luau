@@ -2639,11 +2639,21 @@ do
 		and #Fake.by_class(crew_card, "ar-card-title") == 1)
 	check("the header closes the crew even when a worker is selected",
 		Fake.act(Fake.by_key(Fake.by_key(crew_card, "main"), "close-crew")) == "crew-close=106")
+	ctx.ui.info = "crew-titles-106"
+	local directory = Fake.by_class(app_of(ctx), "ar-crew-list")[1]
 	for _, pane in crew.members do
 		local tab = Fake.by_key(Fake.by_key(crew_card, "crew-tabs"), "t" .. pane)
-		check("the tab closes only member " .. pane, Fake.act(Fake.by_key(tab, "close")) == "sheet-close=" .. pane
-			and Fake.act(tab) == "crew-pick=106:" .. pane)
+		local close = Fake.by_key(tab, "close")
+		check("only the selected tab has a close: " .. pane,
+			if pane == 101 then Fake.act(close) == "sheet-close=101" else close == nil)
+		local row = Fake.by_key(directory, "t" .. pane)
+		local button = Fake.by_key(row, "close")
+		check("the directory names and selects member " .. pane, Fake.text(Fake.by_key(row, "name")) == by_pane(ctx.list, pane).title
+			and Fake.act(row) == "crew-pick=106:" .. pane)
+		check("only workers have a directory close: " .. pane,
+			if pane == 106 then button == nil else Fake.act(button) == "sheet-close=" .. pane)
 	end
+	ctx.ui.info = nil
 	check("a crew counts once, in its card's lane", Top.counts(ctx.list).needs == #Model.lane(ctx.list, "needs")
 		and Top.counts(ctx.list).working == #Model.lane(ctx.list, "working") and Top.counts(ctx.list).idle == #Model.lane(ctx.list, "idle"))
 	local in_crews = ctx.list.facts.in_crews

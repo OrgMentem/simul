@@ -5886,6 +5886,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(value) :: number
 		require("./lib/ask_bubble").toggle(pane, (ui.asks or {})[tostring(pane)], function() pcall(function() roster.cx:render() end) end)
 	end
+	-- The compaction drawer of a small pane (lib/compact_pick.luau).
+	if require("./lib/compact_pick").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if string.sub(act, 1, 7) == "update-" then
 		-- The update row in Settings › Alerts (lib/update.luau).
@@ -8187,6 +8189,8 @@ tern.block.define("roster", {
 				ui.ask_pop = nil
 			end
 		end
+		-- The compaction drawer (lib/compact_pick.luau) when no sheet is up.
+		if layer == nil and ui.sheet == nil then layer = require("./lib/compact_pick").layer(ctx) end
 		-- The cold choices (lib/v_cold.luau) when no sheet or pop-out is up.
 		if layer == nil and ui.sheet == nil and open_agent ~= nil then
 			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
@@ -8325,6 +8329,11 @@ tern.block.define("roster", {
 		if roster.ui.editing == nil and not roster.ui.search_open and roster.ui.sheet == nil and type(key) == "table"
 			and key.name == "escape" and not key.meta and not key.ctrl and not key.alt
 			and require("./lib/v_layer_sheet").escape(roster.ui) then
+			cx:render()
+			return true
+		end
+		-- Esc closes the compaction drawer (lib/compact_pick.luau).
+		if require("./lib/compact_pick").key(roster.ui, key) then
 			cx:render()
 			return true
 		end

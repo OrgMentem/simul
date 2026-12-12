@@ -1894,6 +1894,8 @@ export type Ui = {
 	-- pane, and the pop-out open by a mark. Not saved.
 	asks: { [string]: AskUi }?,
 	ask_pop: { pane: number, n: number, turn: string }?,
+	-- The pane whose compaction methods show in a drawer (lib/compact_pick.luau). Not saved.
+	compact_pick: number?,
 	-- The card whose dialog takes the keys (lib/ask_keys.luau): its cursor's
 	-- stop on the question it was on. Not saved.
 	ask_keys: AskKeys?,

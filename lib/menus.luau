@@ -212,28 +212,45 @@ end
 -- user, 2026-12-12). Unknown (an older feed): shown.
 local SNAPCOMPACT = "compact snapcompact"
 local SPOTLIGHT = "compact spotlight"
+-- Whether the agent's menu offers omp's commands: an omp at its prompt,
+-- working, or on a dialog that a pick can wait for (lib/after_dialog.luau).
+function Menus.takes_compact(agent: C.Agent): boolean
+	local after = require("./after_dialog").waits(agent, "cmd")
+	return agent.omp ~= nil and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true
+end
+
+-- The compaction methods behind Compact context: omp's default order first,
+-- then each method in that order (Commands.COMPACT_METHODS). Snapcompact has
+-- its own row at the top level, and Spotlight goes where omp cannot run it.
+function Menus.compact_choices(agent: C.Agent): { Commands.Method }
+	local out: { Commands.Method } = { { cmd = "compact", label = "Default order" } }
+	for _, method in Commands.COMPACT_METHODS do
+		if method.cmd ~= SNAPCOMPACT and (method.cmd ~= SPOTLIGHT or agent.spotlight ~= false) then
+			table.insert(out, method)
+		end
+	end
+	return out
+end
+
+-- A small pane gets one row that opens the methods in Simul's own drawer
+-- (lib/compact_pick.luau): the phone drew the submenu off the screen, and
+-- the methods as rows filled the menu's height (user, 2026-12-12).
 local function add_compact(out: { Entry }, pane: string, place: Place?, agent: C.Agent)
-	local narrow = place ~= nil and place.narrow == true
-	local prefix = if narrow then "Compact: " else ""
 	if agent.model_images ~= false then
 		table.insert(out, item("cmd=" .. pane .. ":" .. SNAPCOMPACT, "Snapcompact (no model call)"))
 	end
-	local methods: { Entry } = { item("cmd=" .. pane .. ":compact", prefix .. (if narrow then "default order" else "Default order")) }
-	if not narrow then
-		table.insert(methods, "-")
+	if place ~= nil and place.narrow == true then
+		table.insert(out, item("compact-pick=" .. pane, "Compact context…"))
+		return
 	end
-	for _, method in Commands.COMPACT_METHODS do
-		if method.cmd ~= SNAPCOMPACT and (method.cmd ~= SPOTLIGHT or agent.spotlight ~= false) then
-			table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, prefix .. method.label))
+	local methods: { Entry } = {}
+	for i, method in Menus.compact_choices(agent) do
+		table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, method.label))
+		if i == 1 then
+			table.insert(methods, "-")
 		end
 	end
-	if narrow then
-		for _, entry in methods do
-			table.insert(out, entry)
-		end
-	else
-		table.insert(out, item("cmd", "Compact context", nil, { items = methods }))
-	end
+	table.insert(out, item("cmd", "Compact context", nil, { items = methods }))
 end
 
 -- An agent's card or line. Only what no click or tap on the card reaches:
@@ -339,7 +356,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	-- (lib/after_dialog.luau; user, 2026-12-10), under a dim line that says so;
 	-- only where the list names the session, which the pick must keep to.
 	local after = require("./after_dialog").waits(agent, "cmd")
-	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true then
+	if Menus.takes_compact(agent) then
 		table.insert(out, "-")
 		if after then
 			table.insert(out, { header = "After you answer" })

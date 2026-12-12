@@ -30,6 +30,7 @@ local ACTS: { [string]: boolean } = {
 	["crew-leave"] = true,
 	["crew-join"] = true,
 	["cmd"] = true,
+	["compact-pick"] = true,
 	["role-switch"] = true,
 	["role-level"] = true,
 	["dismiss"] = true,
@@ -180,8 +181,9 @@ local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }),
 check("an omp's menu snapcompacts at the top level", has(omp_menu, "cmd=20:compact snapcompact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
 do
 	-- Every compaction method after omp's own order (user, 2026-12-12): a
-	-- submenu on the Mac, rows of the menu itself on a small pane (the
-	-- iPhone app opened the submenu off the screen). Snapcompact at the top
+	-- submenu on the Mac; on a small pane one row that opens them in Simul's
+	-- drawer (the iPhone app opened the submenu off the screen, and the
+	-- methods as rows filled the menu's height). Snapcompact at the top
 	-- level, handoff among the methods, each only once.
 	local function compact_ids(menu: { any }): string?
 		for _, e in menu do
@@ -194,19 +196,46 @@ do
 	local want = "cmd=20:compact cmd=20:compact remote cmd=20:handoff cmd=20:compact spotlight"
 		.. " cmd=20:compact shake cmd=20:compact smolscan cmd=20:compact soft"
 	check("Compact context is a submenu of omp's order and every method", compact_ids(omp_menu) == want and not has(omp_menu, "cmd=20:compact"), compact_ids(omp_menu))
-	local small = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles, nil, { narrow = true }) or {}
-	local flat: { string } = {}
-	local labelled = true
+	local small_agent = agent(20, "working", "working", { omp = current })
+	local small = Menus.agent(small_agent, "agents", NOW, roles, nil, { narrow = true }) or {}
+	local methods: { string } = {}
 	for _, e in small do
 		if type(e) == "table" and type(e.id) == "string" and e.id ~= "cmd=20:compact snapcompact"
 			and (string.match(e.id, "^cmd=20:compact") ~= nil or e.id == "cmd=20:handoff") then
-			table.insert(flat, e.id)
-			labelled = labelled and string.sub(e.label, 1, 9) == "Compact: "
+			table.insert(methods, e.id)
 		end
 	end
-	check("a small pane lists the methods in the menu itself, each named Compact: …",
-		compact_ids(small) == nil and table.concat(flat, " ") == want and labelled and wellformed(small) and tidy(small)
-			and entry(small, "cmd=20:compact smolscan").label == "Compact: Smolscan", table.concat(flat, " "))
+	check("a small pane opens the methods in a drawer from one row, Compact context…",
+		compact_ids(small) == nil and #methods == 0 and entry(small, "compact-pick=20") ~= nil
+			and entry(small, "compact-pick=20").label == "Compact context…" and wellformed(small) and tidy(small), table.concat(methods, " "))
+	-- The drawer (lib/compact_pick.luau): the same methods as the submenu, in
+	-- the same order; a pick closes it and runs the menu's `cmd`; a tap on
+	-- the backdrop, its x or Esc only closes it.
+	local Pick = require("../lib/compact_pick")
+	local list = { agents = { small_agent } } :: any
+	local ui = { compact_pick = 20, settings_cols = 40, settings_rows = 50 } :: any
+	local layer = Pick.layer({ ui = ui, list = list } :: any)
+	local overlay = if layer ~= nil then Fake.find(layer, function(n) return n.k == "overlay" end) else nil
+	local acts: { string } = {}
+	for _, b in if layer ~= nil then Fake.by_class(layer, "ar-cold-opt") else {} do
+		table.insert(acts, (string.gsub(Fake.act(b) or "", "^compact%-go=", "cmd=")))
+	end
+	check("the drawer lists the submenu's methods, a bottom drawer on a phone that a tap outside closes",
+		table.concat(acts, " ") == want and overlay ~= nil and overlay.p.side == "bottom" and overlay.p.modal == true
+			and overlay.p.actions.outside == "compact-pick=" and string.find(Fake.text(layer), "/compact smolscan", 1, true) ~= nil, table.concat(acts, " "))
+	local ran: { string } = {}
+	local function run(a: string, v: string) table.insert(ran, a .. "=" .. v) end
+	local picked = Pick.act(ui, "compact-go", "20:compact smolscan", run)
+	check("a pick in the drawer closes it and runs the method as the menu's row does", picked and ui.compact_pick == nil and table.concat(ran, " ") == "cmd=20:compact smolscan")
+	Pick.act(ui, "compact-pick", "20", run)
+	local opened = ui.compact_pick == 20
+	Pick.act(ui, "compact-pick", "", run)
+	local closed = ui.compact_pick == nil
+	Pick.act(ui, "compact-pick", "20", run)
+	check("the menu row opens the drawer; the backdrop, the x and Esc only close it", opened and closed and Pick.key(ui, { name = "escape" }) and ui.compact_pick == nil and #ran == 1)
+	ui.compact_pick = 20
+	local gone = Pick.layer({ ui = ui, list = { agents = {} } } :: any)
+	check("a drawer whose agent has gone closes", gone == nil and ui.compact_pick == nil)
 	local function count(menu: { any }, id: string): number
 		local n = 0
 		for _, e in menu do
@@ -217,8 +246,7 @@ do
 		return n
 	end
 	check("handoff and snapcompact have one row each, snapcompact at the top level, on the Mac and on a small pane",
-		count(omp_menu, "cmd=20:handoff") == 1 and count(small, "cmd=20:handoff") == 1
-			and not has(omp_menu, "cmd=20:handoff") and entry(small, "cmd=20:handoff").label == "Compact: Handoff"
+		count(omp_menu, "cmd=20:handoff") == 1 and not has(omp_menu, "cmd=20:handoff")
 			and count(omp_menu, "cmd=20:compact snapcompact") == 1 and count(small, "cmd=20:compact snapcompact") == 1
 			and entry(omp_menu, "cmd=20:compact snapcompact").label == "Snapcompact (no model call)")
 	-- omp runs snapcompact only for a model that takes images (user, 2026-12-12).
@@ -229,10 +257,11 @@ do
 		count(text_mac, "cmd=20:compact snapcompact") == 0 and count(text_small, "cmd=20:compact snapcompact") == 0
 			and compact_ids(text_mac) == want and wellformed(text_small) and tidy(text_small))
 	local no_stencil = agent(20, "working", "working", { omp = current, spotlight = false })
-	local stencil_small = Menus.agent(no_stencil, "agents", NOW, roles, nil, { narrow = true }) or {}
-	check("an omp that cannot run Spotlight gets no Spotlight row, on the Mac or a small pane",
+	local no_spotlight: { string } = {}
+	for _, method in Menus.compact_choices(no_stencil) do table.insert(no_spotlight, method.cmd) end
+	check("an omp that cannot run Spotlight gets no Spotlight row, in the submenu or the drawer",
 		compact_ids(Menus.agent(no_stencil, "agents", NOW, roles) or {}) == string.gsub(want, " cmd=20:compact spotlight", "")
-			and count(stencil_small, "cmd=20:compact spotlight") == 0 and has(stencil_small, "cmd=20:compact shake"))
+			and table.find(no_spotlight, "compact spotlight") == nil and table.find(no_spotlight, "compact shake") ~= nil)
 	check("a model that takes images keeps it",
 		has(Menus.agent(agent(20, "working", "working", { omp = current, model_images = true }), "agents", NOW, roles) or {}, "cmd=20:compact snapcompact"))
 end

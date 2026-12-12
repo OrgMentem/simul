@@ -1,0 +1,7 @@
+schema = 1
+id = "omp-canary-screen"
+name = "omp screen canary probe"
+version = "0.1.0"
+description = "Records omp's TSP surfaces for tools/omp-canary-screen/run. Window only; no block."
+icon = "scan-eye"
+window = "window.luau"

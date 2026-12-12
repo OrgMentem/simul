@@ -339,14 +339,32 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   commands need the pane.
 - omp can refuse a command while another command runs. See
   [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
-- A `/handoff` that omp does not start within 3 seconds counts as
-  refused. A handoff that you cancel in the pane, or that fails after it
-  starts, keeps the card in **Working** and shows as not confirmed after
-  the wait, up to 5 minutes: omp 19.5 tells its extensions about the start
-  and the end, but not about a cancel or a failure. An omp that started
-  before you updated Simul reports no handoff, so the card counts the send
-  as sent once Tern accepts it. An omp that runs without Simul's extension
-  shows the handoff as not confirmed.
+- A `/handoff`, a `/compact` or a `/btw` question that omp does not start
+  within about 3 seconds counts as refused. A compaction that you cancel in
+  the pane, or that fails after it starts, keeps the card in **Working** and
+  shows as not confirmed after the wait, up to 5 minutes: omp tells its
+  extensions about the start and the end, but not about a cancel or a
+  failure. An omp that started before you updated Simul reports no command
+  outcomes, so the card counts each command as sent once Tern accepts it.
+  Restart the agent to get the outcomes. An omp that runs without Simul's
+  extension shows a compaction as not confirmed.
+- A `/switch` counts as done when the agent's model or thinking level
+  changes within about 3 seconds. A model that you pick in the pane in
+  that time counts for the card's `/switch` too. A `/switch` to the
+  agent's current model counts as sent; when omp refuses it, the card
+  shows omp's message.
+- A command that you send while the agent works, such as `/switch` with no
+  model, counts as sent when the agent's turn ends, also when omp ran it at
+  once.
+- A `/compact` that you queue in the pane while another compaction runs
+  can take the first compaction's result when the first ends within about
+  3 seconds.
+- A command that omp refuses with a message on its screen, other than a
+  compaction, a `/btw` question or a `/switch`, counts as sent. The card
+  shows omp's message.
+- The restart cost in a folder move needs the model's context window from
+  Simul's model list or from the agent's extension. Without either, the
+  card leaves the cost out.
 - **interrupt and send** stops waiting after 30 seconds.
 - An attachment in omp's composer can block steers, follow-ups and commands,
   including code commands. Sending or clearing the attachment in the pane

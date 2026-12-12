@@ -753,6 +753,8 @@ do
 	local dialog_editor = { id = "q", k = "col", p = { role = "omp.editor.ask" }, c = { { id = "q/field", k = "editor", p = { text = "dialog", ghost = "nope" } } } }
 	local mixed = simul.composer(dock({ text = "" }, { dialog_editor }))
 	check("another editor in the dock is not the composer", mixed ~= nil and mixed.id == "j.line/input" and mixed.ghost == nil)
+	check("a guess needs both the feed and the screen to say the field is empty", simul.prediction(typed, "idle", true) == nil
+		and simul.prediction(empty, "idle", false) == nil and simul.prediction(empty, "idle", true) == "Go with the first one.")
 	check("no composer, no guess", simul.composer({ main = { id = "dock", k = "col", c = {} } }) == nil and simul.composer("text") == nil and simul.prediction(nil, "idle") == nil)
 	-- omp 19.4 draws its subagent tray before the composer: 42 cards made
 	-- 631 nodes there (2026-12-02), past the walk's old 500.
@@ -775,13 +777,14 @@ do
 	check("a tree-level more counts", simul.cut({ more = 3 }) and not simul.cut("text") and not simul.cut(nil))
 end
 
--- attached: omp's attachment markers and chips in its composer text (omp
--- 18.20.3 `composer-attachments.ts`, `symbols.ts`), which a send through the
--- composer would lose.
+-- has_attachment: omp's attachment markers and chips in its composer text
+-- (omp 18.20.3 `composer-attachments.ts`, `symbols.ts`), which a send through
+-- the composer would lose.
 do
-	check("attached: omp's markers", simul.attached("look [Image #1, 800x600] here") and simul.attached("[Paste #2 +40 lines]") and simul.attached("[Video #1]"))
-	check("attached: unicode, nerd and ASCII chips", simul.attached("see \u{1F5BC} #1 now") and simul.attached("\u{1F5BC}\u{FE0F} #2") and simul.attached("\u{F03E} #3") and simul.attached("img #1 then") and simul.attached("a txt #2") and simul.attached("vid #1"))
-	check("attached: plain text is not", not simul.attached("fix issue #12 and #3") and not simul.attached("check [Issue #12]") and not simul.attached("[Paste] #1") and not simul.attached("café #12") and not simul.attached("→ #3") and not simul.attached("img#1") and not simul.attached("bigimg #1") and not simul.attached(""))
+	local attached = require("../lib/omp_words").has_attachment
+	check("has_attachment: omp's markers", attached("look [Image #1, 800x600] here") and attached("[Paste #2 +40 lines]") and attached("[Video #1]"))
+	check("has_attachment: unicode, nerd and ASCII chips", attached("see \u{1F5BC} #1 now") and attached("\u{1F5BC}\u{FE0F} #2") and attached("\u{F03E} #3") and attached("img #1 then") and attached("a txt #2") and attached("vid #1"))
+	check("has_attachment: plain text is not", not attached("fix issue #12 and #3") and not attached("check [Issue #12]") and not attached("[Paste] #1") and not attached("café #12") and not attached("→ #3") and not attached("img#1") and not attached("bigimg #1") and not attached(""))
 end
 
 -- btw_close: the Close of omp's BTW sheet in the layer region, as omp 18.19

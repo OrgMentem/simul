@@ -206,10 +206,7 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	local models = if type(catalog) == "table" and type(catalog.models) == "table" then catalog.models else {}
 	local model = models[key]
 	local window = if type(model) == "table" then model.window else nil
-	if window == nil and type(agent.context_total) == "string" then
-		local n, unit = string.match(agent.context_total, "^(%d+%.?%d*)([KMB]?)$")
-		window = if n ~= nil then (tonumber(n) :: number) * (if unit == "B" then 1e9 elseif unit == "M" then 1e6 elseif unit == "K" then 1e3 else 1) else nil
-	end
+	if window == nil and finite(agent.context_window) then window = agent.context_window end
 	local tokens = if finite(agent.context_tokens) then agent.context_tokens elseif finite(agent.context) and window ~= nil then agent.context * window elseif summary ~= nil then summary.after else nil
 	if tokens == nil then return nil end
 	if type(model) ~= "table" then

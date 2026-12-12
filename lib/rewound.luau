@@ -33,7 +33,7 @@
 -- One table per window half; a reload starts empty, so a rewind seen only
 -- by the half before it is not mirrored.
 
-local simul = require("./simul")
+local OmpWords = require("./omp_words")
 
 local Rewound = {}
 
@@ -246,11 +246,11 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			and (p.expect == nil or Rewound.matches(composer, p.expect :: string))
 			and (p.want == nil or Rewound.matches(composer, p.want :: string)) then
 			-- An attachment's marker cannot travel: the card leaves that
-			-- one to the pane (simul.attached).
+			-- one to the pane (OmpWords.has_attachment).
 			p.card = p.expect ~= nil
 			p.via = p.arm_via
 			disarm(p)
-			p.text = if simul.attached(composer) then nil else composer
+			p.text = if OmpWords.has_attachment(composer) then nil else composer
 			p.shown_in = p.session
 			p.last = composer
 		elseif now - p.armed > Rewound.ARM_S then

@@ -6,6 +6,7 @@
 local cache = require("./cache")
 local Contracts = require("./contracts")
 local Links = require("./links")
+local OmpWords = require("./omp_words")
 local Pane = require("./move_panes")
 
 local simul = {}
@@ -1727,37 +1728,6 @@ function simul.cut(tree: any): boolean
 	return false
 end
 
--- Whether a composer text holds an attachment: an image, a video or a folded
--- paste, as omp 18.20.3 shows it there: its `[Image #1…]`, `[Video #1…]` or
--- `[Paste #1…]` marker, or the chip of its icon presets (`chip.image`,
--- `chip.video`, `chip.paste` in `symbols.ts`: 🖼 🎞 📄, the nerd font's
--- U+F03E U+F008 U+F15C, the ASCII preset's `img`, `vid`, `txt`) and ` #1`. A
--- send through the composer replaces the text and puts back the words only,
--- and omp drops at its submit every attachment whose marker the submitted
--- text lacks (`#compactDraftImages`), so such a draft would lose it.
-function simul.attached(text: string): boolean
-	if string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil then
-		return true
-	end
-	for _, chip in { "🖼", "🎞", "📄", "\u{F03E}", "\u{F008}", "\u{F15C}" } do
-		local at = string.find(text, chip, 1, true)
-		while at ~= nil do
-			local rest = string.sub(text, at + #chip)
-			-- An emoji may carry its presentation selector (U+FE0F).
-			if string.sub(rest, 1, 3) == "\u{FE0F}" then
-				rest = string.sub(rest, 4)
-			end
-			if string.match(rest, "^ #[1-9]") ~= nil then
-				return true
-			end
-			at = string.find(text, chip, at + 1, true)
-		end
-	end
-	return string.find(text, "%f[%w]img #[1-9]") ~= nil
-		or string.find(text, "%f[%w]vid #[1-9]") ~= nil
-		or string.find(text, "%f[%w]txt #[1-9]") ~= nil
-end
-
 -- The Close button of omp's BTW history sheet in a pane's surface tree, or
 -- nil when no sheet is open. Under Tern, omp 18.19 shows a /btw answer in a
 -- modal `overlay` with the role `omp.overlay.btwHistory` in the `layer`
@@ -1797,7 +1767,7 @@ end
 
 -- omp's queue in a pane's surface tree (omp 18.16 `queued-messages.ts`): the
 -- rows with the role `omp.queue.item`, oldest first, each with its text as
--- omp shows it (line breaks as " ↵ ") and the id of its Edit (`omp.queue.edit`,
+-- omp shows it (OmpWords.queue_text) and the id of its Edit (`omp.queue.edit`,
 -- action `queue.edit`, which gives back the newest message whichever row it
 -- is on), and whether it is a steer. Empty when the tree holds no queue.
 export type Queued = { text: string, edit: string?, steer: boolean }
@@ -1819,8 +1789,8 @@ function simul.queue(tree: any): { Queued }
 		visited += 1
 		local props = node.p
 		if type(props) == "table" and props.role == "omp.queue.item" and type(node.c) == "table" then
-			-- The row's title is its group: "Steering" or "After yield".
-			local item: Queued = { text = "", steer = props.title == "Steering" }
+			-- The row's title is its group (OmpWords.QUEUE_STEERING).
+			local item: Queued = { text = "", steer = props.title == OmpWords.QUEUE_STEERING }
 			for _, child in node.c do
 				local p = if type(child) == "table" then child.p else nil
 				if type(p) == "table" then
@@ -1853,18 +1823,16 @@ function simul.queue_next(queue: { Queued }): Queued?
 	return steer or queue[#queue]
 end
 
--- A message as omp's queue shows it: line breaks (and the space around them)
--- as " ↵ ", trimmed.
-function simul.queue_text(text: string): string
-	local shown = string.gsub(text, "%s*\r?\n%s*", " ↵ ")
-	return (string.match(shown, "^%s*(.-)%s*$") :: string)
-end
-
 -- omp's guess at the user's next message: the composer's ghost while its field
 -- is empty and the agent is idle. omp keeps the old ghost for a moment after a
--- send, while the agent already works, so a working agent has none.
-function simul.prediction(composer: Composer?, state: string): string?
-	if composer == nil or state ~= "idle" or composer.text ~= "" then
+-- send, while the agent already works, so a working agent has none. `empty`
+-- is the feed's word on the field (lib/feed.luau `Feed.composer`). The feed can
+-- be up to 250 ms older than the screen snapshot that holds the ghost, and a
+-- typed prefix of the prediction leaves only its rest as ghost; so both must
+-- say empty: the feed's `empty` is not false (nil: an older extension) and the
+-- same snapshot's field text is "". The ghost itself is display text.
+function simul.prediction(composer: Composer?, state: string, empty: boolean?): string?
+	if composer == nil or state ~= "idle" or empty == false or composer.text ~= "" then
 		return nil
 	end
 	return composer.ghost

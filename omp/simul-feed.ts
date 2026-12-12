@@ -38,15 +38,35 @@ const SENDS_MAX = 16;
 const SEND_KEEP_S = 600;
 const SEND_MIN_HELD_S = 1;
 const SEND_FREE_S = 0.5;
-// Handoff runs (FEED.md §4.12): what omp did with each /handoff it got, from
-// omp's events, never from its screen.
-const HANDOFFS_MAX = 8;
-const HANDOFF_KEEP_S = 600;
-// A /handoff that omp starts reaches `session.compacting` within
-// milliseconds of its input (omp 19.5.1); one that omp refuses never does.
-// A later `session.compacting` is a speculative compaction, not the handoff.
-const HANDOFF_START_S = 3;
-const HANDOFF_ERROR_CHARS = 300;
+// Compaction runs (FEED.md §4.12): what omp did with each /handoff or
+// /compact it got, from omp's events, never from its screen.
+const COMPACTIONS_MAX = 8;
+const COMPACTION_KEEP_S = 600;
+// A compaction that omp starts reaches `session.compacting` within
+// milliseconds of its input (omp 19.5.1), or for a method with no start event
+// its `session_compact` within about 2 s; one that omp refuses gives neither.
+// A later `session.compacting` is a speculative compaction, not the run's.
+const COMPACTION_START_S = 3;
+const COMPACTION_ERROR_CHARS = 300;
+// omp's compaction methods, in omp's order (19.5.1 `/compact` completions).
+const COMPACTION_METHODS: Record<string, true> = { remote: true, snapcompact: true, handoff: true, spotlight: true, shake: true, smolscan: true, soft: true };
+// Methods that give no start event in omp 19.5.1: smolscan's `session_compact`
+// came 1.6 s after its input (later on a long session); shake and spotlight
+// give only their marker message (COMPACTION_MARKER) and no `session_compact`.
+// A run that asked one of them waits up to COMPACTION_STARTLESS_S for its end.
+const STARTLESS_METHODS: Record<string, true> = { smolscan: true, shake: true, spotlight: true };
+const COMPACTION_STARTLESS_S = 60;
+// omp 19.5.1 ends a `/shake`, `/compact shake` or `/compact spotlight` with one
+// `message_start` of `{ role: "custom", customType: "idle-compaction-marker",
+// display: true, attribution: "agent", excludeFromContext: true, details:
+// { method: "shake" | "spotlight", trigger: "shake", tokensBefore, tokensFreed } }`
+// (probed 2026-12-12). An idle compaction sends the same type with another trigger.
+const COMPACTION_MARKER = "idle-compaction-marker";
+// Side-question runs (FEED.md §4.13): each `/btw <question>` omp got, and
+// whether omp started it (a new topic file in the session's btw-history).
+const SIDE_RUNS_MAX = 8;
+const SIDE_KEEP_S = 600;
+const SIDE_START_S = 3;
 // The open ask's form file beside the feed file (FEED.md §4.10), at most this
 // many bytes (the host reads no more).
 const ASK_FILE_BYTES = 262144;
@@ -74,7 +94,7 @@ const REPLAY_ENTRIES = 4000;
 const AFTER_WALK = 2000;
 
 // omp's errorMessage on a turn the user stopped (USER_INTERRUPT_LABEL in omp;
-// Simul's Contracts.OMP_USER_INTERRUPT). Other aborts are omp's own: its resume
+// Simul's lib/omp_words.luau OmpWords.USER_INTERRUPT). Other aborts are omp's own: its resume
 // notice after a process exit, a failed streaming edit preview.
 const OMP_USER_INTERRUPT = "Interrupted by user";
 
@@ -128,15 +148,58 @@ type Obj = Record<string, unknown>;
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
 
-type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number };
-type HandoffState = "waiting" | "running" | "done" | "cancelled" | "failed" | "not_started";
-type HandoffRun = { fp: string; at: number; state: HandoffState; started_at?: number; done_at?: number; error?: string };
+type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number; via?: "message" | "free" | "composer" };
+type ContextRow = { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null; at: number };
+type CompactionState = "waiting" | "running" | "done" | "cancelled" | "failed" | "not_started";
+type CompactionRun = { fp: string; at: number; asked: string | null; state: CompactionState; started_at?: number; done_at?: number; method?: string; error?: string };
 
-// Whether a submitted text is omp's /handoff, or `/compact handoff` (omp
-// takes the method's name in any case).
-function handoffInput(text: string): boolean {
-	const match = /^\/(handoff|compact\s+(\S+))(?:\s|$)/.exec(text);
-	return match !== null && (match[1] === "handoff" || match[2]?.toLowerCase() === "handoff");
+// How long a waiting run can wait for its start (or a startless method's end).
+function compactionWindow(run: CompactionRun): number {
+	return run.asked !== null && Object.hasOwn(STARTLESS_METHODS, run.asked) ? COMPACTION_STARTLESS_S : COMPACTION_START_S;
+}
+
+// The input's fingerprint as receipts write it (FEED.md §4.11).
+function fingerprint(text: string): string {
+	return `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
+}
+type SideRun = { fp: string; qfp: string; at: number; state: "waiting" | "started" | "not_started"; topic?: string; started_at?: number };
+
+// The method a compaction command names (FEED.md §4.12): `undefined` when the
+// text is no compaction command; `handoff` for /handoff; for /compact its
+// first word when it is one of omp's methods (omp takes it in any case), else
+// null (a focus, or omp's own method choice).
+function compactionAsked(text: string): string | null | undefined {
+	const match = /^\/(handoff|compact)(?:\s+(\S+))?(?:\s|$)/.exec(text);
+	if (match === null) return undefined;
+	if (match[1] === "handoff") return "handoff";
+	const word = match[2]?.toLowerCase();
+	return word !== undefined && Object.hasOwn(COMPACTION_METHODS, word) ? word : null;
+}
+
+// The topic ids in a session's btw-history folder (omp 18.16 `btw-history.ts`
+// names each topic `entry-<id>.json`), or null when the folder is unreadable.
+function sideTopics(sessionFile: string | null): Set<string> | null {
+	if (sessionFile === null) return null;
+	try {
+		const topics = new Set<string>();
+		for (const name of fs.readdirSync(path.join(sessionFile.replace(/\.jsonl$/, ""), "btw-history"))) {
+			const match = /^entry-(.+)\.json$/.exec(name);
+			if (match) topics.add(match[1]);
+		}
+		return topics;
+	} catch {
+		return null;
+	}
+}
+
+// The fingerprint of a topic file's `question`, or null when it is unreadable.
+function topicQuestionFp(sessionFile: string, id: string): string | null {
+	try {
+		const question = obj(JSON.parse(fs.readFileSync(path.join(sessionFile.replace(/\.jsonl$/, ""), "btw-history", `entry-${id}.json`), "utf8")))?.question;
+		return typeof question === "string" ? fingerprint(question.trim()) : null;
+	} catch {
+		return null;
+	}
 }
 
 interface FeedCtx {
@@ -971,7 +1034,8 @@ function composerHolds(composer: string, text: string): boolean {
 
 // omp's `ask` result when you cancelled the question (Esc, or the drawer's
 // Cancel). An omp that exits ends the call with "Ask input was cancelled"
-// instead, and its restore asks again: that one is no cancel of yours.
+// instead, and its restore asks again: that one is no cancel of yours. Simul
+// keeps the same words in lib/omp_words.luau.
 const ASK_CANCELLED = "Ask tool was cancelled by the user";
 
 // Whether an assistant message holds no text and no tool call.
@@ -2024,6 +2088,8 @@ class Feed {
 	// Keep the full text only while matching it to a prompt. Never write it in a receipt.
 	#heldSends = new Map<SendReceipt, string>();
 	#sendFreeSince: number | undefined;
+	// Whether omp's composer is empty (FEED.md §4.14), read on each inbox poll.
+	#composer: { empty: boolean; at: number } | null = null;
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
 	#needsReplay = true;
@@ -2041,7 +2107,7 @@ class Feed {
 	#rev = 0; // writes whose content changed
 	#changedAt: number | null = null;
 	#contextDirty = true;
-	#context: { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null } | null = null;
+	#context: ContextRow | null = null;
 	#contextWindow: number | null | undefined = undefined;
 	#contextWarn: number | null = null;
 	#contextBad: number | null = null;
@@ -2215,8 +2281,8 @@ class Feed {
 
 	start(): void {
 		this.#heartbeat = this.ctx.setInterval?.(() => {
-			// omp rewrites the history with no event an extension sees (`/shake`,
-			// the per-turn read and useless-result pruning, a model switch's new
+			// omp rewrites the history with no event an extension sees (the
+			// per-turn read and useless-result pruning, a model switch's new
 			// window): read the context again each heartbeat, so the file is at
 			// most one heartbeat behind omp's own meter.
 			this.#contextDirty = true;
@@ -2240,27 +2306,47 @@ class Feed {
 		}, ms);
 	}
 
-	// Poll the inbox (FEED.md §9) and the submission receipts on the same timer.
+	// Poll the inbox (FEED.md §9), the composer, the submission receipts and
+	// the runs on the same timer.
 	listen(callback: () => void): void {
 		this.#inboxTimer = this.ctx.setInterval?.(() => {
+			const now = nowS();
+			const editor = this.#readComposer(now);
 			try {
-				this.#pollSends();
+				this.#pollSends(now, editor);
 			} catch (err) {
 				this.#sendFreeSince = undefined;
 				report(this.pi, "submission receipts", err);
 			}
 			try {
-				this.#pollHandoffs(nowS());
+				this.#pollCompactions(now);
+				this.#pollSideRuns(now);
 			} catch (err) {
-				report(this.pi, "handoff runs", err);
+				report(this.pi, "compaction and side runs", err);
 			}
 			callback();
 		}, INBOX_POLL_MS);
 	}
 
+	// omp's composer text, trimmed, or null when the editor method is missing
+	// or throws. Writes `composer` when its emptiness changes.
+	#readComposer(now: number): string | null {
+		let text: string | null = null;
+		try {
+			const read = this.ctx.ui?.getEditorText?.();
+			if (typeof read === "string") text = read.trim();
+		} catch {}
+		const empty = text === null ? null : text === "";
+		if (empty !== (this.#composer?.empty ?? null)) {
+			this.#composer = empty === null ? null : { empty, at: round3(now)! };
+			this.dirty();
+		}
+		return text;
+	}
+
 	recordSend(text: string): void {
 		const at = round3(nowS())!;
-		const fp = `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
+		const fp = fingerprint(text);
 		const receipt: SendReceipt = { fp, at, state: "held" };
 		this.#sends.push(receipt);
 		this.#heldSends.set(receipt, text.trim());
@@ -2269,36 +2355,41 @@ class Feed {
 			const [oldest] = this.#sends.splice(done < 0 ? 0 : done, 1);
 			this.#heldSends.delete(oldest);
 		}
-		this.#recordHandoff(text, fp, at);
+		this.#recordCompaction(text, fp, at);
+		this.#recordSideRun(text, fp, at);
 		this.dirty();
 	}
 
-	// Handoff runs (FEED.md §4.12) --------------------------------------------
+	// Compaction runs (FEED.md §4.12) -----------------------------------------
 
-	// Each /handoff omp got, and what omp did with it. omp gives an extension
-	// no event for a refusal, a cancel or a failure after the start (19.5.1
-	// mirrors `manual_compaction_end` to its own screen only), so a run that
-	// never starts becomes `not_started` after HANDOFF_START_S. Like the
-	// receipts, the runs belong to the process: a session switch keeps them.
-	#handoffs: HandoffRun[] = [];
-	// The run whose /handoff was omp's last input: only a compaction that
-	// starts right after it is the handoff.
-	#handoffInput: HandoffRun | undefined;
-	#handoffRunning: HandoffRun | undefined;
+	// Each /handoff or /compact omp got, and what omp did with it. omp gives an
+	// extension no event for a refusal, a cancel or a failure after the start
+	// (19.5.1 mirrors `manual_compaction_end` to its own screen only), so a run
+	// that never starts becomes `not_started` after COMPACTION_START_S. Like
+	// the receipts, the runs belong to the process: a session switch keeps them.
+	#compactions: CompactionRun[] = [];
+	// The run whose command was omp's last input: only a compaction that
+	// starts right after it is the run's.
+	#compactionInput: CompactionRun | undefined;
+	#compactionRunning: CompactionRun | undefined;
 
-	// Any later input takes the place of a /handoff that waits for its start:
-	// a compaction that starts after another input is not the handoff's, as a
-	// prompt can bring a speculative one.
-	#recordHandoff(text: string, fp: string, at: number): void {
-		this.#handoffInput = undefined;
-		if (!handoffInput(text)) return;
-		const run: HandoffRun = { fp, at, state: "waiting" };
-		this.#handoffs.push(run);
-		this.#handoffInput = run;
-		while (this.#handoffs.length > HANDOFFS_MAX) {
-			const ended = this.#handoffs.findIndex(one => one.done_at !== undefined);
-			const [gone] = this.#handoffs.splice(ended < 0 ? 0 : ended, 1);
-			if (gone === this.#handoffRunning) this.#handoffRunning = undefined;
+	// Any later input takes the place of a command that waits for its start:
+	// a compaction that starts after another input is not the run's, as a
+	// prompt can bring a speculative one. A startless run stays the input
+	// until the next compaction command: only its own method's end is its
+	// (a prompt typed while smolscan works must not lose it).
+	#recordCompaction(text: string, fp: string, at: number): void {
+		const asked = compactionAsked(text);
+		const last = this.#compactionInput;
+		if (asked !== undefined || last?.state !== "waiting" || compactionWindow(last) === COMPACTION_START_S) this.#compactionInput = undefined;
+		if (asked === undefined) return;
+		const run: CompactionRun = { fp, at, asked, state: "waiting" };
+		this.#compactions.push(run);
+		this.#compactionInput = run;
+		while (this.#compactions.length > COMPACTIONS_MAX) {
+			const ended = this.#compactions.findIndex(one => one.done_at !== undefined);
+			const [gone] = this.#compactions.splice(ended < 0 ? 0 : ended, 1);
+			if (gone === this.#compactionRunning) this.#compactionRunning = undefined;
 		}
 	}
 
@@ -2306,45 +2397,205 @@ class Feed {
 	// any handler of that event turns off omp's speculative compaction (omp
 	// 19.5.1 `session-maintenance.ts`). An automatic compaction (it came after
 	// `auto_compaction_start`) or a speculative one (more than
-	// HANDOFF_START_S after the input) is no /handoff, and it can run beside a
-	// handoff. omp writes one handoff at a time (`compact()` refuses a
-	// second), so a new one means that the last one ended without its result.
-	handoffStarted(): void {
-		const run = this.#handoffInput;
-		if (run === undefined || this.compacting || run.state !== "waiting" || nowS() >= run.at + HANDOFF_START_S) return;
-		this.#handoffInput = undefined;
-		this.handoffEnded("failed");
+	// COMPACTION_START_S after the input) is no run's, and it can run beside a
+	// background handoff. omp runs one manual compaction at a time (`compact()`
+	// refuses a second), so a new one means that the last one ended without
+	// its result. omp 19.5.1 sends `session.compacting` twice for a bare
+	// /compact (its method chain): the second finds the run already running.
+	// A startless run never takes a start: this one is speculative.
+	compactionStarted(): void {
+		const run = this.#compactionInput;
+		if (run === undefined || this.compacting || run.state !== "waiting" || compactionWindow(run) !== COMPACTION_START_S
+			|| nowS() >= run.at + COMPACTION_START_S) return;
+		this.#compactionInput = undefined;
+		this.compactionEnded("failed");
 		run.state = "running";
 		run.started_at = round3(nowS())!;
-		this.#handoffRunning = run;
+		this.#compactionRunning = run;
 		this.dirty();
 	}
 
-	// The running handoff ended: `session_compact` with the handoff's method
-	// (done), the next handoff's start (failed), or omp's own end event where
-	// omp gives it.
-	handoffEnded(state: "done" | "cancelled" | "failed", error?: string | null): void {
-		const run = this.#handoffRunning;
+	// `session_compact` with `method` (omp's `compactionEntry.method`). It ends
+	// the running run, a waiting run that asked a startless method when this
+	// is that method within COMPACTION_STARTLESS_S of the input, or another
+	// waiting run within COMPACTION_START_S. A waiting run that asked this
+	// method takes it from a running run that asked another or none
+	// (#claimsFromRunning). Not the run's: a method other than the one the run asked for (a
+	// speculative compaction applied beside it), or the compaction omp runs on
+	// its own between `auto_compaction_start` and its end when that one can
+	// give this method (its `action` names remote, snapcompact or handoff;
+	// "context-full" stands for any other).
+	compactionApplied(method: string | null): void {
+		if (this.compacting) {
+			const auto = this.autoAction;
+			if (auto === null || method === null || auto === method
+				|| (auto === "context-full" && method !== "remote" && method !== "snapcompact" && method !== "handoff")) return;
+		}
+		const waiting = this.#compactionInput;
+		const startless = waiting !== undefined && compactionWindow(waiting) !== COMPACTION_START_S;
+		const live = waiting?.state === "waiting" && nowS() < waiting.at + compactionWindow(waiting);
+		if (this.#claimsFromRunning(method) !== undefined) this.compactionEnded("failed");
+		const run = this.#compactionRunning
+			?? (live && (!startless || method === waiting!.asked) ? waiting : undefined);
+		if (run === undefined || (run.asked !== null && method !== null && method !== run.asked)) return;
+		if (run === waiting) this.#compactionInput = undefined;
+		this.#compactionRunning = run;
+		run.state = "running";
+		this.compactionEnded("done", undefined, method);
+	}
+
+	// omp's compaction marker message (COMPACTION_MARKER). omp sends it after
+	// it rewrote the history (any trigger: a `/shake`, a `/compact shake` or
+	// `/compact spotlight`, an idle compaction), so the writer reads the usage
+	// again. With trigger "shake" it is also the end of a `/compact shake` or
+	// `/compact spotlight`, which gives no `session_compact`: it ends the
+	// waiting or running run that asked that method (or omp's method order),
+	// as `session_compact` does.
+	compactionMarked(message: Obj): void {
+		if (message.customType !== COMPACTION_MARKER) return;
+		this.#contextDirty = true;
+		this.dirty();
+		const details = obj(message.details);
+		const method = details?.method;
+		if (details?.trigger !== "shake" || (method !== "shake" && method !== "spotlight")) return;
+		const waiting = this.#compactionInput;
+		const live = waiting?.state === "waiting" && nowS() < waiting.at + compactionWindow(waiting);
+		const run = this.#claimsFromRunning(method) ?? this.#compactionRunning ?? (live ? waiting : undefined);
+		if (run === undefined || (run.asked !== null && run.asked !== method)) return;
+		this.compactionApplied(method);
+	}
+
+	// The waiting run that takes the end of `method` from the running run, if
+	// any: a live waiting run that asked `method`, beside a running run that
+	// asked another method or none. omp runs one manual compaction at a time,
+	// so that running run ended without its result (a cancelled `/compact
+	// soft`, or a bare `/compact` omp cancelled: omp 19.5.1 gives an extension
+	// no cancel). A running run that asked no method keeps an end only when no
+	// waiting run asked that method.
+	#claimsFromRunning(method: string | null): CompactionRun | undefined {
+		const waiting = this.#compactionInput;
+		const running = this.#compactionRunning;
+		if (method === null || running === undefined || running.asked === method || waiting?.state !== "waiting"
+			|| waiting.asked !== method || nowS() >= waiting.at + compactionWindow(waiting)) return undefined;
+		return waiting;
+	}
+
+	// The running run ended: `session_compact` or the shake marker (done), the next run's start
+	// (failed), or omp's own end event where omp gives it.
+	compactionEnded(state: "done" | "cancelled" | "failed", error?: string | null, method?: string | null): void {
+		const run = this.#compactionRunning;
 		if (run === undefined || run.state !== "running") return;
-		this.#handoffRunning = undefined;
+		this.#compactionRunning = undefined;
 		run.state = state;
 		run.done_at = round3(nowS())!;
-		if (state === "failed" && error) run.error = clip(error, HANDOFF_ERROR_CHARS);
+		if (method) run.method = method;
+		if (state === "failed" && error) run.error = clip(error, COMPACTION_ERROR_CHARS);
 		this.dirty();
 	}
 
-	#pollHandoffs(now: number): void {
-		for (let i = this.#handoffs.length - 1; i >= 0; i--) {
-			const run = this.#handoffs[i];
-			if (run.state === "waiting" && now >= run.at + HANDOFF_START_S) {
+	#pollCompactions(now: number): void {
+		for (let i = this.#compactions.length - 1; i >= 0; i--) {
+			const run = this.#compactions[i];
+			if (run.state === "waiting" && now >= run.at + compactionWindow(run)) {
 				run.state = "not_started";
 				run.done_at = round3(now)!;
-				if (this.#handoffInput === run) this.#handoffInput = undefined;
+				if (this.#compactionInput === run) this.#compactionInput = undefined;
 				this.dirty();
-			} else if (run.done_at !== undefined && now > run.done_at + HANDOFF_KEEP_S) {
-				this.#handoffs.splice(i, 1);
+			} else if (run.done_at !== undefined && now > run.done_at + COMPACTION_KEEP_S) {
+				this.#compactions.splice(i, 1);
 				this.dirty();
 			}
+		}
+	}
+
+	// Side-question runs (FEED.md §4.13) --------------------------------------
+
+	// Each `/btw <question>` omp got. omp gives an extension no event for a
+	// side question, so the writer watches the session's btw-history folder:
+	// a topic id that was not there at the input starts the run. Like the
+	// receipts, the runs belong to the process.
+	#sideRuns: SideRun[] = [];
+	// Each waiting run's topic ids at its input (`base`) and its session file.
+	// A run's `qfp` is the fingerprint of its question (the text after
+	// `/btw`, trimmed, as omp writes the topic's `question`).
+	#sideWait = new Map<SideRun, { base: Set<string>; file: string }>();
+
+	// No session file (omp `--no-session`): omp keeps no topics to watch, so
+	// the writer makes no run and writes `side_runs: null`.
+	#recordSideRun(text: string, fp: string, at: number): void {
+		if (!/^\/btw[\s:]\s*\S/.test(text)) return;
+		const file = str(this.ctx.sessionManager?.getSessionFile?.());
+		if (file === null) return;
+		const run: SideRun = { fp, qfp: fingerprint(text.replace(/^\/btw[\s:]/, "").trim()), at, state: "waiting" };
+		this.#sideRuns.push(run);
+		this.#sideWait.set(run, { base: sideTopics(file) ?? new Set(), file });
+		while (this.#sideRuns.length > SIDE_RUNS_MAX) {
+			const ended = this.#sideRuns.findIndex(one => one.state !== "waiting");
+			const [gone] = this.#sideRuns.splice(ended < 0 ? 0 : ended, 1);
+			this.#sideWait.delete(gone);
+		}
+	}
+
+	// A new topic goes to the waiting run whose question it holds; only a
+	// topic whose question no waiting run asked (unreadable, or omp changed
+	// the text) goes by time order. So a refused run never takes the topic
+	// of a later input.
+	#pollSideRuns(now: number): void {
+		for (let i = 0; i < this.#sideRuns.length; i++) {
+			const run = this.#sideRuns[i];
+			if (run.state === "waiting") continue;
+			// A run ends at its start, or SIDE_START_S after its input.
+			if (now > (run.started_at ?? run.at + SIDE_START_S) + SIDE_KEEP_S) {
+				this.#sideRuns.splice(i--, 1);
+				this.dirty();
+			}
+		}
+		if (this.#sideWait.size === 0) return;
+		const file = str(this.ctx.sessionManager?.getSessionFile?.());
+		// A switch, resume, branch or new session: a waiting run's baseline
+		// belongs to the old session, so it never starts.
+		for (const [run, wait] of this.#sideWait) {
+			if (wait.file === file) continue;
+			run.state = "not_started";
+			this.#sideWait.delete(run);
+			this.dirty();
+		}
+		if (this.#sideWait.size === 0) return;
+		const topics = file === null ? null : sideTopics(file);
+		const taken = new Set(this.#sideRuns.map(run => run.topic));
+		const qfps = new Map<string, string | null>();
+		const qfpOf = (id: string): string | null => {
+			if (!qfps.has(id)) qfps.set(id, topicQuestionFp(file!, id));
+			return qfps.get(id)!;
+		};
+		const fresh = (run: SideRun): string[] => {
+			const { base } = this.#sideWait.get(run)!;
+			return [...topics ?? []].filter(id => !base.has(id) && !taken.has(id));
+		};
+		const start = (run: SideRun, topic: string): void => {
+			run.state = "started";
+			run.topic = topic;
+			run.started_at = round3(now)!;
+			taken.add(topic);
+			this.#sideWait.delete(run);
+			this.dirty();
+		};
+		const live = [...this.#sideWait.keys()].filter(run => now < run.at + SIDE_START_S);
+		for (const run of live) {
+			const topic = fresh(run).find(id => qfpOf(id) === run.qfp);
+			if (topic !== undefined) start(run, topic);
+		}
+		const asked = new Set(live.filter(run => run.state === "waiting").map(run => run.qfp));
+		for (const run of live) {
+			if (run.state !== "waiting") continue;
+			const topic = fresh(run).find(id => { const qfp = qfpOf(id); return qfp === null || !asked.has(qfp); });
+			if (topic !== undefined) start(run, topic);
+		}
+		for (const run of [...this.#sideWait.keys()]) {
+			if (now < run.at + SIDE_START_S) continue;
+			run.state = "not_started";
+			this.#sideWait.delete(run);
+			this.dirty();
 		}
 	}
 
@@ -2353,36 +2604,36 @@ class Feed {
 		const text = textOf(content).trim();
 		for (const [receipt, held] of this.#heldSends) {
 			if (held !== text) continue;
-			this.#completeSend(receipt, "taken", nowS());
+			this.#completeSend(receipt, "taken", "message", nowS());
 			break;
 		}
 	}
 
-	#completeSend(receipt: SendReceipt, state: "taken" | "back", now: number): void {
+	#completeSend(receipt: SendReceipt, state: "taken" | "back", via: "message" | "free" | "composer", now: number): void {
 		this.#heldSends.delete(receipt);
 		if (this.#heldSends.size === 0) this.#sendFreeSince = undefined;
 		receipt.state = state;
 		receipt.done_at = round3(now)!;
+		receipt.via = via;
 		this.dirty();
 	}
 
-	#pollSends(): void {
+	// `editor` is this poll's composer text (#readComposer); a missing editor
+	// method or a read that throws counts as an empty composer.
+	#pollSends(now: number, editor: string | null): void {
 		if (this.closed || this.#sends.length === 0) return;
-		const now = nowS();
 		for (let i = this.#sends.length - 1; i >= 0; i--) {
 			const done = this.#sends[i].done_at;
 			if (done === undefined || now <= done + SEND_KEEP_S) continue;
 			this.#sends.splice(i, 1);
 			this.dirty();
 		}
-		let composer: string | undefined;
+		const composer = editor ?? "";
+		let checked = false;
 		for (const [receipt, text] of this.#heldSends) {
 			if (now < receipt.at + SEND_MIN_HELD_S) continue;
-			if (composer === undefined) {
-				try { composer = this.ctx.ui?.getEditorText?.().trim() ?? ""; }
-				catch { composer = ""; }
-			}
-			if (composerHolds(composer, text)) this.#completeSend(receipt, "back", now);
+			checked = true;
+			if (composerHolds(composer, text)) this.#completeSend(receipt, "back", "composer", now);
 		}
 		if (this.#heldSends.size === 0 || this.compacting || this.retrying
 			|| this.ctx.isIdle?.() !== true || this.ctx.hasPendingMessages?.() !== false) {
@@ -2390,9 +2641,9 @@ class Feed {
 			return;
 		}
 		const since = this.#sendFreeSince ??= now;
-		if (now < since + SEND_FREE_S || composer === undefined) return;
+		if (now < since + SEND_FREE_S || !checked) return;
 		for (const receipt of this.#heldSends.keys()) {
-			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "taken", now);
+			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "taken", "free", now);
 		}
 	}
 
@@ -3374,17 +3625,7 @@ class Feed {
 		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
 		if (this.#contextDirty) {
 			this.#contextDirty = false;
-			try {
-				const usage = obj(ctx.getContextUsage?.());
-				const thresholds = obj(usage?.thresholds);
-				const warn = num(thresholds?.warn), bad = num(thresholds?.bad);
-				this.#context = usage
-					? { tokens: num(usage.tokens), window: num(usage.contextWindow), percent: round3(num(usage.percent)),
-						thresholds: warn !== null && bad !== null && warn >= 0 && warn <= bad && bad <= 1 ? { warn, bad } : null }
-					: null;
-			} catch {
-				this.#context = null;
-			}
+			this.#context = this.#readContext();
 		}
 		const body = this.#body(sessionId, sessionFile);
 		const target = path.join(FEED_DIR, `${sessionId}.json`);
@@ -3457,6 +3698,24 @@ class Feed {
 		const value = Object.keys(out).length > 0 ? out : null;
 		this.#models = { key, value };
 		return value;
+	}
+
+	// `ctx.getContextUsage()` as the feed writes it (FEED.md §4.5), with `at`
+	// when it was read; null when omp has no usage or the call throws.
+	#readContext(): ContextRow | null {
+		try {
+			const usage = obj(this.ctx.getContextUsage?.());
+			if (!usage) return null;
+			const thresholds = obj(usage.thresholds);
+			const warn = num(thresholds?.warn), bad = num(thresholds?.bad);
+			// omp 19.5.1 reports `percent` above 100 after a large tool result; readers reject it.
+			const percent = num(usage.percent);
+			return { tokens: num(usage.tokens), window: num(usage.contextWindow), percent: percent === null ? null : round3(Math.min(100, Math.max(0, percent))),
+				thresholds: warn !== null && bad !== null && warn >= 0 && warn <= bad && bad <= 1 ? { warn, bad } : null,
+				at: round3(nowS())! };
+		} catch {
+			return null;
+		}
 	}
 
 	// The public session-scoped metadata API does not scan the transcript.
@@ -3801,7 +4060,10 @@ class Feed {
 			compacting: this.compacting,
 			retrying: this.retrying,
 			sends: this.#sends,
-			handoffs: this.#handoffs,
+			compactions: this.#compactions,
+			// null: no session file, so no topics to watch (FEED.md §4.13).
+			side_runs: sessionFile === null ? null : this.#sideRuns,
+			composer: this.#composer,
 			run: {
 				started_at: round3(this.run.started_at),
 				ended_at: round3(this.run.ended_at),
@@ -4693,12 +4955,9 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	pi.registerCommand?.("simul-uncompact", uncompact);
 
-	main("session.compacting", f => f.handoffStarted());
+	main("session.compacting", f => f.compactionStarted());
 	main("session_compact", (f, event) => {
-		// Another method's compaction, or an automatic handoff (it runs
-		// between `auto_compaction_start` and its end), is not its end.
-		const method = obj(event.compactionEntry)?.method;
-		if ((method === undefined || method === "handoff") && !(f.compacting && f.autoAction === "handoff")) f.handoffEnded("done");
+		f.compactionApplied(str(obj(event.compactionEntry)?.method));
 		const reason = reasonOf(event.reason) ?? f.autoReason ?? (f.compacting ? null : "manual");
 		f.compacting = false;
 		f.compaction(nowS());
@@ -4722,11 +4981,11 @@ export default function simulFeed(pi: FeedApi) {
 		f.autoCompactionId = null;
 	});
 	// omp 19.5.1 sends this to its own screen only; an omp that also gives it
-	// to extensions says why a started handoff failed.
+	// to extensions says why a started compaction run failed.
 	main("manual_compaction_end", (f, event) => {
 		if (event.result !== undefined && event.result !== null) return;
-		if (event.aborted === true) f.handoffEnded("cancelled");
-		else f.handoffEnded("failed", str(event.errorMessage));
+		if (event.aborted === true) f.compactionEnded("cancelled");
+		else f.compactionEnded("failed", str(event.errorMessage));
 	});
 	main("auto_retry_start", f => {
 		f.retrying = true;
@@ -5091,6 +5350,7 @@ export default function simulFeed(pi: FeedApi) {
 		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
 		const message = obj(event.message);
 		if (message?.role === "user" && message.attribution !== "agent") feed.takeSend(message.content);
+		else if (message?.role === "custom") feed.compactionMarked(message);
 	});
 	on("message_end", (event, ctx) => {
 		const r = bind(ctx);

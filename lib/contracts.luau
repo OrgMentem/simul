@@ -315,19 +315,6 @@ function Contracts.store_key(value_key: string): string
 	return "store_v1:" .. value_key
 end
 
--- omp's resume notice: when omp resumes a session whose process exited, it
--- writes an empty `aborted` assistant message with this `errorMessage` (a
--- constant in omp), and Tern shows it as the agent's last message and in its
--- chat. It is omp's own words, never the agent's answer: the window's full
--- text skips it and a card never shows it as the agent's text (user,
--- 2026-10-31: an open card "keeps switching between response msg and process
--- error message"); lib/transcript.luau keeps the turn before it.
-Contracts.OMP_RESUME_NOTICE = "Previous OMP process exited before completing the turn."
--- omp's errorMessage on a turn the user stopped (Esc, a stop from the UI;
--- USER_INTERRUPT_LABEL in omp). Other aborts (its resume notice above, a
--- failed streaming edit preview) are omp's own, never your interruption.
-Contracts.OMP_USER_INTERRUPT = "Interrupted by user"
-
 -- Tern may flatten `omp.turn.usage` into the assistant's text. Match only
 -- omp's final line: `[duration · ]N tok[ · $cost] this turn`.
 function Contracts.without_omp_turn_usage(text: string): string
@@ -1176,6 +1163,9 @@ export type Agent = {
 	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string } }?,
 	session_file: string?,
 	context_tokens: number?,
+	-- The fresh feed's context window in tokens (`context.window`): set by
+	-- lib/wmodel.luau, read by lib/cold.luau when the model table has none.
+	context_window: number?,
 	compaction: Cold.Compaction?,
 	restore: Cold.Restore?, -- outcome of the last context restore (lib/v_cold.luau's shake fallback)
 	-- The length of the last finished turn's final message in code points
@@ -1458,7 +1448,9 @@ export type Dispatch = {
 	draft: string,
 	pane: number,
 	identity: Identity,
-	text_fp: string, -- Actions.fingerprint of the text, as omp's receipts name it
+	-- Actions.fingerprint of the text as sent (a slash command to omp goes as
+	-- lib/commands.luau `Commands.wire` gives it), as omp's receipts name it.
+	text_fp: string,
 	-- When omp got its newest submission before this record was made (0:
 	-- none; nil: no receipts then): the send's receipt comes after it
 	-- (FEED.md §4.11).
@@ -1483,16 +1475,28 @@ export type Dispatch = {
 	-- A resend's edit (lib/resend.luau): it goes only into the conversation
 	-- omp rewound to (window.luau `ask`).
 	resend: boolean?,
-	-- A slash command's outcome is read in the pane's surface, not the
-	-- transcript (lib/commands.luau): its name, its text, the newest
-	-- transcript node before the send (nil when that read failed), when it
-	-- went (epoch s), and whether a turn ran then (its notices are not the
-	-- command's).
-	-- A handoff's outcome comes from the feed instead (`feed`; FEED.md
-	-- §4.12): `floor` is the newest run omp had before the send (this send's
-	-- run comes after it; nil when the feed was missing), and `run` the `at`
-	-- of the run it claimed.
-	command: { name: string, text: string, after: string?, at: number, beside: boolean?, question_fp: string?, prior_toast: string?, feed: boolean?, floor: number?, run: number? }?,
+	-- A slash command, code or omp's continue shortcut (lib/actions.luau
+	-- `command_step`): its name ("handoff" or "compact" for a compaction,
+	-- "btw" for a side question, "shell" or "python" for code, "continue"),
+	-- its text, when it went (epoch s), and whether a turn ran then. Its
+	-- outcome comes from omp's extension (omp/FEED.md), never from omp's
+	-- words: a compaction's or a side question's run (`feed`: §4.12, §4.13),
+	-- else the text's receipt (§4.11, `receipt` above). `floor` is the newest
+	-- run of its kind omp had before the send (this send's run comes after
+	-- it; nil when the feed was missing), and `run` the `at` of the run it
+	-- claimed. `after` is the newest transcript node before the send (nil
+	-- when that read failed): omp's words after it are display text only.
+	-- `asked`: a compaction's method as the feed writer names it for the
+	-- sent text (lib/commands.luau `Commands.asked`); only a run asked the
+	-- same is the send's. `live`: the feed gave its live facts at a /switch
+	-- (lib/actions.luau `receipt_step`; a /switch with arguments), and
+	-- `model` and `effort` the model and thinking level it named then (the
+	-- feed's `effort_configured`; nil: none): the switch's outcome is the
+	-- feed's model or level. `settled`: when the /switch's receipt left
+	-- `held` (epoch s). `qfp`: a side question's fingerprint of its question
+	-- (lib/actions.luau `Actions.fingerprint` of the text after `/btw`), as
+	-- the feed's runs name it (FEED.md §4.13).
+	command: { name: string, text: string, after: string?, at: number, beside: boolean?, feed: boolean?, floor: number?, run: number?, asked: string?, live: boolean?, model: string?, effort: string?, settled: number?, qfp: string? }?,
 }
 
 -- `check`: an answer that went to omp's dialog, while the window waits to see
@@ -1545,9 +1549,9 @@ export type TurnFacts = {
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
 	-- "aborted" when the user stopped `turn` (omp's errorMessage
-	-- Contracts.OMP_USER_INTERRUPT), "error" when it failed (omp's `error`,
-	-- a provider's refusal too), else nil: omp's own aborts, other stops and
-	-- a turn the next prompt replaced carry none.
+	-- OmpWords.USER_INTERRUPT), "error" when it failed (omp's `error`, a
+	-- provider's refusal too), else nil: omp's own aborts, other stops and a
+	-- turn the next prompt replaced carry none.
 	stop: string?,
 	-- With stop "error": why, as lib/failure.luau puts it (nil when omp gave
 	-- no words).
@@ -3095,12 +3099,23 @@ function Contracts.reply_text(program: string?, text: string): string
 	return if question ~= "" then "/btw " .. question else text
 end
 
--- The slash and last byte of the command name, before the arguments.
+-- The slash and last byte of the command name, before the arguments. omp
+-- splits a command at its first space or `:` (omp's `parseSlashCommand`):
+-- when a builtin whose colon form Simul handles runs into other text past a
+-- colon (`/switch:x/y`, `/btw:why?`), the name ends before that colon. omp
+-- looks names up as typed, so only these lower-case names count; any other
+-- text (`/path:12. Please inspect`) is not a command.
+local COLON_BUILTINS: { [string]: boolean } = { switch = true, compact = true, handoff = true, btw = true, shake = true }
+
 function Contracts.slash_bounds(text: string): (number?, number?)
 	local at = Contracts.skip_composer_space(text, 1)
 	local first, last = string.find(text, "^/[%w][%w%-_:]*", at)
 	if first and last and (last == #text or Contracts.skip_composer_space(text, last + 1) > last + 1) then
 		return first, last
+	end
+	local colon_first, colon = string.find(text, "^/[%w][%w%-_]*:", at)
+	if colon_first and colon and COLON_BUILTINS[string.sub(text, colon_first + 1, colon - 1)] then
+		return colon_first, colon - 1
 	end
 	return nil, nil
 end

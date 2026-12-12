@@ -21,22 +21,20 @@
 -- nothing here survives it: the dispatch records in the acks do.
 
 local Ask = require("./ask")
-local Btw = require("./btw")
 local C = require("./contracts")
 local Commands = require("./commands")
 local Feed = require("./feed")
 local Model = require("./model")
+local OmpWords = require("./omp_words")
 local Spill = require("./spill")
 local StartOptions = require("./start_options")
 local simul = require("./simul")
 
 local Actions = {}
 
--- The read of a pane's transcript region that a command's outcome starts
--- from: its top-level nodes (ids and roles), as many as Tern gives.
+-- The read of a pane's transcript region that a command's display words
+-- start from: its top-level nodes (ids and roles), as many as Tern gives.
 local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
--- The read of a pane's dock: omp's composer, its queue and its working label.
-local DOCK_READ = simul.DOCK_READ
 
 -- The calls that reach agents and panes. The window builds them from the
 -- callback's fresh `cx` (cx.agents:ask, transcript, interrupt, stop;
@@ -144,10 +142,22 @@ export type Verbs = {
 	-- nil when that session has no fresh feed of that pane's omp, or its
 	-- extension keeps no receipts. Optional: without it no omp keeps receipts.
 	receipts: ((cx: any, session: string, pane: number) -> { Feed.Receipt }?)?,
-	-- What omp did with each /handoff of session `session` in pane `pane`
-	-- (FEED.md §4.12), oldest first: nil when that session has no fresh feed
-	-- of that pane's omp, or its extension keeps no handoff runs. Optional.
-	handoffs: ((cx: any, session: string, pane: number) -> ({ Feed.Handoff }?, number?))?,
+	-- What omp did with each /handoff and /compact of session `session` in
+	-- pane `pane` (FEED.md §4.12), oldest first, and when the feed was
+	-- written: nil, nil when that session has no fresh feed of that pane's
+	-- omp; nil and the time when its extension keeps no compaction runs. The
+	-- third value is true when the runs come from a 0.391.0 writer, which
+	-- keeps only handoffs (lib/feed.luau `Feed.compactions`). Optional.
+	compactions: ((cx: any, session: string, pane: number) -> ({ Feed.Compaction }?, number?, boolean?))?,
+	-- What omp did with each `/btw <question>` (FEED.md §4.13), with the same
+	-- returns as `compactions`. Optional.
+	side_runs: ((cx: any, session: string, pane: number) -> ({ Feed.SideRun }?, number?))?,
+	-- The live model (`model`), thinking level (`effort`: the feed's
+	-- `effort_configured`) and the start of the running turn (`run_started`,
+	-- epoch s) of session `session`'s fresh feed of pane `pane`'s omp
+	-- (lib/feed.luau `Feed.live_facts`): nil without one. Optional: without
+	-- it /switch and the continue shortcut go by their older rules.
+	live_facts: ((cx: any, session: string, pane: number) -> { model: string?, run_started: number?, effort: string? }?)?,
 	-- A background agent, in a session of the closed window `window`, which no
 	-- window call reaches: `bring` closes its pane there through the Tern CLI,
 	-- waits for its omp to exit (one omp writes a session file), then opens
@@ -170,8 +180,8 @@ export type Verbs = {
 	keys: (cx: any, pane: number, text: string) -> (boolean, string?),
 	-- A read of the pane's surface, `cx.session:surface(pane, opts)` as Tern
 	-- answers it (a read with `root` has that node under `main`); nil when the
-	-- read fails or the pane has none. A slash command's outcome is read here
-	-- (lib/commands.luau).
+	-- read fails or the pane has none. Only a command's display words are
+	-- read here: its outcome comes from the feed.
 	surface: (cx: any, pane: number, opts: { [string]: any }) -> any?,
 }
 
@@ -398,15 +408,39 @@ local function receipts_for(cx: any, ctx: Ctx, pane: number): { Feed.Receipt }?
 	return ctx.verbs.receipts(cx, session, pane)
 end
 
--- omp's handoff runs for the agent in `pane` (FEED.md §4.12): nil when it
--- has no fresh feed that keeps them.
-local function handoffs_for(cx: any, ctx: Ctx, pane: number): ({ Feed.Handoff }?, number?)
+-- omp's compaction runs for the agent in `pane` (FEED.md §4.12), and when
+-- its feed was written: nil, nil when it has no fresh feed; nil and the time
+-- when the feed's writer keeps no compaction runs. The third value is true
+-- for a 0.391.0 writer, which keeps only handoff runs.
+local function compactions_for(cx: any, ctx: Ctx, pane: number): ({ Feed.Compaction }?, number?, boolean?)
 	local agent = Model.by_pane(ctx.agents, pane)
 	local session = if agent ~= nil then agent.omp_session else nil
-	if type(session) ~= "string" or ctx.verbs.handoffs == nil then
+	if type(session) ~= "string" or ctx.verbs.compactions == nil then
+		return nil, nil, nil
+	end
+	return ctx.verbs.compactions(cx, session, pane)
+end
+
+-- omp's side-question runs for the agent in `pane` (FEED.md §4.13), with
+-- the returns of `compactions_for`.
+local function side_runs_for(cx: any, ctx: Ctx, pane: number): ({ Feed.SideRun }?, number?)
+	local agent = Model.by_pane(ctx.agents, pane)
+	local session = if agent ~= nil then agent.omp_session else nil
+	if type(session) ~= "string" or ctx.verbs.side_runs == nil then
 		return nil, nil
 	end
-	return ctx.verbs.handoffs(cx, session, pane)
+	return ctx.verbs.side_runs(cx, session, pane)
+end
+
+-- The live facts of the agent in `pane`'s fresh feed (`Verbs.live_facts`):
+-- nil without one.
+local function live_facts_for(cx: any, ctx: Ctx, pane: number): { model: string?, run_started: number?, effort: string? }?
+	local agent = Model.by_pane(ctx.agents, pane)
+	local session = if agent ~= nil then agent.omp_session else nil
+	if type(session) ~= "string" or ctx.verbs.live_facts == nil then
+		return nil
+	end
+	return ctx.verbs.live_facts(cx, session, pane)
 end
 
 -- When omp got the newest submission of a receipt list (0 for none), or nil
@@ -521,7 +555,7 @@ local function usage(map: { [string]: C.Ack }): (number, number, number)
 end
 
 -- Splits a message list into the last assistant message's text, cut at the
--- limit, past omp's resume notice (Contracts.OMP_RESUME_NOTICE). With
+-- limit, past omp's resume notice (OmpWords.RESUME_NOTICE). With
 -- `newest`, only the newest assistant message counts (an agent that waits on
 -- a dialog: the text it asked with, or none).
 local function last_assistant(messages: { Message }, newest: boolean?): (string?, boolean)
@@ -530,7 +564,7 @@ local function last_assistant(messages: { Message }, newest: boolean?): (string?
 		if newest and message.role == "assistant" and (type(message.text) ~= "string" or trim(message.text) == "") then
 			return nil, false
 		end
-		if message.role == "assistant" and type(message.text) == "string" and trim(message.text) ~= "" and trim(message.text) ~= C.OMP_RESUME_NOTICE then
+		if message.role == "assistant" and type(message.text) == "string" and trim(message.text) ~= "" and trim(message.text) ~= OmpWords.RESUME_NOTICE then
 			-- The footer belongs to omp's final assistant node, even when that
 			-- node has no reply. Do not substitute an earlier message for it.
 			local text = C.without_omp_turn_usage(message.text)
@@ -1685,10 +1719,17 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 end
 
 -- Whether the agent in `pane` is listed with another program than omp
--- (Claude Code, Codex, Copilot). An agent with no program is taken for omp.
+-- (Claude Code, Codex, Copilot). An agent with no program is taken for omp,
+-- and so is one with an omp session (the host half found its omp session
+-- file): Tern names the program by the first word of the line its shell
+-- ran, so `cd /work && omp` lists as `cd` and `SIMUL_FEED_DIR=/x/feed omp`
+-- as `feed` (sandbox, omp 19.5.1, 2026-12-12).
 local function not_omp(ctx: Ctx, pane: number): boolean
 	local agent = Model.by_pane(ctx.agents, pane)
-	local program = if agent ~= nil then agent.program else nil
+	if agent == nil or agent.omp_session ~= nil then
+		return false
+	end
+	local program = agent.program
 	return type(program) == "string" and program ~= "omp"
 end
 
@@ -1726,29 +1767,319 @@ end
 -- Whether omp runs a text at once: a slash command or code (Contracts.is_command).
 Actions.command = C.is_command
 
--- Native omp adds the note after it persists the topic. A successful submit
--- alone proves nothing: omp can return a second question to its composer.
-local function side_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string?)
+-- Command outcomes ----------------------------------------------------------------
+--
+-- What omp did with a slash command, code or its continue shortcut comes
+-- from Simul's omp extension (FEED.md §4.11-4.13), never from omp's words: a
+-- compaction's run (`compaction_step`), a side question's run (`side_step`),
+-- else the text's receipt (`receipt_step`; for /switch the feed's model, and
+-- for the continue shortcut the turn's start). omp's screen gives only words
+-- for the card to show; when omp draws them otherwise, the card shows
+-- Simul's words and the state still holds.
+
+-- The node under `main` of a surface read (a read with `root` puts it there).
+local function region(tree: any): any?
+	return if type(tree) == "table" then tree.main else nil
+end
+
+-- A send's own input reaches the feed this long after its record's
+-- whole-second time at most: the second's rest, omp's input, and the
+-- writer's 250 ms flush (FEED.md §1). Past RUN_QUIET_S the feed holds
+-- every input omp got, as the writer writes within 250 ms of a change.
+local RUN_SEEN_S = 1.5
+local RUN_QUIET_S = 3
+-- A run omp got this long after the send's second is not the send's: an
+-- input hook can hold omp's input for a moment.
+local RUN_LATE_S = 10
+-- A compaction omp works on beside a turn ends after that turn (a handoff
+-- is applied then): the wait goes on while the agent works, up to this long
+-- after the send.
+local RUN_MAX_S = 1800
+-- Runs that omp started (a compaction's or a side question's): one of them
+-- beats a run that omp did not start.
+local STARTED: { [string]: boolean } = { running = true, done = true, failed = true, cancelled = true, started = true }
+
+-- The run (a Feed.Compaction or a Feed.SideRun) that stands for send `d`
+-- (ack `id`): the one it claimed before, else, once the feed holds the
+-- send's own input (written RUN_SEEN_S after the send's second, or
+-- RUN_QUIET_S passed), a run that omp got after the send's floor and near
+-- the send, and that no other send of the same kind to the pane claimed;
+-- a compaction's run also asked for the send's method (`asked`, FEED.md
+-- §4.12), so a /compact typed in the pane with another method is not it.
+-- A side question's runs match by its question's fingerprint (`qfp`, FEED.md
+-- §4.13) when any run that could be the send's has one (writers from
+-- 0.393.0); else, as a compaction's, by time, not by text: omp can change
+-- the text before its input hook (an emoticon becomes an emoji). A run omp
+-- started beats one it refused (omp runs one compaction and one side
+-- question at a time, so of a send and the same command typed in the pane a
+-- moment apart, the started one is the one that ran); then the newest. Nil
+-- when there is none (yet), or the claimed one left omp's list.
+local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, now: number): any?
 	local command = assert(d.command)
-	local rows, rebuilt = Commands.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), command.after)
-	if not rebuilt or command.after == "" then
-		for _, row in rows do
-			local role = if row.p then row.p.role else nil
-			local note = role == "omp.btw.note" or role == "omp.btw.note.active"
-			if not note and role ~= "omp.toast.status" and role ~= "omp.notice.error" then continue end
-			local whole = ctx.verbs.surface(cx, d.pane, { as = "table", root = row.id, depth = 4, nodes = 50 })
-			local node = if whole and whole.main then whole.main else row
-			if note then
-				local question = Btw.note_question(node)
-				if question ~= nil and Actions.fingerprint(question) == command.question_fp then return "sent", nil end
-			else
-				local words = Commands.text_of(node, Commands.TEXT)
-				if Btw.refusal(words) and command.prior_toast ~= row.id .. ":" .. words then return "failed", words end
+	if command.run ~= nil then
+		for _, run in list do
+			if run.at == command.run then
+				return run
+			end
+		end
+		return nil
+	end
+	if (written == nil or written < command.at + RUN_SEEN_S) and now < command.at + RUN_QUIET_S then
+		return nil
+	end
+	local side = command.name == "btw"
+	-- A handoff a 0.391.0 Simul sent has no `asked`; a handoff's is always
+	-- "handoff" (and an old writer's `handoffs` rows read as asked so).
+	local asked = command.asked or (if command.name == "handoff" then "handoff" else nil)
+	local claimed: { [number]: boolean } = {}
+	for other_id, ack in acks do
+		local other = ack.dispatch
+		local theirs = if other ~= nil then other.command else nil
+		if other_id ~= id and other ~= nil and other.pane == d.pane and theirs ~= nil and theirs.run ~= nil and (theirs.name == "btw") == side then
+			claimed[theirs.run] = true
+		end
+	end
+	-- No floor: the feed was missing at the send.
+	local floor = command.floor or (command.at - 1)
+	local eligible: { any } = {}
+	local by_qfp = false
+	for _, run in list do
+		if run.at > floor and run.at < command.at + RUN_LATE_S and not claimed[run.at] and (side or run.asked == asked) then
+			table.insert(eligible, run)
+			by_qfp = by_qfp or (side and command.qfp ~= nil and run.qfp ~= nil)
+		end
+	end
+	local found: any? = nil
+	for _, run in eligible do
+		if not by_qfp or run.qfp == command.qfp then
+			local better = found == nil
+				or (STARTED[run.state] and not STARTED[found.state])
+				or (STARTED[run.state] == STARTED[found.state] and run.at > found.at)
+			if better then
+				found = run
 			end
 		end
 	end
-	if ctx.now >= d.deadline then return "unconfirmed", "omp did not confirm the side question" end
+	return found
+end
+
+-- Keeps the run a send claimed (`run.at`) in its command record, so a later
+-- look finds the same run and other sends leave it.
+local function keep_run(d: C.Dispatch, run: any?)
+	local command = assert(d.command)
+	if run ~= nil and command.run ~= run.at then
+		local claimed = table.clone(command)
+		claimed.run = run.at
+		d.command = claimed
+	end
+end
+
+-- omp's own words for what a command did, for the card to show: its newest
+-- warning or error after the send (with `toasts`, also a status toast: omp
+-- refuses a side question in one). Display only. Beside a turn a notice
+-- counts only when it names the command ("A /btw question is still
+-- running"): the turn's own notices (a model fallback, a tool's warning) are
+-- not the command's. Nil when the transcript before the send was not read,
+-- or omp drew it again since (it does after a compaction).
+local function notice_words(cx: any, ctx: Ctx, d: C.Dispatch, toasts: boolean): string?
+	local command = assert(d.command)
+	if command.after == nil then
+		return nil
+	end
+	local found, rebuilt = Commands.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), command.after)
+	if rebuilt then
+		return nil
+	end
+	for i = #found, 1, -1 do
+		local row = found[i]
+		local role = if type(row.p) == "table" then row.p.role else nil
+		if role == "omp.notice.warning" or role == "omp.notice.error" or (toasts and role == "omp.toast.status") then
+			local whole = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = row.id, depth = 8, nodes = 400 }))
+			local words = Commands.text_of(whole or row, Commands.TEXT)
+			if words ~= "" and (not command.beside or string.find(words, "/" .. command.name, 1, true) ~= nil) then
+				return words
+			end
+		end
+	end
+	return nil
+end
+
+-- One look at a compaction's run in the feed (FEED.md §4.12): a /handoff
+-- (`name` "handoff") or another /compact. omp applies a handoff it writes
+-- beside a turn once that turn ends, so the wait goes on while the agent
+-- works. No result in the wait is an unknown outcome, never a success (C11).
+local function compaction_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
+	local command = assert(d.command)
+	local handoff = command.name == "handoff"
+	local noun = if handoff then "handoff" else "compaction"
+	local list, written, legacy = compactions_for(cx, ctx, d.pane)
+	if legacy and not handoff then
+		-- A 0.391.0 writer keeps only handoff runs (the feed was missing at
+		-- the send): Tern taking the text is all there is to know.
+		return "sent", nil
+	end
+	local run: Feed.Compaction? = if list ~= nil then claim_run(list, written, d, id, acks, ctx.now) else nil
+	keep_run(d, run)
+	local state = if run ~= nil then run.state else nil
+	if run ~= nil and state == "done" then
+		return "sent", nil
+	elseif run ~= nil and state == "cancelled" then
+		return "failed", if handoff then "Handoff cancelled" else "Compaction cancelled"
+	elseif run ~= nil and state == "failed" then
+		return "failed", run.error or "the " .. noun .. " did not finish"
+	elseif run ~= nil and state == "not_started" then
+		return "failed", notice_words(cx, ctx, d, false) or "omp did not start the " .. noun
+	end
+	if state == "running" then
+		local agent = Model.by_pane(ctx.agents, d.pane)
+		if agent ~= nil and agent.state == "working" then
+			d.deadline = math.max(d.deadline, math.min(ctx.now + Commands.wait_s(command.name), command.at + RUN_MAX_S))
+		end
+	end
+	if ctx.now >= d.deadline then
+		return "unconfirmed", "omp did not confirm the " .. noun
+	end
+	-- lib/handoffs.luau moves the card on HANDOFF_PROGRESS: only a handoff
+	-- omp started.
+	return "confirming", if state == "running" and handoff then Commands.HANDOFF_PROGRESS else Commands.running(command.name)
+end
+
+-- One look at a side question's run in the feed (FEED.md §4.13): omp
+-- started it (a new topic in its BTW history), or did not (another side
+-- question runs, or no model). A submit alone proves nothing: omp can give
+-- the question back to its composer.
+local function side_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
+	local list, written = side_runs_for(cx, ctx, d.pane)
+	local run: Feed.SideRun? = if list ~= nil then claim_run(list, written, d, id, acks, ctx.now) else nil
+	keep_run(d, run)
+	if run ~= nil and run.state == "started" then
+		return "sent", nil
+	elseif run ~= nil and run.state == "not_started" then
+		return "failed", notice_words(cx, ctx, d, true) or "omp did not start the side question"
+	end
+	if ctx.now >= d.deadline then
+		return "unconfirmed", "omp did not confirm the side question"
+	end
 	return "confirming", "Waiting for omp to accept the side question"
+end
+
+-- How long after omp settled a /switch's receipt the feed's model must have
+-- changed: the writer writes within 250 ms of a change (FEED.md §1), and omp
+-- sets the session's model while it runs the command.
+local SWITCH_S = 3
+
+-- One look at another command's receipt (FEED.md §4.11): `back` when omp's
+-- composer holds it again; `taken` once omp ran it (`via` "free") or put it
+-- in the conversation (`via` "message": omp has no such command, or code
+-- went to the model as a message). A receipt omp still holds at the
+-- deadline is no outcome: the wait goes on while the agent works (omp holds
+-- a command while a tool runs), then it is unconfirmed. No receipt in the
+-- wait is an unknown outcome, never a success (C11).
+--
+-- A /switch with arguments whose send saw the feed's live facts
+-- (`command.live`) goes by the feed's model and thinking level instead: omp
+-- takes a /switch it refuses ("Model nope not found") as freely as one it
+-- runs, so a free receipt cannot tell them apart. Sent once the model, or the
+-- level known at the send (`/switch A:high` on model A changes only that),
+-- differs from the one at the send; failed when omp settled the receipt
+-- (`taken` or `back`) and both stayed for SWITCH_S, with omp's notice as the
+-- card's words. A writer without live facts keeps the receipt rule.
+local function receipt_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
+	local command = assert(d.command)
+	local facts = if command.live then live_facts_for(cx, ctx, d.pane) else nil
+	if facts ~= nil and (facts.model ~= command.model or (command.effort ~= nil and facts.effort ~= command.effort)) then
+		return "sent", nil
+	end
+	local list = receipts_for(cx, ctx, d.pane)
+	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
+	if receipt ~= nil then
+		d.receipt = receipt.at
+		if receipt.state == "taken" and receipt.via == "message" then
+			return "sent", if C.is_slash(command.text)
+				then "omp has no /" .. (Commands.parse(command.text) or command.name) .. " command: it sent the text to the model"
+				else "omp sent it to the model as a message"
+		elseif command.live and receipt.state ~= "held" then
+			if command.settled == nil then
+				local kept = table.clone(command)
+				kept.settled = receipt.done_at or ctx.now
+				d.command, command = kept, kept
+			end
+		elseif receipt.state == "back" then
+			return "failed", "omp put it back in its composer"
+		elseif receipt.state == "taken" then
+			-- What omp said or opened, for the card only (C11: a success
+			-- that shows elsewhere, such as the model after /switch, has no
+			-- words).
+			local words = notice_words(cx, ctx, d, false)
+			if words == nil then
+				local opened = Commands.opened(region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "layer", depth = 2, nodes = 40 })))
+				words = if opened ~= nil then "omp opened " .. opened .. " in its pane" else nil
+			end
+			return "sent", words
+		end
+	end
+	local settled = command.settled
+	if settled ~= nil and facts ~= nil then
+		if ctx.now >= settled + SWITCH_S then
+			return "failed", notice_words(cx, ctx, d, false) or "omp did not change the model or its thinking level"
+		end
+		return "confirming", nil
+	end
+	local held = receipt ~= nil and receipt.state == "held"
+	if held then
+		local agent = Model.by_pane(ctx.agents, d.pane)
+		if agent ~= nil and agent.state == "working" then
+			d.deadline = math.max(d.deadline, math.min(ctx.now + Commands.wait_s(command.name), command.at + RUN_MAX_S))
+		end
+	end
+	if ctx.now >= d.deadline then
+		return "unconfirmed", if held then "omp still holds it" else "omp did not confirm the command"
+	end
+	return "confirming", Commands.running(command.name)
+end
+
+-- One look at omp's continue shortcut: omp fires no input for it, so it has
+-- no receipt (FEED.md §4.11); omp starts a turn instead. Sent once the
+-- agent's turn started after the send: Tern shows it working, its turn
+-- started in the send's second or later, or the feed's run did (`run_started`
+-- of `Verbs.live_facts`: omp's continue starts a run with a hidden developer
+-- message, which leaves the feed's `turn.started_at`, and so Tern's turn
+-- start, where it was). No turn in the wait is unknown.
+local function continue_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string?)
+	local command = assert(d.command)
+	local agent = Model.by_pane(ctx.agents, d.pane)
+	if agent ~= nil and (agent.state == "working" or (agent.turn_started ~= nil and agent.turn_started >= command.at)) then
+		return "sent", nil
+	end
+	local facts = live_facts_for(cx, ctx, d.pane)
+	if facts ~= nil and facts.run_started ~= nil and facts.run_started >= command.at then
+		return "sent", nil
+	end
+	if ctx.now >= d.deadline then
+		return "unconfirmed", "omp did not start a turn"
+	end
+	return "confirming", Commands.running(command.name)
+end
+
+-- One look at a command's outcome: by its run in the feed (`feed`), else by
+-- omp's turn for the continue shortcut, else by its receipt.
+local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
+	local command = assert(d.command)
+	if command.feed then
+		if command.name == "btw" then
+			return side_step(cx, ctx, d, id, acks)
+		end
+		return compaction_step(cx, ctx, d, id, acks)
+	end
+	-- A compaction that an older Simul sent and read on omp's screen: its
+	-- outcome cannot be told now, and silence is never a success (C11).
+	if (command.name == "handoff" or command.name == "compact") and not not_omp(ctx, d.pane) then
+		return "unconfirmed", "omp did not confirm the " .. (if command.name == "handoff" then "handoff" else "compaction")
+	end
+	if command.name == "continue" then
+		return continue_step(cx, ctx, d)
+	end
+	return receipt_step(cx, ctx, d, id, acks)
 end
 
 -- Calls `ask` for each send this half wrote as `sending` and has not asked yet
@@ -1849,76 +2180,91 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 				state, detail = "not_sent", why
 			else
 				-- What a slash command, code or omp's continue shortcut did
-				-- comes after the transcript's newest node now
-				-- (lib/commands.luau), read before the send.
+				-- comes from Simul's omp extension (FEED.md §4.11-4.13),
+				-- never from omp's screen (`command_step`).
 				local how: C.Mode? = if busy then d.mode elseif now_state == "working" then "steer" else nil
 				local runs = not d.literal and omp_runs(ctx, d.pane, text, how)
 				local slash, args = Commands.parse(text)
 				local name = if runs then (slash or C.runs_code(text) or (if C.continues(text) then "continue" else nil)) else nil
-				local side = name == "btw" and args ~= ""
-				local wire = if not not_omp(ctx, d.pane) then Commands.handoff_wire(name, args) else nil
-				local handoff = wire ~= nil
-				-- What omp did with a handoff comes from the feed (FEED.md
-				-- §4.12), never from omp's screen. A fresh feed whose writer
-				-- keeps no handoff runs (an omp that started before this
-				-- release): Tern taking the text is all there is to know. No
-				-- fresh feed at all (a session switch in progress): wait for one.
-				local handoff_runs: { Feed.Handoff }?, feed_written: number? = nil, nil
-				if handoff then
-					handoff_runs, feed_written = handoffs_for(cx, ctx, d.pane)
+				local omp = name ~= nil and not not_omp(ctx, d.pane)
+				-- A slash command goes to omp as `Commands.wire` gives it (a
+				-- compaction as omp's /handoff or /compact, else the text
+				-- trimmed at both ends; no space at either end), and the
+				-- receipt is looked for by that text's fingerprint. A side
+				-- question is a `/btw` with a question (bare /btw opens omp's
+				-- history and submits nothing: Tern taking it is all there is).
+				local wire = if omp and slash ~= nil then Commands.wire(text) else nil
+				-- `/handoff --local` saves a brief and compacts nothing: it
+				-- goes by its receipt like any other command.
+				local compaction = wire ~= nil and (slash == "handoff" or slash == "compact") and not Commands.is_local_handoff(wire)
+				local side = omp and name == "btw" and args ~= ""
+				local asked = if compaction then Commands.asked(wire :: string) else nil
+				-- omp's runs of that kind so far: this send's run comes after
+				-- them. A fresh feed whose writer keeps no such runs (an omp
+				-- that started before this release, or a 0.391.0 writer,
+				-- which keeps only handoffs, for another compaction): Tern
+				-- taking the text is all there is to know. No fresh feed at
+				-- all (a session switch in progress): wait for one.
+				local list: { any }?, written: number?, legacy: boolean? = nil, nil, nil
+				if compaction then
+					list, written, legacy = compactions_for(cx, ctx, d.pane)
+					if legacy and asked ~= "handoff" then
+						list = nil
+					end
+				elseif side then
+					list, written = side_runs_for(cx, ctx, d.pane)
 				end
-				local old_writer = handoff and handoff_runs == nil and feed_written ~= nil
-				if name ~= nil and (name ~= "btw" or side) and not old_writer then
-					local tree = ctx.verbs.surface(cx, d.pane, MAIN_ROWS)
-					local after = Commands.baseline(tree)
-					local prior_toast: string? = nil
-					if side and tree and tree.main and tree.main.k == "col" then
-						local rows = tree.main.c or {}
-						local tail = rows[#rows]
-						if not tail then
-							after = "" -- A readable empty transcript, not a failed read.
-						elseif tail.p and tail.p.role == "omp.toast.status" then
-							-- omp updates or replaces its last toast instead of appending one.
-							prior_toast = tail.id .. ":" .. Commands.text_of(tail, Commands.TEXT)
-							after = if #rows == 1 then "" else rows[#rows-1].id
+				local by_run = (compaction or side) and not (list == nil and written ~= nil)
+				local by_receipt = omp and not compaction and name ~= "btw" and receipts_for(cx, ctx, d.pane) ~= nil
+				if by_run or by_receipt then
+					local floor: number? = nil
+					if list ~= nil then
+						floor = 0
+						for _, run in list do
+							floor = math.max(floor :: number, run.at)
 						end
 					end
-					-- omp's runs so far: this send's run comes after them.
-					local floor: number? = nil
-					if handoff_runs ~= nil then
-						local newest_run = 0
-						for _, run in handoff_runs do
-							newest_run = math.max(newest_run, run.at)
-						end
-						floor = newest_run
+					-- A /switch with arguments goes by the feed's model and
+					-- thinking level (`receipt_step`): both before the send,
+					-- when the feed gives them. A bare /switch opens omp's
+					-- picker and goes by its receipt.
+					local facts = if by_receipt and name == "switch" and args ~= "" then live_facts_for(cx, ctx, d.pane) else nil
+					-- A /switch to the model the agent already runs (the same
+					-- level, or only a speed change) changes nothing the feed
+					-- shows: it goes by its receipt.
+					if facts ~= nil and Commands.switch_names(args, facts.model) then
+						facts = nil
 					end
 					d.command = {
-						name = if handoff then "handoff" else name,
+						name = if wire ~= nil and Commands.is_local_handoff(wire) then "handoff-local" elseif not compaction then name :: string elseif Commands.is_handoff(name, args) then "handoff" else "compact",
 						text = string.sub(text, 1, 600),
-						after = after,
-						question_fp = if side then Actions.fingerprint(args) else nil,
-						prior_toast = prior_toast,
+						-- Only for omp's words on the card (`notice_words`).
+						after = Commands.baseline(ctx.verbs.surface(cx, d.pane, MAIN_ROWS)),
 						at = ctx.now,
 						beside = busy,
-						feed = if wire ~= nil then true else nil,
+						feed = if by_run then true else nil,
 						floor = floor,
+						asked = asked,
+						live = if facts ~= nil then true else nil,
+						model = if facts ~= nil then facts.model else nil,
+						effort = if facts ~= nil then facts.effort else nil,
+						-- A side question's run names its question so
+						-- (FEED.md §4.13).
+						qfp = if side then Actions.fingerprint(args) else nil,
 					}
+				end
+				if wire ~= nil then
+					d.text_fp = Actions.fingerprint(wire)
 				end
 				-- An agent that stopped working takes a plain prompt.
 				local ok, err = deliver(cx, ctx, d.pane, wire or text, how, d.literal, d.rewound, d.resend)
-				if ok and side then
-					d.deadline = ctx.now + Commands.wait_s("btw")
-					state, detail = side_step(cx, ctx, d)
-				elseif ok and d.command ~= nil then
-					-- What it did shows in omp's surface: `tick` reads it until
-					-- omp shows an outcome (user, 2026-11-11: "if i use
-					-- /handoff the card shows a message about something in the
-					-- agents pane"). Code shows its run, or omp's refusal while
-					-- another one runs.
-					state, detail = "confirming", Commands.running(d.command.name)
+				if ok and d.command ~= nil then
+					-- `tick` looks again until the feed gives an outcome
+					-- (user, 2026-11-11: "if i use /handoff the card shows a
+					-- message about something in the agents pane").
 					d.deadline = ctx.now + Commands.wait_s(d.command.name)
+					state, detail = command_step(cx, ctx, d, id, out.acks)
 				elseif ok and runs then
-					-- Bare /btw opens the history; it does not submit a question.
 					state = "sent"
 				elseif ok and (not_omp(ctx, d.pane) or receipts_for(cx, ctx, d.pane) == nil) then
 					-- Tern keeps no transcript of another agent (Claude Code,
@@ -1946,176 +2292,6 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 		changed = true
 	end
 	return out, changed
-end
-
--- The node under `main` of a surface read (a read with `root` puts it there).
-local function region(tree: any): any?
-	return if type(tree) == "table" then tree.main else nil
-end
-
--- A send's own input reaches the feed this long after its record's
--- whole-second time at most: the second's rest, omp's input, and the
--- writer's 250 ms flush (FEED.md §1). Past HANDOFF_QUIET_S the feed holds
--- every input omp got, as the writer writes within 250 ms of a change.
-local HANDOFF_SEEN_S = 1.5
-local HANDOFF_QUIET_S = 3
--- A run omp got this long after the send's second is not the send's: an
--- input hook can hold omp's input for a moment.
-local HANDOFF_LATE_S = 10
--- A handoff omp works on beside a turn ends after that turn: the wait goes
--- on while the agent works, up to this long after the send.
-local HANDOFF_MAX_S = 1800
--- Runs that omp started: one of them beats a run that omp did not start.
-local STARTED: { [string]: boolean } = { running = true, done = true, failed = true, cancelled = true }
-
--- The handoff run that stands for send `d` (ack `id`): the one it claimed
--- before, else, once the feed holds the send's own input (written
--- HANDOFF_SEEN_S after the send's second, or HANDOFF_QUIET_S passed), a run
--- that omp got after the send's floor and near the send, and that no other
--- send to the pane claimed. Runs match by time, not by text: omp can change
--- the text before its input hook (an emoticon becomes an emoji). A run omp
--- started beats one it refused (omp writes one handoff at a time, so of a
--- send and a handoff typed in the pane a moment apart, the started one is
--- the handoff that ran); then the newest. Nil when there is none (yet), or
--- the claimed one left omp's list.
-local function claim_run(list: { Feed.Handoff }, written: number?, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, now: number): Feed.Handoff?
-	local command = assert(d.command)
-	if command.run ~= nil then
-		for _, run in list do
-			if run.at == command.run then
-				return run
-			end
-		end
-		return nil
-	end
-	if (written == nil or written < command.at + HANDOFF_SEEN_S) and now < command.at + HANDOFF_QUIET_S then
-		return nil
-	end
-	local claimed: { [number]: boolean } = {}
-	for other_id, ack in acks do
-		local other = ack.dispatch
-		local theirs = if other ~= nil then other.command else nil
-		if other_id ~= id and other ~= nil and other.pane == d.pane and theirs ~= nil and theirs.run ~= nil then
-			claimed[theirs.run] = true
-		end
-	end
-	-- No floor: the feed was missing at the send.
-	local floor = command.floor or (command.at - 1)
-	local found: Feed.Handoff? = nil
-	for _, run in list do
-		if run.at > floor and run.at < command.at + HANDOFF_LATE_S and not claimed[run.at] then
-			local better = found == nil
-				or (STARTED[run.state] and not STARTED[found.state])
-				or (STARTED[run.state] == STARTED[found.state] and run.at > found.at)
-			if better then
-				found = run
-			end
-		end
-	end
-	return found
-end
-
--- omp's own words for a handoff it did not start, for the card to show: its
--- first warning or error after the send. Display only: the state comes from
--- the feed, so when omp draws its notices otherwise the card shows Simul's
--- words instead. Nil beside a turn, whose own notices are not the command's.
-local function refusal_words(cx: any, ctx: Ctx, d: C.Dispatch): string?
-	local command = assert(d.command)
-	if command.beside or command.after == nil then
-		return nil
-	end
-	local found, rebuilt = Commands.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), command.after)
-	if rebuilt then
-		return nil
-	end
-	for _, row in found do
-		local role = if type(row.p) == "table" then row.p.role else nil
-		if role == "omp.notice.warning" or role == "omp.notice.error" then
-			local whole = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = row.id, depth = 8, nodes = 400 }))
-			local words = Commands.text_of(whole or row, Commands.TEXT)
-			if words ~= "" then
-				return words
-			end
-		end
-	end
-	return nil
-end
-
--- One look at a handoff's run in the feed (FEED.md §4.12). omp applies a
--- handoff it writes beside a turn once that turn ends, so the wait goes on
--- while the agent works. No result in the wait is an unknown outcome, never
--- a success (C11).
-local function handoff_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
-	local list, written = handoffs_for(cx, ctx, d.pane)
-	local run = if list ~= nil then claim_run(list, written, d, id, acks, ctx.now) else nil
-	local command = assert(d.command)
-	if run ~= nil and command.run ~= run.at then
-		local claimed = table.clone(command)
-		claimed.run = run.at
-		d.command = claimed
-	end
-	local state = if run ~= nil then run.state else nil
-	if run ~= nil and state == "done" then
-		return "sent", nil
-	elseif run ~= nil and state == "cancelled" then
-		return "failed", "Handoff cancelled"
-	elseif run ~= nil and state == "failed" then
-		return "failed", run.error or "the handoff did not finish"
-	elseif run ~= nil and state == "not_started" then
-		return "failed", refusal_words(cx, ctx, d) or "omp did not start the handoff"
-	end
-	if state == "running" then
-		local agent = Model.by_pane(ctx.agents, d.pane)
-		if agent ~= nil and agent.state == "working" then
-			d.deadline = math.max(d.deadline, math.min(ctx.now + Commands.wait_s("handoff"), command.at + HANDOFF_MAX_S))
-		end
-	end
-	if ctx.now >= d.deadline then
-		return "unconfirmed", "omp did not confirm the handoff"
-	end
-	return "confirming", if state == "running" then Commands.HANDOFF_PROGRESS else Commands.running("handoff")
-end
-
--- One look at a slash command's outcome (lib/commands.luau) in the pane's
--- surface: the transcript nodes after the send, each read whole, the dock's
--- working label, and what is open over the composer. A command that shows
--- nothing has run once the agent stopped working SETTLE_S after the send.
--- A handoff's outcome comes from the feed (`handoff_step`).
-local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
-	if d.command and d.command.question_fp then return side_step(cx, ctx, d) end
-	if d.command and d.command.feed then return handoff_step(cx, ctx, d, id, acks) end
-	local command = assert(d.command)
-	-- A handoff that an older Simul sent and read on omp's screen: its
-	-- outcome cannot be told now, and silence is never a success (C11).
-	if command.name == "handoff" and not not_omp(ctx, d.pane) then
-		return "unconfirmed", "omp did not confirm the handoff"
-	end
-	local found, rebuilt = Commands.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), command.after)
-	local rows: { any } = {}
-	for _, row in found do
-		local whole = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = row.id, depth = 8, nodes = 400 }))
-		table.insert(rows, whole or row)
-	end
-	local dock = region(ctx.verbs.surface(cx, d.pane, DOCK_READ))
-	local layer = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "layer", depth = 2, nodes = 40 }))
-	local agent = Model.by_pane(ctx.agents, d.pane)
-	local outcome = Commands.outcome(command.name, command.text, {
-		rows = rows,
-		rebuilt = rebuilt,
-		previous = previous,
-		beside = command.beside == true,
-		working = Commands.working(dock),
-		opened = Commands.opened(layer),
-		settled = (agent == nil or agent.state ~= "working") and ctx.now - command.at >= Commands.SETTLE_S,
-	})
-	if outcome.state == "pending" then
-		if ctx.now >= d.deadline then
-			-- No result in the wait is an unknown outcome, never a success (C11).
-			return "unconfirmed", "omp showed no result"
-		end
-		return "confirming", outcome.detail
-	end
-	return outcome.state, outcome.detail
 end
 
 -- Whether a new agent's first message, or a resumed session's text, is
@@ -2297,7 +2473,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local ack = out.acks[pick]
 	local d = copy_dispatch(ack.dispatch :: C.Dispatch)
 	if d.command ~= nil then
-		local status, said = command_step(cx, ctx, d, ack.detail, pick, out.acks)
+		local status, said = command_step(cx, ctx, d, pick, out.acks)
 		d.state = status
 		local updated: C.Ack = { status = status, gen = ctx.gen, at = ctx.now, detail = said, dispatch = d }
 		out.acks[pick] = updated

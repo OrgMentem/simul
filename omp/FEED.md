@@ -369,7 +369,7 @@ turn's plan, not this turn's progress.
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
 | `cache.reset` | S? | `"compaction"` or `"model"` after a compaction or model change; `"miss"` after a confirmed refresh miss without a cache write. | `Obs.reset` |
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
-| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. | the window's context meter |
+| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100: omp 19.5.1 reports more than 100 after a large tool result, so the writer clamps it to 0..100, and a reader rejects a `percent` above 100). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. The watcher never reads `getContextUsage()` itself: that call can be costly on a long session, so an unchanged tick reads no usage. From 0.392.0 omp's compaction marker (a `message_start` of a custom message with `customType` `idle-compaction-marker`, any `trigger`; §4.12) also refreshes usage through the same coalesced write: omp 19.5.1 sends it after a `/shake`, a `/compact shake` or `/compact spotlight` and an idle compaction that changed the history. `context.at` (T) is when the writer read the usage. A reader takes a feed with `context.at` as the source and omp's meter only without it. | the window's context meter |
 
 The settings live in omp under `contextIndicators`: `warningPercent`,
 `warningTokens`, `purplePercent`, `purpleTokens`, `errorPercent` and
@@ -619,8 +619,9 @@ and the masked answers come only from there.
 ### 4.11 Receipts of submissions
 
 `sends` is an array of at most 16 receipts, oldest first. Each receipt has
-`{ fp: S, at: T, state: "held" | "taken" | "back", done_at?: T }`. Older
-writers omit `sends`. The schema stays at 1.
+`{ fp: S, at: T, state: "held" | "taken" | "back", done_at?: T, via?: S }`.
+Older writers omit `sends`, and writers before 0.392.0 omit `via`. The
+schema stays at 1.
 
 The writer removes ASCII whitespace (space, tab, line feed, vertical tab,
 form feed, and carriage return) from both ends of each main binding's
@@ -645,6 +646,12 @@ Simul claims each matching receipt only once.
 - `back`: omp's composer holds the text. This can happen after Alt+Up or
   Esc, or when omp refuses a prompt and restores it.
 
+`via` says how a receipt left `held`: `"message"` when a user
+`message_start` took it (omp put the text in the conversation: for a slash
+command, omp did not run it as a command and sent the text to the model),
+`"free"` when the free rule below took it (omp ran or dropped it without a
+user message), `"composer"` for `back`.
+
 On each 250 ms inbox poll, the writer checks held receipts at least 1 s
 old, even while omp works. It reads `ctx.ui.getEditorText()` once if any
 receipt is old enough. It applies JavaScript `trim()` to the receipt text
@@ -659,6 +666,9 @@ return `true` and `ctx.hasPendingMessages()` must return `false`.
 Neither compaction nor a retry can be in progress. A failed check resets
 the wait. A missing queue method cannot prove omp is free. Omp may have
 changed the text, or an input hook may have handled it.
+A builtin command that omp runs at once during a turn (a bare `/switch`)
+stays `held` until omp is free: no extension event tells a run command
+from a queued steer.
 
 The writer sets `done_at` when it marks a receipt `taken` or `back`.
 It drops receipts more than 600 s after `done_at`. At the 16-receipt limit,
@@ -667,50 +677,137 @@ it drops the oldest `taken` or `back` receipt first. If all receipts are
 process switches sessions. Changes to `sends` follow the usual 250 ms
 write interval. The size guard keeps `sends`.
 
-### 4.12 Handoff runs (lib/actions.luau `handoff_step`)
+### 4.12 Compaction runs (lib/actions.luau `compaction_step`)
 
-`handoffs` is an array of at most 8 runs, oldest first. Each run says what
-omp did with one `/handoff` (or `/compact handoff`) that it got as input:
-`{ fp: S, at: T, state: S, started_at?: T, done_at?: T, error?: S }`.
-`fp` and `at` are those of the input's receipt (§4.11). Older writers omit
-`handoffs`; the schema stays at 1.
+`compactions` is an array of at most 8 runs, oldest first. Each run says
+what omp did with one compaction command that it got as input: `/handoff
+[focus]`, or `/compact [method] [focus]`. Each run is
+`{ fp: S, at: T, asked: S?, state: S, started_at?: T, done_at?: T, method?: S, error?: S }`.
+`fp` and `at` are those of the input's receipt (§4.11). `asked` is the method
+the command names, in lower case: `handoff` for `/handoff`, else the first
+word after `/compact` when it is one of omp's methods (`remote`,
+`snapcompact`, `handoff`, `spotlight`, `shake`, `smolscan`, `soft`), else
+`null` (omp's method order). `method` is the method omp applied
+(`compactionEntry.method` of `session_compact`, or `details.method` of the
+shake marker), when omp gives one. Writers
+before 0.392.0 omit `compactions` (0.391.0 wrote the handoff-only
+`handoffs`); the schema stays at 1.
 
 The states come from omp's extension events only, never from omp's screen.
 omp 19.5.1 gave these in a real TUI omp (2026-12-12): the `input`, then
-`session.compacting` within 4 ms when omp starts the handoff, then
+`session.compacting` within 4 ms when omp starts a handoff, then
 `session_compact` with `compactionEntry.method` `"handoff"` when it applies
 it (after the running turn ends, for a handoff beside a turn). A refusal
 ("Nothing to compact (session too small)", "Already compacted") and omp's
 Esc give no event after the input. The writer never handles
 `session_before_compact`: any handler of that event turns off omp's
 speculative compaction for the whole session (omp 19.5.1
-`session-maintenance.ts`).
+`session-maintenance.ts`). A real TUI omp 19.5.1 with haiku (2026-12-12)
+gave these events to an extension after each input (times from the input):
+
+| Input | Events after `input` | `compactionEntry.method` |
+| --- | --- | --- |
+| `/handoff` | `session.compacting` (2 ms), `session_compact` (3 s) | `handoff` |
+| `/compact` | `session.compacting` (7 ms), a second `session.compacting` (2.5 s), `session_compact` (5 s) | `snapcompact` (omp's method chain chose it) |
+| `/compact soft` | `session.compacting` (6 ms), `session_compact` (4.4 s) | `soft` |
+| `/compact snapcompact` | `session.compacting` (5 ms), `session_compact` (15 ms) | `snapcompact` |
+| `/compact remote` | `session.compacting` (7 ms), `session_compact` (4.2 s) | `remote` |
+| `/compact smolscan` | no `session.compacting`; `session_compact` (1.6 s) | `smolscan` |
+| `/compact spotlight` | none (omp refused: "Spotlight failed: … requires Stencil auth") | — |
+| `/compact shake` | none when omp said "Nothing to shake" (also with 38K tokens of history) | — |
+| `/compact shake` (56K tokens, 30K freed) | `message_start` of the shake marker only; no `session.compacting`, no `session_compact` | `details.method` `shake` |
+| `/shake` (no run) | the probe recorded none, while `getContextUsage().tokens` fell (38K → 17K); omp 19.5.1's code sends the shake marker for it (below) | `details.method` `shake` |
+| `c` (continue shortcut) | no `input`; a `developer` message "Continue." starts a turn | — |
+| `/switch haiku` | not submitted: the first Enter takes the completion (`/switch anthropic/claude-haiku-5-5`) | — |
+
+The shake marker, as a real omp 19.5.1 (haiku, `--mode json`, 2026-12-12)
+sent it for `/compact shake`, is a `message_start` with this `message`:
+
+```json
+{"role":"custom","customType":"idle-compaction-marker","content":"Shaken · 30K tokens freed","display":true,"attribution":"agent","excludeFromContext":true,"timestamp":<ms>,"details":{"method":"shake","trigger":"shake","tokensBefore":56477,"tokensFreed":30283}}
+```
+
+omp 19.5.1 builds it for every successful shake path (`#G` in its
+compaction code), the bare `/shake` included (`handleShakeCommand` calls
+`session.shake`, which ends in `#G`). `/compact spotlight` (which needs
+Stencil auth) gives the same marker with `details.method` `"spotlight"`
+(`usedSpotlight`); without Spotlight access omp refuses it with no marker.
+An idle compaction sends the same `customType` with `trigger` `idle-timer`,
+`cold-resume` or `model-switch`: that is no run's end. Every marker, any
+`trigger`, makes the writer read `context` again (§4.5).
+
+No `auto_compaction_*` came for a typed command. An automatic compaction at
+the threshold gave `auto_compaction_start` (`action: "remote"`),
+`session.compacting`, `session_compact` (`remote`), `auto_compaction_end`.
+After a turn near the threshold omp also sent a lone `session.compacting`
+(a speculative compaction) with no input before it. The `action` of
+`auto_compaction_start` is `remote`, `snapcompact`, `handoff` or
+`context-full` (any other method; omp 19.5.1 `runAutoCompaction`).
 
 | State | Meaning |
 | --- | --- |
 | `waiting` | omp got the text and started no compaction yet. |
-| `running` | `session.compacting` came within 3 s of the input, while this run's input was omp's last input and no automatic compaction ran (`started_at`). |
-| `done` | `session_compact` came while it ran, with the method `handoff` or no method (`done_at`). Another method's compaction, or an automatic handoff (between `auto_compaction_start` with `action` `handoff` and its end), is not its end: omp runs automatic compactions beside a background handoff. |
+| `running` | omp started it within 3 s of the input (`session.compacting`, or the method's own start event), while this run's input was omp's last input and no automatic compaction ran (`started_at`). A run that asked a startless method (below) never takes a start. |
+| `done` | `session_compact` came for it (`done_at`, `method`), or for a run that asked `shake` or `spotlight` (or `null`) the shake marker with `trigger` `"shake"` and that `details.method`. The startless methods `smolscan`, `shake` and `spotlight` give no start event: a run that asked one goes from `waiting` to `done` when its own method's `session_compact` or marker comes within 60 s of the input (smolscan took 1.6 s on a short session, longer on a long one); another input that is no compaction command does not take its place. Any other waiting run takes a `session_compact` only within 3 s. A compaction of another method than the run's `asked` (a speculative one) is not its end. During an automatic compaction (between `auto_compaction_start` and its end) a `session_compact` is the run's only when its method is not one the automatic compaction can give (`action` `context-full` gives any method but remote, snapcompact and handoff): omp runs automatic compactions beside a background handoff. |
 | `cancelled` | omp's `manual_compaction_end` said `aborted`. |
-| `failed` | It ended without its result: the next handoff started (omp writes one handoff at a time), or omp's `manual_compaction_end` came without a result, whose `errorMessage` is `error` (at most 300 code points). omp 19.5.1 gives `manual_compaction_end` to its own screen only, so a run that fails or is cancelled after its start stays `running` until the next handoff starts. |
-| `not_started` | No start within 3 s of the input: omp refused it. The state is final: a later `session.compacting` is a speculative compaction. |
+| `failed` | It ended without its result: the next compaction run started (omp runs one manual compaction at a time), the next run took its end (below), or omp's `manual_compaction_end` came without a result, whose `errorMessage` is `error` (at most 300 code points). omp 19.5.1 gives `manual_compaction_end` to its own screen only, so a run that fails or is cancelled after its start stays `running` until the next run starts or ends. A `session_compact` or shake marker of a method that the waiting run (the newest compaction command, in its window) asked is that run's end, and a `running` run that asked another method or none fails: a cancelled `/compact soft`, or a bare `/compact` that started and that omp cancelled. A `running` run that asked no method keeps an end only when no waiting run asked that method. |
+| `not_started` | No start within 3 s of the input (no end within 60 s for a startless method): omp refused it. The state is final: a later `session.compacting` is a speculative compaction. |
 
 The writer drops a run more than 600 s after `done_at`. Past 8 runs it
 drops the oldest ended run first. Runs carry over when the process switches
-sessions, like the receipts. The size guard keeps `handoffs`.
+sessions, like the receipts. The size guard keeps `compactions`.
 
-A reader sends a handoff as `/handoff` or `/handoff <focus>`, with no space at
-either end. It claims a run only once the feed holds the send's own input:
-the feed's `updated_at` is 1.5 s past the send's whole-second time, or 3 s
-passed. Runs match by time, not by `fp`: omp can change the text before its
-input hook (emoji autocomplete turns `:)` into an emoji). The reader takes an
-unclaimed run later than the newest run the feed held before the send and
-earlier than 10 s after the send's second; a run omp started beats one it
-did not start, then the newest. So a `/handoff` typed in the pane less than
-a second before the send, which omp then refuses, can stand for it. A
-`running` run beside a turn ends after that turn; a `running` run that
-never ends is an unknown outcome, never a success.
+A reader sends `/handoff` or `/handoff <focus>`, or `/compact` and its
+arguments, with no space at either end. It claims a run only once the feed
+holds the send's own input: the feed's `updated_at` is 1.5 s past the send's
+whole-second time, or 3 s passed. Runs match by time, not by `fp`: omp can
+change the text before its input hook (emoji autocomplete turns `:)` into an
+emoji). The reader takes an unclaimed run later than the newest run the feed
+held before the send and earlier than 10 s after the send's second; a run
+omp started beats one it did not start, then the newest. So a compaction
+command typed in the pane less than a second before the send, which omp
+then refuses, can stand for it. A `running` run beside a turn ends after
+that turn; a `running` run that never ends is an unknown outcome, never a
+success.
 
+### 4.13 Side-question runs (lib/actions.luau `side_step`)
+
+`side_runs` is an array of at most 8 runs, oldest first, one per `/btw
+<question>` input (a bare `/btw` opens omp's history and makes no run):
+`{ fp: S, qfp: S, at: T, state: "waiting" | "started" | "not_started", topic?: S, started_at?: T }`.
+`side_runs` is `null` when the session has no file (omp `--no-session`:
+`getSessionFile()` is empty, so omp keeps no topic to watch and the writer
+makes no run). A reader reads `null` as absent: the writer keeps no runs.
+`fp` and `at` are those of the input's receipt. omp keeps each side question
+as a topic file `entry-<id>.json` in `<session file without .jsonl>/btw-history/`
+(omp 18.16 `btw-history.ts`; Simul's roster reads the answers there,
+lib/btw.luau). The writer lists that folder when it records the input and
+on each 250 ms poll while a run waits. A topic id that was not there at the
+input, seen within 3 s of it, starts the run (`topic`, `started_at`); none
+makes it `not_started` (omp refused it: another side question runs, or no
+model). A new topic goes to the waiting run whose question it holds: the
+writer writes as `qfp` the fingerprint (§4.11 form) of the input's text
+after `/btw `, trimmed with JavaScript `trim()`, and compares it with the
+fingerprint of the topic file's `question`, trimmed. Only a topic whose
+question no waiting run asked (an unreadable file, or omp changed the text)
+goes to the oldest waiting run. So a refused earlier run never takes the
+topic of a later input. A session switch, resume, branch or new session
+(the session file changes) ends every waiting run as `not_started`: its
+topic list belongs to the old session. A real omp 19.5.1 (2026-12-12) wrote `entry-<16 hex>.json` and a
+`.lock` beside it within 150 ms of `/btw why?`; a second `/btw why?` 0.6 s
+later gave its `input` but no topic (omp put the text back in the composer).
+omp gives an extension no other event for a side question. Writers before 0.392.0 omit `side_runs`. The writer drops a run
+600 s after it ended; the size guard keeps `side_runs`. A reader claims a run
+as it claims a compaction run (§4.12); when the row has `qfp`, the reader claims by `qfp`, the fingerprint of its own question.
+
+### 4.14 Composer (lib/simul.luau `prediction`)
+
+`composer` is `{ empty: B, at: T }` or `null`: whether omp's composer holds no
+text (`ctx.ui.getEditorText()` trimmed with JavaScript `trim()`), read on
+each 250 ms poll; the writer writes when `empty` changes, and `at` is when it
+read that value. `null` when the editor method is missing or throws. Writers
+before 0.392.0 omit it. A reader uses it to decide whether omp's prediction
+can count; the prediction itself is display text from omp's screen.
 
 ## 5. Mapping to Simul, by consumer
 

@@ -81,11 +81,11 @@ do
 	check("the session's role keeps the cached price", f.here.ways[2].cached == true)
 end
 do
-	-- The feed writes a window of a billion tokens as "1B" (Feed.compact).
+	-- A model missing from the catalog takes the feed's numeric window, never the label.
 	local now = 10000
-	local agent = { state = "idle", model_key = "x/unknown", model = "Unknown", context = 0.5, context_total = "1B", cache = { deadline = now - 1, ttl = 3600 } }
+	local agent = { state = "idle", model_key = "x/unknown", model = "Unknown", context = 0.5, context_total = "1M", context_window = 1e9, cache = { deadline = now - 1, ttl = 3600 } }
 	local f = Cold.facts(agent, now, { models = {} }, {}, Cold.settings(nil), nil)
-	check("a context window written in billions reads as one", f ~= nil and f.tokens == 5e8 and (f.here :: any).model.window == 1e9)
+	check("the feed's numeric window prices an uncatalogued model", f ~= nil and f.tokens == 5e8 and (f.here :: any).model.window == 1e9)
 end
 do
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }

@@ -14,6 +14,7 @@ local Commands = require("./commands")
 local cache = require("./cache")
 local simul = require("./simul")
 local Links = require("./links")
+local OmpWords = require("./omp_words")
 local Feed = require("./feed")
 local Cold = require("./cold")
 local Idle = require("./idle")
@@ -141,9 +142,9 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	local message = agent.last_message
 	-- The turn's own text from the transcript comes first: Tern's last message
 	-- can be a notice omp wrote when it resumed the session, which is never
-	-- the agent's text (Contracts.OMP_RESUME_NOTICE).
+	-- the agent's text (OmpWords.RESUME_NOTICE).
 	local source = message
-	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == C.OMP_RESUME_NOTICE then
+	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == OmpWords.RESUME_NOTICE then
 		source = nil
 	elseif source ~= nil and agent.program == "omp" then
 		source = C.without_omp_turn_usage(source)
@@ -576,6 +577,8 @@ function WModel.build(input: Input): C.List
 			row.omp_keys = feed.keys
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
+			-- The window in tokens (lib/cold.luau prices by it), not the label.
+			if type(feed.context) == "table" and type(feed.context.window) == "number" then row.context_window = feed.context.window end
 			row.context_thresholds = if type(feed.context) == "table" then C.read_context_thresholds(feed.context.thresholds) else nil
 			-- When omp will compact it while idle, if before its cache goes
 			-- cold: by the settings this omp holds (FEED.md `idle_compaction`).

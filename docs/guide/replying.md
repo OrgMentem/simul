@@ -140,8 +140,8 @@ command omp does not know goes as a message, and the card says so.
 | `/switch NAME` | Changes this session's model. |
 | `/model` | Opens the pane's model picker. Simul refuses `/model NAME`. |
 | `/handoff` or `/compact handoff` | Prepares a summary in the same session while the response continues. The card can show `Handing off the context`, then a line such as `✦ handoff 640K→54K`. You can draft meanwhile; the send waits for the handoff. |
-| `/compact` with another mode | Waits under **after the turn**; **×** cancels the wait. |
-| `?question` or `/btw question` | Asks a side question while the main turn continues. The **btw** box above the field shows the latest question and answer, also for questions asked in the pane. It can end **Cancelled**, **Stopped**, **Failed** or **No answer**. |
+| `/compact` with another mode | Waits under **after the turn**; **×** cancels the wait. The card shows when omp starts and applies the compaction. If omp does not start it within about 3 seconds, the card shows it as refused. |
+| `?question` or `/btw question` | Asks a side question while the main turn continues. The **btw** box above the field shows the latest question and answer, also for questions asked in the pane. It can end **Cancelled**, **Stopped**, **Failed** or **No answer**. If omp does not start the question within about 3 seconds (another side question runs, or no model), the card shows it as refused. |
 
 The card's right-click menu has the same [context and model
 actions](../reference/menus.md#change-omps-context-or-model).
@@ -160,9 +160,11 @@ Simul confirms each send in the way the agent allows:
 
 - An ordinary message to omp: omp says it took the text. Simul's omp
   extension reports this, so Simul does not read omp's screen.
-- A command to omp: an outcome appears. For `/handoff`, Simul's omp
-  extension reports whether omp started, finished or refused it, so the
-  result does not depend on the words omp shows.
+- A command to omp: an outcome appears. Simul's omp extension reports what
+  omp did with each command: `/handoff`, `/compact` with any method,
+  `/btw`, `/switch`, a command omp does not know, and code. `/switch` counts
+  only when the model changes. Continue counts when the agent starts a new
+  turn. The result does not depend on the words omp shows.
 - Any other agent, or an omp that runs without Simul's extension: Tern
   accepted the text.
 

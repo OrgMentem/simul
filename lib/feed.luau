@@ -342,10 +342,19 @@ function Feed.validate(value: any, path: string): Value?
 		if cache.reset ~= nil and cache.reset ~= "compaction" and cache.reset ~= "model" and cache.reset ~= "miss" then return nil end
 	end
 	local context = value.context
+	-- A bad `context` (e.g. a percent over 100 while omp re-counts after a
+	-- model switch) reads as absent: the rest of the feed still holds.
 	if context ~= nil and (type(context) ~= "table" or not optional(context.tokens, number)
 		or not optional(context.window, number) or not optional(context.percent, number)
 		or (context.percent ~= nil and context.percent > 100)
-		or (context.thresholds ~= nil and C.read_context_thresholds(context.thresholds) == nil)) then return nil end
+		or (context.thresholds ~= nil and C.read_context_thresholds(context.thresholds) == nil)) then
+		value.context = nil
+		context = nil
+	end
+	-- 0.392.0 fields: a bad value reads as absent, never rejects the feed.
+	if context ~= nil and not number(context.at) then context.at = nil end
+	if value.composer ~= nil and (type(value.composer) ~= "table" or not boolean(value.composer.empty)
+		or not number(value.composer.at)) then value.composer = nil end
 	if not array(value.subagents, 16, subagent) then return nil end
 	return value
 end
@@ -373,8 +382,11 @@ end
 -- became of it: `held` (queued, or about to be taken), `taken` (it is in the
 -- conversation) or `back` (omp is free and did not take it: it is in omp's
 -- composer, or omp refused it).
-export type Receipt = { fp: string, at: number, state: string, done_at: number? }
+-- `via` says how it left `held` (from 0.392.0): `message`, `free` or
+-- `composer`.
+export type Receipt = { fp: string, at: number, state: string, done_at: number?, via: string? }
 local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true }
+local RECEIPT_VIAS: { [string]: boolean } = { message = true, free = true, composer = true }
 
 -- The receipts of a decoded feed file for session `session`, oldest first;
 -- nil when the file is not that session's fresh feed or its writer keeps no
@@ -392,46 +404,124 @@ function Feed.receipts(value: any, session: string, now: number, pane: number?):
 	for _, row in sends do
 		if type(row) == "table" and text(row.fp) and #row.fp <= 40 and string.match(row.fp, "^%d+:%x+$") ~= nil
 			and number(row.at) and text(row.state) and RECEIPT_STATES[row.state] and optional(row.done_at, number) then
-			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state, done_at = row.done_at })
+			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state, done_at = row.done_at,
+				via = if text(row.via) and RECEIPT_VIAS[row.via] then row.via else nil })
 		end
 	end
 	return out
 end
 
--- What omp did with one /handoff it got (FEED.md §4.12), from omp's events:
--- `waiting` (no start yet), `running`, `done`, `cancelled`, `failed` (with
--- omp's `error` where omp gives one) or `not_started` (omp refused it). `fp`
--- and `at` are those of the input's receipt.
-export type Handoff = { fp: string, at: number, state: string, started_at: number?, done_at: number?, error: string? }
-local HANDOFF_STATES: { [string]: boolean } = {
+-- What omp did with one compaction command it got (FEED.md §4.12), from
+-- omp's events: `waiting` (no start yet), `running`, `done`, `cancelled`,
+-- `failed` (with omp's `error` where omp gives one) or `not_started` (omp
+-- refused it). `fp` and `at` are those of the input's receipt; `asked` is the
+-- method the command named, `method` the one omp applied.
+export type Compaction = { fp: string, at: number, asked: string?, state: string, started_at: number?, done_at: number?, method: string?, error: string? }
+local COMPACTION_STATES: { [string]: boolean } = {
 	waiting = true, running = true, done = true, cancelled = true, failed = true, not_started = true,
 }
 
--- The handoff runs of a decoded feed file for session `session`, oldest
--- first, and when the writer wrote the file (`updated_at`). Nil, nil when
--- the file is not that session's fresh feed; nil and the write time when
--- its writer keeps no runs (an extension from before 0.391.0). Another
--- pane's omp on the same session holds none of `pane`'s. A malformed row is
--- left out.
-function Feed.handoffs(value: any, session: string, now: number, pane: number?): ({ Handoff }?, number?)
+-- What omp did with one `/btw <question>` (FEED.md §4.13): `waiting`,
+-- `started` (omp made the topic `topic`) or `not_started` (omp refused it).
+export type SideRun = { fp: string, at: number, state: string, topic: string?, started_at: number?, qfp: string? }
+local SIDE_STATES: { [string]: boolean } = { waiting = true, started = true, not_started = true }
+
+local function fingerprint(v: any): boolean
+	return text(v) and #v <= 40 and string.match(v, "^%d+:%x+$") ~= nil
+end
+
+-- A method name as omp writes it (`remote`, `snapcompact`, ...); anything
+-- else reads as absent rather than reaching a label.
+local function method_name(v: any): string?
+	return if text(v) and #v <= 32 and string.match(v, "^[%w_%-]+$") ~= nil then string.lower(v) else nil
+end
+
+-- The rows `key` of a decoded feed file for session `session`, and when the
+-- writer wrote the file (`updated_at`). Nil, nil when the file is not that
+-- session's fresh feed; nil and the write time when its writer keeps no such
+-- rows (an extension from before 0.392.0). Another pane's omp on the same
+-- session holds none of `pane`'s: an empty list.
+local function runs(value: any, key: string, session: string, now: number, pane: number?): (any, number?)
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
 		or value.session_id ~= session or not Feed.fresh(value, now) then return nil, nil end
 	local written: number = value.updated_at
 	if pane ~= nil and value.pane ~= nil and value.pane ~= pane then return {}, written end
-	local rows = value.handoffs
+	local rows = value[key]
 	if rows == nil then return nil, written end
-	local out: { Handoff } = {}
-	if type(rows) ~= "table" or #rows > 16 then return out, written end
+	if type(rows) ~= "table" or #rows > 16 then return {}, written end
+	return rows, written
+end
+
+-- The compaction runs of a decoded feed file, oldest first (return rules:
+-- `runs`). A malformed row is left out. The third value is true when the
+-- rows come from a 0.391.0 writer's `handoffs` list (handoff-only), else nil.
+function Feed.compactions(value: any, session: string, now: number, pane: number?): ({ Compaction }?, number?, boolean?)
+	local rows, written = runs(value, "compactions", session, now, pane)
+	-- A 0.391.0 writer (still running until its omp restarts) wrote only
+	-- `handoffs` rows `{ fp, at, state, started_at?, done_at?, error? }` with
+	-- the same states: read them as compactions asked as `handoff`, so a
+	-- handoff to that omp keeps its refusal and outcome.
+	local legacy = false
+	if rows == nil and written ~= nil and type(value.handoffs) == "table" then
+		rows = if #value.handoffs > 16 then {} else value.handoffs
+		legacy = true
+	end
+	if rows == nil then return nil, written end
+	local out: { Compaction } = {}
 	for _, row in rows do
-		if type(row) == "table" and text(row.fp) and #row.fp <= 40 and string.match(row.fp, "^%d+:%x+$") ~= nil
-			and number(row.at) and text(row.state) and HANDOFF_STATES[row.state]
-			and optional(row.started_at, number) and optional(row.done_at, number) then
+		if type(row) == "table" and fingerprint(row.fp) and number(row.at) and text(row.state)
+			and COMPACTION_STATES[row.state] and optional(row.started_at, number) and optional(row.done_at, number) then
 			local why = if text(row.error) and row.error ~= "" then row.error else nil
-			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state,
-				started_at = row.started_at, done_at = row.done_at, error = if why ~= nil then Progress.clip(why, 300) else nil })
+			table.insert(out, { fp = string.lower(row.fp), at = row.at,
+				asked = if legacy then "handoff" else method_name(row.asked), state = row.state,
+				started_at = row.started_at, done_at = row.done_at, method = if legacy then nil else method_name(row.method),
+				error = if why ~= nil then Progress.clip(why, 300) else nil })
+		end
+	end
+	return out, written, if legacy then true else nil
+end
+
+-- The side-question runs of a decoded feed file, oldest first (return
+-- rules: `runs`). A malformed row is left out; a bad topic reads as absent.
+function Feed.side_runs(value: any, session: string, now: number, pane: number?): ({ SideRun }?, number?)
+	local rows, written = runs(value, "side_runs", session, now, pane)
+	if rows == nil then return nil, written end
+	local out: { SideRun } = {}
+	for _, row in rows do
+		if type(row) == "table" and fingerprint(row.fp) and number(row.at) and text(row.state)
+			and SIDE_STATES[row.state] and optional(row.started_at, number) then
+			local topic = if text(row.topic) and row.topic ~= "" and #row.topic <= 200 then row.topic else nil
+			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state, topic = topic, started_at = row.started_at,
+				qfp = if fingerprint(row.qfp) then string.lower(row.qfp) else nil })
 		end
 	end
 	return out, written
+end
+
+-- The live model and run start of session `session`'s fresh feed (gates as
+-- `Feed.receipts`); nil otherwise, and nil for another pane's omp on the
+-- same session. `model` and `effort` (the feed's `effort_configured`) are
+-- validated as `Feed.validate` does.
+function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string? }?
+	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
+		or value.session_id ~= session or not Feed.fresh(value, now) then return nil end
+	if value.pane ~= nil and value.pane ~= pane then return nil end
+	local model = value.model
+	if type(model) ~= "string" or string.match(model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then model = nil end
+	local effort = value.effort_configured
+	if type(effort) ~= "string" or string.match(effort, "^[%w_%-]+$") == nil or #effort > 20 then effort = nil end
+	local run = value.run
+	return { model = model, run_started = if type(run) == "table" and number(run.started_at) then run.started_at else nil, effort = effort }
+end
+
+-- Whether omp's composer is empty (FEED.md §4.14): true when it holds no
+-- text, false when it does, nil when unknown (a stale feed, a writer before
+-- 0.392.0, omp's editor method missing, or a malformed value).
+function Feed.composer(value: any, now: number): boolean?
+	if not Feed.fresh(value, now) then return nil end
+	local c = value.composer
+	if type(c) ~= "table" or not boolean(c.empty) or not number(c.at) then return nil end
+	return c.empty
 end
 
 -- The decoded feed file of session `session` (FEED.md §1), read through
@@ -525,14 +615,17 @@ function Feed.compact(n: number): string
 	return trim1(n / 1e9) .. "B"
 end
 
-function Feed.context(value: any, now: number): { value: number, label: string?, total: string?, thresholds: C.ContextThresholds? }?
+-- `window` is omp's raw window; `polled` says the writer polls usage
+-- (`context.at`, 0.392.0), so a `/shake` reaches it without an event.
+function Feed.context(value: any, now: number): { value: number, label: string?, total: string?, thresholds: C.ContextThresholds?, window: number?, polled: boolean }?
 	if not Feed.fresh(value, now) or type(value.context) ~= "table" then return nil end
 	local context = value.context
 	if not number(context.percent) then return nil end
 	return { value = math.clamp(context.percent / 100, 0, 1),
 		label = if number(context.tokens) then tostring(context.tokens) else nil,
 		total = if number(context.window) and context.window > 0 then Feed.compact(context.window) else nil,
-		thresholds = C.read_context_thresholds(context.thresholds) }
+		thresholds = C.read_context_thresholds(context.thresholds),
+		window = if number(context.window) then context.window else nil, polled = number(context.at) }
 end
 
 function Feed.state(value: any, reported: string?, now: number): string

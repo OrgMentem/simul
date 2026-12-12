@@ -20,8 +20,8 @@ function Handoffs.note(key: string, acks: C.Acks?)
 	for _, ack in if acks ~= nil then acks.acks else {} do
 		local d = ack.dispatch
 		local command = if d ~= nil then d.command else nil
-		-- Only once omp shows this send's handoff started (Commands.outcome):
-		-- a refusal its redraw erased never moves the card.
+		-- Only once the feed shows this send's handoff started (lib/actions.luau `compaction_step`):
+		-- a run omp did not start never moves the card.
 		if d ~= nil and d.state == "confirming" and command ~= nil and command.name == "handoff"
 			and ack.detail == Commands.HANDOFF_PROGRESS then
 			local found = panes or {}

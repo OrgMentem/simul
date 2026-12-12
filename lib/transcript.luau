@@ -38,6 +38,7 @@ local Failure = require("./failure")
 local Reasons = require("./reasons")
 local Steps = require("./steps")
 local Kv = require("./kv")
+local OmpWords = require("./omp_words")
 
 local Transcript = {}
 
@@ -533,10 +534,6 @@ local function text_of(content: any): string
 	end
 	return table.concat(parts, "\n")
 end
-
--- omp's `ask` result when you cancelled the question (simul-feed.ts
--- ASK_CANCELLED).
-local ASK_CANCELLED = "Ask tool was cancelled by the user"
 
 -- Whether an assistant message's content holds nothing: no text and no tool
 -- call (a thinking block alone counts as nothing).
@@ -2258,11 +2255,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		elseif role == "assistant" then
 			local stop = message.stopReason
 			-- omp writes an empty aborted message when it resumes a session whose
-			-- process exited ("Previous OMP process exited before completing the
-			-- turn."), also when the last turn had ended and only a compaction or
-			-- a notice came after it. With no prompt and no tool call since that
-			-- turn, nothing was cut: the entry is not a turn, and the turn before
-			-- keeps its text and its reason.
+			-- process exited (its resume notice, OmpWords.RESUME_NOTICE), also
+			-- when the last turn had ended and only a compaction or a notice came
+			-- after it. With no prompt and no tool call since that turn, nothing
+			-- was cut: the entry is not a turn, and the turn before keeps its text
+			-- and its reason.
 			if stop == "aborted" and not memo.working and empty(message.content) then
 				continue
 			end
@@ -2405,7 +2402,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- Only the user's abort and a failure go out (the card's note; no
 				-- other stop is worth `turns_v2` bytes): omp's own aborts (its resume
 				-- notice, a failed edit preview) are no interruption.
-				facts.stop = if stopped == "aborted" and message.errorMessage == C.OMP_USER_INTERRUPT then "aborted"
+				facts.stop = if stopped == "aborted" and message.errorMessage == OmpWords.USER_INTERRUPT then "aborted"
 					elseif stopped == "error" then "error" else nil
 				facts.error = if stopped == "error" then Failure.text(message.errorMessage) else nil
 				memo.working = false
@@ -2504,11 +2501,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local seen = asked[pane]
 				local passwords = if type(message.toolCallId) == "string" and seen ~= nil then seen.passwords[message.toolCallId] else nil
 				local answers = if message.isError ~= true and passwords ~= nil then answers_of(message.details, passwords) else nil
-				-- You cancelled it (simul-feed.ts ASK_CANCELLED): the card says so in
-				-- place of answers. An omp that exits ends the call with "Ask input
-				-- was cancelled" instead, and its restore asks again.
+				-- You cancelled it (OmpWords.ASK_CANCELLED): the card says so in
+				-- place of answers. An omp that exits ends the call with other
+				-- words, and its restore asks again.
 				local cancelled = message.isError == true and passwords ~= nil and message.toolName == "ask"
-					and string.match(text_of(message.content), "^%s*(.-)%s*$") == ASK_CANCELLED
+					and string.match(text_of(message.content), "^%s*(.-)%s*$") == OmpWords.ASK_CANCELLED
 				if cancelled then answers = {} end
 				if type(message.toolCallId) == "string" then
 					ended_asks[pane] = message.toolCallId

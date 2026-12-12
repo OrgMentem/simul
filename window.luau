@@ -1174,15 +1174,21 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				contexts[agent.pane] = held
 				read_text = if composer ~= nil then composer.text else nil
 			end
-			-- omp's own meter, read in the last two rounds, beats the feed: the
-			-- feed reads the context again only on an event or its 60 s
-			-- heartbeat, and `/shake` sends no event (probe, omp 18.20.0,
-			-- 2026-11-13: "Shook 3 tool results (~40600 tokens freed)", omp's
-			-- line at 31.7 % while the feed still said 72.3 %). The feed stays
-			-- the source for a pane with no fresh read.
+			-- A feed that polls omp's usage (`context.at`, FEED.md §4.5) is the
+			-- only source: it catches `/shake`, which sends no event. An older
+			-- extension wrote the context only on an event or its 60 s
+			-- heartbeat (probe, omp 18.20.0, 2026-11-13: omp's line at 31.7 %
+			-- while the feed still said 72.3 %), so for it omp's own meter, read
+			-- in the last two rounds, still beats the feed.
 			local read_now = held ~= nil and held.context ~= nil and started - held.at <= 2 * CONTEXT_EVERY_MS
-			agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
-			agent.prediction = if held then simul.prediction(held.composer, agent.state) else nil
+			if feed_context ~= nil and feed_context.polled then
+				agent.context = feed_context
+			else
+				agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
+			end
+			-- The feed says whether the composer is empty (§4.14); the ghost
+			-- text itself is display, read from the screen.
+			agent.prediction = if held then simul.prediction(held.composer, agent.state, Feed.composer(if facts ~= nil then facts.feed else nil, now)) else nil
 			-- The prompt a rewind gave back to omp's composer, which the
 			-- card's field shows too (lib/reply.luau `Reply.sync`).
 			-- omp 19.5 rewinds inside its session: the feed tells the branch
@@ -3531,8 +3537,8 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	end
 	-- What omp's field holds goes back after the send as words only, and omp
 	-- drops an attachment whose marker the sent text lacks: the send waits,
-	-- with the text kept on the card (`simul.attached`).
-	if simul.attached(field.text) then
+	-- with the text kept on the card (lib/omp_words.luau `has_attachment`).
+	if require("./lib/omp_words").has_attachment(field.text) then
 		return false, "an attachment waits in omp's field: send or clear it in the pane first"
 	end
 	-- The prompt a rewind gave back, when the card's text stands for it.
@@ -3606,8 +3612,8 @@ local real_verbs = {
 	-- `clearDraftForRecall`): a text you began in the pane left the screen.
 	-- With text there, the send goes through the composer instead, which puts
 	-- that text back after the submit (`through_composer`). Not when that text
-	-- holds an attachment (`simul.attached`): the composer path would refuse,
-	-- and `ask` keeps all of it in omp's recall.
+	-- holds an attachment (lib/omp_words.luau `has_attachment`): the composer
+	-- path would refuse, and `ask` keeps all of it in omp's recall.
 	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		-- The card's own Edit & resend waits for omp (lib/rewound.luau): a
@@ -3647,7 +3653,7 @@ local real_verbs = {
 		if consumed then
 			typed = ""
 		end
-		if string.find(typed, "%S") ~= nil and not simul.attached(typed) then
+		if string.find(typed, "%S") ~= nil and not require("./lib/omp_words").has_attachment(typed) then
 			return through_composer(cx, pane, text, function(composer: simul.Composer)
 				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
 			end, rewound)
@@ -3701,7 +3707,7 @@ local real_verbs = {
 		local last = simul.queue_next(simul.queue(tree))
 		if last == nil or last.edit == nil then
 			return false, "omp holds no queued message"
-		elseif last.text ~= simul.queue_text(text) then
+		elseif last.text ~= require("./lib/omp_words").queue_text(text) then
 			return false, "it is not omp's newest queued message"
 		end
 		return attempt(function()
@@ -4215,10 +4221,20 @@ local real_verbs = {
 		local Feed = require("./lib/feed")
 		return Feed.receipts(Feed.read_file(tern, session), session, os.time(), pane)
 	end,
-	-- What omp did with each /handoff it got (FEED.md §4.12), from the same file.
-	handoffs = function(_cx: any, session: string, pane: number): ({ any }?, number?)
+	-- What omp did with each compaction it was asked for (FEED.md §4.12), from the same file.
+	compactions = function(_cx: any, session: string, pane: number): ({ any }?, number?, boolean?)
 		local Feed = require("./lib/feed")
-		return Feed.handoffs(Feed.read_file(tern, session), session, os.time(), pane)
+		return Feed.compactions(Feed.read_file(tern, session), session, os.time(), pane)
+	end,
+	-- What omp did with each `/btw <question>` it got (FEED.md §4.13).
+	side_runs = function(_cx: any, session: string, pane: number): ({ any }?, number?)
+		local Feed = require("./lib/feed")
+		return Feed.side_runs(Feed.read_file(tern, session), session, os.time(), pane)
+	end,
+	-- The model and run start from the same file (lib/feed.luau `Feed.live_facts`).
+	live_facts = function(_cx: any, session: string, pane: number): { model: string?, run_started: number?, effort: string? }?
+		local Feed = require("./lib/feed")
+		return Feed.live_facts(Feed.read_file(tern, session), session, os.time(), pane)
 	end,
 	-- A fresh read of one agent before an unsafe verb: `cx.agents:get` raises
 	-- when the pane runs no agent, and the listing gives its state and

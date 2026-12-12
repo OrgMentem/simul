@@ -83,6 +83,13 @@ do
 		local read_preview = Model.read(previewed)
 		check("read: a closed card's preview survives, a wrong type drops it", read_preview ~= nil
 			and read_preview.agents[2].preview == "Centrelink accepted it. Receipt saved." and read_preview.agents[3].preview == nil)
+		local windowed: any = clone(sample.list)
+		windowed.agents[1].context_window = 200000
+		windowed.agents[2].context_window = 0
+		windowed.agents[3].context_window = "200000"
+		local read_window = Model.read(windowed)
+		check("read: a context window survives (Cold.facts needs it), a non-positive or wrong type drops it", read_window ~= nil
+			and read_window.agents[1].context_window == 200000 and read_window.agents[2].context_window == nil and read_window.agents[3].context_window == nil)
 	end
 end
 

@@ -22,7 +22,7 @@ RULES = [
     dict(covers=[("You", "user")], pattern=r"\b(?:the|a|each|every|your|our|any) users?\b", case=True,
          skip={"contracts.luau": "the classifier's prompt speaks to a model about the person",
                "reasons.luau": "the classifier's prompt speaks to a model about the person",
-               "transcript.luau": "matches omp's own words"}),
+               "omp_words.luau": "matches omp's own words"}),
     dict(covers=[("You", "operator")], pattern=r"\boperators?\b(?! *[=(])"),
     dict(covers=[("Simul", "roster"), ("Simul", "dashboard")], pattern=r"\b(?:rosters?|dashboards?)\b"),
     # A turn starts; you open a new agent; an agent spawns one.

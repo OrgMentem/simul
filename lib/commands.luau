@@ -1,12 +1,15 @@
 --!strict
--- omp slash commands sent from a card, and what they did (user, 2026-11-11:
--- "if i use /handoff the card shows a message about something in the agents
--- pane"). Pure: lib/actions.luau reads the pane's surface through its verbs and
--- passes the trees in; the roster asks `check` before a send.
+-- omp slash commands sent from a card (user, 2026-11-11: "if i use /handoff
+-- the card shows a message about something in the agents pane"). Pure: the
+-- roster asks `check` before a send; lib/actions.luau sends the text and
+-- reads what omp did from Simul's omp extension (omp/FEED.md §4.11-4.13:
+-- the text's receipt, a compaction's run, a side question's run, the
+-- feed's model after /switch), never from omp's words.
 --
--- What a command did is in omp's own surface, which Tern gives a plugin as
--- TSP nodes (`cx.session:surface`). Probed in a Tern 0.9.14 sandbox with a
--- real omp 18.18.8 (haiku), 2026-11-11:
+-- omp's surface, which Tern gives a plugin as TSP nodes
+-- (`cx.session:surface`), gives only words for the card to show: omp's
+-- notice after a command, or what the command opened. Probed in a Tern
+-- 0.9.14 sandbox with a real omp 18.18.8 (haiku), 2026-11-11:
 --   main   the transcript, one top-level node per entry, ids growing.
 --          A refusal or a failure is a new `row` with role
 --          `omp.notice.warning` or `omp.notice.error` (an icon, then a `text`
@@ -22,13 +25,8 @@
 --          compaction omp draws the transcript again with new ids and the
 --          older notices are gone. A text omp does not run as a command
 --          (`/model haiku`: its /model takes no name) is a new `omp.user` card.
---   dock   while omp works, `omp.working.label` says what it does
---          ("Working…", "Context overflow detected, Auto server compaction…").
 --   layer  what a command opens: bare /model opens a `picker` titled "Models"
 --          (omp's role assignment), drawn in the agent's pane.
--- A handoff's outcome is not read here: omp's extension events give it
--- (FEED.md §4.12, lib/actions.luau `handoff_step`), so omp's words for a
--- handoff never decide what the card shows.
 -- omp's icons are private-use characters (Nerd Font glyphs), which a card
 -- cannot draw: they are left out.
 
@@ -39,7 +37,7 @@ local Commands = {}
 -- What Simul knows of a command.
 --   side     answers beside the turn; lib/btw.luau shows its answer
 --   context  rewrites the context; only handoff can run beside a turn
---   other    anything else; its outcome is read like the others
+--   other    anything else
 export type Kind = "side" | "context" | "other"
 
 local KINDS: { [string]: Kind } = {
@@ -50,7 +48,7 @@ local KINDS: { [string]: Kind } = {
 	["simul-uncompact"] = "context",
 }
 
--- What the card says while a context command runs and omp shows nothing.
+-- What the card says while a context command waits for its outcome.
 local RUNNING: { [string]: string } = {
 	handoff = "omp is handing off the context",
 	compact = "omp is compacting the context",
@@ -61,20 +59,34 @@ local RUNNING: { [string]: string } = {
 -- How long a command's outcome is looked for, from its send (seconds): a
 -- handoff or a compaction asks the model for a summary first.
 local WAIT_S: { [Kind]: number } = { side = 30, context = 300, other = 30 }
--- With nothing to show and the agent not working, a command counts as run
--- this long after its send (seconds).
-Commands.SETTLE_S = 3
--- Rows read for an outcome: the newest rows after the send, at most this many.
+-- Rows read for omp's words: the newest rows after the send, at most this many.
 Commands.ROWS = 8
 -- A text from omp shown on a card is cut at this many bytes.
 Commands.TEXT = 240
 
+-- The builtins Simul treats on their own. omp splits a command at its first
+-- space or `:` (omp's `parseSlashCommand`), so `/compact:soft` is /compact
+-- with `soft`; an extension's name keeps its colon (`/skill:writing`).
+-- /model is not split: omp's /model takes a selector, so `/model:haiku` goes
+-- to omp unchanged.
+local SPLIT: { [string]: boolean } = { switch = true, compact = true, handoff = true, btw = true, shake = true }
+
 -- The command's name (lower case) and the rest of the text: "/handoff focus"
--- gives "handoff", "focus". Nil for a text that is not a command.
+-- gives "handoff", "focus", and "/compact:soft keep" gives "compact", "soft
+-- keep". Nil for a text that is not a command.
 function Commands.parse(text: string): (string?, string)
 	local first, last = C.slash_bounds(text)
 	if first == nil or last == nil then return nil, "" end
-	return string.lower(string.sub(text, first + 1, last)), C.composer_body(text, last + 1)
+	local name = string.lower(string.sub(text, first + 1, last))
+	-- A name the colon ends (`/switch:x/y`: the rest runs on past a name).
+	if string.byte(text, last + 1) == 58 then
+		return name, C.composer_body(text, last + 2)
+	end
+	local colon = string.find(name, ":", 1, true)
+	if colon ~= nil and SPLIT[string.sub(name, 1, colon - 1)] then
+		return string.sub(name, 1, colon - 1), C.composer_body(text, first + colon + 1)
+	end
+	return name, C.composer_body(text, last + 1)
 end
 
 -- omp's /compact parser matches a mode only as the first whole token.
@@ -84,27 +96,71 @@ local function handoff_focus(args: string): number?
 	return if #args == 7 or focus > 8 then focus else nil
 end
 
+-- Whether a compaction text Simul sends (`compaction_wire`) is omp's
+-- `/handoff --local`: omp saves a brief and compacts nothing (omp 19.5.1
+-- builtin-lifecycle.ts: name "handoff" and args trimmed equal "--local").
+function Commands.is_local_handoff(wire: string?): boolean
+	if wire == nil then return false end
+	local name, args = Commands.parse(wire)
+	return name == "handoff" and args == "--local"
+end
+
+-- Whether /switch arguments `args` name model `current` (the feed's `model`,
+-- `provider/id`): the selector is the first word without a `:effort`
+-- suffix, and it names the model when it equals the whole id or the part
+-- after `provider/`, in any case (omp's selector match). A role name Simul
+-- cannot resolve names no model here.
+function Commands.switch_names(args: string, current: string?): boolean
+	if current == nil then return false end
+	local selector = string.match(args, "^%S+")
+	if selector == nil then return false end
+	selector = string.lower(string.gsub(selector, ":[^:/]*$", "") :: string)
+	if selector == "" then return false end
+	local model = string.lower(current)
+	return selector == model or selector == string.match(model, "^[^/]+/(.+)$")
+end
+
 function Commands.is_handoff(name: string?, args: string): boolean
 	return name == "handoff" or (name == "compact" and handoff_focus(args) ~= nil)
 end
 
--- The text Simul sends to omp for a handoff (`name` and `args` from
--- Commands.parse), or nil for another command. Only omp's /handoff alias
--- detaches the submitted draft before input hooks run: /compact handoff
--- could clear the pane draft that Simul restored. The text has no space at
--- either end, so omp gets it as Simul sent it.
-function Commands.handoff_wire(name: string?, args: string): string?
+-- The text Simul sends to omp for a compaction (`name` and `args` from
+-- Commands.parse, `args` trimmed as omp's composer trims), or nil for
+-- another command: `/handoff [focus]` for a handoff, else `/compact` and its
+-- arguments. Only omp's /handoff alias detaches the submitted draft before
+-- input hooks run: /compact handoff could clear the pane draft that Simul
+-- restored. The text has no space at either end, so omp gets it as Simul
+-- sent it (FEED.md §4.12).
+function Commands.compaction_wire(name: string?, args: string): string?
 	if name == "handoff" then
 		return if args == "" then "/handoff" else "/handoff " .. args
+	elseif name ~= "compact" then
+		return nil
 	end
-	local focus = if name == "compact" then handoff_focus(args) else nil
-	if focus == nil then return nil end
-	return if focus > #args then "/handoff" else "/handoff " .. string.sub(args, focus)
+	local focus = handoff_focus(args)
+	if focus ~= nil then
+		return if focus > #args then "/handoff" else "/handoff " .. string.sub(args, focus)
+	end
+	return if args == "" then "/compact" else "/compact " .. args
+end
+
+-- The text Simul sends to omp for slash command `text`, or nil for a text
+-- that is not one: a compaction as `compaction_wire` gives it, else the text
+-- itself trimmed at both ends as omp's composer trims it (`C.composer_body`),
+-- with its newlines and indentation kept. omp fingerprints the text it gets
+-- after its own trim(), which also strips Unicode spaces such as a trailing
+-- NBSP; Simul's fingerprint trims only ASCII space. So the text goes with no
+-- space at either end, and its receipt's fingerprint is that of exactly
+-- this text (FEED.md §4.11).
+function Commands.wire(text: string): string?
+	local name, args = Commands.parse(text)
+	if name == nil then return nil end
+	return Commands.compaction_wire(name, args) or C.composer_body(text, 1)
 end
 
 -- omp's compaction methods, as `/compact <mode>` takes them (omp 19.5.1), in
 -- the order of omp's default `compaction.methodOrder` and with omp's own
--- names. A handoff goes as omp's /handoff alias (Commands.handoff_wire).
+-- names. A handoff goes as omp's /handoff alias (Commands.compaction_wire).
 export type Method = { cmd: string, label: string }
 Commands.COMPACT_METHODS = table.freeze({
 	{ cmd = "compact remote", label = "Server compaction" },
@@ -115,6 +171,26 @@ Commands.COMPACT_METHODS = table.freeze({
 	{ cmd = "compact smolscan", label = "Smolscan" },
 	{ cmd = "compact soft", label = "Soft compaction" },
 } :: { Method })
+
+-- The method a compaction text that Simul sends (`compaction_wire`) asks for,
+-- by the feed writer's rule (omp/simul-feed.ts `compactionAsked`, FEED.md
+-- §4.12 `asked`): "handoff" for /handoff, the first word after /compact when
+-- it names one of COMPACT_METHODS (in any case), else nil. A run's `asked`
+-- must equal it for the send to claim the run.
+function Commands.asked(wire: string): string?
+	local name, args = Commands.parse(wire)
+	if Commands.is_local_handoff(wire) then return nil end
+	if name == "handoff" then return "handoff" end
+	if name ~= "compact" then return nil end
+	local lower = string.lower(args)
+	for _, method in Commands.COMPACT_METHODS do
+		local word = string.match(method.cmd, "(%S+)$") :: string
+		if string.sub(lower, 1, #word) == word and (#args == #word or C.skip_composer_space(args, #word + 1) > #word + 1) then
+			return word
+		end
+	end
+	return nil
+end
 
 -- The method that command `cmd` (without its slash) runs; nil for any other.
 function Commands.compact_method(cmd: string): Method?
@@ -260,7 +336,7 @@ end
 
 -- The text of a TSP node and its children, as drawn: `text`, `spans` and a
 -- section's `head` spans (icons left out).
-local function text_of(node: any, budget: number): string
+function Commands.text_of(node: any, budget: number): string
 	local parts: { string } = {}
 	local size = 0
 	local function add(value: any)
@@ -297,12 +373,6 @@ local function text_of(node: any, budget: number): string
 	walk(node, 0)
 	return cut(plain(table.concat(parts, " ")), budget)
 end
-Commands.text_of = text_of
-
-local function role_of(node: any): string?
-	local p = if type(node) == "table" then node.p else nil
-	return if type(p) == "table" and type(p.role) == "string" then p.role else nil
-end
 
 -- The transcript region of a read: a read with `root = "main"` answers the
 -- node itself, a read of every region has it under `main`.
@@ -316,8 +386,8 @@ local function main_of(tree: any): any?
 	return tree.main
 end
 
--- The id of the transcript's newest top-level node, which a command's
--- outcome comes after. Nil when the read has no transcript.
+-- The id of the transcript's newest top-level node, which omp's words for a
+-- command come after. Nil when the read has no transcript.
 function Commands.baseline(tree: any): string?
 	local main = main_of(tree)
 	if main == nil or type(main.c) ~= "table" or #main.c == 0 then
@@ -358,40 +428,6 @@ function Commands.new_rows(tree: any, after: string?): ({ any }, boolean)
 	return out, rebuilt
 end
 
--- What omp shows while it works, from its dock: each loader ("Generating
--- handoff…", its key hint left out) and working label ("Working…"), in the
--- dock's order. Display only: the card's progress title.
-local function labels(dock: any): { string }
-	local found: { string } = {}
-	local function walk(n: any, depth: number)
-		if type(n) ~= "table" or depth > 16 or #found >= 4 then
-			return
-		end
-		local role = role_of(n)
-		if role == "omp.loader" or role == "omp.working.label" then
-			local said = text_of(n, Commands.TEXT)
-			-- "Generating handoff… (esc to cancel)" without its key hint.
-			said = string.match(said, "^(.-)%s*%(.*%)$") or said
-			if said ~= "" then
-				table.insert(found, said)
-			end
-			return
-		end
-		if type(n.c) == "table" then
-			for _, child in n.c do
-				walk(child, depth + 1)
-			end
-		end
-	end
-	walk(dock, 0)
-	return found
-end
-
--- The dock's first label (`labels`), or nil when it shows none.
-function Commands.working(dock: any): string?
-	return labels(dock)[1]
-end
-
 -- What the card says while omp writes a handoff it started (FEED.md §4.12;
 -- lib/handoffs.luau moves the card to the working lane on it).
 Commands.HANDOFF_PROGRESS = "Handing off in the background…"
@@ -413,157 +449,6 @@ function Commands.opened(layer: any): string?
 		end
 	end
 	return nil
-end
-
-export type Outcome = {
-	-- "pending": nothing yet (`detail`: omp's progress, for the breathing
-	-- glyph's title); "sent": it ran; "failed": omp refused it or it failed,
-	-- `detail` in omp's words.
-	state: "pending" | "sent" | "failed",
-	-- On "sent", words only for what the card shows nowhere else: a
-	-- consequence or a next step (C11). A success shows as the change it made
-	-- (the context line after a compaction, the model after /switch), and its
-	-- send glyph's flight; nil then.
-	detail: string?,
-}
-
--- omp draws a command's success line in its accent colour after a check icon
--- ("New session started", "Context handed off and compacted in place").
-local function accented(row: any): boolean
-	local p = row.p
-	for _, span in (if type(p) == "table" and type(p.spans) == "table" then p.spans else {}) do
-		if type(span) == "table" and type(span.s) == "string" and string.find(span.s, "accent", 1, true) ~= nil
-			and string.find(span.s, "icon", 1, true) == nil then
-			return true
-		end
-	end
-	return false
-end
-
--- One read of a pane for a command's outcome.
-export type Look = {
-	rows: { any }, -- the transcript nodes it added (Commands.new_rows), each read whole
-	-- omp drew the transcript again (Commands.new_rows): the rows may be older
-	-- than the send, so only a compaction among them counts.
-	rebuilt: boolean,
-	previous: string?, -- previous poll's progress, even if omp has since redrawn the transcript
-	-- Sent beside a running turn: that turn's notices (a model fallback, a
-	-- tool's warning) are not the command's, so a notice counts only when it
-	-- names the command ("handing off", "Compaction failed").
-	beside: boolean,
-	working: string?, -- the dock's label (Commands.working)
-	opened: string?, -- what is open over the composer (Commands.opened)
-	-- The agent is not working and the send is SETTLE_S old: a command that
-	-- shows nothing has run.
-	settled: boolean,
-}
-
--- The words by which omp's notices name other commands sent beside a turn.
-local NAMED: { [string]: string } = { compact = "compact", shell = "bash", python = "python" }
-
--- Code (Contracts.runs_code) goes by these names: omp shows its run as a row
--- with role `omp.bash` (shell) or `omp.eval` (Python; omp 18.20.3
--- `bash-execution.ts`, `eval-execution.ts`), and refuses it while another
--- runs with a warning ("A bash command is already running. …").
-local CODE: { [string]: boolean } = { shell = true, python = true }
-
--- omp's continue shortcut (Contracts.continues) goes by the name "continue":
--- it runs once omp works on the turn again (its working label, or a new
--- assistant or hidden-directive row), and shows no message of yours.
-local CONTINUE = "continue"
-
-local function names(words: string, name: string): boolean
-	local word = NAMED[name]
-	return word ~= nil and string.find(string.lower(words), word, 1, true) ~= nil
-end
-
--- What command `name` (sent as `text`) did, from one look at its pane.
-function Commands.outcome(name: string, text: string, look: Look): Outcome
-	local context = Commands.kind(name) == "context"
-	local compacted = false
-	local notice: string? = nil
-	local done = false
-	local said: string? = nil
-	local typed, ran, turned = false, false, false
-	local command = plain(text)
-	for _, row in look.rows do
-		local role = role_of(row)
-		if role == "omp.compaction" then
-			compacted = true
-		elseif look.rebuilt then
-			continue
-		elseif role == "omp.notice.error" or role == "omp.notice.warning" then
-			local words = text_of(row, Commands.TEXT)
-			-- An automatic compaction's own warnings start "compaction:".
-			if notice == nil and words ~= "" and string.sub(words, 1, 11) ~= "compaction:" and (not look.beside or names(words, name)) then
-				notice = words
-			end
-		elseif role == "omp.toast.status" or row.k == "toast" then
-			-- omp's status toasts confirm what changed ("Session-only model:
-			-- …" after /switch), which the card shows itself.
-			done = done or text_of(row, Commands.TEXT) ~= ""
-		elseif role == "omp.bash" or role == "omp.eval" then
-			ran = true
-		elseif role == "omp.assistant" or role == "omp.user.synthetic" then
-			turned = true
-		elseif role == "omp.user" then
-			-- A lone `c` is in many messages: only that message itself counts
-			-- (its `md`; the card also holds omp's time and tools).
-			local own = false
-			if name == CONTINUE then
-				for _, child in (if type(row.c) == "table" then row.c else {}) do
-					if type(child) == "table" and child.k == "md" and type(child.p) == "table" and type(child.p.text) == "string" then
-						own = plain(child.p.text) == command
-					end
-				end
-			else
-				own = command ~= "" and string.find(text_of(row, 4096), command, 1, true) ~= nil
-			end
-			if own then
-				typed = true
-			end
-		elseif role == nil and row.k == "text" then
-			if accented(row) then
-				done = true
-			else
-				local words = text_of(row, Commands.TEXT)
-				if words ~= "" then
-					said = said or words
-				end
-			end
-		end
-	end
-	-- A compaction that a context command asked for wins over the warnings an
-	-- automatic one may write beside it. Another command's look at a drawn
-	-- again transcript cannot tell its own rows.
-	if compacted and context then
-		return { state = "sent" }
-	end
-	if notice ~= nil then
-		return { state = "failed", detail = notice }
-	end
-	if typed then
-		return { state = "sent", detail = if CODE[name] or name == CONTINUE then "omp sent it to the model as a message" else "omp has no /" .. name .. " command: it sent the text to the model" }
-	end
-	if (name == CONTINUE and (turned or look.working ~= nil)) or (ran and CODE[name]) or (compacted and not look.rebuilt) then
-		return { state = "sent" }
-	end
-	if look.opened ~= nil then
-		return { state = "sent", detail = "omp opened " .. look.opened .. " in its pane" }
-	end
-	if done then
-		return { state = "sent" }
-	end
-	if said ~= nil then
-		return { state = "sent", detail = said }
-	end
-	if look.working ~= nil and look.working ~= "Working…" then
-		return { state = "pending", detail = look.working }
-	end
-	if look.settled then
-		return { state = "sent" }
-	end
-	return { state = "pending", detail = if context then RUNNING[name] else nil }
 end
 
 return Commands

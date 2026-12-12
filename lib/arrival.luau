@@ -83,6 +83,7 @@ type Seen = {
 	gen: number,
 	gone: number?,
 	live: boolean?,
+	own: boolean?, -- it changed lanes as an arrival (Arrival.echo): no restart's card now
 }
 
 -- One roster's arrivals (Roster.arrival), all stamps tern.now() ms.
@@ -223,9 +224,9 @@ end
 
 -- What Arrival.echo needs to know of restarts, read from `tern.kv` once per
 -- list and only when a card changes lanes: each pane a restart in a new pane
--- moved an agent to, with the panes it left (Moves.read follows a chain), and
--- whether a restart runs now (a mark in window.luau RESTARTS_KEY with no
--- `done`).
+-- moved an agent to in the last RESTART_S, with the panes it left
+-- (Moves.read follows a chain), and whether a restart in a new pane runs now
+-- (a mark in window.luau RESTARTS_KEY with `split` and no `done`).
 type Restarts = { from: { [number]: { number } }, running: boolean }
 
 local function restarts(memo: { r: Restarts? }): Restarts
@@ -236,7 +237,15 @@ local function restarts(memo: { r: Restarts? }): Restarts
 	local now = os.time()
 	local from: { [number]: { number } } = {}
 	local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
-	for old, new in (Moves.read(if ok_moves then raw_moves else nil, now)) do
+	local recent: { [string]: any } = {}
+	if ok_moves and type(raw_moves) == "table" and type(raw_moves.panes) == "table" then
+		for key, entry in raw_moves.panes do
+			if type(entry) == "table" and type(entry.at) == "number" and now - entry.at < RESTART_S then
+				recent[key] = entry
+			end
+		end
+	end
+	for old, new in (Moves.read({ schema = if ok_moves and type(raw_moves) == "table" then raw_moves.schema else nil, panes = recent }, now)) do
 		local olds = from[new] or {}
 		table.insert(olds, old)
 		from[new] = olds
@@ -245,7 +254,7 @@ local function restarts(memo: { r: Restarts? }): Restarts
 	local ok_marks, marks = pcall(tern.kv.get, "restarts")
 	if ok_marks and type(marks) == "table" then
 		for _, mark in marks do
-			if type(mark) == "table" and type(mark.began) == "number" and mark.done == nil and now - mark.began < RESTART_S then
+			if type(mark) == "table" and mark.split == true and type(mark.began) == "number" and mark.done == nil and now - mark.began < RESTART_S then
 				running = true
 				break
 			end
@@ -273,9 +282,10 @@ end
 --   when the old card was there. So a pane no list showed before that comes
 --   while a restart runs, or that a restart moved an agent to, is no
 --   arrival; nor is a moved card that comes into the lane its old pane was
---   in, in the needs-you lane only with the same spell (`since`) and no
---   banner left to show. An agent you start during a restart gets no
---   landing or count pop either: no list says which new pane is which.
+--   in the needs-you lane only with the same spell (`since`) and no
+--   banner left to show, until the new pane changes lanes as an arrival
+--   (`own`). An agent you start while a restart in a new pane runs gets
+--   no landing or count pop either: no list says which new pane is which.
 --
 -- `memo`: a table kept for one list (`restarts`).
 function Arrival.echo(roster: any, view: C.List, agent: C.Agent, at: number, memo: { r: Restarts? }): boolean
@@ -294,15 +304,19 @@ function Arrival.echo(roster: any, view: C.List, agent: C.Agent, at: number, mem
 	if seen == nil and (r.running or olds ~= nil) then
 		return true
 	end
-	if olds == nil then
-		return false
-	end
-	local since = if lane == "needs" then Model.face(view, agent).since else nil
-	for _, old in olds do
-		local was = s.lanes[old]
-		if was ~= nil and was.lane == lane and (was.gone == nil or at - (was.gone :: number) <= RETURN_MS)
-			and (lane ~= "needs" or (not was.live and was.since == since)) then
-			return true
+	if olds ~= nil and not (seen ~= nil and seen.own) then
+		local since = if lane == "needs" then Model.face(view, agent).since else nil
+		for _, old in olds do
+			local was = s.lanes[old]
+			if was ~= nil and was.lane == lane and (was.gone == nil or at - (was.gone :: number) <= RETURN_MS)
+				and (lane ~= "needs" or (not was.live and was.since == since)) then
+				return true
+			end
+		end
+		-- Only once the move is known: omp's start can move the new pane
+		-- between lanes before the restart records it.
+		if seen ~= nil then
+			seen.own = true
 		end
 	end
 	return false

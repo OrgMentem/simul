@@ -609,8 +609,10 @@ end
 -- been looked at (`looked`), which the restarted spell keeps. `from`, on the
 -- new pane of a restart in a new pane, is the pane its agent left, whose
 -- spell the new pane takes once it shows omp's idle start
--- (`simul.move_spell`).
-export type Mark = { began: number, done: number?, turn: boolean?, looked: boolean?, from: number? }
+-- (`simul.move_spell`). `split`: the restart runs omp in a new pane
+-- (lib/restart.luau DIRECT), whose first listing is no arrival
+-- (lib/arrival.luau `echo`).
+export type Mark = { began: number, done: number?, turn: boolean?, looked: boolean?, from: number?, split: boolean? }
 export type Restarts = { [string]: Mark }
 
 function simul.restarts(raw: any): Restarts
@@ -624,6 +626,7 @@ function simul.restarts(raw: any): Restarts
 					turn = if mark.turn == true then true else nil,
 					looked = if mark.looked == true then true else nil,
 					from = if type(mark.from) == "number" then mark.from else nil,
+					split = if mark.split == true then true else nil,
 				}
 			end
 		end

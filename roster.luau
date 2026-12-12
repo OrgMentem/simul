@@ -1430,18 +1430,26 @@ local function note_arrivals(roster: Roster, before: C.List?, after: C.List, lis
 	local at = tern.now() :: number
 	if before ~= nil then
 		local was: { [number]: C.Lane } = {}
+		local hid: { [number]: boolean } = {}
 		for _, agent in before.agents do
 			was[agent.pane] = agent.lane
+			hid[agent.pane] = agent.hidden_in_crew == true
 		end
 		local came: { [string]: boolean } = {}
 		local back: { [string]: boolean } = {}
 		local memo = {}
 		for _, agent in after.agents do
-			if was[agent.pane] ~= agent.lane then
+			if was[agent.pane] == agent.lane then
+				-- A crew that comes apart counts its member in its lane again.
+				if hid[agent.pane] and not agent.hidden_in_crew then came[agent.lane] = true end
+			else
+				-- A crew member under its crew's card counts in no lane
+				-- (Top.counts), so it neither pops nor holds a count.
+				local counted = not agent.hidden_in_crew
 				if Arrival.echo(roster, after, agent, at, memo) then
-					back[agent.lane] = true
+					if counted then back[agent.lane] = true end
 				else
-					came[agent.lane] = true
+					if counted then came[agent.lane] = true end
 					if agent.lane == "needs" then
 						roster.arrived_at[agent.pane] = at
 						Arrival.note(roster, agent.pane, at)
@@ -1452,8 +1460,13 @@ local function note_arrivals(roster: Roster, before: C.List?, after: C.List, lis
 		local all = roster.settings.all_windows
 		local old = Top.counts(before, if all then before.background else nil)
 		local new = Top.counts(after, if all then after.background else nil)
+		-- A closed window's row that came into a lane pops it whatever else
+		-- came back there.
+		local old_bg = if all then Top.counts(nil, before.background) else nil
+		local new_bg = if all then Top.counts(nil, after.background) else nil
 		for lane, n in new do
-			if n > (old[lane] or 0) and (came[lane] or not back[lane]) then
+			local bg = old_bg ~= nil and new_bg ~= nil and new_bg[lane] > old_bg[lane]
+			if n > (old[lane] or 0) and (came[lane] or bg or not back[lane]) then
 				roster.bumped_at[lane] = at
 			end
 		end

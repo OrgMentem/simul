@@ -304,6 +304,21 @@ returnScan.items[5].discovered = true
 finish(returnScan)
 check("returning to Kit restores the edited item and its unsaved text",
 	reloaded.selected == edit.item and reloaded.write.form == edit and edit.buffers.description.text == "new text")
+do
+	local function outside(node)
+		if node.p and node.p.key == "kit-item" then return node.p.actions.outside end
+		for _, child in node.c or {} do
+			local action = outside(child)
+			if action then return action end
+		end
+	end
+	local phone = { cols = 40, rows = 60 }
+	reloaded.wide, reloaded.write_busy = false, true
+	check("a busy inline edit ignores taps outside the item sheet", outside(View.sheet(reloaded, phone)) == nil)
+	reloaded.write_busy = false
+	check("an idle inline edit closes the edit on an outside tap", outside(View.sheet(reloaded, phone)) == "kit-w-close")
+	reloaded.wide = true
+end
 Kit.act(reloaded, "kit-w-close")
 Kit.act(reloaded, "kit-w-discard")
 Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")

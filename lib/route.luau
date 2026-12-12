@@ -1145,14 +1145,10 @@ end
 
 -- Taps ------------------------------------------------------------------------------
 
--- How long after a tap opened or closed a card a second tap still belongs to
--- it (ms), so a double tap on a card jumps to its agent (macOS waits 500 ms
--- for a double click by default, iOS about 300 ms).
+-- Ignore rapid taps on controls that slide under the pointer as a card moves.
 Route.DOUBLE_MS = 450
 
--- The card a tap just opened, closed (`closed`) or jumped from (`jumped`), and
--- when (`tern.now()`).
-export type Tap = { pane: number, at: number, jumped: boolean?, closed: boolean? }
+export type Tap = { pane: number, at: number, closed: boolean? }
 
 
 -- What a tap on the card or row of `pane` does, in the view on screen. `head`:
@@ -1164,7 +1160,7 @@ export type Tap = { pane: number, at: number, jumped: boolean?, closed: boolean?
 -- has the focus (`typing`: the first tap only leaves the field, on the phone
 -- it puts the keyboard away); else "close" on its header, as esc does (user,
 -- 2026-11-02: "make tapping an agent card header collapse the card"), and
--- "jump" anywhere else. An open crew card shows its picked member
+-- "stay" anywhere else. An open crew card shows its picked member
 -- (`crew_active`, the pane C.open_pane gives), but its header acts on the
 -- crew's root (`ui.open`), so a tap there closes the crew card too.
 function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): string
@@ -1176,26 +1172,17 @@ function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): str
 	if typing == open then
 		return "leave"
 	end
-	return if head == true then "close" else "jump"
+	return if head == true then "close" else "stay"
 end
 
--- The pane a click jumps to as the second tap of a double tap, or nil. The
--- first tap opened `tap.pane` and moved it (the card grows, the lane scrolls it
--- into place) or closed it (the cards under it move up), so the second tap
--- lands on whatever slid under the finger. After a close, any card's tap area
--- counts. After an open, only the opened card's own tap area and buttons
--- count, so a double tap never presses a button that moved there: the
--- opened card sits between the header of the card before it and the header
--- of the card after it (the carousel, carousel.css), and a quick tap on one of
--- those headers steps to that card (user, 2026-11-03: "allows user quick
--- prev/next taps like a carousel").
+-- Protect moving controls, but always allow a harmless copy.
 function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?
-	if tap == nil or now - tap.at > Route.DOUBLE_MS then
+	if tap == nil or now - tap.at > Route.DOUBLE_MS or string.sub(act, 1, 5) == "copy-" then
 		return nil
 	end
 	-- Acts on one agent carry its pane first: `head=7`, `dismiss=7`, `quick=7:2`.
 	local pane = tonumber(string.match(value or "", "^(%d+)"))
-	if (act == "card" or act == "head") and (tap.closed or tap.jumped) then
+	if (act == "card" or act == "head") and tap.closed then
 		return tap.pane
 	end
 	if pane == tap.pane then

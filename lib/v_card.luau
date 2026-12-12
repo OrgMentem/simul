@@ -9,9 +9,7 @@
 -- context line), `quick` and `reply` > `editor`. `main` and `body` are the
 -- card's tap area: a tap on an inactive card opens it; on the open card a tap
 -- on its header (`main`, act `head=<pane>`) closes it, and a tap on its text
--- (`body`, act `card=<pane>`) jumps to the agent, as does a double tap on any
--- card (Route.tap). A parked or exited agent's row has no open form: its
--- `main` acts `card=<pane>`, so a tap on the open one jumps. The buttons inside
+-- (`body`, act `card=<pane>`) leaves it open. The buttons inside
 -- keep their own acts. The title is the omp session title as omp names it.
 -- Only the open card shows the context line, between its content and its
 -- answer area (user, 2026-11-01). The form follows `agent.lane`:
@@ -392,7 +390,7 @@ end
 -- The card's tap area (Route.tap): the header (`main`) of a card with an open
 -- form acts `head=<pane>`, so a tap on the open card's header closes it; the
 -- open card's text (`body`) and a parked or exited agent's row act
--- `card=<pane>`, so a tap on the open card there jumps. The buttons, links and
+-- `card=<pane>`, so a tap on the open card leaves it open. The buttons, links and
 -- fields inside keep their own acts: Tern gives a click to the innermost
 -- element with an act.
 local function tap_area(tag: string, act: string, agent: C.Agent, key: string, class: string, kids: { any }): any
@@ -403,8 +401,6 @@ local function tap_area(tag: string, act: string, agent: C.Agent, key: string, c
 	}, kids)
 end
 
--- The header is a button: Tern sends both clicks of a mouse double click on
--- a button, which a double tap needs (Route.second_tap).
 local function main_area(agent: C.Agent, class: string, kids: { any }): any
 	return tap_area("button", "head", agent, "main", "ar-card-main " .. class, kids)
 end

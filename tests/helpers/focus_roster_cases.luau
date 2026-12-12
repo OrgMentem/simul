@@ -107,6 +107,30 @@ end
 function Cases.run(R)
 	folder_refresh(R)
 	do
+		local r = R.init(H.cx, nil)
+		local list = copy(sample.list)
+		Model.by_pane(list.agents, 101).text = "Copy this message"
+		R.adopt(r, list, os.time())
+		r.ui.view, r.ui.open = "agents", nil
+		local opened, copied = #H.opened, nil
+		H.cx.copy = function(_, text) copied = text end
+		local function click(act)
+			H.block.event(r, {ev="action", act=act, value="101"}, H.cx)
+		end
+		click("head")
+		click("copy-text")
+		H.cx.copy = nil
+		check("copy immediately after opening copies the message", copied == "Copy this message")
+		click("card")
+		click("card")
+		click("head")
+		click("head")
+		check("body and double header clicks stay in Simul", #H.opened == opened and r.ui.open == nil)
+		click("head")
+		H.block.key(r, {name="enter"}, H.cx)
+		check("Enter jumps to the open card's pane", #H.opened == opened + 1)
+	end
+	do
 		local FocusUi=require("../../lib/focus_ui")
 		local action=FocusUi.act
 		local calls=0

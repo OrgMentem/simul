@@ -33,7 +33,7 @@ a shortened prompt. See [Known limits](../reference/limits.md#display-and-alerts
 for when Simul remembers your place, and [Reply to an agent](replying.md)
 for delivery choices, quick replies and pastes.
 
-Press `⏎` or double-click the header to jump to the pane. Use the pane when
+Press `⏎` to jump to the pane. Use the pane when
 the card says **The rest is in the pane** or **Message unavailable · open the pane**.
 For phone gestures, see [Phone](phone.md#browse-and-open-cards).
 

@@ -10,7 +10,7 @@ Card scrolling, quick replies (`⌃1` to `⌃4`), dialog options (`⌃1` to `⌃
 The current view gets the remaining keys. Tern gets unused keys with modifiers.
 A shortcut you assign to a plugin command runs that command.
 
-The cursor stays with the same agent across updates. Press Enter or click the open card's text to jump to the agent.
+The cursor stays with the same agent across updates. Press Enter to jump to the agent.
 If the reply field has focus, the first click on the card's text leaves the field.
 On a past session, Enter resumes it.
 

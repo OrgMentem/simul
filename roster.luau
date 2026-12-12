@@ -144,7 +144,7 @@ type Roster = {
 	minute: number,
 	frame: Frame,
 	frame_timer: any,
-	tap: Route.Tap?, -- the card a tap just opened or closed: a second tap within Route.DOUBLE_MS jumps
+	tap: Route.Tap?, -- guard controls while a card moves
 	-- The open card's last failed message read: its idle spell, the reads that
 	-- failed in it and when the last one did (os.time; `retry_due`).
 	failed_full: { pane: number, since: number, tries: number, at: number }?,
@@ -5548,21 +5548,11 @@ local function jump_to(roster: Roster, pane: number)
 end
 
 -- A tap on a card or a row (Route.tap; `head`: on a card's header). On the
--- open card's header it closes the card, as esc does; on its text, or on the
--- row of a parked or exited agent, it jumps to the agent, and the second click
--- of a double tap there does nothing more. While that card's reply field has
--- the focus, the first tap only leaves the field (on the phone it puts the
--- keyboard away). Any other card opens in the view on screen with its top at
--- the top of its scroller: in the agents view in its lane, in the projects
--- view in place of its line, and the view stays. A second tap within
--- Route.DOUBLE_MS jumps (the event hook, Route.second_tap).
+-- Headers toggle cards. Body clicks only leave the reply field.
 local function tap_card(roster: Roster, pane: number, typing: number?, head: boolean)
 	local ui = roster.ui
 	local what = Route.tap(ui, pane, typing, head)
-	if what == "jump" then
-		jump_to(roster, pane)
-		roster.tap = { pane = pane, at = tern.now() :: number, jumped = true }
-	elseif what == "close" then
+	if what == "close" then
 		ui.open, ui.open_in_projects = nil, nil
 		roster.tap = { pane = pane, at = tern.now() :: number, closed = true }
 	elseif what == "open" then
@@ -8632,14 +8622,9 @@ tern.block.define("roster", {
 			local tap = roster.tap
 			local field = tonumber(string.match(ev.id, "%.a(%d+)%.reply%.editor$"))
 			if tap ~= nil and field == tap.pane and tern.now() - tap.at <= Route.DOUBLE_MS then
-				-- The second tap of a double tap landed on the reply field that
-				-- slid under it: Tern focused the field, so free it and jump
-				-- (unless the first tap jumped already).
+				-- The reply field slid under the pointer. Return focus to the card.
 				roster.tap = nil
 				queue_frame(roster, nil, "main.app", nil)
-				if not tap.jumped then
-					perform(roster, "jump", tostring(tap.pane), nil, nil)
-				end
 			else
 				on_focus(roster, ev.id)
 				-- Native editing (lib/native.luau) acts on the field that holds
@@ -8674,27 +8659,14 @@ tern.block.define("roster", {
 					act, value = name, rest
 				end
 			end
-			-- A click soon after a tap on a card is the second tap of a double
-			-- tap (Route.second_tap): it jumps to the card the first tap opened
-			-- or closed (a closed one opens again in its place: the double tap
-			-- only jumps), or does nothing when the first tap jumped already. A
-			-- tap on another card after an open is a tap of its own (the
-			-- carousel's next or previous card). Any click ends the window; a
-			-- tap on a card starts a new one.
+			-- Ignore a second tap on the moving card. Neighbouring headers still work.
 			-- The Spheres acts carry a sphere's name, which may start with digits,
 			-- never a pane (lib/focus_controls.luau `list_control`). A tap on the
 			-- open card's text while you reply only leaves the field.
 			local tap = roster.tap
 			local second = if act == "layer-act" or act == "text-leave" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
 			roster.tap = nil
-			if second ~= nil then
-				if tap ~= nil and tap.closed then
-					select_pane(roster, second, "start")
-				end
-				if tap ~= nil and not tap.jumped then
-					perform(roster, "jump", tostring(second), nil, nil)
-				end
-			else
+			if second == nil then
 				perform(roster, act, value, nil, if string.sub(act, 1, 4) == "sph:" then ev else nil)
 				if act == "info" and value ~= nil and roster.ui.info == value then
 					local path = require("./lib/info").settings_path(ev.id)

@@ -566,6 +566,7 @@ function WModel.build(input: Input): C.List
 				row.model_key = usage.provider .. "/" .. usage.model
 			end
 			row.current_model = if type(feed.model) == "string" then feed.model else nil
+			row.model_images = if type(feed.images) == "boolean" then feed.images else nil
 			row.model_role = if type(feed.model_role) == "string" then feed.model_role else nil
 			row.cycle_role = feed.cycle_role
 			row.role_overrides = feed.role_overrides

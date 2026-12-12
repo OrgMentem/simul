@@ -2009,6 +2009,8 @@ class Feed {
 	#contextWarn: number | null = null;
 	#contextBad: number | null = null;
 	#modelKey: string | null | undefined = undefined;
+	// FEED.md `images`: whether the current model takes image input.
+	#modelImages: boolean | null = null;
 	// FEED.md `models`, and the model and roles it was resolved for.
 	#models: { key: string; value: Record<string, CatalogModel> | null } | undefined = undefined;
 	// The display role and, only after a primary restore, omp's distinct cycle marker.
@@ -3443,17 +3445,22 @@ class Feed {
 	// cache-using request resets the cache, as a `model_change` entry does.
 	#watchModel(): boolean {
 		let key: string | null = null;
+		let images: boolean | null = null;
 		try {
 			const model = this.ctx.model;
 			const id = str(model?.id);
 			const provider = str(model?.provider);
 			if (id !== null && provider !== null) key = `${provider}/${id}`;
+			const input: unknown = (model as { input?: unknown } | undefined)?.input;
+			if (key !== null && Array.isArray(input)) images = input.includes("image");
 		} catch {}
 		const previous = this.#modelKey;
 		this.#modelKey = key;
+		const imagesChanged = this.#modelImages !== images;
+		this.#modelImages = images;
 		const role = this.#watchRole();
 		const configured = this.#watchConfigured();
-		const picked = this.#watchEffort() || role || configured;
+		const picked = this.#watchEffort() || role || configured || imagesChanged;
 		if (previous === undefined || previous === key) return picked;
 		this.modelChange(key, nowS());
 		return true;
@@ -3838,6 +3845,7 @@ class Feed {
 			usage: this.usage === null ? null
 				: { ...this.usage, provider: bounded(this.usage.provider), model: bounded(this.usage.model), stop: bounded(this.usage.stop, 32) },
 			model: bounded(this.#modelKey ?? null),
+			images: this.#modelImages,
 			model_role: bounded(this.#role.role),
 			cycle_role: this.#role.cycleRole,
 			effort: bounded(this.#effort, 32),

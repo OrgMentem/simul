@@ -1157,6 +1157,7 @@ export type Agent = {
 	-- Fresh feed detail for cold-return prices and safe compaction undo.
 	model_key: string?, -- current model, else the last request's provider/model
 	current_model: string?, -- fresh feed.model; nil for older feed writers
+	model_images: boolean?, -- fresh feed.images: the current model takes images; nil when unknown
 	model_role: string?, -- display role or the marker for an unassigned pick
 	cycle_role: string?, -- raw marker when the Ctrl+P position differs from the display role
 	-- The roles this agent's omp runs on selectors other than the global

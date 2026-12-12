@@ -221,6 +221,15 @@ do
 			and not has(omp_menu, "cmd=20:handoff") and entry(small, "cmd=20:handoff").label == "Compact: Handoff"
 			and count(omp_menu, "cmd=20:compact snapcompact") == 1 and count(small, "cmd=20:compact snapcompact") == 1
 			and entry(omp_menu, "cmd=20:compact snapcompact").label == "Snapcompact (no model call)")
+	-- omp runs snapcompact only for a model that takes images (user, 2026-12-12).
+	local text_only = agent(20, "working", "working", { omp = current, model_images = false })
+	local text_mac = Menus.agent(text_only, "agents", NOW, roles) or {}
+	local text_small = Menus.agent(text_only, "agents", NOW, roles, nil, { narrow = true }) or {}
+	check("a model that takes no images gets no snapcompact row, on the Mac or a small pane",
+		count(text_mac, "cmd=20:compact snapcompact") == 0 and count(text_small, "cmd=20:compact snapcompact") == 0
+			and compact_ids(text_mac) == want and wellformed(text_small) and tidy(text_small))
+	check("a model that takes images keeps it",
+		has(Menus.agent(agent(20, "working", "working", { omp = current, model_images = true }), "agents", NOW, roles) or {}, "cmd=20:compact snapcompact"))
 end
 check("a role's entry switches this session to the role", has(omp_menu, "role-switch=20:default") and has(omp_menu, "role-switch=20:smol"))
 do

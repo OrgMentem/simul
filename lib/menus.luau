@@ -204,12 +204,17 @@ end
 -- the submenu off the screen (user, 2026-12-12). Snapcompact stands first,
 -- outside the submenu: it makes no model call, so it is the cheap one to
 -- reach at once (user, 2026-12-12: "the only one that may deserve a top
--- level"). Handoff is one of the methods, with no row of its own.
+-- level"). Handoff is one of the methods, with no row of its own. Only for
+-- a model that takes images (`images`, C.Agent.model_images; user,
+-- 2026-12-12): snapcompact draws the history as pictures, and omp refuses it
+-- for any other model. Unknown (an older feed): shown.
 local SNAPCOMPACT = "compact snapcompact"
-local function add_compact(out: { Entry }, pane: string, place: Place?)
+local function add_compact(out: { Entry }, pane: string, place: Place?, images: boolean?)
 	local narrow = place ~= nil and place.narrow == true
 	local prefix = if narrow then "Compact: " else ""
-	table.insert(out, item("cmd=" .. pane .. ":" .. SNAPCOMPACT, "Snapcompact (no model call)"))
+	if images ~= false then
+		table.insert(out, item("cmd=" .. pane .. ":" .. SNAPCOMPACT, "Snapcompact (no model call)"))
+	end
 	local methods: { Entry } = { item("cmd=" .. pane .. ":compact", prefix .. (if narrow then "default order" else "Default order")) }
 	if not narrow then
 		table.insert(methods, "-")
@@ -336,7 +341,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		if after then
 			table.insert(out, { header = "After you answer" })
 		end
-		add_compact(out, pane, place)
+		add_compact(out, pane, place, agent.model_images)
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
 		-- /switch would record "temporary". One line for each role in omp's

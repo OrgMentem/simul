@@ -38,7 +38,7 @@ const ctx = {
 		return { replyText: `<title glyph="e7a8" emoji="🦀" code="pkg">Check the package.</title>` };
 	},
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
-	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string } | undefined,
+	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string; input?: string[] } | undefined,
 	isIdle: () => true,
 	hasPendingMessages: (() => false) as (() => boolean) | undefined,
 	ui: undefined as { notify(message: string): void; getEditorText?(): string } | undefined,
@@ -1031,11 +1031,17 @@ try {
 	const currentDocument = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
 	const previousUsage = currentDocument().usage;
 	const previousCache = record(currentDocument().cache);
-	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra" };
+	assert.equal(currentDocument().images, null, "a model without `input` leaves image input unknown");
+	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra", input: ["text"] };
 	usage = { tokens: 32000, contextWindow: 500000, percent: 6.4, thresholds: { warn: 0.12, bad: 0.34 } };
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, "openai-codex/gpt-6.1-terra");
+	assert.equal(currentDocument().images, false, "a text-only model takes no images");
+	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra", input: ["text", "image"] };
+	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	flush();
+	assert.equal(currentDocument().images, true, "the same model id with image input is written again");
 	assert.deepEqual(currentDocument().usage, previousUsage, "a switch does not rewrite the last request's model");
 	assert.deepEqual(record(currentDocument().cache), { ...previousCache, reset: "model" });
 	assert.equal(record(currentDocument().context).window, 500000);
@@ -1058,6 +1064,7 @@ try {
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, null, "an incomplete current model is unknown");
+	assert.equal(currentDocument().images, null, "an unknown model's image input is unknown");
 	ctx.model = undefined;
 	if (modelSocket === undefined) delete process.env.TERN_PANE_SOCKET;
 	else process.env.TERN_PANE_SOCKET = modelSocket;

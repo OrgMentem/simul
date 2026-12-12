@@ -2637,6 +2637,8 @@ do
 		and #Fake.by_class(crew_card, "ar-card-title") == 1)
 	check("the header closes the crew even when a worker is selected",
 		Fake.act(Fake.by_key(Fake.by_key(crew_card, "main"), "close-crew")) == "crew-close=106")
+	local trigger = Fake.by_key(Fake.by_key(crew_card, "main"), "count")
+	check("header dots open the member list", Fake.act(trigger) == "info=crew-titles-106")
 	ctx.ui.info = "crew-titles-106"
 	local directory = Fake.by_class(app_of(ctx), "ar-crew-list")[1]
 	for _, pane in crew.members do
@@ -2712,18 +2714,10 @@ do
 		check("crew: one cache line, the card's first child (" .. (if open > 0 then "open" else "closed") .. ")",
 			#lines == 1 and card.c[1] == lines[1] and #Fake.by_class(Fake.by_key(card, "main"), "ar-card-cache") == 0)
 	end
-	-- A loose worker keeps its close on the tab, with Land below if available.
 	crew.needs = {}
 	w2.loose = true
 	ctx.ui.open = nil
-	local loose_head = Fake.by_class(app_of(ctx), "ar-crew-loose")[1]
-	check("a loose worker is named in the closed crew's header", loose_head ~= nil and string.find(Fake.text(loose_head), Crew.short(w2) .. " loose", 1, true) ~= nil)
-	-- Several loose workers: a count, not a list of names that squeezes the title.
-	w3.loose = true
-	local loose_many = Fake.text(Fake.by_class(app_of(ctx), "ar-crew-loose")[1] or {})
-	check("several loose workers are counted in the header, not listed", string.find(loose_many, "2 loose", 1, true) ~= nil
-		and string.find(loose_many, Crew.short(w2), 1, true) == nil)
-	w3.loose = nil
+	check("closed crews keep loose warnings out of the header", #Fake.by_class(app_of(ctx), "ar-crew-loose") == 0)
 	-- Members that share a tag get distinct names: a word only their own title
 	-- holds; when one of them has none, all take a number in pane order.
 	local twins = { agents = {
@@ -2747,13 +2741,18 @@ do
 	Crew.choose(ctx.ui, ctx.list, 106, 104)
 	local open_tree = app_of(ctx)
 	local tab_label = Fake.text(Fake.by_key(Fake.by_key(open_tree, "crew-tabs"), "t104"))
-	check("a loose worker without a live parent has only its tab close", string.find(tab_label, "· loose", 1, true) ~= nil
+	check("a loose worker without a live parent has only its tab close", not string.find(string.lower(tab_label), "loose", 1, true)
 		and Fake.act(Fake.by_key(Fake.by_key(open_tree, "t104"), "close")) == "sheet-close=104"
 		and #Fake.by_class(open_tree, "ar-crew-acts") == 0)
 	-- Land only while a live parent can take it, named by its own tag.
 	root.omp_session = "lead"
 	w2.lineage, w2.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "s", at = 1 }, "parent"
-	local landed = Fake.by_class(app_of(ctx), "ar-crew-acts")[1]
+	check("the open card keeps Land out of the tabs and body", #Fake.by_class(app_of(ctx), "ar-crew-acts") == 0)
+	ctx.ui.info = "crew-titles-106"
+	local members = Fake.by_class(app_of(ctx), "ar-crew-list")[1]
+	check("the worker row shows its warning", #Fake.by_class(Fake.by_key(members, "t104"), "ar-crew-loose") == 1)
+	local landed = Fake.by_class(members, "ar-crew-acts")[1]
+	ctx.ui.info = nil
 	local rtag = Crew.short(root)
 	check("with a live parent, land asks that parent by its tag", table.find(acts_under(landed), "crew-land=104") ~= nil
 		and string.find(Fake.text(landed), "Ask " .. rtag .. " to land", 1, true) ~= nil)

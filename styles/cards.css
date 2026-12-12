@@ -2847,8 +2847,7 @@ html.tn-touch .ar-card.is-open {
 }
 .ar-crew-title { display: flex; align-items: center; gap: 6px; }
 .ar-crew-title-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-/* The header's right end: its loose workers (one by name, several by count),
-   then a lamp per worker in its own lane's colour and their count. A worker
+/* The header's right end: a lamp per worker and their count. A worker
    that needs you takes its reason's palette tone (U.lane_class, rail.css),
    the text colour when that tone is muted, so it still stands apart from an
    idle worker's grey. */
@@ -2868,9 +2867,9 @@ html.tn-touch .ar-card.is-open {
 	& .sf-icon { width: 11px; height: 11px; }
 }
 .ar-crew-n { margin-left: 2px; }
-.ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
+.ar-crew-loose { flex: none; color: var(--sf-c-warning); }
 /* Ask a loose worker's parent to land its work. */
-.ar-crew-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 8px; }
+.ar-crew-acts { display: flex; flex: none; margin: 0 10px 8px; }
 .sf-region.sf-region {
 & .ar-crew-act {
 	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
@@ -2879,7 +2878,7 @@ html.tn-touch .ar-card.is-open {
 }
 }
 .ar-crew-preview { color: var(--t2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The member tabs scroll sideways while the chevron stays at the right.
+/* The member tabs scroll sideways beneath a fade at the right.
    Crew.order puts the members that need you first. The
    `.ar-card` outranks the carousel's `.ar-card.cs-n0 > * { flex: 0 1 auto }`
    (carousel.css, short and stacked layouts), which shrank the row to its
@@ -2903,10 +2902,12 @@ html.tn-touch .ar-card.is-open {
 	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }
 }
 .sf-region.sf-region .ar-crew .ar-crew-titles {
-	display: flex; align-items: center; justify-content: center; flex: none; align-self: flex-start;
-	width: 32px; height: calc(var(--tab-h) + 4px); border-radius: 8px; color: var(--t2);
+	display: inline-flex; align-items: center; height: 32px; margin: -6px 0; padding: 0 4px; border-radius: 7px; color: var(--t2);
 	&:hover { color: var(--t1); background: var(--l2); }
-	& > .sf-icon { width: 16px; height: 16px; }
+}
+.ar-card.ar-crew [data-role='ar.crew-tabs']:not(.ar-crew-list) .ar-crew-members {
+	padding-right: 18px;
+	mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
 }
 .ar-card.ar-crew .ar-ct:not(.is-on) { padding-right: 10px; }
 .ar-card.ar-crew [data-role='ar.crew-tabs'].ar-crew-list {
@@ -2915,7 +2916,6 @@ html.tn-touch .ar-card.is-open {
 	& .ar-ct-full { flex: 1; min-width: 0; padding: 7px 0; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.25; }
 	& .ar-ct .ar-ct-x { height: 34px; width: 34px; }
 }
-.ar-ct > .is-n { color: var(--warn); }
 .ar-crew-ttl {
 	position: absolute; inset: 0 0 auto; height: 2px; background: rgb(from var(--t1) r g b / 9%);
 	& > i { display: block; height: 100%; background: rgb(from var(--t1) r g b / 42%); }
@@ -2937,7 +2937,6 @@ html.tn-touch .ar-card.is-open {
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 @media (max-width: 520px) {
 	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 5px 6px 0; --tab-h: 28px; }
-	.sf-region.sf-region .ar-crew .ar-crew-titles { width: 36px; }
 	.ar-crew-count { font-size: 11px; }
 }
 .ar-crew { min-width: 0; max-width: 100%; }
@@ -3189,7 +3188,7 @@ html.tn-touch .ar-card.is-open {
 /* Tern's icons in place of Unicode marks (0.98.0). */
 .sf-region.sf-region {
 	& :is(.ar-reason-i, .ar-hd-ri, .ar-draft, .ar-todo-m, .ar-mk-pick) .sf-icon { width: 12px; height: 12px; }
-	& :is(.ar-ask-noted, .ar-crew-loose, .ar-crew-act) .sf-icon { width: 11px; height: 11px; }
+	& :is(.ar-ask-noted, .ar-crew-act) .sf-icon { width: 11px; height: 11px; }
 	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
 	& :is(.ar-reason-i, .ar-hd-ri).is-dot { width: 4px; height: 4px; margin: 0 2px; border-radius: 2px; background: currentColor; }
 }

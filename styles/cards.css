@@ -283,8 +283,8 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 & button.ar-origin:hover {
 	color: var(--t1);
 }
-& .ar-origin.is-loose {
-	color: var(--sf-c-warning);
+& .ar-origin.is-gone {
+	color: var(--t3);
 }
 }
 /* The context mark at a card's line end (0.133.0; lib/v_marks.luau
@@ -2867,8 +2867,18 @@ html.tn-touch .ar-card.is-open {
 	& .sf-icon { width: 11px; height: 11px; }
 }
 .ar-crew-n { margin-left: 2px; }
-.ar-crew-loose { flex: none; color: var(--sf-c-warning); }
-/* Ask a loose worker's parent to land its work. */
+/* A folder that is gone, where the project mark goes: the tab's glyph in
+   place of its dot, the card header's tile (and a closed card's mark, above). */
+.ar-ct > .ar-crew-gone {
+	display: inline-flex; flex: none; color: var(--t3);
+	& .sf-icon { width: 13px; height: 13px; }
+}
+.ar-hd-tile.is-gone > .ar-ptile {
+	display: inline-flex; align-items: center; justify-content: center;
+	background: var(--l1); color: var(--t3);
+	& .sf-icon { width: 62%; height: 62%; }
+}
+/* Ask an unreported worker's parent to land its work. */
 .sf-region.sf-region {
 & .ar-crew-act {
 	display: inline-flex; flex: none; align-items: center; height: 26px; padding: 0 10px;

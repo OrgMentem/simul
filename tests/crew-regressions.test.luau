@@ -155,7 +155,7 @@ do
 	w.reports_to = "parent"
 	local crews = L.crews({ [1] = lead, [2] = w }, {})
 	check("7 a lead in a session that continues its own keeps its crew", #crews == 1 and crews[1].root == 1 and #crews[1].members == 2)
-	check("7 its idle worker is not loose while the lead works", not L.loose(w, { [1] = lead, [2] = w }, {}, {}, false))
+	check("7 its idle worker is not released while the lead works", not L.released(w, { [1] = lead, [2] = w }, {}, {}, false))
 	local near = agent(3, "BUNDLE: Kit", 30, "idle"); near.omp_session, near.forked_from = "branch", { "old" }
 	crews = L.crews({ [1] = lead, [2] = w, [3] = near }, {})
 	check("7 the session that continues it most closely is the lead", #crews == 1 and crews[1].root == 3)
@@ -163,7 +163,7 @@ do
 	crews = L.crews({ [1] = lead, [2] = w, [3] = near, [4] = resumed }, {})
 	check("7 the session itself, open again, beats one that continues it", #crews == 1 and crews[1].root == 4)
 	lead.state = "parked"
-	check("7 a parked lead that continues the session is closed: its worker is loose", L.loose(w, { [1] = lead, [2] = w }, {}, { old = true }, false))
+	check("7 a parked lead that continues the session is closed: its worker is released", L.released(w, { [1] = lead, [2] = w }, {}, { old = true }, false))
 	lead.state = "working"
 	w.cancelled = { "id:m1" }
 	check("7 a leave cancels the continuing lead's message", L.cancelled({ from = 1, to = 2, at = 5, awaits = true, id = "m1" }, { [1] = lead, [2] = w }))

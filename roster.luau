@@ -4716,6 +4716,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if literal and record.payload ~= nil then record.payload.literal = true end
+	-- A reply to a released worker (its lead closed or finished with it)
+	-- makes it report to you, as Leave crew does, with no button; a command
+	-- (`/…`) does not (CONTEXT.md: released worker).
+	if agent.released and answer == nil and not C.is_slash(wanted) then
+		require("./lib/crew_choice").save(tern, roster.list, agent, true, function(t) notice(roster, t) end, function()
+			require("./lib/own_moves").note(roster.acted_at, { pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number)
+		end)
+	end
 	-- The draft (text, id, `sending`) is saved before the record is written:
 	-- a reload in between brings the text back with a notice, never loses it.
 	save_now(roster)
@@ -6836,7 +6844,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "crew-land" then
-		-- A loose worker's "ask LEAD to land W1": a prompt to its lead
+		-- An unreported worker's "ask LEAD to land W1": a prompt to its lead
 		-- (CONTEXT.md: land, cleanup duty).
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, target_pane(roster, value))
 		local lead = if agent ~= nil then require("./lib/v_crew").parent(roster.list, agent :: C.Agent) else nil
@@ -6845,51 +6853,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			do_send(roster, lead.pane, string.format("%s (pane %d) is still open from your last task. Land its work, then close it.", name, agent.pane))
 		end
 	elseif act == "crew-leave" or act == "crew-join" then
-		-- Your leave or join choice, in the agent's own kv key (one omp
-		-- session each, so two windows never merge a shared map): every
-		-- window's next poll draws the crews again from it. A leave cancels
-		-- the lead's messages to the worker that are open now (their keys, not
-		-- a time: Luau has no sub-second clock), and a join keeps that list.
+		-- Your leave or join choice (lib/crew_choice.luau).
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, target_pane(roster, value))
-		if agent ~= nil and agent.omp_session ~= nil and agent.lineage ~= nil then
-			local key = C.report_key(agent.omp_session :: string)
-			local ok, raw = pcall(tern.kv.get, key)
-			if not ok then
-				notice(roster, "Could not read the crew choice, try again")
-				return
-			end
-			local old = C.read_report(raw)
-			local leaving = act == "crew-leave"
-			local cancelled: { string } = if old ~= nil and old.cancelled ~= nil then table.clone(old.cancelled) else {}
-			if leaving then
-				-- Every open message to the worker: the host's ledger (the parent
-				-- may be in a window this list does not show) and this list's
-				-- crew edges. Other senders' keys are harmless: L.cancelled
-				-- drops only messages from the parent's session.
-				local Links = require("./lib/links")
-				local function add(e: { to: number, id: string?, at: number })
-					local k = Links.edge_key(e)
-					if e.to == agent.pane and table.find(cancelled, k) == nil then table.insert(cancelled, k) end
-				end
-				local ok_ledger, ledger = pcall(tern.kv.get, C.LINKS_KEY)
-				if not ok_ledger then
-					notice(roster, "Could not read the open messages, try again")
-					return
-				end
-				for _, e in Links.read(ledger) do add(e) end
-				for _, crew in (if roster.list ~= nil then roster.list.crews else nil) or {} do
-					for _, e in crew.edges do add(e) end
-				end
-			end
-			-- Rounded up: a choice must order after a lineage stamped in the same second.
-			local row = { reports_to = if leaving then "user" else "parent", at = os.time() + 1,
-				cancelled = if #cancelled > 0 then cancelled else nil }
-			if not pcall(require("./lib/kv").shared, tern, key, row) then
-				notice(roster, "Could not save the crew change")
-			else
+		if agent ~= nil then
+			local pane = agent.pane
+			require("./lib/crew_choice").save(tern, roster.list, agent, act == "crew-leave", function(text) notice(roster, text) end, function()
 				-- The crew card moves at the next poll: your act (lib/own_moves.luau).
-				require("./lib/own_moves").note(roster.acted_at, { agent.pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number)
-			end
+				require("./lib/own_moves").note(roster.acted_at, { pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number)
+			end)
 		end
 	elseif act == "snooze-alert" then
 		-- `<pane>:<minutes>`: a snoozed card's own wake time (0.83.0); on a

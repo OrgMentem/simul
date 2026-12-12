@@ -676,7 +676,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	for _, crew in (if ctx.list ~= nil then ctx.list.crews else nil) or {} do
 		if agent ~= nil and crew.root == agent.pane and #crew.members > 1 then
 			local n = #crew.members - 1
-			table.insert(body, U.text("ar-sheet-p", string.format("Its crew breaks up: %d %s open, loose", n, if n == 1 then "worker stays" else "workers stay"), "crew"))
+			table.insert(body, U.text("ar-sheet-p", string.format("Its crew breaks up: %d %s open", n, if n == 1 then "worker stays" else "workers stay"), "crew"))
 		end
 	end
 	local draft = if sheet.pane ~= nil then ctx.ui.drafts[tostring(sheet.pane)] else nil

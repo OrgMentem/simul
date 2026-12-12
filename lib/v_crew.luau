@@ -108,7 +108,7 @@ function Crew.step(order: { number }, picked: number, n: number): number?
 	return if to ~= at then order[to] else nil
 end
 
--- Each member's name on its tab, lamp, loose mark and buttons: its tag
+-- Each member's name on its tab, lamp and buttons: its tag
 -- (Crew.short). Members that share a tag (a forked session, two titles that
 -- start the same, untitled `omp`s) add the first word of 3 to 12 letters
 -- that no other such member's title holds; when any of them has no such
@@ -250,10 +250,12 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		-- with the reason or spinner badge, Card.head_parts), in place of the
 		-- lane dot, and the project in the tab's title (user, 2026-12-11,
 		-- prototype/crew-tabs design A: "shouldnt we match card headers?").
+		-- A member whose folder is gone names no project: its mark says the
+		-- folder is gone (Crew.gone_mark).
 		local seen: { [string]: boolean }, projects = {}, 0
 		for _, pane in crew.members do
 			local member = Crew.agent(ctx.list, pane)
-			if member ~= nil and not seen[member.project] then
+			if member ~= nil and not member.cwd_gone and not seen[member.project] then
 				seen[member.project], projects = true, projects + 1
 			end
 		end
@@ -268,14 +270,16 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 			if member ~= nil then
 				local line = Model.cache_line(member.cache, ctx.now)
 				local name = names[pane] or Crew.short(member)
-				local mark = if mixed then header_mark(member) else nil
+				local gone = member.cwd_gone == true
+				local mark = if gone then Crew.gone_mark(member) elseif mixed then header_mark(member) else nil
 				local label = {}
 				table.insert(label, mark or U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"))
 				local caption = if listing and member.title ~= Crew.short(member) then member.title else name
 				table.insert(label, U.text(if listing then "ar-ct-full" else "", caption, "name"))
-				if listing and member.loose then
-					table.insert(label, U.text("ar-crew-loose", "Loose", "loose"))
-					local land = Crew.loose_actions(ctx, member, names)
+				-- Land, with no state word, only for a worker its lead never took
+				-- a report from nor used (Links.unreported).
+				if listing and member.unreported then
+					local land = Crew.land(ctx, member, names)
 					if land ~= nil then table.insert(label, land) end
 				end
 				if line ~= nil then
@@ -293,10 +297,10 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 					table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close"))
 				end
 				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
-				local title = name .. (if mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
+				local title = name .. (if gone then " · its folder is gone" elseif mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
 				table.insert(tabs, U.el("button", {
 					key = "t" .. pane,
-					class = "ar-ct" .. (if pane == picked.pane then " is-on" else ""),
+					class = "ar-ct" .. (if pane == picked.pane then " is-on" else "") .. (if gone then " is-gone" else ""),
 					title = title,
 					actions = { click = "crew-pick=" .. root.pane .. ":" .. pane },
 				}, label))
@@ -416,8 +420,14 @@ function Crew.parent(list: C.List?, agent: C.Agent): C.Agent?
 	end)
 end
 
--- Close lives on the tab. Only a live parent can take the land prompt.
-function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string }): any?
+-- A tab's mark for a member whose folder is gone, in place of its dot.
+function Crew.gone_mark(member: C.Agent): any
+	return U.el("span", { key = "dot", class = "ar-crew-gone", title = "Its folder is gone: " .. member.cwd }, { U.icon("folder-minus") })
+end
+
+-- An unreported worker's Land: close lives on the tab. Only a live parent
+-- can take the land prompt.
+function Crew.land(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string }): any?
 	local parent = Crew.parent(ctx.list, member)
 	if parent == nil then return nil end
 	local name = names[member.pane] or Crew.short(member)

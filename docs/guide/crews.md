@@ -23,7 +23,8 @@ The header keeps the lead's full title when you switch tabs.
 Each tab shows the member's short name. Its messages appear below the tabs.
 
 - Tap the header dots on an open crew to see all titles. Select a row to switch tabs.
-  The list marks loose workers and lets you ask their lead to land their work.
+  When the lead never took a worker's report and did not use it, that row has
+  **Land**: it asks the lead to land the worker's work.
   Each worker row has an **×** to close that worker.
 - Select **×** on the active tab to close only that agent. If you close the lead,
   the workers stay open.
@@ -73,8 +74,14 @@ appears in **Needs you**.
 In the worker's [header menu](../reference/menus.md),
 **Leave crew (reports to you)** lists the worker separately and makes it
 report to you.
+When the lead finished with an idle worker or closed, a message you send the
+worker from Simul does the same. The reply field says **Reply; it then reports
+to you…**. A `/` command does not move the worker.
 Leaving cancels the open messages its parent sent to it. Later messages
 still go through.
+
+If a worker's folder is gone (for example, a removed worktree), a folder with
+a minus takes the place of its project mark.
 
 **Join parent's crew** makes a child report to its parent, even if it has
 always reported to you. Joining does not restore cancelled messages. If a

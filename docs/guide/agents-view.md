@@ -137,7 +137,9 @@ A spinner can mark work or a handoff. A working card shows its age in the
 header after the first minute. The project mark names the project on hover.
 
 **↳** links to the parent that spawned the agent or to the sender of the
-message that began this turn. **↳ Lead closed** is a label, not a link.
+message that began this turn. A worker whose lead closed has no mark: it is
+an idle agent like any other. A folder with a minus means the agent's folder
+is gone.
 
 The **Needs you** badge gives the [reason](../decides/index.md) and age on
 hover. See what [**by rules**](../decides/index.md#when-the-card-says-by-rules)

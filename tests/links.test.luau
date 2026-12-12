@@ -762,33 +762,43 @@ do
 	local ring = listed({ a, b })
 	L.project(ring, {})
 	check("two sessions that name each other make no crew", #ring.crews == 0)
-	-- Loose children (CONTEXT.md): the lead closed, or it finished a turn
-	-- that did not use the idle worker, with no open message between them.
+	-- Released workers (CONTEXT.md): the lead closed, or it finished a turn
+	-- with no open message between them, whether or not that turn used the
+	-- idle worker. Unreported ones: a live lead that never took the worker's
+	-- report nor used it in its last turn (the member list's Land).
 	do
 		local ld = agent(20, "idle", 10, "LEAD"); ld.omp_session = "ld"
 		local wk = agent(21, "idle", 21, "WK"); wk.omp_session = "wk"; wk.lineage, wk.reports_to = lineage("ld", 20), "parent"
 		local by = { [20] = ld, [21] = wk }
-		check("a worker of a lead that finished a turn without it is loose", L.loose(wk, by, {}))
+		check("a worker of a lead that finished a turn without it is released", L.released(wk, by, {}))
+		check("never used nor reported to: unreported", L.unreported(wk, by))
+		wk.reported, wk.prompt_sender = "r1", 20
+		check("one that reported to its lead is not unreported", not L.unreported(wk, by))
+		wk.prompt_sender = 99
+		check("a report to another agent leaves it unreported", L.unreported(wk, by))
+		wk.reported, wk.prompt_sender = nil, nil
 		ld.hands = { { to = 21, at = 15 } }
-		check("not while the lead's turn used it", not L.loose(wk, by, {}))
+		check("a lead whose last turn used it still released it", L.released(wk, by, {}))
+		check("but it is not unreported", not L.unreported(wk, by))
 		ld.hands = {}
-		check("not while a message between them is open", not L.loose(wk, by, { { from = 20, to = 21, at = 15, awaits = true } }))
+		check("not while a message between them is open", not L.released(wk, by, { { from = 20, to = 21, at = 15, awaits = true } }))
 		ld.state = "working"
-		check("not while the lead works", not L.loose(wk, by, {}))
+		check("not while the lead works", not L.released(wk, by, {}))
 		ld.state, ld.reason = "idle", { kind = "asks", source = "rules" }
-		check("not while the lead asks you something", not L.loose(wk, by, {}))
+		check("not while the lead asks you something", not L.released(wk, by, {}))
 		ld.reason, wk.state = nil, "working"
-		check("not while the worker works", not L.loose(wk, by, {}))
+		check("not while the worker works", not L.released(wk, by, {}))
 		wk.state, ld.state = "idle", "exited"
-		check("a worker whose lead closed is loose", L.loose(wk, by, {}))
+		check("a worker whose lead closed is released", L.released(wk, by, {}))
+		check("with nobody to land it, it is not unreported", not L.unreported(wk, by))
 		wk.reports_to = "user"
-		check("a child that reports to you is never loose", not L.loose(wk, by, {}))
+		check("a child that reports to you is never released", not L.released(wk, by, {}))
 		-- A parent this list does not hold: another window's, or closed.
 		wk.reports_to = "parent"
 		local alone = { [21] = wk }
-		check("a parent alive in another window keeps its worker from loose", not L.loose(wk, alone, {}, { ld = true }))
-		check("a parent no window has closed: loose", L.loose(wk, alone, {}, {}))
-		check("without the machine's sessions the mark stands as it came", L.loose(wk, alone, {}, nil, true) and not L.loose(wk, alone, {}, nil, false))
+		check("a parent alive in another window keeps its worker", not L.released(wk, alone, {}, { ld = true }))
+		check("a parent no window has: released", L.released(wk, alone, {}, {}))
+		check("without the machine's sessions the mark stands as it came", L.released(wk, alone, {}, nil, true) and not L.released(wk, alone, {}, nil, false))
 	end
 	-- Leave crew cancels the lead's messages to the worker that were open at
 	-- the tap (by id, or by time for a legacy one), also after a join, in

@@ -77,16 +77,23 @@ message, its last message is the report; a turn that failed reports the
 failure, so its parent decides what comes next.
 _Avoid_: reply (a reply answers a message), result, summary
 
-**Loose child**:
-A live worker whose parent closed, or ended a turn with a done report, while
-the worker was idle, had no open message with its parent, and was not used in
-that turn.
-_Avoid_: loose crew, orphan, leftover, stale crew
+**Released worker**:
+A live, idle worker whose lead closed, or ended a turn with a done report,
+with no open message between them, whether or not that turn used the worker.
+Simul names no state for it. A message you send it from Simul (not a `/`
+command) makes it leave the crew. Its lead's close does not close it.
+_Avoid_: loose, loose child, loose crew, orphan, leftover, stale crew
+
+**Unreported worker**:
+A released worker whose live lead never took its report and did not use it in
+its last turn: the one worker the crew's member list offers to land.
+_Avoid_: unfinished, pending worker
 
 **Leave crew**:
 A worker starting to report to you instead of its lead, because you gave it
-work outside the lead's task. A prompt from you alone does not make a worker
-leave its crew. The lead's open messages to the worker are cancelled; a later
+work outside the lead's task: Leave crew from its menu, or a message from you
+to a released worker. A prompt to a worker its lead still waits on does not
+make it leave its crew. The lead's open messages to the worker are cancelled; a later
 reply from the worker goes to you, and joining the crew again does not reopen
 them. The worker and its lead each get a notice in their stream.
 _Avoid_: take over, co-opt, adopt, claim, detach

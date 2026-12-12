@@ -1190,7 +1190,14 @@ export type Agent = {
 	re_question: boolean?, -- TurnFacts.re_question: the prompt answers a question of this agent (true) or its report or reply (false)
 	crew: number?,
 	hidden_in_crew: boolean?,
-	loose: boolean?, -- a loose child (Links.loose): its lead closed, or finished without using it
+	-- A released worker (Links.released): its lead closed or finished, and no
+	-- message between them is open. A message from you makes it report to you.
+	released: boolean?,
+	-- A released worker whose live lead never took its report nor used it
+	-- (Links.unreported): the member list's Land.
+	unreported: boolean?,
+	-- Its folder no longer exists (WModel.Input `gone`).
+	cwd_gone: boolean?,
 	-- A crew's root: its own lane, while it stands in its crew's (Links.project).
 	own_lane: Lane?,
 	omp: Omp?,

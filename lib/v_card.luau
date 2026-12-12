@@ -321,7 +321,13 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local label = C.project_label(ctx.settings, agent.project)
 	local tile = U.tile(agent.project, ctx.logos, label, ctx.settings)
 	local holder: any? = nil
-	if tile ~= nil then
+	-- A folder that is gone names no project (the letter of its folder's name
+	-- read as another project, user 2026-12-12).
+	if agent.cwd_gone then
+		holder = U.el("span", { class = "ar-hd-tile is-gone", key = "mark", title = "Its folder is gone: " .. agent.cwd },
+			{ U.el("span", { class = "ar-ptile", key = "tile" }, { U.icon("folder-minus") }) })
+		table.insert(lead, holder)
+	elseif tile ~= nil then
 		holder = U.el("span", {
 			class = "ar-hd-tile is-c" .. tostring(U.tile_color(agent.project, ctx.settings)),
 			key = "mark",
@@ -1290,6 +1296,15 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	-- for ⇥ (Reply.ghost), as omp's composer shows its ghost text; a turn
 	-- whose one ask is an open question says what it asks (VAsks.placeholder).
 	local placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else VAsks.placeholder(agent) or "Reply to this agent…")
+	-- The field says what a reply does to a worker its lead finished with (it
+	-- then reports to you, roster.luau do_send), and that a folder is gone.
+	if Reply.ghost(draft) == nil and not Model.steers(agent) then
+		if agent.cwd_gone then
+			placeholder = "Its folder " .. (string.match(agent.cwd, "([^/]+)/*$") or agent.cwd) .. " is gone…"
+		elseif agent.released and agent.crew ~= nil then
+			placeholder = "Reply; it then reports to you…"
+		end
+	end
 	table.insert(kids, field_editor(draft, editing, text, placeholder, true, Images.decor(text)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then

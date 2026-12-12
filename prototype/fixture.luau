@@ -156,6 +156,7 @@ fixture.SCENARIOS = {
 	"crew-asks",
 	"crew-both",
 	"crew-loose",
+	"crew-states",
 	"crew-many",
 	"crew-projects",
 	"empty",
@@ -370,6 +371,13 @@ function fixture.set(name: string): boolean
 	put(K.delivered, {})
 	table.clear(fixture.rewound)
 	table.clear(fixture.rewound_card)
+	-- A reply that made a fixture worker yours (lib/crew_choice.luau) is
+	-- forgotten with the rest.
+	for _, agent in fixture.agents(os.time()) do
+		local key = C.report_key(fixture.cold_session(agent.pane))
+		put(key, nil)
+		put(key .. "~w", nil)
+	end
 	return true
 end
 
@@ -385,6 +393,7 @@ function fixture.logos(): { [string]: string }
 		["ledger-app"] = dir .. "ledger-app.png",
 		mailroom = dir .. "mailroom.png",
 		["pixel-forge"] = dir .. "pixel-forge.png",
+		["pixel-forge"] = dir .. "keystone.png",
 	}
 end
 
@@ -1333,6 +1342,11 @@ type Spec = {
 	-- Its lead, for a worker the lead's turn never handed work to (a loose
 	-- child once the lead finishes; scenario `crew-loose`).
 	spawned_by: number?,
+	-- Its last turn was this lead's request, and it sent the lead its report
+	-- (Links.prepare sets `reported`; scenario `crew-states`).
+	report_to: number?,
+	-- Its folder no longer exists (`fixture.cwd_gone`).
+	cwd_gone: boolean?,
 	turn_age: number?,
 	prompt_from: string?,
 	prediction: string?, -- omp's guess at the next message (its composer's ghost text)
@@ -2537,7 +2551,7 @@ local function specs_of(name: string): { Spec }
 		end
 	elseif name == "crew-loose" then
 		-- LEAD finished without the work it handed out: its three untagged
-		-- workers sit idle and loose, and the crew header counts them.
+		-- workers sit idle and released, and the member list offers Land.
 		built = baseline()
 		for _, spec in built do
 			if spec.pane == 9003 then
@@ -2547,6 +2561,49 @@ local function specs_of(name: string): { Spec }
 				spec.state, spec.title, spec.spawned_by, spec.ask = "idle", "omp", 9003, nil
 			end
 		end
+	elseif name == "crew-states" then
+		-- Released workers: the user's pixel-forge crew of 2026-12-12. PERMS
+		-- finished and merged; PORT and PROOF reported to it (PROOF's worktree
+		-- was removed after the merge, so its folder is gone and its project
+		-- falls back to the folder's name); NOTES never sent PERMS a report.
+		-- SWEEP's lead closed while it worked. Two cards of their own around
+		-- them.
+		built = {
+			{
+				pane = 9601, state = "idle", from = "working", alert = true, result = "done", age = 240,
+				title = "\u{f000b} PERMS: Build grants for owner identity sessions", project = "pixel-forge",
+				model = "Opus 5.5", session = 1, version = LATEST, context = 0.37,
+				cache = { age = 900, ttl = 3600 },
+				reason = { kind = "done", source = "rules" },
+				text = "The browser task is finished and merged. `main` now has all of today's fixes, and it is pushed.\n\nThe grants work is ready for the vault on the server.",
+			},
+			{
+				pane = 9602, state = "idle", from = "working", age = 2400, turn_age = 5400, spawned_by = 9601, report_to = 9601,
+				title = "\u{f17c} PORT: Port pixel-forge to buildbox Linux node", project = "pixel-forge",
+				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
+				text = "The node runs the image with the browser fixes. I reported the deploy to PERMS.",
+			},
+			{
+				pane = 9603, state = "idle", from = "working", age = 3000, turn_age = 6000, spawned_by = 9601, report_to = 9601, cwd_gone = true,
+				title = "🔑 PROOF: Prove grants files, renewal and ledger", project = "pixel-forge-grants-proof",
+				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
+				text = "The grants files, renewal and ledger checks pass. PERMS merged the branch.",
+			},
+			{
+				pane = 9604, state = "idle", age = 7200, spawned_by = 9601,
+				title = "NOTES: Draft the grants docs", project = "pixel-forge",
+				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
+				text = "I read the grants module and waited for the final names.",
+			},
+			{
+				pane = 9605, state = "idle", age = 9000, spawned_by = 9699,
+				title = "SWEEP: Remove the old session files", project = "pixel-forge",
+				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
+				text = "I listed 14 old session files. Nothing is removed yet.",
+			},
+			idle_agent(9606, "SRVLS: Find serverless omp-phone version", "pixel-forge", 1800, "Two hosts can run it without a server of our own."),
+			idle_agent(9607, "STALL: Diagnose papio Downloads access", "ledger-app", 3600, "The Downloads folder needs Full Disk Access for the daemon."),
+		}
 	elseif name == "cancelled" then
 		-- You cancelled two agents' questions (lib/v_cancelled.luau): omp
 		-- ended each turn at its question, and each card stays in Needs you
@@ -3098,6 +3155,15 @@ function fixture.turns(now: number): C.Turns
 			end
 			local hands: { C.Hand } = {}
 			for _, hand in spec.hands or {} do table.insert(hands, { to = hand.to, at = t0 - hand.ago }) end
+			-- The lead's request began its last turn, and its report to the
+			-- lead was delivered.
+			if spec.report_to ~= nil then
+				local lead = by_pane(specs_of(fixture.scenario()))[spec.report_to]
+				facts.prompt_env = { id = "fx-req-" .. tostring(spec.pane), from_pane = spec.report_to,
+					from_title = if lead ~= nil then lead.title else "", expects_reply = true }
+				table.insert(hands, { to = spec.report_to, at = t0 - spec.age, id = "fx-rep-" .. tostring(spec.pane),
+					reply_to = "fx-req-" .. tostring(spec.pane), delivered = true })
+			end
 			facts.handoffs = hands
 		end
 		facts.prompt_from = spec.prompt_from
@@ -3151,6 +3217,13 @@ local function spec_of(pane: number): Spec?
 		end
 	end
 	return nil
+end
+
+-- The agents whose folder the scenario removed
+-- (window.luau passes it to WModel.build as `gone`).
+function fixture.cwd_gone(pane: number, _cwd: string): boolean
+	local spec = spec_of(pane)
+	return spec ~= nil and spec.cwd_gone == true
 end
 
 -- The phases the fixture's to-dos fall in, three to-dos each.

@@ -915,6 +915,14 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		focus_spheres_file = if Cross.Focus.current ~= nil then Cross.Focus.current.spheres_file else nil,
 		focus_home = if Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
 		folder_spheres = if Cross.Focus.current ~= nil then Cross.Focus.current.folder_spheres else nil,
+		-- A worker's folder is gone when this machine runs its pane and the
+		-- folder does not exist; the fixture names its own
+		-- (prototype/fixture.luau `cwd_gone`).
+		gone = if fixture.enabled then fixture.cwd_gone else function(pane: number, cwd: string): boolean
+			if cwd == "" or not pane_is_local(cx, pane) then return false end
+			local ok, found = pcall(tern.fs.exists, cwd .. "/.")
+			return ok and found == false
+		end,
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
@@ -1571,7 +1579,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 	end
 	-- Every window's omp sessions and the sessions each one continues (the
 	-- host's facts cover the machine): a parent only another window lists is
-	-- alive (Links.loose).
+	-- alive (Links.released).
 	local sessions: { [string]: boolean } = {}
 	for _, facts in turns.panes do
 		if type(facts) == "table" and type(facts.omp_session) == "string" then
@@ -2016,7 +2024,10 @@ local function poll_fixture(cx: WindowCx)
 	listed = #list
 	turns_view = fixture_turns(now)
 	dialogs = read_dialogs(cx, list)
-	attach_turns(list, nil, turns_view)
+	-- The machine's sessions, as a real poll keeps them, so a worker whose
+	-- parent is no session reads as leaderless.
+	local attached = attach_turns(list, nil, turns_view)
+	if attached ~= nil and turns_view ~= nil then turns_view.sessions = attached.sessions end
 	simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 	simul.sort(list)
 	-- The queue orders cold and unknown caches by the reason each card shows.

@@ -2715,9 +2715,9 @@ do
 			#lines == 1 and card.c[1] == lines[1] and #Fake.by_class(Fake.by_key(card, "main"), "ar-card-cache") == 0)
 	end
 	crew.needs = {}
-	w2.loose = true
+	w2.released, w2.unreported = true, true
 	ctx.ui.open = nil
-	check("closed crews keep loose warnings out of the header", #Fake.by_class(app_of(ctx), "ar-crew-loose") == 0)
+	check("closed crews keep Land out of the header", #Fake.by_class(app_of(ctx), "ar-crew-act") == 0)
 	-- Members that share a tag get distinct names: a word only their own title
 	-- holds; when one of them has none, all take a number in pane order.
 	local twins = { agents = {
@@ -2741,7 +2741,7 @@ do
 	Crew.choose(ctx.ui, ctx.list, 106, 104)
 	local open_tree = app_of(ctx)
 	local tab_label = Fake.text(Fake.by_key(Fake.by_key(open_tree, "crew-tabs"), "t104"))
-	check("a loose worker without a live parent has only its tab close", not string.find(string.lower(tab_label), "loose", 1, true)
+	check("a released worker without a live parent has only its tab close", not string.find(string.lower(tab_label), "loose", 1, true)
 		and Fake.act(Fake.by_key(Fake.by_key(open_tree, "t104"), "close")) == "sheet-close=104"
 		and #Fake.by_class(open_tree, "ar-crew-act") == 0)
 	ctx.ui.info = "crew-titles-106"
@@ -2753,12 +2753,14 @@ do
 	check("the open card keeps Land out of the tabs and body", #Fake.by_class(app_of(ctx), "ar-crew-act") == 0)
 	ctx.ui.info = "crew-titles-106"
 	local members = Fake.by_class(app_of(ctx), "ar-crew-list")[1]
-	check("the worker row shows its warning", #Fake.by_class(Fake.by_key(members, "t104"), "ar-crew-loose") == 1)
+	check("the worker row names no state", not string.find(string.lower(Fake.text(Fake.by_key(members, "t104"))), "loose", 1, true))
 	local landed = Fake.by_key(Fake.by_key(members, "t104"), "land")
+	w2.unreported = nil
+	check("a released worker that reported has no Land", Fake.by_key(Fake.by_key(Fake.by_class(app_of(ctx), "ar-crew-list")[1], "t104"), "land") == nil)
 	ctx.ui.info = nil
 	check("Land on the worker row targets that worker and names its parent", Fake.act(landed) == "crew-land=104"
 		and string.find(landed.p.title, "Ask " .. Crew.short(root) .. " to land", 1, true) ~= nil)
-	w2.loose, w2.lineage, w2.reports_to, root.omp_session = nil, nil, nil, nil
+	w2.released, w2.lineage, w2.reports_to, root.omp_session = nil, nil, nil, nil
 	-- Nobody needs you: a closed crew's line is the lead's step, or whom it waits on.
 	ctx.ui.open = nil
 	root.state, root.progress = "working", { done = 1, total = 3, current = "Draft the changelog" }

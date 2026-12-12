@@ -228,6 +228,11 @@ do
 	check("a model that takes no images gets no snapcompact row, on the Mac or a small pane",
 		count(text_mac, "cmd=20:compact snapcompact") == 0 and count(text_small, "cmd=20:compact snapcompact") == 0
 			and compact_ids(text_mac) == want and wellformed(text_small) and tidy(text_small))
+	local no_stencil = agent(20, "working", "working", { omp = current, spotlight = false })
+	local stencil_small = Menus.agent(no_stencil, "agents", NOW, roles, nil, { narrow = true }) or {}
+	check("an omp that cannot run Spotlight gets no Spotlight row, on the Mac or a small pane",
+		compact_ids(Menus.agent(no_stencil, "agents", NOW, roles) or {}) == string.gsub(want, " cmd=20:compact spotlight", "")
+			and count(stencil_small, "cmd=20:compact spotlight") == 0 and has(stencil_small, "cmd=20:compact shake"))
 	check("a model that takes images keeps it",
 		has(Menus.agent(agent(20, "working", "working", { omp = current, model_images = true }), "agents", NOW, roles) or {}, "cmd=20:compact snapcompact"))
 end

@@ -163,6 +163,7 @@ interface FeedCtx {
 	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
 	getContextThresholds?(): unknown;
+	modelRegistry?: { authStorage?: { keys?: { source?(id: string): unknown } } };
 	ui?: {
 		notify(message: string, type?: "info" | "warning" | "error"): void;
 		getEditorText?(): string;
@@ -1826,6 +1827,11 @@ let OVERRIDES: Record<string, string> | null = null;
 // level of a session whose branch holds no `thinking_level_change`.
 let DEFAULT_THINKING: string | null = null;
 let KEYS: Keys | null = null;
+// omp's Spotlight settings (FEED.md `spotlight`): `models.noSpotlight` or
+// `models.offline` turns it off, unless `spotlight.url` is Stencil's own and
+// the session runs on the `stencil` provider. Null until read.
+let SPOTLIGHT: { off: boolean; url: unknown } | null = null;
+const STENCIL_SPOTLIGHT_URL = "https://cloud.stencil.so/v1/spotlight";
 let settingsWatched = false;
 const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds", "compaction.methodOrder"] as const;
 const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle" } as const;
@@ -1872,6 +1878,16 @@ function watchSettings(pi: FeedApi): void {
 			};
 			read();
 			thinking.listen(scope, read);
+		}
+		const spotlight = ["models.noSpotlight", "models.offline", "spotlight.url"].map(id => registry.lookup(id));
+		if (!spotlight.some(handle => handle === undefined)) {
+			const [none, offline, url] = spotlight as SettingHandle[];
+			const read = () => {
+				SPOTLIGHT = { off: none.get(scope) === true || offline.get(scope) === true, url: url.get(scope) };
+				changed();
+			};
+			read();
+			for (const handle of spotlight as SettingHandle[]) handle.listen(scope, read);
 		}
 		// The roles of omp's global config, as `omp config get modelRoles` gave
 		// them: the merged value also holds this session's `--model`, which
@@ -1966,6 +1982,27 @@ function catalogRow(value: unknown): [string, CatalogModel] | undefined {
 	const key = bounded(`${provider}/${id}`);
 	if (key === null) return undefined;
 	return [key, { name: bounded(str(model?.name), MODEL_NAME_BYTES) ?? id, window, cost: catalogCost(cost) }];
+}
+
+// FEED.md `spotlight`: false when omp's Spotlight compaction surely cannot
+// run, as omp 19.5.1's `spotlightSessionAccess` (spotlight/access.ts, which
+// omp does not give extensions) decides it: the settings turn it off, or no
+// Stencil credential can exist (no STENCIL_API_KEY, no `stencil` login, no
+// Tern pane to ask). True when it may run: omp's cached "denied" for an
+// account without Spotlight access is not readable here. Null when unknown.
+function spotlightReach(ctx: FeedCtx): boolean | null {
+	try {
+		if (SPOTLIGHT === null) return null;
+		const stencil = (SPOTLIGHT.url ?? STENCIL_SPOTLIGHT_URL) === STENCIL_SPOTLIGHT_URL && str(ctx.model?.provider) === "stencil";
+		if (SPOTLIGHT.off && !stencil) return false;
+		if (process.env.STENCIL_API_KEY?.trim()) return true;
+		const keys = ctx.modelRegistry?.authStorage?.keys;
+		if (typeof keys?.source !== "function") return null;
+		if (keys.source("stencil")) return true;
+		return Boolean(process.env.TERN_PANE_SOCKET?.trim() && /^\d+$/.test(process.env.TERN_PANE?.trim() ?? ""));
+	} catch {
+		return null;
+	}
 }
 
 class Feed {
@@ -3846,6 +3883,7 @@ class Feed {
 				: { ...this.usage, provider: bounded(this.usage.provider), model: bounded(this.usage.model), stop: bounded(this.usage.stop, 32) },
 			model: bounded(this.#modelKey ?? null),
 			images: this.#modelImages,
+			spotlight: spotlightReach(this.ctx),
 			model_role: bounded(this.#role.role),
 			cycle_role: this.#role.cycleRole,
 			effort: bounded(this.#effort, 32),

@@ -207,12 +207,15 @@ end
 -- level"). Handoff is one of the methods, with no row of its own. Only for
 -- a model that takes images (`images`, C.Agent.model_images; user,
 -- 2026-12-12): snapcompact draws the history as pictures, and omp refuses it
--- for any other model. Unknown (an older feed): shown.
+-- for any other model. Spotlight likewise only where omp can run it
+-- (C.Agent.spotlight: a Stencil credential and Spotlight not turned off;
+-- user, 2026-12-12). Unknown (an older feed): shown.
 local SNAPCOMPACT = "compact snapcompact"
-local function add_compact(out: { Entry }, pane: string, place: Place?, images: boolean?)
+local SPOTLIGHT = "compact spotlight"
+local function add_compact(out: { Entry }, pane: string, place: Place?, agent: C.Agent)
 	local narrow = place ~= nil and place.narrow == true
 	local prefix = if narrow then "Compact: " else ""
-	if images ~= false then
+	if agent.model_images ~= false then
 		table.insert(out, item("cmd=" .. pane .. ":" .. SNAPCOMPACT, "Snapcompact (no model call)"))
 	end
 	local methods: { Entry } = { item("cmd=" .. pane .. ":compact", prefix .. (if narrow then "default order" else "Default order")) }
@@ -220,7 +223,7 @@ local function add_compact(out: { Entry }, pane: string, place: Place?, images: 
 		table.insert(methods, "-")
 	end
 	for _, method in Commands.COMPACT_METHODS do
-		if method.cmd ~= SNAPCOMPACT then
+		if method.cmd ~= SNAPCOMPACT and (method.cmd ~= SPOTLIGHT or agent.spotlight ~= false) then
 			table.insert(methods, item("cmd=" .. pane .. ":" .. method.cmd, prefix .. method.label))
 		end
 	end
@@ -341,7 +344,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		if after then
 			table.insert(out, { header = "After you answer" })
 		end
-		add_compact(out, pane, place, agent.model_images)
+		add_compact(out, pane, place, agent)
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
 		-- /switch would record "temporary". One line for each role in omp's

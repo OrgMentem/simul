@@ -18,7 +18,9 @@ const values = new Map<string, unknown>([
 	// The merged layers: this omp's `--model` put `default` on fable.
 	["modelRoles", { default: "fixture/fable", slow: "fixture/opus:max" }],
 	["defaultThinkingLevel", "auto"],
+	["models.noSpotlight", false], ["models.offline", false], ["spotlight.url", "https://cloud.stencil.so/v1/spotlight"],
 ]);
+const stored = new Set<string>();
 const globalRoles: Record<string, string> = { default: "fixture/opus", slow: "fixture/opus:max" };
 mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
 	lookup(id: string) {
@@ -43,6 +45,7 @@ const handlers = new Map<string, (event: unknown, ctx: typeof ctx) => unknown>()
 const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
 	model: { provider: "fixture", id: "model", contextWindow: 1000000 },
+	modelRegistry: { authStorage: { keys: { source: (id: string) => stored.has(id) ? "stored" : undefined } } },
 	getContextUsage: () => { reads += 1; return usage; },
 	getContextThresholds: () => usage.thresholds,
 	setTimeout(fn: () => void, ms: number) { const id = ++serial; timers.set(id, { fn, ms }); return id; },
@@ -99,6 +102,30 @@ try {
 	snapshot = flush();
 	assert.equal(snapshot.effort_configured, "low", "a new default level shows at once");
 	console.log("ok   settings: effort_configured falls back to defaultThinkingLevel and follows it");
+
+	// Spotlight: off with no Stencil credential and no Tern pane, or when the
+	// settings turn it off; may run with a stored `stencil` login.
+	const env = { key: process.env.STENCIL_API_KEY, socket: process.env.TERN_PANE_SOCKET };
+	delete process.env.STENCIL_API_KEY;
+	delete process.env.TERN_PANE_SOCKET;
+	try {
+		change("models.offline");
+		assert.equal(flush().spotlight, false, "no credential and no Tern pane: Spotlight cannot run");
+		stored.add("stencil");
+		change("models.offline");
+		assert.equal(flush().spotlight, true, "a stored stencil login may run it");
+		values.set("models.noSpotlight", true);
+		change("models.noSpotlight");
+		assert.equal(flush().spotlight, false, "models.noSpotlight turns it off");
+		values.set("models.noSpotlight", false);
+		change("models.noSpotlight");
+	} finally {
+		stored.clear();
+		if (env.key !== undefined) process.env.STENCIL_API_KEY = env.key;
+		if (env.socket !== undefined) process.env.TERN_PANE_SOCKET = env.socket;
+	}
+	console.log("ok   settings: spotlight follows the Stencil credential and omp's Spotlight settings");
+	snapshot = flush();
 
 	let before = reads;
 	const firstSeq = snapshot.seq;

@@ -488,6 +488,7 @@ local function read_agent(v: any): C.Agent?
 		model_key = str(t.model_key),
 		current_model = str(t.current_model),
 		model_images = if type(t.model_images) == "boolean" then t.model_images else nil,
+		spotlight = if type(t.spotlight) == "boolean" then t.spotlight else nil,
 		model_role = str(t.model_role),
 		cycle_role = str(t.cycle_role),
 		role_overrides = read_selectors(t.role_overrides),

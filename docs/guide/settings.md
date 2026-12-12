@@ -166,9 +166,12 @@ message starts a new count.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Palette | Signal | Colours the rail, reason marks, project reason icons and marks in crew cards and the new-agent form. |
-| Active card | Desktop: Ring; Phone: Spotlight | **Ring** outlines the card with the keys. **Spotlight** dims the others. Desktop uses its own choice even in a narrow window. |
-| Compact other lanes | Off | Folds and dims the cards in other lanes while a card is open. You still see their headers. |
+| Other lanes | Normal | On desktop, **Dim** dims the cards in other lanes while a card is open. **Compact** shows only their dimmed headers. **Normal** leaves them unchanged. |
 | All windows | Off | Includes agents from open and closed Tern windows in the lanes and counts. A tag names the window. See [what happens when this is off](agents-view.md#see-agents-in-another-window). |
+
+On desktop, a ring marks the card that takes your keys, even in a narrow
+pane. When you fold the card, every lane returns to normal brightness.
+New arrivals, failures and cache lines in their last quarter stay bright.
 
 Every palette keeps the warning colour for **Needs you** totals and the
 failure colour for failures, blocked agents and **not drawn** panes.

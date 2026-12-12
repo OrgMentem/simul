@@ -11,6 +11,9 @@ the keyboard. [The Agents view](agents-view.md), [Replying](replying.md) and
 After you [install Simul](../install.md), **Show Simul** in Tern's palette on
 the iPhone shows placeholders until the Mac supplies the list.
 
+While a card is open, Simul dims the other headers in its lane. Tap the
+open card’s header to fold it and see the whole lane at normal brightness.
+
 ![The Agents view and the bottom bar](../assets/screenshots/phone-needs.png)
 
 ## Use the bottom bar

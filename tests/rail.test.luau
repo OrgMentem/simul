@@ -34,7 +34,7 @@ local function context(list, open: number?, palette: string?, over)
 		list = list,
 		now = sample.now,
 		ui = { view = "agents", lane = "needs", open = open, cursor = { needs = open }, drafts = {}, gen = "g1", counter = 1 },
-		settings = { quiet = false, palette = palette, actions = C.default_actions() },
+		settings = { palette = palette, actions = C.default_actions() },
 	}
 	for k, v in over or {} do
 		ctx[k] = v

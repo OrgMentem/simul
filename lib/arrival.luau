@@ -605,7 +605,9 @@ end
 -- header makes room for each banner until the hold ends).
 function Arrival.card_class(ctx: C.ViewCtx, agent: C.Agent, d: number?): string
 	local L = ctx.arrival
-	if L == nil or d == nil or d == 0 then
+	-- A landing in another lane has no carousel distance, but it must
+	-- still stand out when that lane is dim or compact.
+	if L == nil or d == 0 then
 		return ""
 	end
 	local touched, lit = false, false

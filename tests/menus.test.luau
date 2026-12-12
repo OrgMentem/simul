@@ -491,7 +491,7 @@ end
 -- Agents' lines, plus and last-session line (its own default is the dots
 -- alone): the menus ride on them.
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0, layer_views = { agents = { head = { "new" }, row = { "-lines", "session" } } } }
-local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = false, arrival_banner = "off", actions = C.default_actions() }
+local settings: C.Settings = { sound = false, all_windows = false, other_lanes = "dim", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = false, arrival_banner = "off", actions = C.default_actions() }
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end
@@ -738,12 +738,11 @@ do
 	local mono_row = Fake.by_key(mono_layer, "row-" .. tostring(rows_by_name.palette))
 	check("another palette is the chosen segment, with no (default) and no Reset", Fake.has_class(Fake.by_class(mono_row, "ar-choice")[3], "is-on") and Fake.by_key(mono_row, "d") == nil and Fake.by_key(mono_row, "reset") == nil)
 	settings.palette = nil
-	local quiet_row = rows_by_name.quiet
-	local quiet_node = if quiet_row ~= nil then row_node(quiet_row) else nil
-	check(
-		"the quiet carousel is a switch of its own, off, and its row flips it",
-		quiet_row ~= nil and (row_switch(quiet_row) :: Fake.Node).p.on == false and Fake.act(quiet_node :: Fake.Node) == "set=quiet"
-	)
+	local lanes = row_node(rows_by_name.other_lanes)
+	local choices = Fake.by_class(lanes, "ar-choice")
+	check("the saved Dim choice is distinct from folding the other lanes",
+		#choices == 3 and Fake.has_class(choices[2], "is-on") and Fake.by_key(lanes, "d") == nil
+			and Fake.act(choices[1]) == "choice=other_lanes:normal" and Fake.act(choices[3]) == "choice=other_lanes:compact")
 	local auto_row = rows_by_name.auto_dismiss
 	local auto_node = if auto_row ~= nil then row_node(auto_row) else nil
 	check(

@@ -391,7 +391,7 @@ local function read_settings(raw: any): C.Settings
 	local settings: C.Settings = {
 		sound = base.sound,
 		all_windows = base.all_windows,
-		quiet = base.quiet,
+		other_lanes = base.other_lanes,
 		auto_dismiss = base.auto_dismiss,
 		ask_marks = base.ask_marks,
 		update_check = base.update_check,
@@ -406,8 +406,6 @@ local function read_settings(raw: any): C.Settings
 		snooze_alert = base.snooze_alert,
 		snooze_return = base.snooze_return,
 		thumb = base.thumb,
-		active_card = base.active_card,
-		active_card_phone = base.active_card_phone,
 		key_hints = base.key_hints,
 		start_budget = base.start_budget,
 		discovery = base.discovery,
@@ -441,13 +439,13 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
+		tostring(s.sound), tostring(s.all_windows), tostring(s.other_lanes), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
 		tostring(s.update_auto),
 		tostring(s.bar_hide), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
-		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card), tostring(s.active_card_phone), tostring(s.key_hints),
+		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.key_hints),
 		tostring(s.start_budget), tostring(s.discovery),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 		map_sig(s.display_names), map_sig(s.mark_kinds), map_sig(s.mark_icons),
@@ -7814,12 +7812,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
-	-- rail.css); `active_card` at `spot` fades every card but the active one
-	-- on the Mac, `active_card_phone` on the phone (cards.css: both classes
-	-- ride the shared view, `html.tn-phone` picks); `bar_hide` hides Tern's
-	-- phone top bar (base.css); the banner settings give the classes of
-	-- Arrival.root_class.
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.active_card_phone == "spot" then " is-spot-ph" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
+	-- rail.css); `bar_hide` hides Tern's phone top bar (base.css).
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
 	-- The open card whose omp swipe deck you entered takes its lane on a
 	-- phone; once its deck ended, it goes back to its place (lib/deck_fill.luau).

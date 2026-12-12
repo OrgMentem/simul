@@ -429,7 +429,7 @@ See [Why an agent needs you](../decides/index.md) for how Simul picks a reason.
 Use one Simul pane per Tern window. Simul serves the first two panes it
 registers, in creation order, regardless of their windows.
 
-For a narrow Mac pane, see [**Active card** in Settings](../guide/settings.md#display).
+A narrow Mac pane keeps the [desktop ring and lane settings](../guide/settings.md#display).
 
 ### Phone controls
 

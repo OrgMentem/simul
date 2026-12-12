@@ -18,55 +18,13 @@
 .ar-ld-fx { position: absolute; inset: 0; z-index: 2; border-radius: inherit; overflow: hidden; pointer-events: none; }
 @keyframes ar-l { to { opacity: 0; } }
 @keyframes ar-n { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: none; } }
-/* Full strength over the carousel's fade and Spotlight's (cards.css), back
-   to it on the way out (not a copy's check: it keeps its own pop). */
-.sf-region.sf-region {
-	& .ar-lane .ar-card {
-		&.ar-ld-lit.cs { opacity: 1; }
-		&.ar-ld-dim.cs { animation: ar-k 420ms ease-out both; }
-	}
+/* Keep urgent cards and banners legible over either lane fade. Match the
+   carousel's specificity. A landing in another lane has no .cs class. */
+.sf-region.sf-region .ar-lane .ar-card.ar-card {
+	&.ar-ld-lit, &.is-arrived, &.is-started { opacity: 1; }
+	&:has(> .ar-card-cache.is-expiring), &:has(.is-t-stuck) { opacity: 1; }
+	&.ar-ld-dim { animation: ar-k 420ms ease-out both; }
 }
-/* Spotlight is the device's class (`is-spot` on the Mac, `is-spot-ph` on
-   the phone; cards.css). Its parts fade back in on the way out. The root
-   is `.ar-app` (twice: the region prefix's weight). */
-:where(html:not(.tn-phone)) .ar-app.ar-app.is-spot, :where(html.tn-phone) .ar-app.ar-app.is-spot-ph {
-	& .ar-ld-dim:not(.ar-ld-host) > :not(.ar-copied) { animation: ar-k 420ms ease-out both; }
-	/* Spotlight on the banner card (below) in the carousel: while a banner
-	   holds, the card is at full strength (above) and the carousel's 0.85 moves
-	   into the fade of its parts, so they match the other cards. On the way out
-	   the card goes back to 0.85 (above) while its parts rise from that folded
-	   fade to Spotlight's own, so the two together stay where they were. */
-	& .ar-card.ar-ld-host.ar-ld-lit.cs {
-		--_p: 0.425;
-		&:hover { --_p: 0.7225; }
-	}
-}
-/* Spotlight on the card that holds the banners, until they are gone: the
-   banners keep full strength, and so do the card's own arrival marks when
-   it is itself new (the overlay `ar-ld-fx`, `New`); the rest of the card
-   fades as the other cards do (`--_p`, cards.css). Its header's other
-   half is the card's own, so the fade goes down the path to the banners:
-   the card's other parts (a parked card's banners sit there), the main
-   part's other rows, the header's other items. The main part and its
-   header stay unfaded, so their band (`--_h`, base.css) takes the
-   fade in its colour. */
-:where(html:not(.tn-phone)) .is-spot, :where(html.tn-phone) .is-spot-ph {
-	& .ar-ld-host:not(.is-cursor) {
-		& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx),
-		& > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading),
-		& > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { opacity: var(--_p); }
-		& > .ar-card-main { --_h: rgb(from var(--t1) r g b / calc(0.06 * var(--_p))); }
-	}
-	/* Its way out in the carousel (above): the parts rise from the folded fade
-	   as the card falls to 0.85. The start is 0.425 even under the pointer:
-	   Tern does not read `var()` in a keyframe (a sandbox showed the bump). */
-	& .ar-ld-host.ar-ld-dim.cs:not(.is-cursor) {
-		& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx):not(.ar-copied),
-		& > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading),
-		& > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { animation: ar-ak 420ms ease-out both; }
-	}
-}
-@keyframes ar-ak { from { opacity: 0.425; } }
 @keyframes ar-k { from { opacity: 1; } }
 
 /* The new pip grows and settles; rings go out of it twice. */

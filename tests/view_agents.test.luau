@@ -37,10 +37,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { sound = true, all_windows = false, quiet = false, actions = C.default_actions() }
+local SETTINGS = { sound = true, all_windows = false, actions = C.default_actions() }
 
 local function with_actions(actions)
-	return { sound = true, all_windows = false, quiet = false, actions = actions }
+	return { sound = true, all_windows = false, actions = actions }
 end
 
 -- Puts typed text in a draft.
@@ -1706,23 +1706,23 @@ end
 
 -- The carousel (lib/carousel.luau): every card of the open card's lane names
 -- its signed distance from it, the level capped at 3; the other lanes carry
--- no carousel class unless the `quiet` setting is on.
+-- no carousel class. The desktop preference affects entire lanes.
 do
 	local Carousel = require("../lib/carousel")
-	local function drawn(open: number, quiet: boolean?)
+	local function drawn(open: number?, mode: string?)
 		local settings = table.clone(SETTINGS)
-		settings.quiet = quiet == true
+		settings.other_lanes = mode
 		local ctx = ctx_of({ open = open, settings = settings })
 		Carousel.decorate(Carousel.new(), ctx, NOW)
 		return ctx, app_of(ctx)
 	end
-	local function classes_of(open: number, lane: string, quiet: boolean?): string
-		local ctx, root = drawn(open, quiet)
+	local function classes_of(open: number, lane: string): string
+		local ctx, root = drawn(open)
 		local marked = {}
 		for _, agent in Model.lane(ctx.list, lane :: any) do
 			local card = card_of(root, agent)
 			local parts = {}
-			for _, class in { "cs", "cs-n0", "cs-n1", "cs-n2", "cs-n3", "cs-above", "cs-below", "cs-quiet" } do
+			for _, class in { "cs", "cs-n0", "cs-n1", "cs-n2", "cs-n3", "cs-above", "cs-below" } do
 				if Fake.has_class(card, class) then
 					table.insert(parts, class)
 				end
@@ -1741,22 +1741,20 @@ do
 	check("carousel: the level stops at 3", string.find(classes_of(needs[4].pane, "needs"), needs[1].pane .. ":cs+cs-n3+cs-above", 1, true) ~= nil, classes_of(needs[4].pane, "needs"))
 	local others = classes_of(needs[3].pane, "working")
 	check("carousel: another lane's cards carry no carousel class", others == string.format("%d: %d: %d:", working[1].pane, working[2].pane, working[3].pane), others)
-	local quiet = classes_of(needs[3].pane, "working", true)
-	check("quiet carousel: another lane's cards are quiet while a card is open", quiet == string.format("%d:cs-quiet %d:cs-quiet %d:cs-quiet", working[1].pane, working[2].pane, working[3].pane), quiet)
-	check("quiet carousel: the open card's own lane still names distances", classes_of(needs[3].pane, "needs", true) == expect)
-	check("quiet carousel: the root says the other lanes are quiet", Carousel.root_class((drawn(needs[3].pane, true))) == " is-cs-quiet" and Carousel.root_class((drawn(needs[3].pane))) == "")
-	local quiet_settings = table.clone(SETTINGS)
-	quiet_settings.quiet = true
-	local closed = ctx_of({ settings = quiet_settings })
-	Carousel.decorate(Carousel.new(), closed, NOW)
-	local none = app_of(closed)
-	local any = false
-	for _, agent in closed.list.agents do
-		if Fake.has_class(card_of(none, agent), "cs-quiet") or Fake.has_class(card_of(none, agent), "cs") then
-			any = true
+	for _, mode in { "normal", "dim", "compact" } do
+		local _, root = drawn(needs[3].pane, mode)
+		local _, closed = drawn(nil, mode)
+		for _, path in { "a.needs", "a.working", "b.idle" } do
+			local lane = Fake.path(root, "main.app.body.lanes." .. path)
+			local overview = Fake.path(closed, "main.app.body.lanes." .. path)
+			check(mode .. " affects only lanes beside the open card: " .. path,
+				Fake.has_class(lane, "is-dim") == (mode == "dim" and path ~= "a.needs")
+					and Fake.has_class(lane, "is-compact") == (mode == "compact" and path ~= "a.needs"))
+			check(mode .. " restores the overview on collapse: " .. path,
+				not Fake.has_class(overview, "is-dim") and not Fake.has_class(overview, "is-compact")
+					and #Fake.by_class(overview, "cs") == 0)
 		end
 	end
-	check("quiet carousel: with no card open nothing is quiet", not any and Carousel.root_class(closed) == "")
 	-- The open card's place: the lane header says `3 of 4`; the lane toggle
 	-- says the count only (`4`; the rail shows the place); the other lanes
 	-- say nothing.

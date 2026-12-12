@@ -864,8 +864,15 @@ do
 	check("sound reads a stored boolean only", simul.settings({ sound = true }).sound and not simul.settings({ sound = "on" }).sound)
 	check("all windows is off by default and toggles on and back", not d.all_windows and simul.toggle(d, "all_windows").all_windows and not simul.toggle(simul.toggle(d, "all_windows"), "all_windows").all_windows)
 	check("all windows reads a stored boolean only", simul.settings({ all_windows = true }).all_windows and not simul.settings({ all_windows = 1 }).all_windows)
-	check("the quiet carousel is off by default and toggles on and back", not d.quiet and simul.toggle(d, "quiet").quiet and not simul.toggle(simul.toggle(d, "quiet"), "quiet").quiet)
-	check("the quiet carousel reads a stored boolean only", simul.settings({ quiet = true }).quiet and not simul.settings({ quiet = "on" }).quiet)
+	check("only the old desktop Spotlight choice dims other lanes",
+		simul.settings({ active_card = "spot" }).other_lanes == "dim"
+			and simul.settings({ active_card_phone = "spot", quiet = "on" }).other_lanes == "normal")
+	check("Compact takes priority over Spotlight until the user chooses another mode",
+		simul.settings({ quiet = true, active_card = "spot" }).other_lanes == "compact"
+			and simul.settings({ quiet = true, other_lanes = "normal" }).other_lanes == "normal"
+			and simul.settings({ other_lanes = "dim" }).other_lanes == "dim"
+			and simul.settings({ other_lanes = "compact" }).other_lanes == "compact"
+			and simul.settings({ other_lanes = "invalid" }).other_lanes == "normal")
 	check("the banner settings default to Simul's banner everywhere and Tern's hidden",
 		d.arrival_banner == "everywhere" and d.tern_banners == "hide"
 			and simul.settings({ tern_banners = "fallback" }).tern_banners == "hide"
@@ -894,7 +901,7 @@ do
 	check("the palette is signal by default and reads a stored choice only",
 		d.palette == "signal" and simul.settings({ palette = "mono" }).palette == "mono" and simul.settings({ palette = "multicolour" }).palette == "multicolour"
 			and simul.settings({ palette = "neon" }).palette == "signal" and simul.settings({ palette = true }).palette == "signal")
-	check("toggle leaves the palette alone", simul.toggle(simul.settings({ palette = "mono" }), "quiet").palette == "mono")
+	check("toggle leaves the palette alone", simul.toggle(simul.settings({ palette = "mono" }), "sound").palette == "mono")
 end
 
 -- The queue and roster order as keys, for agents of several windows.

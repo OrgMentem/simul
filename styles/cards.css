@@ -15,7 +15,7 @@
 }
 /* Needs-you: lane, reason icon and cache line mark it. */
 /* Active card: 2px accent ring (0.86.0; user, 2026-11-11, design A). One ::after; border clear, since both drew arcs with a seam (0.89.5). */
-.ar-card.is-cursor {
+:where(html:not(.tn-touch)) .ar-card.is-cursor {
 	border-color: transparent;
 	background-clip: padding-box;
 	&::after {
@@ -31,15 +31,11 @@
 		font-weight: 650;
 	}
 }
-/* The cache line is a needs-you card's top edge: no top border (0.86.0);
-   in Spotlight, the active card's too (below).
-   Spotlight is a root class per device (0.257.0): `is-spot` on the Mac,
-   `is-spot-ph` on the phone, picked by `html.tn-phone` (only the phone
-   shell sets it; base.css). One view serves both, so Luau cannot pick.
-   `:where()` keeps each rule's weight what it was with `.is-spot` alone. */
-.ar-app .ar-card.is-needs.has-cache:not(.is-cursor) { border-top-width: 0; }
-/* Ring (no Spotlight on this device). */
-:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
+/* Only desktop reserves space for a ring. A phone tap leaves no keyboard
+   selection behind, even when both clients share the same roster. */
+.ar-app .ar-card.is-needs.has-cache:not(.is-cursor),
+html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
+:where(html:not(.tn-touch)) .ar-app {
 /* The ring covers the bar's top 2px; offset so nothing shifts. The bar
    reaches 1px up under the ring, so no card shows between them. The user's
    iPhone drew the ring at y 192.08pt and the bar at 195pt, 0.92pt below it,
@@ -767,34 +763,19 @@
 	background: var(--sf-shade);
 }
 /* Active row ring. */
-.ar-card:is(.is-idle, .is-row).is-cursor:not(.is-open) {
+:where(html:not(.tn-touch)) .ar-card:is(.is-idle, .is-row).is-cursor:not(.is-open) {
 	border-color: var(--accent);
 }
-.ar-card:is(.is-idle, .is-row).is-cursor:not(.is-open)::after {
+:where(html:not(.tn-touch)) .ar-card:is(.is-idle, .is-row).is-cursor:not(.is-open)::after {
 	content: none;
 }
 .ar-card.is-idle.is-open {
 	background: var(--_h);
 }
-/* Spotlight: others fade, hover restores. A card an arrival lights
-   (arrival.css, lib/arrival.luau) keeps full strength; on the card that
-   holds the banners (`ar-ld-host`) only the banners do (arrival.css).
-   `--_p` is the fade, set on every card so both fades share the hover;
-   only the rules that read it skip the active card. The device's class
-   picks it (the cache line above). The active card's neighbours above and
-   below (`is-by`, lib/v_lanes.luau) fade less, and less again while it is
-   folded (`is-by-shut`): a folded card says the lane's other headers are
-   wanted (user, 2026-11-26). */
-:where(html:not(.tn-phone)) .ar-app.is-spot, :where(html.tn-phone) .ar-app.is-spot-ph {
-& .ar-card.is-needs.has-cache { border-top-width: 0; }
-& .ar-card.is-cursor::after { content: none; }
-& .ar-card.is-cursor { border-color: color-mix(in srgb, var(--t1) 22%, transparent); }
-& .ar-card.is-cursor:is(.is-idle, .is-row) { border-color: transparent; background: var(--_h); }
-& .ar-card { --_p: 0.5; }
-& .ar-card.is-by { --_p: 0.68; }
-& .ar-card.is-by-shut { --_p: 0.8; }
-& .ar-card:hover { --_p: 0.85; }
-& .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * { opacity: var(--_p); }
+/* The carousel alone sets phone contrast. Do not fade its children again. */
+html.tn-touch .ar-card.is-open {
+	border-color: color-mix(in srgb, var(--t1) 22%, transparent);
+	&:is(.is-idle, .is-row) { border-color: transparent; background: var(--_h); }
 }
 .sf-region.sf-region .ar-card-main.is-row {
 	flex-direction: row;

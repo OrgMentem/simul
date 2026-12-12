@@ -2033,17 +2033,13 @@ end
 -- or last; the open one carries them (`is-first`, `is-last`), so it keeps the
 -- room of the header it has no neighbour for empty and stays in the middle
 -- (carousel.css). `d` is its signed distance from the open card of its lane,
--- or of its project card in the projects view (nil: none there), and `quiet`
--- marks a card of a lane without the open card under the `quiet` setting: the
--- carousel's classes (lib/carousel.luau). `lane`: a card in a lane of the
+-- or of its project card in the projects view (nil: none there).
+-- `lane`: a card in a lane of the
 -- agents view, which alone gets the arrival (lib/arrival.luau), a closed
 -- card's marks (lib/v_marks.luau) and a snoozed card's wake tick and row
 -- (lib/snooze.luau). `tier_start`: the first card of an idle tier after
 -- another (Snooze.tier_starts).
--- `by`: the card is the active card's neighbour above or below in its lane
--- (Spotlight lifts its fade): "open" while that card is open, "shut" while
--- it is folded.
-export type Place = { first: boolean?, last: boolean?, d: number?, quiet: boolean?, lane: boolean?, tier_start: boolean?, by: string? }
+export type Place = { first: boolean?, last: boolean?, d: number?, lane: boolean?, tier_start: boolean? }
 
 -- The check a copy from a card's or row's menu pops on it (C11), or nil.
 function Card.copied(ctx: C.ViewCtx, key: string): any?
@@ -2090,9 +2086,6 @@ function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string
 	elseif remembered then
 		class ..= " is-remembered"
 	end
-	if place.by ~= nil then
-		class ..= if place.by == "shut" then " is-by is-by-shut" else " is-by"
-	end
 	if open then
 		class ..= " is-open"
 		if VCold.held(ctx.ui, agent.pane) then class ..= " has-cold-held" end
@@ -2127,7 +2120,7 @@ function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string
 	if dialog then
 		class ..= " is-dialog"
 	end
-	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d, place.quiet)
+	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d)
 	if agent.lane == "idle" and not agent.snoozed and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"
 	end

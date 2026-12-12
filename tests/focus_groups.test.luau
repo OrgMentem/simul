@@ -76,7 +76,7 @@ local function fixture(view)
 	}, git = {}, forge = {}, providers = {}, have = { forge = false } }
 	local roster = { list = list, ui = ui }
 	local settings = {
-		sound = false, all_windows = false, quiet = false, actions = C.default_actions() }
+		sound = false, all_windows = false, actions = C.default_actions() }
 	local function context()
 		roster.raw_repo_projects = RP.chosen(layers.repos, { inc = {}, out = {} }, NOW, "30")
 		Search.refresh(roster, past, layers, NOW, true)

@@ -1918,10 +1918,8 @@ export type Settings = {
 	-- 2026-11-04: "its probably worth building the feature and having a user
 	-- toggle"). Each window then publishes its whole list.
 	all_windows: boolean,
-	-- While a card is open, the cards of the other lanes show their headers
-	-- alone, shrunk and faded (user, 2026-11-05: "G as a toggle", the quiet
-	-- carousel); lib/carousel.luau, carousel.css. Off by default.
-	quiet: boolean,
+	-- Desktop lanes beside an open card: normal, dim, or compact (headers only).
+	other_lanes: string?,
 	-- A finished turn the classifier reads as a report (it found no request)
 	-- leaves the queue by itself (user, 2026-11-07: "default stay,
 	-- experimental dismiss setting"); WModel.auto_dismissals. Off by default.
@@ -1985,14 +1983,6 @@ export type Settings = {
 	-- sheet; it reads as `hide`.
 	arrival_banner: string?,
 	tern_banners: string?,
-	-- How the active card stands out (0.86.0): `ring` (default; an accent
-	-- ring) or `spot` (every other card fades; cards.css). One value for the
-	-- Mac and one for the phone (0.257.0; user, 2026-11-26: Spotlight dims
-	-- well on the phone, the Mac reads the other cards). The view is shared,
-	-- so both ride the root (`is-spot`, `is-spot-ph`) and the CSS picks by
-	-- `html.tn-phone`, which only the phone shell sets.
-	active_card: string?,
-	active_card_phone: string?,
 	-- The Mac dock's key hints (0.262.0, lib/hints.luau): `learn` (default;
 	-- a hint goes once its key is learned), `always` or `off`.
 	key_hints: string?,
@@ -2034,8 +2024,7 @@ Contracts.CHOICES = {
 	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
 	snooze_return = { { "stay", "Stay idle" }, { "back", "Return" } },
 	thumb = { { "right", "Right" }, { "left", "Left" } },
-	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
-	active_card_phone = { { "spot", "Spotlight" }, { "ring", "Ring" } },
+	other_lanes = { { "normal", "Normal" }, { "dim", "Dim" }, { "compact", "Compact" } },
 	key_hints = { { "learn", "Learning" }, { "always", "Always" }, { "off", "Off" } },
 	arrival_banner = { { "everywhere", "Everywhere" }, { "lane", "Needs you" }, { "off", "Off" } },
 	tern_banners = { { "hide", "Hide" }, { "show", "Show" } },
@@ -2701,14 +2690,13 @@ export type LayersAsk = { git: boolean, forge: boolean, repos: boolean, dirs: { 
 -- is the step that plays (where each line was, `prev`, the alternating
 -- tag, its speed (0 the first, Carousel.SPEEDS) and how long its classes
 -- stay, `ms`); `lane` and `at` the agents view's lane with the open card and
--- its place there; `quiet` the `quiet` setting with a card open in that view.
+-- its place there.
 export type CarouselRoll = { at: number, tag: string, prev: { [string]: number }, speed: number, ms: number }
 export type CarouselView = {
 	seen: { [string]: number },
 	roll: CarouselRoll?,
 	lane: Lane?,
 	at: number?,
-	quiet: boolean,
 }
 
 -- The context every view module receives.

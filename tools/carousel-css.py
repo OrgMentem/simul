@@ -96,7 +96,7 @@ STACKS = [
 ]
 # One class choice per :is() keeps the specificity of the expanded selectors
 # without repeating the full card path for every side and each layout.
-SIDE = ".ar-card:is(.cs-above,.cs-below,.cs-quiet)"
+SIDE = ".ar-card:is(.cs-above,.cs-below)"
 HEAD_CARD = SIDE + ":is(.is-needs,.is-working)"
 SIDE_MAIN = f"{SIDE} > .ar-card-main"
 SIDE_BAND = f"{SIDE_MAIN} > :is(.ar-card-head, .ar-crew-heading)"
@@ -220,8 +220,9 @@ RULES = [
      "flex: {text-flex};\nmin-height: {text-min};\nmax-height: {body-max};"),
     (None, f"{CHILD} > .ar-card-scroll",
      "flex: {text-flex};\nmin-height: {text-min};\nmax-height: {scroll-max};"),
-    ("The other cards of the open card's lane, and under the `quiet` setting\n"
-     "every card of the other lanes: the header alone (36 px, 50 on the\n"
+]
+SIDE_RULES = [
+    ("The other cards of the open card's lane: the header alone (36 px, 50 on the\n"
      "phone; with its gap, the slot above), on the header's band. The header\n"
      "takes the band and centres its row; the rest of the\n"
      "card comes after it, past the card's edge, where the card (overflow\n"
@@ -303,7 +304,7 @@ def layout():
     # in the media blocks and in the pane-width block.
     values = {key: f"var({LAYOUT_PROPS[key]}, {value})" for key, value in WIDE_LAYOUT.items()}
     out = []
-    for scope, group in groupby(RULES, layout_scope):
+    for scope, group in groupby(RULES + SIDE_RULES, layout_scope):
         rows = []
         for note, sel, decls in group:
             if note is not None:
@@ -314,6 +315,14 @@ def layout():
         body = "\n".join(rows)
         out.append(rule(scope, body) if scope else body)
     return "\n".join(out)
+
+
+def compact_lanes():
+    # The desktop choice always shows headers, even in the two-stack layout.
+    # Reuse the wide geometry without inheriting the open lane's media overrides.
+    rules = [rule(sel.removeprefix(R + " ").replace(SIDE, "& .ar-card"), decls.format(**WIDE_LAYOUT))
+             for _, sel, decls in SIDE_RULES]
+    return rule(f":where(html:not(.tn-touch)) {R} .ar-lane.is-compact", "\n".join(rules))
 
 
 def layout_values(values):
@@ -350,7 +359,8 @@ def distances():
         anchor = "&" if item else "& "
         level = f"{anchor}:is(.cs-n1,.cs-n2,.cs-n3)"
         visible = f"{level}.cs-above,\n{level}.cs-below"
-        levels = [rule(visible, f"opacity: {SIDE_OPACITY};")]
+        opacity = f"var(--_p, {SIDE_OPACITY})" if item else SIDE_OPACITY
+        levels = [rule(visible, f"opacity: {opacity};")]
         for place in PLACES[1:]:
             t = transform(place, nudge)
             side = "above" if place[0] == "a" else "below"
@@ -491,12 +501,15 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 	color: var(--t2);
 }}
 
-/* The `quiet` setting: while a card is open, every card of the other lanes
-   looks as a card next to the open one does, with no nudge, at every width;
-   the header alone only where the layout holds (below). */
-{R} .ar-card.cs-quiet {{
-	transform: scale(0.955);
-	opacity: 0.85;
+/* The other lanes on desktop. Hover restores a card without reflow. */
+:where(html:not(.tn-touch)) .ar-lane:is(.is-dim,.is-compact) .ar-card:not(:hover) {{
+	opacity: 0.72;
+}}
+
+/* Phone Spotlight: keep the adjacent headers at the carousel's 85%.
+   Only more distant headers recede further. No open card, no distances. */
+html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {{
+	--_p: 0.72;
 }}
 
 /* Distance from the open card: scale 1/0.955/0.91/0.87, opacity
@@ -523,10 +536,8 @@ TICK = """/* The lane's `2 of 6` (the lane toggle's `2/6`) ticks in from the sid
 }"""
 
 
-# The open active card's cache line (cards.css offsets it 2px under the ::after ring),
-# under the ring on this device: Spotlight is `is-spot` on the Mac, `is-spot-ph` on
-# the phone (`html.tn-phone`; cards.css).
-RING = ":where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph)"
+# Only desktop draws the ring and offsets the cache line under it.
+RING = ":where(html:not(.tn-touch)) .ar-app"
 CURSOR_CACHE = ".ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache"
 
 
@@ -542,6 +553,7 @@ def build():
         "   headers), under the z order below, so the open card is over the cards\n"
         "   that pass behind it. */\n" + rolls() + "\n" + travel() + "\n" + TICK,
         "/* The layout. */\n" + layout(),
+        compact_lanes(),
         media("max-width: 1100px", "The two stacks: each lane is too short for the layout (at 760 x 900 the\n"
               "   open card's text was cut), so every card keeps its own height and\n"
               "   contents and only the zoom and the roll play (no travel).",
@@ -566,14 +578,14 @@ def build():
               layout_values(SHORT_LAYOUT)
               + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)",
                             "width: 100%;\nmax-width: 100%;\nbox-sizing: border-box;\nflex: 0 0 100%;\noverflow-y: auto;\nscrollbar-width: thin;\nscrollbar-color: var(--t3) transparent;", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor",
+              + "\n" + rule(f"{RING} .ar-card.cs-n0.is-open.is-cursor",
                             "border: 2px solid var(--accent);\n&::after { content: none; }", "\t")
               + "\n" + comment("The border is the ring and covers none of the bar: no offset, or 2px of card show between them.", "\t")
               + "\n" + rule(RING, rule(f"& {CURSOR_CACHE}, & {CURSOR_CACHE} + *", "margin-top: 0;"), "\t")),
         media("max-width: 520px) and (max-height: 500px", "The portrait phone with its keyboard keeps its existing layout.",
               layout_values(KEYBOARD_LAYOUT)
               + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)", "overflow-y: hidden;\nflex: none;", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor",
+              + "\n" + rule(f"{RING} .ar-card.cs-n0.is-open.is-cursor",
                             "border: 1px solid transparent;\n&::after { content: ''; }", "\t")
               + "\n" + rule(RING, rule(f"& {CURSOR_CACHE}", "margin-top: 2px;\n& + * { margin-top: -2px; }"), "\t")),
     ]

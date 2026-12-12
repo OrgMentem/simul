@@ -1272,9 +1272,7 @@ export type Settings = {
 	sound: boolean,
 	-- List the agents of the other Tern windows in each roster.
 	all_windows: boolean,
-	-- While a card is open, the other lanes show their cards' headers alone
-	-- (the quiet carousel, 0.52.0); off by default.
-	quiet: boolean,
+	other_lanes: string,
 	-- Experimental (0.70.0): a finished turn that the classifier reads as a
 	-- report (it found no request) leaves the queue by itself
 	-- (WModel.auto_dismissals); off by default.
@@ -1310,10 +1308,6 @@ export type Settings = {
 	-- Contracts.CHOICES).
 	arrival_banner: string,
 	tern_banners: string?,
-	-- 0.86.0 (Contracts.CHOICES): how the active card stands out on the Mac;
-	-- 0.257.0: on the phone.
-	active_card: string?,
-	active_card_phone: string?,
 	-- 0.262.0 (Contracts.CHOICES, lib/hints.luau): the Mac dock's key hints.
 	key_hints: string?,
 	-- 0.198.0 (Contracts.CHOICES): the start budget, a token count (32000
@@ -1328,7 +1322,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1338,8 +1332,11 @@ function simul.settings(raw: any): Settings
 	out.snooze_alert = Contracts.read_choice("snooze_alert", raw.snooze_alert)
 	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)
 	out.thumb = Contracts.read_choice("thumb", raw.thumb)
-	out.active_card = Contracts.read_choice("active_card", raw.active_card)
-	out.active_card_phone = Contracts.read_choice("active_card_phone", raw.active_card_phone)
+	-- Before 0.394, Compact and desktop Spotlight could both be on.
+	out.other_lanes = if raw.other_lanes ~= nil then Contracts.read_choice("other_lanes", raw.other_lanes)
+		elseif raw.quiet == true then "compact"
+		elseif raw.active_card == "spot" then "dim"
+		else "normal"
 	out.key_hints = Contracts.read_choice("key_hints", raw.key_hints)
 	out.start_budget = Contracts.read_choice("start_budget", raw.start_budget)
 	out.discovery = Contracts.read_choice("discovery", raw.discovery)
@@ -1352,9 +1349,6 @@ function simul.settings(raw: any): Settings
 	end
 	if type(raw.all_windows) == "boolean" then
 		out.all_windows = raw.all_windows
-	end
-	if type(raw.quiet) == "boolean" then
-		out.quiet = raw.quiet
 	end
 	if type(raw.auto_dismiss) == "boolean" then
 		out.auto_dismiss = raw.auto_dismiss
@@ -1385,8 +1379,6 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.sound = not settings.sound
 	elseif name == "all_windows" then
 		out.all_windows = not settings.all_windows
-	elseif name == "quiet" then
-		out.quiet = not settings.quiet
 	elseif name == "auto_dismiss" then
 		out.auto_dismiss = not settings.auto_dismiss
 	elseif name == "ask_marks" then

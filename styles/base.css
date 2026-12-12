@@ -59,7 +59,7 @@
    --_m    --ar-rc                 card corner radius
    --_n    --ar-tint               chosen control tint
    --_o    --ar-scroll-fade        lane bottom fade mask
-   --_p    --ar-so                 unfocused card opacity
+   --_p    --ar-so                 distant phone header opacity
    --_ps   --cs-position           header positioning mode
    --_q    --ar-rf                 field corner radius
    --_r    --ar-tall-h             short-layout card body cap
@@ -101,7 +101,6 @@
    ar-ah   ar-ld-bang              arrival exclamation pop
    ar-ai   ar-ld-check             arrival check pop
    ar-aj   ar-ld-conf              arrival confetti
-   ar-ak   ar-ld-dp                arrival parts rise
    ar-al   ar-ld-ember             flame ember rises
    ar-am   ar-ld-flick             flame tongue moves
    ar-an   ar-ld-grow              arrival underline grows

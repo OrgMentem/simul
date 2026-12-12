@@ -508,6 +508,10 @@ do
 	check("with Simul's banner off no banner shows and the next card's header keeps its width",
 		#classes(card_fx(ctx, next_card, 1), "ar-ld-ban") == 0 and not string.find(Arrival.card_class(ctx, next_card, 1), "split", 1, true))
 	check("but the new card still lights up", string.find(Arrival.card_class(ctx, by_pane(roster.list, 103), 2), "ar-ld-lit", 1, true) ~= nil)
+	roster.ui.lane, roster.ui.open = "working", 106
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("a new arrival stays bright beside an open Working card even without a banner",
+		string.find(Arrival.card_class(ctx, by_pane(roster.list, 103), nil), "ar-ld-lit", 1, true) ~= nil)
 	local function cls(settings: any, ui: any): string
 		return Arrival.root_class({ settings = settings, ui = ui } :: any)
 	end

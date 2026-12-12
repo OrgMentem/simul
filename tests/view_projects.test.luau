@@ -25,7 +25,7 @@ local NOW: number = sample.now
 
 local SETTINGS: C.Settings = {
 	sound = true,
-	all_windows = false, quiet = false,
+	all_windows = false,
 	actions = C.default_actions(),
 }
 

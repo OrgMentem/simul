@@ -217,13 +217,16 @@ function T.run(api)
  -- Two rosters prepared these edits before either saw the other one's settings.
  local first={project="first",label=" One ",kind="file",icon="star",path=" ~/marks/one ",color=3}
  local second={project="second",label="Deux",kind="icon",icon="globe",path="/two.png",color=8}
- T.store.settings=table.freeze({sound=true,logos=table.freeze({legacy="/legacy.png"}),unknown="preserve"})
+ T.store.settings=table.freeze({sound=true,logos=table.freeze({legacy="/legacy.png"}),unknown="preserve",
+  quiet=true,active_card="spot",active_card_phone="ring"})
  local writes=0
  local set=T.tern.kv.set
  T.tern.kv.set=function(k,v) if k=="settings" then writes+=1 end; set(k,v) end
  api.change_setting(cx,"appearance",first)
  api.change_setting(cx,"appearance",second)
  assert(writes==2,"each appearance issues exactly one settings write")
+ assert(T.store.settings.other_lanes=="compact" and T.store.settings.quiet==nil and T.store.settings.active_card==nil
+  and T.store.settings.active_card_phone==nil,"an unrelated edit migrates the old display choices together")
  api.change_setting(cx,"pins",{second=true})
  local saved=T.store.settings
  assert(saved.mark_kinds.first=="file" and saved.mark_icons.first=="star" and saved.logos.first=="~/marks/one"

@@ -486,6 +486,34 @@ finish({ version = 1, undone = true })
 finish(pattern_scan())
 check("a recovered consent Undo clears the old receipt", Kit.save(after_undo).undo == nil and Kit.save(after_undo).consent_pending == nil)
 
+-- Kit takes no write action while the Grant runs, so the sheet offers none:
+-- a live-looking Close that did nothing left the phone user stuck.
+table.clear(requests)
+local slow_grant = Kit.init({}, api, { write = { form = { kind = "consent", target = "/home/alpha/.agents" } } }, callbacks)
+Kit.open(slow_grant)
+finish(pattern_scan())
+Kit.act(slow_grant, "kit-w-grant", "/home/alpha/.agents")
+finish({ version = 1, operation = receipt })
+local function close_actions(node, found)
+	found = found or {}
+	if type(node) ~= "table" then return found end
+	local p = node.p
+	if p and p.title == "Close" then table.insert(found, if p.actions then p.actions.click or false else false) end
+	if p and p.actions and p.actions.outside ~= nil then table.insert(found, p.actions.outside) end
+	for _, child in node.c or {} do close_actions(child, found) end
+	return found
+end
+local function live_close(sheet)
+	for _, act in close_actions(sheet) do if act then return true end end
+	return false
+end
+local busy_sheet = View.sheet(slow_grant, { cols = 40, rows = 60 })
+check("the consent sheet shows Close off while the Grant runs",
+	slow_grant.write_busy and slow_grant.write.form.kind == "consent" and #close_actions(busy_sheet) > 0 and not live_close(busy_sheet))
+finish({ version = 1, refused = "Another Kit command is writing on this host; try again", retryable = true })
+check("Close is live again once the Grant call ends", live_close(View.sheet(slow_grant, { cols = 40, rows = 60 })))
+Kit.leave(slow_grant)
+
 -- An older Undo entry keeps its buttons: Undo runs that entry's plan, Done
 -- ends it, and neither one can run while a write is in flight.
 table.clear(requests)

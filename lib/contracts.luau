@@ -966,11 +966,12 @@ export type FormField = {
 -- the agent never changes how it draws (0.265.0: a seen card's line was
 -- faded, though a reply costs the same).
 -- `compacts_at`: when omp's idle compaction is expected, before the deadline
--- (lib/idle.luau). `undo_until`: after omp's idle summary (Cold.summary), when
+-- (lib/idle.luau), and `compacts_with` the method omp tries first then (an
+-- id such as "remote"; nil when the feed has no plan). `undo_until`: after omp's idle summary (Cold.summary), when
 -- the context from before it stops being cached (cache.State), and
 -- `compacted_at` when that summary was written; both nil after any other
 -- compaction, whose full context Simul never restores (lib/wmodel.luau).
-export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, compacts_at: number?, undo_until: number?, compacted_at: number? }
+export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, compacts_at: number?, compacts_with: string?, undo_until: number?, compacted_at: number? }
 
 -- Normalized to-do progress (never raw `details`).
 export type Progress = {
@@ -1288,9 +1289,11 @@ export type Facts = {
 	-- sorted, de-duplicated union, at most 200. Nil when no listed agent's
 	-- feed has the field. Omp's own commands (the builtins) are not in it.
 	commands: { string }?,
-	-- omp's idle compaction settings (FEED.md `idle_compaction`) from the
-	-- first listed agent's fresh feed that has them; nil when none has.
-	idle: { enabled: boolean, threshold: number, timeout_s: number, methods: { string }, changed_at: number? }?,
+	-- omp's idle compaction settings (FEED.md `idle_compaction`, lib/idle.luau
+	-- `Idle.Settings`) from the first listed agent's fresh feed that has
+	-- them, one with omp's idle order before one without; nil when none has.
+	idle: { enabled: boolean, threshold: number, timeout_s: number, order: { string }?, warm: { string }?,
+		plan: { timer: { string }, cold: { string }, persistent: boolean }?, changed_at: number? }?,
 }
 
 -- The facts' lane counts (Facts.counts) from a list's agents: needs you

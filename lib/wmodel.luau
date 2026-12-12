@@ -581,14 +581,20 @@ function WModel.build(input: Input): C.List
 			if type(feed.context) == "table" and type(feed.context.window) == "number" then row.context_window = feed.context.window end
 			row.context_thresholds = if type(feed.context) == "table" then C.read_context_thresholds(feed.context.thresholds) else nil
 			-- When omp will compact it while idle, if before its cache goes
-			-- cold: by the settings this omp holds (FEED.md `idle_compaction`).
+			-- cold, and with what: by the settings this omp holds and its plan
+			-- for this model (FEED.md `idle_compaction`). Settings take the
+			-- first feed that carries omp's idle order.
 			local cached = row.cache
 			local settings = Idle.read(feed.idle_compaction)
-			idle_settings = idle_settings or settings
+			if idle_settings == nil or (idle_settings.order == nil and settings ~= nil and settings.order ~= nil) then
+				idle_settings = settings
+			end
 			if cached ~= nil and cached.deadline ~= nil then
 				cached.compacts_at = Idle.at(settings, agent.cache, {
 					program = agent.program, state = agent.state, since = agent.since, tokens = row.context_tokens, model_key = row.model_key,
 				})
+				local plan = if settings ~= nil then settings.plan else nil
+				cached.compacts_with = if cached.compacts_at ~= nil and plan ~= nil then plan.timer[1] else nil
 			end
 		end
 		-- The context from before any compaction stays cached until its own
@@ -804,7 +810,7 @@ function WModel.key(list: C.List): string
 		end
 		local cached = agent.cache
 		if cached ~= nil then
-			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.compacts_at), field(cached.undo_until), field(cached.compacted_at) }, "\1"))
+			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.compacts_at), field(cached.compacts_with), field(cached.undo_until), field(cached.compacted_at) }, "\1"))
 		else
 			table.insert(parts, "")
 		end
@@ -862,7 +868,8 @@ function WModel.key(list: C.List): string
 			field(facts.latest), field(facts.projects),
 			table.concat(others, ";"),
 			if facts.commands ~= nil then "+" .. table.concat(facts.commands, ",") else "-",
-			if facts.idle ~= nil then table.concat({ field(facts.idle.enabled), field(facts.idle.threshold), field(facts.idle.timeout_s), table.concat(facts.idle.methods, ",") }, "\1") else "-",
+			if facts.idle ~= nil then table.concat({ field(facts.idle.enabled), field(facts.idle.threshold), field(facts.idle.timeout_s),
+				if facts.idle.order ~= nil then table.concat(facts.idle.order, ",") else "-", if facts.idle.warm ~= nil then table.concat(facts.idle.warm, ",") else "-" }, "\1") else "-",
 		}, "\t")
 	)
 	local places: { string } = {}

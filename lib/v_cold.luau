@@ -568,6 +568,10 @@ function V.line(ctx: any, agent: any): any
 		-- Past its point omp has not compacted yet (it waits while a draft sits in its editor).
 		node.p.total = COMPACT_GLYPH .. (if until_s >= 60 then " compacts in " .. tostring(math.floor(until_s / 60)) .. "m"
 			elseif until_s > 0 then " compacts in under a minute" else " compaction due")
+		local with = if type(cache) == "table" then cache.compacts_with else nil
+		if with ~= nil then
+			node.p.title = "omp runs " .. require("./commands").method_label(with) .. " if the agent is still idle then"
+		end
 	end
 	return node
 end

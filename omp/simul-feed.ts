@@ -1875,9 +1875,31 @@ let swept = false;
 // `changed_at`: when the three settings that re-arm omp's idle compaction
 // timer last changed while this omp ran (omp's `cfgIdleCompaction`: enabled,
 // threshold, delay; null until one does). omp counts a delay from then.
-type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; methods: string[]; changed_at: number | null };
+// `order`: `compaction.idleMethodOrder` (omp 19.5), and `warm` the ids in
+// it that need the warm cache (omp's `requiresWarmPrefix`); null for an omp
+// without them.
+type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; order: string[] | null; warm: string[] | null; changed_at: number | null };
+// omp's own idle plan for one model (FEED.md `idle_compaction.plan`).
+type IdlePlan = { timer: string[]; cold: string[]; persistent: boolean };
 type Keys = { model_next: string[]; model_prev: string[]; thinking: string[] };
 let IDLE: IdleCompaction | null = null;
+// omp's functions that make its idle plan, from its own modules (omp
+// 19.5): `cfgCompaction.get` reads the settings that omp's idle gate reads,
+// `resolveIdleCompactionPlan` drops what a model cannot run and splits the
+// order, `isPromptCachePersistent` names the models omp never compacts
+// while idle. Null until loaded, and for an omp without them.
+type PlanApi = {
+	settings(scope: unknown): unknown;
+	plan(model: unknown, settings: unknown, availability: { spotlightAvailable?: boolean }): { warmPrefixMethods: unknown; coldResumeMethods: unknown; armsIdleTimer: unknown };
+	persistent(model: unknown): unknown;
+	// omp's `resolveCompactionMethodOrder`: the known ids of a raw order, once each.
+	order(raw: unknown): unknown;
+	warm(method: string): unknown;
+};
+let PLAN_API: PlanApi | null = null;
+// Every read of a setting that the plan depends on bumps it, so each feed
+// works out its plan again (Feed `#idleCompaction`).
+let IDLE_REV = 0;
 let ROLES: Record<string, string> | null = null;
 // omp's Ctrl+P role order (`cycleOrder`), role names only.
 let CYCLE: string[] | null = null;
@@ -1897,7 +1919,11 @@ let KEYS: Keys | null = null;
 let SPOTLIGHT: { off: boolean; url: unknown } | null = null;
 const STENCIL_SPOTLIGHT_URL = "https://cloud.stencil.so/v1/spotlight";
 let settingsWatched = false;
-const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds", "compaction.methodOrder"] as const;
+// The scope the settings handles read from, for omp's `cfgCompaction.get`.
+let SETTINGS_SCOPE: SettingsScope | undefined;
+const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds"] as const;
+// The rest of what omp's idle plan reads: its order (omp 19.5) and whether server compaction can run.
+const PLAN_IDS = ["compaction.idleMethodOrder", "compaction.remoteEndpoint", "compaction.remoteStreamingV2Enabled"] as const;
 const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle" } as const;
 type SettingHandle = { get(scope: unknown): unknown; listen(scope: unknown, onChange: () => void): () => void };
 type SettingsScope = {
@@ -1910,26 +1936,56 @@ function watchSettings(pi: FeedApi): void {
 	const scope = pi.pi?.settings as SettingsScope | undefined;
 	if (settingsWatched || scope === undefined) return;
 	settingsWatched = true;
+	SETTINGS_SCOPE = scope;
 	const changed = () => {
 		if (MAIN !== undefined && !MAIN.closed) MAIN.dirty();
 	};
 	import("@oh-my-pi/pi-coding-agent/config/registry").then((registry: { lookup(id: string): SettingHandle | undefined }) => {
 		const handles = IDLE_IDS.map(id => registry.lookup(id));
 		if (!handles.some(handle => handle === undefined)) {
-			const [enabled, threshold, timeout, order] = handles as SettingHandle[];
+			const [enabled, threshold, timeout] = handles as SettingHandle[];
+			const [order] = PLAN_IDS.map(id => registry.lookup(id));
 			const read = () => {
-				const on = enabled.get(scope), min = threshold.get(scope), wait = timeout.get(scope), methods = order.get(scope);
+				const on = enabled.get(scope), min = threshold.get(scope), wait = timeout.get(scope);
 				const before = IDLE;
+				// The order as omp reads it (known ids, once each) once omp's functions load.
+				const raw = order === undefined ? null : PLAN_API !== null ? PLAN_API.order(order.get(scope)) : order.get(scope);
+				const ids = Array.isArray(raw) ? raw.filter((m): m is string => typeof m === "string").slice(0, 8) : null;
 				IDLE = typeof on === "boolean" && typeof min === "number" && typeof wait === "number"
-					? { enabled: on, threshold: min, timeout_s: wait,
-						methods: Array.isArray(methods) ? methods.filter((m): m is string => typeof m === "string").slice(0, 8) : [],
+					? { enabled: on, threshold: min, timeout_s: wait, order: ids,
+						warm: ids === null || PLAN_API === null ? null : ids.filter(id => PLAN_API!.warm(id) === true),
 						changed_at: before === null ? null
 							: before.enabled !== on || before.threshold !== min || before.timeout_s !== wait ? nowS() : before.changed_at }
 					: null;
+				IDLE_REV += 1;
 				changed();
 			};
+			// omp's own plan functions: once they load, the order's split and each feed's plan follow.
+			Promise.all([
+				import("@oh-my-pi/pi-coding-agent/session/context-settings"),
+				import("@oh-my-pi/pi-coding-agent/session/compaction/registry"),
+				import("@oh-my-pi/pi-catalog/compat/prompt-cache-persistent"),
+			]).then(([context, compaction, cache]: [
+				{ cfgCompaction?: { get?(scope: unknown): unknown } },
+				{ resolveIdleCompactionPlan?: PlanApi["plan"]; resolveCompactionMethodOrder?: PlanApi["order"]; requiresWarmPrefix?: PlanApi["warm"] },
+				{ isPromptCachePersistent?: PlanApi["persistent"] },
+			]) => {
+				const { cfgCompaction } = context, { resolveIdleCompactionPlan, resolveCompactionMethodOrder, requiresWarmPrefix } = compaction;
+				const { isPromptCachePersistent } = cache;
+				if (typeof cfgCompaction?.get !== "function" || typeof resolveIdleCompactionPlan !== "function" || typeof resolveCompactionMethodOrder !== "function"
+					|| typeof requiresWarmPrefix !== "function" || typeof isPromptCachePersistent !== "function") return;
+				PLAN_API = {
+					settings: s => cfgCompaction.get!(s),
+					plan: resolveIdleCompactionPlan,
+					persistent: isPromptCachePersistent,
+					order: resolveCompactionMethodOrder,
+					warm: requiresWarmPrefix,
+				};
+				read();
+			}).catch(err => report(pi, "idle compaction plan", err));
 			read();
 			for (const handle of handles as SettingHandle[]) handle.listen(scope, read);
+			for (const handle of PLAN_IDS.map(id => registry.lookup(id))) handle?.listen(scope, read);
 		}
 		const thinking = registry.lookup("defaultThinkingLevel");
 		if (thinking !== undefined) {
@@ -2048,6 +2104,19 @@ function catalogRow(value: unknown): [string, CatalogModel] | undefined {
 	return [key, { name: bounded(str(model?.name), MODEL_NAME_BYTES) ?? id, window, cost: catalogCost(cost) }];
 }
 
+// FEED.md `idle_compaction.plan`: omp's own idle plan for `model`, as its
+// idle gate makes it; null until omp's functions load or for no model.
+function idlePlan(model: unknown, spotlight: boolean | null): IdlePlan | null {
+	if (PLAN_API === null || SETTINGS_SCOPE === undefined || model === undefined || model === null) return null;
+	try {
+		const plan = PLAN_API.plan(model, PLAN_API.settings(SETTINGS_SCOPE), spotlight === false ? { spotlightAvailable: false } : {});
+		const ids = (list: unknown) => Array.isArray(list) ? list.filter((m): m is string => typeof m === "string").slice(0, 8) : [];
+		return { timer: plan.armsIdleTimer === true ? ids(plan.warmPrefixMethods) : [], cold: ids(plan.coldResumeMethods), persistent: PLAN_API.persistent(model) === true };
+	} catch {
+		return null;
+	}
+}
+
 // FEED.md `spotlight`: false when omp's Spotlight compaction surely cannot
 // run, as omp 19.5.1's `spotlightSessionAccess` (spotlight/access.ts, which
 // omp does not give extensions) decides it: the settings turn it off, or no
@@ -2114,6 +2183,20 @@ class Feed {
 	#modelKey: string | null | undefined = undefined;
 	// FEED.md `images`: whether the current model takes image input.
 	#modelImages: boolean | null = null;
+	// FEED.md `idle_compaction`: this omp's settings with omp's plan for the
+	// session's model, worked out again when the model, a setting the plan
+	// reads (`IDLE_REV`) or Spotlight's reach changes.
+	#idleKey: string | null = null;
+	#idlePlan: IdlePlan | null = null;
+	#idleCompaction(spotlight: boolean | null): (IdleCompaction & { plan: IdlePlan | null }) | null {
+		if (IDLE === null) return null;
+		const key = `${this.#modelKey ?? ""}\u0000${IDLE_REV}\u0000${spotlight}`;
+		if (key !== this.#idleKey) {
+			this.#idleKey = key;
+			this.#idlePlan = idlePlan(this.ctx.model, spotlight);
+		}
+		return { ...IDLE, plan: this.#idlePlan };
+	}
 	// FEED.md `models`, and the model and roles it was resolved for.
 	#models: { key: string; value: Record<string, CatalogModel> | null } | undefined = undefined;
 	// The display role and, only after a primary restore, omp's distinct cycle marker.
@@ -4035,6 +4118,7 @@ class Feed {
 		const spherePolicy: SpherePolicy = policy ? { state: policy.state, reason: policy.reason }
 			: sphereConfigExists() ? { state: "unavailable", reason: "extension_unavailable" }
 			: { state: "not_configured" };
+		const spotlight = spotlightReach(this.ctx);
 		return JSON.stringify({
 			schema: SCHEMA,
 			writer: WRITER,
@@ -4145,7 +4229,7 @@ class Feed {
 				: { ...this.usage, provider: bounded(this.usage.provider), model: bounded(this.usage.model), stop: bounded(this.usage.stop, 32) },
 			model: bounded(this.#modelKey ?? null),
 			images: this.#modelImages,
-			spotlight: spotlightReach(this.ctx),
+			spotlight,
 			model_role: bounded(this.#role.role),
 			cycle_role: this.#role.cycleRole,
 			effort: bounded(this.#effort, 32),
@@ -4163,7 +4247,7 @@ class Feed {
 			written_at: round3(this.writtenAt),
 			context: this.#context,
 			compaction: this.compacted,
-			idle_compaction: IDLE,
+			idle_compaction: this.#idleCompaction(spotlight),
 			roles: ROLES,
 			role_overrides: OVERRIDES,
 			cycle: CYCLE,

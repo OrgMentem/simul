@@ -202,6 +202,17 @@ function Commands.compact_method(cmd: string): Method?
 	return nil
 end
 
+-- omp's name for compaction method `id` as omp's settings and feed give it
+-- ("remote" -> "Server compaction"); `id` itself for a method Simul does not know.
+function Commands.method_label(id: string): string
+	for _, method in Commands.COMPACT_METHODS do
+		if string.match(method.cmd, "(%S+)$") == id then
+			return method.label
+		end
+	end
+	return id
+end
+
 function Commands.kind(name: string): Kind
 	return KINDS[name] or "other"
 end

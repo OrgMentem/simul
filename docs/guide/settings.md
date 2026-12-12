@@ -121,7 +121,7 @@ you to choose between a summary and more context. See
 | --- | --- | --- |
 | Cold cache warning | $1 | Sets the estimated cost at which Simul can warn about the next send. Choose **$0.50**, **$1**, **$2** or **$5**. **Off** stops the warning. Cards with a summary still show their choices. |
 | Ask about the summary | When unsure | Controls [when Simul asks](../decides/prompt-cache.md#when-simul-asks) on eligible sends without a plan to idle agents with summaries. **Always** asks, **When unsure** checks the recommendation, and **Never** follows it. A model or role change during the check makes every mode ask. |
-| Idle compaction | Off in omp | Shows whether omp shortens the context of an idle agent. See [Idle compaction](../decides/prompt-cache.md#idle-compaction) to change it in omp. |
+| Idle compaction | Off in omp | Shows whether omp shortens the context of an idle agent and its key to the card's cache line. The key names omp's methods in order: those of the timer at the mark, the rest at cold, where they run before your next send. See [Idle compaction](../decides/prompt-cache.md#idle-compaction) to change it in omp. |
 
 The **Ask about the summary** info button shows how often Simul asked on
 sends without a plan and how often you took its recommendation. See

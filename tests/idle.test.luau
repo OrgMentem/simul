@@ -10,9 +10,24 @@ local T = require("./helpers/check")
 local check = T.check
 
 -- The feed's `idle_compaction`, as the writer reads it from omp's settings.
-local s = Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, methods = { "remote", "snapcompact", "soft" } }) :: Idle.Settings
-check("the feed's settings read back", s ~= nil and s.enabled and s.threshold == 200000 and s.timeout_s == 300 and s.methods[1] == "remote")
+local s = Idle.read({ enabled = true, threshold = 200000, timeout_s = 300 }) :: Idle.Settings
+check("the feed's settings read back", s ~= nil and s.enabled and s.threshold == 200000 and s.timeout_s == 300 and s.order == nil and s.plan == nil)
 check("an older feed or a bad value gives none", Idle.read(nil) == nil and Idle.read({ enabled = "yes", threshold = 1, timeout_s = 1 }) == nil and Idle.read({ enabled = true, threshold = 0 / 0, timeout_s = 300 }) == nil)
+
+-- omp 19.5's idle order and its plan for one model (FEED.md `idle_compaction`).
+local ordered = Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, order = { "remote", "smolscan", "snapcompact", "shake" }, warm = { "remote" },
+	plan = { timer = { "remote" }, cold = { "smolscan", "snapcompact", "shake" }, persistent = false } }) :: Idle.Settings
+local steps = Idle.steps(ordered) :: any
+check("server compaction first: the timer tries it, a cold send the rest in order",
+	steps ~= nil and #steps.timer == 1 and steps.timer[1] == "remote" and table.concat(steps.cold, ",") == "smolscan,snapcompact,shake"
+	and ordered.plan ~= nil and (ordered.plan :: Idle.Plan).timer[1] == "remote")
+local default = Idle.steps(Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, order = { "spotlight", "shake" }, warm = {} }) :: Idle.Settings) :: any
+check("omp's default order arms no timer: both run on a cold send", #default.timer == 0 and table.concat(default.cold, ",") == "spotlight,shake")
+local late = Idle.steps(Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, order = { "smolscan", "remote" }, warm = { "remote" } }) :: Idle.Settings) :: any
+check("a warm method after a cold one never runs: no timer", #late.timer == 0 and table.concat(late.cold, ",") == "smolscan")
+check("no order from omp: no steps", Idle.steps(s) == nil)
+check("an order before omp's functions load (no warm list): no steps",
+	Idle.steps(Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, order = { "remote", "smolscan" } }) :: Idle.Settings) == nil)
 
 local hour = { last = 1000, ttl = 3600, source = "measured" }
 local who = { program = "omp", state = "idle", since = 1200, tokens = 300000, model_key = "anthropic/claude-opus-5-5" }
@@ -23,6 +38,11 @@ check("idle compaction off: no compaction", Idle.at(off, hour, who) == nil)
 check("under the threshold: no compaction", Idle.at(s, hour, { program = "omp", state = "idle", since = 1200, tokens = 199999 }) == nil)
 check("an agent waiting on a question is not idle", Idle.at(s, hour, { program = "omp", state = "waiting_input", since = 1200, tokens = 300000 }) == nil)
 check("a Codex cache never expires: no compaction", Idle.at(s, hour, { program = "omp", state = "idle", since = 1200, tokens = 300000, model_key = "openai-codex/gpt-6.1-terra" }) == nil)
+check("omp's plan with a timer marks the line", Idle.at(ordered, hour, who) == 1000 + 3235)
+local coldonly = table.clone(ordered); coldonly.plan = { timer = {}, cold = { "smolscan", "shake" }, persistent = false }
+check("a model without server compaction arms no timer: no mark", Idle.at(coldonly, hour, who) == nil)
+local persistent = table.clone(ordered); persistent.plan = { timer = { "remote" }, cold = { "smolscan" }, persistent = true }
+check("omp's plan says the cache never expires: no mark", Idle.at(persistent, hour, who) == nil)
 check("a reset cache has compacted already", Idle.at(s, { last = 1000, ttl = 3600, source = "measured", reset = "compaction" }, who) == nil)
 check("a miss with no known lifetime gives no compaction deadline", Idle.at(s, { last = 1000, source = "unknown", reset = "miss" }, who) == nil)
 check("unknown context: no guess", Idle.at(s, hour, { program = "omp", state = "idle", since = 1200 }) == nil)
@@ -33,7 +53,7 @@ check("a 60 s delay compacts a 5 min cache while warm", Idle.at(quick, { last = 
 check("a 30 min OpenAI cache compacts the delay after it settles", Idle.at(s, { last = 1000, ttl = 1800, source = "rule" }, { program = "omp", state = "idle", since = 1020, tokens = 300000, model_key = "openai/gpt-6.1-sol" }) == 1320)
 local rearmed = table.clone(s); rearmed.changed_at = 1620
 check("a settings change while idle starts omp's delay again from it", Idle.at(rearmed, { last = 1000, ttl = 1800, source = "rule" }, { program = "omp", state = "idle", since = 1020, tokens = 300000, model_key = "openai/gpt-6.1-sol" }) == 1920
-	and (Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, methods = {}, changed_at = 1620 }) :: Idle.Settings).changed_at == 1620)
+	and (Idle.read({ enabled = true, threshold = 200000, timeout_s = 300, changed_at = 1620 }) :: Idle.Settings).changed_at == 1620)
 check("a change before the agent went idle moves nothing", Idle.at(rearmed, hour, { program = "omp", state = "idle", since = 1700, tokens = 300000 }) == 1000 + 3235)
 
 -- The cache line and the snooze.

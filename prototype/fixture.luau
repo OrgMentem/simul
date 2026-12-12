@@ -102,9 +102,18 @@ fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackwa
 fixture.rewound = {} :: { [string]: string }
 -- The panes whose rewind a card's resend asked for (`Agent.rewound_card`).
 fixture.rewound_card = {} :: { [string]: boolean }
--- omp's idle-compaction settings as a feed carries them (FEED.md
--- `idle_compaction`): on, from 200K tokens, 300 s for a short cache, remote first.
-local OMP_IDLE = { enabled = true, threshold = 200000, timeout_s = 300, methods = { "remote", "snapcompact", "soft" } }
+-- omp's idle-compaction settings and its plan for a session's model, as a
+-- feed carries them (FEED.md `idle_compaction`): on, from 200K tokens, 300 s
+-- for a short cache, server compaction while warm, then Smolscan,
+-- Snapcompact and Shake on a cold send. Codex keeps its cache; commandcode's
+-- model has no server compaction and no image input.
+local OMP_ORDER = { "remote", "smolscan", "snapcompact", "shake" }
+local function omp_idle(model: string): any
+	local provider = string.match(model, "^[^/]+")
+	return { enabled = true, threshold = 200000, timeout_s = 300, order = OMP_ORDER, warm = { "remote" },
+		plan = if provider == "commandcode" then { timer = {}, cold = { "smolscan", "shake" }, persistent = false }
+			else { timer = { "remote" }, cold = { "smolscan", "snapcompact", "shake" }, persistent = provider == "openai-codex" } }
+end
 
 -- A small, synthetic sample of omp's catalogue; no CLI or provider runs.
 fixture.cold_catalog = { models = {
@@ -1656,7 +1665,7 @@ local function stale(): { Spec }
 end
 
 -- omp's idle compaction on the cache line and the snooze (lib/idle.luau,
--- OMP_IDLE): two needs-you cards over the 200K threshold (a tick at
+-- omp_idle): two needs-you cards over the 200K threshold (a tick at
 -- 6 min), one under it (no tick), and one whose idle summary was written a
 -- minute ago, so its full context stays cached for 5 more minutes.
 local function idle_compact(): { Spec }
@@ -3121,7 +3130,7 @@ function fixture.turns(now: number): C.Turns
 				effort = changed.effort or (if own ~= nil then own.effort elseif spec.pane == 9214 then "max" else "high"),
 				effort_configured = changed.configured or (if own ~= nil then own.configured elseif spec.pane == 9214 then "max" elseif spec.pane == 9216 then "high" else "auto"),
 				role_overrides = if own ~= nil and own.overrides ~= nil then own.overrides elseif spec.pane == 9217 then { default = "anthropic/claude-opus-5-5" } else {},
-				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000, thresholds = spec.context_thresholds }, idle_compaction = OMP_IDLE,
+				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000, thresholds = spec.context_thresholds }, idle_compaction = omp_idle(key),
 				-- omp's roles, role cycle and keys (FEED.md §4.9), as the window takes them.
 				roles = fixture.model_roles, cycle = fixture.model_cycle, keys = require("../lib/omp_keys").parse(fixture.omp_keybindings), bound_at = now - 86400,
 				-- `/simul-uncompact` reports its outcome (omp/FEED.md `restore`).

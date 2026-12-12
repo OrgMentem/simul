@@ -566,7 +566,9 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `idle_compaction.enabled` | B | `compaction.idleEnabled` |
 | `idle_compaction.threshold` | N | `compaction.idleThresholdTokens` |
 | `idle_compaction.timeout_s` | N | `compaction.idleTimeoutSeconds` |
-| `idle_compaction.methods` | S[] | `compaction.methodOrder`, at most 8 |
+| `idle_compaction.order` | S[]? | `compaction.idleMethodOrder` as omp reads it (`resolveCompactionMethodOrder`: known ids, once each), at most 8; `null` for an omp without the setting (before 19.5) |
+| `idle_compaction.warm` | S[]? | The ids in `order` that need the warm cache (omp's `requiresWarmPrefix`: `remote`, `handoff`, `soft`); `null` until omp's compaction functions load, and for an omp without them |
+| `idle_compaction.plan` | object? | omp's own plan for this session's current model (`resolveIdleCompactionPlan` with the settings omp's idle gate reads, `cfgCompaction`): `timer` (S[]) the methods its idle timer tries while the cache is warm, empty when no timer arms (the first usable method needs no warm cache); `cold` (S[]) the methods it tries before a person's next send once the cache is cold; `persistent` (B) the model's cache never expires (`isPromptCachePersistent`, OpenAI Codex on its own endpoint), so omp never compacts it while idle. Worked out again when the model, a setting it reads or `spotlight` changes. `null` until omp's functions load, and for an omp without them |
 | `idle_compaction.changed_at` | N? | When `idleEnabled`, `idleThresholdTokens` or `idleTimeoutSeconds` last changed while this omp ran (epoch s; `null` until one does): omp starts an idle session's compaction delay again from then (`IdleMaintenance.refresh`). |
 | `roles` | object | `modelRoles` of omp's global config: role -> model selector (`anthropic/claude-opus-5-5:max`), at most 16. The global layer, as `omp config get modelRoles` gave it: the merged value also holds this session's `--model`, which `role_overrides` carries. |
 | `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. Simul's starts with the feed pass no `--model` (§9.1). `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads. |
@@ -576,7 +578,10 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 
 `idle_compaction` is the main session's view: the global file, the project
 file of omp's folder and runtime overrides. Simul marks omp's idle
-compaction on the cache line and keeps a snooze ahead of it (lib/idle.luau);
+compaction on the cache line only when `plan.timer` names a method (no
+`plan`: as before omp 19.5, unless the model is OpenAI Codex), and keeps a
+snooze ahead of it (lib/idle.luau); Settings › Replies shows `order` split by
+`warm` (lib/v_idle.luau);
 its window takes `roles`, `cycle` and `keys` from the freshest feed (kv
 `model_roles`, `model_cycle`, `omp_keys`; the newest writer by `bound_at`, so
 two omps started with different keybindings never take turns) and its host

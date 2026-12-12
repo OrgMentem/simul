@@ -13,7 +13,9 @@ const layers: Array<() => void> = [];
 const settingsReady = Promise.withResolvers<void>();
 const values = new Map<string, unknown>([
 	["compaction.idleEnabled", false], ["compaction.idleThresholdTokens", 200000],
-	["compaction.idleTimeoutSeconds", 300], ["compaction.methodOrder", ["remote"]],
+	["compaction.idleTimeoutSeconds", 300],
+	// omp reads only known ids, once each (`resolveCompactionMethodOrder`).
+	["compaction.idleMethodOrder", ["remote", "bogus", "smolscan", "snapcompact", "smolscan", "shake"]],
 	["cycleOrder", []],
 	// The merged layers: this omp's `--model` put `default` on fable.
 	["modelRoles", { default: "fixture/fable", slow: "fixture/opus:max" }],
@@ -37,6 +39,27 @@ mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
 	},
 }));
 mock.module("@oh-my-pi/pi-coding-agent/config/keybindings/keybindings", () => ({ getKeybindings: () => ({ keysFor: () => [] }) }));
+// omp's idle plan, as omp 19.5.1 makes it: the fixture provider runs server
+// compaction, OpenAI Codex keeps its cache.
+const WARM = new Set(["remote", "handoff", "soft"]);
+const KNOWN = new Set([...WARM, "snapcompact", "spotlight", "shake", "smolscan"]);
+let planCalls = 0;
+const orderOf = (raw: unknown) => Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => KNOWN.has(id)))] : [];
+mock.module("@oh-my-pi/pi-coding-agent/session/context-settings", () => ({
+	cfgCompaction: { get: () => ({ idleMethodOrder: values.get("compaction.idleMethodOrder") }) },
+}));
+mock.module("@oh-my-pi/pi-coding-agent/session/compaction/registry", () => ({
+	resolveCompactionMethodOrder: orderOf,
+	requiresWarmPrefix: (id: string) => WARM.has(id),
+	resolveIdleCompactionPlan(model: { provider?: string }, settings: { idleMethodOrder: unknown }) {
+		planCalls += 1;
+		const usable = orderOf(settings.idleMethodOrder).filter(id => id !== "remote" || model.provider !== "text");
+		return { warmPrefixMethods: usable.filter(id => WARM.has(id)), coldResumeMethods: usable.filter(id => !WARM.has(id)), armsIdleTimer: WARM.has(usable[0] ?? "") };
+	},
+}));
+mock.module("@oh-my-pi/pi-catalog/compat/prompt-cache-persistent", () => ({
+	isPromptCachePersistent: (model: { provider?: string }) => model.provider === "openai-codex",
+}));
 let usage = { tokens: 460000, contextWindow: 1000000, percent: 46, thresholds: { warn: 0.1, bad: 0.45 } };
 let reads = 0, serial = 0;
 const timers = new Map<number, { fn: () => void; ms: number }>();
@@ -153,6 +176,39 @@ try {
 	assert.equal(typeof snapshot.idle_compaction.changed_at, "number");
 	assert.deepEqual(snapshot.context.thresholds, usage.thresholds);
 	console.log("ok   settings: idle changes keep their snapshot and changed_at without invalidating context");
+
+	// omp's idle order as omp reads it, and omp's plan for the session's model,
+	// once omp's plan functions have loaded: the writer imports them and
+	// exposes no promise, so one turn of the event loop lets the imports settle.
+	await Bun.sleep(0);
+	snapshot = flush();
+	const idle = snapshot.idle_compaction;
+	assert.deepEqual(idle.order, ["remote", "smolscan", "snapcompact", "shake"], "known ids, once each");
+	assert.deepEqual(idle.warm, ["remote"]);
+	assert.deepEqual(idle.plan, { timer: ["remote"], cold: ["smolscan", "snapcompact", "shake"], persistent: false });
+	const calls = planCalls;
+	usage = { ...usage, thresholds: { warn: 0.11, bad: 0.45 } };
+	tick();
+	assert.deepEqual(flush().context.thresholds, usage.thresholds, "a write for another reason");
+	assert.equal(planCalls, calls, "an unchanged model and order reuse the plan");
+	values.set("compaction.idleMethodOrder", ["smolscan", "remote"]);
+	change("compaction.idleMethodOrder");
+	snapshot = flush();
+	assert.deepEqual(snapshot.idle_compaction.plan, { timer: [], cold: ["smolscan"], persistent: false }, "a cold method first arms no timer");
+	values.set("compaction.idleMethodOrder", ["remote", "smolscan", "snapcompact", "shake"]);
+	change("compaction.idleMethodOrder");
+	ctx.model = { provider: "openai-codex", id: "gpt", contextWindow: 2000000 };
+	tick();
+	snapshot = flush();
+	assert.equal(snapshot.idle_compaction.plan.persistent, true, "a new model gets its own plan");
+	ctx.model = { provider: "text", id: "chat", contextWindow: 2000000 };
+	tick();
+	snapshot = flush();
+	assert.deepEqual(snapshot.idle_compaction.plan, { timer: [], cold: ["smolscan", "snapcompact", "shake"], persistent: false }, "no server compaction: no timer");
+	ctx.model = { provider: "fixture", id: "model", contextWindow: 1000000 };
+	tick();
+	flush();
+	console.log("ok   settings: idle_compaction carries omp's order and its plan for the session's model");
 
 	before = reads;
 	ctx.model.contextWindow = 2000000;

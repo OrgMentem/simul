@@ -320,6 +320,7 @@ local function read_cache(v: any): C.Cache?
 		deadline = num(t.deadline),
 		ttl = num(t.ttl),
 		compacts_at = num(t.compacts_at),
+		compacts_with = str(t.compacts_with),
 		undo_until = num(t.undo_until),
 		compacted_at = num(t.compacted_at),
 	}

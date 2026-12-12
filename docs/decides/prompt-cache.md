@@ -41,28 +41,45 @@ waits; an omp agent Simul cannot match to its transcript shows **Unknown**.
 
 ## Idle compaction
 
-omp can compact an idle agent before its cache expires: a server-side summary
-replaces the conversation, so the next reply writes a small context instead of
-a large one. omp compacts only an agent that is at or above the token
-threshold, does not wait for an answer and does not use OpenAI Codex's own
-endpoint. With a one-hour cache it compacts about six minutes before expiry;
-with a shorter cache it uses the delay you set. If the cache expires first,
-nothing compacts.
+omp can compact an idle agent, so the next reply writes a small context
+instead of a large one. omp compacts only an agent that is at or above the
+token threshold and does not wait for an answer. It never compacts an agent on
+OpenAI Codex's own endpoint, whose cache does not expire.
+
+omp 19.5 takes the methods from **Idle Compaction Method Order** and runs them
+in two steps:
+
+- **While the cache is warm**, on a timer: server compaction, handoff and soft
+  compaction, which need the cached context. With a one-hour cache the timer
+  fires about six minutes before expiry; with a shorter cache, after the delay
+  you set. omp sets the timer only when the first method that the model can
+  run is one of these.
+- **Once the cache is cold**, before your next send: Spotlight, Shake,
+  Smolscan and Snapcompact. Spotlight and Smolscan use your message to choose
+  what to keep.
+
+In each step omp tries the methods in order and uses the first that runs. It
+skips a method that the model cannot run: server compaction where the
+provider has none, Snapcompact on a model without image input. omp's default
+order, `spotlight, shake`, has no timer step.
 
 Idle compaction is off by default; the threshold defaults to 200,000 tokens
 and the delay to 300 seconds. Running agents pick up a change made in omp's
-`/settings` › **Context** › **Idle Compaction** or from a shell:
+`/settings` › **Context** › **Compaction** or from a shell:
 
 ```sh
 omp config set compaction.idleEnabled true
 omp config set compaction.idleThresholdTokens 200000
 omp config set compaction.idleTimeoutSeconds 300
+omp config set compaction.idleMethodOrder '["remote","smolscan","snapcompact","shake"]'
 ```
 
 [**Settings › Replies › Idle compaction**](../guide/settings.md#cold-cache)
 shows what Simul last read from omp; a dash means omp has not reported it yet.
+Its key draws the card's cache line in pieces and names the methods of each
+step in omp's order: the timer's at the mark, the rest at cold.
 
-Idle compaction keeps the old context. Until you send, omp can undo its latest
+The timer step keeps the old context. Until you send, omp can undo its latest
 idle summary, and the original conversation keeps its own cache deadline, so a
 reply can still use the full context at the cache-read price. The cache line
 shows that window as a dashed stretch after the planned compaction.
@@ -73,7 +90,7 @@ The context note above the reply field tracks the same events:
 
 | Note | Meaning |
 | --- | --- |
-| `compacts in 9m` | omp plans to compact in nine minutes. The countdown appears in the cache's last quarter. |
+| `compacts in 9m` | omp plans to compact in nine minutes, with the first method of the timer step (its title names it). The countdown appears in the cache's last quarter. |
 | `compaction due` | omp has reached the planned time. A draft in omp's own editor can delay compaction. |
 | `compacted 420K→37K · full context 5m` | omp shortened the context to 37K tokens; the full context stays cached for about five more minutes. |
 | `summary 420K→37K` | The full context's cache has expired too, so the next send pays for input again. |
@@ -205,5 +222,9 @@ tokens.
 
 The warning's panel acts at once, without waiting for a reply. Choosing
 another role switches first; **Switch only** skips compaction.
+
+With idle compaction on, omp itself compacts such an agent before your next
+send, with the methods of the cold step (see [Idle compaction](#idle-compaction)).
+The warning's prices for **Keep as is** do not count that compaction yet.
 [Known limits](../reference/limits.md#cache-compaction-and-cold-returns)
 covers how far to trust prices and fit estimates.

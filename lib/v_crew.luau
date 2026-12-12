@@ -208,18 +208,10 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
 	local head_title = if parts ~= nil then parts.lead else {}
 	table.insert(head_title, U.text("ar-crew-title-t", root.title, "t"))
-	local id = "crew-titles-" .. root.pane
-	local listing = ctx.ui.info == id
-	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
-	local row = { U.div("ar-card-title ar-crew-title", head_title, "title") }
-	if open then
-		table.insert(row, U.el("button", {
-			key = "titles", class = "ar-crew-titles", title = if listing then "Show tabs" else "Show member titles",
-			attrs = { ["aria-expanded"] = tostring(listing) }, actions = { click = "info=" .. id },
-		}, { lamps, U.icon(if listing then "chevron-up" else "chevron-down") }))
-	else
-		table.insert(row, lamps)
-	end
+	local row = {
+		U.div("ar-card-title ar-crew-title", head_title, "title"),
+		Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil),
+	}
 	if open and picked ~= nil then
 		for _, icon in require("./snooze").corner(ctx, picked, {}) do table.insert(row, icon) end
 	end
@@ -250,6 +242,12 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		-- native tab's label takes spans only), each with its cache's time
 		-- left as a line along its top edge (user, 2026-11-29: "just the top
 		-- line for cache ttl", prototype/crew-tab-meters).
+		local id = "crew-titles-" .. root.pane
+		local listing = ctx.ui.info == id
+		local toggle = U.el("button", {
+			key = "titles", class = "ar-crew-titles", title = if listing then "Show tabs" else "Show member titles",
+			attrs = { ["aria-expanded"] = tostring(listing) }, actions = { click = "info=" .. id },
+		}, { U.icon(if listing then "chev-up" else "chev") })
 		local tabs = {}
 		local body = {}
 		-- A crew whose members run from more than one project gives each tab
@@ -305,7 +303,9 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				}, label))
 			end
 		end
-		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, tabs))
+		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, {
+			toggle, U.div("ar-crew-members", tabs, "members"),
+		}))
 		if picked.loose then
 			local actions = Crew.loose_actions(ctx, picked, names)
 			if actions ~= nil then table.insert(kids, actions) end

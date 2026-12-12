@@ -1419,30 +1419,40 @@ end
 
 -- From one list to the next: the cards that came into the needs-you lane and
 -- the lanes whose count went up. The first list after a load has nothing to
--- compare, so a reload animates nothing, and a card that lists left out for a
--- moment comes back with no landing (lib/arrival.luau `returned`). `list`:
--- the whole list taken in, which tells Arrival.remember what lists left out.
+-- compare, so a reload animates nothing. A card that comes back to a lane
+-- (lib/arrival.luau `echo`: lists left it out for a moment, or a restart
+-- moved it to a new pane) gets no landing, and a lane whose count went up
+-- only by such cards does not pop. `list`: the whole list taken in, which
+-- tells Arrival.remember what lists left out.
 local function note_arrivals(roster: Roster, before: C.List?, after: C.List, list: C.List)
 	local Arrival = require("./lib/arrival")
 	local at = tern.now() :: number
 	if before ~= nil then
-		local was: { [number]: boolean } = {}
+		local was: { [number]: C.Lane } = {}
 		for _, agent in before.agents do
-			if agent.lane == "needs" then
-				was[agent.pane] = true
-			end
+			was[agent.pane] = agent.lane
 		end
+		local came: { [string]: boolean } = {}
+		local back: { [string]: boolean } = {}
+		local memo = {}
 		for _, agent in after.agents do
-			if agent.lane == "needs" and not was[agent.pane] and not Arrival.returned(roster, after, agent, at) then
-				roster.arrived_at[agent.pane] = at
-				Arrival.note(roster, agent.pane, at)
+			if was[agent.pane] ~= agent.lane then
+				if Arrival.echo(roster, after, agent, at, memo) then
+					back[agent.lane] = true
+				else
+					came[agent.lane] = true
+					if agent.lane == "needs" then
+						roster.arrived_at[agent.pane] = at
+						Arrival.note(roster, agent.pane, at)
+					end
+				end
 			end
 		end
 		local all = roster.settings.all_windows
 		local old = Top.counts(before, if all then before.background else nil)
 		local new = Top.counts(after, if all then after.background else nil)
 		for lane, n in new do
-			if n > (old[lane] or 0) then
+			if n > (old[lane] or 0) and (came[lane] or not back[lane]) then
 				roster.bumped_at[lane] = at
 			end
 		end

@@ -118,6 +118,67 @@ function Cases.run(R)
 	take(R, roster, without(second, { [103] = true }), 1000)
 	take(R, roster, second, 61000)
 	check("a card left out for over a minute lands again", roster.arrival.landed[103] == H.clock)
+
+	Cases.restart(R)
+end
+
+-- "Restart idle agents that run an older omp" restarts an omp that is its
+-- pane's own program in a new pane (lib/restart.luau DIRECT): the new pane
+-- shows while the old one still does, the old one goes, and once the restart
+-- ends the new pane takes the old pane's spell. The cards stay as they were:
+-- no landing, no lit entrance, no count pop (user, 2026-12-12).
+function Cases.restart(R)
+	local Moves = require("../../lib/moves")
+	local roster = R.init(H.cx, nil)
+	roster.ui.view, roster.ui.lane = "agents", "needs"
+	local full = copy(sample.list)
+	full.at = os.time()
+	take(R, roster, full, 0)
+	local began = os.time()
+	H.values.restarts = { ["101"] = { began = began }, ["108"] = { began = began } }
+
+	-- Omp starts in pane 201 for 101 (needs you) and in 208 for 108 (idle).
+	local split = copy(full)
+	for old, new in { [101] = 201, [108] = 208 } do
+		local fresh = copy(by_pane(full, old))
+		fresh.pane, fresh.lane, fresh.state, fresh.since, fresh.reason = new, "idle", "idle", os.time(), nil
+		table.insert(split.agents, fresh)
+	end
+	take(R, roster, split, 1000)
+	check("a pane that comes while a restart runs lands nothing", landed(roster) == "" and lit(roster) == "", landed(roster))
+	check("and its lane's count does not pop", roster.bumped_at.idle == nil)
+
+	-- The old panes close; the restarts end and move each agent's spell.
+	local closed = without(split, { [101] = true, [108] = true })
+	take(R, roster, closed, 1000)
+	H.values.restarts = { ["101"] = { began = began, done = os.time() }, ["201"] = { began = began, from = 101 },
+		["108"] = { began = began, done = os.time() }, ["208"] = { began = began, from = 108 } }
+	H.values[Moves.KEY] = Moves.record(Moves.record(nil, 101, 201, os.time(), nil), 108, 208, os.time(), nil)
+	local moved = copy(closed)
+	local card, was = by_pane(moved, 201), by_pane(full, 101)
+	card.lane, card.since, card.reason = "needs", was.since, copy(was.reason)
+	take(R, roster, moved, 1000)
+	check("the moved card back in the needs-you lane lands nothing", landed(roster) == "" and lit(roster) == "", landed(roster))
+	check("and the needs-you count does not pop", roster.bumped_at.needs == nil)
+	H.values.restarts = nil
+
+	-- A turn after the restart is a new arrival.
+	local busy = copy(moved)
+	local working = by_pane(busy, 201)
+	working.lane, working.state, working.reason = "working", "working", nil
+	take(R, roster, busy, 1000)
+	local done = copy(moved)
+	by_pane(done, 201).since = os.time() + 5
+	take(R, roster, done, 1000)
+	check("the moved agent's next turn lands", roster.arrival.landed[201] == H.clock and roster.bumped_at.needs == H.clock)
+
+	-- With no restart running, a new agent still lands and pops its count.
+	local started = copy(done)
+	local new = copy(by_pane(full, 104))
+	new.pane = 301
+	table.insert(started.agents, new)
+	take(R, roster, started, 1000)
+	check("a new agent outside a restart lands", roster.arrival.landed[301] == H.clock and roster.bumped_at.needs == H.clock)
 end
 
 return Cases

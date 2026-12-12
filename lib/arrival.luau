@@ -40,6 +40,7 @@
 
 local C = require("./contracts")
 local Model = require("./model")
+local Moves = require("./moves")
 local Palette = require("./palette")
 local U = require("./ui")
 
@@ -59,6 +60,9 @@ local HOLD_MAX_MS = 20000
 -- same card (Arrival.returned): a Tern window that opens again (an update
 -- relaunches it) lists some agents only from its second poll.
 local RETURN_MS = 60000
+-- How long a restart's mark counts while it runs (window.luau
+-- RESTART_SETTLE_S), in seconds.
+local RESTART_S = 120
 
 local SIDES = { "l", "r" }
 
@@ -215,6 +219,93 @@ function Arrival.remember(roster: any, list: C.List, view: C.List, at: number)
 			end
 		end
 	end
+end
+
+-- What Arrival.echo needs to know of restarts, read from `tern.kv` once per
+-- list and only when a card changes lanes: each pane a restart in a new pane
+-- moved an agent to, with the panes it left (Moves.read follows a chain), and
+-- whether a restart runs now (a mark in window.luau RESTARTS_KEY with no
+-- `done`).
+type Restarts = { from: { [number]: { number } }, running: boolean }
+
+local function restarts(memo: { r: Restarts? }): Restarts
+	local known = memo.r
+	if known ~= nil then
+		return known
+	end
+	local now = os.time()
+	local from: { [number]: { number } } = {}
+	local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
+	for old, new in (Moves.read(if ok_moves then raw_moves else nil, now)) do
+		local olds = from[new] or {}
+		table.insert(olds, old)
+		from[new] = olds
+	end
+	local running = false
+	local ok_marks, marks = pcall(tern.kv.get, "restarts")
+	if ok_marks and type(marks) == "table" then
+		for _, mark in marks do
+			if type(mark) == "table" and type(mark.began) == "number" and mark.done == nil and now - mark.began < RESTART_S then
+				running = true
+				break
+			end
+		end
+	end
+	local out = { from = from, running = running }
+	memo.r = out
+	return out
+end
+
+-- roster.luau note_arrivals: whether `agent`, now in a lane the last list did
+-- not show it in (in `view`, the list as the roster shows it), comes back to
+-- it rather than arrives. Such a card gets no landing and no count pop. Two
+-- cases:
+--
+-- * Lists left it out for a moment: in the needs-you lane as
+--   Arrival.returned says, in another lane when it left from that lane at
+--   most RETURN_MS ago.
+-- * A restart moved it (user, 2026-12-12: "after restart older omp i get
+--   animations for every restarted agent? rail, banner, headers"). Simul
+--   restarts an omp that is its pane's own program in a new pane, one agent
+--   after the other (lib/restart.luau DIRECT): the new pane shows while the
+--   old one still does, and once the restart ends the new pane takes the old
+--   pane's spell (`simul.move_spell`), which puts it in the needs-you lane
+--   when the old card was there. So a pane no list showed before that comes
+--   while a restart runs, or that a restart moved an agent to, is no
+--   arrival; nor is a moved card that comes into the lane its old pane was
+--   in, in the needs-you lane only with the same spell (`since`) and no
+--   banner left to show. An agent you start during a restart gets no
+--   landing or count pop either: no list says which new pane is which.
+--
+-- `memo`: a table kept for one list (`restarts`).
+function Arrival.echo(roster: any, view: C.List, agent: C.Agent, at: number, memo: { r: Restarts? }): boolean
+	local s: State = roster.arrival
+	local lane = agent.lane
+	local seen = s.lanes[agent.pane]
+	if lane == "needs" then
+		if Arrival.returned(roster, view, agent, at) then
+			return true
+		end
+	elseif seen ~= nil and seen.gone ~= nil and seen.lane == lane and at - (seen.gone :: number) <= RETURN_MS then
+		return true
+	end
+	local r = restarts(memo)
+	local olds = r.from[agent.pane]
+	if seen == nil and (r.running or olds ~= nil) then
+		return true
+	end
+	if olds == nil then
+		return false
+	end
+	local since = if lane == "needs" then Model.face(view, agent).since else nil
+	for _, old in olds do
+		local was = s.lanes[old]
+		if was ~= nil and was.lane == lane and (was.gone == nil or at - (was.gone :: number) <= RETURN_MS)
+			and (lane ~= "needs" or (not was.live and was.since == since)) then
+			return true
+		end
+	end
+	return false
 end
 
 -- Whether the needs-you lane is on screen with nothing typed or open over it.

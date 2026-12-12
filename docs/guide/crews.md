@@ -22,7 +22,7 @@ it works. The dots at the right end show the workers, then their count.
 The header keeps the lead's full title when you switch tabs.
 Each tab shows the member's short name. Its messages appear below the tabs.
 
-- Tap the chevron before the first tab to see all titles. Select a row to switch tabs.
+- Tap the chevron at the right of the tabs to see all titles. Select a row to switch tabs.
   Each worker row has an **×** to close that worker.
 - Select **×** on the active tab to close only that agent. If you close the lead,
   the workers stay open.

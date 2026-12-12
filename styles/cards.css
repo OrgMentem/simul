@@ -2879,10 +2879,8 @@ html.tn-touch .ar-card.is-open {
 }
 }
 .ar-crew-preview { color: var(--t2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The member tabs: one row as wide as its tabs, up to the card's width less
-   its side margins (--m, which the narrow and short blocks below change with
-   the margin); past that it scrolls sideways (Crew.order puts the members
-   that need you first). Without a cap the row ran out of the card. The
+/* The member tabs scroll sideways while the chevron stays at the right.
+   Crew.order puts the members that need you first. The
    `.ar-card` outranks the carousel's `.ar-card.cs-n0 > * { flex: 0 1 auto }`
    (carousel.css, short and stacked layouts), which shrank the row to its
    4 px of padding on a phone on its side.
@@ -2894,10 +2892,11 @@ html.tn-touch .ar-card.is-open {
    its member's cache line along its top edge, as the card's own top line:
    the text at 42%, the error colour near cold. */
 .ar-card.ar-crew {
-	& [data-role='ar.crew-tabs'] { --m: 10px; display: flex; align-self: flex-start; flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); border-radius: 9px; background: var(--l1); }
-	& .ar-crew-members { display: flex; gap: 2px; min-width: 0; overflow-x: auto; padding: 2px; scroll-padding: 0 2px; }
-	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: 26px; padding: 0 0 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t3); white-space: nowrap; }
-	& .ar-ct .ar-ct-x { flex: none; width: 26px; height: 100%; color: var(--t3); border-radius: 6px; }
+	& [data-role='ar.crew-tabs'] { --tab-h: 24px; display: flex; align-self: stretch; flex: none; margin: 6px 10px 0; border-radius: 9px; background: var(--l1); }
+	& .ar-crew-members { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; padding: 2px; scroll-padding: 0 2px; }
+	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: var(--tab-h); padding: 0 0 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t3); white-space: nowrap; }
+	& .ar-ct .ar-ct-x { flex: none; width: var(--tab-h); height: 100%; color: var(--t3); border-radius: 6px; }
+	& .ar-ct .ar-ct-x.is-close { margin-left: -5px; }
 	& .ar-ct .ar-ct-x:hover { background: var(--l2); color: var(--sf-c-error); }
 	& .ar-ct .ar-ct-x .sf-icon { width: 12px; height: 12px; }
 	& .ar-ct:is(:hover, .is-on) { color: var(--t1); }
@@ -2905,14 +2904,13 @@ html.tn-touch .ar-card.is-open {
 }
 .sf-region.sf-region .ar-crew .ar-crew-titles {
 	display: flex; align-items: center; justify-content: center; flex: none; align-self: flex-start;
-	width: 32px; height: 30px; border-radius: 8px; color: var(--t2);
+	width: 32px; height: calc(var(--tab-h) + 4px); border-radius: 8px; color: var(--t2);
 	&:hover { color: var(--t1); background: var(--l2); }
 	& > .sf-icon { width: 16px; height: 16px; }
 }
 .ar-card.ar-crew .ar-ct:not(.is-on) { padding-right: 10px; }
 .ar-card.ar-crew [data-role='ar.crew-tabs'].ar-crew-list {
-	align-self: stretch;
-	& .ar-crew-members { flex: 1; flex-direction: column; max-height: min(200px, 30vh); overflow-y: auto; overflow-x: hidden; }
+	& .ar-crew-members { flex-direction: column; max-height: min(200px, 30vh); overflow-y: auto; overflow-x: hidden; }
 	& .ar-ct { min-height: 34px; height: auto; align-self: stretch; padding-right: 0; }
 	& .ar-ct-full { flex: 1; min-width: 0; padding: 7px 0; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.25; }
 	& .ar-ct .ar-ct-x { height: 34px; width: 34px; }
@@ -2938,10 +2936,8 @@ html.tn-touch .ar-card.is-open {
 }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 @media (max-width: 520px) {
-	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; --m: 6px; }
-	.ar-card.ar-crew .ar-ct { height: 34px; }
-	.sf-region.sf-region .ar-crew .ar-crew-titles { height: 38px; width: 36px; }
-	.ar-card.ar-crew .ar-ct .ar-ct-x { width: 34px; }
+	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 5px 6px 0; --tab-h: 28px; }
+	.sf-region.sf-region .ar-crew .ar-crew-titles { width: 36px; }
 	.ar-crew-count { font-size: 11px; }
 }
 .ar-crew { min-width: 0; max-width: 100%; }
@@ -2954,10 +2950,7 @@ html.tn-touch .ar-card.is-open {
 	}
 	.ar-crew-heading { width: 100%; }
 	.sf-region.sf-region .ar-crew .ar-card-main { padding: 4px 10px; }
-	.ar-card.ar-crew [data-role='ar.crew-tabs'] { align-self: flex-start; margin: 2px 10px; --m: 10px; }
-	.ar-card.ar-crew .ar-ct { height: 32px; }
-	.sf-region.sf-region .ar-crew .ar-crew-titles { height: 36px; }
-	.ar-card.ar-crew .ar-ct .ar-ct-x { width: 34px; }
+	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 2px 10px 0; --tab-h: 26px; }
 }
 
 /* Asks (lib/v_asks.luau). */
@@ -3240,7 +3233,11 @@ html.tn-touch .ar-card.is-open {
 		z-index: 3;
 		overflow: visible;
 	}
-	& > .ar-card-main::after {
+	/* Crew tabs stay opaque. Fade only the scroller below the tabs and any member update. */
+	&.ar-crew > :is(.ar-card-body,.ar-card-scroll) {
+		mask-image: linear-gradient(180deg, transparent, #000 10px);
+	}
+	&:not(.ar-crew) > .ar-card-main::after {
 		content: "";
 		position: absolute;
 		left: 0;

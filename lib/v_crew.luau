@@ -304,7 +304,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 			end
 		end
 		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, {
-			toggle, U.div("ar-crew-members", tabs, "members"),
+			U.div("ar-crew-members", tabs, "members"), toggle,
 		}))
 		if picked.loose then
 			local actions = Crew.loose_actions(ctx, picked, names)

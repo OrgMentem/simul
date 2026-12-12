@@ -185,6 +185,8 @@ end
 -- false leaves the sheet up (a working agent, a crew's lead, another view).
 function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): boolean
 	local extra = Route.extra(sheet)
+	-- A stale tap can leave the previous confirmation open.
+	if sheet.pane ~= pane or extra.members ~= nil then return false end
 	local view = roster.ui.view
 	if view ~= "agents" and view ~= "projects" then
 		return false

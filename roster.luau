@@ -138,7 +138,7 @@ type Roster = {
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
-	closing: { [string]: number }, -- close action id -> pane; its draft goes when the close is `done`
+	closing: { [string]: { pane: number, after: ((string) -> ())? } }, -- one pending close per action id
 	sent_out: { [string]: { pane: number, at: number, hand_to: number?, picks: number } }, -- a send's action id -> its card folded at the send (`fold_sent`), the card it handed the open card on to, and `picks` then
 	picks: number, -- how many times `select_pane` ran: a failed send reopens its card only if no card was picked since it
 	minute: number,
@@ -2121,8 +2121,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				notice(roster, "Not answered: " .. (detail or status))
 			end
 		end
+		local closing = roster.closing[id]
 		if record.act == "close" then
-			local pane = roster.closing[id]
+			local pane = if closing then closing.pane else nil
 			roster.closing[id] = nil
 			if status == "done" and pane ~= nil then
 				-- The agent is closed: its draft goes with it. On any other
@@ -2203,6 +2204,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			end
 		end
 		remove_record(roster, id)
+		if closing and closing.after then closing.after(status) end
 		changed = true
 	end
 	return changed
@@ -4287,6 +4289,11 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		close_sheet(roster)
 		return
 	end
+	if held == nil and sheet.kind == "close" and not Route.close_ready(sheet, roster.list) then
+		close_sheet(roster)
+		notice(roster, "The crew changed. Review the crew before closing it.")
+		return
+	end
 	local outcome = Route.outcome(sheet, roster.list)
 	if outcome == nil then
 		if sheet.kind == "new" then
@@ -4312,7 +4319,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	if record == nil and not hold then
 		-- Busy or not updating: the sheet stays, so nothing is lost. A held
 		-- close has no sheet left: its card comes back.
-		if held ~= nil and outcome.pane ~= nil then
+		if held ~= nil and outcome.pane ~= nil and Route.extra(sheet).members == nil then
 			roster.leaving_at[outcome.pane], roster.leaving_from[outcome.pane] = nil, nil
 			require("./lib/recent_closed").landed(roster.rc_landing, outcome.pane, nil)
 			require("./lib/close_undo").refused(roster, outcome.pane)
@@ -4331,31 +4338,30 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	local hand_to: number? = nil
 	if outcome.act == "close" and outcome.pane ~= nil then
 		Lanes.release(ui)
-		local members = Route.extra(sheet).members
-		-- Fold each card now. Only the window's acknowledgement drops its draft.
+		local pane = outcome.pane
+		if record ~= nil then
+			local after = nil
+			if Route.extra(sheet).members ~= nil then
+				after = function(status: string)
+					if Route.close_next(sheet, status) then
+						sheet_confirm(roster, sheet)
+					elseif status ~= "done" then
+						notice(roster, "Crew close stopped. Check the remaining agents.")
+					end
+				end
+			end
+			roster.closing[record.id] = { pane = pane, after = after }
+		end
+		-- Fold the card now. Only the window's acknowledgement drops its draft.
+		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
+			hand_to = fold_out(roster, closed)
+		end
 		local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
-		repeat
-			local pane = outcome.pane :: number
-			if record ~= nil then
-				roster.closing[record.id] = pane
-			end
-			local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-			if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
-				hand_to = fold_out(roster, closed)
-			end
-			if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
-				roster.bumped_at.closed = tern.now() :: number
-				require("./lib/fx").render_later(roster, BUMPED_MS + 100)
-			end
-			if members == nil then break end
-			-- Keep the ordinary identity check and acknowledgement per pane.
-			-- If the outbox fills, the sheet lists only the unsent members.
-			table.remove(members)
-			if #members == 0 then break end
-			outcome = Route.outcome(sheet, roster.list) :: Route.Outcome
-			record = make_action(roster, outcome.act, outcome.pane, outcome.identity, nil)
-			if record == nil then return end
-		until false
+		if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
+			roster.bumped_at.closed = tern.now() :: number
+			require("./lib/fx").render_later(roster, BUMPED_MS + 100)
+		end
 	elseif outcome.act == "start" then
 		-- The sheet stays open until the window answers: `done` closes it, a
 		-- failure shows its reason and keeps both fields.

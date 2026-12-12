@@ -1218,6 +1218,28 @@ function Route.close_crew(ui: C.Ui, list: C.List?, root: number): C.Sheet?
 	return sheet
 end
 
+-- Before sending the first close, reject an already stale confirmation.
+-- Each window still checks its own member immediately before stopping it.
+function Route.close_ready(sheet: C.Sheet, list: C.List?): boolean
+	local members = Route.extra(sheet).members
+	if members == nil then return true end
+	local Actions = require("./actions")
+	for _, member in members do
+		local agent = Model.by_pane(if list then list.agents else nil, member.identity.pane)
+		if not Actions.identity_ok(agent, member.identity) then return false end
+	end
+	return true
+end
+
+-- Only a successful close releases the next member. A refusal, timeout
+-- or lost acknowledgement must never release the lead.
+function Route.close_next(sheet: C.Sheet, status: string): boolean
+	local members = Route.extra(sheet).members
+	if members == nil or status ~= "done" or #members <= 1 then return false end
+	table.remove(members)
+	return true
+end
+
 function Route.confirmation(kind: C.SheetKind): boolean
 	return CONFIRM[kind] == true
 end

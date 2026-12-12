@@ -1029,6 +1029,16 @@ do
 	ctx.ui.close_held = { [101] = true }
 	local close = Route.close_crew(ctx.ui, list, 106)
 	local targets = Route.extra(close).members
+	check("a fresh crew confirmation can proceed", Route.close_ready(close, list))
+	local changed = table.clone(list)
+	changed.agents = table.clone(list.agents)
+	for i, agent in changed.agents do
+		if agent.pane == 104 then
+			changed.agents[i] = table.clone(agent)
+			changed.agents[i].since += 1
+		end
+	end
+	check("a new worker turn invalidates the confirmation before the first close", not Route.close_ready(close, changed))
 	list.crews = nil
 	close.cancel = true
 	check("cancel leaves the entire crew alone", Route.outcome(close, list) == nil)
@@ -1036,8 +1046,10 @@ do
 	local worker = Route.outcome(close, list)
 	check("crew close freezes visible members and skips a pending tab close",
 		#targets == 2 and worker.pane == 104 and worker.identity.pane == 104)
-	table.remove(targets)
-	check("crew close takes the lead last even after the crew splits", Route.outcome(close, list).pane == 106)
+	check("a worker refusal or failure never releases the lead", not Route.close_next(close, "refused")
+		and not Route.close_next(close, "failed") and Route.outcome(close, list).pane == 104)
+	check("only worker success releases the lead, once", Route.close_next(close, "done")
+		and Route.outcome(close, list).pane == 106 and not Route.close_next(close, "done"))
 	check("a stale header cannot close a different crew", Route.close_crew(ctx.ui, list, 106) == nil)
 end
 

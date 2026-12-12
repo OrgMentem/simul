@@ -595,7 +595,7 @@ local function pending_label(draft: C.Draft): string
 	elseif pending_glyph(draft) == "clock" then
 		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "Queued: omp has it and has not taken it yet"
 	elseif draft.state == "confirming" and commanding(draft) then
-		-- omp's progress words ("Compacting context in the background…")
+		-- omp's progress words ("Handing off in the background…")
 		-- go in the title only (C11).
 		return draft.detail or "Sent: waiting for what omp shows"
 	elseif draft.state == "confirming" then

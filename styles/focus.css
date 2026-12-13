@@ -151,7 +151,6 @@
 	.ar-fc-lens { height: 48px; }
 	.ar-app {
 		& .ar-fc-info.ar-fc-info { height: 44px; width: 44px; }
-		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
 	}
 }
 /* short copy (tools/short_css.py) */
@@ -159,7 +158,6 @@
 	.ar-fc-lens { height: 48px; }
 	.ar-app {
 		& .ar-fc-info.ar-fc-info { height: 44px; width: 44px; }
-		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
 	}
 }
 /* end short copy */

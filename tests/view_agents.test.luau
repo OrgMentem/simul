@@ -2227,6 +2227,9 @@ do
 		elseif name == "pivot" then
 			-- The layers menu changes what a project card stands for.
 			ok = value == "project" or value == "layer"
+		elseif name == "compact-more" then
+			-- The compaction sheet's other choices (lib/compact_sheet.luau).
+			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
 		elseif name == "compact-open" then
 			-- The open card's context line opens the compaction sheet (lib/compact_sheet.luau).
 			local mode = string.match(value or "", "^%d+:(%a+)$")

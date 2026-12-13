@@ -681,10 +681,11 @@ function V.popped(ui: any, pane: number): boolean
 end
 
 -- The recommendation for a send Simul holds to ask (Cold.offer's
--- `default`, the judge's verdict when it gave one), else nil.
-function V.recommended(ui: any, pane: number): string?
+-- `default`, the judge's verdict when it gave one) and its reason, else nil.
+function V.recommended(ui: any, pane: number): (string?, string?)
 	local pending = state(ui).held[pane]
-	return if pending ~= nil and pending.stage == "offer" and pending.offer ~= nil then pending.offer.default else nil
+	if pending == nil or pending.stage ~= "offer" or pending.offer == nil then return nil, nil end
+	return pending.offer.default, pending.offer.reason
 end
 
 function V.key(roster: any, key: any, edit: (number) -> ()): boolean

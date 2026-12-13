@@ -141,7 +141,14 @@ local function drawer(roster: any, _agent: any): boolean
 	return V.popped(roster.ui, 7)
 end
 local function sheet(roster: any, agent: any): any
-	return Sheet.layer({ ui = roster.ui, list = roster.list, now = os.time() }, agent, "main.a7")
+	return Sheet.layer({ ui = roster.ui, list = roster.list, now = os.time() }, agent)
+end
+-- The same sheet with its other choices open.
+local function choices(roster: any, agent: any): any
+	Sheet.act(roster, "compact-more", "7", function() end)
+	local node = sheet(roster, agent)
+	Sheet.act(roster, "compact-more", "7", function() end)
+	return node
 end
 do
 	local roster, agent, _, _, sent = judged(0.1, "always", "Where are we?")
@@ -165,11 +172,18 @@ do
 		and Fake.text(node3) == "" and string.find(cue.p.title, "Recommended:", 1, true) ~= nil)
 	local roster4, agent4, calls4, _, sent4 = judged(0.35, nil)
 	local node4 = sheet(roster4, agent4)
-	local snap4 = if node4 ~= nil then Fake.by_key(node4, "r-snap") else nil
+	local go4 = if node4 ~= nil then Fake.by_key(node4, "go") else nil
 	check("a verdict in the grey band asks", #sent4 == 0 and #calls4 == 0 and drawer(roster4, agent4) and node4 ~= nil)
-	check("the sheet marks the recommendation, and a tap on it is its pick", snap4 ~= nil
+	check("the sheet's verdict is the held send's recommendation with its reason, and its button takes it and sends", go4 ~= nil
+		and string.find(Fake.text(node4), "Snapcompact the full context: ≈181K, not the 37K summary.", 1, true) ~= nil
+		and string.find(Fake.text(node4), "The summary leaves out recent names and paths.", 1, true) ~= nil
+		and string.find(Fake.text(go4), "Snapcompact instead", 1, true) ~= nil and Fake.act(go4) == "compact-pick=7:snap"
+		and Fake.by_key(node4, "r-snap") == nil, if node4 ~= nil then Fake.text(node4) else "")
+	local open4 = choices(roster4, agent4)
+	local snap4 = if open4 ~= nil then Fake.by_key(open4, "r-snap") else nil
+	check("the other choices mark the recommendation, and a tap on it is its pick", snap4 ~= nil
 		and string.find(Fake.text(snap4), "Recommended", 1, true) ~= nil and Fake.act(snap4) == "compact-pick=7:snap"
-		and Fake.has_class(snap4, "is-on") and Fake.by_key(node4, "r-keep") ~= nil and Fake.by_key(node4, "r-full") ~= nil)
+		and Fake.has_class(snap4, "is-on") and Fake.by_key(open4, "r-keep") ~= nil and Fake.by_key(open4, "r-full") ~= nil)
 	local ran4 = {}
 	Sheet.act(roster4, "compact-pick", "7:snap", function(act: string, value: string?)
 		table.insert(ran4, act .. "=" .. (value or ""))
@@ -313,9 +327,26 @@ do
 	local node = sheet(roster, agent)
 	check("a send while the full context is cached asks at once, with no judge", #calls == 0 and #held == 0 and store[Bridge.request_key(roster.pane)] == nil
 		and drawer(roster, agent) and node ~= nil)
-	local keep, full = if node ~= nil then Fake.by_key(node, "r-keep") else nil, if node ~= nil then Fake.by_key(node, "r-full") else nil
+	local open = choices(roster, agent)
+	local keep, full = if open ~= nil then Fake.by_key(open, "r-keep") else nil, if open ~= nil then Fake.by_key(open, "r-full") else nil
 	check("the summary is recommended (work ahead unknown), the full context offered at the cache-read price", keep ~= nil and full ~= nil
 		and string.find(Fake.text(keep), "Recommended", 1, true) ~= nil and string.find(Fake.text(full), "Full context (cached)", 1, true) ~= nil)
+	check("the verdict says why, and how long the full context stays cached", node ~= nil
+		and string.find(Fake.text(node), "Keep omp's summary (369K → 37K).", 1, true) ~= nil
+		and string.find(Fake.text(node), "with more room.", 1, true) ~= nil
+		and string.find(Fake.text(node), "The full context stays cached for", 1, true) ~= nil
+		and Fake.act(Fake.by_key(node, "go")) == "compact-pick=7:keep", if node ~= nil then Fake.text(node) else "")
+	-- A held send that ends with no act of the sheet's (V.cancel, as V.sync
+	-- does) leaves no open choices for the next one.
+	Sheet.act(roster, "compact-more", "7", function() end)
+	local wide = sheet(roster, agent)
+	V.cancel(roster, 7)
+	local gone = sheet(roster, agent)
+	V.hold(roster, agent, "Go on with the fetch.", function(text) table.insert(held, text) end, receipts(roster, agent, calls))
+	local again = sheet(roster, agent)
+	check("a new held send's sheet starts with its choices closed", wide ~= nil and #Fake.by_class(wide, "cpx-row") == 3 and gone == nil
+		and again ~= nil and #Fake.by_class(again, "cpx-row") == 0)
+	V.cancel(roster, 7)
 	local roster2, agent2, calls2, _, _, _, store2 = make()
 	store2[Cold.SETTINGS_KEY] = { cost = 1, ask = "follow" }
 	agent2.cache.undo_until = os.time() + 3000
@@ -347,6 +378,27 @@ do
 	local record = Reply.action(roster.ui, draft, roster.pane, 1, nil, nil, nil, submitted)
 	check("a frozen field send does not read the current field text", record ~= nil and record.payload.text == "See @/fixture/image.png")
 	check("a frozen field send keeps normal image expansion", draft.sent_text == submitted)
+end
+
+do
+	-- After omp's idle summary, with no send held and no plan saved: a send
+	-- decides again (V.hold), so the recommendation is a button, not a tick.
+	local roster, agent = make()
+	Sheet.act(roster, "compact-open", "7:send", function() end)
+	local node = sheet(roster, agent)
+	local go = if node ~= nil then Fake.by_key(node, "go") else nil
+	check("a recommendation no plan has saved is a button, and no choice is lit", go ~= nil and Fake.act(go) == "compact-pick=7:keep"
+		and string.find(Fake.text(go), "Keep the summary", 1, true) ~= nil and #Fake.by_class(node, "cpx-on") == 0
+		and #Fake.by_class(choices(roster, agent), "is-on") == 0, if node ~= nil then Fake.text(node) else "")
+	V.act(roster, "cold-pick", "7:snap", function() end)
+	Sheet.act(roster, "compact-open", "7:send", function() end)
+	local saved = sheet(roster, agent)
+	local open = choices(roster, agent)
+	check("a saved plan stands: its tick, its verdict and its lit row", saved ~= nil and Fake.by_key(saved, "go") == nil
+		and string.find(Fake.text(saved), "Runs before your next message", 1, true) ~= nil
+		and string.find(Fake.text(saved), "Snapcompact the full context: ≈181K, not the 37K summary.", 1, true) ~= nil
+		and Fake.has_class(Fake.by_key(open, "r-snap"), "is-on") and not Fake.has_class(Fake.by_key(open, "r-keep"), "is-on"),
+		if saved ~= nil then Fake.text(saved) else "")
 end
 
 T.done()

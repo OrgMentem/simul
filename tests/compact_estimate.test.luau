@@ -54,6 +54,7 @@ do
 	local no_smol = table.clone(c); no_smol.smol = nil
 	check("with no price for the smol model, smolscan has none", E.of("smolscan", no_smol).call == nil and E.total(E.of("smolscan", no_smol)) == nil)
 	check("shake stops at the target", E.after("shake", { tokens = 100000, key = KEY }) == 64000)
+	check("smolscan's size is a ceiling: its smol model decides how far under the target it cuts", E.CEILING.smolscan == true and E.CEILING.spotlight == nil)
 end
 
 do

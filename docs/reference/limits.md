@@ -44,6 +44,13 @@ recommendations, compaction and when a cold-return plan clears.
   Smolscan had only three measured runs.
 - A summary on a warm cache can miss the cache and cost the top of its price
   range. The cause is not known.
+- Smolscan's result depends on the model of omp's `smol` role, and Simul
+  cannot tell how well your model does. In one test of four sessions, the
+  context after Smolscan kept 38% to 81% of the checked facts, by model, and
+  83% when omp ran it with no model.
+- The plot in the compaction sheet's **ⓘ** panel needs a Tern app that has the
+  scatter chart. An older app, for example on a phone, draws a grid of cells
+  in its place.
 - The recommendation can be wrong. See the
   [identifier check](../decides/prompt-cache.md#after-the-cache-expires)
   for how Simul decides without a judge verdict.

@@ -29,6 +29,11 @@ E.SUMMARY = { remote = 50000, soft = 61000, handoff = 47000 } :: { [string]: num
 -- A summary's own output (remote on Opus, 179 calls: 3.6K-9.4K; a handoff,
 -- 6 calls). omp caps it at 13,107 tokens, a handoff at 16,384.
 E.OUTPUT = { remote = 5000, soft = 5000, handoff = 8000 } :: { [string]: number }
+-- Smolscan's size is a ceiling, not an estimate: the smol role's model
+-- decides how far under the target it cuts (a test of four sessions of 50K
+-- to 182K, two runs a model: 23K to 43K left on average, and 38% to 81% of
+-- the checked facts recalled, by model).
+E.CEILING = { smolscan = true } :: { [string]: boolean }
 -- Shake keeps 42% (32 idle passes: 33%-46%) and stops at the target.
 E.SHAKE = 0.42
 -- Snapcompact keeps 49% (3,857 runs: 35%-55%). On a summary in text it

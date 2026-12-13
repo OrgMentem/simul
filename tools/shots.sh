@@ -19,7 +19,7 @@ there. With no MODE it captures the full set the docs use. Modes:
   rail       rail-signal-wide-*.png
   active     Other lanes choices and the phone overview in the temporary checks folder
   idle       idle-*.png
-  cold       cold-drawer-wide-dark.png
+  cold       cold-drawer-wide-dark.png, compact-info-wide-dark.png
   crews      crew-both-*.png
   new-agent  new-agent-*.png, phone-new-agent-project.png
   settings   settings-*.png (the checks' images go to ${TMPDIR:-/tmp}/simul-checks)
@@ -574,7 +574,17 @@ if [ "${1:-}" = cold ]; then
 	t key 1
 	open_title "Speed up the catalog"
 	t click '.ar-cold-hit'
+	sleep 1.5
+	t click '.cpx-more'
 	shot cold-drawer-wide-dark
+	# The ⓘ's panel on a cold card that omp compacts itself before a send.
+	t key escape
+	sleep 0.5
+	open_title "Close the quarter"
+	t click '.ar-cold-hit'
+	sleep 1.5
+	t click '.ar-cold-head .ar-info-b'
+	shot compact-info-wide-dark
 	t log
 	exit
 fi

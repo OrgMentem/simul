@@ -1,56 +1,122 @@
 /* The compaction sheet (lib/compact_sheet.luau): "Compact context" and
    "Before your message". It sits in the cold pop-out's frame (cold.css
    `.ar-cold-layer`, `.ar-cold-pop`, `.ar-cold-head`); these are its own
-   parts. */
+   parts: the verdict, its button, the choices and the ⓘ's panel. */
 
-/* The facts under the title: the context, the cache, what omp does by
-   itself, the focus. */
 .cpx-pop { gap: 12px; max-height: calc(100vh - 120px); }
-/* What does not fit scrolls under the title and the facts. */
+/* What does not fit scrolls under the title. */
 .cpx-scroll { display: flex; flex: 0 1 auto; min-height: 0; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain; }
-.cpx-status { display: flex; flex: none; flex-direction: column; gap: 3px; margin-top: -4px; }
-.cpx-status-t { font: 12px/16px var(--sans); color: var(--t2); font-variant-numeric: tabular-nums; }
-.cpx-status-t.is-sub { font-size: 11.5px; color: var(--t3); }
-.cpx-group { display: flex; flex: none; flex-direction: column; gap: 6px; }
-.cpx-gh { display: flex; flex: none; align-items: baseline; gap: 8px; padding: 0 2px; }
-.cpx-gt { font: 600 12px/16px var(--sans); color: var(--t1); }
-.cpx-gn { font: 11.5px/16px var(--sans); color: var(--t3); }
-.cpx-rows { display: flex; flex: none; flex-direction: column; gap: 4px; }
-.cpx-ic {
-	display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px;
-	background: color-mix(in srgb, var(--t1) 7%, transparent); color: var(--t2);
 
-	& .sf-icon { width: 15px; height: 15px; }
+/* The verdict: what happens and what it costs against doing nothing, then
+   the notes a person must see to act. */
+.cpx-verdict { display: flex; flex: none; flex-direction: column; gap: 4px; }
+.cpx-v-h { font: 600 15px/21px var(--sans); color: var(--t1); font-variant-numeric: tabular-nums; }
+.cpx-v-s { font: 12px/17px var(--sans); color: var(--t2); font-variant-numeric: tabular-nums; }
+.cpx-v-n { font: 11.5px/16px var(--sans); color: var(--t3); font-variant-numeric: tabular-nums; }
+
+/* The verdict's button, or the tick of a choice that already stands; then
+   the way to the other choices. */
+.cpx-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cpx-pop button.cpx-go.cpx-go {
+	display: inline-flex; flex: none; align-items: center; min-height: 32px; padding: 0 14px; border: 0; border-radius: 9px; box-shadow: none;
+	font: 600 12.5px/16px var(--sans); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums;
+	background: color-mix(in srgb, var(--t1) 9%, transparent); color: var(--t1);
+
+	&:hover { background: color-mix(in srgb, var(--t1) 14%, transparent); }
+	&.is-primary { background: var(--accent-fill, var(--accent)); color: var(--on-accent, white); }
+	&.is-primary:hover { background: rgb(from var(--accent-fill, var(--accent)) r g b / 85%); }
 }
-.cpx-l { font: 600 13px/17px var(--sans); color: var(--t1); white-space: nowrap; }
-.cpx-s { font: 11.5px/15px var(--sans); color: var(--t3); }
+.cpx-on { display: flex; flex: none; align-items: center; gap: 6px; min-height: 32px; color: var(--sf-c-accent); }
+.cpx-on-t { font: 600 12.5px/16px var(--sans); }
+.cpx-pop button.cpx-more.cpx-more {
+	display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 9px;
+	box-shadow: none; background: none; color: var(--t2); cursor: pointer;
+
+	&:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }
+}
+.cpx-more-t { font: 12.5px/16px var(--sans); }
+
+/* The choices: a row each with its name, a bar and a size for the context
+   after, and its cost. A kind has one colour in the bars and in the ⓘ's
+   plot, whose groups come in the same order. */
+.cpx-scroll {
+	--cpx-c1: var(--accent);
+	--cpx-c2: var(--ansi5);
+	--cpx-c3: var(--ansi3);
+}
+.cpx-cols {
+	display: flex; flex: none; justify-content: flex-end; gap: 10px; margin-bottom: -8px; padding: 0 12px;
+
+	&.is-send { padding-right: 40px; }
+}
+.cpx-col {
+	font: 10.5px/14px var(--sans); color: var(--t3); white-space: nowrap;
+
+	&.is-a { width: 130px; }
+	&.is-c { width: 100px; text-align: right; }
+}
+.cpx-rows { display: flex; flex: none; flex-direction: column; gap: 3px; }
+.cpx-pop button.cpx-row.cpx-row {
+	display: flex; flex: none; align-items: center; gap: 10px; min-height: 36px; height: auto; padding: 5px 12px;
+	border: 0; border-radius: 9px; box-shadow: none; text-align: left; cursor: pointer; background: none; color: var(--t1);
+
+	&:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); }
+	&.is-base { background: color-mix(in srgb, var(--t1) 5%, transparent); }
+	&.is-on { background: rgb(from var(--accent) r g b / 13%); box-shadow: inset 0 0 0 1px rgb(from var(--accent) r g b / 45%); }
+	&.is-off { opacity: 0.45; cursor: default; }
+}
+/* A badge that does not fit beside the name goes under it, never cuts it. */
+.cpx-top { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.cpx-l { font: 600 13px/17px var(--sans); color: var(--t1); }
 .cpx-badge {
 	flex: none; padding: 0 7px; border-radius: 999px; font: 600 10.5px/17px var(--sans);
 	color: var(--sf-c-accent); background: rgb(from var(--accent) r g b / 16%);
 
 	&.is-omp { color: var(--t2); background: color-mix(in srgb, var(--t1) 9%, transparent); }
 }
-.cpx-now { font: 600 12.5px/16px var(--mono); color: var(--t1); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cpx-after { font: 10.5px/14px var(--mono); color: var(--t3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cpx-bar {
+	display: flex; flex: 0 0 76px; align-items: center;
 
-/* A row per method, its words on the left, cost and size on the right;
-   before a send the pick carries a tick and the accent. */
-.cpx-pop button.cpx-row.cpx-row {
-	display: flex; flex: none; align-items: center; gap: 10px; min-height: 52px; height: auto; padding: 8px 12px 8px 10px;
-	border: 0; border-radius: 10px; box-shadow: none; text-align: left; cursor: pointer;
-	background: color-mix(in srgb, var(--t1) 5%, transparent); color: var(--t1);
-
-	&:hover { background: color-mix(in srgb, var(--t1) 10%, transparent); }
-	&.is-on { background: rgb(from var(--accent) r g b / 13%); box-shadow: inset 0 0 0 1px rgb(from var(--accent) r g b / 45%); }
-	&.is-on .cpx-ic { background: rgb(from var(--accent) r g b / 18%); color: var(--sf-c-accent); }
-	&.is-off { opacity: 0.45; cursor: default; }
+	& .sf-meter { flex: auto; }
+	&.is-c1 .sf-meter { --mt: var(--cpx-c1); }
+	&.is-c2 .sf-meter { --mt: var(--cpx-c2); }
+	&.is-c3 .sf-meter { --mt: var(--cpx-c3); }
 }
-.cpx-b { display: flex; flex: auto; min-width: 0; flex-direction: column; gap: 2px; }
-/* A badge that does not fit beside the name goes under it, never cuts it. */
-.cpx-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
-.cpx-r { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 1px; }
+.cpx-after { flex: none; width: 44px; font: 10.5px/14px var(--mono); color: var(--t3); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cpx-now { flex: none; width: 100px; font: 600 12.5px/16px var(--mono); color: var(--t1); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cpx-tick { display: flex; flex: none; width: 16px; color: var(--sf-c-accent); & .sf-icon { width: 15px; height: 15px; } }
+.cpx-legend { display: flex; flex: none; flex-wrap: wrap; gap: 4px 14px; padding: 0 12px; }
+.cpx-key {
+	display: flex; align-items: center; gap: 6px;
+
+	&.is-c1 .cpx-dot { background: var(--cpx-c1); }
+	&.is-c2 .cpx-dot { background: var(--cpx-c2); }
+	&.is-c3 .cpx-dot { background: var(--cpx-c3); }
+}
+.cpx-dot { width: 7px; height: 7px; border-radius: 50%; }
+.cpx-key-t { font: 11px/15px var(--sans); color: var(--t3); }
+
+/* The ⓘ's panel: the choices as a plot, then what each kind keeps. */
+.cpx-about {
+	display: flex; flex: none; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px;
+	background: color-mix(in srgb, var(--t1) 5%, transparent);
+}
+.cpx-about-t { font: 600 12px/16px var(--sans); color: var(--t1); }
+.cpx-about-p { font: 12px/17px var(--sans); color: var(--t2); }
+.cpx-plot {
+	display: flex; flex: none; flex-direction: column;
+
+	& .sf-chart { --ph: 150px; --chart-c: var(--cpx-c1); --chart-2: var(--cpx-c2); --chart-3: var(--cpx-c3); }
+}
 
 @media (max-width: 520px) {
-	.cpx-pop button.cpx-row.cpx-row { min-height: 56px; }
+	.cpx-pop button.cpx-go.cpx-go, .cpx-pop button.cpx-more.cpx-more, .cpx-on { min-height: 44px; }
+	.cpx-pop button.cpx-row.cpx-row { min-height: 44px; gap: 6px; padding: 5px 8px; }
+	.cpx-bar { flex-basis: 44px; }
+	.cpx-after { width: 40px; }
+	.cpx-now { width: 84px; }
+	.cpx-cols { gap: 6px; padding: 0 8px; &.is-send { padding-right: 30px; } }
+	.cpx-col.is-a { width: 90px; }
+	.cpx-col.is-c { width: 84px; }
+	.cpx-plot .sf-chart { --ph: 128px; }
 }

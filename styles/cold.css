@@ -10,15 +10,13 @@
 /* The compaction sheet's frame, in the roster's layer (lib/compact_sheet.luau;
    its rows: compact.css; user, 2026-11-17, prototype cold-sep C): Tern's
    modal backdrop dims and blurs the whole block, the dock too, and closes
-   on a tap. A bottom drawer on a phone, anchored on the context line or in
-   the middle elsewhere (held inside the pane). */
+   on a tap. A bottom drawer on a phone, in the middle elsewhere. */
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-cold-layer {
 		position: absolute; inset: 0; font-family: var(--sans); color: var(--t1);
 
 		& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
 	}
-	& .sf-overlay.at-node[data-role='ar.coldpop'] .sf-ov-card { max-width: calc(100% - 16px); }
 	& button.ar-cold-x {
 		flex: none; width: 32px; height: 32px; padding: 0; margin: -4px -4px 0 auto; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--t3); cursor: pointer;
 

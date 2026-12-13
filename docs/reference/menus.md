@@ -100,7 +100,7 @@ change to another session.
 
 | Command | Does |
 | --- | --- |
-| **Compact context…** | Opens the compaction sheet: one **Summary** row (Simul picks `/compact remote` or `/handoff`; see [Which summary Simul runs](../decides/prompt-cache.md#which-summary-simul-runs)), **Snapcompact** and **Shake**. Each row shows its cost and the context after it. A tap on a row runs it; a tap outside only closes the sheet. A handoff runs beside the current turn. |
+| **Compact context…** | Opens the compaction sheet. It says what the next send costs as is and gives one button for the recommended method. **Other choices** lists **Summary** (Simul picks `/compact remote` or `/handoff`; see [Which summary Simul runs](../decides/prompt-cache.md#which-summary-simul-runs)), **Snapcompact**, **Shake** and **Leave as is**, each with the context after it and its cost through the next send. A tap on a choice runs it; a tap outside only closes the sheet. A handoff runs beside the current turn. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
 When **Now on** appears, it names the current role, model and thinking level.

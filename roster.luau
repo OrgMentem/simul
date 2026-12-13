@@ -8154,7 +8154,7 @@ tern.block.define("roster", {
 		end
 		-- The compaction sheet (lib/compact_sheet.luau) when no sheet or pop-out is up.
 		if layer == nil and ui.sheet == nil then
-			layer = require("./lib/compact_sheet").layer(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
+			layer = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		local scroll = extra.composer_scroll

@@ -280,12 +280,14 @@ do
 		Sheet.act({ ui = roster_ui, list = list }, "compact-open", "3:auto", function() end)
 		local tab_ui = table.clone(roster_ui)
 		tab_ui.open, tab_ui.crew_active = 3, nil
-		return Sheet.layer({ now = now, ui = tab_ui, ui_root = if shared then roster_ui else nil, list = list }, nil, nil)
+		return Sheet.layer({ now = now, ui = tab_ui, ui_root = if shared then roster_ui else nil, list = list }, nil)
 	end
 	check("a copy of ui with no roster ui of its own finds no open sheet", drawn(false) == nil)
 	local layer = drawn(true)
 	check("a crew tab draws the sheet a tap opened, before the member's next send", layer ~= nil
-		and string.find(Fake.text(layer), "Before your message", 1, true) ~= nil and Fake.by_key(layer, "r-keep") ~= nil)
+		and string.find(Fake.text(layer), "Before your message", 1, true) ~= nil
+		and string.find(Fake.text(layer), "Restore the full context: 369K, not the 37K summary.", 1, true) ~= nil
+		and string.find(Fake.text(layer), "The full context stays cached for 5m", 1, true) ~= nil, if layer ~= nil then Fake.text(layer) else "")
 end
 
 T.done()

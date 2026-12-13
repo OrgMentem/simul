@@ -89,6 +89,11 @@ function ReturnKey.note(attached: boolean?, at: number)
 		before[ui] = ReturnKey.key_touch(ui)
 	end
 	clients.phone, clients.at = attached, at
+	-- The client in hand's size follows the look (Contracts.hand).
+	local Contracts = require("./contracts")
+	for ui in clients.small do
+		Contracts.hand(ui)
+	end
 	if clients.changed == nil then
 		return
 	end

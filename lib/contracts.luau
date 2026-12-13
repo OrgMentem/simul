@@ -1771,6 +1771,11 @@ export type Ui = {
 	-- When the pane took the phone's size it has (tern.now() ms; nil while
 	-- the size is not a phone's): Contracts.note_size. Never saved.
 	touch_since: number?,
+	-- The size Tern gives the pane (Contracts.note_size). Never saved.
+	pane_cols: number?,
+	pane_rows: number?,
+	-- The size of the client in hand (Contracts.hand): what it needs (the
+	-- narrow row, the menus, the drawers) follows it.
 	settings_cols: number?,
 	settings_rows: number?,
 	-- The pane's last size that is not a phone's (Contracts.note_size): the
@@ -2943,24 +2948,45 @@ end
 -- follows the last size that does not look like a phone's (the Return key's
 -- guess, lib/return_key.luau: under 65 columns or 25 rows), and what the
 -- client in hand needs (the Return key, the narrow row, the menus, the
--- drawers) keeps the current size. The phone loses nothing: its window is
--- its pane, so its `@media` blocks hold the same rules. The Return key alone
--- also asks whether a phone left that size behind (lib/return_key.luau
--- `key_touch`): `touch_since` dates a phone's size by `now` (tern.now() ms);
--- without it a phone's size always counts as touch.
+-- drawers) follows the current size (Contracts.hand). The phone loses
+-- nothing: its window is its pane, so its `@media` blocks hold the same
+-- rules. `touch_since` dates a phone's size by `now` (tern.now() ms), so a
+-- look can tell that a phone left that size behind (lib/return_key.luau
+-- `stale`); without it a phone's size always counts as touch.
 function Contracts.note_size(ui: Ui, cols: number, rows: number, now: number?)
 	local ReturnKey = require("./return_key")
 	local touch = ReturnKey.touch(cols, rows)
 	if not touch then
 		ui.touch_since = nil
-	elseif ui.touch_since == nil or cols ~= ui.settings_cols or rows ~= ui.settings_rows then
+	elseif ui.touch_since == nil or cols ~= ui.pane_cols or rows ~= ui.pane_rows then
 		-- A new size is a client using the pane now.
 		ui.touch_since = now
 	end
 	ReturnKey.clients.small[ui] = if touch then true else nil
-	ui.settings_cols, ui.settings_rows, ui.return_touch = cols, rows, touch
+	ui.pane_cols, ui.pane_rows, ui.return_touch = cols, rows, touch
 	if not touch then
 		ui.desk_cols, ui.desk_rows = cols, rows
+	end
+	Contracts.hand(ui)
+end
+
+-- The client in hand's size (`settings_cols`, `settings_rows`): the pane's,
+-- or the Mac's while the pane keeps the size of a phone that has gone
+-- (lib/return_key.luau `stale`). Tern can leave a phone's size on the pane
+-- after the phone's link ends, and the Mac's clicks and keys then come with
+-- that size: Simul 0.402.1 hung the Mac's spheres over find from the top of
+-- the window, out of sight, with the pane at 45 columns and only the Mac
+-- attached (user, 2026-12-13: "on mac the eye menu isn't opening anything").
+-- A look that finds no phone calls this again (ReturnKey.note).
+function Contracts.hand(ui: Ui)
+	if ui.pane_cols == nil then
+		return
+	end
+	local gone = ui.return_touch == true and ui.desk_cols ~= nil and require("./return_key").stale(ui.touch_since)
+	if gone then
+		ui.settings_cols, ui.settings_rows = ui.desk_cols, ui.desk_rows
+	else
+		ui.settings_cols, ui.settings_rows = ui.pane_cols, ui.pane_rows
 	end
 end
 

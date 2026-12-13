@@ -61,13 +61,14 @@ do
 	ReturnKey.note(ReturnKey.phone_attached({ clients = { MAC, CLI } }), 200)
 	check("a later look with no phone: ⏎ sends", enter(ui) == "send")
 	check("that look redraws the roster for the new hints", changes == 1)
-	check("the phone layouts keep the pane's size", ui.return_touch == true and ui.settings_cols == 85 and ui.settings_rows == 21)
+	check("the client in hand takes the Mac's size back", ui.return_touch == true and ui.settings_cols == 217 and ui.settings_rows == 60
+		and not C.narrow(ui.settings_cols, ui.settings_rows))
 	check("the Mac's layout keeps the Mac's size", (C.desk(ui)) == 217)
 	check("Return key New line still adds a line", not ReturnKey.sends("newline", ReturnKey.key_touch(ui)))
 
 	-- The phone comes back on its side, a new size: a client using the pane now.
 	C.note_size(ui, 45, 41, 300)
-	check("the phone back with a new size adds a line before the next look", enter(ui) == "hello\n")
+	check("the phone back with a new size adds a line before the next look", enter(ui) == "hello\n" and ui.settings_cols == 45)
 	ReturnKey.note(false, 250)
 	check("a look that started before the phone came back changes nothing", enter(ui) == "hello\n")
 end

@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { awaitProcessSignals, refresh, stop, track } from "./procs.ts";
-import { rpcSession } from "./rpc.ts";
+import { type RpcResult, rpcSession } from "./rpc.ts";
 import { scratchEnv } from "./scratch-env.ts";
 import { launchEnv } from "./why-cli.ts";
 
@@ -50,6 +50,8 @@ export interface DoctorResult {
  * Then one RPC launch sends `new_session` and `/observe`: omp reads the rules again at `/new` (and at each prompt)
  * outside its startup discovery scope, so the rule stays only when the bundle is one of omp's CLI roots
  * (dev/spheres/design-history.md "Bundles and `remove`").
+ * Each launch has its own omp daemon, stopped after it (`stopDaemon`): a launch that shared the daemon of the
+ * one before would share its MCP server too, and start none.
  */
 export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 	const root = fs.mkdtempSync(path.join(o.tmp, "simul-spheres-doctor-"));
@@ -93,14 +95,18 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 	// The launches run in no pane: without the variables of the caller's terminal (dev/spheres/design-history.md "See the policy outside a
 	// session" §1); Tern's TERM_PROGRAM would start omp's native surface, and TERN_* name the caller's own panes.
 	const env = launchEnv(made);
+	// The daemon folder of one launch (omp's `OMP_DAEMON_DIR`): no daemon and no cached MCP result of an
+	// earlier launch reaches it.
+	const daemonEnv = (name: string) => ({ ...env, OMP_DAEMON_DIR: d("daemon", name) });
 
 	const launches: Launch[] = [];
 	for (let i = 1; i <= 2; i++) {
 		for (const f of ["observe.jsonl", "markers.txt", "module-marker.txt"]) fs.rmSync(d(f), { force: true });
 		const started = Date.now();
+		const launchEnv = daemonEnv(String(i));
 		// `script` gives omp a pseudo-terminal. Its stdin must be a real pipe that stays open: Bun's pipes are
 		// sockets (script fails in tcgetattr), and /dev/null ends the session at EOF.
-		const proc = Bun.spawn(["sh", "-c", 'sleep "$0" | script -q /dev/null "$1" --no-session', String(o.timeout + 5), o.omp], { cwd: d("domain", "work"), env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+		const proc = Bun.spawn(["sh", "-c", 'sleep "$0" | script -q /dev/null "$1" --no-session', String(o.timeout + 5), o.omp], { cwd: d("domain", "work"), env: launchEnv, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
 		// The shell, `sleep`, `script` and omp (in its own terminal session): each is recorded while it runs and
 		// stopped by its process id (src/procs.ts), also on a throw and on SIGINT or SIGTERM of the CLI.
 		track(proc.pid);
@@ -116,6 +122,7 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 			}
 		} finally {
 			await stop(proc.pid);
+			await stopDaemon(o.omp, launchEnv, d("domain", "work"));
 		}
 		await awaitProcessSignals(`script ${o.omp}`, { exit: proc.exited }, 5000);
 		launches.push(launch);
@@ -124,17 +131,23 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 	fs.rmSync(d("observe.jsonl"), { force: true });
 	const commandLine = () =>
 		(fs.existsSync(d("observe.jsonl")) ? fs.readFileSync(d("observe.jsonl"), "utf8") : "").split("\n").filter(Boolean).map(l => JSON.parse(l)).find(x => x.event === "command");
-	const r = await rpcSession({
-		omp: o.omp,
-		cwd: d("domain", "work"),
-		env,
-		args: ["--no-session"],
-		commands: [{ id: "new", type: "new_session" }],
-		stages: [{ after: seen => "new" in seen.responses, commands: [{ id: "observe", type: "prompt", message: "/observe" }] }],
-		done: () => commandLine() !== undefined,
-		timeoutMs: o.timeout * 1000,
-		settleMs: 0,
-	});
+	const rpcEnv = daemonEnv("rpc");
+	let r: RpcResult;
+	try {
+		r = await rpcSession({
+			omp: o.omp,
+			cwd: d("domain", "work"),
+			env: rpcEnv,
+			args: ["--no-session"],
+			commands: [{ id: "new", type: "new_session" }],
+			stages: [{ after: seen => "new" in seen.responses, commands: [{ id: "observe", type: "prompt", message: "/observe" }] }],
+			done: () => commandLine() !== undefined,
+			timeoutMs: o.timeout * 1000,
+			settleMs: 0,
+		});
+	} finally {
+		await stopDaemon(o.omp, rpcEnv, d("domain", "work"));
+	}
 	const ruleAfterNew = commandLine()?.skills?.[rule] === true;
 	const why = ruleAfterNew ? "" : ` (ready ${r.ready ? "yes" : "no"}, closed ${r.eof ? "yes" : "no"}, timed out ${r.timedOut ? "yes" : "no"}, observed ${commandLine() ? "yes" : "no"}; ${r.stderr.trim().split("\n").slice(-2).join(" | ")})`;
 	o.log(`after /new: rule ${ruleAfterNew ? "yes" : "no"}${why}`);
@@ -143,5 +156,22 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 	await Bun.sleep(1500);
 	if (!o.keep) fs.rmSync(root, { recursive: true, force: true });
 	return { ok, root, launches, ruleAfterNew };
+}
+
+/**
+ * Stop the omp daemon of one launch and the servers it runs. Since omp 19.6.0 the daemon leaves the process
+ * tree of the omp that started it (omp issue #22618), so stopping the launch leaves the daemon running.
+ * `omp ps --json` names the daemon of `env`'s `OMP_DAEMON_DIR`; it starts none, and prints no `daemon` when
+ * none runs there.
+ */
+async function stopDaemon(omp: string, env: Record<string, string>, cwd: string): Promise<void> {
+	const r = Bun.spawnSync([omp, "ps", "--json"], { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+	let pid: unknown;
+	try {
+		pid = JSON.parse(r.stdout.toString()).daemon?.pid;
+	} catch {}
+	if (typeof pid !== "number") return;
+	track(pid);
+	await stop(pid);
 }
 

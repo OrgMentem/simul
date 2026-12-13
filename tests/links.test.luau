@@ -245,6 +245,36 @@ do
 	check("reload retains the remaining prompt cutoff", ledger.turns["1"].cut == 10 and ledger.turns["2"] == nil)
 end
 
+-- The host marks the sessions of released workers in the ledger, for the omp
+-- extension (Links.released_sessions): a worker its lead finished with, and
+-- one whose lead no pane runs; not the lead, and not a worker whose lead works.
+do
+	local ledger = nil
+	local lease_kv = {}
+	local api = { kv = {
+		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+		set = function(key, value) if key == C.LINKS_KEY then ledger = value else lease_kv[key] = value end end,
+	} }
+	local primary = Primary.new(api, "a")
+	primary.tick(20); primary.tick(24)
+	local function from(parent: string)
+		return { parent_session = parent, parent_pane = 1, reports_to = "parent", spawn_id = "s-" .. parent, at = 1 }
+	end
+	local facts = {
+		[1] = { at = 30, turn = "end", turn_at = 29, turn_started = 10, reason = { kind = "done", source = "rules" }, omp_session = "lead" },
+		[2] = { at = 30, turn_at = 25, turn_started = 21, omp_session = "w1", lineage = from("lead") },
+		[3] = { at = 30, turn_at = 25, turn_started = 21, omp_session = "w2", lineage = from("gone") },
+	}
+	local states = { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "idle", at = 25 }, ["3"] = { state = "idle", at = 25 } }
+	L.publish(api, facts, states, { true, true, true }, 30)
+	local released = if ledger ~= nil then ledger.released else nil
+	check("the host marks a worker its lead finished with, and one whose lead no pane runs, each with why",
+		released ~= nil and released.w1 == "finished" and released.w2 == "closed" and released.lead == nil)
+	states["1"].state = "working"
+	L.publish(api, facts, states, { true, true, true }, 31)
+	check("not a worker whose lead works", ledger.released ~= nil and ledger.released.w1 == nil and ledger.released.w2 == "closed")
+end
+
 local function envelope(id, from, expects_reply, reply_to)
 	return { id = id, from_pane = from, from_title = "sender renamed", expects_reply = expects_reply, reply_to = reply_to }
 end

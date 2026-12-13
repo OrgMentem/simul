@@ -23,11 +23,14 @@ The header keeps the lead's full title when you switch tabs.
 Each tab shows the member's short name. Its messages appear below the tabs.
 
 - Tap the header dots on an open crew to see all titles. Select a row to switch tabs.
+  The lead's row comes first, and the workers' rows sit under it, indented.
   When the lead never took a worker's report and did not use it, that row has
   **Land**: it asks the lead to land the worker's work.
-  Each worker row has an **×** to close that worker.
+  Each row has an **×** that closes only that agent. Simul asks before it
+  closes the lead, and the workers stay open.
+  The list grows down to the reply field as its rows need, then scrolls.
 - Select **×** on the active tab to close only that agent. If you close the lead,
-  the workers stay open.
+  the workers stay open. A thin rule sets the lead's tab apart from the workers' tabs.
 - Select **×** in the card header to close the crew. Check the list of
   agents before you confirm. Simul stops their turns and deletes their drafts.
   It leaves agents outside the list open.
@@ -75,8 +78,11 @@ In the worker's [header menu](../reference/menus.md),
 **Leave crew (reports to you)** lists the worker separately and makes it
 report to you.
 When the lead finished with an idle worker or closed, a message you send the
-worker from Simul does the same. The reply field says **Reply; it then reports
-to you…**. A `/` command does not move the worker.
+worker does the same, from Simul or typed in its omp pane. Simul's reply field
+says **Reply; it then reports to you…**. The worker reads a note with your
+prompt that it reports to you now. A `/` command does not move the worker. An
+omp started before Simul 0.399.0 moves on a prompt typed in its pane only after
+a restart.
 Leaving cancels the open messages its parent sent to it. Later messages
 still go through.
 

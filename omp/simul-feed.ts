@@ -5309,7 +5309,9 @@ export default function simulFeed(pi: FeedApi) {
 	// a steer, before it has run any tool.
 	type To = "parent" | "user";
 	const CREW_RESCAN = 15;
-	let crew: { session: string; mtime?: number; ticks: number; self?: To; kids: Map<string, To> } | undefined;
+	// `carried`: a note on this worker's own leave or join that a prompt of
+	// yours took along (crewAtPrompt); it counts as told once omp shows it.
+	let crew: { session: string; mtime?: number; ticks: number; self?: To; carried?: { to: To; content: string }; kids: Map<string, To> } | undefined;
 	let looking = false;
 	const crewNotices = async (f: Feed) => {
 		if (looking) return;
@@ -5320,7 +5322,8 @@ export default function simulFeed(pi: FeedApi) {
 			if (f.closed || file === undefined || session === null || pi.sendMessage === undefined) return;
 			if (crew === undefined || crew.session !== session) crew = { session, ticks: 0, kids: new Map() };
 			const told = crew;
-			// Until a look finishes (it sets `mtime`), nothing is known to compare.
+			// Until a look finishes (it sets `mtime`), nothing is known to compare,
+			// unless a leave by your prompt set this worker's own (crewAtPrompt).
 			const first = told.mtime === undefined;
 			const mtime = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 			told.ticks += 1;
@@ -5330,7 +5333,10 @@ export default function simulFeed(pi: FeedApi) {
 			if (kv === undefined) return;
 			const changed: Array<{ worker: string; lead: string; to: To }> = [];
 			const self = f.lineage === null ? undefined : reportsTo(f.lineage, session, kv).to;
-			if (!first && f.lineage !== null && self !== (told.self ?? f.lineage.reports_to))
+			// What this worker had heard before the pane list's wait: a prompt that
+			// shows a note meanwhile sets it, and this look must not undo that.
+			const heard = told.self;
+			if ((!first || heard !== undefined) && f.lineage !== null && self !== (heard ?? f.lineage.reports_to))
 				changed.push({ worker: session, lead: f.lineage.parent_session, to: self as To });
 			const kids = new Map<string, To>();
 			for (const child of liveChildren(session)) {
@@ -5345,15 +5351,14 @@ export default function simulFeed(pi: FeedApi) {
 				if (f.closed || str(f.ctx.sessionManager?.getSessionId?.()) !== session || f.ctx.isIdle?.() === false) return;
 				for (const { worker, lead, to } of changed) {
 					const mine = worker === session;
+					// A prompt of yours took this note, or a newer one, along while
+					// the pane list loaded.
+					if (mine && (to === told.self || told.self !== heard)) continue;
 					const target = mine ? standsFor(liveFeeds(), lead) ?? lead : worker;
 					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === target);
 					let content: string;
 					if (mine) {
-						const name = pane === undefined ? "your lead" : paneName(pane);
-						const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
-						content = to === "user"
-							? `You left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
-							: `You joined ${crewOf} and report to ${name} now. Send it your results with simul_message.`;
+						content = selfNote(to, pane);
 					} else {
 						const name = pane === undefined ? "A worker" : `${paneName(pane)} (pane ${String(pane.pane)})`;
 						content = to === "user"
@@ -5363,11 +5368,85 @@ export default function simulFeed(pi: FeedApi) {
 					pi.sendMessage({ customType: "tern-radar-crew", content: simulNote(content), display: true }, { triggerTurn: false });
 				}
 			}
-			if (self !== undefined) told.self = self;
+			if (self !== undefined && told.self === heard) told.self = self;
 			for (const [child, to] of kids) told.kids.set(child, to);
 			told.mtime = mtime;
 		} catch (err) { report(pi, "crew notices", err); }
 		finally { looking = false; }
+	};
+
+	// A worker's own note on its leave or join; `lead` is its lead's pane when
+	// the pane list names it.
+	const selfNote = (to: To, lead: Obj | undefined): string => {
+		const name = lead === undefined ? "your lead" : paneName(lead);
+		const crewOf = lead === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(lead.pane)})`;
+		return to === "user"
+			? `You left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
+			: `You joined ${crewOf} and report to ${name} now. Send it your results with simul_message.`;
+	};
+
+	// The leave by your prompt (CONTEXT.md: released worker): before a prompt
+	// you typed, a worker that still reports to its lead leaves the crew as
+	// Leave crew does when Simul's host marks it released (`links_v1`
+	// `released`, Links.released_sessions) and the lead's own feed agrees: a
+	// lead the host saw finish (`finished`) is idle (not working, no open
+	// ask), and one it saw close (`closed`) runs in no live pane (a lead
+	// whose pane had no facts yet reads as closed to the host). The leave is
+	// a lineage entry that reports to you, ordered after any choice in Simul's
+	// kv (the extension never writes Tern's kv file), and its note comes with
+	// this prompt, so the turn knows whom it reports to. A leave or a join you
+	// made in Simul that this worker has not heard yet (its look waits for an
+	// idle omp) comes with the prompt too. The lineage is the prompt's own
+	// session's: a switch replays the feed later. Returns the note and whom
+	// the worker reports to, or undefined.
+	const crewAtPrompt = async (f: Feed, session: string, ctx: FeedCtx | undefined): Promise<{ to: To; text: string } | undefined> => {
+		const lineage = lineageIn(ctx?.sessionManager) ?? (f.spawned !== undefined && f.spawned.session === session ? f.spawned.lineage : null);
+		if (lineage === null) return undefined;
+		const kv = readKv();
+		if (kv === undefined) return undefined;
+		let to = reportsTo(lineage, session, kv).to;
+		let left = false;
+		let panes: Obj[] | undefined;
+		const mark = obj(obj(kv.links_v1)?.released)?.[session];
+		if (to === "parent" && (mark === "finished" || mark === "closed") && pi.appendEntry !== undefined) {
+			const feeds = liveFeeds();
+			const lead = standsFor(feeds, lineage.parent_session);
+			const leadFeed = lead === undefined ? undefined : feeds.find(each => each.session === lead);
+			let free = leadFeed === undefined ? mark === "closed" : mark === "finished" && leadFeed.state === "idle";
+			// A lead with no feed (an omp without Simul, or one not written yet)
+			// still runs while a pane runs its session.
+			if (free && leadFeed === undefined) {
+				panes = await inspect(true).catch(() => undefined);
+				free = panes !== undefined && !panes.some(p => isOmp(p) && sessionOfFile(p.omp_session_file) === lineage.parent_session)
+					// The prompt's session still runs (a switch while the list loaded).
+					&& str(ctx?.sessionManager?.getSessionId?.()) === session;
+			}
+			if (free) {
+				// After a choice Simul stamped ahead of the clock (os.time() + 1); a
+				// Join in that same second then waits for the next one.
+				const chosen = num(obj(kv[`reports_v1.${session}`])?.at) ?? 0;
+				const leave: Lineage = { ...lineage, reports_to: "user", at: Math.max(nowS(), chosen + 0.001) };
+				pi.appendEntry(LINEAGE, leave);
+				f.lineage = leave;
+				f.dirty();
+				// Before the first look, this worker has heard of the crew it left:
+				// a note omp drops still comes from the crew notices.
+				if (crew === undefined || crew.session !== session) crew = { session, ticks: 0, kids: new Map(), self: to };
+				else crew.self ??= to;
+				to = "user";
+				left = true;
+			}
+		}
+		// A look finished, or a leave by your prompt set what it heard.
+		const told = crew !== undefined && crew.session === session && (crew.mtime !== undefined || crew.self !== undefined) ? crew : undefined;
+		if (!left && (told === undefined || to === (told.self ?? lineage.reports_to))) return undefined;
+		panes ??= await inspect().catch(() => [] as Obj[]);
+		const target = standsFor(liveFeeds(), lineage.parent_session) ?? lineage.parent_session;
+		const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === target);
+		if (!left) return { to, text: selfNote(to, pane) };
+		const name = pane === undefined ? "your lead" : paneName(pane);
+		const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
+		return { to, text: `This prompt is the user's, and ${name} no longer waits on you: you left ${crewOf} and report to the user now. Send ${name} no result.` };
 	};
 
 	// The reminder (CONTEXT.md: cleanup duty): before a prompt you typed, a
@@ -5375,7 +5454,9 @@ export default function simulFeed(pi: FeedApi) {
 	// the new prompt continues their task. Another agent's message (an
 	// envelope, from the inbox) and omp's own prompts (a compaction's
 	// continuation, never typed) bring none. `typed` holds what you submitted
-	// and its turn has not started yet (a queued message waits there).
+	// and its turn has not started yet (a queued message waits there). The
+	// leave by your prompt (crewAtPrompt) uses the same match, and its note
+	// comes first.
 	const typed: string[] = [];
 	on("input", (event, ctx) => {
 		if (bind(ctx) !== "main") return;
@@ -5398,21 +5479,39 @@ export default function simulFeed(pi: FeedApi) {
 			if (ENVELOPE.test(prompt) || PREFIX.test(prompt)) return undefined;
 			const session = str(ctx?.sessionManager?.getSessionId?.());
 			if (session === null) return undefined;
-			const workers = openWorkers(session);
-			if (workers.length === 0) return undefined;
-			const panes = await inspect();
-			const named: string[] = [];
-			for (const worker of workers) {
-				const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === worker.session);
-				if (pane === undefined) continue;
-				named.push(`${paneName(pane)} (pane ${String(pane.pane)}, ${worker.state})`);
-			}
-			if (named.length === 0) return undefined;
-			const one = named.length === 1;
-			const list = one ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
-			return { message: { customType: "tern-radar-workers", display: true,
-				content: simulNote(`${list} from your earlier task ${one ? "is" : "are"} still open. `
-					+ `If this prompt is new work, land or close ${one ? "it" : "them"} first. If it continues that task, keep ${one ? "it" : "them"}.`) } };
+			const notes: string[] = [];
+			let customType = "tern-radar-workers";
+			let carried: To | undefined;
+			try {
+				const said = feed === undefined || feed.closed ? undefined : await crewAtPrompt(feed, session, ctx);
+				if (said !== undefined) {
+					notes.push(said.text);
+					customType = "tern-radar-crew";
+					carried = said.to;
+				}
+			} catch (err) { report(pi, "leave by prompt", err); }
+			try {
+				const workers = openWorkers(session);
+				const panes = workers.length === 0 ? [] : await inspect();
+				const named: string[] = [];
+				for (const worker of workers) {
+					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === worker.session);
+					if (pane === undefined) continue;
+					named.push(`${paneName(pane)} (pane ${String(pane.pane)}, ${worker.state})`);
+				}
+				if (named.length > 0) {
+					const one = named.length === 1;
+					const list = one ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+					notes.push(`${list} from your earlier task ${one ? "is" : "are"} still open. `
+						+ `If this prompt is new work, land or close ${one ? "it" : "them"} first. If it continues that task, keep ${one ? "it" : "them"}.`);
+				}
+			} catch (err) { report(pi, "workers reminder", err); }
+			if (notes.length === 0) return undefined;
+			const content = simulNote(notes.join("\n\n"));
+			// Told once omp shows it (message_end): omp may drop a prompt you
+			// stop now, and the crew notices then tell it when it is idle.
+			if (carried !== undefined && crew !== undefined && crew.session === session) crew.carried = { to: carried, content };
+			return { message: { customType, display: true, content } };
 		} catch (err) { report(pi, "workers reminder", err); }
 		return undefined;
 	});
@@ -5449,6 +5548,11 @@ export default function simulFeed(pi: FeedApi) {
 		const message = obj(event.message);
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			if (message) feed.liveMessage(message, nowS());
+			// The crew note a prompt of yours took along is in the history now.
+			if (message?.role === "custom" && crew?.carried !== undefined && textOf(message.content) === crew.carried.content) {
+				crew.self = crew.carried.to;
+				crew.carried = undefined;
+			}
 			if (message?.role === "user") {
 				feed.compactionChanged();
 				// The task's prompt is in the history now: the side turn that names the session sees it.

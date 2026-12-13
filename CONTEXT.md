@@ -80,8 +80,9 @@ _Avoid_: reply (a reply answers a message), result, summary
 **Released worker**:
 A live, idle worker whose lead closed, or ended a turn with a done report,
 with no open message between them, whether or not that turn used the worker.
-Simul names no state for it. A message you send it from Simul (not a `/`
-command) makes it leave the crew. Its lead's close does not close it.
+Simul names no state for it. A prompt from you, sent from Simul or typed in
+its omp pane (not a `/` command), makes it leave the crew. Its lead's close
+does not close it.
 _Avoid_: loose, loose child, loose crew, orphan, leftover, stale crew
 
 **Unreported worker**:
@@ -91,7 +92,7 @@ _Avoid_: unfinished, pending worker
 
 **Leave crew**:
 A worker starting to report to you instead of its lead, because you gave it
-work outside the lead's task: Leave crew from its menu, or a message from you
+work outside the lead's task: Leave crew from its menu, or a prompt from you
 to a released worker. A prompt to a worker its lead still waits on does not
 make it leave its crew. The lead's open messages to the worker are cancelled; a later
 reply from the worker goes to you, and joining the crew again does not reopen

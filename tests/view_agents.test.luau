@@ -2654,9 +2654,13 @@ do
 		local button = Fake.by_key(row, "close")
 		check("the directory names and selects member " .. pane, Fake.text(Fake.by_key(row, "name")) == by_pane(ctx.list, pane).title
 			and Fake.act(row) == "crew-pick=106:" .. pane)
-		check("only workers have a directory close: " .. pane,
-			if pane == 106 then button == nil else Fake.act(button) == "sheet-close=" .. pane)
+		check("every directory row closes its own member, the lead's too: " .. pane, Fake.act(button) == "sheet-close=" .. pane)
 	end
+	local group = Fake.by_key(directory, "workers")
+	check("the directory sets the lead's row apart: first, and its workers' rows in a group under it",
+		Fake.has_class(Fake.by_key(directory, "t106"), "is-lead") and group ~= nil and Fake.by_key(group, "t106") == nil
+		and Fake.by_key(group, "t101") ~= nil and Fake.by_key(group, "t104") ~= nil)
+	check("the tabs set the lead's tab apart with a rule", Fake.by_key(Fake.by_key(crew_card, "crew-tabs"), "sep") ~= nil)
 	ctx.ui.info = nil
 	check("a crew counts once, in its card's lane", Top.counts(ctx.list).needs == #Model.lane(ctx.list, "needs")
 		and Top.counts(ctx.list).working == #Model.lane(ctx.list, "working") and Top.counts(ctx.list).idle == #Model.lane(ctx.list, "idle"))

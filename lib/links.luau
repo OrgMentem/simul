@@ -627,14 +627,16 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	end
 	return turns
 end
-local function store(t: any, edges: { SavedEdge }, turns: any, previous: any)
+-- `released`: the released workers' sessions (L.released_sessions), for the
+-- omp extension.
+local function store(t: any, edges: { SavedEdge }, turns: any, previous: any, released: any)
 	local rows: { [string]: { SavedEdge } } = {}
 	for _, e in edges do
 		local key = tostring(e.from)
 		rows[key] = rows[key] or {}
 		table.insert(rows[key], e)
 	end
-	local value = { schema = 1, panes = rows, turns = turns }
+	local value = { schema = 1, panes = rows, turns = turns, released = released }
 	if not Kv.equal(value, previous) then Kv.set(t, C.LINKS_KEY, value) end
 end
 
@@ -729,7 +731,8 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 	end
 	for _, e in retained do
 		if facts[e.from] == nil or facts[e.to] == nil then
-			store(t, retained, if type(view) == "table" then view.turns else {}, previous)
+			store(t, retained, if type(view) == "table" then view.turns else {}, previous,
+				if type(previous) == "table" then previous.released else nil)
 			return
 		end
 	end
@@ -764,7 +767,34 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			a.reports_to, a.cancelled = C.reports_to(a.lineage, if ok then C.read_report(raw) else nil)
 		end
 	end
-	store(t, L.reconcile(agents, retained, now), turns, previous)
+	local edges = L.reconcile(agents, retained, now)
+	store(t, edges, turns, previous, L.released_sessions(agents, edges))
+end
+
+-- The omp sessions of the released workers among `agents` (L.released), or
+-- nil for none: the ledger's `released`, which the omp extension reads when
+-- you type a prompt to a worker (omp/FEED.md, the leave by your prompt).
+-- Each says why: `finished` (its live lead finished with it) or `closed`
+-- (no live pane runs its lead). `agents` are the host's, every pane of the
+-- machine with facts, so a lead whose pane has no facts yet reads as closed:
+-- the extension checks the lead's own feed.
+function L.released_sessions(agents: Agents, edges: { SavedEdge }): { [string]: string }?
+	local sessions: { [string]: boolean } = {}
+	for _, a in agents do
+		if a.omp_session ~= nil then sessions[a.omp_session :: string] = true end
+		for _, old in a.forked_from or {} do sessions[old] = true end
+	end
+	local out: { [string]: string }? = nil
+	for _, a in agents do
+		local session = a.omp_session
+		if session ~= nil and L.released(a, agents, edges, sessions) then
+			local lead = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= a.pane and live(o) end)
+			local set = out or {}
+			set[session] = if lead ~= nil then "finished" else "closed"
+			out = set
+		end
+	end
+	return out
 end
 
 return L

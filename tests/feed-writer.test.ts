@@ -2400,6 +2400,92 @@ try {
 	assert.deepEqual(notes(), ["A worker left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result."]);
 	fs.rmSync(path.join(dir, "w2-session.json"));
 	console.log("ok   crew notices: a leave or a join shows once to an idle worker and its lead; none on a first look, while working, from a bad kv file or for another session");
+	// The leave by your prompt: a worker that Simul's host marks released
+	// (links_v1.released) leaves its lead's crew when you prompt it: a lineage
+	// entry that reports to you, after any kv choice, and a note with the
+	// prompt that the crew notices do not repeat once omp shows it. Not for a
+	// worker the host does not mark, not while its lead works or asks, not
+	// when a lead the host took for closed runs, not for another agent's message.
+	const leadFeed = path.join(dir, "lead-session.json");
+	const leadBefore = fs.existsSync(leadFeed) ? fs.readFileSync(leadFeed, "utf8") : undefined;
+	const leadIs = (state: string) => fs.writeFileSync(leadFeed, JSON.stringify({ session_id: "lead-session", pid: process.pid, state, pane: 16 }));
+	const prompted = async (text: string) => {
+		typed({ type: "input", text, source: "interactive" }, ctx);
+		const result = await remind({ type: "before_agent_start", prompt: text }, ctx);
+		return result === undefined ? undefined : record(record(result).message);
+	};
+	// omp shows a note the prompt took along.
+	const shown = (note: Record<string, unknown> | undefined) =>
+		emit("message_end", { message: { role: "custom", customType: note?.customType, content: note?.content, display: true } });
+	const movedOut = { "reports_v1.w1-session": { reports_to: "user", at: 9 } };
+	kvRaw(JSON.stringify(movedOut));
+	await look();
+	notes();
+	const entriesBefore = appended.length;
+	assert.equal(await prompted("Plan the docs."), undefined, "a worker the host does not mark stays in the crew");
+	// A join Simul stamped ahead of the clock: the leave still comes after it.
+	const ahead = Date.now() / 1000 + 5;
+	const marked = (why: string) => kvRaw(JSON.stringify({ ...movedOut, "reports_v1.fixture": { reports_to: "parent", at: ahead },
+		links_v1: { released: { fixture: why } } }));
+	marked("finished");
+	leadIs("working");
+	assert.equal(await prompted("Plan the docs."), undefined, "a lead that works again since the mark keeps it");
+	leadIs("waiting-for-input");
+	assert.equal(await prompted("Plan the docs."), undefined, "a lead that asks something keeps it");
+	leadIs("idle");
+	marked("closed");
+	assert.equal(await prompted("Plan the docs."), undefined, "a lead the host took for closed but that runs keeps it");
+	fs.rmSync(leadFeed);
+	assert.equal(await prompted("Plan the docs."), undefined, "so does one without a feed whose pane still runs its session");
+	leadIs("idle");
+	marked("finished");
+	assert.equal(await prompted("[simul_message id: lv1; from: 16; title: LEAD; reply: no; re: -]\nNext part."), undefined,
+		"another agent's message moves nothing");
+	assert.equal(appended.length, entriesBefore, "nothing written");
+	const left = await prompted("Plan the docs.");
+	assert.equal(left?.customType, "tern-radar-crew");
+	assert.match(String(left?.content), /\nThis prompt is the user's, and LEAD no longer waits on you: you left LEAD's crew \(pane 16\) and report to the user now\. Send LEAD no result\.\n/);
+	const leave = record(appended.at(-1)?.data);
+	assert.deepEqual({ ...leave, at: 0 }, { ...spawnedLineage, reports_to: "user", at: 0 }, "the leave copies the lineage and reports to you");
+	assert.ok(Number(leave.at) > ahead, "the leave comes after the choice");
+	flush();
+	const feedFile = path.join(dir, "fixture.json");
+	assert.equal(record(record(JSON.parse(fs.readFileSync(feedFile, "utf8"))).lineage).reports_to, "user", "its feed says it reports to you");
+	shown(left);
+	await look();
+	assert.deepEqual(notes(), [], "the crew notices do not repeat a leave omp showed");
+	assert.equal(await prompted("And the changelog."), undefined, "a worker that left gets no second note");
+	// A join you made in Simul that the worker has not heard comes with your
+	// next prompt. When omp drops that prompt, the crew notices still tell it.
+	kvRaw(JSON.stringify({ ...movedOut, "reports_v1.fixture": { reports_to: "parent", at: Number(leave.at) + 1 } }));
+	const joined = await prompted("Back to the lead's task.");
+	assert.match(String(joined?.content), /\nYou joined LEAD's crew \(pane 16\) and report to LEAD now\. Send it your results with simul_message\.\n/);
+	await look();
+	assert.deepEqual(notes(), [youJoined], "a note omp did not show still comes");
+	kvRaw(JSON.stringify({ ...movedOut, "reports_v1.fixture": { reports_to: "user", at: Number(leave.at) + 2 } }));
+	const again = await prompted("Do the changelog yourself.");
+	assert.match(String(again?.content), /\nYou left LEAD's crew \(pane 16\) and report to the user now\./);
+	shown(again);
+	await look();
+	assert.deepEqual(notes(), [], "the crew notices do not repeat a leave the prompt carried");
+	// A leave by your prompt before the session's first look: when omp drops
+	// its note, that first look tells it.
+	const ownSessionId = ctx.sessionManager.getSessionId;
+	ctx.sessionManager.getSessionId = () => "fresh";
+	persist({ type: "custom", customType: "tern-radar-lineage", data: spawnedLineage } as Entry);
+	kvRaw(JSON.stringify({ links_v1: { released: { fresh: "finished" } } }));
+	assert.match(String((await prompted("A new task."))?.content), /you left LEAD's crew \(pane 16\)/);
+	await look();
+	assert.deepEqual(notes(), [youLeft], "the first look tells a leave omp did not show");
+	ctx.sessionManager.getSessionId = ownSessionId;
+	// The spawn's lineage again, for the checks below.
+	persist({ type: "custom", customType: "tern-radar-lineage", data: spawnedLineage } as Entry);
+	emit("session_switch");
+	flush();
+	assert.deepEqual(record(JSON.parse(fs.readFileSync(feedFile, "utf8"))).lineage, spawnedLineage);
+	if (leadBefore === undefined) fs.rmSync(leadFeed, { force: true });
+	else fs.writeFileSync(leadFeed, leadBefore);
+	console.log("ok   leave by your prompt: a prompt from you to a released worker moves it out of the crew once, with a note; a join or leave it has not heard comes with the next prompt");
 	fs.rmSync(path.join(dir, "w1-session.json"));
 	fs.rmSync(socketDir, { recursive: true, force: true });
 	if (previousSocket === undefined) delete process.env.TERN_PANE_SOCKET;

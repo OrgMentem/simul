@@ -237,13 +237,17 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	end
 	local main = U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head)
 	table.insert(kids, main)
+	-- The member list in place of the tabs (the header dots, Crew.lamps).
+	local listing = open and picked ~= nil and ctx.ui.info == "crew-titles-" .. root.pane
 	if open and picked ~= nil then
 		-- The member tabs: Simul's own buttons in Tern's segmented look (a
 		-- native tab's label takes spans only), each with its cache's time
 		-- left as a line along its top edge (user, 2026-11-29: "just the top
 		-- line for cache ttl", prototype/crew-tab-meters).
-		local listing = ctx.ui.info == "crew-titles-" .. root.pane
 		local tabs = {}
+		-- The list's worker rows, under the lead's row (user, 2026-12-13:
+		-- "we should distinguish the lead from the workers").
+		local workers = {}
 		local body = {}
 		-- A crew whose members run from more than one project gives each tab
 		-- its member's project mark, as the card header draws it (its tile
@@ -293,22 +297,39 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 					member_ctx.ui.open, member_ctx.ui.crew_active = pane, nil
 					body = Card.body_parts(member_ctx, picked, {}, label)
 				end
-				if (listing and pane ~= root.pane) or (not listing and pane == picked.pane) then
+				-- Every row of the list closes its member only, the lead's too
+				-- (user, 2026-12-13: "the lead has no x to close"): a lead's close
+				-- asks first, and its workers stay open (lib/close_undo.luau). The
+				-- header's × closes them all.
+				local lead = pane == root.pane
+				if listing or pane == picked.pane then
 					table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close"))
 				end
 				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
-				local title = name .. (if gone then " · its folder is gone" elseif mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
-				table.insert(tabs, U.el("button", {
+				local title = name .. (if lead then " · lead" else "") .. (if gone then " · its folder is gone" elseif mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
+				table.insert(if listing and not lead then workers else tabs, U.el("button", {
 					key = "t" .. pane,
-					class = "ar-ct" .. (if pane == picked.pane then " is-on" else "") .. (if gone then " is-gone" else ""),
+					class = "ar-ct" .. (if lead then " is-lead" else "") .. (if pane == picked.pane then " is-on" else "") .. (if gone then " is-gone" else ""),
 					title = title,
 					actions = { click = "crew-pick=" .. root.pane .. ":" .. pane },
 				}, label))
+				-- The tabs set the lead's apart from its workers' with a rule.
+				if lead and not listing and #crew.members > 1 then table.insert(tabs, U.el("i", { key = "sep", class = "ar-ct-sep" })) end
 			end
 		end
-		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, {
-			U.div("ar-crew-members", tabs, "members"),
-		}))
+		-- The list is Tern's scroll node: its thumb shows on each scroll, also
+		-- on a phone, where a plain scroller's bar never shows (it waits for a
+		-- pointer; user, 2026-12-13: "there's no scrollbar here, even though it
+		-- does scroll"). Its worker rows sit in a group under the lead's row.
+		local members: any
+		if listing then
+			-- `tabs` holds the lead's row alone here (Crew.order puts it first).
+			table.insert(tabs, U.div("ar-crew-workers", workers, "workers"))
+			members = U.node("scroll", { key = "members", role = "ar-crew-scroll" }, tabs)
+		else
+			members = U.div("ar-crew-members", tabs, "members")
+		end
+		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, { members }))
 		for _, child in body do
 			-- Only a need or a work update can remain in the member's tap area.
 			if child.p.key == "main" then child.p.key = "member-info" end
@@ -336,7 +357,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	end
 	-- Its menu and copy check are the picked member's (Card.finish: one check,
 	-- also while the crew is closed and draws no member parts).
-	local class = Card.classes(ctx, root, place, edge, false) .. " ar-crew"
+	local class = Card.classes(ctx, root, place, edge, false) .. " ar-crew" .. (if listing then " is-listing" else "")
 	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then
 		class ..= " is-dialog"
 	end

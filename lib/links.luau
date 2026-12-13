@@ -774,23 +774,24 @@ end
 -- The omp sessions of the released workers among `agents` (L.released), or
 -- nil for none: the ledger's `released`, which the omp extension reads when
 -- you type a prompt to a worker (omp/FEED.md, the leave by your prompt).
--- Each says why: `finished` (its live lead finished with it) or `closed`
--- (no live pane runs its lead). `agents` are the host's, every pane of the
--- machine with facts, so a lead whose pane has no facts yet reads as closed:
--- the extension checks the lead's own feed.
-function L.released_sessions(agents: Agents, edges: { SavedEdge }): { [string]: string }?
+-- Each is `{ why, turn? }`: `finished` (its live lead finished with it;
+-- `turn` is when that lead's last turn began, so a later turn's request is
+-- not covered) or `closed` (no live pane runs its lead). `agents` are the
+-- host's, every pane of the machine with facts, so a lead whose pane has no
+-- facts yet reads as closed: the extension checks the lead's own feed.
+function L.released_sessions(agents: Agents, edges: { SavedEdge }): { [string]: { why: string, turn: number? } }?
 	local sessions: { [string]: boolean } = {}
 	for _, a in agents do
 		if a.omp_session ~= nil then sessions[a.omp_session :: string] = true end
 		for _, old in a.forked_from or {} do sessions[old] = true end
 	end
-	local out: { [string]: string }? = nil
+	local out: { [string]: { why: string, turn: number? } }? = nil
 	for _, a in agents do
 		local session = a.omp_session
 		if session ~= nil and L.released(a, agents, edges, sessions) then
 			local lead = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= a.pane and live(o) end)
 			local set = out or {}
-			set[session] = if lead ~= nil then "finished" else "closed"
+			set[session] = if lead ~= nil then { why = "finished", turn = lead.turn_started } else { why = "closed" }
 			out = set
 		end
 	end

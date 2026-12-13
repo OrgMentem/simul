@@ -2408,7 +2408,8 @@ try {
 	// when a lead the host took for closed runs, not for another agent's message.
 	const leadFeed = path.join(dir, "lead-session.json");
 	const leadBefore = fs.existsSync(leadFeed) ? fs.readFileSync(leadFeed, "utf8") : undefined;
-	const leadIs = (state: string) => fs.writeFileSync(leadFeed, JSON.stringify({ session_id: "lead-session", pid: process.pid, state, pane: 16 }));
+	const leadIs = (state: string, started = 70) => fs.writeFileSync(leadFeed,
+		JSON.stringify({ session_id: "lead-session", pid: process.pid, state, pane: 16, turn: { started_at: started } }));
 	const prompted = async (text: string) => {
 		typed({ type: "input", text, source: "interactive" }, ctx);
 		const result = await remind({ type: "before_agent_start", prompt: text }, ctx);
@@ -2426,8 +2427,10 @@ try {
 	// A join Simul stamped ahead of the clock: the leave still comes after it.
 	const ahead = Date.now() / 1000 + 5;
 	const marked = (why: string) => kvRaw(JSON.stringify({ ...movedOut, "reports_v1.fixture": { reports_to: "parent", at: ahead },
-		links_v1: { released: { fixture: why } } }));
+		links_v1: { released: { fixture: why === "finished" ? { why, turn: 70 } : { why } } } }));
 	marked("finished");
+	leadIs("idle", 80);
+	assert.equal(await prompted("Plan the docs."), undefined, "a mark from the lead's earlier turn does not cover its new one");
 	leadIs("working");
 	assert.equal(await prompted("Plan the docs."), undefined, "a lead that works again since the mark keeps it");
 	leadIs("waiting-for-input");
@@ -2437,7 +2440,8 @@ try {
 	assert.equal(await prompted("Plan the docs."), undefined, "a lead the host took for closed but that runs keeps it");
 	fs.rmSync(leadFeed);
 	assert.equal(await prompted("Plan the docs."), undefined, "so does one without a feed whose pane still runs its session");
-	leadIs("idle");
+	// The same turn, dated a moment apart after the lead's reload: it counts.
+	leadIs("idle", 70.4);
 	marked("finished");
 	assert.equal(await prompted("[simul_message id: lv1; from: 16; title: LEAD; reply: no; re: -]\nNext part."), undefined,
 		"another agent's message moves nothing");
@@ -2473,7 +2477,7 @@ try {
 	const ownSessionId = ctx.sessionManager.getSessionId;
 	ctx.sessionManager.getSessionId = () => "fresh";
 	persist({ type: "custom", customType: "tern-radar-lineage", data: spawnedLineage } as Entry);
-	kvRaw(JSON.stringify({ links_v1: { released: { fresh: "finished" } } }));
+	kvRaw(JSON.stringify({ links_v1: { released: { fresh: { why: "finished", turn: 70 } } } }));
 	assert.match(String((await prompted("A new task."))?.content), /you left LEAD's crew \(pane 16\)/);
 	await look();
 	assert.deepEqual(notes(), [youLeft], "the first look tells a leave omp did not show");

@@ -2135,10 +2135,14 @@ end
 
 -- Whom an agent reports to now, and the lead's messages your leave
 -- cancelled: your choice when it is newer than the lineage, else the
--- lineage. Nil, nil when nothing spawned it (it reports to you).
+-- lineage. The cancelled messages stay with a newer lineage that reports to
+-- you (a leave by your prompt, omp/FEED.md), so none comes back; a new
+-- spawn's lineage drops them. Nil, nil when nothing spawned it (it reports
+-- to you).
 function Contracts.reports_to(lineage: Lineage?, choice: Report?): (ReportsTo?, { string }?)
 	if lineage == nil then return nil, nil end
-	if choice == nil or choice.at < lineage.at then return lineage.reports_to, nil end
+	if choice == nil then return lineage.reports_to, nil end
+	if choice.at < lineage.at then return lineage.reports_to, if lineage.reports_to == "user" then choice.cancelled else nil end
 	return choice.reports_to, choice.cancelled
 end
 

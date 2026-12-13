@@ -268,11 +268,12 @@ do
 	local states = { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "idle", at = 25 }, ["3"] = { state = "idle", at = 25 } }
 	L.publish(api, facts, states, { true, true, true }, 30)
 	local released = if ledger ~= nil then ledger.released else nil
-	check("the host marks a worker its lead finished with, and one whose lead no pane runs, each with why",
-		released ~= nil and released.w1 == "finished" and released.w2 == "closed" and released.lead == nil)
+	check("the host marks a worker its lead finished with, with the lead's turn, and one whose lead no pane runs",
+		released ~= nil and released.w1 ~= nil and released.w1.why == "finished" and released.w1.turn == 10
+		and released.w2 ~= nil and released.w2.why == "closed" and released.lead == nil)
 	states["1"].state = "working"
 	L.publish(api, facts, states, { true, true, true }, 31)
-	check("not a worker whose lead works", ledger.released ~= nil and ledger.released.w1 == nil and ledger.released.w2 == "closed")
+	check("not a worker whose lead works", ledger.released ~= nil and ledger.released.w1 == nil and ledger.released.w2.why == "closed")
 end
 
 local function envelope(id, from, expects_reply, reply_to)
@@ -855,8 +856,12 @@ do
 	local rt1, c1 = C.reports_to(l5, { reports_to = "user", at = 30, cancelled = { "id:a" } })
 	local rt2, c2 = C.reports_to(l5, { reports_to = "parent", at = 40, cancelled = { "id:a" } })
 	local rt3, c3 = C.reports_to(l5, { reports_to = "user", at = 2, cancelled = { "id:a" } })
-	check("reports_to: a newer choice counts and a join keeps the cancelled list; an older one does not count",
+	-- A leave by your prompt: a newer lineage that reports to you.
+	local left = lineage("lead", 7, 5); left.reports_to = "user"
+	local rt4, c4 = C.reports_to(left, { reports_to = "parent", at = 2, cancelled = { "id:a" } })
+	check("reports_to: a newer choice counts and a join keeps the cancelled list; an older one does not count, and a new spawn drops its list",
 		rt1 == "user" and c1[1] == "id:a" and rt2 == "parent" and c2[1] == "id:a" and rt3 == "parent" and c3 == nil and C.reports_to(nil, nil) == nil)
+	check("reports_to: a leave by your prompt keeps the list an older leave cancelled", rt4 == "user" and c4 ~= nil and c4[1] == "id:a")
 end
 
 do

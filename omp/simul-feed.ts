@@ -590,13 +590,15 @@ function readKv(): Obj | undefined {
 // (`Links.edge_key`, kept after a join): your leave or join choice in Simul's
 // kv (`reports_v1.<session>`) when it is newer than the lineage, else the
 // lineage.
+// The cancelled requests stay with a newer lineage that reports to you (a
+// leave by your prompt), so none comes back; a new spawn's lineage drops them.
 function reportsTo(lineage: Lineage, session: string, kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
 	const row = obj(kv?.[`reports_v1.${session}`]);
+	const cancelled = Array.isArray(row?.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
 	if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
-		const cancelled = Array.isArray(row.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
 		return { to: row.reports_to, cancelled };
 	}
-	return { to: lineage.reports_to, cancelled: [] };
+	return { to: lineage.reports_to, cancelled: lineage.reports_to === "user" ? cancelled : [] };
 }
 // The omp session id of a pane's session file (`<stamp>_<id>.jsonl`).
 function sessionOfFile(file: string): string | undefined {
@@ -672,9 +674,10 @@ function headerParent(file: string): string | null {
 	return found;
 }
 // The feeds of the live sessions (pid alive): their sessions, lineages,
-// states, the sessions they continue and their Tern panes (null: an omp
-// outside Tern; undefined: an older writer, which does not say).
-type LiveFeed = { session: string; lineage: Lineage | null; state: string; forkedFrom: string[]; pane: number | null | undefined };
+// states, when their turn began, the sessions they continue and their Tern
+// panes (null: an omp outside Tern; undefined: an older writer, which does
+// not say).
+type LiveFeed = { session: string; lineage: Lineage | null; state: string; turn: number | null; forkedFrom: string[]; pane: number | null | undefined };
 function liveFeeds(): LiveFeed[] {
 	const out: LiveFeed[] = [];
 	let names: string[] = [];
@@ -687,7 +690,7 @@ function liveFeeds(): LiveFeed[] {
 			if (session === null || pid === null || !pidAlive(pid)) continue;
 			const forked = Array.isArray(value?.forked_from) ? value.forked_from.filter((id): id is string => typeof id === "string") : [];
 			const pane = value?.pane === undefined ? undefined : num(value.pane);
-			out.push({ session, lineage: lineageOf(value?.lineage), state: str(value?.state) ?? "idle", forkedFrom: forked, pane });
+			out.push({ session, lineage: lineageOf(value?.lineage), state: str(value?.state) ?? "idle", turn: num(obj(value?.turn)?.started_at), forkedFrom: forked, pane });
 		} catch {}
 	}
 	return out;
@@ -5309,6 +5312,8 @@ export default function simulFeed(pi: FeedApi) {
 	// a steer, before it has run any tool.
 	type To = "parent" | "user";
 	const CREW_RESCAN = 15;
+	// How long a prompt waits for Tern's pane list (crewAtPrompt).
+	const PROMPT_INSPECT_MS = 1500;
 	// `carried`: a note on this worker's own leave or join that a prompt of
 	// yours took along (crewAtPrompt); it counts as told once omp shows it.
 	let crew: { session: string; mtime?: number; ticks: number; self?: To; carried?: { to: To; content: string }; kids: Map<string, To> } | undefined;
@@ -5407,16 +5412,23 @@ export default function simulFeed(pi: FeedApi) {
 		let to = reportsTo(lineage, session, kv).to;
 		let left = false;
 		let panes: Obj[] | undefined;
-		const mark = obj(obj(kv.links_v1)?.released)?.[session];
-		if (to === "parent" && (mark === "finished" || mark === "closed") && pi.appendEntry !== undefined) {
+		const mark = obj(obj(obj(kv.links_v1)?.released)?.[session]);
+		if (to === "parent" && (mark?.why === "finished" || mark?.why === "closed") && pi.appendEntry !== undefined) {
 			const feeds = liveFeeds();
 			const lead = standsFor(feeds, lineage.parent_session);
 			const leadFeed = lead === undefined ? undefined : feeds.find(each => each.session === lead);
-			let free = leadFeed === undefined ? mark === "closed" : mark === "finished" && leadFeed.state === "idle";
+			// A finished mark holds for the lead's turn the host saw finish: a
+			// later turn (a new request to this worker) waits for the next mark.
+			// A replay after a reload dates the turn from its saved entry, which
+			// can differ from the live clock by a moment.
+			const turn = num(mark.turn);
+			let free = leadFeed === undefined ? mark.why === "closed"
+				: mark.why === "finished" && leadFeed.state === "idle" && (turn === null || (leadFeed.turn !== null && Math.abs(leadFeed.turn - turn) < 1));
 			// A lead with no feed (an omp without Simul, or one not written yet)
-			// still runs while a pane runs its session.
+			// still runs while a pane runs its session. The prompt waits for the
+			// pane list at most PROMPT_INSPECT_MS.
 			if (free && leadFeed === undefined) {
-				panes = await inspect(true).catch(() => undefined);
+				panes = await inspect(true, AbortSignal.timeout(PROMPT_INSPECT_MS)).catch(() => undefined);
 				free = panes !== undefined && !panes.some(p => isOmp(p) && sessionOfFile(p.omp_session_file) === lineage.parent_session)
 					// The prompt's session still runs (a switch while the list loaded).
 					&& str(ctx?.sessionManager?.getSessionId?.()) === session;
@@ -5440,10 +5452,15 @@ export default function simulFeed(pi: FeedApi) {
 		// A look finished, or a leave by your prompt set what it heard.
 		const told = crew !== undefined && crew.session === session && (crew.mtime !== undefined || crew.self !== undefined) ? crew : undefined;
 		if (!left && (told === undefined || to === (told.self ?? lineage.reports_to))) return undefined;
-		panes ??= await inspect().catch(() => [] as Obj[]);
+		panes ??= await inspect(false, AbortSignal.timeout(PROMPT_INSPECT_MS)).catch(() => [] as Obj[]);
 		const target = standsFor(liveFeeds(), lineage.parent_session) ?? lineage.parent_session;
 		const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === target);
-		if (!left) return { to, text: selfNote(to, pane) };
+		if (!left) {
+			// A choice you made while the pane list loaded: the crew notices tell it.
+			const now = readKv();
+			if (now === undefined || reportsTo(lineage, session, now).to !== to) return undefined;
+			return { to, text: selfNote(to, pane) };
+		}
 		const name = pane === undefined ? "your lead" : paneName(pane);
 		const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
 		return { to, text: `This prompt is the user's, and ${name} no longer waits on you: you left ${crewOf} and report to the user now. Send ${name} no result.` };

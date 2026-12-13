@@ -366,12 +366,6 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	if new_chip ~= nil then
 		table.insert(trail, 1, new_chip)
 	end
-	-- The open card held in its old lane while its agent moved by itself
-	-- (lib/open_hold.luau): its chip follows it.
-	local held = ctx.open_hold
-	if held ~= nil and held.pane == agent.pane then
-		table.insert(trail, 1, require("./open_hold").chip(held))
-	end
 	-- A needs-you card's header has no wait time: its cache bar says how long
 	-- (user, 2026-11-06: "remove the wait time from the header").
 	if needs then
@@ -1907,10 +1901,6 @@ local function idle_row(ctx: C.ViewCtx, agent: C.Agent, open: boolean): any
 	local parts = Card.head_parts(ctx, agent)
 	local lead = if parts ~= nil then parts.lead else { U.lamp("idle") }
 	local trail: { any } = {}
-	local held = ctx.open_hold
-	if held ~= nil and held.pane == agent.pane then
-		table.insert(trail, require("./open_hold").chip(held))
-	end
 	local mark = draft_mark(ctx, agent)
 	if mark ~= nil then
 		table.insert(trail, mark)
@@ -1979,10 +1969,6 @@ local function parked_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean?): { an
 		table.insert(trail, project)
 	end
 	table.insert(trail, unpark_icon(agent))
-	local held = ctx.open_hold
-	if held ~= nil and held.pane == agent.pane then
-		table.insert(trail, require("./open_hold").chip(held))
-	end
 	local row = Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "card=" .. agent.pane } }, title_node(agent), agent.window, { U.lamp(agent.state) }, trail, "button")
 	return if open then { row, parked_open(ctx, agent) } else { row }
 end

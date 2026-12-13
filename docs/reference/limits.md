@@ -193,14 +193,11 @@ See [Simul keys](keys.md) for lane navigation and
 - See [Run from a header menu](../guide/run-commands.md#run-from-a-header-menu)
   for the phone's menu height limit.
 - Reloading Simul can clear your scroll position and selection outside fields.
-- Simul counts a lane change as yours only if it comes within 15 seconds
-  of your act on the card in Simul. After a later change, or an answer
-  that you type in the agent's pane, the open card follows the agent to
-  its new lane. The next card of the old lane does not open.
-- Simul sees your taps and keys, but not your scrolling. If you only scroll
-  while you read, the open card follows its agent with no chip.
-- A crew card, and every card while a Focus picks agents, follow the agent
-  at once with no chip.
+- Simul counts a lane change as yours only if it is the agent's first
+  change in the minute after your act on the card in Simul. After a later
+  change, the open card follows the agent to its new lane. A prompt that
+  you type in the agent's pane counts as yours only if you went there from
+  the card with `⏎` and did not tap or press a key in Simul since.
 - If the whole message for an open idle card or a card with an open dialog
   is missing locally, Simul can ask the agent's home window for it. The
   successive retries become due 2, 5 and 10 seconds after each failed read.

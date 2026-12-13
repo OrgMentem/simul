@@ -39,20 +39,24 @@ For phone gestures, see [Phone](phone.md#browse-and-open-cards).
 
 The open card stays with its agent when the agent moves to another lane by
 itself. For example, a message from another agent can start its next turn
-while you read.
+while you read. The card then moves with the agent and stays open.
 
-- If you type in the card, the card moves with the agent and stays open.
-- If you tapped or pressed a key in the last 10 seconds, the card stays
-  where it is with a **Now Working** chip (or the agent's new lane). Tap the
-  chip to follow the card. The card follows by itself when you stop for 10
-  seconds, or after one minute. If you switch to the new lane, that card
-  opens there.
-- Otherwise, the card moves with the agent and stays open.
+When your own act moves the agent, the next card of the lane opens. If the
+lane has no other card, no card is open. Your acts include a reply, an
+answer, a send to an idle card, an interrupt, and a prompt that you type in
+the agent's pane after you jump there from the card with `⏎`. The agent's card is
+then the selected card of its new lane, so the lane toggle opens it. A
+dismissed card does not come back.
 
-After your own act moves the agent, such as an answer or a send to an idle
-card, the next card of the lane opens. The agent's card is then the selected
-card of its new lane, so the lane toggle opens it. A dismissed card does not
-come back. See [Known limits](../reference/limits.md#display-and-alerts).
+These cases keep the card with its agent:
+
+- You type in the card's open field when the agent moves.
+- You use **Interrupt and send**. The card follows the agent while the turn
+  stops and again when your text starts the next turn.
+- A send to a working agent does not move it. When its turn ends later, the
+  card follows it.
+
+See [Known limits](../reference/limits.md#display-and-alerts).
 
 | Command | Does |
 | --- | --- |

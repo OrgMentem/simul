@@ -1,28 +1,42 @@
 --!strict
--- Your own moves (0.380.2): when the list shows the open card's agent in
--- another lane, the card goes along to that lane (roster.luau `repair`),
--- unless your act on it in Simul moved it a moment before. Then the open card
--- hands on to the nearest card of its old lane, as a close does (user,
--- 2026-12-11: a message from another agent started the open card's next turn
--- while he read it, and "i was yanked to the top card").
+-- Your own moves: when the list shows the open card's agent in another lane,
+-- the card goes along to that lane (roster.luau `repair`), unless your act on
+-- it moved it. Then the open card hands on to the nearest card of its old
+-- lane, as a close does, and the new lane's cursor lands on the agent, so the
+-- lane toggle opens it (user, 2026-12-11: "when reading i was yanked to the
+-- top card"; 2026-12-13: "a user prompt to a needs you card should never
+-- follow the card to working ... and a working card should not remain in
+-- the needs you lane").
 --
 -- An act counts when its outbox record names an act that can move an agent
 -- (Contracts.MOVING_ACTS), and so does a crew change (`crew-leave`,
--- `crew-join`), which goes to kv instead. The note lasts TIME.own_move_ms.
+-- `crew-join`), which goes to kv instead. A send to a working agent steers or
+-- queues: it moves nothing. A jump to the agent's pane counts too: a prompt
+-- you type there is your act, until your next tap or key in Simul (`touched`).
+--
+-- Each note keeps the lane its card was in. It holds for one move out of that
+-- lane (`landed` drops it), at most TIME.own_move_ms (a jump: own_jump_ms).
 local C = require("./contracts")
 local Model = require("./model")
 
 local OwnMoves = {}
 
+export type Note = { lane: string?, till: number, jump: boolean? }
+export type Notes = { [number]: Note }
+
 -- The panes that the act of `record` can move to another lane: its pane, and
 -- a restart's targets (the sheet names them in the payload, not the pane).
-function OwnMoves.panes(record: C.Action): { number }
+-- `raw` (the list taken in): a send to an agent that works moves nothing.
+function OwnMoves.panes(record: C.Action, raw: C.List?): { number }
 	local out: { number } = {}
 	if not C.MOVING_ACTS[record.act] then
 		return out
 	end
 	if record.pane ~= nil then
-		table.insert(out, record.pane)
+		local agent = Model.by_pane(if raw ~= nil then raw.agents else nil, record.pane)
+		if record.act ~= "send" or agent == nil or agent.state ~= "working" then
+			table.insert(out, record.pane)
+		end
 	end
 	local targets = if type(record.payload) == "table" then record.payload.targets else nil
 	if type(targets) == "table" then
@@ -35,33 +49,84 @@ function OwnMoves.panes(record: C.Action): { number }
 	return out
 end
 
--- Notes `now` (tern.now() ms) as an act on each of `panes`, and on the crew
--- card each one sits on in `raw` (the list taken in) and in `shown` (the list
--- the roster draws: a Focus view rebuilds a crew under a lead it shows). The
--- open card is that crew's card. Notes older than TIME.own_move_ms go.
-function OwnMoves.note(acted: { [number]: number }, panes: { number }, raw: C.List?, shown: C.List?, now: number)
-	for pane, at in acted do
-		if now - at > C.TIME.own_move_ms then
+-- The card of `pane` in `raw` (the list taken in) and in `shown` (the list
+-- the roster draws: a Focus view rebuilds a crew under a lead it shows): its
+-- own, and the crew card it sits on in each. The open card is that crew's.
+local function cards(pane: number, raw: C.List?, shown: C.List?): { number }
+	local out = { pane }
+	for _, list in { raw, shown } do
+		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
+		if agent ~= nil and agent.crew ~= nil and not table.find(out, agent.crew) then
+			table.insert(out, agent.crew)
+		end
+	end
+	return out
+end
+
+-- Notes your act at `now` (tern.now() ms) on each of `panes` and on the crew
+-- card each one sits on, with the lane the card is in now. `jump`: you went
+-- to the agent's pane. Expired notes go.
+function OwnMoves.note(acted: Notes, panes: { number }, raw: C.List?, shown: C.List?, now: number, jump: boolean?)
+	for pane, note in acted do
+		if now > note.till then
 			acted[pane] = nil
 		end
 	end
-	local function crew_of(list: C.List?, pane: number)
-		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
-		if agent ~= nil and agent.crew ~= nil then
-			acted[agent.crew] = now
-		end
-	end
+	local till = now + (if jump then C.TIME.own_jump_ms else C.TIME.own_move_ms)
 	for _, pane in panes do
-		acted[pane] = now
-		crew_of(raw, pane)
-		crew_of(shown, pane)
+		for _, card in cards(pane, raw, shown) do
+			local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, card)
+				or Model.by_pane(if raw ~= nil then raw.agents else nil, card)
+			acted[card] = { lane = if agent ~= nil then agent.lane else nil, till = till, jump = jump }
+		end
 	end
 end
 
--- Whether your act moved the card of `pane` a moment ago.
-function OwnMoves.yours(acted: { [number]: number }, pane: number, now: number): boolean
-	local at = acted[pane]
-	return at ~= nil and now - at <= C.TIME.own_move_ms
+-- An act that did not happen after all: a refused or failed send, or the
+-- stop and send of "interrupt and send", whose card stays with its agent.
+function OwnMoves.forget(acted: Notes, pane: number, raw: C.List?, shown: C.List?)
+	for _, card in cards(pane, raw, shown) do
+		acted[card] = nil
+	end
+end
+
+-- Your tap or key in Simul: a prompt in a pane you jumped to no longer counts.
+function OwnMoves.touched(acted: Notes)
+	for pane, note in acted do
+		if note.jump then
+			acted[pane] = nil
+		end
+	end
+end
+
+-- Whether your act moved the card of `pane` out of `lane`.
+function OwnMoves.yours(acted: Notes, pane: number, lane: string, now: number): boolean
+	local note = acted[pane]
+	return note ~= nil and now <= note.till and (note.lane == nil or note.lane == lane)
+end
+
+-- roster.luau `repair`, after it placed the open card, with the lanes' orders:
+-- each noted card now in another lane than its note's, and that lane. Its note
+-- goes (it held for this move), and so does every expired one.
+function OwnMoves.landed(acted: Notes, order: { [string]: { number } }, now: number): { [number]: string }
+	local out: { [number]: string } = {}
+	for pane, note in acted do
+		if now > note.till then
+			acted[pane] = nil
+			continue
+		end
+		if note.lane == nil then
+			continue
+		end
+		for _, lane in C.LANES do
+			if lane ~= note.lane and table.find(order[lane] or {}, pane) ~= nil then
+				out[pane] = lane
+				acted[pane] = nil
+				break
+			end
+		end
+	end
+	return out
 end
 
 return OwnMoves

@@ -569,16 +569,13 @@ Contracts.TIME = {
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
 	places_s = 5, -- the window looks at its Tern sessions' projects at most this often
 	answer_wait_s = 15, -- an answered dialog's card waits this long for the list to show the next question or step
-	-- An open card whose agent changes lane this soon after one of Simul's
-	-- own acts on it (Contracts.MOVING_ACTS) hands on to the nearest card of
-	-- its old lane; a later move, or one with no act, takes the card along
-	-- (roster.luau `repair`).
-	own_move_ms = 15000,
-	-- The open card whose agent moved by itself stays in its old lane while
-	-- you tap or press keys this often, at most open_hold_max_ms
-	-- (lib/open_hold.luau).
-	open_hold_quiet_ms = 10000,
-	open_hold_max_ms = 60000,
+	-- An open card whose agent leaves its lane within this of one of
+	-- Simul's own acts on it (Contracts.MOVING_ACTS) hands on to the nearest
+	-- card of that lane; a later move, or one with no act, takes the card
+	-- along (roster.luau `repair`, lib/own_moves.luau). A jump to the
+	-- agent's pane counts until your next tap or key, at most own_jump_ms.
+	own_move_ms = 60000,
+	own_jump_ms = 600000,
 	ask_text_s = 2, -- an ask call the host read is the dialog the list shows when the waiting began within this of the call
 	-- A window half that stopped: Tern drops one whose load runs past its
 	-- budget and loads it again only at the next reload (Model.revive_next).
@@ -1412,7 +1409,7 @@ export type ActKind =
 
 -- The acts that can move their agent to another lane: a turn starts or
 -- stops, or the card leaves needs you. When the list shows the open card's
--- agent in another lane within TIME.own_move_ms of one, the act moved it,
+-- agent out of its lane within TIME.own_move_ms of one, the act moved it,
 -- and the open card hands on in its old lane (roster.luau `repair`); `text`,
 -- `consumed` and the rest never move an agent.
 Contracts.MOVING_ACTS = {
@@ -2803,9 +2800,6 @@ export type ViewCtx = {
 	-- The cards that came into the needs-you lane a moment ago and their
 	-- banners (lib/arrival.luau `Arrival.view`), once per render.
 	arrival: any?,
-	-- The open card held in its old lane, and its agent's lane now
-	-- (lib/open_hold.luau `view`).
-	open_hold: { pane: number, to: string }?,
 	layers: Layers?,
 	-- The classifier's last failure (kv `classifier_v1`), read by the roster
 	-- while the settings sheet is open.

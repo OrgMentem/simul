@@ -17,6 +17,23 @@ fail() {
 release_dir=${TERN_RELEASE_DIR:-$(dirname "$0")/..}
 python3 "$release_dir/spheres/tools/release-version.py" "$release_dir" >/dev/null
 
+# Kit opens only the Spheres page block that this Simul build names. A Simul
+# that goes live ahead of this host's Spheres shows "Update Spheres" in Kit.
+# Release Spheres first; a host without Spheres passes.
+if [[ ${TERN_RELEASE_ID:-} == simul ]]; then
+	block=$(sed -n 's/^return "spheres\.\(.*\)"$/\1/p' "$release_dir/lib/spheres_view_kind.luau")
+	[[ -n $block ]] || fail 'lib/spheres_view_kind.luau names no Spheres block'
+	plugins=$(tern plugin list --json) || fail 'cannot read tern plugin list'
+	python3 -c '
+import json, sys
+block = sys.argv[1]
+for item in json.load(sys.stdin).get("plugins", []):
+    if item.get("id") == "spheres":
+        sys.exit(0 if any(b.get("id") == block for b in item.get("blocks") or []) else 1)
+' "$block" <<<"$plugins" ||
+		fail "the live Spheres lacks block $block: release Spheres from the same commit first (tern-release spheres)"
+fi
+
 for tool in bun luau omp; do
 	command -v "$tool" >/dev/null || fail "$tool is not on PATH"
 done

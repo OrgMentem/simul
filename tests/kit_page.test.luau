@@ -1477,6 +1477,32 @@ do
 		got.write == "Install Spheres" and got.arena == "Install Spheres")
 end
 do
+	local Presence = require("../lib/spheres_presence")
+	local function install(linked, status)
+		local runs, reply = {}, nil
+		Presence.install({
+			kv = { get = function() return "tern" end }, getenv = function() return nil end,
+			plugin = { dir = "/p/simul" },
+			fs = { exists = function(path)
+				return path == "/p/simul/spheres/plugin.toml" or (linked and path == "/plugins/spheres.path")
+			end },
+			process = { run = function(argv, _, done)
+				table.insert(runs, table.concat(argv, " "))
+				if argv[3] == "dir" then done({ status = 0, stdout = "/plugins\n" })
+				else done({ status = status, stdout = "", stderr = "warning\nerror: copy failed\n" }) end
+			end },
+		}, function(err) reply = err end)
+		return reply, runs
+	end
+	local err, runs = install(false, 0)
+	check("Update Spheres installs the Spheres folder of this Simul over the old copy",
+		err == nil and runs[2] == "tern plugin install /p/simul/spheres --force")
+	err, runs = install(true, 0)
+	check("a linked Spheres is left alone and says why", err == "Spheres is linked: update its folder" and #runs == 1)
+	err = install(false, 1)
+	check("a failed install keeps Tern's last error line for the control", err == "error: copy failed")
+end
+do
 	local Write = require("../lib/kit_write")
 	local parked = { kind = "edit", buffers = { description = { text = "Typed text" } } }
 	local calls = 0

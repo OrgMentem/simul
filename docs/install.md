@@ -58,8 +58,11 @@ tern plugin install "$release_dir/spheres"
 
 Use **Spheres: Projects** in Tern's palette to open Spheres. Select **Kit** or **Edit spheres** at the bottom.
 With both plugins, open [**Kit**](guide/kit.md) or **Edit spheres** in Simul's Arena.
-Without Spheres, Simul still groups projects by sphere. If Simul shows
-**Update Spheres**, install Spheres from the same Simul release.
+Without Spheres, Simul still groups projects by sphere. If Kit shows
+**Install Spheres** or **Update Spheres**, select it: Simul installs the
+Spheres folder from its own release, and Tern reloads its plugins. A linked
+Spheres stays as it is; update its folder instead. **Check again** repeats
+the check, for example after you install Spheres by hand.
 
 ### Install on the iPhone
 

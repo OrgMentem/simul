@@ -71,6 +71,20 @@ function Arena.init(roster, saved, frame, ask)
 	})
 end
 
+-- One Spheres check at a time; a newer one or leaving Kit drops the answer.
+local function check(st, ui)
+	local request = {}
+	st.presence_pending = request
+	Presence.check(tern, function(status)
+		if st.presence_pending ~= request then return end
+		st.presence_pending, st.status = nil, status
+		if not Arena.active(ui) then return end
+		if status == "ready" then st.install_error = nil; Kit.open(st, st.entry_sphere) end
+		st.entry_sphere = nil
+		st.callbacks.render()
+	end)
+end
+
 function Arena.select(roster, saved, frame, ask, sphere)
 	local ui = roster.ui
 	local st = Arena.init(roster, saved, frame, ask)
@@ -82,21 +96,13 @@ function Arena.select(roster, saved, frame, ask, sphere)
 	if st.presence_pending then
 		return
 	end
-	local request = {}
-	st.presence_pending, st.status = request, nil
-	Presence.check(tern, function(status)
-		if st.presence_pending ~= request then return end
-		st.presence_pending, st.status = nil, status
-		if not Arena.active(ui) then return end
-		if status == "ready" then Kit.open(st, st.entry_sphere) end
-		st.entry_sphere = nil
-		st.callbacks.render()
-	end)
+	st.status = nil
+	check(st, ui)
 end
 
 function Arena.leave(ui, remember)
 	local st = Kit.get(ui)
-	if st then st.presence_pending, st.entry_sphere = nil, nil; Kit.leave(st) end
+	if st then st.presence_pending, st.entry_sphere, st.install_error = nil, nil, nil; Kit.leave(st) end
 	if not remember then ui.arena_kit = nil end
 end
 
@@ -114,8 +120,28 @@ end
 
 function Arena.event(roster, ev)
 	if not Arena.active(roster.ui) or roster.ui.sheet then return false end
+	local st = Kit.get(roster.ui)
 	if ev.ev == "action" and ev.act == "kit-help" then roster.cx:open(HELP); return true end
-	return Kit.event(Kit.get(roster.ui), ev)
+	if ev.ev == "action" and (ev.act == "kit-recheck" or ev.act == "kit-spheres-install") then
+		if st and not st.active and not st.presence_pending then
+			st.install_error = nil
+			if ev.act == "kit-recheck" then
+				check(st, roster.ui)
+			else
+				local request = {}
+				st.presence_pending = request
+				Presence.install(tern, function(err)
+					if st.presence_pending ~= request then return end
+					if not err then return check(st, roster.ui) end
+					st.presence_pending, st.install_error, st.install_fails = nil, err, (st.install_fails or 0) + 1
+					st.callbacks.render()
+				end)
+			end
+			st.callbacks.render()
+		end
+		return true
+	end
+	return Kit.event(st, ev)
 end
 
 function Arena.key(ui, key)

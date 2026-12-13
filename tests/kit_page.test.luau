@@ -1503,6 +1503,53 @@ do
 	check("a failed install keeps Tern's last error line for the control", err == "error: copy failed")
 end
 do
+	local Presence = require("../lib/spheres_presence")
+	local block = string.sub(require("../lib/spheres_view_kind"), #"spheres." + 1)
+	-- `installed`: nil for no Spheres, else its version; `fresh`: whether it has this build's block.
+	local function ensure(installed, fresh, files)
+		local runs, reply = {}, nil
+		local function list()
+			if installed == nil then return { plugins = {} } end
+			return { plugins = { { id = "spheres", version = installed, status = "ready", host = true,
+				blocks = { { id = "page" }, { id = if fresh then block else "page-c0" } } } } }
+		end
+		Presence.ensure({
+			kv = { get = function() return "tern" end }, getenv = function() return nil end,
+			plugin = { dir = "/p/simul", data = "/d" },
+			json = { decode = function(text) return text end },
+			fs = {
+				exists = function(path) return path == "/p/simul/spheres/plugin.toml" end,
+				read = function(path)
+					if path == "/p/simul/spheres/plugin.toml" then return 'schema = 1\nid = "spheres"\nversion = "1.2.0"\n' end
+					if files[path] then return files[path] end
+					error("no file")
+				end,
+				write = function(path, text) files[path] = text end,
+			},
+			process = { run = function(argv, _, done)
+				local verb = argv[3]
+				table.insert(runs, verb)
+				if verb == "list" then done({ status = 0, stdout = list() })
+				elseif verb == "dir" then done({ status = 0, stdout = "/plugins\n" })
+				else installed, fresh = "1.2.0", true; done({ status = 0, stdout = "", stderr = "" }) end
+			end },
+		}, function(status) reply = status end)
+		return reply, table.concat(runs, " ")
+	end
+	local files = {}
+	local status, runs = ensure(nil, false, files)
+	check("Kit installs an absent Spheres from Simul's folder and opens", status == "ready" and runs == "list dir install list")
+	status, runs = ensure("1.1.0", false, files)
+	check("a second repair for the same Simul version stays a button, not a reload loop",
+		status == "Update Spheres" and runs == "list")
+	status, runs = ensure("1.1.0", false, {})
+	check("an older installed Spheres without the block is updated without asking", status == "ready" and runs == "list dir install list")
+	status, runs = ensure("1.3.0", false, {})
+	check("a newer Spheres is left alone", status == "Update Spheres" and runs == "list")
+	status, runs = ensure("1.1.0", true, {})
+	check("an older Spheres with this contract opens Kit as it is", status == "ready" and runs == "list")
+end
+do
 	local Write = require("../lib/kit_write")
 	local parked = { kind = "edit", buffers = { description = { text = "Typed text" } } }
 	local calls = 0

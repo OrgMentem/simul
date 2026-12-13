@@ -113,22 +113,3 @@ if (( full )); then
 	mv -f -- "$state_tmp" "$state"
 	state_tmp=
 fi
-
-# Kit opens only the Spheres page block that this Simul build names. A Simul
-# that goes live ahead of this host's Spheres shows "Update Spheres" in Kit.
-# This runs last, after the passing tests are recorded: release Spheres, then
-# run this release again, and the gate skips the tests, so Kit is out of step
-# for seconds. A host without Spheres passes.
-if [[ ${TERN_RELEASE_ID:-} == simul ]]; then
-	block=$(sed -n 's/^return "spheres\.\(.*\)"$/\1/p' lib/spheres_view_kind.luau)
-	[[ -n $block ]] || fail 'lib/spheres_view_kind.luau names no Spheres block'
-	plugins=$(tern plugin list --json) || fail 'cannot read tern plugin list'
-	python3 -c '
-import json, sys
-block = sys.argv[1]
-for item in json.load(sys.stdin).get("plugins", []):
-    if item.get("id") == "spheres":
-        sys.exit(0 if any(b.get("id") == block for b in item.get("blocks") or []) else 1)
-' "$block" <<<"$plugins" ||
-		fail "the live Spheres lacks block $block: run tern-release spheres, then this release again (the tests are recorded)"
-fi

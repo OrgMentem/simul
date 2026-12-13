@@ -5782,7 +5782,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local function check(done: (string) -> ())
 			ready.check(tern, done)
 		end
-		check(function(result: string)
+		-- Entry installs this Simul's Spheres when that is absent or older.
+		ready.ensure(tern, function(result: string)
 			if ui.view ~= "projects" or ui.sheet ~= nil or ui.page ~= nil then return end
 			(ui :: any).spheres_status = if result == "ready" then nil else result
 			if result == "ready" then

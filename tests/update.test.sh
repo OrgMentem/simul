@@ -226,6 +226,27 @@ check "the release clone is back on the old commit" test "$(git -C "$rel" rev-pa
 STUB_BROKEN="1.3.4 1.3.3" sh "$script" run install "$rel" "$data" "$cli" 1.3.4
 check "when the old one does not start either, it says what to do" grep -q "and Simul 1.3.3 did not start again: install it with the install guide's steps\$" "$run"
 
+# An installed copy of Spheres gets the release's Spheres after Simul starts;
+# a linked one and an absent one are left alone.
+mkdir -p "$src/spheres" && printf 'schema = 1\nid = "spheres"\nversion = "0.0.1"\n' >"$src/spheres/plugin.toml"
+publish 1.3.5
+mkdir -p "$plugins/spheres"
+: >"$tmp/installs"
+check "an update with an installed Spheres ends done" ok_run install "$rel" "$data" "$cli" 1.3.5
+check "Simul goes first, then the release's Spheres" \
+	test "$(cat "$tmp/installs")" = $'--force "1.3.5" clean nogit\n--force "0.0.1" clean nogit'
+echo 1.3.5 >"$tmp/loaded"
+publish 1.3.6
+touch "$plugins/spheres.path"
+: >"$tmp/installs"
+check "an update with a linked Spheres ends done" ok_run install "$rel" "$data" "$cli" 1.3.6
+check "a linked Spheres is not installed over" test "$(cat "$tmp/installs")" = '--force "1.3.6" clean nogit'
+rm -r "$plugins/spheres" "$plugins/spheres.path"
+publish 1.3.7
+: >"$tmp/installs"
+check "an update without Spheres ends done" ok_run install "$rel" "$data" "$cli" 1.3.7
+check "an absent Spheres stays absent" test "$(cat "$tmp/installs")" = '--force "1.3.7" clean nogit'
+
 # No answer.
 out=$(SIMUL_UPDATE_REMOTE=$tmp/missing.git sh "$script" check "$copy" "$cli" "$data")
 check "no answer" has "$out" "answer=no"

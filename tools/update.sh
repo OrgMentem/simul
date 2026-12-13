@@ -372,6 +372,15 @@ run() {
 		fi
 		fail verify "Simul $want did not start ($why), and Simul $was did not start again: install it with the install guide's steps"
 	fi
+	# Kit draws with the styles of the installed Spheres: give an installed
+	# copy the Spheres of this release too. A linked Spheres follows its own
+	# folder, and an absent one stays absent until Kit installs it. Simul is
+	# updated whatever this gives.
+	if [ "$kind" = install ]; then spheres_src=$export_dir/spheres; else spheres_src=$src/spheres; fi
+	plugins=${plugins:-$("$cli" plugin dir 2>/dev/null)} || plugins=
+	if [ -n "$plugins" ] && [ -d "$plugins/spheres" ] && [ ! -e "$plugins/spheres.path" ] && [ -f "$spheres_src/plugin.toml" ]; then
+		"$cli" plugin install "$spheres_src" --force >/dev/null 2>&1 || :
+	fi
 	status done done ""
 }
 

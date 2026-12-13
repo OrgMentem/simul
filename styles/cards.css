@@ -79,6 +79,18 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	background: var(--_h);
 }
 }
+/* omp can supply a colour emoji instead of a font icon. Filter the title
+   text alone, not the crew's status marks or project tile. */
+.ar-card-title:not(.ar-crew-title),
+.ar-crew-title-t,
+.ar-ct-full,
+.ar-ptitle,
+.ar-sheet-agent-t,
+.ar-ses-row-title,
+.ar-naf-line-title {
+	filter: grayscale(100%);
+}
+
 .ar-card-title {
 	flex: auto;
 	min-width: 0;

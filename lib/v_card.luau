@@ -1258,8 +1258,7 @@ end
 -- (`is-predicted`) until you edit it; the × over the field's end empties it.
 -- A working agent's send shows the modes in place of the send button, and
 -- its empty field holds stop in the send's slot (stop_icon).
-local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
-	local draft = Reply.draft(ctx.ui, agent, ctx.now)
+local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips: boolean): any
 	local text = Reply.text(draft)
 	local filled = has_text(text)
 	local flying = IN_FLIGHT[draft.state] == true
@@ -1297,14 +1296,8 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	-- for ⇥ (Reply.ghost), as omp's composer shows its ghost text; a turn
 	-- whose one ask is an open question says what it asks (VAsks.placeholder).
 	local placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else VAsks.placeholder(agent) or "Reply to this agent…")
-	-- The field says what a reply does to a worker its lead finished with (it
-	-- then reports to you, roster.luau do_send), and that a folder is gone.
-	if Reply.ghost(draft) == nil and not Model.steers(agent) then
-		if agent.cwd_gone then
-			placeholder = "Its folder " .. (string.match(agent.cwd, "([^/]+)/*$") or agent.cwd) .. " is gone…"
-		elseif agent.released and agent.crew ~= nil then
-			placeholder = "Reply; it then reports to you…"
-		end
+	if agent.cwd_gone and not Model.steers(agent) and Reply.ghost(draft) == nil then
+		placeholder = "Its folder " .. (string.match(agent.cwd, "([^/]+)/*$") or agent.cwd) .. " is gone…"
 	end
 	table.insert(kids, field_editor(ctx, agent, draft, editing, text, placeholder, true, Images.decor(text)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
@@ -1500,12 +1493,12 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- quick row ends with the ask button, the row's one control that opens a
 	-- picker: the tray, or one marked "which of these"'s pop-out (quick.css).
 	local ask = VAsks.ask_button(ctx, agent)
+	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local quick: any? = nil
 	if ctx.ui.editing ~= agent.pane then
 		-- The quick actions whose states hold (lib/v_quick.luau).
-		local draft = ctx.ui.drafts[tostring(agent.pane)]
-		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
-		quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil, ask)
+		local sending = if draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
+		quick = VQuick.row(ctx, agent, sending, draft.state, ask)
 	end
 	local tray = VAsks.tray(ctx, agent)
 	if tray ~= nil then
@@ -1515,8 +1508,14 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	if quick ~= nil then
 		table.insert(out, quick)
 	end
-	local chips = quick ~= nil
-	table.insert(out, reply_area(ctx, agent, chips))
+	-- Keep the consequence outside both the scrolling buttons and the field:
+	-- omp can fill the field or offer its guess there even after a clear.
+	-- The ask button owns the row's right edge when present.
+	if agent.released and agent.crew ~= nil and draft.resend == nil and not C.is_slash(C.reply_text(agent.program, Reply.text(draft))) then
+		local hint = U.text("ar-crew-hint", "After you reply, this worker reports to you.", "crew-hint")
+		table.insert(if quick ~= nil and ask == nil then quick.c else out, hint)
+	end
+	table.insert(out, reply_area(ctx, agent, draft, quick ~= nil))
 end
 
 -- The forms ------------------------------------------------------------------------

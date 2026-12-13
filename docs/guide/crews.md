@@ -78,11 +78,13 @@ In the worker's [header menu](../reference/menus.md),
 **Leave crew (reports to you)** lists the worker separately and makes it
 report to you.
 When the lead finished with an idle worker or closed, a message you send the
-worker does the same, from Simul or typed in its omp pane. Simul's reply field
-says **Reply; it then reports to you…**. The worker reads a note with your
-prompt that it reports to you now. A `/` command does not move the worker. An
-omp started before Simul 0.399.0 moves on a prompt typed in its pane only after
-a restart.
+worker does the same, from Simul or typed in its omp pane. The crew card
+shows this note above the reply field: **After you reply, this worker reports
+to you.** The note stays visible when omp suggests a reply or you type your own.
+The worker reads a note with your prompt that it reports to you now.
+A `/` command does not move the worker. Neither does a `?` side question in Simul.
+If you started omp before Simul 0.399.1, restart it for prompts in its pane
+to move the worker.
 Leaving cancels the open messages its parent sent to it. Later messages
 still go through.
 

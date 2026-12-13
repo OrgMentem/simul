@@ -2582,6 +2582,7 @@ local function specs_of(name: string): { Spec }
 				title = "\u{f17c} PORT: Port pixel-forge to buildbox Linux node", project = "pixel-forge",
 				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
 				text = "The node runs the image with the browser fixes. I reported the deploy to PERMS.",
+				prediction = "Check the deployment again.",
 			},
 			{
 				pane = 9603, state = "idle", from = "working", age = 3000, turn_age = 6000, spawned_by = 9601, report_to = 9601, cwd_gone = true,

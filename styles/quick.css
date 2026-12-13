@@ -1,6 +1,19 @@
 /* Quick actions (lib/v_quick.luau): the card's row, which scrolls sideways,
    and the Replies page. */
 .ar-quicks.ar-qa-row { display: flex; flex-wrap: nowrap; padding: 0 0 4px; min-width: 0; }
+.ar-crew-hint {
+	flex: none; color: var(--t2); font-size: 12px; line-height: 1.25;
+	white-space: normal; text-align: right; padding: 4px var(--_c) 6px;
+}
+.ar-qa-row > .ar-crew-hint { align-self: center; max-width: 48%; width: 166px; padding: 0 var(--_c) 0 0; }
+/* In two narrow columns, keep the reply labels in view as on the phone. */
+@media (max-width: 900px) {
+	.ar-qa-row:has(> .ar-crew-hint) .ar-quick .kbds { display: none; }
+}
+/* pane copy (tools/pane_css.py) */
+:where(.pw-900) .ar-qa-row:has(> .ar-crew-hint) .ar-quick .kbds { display: none; }
+/* end pane copy */
+
 /* Room above the buttons for their corner chips, which it would clip. */
 .ar-qa-scroll {
 	display: flex; flex-wrap: nowrap; gap: 6px; flex: auto; min-width: 0;

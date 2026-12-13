@@ -2768,7 +2768,35 @@ do
 	ctx.ui.info = nil
 	check("Land on the worker row targets that worker and names its parent", Fake.act(landed) == "crew-land=104"
 		and string.find(landed.p.title, "Ask " .. Crew.short(root) .. " to land", 1, true) ~= nil)
+	do
+		local function worker()
+			return Fake.by_class(app_of(ctx), "ar-crew")[1]
+		end
+		local function explains(node)
+			local hint = Fake.by_key(node, "crew-hint")
+			return hint ~= nil and string.find(Fake.text(hint), "reports to you", 1, true) ~= nil
+		end
+		w2.program, w2.prediction = "omp", "Check the package again."
+		local predicted = worker()
+		local field = Fake.by_key(Fake.by_key(predicted, "reply"), "editor")
+		check("a prediction and the reporting change are visible together", field.p.text == w2.prediction and explains(predicted))
+		local draft = ctx.ui.drafts["104"]
+		Reply.clear(draft)
+		local cleared = worker()
+		check("clearing the prediction keeps its ghost and the reporting change", explains(cleared)
+			and Fake.by_key(Fake.by_key(cleared, "reply"), "editor").p.placeholder == w2.prediction)
+		ctx.ui.editing = 104
+		Reply.replace(draft, "Try again")
+		local typing = worker()
+		check("typing hides quick replies but not the reporting change", Fake.by_key(typing, "quick") == nil and explains(typing))
+		for _, command in { "/compact", "? what changed?" } do
+			Reply.replace(draft, command)
+			check("no crew change for " .. command, not explains(worker()))
+		end
+		ctx.ui.editing, w2.prediction, ctx.ui.drafts["104"] = nil, nil, nil
+	end
 	w2.released, w2.lineage, w2.reports_to, root.omp_session = nil, nil, nil, nil
+	check("a worker the lead still needs has no reporting hint", Fake.by_key(app_of(ctx), "crew-hint") == nil)
 	-- Nobody needs you: a closed crew's line is the lead's step, or whom it waits on.
 	ctx.ui.open = nil
 	root.state, root.progress = "working", { done = 1, total = 3, current = "Draft the changelog" }

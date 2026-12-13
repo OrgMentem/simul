@@ -255,7 +255,7 @@ do
 	local warm = rows(agent({ context = 0.4, context_tokens = 400000 }), "now")
 	check("a warm cache: leaving it costs a cache read; the summary's cost is a range, since its read can miss, and it pays back in turns",
 		has(warm.verdict, "As is, the next send costs $0.08.", "Summary costs ≈$0.58–2.50 and pays back after ≈8 turns. Compact for room, not for cost."), warm.verdict)
-	check("its button runs the summary", warm.go == "Run Summary · ≈$0.58–2.50", warm.go)
+	check("its button runs the summary, and names no cost: the verdict has it", warm.go == "Run Summary", warm.go)
 	check("Compact context: every choice costs the send after it, at its measured share",
 		has(warm["r-summary"], "≈50K", "≈$0.58–2.50") and has(warm["r-snapcompact"], "≈196K", "≈$1.57") and has(warm["r-shake"], "≈168K", "≈$1.34")
 			and has(warm["r-asis"], "Leave as is", "400K", "$0.08") and not has(warm["r-asis"], "≈"), warm.all)
@@ -296,7 +296,7 @@ do
 	local local_only = rows(agent({ cache = COLD, context = 0.4, context_tokens = 400000, cold_plan = {}, compact_server = false }), "send")
 	check("a cold card omp does not compact: as is, and the cheaper way with no model call gets the button",
 		has(local_only.verdict, "As is, this send costs $3.20.", "Snapcompact first would cost ≈$1.57.") and has(local_only.all, "This send goes as it is")
-			and local_only.alt == "Use Snapcompact · ≈$1.57", local_only.verdict .. " | " .. tostring(local_only.alt))
+			and local_only.alt == "Use Snapcompact", local_only.verdict .. " | " .. tostring(local_only.alt))
 	check("with no server compaction the summary is omp's local one: the transcript as new text, 61K after",
 		has(local_only["r-summary"], "≈61K", "≈$2.19"), local_only["r-summary"])
 	-- A context over a model's long threshold: the summary leaves the long

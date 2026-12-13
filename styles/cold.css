@@ -16,6 +16,9 @@
 		position: absolute; inset: 0; font-family: var(--sans); color: var(--t1);
 
 		& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
+		/* Tern caps the card's height; the sheet shrinks with it, so its own
+		   scroller (compact.css `.cpx-scroll`) ends inside the card. */
+		& .sf-ov-body { display: flex; flex-direction: column; overflow: hidden; }
 	}
 	& button.ar-cold-x {
 		flex: none; width: 32px; height: 32px; padding: 0; margin: -4px -4px 0 auto; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--t3); cursor: pointer;
@@ -26,7 +29,7 @@
 	& .ar-set-top { display: flex; align-items: center; gap: 4px; }
 }
 .ar-cold-pop {
-	display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 0; font-family: var(--sans);
+	display: flex; flex: 0 1 auto; flex-direction: column; gap: 8px; min-height: 0; padding: 2px 2px 0; font-family: var(--sans);
 
 	& .sf-icon { flex: none; width: 14px; height: 14px; }
 }

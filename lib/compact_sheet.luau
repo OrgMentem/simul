@@ -564,18 +564,20 @@ end
 
 -- The verdict's button (View.button), or the tick of a choice that already
 -- stands for the next send and the button of the cheaper way the verdict
--- names; then the way to the other choices.
+-- names; then the way to the other choices. A button names its choice and
+-- no cost: the verdict has the cost (user, 2026-12-13: "remove the estimate
+-- from the button").
 local function foot(v: View, open: boolean): any
 	local kids: { any } = {}
 	local pick = v.pick
 	if v.button then
-		table.insert(kids, go("go", verb(v, pick) .. (if pick.cost ~= nil and not pick.base then " · " .. cost(pick) else ""), pick.act, not pick.base))
+		table.insert(kids, go("go", verb(v, pick), pick.act, not pick.base))
 	else
 		local words = if pick.base then "This send goes as it is" elseif pick.id == "keep" then "Your next message uses the summary"
 			else "Runs before your next message"
 		table.insert(kids, U.div("cpx-on", { U.icon("check"), U.text("cpx-on-t", words, "t") }, "on"))
 		local alt = v.alt
-		if alt ~= nil then table.insert(kids, go("alt", verb(v, alt) .. (if alt.cost ~= nil then " · " .. cost(alt) else ""), alt.act, true)) end
+		if alt ~= nil then table.insert(kids, go("alt", verb(v, alt), alt.act, true)) end
 	end
 	table.insert(kids, U.el("button", { key = "more", class = "cpx-more" .. (if open then " is-open" else ""),
 		attrs = { ["aria-expanded"] = tostring(open) }, actions = { click = "compact-more=" .. v.pane } },

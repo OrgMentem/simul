@@ -1506,7 +1506,8 @@ do
 	local Presence = require("../lib/spheres_presence")
 	local block = string.sub(require("../lib/spheres_view_kind"), #"spheres." + 1)
 	-- `installed`: nil for no Spheres, else its version; `fresh`: whether it has this build's block.
-	local function ensure(installed, fresh, files)
+	local function ensure(installed, fresh, files, opts)
+		opts = opts or {}
 		local runs, reply = {}, nil
 		local function list()
 			if installed == nil then return { plugins = {} } end
@@ -1518,7 +1519,9 @@ do
 			plugin = { dir = "/p/simul", data = "/d" },
 			json = { decode = function(text) return text end },
 			fs = {
-				exists = function(path) return path == "/p/simul/spheres/plugin.toml" end,
+				exists = function(path)
+					return path == "/p/simul/spheres/plugin.toml" or (opts.linked == true and path == "/plugins/spheres.path")
+				end,
 				read = function(path)
 					if path == "/p/simul/spheres/plugin.toml" then return 'schema = 1\nid = "spheres"\nversion = "1.2.0"\n' end
 					if files[path] then return files[path] end
@@ -1533,7 +1536,7 @@ do
 				elseif verb == "dir" then done({ status = 0, stdout = "/plugins\n" })
 				else installed, fresh = "1.2.0", true; done({ status = 0, stdout = "", stderr = "" }) end
 			end },
-		}, function(status) reply = status end)
+		}, function(status) reply = status end, { live = opts.live })
 		return reply, table.concat(runs, " ")
 	end
 	local files = {}
@@ -1545,9 +1548,20 @@ do
 	status, runs = ensure("1.1.0", false, {})
 	check("an older installed Spheres without the block is updated without asking", status == "ready" and runs == "list dir install list")
 	status, runs = ensure("1.3.0", false, {})
-	check("a newer Spheres is left alone", status == "Update Spheres" and runs == "list")
+	check("a newer Spheres is left alone and asks for a newer Simul, not an older Spheres",
+		status == "Update Simul" and runs == "list")
 	status, runs = ensure("1.1.0", true, {})
 	check("an older Spheres with this contract opens Kit as it is", status == "ready" and runs == "list")
+	files = {}
+	status, runs = ensure("1.1.0", false, files, { linked = true })
+	check("a linked Spheres is not replaced and leaves no repair mark", status == "Update Spheres"
+		and runs == "list dir" and files["/d/spheres-repair"] == nil)
+	status, runs = ensure("1.1.0", false, files)
+	check("so once the link is gone, the repair still runs", status == "ready" and runs == "list dir install list")
+	files = {}
+	status, runs = ensure(nil, false, files, { live = function() return false end })
+	check("a request that went stale before the install starts none and leaves no mark",
+		status == "Install Spheres" and runs == "list dir" and files["/d/spheres-repair"] == nil)
 end
 do
 	local Write = require("../lib/kit_write")

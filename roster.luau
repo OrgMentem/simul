@@ -5784,9 +5784,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local function check(done: (string) -> ())
 			ready.check(tern, done)
 		end
-		-- Entry installs this Simul's Spheres when that is absent or older.
+		-- Entry installs this Simul's Spheres when that is absent or older. The
+		-- install reloads every plugin: `spheres_reopen` (saved with the view)
+		-- opens Edit spheres again in the new roster.
+		local request = {}
+		;(ui :: any).spheres_request = request
+		local function current(): boolean
+			return (ui :: any).spheres_request == request and ui.view == "projects" and ui.sheet == nil
+				and ui.page == nil and not (ui :: any).arena_kit
+		end
 		ready.ensure(tern, function(result: string)
-			if ui.view ~= "projects" or ui.sheet ~= nil or ui.page ~= nil then return end
+			(ui :: any).spheres_reopen = nil
+			if not current() then return end
+			(ui :: any).spheres_request = nil
 			(ui :: any).spheres_status = if result == "ready" then nil else result
 			if result == "ready" then
 				local ctx: any = ctx_of(roster)
@@ -5796,7 +5806,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				st.authorize = check
 			end
 			roster.cx:render()
-		end)
+		end, {
+			live = current,
+			starting = function()
+				(ui :: any).spheres_reopen = true
+				pcall(function() roster.cx:save() end)
+			end,
+		})
 		return
 	elseif act == "sph:repos-grid" then
 		(ui :: any).sph_repos_grid = not (ui :: any).sph_repos_grid
@@ -7917,6 +7933,11 @@ tern.block.define("roster", {
 			require("./lib/kit_arena").select(roster, (roster :: any).restored_kit_view, queue_frame,
 				function(brief: string) open_sheet(roster, "new", nil, brief) end)
 			;(roster :: any).restored_kit_view = nil
+		end
+		-- Edit spheres asked for, then Spheres installed and every plugin reloaded.
+		if (roster.ui :: any).spheres_reopen then
+			(roster.ui :: any).spheres_reopen = nil
+			if roster.ui.view == "projects" and not (roster.ui :: any).arena_kit then perform(roster, "sph:open") end
 		end
 		-- Long pasted texts go to files in this user's own folder: learn its path now.
 		pcall(function()

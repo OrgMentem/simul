@@ -241,11 +241,17 @@ touch "$plugins/spheres.path"
 : >"$tmp/installs"
 check "an update with a linked Spheres ends done" ok_run install "$rel" "$data" "$cli" 1.3.6
 check "a linked Spheres is not installed over" test "$(cat "$tmp/installs")" = '--force "1.3.6" clean nogit'
-rm -r "$plugins/spheres" "$plugins/spheres.path"
+rm "$plugins/spheres.path"
+printf 'schema = 1\nid = "spheres"\nversion = "9.0.0"\n' >"$plugins/spheres/plugin.toml"
 publish 1.3.7
 : >"$tmp/installs"
-check "an update without Spheres ends done" ok_run install "$rel" "$data" "$cli" 1.3.7
-check "an absent Spheres stays absent" test "$(cat "$tmp/installs")" = '--force "1.3.7" clean nogit'
+check "an update with a newer Spheres ends done" ok_run install "$rel" "$data" "$cli" 1.3.7
+check "a newer Spheres is not replaced by the release's older one" test "$(cat "$tmp/installs")" = '--force "1.3.7" clean nogit'
+rm -r "$plugins/spheres"
+publish 1.3.8
+: >"$tmp/installs"
+check "an update without Spheres ends done" ok_run install "$rel" "$data" "$cli" 1.3.8
+check "an absent Spheres stays absent" test "$(cat "$tmp/installs")" = '--force "1.3.8" clean nogit'
 
 # No answer.
 out=$(SIMUL_UPDATE_REMOTE=$tmp/missing.git sh "$script" check "$copy" "$cli" "$data")

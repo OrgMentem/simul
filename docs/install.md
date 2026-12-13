@@ -64,7 +64,8 @@ You do not need to keep the two in step. When you open **Kit** or **Edit
 spheres** and Spheres is missing, or is an older copy that Kit cannot use,
 Simul installs the Spheres folder from its own release, and Tern reloads its
 plugins once. Simul's **Update** also updates an installed copy of Spheres.
-Simul does not change a linked Spheres or a newer one.
+Simul does not change a linked Spheres or a newer one. With a newer Spheres
+that Kit cannot use, Kit asks you to update Simul.
 
 If Kit still shows **Install Spheres** or **Update Spheres**, select it to try
 again, or use **Check again** after you install Spheres by hand. For a linked

@@ -72,7 +72,8 @@ function Arena.init(roster, saved, frame, ask)
 end
 
 -- One Spheres check at a time; a newer one or leaving Kit drops the answer.
--- It installs this Simul's Spheres when that is absent or older (Presence.ensure).
+-- It installs this Simul's Spheres when that is absent or older
+-- (Presence.ensure), but not once the request is stale or Kit is not shown.
 local function check(st, ui)
 	local request = {}
 	st.presence_pending = request
@@ -83,7 +84,7 @@ local function check(st, ui)
 		if status == "ready" then st.install_error = nil; Kit.open(st, st.entry_sphere) end
 		st.entry_sphere = nil
 		st.callbacks.render()
-	end)
+	end, { live = function() return st.presence_pending == request and Arena.active(ui) end })
 end
 
 function Arena.select(roster, saved, frame, ask, sphere)

@@ -780,8 +780,10 @@ function V.body(st, status_text, cx)
 		-- classes are Simul's (styles/projects.css). Each control retries in place.
 		local busy = st.presence_pending ~= nil
 		local offer = status_text == "Install Spheres" or status_text == "Update Spheres"
+		local newer = status_text == "Update Simul"
 		table.insert(children, U.div("ar-kit-need", nodes(
-			U.text("ar-kit-need-t", if status_text == "Install Spheres" then "Kit needs the Spheres plugin"
+			U.text("ar-kit-need-t", if newer then "This Spheres is newer than Simul: update Simul"
+				elseif status_text == "Install Spheres" then "Kit needs the Spheres plugin"
 				elseif status_text == "Update Spheres" then "Kit needs the Spheres from this Simul release" else status_text, "state"),
 			U.div("ar-kit-need-a", nodes(
 				if offer then button("install", status_text, if busy then nil else "kit-spheres-install", "is-primary") else nil,

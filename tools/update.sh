@@ -114,6 +114,11 @@ top_field() {
 	sed '/^[[:space:]]*\[/,$d' | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\([^\"]*\)\"[[:space:]]*\(#.*\)\{0,1\}\$/\1/p" | head -n 1
 }
 version_of() { top_field version <"$1"; }
+# Whether version $1 is above version $2 (major.minor.patch; unreadable is 0).
+above() {
+	awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, ".")
+		for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0); exit 1 }'
+}
 
 # A clone of the release branch whose plugin ID is simul.
 release_clone() {
@@ -374,11 +379,12 @@ run() {
 	fi
 	# Kit draws with the styles of the installed Spheres: give an installed
 	# copy the Spheres of this release too. A linked Spheres follows its own
-	# folder, and an absent one stays absent until Kit installs it. Simul is
-	# updated whatever this gives.
+	# folder, a newer one stays, and an absent one stays absent until Kit
+	# installs it. Simul is updated whatever this gives.
 	if [ "$kind" = install ]; then spheres_src=$export_dir/spheres; else spheres_src=$src/spheres; fi
 	plugins=${plugins:-$("$cli" plugin dir 2>/dev/null)} || plugins=
-	if [ -n "$plugins" ] && [ -d "$plugins/spheres" ] && [ ! -e "$plugins/spheres.path" ] && [ -f "$spheres_src/plugin.toml" ]; then
+	if [ -n "$plugins" ] && [ -d "$plugins/spheres" ] && [ ! -e "$plugins/spheres.path" ] && [ -f "$spheres_src/plugin.toml" ] &&
+		! above "$(version_of "$plugins/spheres/plugin.toml" 2>/dev/null)" "$(version_of "$spheres_src/plugin.toml")"; then
 		"$cli" plugin install "$spheres_src" --force >/dev/null 2>&1 || :
 	fi
 	status done done ""

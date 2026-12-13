@@ -186,21 +186,6 @@ do
 	check("a phone's open menu follows the row", Fake.by_key(root, "vm") ~= nil)
 	local mac = ctx({ settings_cols = 160, settings_rows = 48, layers = { git = true }, layers_open = true })
 	check("the Mac's menu hangs from find's pill, not after the row", #Sheet.floating(mac) == 0 and VM.inline(mac) ~= nil and VM.inline(phone) == nil)
-	do
-		-- Tern can leave a phone's size on the pane after the phone has gone
-		-- (user, 2026-12-13: the Mac's spheres hung off the top of the window).
-		local C = require("../lib/contracts")
-		local ReturnKey = require("../lib/return_key")
-		local clients = ReturnKey.clients
-		local left = ctx({ layers = { git = true }, layers_open = true })
-		C.note_size(left.ui, 217, 60, 0)
-		C.note_size(left.ui, 45, 42, 100)
-		check("while a phone may hold the pane, its menu follows the row", #Sheet.floating(left) == 1 and VM.inline(left) == nil)
-		ReturnKey.note(false, 200)
-		check("once a look finds no phone, the Mac's menu hangs from find's pill again", #Sheet.floating(left) == 0 and VM.inline(left) ~= nil)
-		clients.phone, clients.at = nil, -math.huge
-		table.clear(clients.small)
-	end
 	check("a saved Repos choice and order do not add a row", Fake.by_key(root, "repos") == nil)
 	local git_row = Fake.by_key(root, "git") :: Fake.Node
 	local forge_row = Fake.by_key(root, "forge") :: Fake.Node

@@ -14,11 +14,12 @@ See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pa
   restores the Mac layout; scrolling does not.
 - Tern can keep the phone's pane size after the phone leaves. Simul checks
   attached devices every ten seconds and on a key press. Until it detects
-  the departure, Return on the Mac can add a line and the Mac can show
-  phone menus. `⌘⏎` still sends.
+  the departure, Return on the Mac can add a line. `⌘⏎` still sends.
+- While the pane keeps the phone's size, or in a Mac pane shorter than about
+  500 px or narrower than about 640 px, the eye's spheres and the layers menu
+  rise over the start of the bottom row instead of over Find.
 - After the phone returns, Simul can take about two seconds to detect it.
-  During that time, Return on the phone can send instead of adding a line,
-  and the phone can show the Mac's menus.
+  During that time, Return on the phone can send instead of adding a line.
 - A Mac pane narrower than about 500 px or shorter than about 400 px keeps
   the last larger layout, even after a reload.
 - Cards can jump lanes during another card action, a resize or a change in

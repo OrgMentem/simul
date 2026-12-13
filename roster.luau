@@ -7583,8 +7583,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 	local ui: C.Ui = {
 		view = "agents",
 		return_touch = require("./lib/return_key").touch(cx.cols, cx.rows),
-		pane_cols = cx.cols,
-		pane_rows = cx.rows,
 		settings_cols = cx.cols,
 		settings_rows = cx.rows,
 		lane = "needs",

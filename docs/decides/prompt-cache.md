@@ -125,13 +125,20 @@ dollars.
 | **Snapcompact** | A miss on ≈50%. Restores the original if needed, then shortens it without a model call; if snapcompact refuses after a restore, Simul tries `/shake`. |
 | **Shake** | A miss on ≈92%. Moves large tool output to files the agent can read back, without a model call. |
 | **Summary** | A summary call that reads the context, then a miss on ≈12% (≈6% for a handoff). |
-| **Spotlight**, **Smolscan** | A miss on omp's 64K target. Smolscan also pays a call on the `smol` role's model that reads the context; Spotlight's service shows no price. |
+| **Spotlight**, **Smolscan** | A miss on omp's 64K target. Smolscan also pays a call on the `smol` role's model that reads the context; Spotlight's service shows no price. A context at or under 64K disables both: they have nothing to do. |
 | **Send as is** | A miss on the whole context. |
 
 **Shake**, **Summary**, **Spotlight**, **Smolscan** and **Send as is** appear
 only when there is no summary. The percentages are medians, and a choice that
 would not fit the model's window is disabled. A smaller context also costs less
 on every later cache read.
+
+A context that stands on an earlier summary (omp's server compaction, its
+local summary or a handoff) changes two rows. **Snapcompact** brings the
+summarised turns back as images, so its estimate is half of the context before
+that summary plus the turns since. When that is larger than now, the row moves
+to **More detail**. For example, a 50K context after a 349K summary went to
+105K. At or under 64K, **Shake** drops only output that omp marks as unused.
 
 ### Which summary Simul runs
 
@@ -252,4 +259,6 @@ covers how far to trust prices and fit estimates.
 card, opens the same sheet for what runs now. It has the **Summary** row and the
 two methods with no model call. A warm cache or a working agent recommends the
 summary; a cold cache recommends Snapcompact, or Shake for a model without
-image input. A command picked while omp asks a question runs after you answer.
+image input. A context at or under omp's 64K target gets no recommendation:
+no method gains much there. A command picked while omp asks a question runs
+after you answer.

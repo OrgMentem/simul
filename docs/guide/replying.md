@@ -25,6 +25,9 @@ Plain `⏎` follows [**Settings › Replies › Return key**](settings.md#replie
 - Under **Auto**, a pane that keeps a phone's size after Tern reports no phone
   sends again, since a phone that went away leaves its size behind.
 
+You can scroll through a long draft without moving the cursor. When you
+type or move the cursor, the field scrolls to show it again.
+
 The other editor keys are on [Simul keys](../reference/keys.md#editor).
 
 ## Edit and resend a prompt

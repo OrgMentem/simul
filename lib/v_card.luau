@@ -667,16 +667,22 @@ end
 
 -- The text field of the reply area and of a dialog's own answer or note: one
 -- line when empty, growing a line at a time up to four, then scrolling inside
--- itself with the caret in view, so it never grows over the card's text or
--- quick replies (user, 2026-11-07). `live` says the draft's caret applies (a
+-- itself, so it never grows over the card's text or quick replies.
+-- `live` says the draft's caret applies (a
 -- closed dialog field shows a preview with the caret at its start); `decor`
 -- marks pasted images in the reply field.
-local function field_editor(draft: any, editing: boolean, text: string, placeholder: string, live: boolean, decor: any?): any
+local function field_editor(ctx: C.ViewCtx, agent: C.Agent, draft: any, editing: boolean, text: string, placeholder: string, live: boolean, decor: any?): any
+	local follow = false
+	if editing and ctx.ui.sheet == nil then
+		local path = if ctx.card_path then ctx.card_path(agent) else nil
+		follow = require("./composer_scroll").follow(ctx, draft.buf, path)
+	end
 	return U.node("editor", {
 		key = "editor",
 		class = if editing then "ar-editor is-active" else "ar-editor",
 		text = text,
 		cursor = if live then TextEdit.cursor16(draft.buf) else 0,
+		followCursor = follow,
 		anchor = if live then TextEdit.anchor16(draft.buf) else nil,
 		decor = decor,
 		placeholder = placeholder,
@@ -699,7 +705,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 	if state ~= nil then
 		table.insert(kids, state)
 	end
-	table.insert(kids, field_editor(draft, editing, text, if note and not active then "" else placeholder, active))
+	table.insert(kids, field_editor(ctx, agent, draft, editing, text, if note and not active then "" else placeholder, active))
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
 		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
@@ -1306,7 +1312,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			placeholder = "Reply; it then reports to you…"
 		end
 	end
-	table.insert(kids, field_editor(draft, editing, text, placeholder, true, Images.decor(text)))
+	table.insert(kids, field_editor(ctx, agent, draft, editing, text, placeholder, true, Images.decor(text)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then
 		table.insert(kids, images)

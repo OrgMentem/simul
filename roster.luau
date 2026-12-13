@@ -183,6 +183,7 @@ type Roster = {
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
 	scroll_flash: { pane: number, until_ms: number }?, -- the card whose scrollbar a key just showed
+	composer_scroll: any, -- lib/composer_scroll.luau's State for the active editor
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- long texts pasted in this run, for their file names
@@ -3250,6 +3251,11 @@ local function tick()
 			local flash = roster.scroll_flash
 			if flash ~= nil and tern.now() >= flash.until_ms then
 				roster.scroll_flash = nil
+				asked = true
+			end
+			-- End caret follow even if nothing else needs a render after typing.
+			local scroll = roster.composer_scroll
+			if scroll ~= nil and scroll.until_ms ~= nil and tern.now() >= scroll.until_ms then
 				asked = true
 			end
 			if not ok then
@@ -7999,6 +8005,12 @@ tern.block.define("roster", {
 		extra.move_open = move_open
 		extra.card_scroll_box = scroll_box
 		extra.card_scroll_flash = roster.scroll_flash
+		-- A crew member can draw the reply from a shallow copy of ctx.
+		if ui.editing ~= nil or ui.sheet ~= nil then
+			local scroll = roster.composer_scroll or {}
+			scroll.seen = false
+			extra.composer_scroll = scroll
+		end
 		-- Where the open card's drawer draws its rows and fields (lib/v_drawer.luau).
 		extra.card_path = function(open: C.Agent): string
 			return card_path(roster, open, ctx)
@@ -8173,6 +8185,8 @@ tern.block.define("roster", {
 			layer = require("./lib/compact_sheet").layer(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
+		local scroll = extra.composer_scroll
+		roster.composer_scroll = if scroll and scroll.seen then scroll else nil
 		if roster.view_state.pending then
 			local sheet = ui.sheet
 			local focus = if sheet ~= nil then Sheets.field_path(sheet)

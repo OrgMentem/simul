@@ -26,26 +26,20 @@
 -- a send. Tern's modal backdrop takes a tap outside it, so that tap only
 -- closes it (user, 2026-12-12).
 --
--- Numbers: the cold choices' estimates where they exist (Cold.prices: shake
--- keeps 92%, snapcompact 50%, a summary 12%, a handoff 6%), on the model's
--- catalogue rates. A warm cache reads at the cache-read rate; omp's local
--- summary sends the transcript as new text, at the input rate. A summary's
--- own output is at most SUMMARY tokens. Smolscan, Spotlight and a manual
--- Shake aim at omp's 64K target (`compaction.spotlightTargetTokens`); under
--- it Spotlight and Smolscan have nothing to do and Shake drops only unused
--- output. Smolscan's call reads the context on the smol role's model;
--- Spotlight's service has no price here. Under the target nothing is
--- recommended (user, 2026-12-13, a 50K context after a remote summary: "these
--- dont seem like the right options"). On omp's summary, Snapcompact images
--- the summary's text and the turns since, and omp refuses a result that does
--- not shrink the context: 0 of 123 such runs grew it
--- (dev/research/compaction-model). Under the target there is no data, so
--- its row shows no size.
+-- Numbers: lib/compact_estimate.luau's, on the model's catalogue rates.
+-- Before your message a row's price runs through the next send; Compact
+-- context shows the method's own price, and a summary on a warm cache shows
+-- it as a range, since its read of the cache can miss. Under omp's 64K
+-- target Spotlight and Smolscan have nothing to do, Shake drops only unused
+-- output, nothing is recommended (user, 2026-12-13, a 50K context after a
+-- remote summary: "these dont seem like the right options") and
+-- Snapcompact's row shows no size: no run was measured there.
 --
 -- State: `sheet` per roster ui (the pane and the moment). Not saved.
 local C = require("./contracts")
 local Cold = require("./cold")
 local Commands = require("./commands")
+local Estimate = require("./compact_estimate")
 local Idle = require("./idle")
 local Menus = require("./menus")
 local ModelRole = require("./model_role")
@@ -57,7 +51,8 @@ local M = {}
 
 -- One choice: a method (`summary`, `shake`, `snapcompact`, `smolscan`,
 -- `spotlight`), `none` (send as is), or a summary's (`keep`, `full`, `snap`).
-type Row = { id: string, label: string, line: string, icon: string, price: number?, after: number?,
+-- `price_to`: the top of a price that is a range.
+type Row = { id: string, label: string, line: string, icon: string, price: number?, price_to: number?, after: number?,
 	estimate: boolean, badge: string?, on: boolean?, off: boolean? }
 type Group = { title: string?, note: string?, rows: { Row } }
 -- `default`: the row a send runs with no pick; `clears`: a pick of it clears
@@ -86,9 +81,6 @@ local ICON: { [string]: string } = {
 -- itself (omp registry.ts: remote's manual order is remote, soft);
 -- `summary_route` can make it a `/handoff`.
 local CMD: { [string]: string } = { summary = "compact remote", shake = "compact shake", snapcompact = "compact snapcompact" }
-local SHARE: { [string]: number } = { summary = 0.12, handoff = 0.06, shake = 0.92, snapcompact = 0.5 }
-local TARGET = 64000
-local SUMMARY = 6000
 
 local states: { [any]: { sheet: { pane: number, mode: string }? } } = setmetatable({}, { __mode = "k" }) :: any
 local function state(ui: any): { sheet: { pane: number, mode: string }? }
@@ -104,7 +96,7 @@ end
 
 local function data(ctx: any): any
 	if ctx.compact == nil then
-		ctx.compact = { settings = Cold.settings(get(Cold.SETTINGS_KEY)), catalog = get(Cold.CATALOG_KEY), roles = get("model_roles"), order = ModelRole.order(get("model_cycle")) }
+		ctx.compact = { settings = Cold.settings(get(Cold.SETTINGS_KEY)), catalog = get(Cold.CATALOG_KEY), roles = get("model_roles") }
 	end
 	return ctx.compact
 end
@@ -136,18 +128,15 @@ local function model_of(d: any, key: string?): any
 	return if type(m) == "table" and type(m.cost) == "table" and m.cost.input > 0 then m else nil
 end
 
-local function rate(m: any, tokens: number): any
-	return if m.long ~= nil and tokens > m.long.inputThreshold then m.long else m.cost
-end
-
 -- What a card knows of its context, cache and omp's idle plan.
 -- `sized`: the feed gave the context's size (else `tokens` is 0 and the
--- sheet shows no size); `focus`: the reply field's text a summary takes.
--- `standing`: omp's summary the context stands on (SUMMARISED), with both
--- sizes; `under`: the context is at or under omp's 64K target.
-export type Facts = { agent: any, tokens: number, sized: boolean, window: number?, warm: boolean, cold: boolean, left: number?, key: string, model: any?,
-	ttl: number?, cf: Cold.Facts?, plan: { string }, omp_runs: boolean, server: boolean, draft: string, focus: string, d: any,
-	standing: Cold.Compaction?, under: boolean }
+-- sheet shows no size and no price); `focus`: the reply field's text a
+-- summary takes. `standing`: omp's summary the context stands on
+-- (SUMMARISED), with both sizes; `under`: the context is at or under omp's
+-- 64K target. `est`: what the estimates run on.
+export type Facts = { agent: any, tokens: number, sized: boolean, window: number?, warm: boolean, cold: boolean, left: number?, key: string,
+	cf: Cold.Facts?, plan: { string }, omp_runs: boolean, server: boolean, draft: string, focus: string, d: any,
+	standing: Cold.Compaction?, under: boolean, est: Estimate.Context }
 
 local function facts(ctx: any, agent: any): Facts?
 	if agent == nil or agent.omp == nil then return nil end
@@ -166,7 +155,7 @@ local function facts(ctx: any, agent: any): Facts?
 	local warm = not cold and type(deadline) == "number" and deadline > now
 	local codex = string.match(key, "^openai%-codex/") ~= nil
 	local roles = ModelRole.session_roles(if type(d.roles) == "table" then d.roles else nil, agent.role_overrides)
-	local cf = if cold then Cold.facts(agent, now, d.catalog, roles, d.settings, d.order) else nil
+	local cf = if cold then Cold.facts(agent, now, d.catalog) else nil
 	-- omp's cold step: its own plan for this agent (C.Agent.cold_plan), else
 	-- (an older feed) the window's idle order's methods that need no warm
 	-- cache and that the model can run (lib/idle.luau).
@@ -193,10 +182,17 @@ local function facts(ctx: any, agent: any): Facts?
 	local standing = if c ~= nil and c.method ~= nil and SUMMARISED[c.method] and c.before ~= nil and c.after ~= nil then c else nil
 	return {
 		agent = agent, tokens = tokens, sized = sized ~= nil, window = window, warm = warm, cold = cold,
-		left = if warm then (deadline :: number) - now else nil, key = key, model = known, ttl = if type(cache) == "table" then cache.ttl else nil,
+		left = if warm then (deadline :: number) - now else nil, key = key,
 		cf = cf, plan = plan, omp_runs = omp_runs, server = server, draft = draft_text(ui, agent.pane), focus = focus_of(ui, agent), d = d,
-		standing = standing, under = sized ~= nil and tokens <= TARGET,
+		standing = standing, under = sized ~= nil and tokens <= Estimate.TARGET,
+		est = { tokens = tokens, key = key, model = known, ttl = if type(cache) == "table" then cache.ttl else nil, warm = warm,
+			standing = if c ~= nil then c.method else nil, smol = model_of(d, Cold.model_key(if roles ~= nil then roles.smol else nil)) },
 	}
+end
+
+-- A method's estimate; none without the context's size.
+local function estimate(f: Facts, id: string): Estimate.Estimate
+	return if f.sized then Estimate.of(id, f.est) else {}
 end
 
 -- What the next send meets: a cold card that omp compacts first, that
@@ -230,24 +226,23 @@ local function row(id: string, price: number?, after: number?, estimate: boolean
 	return { id = id, label = NAME[id], line = LINE[id] or "", icon = ICON[id], price = price, after = after, estimate = estimate }
 end
 
--- Snapcompact: half the context. No size under omp's target, where no run
--- was measured and omp refuses a result that saves nothing.
-local function snap_row(f: Facts): Row
-	local n: number? = if f.sized and not f.under then f.tokens * SHARE.snapcompact else nil
-	local r = row("snapcompact", 0, n, true)
+-- The two with no model call, at no price of their own (before a send the
+-- caller prices the send after them). Snapcompact has no size under omp's
+-- target, where no run was measured and omp refuses a result that saves
+-- nothing; Shake stops there after the output it marks unused.
+local function snap_row(f: Facts): (Row, Estimate.Estimate)
+	local e = estimate(f, "snapcompact")
+	local r = row("snapcompact", 0, e.after, true)
 	if f.under then r.line = "Keeps old turns as images; omp refuses if that saves nothing" end
-	if n ~= nil and f.window ~= nil and n > f.window then r.off = true end
-	return r
+	if e.after ~= nil and f.window ~= nil and e.after > f.window then r.off = true end
+	return r, e
 end
 
--- Shake: under omp's target it stops after the output it marks unused.
-local function shake_row(f: Facts, price: number?): Row
-	if f.under then
-		local r = row("shake", price, f.tokens, true)
-		r.line = "Under omp's 64K target: drops only unused output"
-		return r
-	end
-	return row("shake", price, if f.sized then f.tokens * SHARE.shake else nil, true)
+local function shake_row(f: Facts): (Row, Estimate.Estimate)
+	local e = estimate(f, "shake")
+	local r = row("shake", 0, e.after, true)
+	if f.under then r.line = "Under omp's 64K target: drops only unused output" end
+	return r, e
 end
 
 -- The status lines every view shares after the first: omp's summary, the target.
@@ -269,20 +264,15 @@ end
 
 -- Compact context: what runs at once.
 local function now_view(f: Facts, pane: number): View
-	-- No size known: no prices and no size after.
-	local m, tokens = if f.sized then f.model else nil, f.tokens
-	local cached = if m == nil then nil
-		elseif f.warm then tokens * rate(m, tokens).cacheRead / 1e6
-		else tokens * (Cold.miss(m, f.key, tokens, f.ttl) or 0)
-	local full = if m ~= nil then tokens * rate(m, tokens).input / 1e6 else nil
+	local tokens = f.tokens
 	local route = summary_route(f)
-	local function size(share: number): number? return if f.sized then tokens * share else nil end
-	local summary = row("summary", nil, size(if route == "handoff" then SHARE.handoff else SHARE.summary), true)
-	local read = if route == "remote" and not f.server then full else cached
-	summary.price = if read ~= nil and m ~= nil then read + math.min(summary.after :: number, SUMMARY) * rate(m, tokens).output / 1e6 else nil
+	-- omp turns `/compact remote` into its local summary where the provider has none.
+	local e = estimate(f, if route == "handoff" then "handoff" elseif f.server then "remote" else "soft")
+	local summary = row("summary", e.call, e.after, true)
+	summary.price_to = e.call_to
 	summary.line = summary_line(f, route)
-	local trim: { Row } = { shake_row(f, 0) }
-	if f.agent.model_images ~= false then table.insert(trim, 1, snap_row(f)) end
+	local trim: { Row } = { (shake_row(f)) }
+	if f.agent.model_images ~= false then table.insert(trim, 1, (snap_row(f))) end
 	-- A warm cache or a working agent: the summary; a cold cache needs no
 	-- model call. Nothing under omp's target, where no method gains much.
 	local rec = if f.under then nil elseif f.agent.state == "working" or f.warm then summary
@@ -299,7 +289,7 @@ local function now_view(f: Facts, pane: number): View
 	if require("./after_dialog").waits(f.agent, "cmd") then table.insert(status, "Runs after you answer the question") end
 	if f.focus ~= "" then table.insert(status, "Focus for a summary: “" .. clip(f.focus, 48) .. "”") end
 	local groups: { Group } = {
-		{ title = "Summarise", note = if f.warm then "reads the cached context" elseif f.sized then "reads " .. Cold.short(tokens) .. " at full price" else "reads the context at full price", rows = { summary } },
+		{ title = "Summarise", note = if f.warm then "reads the cached context; a miss costs more" elseif f.sized then "reads " .. Cold.short(tokens) .. " at full price" else "reads the context at full price", rows = { summary } },
 		{ title = "No model call", rows = trim },
 	}
 	return { mode = "now", pane = pane, title = "Compact context", status = status, groups = groups }
@@ -329,7 +319,8 @@ local function send_view(f: Facts, pane: number, choice: string?, held: string?)
 			table.insert(rows, r)
 		end
 		if snap ~= nil then
-			local r = row("snap", snap.price, snap.after, true)
+			-- No size or price where the way's are only a ceiling.
+			local r = row("snap", if snap.bound then nil else snap.price, if snap.bound then nil else snap.after, true)
 			-- Too large for the window, unless it is the held send's
 			-- recommendation, which ⏎ takes anyway.
 			r.off = snap.off and default ~= "snap"
@@ -339,36 +330,32 @@ local function send_view(f: Facts, pane: number, choice: string?, held: string?)
 		status = { "omp's summary " .. Cold.short(summary.before) .. " → " .. Cold.short(summary.after)
 			.. (if cf.undo ~= nil then " · full context cached " .. age(math.max(60, (cf.undo :: number) - os.time())) else "") }
 	else
-		local m, tokens, as_is = f.model, f.tokens, cf.here.price
-		local function next_send(n: number): number?
-			return if m ~= nil then n * (Cold.miss(m, f.key, n, f.ttl) or 0) else nil
-		end
-		local function from(id: string, way: string): Row
-			local w = way_of(cf, way)
-			return row(id, if w ~= nil then w.price else nil, if w ~= nil then w.after else tokens * (SHARE[id] or 1), true)
+		local tokens, as_is = f.tokens, cf.here.price
+		-- Through the next send: the method's own call, then that send.
+		local function through(id: string, method: string): Row
+			local e = estimate(f, method)
+			return row(id, Estimate.total(e), e.after, true)
 		end
 		default = if f.omp_runs then f.plan[1] else "none"
-		local after = math.min(tokens, TARGET)
-		local smol_model = model_of(f.d, Cold.model_key(if type(f.d.roles) == "table" then f.d.roles.smol else nil))
-		local smol_call = if smol_model ~= nil then tokens * rate(smol_model, tokens).input / 1e6 else nil
 		local message: { Row } = {}
-		if f.agent.spotlight ~= false then table.insert(message, row("spotlight", next_send(after), after, true)) end
-		table.insert(message, row("smolscan", if smol_call ~= nil and next_send(after) ~= nil then smol_call + (next_send(after) :: number) else nil, after, true))
+		if f.agent.spotlight ~= false then table.insert(message, through("spotlight", "spotlight")) end
+		table.insert(message, through("smolscan", "smolscan"))
 		-- Under omp's target they have nothing to do (omp's own step still
 		-- runs when it is the default).
 		for _, r in message do
 			if f.under and r.id ~= default then r.off, r.line = true, "Already under its 64K target" end
 		end
-		local trim: { Row } = { shake_row(f, nil) }
-		trim[1].price = next_send(trim[1].after :: number)
+		local shake, shake_e = shake_row(f)
+		shake.price = shake_e.send
+		local trim: { Row } = { shake }
 		if f.agent.model_images ~= false then
-			local snap = snap_row(f)
-			snap.price = if snap.after ~= nil then next_send(snap.after :: number) else nil
+			local snap, snap_e = snap_row(f)
+			snap.price = snap_e.send
 			if snap.off and snap.id == default then snap.off = nil end
 			table.insert(trim, 1, snap)
 		end
 		-- A cold idle card: never a handoff (summary_route).
-		local summary = from("summary", "compact")
+		local summary = through("summary", if f.server then "remote" else "soft")
 		summary.line = summary_line(f, summary_route(f))
 		table.insert(groups, { title = "Uses your message", note = "keeps what it needs", rows = message })
 		table.insert(groups, { title = "No model call", rows = trim })
@@ -403,11 +390,13 @@ local function view_of(ctx: any, agent: any, mode: string): View?
 	return now_view(f, agent.pane)
 end
 
--- "≈$0.21", "$0", the service it uses, or "—" without a price.
+-- "≈$0.21", "≈$0.21–$1.90" for a range, "$0", the service it uses, or "—"
+-- without a price.
 local function cost(r: Row): string
-	if r.price == nil then return if r.id == "spotlight" then "Stencil" else "—" end
-	if r.price <= 0 then return "$0" end
-	return (if r.estimate then "≈" else "") .. Cold.money(r.price :: number)
+	local price, to = r.price, r.price_to
+	if price == nil then return if r.id == "spotlight" then "Stencil" else "—" end
+	if price <= 0 then return "$0" end
+	return (if r.estimate then "≈" else "") .. Cold.money(price) .. (if to ~= nil and to > price then "–" .. Cold.money(to) else "")
 end
 
 local function after(r: Row): string

@@ -145,8 +145,11 @@ do
 	local over = Sheet.layer({ ui = ui, list = { agents = { big } }, now = NOW }, big, "main.a4")
 	local big_snap = if over ~= nil then Fake.by_key(over, "r-snapcompact") else nil
 	check("over the target after a summary: snapcompact shrinks the live context and is recommended", big_snap ~= nil
-		and string.find(Fake.text(big_snap), "Recommended", 1, true) ~= nil and string.find(Fake.text(big_snap), "≈250K after", 1, true) ~= nil
+		and string.find(Fake.text(big_snap), "Recommended", 1, true) ~= nil and string.find(Fake.text(big_snap), "≈160K after", 1, true) ~= nil
 		and string.find(Fake.text(over), "More detail", 1, true) == nil, if big_snap ~= nil then Fake.text(big_snap) else "")
+	local small_summary = if layer ~= nil then Fake.by_key(layer, "r-summary") else nil
+	check("a summary of a small context leaves about what is there, not a share of it", small_summary ~= nil
+		and string.find(Fake.text(small_summary), "≈50K after", 1, true) ~= nil, if small_summary ~= nil then Fake.text(small_summary) else "")
 	-- Before your message on the same small card: Spotlight and Smolscan have nothing to do.
 	local send = agent({ cache = cold, context = 0.051, context_tokens = 51000, compaction = summarised, cold_plan = {} })
 	Sheet.act({ ui = ui, list = { agents = { send } } }, "compact-open", "4:send", function() end)
@@ -155,6 +158,39 @@ do
 	check("before a send under the target, Smolscan and Spotlight are off", smol ~= nil and smol.p.disabled == true
 		and string.find(Fake.text(smol), "Already under its 64K target", 1, true) ~= nil and Fake.by_key(before, "r-spotlight").p.disabled == true
 		and Fake.by_key(before, "r-none") ~= nil and Fake.by_key(before, "r-none").p.disabled ~= true)
+end
+
+do
+	-- The numbers (lib/compact_estimate.luau) on the catalogue's rates.
+	local opus = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } }
+	local small = { name = "Small", window = 200000, cost = { input = 1, output = 5, cacheRead = 0.1, cacheWrite = 1.25 } }
+	local compact = { settings = require("../lib/cold").settings(nil), catalog = { models = { ["anthropic/claude-opus-5-5"] = opus, ["anthropic/small"] = small } },
+		roles = { default = "anthropic/claude-opus-5-5", smol = "anthropic/small:auto" } }
+	local ui: any = { drafts = {}, settings_cols = 120, settings_rows = 40 }
+	local function rows(a: any, mode: string): { [string]: string }
+		Sheet.act({ ui = ui, list = { agents = { a } } }, "compact-open", "4:" .. mode, function() end)
+		local layer = Sheet.layer({ ui = ui, list = { agents = { a } }, now = NOW, compact = compact }, a, "main.a4")
+		local out: { [string]: string } = { all = if layer ~= nil then Fake.text(layer) else "" }
+		for _, r in if layer ~= nil then Fake.by_class(layer, "cpx-row") else {} do out[r.p.key] = Fake.text(r) end
+		return out
+	end
+	local warm = rows(agent({ context = 0.369, context_tokens = 369000 }), "now")
+	check("a warm summary's price is a range: its read of the cache can miss", string.find(warm["r-summary"] or "", "≈$0.17–$1.95", 1, true) ~= nil
+		and string.find(warm["r-summary"] or "", "≈50K after", 1, true) ~= nil and string.find(warm.all, "a miss costs more", 1, true) ~= nil, warm["r-summary"])
+	check("Compact context: the two with no model call cost nothing themselves, at their measured shares",
+		string.find(warm["r-snapcompact"] or "", "$0", 1, true) ~= nil and string.find(warm["r-snapcompact"] or "", "≈181K after", 1, true) ~= nil
+			and string.find(warm["r-shake"] or "", "≈155K after", 1, true) ~= nil, (warm["r-snapcompact"] or "") .. " | " .. (warm["r-shake"] or ""))
+	local cold = { tone = "cold", ttl = 3600, deadline = NOW - 60 }
+	local send = rows(agent({ cache = cold, context = 0.369, context_tokens = 369000, cold_plan = { "smolscan", "snapcompact", "shake" } }), "send")
+	check("before your message every price runs through the next send", string.find(send.all, "as is ≈$2.95", 1, true) ~= nil
+		and string.find(send["r-snapcompact"] or "", "≈$1.45", 1, true) ~= nil and string.find(send["r-shake"] or "", "≈$1.24", 1, true) ~= nil
+		and string.find(send["r-spotlight"] or "", "≈$0.51", 1, true) ~= nil and string.find(send["r-spotlight"] or "", "≈64K after", 1, true) ~= nil
+		and string.find(send["r-smolscan"] or "", "≈$0.58", 1, true) ~= nil, send.all)
+	check("a summary on a cold cache: its call, then the send of what it leaves", string.find(send["r-summary"] or "", "≈$2.35", 1, true) ~= nil
+		and string.find(send["r-summary"] or "", "≈50K after", 1, true) ~= nil and string.find(send["r-summary"] or "", "–", 1, true) == nil, send["r-summary"])
+	local local_only = rows(agent({ cache = cold, context = 0.369, context_tokens = 369000, cold_plan = {}, compact_server = false }), "send")
+	check("with no server compaction the summary is omp's local one: the transcript as new text, 61K after",
+		string.find(local_only["r-summary"] or "", "≈$2.06", 1, true) ~= nil and string.find(local_only["r-summary"] or "", "≈61K after", 1, true) ~= nil, local_only["r-summary"])
 end
 
 T.done()

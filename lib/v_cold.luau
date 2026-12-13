@@ -45,20 +45,13 @@ end
 
 local function data(ctx: any): any
 	if ctx.cold == nil then
-		ctx.cold = { settings = Cold.settings(get(Cold.SETTINGS_KEY)), catalog = get(Cold.CATALOG_KEY), roles = get("model_roles"), order = ModelRole.order(get("model_cycle")) }
+		ctx.cold = { settings = Cold.settings(get(Cold.SETTINGS_KEY)), catalog = get(Cold.CATALOG_KEY) }
 	end
 	return ctx.cold
 end
 
--- The roles of this agent's omp: the global ones with its own selectors on
--- top (ModelRole.session_roles); every role decision here takes them.
-local function roles_of(d: any, agent: any): { [string]: string }?
-	return ModelRole.session_roles(if type(d.roles) == "table" then d.roles else nil, agent.role_overrides)
-end
-
 local function facts(ctx: any, agent: any): Cold.Facts?
-	local d = data(ctx)
-	return Cold.facts(agent, ctx.now, d.catalog, roles_of(d, agent), d.settings, d.order)
+	return Cold.facts(agent, ctx.now, data(ctx).catalog)
 end
 
 local function agent_of(roster: any, pane: number): any

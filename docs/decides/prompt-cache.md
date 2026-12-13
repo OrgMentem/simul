@@ -122,24 +122,37 @@ dollars.
 | **Keep the summary** | A miss on the summary. |
 | **Full context (cached)** | A read of the original context, on the same model with at least 30 seconds of cache left. |
 | **Full context** | A miss on the original context. |
-| **Snapcompact** | A miss on ≈50%. Restores the original if needed, then shortens it without a model call; if snapcompact refuses after a restore, Simul tries `/shake`. |
-| **Shake** | A miss on ≈92%. Moves large tool output to files the agent can read back, without a model call. |
-| **Summary** | A summary call that reads the context, then a miss on ≈12% (≈6% for a handoff). |
-| **Spotlight**, **Smolscan** | A miss on omp's 64K target. Smolscan also pays a call on the `smol` role's model that reads the context; Spotlight's service shows no price. A context at or under 64K disables both: they have nothing to do. |
+| **Snapcompact** | A miss on ≈49%. Restores the original if needed, then shortens it without a model call; if snapcompact refuses after a restore, Simul tries `/shake`. |
+| **Shake** | A miss on ≈42%, but not under omp's 64K target. Moves large tool output to files the agent can read back, without a model call. |
+| **Summary** | A summary call that reads the context and writes about 5K tokens, then a miss on what it leaves: about 50K for the provider's summary, 61K for omp's local summary and 47K for a handoff. |
+| **Spotlight**, **Smolscan** | A miss on omp's 64K target. Smolscan also pays a call of at most 64K on the `smol` role's model; Spotlight's service shows no price. A context at or under 64K disables both, unless one is omp's own default: they have nothing to do. |
 | **Send as is** | A miss on the whole context. |
 
 **Shake**, **Summary**, **Spotlight**, **Smolscan** and **Send as is** appear
-only when there is no summary. The percentages are medians, and a choice that
-would not fit the model's window is disabled. A smaller context also costs less
-on every later cache read.
+only when there is no summary. A choice that would not fit the model's window
+is disabled. A smaller context also costs less on every later cache read.
+
+The sizes are medians from 14,704 omp session files of one user, so each shows
+with **≈**. A summary leaves a size that hardly follows the context it
+replaced: the provider's summary left 30K to 80K. Snapcompact kept 35% to 55%
+and Shake 33% to 46%.
+
+A summary's call reads the whole context. On a cold cache the provider's
+summary writes it at the provider's short-lived cache rate, and omp's local
+summary sends it as new text at the input rate. On a warm cache the call reads
+the cache, but that read can miss: 78 of 175 summary calls on one model read
+only the start of the context and wrote the rest. **Compact context** therefore
+shows a warm summary's price as a range, from a read that hits to one that
+misses.
 
 On a context that stands on an earlier summary, **Snapcompact** draws the
-summary's text and the turns since as images. omp refuses a result that does
-not shrink the context, so it never grows it. At or under omp's 64K target,
-the row shows no size, because no run that small was measured, and **Shake**
-drops only output that omp marks as unused. **Snapcompact instead**, after
-omp's idle summary, is different: it restores the full context first, so it
-can be larger than the summary.
+summary's text and the turns since as images, and keeps about 32% (44% on
+omp's local summary). omp refuses a result that does not shrink the context,
+so it never grows it. At or under omp's 64K target, the row shows no size,
+because no run that small was measured, and **Shake** drops only output that
+omp marks as unused. **Snapcompact instead**, after omp's idle summary, is
+different: it restores the full context first, so it can be larger than the
+summary.
 
 ### Which summary Simul runs
 
@@ -258,7 +271,9 @@ covers how far to trust prices and fit estimates.
 
 **Compact context…** in a card's menu, or a tap on the context line of a warm
 card, opens the same sheet for what runs now. It has the **Summary** row and the
-two methods with no model call. A warm cache or a working agent recommends the
+two methods with no model call. Each price here is the method's own: the two
+with no model call show **$0**, although the send after any compaction writes
+the cache again. A warm cache or a working agent recommends the
 summary; a cold cache recommends Snapcompact, or Shake for a model without
 image input. A context at or under omp's 64K target gets no recommendation:
 no method gains much there. A command picked while omp asks a question runs

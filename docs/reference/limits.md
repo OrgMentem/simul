@@ -39,6 +39,11 @@ With omp, the [prompt cache guide](../decides/prompt-cache.md) explains
 recommendations, compaction and when a cold-return plan clears.
 
 - Context sizes and costs are estimates. A restore can cost a cold write if the cache expires early.
+- The size after a compaction method is a median from one user's omp sessions.
+  Your sessions can differ. Snapcompact has no estimate at or under 64K, and
+  Smolscan had only three measured runs.
+- A summary on a warm cache can miss the cache and cost the top of its price
+  range. The cause is not known.
 - The recommendation can be wrong. See the
   [identifier check](../decides/prompt-cache.md#after-the-cache-expires)
   for how Simul decides without a judge verdict.

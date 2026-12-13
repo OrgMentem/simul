@@ -174,7 +174,7 @@ local model = { name = "Opus", window = 1000000, cost = { input = 4, output = 20
 local summary = { id = "c1", method = "remote", reason = "idle", at = 1000, before = 369000, after = 37000, goals = {}, cover = 0.22, user_since = 0, undo = "ok" }
 local function facts(undo_until: number?): Cold.Facts
 	return Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = summary,
-		cache = { tone = "cold", ttl = 3600, undo_until = undo_until } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) :: Cold.Facts
+		cache = { tone = "cold", ttl = 3600, undo_until = undo_until } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }) :: Cold.Facts
 end
 local open = facts(now + 300)
 local full = nil
@@ -190,7 +190,7 @@ check("after a short last turn, the cached full context is", (Cold.decide_warm(o
 	and Cold.offer(open, { omp_session = "s", pane = 3 }, Cold.decide_warm(open, "Go on", 2) :: Cold.Decision).offer_shown == false)
 local near = table.clone(summary); near.before = 780000
 check("near the window the summary is recommended for its room", (Cold.decide_warm(Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = near,
-	cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) :: Cold.Facts, "Go on", 2) :: Cold.Decision).rule == "keep")
+	cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }) :: Cold.Facts, "Go on", 2) :: Cold.Decision).rule == "keep")
 check("too close to the deadline it is not cached for the send", facts(now + Cold.UNDO_MARGIN - 1).undo == nil and Cold.decide_warm(facts(now + Cold.UNDO_MARGIN - 1), "Go on", nil) == nil)
 check("after the deadline the full context is priced cold again", (function()
 	for _, way in facts(nil).here.ways do if way.id == "full" then return way.cached == nil and math.abs((way.price :: number) - 369000 * 8 / 1e6) < 1e-9 end end

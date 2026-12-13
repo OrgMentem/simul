@@ -233,9 +233,10 @@ test("the release gate checks the previous Simul reader", () => scratch(async (d
 	// The caller's own omp settings would put its config digest into the key.
 	const env: Record<string, string | undefined> = { ...process.env, HOME: dir, PATH: `${tools}:${process.env.PATH}`, TERN_RELEASE_DIR: release,
 		TERN_RELEASE_PREVIOUS: previous, SIMUL_RELEASE_GATE_STATE: state };
-	for (const key of ["PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE"]) delete env[key];
-	const run = (result: object) => Bun.spawnSync(["bash", path.resolve(import.meta.dir, "../../tools/release-gate")], {
-		env: { ...env, PREVIOUS_RESULT: JSON.stringify(result) },
+	// tern-release runs this test inside its own gate, with TERN_RELEASE_ID set.
+	for (const key of ["PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE", "TERN_RELEASE_ID"]) delete env[key];
+	const run = (result: object, extra: Record<string, string> = {}) => Bun.spawnSync(["bash", path.resolve(import.meta.dir, "../../tools/release-gate")], {
+		env: { ...env, PREVIOUS_RESULT: JSON.stringify(result), ...extra },
 	});
 	for (const file of [{ present: true }, { present: false, reason: "no file" }]) {
 		const passed = run({ spheres_file: file });
@@ -245,4 +246,20 @@ test("the release gate checks the previous Simul reader", () => scratch(async (d
 	const refused = run({ spheres_file: { present: false, reason: "wrong version" } });
 	expect(refused.exitCode).toBe(1);
 	expect(refused.stderr.toString()).toContain("release gate: simul list failed");
+
+	// A Simul release whose Spheres block the live Spheres lacks would show
+	// "Update Spheres" in Kit; a host without Spheres passes.
+	write(path.join(release, "lib/spheres_view_kind.luau"), 'return "spheres.page-v7"\n');
+	write(path.join(tools, "tern"), '#!/bin/sh\n[ "$*" = "plugin list --json" ] && printf \'%s\\n\' "$TERN_LIST"\n', 0o755);
+	const live = (blocks: string[] | null) => run({ spheres_file: { present: true } }, {
+		TERN_RELEASE_ID: "simul",
+		TERN_LIST: JSON.stringify({ plugins: blocks ? [{ id: "spheres", blocks: blocks.map((id) => ({ id })) }] : [] }),
+	});
+	for (const blocks of [["page", "page-v7"], null]) {
+		const passed = live(blocks);
+		expect(passed.exitCode, passed.stderr.toString()).toBe(0);
+	}
+	const behind = live(["page", "page-v6"]);
+	expect(behind.exitCode).toBe(1);
+	expect(behind.stderr.toString()).toContain("the live Spheres lacks block page-v7");
 }));

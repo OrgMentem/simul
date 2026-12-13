@@ -101,6 +101,8 @@ export type State = {
 	due: { [number]: boolean }, -- the renders asked for, by 50 ms slot
 	lanes: { [number]: Seen }, -- by pane
 	lanes_gen: number, -- the lists Arrival.remember took
+	-- The first list Arrival.remember took: tern.now() ms and epoch s.
+	first: { ms: number, s: number }?,
 }
 
 function Arrival.new(): State
@@ -118,6 +120,7 @@ function Arrival.new(): State
 		due = {},
 		lanes = {},
 		lanes_gen = 0,
+		first = nil,
 	}
 end
 
@@ -190,6 +193,9 @@ end
 -- the time of the first list without it, until RETURN_MS after that.
 function Arrival.remember(roster: any, list: C.List, view: C.List, at: number)
 	local s: State = roster.arrival
+	if s.first == nil then
+		s.first = { ms = at, s = os.time() }
+	end
 	s.lanes_gen += 1
 	local gen = s.lanes_gen
 	for _, agent in list.agents do
@@ -267,12 +273,20 @@ end
 
 -- roster.luau note_arrivals: whether `agent`, now in a lane the last list did
 -- not show it in (in `view`, the list as the roster shows it), comes back to
--- it rather than arrives. Such a card gets no landing and no count pop. Two
--- cases:
+-- it rather than arrives. Such a card gets no landing and no count pop.
+-- Three cases:
 --
 -- * Lists left it out for a moment: in the needs-you lane as
 --   Arrival.returned says, in another lane when it left from that lane at
 --   most RETURN_MS ago.
+-- * The roster began a moment ago (user, 2026-12-14: "i just updated the
+--   daemon and all the cards gave banners again"). The roster runs in Tern's
+--   session daemon, so a renewal of the daemon starts it again with nothing
+--   remembered, and the window's lists of that moment leave out the idle
+--   panes the renewal shows as exited for a few seconds. So for RETURN_MS
+--   after its first list, a card no list of this roster showed, whose spell
+--   and turn began before that list, was there before the roster and comes
+--   back.
 -- * A restart moved it (user, 2026-12-12: "after restart older omp i get
 --   animations for every restarted agent? rail, banner, headers"). Simul
 --   restarts an omp that is its pane's own program in a new pane, one agent
@@ -298,6 +312,13 @@ function Arrival.echo(roster: any, view: C.List, agent: C.Agent, at: number, mem
 		end
 	elseif seen ~= nil and seen.gone ~= nil and seen.lane == lane and at - (seen.gone :: number) <= RETURN_MS then
 		return true
+	end
+	local first = s.first
+	if seen == nil and first ~= nil and at - first.ms <= RETURN_MS then
+		local face = if lane == "needs" then Model.face(view, agent) else agent
+		if face.since < first.s and (face.turn_started == nil or face.turn_started < first.s) then
+			return true
+		end
 	end
 	local r = restarts(memo)
 	local olds = r.from[agent.pane]

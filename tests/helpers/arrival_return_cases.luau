@@ -204,7 +204,7 @@ function Cases.restart(R)
 	H.values.restarts = { ["103"] = { began = os.time() } }
 	local started = copy(done)
 	local new = copy(by_pane(full, 104))
-	new.pane = 301
+	new.pane, new.since = 301, os.time()
 	table.insert(started.agents, new)
 	take(R, roster, started, 1000)
 	check("a new agent outside a restart in a new pane lands", roster.arrival.landed[301] == H.clock and roster.bumped_at.needs == H.clock)
@@ -215,7 +215,7 @@ function Cases.restart(R)
 	local stale = copy(started)
 	H.values[Moves.KEY] = Moves.record(nil, 109, 302, os.time() - 600, nil)
 	local reused = copy(by_pane(full, 104))
-	reused.pane = 302
+	reused.pane, reused.since = 302, os.time()
 	table.insert(stale.agents, reused)
 	take(R, roster, stale, 1000)
 	check("a pane an old move named lands as new", roster.arrival.landed[302] == H.clock)
@@ -251,6 +251,37 @@ function Cases.counts(R)
 	take(R, roster, without(full, { [108] = true }), 1000)
 	back_with(function(list) by_pane(list, 109).hidden_in_crew = nil end)
 	check("a crew that comes apart in the same list pops the lane", roster.bumped_at.idle == H.clock)
+
+	Cases.renewal(R)
+end
+
+-- A renewal of Tern's session daemon starts the roster again with nothing
+-- remembered, and the window's lists of that moment leave out the idle panes
+-- the renewal shows as exited (user, 2026-12-14: "i just updated the daemon
+-- and all the cards gave banners again"). The cards come back quietly; a
+-- turn that ends after the roster began still lands.
+function Cases.renewal(R)
+	local roster = R.init(H.cx, nil)
+	roster.ui.view, roster.ui.lane = "agents", "needs"
+	local full = copy(sample.list)
+	full.at = os.time()
+	take(R, roster, without(full, { [101] = true, [103] = true, [104] = true, [108] = true }), 0)
+	local ended = copy(full)
+	local turn = by_pane(ended, 107)
+	turn.lane, turn.since = "needs", os.time() + 1
+	take(R, roster, ended, 3000)
+	check("cards back after a daemon renewal get no landing", landed(roster) == "107", landed(roster))
+	check("nor a lit entrance", lit(roster) == "107", lit(roster))
+	check("and their idle lane does not pop", roster.bumped_at.idle == nil)
+
+	-- A minute after the roster's first list, a card no list showed lands.
+	local later = R.init(H.cx, nil)
+	later.ui.view, later.ui.lane = "agents", "needs"
+	local partial = without(full, { [103] = true })
+	take(R, later, partial, 0)
+	take(R, later, copy(partial), 61000)
+	take(R, later, copy(full), 1000)
+	check("a minute on, a card no list of the roster showed lands", later.arrival.landed[103] == H.clock, landed(later))
 end
 
 return Cases

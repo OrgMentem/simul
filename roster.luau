@@ -1420,9 +1420,11 @@ end
 
 -- From one list to the next: the cards that came into the needs-you lane and
 -- the lanes whose count went up. The first list after a load has nothing to
--- compare, so a reload animates nothing. A card that comes back to a lane
--- (lib/arrival.luau `echo`: lists left it out for a moment, or a restart
--- moved it to a new pane) gets no landing, and a lane whose count went up
+-- compare, so a reload animates nothing, and a card that was there before
+-- the load comes back in the minute after it (a renewal of Tern's session
+-- daemon reloads the roster). Such a card, and a card that comes back to a
+-- lane (lists left it out for a moment, or a restart moved it to a new
+-- pane), gets no landing (lib/arrival.luau `echo`), and a lane whose count went up
 -- only by such cards does not pop. `list`: the whole list taken in, which
 -- tells Arrival.remember what lists left out.
 local function note_arrivals(roster: Roster, before: C.List?, after: C.List, list: C.List)

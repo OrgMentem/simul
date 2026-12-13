@@ -1414,7 +1414,7 @@ export type ActKind =
 -- `consumed` and the rest never move an agent.
 Contracts.MOVING_ACTS = {
 	dismiss = true, send = true, answer = true, interrupt = true, close = true, unpark = true,
-	restart = true, recall = true, ["edit-turn"] = true, ["undo-rewind"] = true,
+	restart = true, ["edit-turn"] = true, ["undo-rewind"] = true,
 } :: { [string]: boolean }
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept

@@ -197,7 +197,8 @@ See [Simul keys](keys.md) for lane navigation and
   change in the minute after your act on the card in Simul. After a later
   change, the open card follows the agent to its new lane. A prompt that
   you type in the agent's pane counts as yours only if you went there from
-  the card with `⏎` and did not tap or press a key in Simul since.
+  the card with `⏎` and did not tap or press a key in Simul since, for at
+  most 10 minutes.
 - If the whole message for an open idle card or a card with an open dialog
   is missing locally, Simul can ask the agent's home window for it. The
   successive retries become due 2, 5 and 10 seconds after each failed read.

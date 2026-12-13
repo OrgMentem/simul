@@ -27,6 +27,13 @@ do
 			payload = { targets = { { pane = 9, identity = { pane = 9 } }, { pane = 4, identity = { pane = 4 } } } } })) == "4,9")
 	check("reading a card's text moves nothing", #OwnMoves.panes({ id = "1", gen = "g", act = "text", pane = 7, at = 0 }) == 0)
 	check("neither does a model press", #OwnMoves.panes({ id = "1", gen = "g", act = "model-cycle", pane = 7, at = 0 }) == 0)
+	check("nor a recall from omp's queue", #OwnMoves.panes({ id = "1", gen = "g", act = "recall", pane = 7, at = 0 }, raw) == 0)
+	check("nor an alert time", #OwnMoves.panes({ id = "1", gen = "g", act = "dismiss", pane = 7, at = 0, payload = { mode = "alert", alert = "30" } }, raw) == 0)
+	local idle = { agents = { { pane = 8, lane = "idle", state = "idle" }, { pane = 9, lane = "needs", state = "idle" } } }
+	check("nor a dismissal of a card outside needs you", #OwnMoves.panes({ id = "1", gen = "g", act = "dismiss", pane = 8, at = 0 }, idle) == 0)
+	check("nor a snooze of one", #OwnMoves.panes({ id = "1", gen = "g", act = "dismiss", pane = 8, at = 0, payload = { mode = "snooze" } }, idle) == 0)
+	check("a dismissal in needs you moves it", sorted(OwnMoves.panes({ id = "1", gen = "g", act = "dismiss", pane = 9, at = 0 }, idle)) == "9")
+	check("and a wake moves an idle card", sorted(OwnMoves.panes({ id = "1", gen = "g", act = "dismiss", pane = 8, at = 0, payload = { mode = "wake" } }, idle)) == "8")
 end
 
 do
@@ -67,6 +74,19 @@ do
 	OwnMoves.touched(acted)
 	check("a tap or key in Simul ends it", not OwnMoves.yours(acted, 4, "needs", 1))
 	check("but keeps an act's note", OwnMoves.yours(acted, 7, "needs", 1))
+	OwnMoves.note(acted, { 7 }, nil, nil, 2, true)
+	OwnMoves.touched(acted)
+	check("a jump does not replace an act's note that still waits", OwnMoves.yours(acted, 7, "needs", 3))
+
+	-- An act's note, then a jump: a prompt in the pane after the act's
+	-- minute still counts, until a tap.
+	acted = {}
+	OwnMoves.note(acted, { 4 }, raw, nil, 0)
+	OwnMoves.note(acted, { 4 }, raw, nil, 10, true)
+	check("a jump after an act counts past the act's minute", OwnMoves.yours(acted, 4, "needs", C.TIME.own_move_ms + 100))
+	OwnMoves.touched(acted)
+	check("a tap ends the jump's part", not OwnMoves.yours(acted, 4, "needs", C.TIME.own_move_ms + 100))
+	check("and keeps the act's part", OwnMoves.yours(acted, 4, "needs", 100))
 end
 
 T.done()

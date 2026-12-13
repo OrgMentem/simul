@@ -1144,9 +1144,11 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 		end
 	end
 	-- A card your act moved out of its lane, also one folded at its send:
-	-- the new lane's cursor lands on it, so the lane toggle opens it.
+	-- the new lane's cursor lands on it, so the lane toggle opens it. A
+	-- dismissed card does not take the cursor.
 	for pane, lane in OwnMoves.landed(roster.acted_at, roster.order, tern.now() :: number) do
-		if lane ~= ui.lane then
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+		if lane ~= ui.lane and not (agent ~= nil and agent.dismissed) then
 			set_cursor(ui, lane, pane)
 		end
 	end
@@ -1750,7 +1752,7 @@ end
 -- Appends a record within LIMIT.out_records and out_bytes. A full outbox
 -- refuses (the notice says so); it never drops a record. A long text goes
 -- beside the outbox (lib/spill.luau).
-local function append(roster: Roster, record: C.Action, quiet: boolean?): boolean
+local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: boolean?): boolean
 	if #roster.outbox >= C.LIMIT.out_records then
 		if not quiet then notice(roster, "Busy, try again") end
 		return false
@@ -1788,9 +1790,10 @@ local function append(roster: Roster, record: C.Action, quiet: boolean?): boolea
 	roster.out_dirty = false
 	-- An act that can move its agent to another lane: when the list shows
 	-- the open card's agent moved out of its lane, `repair` hands the card on
-	-- (lib/own_moves.luau).
+	-- (lib/own_moves.luau). `stays`: the card stays with its agent (the stop
+	-- and the send of "interrupt and send", a command held for the turn's end).
 	local OwnMoves = require("./lib/own_moves")
-	local moving = OwnMoves.panes(record, roster.list)
+	local moving = if stays then {} else OwnMoves.panes(record, roster.list)
 	if #moving > 0 then
 		OwnMoves.note(roster.acted_at, moving, roster.list, Search.current(roster, os.time()), tern.now() :: number)
 	end
@@ -1801,7 +1804,7 @@ end
 -- One action for the window: an id `<pane>.<gen>.<counter>`. Nothing acts
 -- while the list is stale. `quiet`: an action you did not ask for (a read,
 -- lib/read.luau) shows no notice when it cannot be stored.
-local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?, quiet: boolean?): C.Action?
+local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?, quiet: boolean?, stays: boolean?): C.Action?
 	if stale_now(roster) then
 		if not quiet then notice(roster, "Not updating, try again later") end
 		return nil
@@ -1816,7 +1819,7 @@ local function make_action(roster: Roster, act: C.ActKind, pane: number?, identi
 		payload = payload,
 		at = os.time(),
 	}
-	if not append(roster, record, quiet) then
+	if not append(roster, record, quiet, stays) then
 		return nil
 	end
 	ui.counter += 1
@@ -2042,8 +2045,11 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		local failed = status == "not_sent" or status == "not_delivered" or status == "refused" or status == "failed"
 		-- An act that did not happen moves nothing: a later move of its agent
 		-- takes the open card along (lib/own_moves.luau).
-		if failed and record.pane ~= nil and C.MOVING_ACTS[record.act] then
-			require("./lib/own_moves").forget(roster.acted_at, record.pane, roster.list, Search.current(roster, os.time()))
+		if failed then
+			local OwnMoves = require("./lib/own_moves")
+			for _, moving in OwnMoves.panes(record) do
+				OwnMoves.forget(roster.acted_at, moving, roster.list, Search.current(roster, os.time()))
+			end
 		end
 		local out = roster.sent_out[id]
 		if out ~= nil then
@@ -4650,12 +4656,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt ~= nil or blank(draft.buf.text) then
 			return
 		end
-		if make_action(roster, "interrupt", pane, identity_of(agent), nil) == nil then
-			return
-		end
 		-- The card stays with its agent through the stop and the send
 		-- (`after_stop`): neither moves it as your act (lib/own_moves.luau).
-		require("./lib/own_moves").forget(roster.acted_at, pane, roster.list, Search.current(roster, os.time()))
+		if make_action(roster, "interrupt", pane, identity_of(agent), nil, nil, true) == nil then
+			return
+		end
 		draft.stopping, draft.stop_at, draft.held_source = true, nil, source
 		if draft.predicted ~= nil then
 			-- The guess is your pick now: a new one does not replace it.
@@ -4714,18 +4719,13 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			Reply.move_ack(record.id, "not_sent")
 			return
 		end
-		if not append(roster, record) then
+		if not append(roster, record, nil, after_stop) then
 			Reply.move_ack(record.id, "not_sent")
 			draft.state, draft.detail, draft.id = before.state, before.detail, before.id
 			-- Another draft may have sent while the note waited.
 			if not note_session then ui.counter = before.counter end
 			save_now(roster)
 			return
-		end
-		-- The text of "interrupt and send" goes once the turn stopped: the
-		-- card stays with its agent, so the send is not your move.
-		if after_stop then
-			require("./lib/own_moves").forget(roster.acted_at, pane, roster.list, Search.current(roster, os.time()))
 		end
 		-- A menu's command sent beside a hold leaves that hold in place.
 		if prompt == nil then
@@ -4831,7 +4831,9 @@ send_stopped = function(roster: Roster)
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
 				-- tried again at the next look.
-				local after_stop = draft.stopping == true
+				-- The text of "interrupt and send", or a command you typed
+				-- while the agent worked: the card stays with its agent.
+				local after_stop = draft.stopping == true or draft.after_turn == true
 				draft.stopping, draft.stop_at = nil, nil
 				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source, after_stop)
 			elseif draft.stopping then

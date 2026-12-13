@@ -193,9 +193,18 @@ function Cases.run(R)
 	roster, list = fresh(R)
 	R.perform(roster, "head", "101", nil, nil)
 	R.perform(roster, "jump", "101", nil, nil)
-	OwnMoves.touched(roster.acted_at) -- a tap, as the block's hooks note it
+	OwnMoves.touched(roster.acted_at) -- what the block's key and event hooks call
 	take(R, roster, moved(list, 101, "working", "working"), 2000)
-	check("after your next tap in Simul the card goes along", where(roster) == "working:101", where(roster))
+	check("after OwnMoves.touched (a tap in Simul) the card goes along", where(roster) == "working:101", where(roster))
+
+	-- An alert time on an idle card does not move it: a later wake by
+	-- another agent's message takes the card along.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "108", nil, nil)
+	R.perform(roster, "snooze-alert", "108:30", nil, nil)
+	check("the alert time is in the outbox", roster.outbox[#roster.outbox].act == "dismiss")
+	take(R, roster, moved(list, 108, "working", "working"), 30000)
+	check("an alert time does not count as a move", where(roster) == "working:108", where(roster))
 
 	-- A send that failed moved nothing: the agent's later move is its own.
 	roster, list = fresh(R)
@@ -246,6 +255,20 @@ function Cases.run(R)
 	by_pane(gone, 101).dismissed = true
 	take(R, roster, gone, C.TIME.own_move_ms + 1000)
 	check("a dismissed card hands the open card on", roster.ui.lane == "needs" and roster.ui.open == 104, where(roster))
+
+	-- Your dismissal: the idle lane's cursor does not land on the card.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	local timers = #H.timers
+	R.perform(roster, "dismiss", nil, nil, nil)
+	-- The card leaves after its leave timer (roster.luau `dismiss_soon`).
+	for i = timers + 1, #H.timers do
+		H.timers[i].fn()
+	end
+	check("the dismissal is in the outbox", roster.outbox[#roster.outbox].act == "dismiss" and roster.outbox[#roster.outbox].pane == 101)
+	take(R, roster, gone, 2000)
+	check("a dismissed card does not take the idle cursor", roster.ui.cursor.idle ~= 101, tostring(roster.ui.cursor.idle))
+	check("and the needs-you lane keeps an open card", roster.ui.lane == "needs" and roster.ui.open ~= 101, where(roster))
 end
 
 return Cases

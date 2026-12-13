@@ -133,12 +133,13 @@ only when there is no summary. The percentages are medians, and a choice that
 would not fit the model's window is disabled. A smaller context also costs less
 on every later cache read.
 
-A context that stands on an earlier summary (omp's server compaction, its
-local summary or a handoff) changes two rows. **Snapcompact** brings the
-summarised turns back as images, so its estimate is half of the context before
-that summary plus the turns since. When that is larger than now, the row moves
-to **More detail**. For example, a 50K context after a 349K summary went to
-105K. At or under 64K, **Shake** drops only output that omp marks as unused.
+On a context that stands on an earlier summary, **Snapcompact** draws the
+summary's text and the turns since as images. omp refuses a result that does
+not shrink the context, so it never grows it. At or under omp's 64K target,
+the row shows no size, because no run that small was measured, and **Shake**
+drops only output that omp marks as unused. **Snapcompact instead**, after
+omp's idle summary, is different: it restores the full context first, so it
+can be larger than the summary.
 
 ### Which summary Simul runs
 

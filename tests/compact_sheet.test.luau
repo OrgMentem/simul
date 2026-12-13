@@ -119,8 +119,8 @@ end
 
 do
 	-- A 51K context on a cold cache after omp's remote summary of 349K (user,
-	-- 2026-12-13): snapcompact images the summarised turns again (omp took it
-	-- to 105K), and under omp's 64K target nothing gains much.
+	-- 2026-12-13): under omp's 64K target nothing gains much, and snapcompact
+	-- on a summary never grows the context (dev/research/compaction-model).
 	local cold = { tone = "cold", ttl = 3600, deadline = NOW - 60 }
 	local summarised = { id = "c1", method = "remote", reason = "idle", at = NOW - 3600, before = 348948, after = 49953, goals = {}, user_since = 1, undo = "none" }
 	local a = agent({ cache = cold, context = 0.051, context_tokens = 51000, compaction = summarised })
@@ -134,17 +134,19 @@ do
 	check("under omp's target after a summary: no recommendation, and the sheet says why", layer ~= nil
 		and string.find(text, "Recommended", 1, true) == nil and string.find(text, "omp summarised it: 349K → 50K", 1, true) ~= nil
 		and string.find(text, "Already under omp's 64K target", 1, true) ~= nil, text)
-	check("snapcompact brings the summarised turns back and the context grows", snap ~= nil
-		and string.find(Fake.text(snap), "Brings back the summarised turns", 1, true) ~= nil and string.find(Fake.text(snap), "≈175K after", 1, true) ~= nil
-		and string.find(text, "More detail", 1, true) ~= nil and Fake.act(snap) == "compact-go=4:snapcompact", if snap ~= nil then Fake.text(snap) else "")
+	check("under the target snapcompact shows no size, never growth, and says omp refuses a saving of nothing", snap ~= nil
+		and string.find(Fake.text(snap), "omp refuses if that saves nothing", 1, true) ~= nil and string.find(Fake.text(snap), "after", 1, true) == nil
+		and string.find(text, "More detail", 1, true) == nil and string.find(text, "Brings back", 1, true) == nil
+		and Fake.act(snap) == "compact-go=4:snapcompact", if snap ~= nil then Fake.text(snap) else "")
 	check("shake under the target drops only unused output", shake ~= nil and string.find(Fake.text(shake), "≈51K after", 1, true) ~= nil
 		and string.find(Fake.text(shake), "drops only unused output", 1, true) ~= nil)
 	local big = agent({ cache = cold, context = 0.5, context_tokens = 500000, compaction = summarised })
 	Sheet.act({ ui = ui, list = { agents = { big } } }, "compact-open", "4:now", function() end)
 	local over = Sheet.layer({ ui = ui, list = { agents = { big } }, now = NOW }, big, "main.a4")
 	local big_snap = if over ~= nil then Fake.by_key(over, "r-snapcompact") else nil
-	check("over the target after a summary: snapcompact stays with no model call and is recommended when it shrinks", big_snap ~= nil
-		and string.find(Fake.text(big_snap), "Recommended", 1, true) ~= nil and string.find(Fake.text(over), "More detail", 1, true) == nil, if big_snap ~= nil then Fake.text(big_snap) else "")
+	check("over the target after a summary: snapcompact shrinks the live context and is recommended", big_snap ~= nil
+		and string.find(Fake.text(big_snap), "Recommended", 1, true) ~= nil and string.find(Fake.text(big_snap), "≈250K after", 1, true) ~= nil
+		and string.find(Fake.text(over), "More detail", 1, true) == nil, if big_snap ~= nil then Fake.text(big_snap) else "")
 	-- Before your message on the same small card: Spotlight and Smolscan have nothing to do.
 	local send = agent({ cache = cold, context = 0.051, context_tokens = 51000, compaction = summarised, cold_plan = {} })
 	Sheet.act({ ui = ui, list = { agents = { send } } }, "compact-open", "4:send", function() end)

@@ -34,11 +34,13 @@
 -- Shake aim at omp's 64K target (`compaction.spotlightTargetTokens`); under
 -- it Spotlight and Smolscan have nothing to do and Shake drops only unused
 -- output. Smolscan's call reads the context on the smol role's model;
--- Spotlight's service has no price here. After omp's summary, Snapcompact
--- images the summarised turns again, so the context can grow (user,
--- 2026-12-13, a 50K context after a remote summary of 349K: "these dont seem
--- like the right options"; snapcompact took it to 105K). Under the target
--- nothing is recommended.
+-- Spotlight's service has no price here. Under the target nothing is
+-- recommended (user, 2026-12-13, a 50K context after a remote summary: "these
+-- dont seem like the right options"). On omp's summary, Snapcompact images
+-- the summary's text and the turns since, and omp refuses a result that does
+-- not shrink the context: 0 of 123 such runs grew it
+-- (dev/research/compaction-model). Under the target there is no data, so
+-- its row shows no size.
 --
 -- State: `sheet` per roster ui (the pane and the moment). Not saved.
 local C = require("./contracts")
@@ -74,9 +76,7 @@ local LINE: { [string]: string } = {
 	snap = "Restores it, then keeps old turns as images",
 }
 -- The compaction methods that leave a summary in place of the turns
--- (FEED.md `compaction.method`). omp's snapcompact images that summary's
--- turns again (its standing summary is replaced, omp 19.5.1
--- session-maintenance.ts `#projectPreSnapcompactContextTokens`).
+-- (FEED.md `compaction.method`): the status names its sizes.
 local SUMMARISED: { [string]: boolean } = { remote = true, soft = true, handoff = true }
 local ICON: { [string]: string } = {
 	summary = "file", shake = "eraser", snapcompact = "shrink", smolscan = "funnel", spotlight = "search",
@@ -230,17 +230,14 @@ local function row(id: string, price: number?, after: number?, estimate: boolean
 	return { id = id, label = NAME[id], line = LINE[id] or "", icon = ICON[id], price = price, after = after, estimate = estimate }
 end
 
--- Snapcompact: half the context, or after omp's summary half of what the
--- summary replaced and the turns since (it images them all); the row moves
--- to "More detail" when that is larger than now. nil after: no size known.
-local function snap_row(f: Facts): (Row, boolean)
-	local c = f.standing
-	local n: number? = if c ~= nil then ((c.before :: number) + math.max(0, f.tokens - (c.after :: number))) * SHARE.snapcompact
-		elseif f.sized then f.tokens * SHARE.snapcompact else nil
+-- Snapcompact: half the context. No size under omp's target, where no run
+-- was measured and omp refuses a result that saves nothing.
+local function snap_row(f: Facts): Row
+	local n: number? = if f.sized and not f.under then f.tokens * SHARE.snapcompact else nil
 	local r = row("snapcompact", 0, n, true)
-	if c ~= nil then r.line = "Brings back the summarised turns, as images" end
+	if f.under then r.line = "Keeps old turns as images; omp refuses if that saves nothing" end
 	if n ~= nil and f.window ~= nil and n > f.window then r.off = true end
-	return r, c ~= nil and f.sized and n ~= nil and n > f.tokens
+	return r
 end
 
 -- Shake: under omp's target it stops after the output it marks unused.
@@ -285,11 +282,7 @@ local function now_view(f: Facts, pane: number): View
 	summary.price = if read ~= nil and m ~= nil then read + math.min(summary.after :: number, SUMMARY) * rate(m, tokens).output / 1e6 else nil
 	summary.line = summary_line(f, route)
 	local trim: { Row } = { shake_row(f, 0) }
-	local more: { Row } = {}
-	if f.agent.model_images ~= false then
-		local snap, grows = snap_row(f)
-		if grows then table.insert(more, snap) else table.insert(trim, 1, snap) end
-	end
+	if f.agent.model_images ~= false then table.insert(trim, 1, snap_row(f)) end
 	-- A warm cache or a working agent: the summary; a cold cache needs no
 	-- model call. Nothing under omp's target, where no method gains much.
 	local rec = if f.under then nil elseif f.agent.state == "working" or f.warm then summary
@@ -309,7 +302,6 @@ local function now_view(f: Facts, pane: number): View
 		{ title = "Summarise", note = if f.warm then "reads the cached context" elseif f.sized then "reads " .. Cold.short(tokens) .. " at full price" else "reads the context at full price", rows = { summary } },
 		{ title = "No model call", rows = trim },
 	}
-	if #more > 0 then table.insert(groups, { title = "More detail", note = "the context grows", rows = more }) end
 	return { mode = "now", pane = pane, title = "Compact context", status = status, groups = groups }
 end
 
@@ -369,12 +361,11 @@ local function send_view(f: Facts, pane: number, choice: string?, held: string?)
 		end
 		local trim: { Row } = { shake_row(f, nil) }
 		trim[1].price = next_send(trim[1].after :: number)
-		local more: { Row } = {}
 		if f.agent.model_images ~= false then
-			local snap, grows = snap_row(f)
+			local snap = snap_row(f)
 			snap.price = if snap.after ~= nil then next_send(snap.after :: number) else nil
 			if snap.off and snap.id == default then snap.off = nil end
-			if grows then table.insert(more, snap) else table.insert(trim, 1, snap) end
+			table.insert(trim, 1, snap)
 		end
 		-- A cold idle card: never a handoff (summary_route).
 		local summary = from("summary", "compact")
@@ -382,7 +373,6 @@ local function send_view(f: Facts, pane: number, choice: string?, held: string?)
 		table.insert(groups, { title = "Uses your message", note = "keeps what it needs", rows = message })
 		table.insert(groups, { title = "No model call", rows = trim })
 		table.insert(groups, { title = "Summarise", note = "reads " .. Cold.short(tokens) .. " at full price", rows = { summary } })
-		if #more > 0 then table.insert(groups, { title = "More detail", note = "the context grows", rows = more }) end
 		local none = row("none", as_is, tokens, false)
 		if f.omp_runs then none.line = "Skips omp's compaction for this send" end
 		table.insert(groups, { rows = { none } })

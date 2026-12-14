@@ -180,8 +180,29 @@ function O.perform(ui: any, value: string?, hooks: any)
 		table.insert(names, name)
 	end
 	set_names({})
-	Inbox.take(names, function(paths: { string })
-		if #paths == 0 then
+	-- Names the take did not move are offered again: the next look lists
+	-- and scans at once.
+	local function release(kept: { string })
+		for _, name in kept do
+			state.taken[name] = nil
+		end
+		if #kept > 0 then
+			state.listing, state.listed_at = "", -LIST_MS
+		end
+	end
+	Inbox.take(names, function(moved: { Inbox.Taken })
+		local was: { [string]: boolean } = {}
+		for _, file in moved do
+			was[file.name] = true
+		end
+		local kept: { string } = {}
+		for _, name in names do
+			if not was[name] then
+				table.insert(kept, name)
+			end
+		end
+		release(kept)
+		if #moved == 0 then
 			hooks.render()
 			return
 		end
@@ -198,13 +219,19 @@ function O.perform(ui: any, value: string?, hooks: any)
 			end
 		end
 		if buf == nil then
-			-- The field closed while the files moved: they stay in the paste
-			-- folder, as a paste into a closed field would.
+			-- The field closed while the files moved: they go back to the
+			-- inbox and are offered again.
+			Inbox.give_back(moved)
+			local back: { string } = {}
+			for _, file in moved do
+				table.insert(back, file.name)
+			end
+			release(back)
 			hooks.render()
 			return
 		end
-		for _, path in paths do
-			hooks.attach(buf, draft, path)
+		for _, file in moved do
+			hooks.attach(buf, draft, file.path)
 		end
 		if agent ~= nil then
 			if ui.editing ~= agent.pane then

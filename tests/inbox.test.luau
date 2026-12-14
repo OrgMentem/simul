@@ -145,26 +145,50 @@ Offer.perform(ui, value, hooks)
 local take = runs[2]
 check("d: one take of all, oldest first", take ~= nil and join(take.argv) == join({ "/bin/bash", "/plugin/tools/inbox.sh", "take", DIR, "a.png", "b.png", "c.png" }), join(take and take.argv or {}))
 check("d: the offer empties at the tap", #Offer.waiting() == 0)
-finish(2, "/private/simul/1-a.png\n/private/simul/1-c.png\n")
+finish(2, "/private/simul/1-a.png\ta.png\n/private/simul/1-c.png\tc.png\n")
 check("d: the new paths are attached, the gone one skipped", join(attached) == "/private/simul/1-a.png,/private/simul/1-c.png", join(attached))
 check("d: the reply opens and redraws", opened == 1 and rendered == 1)
--- The scan that follows the listing change still lists b.png (taken by
--- another roster in between, say): it is not offered again while listed.
+-- A partial take: b.png did not move, so the next look lists and scans at
+-- once (even within the second) and offers it again.
 files = { "b.png" }
-Offer.poll(ui, 5000)
-finish(3, "2\tb.png\n")
-check("d: a taken name is not offered again while it is listed", #Offer.waiting() == 0)
+local before = #runs
+Offer.poll(ui, 4100)
+check("d: a partial take rescans at the next look", #runs == before + 1)
+finish(#runs, "2\tb.png\n")
+check("d: the name it did not move is offered again", join(Offer.waiting()) == DIR .. "/b.png", join(Offer.waiting()))
 
--- (e) A take that finds every file gone attaches nothing.
+-- (e) A take that moves nothing (the helper fails) shows the chip again.
 reset()
 attached, rendered = {}, 0
 files = { "x.png" }
 Offer.poll(ui, 1000)
 finish(1, "1\tx.png\n")
-chip = Offer.chip({ ui = ui, images = { [DIR .. "/x.png"] = { blob = "b" } } }, "r7")
-Offer.perform(ui, string.match(value_of(chip) or "", "^inbox%-add=(.*)$"), hooks)
-finish(2, "")
-check("e: nothing left to take attaches nothing", #attached == 0 and rendered == 1)
+local function tap()
+	local node = Offer.chip({ ui = ui, images = { [DIR .. "/x.png"] = { blob = "b" } } }, "r7")
+	Offer.perform(ui, string.match(value_of(node) or "", "^inbox%-add=(.*)$"), hooks)
+end
+tap()
+check("e: the chip hides at the tap", #Offer.waiting() == 0)
+runs[2].cb({ status = 1, stdout = "", stderr = "refused" })
+check("e: nothing moved attaches nothing", #attached == 0 and rendered == 1)
+Offer.poll(ui, 1100)
+finish(3, "1\tx.png\n")
+check("e: the chip shows the image again", join(Offer.waiting()) == DIR .. "/x.png" and Offer.chip({ ui = ui, images = { [DIR .. "/x.png"] = { blob = "b" } } }, "r7") ~= nil)
+
+-- (f) The field closed while the files moved: they go back to the inbox,
+-- nothing is attached, and they are offered again.
+attached = {}
+local saved_agent = hooks.agent
+hooks.agent = function() return nil end
+tap()
+finish(#runs, "/private/simul/2-x.png\tx.png\n")
+local back = runs[#runs]
+check("f: nothing is attached", #attached == 0)
+check("f: the file goes back under its name", back ~= nil and join(back.argv) == join({ "/bin/bash", "/plugin/tools/inbox.sh", "return", DIR, "/private/simul/2-x.png", "x.png" }), join(back and back.argv or {}))
+Offer.poll(ui, 1200)
+finish(#runs, "1\tx.png\n")
+check("f: offered again", join(Offer.waiting()) == DIR .. "/x.png")
+hooks.agent = saved_agent
 Reply.draft = real_draft
 
 T.done()

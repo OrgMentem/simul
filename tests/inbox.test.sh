@@ -38,8 +38,9 @@ rc=$?
 n=$(printf '%s\n' "$out" | grep -c .)
 check "take: exits 0" "$([ $rc -eq 0 ] && echo ok || echo bad)" "$rc $(cat "$T/err")"
 check "take: two files taken, the rest skipped" "$([ "$n" = 2 ] && echo ok || echo bad)" "$out"
-first=$(printf '%s\n' "$out" | sed -n 1p)
-second=$(printf '%s\n' "$out" | sed -n 2p)
+first=$(printf '%s\n' "$out" | sed -n 1p | cut -f1)
+second=$(printf '%s\n' "$out" | sed -n 2p | cut -f1)
+check "take: each line names the file it took" "$([ "$(printf '%s\n' "$out" | sed -n 2p | cut -f2-)" = "$odd" ] && echo ok || echo bad)" "$out"
 check "take: into the private folder under a paste's name" "$(case $first in "$T/tmp/simul/"[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-??????.png) echo ok ;; *) echo bad ;; esac)" "$first"
 check "take: the files moved, with their bytes" "$([ "$(cat "$first")" = a ] && [ "$(cat "$second")" = b ] && [ ! -e "$T/in/a.png" ] && [ ! -e "$T/in/$odd" ] && echo ok || echo bad)"
 check "take: the odd name's extension lower-cased" "$(case $second in *.png) echo ok ;; *) echo bad ;; esac)" "$second"
@@ -47,6 +48,15 @@ check "take: a subfolder's file, a link, a text file and an outside file stay" "
 check "take: no mktemp file is left" "$([ "$(ls "$T/tmp/simul" | grep -vc '\.png$')" = 0 ] && echo ok || echo bad)" "$(ls "$T/tmp/simul")"
 out=$(run take "$T/in" a.png)
 check "take: a file already gone is skipped" "$([ -z "$out" ] && echo ok || echo bad)" "$out"
+
+# return puts a taken file back under its name, never over a file there,
+# and takes nothing from outside the private folder.
+out=$(run return "$T/in" "$first" back.png "$T/other/d.png" d.png)
+check "return: the file goes back under its name" "$([ "$(cat "$T/in/back.png")" = a ] && [ ! -e "$first" ] && echo ok || echo bad)"
+check "return: a file outside the private folder stays" "$([ -e "$T/other/d.png" ] && [ ! -e "$T/in/d.png" ] && echo ok || echo bad)"
+printf z > "$T/in/z.png"
+out=$(run return "$T/in" "$second" z.png)
+check "return: never over a file that is there" "$([ "$(cat "$T/in/z.png")" = z ] && [ -e "$second" ] && echo ok || echo bad)"
 
 # A linked inbox is refused.
 ln -s "$T/other" "$T/linked"

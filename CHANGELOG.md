@@ -1,5 +1,28 @@
 # Simul and Spheres changelog
 
+## Changes in 0.407.0
+
+- **Images from the inbox folder** (user, 2026-12-14: an iPhone screenshot
+  should reach a prompt without the clipboard). When another tool puts image
+  files in `inbox` inside Simul's export folder (or the folder in
+  `SIMUL_INBOX_DIR`), a chip shows inside the field you type in: the reply
+  field, left of send, or the new-agent message, before send. It shows the
+  newest image and a count when more than one waits. One tap takes them all
+  out of the inbox into Simul's paste folder and attaches them as normal
+  image tokens; on the phone the keyboard stays up. From then on they behave
+  as pasted images: an image you remove from the field is not offered again.
+  An image whose file is more than 30 minutes old leaves the chip and goes to
+  the Trash. Simul reads only regular image files directly in the folder, and
+  the folder must be your own real folder, not a link. Nothing changes while
+  the folder is empty or missing. See
+  [Images from the inbox](docs/guide/replying.md#images-from-the-inbox).
+- **A tap on an attached image opens it while you type.** While the reply
+  field was in use, a tap on an image's thumbnail under the field opened
+  nothing (since Agent Radar 0.64.9). Now Tern's image viewer opens. On the
+  phone the keyboard closes; a tap on the field brings it back. A drag that
+  starts on a thumbnail also closes the keyboard; a drag on the tile's name
+  keeps it. Checked in the phone layout on the Mac, not in the iPhone app.
+
 ## Changes in 0.406.0
 
 - **Sheets drop their Close button** (user, 2026-12-14: "i almost never

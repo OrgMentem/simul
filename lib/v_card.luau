@@ -1336,8 +1336,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	local offers = not filled and resend == nil and Reply.ghost(draft) ~= nil
 	local count = if offers then Reply.guess_count(draft) else 0
 	if offers then
-		-- `type`: the guess becomes text in the field (`log-in` brings an agent back).
-		inset("take", "ar-reply-take", "guess-take=" .. agent.pane, "Use this guess", { U.icon("type") })
+		-- A ⇥ key cap: the key that takes the guess on a Mac (user,
+		-- 2026-12-14). Drawn here, not as Tern's `kbd`, which the phone hides.
+		inset("take", "ar-reply-take", "guess-take=" .. agent.pane, "Use this guess", { U.text("ar-reply-cap", "⇥", "cap") })
 	end
 	if count > 1 then
 		local at = Reply.guess_at(draft)

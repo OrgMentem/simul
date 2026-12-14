@@ -7461,34 +7461,33 @@ local function on_focus(roster: Roster, id: string)
 		return
 	end
 	-- The overlays of the field's buttons (×, the guess's take and next) keep
-	-- the keyboard up, then give focus back to the editor. Only the button's
+	-- the keyboard up, then give focus to the editor: the field opens for
+	-- typing if it was not open (user, 2026-12-14: "the cursor still doesnt
+	-- land in the composer if i use x to enter the field"). Only the button's
 	-- click acts.
 	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$")
 		or string.match(id, "%.a(%d+)%.reply%.take%.tap%.editor$")
 		or string.match(id, "%.a(%d+)%.reply%.next%.tap%.editor$"))
-	if cleared ~= nil and ui.view == "agents" then
-		local crew = Route.Crew.find(list, cleared)
-		if crew ~= nil then cleared = Route.Crew.picked(ui, crew) end
-	end
-	if cleared ~= nil then
-		local agent = Model.by_pane(if list ~= nil then list.agents else nil, cleared)
-		if agent ~= nil and ui.editing == cleared then
-			queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
-		else
-			queue_frame(roster, nil, "main.app")
-		end
-		return
-	end
-	local pane = tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
+	local pane = cleared or tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
 	if pane ~= nil and ui.view == "agents" then
 		local crew = Route.Crew.find(list, pane)
 		if crew ~= nil then pane = Route.Crew.picked(ui, crew) end
 	end
-	if pane == nil or ui.editing == pane then
-		return -- not an editor of ours, or Tern echoing the focus we sent
+	if pane == nil then
+		return -- not an editor of ours
 	end
 	local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
+	if ui.editing == pane then
+		-- Tern echoing the focus we sent; an overlay gives it back to the field.
+		if cleared ~= nil and agent ~= nil then
+			queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
+		end
+		return
+	end
 	if agent == nil or not Model.takes_text(ui, agent) then
+		if cleared ~= nil then
+			queue_frame(roster, nil, "main.app")
+		end
 		return
 	end
 	if ui.view == "projects" then
@@ -7507,6 +7506,9 @@ local function on_focus(roster: Roster, id: string)
 	reveal_reply(roster, agent, true)
 	Reply.draft(ui, agent, os.time())
 	ui.editing = pane
+	if cleared ~= nil then
+		queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
+	end
 end
 
 -- The block ---------------------------------------------------------------------------------------------------

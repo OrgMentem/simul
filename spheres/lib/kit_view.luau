@@ -1046,8 +1046,7 @@ function V.sheet(st, cx)
 	if st.git.form then return Git.sheet(st, cx, button, overlay) end
 	local panel = st.proactive_panel
 	if panel == "cost" then
-		return overlay(cx, "kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true),
-			{ button("close", "Close", "kit-proactive-close") })
+		return overlay(cx, "kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true), {})
 	elseif type(panel) == "table" and panel.kind == "stack-skills" then
 		local body = { field("Project", Model.short(panel.project, st.model.home), "project", true),
 			U.text("kit-ro", panel.message, "reason") }
@@ -1055,8 +1054,7 @@ function V.sheet(st, cx)
 			table.insert(body, notice_line("skill-" .. i, skill.name, Model.short(skill.path, st.model.home), "info",
 				"Open skill", "kit-proactive-skill=" .. i))
 		end
-		return overlay(cx, "kit-stack", "Review skills", "puzzle", "kit-proactive-close", body,
-			{ button("close", "Close", "kit-proactive-close") })
+		return overlay(cx, "kit-stack", "Review skills", "puzzle", "kit-proactive-close", body, {})
 	elseif panel then
 		local rule = panel.kind == "rule-secret"
 		return overlay(cx, "kit-proactive", if rule then "Possible secret" else "MCP server failed to start",
@@ -1065,8 +1063,7 @@ function V.sheet(st, cx)
 				if rule and panel.line then field("Line", tostring(panel.line), "line") else nil,
 				if not rule and panel.name then field("Server", panel.name, "name")
 					elseif panel.category then field("Category", U.sentence(panel.category:gsub("-", " ")), "category") else nil
-			), secret_actions(st, panel, nodes(button("close", "Close", "kit-proactive-close"),
-				if rule then button("open", "Open in editor", "kit-proactive-file") else nil)), true)
+			), secret_actions(st, panel, nodes(if rule then button("open", "Open in editor", "kit-proactive-file") else nil)), true)
 	end
 	local guide = kit_hint(st, cx)
 	if guide then return guide end

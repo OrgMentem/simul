@@ -1299,11 +1299,12 @@ end
 local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
 	local out: { AgentBlock } = {}
 	for _, item in cx.agents:list() do
-		local program = simul.program(str(item.command) or str((item :: any).program))
 		local info = infos[item.pane]
-		if program == nil and info ~= nil and str(info.kind) == "agent" then
-			program = pane_program(info)
-		end
+		-- Without a command, Tern's `program` is the first word of the line the
+		-- shell ran (`cd` for `cd /work && omp`): the pane's running line
+		-- tells it better (pane_program).
+		local program = if str(item.command) ~= nil then simul.program(str(item.command))
+			else (if info ~= nil then pane_program(info) else nil) or simul.program(str((item :: any).program))
 		if simul.is_agent(str(item.model), str(item.last_message), program) then
 			table.insert(out, item)
 		end
@@ -2153,10 +2154,10 @@ local function poll(cx: WindowCx)
 	for _, item in rows do
 		local entry = times[tostring(item.pane)]
 		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
-		-- A row with no command (an omp whose surface Tern lost) takes its
-		-- pane's program.
-		if agent.program == nil then
-			agent.program = pane_program(infos[item.pane])
+		-- A row with no command (an omp whose surface Tern lost, or one a shell
+		-- line started: `cd /work && omp`) takes its pane's program.
+		if str(item.command) == nil then
+			agent.program = pane_program(infos[item.pane]) or agent.program
 		end
 		agent.read = entry.read
 		agent.dismissed = entry.dismissed

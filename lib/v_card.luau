@@ -1304,6 +1304,11 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	if images ~= nil then
 		table.insert(kids, images)
 	end
+	-- The inbox's chip, inside the field before send (lib/inbox_offer.luau).
+	local inbox_chip = require("./inbox_offer").chip(ctx, "r" .. agent.pane)
+	if inbox_chip ~= nil then
+		table.insert(kids, inbox_chip)
+	end
 	local clear_act, clear_label = nil, nil
 	if resend ~= nil then
 		if resend.going == nil then
@@ -1402,6 +1407,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	end
 	if count > 1 then
 		class ..= " has-next"
+	end
+	if inbox_chip ~= nil then
+		class ..= " has-inbox"
 	end
 	return U.div(class, kids, "reply")
 end

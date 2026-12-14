@@ -236,6 +236,27 @@ See [Simul keys](keys.md) for lane navigation and
 - On the phone, a pasted image can take up to 10 seconds to show on its tile.
   See [Paste an image](../guide/phone.md#paste-an-image) for clipboard limits.
 - On the phone, holding a field to open Tern's pane menu closes the keyboard.
+- Simul looks in the inbox folder once a second, so a new image can take up to
+  two seconds to show on the chip. Simul checks the ages once a minute, so an
+  image can stay on the chip up to a minute past its 30 minutes.
+- The 30-minute limit counts from the file's modification time, not from when
+  the file came into the folder. A tool that keeps an old modification time
+  (`mv` keeps it) makes an old image expire at once.
+- Simul moves expired files to the Trash with `/usr/bin/trash` (macOS 14 and
+  later). Without it, expired files stay in the folder, off the chip, and
+  Simul logs one warning.
+- An image that you attach and then remove from the field is not offered
+  again. It stays in Simul's paste folder until macOS clears it.
+- The chip shows in only one field at a time. A crew member's reply shows it
+  only while you type in it.
+- On the phone, while you type, a tap on a thumbnail under the reply field
+  opens Tern's image viewer and closes the keyboard. A drag that starts on a
+  thumbnail also closes the keyboard; start the drag on the tile's name or
+  size to keep it open. Only the phone layout on the Mac was checked; the
+  iPhone app may differ.
+- While you type a reply, a tap on an image in the card's text, such as a
+  thumbnail over your message or a picture in the agent's reply, leaves the
+  reply field. A second tap opens the image.
 - Tern can ask **Allow paste?** for text with line breaks. **Cancel** pastes
   nothing. See [Images and long pastes](../guide/replying.md#images-and-long-pastes).
 - The first long paste after you open Simul can stay in the field if Simul does not yet have its temporary folder.

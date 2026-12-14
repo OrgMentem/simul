@@ -1,0 +1,256 @@
+--!strict
+-- The images in the inbox (lib/inbox.luau) are OFFERED in the field being
+-- typed: one chip inside the field with the newest image and, for several,
+-- their count. A tap TAKES them all: tools/inbox.sh moves each file into
+-- Simul's private paste folder, and the field attaches each new path, oldest
+-- first, the way a paste does (roster.luau `attach_token`). From then on the
+-- image lives as a pasted clipboard image does; the inbox no longer holds
+-- it, so removing it from the field does not offer it again. Simul never
+-- takes an image by itself.
+--
+-- The inbox is listed at most once a second; the offer is worked out again
+-- (tools/inbox.sh scan, which also moves expired files to the Trash) only
+-- when the listing changes, and once a minute while files wait, for the
+-- 30-minute expiry. Every roster shares one listing and one offer.
+--
+-- The chip is a keep-typing tap (lib/view_ui.luau `U.keep_tap`): a tap
+-- while typing keeps the phone's keyboard up (skill phone.md).
+
+local Inbox = require("./inbox")
+local U = require("./view_ui")
+
+local O = {}
+
+local LIST_MS = 1000
+local SCAN_MS = 60 * 1000
+
+local state = {
+	listed_at = -LIST_MS,
+	-- The last listing, joined: a change starts a scan.
+	listing = "",
+	scanned_at = -SCAN_MS,
+	scanning = false,
+	-- A scan is due again once the running one ends.
+	again = false,
+	-- Names offered, newest first, and the offer's number.
+	names = {} :: { string },
+	rev = 0,
+	-- Names a tap is taking: never offered again.
+	taken = {} :: { [string]: boolean },
+}
+
+-- The offer each roster ui last drew (weak keys).
+local drawn: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+local function set_names(names: { string })
+	local kept: { string } = {}
+	for _, name in names do
+		if not state.taken[name] then
+			table.insert(kept, name)
+		end
+	end
+	if table.concat(kept, "\n") ~= table.concat(state.names, "\n") then
+		state.names = kept
+		state.rev += 1
+	end
+end
+
+local function scan(now_ms: number)
+	if state.scanning then
+		state.again = true
+		return
+	end
+	state.scanning, state.again, state.scanned_at = true, false, now_ms
+	Inbox.scan(function(names: { string })
+		state.scanning = false
+		set_names(names)
+		if state.again then
+			state.listing = "" -- the next listing scans again
+		end
+	end)
+end
+
+-- One look for a roster's ui: whether its offer changed since it drew it.
+function O.poll(ui: any, now_ms: number?): boolean
+	local now = now_ms or tern.now() :: number
+	if now - state.listed_at >= LIST_MS then
+		state.listed_at = now
+		local names = Inbox.list()
+		local listing = if names ~= nil then table.concat(names, "\n") else ""
+		if listing ~= state.listing then
+			state.listing = listing
+			local here: { [string]: boolean } = {}
+			for _, name in names or {} do
+				here[name] = true
+			end
+			for name in state.taken do
+				if not here[name] then
+					state.taken[name] = nil
+				end
+			end
+			if listing == "" then
+				set_names({})
+			else
+				scan(now)
+			end
+		elseif listing ~= "" and now - state.scanned_at >= SCAN_MS then
+			scan(now)
+		end
+	end
+	if drawn[ui] == state.rev then
+		return false
+	end
+	drawn[ui] = state.rev
+	return true
+end
+
+-- The field that gets the offer: the new-agent message while its form is
+-- at the message, else the reply being typed, else the open card's reply.
+function O.target(ui: any): string?
+	local sheet = ui.sheet
+	if sheet ~= nil then
+		local extra = require("./route").extra(sheet)
+		return if sheet.kind == "new" and extra.step == 2 and extra.form ~= nil then "f" else nil
+	end
+	local pane = ui.editing or ui.open
+	return if pane ~= nil then "r" .. tostring(pane) else nil
+end
+
+-- What is offered now, newest first (full paths).
+function O.waiting(): { string }
+	local dir = Inbox.dir()
+	local out: { string } = {}
+	if dir ~= nil then
+		for _, name in state.names do
+			table.insert(out, dir .. "/" .. name)
+		end
+	end
+	return out
+end
+
+-- The image whose thumbnail the chip shows (the roster reads its blob).
+function O.paths(): { string }
+	local dir = Inbox.dir()
+	return if dir ~= nil and #state.names > 0 then { dir .. "/" .. state.names[1] } else {}
+end
+
+-- The card whose reply shows the offer, while it shows one (the roster
+-- brings that reply into view when the offer changes).
+function O.reveal_pane(ui: any): number?
+	if #state.names == 0 then
+		return nil
+	end
+	return tonumber(string.match(O.target(ui) or "", "^r(%d+)$"))
+end
+
+-- The chip for `field` ("f" the new-agent message, "r<pane>" a reply), or nil.
+function O.chip(ctx: any, field: string): any?
+	local n = #state.names
+	if n == 0 or O.target(ctx.ui) ~= field then
+		return nil
+	end
+	local first = O.paths()[1]
+	local shown = if ctx.images ~= nil and first ~= nil then ctx.images[first] else nil
+	if shown == nil then
+		return nil
+	end
+	local label = if n == 1 then "Attach the image from the inbox" else "Attach " .. n .. " images from the inbox"
+	local kids: { any } = { U.node("image", { key = "img", blob = shown.blob, aria = label }) }
+	if n > 1 then
+		table.insert(kids, U.text("ar-inbox-n", tostring(n), "n"))
+	end
+	return U.keep_tap(U.el("div", { key = "inbox", class = "ar-inbox-chip" .. (if n > 1 then " has-n" else ""), title = label,
+		attrs = { ["aria-label"] = label } }, kids), "inbox-add=" .. field .. "|" .. state.rev)
+end
+
+-- `inbox-add=<field>|<rev>` takes every offered image, oldest first, and
+-- attaches the new paths. A tap on an offer that changed since it was drawn
+-- does nothing. Hooks: `agent(pane)` finds a card; `attach(buf, draft,
+-- path)` is roster.luau `attach_token`; `open_field(agent)` opens its reply;
+-- `reveal(agent)` brings it into view; `render()` draws once the files moved.
+function O.perform(ui: any, value: string?, hooks: any)
+	local field, rev = string.match(value or "", "^(.-)|(%d+)$")
+	if field == nil or tonumber(rev) ~= state.rev or #state.names == 0 then
+		return
+	end
+	local names: { string } = {}
+	for i = #state.names, 1, -1 do
+		local name = state.names[i]
+		state.taken[name] = true
+		table.insert(names, name)
+	end
+	set_names({})
+	-- Names the take did not move are offered again: the next look lists
+	-- and scans at once.
+	local function release(kept: { string })
+		for _, name in kept do
+			state.taken[name] = nil
+		end
+		if #kept > 0 then
+			state.listing, state.listed_at = "", -LIST_MS
+		end
+	end
+	Inbox.take(names, function(moved: { Inbox.Taken })
+		local was: { [string]: boolean } = {}
+		for _, file in moved do
+			was[file.name] = true
+		end
+		local kept: { string } = {}
+		for _, name in names do
+			if not was[name] then
+				table.insert(kept, name)
+			end
+		end
+		release(kept)
+		if #moved == 0 then
+			hooks.render()
+			return
+		end
+		local buf: any, draft: any, agent: any = nil, nil, nil
+		if field == "f" then
+			local sheet = ui.sheet
+			local form = if sheet ~= nil and sheet.kind == "new" then require("./route").extra(sheet).form else nil
+			buf = if form ~= nil then form.prompt else nil
+		else
+			agent = hooks.agent(tonumber(string.match(field :: string, "^r(%d+)$")))
+			if agent ~= nil then
+				draft = require("./reply").draft(ui, agent, os.time())
+				buf = draft.buf
+			end
+		end
+		if buf == nil then
+			-- The field closed while the files moved: they go back to the
+			-- inbox and are offered again.
+			Inbox.give_back(moved)
+			local back: { string } = {}
+			for _, file in moved do
+				table.insert(back, file.name)
+			end
+			release(back)
+			hooks.render()
+			return
+		end
+		for _, file in moved do
+			hooks.attach(buf, draft, file.path)
+		end
+		if agent ~= nil then
+			if ui.editing ~= agent.pane then
+				hooks.open_field(agent)
+			end
+			hooks.reveal(agent)
+		end
+		hooks.render()
+	end)
+end
+
+-- Tests: forget every listing and offer.
+function O.reset()
+	state.listed_at, state.listing, state.scanned_at = -LIST_MS, "", -SCAN_MS
+	state.scanning, state.again = false, false
+	state.names, state.rev, state.taken = {}, 0, {}
+	for ui in drawn do
+		drawn[ui] = nil
+	end
+end
+
+return O

@@ -1,7 +1,7 @@
 --!nonstrict
 -- Settings fields keep what was typed when the sheet closes without a save
 -- (esc, the phone's pull, which sends esc, and a tap outside), on the real
--- roster (lib/v_sheets.luau `park`, lib/form_drafts.luau; user, 2026-12-14:
+-- roster (lib/v_sheets.luau `park`, lib/form_drafts.luau; 2026-12-14:
 -- "keep drafts on reopen, then drop Cancel"): reopening the same field shows
 -- the draft, another field opens on its saved value, and Save ends the draft.
 local H = require("./focus_runtime")

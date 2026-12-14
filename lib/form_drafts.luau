@@ -1,6 +1,6 @@
 --!strict
 -- What a form held when it closed without a save (esc, the phone's pull, a
--- tap outside, another sheet; user, 2026-12-14: "keep drafts on reopen, then
+-- tap outside, another sheet; 2026-12-14: "keep drafts on reopen, then
 -- drop Cancel"). Opening the same form for the same target shows it again,
 -- caret at the end; a save is the one way to drop it. One draft per key
 -- (`settings:model`, `settings:quick:2`, `page:<project>`) for each owner

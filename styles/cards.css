@@ -3203,6 +3203,10 @@ html.tn-touch .ar-card.is-open {
 	&.is-drawer{min-width:0}
 }
 .sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--t3)}
+/* Tern's phone sheet (`.ph`) has its pull, which sends esc, and esc closes
+   the pop-out alone (roster.luau): no × there. The Mac's pop-out hangs from
+   the context line with no backdrop and no pull, so it keeps its ×. */
+.sf-overlay.ph .ar-mk-x{display:none}
 .ar-mk-step.is-off{opacity:.3}
 @media (max-width:520px){.ar-mk-tray{margin-left:6px}.ar-mk-items{max-height:30vh}}
 /* A kind with its number, when the tray lists several. The kind chips mask

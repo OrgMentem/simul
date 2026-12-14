@@ -1823,6 +1823,14 @@ html.tn-touch .ar-card.is-open {
 	flex-direction: row; flex-wrap: nowrap; min-height: 0;
 	min-width: 100%; width: max-content;
 }
+/* While the field is in use, the row's field behind the tiles takes their
+   taps (base.css `.ar-keep-active`), so a thumbnail no longer opened Tern's
+   image viewer. The thumbnail takes its own tap again: the viewer opens, and
+   on the iPhone the keyboard may go down (user, 2026-12-14: "check an image
+   can be tapped to open larger"). The tile's name, size and gaps keep the
+   field, so a drag that starts there still scrolls the row with the
+   keyboard up. */
+.ar-reply-images.ar-keep-active .ar-attach .sf-image { pointer-events: auto; }
 @media (max-height: 500px) {
 	.ar-reply-images .ar-attach .sf-image,
 	.ar-reply-images .ar-attach .sf-img-frame,

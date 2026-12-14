@@ -236,6 +236,14 @@ See [Simul keys](keys.md) for lane navigation and
 - On the phone, a pasted image can take up to 10 seconds to show on its tile.
   See [Paste an image](../guide/phone.md#paste-an-image) for clipboard limits.
 - On the phone, holding a field to open Tern's pane menu closes the keyboard.
+- On the phone, while you type, a tap on a thumbnail under the reply field
+  opens Tern's image viewer and closes the keyboard. A drag that starts on a
+  thumbnail also closes the keyboard; start the drag on the tile's name or
+  size to keep it open. Only the phone layout on the Mac was checked; the
+  iPhone app may differ.
+- While you type a reply, a tap on an image in the card's text, such as a
+  thumbnail over your message or a picture in the agent's reply, leaves the
+  reply field. A second tap opens the image.
 - Tern can ask **Allow paste?** for text with line breaks. **Cancel** pastes
   nothing. See [Images and long pastes](../guide/replying.md#images-and-long-pastes).
 - The first long paste after you open Simul can stay in the field if Simul does not yet have its temporary folder.

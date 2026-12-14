@@ -111,7 +111,9 @@ always sends the text itself. Tern's **Allow paste?** keeps the line breaks
 with either choice.
 
 An intact token reaches omp as an `@` mention of the saved file, and an edited
-token goes as plain text. **×** on a thumbnail or tile removes it. A paste
+token goes as plain text. A tap on a thumbnail opens the image larger in
+Tern's image viewer, also while you type; on the phone the keyboard can go
+down. **×** on a thumbnail or tile removes it. A paste
 Simul cannot save stays in the field as text; when Simul names a folder it
 cannot save to, that folder must be yours and closed to other users. A saved
 paste Simul cannot read when you send stops the send.

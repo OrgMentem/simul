@@ -1,5 +1,5 @@
 --!strict
--- A needs-you card you read in Simul (0.388.0; the user agreed "read in
+-- A needs-you card you read in Simul (0.388.0; the owner agreed "read in
 -- Simul"). Until then a card counted as seen only once its Tern pane had the
 -- focus during its spell, but you read and answer cards in Simul without
 -- that, so the rail's dimmed pips and the bar's dimmed markers said nothing.

@@ -393,7 +393,7 @@ function fixture.logos(): { [string]: string }
 		["ledger-app"] = dir .. "ledger-app.png",
 		mailroom = dir .. "mailroom.png",
 		["pixel-forge"] = dir .. "pixel-forge.png",
-		["pixel-forge"] = dir .. "keystone.png",
+		keystone = dir .. "keystone.png",
 	}
 end
 
@@ -2562,7 +2562,7 @@ local function specs_of(name: string): { Spec }
 			end
 		end
 	elseif name == "crew-states" then
-		-- Released workers: the user's pixel-forge crew of 2026-12-12. PERMS
+		-- Released workers: the user's keystone crew of 2026-12-12. PERMS
 		-- finished and merged; PORT and PROOF reported to it (PROOF's worktree
 		-- was removed after the merge, so its folder is gone and its project
 		-- falls back to the folder's name); NOTES never sent PERMS a report.
@@ -2571,7 +2571,7 @@ local function specs_of(name: string): { Spec }
 		built = {
 			{
 				pane = 9601, state = "idle", from = "working", alert = true, result = "done", age = 240,
-				title = "\u{f000b} PERMS: Build grants for owner identity sessions", project = "pixel-forge",
+				title = "\u{f000b} PERMS: Build grants for owner identity sessions", project = "keystone",
 				model = "Opus 5.5", session = 1, version = LATEST, context = 0.37,
 				cache = { age = 900, ttl = 3600 },
 				reason = { kind = "done", source = "rules" },
@@ -2579,26 +2579,26 @@ local function specs_of(name: string): { Spec }
 			},
 			{
 				pane = 9602, state = "idle", from = "working", age = 2400, turn_age = 5400, spawned_by = 9601, report_to = 9601,
-				title = "\u{f17c} PORT: Port pixel-forge to buildbox Linux node", project = "pixel-forge",
+				title = "\u{f17c} PORT: Port keystone to edge Linux node", project = "keystone",
 				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
 				text = "The node runs the image with the browser fixes. I reported the deploy to PERMS.",
 				prediction = "Check the deployment again.",
 			},
 			{
 				pane = 9603, state = "idle", from = "working", age = 3000, turn_age = 6000, spawned_by = 9601, report_to = 9601, cwd_gone = true,
-				title = "🔑 PROOF: Prove grants files, renewal and ledger", project = "pixel-forge-grants-proof",
+				title = "🔑 PROOF: Prove grants files, renewal and ledger", project = "keystone-grants-proof",
 				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
 				text = "The grants files, renewal and ledger checks pass. PERMS merged the branch.",
 			},
 			{
 				pane = 9604, state = "idle", age = 7200, spawned_by = 9601,
-				title = "NOTES: Draft the grants docs", project = "pixel-forge",
+				title = "NOTES: Draft the grants docs", project = "keystone",
 				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
 				text = "I read the grants module and waited for the final names.",
 			},
 			{
 				pane = 9605, state = "idle", age = 9000, spawned_by = 9699,
-				title = "SWEEP: Remove the old session files", project = "pixel-forge",
+				title = "SWEEP: Remove the old session files", project = "keystone",
 				model = "Sonnet 5.5", session = 1, version = LATEST, nocache = true,
 				text = "I listed 14 old session files. Nothing is removed yet.",
 			},

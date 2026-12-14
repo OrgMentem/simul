@@ -784,7 +784,7 @@ end
 
 -- The away banner, where the needs-you lane is out of sight: a callout over
 -- the one row (lib/v_row.luau), its point at the control that opens Needs
--- you (the Mac's Agents tab, the phone's lane toggle; arrival.css). The user
+-- you (the Mac's Agents tab, the phone's lane toggle; arrival.css). The owner
 -- chose this design (A) from three on 2026-12-12 (`prototype/away-banner`).
 -- Arena, Kit and a page show the away landing (`side.a`); the agents view
 -- with another lane shows the oldest lane banner, which CSS shows only in a

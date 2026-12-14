@@ -798,7 +798,7 @@ local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: strin
 	end
 	local out: { [string]: { blob: string, size: string?, fresh: boolean? } }? = nil
 	-- The inbox image the field's chip shows (lib/inbox_offer.luau).
-	local lists: { { string } } = { require("./lib/inbox_offer").paths(ui) }
+	local lists: { { string } } = { require("./lib/inbox_offer").paths() }
 	for _, buf in bufs do
 		table.insert(lists, Images.paths(buf))
 	end
@@ -1890,8 +1890,6 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	local touched = false
 	for _, draft in ui.drafts do
 		if Reply.owns(draft, id) then
-			-- A delivered send moves the inbox images it named to the Trash.
-			require("./lib/inbox_offer").before_ack(draft, ack)
 			Reply.on_ack(draft, ack)
 			touched, changed = true, true
 			-- A failure's glyph shakes once; one render after the shake drops it.
@@ -2169,9 +2167,6 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			-- start leaves it to a toast (the window raises none).
 			local sheet = ui.sheet
 			local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
-			if status == "done" and record.payload ~= nil then
-				require("./lib/inbox_offer").delivered(record.payload.prompt)
-			end
 			if extra ~= nil and extra.pending == id then
 				if status == "done" then
 					-- Where the picked card sat (lib/new_picks.luau).
@@ -5745,11 +5740,12 @@ end
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
 	if act == "inbox-add" then
-		require("./lib/inbox_offer").perform(ui, act, value, {
+		require("./lib/inbox_offer").perform(ui, value, {
 			attach = function(buf: any, draft: C.Draft?, path: string) attach_token(roster, buf, draft, path) end,
 			agent = function(pane: number?) return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) end,
 			open_field = function(agent: C.Agent) open_field(roster, agent) end,
 			reveal = function(agent: C.Agent) queue_frame(roster, { card_path(roster, agent) .. ".reply" }, nil, "nearest") end,
+			render = function() pcall(function() roster.cx:render(); roster.cx:save() end) end,
 		})
 		return
 	end

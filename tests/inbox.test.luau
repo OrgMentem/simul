@@ -1,234 +1,170 @@
 --!nonstrict
 -- Run with: luau tests/inbox.test.luau
 -- The inbox offer (lib/inbox_offer.luau, lib/inbox.luau) on a fake `tern`:
--- which images a field is offered and in what order, the 30-minute expiry,
--- the Trash only after a real delivery, an image taken out of the field
--- offered again, and files outside the inbox left alone. The fake runs no
--- process: it records each argv and answers `stat` from `mtimes`.
+-- no work without an inbox, a scan only when the listing changes (and once
+-- a minute for the expiry), the offer in the scan's order, the field that
+-- gets the chip, a tap that takes the files and attaches the new paths, a
+-- stale tap, and a take that finds the files gone. tools/inbox.sh itself is
+-- tests/inbox.test.sh.
 local Fake = require("./helpers/fake_ui")
 local U = require("../lib/ui")
 U.use(Fake.ui)
-local Images = require("../lib/images")
 local Inbox = require("../lib/inbox")
 local Offer = require("../lib/inbox_offer")
 local T = require("./helpers/check")
 local check = T.check
 
 local DIR = "/tmp/fixture/inbox"
-local TRASH = "/tmp/fixture/trash"
-local clock = 0
-local files: { [string]: boolean } = {}
-local mtimes: { [string]: number } = {}
-local runs: { { string } } = {}
+local files: { string }? = {}
+local lists = 0
+local runs: { { argv: { string }, cb: (any) -> () } } = {}
 local env: { [string]: string } = {}
-local has_trash = true
-local warns = 0
 
 local fake = {
 	now = function()
-		return clock
+		return 0
 	end,
 	getenv = function(name: string)
 		return env[name]
 	end,
+	plugin = { dir = "/plugin" },
 	fs = {
 		list = function(dir: string)
+			lists += 1
 			assert(dir == DIR, "lists only the inbox")
-			local out = {}
-			for name in files do
-				table.insert(out, name)
+			if files == nil then
+				error("no such folder")
 			end
-			table.sort(out)
-			return out
-		end,
-		exists = function(path: string)
-			return path == "/usr/bin/trash" and has_trash
+			return files
 		end,
 	},
 	process = {
 		run = function(argv: { string }, _opts: any, cb: (any) -> ())
-			table.insert(runs, argv)
-			if argv[1] == "/usr/bin/stat" then
-				local lines = {}
-				for i = 5, #argv do
-					local name = string.sub(argv[i], #DIR + 2)
-					if mtimes[name] ~= nil then
-						table.insert(lines, mtimes[name] .. " " .. argv[i])
-					end
-				end
-				cb({ status = 0, stdout = table.concat(lines, "\n"), stderr = "" })
-			else
-				cb({ status = 0, stdout = "", stderr = "" })
-			end
+			table.insert(runs, { argv = argv, cb = cb })
 		end,
 	},
-	log = {
-		warn = function(...)
-			warns += 1
-		end,
-	},
+	log = { warn = function(...) end },
 }
 getfenv(Inbox.dir).tern = fake
 getfenv(Offer.poll).tern = fake
 
--- The paths each run moved to the Trash (the fixture folder or /usr/bin/trash).
-local function trashed(): { string }
-	local out = {}
-	for _, argv in runs do
-		if argv[1] == "/bin/sh" then
-			table.insert(out, argv[6])
-		elseif argv[1] == "/usr/bin/trash" then
-			table.insert(out, argv[2])
-		end
-	end
-	return out
-end
-
 local function reset()
 	Offer.reset()
-	clock, files, mtimes, runs, warns = 0, {}, {}, {}, 0
-	env = { SIMUL_FIXTURE = "1", SIMUL_INBOX_DIR = DIR, SIMUL_INBOX_TRASH = TRASH }
-	has_trash = true
+	files, lists, runs = {}, 0, {}
+	env = { SIMUL_FIXTURE = "1", SIMUL_INBOX_DIR = DIR, SIMUL_INBOX_TRASH = "/tmp/fixture/trash" }
 end
 
-local function ui_with(drafts: { any }?): any
-	return { drafts = drafts or {}, open = 7 }
-end
-
--- A file arrives `age` seconds before `now`.
-local NOW = 2000000000
-local function arrive(name: string, age: number)
-	files[name] = true
-	mtimes[name] = NOW - age
-end
-
--- Two looks a second apart: the first lists and reads the times, the
--- second offers what they allow.
-local function look(ui: any, now_s: number?)
-	clock += 1000
-	Offer.poll(ui, clock, now_s or NOW)
-	clock += 1000
-	return Offer.poll(ui, clock, now_s or NOW)
+local function finish(i: number, stdout: string)
+	runs[i].cb({ status = 0, stdout = stdout, stderr = "" })
 end
 
 local function join(list: { string }): string
 	return table.concat(list, ",")
 end
 
--- (a) Selection: images directly in the inbox, newest first; dot files
--- and other files are not offered; the open card's reply gets the chip.
+-- (a) No inbox: one failed listing a second, no process, no offer.
 reset()
-arrive("old.png", 300)
-arrive("new.jpg", 10)
-arrive("mid.PNG", 100)
-arrive(".writing.png", 1)
-arrive("notes.txt", 1)
-local ui = ui_with()
-look(ui)
-check("a: offers the images, newest first", join(Offer.waiting(ui)) == join({ DIR .. "/new.jpg", DIR .. "/mid.PNG", DIR .. "/old.png" }), join(Offer.waiting(ui)))
-check("a: the chip shows the newest", join(Offer.paths(ui)) == DIR .. "/new.jpg")
-check("a: the open card's reply is the target", Offer.target(ui) == "r7")
-check("a: the reply being typed wins over the open card", Offer.target({ drafts = {}, open = 7, editing = 9 }) == "r9")
-check("a: stat reads only the new images", #runs == 1 and runs[1][1] == "/usr/bin/stat" and #runs[1] == 7)
-look(ui)
-check("a: known names are not read again", #runs == 1)
-local ctx = { ui = ui, images = { [DIR .. "/new.jpg"] = { blob = "b1" } } }
+env = { SIMUL_FIXTURE = "1" }
+local ui: any = { drafts = {}, open = 7 }
+Offer.poll(ui, 1000)
+check("a: no SIMUL_INBOX_DIR in a fixture: no folder, no listing", Inbox.dir() == nil and lists == 0 and #runs == 0)
+reset()
+files = nil
+Offer.poll(ui, 1000)
+Offer.poll(ui, 1500)
+check("a: a missing folder is listed at most once a second and runs nothing", lists == 1 and #runs == 0)
+
+-- (b) A listing change scans once; the offer is the scan's order; an
+-- unchanged listing does not scan again until a minute passed.
+reset()
+files = { "a.png", "b.png" }
+Offer.poll(ui, 1000)
+check("b: a new listing starts one scan", #runs == 1 and join(runs[1].argv) == join({ "/bin/bash", "/plugin/tools/inbox.sh", "scan", DIR, "1800", "/tmp/fixture/trash" }), join(runs[1] and runs[1].argv or {}))
+finish(1, "200\ta.png\n300\tb.png\n")
+check("b: the offer is newest first", join(Offer.waiting()) == DIR .. "/b.png," .. DIR .. "/a.png", join(Offer.waiting()))
+check("b: the roster redraws once for the change", Offer.poll(ui, 1100) and not Offer.poll(ui, 1200))
+Offer.poll(ui, 2100)
+Offer.poll(ui, 30000)
+check("b: the same listing does not scan again within a minute", #runs == 1)
+Offer.poll(ui, 62000)
+check("b: a minute on, it scans again (the expiry)", #runs == 2)
+finish(2, "300\tb.png\n")
+check("b: an expired file leaves the offer", join(Offer.waiting()) == DIR .. "/b.png")
+check("b: the chip shows the newest", join(Offer.paths()) == DIR .. "/b.png")
+env.SIMUL_FIXTURE, env.SIMUL_INBOX_TRASH = nil, nil
+Offer.reset()
+runs = {}
+Offer.poll(ui, 1000)
+check("b: outside a fixture expired files go to the Trash", runs[1].argv[6] == "trash")
+env.SIMUL_FIXTURE = "1"
+
+-- (c) The field with the chip.
+check("c: the open card's reply", Offer.target({ drafts = {}, open = 7 }) == "r7")
+check("c: the reply being typed wins", Offer.target({ drafts = {}, open = 7, editing = 9 }) == "r9")
+reset()
+files = { "a.png", "b.png", "c.png" }
+Offer.poll(ui, 1000)
+finish(1, "1\ta.png\n2\tb.png\n3\tc.png\n")
+local ctx = { ui = ui, images = { [DIR .. "/c.png"] = { blob = "b1" } } }
 local chip = Offer.chip(ctx, "r7")
-check("a: one chip with the count for three", chip ~= nil and string.find(chip.p.class, "has-n", 1, true) ~= nil)
-check("a: no chip on another field", Offer.chip(ctx, "r8") == nil and Offer.chip(ctx, "f") == nil)
-check("a: no inbox without SIMUL_INBOX_DIR in a fixture", (function()
-	env.SIMUL_INBOX_DIR = nil
-	local none = Inbox.dir() == nil
-	env.SIMUL_INBOX_DIR = DIR
-	return none
-end)())
+check("c: one chip with the count for three", chip ~= nil and string.find(chip.p.class, "has-n", 1, true) ~= nil)
+check("c: no chip on another field", Offer.chip(ctx, "r8") == nil and Offer.chip(ctx, "f") == nil)
+check("c: no chip before its thumbnail is read", Offer.chip({ ui = ui }, "r7") == nil)
 
--- (b) Expiry at the 30-minute line: 1800 s old is offered; 1801 s old
--- leaves the offer and goes to the Trash, once.
-reset()
-arrive("edge.png", 1800)
-arrive("late.png", 1801)
-ui = ui_with()
-look(ui)
-check("b: 30 minutes old is still offered", join(Offer.waiting(ui)) == DIR .. "/edge.png", join(Offer.waiting(ui)))
-look(ui)
-check("b: past 30 minutes goes to the fixture trash, once", join(trashed()) == DIR .. "/late.png", join(trashed()))
-look(ui, NOW + 1)
-check("b: a second later the edge image expires too", #Offer.waiting(ui) == 0 and join(trashed()) == DIR .. "/late.png," .. DIR .. "/edge.png", join(trashed()))
-check("b: the fixture trash folder takes the file", runs[#runs][5] == TRASH)
-
--- (b2) Outside a fixture the move is /usr/bin/trash; without it, nothing
--- moves and Simul says so once.
-reset()
-env = { SIMUL_INBOX_DIR = DIR }
-arrive("a.png", 4000)
-arrive("b.png", 4000)
-look(ui_with())
-check("b2: /usr/bin/trash moves expired files", join(trashed()) == DIR .. "/a.png," .. DIR .. "/b.png", join(trashed()))
-reset()
-env = { SIMUL_INBOX_DIR = DIR }
-has_trash = false
-arrive("a.png", 4000)
-arrive("b.png", 4000)
-look(ui_with())
-check("b2: no trash command: nothing moves, one warning", #trashed() == 0 and warns == 1, tostring(warns))
-
--- (b3) An expired image that a field names stays until it is sent.
-reset()
-arrive("kept.png", 10)
-ui = ui_with()
-look(ui)
-local buf: any = { text = "", cursor = 0 }
-local draft: any = { id = "d1", buf = buf, flights = {} }
-ui.drafts = { draft }
-buf.text = Images.attach(buf, "", DIR .. "/kept.png")
-look(ui, NOW + 3600)
-check("b3: an attached image is not moved when it expires", #trashed() == 0)
-
--- (c) Attach, then take it out of the field: offered again at once.
-reset()
-arrive("one.png", 10)
-buf = { text = "", cursor = 0 }
-draft = { id = "d1", buf = buf, flights = {} }
-ui = ui_with({ draft })
-look(ui)
-check("c: offered before the attach", #Offer.waiting(ui) == 1)
-buf.text = Images.attach(buf, "", DIR .. "/one.png")
-check("c: the attach takes it out of the offer", Offer.poll(ui, clock + 1, NOW) and #Offer.waiting(ui) == 0)
-buf.text = ""
-check("c: taken out of the field, offered again on the next tick", Offer.poll(ui, clock + 2, NOW) and #Offer.waiting(ui) == 1)
-
--- (d) The Trash only after a real delivery: queued, confirming, recalled
--- and failed acks move nothing; sent and done move the inbox files the
--- text names, never a file outside the inbox or in a folder inside it.
-reset()
-arrive("sent.png", 10)
-ui = ui_with()
-look(ui)
-local function sending(text: string): any
-	return { id = "d1", sent_text = text, buf = { text = "", images = {} }, flights = {} }
+-- (d) A tap takes every file, oldest first, and attaches the new paths.
+local function value_of(node): string?
+	local found = nil
+	local function walk(n)
+		if type(n) ~= "table" then return end
+		local v = n.p and n.p.key
+		if type(v) == "string" and string.sub(v, 1, 15) == "keep-inbox-add=" then found = string.sub(v, 6) end
+		for _, kid in n.c or {} do walk(kid) end
+	end
+	walk(node)
+	return found
 end
-local text = "see @" .. DIR .. "/sent.png and @/tmp/elsewhere/x.png and @" .. DIR .. "/sub/y.png"
-for _, ack in { { status = "queued" }, { status = "confirming" }, { status = "sent", detail = "recalled" }, { status = "failed" }, { status = "not_delivered" } } do
-	Offer.before_ack(sending(text), ack)
-end
-check("d: undelivered acks move nothing", #trashed() == 0)
-Offer.before_ack(sending(text), { status = "sent" })
-check("d: a sent ack moves only the inbox file", join(trashed()) == DIR .. "/sent.png", join(trashed()))
-check("d: a sent image is not offered again", not Offer.poll(ui, clock + 1, NOW) or #Offer.waiting(ui) == 0)
-check("d: files outside the inbox are not inbox files", not Inbox.owns("/tmp/elsewhere/x.png") and not Inbox.owns(DIR .. "/sub/y.png") and not Inbox.owns(DIR .. "x.png"))
-runs = {}
-Offer.before_ack({ id = "d2", buf = { text = "", images = {} }, flights = { { id = "q1", text = "@" .. DIR .. "/sent.png" } } },
-	{ status = "done", dispatch = { draft = "q1" } })
-check("d: a queued send omp took later moves its file", join(trashed()) == DIR .. "/sent.png")
-runs = {}
-Offer.delivered("start with @" .. DIR .. "/sent.png")
-check("d: a new agent's delivered prompt moves its file", join(trashed()) == DIR .. "/sent.png")
+local act = value_of(chip)
+check("d: the chip's act names the field and the offer", act ~= nil and string.find(act, "inbox-add=r7|", 1, true) ~= nil, tostring(act))
+local attached: { string } = {}
+local rendered, opened = 0, 0
+local agent = { pane = 7 }
+local hooks = {
+	agent = function(pane) return if pane == 7 then agent else nil end,
+	attach = function(_buf, _draft, path) table.insert(attached, path) end,
+	open_field = function() opened += 1 end,
+	reveal = function() end,
+	render = function() rendered += 1 end,
+}
+local Reply = require("../lib/reply")
+local real_draft = Reply.draft
+Reply.draft = function() return { buf = { text = "" } } end
+Offer.perform(ui, "r7|0", hooks)
+check("d: a stale tap does nothing", #runs == 1 and #Offer.waiting() == 3)
+local value = string.match(act or "", "^inbox%-add=(.*)$")
+Offer.perform(ui, value, hooks)
+local take = runs[2]
+check("d: one take of all, oldest first", take ~= nil and join(take.argv) == join({ "/bin/bash", "/plugin/tools/inbox.sh", "take", DIR, "a.png", "b.png", "c.png" }), join(take and take.argv or {}))
+check("d: the offer empties at the tap", #Offer.waiting() == 0)
+finish(2, "/private/simul/1-a.png\n/private/simul/1-c.png\n")
+check("d: the new paths are attached, the gone one skipped", join(attached) == "/private/simul/1-a.png,/private/simul/1-c.png", join(attached))
+check("d: the reply opens and redraws", opened == 1 and rendered == 1)
+-- The scan that follows the listing change still lists b.png (taken by
+-- another roster in between, say): it is not offered again while listed.
+files = { "b.png" }
+Offer.poll(ui, 5000)
+finish(3, "2\tb.png\n")
+check("d: a taken name is not offered again while it is listed", #Offer.waiting() == 0)
 
--- (e) A fixture without a trash folder moves nothing.
+-- (e) A take that finds every file gone attaches nothing.
 reset()
-env = { SIMUL_FIXTURE = "1", SIMUL_INBOX_DIR = DIR }
-Offer.delivered("@" .. DIR .. "/x.png")
-check("e: a fixture without SIMUL_INBOX_TRASH moves nothing", #runs == 0)
+attached, rendered = {}, 0
+files = { "x.png" }
+Offer.poll(ui, 1000)
+finish(1, "1\tx.png\n")
+chip = Offer.chip({ ui = ui, images = { [DIR .. "/x.png"] = { blob = "b" } } }, "r7")
+Offer.perform(ui, string.match(value_of(chip) or "", "^inbox%-add=(.*)$"), hooks)
+finish(2, "")
+check("e: nothing left to take attaches nothing", #attached == 0 and rendered == 1)
+Reply.draft = real_draft
 
 T.done()

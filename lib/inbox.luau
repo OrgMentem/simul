@@ -2,26 +2,24 @@
 -- The inbox: a folder whose image files Simul offers in the field being
 -- typed (lib/inbox_offer.luau). Another tool puts the files there (a
 -- folder watcher that moves Taildrop's files, a screenshot tool, a
--- script); Simul reads the folder, moves a file it sent or one that waited
--- too long to the Trash, and touches nothing else.
+-- script). A tap TAKES them: tools/inbox.sh moves each into Simul's private
+-- paste folder, and the field attaches the new path, as a pasted clipboard
+-- image. A file older than Inbox.MAX_AGE goes to the Trash.
 --
 -- The folder: SIMUL_INBOX_DIR, else `<export_dir>/inbox` (lib/publish.luau
 -- `dir`, where attention.json goes). A fixture (SIMUL_FIXTURE=1) without
 -- SIMUL_INBOX_DIR has no inbox, so a sandbox never reads the real one.
--- The Trash: `/usr/bin/trash` (macOS 14 and later); SIMUL_INBOX_TRASH
--- names a plain folder that takes the files instead (the sandbox's and the
--- tests' fixture trash). A fixture without SIMUL_INBOX_TRASH moves nothing.
+-- The Trash: `/usr/bin/trash`; SIMUL_INBOX_TRASH names a plain folder that
+-- takes the files instead (the sandbox's fixture trash). A fixture without
+-- SIMUL_INBOX_TRASH moves nothing to a trash.
 
 local Images = require("./images")
 
 local Inbox = {}
 
--- Seconds a file waits in the inbox before it leaves the offer for the
--- Trash, counted from its modification time.
+-- Seconds a file waits in the inbox (from its modification time) before it
+-- leaves the offer for the Trash.
 Inbox.MAX_AGE = 30 * 60
-
-local TRASH = "/usr/bin/trash"
-local STAT = "/usr/bin/stat"
 
 local warned: { [string]: boolean } = {}
 local function warn_once(what: string, ...: any)
@@ -36,6 +34,10 @@ local function fixture(): boolean
 	return tern.getenv("SIMUL_FIXTURE") == "1"
 end
 
+local function script(): string
+	return tern.plugin.dir .. "/tools/inbox.sh"
+end
+
 -- The inbox folder, or nil when there is none.
 function Inbox.dir(): string?
 	local env = tern.getenv("SIMUL_INBOX_DIR")
@@ -48,26 +50,16 @@ function Inbox.dir(): string?
 	return require("./publish").dir() .. "/inbox"
 end
 
--- Whether `path` is a file directly inside the inbox.
-function Inbox.owns(path: string): boolean
-	local dir = Inbox.dir()
-	if dir == nil or string.sub(path, 1, #dir + 1) ~= dir .. "/" then
-		return false
-	end
-	local name = string.sub(path, #dir + 2)
-	return name ~= "" and string.find(name, "/", 1, true) == nil
-end
-
--- The image files in the inbox (names). A dot file is a copy still being
--- written. No folder lists nothing.
-function Inbox.list(): { string }
+-- The image file names in the inbox, sorted, or nil when there is no
+-- folder. A dot file is a copy still being written.
+function Inbox.list(): { string }?
 	local dir = Inbox.dir()
 	if dir == nil then
-		return {}
+		return nil
 	end
 	local ok, names = pcall(tern.fs.list, dir)
 	if not ok or type(names) ~= "table" then
-		return {}
+		return nil
 	end
 	local out: { string } = {}
 	for _, name in names :: { string } do
@@ -78,58 +70,89 @@ function Inbox.list(): { string }
 	return out
 end
 
--- Reads the modification times (seconds) of inbox files by name; `done`
--- gets the times it could read. tern.fs gives no file times.
-function Inbox.ages(names: { string }, done: ({ [string]: number }) -> ())
+-- Where an expired file goes: `trash`, `keep` or the fixture trash folder.
+local function trash_arg(): string
+	local folder = tern.getenv("SIMUL_INBOX_TRASH")
+	if folder ~= nil and folder ~= "" then
+		return folder
+	end
+	return if fixture() then "keep" else "trash"
+end
+
+local function lines(out: string?): { string }
+	local found: { string } = {}
+	for line in string.gmatch(out or "", "[^\n]+") do
+		table.insert(found, line)
+	end
+	return found
+end
+
+-- Moves the expired files to the Trash and reads the times of the others:
+-- `done` gets their names, newest first. A refused folder gives none.
+function Inbox.scan(done: ({ string }) -> ())
+	local dir = Inbox.dir()
+	if dir == nil then
+		done({})
+		return
+	end
+	local argv = { "/bin/bash", script(), "scan", dir, tostring(Inbox.MAX_AGE), trash_arg() }
+	local ok, err = pcall(tern.process.run, argv, { timeout_ms = 20000 }, function(result: ProcessResult)
+		if result.stderr ~= nil and result.stderr ~= "" then
+			warn_once("scan: " .. (string.match(result.stderr, "^[^\n]*") or ""))
+		end
+		local rows: { { t: number, name: string } } = {}
+		for _, line in lines(result.stdout) do
+			local t, name = string.match(line, "^(%d+)\t(.+)$")
+			if t ~= nil and name ~= nil then
+				table.insert(rows, { t = tonumber(t) :: number, name = name })
+			end
+		end
+		table.sort(rows, function(a, b)
+			if a.t ~= b.t then
+				return a.t > b.t
+			end
+			return a.name > b.name
+		end)
+		local names: { string } = {}
+		for _, row in rows do
+			table.insert(names, row.name)
+		end
+		done(names)
+	end)
+	if not ok then
+		warn_once("cannot run inbox.sh", tostring(err))
+		done({})
+	end
+end
+
+-- Takes the named files out of the inbox into the private paste folder:
+-- `done` gets the new paths, in the order given, without the ones that were
+-- gone or taken by another roster.
+function Inbox.take(names: { string }, done: ({ string }) -> ())
 	local dir = Inbox.dir()
 	if dir == nil or #names == 0 then
 		done({})
 		return
 	end
-	local argv = { STAT, "-f", "%m %N", "--" }
+	local argv = { "/bin/bash", script(), "take", dir }
 	for _, name in names do
-		table.insert(argv, dir .. "/" .. name)
+		table.insert(argv, name)
 	end
-	local ok, err = pcall(tern.process.run, argv, { timeout_ms = 10000 }, function(result: ProcessResult)
-		local out: { [string]: number } = {}
-		for line in string.gmatch(result.stdout or "", "[^\n]+") do
-			local secs, path = string.match(line, "^(%d+) (.+)$")
-			if secs ~= nil and path ~= nil and string.sub(path, 1, #dir + 1) == dir .. "/" then
-				out[string.sub(path, #dir + 2)] = tonumber(secs) :: number
+	local ok, err = pcall(tern.process.run, argv, { timeout_ms = 20000 }, function(result: ProcessResult)
+		if result.status ~= 0 then
+			warn_once("take failed", result.stderr)
+		end
+		local paths: { string } = {}
+		for _, line in lines(result.stdout) do
+			if string.sub(line, 1, 1) == "/" then
+				table.insert(paths, line)
 			end
 		end
-		done(out)
+		done(paths)
 	end)
 	if not ok then
-		warn_once("cannot read file times", tostring(err))
+		warn_once("cannot run inbox.sh", tostring(err))
 		done({})
-	end
-end
-
--- Moves an inbox file to the Trash (never a file outside the inbox).
-function Inbox.trash(path: string)
-	if not Inbox.owns(path) then
-		return
-	end
-	local folder = tern.getenv("SIMUL_INBOX_TRASH")
-	local argv: { string }
-	if folder ~= nil and folder ~= "" then
-		argv = { "/bin/sh", "-c", 'mkdir -p "$1" && mv -n "$2" "$1/"', "sh", folder, path }
-	elseif fixture() then
-		return
-	elseif not tern.fs.exists(TRASH) then
-		warn_once("no " .. TRASH .. ": inbox files stay where they are")
-		return
-	else
-		argv = { TRASH, path }
-	end
-	local ok, err = pcall(tern.process.run, argv, { timeout_ms = 10000 }, function(result: ProcessResult)
-		if result.status ~= 0 then
-			warn_once("could not move a file to the Trash", path, result.stderr)
-		end
-	end)
-	if not ok then
-		warn_once("cannot run the Trash move", tostring(err))
 	end
 end
 
@@ -138,20 +161,21 @@ end
 local arrived = 0
 
 -- `n` new images arrive, as a folder watcher leaves them: Simul's own
--- screenshots copied under a new name (a dot name first, then renamed, so
--- the roster never reads half a file).
-function Inbox.arrive(n: number)
+-- screenshots copied under a new name (a dot name first, then renamed).
+-- `age` minutes back-dates them (the expiry shot).
+function Inbox.arrive(n: number, age: number?)
 	local dir = Inbox.dir()
 	if dir == nil then
 		return
 	end
 	local shots = { "phone-keyboard", "phone-new-agent-project", "phone-side-idle" }
 	local stamp = os.date("%Y-%m-%d at %H.%M.%S") :: string
+	local touch = if age ~= nil then os.date("%Y%m%d%H%M.%S", os.time() - age * 60) :: string else ""
 	for _ = 1, n do
 		arrived += 1
 		local src = tern.plugin.dir .. "/docs/assets/screenshots/" .. shots[(arrived - 1) % #shots + 1] .. ".png"
 		local name = "Screenshot " .. stamp .. " (" .. arrived .. ").png"
-		pcall(tern.process.run, { "/bin/sh", "-c", 'mkdir -p "$1" && cp "$2" "$1/.$3" && mv "$1/.$3" "$1/$3"', "sh", dir, src, name },
+		pcall(tern.process.run, { "/bin/sh", "-c", 'mkdir -p "$1" && cp "$2" "$1/.$3" && { [ -z "$4" ] || touch -t "$4" "$1/.$3"; } && mv "$1/.$3" "$1/$3"', "sh", dir, src, name, touch },
 			{ timeout_ms = 10000 }, function(_result: ProcessResult) end)
 	end
 end

@@ -1,0 +1,75 @@
+#!/bin/bash
+# tools/inbox.sh: `take` moves only image files that are regular files
+# directly in a real inbox folder into the private paste folder, under a new
+# name, and skips a file that is gone; a linked inbox is refused; names with
+# spaces, quotes and other scripts pass whole. `scan` moves files older than
+# the limit to a fixture trash, judging the time at the move, and lists the
+# rest newest-time first. Exits non-zero when a check fails.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/inbox-test.XXXXXX") || exit 1
+trap 'rm -rf "$T"' EXIT
+T=$(cd "$T" && pwd -P) || exit 1
+SCRIPT="$PWD/tools/inbox.sh"
+
+failures=0
+check() {
+	if [ "$2" = ok ]; then
+		echo "ok   $1"
+	else
+		echo "FAIL $1${3:+: $3}"
+		failures=$((failures + 1))
+	fi
+}
+run() { TMPDIR="$T/tmp" /bin/bash "$SCRIPT" "$@" 2>"$T/err"; }
+
+mkdir -m 700 "$T/tmp" "$T/in" "$T/in/sub" "$T/other"
+odd=$'Shot "quoted" it\'s — 日本 1.PNG'
+printf a > "$T/in/a.png"
+printf b > "$T/in/$odd"
+printf c > "$T/in/sub/c.png"
+printf d > "$T/other/d.png"
+ln -s "$T/other/d.png" "$T/in/link.png"
+printf e > "$T/in/notes.txt"
+
+# take
+out=$(run take "$T/in" a.png "$odd" sub/c.png link.png notes.txt gone.png ../other/d.png)
+rc=$?
+n=$(printf '%s\n' "$out" | grep -c .)
+check "take: exits 0" "$([ $rc -eq 0 ] && echo ok || echo bad)" "$rc $(cat "$T/err")"
+check "take: two files taken, the rest skipped" "$([ "$n" = 2 ] && echo ok || echo bad)" "$out"
+first=$(printf '%s\n' "$out" | sed -n 1p)
+second=$(printf '%s\n' "$out" | sed -n 2p)
+check "take: into the private folder under a paste's name" "$(case $first in "$T/tmp/simul/"[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-??????.png) echo ok ;; *) echo bad ;; esac)" "$first"
+check "take: the files moved, with their bytes" "$([ "$(cat "$first")" = a ] && [ "$(cat "$second")" = b ] && [ ! -e "$T/in/a.png" ] && [ ! -e "$T/in/$odd" ] && echo ok || echo bad)"
+check "take: the odd name's extension lower-cased" "$(case $second in *.png) echo ok ;; *) echo bad ;; esac)" "$second"
+check "take: a subfolder's file, a link, a text file and an outside file stay" "$([ -e "$T/in/sub/c.png" ] && [ -L "$T/in/link.png" ] && [ -e "$T/other/d.png" ] && [ -e "$T/in/notes.txt" ] && echo ok || echo bad)"
+check "take: no mktemp file is left" "$([ "$(ls "$T/tmp/simul" | grep -vc '\.png$')" = 0 ] && echo ok || echo bad)" "$(ls "$T/tmp/simul")"
+out=$(run take "$T/in" a.png)
+check "take: a file already gone is skipped" "$([ -z "$out" ] && echo ok || echo bad)" "$out"
+
+# A linked inbox is refused.
+ln -s "$T/other" "$T/linked"
+out=$(run take "$T/linked" d.png); rc=$?
+check "take: a linked inbox is refused" "$([ $rc -eq 1 ] && [ -z "$out" ] && [ -e "$T/other/d.png" ] && echo ok || echo bad)" "$rc $out"
+out=$(run scan "$T/linked" 1800 "$T/trash"); rc=$?
+check "scan: a linked inbox is refused" "$([ $rc -eq 1 ] && [ -z "$out" ] && echo ok || echo bad)" "$rc $out"
+
+# scan
+mkdir -m 700 "$T/in2"
+printf o > "$T/in2/old.png"; touch -t "$(date -v-31M +%Y%m%d%H%M.%S)" "$T/in2/old.png"
+printf e > "$T/in2/edge.png"; touch -t "$(date -v-29M +%Y%m%d%H%M.%S)" "$T/in2/edge.png"
+printf n > "$T/in2/new.png"
+ln -s "$T/in2/old.png" "$T/in2/oldlink.png"
+out=$(run scan "$T/in2" 1800 "$T/trash")
+check "scan: the expired file goes to the fixture trash" "$([ -e "$T/trash/old.png" ] && [ ! -e "$T/in2/old.png" ] && echo ok || echo bad)"
+check "scan: the others are listed, links left out" "$([ "$(printf '%s\n' "$out" | sort -rn | cut -f2 | tr '\n' ,)" = "new.png,edge.png," ] && echo ok || echo bad)" "$out"
+printf o > "$T/in2/old.png"; touch -t "$(date -v-31M +%Y%m%d%H%M.%S)" "$T/in2/old.png"
+out=$(run scan "$T/in2" 1800 keep)
+check "scan: keep moves nothing and lists no expired file" "$([ -e "$T/in2/old.png" ] && ! printf '%s\n' "$out" | grep -q 'old.png' && echo ok || echo bad)" "$out"
+touch "$T/in2/old.png"
+out=$(run scan "$T/in2" 1800 "$T/trash2")
+check "scan: a file whose time changed is judged by its new time" "$([ -e "$T/in2/old.png" ] && [ ! -e "$T/trash2/old.png" ] && echo ok || echo bad)"
+
+[ $failures -eq 0 ] || exit 1
+echo "all checks passed"

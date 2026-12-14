@@ -3428,6 +3428,13 @@ if fixture.enabled then
 		})
 	end
 	tern.command({
+		id = "fixture-inbox-old",
+		title = "Fixture: an image 31 minutes old arrives in the inbox",
+		run = function()
+			require("./lib/inbox").arrive(1, 31)
+		end,
+	})
+	tern.command({
 		id = "fixture-inbox-reset",
 		title = "Fixture: empty the inbox and its trash",
 		run = function()

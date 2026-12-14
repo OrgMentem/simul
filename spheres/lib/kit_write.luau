@@ -162,6 +162,38 @@ function Write.has_input(sheet)
 	return sheet.restricted == true or next(sheet.spheres) ~= nil or Write.conditions_changed(sheet)
 end
 
+-- A form that holds typed text, by its sheet kind and target. Closed without
+-- a send (esc, the phone's pull, a tap outside), it waits in `st.drafts`
+-- (memory only) and opening the same sheet for the same target shows it
+-- again; Review change or Discard draft clears it. Choice sheets, consent
+-- and Undo hold no text and have no key.
+function Write.draft_key(sheet)
+	local kind = sheet and sheet.kind
+	if kind == "edit" then return "edit\0" .. sheet.item
+	elseif kind == "new-list" then return "new-list\0" .. sheet.item .. "\0" .. sheet.column
+	elseif kind == "adopt-bundle" then return if sheet.target then "adopt-bundle\0" .. sheet.target else nil
+	elseif kind == "new-bundle" or kind == "setup-folder" or kind == "init-existing" then return kind end
+	return nil
+end
+
+local function keep(st, sheet, typed)
+	local key = Write.draft_key(sheet)
+	if key then st.drafts[key] = if typed then sheet else nil end
+end
+
+-- Opens `sheet`, or the draft its kind and target left. A parked draft of
+-- another target leaves the bar and waits for its own sheet.
+local function reopen(st, sheet)
+	local key, parked = Write.draft_key(sheet), st.write.parked
+	local kept = key and (if parked and Write.draft_key(parked) == key then parked else st.drafts[key])
+	if parked then
+		keep(st, parked, true)
+		st.write.parked = nil
+	end
+	st.write.form = kept or sheet
+	return kept ~= nil
+end
+
 local function validate_regex(st, sheet)
 	sheet.regex_generation = (sheet.regex_generation or 0) + 1
 	local generation = sheet.regex_generation
@@ -684,8 +716,10 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-owner-retry"
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-also-use"
 		and act ~= "kit-w-review-journal" then return true end
+	-- A form with typed text opens over a parked draft: each keeps its own (`reopen`).
 	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
-		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
+		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice"
+		and act ~= "kit-w-edit" and act ~= "kit-w-new-bundle" and act ~= "kit-w-setup-folder" and act ~= "kit-w-init-existing" then return true end
 	if sheet and act ~= "kit-w-close" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
 	if act == "kit-w-break-link" or act == "kit-w-relink" then
@@ -709,14 +743,21 @@ function Write.act(st, act, value, row_item)
 			if sheet.retry then st.write = { form = write.pending }; Write.resume_edit(st)
 			else write.form = nil end
 		elseif sheet and sheet.kind == "journal" then write.form = nil
-		elseif Write.has_input(sheet) then st.write = { parked = sheet, picked = write.picked }
-		else st.write = { picked = write.picked } end
+		elseif Write.has_input(sheet) then
+			keep(st, sheet, true)
+			st.write = { parked = sheet, picked = write.picked }
+		else
+			keep(st, sheet, false)
+			st.write = { picked = write.picked }
+		end
 		st.write_focus = nil
 		st.callbacks.focus("main.app")
 	elseif act == "kit-w-resume" and write.parked then
 		st.write = { form = write.parked }
 		Write.resume_edit(st)
-	elseif act == "kit-w-discard" and write.parked then st.write = {}
+	elseif act == "kit-w-discard" and write.parked then
+		keep(st, write.parked, false)
+		st.write = {}
 	elseif act == "kit-w-pick" and row_item and Write.can_move(row_item) then
 		local picks = st.write.picked or {}
 		local index = table.find(picks, row_item.key)
@@ -769,7 +810,11 @@ function Write.act(st, act, value, row_item)
 		plan(st, item_request(item, "remove"))
 	elseif act == "kit-w-edit" and item and Write.can_move(item) then
 		st.selected, st.cursor_key = item.key, item.key
-		st.write.form = fields_sheet("edit", item)
+		if reopen(st, fields_sheet("edit", item)) then
+			Write.resume_edit(st)
+			persist(st)
+			return true
+		end
 		request(st, "fields", { "-" }, item_request(item, "edit"), function(raw)
 			if not raw or not raw.fields then return end
 			local edit = st.write.form
@@ -811,8 +856,9 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-opens-folder" and st.model.kit_folder then st.callbacks.open(st.model.kit_folder)
 	elseif (act == "kit-w-setup-folder" and st.model.default_kit_folder) or act == "kit-w-init-existing" then
 		local kind = if act == "kit-w-setup-folder" then "setup-folder" else "init-existing"
-		st.write.form = fields_sheet(kind)
-		add_field(st.write.form, "folder", if kind == "setup-folder" then Model.short(st.model.default_kit_folder, st.model.home) else "")
+		local form = fields_sheet(kind)
+		add_field(form, "folder", if kind == "setup-folder" then Model.short(st.model.default_kit_folder, st.model.home) else "")
+		reopen(st, form)
 	elseif act == "kit-w-adopt-folder" and st.model.kit_folder then
 		st.write.form = fields_sheet("adopt-bundle")
 	elseif act == "kit-w-folder-pick" and sheet and sheet.kind == "adopt-bundle" then
@@ -823,6 +869,7 @@ function Write.act(st, act, value, row_item)
 					sheet.target = bundle.path
 					local name = bundle.path:match("/([^/]+)$")
 					add_field(sheet, "name", if name and name:match("^[a-z0-9][a-z0-9_%-]*$") then name else "")
+					reopen(st, sheet)
 				end
 				break
 			end
@@ -834,9 +881,10 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-stage-again" and write.stage_again and st.recover_id then
 		change(st, "recover", st.recover_id, "put-back")
 	elseif act == "kit-w-new-bundle" then
-		st.write.form = fields_sheet("new-bundle")
-		add_field(st.write.form, "name", "")
-		add_field(st.write.form, "path", "")
+		local form = fields_sheet("new-bundle")
+		add_field(form, "name", "")
+		add_field(form, "path", "")
+		reopen(st, form)
 	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick") and item and Write.can_deny(item) then
 		local col = st.model.columns[tonumber(value) or 0]
 		if not col then return true end
@@ -880,6 +928,7 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-new-list" and sheet then
 		sheet.kind = "new-list"
 		add_field(sheet, "name", "")
+		reopen(st, sheet)
 	elseif act == "kit-w-restricted" and sheet then sheet.restricted = not sheet.restricted
 	elseif act == "kit-w-sphere" and sheet then sheet.spheres[value] = not sheet.spheres[value] or nil
 	elseif act == "kit-w-consent" and not Write.owner_result(st) then
@@ -894,6 +943,8 @@ function Write.act(st, act, value, row_item)
 		st.write.form.target = target
 		if write.consentTarget then st.write.form.retry = st.write.request end
 	elseif act == "kit-w-review" and sheet then
+		-- The send: a failed plan opens the form again, and closing it keeps it again.
+		keep(st, sheet, false)
 		local b = sheet.buffers
 		if sheet.kind == "setup-folder" or sheet.kind == "init-existing" then
 			local folder = b.folder.text

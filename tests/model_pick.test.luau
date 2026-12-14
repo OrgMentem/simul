@@ -126,8 +126,37 @@ draw()
 local before = #saved
 key("enter")
 check("⏎ on text that is no role or model saves nothing and marks the field", #saved == before and sheet.field == "model" and sheet.pick.bad == true)
-key("escape")
-check("esc ends the typing and saves nothing", sheet.field == nil and #saved == before)
+check("esc is the sheet's: the field leaves it to close the sheet", key("escape") == false and sheet.field == "model")
+
+-- A close without a pick (esc, the phone's pull, a tap outside: the sheet
+-- parks the field) keeps the filter; the next tap or ⏎ on the row shows it.
+Pick.park(sheet, api)
+check("park: the typing ends, nothing is saved, the keys go back to the sheet", sheet.field == nil and sheet.pick == nil and #saved == before and focused[#focused] == "main.app")
+local reopened: any = { kind = "settings", sel = 1 }
+Pick.begin(reopened, 11, api)
+check("reopen: the filter comes back with the caret at its end", reopened.pick.buf.text == "x y" and reopened.pick.buf.cursor == 3, reopened.pick.buf.text)
+Pick.park(reopened, api)
+local other_api: Pick.Api = { set = api.set, focus = api.focus, reveal = api.reveal, rerender = api.rerender, fixture = api.fixture }
+local other: any = { kind = "settings", sel = 1 }
+Pick.begin(other, 11, other_api)
+check("another roster's row opens empty", other.pick.buf.text == "")
+Pick.stop(other, other_api)
+-- A tap elsewhere in the sheet keeps the filter too.
+Pick.begin(sheet, 11, api)
+check("the kept filter is the one the row shows", sheet.pick.buf.text == "x y")
+Pick.focus(sheet, "layer.scrim.sheet.content.body.inner.row-3.r", api)
+Pick.begin(sheet, 11, api)
+check("a tap on another row keeps the filter", sheet.pick.buf.text == "x y")
+sheet.pick.rows = {}
+sheet.pick.buf = { text = "@task", cursor = 5 }
+key("enter")
+check("a save ends the draft", saved[#saved] == "@task" and sheet.field == nil)
+Pick.begin(sheet, 11, api)
+check("after a save the row opens empty", sheet.pick.buf.text == "")
+Pick.park(sheet, api)
+Pick.begin(sheet, 11, api)
+check("an empty filter leaves no draft", sheet.pick.buf.text == "")
+Pick.stop(sheet, api)
 
 Pick.begin(sheet, 11, api)
 type_text("@review")

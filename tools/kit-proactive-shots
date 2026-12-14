@@ -135,7 +135,7 @@ class Capture(SHARED['Capture']):
         self.node('.ks-screen-skills')
         self.click('.ks-foot [title="Back"]')
         self.node('.ks-screen-paste')
-        self.click('.ks-foot [title="Cancel"]')
+        self.ctl('key', 'escape')
         self.node('.ks-layer', missing=True)
         self.click('.kit-find .ar-row-field .sf-input')
         self.ctl('type', json.dumps('legacy-webpack'))

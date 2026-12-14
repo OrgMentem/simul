@@ -3607,6 +3607,10 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		notice(roster, "Save or cancel the project appearance first.")
 		return
 	end
+	-- A settings sheet that another sheet replaces keeps its open field's draft.
+	if ui.sheet ~= nil and ui.sheet.kind == "settings" then
+		Sheets.park(ui, ui.sheet, roster.settings.actions, (roster :: any).mp_api)
+	end
 	leave_editor(roster)
 	if kind == "new" then
 		ui.page = nil
@@ -3706,9 +3710,14 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 end
 
 local function close_sheet(roster: Roster)
-	if roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new" then
+	local sheet = roster.ui.sheet
+	if sheet ~= nil and sheet.kind == "new" then
 		leave_new(roster)
 		return
+	end
+	-- An open field keeps what was typed as its draft (lib/v_sheets.luau `park`).
+	if sheet ~= nil and sheet.kind == "settings" then
+		Sheets.park(roster.ui, sheet, roster.settings.actions, (roster :: any).mp_api)
 	end
 	queue_frame(roster, nil, "main.app")
 	roster.ui.sheet = nil
@@ -3755,17 +3764,29 @@ local function begin_quick(roster: Roster, n: number, part: string?, inactive: b
 	end
 	local a = roster.settings.actions[n]
 	local extra = Route.extra(sheet)
+	-- A tap on another action's field: the open edit keeps its draft too.
+	if extra.field == "quick" and extra.edit ~= nil then
+		Sheets.park(roster.ui, sheet, roster.settings.actions, (roster :: any).mp_api)
+	end
 	sheet.sel = #Sheets.SETTINGS + n
+	-- What a close kept (lib/v_sheets.luau `park`), while its place still
+	-- holds the action it was opened on.
+	local draft = require("./lib/form_drafts").take(roster.ui, require("./lib/form_drafts").quick_key(n, a ~= nil))
+	if draft ~= nil and a ~= nil and (draft.was == nil or draft.was.label ~= a.label or draft.was.prompt ~= a.prompt) then
+		draft = nil
+	end
 	local when: { [string]: boolean } = {}
 	for _, w in if a ~= nil then a.when else { "turn" } do
 		when[w] = true
 	end
-	extra.edit = {
-		label = text_buf(if a ~= nil then a.label else ""),
-		prompt = text_buf(if a ~= nil then a.prompt else ""),
-		when = when,
-		mode = if a ~= nil and a.mode == "after" then "after" else "now",
-	}
+	extra.edit = if draft ~= nil
+		then { label = text_buf(draft.label), prompt = text_buf(draft.prompt), when = draft.when, mode = draft.mode }
+		else {
+			label = text_buf(if a ~= nil then a.label else ""),
+			prompt = text_buf(if a ~= nil then a.prompt else ""),
+			when = when,
+			mode = if a ~= nil and a.mode == "after" then "after" else "now",
+		}
 	extra.part = if inactive then nil else part or "label"
 	focus_field(roster, sheet, "quick")
 	-- The states under the button text come into view too.
@@ -4189,24 +4210,11 @@ local function field_key(roster: Roster, key: any)
 	end
 end
 
--- Esc: a quick reply being edited stops (the sheet stays); anything else closes the sheet.
+-- Esc (the phone's pull too) closes the sheet; in Settings an open field
+-- keeps what was typed as its draft (`close_sheet`).
 local function sheet_cancel(roster: Roster)
 	local sheet = roster.ui.sheet
 	if sheet == nil then
-		return
-	end
-	if sheet.kind == "settings" and Route.extra(sheet).field ~= nil then
-		local extra = Route.extra(sheet)
-		extra.edit, extra.part = nil, nil
-		focus_field(roster, sheet, nil)
-		return
-	end
-	-- Esc in a spheres field of Settings › Projects stops the typing (lib/spheres_editor.luau).
-	local SpheresEditor = require("./lib/spheres_editor")
-	local spheres = SpheresEditor.state(roster.ui)
-	if sheet.kind == "settings" and spheres.field ~= nil then
-		spheres.field = nil
-		queue_frame(roster, nil, "main.app")
 		return
 	end
 	-- Esc in a session explorer opened from the new-agent form goes back to
@@ -6400,7 +6408,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
-			if extra.field == "model" then require("./lib/model_pick").stop(sheet, (roster :: any).mp_api) end
+			if extra.field == "model" then require("./lib/model_pick").park(sheet, (roster :: any).mp_api) end
 			require("./lib/spheres_editor").state(ui).field = nil
 			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.PAGES + 1)
 			Sheets.select_page(ctx_of(roster), page)

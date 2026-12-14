@@ -163,8 +163,11 @@ class Capture:
         self.node('.ks-screen-paste')
         editor = '.ks-screen-paste [data-role="kit-in-m"]'
         self.click(editor)
-        self.ctl('type', json.dumps('https://skills.sh/fieldwork/docs-skills/link-check'))
-        self.node(editor, 'https://skills.sh/fieldwork/docs-skills/link-check')
+        url = 'https://skills.sh/fieldwork/docs-skills/link-check'
+        # The paste screen keeps the Source of the last context as a draft.
+        if self.node(editor).get('text') != url:
+            self.ctl('type', json.dumps(url))
+        self.node(editor, url)
         self.shot('add-source', '.ks-screen-paste')
         self.click('.ks-next')
         self.node('.ks-screen-skills [title="link-check"] .ks-check.is-on')
@@ -180,7 +183,7 @@ class Capture:
         self.click('.ks-foot [title="Back"]')
         self.click('.ks-foot [title="Back"]')
         self.click('.ks-foot [title="Back"]')
-        self.close('.ks-foot [title="Cancel"]')
+        self.close()
         self.source_verb('.ks-import-trigger', 'Import from skills CLI…')
         self.shot('import', '.ks-screen-import .ks-adopt')
         self.click('.ks-screen-import .ks-adopt')

@@ -840,14 +840,17 @@ local function field(label, body, key, mono)
 	return U.div("kit-field", { U.text("kit-fl", label, "l"), U.text("kit-ro" .. (if mono then " is-mono" else ""), body, "v") }, key)
 end
 
+-- A sheet closes by its outside act: a tap outside, esc, or the phone's pull.
+-- With no verb the sheet has no foot.
 local function overlay(cx, key, title, icon, close, children, foot, compact)
 	local bottom = cx.cols <= 80 or cx.rows <= 25
+	local verbs = #foot > 0
 	local panel = U.node("overlay", {
 		key = key, role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
 		-- A drawer may take 0.85 of the block; kit.css lets a short one end at its content.
 		size = if bottom then 0.85 elseif compact then "sm" else "md", head = title, icon = icon, modal = true,
-		actions = { outside = close }, foot = "layer.scrim." .. key .. ".foot",
-	}, { U.div("ar-sheet-b kit-sheet", children, "body"), U.div("ar-sheet-f kit-acts", foot, "foot") })
+		actions = { outside = close }, foot = if verbs then "layer.scrim." .. key .. ".foot" else nil,
+	}, { U.div("ar-sheet-b kit-sheet", children, "body"), if verbs then U.div("ar-sheet-f kit-acts", foot, "foot") else nil })
 	return U.node("col", nil, { U.div("ar-sheet-layer kit-layer", { panel }, "scrim") })
 end
 V.overlay = overlay

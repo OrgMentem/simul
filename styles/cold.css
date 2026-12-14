@@ -4,7 +4,11 @@
 	& .ar-card.is-open > .sf-meter[data-role^='ar.context']:is([title^='Cold ·'],[title^='Summary ·']) { cursor: pointer; pointer-events: auto; }
 	& .sf-meter:is([data-role='ar.context'],[data-role='ar.context.neutral']):is([title^='Cold ·'],[title^='Summary ·']) .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
 }
-.ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }
+/* The compaction hit (lib/compact_sheet.luau decorate) is on every omp card's
+   context line and reaches 26px over the text: it stays under the HUD pill's
+   box (`.ar-s-box`, z 6) and the arrival banners, over the line and reply
+   (0.405.2: at z 20 it took the pill's taps). */
+.ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 5; }
 .sf-region.sf-region button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
 
 /* The compaction sheet's frame, in the roster's layer (lib/compact_sheet.luau;

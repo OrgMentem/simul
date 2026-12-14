@@ -425,6 +425,14 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 }
 /* end short copy */
 
+/* An upright phone is narrow: a draft's words take the bar's whole width, and
+   Cancel draft and Apply sit under them, Apply at the right. */
+@media (max-width: 640px) {
+	.kit-bar.is-live > .kit-draft { flex: 1 1 100%; order: -1; }
+	.kit-bar.is-live .kit-draft-lines { max-height: min(180px, 28vh); }
+	.sf-region.sf-region .kit-bar.is-live > .ar-btn.is-primary { margin-left: auto; }
+}
+
 /* A phone on its side has the height of five rows: the sphere row gives
    back its padding, and nothing else takes a row. */
 @media (max-height: 500px) {

@@ -110,7 +110,7 @@ function Model.key(item)
 end
 
 function Model.load(raw)
-	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = {}, items = raw.items,
+	local model = { home = raw.home, omp = raw.omp, columns = raw.columns, notices = {}, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {},
 		row_notices = {}, stack_by_bundle = {}, stack_scopes = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
 	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale

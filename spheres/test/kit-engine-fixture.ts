@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { expect } from "bun:test";
+import "./omp-natives";
 
 import type { Plan } from "../src/kit/engine/steps";
 import type { CopyListEdit } from "../src/kit/deny";

@@ -2,14 +2,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { skillMatches, startupRemovalApplies } from "../plan.ts";
-import { installedOmpVersion, kitSdkUnavailableReason, matchingSdk } from "./discover-sdk.ts";
-import { boundedOutput, discoveryEnv, discoveryLimit, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
+import { discoveryEnv, discoveryLimit, DISCOVERY_TIMEOUT, NO_SANDBOX } from "./discovery-isolation.ts";
 import type { WorkerResult, WorkerRow } from "./discovery-worker.ts";
+import { installedOmp, runHostedWorker, type OmpHost } from "./omp-host.ts";
 import { projectKit, scanKit, sourceBundle, type KitScan } from "./scan.ts";
 import { KIT_VERSION, type KitCell, type KitItem, type KitNotice } from "./types.ts";
 import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 
-const WORKER = path.join(import.meta.dir, "discovery-worker.ts");
 const MAX_OUTPUT = 2 * 1024 * 1024;
 const packageProvider = /^(?:agent-plugins|claude-plugins|skillshare)$/;
 const key = (item: Pick<KitItem, "kind" | "path" | "name">) => `${item.kind}\0${canonicalPath(item.path)}\0${["mcp", "command"].includes(item.kind) ? item.name : ""}`;
@@ -17,7 +16,8 @@ const key = (item: Pick<KitItem, "kind" | "path" | "name">) => `${item.kind}\0${
 export interface DiscoveryOptions {
 	project?: string;
 	trust?: readonly string[];
-	sdkDir?: string;
+	/** The installed omp when the caller has looked it up already; `null` when there is none. */
+	omp?: OmpHost | null;
 }
 
 export interface KitDiscovery {
@@ -35,13 +35,13 @@ export interface KitDiscovery {
 export const DISCOVERY_WORKER_MS = 6_000;
 let workers = 0;
 const waiting: Array<() => void> = [];
-async function runWorker<T>(cmd: string[], cwd: string, env: Record<string, string>, input?: string): Promise<T> {
+async function limited<T>(job: () => Promise<T>): Promise<T> {
 	if (workers >= 2) {
 		const { promise, resolve } = Promise.withResolvers<void>();
 		waiting.push(resolve);
 		await promise;
 	} else workers++;
-	try { return JSON.parse(await boundedOutput(cmd, { cwd, env, ms: discoveryLimit(DISCOVERY_WORKER_MS), bytes: MAX_OUTPUT, input })) as T; }
+	try { return await job(); }
 	finally {
 		const next = waiting.shift();
 		if (next) next();
@@ -73,7 +73,7 @@ export function discoveryFailure(version: string | null, error: unknown): string
 	const detail = error instanceof Error ? error.message : "";
 	const omp = version ? `omp ${version}` : "omp";
 	if (detail.startsWith(DISCOVERY_TIMEOUT)) return `Not checked with ${omp}: ${detail}`;
-	if (detail.startsWith("Discovery command failed")) return `Not checked with ${omp}: ${detail}`;
+	if (detail.startsWith("Discovery command failed") || detail === NO_SANDBOX) return `Not checked with ${omp}: ${detail}`;
 	return `Not checked with ${omp}: discovery worker failed or reached its limit`;
 }
 
@@ -82,7 +82,7 @@ const snapshotResults = new WeakMap<KitScan, Map<string, Promise<KitDiscovery>>>
 export function discoverKit(sphere: string, options: DiscoveryOptions = {}, kit = scanKit()): Promise<KitDiscovery> {
 	let cache = snapshotResults.get(kit);
 	if (!cache) snapshotResults.set(kit, cache = new Map());
-	const cacheKey = JSON.stringify([sphere, options.project, options.trust, options.sdkDir]);
+	const cacheKey = JSON.stringify([sphere, options.project, options.trust, options.omp]);
 	let result = cache.get(cacheKey);
 	if (!result) {
 		result = discoverSnapshot(sphere, options, kit);
@@ -96,8 +96,8 @@ async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: 
 	if (!spec) throw new Error(`Unknown sphere: ${sphere}`);
 	const project = options.project ? path.resolve(options.project) : spec.projects_folder;
 	const notices = [...kit.notices];
-	const version = installedOmpVersion(kit.home);
-	const sdk = version && matchingSdk(kit.home, version, options.sdkDir);
+	const omp = options.omp === undefined ? installedOmp(kit.home) : options.omp ?? undefined;
+	const version = omp?.version;
 	const projection = project ? projectKit(kit, project) : undefined;
 	const staticItems = projection?.items ?? kit.items.filter(item => kit.bundles.some(b => b.path === item.bundle && ["global", "learned", "external"].includes(b.kind)));
 	const fallback = (reason: string): KitDiscovery => ({
@@ -105,16 +105,16 @@ async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: 
 		cells: staticItems.map(item => ({ ...item, state: "unknown", reason })), spheres: projection?.plan.spheres ?? [sphere], bundles: projection?.plan.bundles ?? [],
 	});
 	if (!project || !fs.existsSync(project)) return fallback("Varies by project; choose an existing project folder");
-	if (!version || !sdk) return fallback(version ? `Not checked with omp ${version}: ${kitSdkUnavailableReason(kit.home, version)}` : "Not checked with omp: cannot read the installed version");
-	const command = isolatedCommand([process.execPath, "--no-env-file", WORKER, "declarative", sdk, kit.agentDir, kit.home]);
-	if (!command) return fallback(`Not checked with omp ${version}: no read-only discovery sandbox on this host`);
-	const env = discoveryEnv(kit.home, kit.agentDir);
+	if (!omp) return fallback("Not checked with omp: Kit cannot find omp on this host");
 	const policy = kit.policy.present ? kit.policy.raw : null;
 	const remotes = kit.policy.present && kit.policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote"))
 		? projectFacts(project).remotes : [];
+	const limits = { ms: discoveryLimit(DISCOVERY_WORKER_MS), bytes: MAX_OUTPUT };
 	let result: WorkerResult;
-	try { result = await runWorker<WorkerResult>(command, project, env, JSON.stringify({ policy, remotes })); }
-	catch (error) { return fallback(discoveryFailure(version, error)); }
+	try {
+		result = await limited(() => runHostedWorker<WorkerResult>(omp, { mode: "declarative", agentDir: kit.agentDir, home: kit.home, input: { policy, remotes } },
+			{ cwd: project, env: discoveryEnv(kit.home, kit.agentDir), ...limits }));
+	} catch (error) { return fallback(discoveryFailure(omp.version, error)); }
 	if (result.warnings) notices.push({ message: `omp reported ${result.warnings} discovery or policy warning(s)` });
 	const attached = new Set(result.bundles);
 	const known = new Map<string, KitItem>();
@@ -140,18 +140,21 @@ async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: 
 		if (result.disabled.includes(`extension-module:${cell.name}`)) {
 			cell.state = "closed"; cell.reason = "Disabled in omp settings"; continue;
 		}
-		const provider = [process.execPath, "--no-env-file", WORKER, "provider", sdk, "/nonexistent", file, project];
-		const isolated = isolatedCommand(provider, [process.execPath, path.resolve(import.meta.dir, ".."), sdk, file]);
-		if (!isolated) { cell.reason = "No supported provider sandbox on this host"; continue; }
 		try {
-			const commands = await runWorker<WorkerRow[]>(isolated, sdk, { HOME: "/nonexistent", PATH: "/usr/bin:/bin", LC_ALL: "C", DO_NOT_TRACK: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" });
+			// No home and no reads beyond omp, this worker and the trusted file.
+			const commands = await limited(() => runHostedWorker<WorkerRow[]>(omp, { mode: "provider", file, project }, {
+				env: { HOME: "/nonexistent", PATH: "/usr/bin:/bin", LC_ALL: "C", DO_NOT_TRACK: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
+				read: [path.resolve(import.meta.dir, ".."), file], ...limits }));
 			cell.reason = "Checked static registration in isolation; session hooks can vary";
 			for (const command of commands) if (typeof command.name === "string") cells.push({
 				kind: "command", name: command.name.slice(0, 512), path: file, bundle: cell.bundle, state: "unknown",
 				description: typeof command.description === "string" ? command.description.slice(0, 1024) : undefined,
 				reason: "Provider registered this command in isolation; session hooks can vary",
 			});
-		} catch { cell.reason = "Provider could not run in isolation or reached its limit"; }
+		} catch (error) {
+			cell.reason = error instanceof Error && error.message === NO_SANDBOX ? "No supported provider sandbox on this host"
+				: "Provider could not run in isolation or reached its limit";
+		}
 	}
-	return { version: KIT_VERSION, sphere, project, ompVersion: version, status: "checked", cells, spheres: result.spheres, bundles: result.bundles, notices };
+	return { version: KIT_VERSION, sphere, project, ompVersion: omp.version, status: "checked", cells, spheres: result.spheres, bundles: result.bundles, notices };
 }

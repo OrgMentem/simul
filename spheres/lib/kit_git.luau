@@ -88,7 +88,7 @@ function G.state(st)
 end
 
 local function available(st)
-	return not (st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+	return not (st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or st.write.form or st.write.request or st.write.plan or st.write.parked
 		or (st.sources and st.sources.form))
 end

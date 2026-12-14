@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
 import { discoverKit, discoveryFailure } from "../src/kit/discover.ts";
-import { boundedOutput, DISCOVERY_TIMEOUT, discoveryEnv, discoveryLimit, DiscoveryTimeout, isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { DISCOVERY_TIMEOUT, discoveryEnv, discoveryLimit, DiscoveryTimeout, isolatedCommand, workerReply } from "../src/kit/discovery-isolation.ts";
 import { awaitProcessSignals } from "../src/procs.ts";
 import { KitOracleTransport } from "./kit-oracle-transport.ts";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
@@ -12,7 +12,8 @@ import type { WorkerResult } from "../src/kit/discovery-worker.ts";
 import type { ListReach } from "../src/kit/deny.ts";
 import { patch, type Edit } from "../src/kit/engine/fields";
 import type { Plan } from "../src/kit/engine/steps";
-import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../src/kit/discover-sdk.ts";
+import { installedOmp, runHostedWorker } from "../src/kit/omp-host.ts";
+import "./omp-natives.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom, type Raw } from "../src/spheres-file.ts";
@@ -48,9 +49,23 @@ const agent = (dir: string, description: string) => put(path.join(dir, "agents",
 const rule = (dir: string, name: string, body: string) => put(path.join(dir, "rules", `${name}.md`), `---\nalwaysApply: true\n---\n${body}\n`);
 const exec = Bun.which("omp");
 const repo = path.resolve(import.meta.dir, "../..");
-const sdkDir = process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.resolve(import.meta.dir, "../src/kit/discovery-sdk");
-const version = installedOmpVersion(root);
-const hasSdk = Boolean(exec && version && matchingSdk(root, version, sdkDir) && isolatedCommand([process.execPath]));
+const omp = installedOmp(root);
+const hasOmp = Boolean(omp && isolatedCommand([process.execPath]));
+// The CLI cases name their whole environment; give them the addon that omp-natives found.
+const nativesEnv: Record<string, string> = process.env.PI_NATIVES_DIR ? { PI_NATIVES_DIR: process.env.PI_NATIVES_DIR } : {};
+
+/**
+ * A stand-in for omp at version 9.9.9: a compiled executable, since the sandbox
+ * runs only the executable it names. `body` runs in place of omp's startup. The
+ * empty natives folder stands for the addon that a real omp unpacks.
+ */
+function fakeOmp(dir: string, body: string): Record<string, string> {
+	const source = put(path.join(dir, "fake-omp.ts"), `if (process.argv.includes("--version")) { console.log("omp/9.9.9"); process.exit(0); }\n${body}\n`);
+	const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", path.join(dir, "bin", "omp")], { stdout: "ignore", stderr: "pipe" });
+	if (!built.success) throw new Error(built.stderr.toString());
+	fs.mkdirSync(path.join(dir, "natives", "9.9.9"), { recursive: true });
+	return { PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`, PI_NATIVES_DIR: path.join(dir, "natives") };
+}
 
 const observerSource = `
 import fs from "node:fs";
@@ -139,15 +154,15 @@ function cells(discovery: Awaited<ReturnType<typeof discoverKit>>, kind: string)
 	return discovery.cells.filter(c => c.state === "open" && c.kind === kind).map(c => [c.loadedAs, canonicalPath(c.loadedFrom!)]).sort();
 }
 
-// Run with the matching SDK installed in the pinned fixture or supplied by the caller.
+// These cases run the omp on PATH, as Kit does.
 // Set SIMUL_KIT_REQUIRE_ORACLE=1 to make a missing dependency fail a release gate.
-if (process.env.SIMUL_KIT_REQUIRE_ORACLE === "1") test("the installed omp has a matching, sandboxed SDK", () => expect(hasSdk).toBe(true));
-test.if(hasSdk)("omp loads a bundle entry after its atomic swap and before policy publication", async () => {
+if (process.env.SIMUL_KIT_REQUIRE_ORACLE === "1") test("omp is installed and the discovery sandbox works", () => expect(hasOmp).toBe(true));
+test.if(hasOmp)("omp loads a bundle entry after its atomic swap and before policy publication", async () => {
 	const f = fixture("adopt-swap"), policy = f.p("cfg/simul/spheres.json"), old = fs.readFileSync(policy, "utf8");
 	fs.chmodSync(f.unreadable, 0o644);
 	const file = rule(f.alpha, "atomic-swap", "This rule must stay available while adoption publishes.");
 	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"),
-		XDG_DATA_HOME: f.p("data"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH };
+		XDG_DATA_HOME: f.p("data"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH, ...nativesEnv };
 	const cli = path.join(repo, "bin/simul");
 	const kit = (op: string[], input?: unknown, crash?: string) => {
 		const result = Bun.spawnSync([process.execPath, cli, "kit", ...op, "--json"], { env: { ...env, SIMUL_KIT_TEST_CRASH: crash },
@@ -174,7 +189,7 @@ test.if(hasSdk)("omp loads a bundle entry after its atomic swap and before polic
 	kit(["undo", setup.id, "--yes"]);
 	expect(fs.readFileSync(policy, "utf8")).toBe(old);
 }, 16_000);
-test.if(hasSdk)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
+test.if(hasOmp)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
 	const f = fixture("oracle");
 	let connections = 0;
 	const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket) { connections++; socket.end(); }, data() {} } });
@@ -197,8 +212,8 @@ export default async function (pi) {
 		const old = process.env.KIT_FIXTURE_SECRET;
 		process.env.KIT_FIXTURE_SECRET = "synthetic";
 		const [alpha, trusted] = await Promise.allSettled([
-			discoverKit("alpha", { sdkDir }, kit),
-			process.platform === "darwin" ? discoverKit("alpha", { sdkDir, trust: [executable] }, kit) : undefined,
+			discoverKit("alpha", {}, kit),
+			process.platform === "darwin" ? discoverKit("alpha", { trust: [executable] }, kit) : undefined,
 		]).finally(() => {
 			if (old === undefined) delete process.env.KIT_FIXTURE_SECRET;
 			else process.env.KIT_FIXTURE_SECRET = old;
@@ -224,13 +239,13 @@ export default async function (pi) {
 // Give each live omp its own state and agent directory. Do not start the
 // live process until the SDK worker finishes, so they do not compete at startup.
 for (const name of ["alpha", "beta"] as const) {
-	test.if(hasSdk)(`scratch omp and discovery agree for ${name}`, async () => {
+	test.if(hasOmp)(`scratch omp and discovery agree for ${name}`, async () => {
 		const f = fixture(`live-${name}`);
 		put(path.join(f.also, "mcp.json"), JSON.stringify({ mcpServers: {
 			"off-in-file": { command: f.mcpChild, enabled: false },
 		} }));
 		const kit = scanKit({ policy: spheresFileFrom(f.raw, f.home), home: f.home, agentDir: f.agentDir, chezmoi: false });
-		const discovered = await discoverKit(name, { sdkDir }, kit);
+		const discovered = await discoverKit(name, {}, kit);
 		expect(discovered.notices.filter(n => n.message.startsWith("Not checked"))).toEqual([]);
 		expect(discovered.status).toBe("checked");
 		if (name === "alpha") {
@@ -263,7 +278,7 @@ for (const name of ["alpha", "beta"] as const) {
 	}, 16_000);
 }
 
-test.if(hasSdk)("a live omp session blocks a wildcard tool call and corrects both denied model choices", async () => {
+test.if(hasOmp)("a live omp session blocks a wildcard tool call and corrects both denied model choices", async () => {
 	const f = fixture("live-dispatch");
 	const output = f.p("alpha", "tool-attempt.txt");
 	const requested: string[] = [];
@@ -377,61 +392,17 @@ test("full reach reads Git remotes but refresh does not replace that estimate", 
 	expect(scan("--reach")).toMatchObject({ estimated: true, remoteDependent: true, bundles: expect.arrayContaining([remoteBundle]) });
 	expect(scan("--refresh")).toMatchObject({ estimated: false, remoteDependent: true, cells: {} });
 });
-test.if(Boolean(version))("a mismatched SDK returns unchecked cells, without fetching", async () => {
-	const f = fixture("mismatch");
-	const fake = f.p("fake-sdk");
-	put(path.join(fake, "node_modules", "@oh-my-pi", "pi-coding-agent", "package.json"), '{"name":"@oh-my-pi/pi-coding-agent","version":"0.0.1"}');
+test("without omp, discovery returns unchecked cells and the scan names the missing omp", async () => {
+	const f = fixture("no-omp");
 	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
-	const view = await discoverKit("alpha", { sdkDir: fake }, kit);
-	expect(view).toMatchObject({ status: "unchecked", ompVersion: version });
-	expect(view.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "unknown", reason: `Not checked with omp ${version}: matching SDK unavailable` });
-	const fakeOmp = put(f.p("bin", "omp"), "#!/bin/sh\nprintf 'omp/1.2.3\\n'\n", 0o755);
-	const cached = f.p("state", "simul", "kit-sdk", "0.0.1");
-	fs.mkdirSync(path.dirname(cached), { recursive: true });
-	fs.renameSync(fake, cached);
+	const view = await discoverKit("alpha", { omp: null }, kit);
+	expect(view).toMatchObject({ status: "unchecked", ompVersion: null });
+	expect(view.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "unknown", reason: "Not checked with omp: Kit cannot find omp on this host" });
 	const cli = path.join(repo, "bin", "simul");
 	const result = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--json"], { env: {
-		HOME: f.home, PATH: `${path.dirname(fakeOmp)}:/usr/bin:/bin`, PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"),
+		HOME: f.home, PATH: "/usr/bin:/bin", PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"),
 	} });
-	expect(JSON.parse(result.stdout.toString()).sdk).toEqual({ status: "mismatch", installedVersion: "1.2.3", cachedVersions: ["0.0.1"] });
-});
-
-test("an opt-in SDK update attempts a new omp version once and explains a failed update", async () => {
-	const f = fixture("upgrade");
-	const fakeOmp = put(f.p("bin", "omp"), "#!/bin/sh\nprintf 'omp/1.2.3\\n'\n", 0o755);
-	const previous = { PATH: process.env.PATH, XDG_STATE_HOME: process.env.XDG_STATE_HOME };
-	const state = f.p("state");
-	process.env.PATH = `${path.dirname(fakeOmp)}:/usr/bin:/bin`;
-	process.env.XDG_STATE_HOME = state;
-	try {
-		const attempted: string[] = [];
-		const offline = (_home: string, version: string) => { attempted.push(version); return false; };
-		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
-		expect(attempted).toEqual([]);
-		const cache = f.p("state", "simul", "kit-sdk");
-		const sdk = (...parts: string[]) => path.join(cache, ...parts, "node_modules", "@oh-my-pi", "pi-coding-agent", "package.json");
-		put(sdk("1.2.2"), '{"name":"@oh-my-pi/pi-coding-agent","version":"1.2.2"}');
-		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
-		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
-		expect(attempted).toEqual(["1.2.3"]);
-		const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
-		const view = await discoverKit("alpha", {}, kit);
-		expect(view.cells.find(c => c.name === "publish-ok")).toMatchObject({
-			state: "unknown", reason: "Not checked with omp 1.2.3: automatic SDK update failed; run simul kit install-sdk to retry",
-		});
-		const cli = path.join(repo, "bin", "simul");
-		const env = { HOME: f.home, PATH: process.env.PATH, XDG_STATE_HOME: state };
-		const retry = Bun.spawnSync([process.execPath, cli, "kit", "install-sdk", "--after-upgrade"], { env });
-		expect(retry.exitCode).toBe(1);
-		put(sdk("1.2.3"), '{"name":"@oh-my-pi/pi-coding-agent","version":"1.2.3"}');
-		const ready = Bun.spawnSync([process.execPath, cli, "kit", "install-sdk", "--after-upgrade"], { env });
-		expect(ready.exitCode).toBe(0);
-		expect(attempted).toEqual(["1.2.3"]);
-	} finally {
-		for (const [key, value] of Object.entries(previous)) {
-			if (value === undefined) delete process.env[key]; else process.env[key] = value;
-		}
-	}
+	expect(JSON.parse(result.stdout.toString()).omp).toEqual({ status: "missing", version: null });
 });
 
 test("the CLI reports a versioned read contract", () => {
@@ -462,7 +433,7 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 	const scan = (args: string[], stamps?: unknown, fakeTools = Boolean(stamps)) => {
 		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], {
 			env: { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"),
-				PI_CODING_AGENT_DIR: f.agentDir, PATH: fakeTools ? bin : process.env.PATH },
+				PI_CODING_AGENT_DIR: f.agentDir, PATH: fakeTools ? bin : process.env.PATH, ...nativesEnv },
 			stdin: stamps ? Buffer.from(JSON.stringify(stamps)) : "ignore",
 		});
 		if (!result.success) throw new Error(result.stderr.toString());
@@ -519,32 +490,30 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("scan ca
 	expect(fs.existsSync(f.ownerMarker)).toBe(false);
 });
 
-test.if(hasSdk)("workers drain a large reply and exit with a live interval", async () => {
-	const f = fixture("worker-exit"), worker = path.join(repo, "spheres/src/kit/discovery-worker.ts");
-	// This real handle would keep the child alive. Nothing waits for it to fire.
-	const hold = put(f.p("hold.ts"), "setInterval(() => {}, 60000);\n");
+test.if(hasOmp)("hosted workers return a large reply and end with a live interval", async () => {
+	const f = fixture("worker-exit");
 	const names = Array.from({ length: 150 }, (_, i) => `timer-${i}`);
 	const description = "A".repeat(700);
 	for (const name of names) skill(f.alpha, name, description);
-	const env = discoveryEnv(f.home, f.agentDir);
-	const command = [process.execPath, "--no-env-file", "--preload", hold, worker];
-	const output = await boundedOutput(isolatedCommand([...command, "declarative", sdkDir, f.agentDir, f.home])!,
-		{ cwd: f.projects, env, ms: 8000, bytes: 2_000_000, input: JSON.stringify({ policy: f.raw, remotes: [] }) });
-	expect(output.length).toBeGreaterThan(65536);
-	expect((JSON.parse(output) as WorkerResult).active.filter(row => row.kind === "skill" && row.name.startsWith("timer-")).map(row => row.name).sort())
-		.toEqual(names.toSorted());
+	const started = performance.now();
+	const result = await runHostedWorker<WorkerResult>(omp!, { mode: "declarative", agentDir: f.agentDir, home: f.home, input: { policy: f.raw, remotes: [] } },
+		{ cwd: f.projects, env: discoveryEnv(f.home, f.agentDir), ms: 8000, bytes: 2_000_000 });
+	expect(JSON.stringify(result).length).toBeGreaterThan(65536);
+	expect(result.active.filter(row => row.kind === "skill" && row.name.startsWith("timer-")).map(row => row.name).sort()).toEqual(names.toSorted());
 	if (process.platform !== "darwin") return; // Executable providers require a file-read allowlist.
-	const provider = put(f.p("commands.ts"), `export default pi => {
+	// This real handle would keep the process alive. Nothing waits for it to fire.
+	const provider = put(f.p("commands.ts"), `setInterval(() => {}, 60000);
+	export default pi => {
 		for (const name of ${JSON.stringify(names)}) pi.registerCommand(name, {description: ${JSON.stringify(description)}, handler() {}});
 	};`);
-	const cmd = isolatedCommand([...command, "provider", sdkDir, "/nonexistent", provider, f.projects],
-		[process.execPath, path.dirname(path.dirname(worker)), sdkDir, hold, provider])!;
-	const registered = await boundedOutput(cmd, { cwd: sdkDir, env: discoveryEnv("/nonexistent"), ms: 8000, bytes: 2_000_000 });
-	expect(registered.length).toBeGreaterThan(65536);
-	expect((JSON.parse(registered) as { name: string }[]).map(row => row.name).sort()).toEqual(names.toSorted());
+	const registered = await runHostedWorker<{ name: string }[]>(omp!, { mode: "provider", file: provider, project: f.projects }, {
+		env: { HOME: "/nonexistent", PATH: "/usr/bin:/bin", LC_ALL: "C" }, read: [path.join(repo, "spheres/src"), provider], ms: 8000, bytes: 2_000_000 });
+	expect(JSON.stringify(registered).length).toBeGreaterThan(65536);
+	expect(registered.map(row => row.name).sort()).toEqual(names.toSorted());
+	expect(performance.now() - started).toBeLessThan(8000);
 }, 20_000);
 
-test.if(hasSdk && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere workers", async () => {
+test.if(hasOmp && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere workers", async () => {
 	const f = fixture("bench");
 	for (let i = 0; i < 4; i++) {
 		const cwd = f.p(`project-${i}`);
@@ -553,7 +522,7 @@ test.if(hasSdk && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere wor
 	}
 	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
 	const start = performance.now();
-	const results = await Promise.all(f.raw.spheres.map(s => discoverKit(s.name, { sdkDir }, kit)));
+	const results = await Promise.all(f.raw.spheres.map(s => discoverKit(s.name, {}, kit)));
 	console.log(`seven sphere discovery workers: ${(performance.now() - start).toFixed(0)} ms`);
 	expect(results.map(r => r.status)).toEqual(Array(7).fill("checked"));
 }, 16_000);
@@ -566,16 +535,13 @@ test("planning without discovery labels the projects that it cannot check", () =
 	expect(result.exitCode).toBe(0);
 	const draft = JSON.parse(result.stdout.toString());
 	for (const side of [draft.before, draft.after])
-		expect(side.projects.find(p => p.path === f.projects)).toMatchObject({ unchecked: "The matching omp SDK or read-only sandbox is unavailable" });
+		expect(side.projects.find(p => p.path === f.projects)).toMatchObject({ unchecked: "Kit cannot find omp on this host" });
 });
 
-test.if(hasSdk)("an approved deny rejects a newly discovered native rule and names its path", () => {
+test.if(hasOmp)("an approved deny rejects a newly discovered native rule and names its path", () => {
 	const f = fixture("draft-native-rule");
 	const a = rule(f.alpha, "edited-rule", "Bundle rule.");
 	const native = path.join(f.overlap, ".omp/rules/edited-rule.md");
-	const sdk = f.p("state", "simul", "kit-sdk", version!);
-	fs.mkdirSync(path.dirname(sdk), { recursive: true });
-	fs.symlinkSync(sdkDir, sdk);
 	const raw = {
 		...f.raw, spheres: f.raw.spheres.map(sphere => sphere.name !== "extra" ? { ...sphere, deny: ["Shared"] } : sphere),
 		lists: { ...f.raw.lists, Shared: { items: [] } },
@@ -583,7 +549,7 @@ test.if(hasSdk)("an approved deny rejects a newly discovered native rule and nam
 	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify(raw));
 	const cli = (args: string[], request?: unknown) => {
 		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", ...args, "--json"], { env: {
-			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH,
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH, ...nativesEnv,
 		}, stdin: request ? Buffer.from(JSON.stringify(request)) : "ignore" });
 		return { code: result.exitCode, reply: JSON.parse(result.stdout.toString()) };
 	};
@@ -600,7 +566,7 @@ test.if(hasSdk)("an approved deny rejects a newly discovered native rule and nam
 	} });
 }, 15000);
 
-test.if(hasSdk)("a Move preview counts the loaded profile rule and names the shadowed Shelf copy", () => {
+test.if(hasOmp)("a Move preview counts the loaded profile rule and names the shadowed Shelf copy", () => {
 	const f = fixture("draft-shadowed-rule");
 	const active = rule(f.agentDir, "already-loaded", "Profile rule.");
 	const shelf = f.p("cfg", "simul", "shelf");
@@ -609,11 +575,8 @@ test.if(hasSdk)("a Move preview counts the loaded profile rule and names the sha
 	fs.mkdirSync(dest, { recursive: true });
 	const spheres = f.raw.spheres.map(sphere => sphere.name === "alpha" ? { ...sphere, bundles: [...(sphere.bundles ?? []), dest] } : sphere);
 	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres }));
-	const sdk = f.p("state", "simul", "kit-sdk", version!);
-	fs.mkdirSync(path.dirname(sdk), { recursive: true });
-	fs.symlinkSync(sdkDir, sdk);
 	const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "plan", "-", "--json"], { env: {
-		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH,
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH, ...nativesEnv,
 	}, stdin: Buffer.from(JSON.stringify({ op: "move", path: incoming, destination: dest })) });
 	expect(result.exitCode).toBe(0);
 	const draft = JSON.parse(result.stdout.toString()), prior = draft.before.projects.find(p => p.path === f.projects), after = draft.after.projects.find(p => p.path === f.projects);
@@ -625,7 +588,7 @@ test.if(hasSdk)("a Move preview counts the loaded profile rule and names the sha
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 }, 15000);
 
-test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both hosts", async () => {
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts", async () => {
 	const first = fixture("kit-attachments-first");
 	const second = fixture("kit-attachments-second");
 	const names = ["a", "b", "c", "d", "e"];
@@ -639,7 +602,7 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 	const cli = (f: typeof first, args: string[], input?: unknown, discovery = args[0] === "discover") => {
 		const command = discovery ? [path.join(repo, "bin/simul"), "kit"] : ["-e", engine, "--"];
 		const run = Bun.spawnSync([process.execPath, ...command, ...args, "--json"], { env: {
-			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH,
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH, ...nativesEnv,
 		}, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stderr: "pipe", maxBuffer: 8 * 1024 * 1024 });
 		if (!run.success) throw new Error(run.stdout.toString() || run.stderr.toString());
 		return JSON.parse(run.stdout.toString());
@@ -647,8 +610,6 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 	const source = (name: string) => first.p("projects", name, ".agents");
 	const policyPath = (f: typeof first) => f.p("cfg/simul/spheres.json");
 	for (const f of [first, second]) {
-		fs.mkdirSync(f.p("state/simul/kit-sdk"), { recursive: true });
-		fs.symlinkSync(sdkDir, f.p("state/simul/kit-sdk", version!));
 		skill(f.agentDir, "kept-a", "Global skill.");
 		skill(f.agentDir, "kept-b", "Global skill.");
 		skill(f.p("shared/ref"), "reference", "A path bundle.");
@@ -751,16 +712,13 @@ test.if(hasSdk)("Two own bundles keep their namespaces, reach and links on both 
 	expect(fs.readFileSync(policyPath(first), "utf8")).toBe(stablePolicy);
 }, 59_000);
 
-test.if(hasSdk)("Also use requires the same attachment order and the same omp items", () => {
+test.if(hasOmp)("Also use requires the same attachment order and the same omp items", () => {
 	const f = fixture("kit-convert");
 	fs.chmodSync(f.unreadable, 0o600);
-	const sdk = f.p("state/simul/kit-sdk", version!);
-	fs.mkdirSync(path.dirname(sdk), { recursive: true });
-	fs.symlinkSync(sdkDir, sdk);
 	const bundle = f.p("path-bundle");
 	skill(bundle, "another", "A separate bundle.");
 	const file = f.p("cfg/simul/spheres.json");
-	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH };
+	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH, ...nativesEnv };
 	const cli = (args: string[], input?: unknown) => {
 		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", ...args, "--json"], { env,
 			stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stderr: "pipe" });
@@ -807,17 +765,15 @@ test.if(hasSdk)("Also use requires the same attachment order and the same omp it
 }, 59_000);
 
 test.if(Boolean(isolatedCommand([process.execPath])))("one adoption deadline names unchecked projects and never offers unverified Also use", () => {
-	const f = fixture("draft-deadline"), pkg = f.p("state/simul/kit-sdk/9.9.9/node_modules/@oh-my-pi/pi-coding-agent");
-	put(path.join(pkg, "package.json"), JSON.stringify({ name: "@oh-my-pi/pi-coding-agent", version: "9.9.9", exports: { ".": "./fixture.ts", "./*": "./fixture.ts" } }));
+	const f = fixture("draft-deadline");
 	// These isolated processes use the platform clock, not the test runner's clock.
-	put(path.join(pkg, "fixture.ts"), "await Bun.sleep(10000);\n");
-	put(f.p("bin/omp"), "#!/bin/sh\nprintf 'omp/9.9.9\\n'\n", 0o755);
+	const fake = fakeOmp(f.p("fake"), "await Bun.sleep(10000);");
 	fs.chmodSync(f.unreadable, 0o600);
 	put(f.p("cfg/simul/spheres.json"), JSON.stringify({ version: 2, owner: "tools", spheres: [
 		{ name: "extra", projects_folder: f.extra }, { name: "alpha", projects_folder: f.projects, bundles: [f.also] },
 	] }));
 	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir,
-		PATH: `${f.p("bin")}:/usr/bin:/bin`, SIMUL_KIT_TEST_DRAFT_MS: "800", SIMUL_KIT_TEST_DISCOVERY_MS: "1900" };
+		...fake, SIMUL_KIT_TEST_DRAFT_MS: "800", SIMUL_KIT_TEST_DISCOVERY_MS: "1900" };
 	const cli = (args: string[], input?: unknown) => {
 		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", ...args, "--json"], { env,
 			stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", timeout: 4200, killSignal: "SIGKILL" });
@@ -838,10 +794,15 @@ test.if(Boolean(isolatedCommand([process.execPath])))("one adoption deadline nam
 	}
 }, 8000);
 
-test("A worker deadline is distinct from a worker error", async () => {
+test("A worker deadline is distinct from a worker error, and a reply ends a process that does not exit", async () => {
 	const options = { cwd: root, env: discoveryEnv(root), bytes: 128 };
-	await expect(boundedOutput(["/bin/sh", "-c", "exec /bin/sleep 5"], { ...options, ms: 50 })).rejects.toBeInstanceOf(DiscoveryTimeout);
-	await expect(boundedOutput(["/bin/sh", "-c", "exit 3"], { ...options, ms: 5000 })).rejects.not.toBeInstanceOf(DiscoveryTimeout);
+	await expect(workerReply(["/bin/sh", "-c", "exec /bin/sleep 5"], { ...options, ms: 50 })).rejects.toBeInstanceOf(DiscoveryTimeout);
+	await expect(workerReply(["/bin/sh", "-c", "exit 3"], { ...options, ms: 5000 })).rejects.not.toBeInstanceOf(DiscoveryTimeout);
+	const reply = (line: string) => ["/bin/sh", "-c", `printf 'omp noise\\n${line}\\n'; exec /bin/sleep 5`];
+	const started = performance.now();
+	await expect(workerReply(reply('\\036simul-kit {"result":[1]}'), { ...options, ms: 4000 })).resolves.toEqual([1]);
+	expect(performance.now() - started).toBeLessThan(2000);
+	await expect(workerReply(reply('\\036simul-kit {"error":"no module"}'), { ...options, ms: 4000 })).rejects.toThrow("Discovery command failed: no module");
 	const missing = Promise.withResolvers<string>();
 	await expect(awaitProcessSignals("fixture --mode rpc", { exit: Promise.resolve(0), stderr: missing.promise }, 20))
 		.rejects.toThrow("fixture --mode rpc did not report stderr before the deadline");
@@ -860,14 +821,8 @@ test("A missing child signal reaches the Kit page, and a failed command keeps it
 
 test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once", () => {
 	const f = fixture("worker-reason");
-	const sdk = f.p("state/simul/kit-sdk/9.9.9"), pkg = path.join(sdk, "node_modules/@oh-my-pi/pi-coding-agent");
-	put(path.join(pkg, "package.json"), JSON.stringify({
-		name: "@oh-my-pi/pi-coding-agent", version: "9.9.9", exports: { ".": "./fixture.ts", "./*": "./fixture.ts" },
-	}));
-	const worker = put(path.join(pkg, "fixture.ts"), "throw new Error('Test worker failed');\n");
-	put(f.p("bin/omp"), "#!/bin/sh\nprintf 'omp/9.9.9\\n'\n", 0o755);
 	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"),
-		PI_CODING_AGENT_DIR: f.agentDir, PATH: `${f.p("bin")}:/usr/bin:/bin` };
+		PI_CODING_AGENT_DIR: f.agentDir, ...fakeOmp(f.p("fake"), "throw new Error('Test worker failed');") };
 	const cli = path.join(repo, "bin/simul");
 	const scan = (limit?: string) => {
 		const run = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--reach", "--json"],
@@ -877,10 +832,10 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 	};
 	expect(scan()[0]).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining("Discovery command failed") });
 	// The child must outlive the real process deadline. Fake timers cannot stop it.
-	put(worker, "await Bun.sleep(5000);\n");
+	fakeOmp(f.p("fake"), "await Bun.sleep(5000);");
 	expect(scan("250")[0]).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining(`Estimate · Not checked with omp 9.9.9: ${DISCOVERY_TIMEOUT}`) });
 	const run = Bun.spawnSync([process.execPath, "test", import.meta.path, "-t", "^seeded Kit writes"],
-		{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: "250", SIMUL_TEST_OMP_SDK_DIR: sdk, SIMUL_KIT_FUZZ_CASES: "1",
+		{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: "250", SIMUL_KIT_FUZZ_CASES: "1",
 			SIMUL_KIT_FUZZ_START: "0", SIMUL_KIT_FUZZ_WORKERS: "1", SIMUL_KIT_FUZZ_SEED: "741893" }, timeout: 10000 });
 	expect(run.success).toBe(false);
 	expect(run.stdout.toString()).toContain("0/1 cases, 0 checked and 0 unchecked project snapshots, 2 discovery deadlines");
@@ -896,7 +851,7 @@ const defaultExtendedCases = 10;
 const adoptionRun = process.env.SIMUL_KIT_FUZZ_ADOPTION === "1";
 const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
 const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? (smoke ? smokeIndices.length : defaultExtendedCases));
-test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
+test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
 	const seed = Number(process.env.SIMUL_KIT_FUZZ_SEED ?? 741893);
 	const first = Number(process.env.SIMUL_KIT_FUZZ_START ?? 0);
 	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? (smoke ? 5 : 2));
@@ -958,7 +913,6 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			if (linked) skill(path.join(newProject, ".agents"), "own", "The sphere's own skill.");
 			const inaccessible = (mode === 7 || mode === 15) && process.getuid?.() !== 0 ? p("sealed/project") : undefined;
 			const symlink = mode === 8;
-			const sdk = p("state", "simul", "kit-sdk", version!);
 			const policyFile = p("cfg/simul/spheres.json");
 			const clicked = skill(parent, "clicked", "Selected skill.");
 			skill(child, bit() ? "clicked" : "nested", "Second skill.");
@@ -1062,7 +1016,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				const linked = skill(p("linked"), "symlinked", "Linked skill.");
 				fs.symlinkSync(linked, path.join(parent, "skills", "linked.md"));
 			}
-			for (const dir of [a, b, outside, ...(inaccessible ? [inaccessible] : []), path.dirname(sdk)]) fs.mkdirSync(dir, { recursive: true });
+			for (const dir of [a, b, outside, ...(inaccessible ? [inaccessible] : [])]) fs.mkdirSync(dir, { recursive: true });
 			const gate = markerInside ? `.agents/rules/${path.basename(givenRule!)}` : "";
 			const linkedGate = markerInside && index % 4 === 2;
 			if (linkedGate) fs.symlinkSync(gate, path.join(a, "adoption-gate"));
@@ -1077,7 +1031,6 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}
 				fs.symlinkSync(mode === 23 ? "../kitBundle/rules/moving.md" : "jump/../kitBundle/rules/moving.md", path.join(physical, "current-gate"));
 			}
-			fs.symlinkSync(sdkDir, sdk);
 			const storage = p("project/storage");
 			if (mode === 19) fs.mkdirSync(storage);
 			const restricted = { restricted: true, items: ["skill:private-*"] };
@@ -1165,9 +1118,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}
 			}
 			if (mode === 7 && inaccessible) fs.chmodSync(path.dirname(inaccessible), 0);
-			const env = { HOME: home, XDG_CONFIG_HOME: cfgAlias, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
+			const env = { HOME: home, XDG_CONFIG_HOME: cfgAlias, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH, ...nativesEnv };
 			const oracleEnv = { ...discoveryEnv(home, agentDir), ...env };
-			const worker = isolatedCommand([process.execPath, "--no-env-file", path.join(repo, "spheres/src/kit/discovery-worker.ts"), "declarative", sdkDir, agentDir, home])!;
 			type Cell = Pick<WorkerResult["active"][number], "kind" | "path" | "name"> & {
 				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
 			};
@@ -1203,8 +1155,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						expect(() => fs.accessSync(cwd, fs.constants.R_OK | fs.constants.X_OK)).toThrow();
 						return null;
 					}
-					return JSON.parse(await boundedOutput(worker, { cwd, env: oracleEnv, ms: discoveryLimit(14_000), bytes: 2 * 1024 * 1024,
-						input: JSON.stringify({ policy, remotes: [] }) })) as WorkerResult;
+					return await runHostedWorker<WorkerResult>(omp!, { mode: "declarative", agentDir, home, input: { policy, remotes: [] } },
+						{ cwd, env: oracleEnv, ms: discoveryLimit(14_000), bytes: 2 * 1024 * 1024 });
 				}));
 				return results.map(result => {
 					if (result.status === "rejected") throw result.reason;

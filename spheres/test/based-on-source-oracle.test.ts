@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "bun:test";
-import { installedOmpVersion, matchingSdk } from "../src/kit/discover-sdk";
+import { installedOmp } from "../src/kit/omp-host";
 import { isolatedCommand } from "../src/kit/discovery-isolation";
 import { expandAttachments, startupPlans } from "./based-on-attachments";
 import { cases, drive, runCases } from "./based-on-oracle";
@@ -118,17 +118,13 @@ test("based-on source oracle: first Create discloses sources with and without Gi
 	} finally { f.close(); }
 }), 15_000);
 
-const version = installedOmpVersion(os.homedir());
-const sdk = version && matchingSdk(os.homedir(), version, process.env.SIMUL_TEST_OMP_SDK_DIR);
-for (const withSdk of [false, true]) test.skipIf(withSdk && (!sdk || !isolatedCommand([process.execPath])))(
-	`based-on source oracle: replacement discloses edited startup sources (SDK=${withSdk})`, () => runCases(start, 1, (_seed, trace) => {
+const omp = installedOmp(os.homedir());
+for (const withOmp of [false, true]) test.skipIf(withOmp && (!omp || !isolatedCommand([process.execPath])))(
+	`based-on source oracle: replacement discloses edited startup sources (omp=${withOmp})`, () => runCases(start, 1, (_seed, trace) => {
 		const f = fixture();
 		try {
-			if (withSdk) {
-				const cache = f.rel("state/simul/kit-sdk", version!);
-				fs.mkdirSync(path.dirname(cache), { recursive: true });
-				fs.symlinkSync(sdk!, cache);
-			}
+			// Without omp on PATH, Kit can only estimate.
+			if (!withOmp) f.env.PATH = "/usr/bin:/bin";
 			const run = (args: string[], input?: object) => {
 				const result = Bun.spawnSync([process.execPath, simul, "kit", ...args, "--json"], { env: f.env, timeout: 6000,
 					stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)) });
@@ -146,11 +142,11 @@ for (const withSdk of [false, true]) test.skipIf(withSdk && (!sdk || !isolatedCo
 			const review = run(["plan", "-"], request);
 			assert.equal(review.status, 0, review.reply.refused);
 			const observed = review.reply.after.projects[0] as { checked?: boolean; unchecked?: string };
-			if (withSdk) assert(observed.checked, observed.unchecked);
-			else assert.match(observed.unchecked ?? "", /SDK|sandbox/);
+			if (withOmp) assert(observed.checked, observed.unchecked);
+			else assert.equal(observed.unchecked, "Kit cannot find omp on this host");
 			policy.spheres[0].settings = next; json(f.policy, policy);
 			const bytes = read(f.policy);
-			trace.push(`review Create for existing project (SDK=${withSdk})`, "outside swaps a template's extension for two ordered skill directories", "submit the old approval");
+			trace.push(`review Create for existing project (omp=${withOmp})`, "outside swaps a template's extension for two ordered skill directories", "submit the old approval");
 			const rejected = run(["apply", review.reply.id, review.reply.effect, "--yes"]);
 			assert.equal(rejected.status, 1);
 			assert.equal(read(f.policy), bytes);
@@ -161,7 +157,7 @@ for (const withSdk of [false, true]) test.skipIf(withSdk && (!sdk || !isolatedCo
 			assert.equal(accepted.reply.effect, draft.effect);
 			const expected = model(f.root, launch, next);
 			see(f.policy, f.root, launch, expected);
-			disclose(draft, delta(model(f.root, launch, old), expected).map(change => ({ ...change, ...(!withSdk && { unchecked: true }) })));
+			disclose(draft, delta(model(f.root, launch, old), expected).map(change => ({ ...change, ...(!withOmp && { unchecked: true }) })));
 		} finally { f.close(); }
 	}), 25_000);
 

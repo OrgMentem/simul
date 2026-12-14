@@ -136,7 +136,7 @@ function V.find(st, cap)
 end
 
 function V.hints(st, mode)
-	local hide = mode == "off" or st.find or st.project_focus or st.download or (st.selected and not st.wide)
+	local hide = mode == "off" or st.find or st.project_focus or (st.selected and not st.wide)
 	local writable = st.model and not st.model.managed_on
 	local keys = Keys.hints()
 	-- Pick and Move change Kit; another host's Kit keeps the moving keys only.
@@ -203,10 +203,10 @@ local function review_badges(st)
 end
 
 -- What stands between the reader and a checked matrix. An estimate is a
--- state of the data, not a banner: one quiet control names it and opens the
--- way to the check. Only a failed check takes a row, with its cause.
+-- state of the data, not a banner: one quiet chip names it and its cause.
+-- Only a failed check takes a row, with its cause.
 local function status(st)
-	local sdk, out = st.model.sdk, {}
+	local omp, out = st.model.omp, {}
 	-- The Kit header says first that changes happen on the owning host.
 	local owner = st.model.managed_on
 	if owner then
@@ -223,22 +223,13 @@ local function status(st)
 	end
 	if st.error then
 		table.insert(out, { bad = true, text = "Check failed", title = st.error, label = "Try again", act = "kit-refresh" })
-	elseif sdk.status ~= "ready" then
-		local ver = sdk.installedVersion
+	elseif omp.status ~= "ready" then
 		-- The scan says whether a column is an estimate; with none, nothing was checked.
 		local estimated = false
 		for _, col in st.model.columns do estimated = estimated or col.estimated == true end
-		if ver then
-			table.insert(out, { text = if estimated then "Estimated" else "Not checked",
-				label = "Check with omp…", busy = st.installing, more = " Select to see the download size.",
-				title = "Kit needs its own copy of omp " .. ver .. " to check what each project loads.",
-				-- Not while a scan runs: the download would refuse to start then.
-				act = if st.installing or st.pending then nil else "kit-download" })
-		else
-			table.insert(out, { text = "omp not found", title = "Kit cannot find omp on this host" .. (if estimated then ", so it estimates what loads." else ".") })
-		end
+		table.insert(out, { text = "omp not found", title = "Kit cannot find omp on this host" .. (if estimated then ", so it estimates what loads." else ".") })
 	end
-	if not st.error and sdk.status == "ready" then
+	if not st.error and omp.status == "ready" then
 		-- The check is here, yet it failed for a sphere: that column is an estimate.
 		local names, why = {}, nil
 		for _, col in st.model.columns do
@@ -805,7 +796,7 @@ local function cost_rows(st, drawer)
 				actions = { click = if pick then "kit-sphere=" .. col.name elseif drawer then "kit-cost-view=" .. col.name else "kit-column=" .. col.index } },
 				nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
 					if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
-						if col.estimated and st.model.sdk.status == "ready" then "Estimate" else nil), " · "), "p") else nil,
+						if col.estimated and st.model.omp.status == "ready" then "Estimate" else nil), " · "), "p") else nil,
 					if warning and not draft then U.icon("warn") else nil,
 					if not draft then U.text("kit-sum-total", if cost then cost_brief(cost, warning) else count(col, true), "total") else nil)))
 		end
@@ -1050,7 +1041,7 @@ item_detail = function(st, wide, cx)
 		table.insert(children, field("This host's recipient", key.recipient, "recipient", true))
 	end
 	for _, detail in details do table.insert(children, detail) end
-	if col and model.sdk.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension" then
+	if col and model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension" then
 		table.insert(children, U.div("kit-field", {
 			U.text("kit-fl", "Project folder · " .. col.name, "l"), textfield(st.project, "project", "/path/to/project", true),
 			U.div("kit-seg", nodes(button("check", "Check with omp", if st.project_pending then nil else "kit-check"),
@@ -1124,12 +1115,6 @@ function V.sheet(st, cx)
 			if busy then U.wait_spinner("Manage here") else nil
 		), { button("cancel", "Cancel", if busy then nil else "kit-owner-claim-no"),
 			button("claim", "Manage here", if busy then nil else "kit-owner-claim-yes", "is-primary") })
-	end
-	if st.download then
-		return overlay(cx, "kit-download", "Download omp for Kit?", "arrow-down", "kit-download-cancel", {
-			U.text("kit-ro", "Kit uses omp’s own rules to check which skills, rules and tools each project can load. Without them, Kit can only estimate.", "why"),
-			U.text("kit-ro", "Kit downloads a separate copy of omp " .. st.download .. " and the packages it needs from npm. After you upgrade omp, Kit can download the matching copy automatically.", "download"),
-		}, { button("cancel", "Not now", "kit-download-cancel"), button("download", "Download · about " .. st.model.sdk.downloadMB .. " MB", "kit-download-ok", "is-primary") })
 	end
 	if st.sources.form then return SourceView.sheet(st, cx) end
 	if st.git.form then return Git.sheet(st, cx, button, overlay) end

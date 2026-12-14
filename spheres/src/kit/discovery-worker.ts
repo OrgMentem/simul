@@ -2,13 +2,21 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { kitPlan } from "./scan.ts";
-import { spheresFileFrom } from "../spheres-file.ts";
+import { spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { readMcpCosts } from "./mcp-cost.ts";
 import type { KitKind } from "./types.ts";
 import { under } from "./engine/disk.ts";
 import { discoveryEntries } from "./preview-files.ts";
 import type { StartupSource } from "../plan";
 import { ruleSecrets, secretValue } from "./rule-secrets.ts";
+import { WORKER_MARK } from "./discovery-isolation.ts";
+import type { WorkerRequest } from "./omp-host.ts";
+
+// Kit loads this module into the installed omp with `omp -e` (omp-host.ts), so
+// each `@oh-my-pi/...` import resolves to that omp's own code. omp rewrites only
+// literal import specifiers: keep every one of them a plain string. They are
+// dynamic, not static: a module that another omp version lacks then becomes the
+// reason in the reply, where a static import would fail the whole module.
 
 export interface WorkerRow {
 	kind: KitKind;
@@ -35,30 +43,27 @@ export interface WorkerResult {
 	disabledAgents: string[];
 }
 
-const [mode, dir, agentDir, ...args] = process.argv.slice(2);
-const sdk = (name = "") => import(Bun.resolveSync(`@oh-my-pi/pi-coding-agent${name && `/${name}`}`, dir));
-
-if (mode === "provider") {
-	const [file, project] = args;
-	const { bindPreparedExtensions } = await sdk("extensibility/extensions/loader");
-	// The regular loader rewrites extension imports into a persistent cache; this worker has no writes.
-	Bun.plugin({ name: "kit-omp-sdk", setup(builder) {
-		builder.onResolve({ filter: /^@oh-my-pi\// }, ({ path: specifier }) => ({ path: Bun.resolveSync(specifier, dir) }));
-	} });
-	const factory = (await import(file)).default;
-	if (typeof factory !== "function") process.exit(1);
-	const result = await bindPreparedExtensions([{ path: file, resolvedPath: file, factory, error: null }], project);
+async function provider(file: string, project: string): Promise<WorkerRow[]> {
+	const { loadExtensions } = await import("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader");
+	const result = await loadExtensions([file], project);
 	if (result.errors.length || result.extensions.length !== 1) throw new Error(result.errors[0]?.error ?? "Provider did not bind");
-	const commands = [...result.extensions[0].commands].map(([name, command]) => ({
+	// Do not report provider callbacks as facts about a real session.
+	return [...result.extensions[0].commands].map(([name, command]) => ({
 		kind: "command", name, path: file, description: command.description?.slice(0, 1024),
 	}));
-	// Do not report provider callbacks as facts about a real session.
-	// Write and exit: the SDK can leave timers or sockets that keep the process alive.
-	await Bun.write(Bun.stdout, JSON.stringify(commands));
-	process.exit(0);
-} else if (mode === "declarative") {
-	const [home] = args;
-	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [], adopting } = JSON.parse(await Bun.stdin.text());
+}
+
+/** What Kit sends for one project: the spheres file, and a draft's planned files when it previews one. */
+export interface DeclarativeInput {
+	policy: Raw | null;
+	remotes: string[];
+	aliases?: [string, string][];
+	plannedDirs?: string[];
+	adopting?: boolean;
+}
+
+async function declarative(agentDir: string, home: string, input: DeclarativeInput): Promise<WorkerResult> {
+	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [], adopting } = input;
 	const mappings = (aliases as [string, string][]).sort((a, b) => b[0].length - a[0].length);
 	function relocate(file: string, reverse = false) {
 		for (const pair of mappings) {
@@ -103,10 +108,15 @@ if (mode === "provider") {
 		return resolved;
 	}
 	const cwd = process.cwd();
+	// omp started with a scratch agent folder; discovery reads the real one.
+	(await import("@oh-my-pi/pi-utils")).setAgentDir(agentDir);
 	const [core, config, settingsApi, discovery, roots, ext, task, mcp, mcpSettings, buckets, ttsr, ttsrSettings] = await Promise.all([
-		sdk(), sdk("config/registry"), sdk("config/settings"), sdk("discovery"), sdk("discovery/omp-extension-roots"),
-		sdk("extensibility/settings"), sdk("task/discovery"), sdk("mcp/config"), sdk("mcp/settings"),
-		sdk("capability/rule-buckets"), sdk("export/ttsr"), sdk("export/ttsr-settings"),
+		import("@oh-my-pi/pi-coding-agent"), import("@oh-my-pi/pi-coding-agent/config/registry"),
+		import("@oh-my-pi/pi-coding-agent/config/settings"), import("@oh-my-pi/pi-coding-agent/discovery"),
+		import("@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots"), import("@oh-my-pi/pi-coding-agent/extensibility/settings"),
+		import("@oh-my-pi/pi-coding-agent/task/discovery"), import("@oh-my-pi/pi-coding-agent/mcp/config"),
+		import("@oh-my-pi/pi-coding-agent/mcp/settings"), import("@oh-my-pi/pi-coding-agent/capability/rule-buckets"),
+		import("@oh-my-pi/pi-coding-agent/export/ttsr"), import("@oh-my-pi/pi-coding-agent/export/ttsr-settings"),
 	]);
 	const settings = await settingsApi.Settings.loadReadOnly({ cwd, agentDir });
 	const hold = discovery.initializeWithSettings(settings);
@@ -213,7 +223,8 @@ if (mode === "provider") {
 			// Opening the MCP host or resolving auth may start a process. Only use
 			// identities that the already-loaded config can prove without either.
 			const cacheApi = Object.keys(activeMcp.sources).length
-				? await Promise.all([sdk("daemon/paths"), sdk("mcp/client"), sdk("mcp/host/contract")]).catch(() => undefined) : undefined;
+				? await Promise.all([import("@oh-my-pi/pi-coding-agent/daemon/paths"), import("@oh-my-pi/pi-coding-agent/mcp/client"),
+					import("@oh-my-pi/pi-coding-agent/mcp/host/contract")]).catch(() => undefined) : undefined;
 			const costs = cacheApi && readMcpCosts(cacheApi[0].moduleStateDir(cacheApi[2].MCP_MODULE_KIND));
 			try {
 				for (const [name, source] of Object.entries(activeMcp.sources) as [string, {path: string; provider: string}][]) {
@@ -237,9 +248,27 @@ if (mode === "provider") {
 		}));
 		body = result;
 	} finally { hold(); }
-	// A discovery child must end once its answer is written. SDK watchers and
-	// timers can keep the event loop alive, which stalled a whole fuzz run.
-	// Bun.write drains the pipe; an early process.exit would cut a pending write short.
-	await Bun.write(Bun.stdout, JSON.stringify(body));
-	process.exit(0);
+	return body;
 }
+
+// Without a request this module was loaded some other way: do nothing.
+const requestFile = process.env.SIMUL_KIT_REQUEST;
+if (requestFile) {
+	let reply: string;
+	try {
+		const request = JSON.parse(fs.readFileSync(requestFile, "utf8")) as WorkerRequest;
+		const result = request.mode === "provider" ? await provider(request.file, request.project)
+			: await declarative(request.agentDir, request.home, request.input);
+		reply = JSON.stringify({ result });
+	} catch (error) {
+		reply = JSON.stringify({ error: error instanceof Error ? error.message : String(error) });
+	}
+	// Bun.write drains the pipe before the process ends.
+	await Bun.write(Bun.stdout, `${WORKER_MARK}${reply}\n`);
+	// omp refuses process.exit while it loads a module, and it must not go on to
+	// make a session. Stop here; Kit stops the process if this signal fails.
+	process.kill(process.pid, "SIGKILL");
+	await new Promise(() => {});
+}
+
+export default function () {}

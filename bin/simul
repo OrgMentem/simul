@@ -18,7 +18,6 @@
 //   simul move status|seal|recover --exec-id ID --json
 //   simul kit scan [--reach] --json
 //   simul kit discover --sphere NAME [--project DIR] [--trust-provider FILE] --json
-//   simul kit install-sdk [--after-upgrade | --omp-version VERSION]
 //   simul kit plan REQUEST.json|-
 //   simul kit apply PLAN_ID EFFECT_HASH --yes
 //   simul kit undo PLAN_ID --yes

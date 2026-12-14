@@ -73,7 +73,7 @@ function scan() {
             bundle(source.bundle, 'sphere', source.spheres, source.skills.map((s) => [s.name, 'skill', `skills/${s.name}/SKILL.md`]));
         }
     }
-    return { home, columns, bundles, items, notices: [], sdk: { status: 'ready' }, sourceSupport: true };
+    return { home, columns, bundles, items, notices: [], omp: { status: 'ready', version: '19.6.1' }, sourceSupport: true };
 }
 
 function resolve(input: string) {

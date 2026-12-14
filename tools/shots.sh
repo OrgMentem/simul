@@ -1152,22 +1152,27 @@ if [ "${1:-}" = layers ]; then
 	for chip in 'Git' 'Tracker' 'omp 7d' 'Forge'; do
 		t click ".ar-vm-row[title^=\"Turn on $chip:\"]"
 	done
+	# The pivot sits in the menu's head (lib/view_menu.luau "Group by:").
 	# The menu stays up beside the cards until the layers button closes it.
+	t click '.ar-vm-pivot[title="Cards by layer"]'
 	t click '.ar-vm-eye.is-layers'
 	sleep 0.6
-	t click '.ar-row-pivot[title="Cards by layer"]'
 	shot projects-layers-wide-dark
 	t theme light
 	shot projects-layers-wide-light
 	t theme dark
-	t click '.ar-row-pivot[title="Cards by project"]'
 	t click '.ar-vm-eye.is-layers'
+	t click '.ar-vm-pivot[title="Cards by project"]'
 	t click '.ar-vm-b[title^="Tracker"]'
 	shot projects-layer-sheet-wide-dark
-	# The layers button closes the sheet and its menu.
+	# The layers button closes the sheet and its menu; the menu's pivot
+	# goes back to cards by layer.
 	t click '.ar-vm-eye.is-layers'
 	sleep 0.6
-	t click '.ar-row-pivot[title="Cards by layer"]'
+	t click '.ar-vm-eye.is-layers'
+	t click '.ar-vm-pivot[title="Cards by layer"]'
+	t click '.ar-vm-eye.is-layers'
+	sleep 0.6
 	t size 390 844
 	t ctl phone on
 	shot phone-projects-layers

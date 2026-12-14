@@ -155,8 +155,10 @@ Two [phone settings](settings.md#phone) affect the screen edge:
   menu. Turn the phone upright first if it is on its side.
 
 Notices such as **Busy, try again** appear below the cards.
-[Known limits](../reference/limits.md#phone-layout-and-motion) covers when a
-tap outside a sheet closes it.
+
+Sheets have no **Close** button. Pull a sheet down by its top edge or tap
+outside it to close it. [Known limits](../reference/limits.md#phone-layout-and-motion)
+covers when a tap outside a sheet closes it.
 
 **Settings › Alerts › Updates** shows the Mac's copy when you use it from
 the iPhone. **Update** runs on the Mac and updates that copy. To update the

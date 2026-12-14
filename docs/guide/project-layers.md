@@ -40,8 +40,10 @@ fact several places:
 
 With no **Header** or **Row** choices, the layer stays off project cards.
 Undo under **Facts** restores the layer's choices. **By layer** sets the card
-shape when the layer offers a choice. In a wide pane on the Mac, `esc`
-returns from the sheet to the menu; a second `esc` closes the menu.
+shape when the layer offers a choice. **‹** returns from the sheet to the
+menu. In a wide pane on the Mac, `esc` does the same; a second `esc` closes
+the menu. A tap outside closes the sheet and the menu. On the Mac, the
+layers button does too.
 
 For provider options, the highlight shows the value Simul last sent. If
 panes differ, the lowest pane number with a valid choice wins. A busy

@@ -46,7 +46,8 @@ it to the request. A star shows the agent's recommendation.
   option on the same line. The controls stay open. They close after a pick
   for a step, or when **Write** puts the cursor in the field.
 - The arrows move between marked asks, whether or not you have answered them.
-  The close button and `esc` close the controls without sending the draft.
+  `esc` closes the controls without sending the draft. On the Mac, the
+  close button does the same. On the phone, pull the controls down.
 
 ![Options for a marked decision](../assets/screenshots/ask-options.png)
 

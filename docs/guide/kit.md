@@ -50,6 +50,8 @@ To check a different project, open the item. Enter the path on the host, then se
 
 Select an item to see its source, where omp loads it and how much context it adds. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
 
+Kit's sheets and panels have no **Close** button. On the Mac, press `esc` or click outside a sheet to close it. On the phone, pull the sheet down or tap outside it.
+
 **Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
 chezmoi can link a bundle folder to a folder in its source whose name starts with a dot, such as `.agent-bundles`. Kit changes the files there, and **Allow** names that folder. Kit does not change files behind any other link.

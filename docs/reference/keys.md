@@ -4,6 +4,9 @@ Press `?` to open **Keys** and see which keys work in Simul.
 For the `?` hint, see [**Settings › Display › Key hints**](../guide/settings.md#keys).
 An uppercase letter means Shift plus that letter.
 
+Sheets have no **Close** button. On the Mac, `esc` or a click outside closes a
+sheet. On the phone, pull the sheet down or tap outside it.
+
 An open sheet or project page gets the keys first. The [spheres panel](../guide/spheres-and-focus.md#choose-spheres-in-this-window) takes keys before Find. Then the editor with focus gets the keys.
 
 Card scrolling, quick replies (`⌃1` to `⌃4`), dialog options (`⌃1` to `⌃8`) and `⌥⏎` come next.

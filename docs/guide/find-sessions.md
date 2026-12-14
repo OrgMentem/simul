@@ -76,6 +76,9 @@ turn counts when available. **Show N more** or moving past the last visible
 row adds up to 50 rows at a time. A session summary can show its duration,
 model, **First prompt**, **Last reply** and **Files** the agent changed. On a
 narrow screen the summary replaces the list; **Sessions** returns to it.
+The explorer has no **Close** button: `esc` or a click outside closes it on
+the Mac, and a pull down or a tap outside closes it on the phone. Opened
+from the new-agent form, its **Back** returns to the form.
 
 On a project card, the dock shows the title and age of the current session
 line. See the [project shortcuts](../reference/keys.md#arena-projects) and the

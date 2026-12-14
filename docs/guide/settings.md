@@ -285,5 +285,6 @@ controls need direct selection.
 
 While you edit a quick action, digit keys enter text and the field-switch
 key moves between fields. `⏎` and a tab change save the edit. The close key
-cancels the edit first. **Close** or a click outside the sheet returns you
-to Simul.
+cancels the edit first. The sheet has no **Close** button. On the Mac,
+`esc`, `,` or a click outside the sheet returns you to Simul. On the phone,
+pull the sheet down or tap outside it.

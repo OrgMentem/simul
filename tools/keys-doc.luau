@@ -20,6 +20,7 @@ local HEADINGS: { [string]: string } = {
 	["confirm sheets"] = "Confirmation sheets",
 	["new agent sheet"] = "New agent sheet",
 	["session explorer"] = "Session explorer",
+	["rewind page"] = "Rewind page",
 }
 
 local MODIFIERS: { [string]: boolean } = { ["⌃"] = true, ["⌥"] = true, ["⌘"] = true, ["⇧"] = true }

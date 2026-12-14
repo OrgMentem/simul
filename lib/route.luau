@@ -174,6 +174,7 @@ export type State = {
 	-- The open card's field holds a resend's message before its send
 	-- (lib/resend.luau): esc cancels the edit.
 	resend: boolean,
+	rewindable: boolean?,
 	deck_done: boolean?,
 }
 
@@ -438,6 +439,7 @@ function Route.state(ctx: C.ViewCtx): State
 		field_back = answer_line and (step == "note" or step == "custom" or field_pending or (edited ~= nil and Model.form_field_open(ui, edited))),
 		deck = deck ~= nil,
 		resend = editing and draft ~= nil and draft.resend ~= nil and draft.resend.going == nil,
+		rewindable = verbs ~= nil and open == verbs.pane and require("./rewind_page").can(verbs, ui.drafts[tostring(verbs.pane)]),
 		deck_done = deck ~= nil and deck.done,
 	}
 end
@@ -504,6 +506,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.guessing == true
 	elseif when == "working" then
 		return state.working
+	elseif when == "rewindable" then
+		return state.rewindable == true
 	elseif when == "parked" then
 		return state.parked
 	elseif when == "outdated" then
@@ -814,6 +818,20 @@ function Route.sheet_key(state: State, key: any): Command?
 		return if is_plain then none() else nil
 	elseif kind == "sessions" then
 		-- The session explorer's rows take j k ↑ ↓ and ⏎ below.
+	elseif kind == "rewind" then
+		-- The rewind page (lib/rewind_page.luau): j k ↑ ↓ pick a message,
+		-- ⏎ rewinds to before it.
+		if not is_plain then
+			return nil
+		end
+		if name == "down" or k == "j" then
+			return { act = "rwp-move", n = 1 }
+		elseif name == "up" or k == "k" then
+			return { act = "rwp-move", n = -1 }
+		elseif name == "enter" then
+			return { act = "rwp-go" }
+		end
+		return none()
 	else
 		-- A confirmation: ⇥ ← → switch between Cancel and the confirm button.
 		if not is_plain then
@@ -1033,6 +1051,8 @@ local function view_key(state: State, key: any): Command?
 		act = "sheet-interrupt"
 	elseif k == "g" then
 		act = "git-agent"
+	elseif k == "w" then
+		act = "rwp-open"
 	elseif k == "r" then
 		act = "sheet-restart"
 	elseif name == "escape" or name == "esc" then

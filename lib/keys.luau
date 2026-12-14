@@ -123,6 +123,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "K" }, label = "This tier's first card, or the tier before", act = "tier-prev", when = "idle-lane", upper = true },
 	{ scope = "cards", keys = { "i" }, label = "Interrupt", act = "sheet-interrupt", when = "working" },
 	{ scope = "cards", keys = { "g" }, label = "Its folder in the git block", act = "git-agent", when = "card" },
+	{ scope = "cards", keys = { "w" }, label = "Rewind to an earlier message", act = "rwp-open", when = "rewindable" },
 	{ scope = "cards", keys = { "r" }, label = "Restart older omp", act = "sheet-restart", when = "outdated" },
 	{ scope = "cards", keys = { "r" }, label = "Restart it (Tern stopped drawing it)", act = "sheet-restart", when = "undrawn" },
 	{ scope = "cards", keys = { "esc" }, label = "Close the card", act = "close-card", when = "open" },
@@ -198,6 +199,9 @@ local KEYS: { Key } = {
 	{ scope = "session explorer", keys = { "j", "k" }, label = "Session (also ↑ ↓)", when = "sheet:sessions" },
 	{ scope = "session explorer", keys = { "⏎" }, label = "Resume it", act = "sheet-change", when = "sheet:sessions" },
 	{ scope = "session explorer", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:sessions" },
+	{ scope = "rewind page", keys = { "j", "k" }, label = "Pick a message (also ↑ ↓)", when = "sheet:rewind" },
+	{ scope = "rewind page", keys = { "⏎" }, label = "Rewind to before it", act = "rwp-go", when = "sheet:rewind" },
+	{ scope = "rewind page", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:rewind" },
 }
 
 for _, row in require("./kit_keys").rows do table.insert(KEYS, row) end

@@ -82,13 +82,16 @@ local SETUP: { [string]: boolean } = {
 	set = true, unset = true, umask = true, ulimit = true,
 }
 
--- The commands of a line joined by `&&`, `||` or `;` outside quotes.
+-- The commands of a line joined by `&&`, `||` or `;` outside quotes; a
+-- backslash keeps the character after it (`/tmp/a\;b/omp` is one word).
 local function commands(line: string): { string }
 	local out: { string } = {}
 	local start, i, quote = 1, 1, nil :: string?
 	while i <= #line do
 		local c = string.sub(line, i, i)
-		if quote ~= nil then
+		if c == "\\" and quote ~= "'" then
+			i += 2
+		elseif quote ~= nil then
 			if c == quote then quote = nil end
 			i += 1
 		elseif c == '"' or c == "'" then

@@ -1911,6 +1911,18 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	end
 	local final = FINAL[status] == true
 	local detail = if type(ack.detail) == "string" then ack.detail else nil
+	-- The rewind page's read and rewind (lib/rewind_page.luau): their errors
+	-- show on the page (C17), never as a notice.
+	-- Its hooks come from the page's first act (`perform`); a record from
+	-- before a reload, whose page did not come back, just goes.
+	if record.act == "rewind-read" or record.act == "rewind-to" then
+		local hooks = (roster :: any).rewind_hooks
+		if hooks ~= nil then
+			require("./lib/rewind_page").absorb(ui, record, ack, final, hooks)
+		end
+		if final then remove_record(roster, id) end
+		return true
+	end
 	if record.act == "text" then
 		local full = ui.full
 		if type(ack.text) == "string" then
@@ -5774,6 +5786,41 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
 	if require("./lib/info").act(ui, act, value) then return end
+	-- The rewind page (lib/rewind_page.luau); roster.luau is at Luau's local
+	-- limit, so its hooks live on the roster.
+	if string.sub(act, 1, 4) == "rwp-" then
+		local held: any = roster
+		local hooks = held.rewind_hooks
+		if hooks == nil then
+			hooks = {
+				agent = function(pane: number?): C.Agent? return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) end,
+				draft = function(pane: number): C.Draft? return roster.ui.drafts[tostring(pane)] end,
+				identity = Route.identity,
+				action = function(kind: C.ActKind, pane: number, identity: C.Identity?, payload: { [string]: any }): C.Action?
+					return make_action(roster, kind, pane, identity, payload)
+				end,
+				close = function() close_sheet(roster) end,
+				reveal = function(path: string, align: string?) queue_frame(roster, { path }, nil, align) end,
+				field = function(agent: C.Agent)
+					if C.open_pane(roster.ui) == agent.pane then
+						roster.ui.editing = agent.pane
+						queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
+					end
+				end,
+				store = function(key: string): any
+					local ok, value = pcall(require("./lib/store").get, tern, key)
+					return if ok then value else nil
+				end,
+				roster_pane = roster.pane,
+				render_later = function(ms: number) require("./lib/fx").render_later(roster, ms) end,
+				now = os.time,
+			}
+			held.rewind_hooks = hooks
+		end
+		leave_editor(roster)
+		require("./lib/rewind_page").act(ui, act, value, n, hooks)
+		return
+	end
 	if act == "view-kit" or act == "sph:kit" then
 		if ui.page and ui.page.edit or ui.sheet then return end
 		local spheres = SphereView.mode.get(ui)

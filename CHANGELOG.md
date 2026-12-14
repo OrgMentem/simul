@@ -1,5 +1,25 @@
 # Simul and Spheres changelog
 
+## Changes in 0.410.0
+
+- **The rewind page** (user, 2026-12-14: "i'd like full response turns, at
+  minimum"). A rewind button beside the time under an omp card's prompt (or
+  `w`) opens a page with your newest messages and the whole turn after each,
+  as omp draws them in its own pane: thinking, tool cards, diffs and replies.
+  Simul copies omp's own screen nodes, so Tern's omp styles draw them. Pick a
+  message with a tap (or `j` and `k`): it gets a dashed edge, and it and what
+  follows dim. The foot says what a rewind takes out, that a working turn
+  stops, and how many file edits stay on disk. **Rewind** (or `⏎`) runs omp's
+  own Edit & resend on that message, and the message waits in the card's
+  reply field. **Earlier messages** loads more. A refusal stays on the page
+  with its cause. See
+  [Rewind to an earlier message](docs/guide/replying.md#rewind-to-an-earlier-message).
+- **An omp started from a shell line counts as omp.** Tern names an agent
+  started as `cd /work && omp` by its first word, `cd`. Simul then did not
+  read its composer, so a rewind in its pane never filled the card's field.
+  Simul now takes the program from the pane's whole line and skips shell
+  setup such as `cd` and `export`.
+
 ## Changes in 0.409.2
 
 - Publishes the 0.409.0 changes: forms keep what you typed, and Cancel goes.

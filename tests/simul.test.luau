@@ -689,6 +689,7 @@ do
 		and simul.program("pushd ~/w || claude") == "claude")
 	check("the program keeps a chain after it", simul.program("omp --x && echo done") == "omp"
 		and simul.program("cd /tmp/a") == "cd")
+	check("an escaped separator is no chain", simul.program("/tmp/a\\;b/omp --x") == "omp")
 	check("any other title is kept as it is", simul.name("✳ Claude Code", "claude", "web", 4) == "✳ Claude Code")
 end
 

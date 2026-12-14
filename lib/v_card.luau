@@ -1313,19 +1313,38 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		clear_act = "clear=" .. agent.pane
 		clear_label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
 	end
-	if clear_act ~= nil then
-		-- The transparent field keeps the keyboard up. Only a click clears the
-		-- draft: a hold or a drag can focus the overlay too.
+	-- A button inside the field. Its transparent field keeps the keyboard up.
+	-- Only a click acts: a hold or a drag can focus the overlay too.
+	local function inset(key: string, class: string, act: string, label: string, face: { any })
+		table.insert(face, U.div("ar-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"))
 		table.insert(kids, U.el("button", {
-			key = "clear",
-			class = "ar-ibtn ar-reply-clear",
-			actions = { click = clear_act },
-			title = clear_label,
-			attrs = { ["aria-label"] = clear_label },
-		}, {
-			U.icon("x"),
-			U.div("ar-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"),
-		}))
+			key = key,
+			class = "ar-ibtn " .. class,
+			actions = { click = act },
+			title = label,
+			attrs = { ["aria-label"] = label },
+		}, face))
+	end
+	if clear_act ~= nil then
+		inset("clear", "ar-reply-clear", clear_act, clear_label :: string, { U.icon("x") })
+	end
+	-- The empty field that offers omp's guess (Reply.ghost) takes it with the
+	-- button where the × was, and shows the next of several where the send
+	-- arrow was: quiet, as it sends nothing (user, 2026-12-14: "a tab button
+	-- where the x was to take it, and a right chevron where the send button
+	-- is to see the next hint").
+	local offers = not filled and resend == nil and Reply.ghost(draft) ~= nil
+	local count = if offers then Reply.guess_count(draft) else 0
+	if offers then
+		-- `type`: the guess becomes text in the field (`log-in` brings an agent back).
+		inset("take", "ar-reply-take", "guess-take=" .. agent.pane, "Use this guess", { U.icon("type") })
+	end
+	if count > 1 then
+		local at = Reply.guess_at(draft)
+		inset("next", "ar-reply-next", "guess-next=" .. agent.pane, string.format("Next guess (%d of %d)", at % count + 1, count), {
+			U.text("ar-reply-n", string.format("%d/%d", at, count), "n"),
+			U.icon("chev-r"),
+		})
 	end
 	if choosing then
 		table.insert(kids, mode_row(agent))
@@ -1377,8 +1396,11 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	elseif not filled and Model.steers(agent) then
 		class ..= " has-stop"
 	end
-	if (filled and not flying) or (resend ~= nil and resend.going == nil) then
+	if (filled and not flying) or (resend ~= nil and resend.going == nil) or offers then
 		class ..= " has-clear"
+	end
+	if count > 1 then
+		class ..= " has-next"
 	end
 	return U.div(class, kids, "reply")
 end

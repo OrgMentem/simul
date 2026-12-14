@@ -1,5 +1,21 @@
 # Simul and Spheres changelog
 
+## Changes in 0.405.0
+
+- **Step through omp's guesses in the reply field.** With
+  `composer.predictionAlternatives`, omp guesses up to four next messages,
+  and Simul showed only the first. Now **×** on a guess shows the next one
+  as the empty field's hint. The button where the **×** was puts the hint
+  in the field, and **›** where the send arrow was shows the guess after it,
+  with a count such as `2/4`. After the last guess, the list goes back to the
+  first, so a guess you cleared by mistake comes back. On a Mac, `⇥` on a
+  guess in the field puts the next one there, and `⇧⇥` the one before.
+- **A cleared guess comes back on the phone.** The hint button does what `⇥`
+  does on a Mac, also with one guess.
+- **omp sessions must restart once** to load the new extension, which reads
+  the other guesses from the session. Until then, cards show only the first
+  guess.
+
 ## Changes in 0.404.2
 
 - **Release housekeeping.** Simul works as in 0.404.0. Each release now

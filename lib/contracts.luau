@@ -434,6 +434,10 @@ Contracts.LIMIT = {
 	failure_raw = 2000,
 	need = 160, -- the classifier's quote on a card
 	prediction = 600, -- omp's predicted next message (its composer's ghost text)
+	-- omp's guesses at your next message (FEED.md §4.15): how many, and one's
+	-- characters (omp drops a line over 500 UTF-16 units).
+	guesses = 4,
+	guess = 500,
 	-- A prompt a rewind gave back to omp's composer (lib/rewound.luau), which
 	-- the card's field mirrors; a longer one stays in the pane alone.
 	rewound = 16000,
@@ -1230,6 +1234,10 @@ export type Agent = {
 	-- omp's prediction of your next message: the ghost text its composer
 	-- offers after a turn (`composer.predictions`), while its field is empty.
 	prediction: string?,
+	-- All of omp's guesses, most likely first, the first being `prediction`
+	-- (`composer.predictionAlternatives`, Feed.guesses); nil for one guess.
+	-- The card's field steps through them (Reply.next).
+	guesses: { string }?,
 	-- The prompt omp's Edit & resend (or Rewind to here…) gave back to its
 	-- composer, while the composer holds it word for word (lib/rewound.luau):
 	-- the card's field shows it too (Reply.sync_rewound). `rewound_in`: the
@@ -1628,8 +1636,15 @@ export type Draft = {
 	predicted: string?,
 	-- The last prediction cleared (×), edited, passed over for your own text
 	-- or sent: it does not fill the field again; the empty field shows it as
-	-- its placeholder and ⇥ puts it back (Reply.ghost).
+	-- its placeholder and ⇥ puts it back (Reply.ghost). With more guesses
+	-- (Agent.guesses), it names them by the first.
 	dropped: string?,
+	-- The agent's guesses as the field last took them (Reply.sync; not
+	-- saved), and which one it holds or offers (1-based; nil is the first).
+	guesses: { string }?,
+	guess_n: number?,
+	-- When the take button put a guess in (tern.now ms; not saved).
+	guess_took: number?,
 	-- The prompt a rewind gave back (`Agent.rewound`) while the field holds
 	-- it unedited: it follows omp's composer, and the field empties when the
 	-- prompt leaves omp (sent or edited in the pane). An edit makes it text.

@@ -815,6 +815,24 @@ read that value. `null` when the editor method is missing or throws. Writers
 before 0.392.0 omit it. A reader uses it to decide whether omp's prediction
 can count; the prediction itself is display text from omp's screen.
 
+### 4.15 Guesses (lib/feed.luau `Feed.guesses`)
+
+`prediction` is `{ entry: S, choices: [S] }` or `null`: the guesses omp made
+at the user's next message, from the newest `model_usage` entry with
+`purpose: "composer-prediction"` (omp 19.6 with `composer.predictions`).
+`entry` is that entry's id. `choices` holds 1 to 4 guesses, most likely first,
+each at most 500 UTF-16 units: the entry's `completion.reply` parsed as omp
+parses it (one guess a line, list markers and wrapping quotes taken off,
+whitespace runs as one space, a lead-in line that ends in `:` skipped, repeats
+dropped). With `composer.predictionAlternatives` omp asks for up to four;
+without it, one. `null` when the entry has no `completion.reply` (omp keeps
+none over 4 000 characters), when omp did not offer it (`completion.offered`
+is not `true`, or the request did not stop normally), when its reply is
+`NO_PREDICTION`, and after a later `message` entry. The writer sees a new entry
+at its 2-second watch, so `prediction` can lag omp's composer by that long. A
+reader uses `choices` only while omp's composer shows the first one as its
+ghost: the ghost says omp still offers them. Writers before 0.405.0 omit it.
+
 ## 5. Mapping to Simul, by consumer
 
 | Simul today | From this file |

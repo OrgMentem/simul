@@ -1350,6 +1350,7 @@ type Spec = {
 	turn_age: number?,
 	prompt_from: string?,
 	prediction: string?, -- omp's guess at the next message (its composer's ghost text)
+	guesses: { string }?, -- all of omp's guesses, the first being `prediction` (FEED.md §4.15)
 	-- Tern lists it but no longer draws it: no model, no context meter, no
 	-- guess at the next message (until a restart draws it again). Tern still
 	-- gives its last message, read from the session.
@@ -1387,6 +1388,12 @@ local function baseline(): { Spec }
 		model = "Opus 5.5", from = "working", alert = true, session = 3, head = true, result = "done",
 		text = LONG_QUESTION, context = 0.24, version = LATEST,
 		prediction = "Migrate now, and keep the old reader for a week.",
+		guesses = {
+			"Migrate now, and keep the old reader for a week.",
+			"Show me both paths side by side first.",
+			"Wait until the reader is ported, then migrate.",
+			"Run the migration on a copy of the ledger first.",
+		},
 		cache = { age = 1200, ttl = 3600 },
 		progress = { phase = "migrate", phase_i = 1, phase_n = 2, done = 2, total = 6, current = "Wait for the migration choice" },
 		reason = { kind = "asks" :: C.ReasonKind, source = "classifier" :: C.ReasonSource, need = LONG_NEED, confidence = 0.97, open_todos = 4 },
@@ -2968,6 +2975,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 		context = if context ~= nil and not lost then { value = context, total = if spec.model == "Sonnet 5.5" then "200k" else "1M" } else nil,
 		-- omp offers no guess while it works.
 		prediction = if view.state == "idle" and not lost and fixture.rewound[tostring(spec.pane)] == nil then spec.prediction else nil,
+		guesses = if view.state == "idle" and not lost and fixture.rewound[tostring(spec.pane)] == nil then spec.guesses else nil,
 		rewound = fixture.rewound[tostring(spec.pane)],
 		rewound_card = fixture.rewound_card[tostring(spec.pane)],
 		program = "omp",

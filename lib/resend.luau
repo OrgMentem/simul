@@ -68,7 +68,7 @@ function Resend.start(draft: C.Draft, prompt: string, turn: string)
 		predicted = draft.predicted, dropped = draft.dropped,
 	} }
 	if draft.predicted ~= nil then
-		draft.dropped, draft.predicted = draft.predicted, nil
+		require("./reply").keep_guess(draft)
 		TextEdit.set(draft.buf, "")
 	end
 	TextEdit.set(draft.buf, if blank(own) then prompt else prompt .. "\n" .. own)

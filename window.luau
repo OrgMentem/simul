@@ -1197,6 +1197,8 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			-- The feed says whether the composer is empty (§4.14); the ghost
 			-- text itself is display, read from the screen.
 			agent.prediction = if held then simul.prediction(held.composer, agent.state, Feed.composer(if facts ~= nil then facts.feed else nil, now)) else nil
+			-- omp's other guesses (FEED.md §4.15), while the ghost is the first.
+			agent.guesses = Feed.guesses(if facts ~= nil then facts.feed else nil, now, agent.prediction)
 			-- The prompt a rewind gave back to omp's composer, which the
 			-- card's field shows too (lib/reply.luau `Reply.sync`).
 			-- omp 19.5 rewinds inside its session: the feed tells the branch

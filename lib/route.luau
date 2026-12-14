@@ -144,6 +144,7 @@ export type State = {
 	undrawn: boolean, -- Tern no longer draws the selected agent (its card restarts it)
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
 	guess: boolean?, -- the reply field being typed in is empty and offers omp's guess for ⇥ (Reply.ghost)
+	guessing: boolean?, -- it holds one of omp's guesses unedited, and omp has more (Reply.guess_count)
 	past: boolean, -- the projects cursor is on a past session's line
 	stop: boolean, -- the projects cursor is on a layer's line or row (⏎ does its act)
 	older: boolean, -- the projects cursor's card has older sessions (the `older` button)
@@ -422,6 +423,7 @@ function Route.state(ctx: C.ViewCtx): State
 		undrawn = verbs ~= nil and undrawn_restart(verbs),
 		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping and not draft.after_turn,
 		guess = replying and not answer_line and not ui.search_open and draft ~= nil and Reply.ghost(draft) ~= nil,
+		guessing = replying and not answer_line and not ui.search_open and draft ~= nil and draft.predicted ~= nil and Reply.guess_count(draft) > 1,
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil and string.sub(ui.cursor_file, 1, 6) ~= "layer:",
 		stop = projects and ui.cursor_file ~= nil and string.sub(ui.cursor_file, 1, 6) == "layer:",
 		older = sessions ~= nil and #sessions > 1,
@@ -498,6 +500,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.draft and not state.choosing
 	elseif when == "guess" then
 		return state.guess == true
+	elseif when == "guessing" then
+		return state.guessing == true
 	elseif when == "working" then
 		return state.working
 	elseif when == "parked" then

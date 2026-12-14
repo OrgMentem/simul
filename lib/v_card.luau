@@ -482,7 +482,7 @@ local function mark(picked: boolean, answer: C.Answering?, chosen: boolean): any
 		if answer.done then
 			return U.el("span", { class = "ar-ask-mark is-done" }, { U.icon("check") })
 		end
-		return U.node("spinner", { style = "braille", tone = "accent" })
+		return U.busy_spinner()
 	end
 	return U.el("span", { class = if picked then "ar-ask-mark is-on" else "ar-ask-mark" })
 end
@@ -1455,7 +1455,7 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 			class = "ar-btw-state is-running",
 			title = "Answering",
 			attrs = { ["aria-label"] = "Answering" },
-		}, { U.node("spinner", { style = "braille", tone = "accent" }) }))
+		}, { U.busy_spinner() }))
 	elseif BTW_STATE[record.status] ~= nil then
 		local kids: { any } = {}
 		if record.status == "error" then

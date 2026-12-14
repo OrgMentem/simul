@@ -1140,7 +1140,7 @@ function V.sheet(ctx, home, owner)
 			local state = if a.state == "working" then "Working" elseif a.state == "waiting_input" then "Needs an answer" else nil
 			local tail = if state and cost then state .. " · " .. cost else state or cost
 			chips[i] = U.el("div", { class = "ar-mv-chip", key = "a-" .. i, title = if why then clean .. " — " .. why else clean }, {
-				if a.state == "working" then U.node("spinner", { style = "starburst", tone = "accent" })
+				if a.state == "working" then U.agent_spinner()
 					else U.el("span", { class = "ar-lamp is-" .. (if a.state == "waiting_input" then "needs" else a.state) }),
 				U.text("", tag, "tag"),
 				if tail then U.text("ar-mv-sub", tail, "tail") else nil,

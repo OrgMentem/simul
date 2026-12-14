@@ -84,6 +84,8 @@ function Write.summary(st, draft)
 	end
 	local target = draft.destination or (draft.kitFolder and draft.kitFolder.path)
 	if target then for _, b in st.model.bundles do if b.path == target then target = b.label; break end end end
+	-- The verb already says "Move to the Shelf".
+	if draft.op == "remove" and target == "Shelf" then target = nil end
 	local selected = draft.selection or {}
 	local names = if #selected > 1 then tostring(#selected) .. " items" elseif selected[1] then selected[1].name else nil
 	local reach = draft.reach

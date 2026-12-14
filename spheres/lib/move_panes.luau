@@ -75,19 +75,70 @@ local function first_word(command: string): string?
 	end
 end
 
+-- Shell builtins that only prepare the shell for the program after them, as
+-- in `cd /work && omp`.
+local SETUP: { [string]: boolean } = {
+	cd = true, pushd = true, export = true, source = true, ["."] = true,
+	set = true, unset = true, umask = true, ulimit = true,
+}
+
+-- The commands of a line joined by `&&`, `||` or `;` outside quotes; a
+-- backslash keeps the character after it (`/tmp/a\;b/omp` is one word).
+local function commands(line: string): { string }
+	local out: { string } = {}
+	local start, i, quote = 1, 1, nil :: string?
+	while i <= #line do
+		local c = string.sub(line, i, i)
+		if c == "\\" and quote ~= "'" then
+			i += 2
+		elseif quote ~= nil then
+			if c == quote then quote = nil end
+			i += 1
+		elseif c == '"' or c == "'" then
+			quote = c
+			i += 1
+		else
+			local two = string.sub(line, i, i + 1)
+			local cut = if two == "&&" or two == "||" then 2 elseif c == ";" then 1 else 0
+			if cut > 0 then
+				table.insert(out, string.sub(line, start, i - 1))
+				i += cut
+				start = i
+			else
+				i += 1
+			end
+		end
+	end
+	table.insert(out, string.sub(line, start))
+	return out
+end
+
+local function program_name(word: string): string
+	local name = Pane.basename(word)
+	return string.match(name, "^(.+)%.[eE][xX][eE]$") or name
+end
+
 -- The program an agent block runs, from its command line: `claude` for
--- `/usr/local/bin/claude --resume`, `omp` for `omp`. Nil without a command.
+-- `/usr/local/bin/claude --resume`, `omp` for `omp` and for
+-- `cd /work && omp` (a pane's running line; Tern's own `program` for it is
+-- `cd`, and a sandbox omp of 2026-12-14 started that way never had a rewind
+-- mirrored on its card). Nil without a command.
 function Pane.program(command: string?): string?
 	if command == nil then
 		return nil
 	end
-	local word = first_word(command)
-	if word == nil then
-		return nil
+	local first: string? = nil
+	for _, part in commands(command) do
+		local word = first_word(part)
+		if word ~= nil then
+			local name = program_name(word)
+			first = first or name
+			if not SETUP[name] then
+				return name
+			end
+		end
 	end
-	local name = Pane.basename(word)
-	local bare = string.match(name, "^(.+)%.[eE][xX][eE]$")
-	return bare or name
+	return first
 end
 
 -- What to call an agent: its pane title, else the program its command runs,

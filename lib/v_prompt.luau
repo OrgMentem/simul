@@ -36,6 +36,7 @@ local Transcript = require("./transcript")
 local Images = require("./images")
 local Resend = require("./resend")
 local Rewound = require("./rewound")
+local RewindPage = require("./rewind_page")
 local VCancelled = require("./v_cancelled")
 
 local Prompt = {}
@@ -193,6 +194,19 @@ local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole:
 	return pen
 end
 
+-- The rewind page's button beside the pen (lib/rewind_page.luau): omp's own
+-- turns of this agent, to rewind to before any message of yours. Under the
+-- prompt whoever sent it: the page lists your own messages.
+local function rewind_button(ctx: C.ViewCtx, agent: C.Agent): any?
+	local drafts = ctx.ui.drafts
+	if not RewindPage.can(agent, if drafts ~= nil then drafts[tostring(agent.pane)] else nil) then
+		return nil
+	end
+	local act = "rwp-open=" .. tostring(agent.pane)
+	local button = U.ibutton("rw", "rewind", "Rewind to an earlier message", act, "ar-qbtn")
+	return button
+end
+
 -- A rewind made in omp's own pane (lib/rewound.luau; the card's field shows
 -- the message it gave back): a mark at the end of the text box says so, with
 -- Undo, omp 19.4's `/resume` of the session it left (`rewound_undo`). A
@@ -279,6 +293,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local cuttable: boolean
 	local thumbs_node: any = nil
 	local pen: any = nil
+	local rewind: any = nil
 	local edited = false
 	local resend: C.Resend? = nil
 	-- A cancel the card shows in its question box (lib/v_cancelled.luau)
@@ -328,6 +343,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
 		thumbs_node = thumbs
+		rewind = rewind_button(ctx, agent)
 		if from == nil and irc == nil then
 			pen = edit_pen(ctx, agent, stream.started, not clipped)
 			local drafts = ctx.ui.drafts
@@ -341,7 +357,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	-- A tap opens or cuts a long response's bubble of more than CLAMP_LINES
 	-- lines; a chevron after its time says which. The pen follows; a message
 	-- a resend sent reads "edited".
-	if cuttable or pen ~= nil or edited then
+	if cuttable or pen ~= nil or rewind ~= nil or edited then
 		local meta = bubble.c[2]
 		local foot: { any } = { U.text("ar-prompt-when", meta.p.text, "t") }
 		if cuttable then
@@ -359,6 +375,9 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane), { class = "ar-prompt-undo", title = "Go back to the first version" }))
 			end
 			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it on omp's rewind page (Esc Esc)" }, badge))
+		end
+		if rewind ~= nil then
+			table.insert(foot, rewind)
 		end
 		if pen ~= nil then
 			table.insert(foot, pen)

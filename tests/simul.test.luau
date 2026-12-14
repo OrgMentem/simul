@@ -684,6 +684,12 @@ do
 	check("a blank command falls back to the project", simul.name(nil, "   ", "web", 4) == "web")
 	check("nothing at all falls back to the pane", simul.name(nil, nil, "", 4) == "Agent 4")
 	check("program of a plain command", simul.program("omp") == "omp" and simul.program(nil) == nil and simul.program("") == nil)
+	check("program after shell setup", simul.program("cd /tmp/a && export X=1; omp --resume x") == "omp"
+		and simul.program("cd '/tmp/a && b' && SIMUL_FEED_DIR=/x/feed omp") == "omp"
+		and simul.program("pushd ~/w || claude") == "claude")
+	check("the program keeps a chain after it", simul.program("omp --x && echo done") == "omp"
+		and simul.program("cd /tmp/a") == "cd")
+	check("an escaped separator is no chain", simul.program("/tmp/a\\;b/omp --x") == "omp")
 	check("any other title is kept as it is", simul.name("✳ Claude Code", "claude", "web", 4) == "✳ Claude Code")
 end
 

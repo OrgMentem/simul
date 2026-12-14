@@ -120,6 +120,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `K` | This tier's first card, or the tier before |
 | `i` | Interrupt |
 | `g` | Its folder in the git block |
+| `w` | Rewind to an earlier message |
 | `r` | Restart older omp |
 | `r` | Restart it (Tern stopped drawing it) |
 | `esc` | Close the card |
@@ -220,6 +221,14 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | --- | --- |
 | `j` `k` | Session (also ↑ ↓) |
 | `⏎` | Resume it |
+| `esc` | Close |
+
+## Rewind page
+
+| Keys | Does |
+| --- | --- |
+| `j` `k` | Pick a message (also ↑ ↓) |
+| `⏎` | Rewind to before it |
 | `esc` | Close |
 
 ## Kit

@@ -1299,11 +1299,12 @@ end
 local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
 	local out: { AgentBlock } = {}
 	for _, item in cx.agents:list() do
-		local program = simul.program(str(item.command) or str((item :: any).program))
 		local info = infos[item.pane]
-		if program == nil and info ~= nil and str(info.kind) == "agent" then
-			program = pane_program(info)
-		end
+		-- Without a command, Tern's `program` is the first word of the line the
+		-- shell ran (`cd` for `cd /work && omp`): the pane's running line
+		-- tells it better (pane_program).
+		local program = if str(item.command) ~= nil then simul.program(str(item.command))
+			else (if info ~= nil then pane_program(info) else nil) or simul.program(str((item :: any).program))
 		if simul.is_agent(str(item.model), str(item.last_message), program) then
 			table.insert(out, item)
 		end
@@ -2153,10 +2154,10 @@ local function poll(cx: WindowCx)
 	for _, item in rows do
 		local entry = times[tostring(item.pane)]
 		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
-		-- A row with no command (an omp whose surface Tern lost) takes its
-		-- pane's program.
-		if agent.program == nil then
-			agent.program = pane_program(infos[item.pane])
+		-- A row with no command (an omp whose surface Tern lost, or one a shell
+		-- line started: `cd /work && omp`) takes its pane's program.
+		if str(item.command) == nil then
+			agent.program = pane_program(infos[item.pane]) or agent.program
 		end
 		agent.read = entry.read
 		agent.dismissed = entry.dismissed
@@ -3798,6 +3799,51 @@ local real_verbs = {
 		end
 		return ok, err
 	end,
+	-- The rewind page's read (lib/rewind_page.luau): omp's own nodes of its
+	-- newest `want` messages, for the roster to copy.
+	rewind_read = function(cx: any, pane: number, want: number, key: string, req: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local read, why = require("./lib/rewind_page").read(function(opts: any): any
+			return cx.session:surface(pane, opts)
+		end, want)
+		if read == nil then
+			return false, why
+		end
+		local value: any = read
+		value.schema, value.at, value.pane, value.req = Contracts.SCHEMA, os.time(), pane, req
+		return attempt(function()
+			require("./lib/store").set(tern, key, value)
+		end)
+	end,
+	-- Rewind on the rewind page: omp's Edit & resend on the picked message's
+	-- pen, as `edit_turn` presses the newest one's.
+	rewind_to = function(cx: any, pane: number, pen: string, text: string, seen: { users: number, newest: string, sig: string, last: string?, deadline: number? }?): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local docked, dock = pcall(function()
+			return cx.session:surface(pane, simul.DOCK_READ)
+		end)
+		if not docked or simul.cut(dock) then
+			return false, "its pane cannot be read"
+		elseif #simul.queue(dock) > 0 then
+			return false, "omp holds queued messages: let them go first"
+		end
+		local found, full, sf = require("./lib/rewind_page").target(function(opts: any): any
+			return cx.session:surface(pane, opts)
+		end, pen, text, seen)
+		if found == nil then
+			return false, sf
+		end
+		if seen ~= nil and seen.deadline ~= nil and os.time() > seen.deadline then
+			return false, "it waited too long: check omp's pane"
+		end
+		local ok, err = attempt(function()
+			cx.session:event(pane, { ev = "action", id = found, act = "edit-turn", sf = sf })
+		end)
+		if ok then
+			require("./lib/rewound").arm(pane, full, os.time())
+		end
+		return ok, err
+	end,
 	-- The new-agent form's message for a session it resumed, after what
 	-- omp's composer holds (a blank line between), unsent. False while omp
 	-- shows no composer yet: it is still starting.
@@ -4372,6 +4418,18 @@ local fixture_verbs = {
 		return fixture.verbs.recall(pane, text)
 	end,
 	edit_turn = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.edit_turn(pane, text)
+	end,
+	rewind_read = function(_cx: any, pane: number, want: number, key: string, req: string): (boolean, string?)
+		local read, why = fixture.verbs.rewind_read(pane, want)
+		if read == nil then
+			return false, why
+		end
+		read.schema, read.at, read.pane, read.req = Contracts.SCHEMA, os.time(), pane, req
+		require("./lib/store").set(tern, key, read)
+		return true, nil
+	end,
+	rewind_to = function(_cx: any, pane: number, _pen: string, text: string): (boolean, string?)
 		return fixture.verbs.edit_turn(pane, text)
 	end,
 	fill = function(_cx: any, pane: number, text: string): (boolean, string?)
@@ -5178,6 +5236,11 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 			require("./lib/kv").set(tern, key, nil)
 			if type(gen) == "string" then
 				require("./lib/store").set(tern, Contracts.list_key(pane), nil)
+			end
+			-- Its rewind page's last read (lib/rewind_page.luau), when it had one.
+			local read_rw, held_rw = pcall(require("./lib/store").get, tern, Contracts.rewind_key(pane))
+			if read_rw and held_rw ~= nil then
+				require("./lib/store").set(tern, Contracts.rewind_key(pane), nil)
 			end
 			-- The roster closed: this half's memory of its records goes too.
 			require("./lib/actions").forget(pane)

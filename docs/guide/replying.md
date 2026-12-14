@@ -62,6 +62,30 @@ prompt out of its field, and the card's unedited copy goes with it.
 
 ![A prompt being edited for a resend, with the band over the dimmed turn](../assets/screenshots/reply-rewind.png)
 
+## Rewind to an earlier message
+
+With omp, the rewind button beside the time under the prompt (or `w`) opens
+the rewind page. The page shows your newest messages to the agent and the
+whole turn after each one, as omp draws them in its own pane: thinking, tool
+cards, diffs and replies. **Earlier messages** at the top loads more.
+
+Tap one of your messages, or the turn under it, to pick it. On the Mac, `j`
+and `k` move the pick. The message gets a dashed edge, and it and everything
+after it dim. The foot says what the rewind takes out, that a working turn
+stops, and how many file edits stay on disk. A second tap on the message
+clears the pick.
+
+**Rewind** (or `⏎`) runs omp's own **Edit & resend** on that message. omp
+goes back to the point before it, keeps the first version as a branch, and
+puts the message in its composer. The page closes, and the message waits in
+the card's reply field, ready for an edit and a send. If omp refuses, the
+page stays open and says why. To undo the rewind, use omp's own **Undo** in
+its pane or its rewind page (`esc` twice in omp).
+
+![The rewind page with a message picked and the turns after it dimmed](../assets/screenshots/reply-rewind-page.png)
+
+![The rewind page on the phone](../assets/screenshots/phone-rewind-page.png)
+
 ## Send to a working agent
 
 A working agent is in the middle of a turn, so the send button offers a choice

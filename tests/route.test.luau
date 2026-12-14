@@ -759,7 +759,7 @@ do
 	local unknown = {}
 	for _, row in Keys do
 		local seen = false
-		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new", "sessions" } do
+		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new", "sessions", "rewind" } do
 			-- A working agent's rows and an idle one's exclude each other; only
 			-- a working agent's send waits for a mode (`choosing`). The restart
 			-- of an agent Tern no longer draws takes `r` from the restart review.
@@ -767,7 +767,7 @@ do
 				for _, undrawn in { true, false } do
 					local full = {
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
-						needs = true, snoozed = true, snoozable = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
+						needs = true, snoozed = true, snoozable = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn, rewindable = true,
 						draft = true, guess = true, guessing = true, past = true, stop = true, older = true, crew = true, held = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true, answer_line = true, field_back = true, deck = true, deck_done = true,
 						search = kind == "keys", page = true, page_edit = false,

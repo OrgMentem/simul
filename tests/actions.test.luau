@@ -205,6 +205,14 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
+		rewind_read = function(_cx, pane, want, key, req)
+			log("rewind_read", pane, { want = want, key = key, req = req })
+			return true, nil
+		end,
+		rewind_to = function(_cx, pane, pen, text, seen)
+			log("rewind_to", pane, { pen = pen, text = text, seen = seen })
+			return true, nil
+		end,
 		fill = function(_cx, pane, text)
 			log("fill", pane, { text = text })
 			if world.fill_ready == false then
@@ -3649,6 +3657,32 @@ do
 	world.edit_error = "that is no longer its newest message"
 	acks = cycle(box({ edit("900.b1.5", 5) }), acks, ctx)
 	check("edit-turn: omp's refusal fails it with the reason", ack_of(acks, "900.b1.5").status == "failed" and ack_of(acks, "900.b1.5").detail == "that is no longer its newest message", show(ack_of(acks, "900.b1.5")))
+end
+
+-- The rewind page: a read stores under this roster's key; a rewind goes
+-- with what the page saw, and never once the page gave up waiting for it.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(7, "idle", 100, { program = "claude" }) })
+	local seen = { users = 3, newest = "main/8", sig = "0a1b2c3d" }
+	local function to(id: string, pane: number, at: number?)
+		local record = rec(id, "rewind-to", { pane = pane, identity = identity(pane), payload = { pen = "main/3/tools/edit", text = "Second", users = seen.users, newest = seen.newest, sig = seen.sig } })
+		if at ~= nil then record.at = at end
+		return record
+	end
+	local acks = cycle(box({
+		rec("900.r1.1", "rewind-read", { pane = 5, payload = { turns = 4 } }),
+		rec("900.r1.2", "rewind-read", { pane = 7, payload = { turns = 4 } }),
+		to("900.r1.3", 5), to("900.r1.4", 7), to("900.r1.5", 5, NOW - 25),
+	}), nil, ctx)
+	check("rewind-read: an omp's read goes under this roster's key", ack_of(acks, "900.r1.1").status == "done"
+		and last_call(world, "rewind_read").key == C.rewind_key(900) and last_call(world, "rewind_read").req == "900.r1.1", show(ack_of(acks, "900.r1.1")))
+	check("rewind-read: another program refuses", ack_of(acks, "900.r1.2").status == "refused" and count(world, "rewind_read", 7) == 0, show(ack_of(acks, "900.r1.2")))
+	check("rewind-to: the rewind goes with what the page saw", ack_of(acks, "900.r1.3").status == "done"
+		and count(world, "rewind_to", 5) == 1 and last_call(world, "rewind_to").seen.sig == seen.sig, show(ack_of(acks, "900.r1.3")))
+	check("rewind-to: another program refuses", ack_of(acks, "900.r1.4").status == "refused" and count(world, "rewind_to", 7) == 0, show(ack_of(acks, "900.r1.4")))
+	check("rewind-to: a rewind the page gave up on never runs", ack_of(acks, "900.r1.5").status == "refused" and count(world, "rewind_to", 5) == 1, show(ack_of(acks, "900.r1.5")))
 end
 
 -- Undo on the mark of a rewind made in omp's pane: only an omp the block

@@ -421,6 +421,27 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
   10 seconds of the rewind. A Simul reload at that moment misses it.
+- The rewind page copies what omp's pane holds when the page opens. Tern can
+  drop the oldest turns of a very long pane, and those turns are not on the
+  page. A turn that goes on while the page is open does not change there.
+- The rewind page's first read copies at most 12,000 of omp's nodes, so a
+  long turn can leave older messages for **Earlier messages**. Each
+  **Earlier messages** adds as many again, up to 40 messages in all.
+- The rewind page lists your own messages. omp's own messages, such as a
+  handoff, stay inside the turn before them.
+- The rewind page reads agents in this Tern window only. For an agent in
+  another window it shows why it cannot read it.
+- **Rewind** on the rewind page goes only while omp's pane shows what the
+  page showed: the same messages of yours on the same branch, the picked one
+  with the same words. Otherwise the page reads the pane again and says so.
+  Steps that a working turn adds after your newest message do not count.
+  The message fills the card's field under the same rule as a rewind in the
+  pane.
+- A rewind with no answer in 20 seconds leaves the page waiting with a note.
+  The window does not run it after that, so a second try is safe.
+- Simul tells omp by the program of the pane's command line. It skips shell
+  setup, such as `cd /work && omp`, but not a wrapper script that starts omp
+  under another name.
 - With omp 19.5, Simul's omp extension reports each rewind. An omp that
   started before a Simul update with that report runs the older extension: a
   rewind in its pane does not fill the card's field. Restart that omp to load

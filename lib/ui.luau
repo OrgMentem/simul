@@ -10,6 +10,7 @@ local Model = require("./model")
 local Palette = require("./palette")
 local Mark = require("./project_mark")
 local Code = require("./code")
+local Directives = require("./md_directives")
 
 local U = require("./view_ui")
 
@@ -77,9 +78,10 @@ end
 -- Keep the text in one Markdown node so references, lists and fences share
 -- one parser. Never let Run fall back to the roster pane's folder. Relative
 -- link and image paths resolve under `cwd` even in a cut text (Code.paths).
+-- omp's `:::` blocks take Tern's syntax (Directives.tern).
 function U.md(text: string, key: string?, cwd: string?, cut: boolean?): any
 	local folder = if not cut and Code.folder(cwd) then cwd else nil
-	local md = Code.paths(text, cwd)
+	local md = Code.paths(Directives.tern(text), cwd)
 	return U.div("ar-md", { U.builders().md(if folder then Code.path_runs(md) else md, {
 		cwd = folder,
 		run = if folder == nil then false else nil,

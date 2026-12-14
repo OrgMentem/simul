@@ -2952,23 +2952,28 @@ html.tn-touch .ar-card.is-open {
    `.ar-card` outranks the carousel's `.ar-card.cs-n0 > * { flex: 0 1 auto }`
    (carousel.css, short and stacked layouts), which shrank the row to its
    4 px of padding on a phone on its side.
-   The tabs are Simul's buttons in the look of Tern's segmented tabs (a native
-   tab's label takes spans only, and Tern drops its own sf- classes): the
-   well, the picked tab raised by the text at 14% in dark (user, 2026-11-29:
-   "only text colour tells which is active"), the white card in light.
+   The tabs are Simul's buttons (a native tab's label takes spans only, and
+   Tern drops its own sf- classes), each a chip in the reply chips' fill, on
+   the card itself: a well behind them took most of the contrast from the
+   picked tab (user, 2026-12-14: "the background strip … make the tabs less
+   defined"; prototype crew-tab-well design C). The picked tab is brighter
+   and ringed: the text at 22% in dark, the white card in light (user,
+   2026-11-29: "only text colour tells which is active"). The member list
+   keeps the well as its panel, with plain rows.
    Neutral, not the accent: blue means the selected card. Each tab carries
    its member's cache line along its top edge, as the card's own top line:
    the text at 42%, the error colour near cold. */
 .ar-card.ar-crew {
-	& [data-role='ar.crew-tabs'] { --tab-h: 24px; display: flex; align-self: stretch; flex: none; margin: 6px 10px 0; border-radius: 9px; background: var(--l1); }
+	& [data-role='ar.crew-tabs'] { --tab-h: 24px; display: flex; align-self: stretch; flex: none; margin: 6px 10px 0; }
 	& .ar-crew-members { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; padding: 2px; scroll-padding: 0 2px; }
-	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: var(--tab-h); padding: 0 0 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t3); white-space: nowrap; }
+	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: var(--tab-h); padding: 0 0 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t2); white-space: nowrap; background: var(--chip-bg); }
 	& .ar-ct .ar-ct-x { flex: none; width: var(--tab-h); height: 100%; color: var(--t3); border-radius: 6px; }
 	& .ar-ct .ar-ct-x.is-close { margin-left: -5px; }
 	& .ar-ct .ar-ct-x:hover { background: var(--l2); color: var(--sf-c-error); }
 	& .ar-ct .ar-ct-x .sf-icon { width: 12px; height: 12px; }
 	& .ar-ct:is(:hover, .is-on) { color: var(--t1); }
-	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }
+	& .ar-ct:not(.is-on):hover { background: var(--sf-shade); }
+	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 22%)); box-shadow: 0 0 0 1px rgb(from var(--t1) r g b / 35%); }
 }
 .sf-region.sf-region .ar-crew .ar-crew-titles {
 	display: inline-flex; align-items: center; height: 32px; margin: -6px 0; padding: 0 4px; border-radius: 7px; color: var(--t2);
@@ -2998,13 +3003,15 @@ html.tn-touch .ar-card.is-open {
 	& .ar-s-pill { display: none; }
 }
 .ar-card.ar-crew [data-role='ar.crew-tabs'].ar-crew-list {
+	border-radius: 9px; background: var(--l1);
 	& > [data-role=ar-crew-scroll] {
 		flex: 0 1 auto; min-height: 0;
 		& > .sf-scroll-view { display: flex; flex-direction: column; gap: 2px; padding: 2px 12px 2px 2px; overscroll-behavior: contain; }
 		& > .sf-scroll-bar > .sf-scroll-thumb { background: var(--t3); }
 	}
 	& .ar-crew-workers { display: flex; flex-direction: column; gap: 2px; margin-left: 13px; padding-left: 4px; border-left: 1px solid var(--l3); }
-	& .ar-ct { min-height: 34px; height: auto; align-self: stretch; padding-right: 0; }
+	& .ar-ct { min-height: 34px; height: auto; align-self: stretch; padding-right: 0; background: none; }
+	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }
 	& .ar-ct-full { flex: 1; min-width: 0; padding: 7px 0; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.25; }
 	& .ar-ct .ar-ct-x { height: 34px; width: 34px; }
 }

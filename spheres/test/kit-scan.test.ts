@@ -61,7 +61,7 @@ const nativesEnv: Record<string, string> = process.env.PI_NATIVES_DIR ? { PI_NAT
  */
 function fakeOmp(dir: string, body: string): Record<string, string> {
 	const source = put(path.join(dir, "fake-omp.ts"), `if (process.argv.includes("--version")) { console.log("omp/9.9.9"); process.exit(0); }\n${body}\n`);
-	const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", path.join(dir, "bin", "omp")], { stdout: "ignore", stderr: "pipe" });
+	const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", path.join(dir, "bin", "omp")], { cwd: dir, stdout: "ignore", stderr: "pipe" });
 	if (!built.success) throw new Error(built.stderr.toString());
 	fs.mkdirSync(path.join(dir, "natives", "9.9.9"), { recursive: true });
 	return { PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`, PI_NATIVES_DIR: path.join(dir, "natives") };

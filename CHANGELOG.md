@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.405.5
+
+- **A double tap that opens a card no longer opens the keyboard.** On the
+  phone, when the second tap landed on the reply field's ×, ⇥ or ›, the
+  field opened for typing. Now that tap does nothing, the same as a second
+  tap on the field itself, and the draft and the guess stay as they were.
+
 ## Changes in 0.405.4
 
 - **A crew card's header has the header band** (user, 2026-12-14: "now it

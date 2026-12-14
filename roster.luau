@@ -7461,10 +7461,10 @@ local function on_focus(roster: Roster, id: string)
 		return
 	end
 	-- The overlays of the field's buttons (×, the guess's take and next) keep
-	-- the keyboard up, then give focus to the editor: the field opens for
-	-- typing if it was not open (user, 2026-12-14: "the cursor still doesnt
-	-- land in the composer if i use x to enter the field"). Only the button's
-	-- click acts.
+	-- the keyboard up: the field opens for typing if it was not open (user,
+	-- 2026-12-14: "the cursor still doesnt land in the composer if i use x to
+	-- enter the field"), and the caller's `Native.path` gives the focus to its
+	-- editor. Only the button's click acts.
 	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$")
 		or string.match(id, "%.a(%d+)%.reply%.take%.tap%.editor$")
 		or string.match(id, "%.a(%d+)%.reply%.next%.tap%.editor$"))
@@ -7478,11 +7478,7 @@ local function on_focus(roster: Roster, id: string)
 	end
 	local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 	if ui.editing == pane then
-		-- Tern echoing the focus we sent; an overlay gives it back to the field.
-		if cleared ~= nil and agent ~= nil then
-			queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
-		end
-		return
+		return -- Tern echoing the focus we sent, or an overlay of the open field
 	end
 	if agent == nil or not Model.takes_text(ui, agent) then
 		if cleared ~= nil then
@@ -7506,9 +7502,6 @@ local function on_focus(roster: Roster, id: string)
 	reveal_reply(roster, agent, true)
 	Reply.draft(ui, agent, os.time())
 	ui.editing = pane
-	if cleared ~= nil then
-		queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
-	end
 end
 
 -- The block ---------------------------------------------------------------------------------------------------
@@ -8628,10 +8621,16 @@ tern.block.define("roster", {
 				return
 			end
 			local tap = roster.tap
-			local field = tonumber(string.match(ev.id, "%.a(%d+)%.reply%.editor$"))
+			-- The field, or the overlay of one of its buttons (×, take, next).
+			local field = tonumber(string.match(ev.id, "%.a(%d+)%.reply%.editor$")
+				or string.match(ev.id, "%.a(%d+)%.reply%.%a+%.tap%.editor$"))
 			if tap ~= nil and field == tap.pane and tern.now() - tap.at <= Route.DOUBLE_MS then
 				-- The reply field slid under the pointer. Return focus to the card.
-				roster.tap = nil
+				-- An overlay keeps the tap: its button's click comes next and
+				-- must be ignored as the second tap (Route.second_tap).
+				if string.match(ev.id, "%.reply%.editor$") ~= nil then
+					roster.tap = nil
+				end
 				queue_frame(roster, nil, "main.app", nil)
 			else
 				on_focus(roster, ev.id)

@@ -4458,6 +4458,21 @@ function verbs.edit_turn(pane: number, text: string, in_pane: boolean?): (boolea
 	return true, nil
 end
 
+-- The rewind page's read (lib/rewind_page.luau): five turns of omp's own
+-- nodes (prototype/rewind_turns.luau), the newest under the agent's prompt.
+function verbs.rewind_read(pane: number, want: number): (any?, string?)
+	record("rewind_read", pane)
+	if not fixture.enabled then
+		return nil, "the fixture is off"
+	end
+	if find(pane, os.time()) == nil then
+		return nil, "no such agent"
+	end
+	local stream = fixture.stream(pane)
+	local prompt = if stream ~= nil then stream.prompt else nil
+	return require("./rewind_turns").read(if type(prompt) == "string" and prompt ~= "" then prompt else nil, want), nil
+end
+
 -- omp's `/resume` of the session a rewind left (Undo on the card's mark):
 -- the message it gave back leaves omp's composer.
 function verbs.undo_rewind(pane: number): (boolean, string?)

@@ -26,6 +26,7 @@ there. With no MODE it captures the full set the docs use. Modes:
   stream     stream-wide-*.png
   native     split-beside-shell.png, page-*.png
   widget     widget.png
+  rewind     reply-rewind-page.png, phone-rewind-page.png
   case       settings-alerts-wide-*.png, phone-needs.png
   code       code-wide-*.png
   layers     projects-layers-wide-*.png, projects-layer-sheet-wide-dark.png,
@@ -48,7 +49,7 @@ if [ $# -gt 0 ]; then
 		usage
 		exit 0
 		;;
-	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | case | code | layers | tour | spheres | moves) ;;
+	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | rewind | case | code | layers | tour | spheres | moves) ;;
 	*)
 		echo "shots.sh: unknown mode '$1'" >&2
 		usage >&2
@@ -775,6 +776,38 @@ if [ "${1:-}" = native ]; then
 	t log
 	exit
 fi
+# The rewind page (lib/rewind_page.luau) over the working card: its newest
+# message picked, wide and on the phone.
+rewind_shots() {
+	t size 1280 860
+	t theme dark
+	scenario busy3
+	t key escape
+	for _ in 1 2 3; do t key h; done
+	t key l
+	t click '.ar-card.is-open button[title="Rewind to an earlier message"]'
+	sleep 1
+	t key k
+	shot reply-rewind-page
+	t key escape
+	t ctl phone on
+	t size 390 844
+	sleep 1
+	t click '.ar-card.is-open button[title="Rewind to an earlier message"]'
+	sleep 1
+	t key k
+	shot phone-rewind-page
+	t key escape
+	t ctl phone off
+	t size 1280 860
+	scenario baseline
+}
+if [ "${1:-}" = rewind ]; then
+	start
+	rewind_shots
+	t log
+	exit
+fi
 if [ "${1:-}" = widget ]; then
 	start --widgets '[{"id":"status"},{"id":"simul/queue"},{"id":"simul/queue","style":"text"}]'
 	t size 1280 860
@@ -1316,7 +1349,7 @@ t key l
 t click '.ar-card.is-open button[title^="Edit this message"]'
 shot reply-rewind
 t key escape
-scenario baseline
+rewind_shots
 
 # Open a project agent in place on the phone.
 t key escape

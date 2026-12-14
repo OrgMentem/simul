@@ -14,9 +14,9 @@ local StartBudget = require("./start_budget")
 local V = {}
 local INFO = "Kit shows what a new omp session can use in each sphere's projects folder. Unknown means Kit cannot check what loads there."
 local ICONS = { skill = "puzzle", rule = "shield", mcp = "plug", agent = "user", command = "terminal", extension = "code" }
-local KIND_NAMES = { skill = "Skill", rule = "Rule", mcp = "MCP server", agent = "Subagent", command = "Command", extension = "Provider" }
+local KIND_NAMES = { skill = "Skill", rule = "Rule", mcp = "MCP server", agent = "Subagent", command = "Command", extension = "Extension" }
 local GROUP_ICONS = { sphere = "box", external = "box", global = "laptop", learned = "brain", shelf = "box" }
-local KIND_ICONS = { Skills = ICONS.skill, Rules = ICONS.rule, ["MCP servers"] = ICONS.mcp, Subagents = ICONS.agent, Commands = ICONS.command, Providers = ICONS.extension }
+local KIND_ICONS = { Skills = ICONS.skill, Rules = ICONS.rule, ["MCP servers"] = ICONS.mcp, Subagents = ICONS.agent, Commands = ICONS.command, Extensions = ICONS.extension }
 -- One meaning for each mark: a lock is a restricted list, a slashed circle a
 -- deny, a power mark a file that turns the item off. The tip's legend draws
 -- the same marks. Every other closed state has its word (lost, unknown, on

@@ -1007,15 +1007,15 @@ test.skipIf(noOmp)("Done starts at the moving project and resumes slow reach che
 	kit(["apply", draft.id, draft.effect, "--yes"]);
 	const trace = path.join(d.root, "checked"), clock = path.join(d.root, "clock.ts");
 	// Real workers and policy; only their charge against the command deadline changes.
-	put(clock, `import { appendFileSync } from "node:fs";
+	put(clock, `import { appendFileSync, readFileSync } from "node:fs";
 		const spawn = Bun.spawn.bind(Bun), now = performance.now.bind(performance); let spent = 0;
 		performance.now = () => now() + spent;
 		Bun.spawn = (cmd, opts) => {
+			const worker = cmd.some(arg => arg.endsWith("/discovery-worker.ts"));
+			// The worker deletes its request once it reads it: record the project first.
+			if (worker) appendFileSync(${JSON.stringify(trace)}, JSON.parse(readFileSync(opts.env.SIMUL_KIT_REQUEST, "utf8")).project + "\\n");
 			const child = spawn(cmd, opts);
-			if (cmd.some(arg => arg.endsWith("/discovery-worker.ts"))) {
-				appendFileSync(${JSON.stringify(trace)}, opts.cwd + "\\n");
-				child.exited.then(() => { spent += 6000; });
-			}
+			if (worker) child.exited.then(() => { spent += 6000; });
 			return child;
 		};`);
 	let request = 0;

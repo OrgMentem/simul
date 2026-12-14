@@ -10,7 +10,7 @@ import { discoveryEntries } from "./preview-files.ts";
 import type { StartupSource } from "../plan";
 import { ruleSecrets, secretValue } from "./rule-secrets.ts";
 import { WORKER_MARK } from "./discovery-isolation.ts";
-import type { WorkerRequest } from "./omp-host.ts";
+import type { HostedRequest } from "./omp-host.ts";
 
 // Kit loads this module into the installed omp with `omp -e` (omp-host.ts), so
 // each `@oh-my-pi/...` import resolves to that omp's own code. omp rewrites only
@@ -62,7 +62,7 @@ export interface DeclarativeInput {
 	adopting?: boolean;
 }
 
-async function declarative(agentDir: string, home: string, input: DeclarativeInput): Promise<WorkerResult> {
+async function declarative(agentDir: string, home: string, project: string, profile: string | undefined, input: DeclarativeInput): Promise<WorkerResult> {
 	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [], adopting } = input;
 	const mappings = (aliases as [string, string][]).sort((a, b) => b[0].length - a[0].length);
 	function relocate(file: string, reverse = false) {
@@ -107,9 +107,13 @@ async function declarative(agentDir: string, home: string, input: DeclarativeInp
 		}
 		return resolved;
 	}
+	// omp started in a scratch folder with a scratch agent folder; discovery reads
+	// the project and the real agent folder, or the named profile's, as a session would.
+	const utils = await import("@oh-my-pi/pi-utils");
+	utils.setProjectDir(project);
 	const cwd = process.cwd();
-	// omp started with a scratch agent folder; discovery reads the real one.
-	(await import("@oh-my-pi/pi-utils")).setAgentDir(agentDir);
+	if (profile) utils.setProfile(profile);
+	else utils.setAgentDir(agentDir);
 	const [core, config, settingsApi, discovery, roots, ext, task, mcp, mcpSettings, buckets, ttsr, ttsrSettings] = await Promise.all([
 		import("@oh-my-pi/pi-coding-agent"), import("@oh-my-pi/pi-coding-agent/config/registry"),
 		import("@oh-my-pi/pi-coding-agent/config/settings"), import("@oh-my-pi/pi-coding-agent/discovery"),
@@ -256,9 +260,12 @@ const requestFile = process.env.SIMUL_KIT_REQUEST;
 if (requestFile) {
 	let reply: string;
 	try {
-		const request = JSON.parse(fs.readFileSync(requestFile, "utf8")) as WorkerRequest;
+		const request = JSON.parse(fs.readFileSync(requestFile, "utf8")) as HostedRequest;
+		// A killed Kit process cannot remove the request or stop this process: do both here.
+		fs.rmSync(requestFile);
+		setTimeout(() => process.kill(process.pid, "SIGKILL"), request.ms).unref();
 		const result = request.mode === "provider" ? await provider(request.file, request.project)
-			: await declarative(request.agentDir, request.home, request.input);
+			: await declarative(request.agentDir, request.home, request.project, request.profile, request.input);
 		reply = JSON.stringify({ result });
 	} catch (error) {
 		reply = JSON.stringify({ error: error instanceof Error ? error.message : String(error) });

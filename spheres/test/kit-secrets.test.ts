@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { fixture, json, read, write } from "./kit-engine-fixture";
 import { scanBlobs } from "../src/kit/secrets";
+import { installedOmp, ompNativesDir } from "../src/kit/omp-host";
 
 const tools = Boolean(Bun.which("sops") && Bun.which("age-keygen"));
 const toolNote = tools ? "" : " [skipped: sops or age is not installed]";
@@ -276,9 +277,9 @@ test.skipIf(!tools)(`A host with a key adds a second host's key; the second host
 });
 
 // The test runs omp's own MCP manager inside the installed omp, as Kit's discovery worker does.
-const omp = Bun.which("omp");
+const host = installedOmp(os.homedir()), omp = host?.executable;
 // The scratch home has no unpacked native addon; reuse the user's instead of unpacking 130 MB.
-const natives = path.join(os.homedir(), ".omp", "natives");
+const natives = host && ompNativesDir(host.version);
 
 test.skipIf(!tools || !omp)(`An MCP server in a scratch omp gets the value from SOPS and from a scratch Keychain${!tools || !omp ? " [skipped: needs sops, age and omp]" : ""}`, () => {
 	const h = harness({ MODE: "fast" });
@@ -325,7 +326,7 @@ process.kill(process.pid, "SIGKILL");
 			fs.rmSync(h.f.rel(".omp"), { recursive: true, force: true });
 			fs.rmSync(mark, { force: true });
 			const p = Bun.spawnSync([omp!, "--no-extensions", "-e", deliver, "--no-session", "--mode", "rpc", "--allow-home"],
-				{ env: { ...h.hostEnv(), PI_NATIVES_DIR: natives }, cwd: h.f.aProject, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+				{ env: { ...h.hostEnv(), ...(natives && { PI_NATIVES_DIR: natives }) }, cwd: h.f.aProject, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
 			expect(p.stdout.toString() + p.stderr.toString()).not.toContain(TOKEN);
 			expect(JSON.parse(p.stdout.toString().trim().split("\n").at(-1)!).connected).toContain("tool");
 			return read(mark).trim().split("\n");

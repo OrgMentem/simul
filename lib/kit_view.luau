@@ -227,7 +227,8 @@ local function status(st)
 		-- The scan says whether a column is an estimate; with none, nothing was checked.
 		local estimated = false
 		for _, col in st.model.columns do estimated = estimated or col.estimated == true end
-		table.insert(out, { text = "omp not found", title = "Kit cannot find omp on this host" .. (if estimated then ", so it estimates what loads." else ".") })
+		table.insert(out, { text = if omp.status == "unusable" then "omp cannot run" else "omp not found",
+			title = (omp.reason or "Kit cannot find omp on this host") .. (if estimated then ", so it estimates what loads." else ".") })
 	end
 	if not st.error and omp.status == "ready" then
 		-- The check is here, yet it failed for a sphere: that column is an estimate.

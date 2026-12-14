@@ -3,7 +3,8 @@ import * as path from "node:path";
 import { awaitProcessSignals, ProcessSignalTimeout } from "../procs.ts";
 
 const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
-const SDK_ENV = ["PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE", "PI_NATIVES_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "OMP_WORKTREE_DIR"];
+// The profile is not here: the hosted worker gets it in its request (omp-host.ts).
+const SDK_ENV = ["PI_CONFIG_DIR", "PI_NATIVES_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "OMP_WORKTREE_DIR"];
 
 export function discoveryEnv(home: string, agentDir?: string): Record<string, string> {
 	const env: Record<string, string> = { HOME: home, PATH: SYSTEM_PATH, LC_ALL: "C", DO_NOT_TRACK: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
@@ -55,6 +56,8 @@ export class DiscoveryTimeout extends Error {
 	constructor(reason?: string) { super(reason ? `${DISCOVERY_TIMEOUT}: ${reason}` : DISCOVERY_TIMEOUT); }
 }
 
+const STDERR_TAIL = 4096;
+
 /** The worker's one reply line starts with this mark; omp may write other lines. */
 export const WORKER_MARK = "\u001esimul-kit ";
 
@@ -66,7 +69,13 @@ export async function workerReply(command: string[], options: { cwd: string; env
 	const label = command.find(arg => arg.endsWith("/discovery-worker.ts")) ?? command[0];
 	const started = performance.now();
 	const proc = Bun.spawn(command, { cwd: options.cwd, env: options.env, stdin: "ignore",
-		stdout: "pipe", stderr: "ignore", timeout: options.ms, killSignal: "SIGKILL" });
+		stdout: "pipe", stderr: "pipe", timeout: options.ms, killSignal: "SIGKILL" });
+	// A start that fails before the worker runs leaves its cause only on stderr; keep the end of it.
+	let stderr = "";
+	const drained = (async () => {
+		const decoder = new TextDecoder();
+		for await (const part of proc.stderr) stderr = (stderr + decoder.decode(part, { stream: true })).slice(-STDERR_TAIL);
+	})().catch(() => {});
 	const read = async () => {
 		const decoder = new TextDecoder();
 		let size = 0, output = "";
@@ -88,7 +97,11 @@ export async function workerReply(command: string[], options: { cwd: string; env
 		if (end < 0) {
 			if (proc.signalCode === "SIGKILL" && performance.now() - started >= options.ms)
 				throw new DiscoveryTimeout(`${label} did not report a result`);
-			throw new Error(`Discovery command failed: ${label}`);
+			await Promise.race([drained, Bun.sleep(100)]);
+			// Bun and omp end a failed start with a stack and a version line; name the error line.
+			const lines = stderr.replace(/\x1b\[[0-9;]*m/g, "").split("\n").map(line => line.trim()).filter(line => line && !/^Bun v\d/.test(line));
+			const cause = (lines.findLast(line => /^\w*error\b/i.test(line)) ?? lines.at(-1))?.slice(0, 300);
+			throw new Error(`Discovery command failed: ${label}${cause ? `: ${cause}` : ""}`);
 		}
 		const reply = JSON.parse(stdout.slice(at + WORKER_MARK.length, end)) as { result?: unknown; error?: unknown };
 		if (typeof reply.error === "string") throw new Error(`Discovery command failed: ${reply.error}`);

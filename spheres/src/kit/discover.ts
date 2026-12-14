@@ -4,7 +4,7 @@ import { canonicalPath, projectFacts } from "../anchors.ts";
 import { skillMatches, startupRemovalApplies } from "../plan.ts";
 import { discoveryEnv, discoveryLimit, DISCOVERY_TIMEOUT, NO_SANDBOX } from "./discovery-isolation.ts";
 import type { WorkerResult, WorkerRow } from "./discovery-worker.ts";
-import { installedOmp, runHostedWorker, type OmpHost } from "./omp-host.ts";
+import { installedOmp, ompAbsence, runHostedWorker, type OmpHost } from "./omp-host.ts";
 import { projectKit, scanKit, sourceBundle, type KitScan } from "./scan.ts";
 import { KIT_VERSION, type KitCell, type KitItem, type KitNotice } from "./types.ts";
 import { UNAVAILABLE_REASON } from "./devbox-unavailable";
@@ -105,15 +105,15 @@ async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: 
 		cells: staticItems.map(item => ({ ...item, state: "unknown", reason })), spheres: projection?.plan.spheres ?? [sphere], bundles: projection?.plan.bundles ?? [],
 	});
 	if (!project || !fs.existsSync(project)) return fallback("Varies by project; choose an existing project folder");
-	if (!omp) return fallback("Not checked with omp: Kit cannot find omp on this host");
+	if (!omp) return fallback(`Not checked with omp: ${ompAbsence().reason}`);
 	const policy = kit.policy.present ? kit.policy.raw : null;
 	const remotes = kit.policy.present && kit.policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote"))
 		? projectFacts(project).remotes : [];
 	const limits = { ms: discoveryLimit(DISCOVERY_WORKER_MS), bytes: MAX_OUTPUT };
 	let result: WorkerResult;
 	try {
-		result = await limited(() => runHostedWorker<WorkerResult>(omp, { mode: "declarative", agentDir: kit.agentDir, home: kit.home, input: { policy, remotes } },
-			{ cwd: project, env: discoveryEnv(kit.home, kit.agentDir), ...limits }));
+		result = await limited(() => runHostedWorker<WorkerResult>(omp, { mode: "declarative", agentDir: kit.agentDir, home: kit.home, project, input: { policy, remotes } },
+			{ env: discoveryEnv(kit.home, kit.agentDir), ...limits }));
 	} catch (error) { return fallback(discoveryFailure(omp.version, error)); }
 	if (result.warnings) notices.push({ message: `omp reported ${result.warnings} discovery or policy warning(s)` });
 	const attached = new Set(result.bundles);

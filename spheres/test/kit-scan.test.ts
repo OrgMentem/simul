@@ -48,6 +48,9 @@ const skill = (dir: string, name: string, description: string) => put(path.join(
 const agent = (dir: string, description: string) => put(path.join(dir, "agents", "fixture-agent.md"), `---\nname: fixture-agent\ndescription: ${description}\n---\n${description}\n`);
 const rule = (dir: string, name: string, body: string) => put(path.join(dir, "rules", `${name}.md`), `---\nalwaysApply: true\n---\n${body}\n`);
 const exec = Bun.which("omp");
+// Checks take the omp profile from this process; a profile from the shell that runs the tests must not reach the fixtures.
+delete process.env.OMP_PROFILE;
+delete process.env.PI_PROFILE;
 const repo = path.resolve(import.meta.dir, "../..");
 const omp = installedOmp(root);
 const hasOmp = Boolean(omp && isolatedCommand([process.execPath]));
@@ -409,14 +412,16 @@ test("full reach reads Git remotes but refresh does not replace that estimate", 
 test("without omp, discovery returns unchecked cells and the scan names the missing omp", async () => {
 	const f = fixture("no-omp");
 	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
-	const view = await discoverKit("alpha", { omp: null }, kit);
+	const saved = process.env.PATH;
+	process.env.PATH = "/usr/bin:/bin";
+	const view = await discoverKit("alpha", { omp: null }, kit).finally(() => { process.env.PATH = saved; });
 	expect(view).toMatchObject({ status: "unchecked", ompVersion: null });
 	expect(view.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "unknown", reason: "Not checked with omp: Kit cannot find omp on this host" });
 	const cli = path.join(repo, "bin", "simul");
 	const result = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--json"], { env: {
 		HOME: f.home, PATH: "/usr/bin:/bin", PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"),
 	} });
-	expect(JSON.parse(result.stdout.toString()).omp).toEqual({ status: "missing", version: null });
+	expect(JSON.parse(result.stdout.toString()).omp).toEqual({ status: "missing", version: null, reason: "Kit cannot find omp on this host" });
 });
 
 test("the CLI reports a versioned read contract", () => {
@@ -504,14 +509,14 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("scan ca
 	expect(fs.existsSync(f.ownerMarker)).toBe(false);
 });
 
-test.if(hasOmp)("hosted workers return a large reply and end with a live interval", async () => {
+test.if(hasOmp)("hosted workers return a large reply, and a provider with a live interval still ends", async () => {
 	const f = fixture("worker-exit");
 	const names = Array.from({ length: 150 }, (_, i) => `timer-${i}`);
 	const description = "A".repeat(700);
 	for (const name of names) skill(f.alpha, name, description);
 	const started = performance.now();
-	const result = await runHostedWorker<WorkerResult>(omp!, { mode: "declarative", agentDir: f.agentDir, home: f.home, input: { policy: f.raw, remotes: [] } },
-		{ cwd: f.projects, env: discoveryEnv(f.home, f.agentDir), ms: 8000, bytes: 2_000_000 });
+	const result = await runHostedWorker<WorkerResult>(omp!, { mode: "declarative", agentDir: f.agentDir, home: f.home, project: f.projects, input: { policy: f.raw, remotes: [] } },
+		{ env: discoveryEnv(f.home, f.agentDir), ms: 8000, bytes: 2_000_000 });
 	expect(JSON.stringify(result).length).toBeGreaterThan(65536);
 	expect(result.active.filter(row => row.kind === "skill" && row.name.startsWith("timer-")).map(row => row.name).sort()).toEqual(names.toSorted());
 	if (process.platform !== "darwin") return; // Executable providers require a file-read allowlist.
@@ -525,6 +530,38 @@ test.if(hasOmp)("hosted workers return a large reply and end with a live interva
 	expect(JSON.stringify(registered).length).toBeGreaterThan(65536);
 	expect(registered.map(row => row.name).sort()).toEqual(names.toSorted());
 	expect(performance.now() - started).toBeLessThan(8000);
+}, 20_000);
+
+test.if(hasOmp)("a hosted check reads the named omp profile and ignores the project .env", async () => {
+	const f = fixture("worker-profile");
+	skill(path.join(f.home, ".omp", "profiles", "work", "agent"), "profile-skill", "Fixture profile skill.");
+	skill(f.agentDir, "default-skill", "Fixture default skill.");
+	// omp loads .env from the folder it starts in. A named profile there would move omp out of its scratch folder.
+	put(path.join(f.projects, ".env"), "OMP_PROFILE=dotenv\n");
+	// Kit takes the profile from its own environment, as a session started here would.
+	const saved = { OMP_PROFILE: process.env.OMP_PROFILE, PI_PROFILE: process.env.PI_PROFILE };
+	const skills = async (profile: { OMP_PROFILE?: string; PI_PROFILE?: string }) => {
+		delete process.env.OMP_PROFILE;
+		delete process.env.PI_PROFILE;
+		Object.assign(process.env, profile);
+		try {
+			const result = await runHostedWorker<WorkerResult>(omp!, { mode: "declarative", agentDir: f.agentDir, home: f.home, project: f.projects,
+				input: { policy: f.raw, remotes: [] } }, { env: discoveryEnv(f.home, f.agentDir), ms: 8000, bytes: 2_000_000 });
+			return result.active.filter(row => row.kind === "skill").map(row => row.name);
+		} finally {
+			for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		}
+	};
+	for (const profile of [{}, { OMP_PROFILE: "default" }, { OMP_PROFILE: "", PI_PROFILE: "work" }]) {
+		const names = await skills(profile);
+		expect(names).toContain("default-skill");
+		expect(names).not.toContain("profile-skill");
+	}
+	for (const profile of [{ OMP_PROFILE: "work" }, { PI_PROFILE: "work" }]) {
+		const names = await skills(profile);
+		expect(names).toContain("profile-skill");
+		expect(names).not.toContain("default-skill");
+	}
 }, 20_000);
 
 test.if(hasOmp && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere workers", async () => {
@@ -1169,8 +1206,8 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 						expect(() => fs.accessSync(cwd, fs.constants.R_OK | fs.constants.X_OK)).toThrow();
 						return null;
 					}
-					return await runHostedWorker<WorkerResult>(omp!, { mode: "declarative", agentDir, home, input: { policy, remotes: [] } },
-						{ cwd, env: oracleEnv, ms: discoveryLimit(14_000), bytes: 2 * 1024 * 1024 });
+					return await runHostedWorker<WorkerResult>(omp!, { mode: "declarative", agentDir, home, project: cwd, input: { policy, remotes: [] } },
+						{ env: oracleEnv, ms: discoveryLimit(14_000), bytes: 2 * 1024 * 1024 });
 				}));
 				return results.map(result => {
 					if (result.status === "rejected") throw result.reason;

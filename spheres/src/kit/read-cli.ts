@@ -6,8 +6,9 @@ import { canonicalPath, projectFacts } from "../anchors.ts";
 import { takeOpt, Usage } from "../cli-args.ts";
 import { isMap, readSpheresFile } from "../spheres-file.ts";
 import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS } from "./discover.ts";
-import { installedOmp, installedOmpVersion, ompState, type OmpHost } from "./omp-host.ts";
-import { projectKit, scanKit, type KitScan } from "./scan.ts";
+import { installedOmp, installedOmpVersion, ompAbsence, ompState, type OmpHost } from "./omp-host.ts";
+import { ompProfileName } from "../move/common.ts";
+import { kitLocation, projectKit, scanKit, type KitScan } from "./scan.ts";
 import { discoveryEnv, DISCOVERY_TIMEOUT } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
 import { previewFiles } from "./preview-files.ts";
@@ -119,6 +120,7 @@ function startContext(flags: string[]) {
 async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, probes }: ReturnType<typeof startContext>,
 	omp?: OmpHost | null, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
+	const absent = omp === null ? ompAbsence() : undefined;
 	notices.push(...adoptions.kept);
 	mcpStartupNotices(scan);
 	stackNotices(scan);
@@ -187,7 +189,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 				: needsRemote ? "Check what loads to read this project's Git remote"
 				: failure ?? (omp === undefined ? "Varies by project; choose an existing project folder"
 				: omp ? "The check did not complete for this sphere"
-				: "Kit cannot find omp on this host");
+				: absent!.reason);
 			columns.push({ name: sphere.name, project: report?.project ?? sphere.projects_folder, checked,
 				basedOn: policy.present ? policy.links[sphere.name] : undefined,
 				estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
@@ -208,7 +210,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
-		omp: omp === undefined ? undefined : ompState(omp ?? undefined), columns };
+		omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
 }
 
 function effectiveProjection() {
@@ -245,7 +247,7 @@ function effectiveProjection() {
 			if (process.env.PI_CONFIG_FILES) env.PI_CONFIG_FILES = process.env.PI_CONFIG_FILES;
 		}
 		if (!omp) {
-			for (const folder of folders) map.set(folder, "Kit cannot find omp on this host");
+			for (const folder of folders) map.set(folder, ompAbsence().reason);
 			return;
 		}
 		const mirror = files && previewFiles(scan, files);
@@ -287,7 +289,7 @@ function effectiveProjection() {
 		}
 		const budget = Math.max(1, timeout - Math.min(1500, Math.ceil(timeout / 8)));
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
-			env, stdin: Buffer.from(JSON.stringify({ omp, agentDir: scan.agentDir, home: scan.home, jobs, budget })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
+			env, stdin: Buffer.from(JSON.stringify({ omp, agentDir: scan.agentDir, home: scan.home, profile: ompProfileName(), jobs, budget })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
 		});
 		// Keep the child's own reason when it gives one; never report a missing result as checked.
 		if (!run.success) {
@@ -451,6 +453,8 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
 			const scan = scanKit(), omp = installedOmp(scan.home) ?? null;
+			// Kit 0.411.1 and older kept an omp SDK copy here for each omp version, about 350 MB each.
+			fs.rmSync(path.join(kitLocation(scan.home).stateDir, "kit-sdk"), { recursive: true, force: true });
 			if (!flags.length) {
 				mcpStartupNotices(scan);
 				stackNotices(scan);

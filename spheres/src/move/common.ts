@@ -182,6 +182,11 @@ function ompEnv(): { env: OmpEnv; defaultDir: string } {
 		PI_CODING_AGENT_DIR: override ? path.resolve(override) : defaultDir, XDG_DATA_HOME: XDG_DATA_HOME ? path.resolve(XDG_DATA_HOME) : "" } };
 }
 
+/** The named omp profile that sessions started from here use; "" for the default. */
+export function ompProfileName(): string {
+	return ompEnv().env.OMP_PROFILE;
+}
+
 export function ompProfile(): string {
 	return canonicalPath(ompEnv().env.PI_CODING_AGENT_DIR);
 }

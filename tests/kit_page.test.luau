@@ -14,7 +14,9 @@ end
 local function scan(mtime, status)
 	return {
 		version = 1, home = "/home", notices = {},
-		omp = if status == "missing" then { status = "missing" } else { status = "ready", version = "19.6.1" },
+		omp = if status == "missing" then { status = status, reason = "Kit cannot find omp on this host" }
+			elseif status == "unusable" then { status = status, reason = "Kit cannot run omp at /bin/omp to read its version" }
+			else { status = "ready", version = "19.6.1" },
 		bundles = {
 			{ kind = "sphere", path = "/home/alpha/.agents", owner = { kind = "git" } },
 			{ kind = "sphere", path = "/home/beta/.agents", owner = { kind = "consented" } },
@@ -150,6 +152,12 @@ check("without omp the page names the cause and offers no download",
 	any_node(missing, function(p) return p.text == "omp not found" end)
 	and not any_node(missing, function(p) return p.text == "Check with omp…" or p.label == "Check with omp…" end)
 	and #requests == 0)
+Kit.act(state, "kit-refresh")
+finish(scan(4, "unusable"))
+local unusable = View.body(state)
+check("an omp that Kit cannot run is named apart from a missing omp, with its reason",
+	any_node(unusable, function(p) return p.text == "omp cannot run" end)
+	and any_node(unusable, function(p) return (p.title or ""):find("/bin/omp to read its version", 1, true) ~= nil end))
 
 Kit.leave(state)
 table.clear(requests)

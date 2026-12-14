@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { discoveryEnv, isolatedCommand, NO_SANDBOX, workerReply } from "./discovery-isolation.ts";
 import type { DeclarativeInput } from "./discovery-worker.ts";
+import { ompProfileName } from "../move/common.ts";
 
 const VERSION = /^omp\/(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s|$)/;
 const WORKER = path.join(import.meta.dir, "discovery-worker.ts");
@@ -14,6 +15,20 @@ const WORKER = path.join(import.meta.dir, "discovery-worker.ts");
 export interface OmpHost {
 	executable: string;
 	version: string;
+}
+
+export type KitOmpState = { status: "ready"; version: string } | { status: "missing" | "unusable"; version: null; reason: string };
+
+export function ompState(omp: OmpHost | undefined): KitOmpState {
+	return omp ? { status: "ready", version: omp.version } : ompAbsence();
+}
+
+/** Why `installedOmp` found none: no omp on PATH, or one that Kit cannot run. */
+export function ompAbsence(): Extract<KitOmpState, { version: null }> {
+	// An npm or bun install of omp is a script; the sandbox runs only the executable it names.
+	const found = Bun.which("omp", { PATH: process.env.PATH });
+	return found ? { status: "unusable", version: null, reason: `Kit cannot run omp at ${found} to read its version` }
+		: { status: "missing", version: null, reason: "Kit cannot find omp on this host" };
 }
 
 export function installedOmp(home: string): OmpHost | undefined {
@@ -30,15 +45,13 @@ export function installedOmpVersion(home: string): string | undefined {
 	return installedOmp(home)?.version;
 }
 
-export type KitOmpState = { status: "ready"; version: string } | { status: "missing"; version: null };
-
-export function ompState(omp: OmpHost | undefined): KitOmpState {
-	return omp ? { status: "ready", version: omp.version } : { status: "missing", version: null };
-}
-
+/** What the caller asks for. The project is the folder that omp would start in. */
 export type WorkerRequest =
-	| { mode: "declarative"; agentDir: string; home: string; input: DeclarativeInput }
+	| { mode: "declarative"; agentDir: string; home: string; project: string; input: DeclarativeInput }
 	| { mode: "provider"; file: string; project: string };
+
+/** What the worker reads: the request, the named omp profile, and its own deadline. */
+export type HostedRequest = WorkerRequest & { profile?: string; ms: number };
 
 /**
  * The folder where omp unpacked its native addon (130 MB) for this version,
@@ -46,34 +59,59 @@ export type WorkerRequest =
  * would take 1.5 s and write outside the scratch folder.
  */
 export function ompNativesDir(version: string): string | undefined {
-	const override = process.env.PI_NATIVES_DIR?.trim(), data = process.env.XDG_DATA_HOME;
-	const dir = override && path.isAbsolute(override) ? override
+	const data = process.env.XDG_DATA_HOME;
+	let override = process.env.PI_NATIVES_DIR?.trim();
+	if (override === "~" || override?.startsWith("~/")) override = os.homedir() + override.slice(1);
+	const dir = override && path.isAbsolute(override) ? path.normalize(override)
 		: data && fs.existsSync(path.join(data, "omp")) ? path.join(data, "omp", "natives")
 		: path.join(os.homedir(), ".omp", "natives");
 	return fs.existsSync(path.join(dir, version)) ? dir : undefined;
+}
+
+const SCRATCH = "simul-kit-omp-";
+let swept = false;
+
+/** A killed Kit process leaves its scratch folders; no check runs for a minute. */
+function sweepScratch() {
+	if (swept) return;
+	swept = true;
+	const now = Date.now();
+	for (const name of fs.readdirSync(os.tmpdir())) {
+		if (!name.startsWith(SCRATCH)) continue;
+		const dir = path.join(os.tmpdir(), name);
+		try { if (now - fs.statSync(dir).mtimeMs > 60_000) fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+	}
 }
 
 /**
  * Run the discovery worker inside the installed omp. omp imports `-e` modules
  * before it makes a session, so the worker reports and ends the process before
  * omp starts MCP servers, LSP or a model turn. A scratch folder is omp's agent
- * folder for this start: it takes omp's startup databases, and its empty
- * settings load no auth broker and no other extension. The worker reads the
- * real agent folder from the request.
+ * folder and working folder for this start: it takes omp's startup databases,
+ * its empty settings load no auth broker and no other extension, and omp loads
+ * no project `.env`. The worker reads the real agent folder, profile and project
+ * from the request. omp ignores an agent folder under a named profile, so the
+ * profile goes in the request, not the environment.
  */
 export async function runHostedWorker<T>(omp: OmpHost, request: WorkerRequest,
-	options: { cwd?: string; env: Record<string, string>; read?: readonly string[]; ms: number; bytes: number }): Promise<T> {
-	const natives = ompNativesDir(omp.version);
-	if (!natives) throw new Error(`Discovery command failed: omp ${omp.version} has not unpacked its native addon; start omp once`);
-	const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-omp-")));
+	options: { env: Record<string, string>; profile?: string; read?: readonly string[]; ms: number; bytes: number }): Promise<T> {
+	sweepScratch();
+	const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), SCRATCH)));
 	try {
+		// Without an unpacked addon for this version, omp unpacks one into the scratch folder (about 1.5 s).
+		const natives = ompNativesDir(omp.version) ?? scratch;
+		const { OMP_PROFILE, PI_PROFILE, ...env } = options.env;
+		// Kit's own rule, as for its agent folder: an empty OMP_PROFILE or "default" is the default profile.
+		// A process that Kit started without the profile in its environment gets it from its caller.
+		const profile = request.mode === "declarative" ? options.profile ?? ompProfileName() : "";
+		const hosted: HostedRequest = { ...request, ms: options.ms, ...(profile && { profile }) };
 		const file = path.join(scratch, "request.json");
-		fs.writeFileSync(file, JSON.stringify(request), { mode: 0o600 });
-		const read = options.read && [...options.read, omp.executable, path.join(natives, omp.version), scratch];
+		fs.writeFileSync(file, JSON.stringify(hosted), { mode: 0o600 });
+		const read = options.read && [...options.read, omp.executable, ...(natives === scratch ? [] : [path.join(natives, omp.version)]), scratch];
 		const command = isolatedCommand([omp.executable, "--no-extensions", "-e", WORKER, "--no-session", "--mode", "rpc", "--allow-home"], read, scratch);
 		if (!command) throw new Error(NO_SANDBOX);
-		const env = { ...options.env, PI_CODING_AGENT_DIR: scratch, TMPDIR: scratch, PI_NATIVES_DIR: natives, SIMUL_KIT_REQUEST: file };
-		return await workerReply(command, { cwd: options.cwd ?? scratch, env, ms: options.ms, bytes: options.bytes }) as T;
+		Object.assign(env, { PI_CODING_AGENT_DIR: scratch, TMPDIR: scratch, PI_NATIVES_DIR: natives, SIMUL_KIT_REQUEST: file });
+		return await workerReply(command, { cwd: scratch, env, ms: options.ms, bytes: options.bytes }) as T;
 	} finally {
 		fs.rmSync(scratch, { recursive: true, force: true });
 	}

@@ -1285,8 +1285,11 @@ t key h
 t click '.ar-lane.is-needs .ar-card:not(.ar-crew) .ar-card-head'
 t key tab
 shot reply-guess
-# The × empties it; the typed draft is then plain text.
+# The × passes the guess over: the empty field offers omp's next guess, with
+# its take and next buttons (FEED.md §4.15).
 t click '.ar-card.is-open .ar-reply-clear'
+shot reply-guesses
+# Typed text is plain text.
 t type 'yes, go ahead with the first path'
 shot reply-draft
 t key escape

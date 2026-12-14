@@ -125,13 +125,11 @@ end
 -- caret after it counts too, for a ⌫) or leaves it changed marks the field
 -- `sent_edited`: the queued send then leaves it whole (`release`).
 local function touched(draft: C.Draft, start: number?)
-	if draft.predicted ~= nil then
-		draft.dropped = draft.predicted
-	end
+	Reply.keep_guess(draft)
 	if draft.rewound ~= nil then
 		draft.rewound_off = draft.rewound
 	end
-	draft.predicted, draft.rewound = nil, nil
+	draft.rewound = nil
 	if blank(draft.buf.text) then
 		draft.from_rewind = nil
 	end
@@ -156,6 +154,16 @@ local function edit_at(draft: C.Draft): number?
 		return nil
 	end
 	return TextEdit.selection(draft.buf) or draft.buf.cursor
+end
+
+-- The guess in the field (`predicted`) stops being one: your edit made it your
+-- text, it was sent, or a held send took it. Its guesses do not fill the field
+-- again (`dropped` names them by the first, the one omp's composer shows).
+function Reply.keep_guess(draft: C.Draft)
+	if draft.predicted ~= nil then
+		draft.dropped = if draft.guesses ~= nil then draft.guesses[1] else draft.predicted
+		draft.predicted = nil
+	end
 end
 
 -- How long a resend waits for omp to give its message back after the card
@@ -224,10 +232,8 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 	end
 	TextEdit.set(draft.buf, back)
 	draft.rewound = back
-	if draft.predicted ~= nil then
-		draft.dropped = draft.predicted
-	end
-	draft.predicted, draft.armed, draft.from_rewind = nil, nil, Rewound.key(back, session)
+	Reply.keep_guess(draft)
+	draft.armed, draft.from_rewind = nil, Rewound.key(back, session)
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
@@ -242,7 +248,12 @@ end
 -- again). An edit (`touched`) keeps the text as your own. A dropped guess is
 -- the empty field's placeholder, and ⇥ puts it back (`Reply.ghost`; user,
 -- 2026-11-15: "if i backspace the last character, it reappears").
-function Reply.sync(draft: C.Draft, prediction: string?)
+--
+-- `guesses` (Agent.guesses) are all of omp's guesses, the first being
+-- `prediction` (user, 2026-12-14: "places guesses only in the composer and
+-- allows the user to next/previous"). The field holds or offers one of them
+-- (`guess_n`); a new first guess is a new set, which starts at its first.
+function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?)
 	local offered = if prediction ~= nil and not blank(prediction) then prediction else nil
 	if offered == nil then
 		draft.dropped = nil
@@ -250,11 +261,23 @@ function Reply.sync(draft: C.Draft, prediction: string?)
 	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
 		return
 	end
+	local old = draft.guesses
+	local before = if old ~= nil then old[1] else nil
+	local list = if offered == nil then nil elseif guesses ~= nil and guesses[1] == offered then guesses else { offered }
+	draft.guesses = list
 	if draft.predicted ~= nil and draft.buf.text ~= draft.predicted then
 		draft.predicted = nil
 	end
+	-- Where the field's guess, or the one it offers, is in the new list: a
+	-- new set starts at its first, and a guess the list no longer holds goes.
+	local at: number? = nil
+	local held = if draft.predicted ~= nil then draft.predicted elseif old ~= nil then old[draft.guess_n or 1] else nil
+	if list ~= nil and offered == before and held ~= nil then
+		at = table.find(list, held)
+	end
+	draft.guess_n = if at ~= nil and at > 1 then at else nil
 	if draft.predicted ~= nil then
-		if offered ~= draft.predicted then
+		if at == nil then
 			TextEdit.set(draft.buf, offered or "")
 			draft.predicted, draft.armed = offered, nil
 		end
@@ -268,23 +291,81 @@ function Reply.sync(draft: C.Draft, prediction: string?)
 	end
 end
 
--- The guess the empty field offers for ⇥ (its placeholder): the one an edit,
--- the × or your own text took out, while omp still offers it. Nil while the
--- field has text or a send is on its way or just went.
+-- The guess the empty field offers (its placeholder): of the guess an edit,
+-- the × or your own text took out, the one it stepped to (`guess_n`), while
+-- omp still offers them. Nil while the field has text or a send is on its way
+-- or just went.
 function Reply.ghost(draft: C.Draft): string?
 	if draft.dropped == nil or draft.buf.text ~= "" or draft.state ~= "draft" or draft.stopping or draft.after_turn then
 		return nil
 	end
-	return draft.dropped
+	local list = draft.guesses
+	return if list ~= nil then list[draft.guess_n or 1] or list[1] else draft.dropped
+end
+
+-- How many guesses the field steps through: 2 or more while it offers one
+-- (Reply.ghost) or holds one unedited; else 0.
+function Reply.guess_count(draft: C.Draft): number
+	local list = draft.guesses
+	if list == nil or #list < 2 or IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn
+		or (draft.predicted == nil and Reply.ghost(draft) == nil) then
+		return 0
+	end
+	return #list
+end
+
+-- Which guess the field offers or holds (1-based), as Reply.guess_count counts.
+function Reply.guess_at(draft: C.Draft): number
+	return draft.guess_n or 1
+end
+
+-- How long after the take button the × in its place ignores a tap (ms; the
+-- second tap of a quick double tap).
+Reply.GUESS_TAP_MS = 400
+
+-- Puts the guess the empty field offers in it (⇥, the take button), styled
+-- as a guess until you edit it. Returns whether it did.
+function Reply.use_guess(draft: C.Draft): boolean
+	local ghost = Reply.ghost(draft)
+	if ghost == nil then
+		return false
+	end
+	TextEdit.set(draft.buf, ghost)
+	draft.predicted, draft.dropped, draft.armed = ghost, nil, nil
+	return true
+end
+
+-- Steps `by` guesses (1 next, -1 previous; from the last back to the first):
+-- the empty field offers that one, and a field that holds a guess unedited
+-- holds that one instead. Returns whether it stepped.
+function Reply.step_guess(draft: C.Draft, by: number): boolean
+	local count = Reply.guess_count(draft)
+	if count == 0 then
+		return false
+	end
+	local list = draft.guesses :: { string }
+	local n = (Reply.guess_at(draft) - 1 + by) % count + 1
+	draft.guess_n = n
+	if draft.predicted ~= nil then
+		TextEdit.set(draft.buf, list[n])
+		draft.predicted, draft.armed = list[n], nil
+	end
+	return true
 end
 
 -- Empties the field (the × in it); a prediction there stays out of it, and a
--- text held for "interrupt and send" or for the turn's end is not sent.
+-- text held for "interrupt and send" or for the turn's end is not sent. The
+-- × on a guess passes it over: the empty field offers the next one (user,
+-- 2026-12-14: "implicitly they've rejected the first guess").
 function Reply.clear(draft: C.Draft)
+	local passed = draft.predicted ~= nil and draft.guesses ~= nil and #draft.guesses > 1
 	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 	TextEdit.set(draft.buf, "")
 	draft.buf.images, draft.buf.pastes = nil, nil
 	touched(draft, 0)
+	if passed then
+		Reply.step_guess(draft, 1)
+	end
 end
 
 -- Puts `text` at the cursor (a pasted image's mention): an edit like typing.
@@ -366,7 +447,7 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 		draft.detail = nil
 	end
 	Reply.sync_rewound(draft, agent.rewound, now, agent.rewound_in)
-	Reply.sync(draft, agent.prediction)
+	Reply.sync(draft, agent.prediction, agent.guesses)
 	return draft
 end
 
@@ -400,11 +481,19 @@ function Reply.key(draft: C.Draft, key: any, mode: string?, touch: boolean?): (s
 	-- send it"), and so does an edit that empties the field; ⇥ in the empty
 	-- field puts it back, as omp's composer takes its ghost text (user,
 	-- 2026-11-15: "tern itself uses tab to add the hint to the input box").
-	if name == "tab" and not key.shift and not key.ctrl and not key.alt and not key.meta then
-		local ghost = Reply.ghost(draft)
-		if ghost ~= nil then
-			TextEdit.set(draft.buf, ghost)
-			draft.predicted, draft.dropped, draft.armed = ghost, nil, nil
+	-- With more guesses, ⇥ on a guess in the field puts the next one there
+	-- and ⇧⇥ the one before, as omp's ⇥ picks another; ⇧⇥ in the empty field
+	-- puts the guess before the offered one there.
+	if name == "tab" and not key.ctrl and not key.alt and not key.meta then
+		if key.shift then
+			if draft.predicted ~= nil then
+				Reply.step_guess(draft, -1)
+			elseif Reply.ghost(draft) ~= nil then
+				Reply.step_guess(draft, -1)
+				Reply.use_guess(draft)
+			end
+		elseif not Reply.use_guess(draft) and draft.predicted ~= nil then
+			Reply.step_guess(draft, 1)
 		end
 		return nil, nil
 	end
@@ -477,7 +566,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	draft.sent_pastes = pastes
 	draft.quick, draft.armed = nil, nil
 	if text == nil and draft.predicted ~= nil then
-		draft.dropped = draft.predicted
+		draft.dropped = if draft.guesses ~= nil then draft.guesses[1] else draft.predicted
 	end
 	-- A send ends the link to omp's composer (lib/rewound.luau). The field's
 	-- own text, when it began as the prompt, stands for it: the window takes

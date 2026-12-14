@@ -1445,7 +1445,7 @@ html.tn-touch .ar-card.is-open {
 		align-items: center;
 		gap: 0;
 	}
-	& > :is(.sf-editor,.ar-reply-clear,.ar-reply-send,.ar-reply-stop) {
+	& > :is(.sf-editor,.ar-reply-clear,.ar-reply-take,.ar-reply-send,.ar-reply-next,.ar-reply-stop) {
 		grid-column: 1;
 		grid-row: 2;
 	}
@@ -1509,9 +1509,9 @@ html.tn-touch .ar-card.is-open {
 		background-clip: content-box;
 	}
 }
-/* Clear × (same in sheets.css). */
+/* Clear × (same in sheets.css), and the empty field's take of omp's guess in its place. */
 .sf-region.sf-region {
-& .ar-reply-clear {
+& :is(.ar-reply-clear,.ar-reply-take) {
 	justify-self: start;
 	position: relative;
 	z-index: 1;
@@ -1521,7 +1521,32 @@ html.tn-touch .ar-card.is-open {
 		background: var(--sf-shade);
 		color: var(--t1);
 	}
-	/* The tap overlay (new-agent.css `.ar-tap`) keeps the keyboard up; it must cover the × alone. */
+}
+/* The next guess, where the send arrow sits: quiet, as it sends nothing. */
+& .ar-reply-next {
+	justify-self: end;
+	position: relative;
+	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	width: auto;
+	height: 26px;
+	margin-right: 4px;
+	padding: 0 4px 0 8px;
+	border-radius: 13px;
+	color: var(--t2);
+	&:hover {
+		background: var(--sf-shade);
+		color: var(--t1);
+	}
+	& .ar-reply-n {
+		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+	}
+}
+/* The tap overlay (new-agent.css `.ar-tap`) keeps the keyboard up; it must cover its button alone. */
+& :is(.ar-reply-clear,.ar-reply-take,.ar-reply-next) {
 	& > .ar-tap > .sf-editor {
 		flex: none;
 		align-self: auto;
@@ -1597,6 +1622,9 @@ html.tn-touch .ar-card.is-open {
 	}
 	& .ar-reply:is(.has-send,.has-stop) .sf-editor {
 		padding-right: 36px;
+	}
+	& .ar-reply.has-next .sf-editor {
+		padding-right: 58px;
 	}
 }
 /* `/btw` box (lib/btw.luau). */
@@ -2245,7 +2273,7 @@ html.tn-touch .ar-card.is-open {
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
 	.sf-region.sf-region {
-& .ar-reply-clear {
+& :is(.ar-reply-clear,.ar-reply-take) {
 		width: 34px;
 		height: 34px;
 		margin-left: 3px;
@@ -2256,6 +2284,13 @@ html.tn-touch .ar-card.is-open {
 		border-radius: 17px;
 		margin-right: 3px;
 	}
+	& .ar-reply-next {
+		width: auto;
+		height: 34px;
+		border-radius: 17px;
+		margin-right: 3px;
+		padding: 0 6px 0 10px;
+	}
 }
 	[data-surface^='plugin.simul.'] {
 		& .ar-reply.has-clear .sf-editor {
@@ -2263,6 +2298,9 @@ html.tn-touch .ar-card.is-open {
 		}
 		& .ar-reply:is(.has-send,.has-stop) .sf-editor {
 			padding-right: 42px;
+		}
+		& .ar-reply.has-next .sf-editor {
+			padding-right: 66px;
 		}
 	}
 }
@@ -2272,7 +2310,7 @@ html.tn-touch .ar-card.is-open {
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
 	.sf-region.sf-region {
-& .ar-reply-clear {
+& :is(.ar-reply-clear,.ar-reply-take) {
 		width: 34px;
 		height: 34px;
 		margin-left: 3px;
@@ -2283,6 +2321,13 @@ html.tn-touch .ar-card.is-open {
 		border-radius: 17px;
 		margin-right: 3px;
 	}
+	& .ar-reply-next {
+		width: auto;
+		height: 34px;
+		border-radius: 17px;
+		margin-right: 3px;
+		padding: 0 6px 0 10px;
+	}
 }
 	[data-surface^='plugin.simul.'] {
 		& .ar-reply.has-clear .sf-editor {
@@ -2290,6 +2335,9 @@ html.tn-touch .ar-card.is-open {
 		}
 		& .ar-reply:is(.has-send,.has-stop) .sf-editor {
 			padding-right: 42px;
+		}
+		& .ar-reply.has-next .sf-editor {
+			padding-right: 66px;
 		}
 	}
 }

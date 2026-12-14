@@ -50,6 +50,20 @@ local function str(v: any): string?
 	return nil
 end
 
+-- omp's guesses (Agent.guesses): two to C.LIMIT.guesses strings, or nil.
+local function guess_list(v: any): { string }?
+	if type(v) ~= "table" then
+		return nil
+	end
+	local out: { string } = {}
+	for _, guess in v do
+		if type(guess) == "string" and guess ~= "" and #out < C.LIMIT.guesses then
+			table.insert(out, guess)
+		end
+	end
+	return if #out >= 2 then out else nil
+end
+
 -- A list of pane numbers (a crew snooze's members), or nil.
 local function pane_list(v: any): { number }?
 	if type(v) ~= "table" then
@@ -554,6 +568,7 @@ local function read_agent(v: any): C.Agent?
 		woke_group = str(t.woke_group),
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
+		guesses = guess_list(t.guesses),
 		rewound = str(t.rewound),
 		rewound_in = str(t.rewound_in),
 		rewound_card = if bool(t.rewound_card) == true then true else nil,

@@ -2788,6 +2788,27 @@ do
 		local cleared = worker()
 		check("clearing the prediction keeps its ghost and the reporting change", explains(cleared)
 			and Fake.by_key(Fake.by_key(cleared, "reply"), "editor").p.placeholder == w2.prediction)
+		local one_reply = Fake.by_key(cleared, "reply")
+		check("one guess: take where the × was, and no next", Fake.act(Fake.by_key(one_reply, "take")) == "guess-take=104"
+			and Fake.by_key(one_reply, "next") == nil and Fake.by_key(one_reply, "clear") == nil and Fake.by_key(one_reply, "send") == nil
+			and Fake.has_class(one_reply, "has-clear") and not Fake.has_class(one_reply, "has-next"))
+		w2.guesses = { w2.prediction, "Run the tests first.", "Ship it." }
+		Reply.use_guess(draft)
+		Reply.clear(Reply.draft(ctx.ui, w2, NOW))
+		local stepped = Fake.by_key(worker(), "reply")
+		local next_button = Fake.by_key(stepped, "next")
+		check("more guesses: the × offers the next, with take and a quiet next where send was",
+			Fake.by_key(stepped, "editor").p.placeholder == "Run the tests first." and Fake.act(Fake.by_key(stepped, "take")) == "guess-take=104"
+			and Fake.act(next_button) == "guess-next=104" and Fake.has_class(stepped, "has-next")
+			and string.find(Fake.text(next_button), "2/3", 1, true) ~= nil and next_button.p.title == "Next guess (3 of 3)")
+		check("the next button owns its action rather than its keyboard overlay", Fake.act(Fake.by_key(Fake.by_key(next_button, "tap"), "editor")) == nil)
+		Reply.use_guess(draft)
+		local taken = Fake.by_key(worker(), "reply")
+		check("taken: the guess fills the field with the × and send again", Fake.by_key(taken, "editor").p.text == "Run the tests first."
+			and Fake.has_class(taken, "is-predicted") and Fake.by_key(taken, "take") == nil and Fake.by_key(taken, "next") == nil
+			and Fake.act(Fake.by_key(taken, "clear")) == "clear=104")
+		Reply.clear(draft)
+		w2.guesses = nil
 		ctx.ui.editing = 104
 		Reply.replace(draft, "Try again")
 		local typing = worker()

@@ -760,4 +760,121 @@ do
 	check("rewound: a reload keeps the link", saved ~= nil and saved.rewound == "Fix the parser" and saved.from_rewind == action.payload.rewound)
 end
 
+-- omp's guesses (Agent.guesses, user 2026-12-14): the × on a guess offers the
+-- next as the empty field's ghost, the take puts it in, the chevron steps on,
+-- the last wraps to the first, and ⇥ ⇧⇥ step through a guess in the field.
+do
+	local A, B, C = "Migrate now.", "Show me both paths.", "Wait for the port."
+	local function guessing(pane: number, list: { string }?, prediction: string?)
+		local a = agent(pane)
+		a.prediction = prediction or (if list ~= nil then list[1] else nil)
+		a.guesses = list
+		return a
+	end
+	local ui = new_ui()
+	local d = Reply.draft(ui, guessing(60, { A, B, C }), 1000)
+	check("guesses: the first fills the field as a guess", d.buf.text == A and d.predicted == A and Reply.guess_count(d) == 3 and Reply.guess_at(d) == 1)
+	Reply.clear(d)
+	check("guesses: the × passes the guess over and offers the next", d.buf.text == "" and d.predicted == nil and Reply.ghost(d) == B and Reply.guess_at(d) == 2)
+	Reply.draft(ui, guessing(60, { A, B, C }), 1001)
+	check("guesses: the offer stays while omp offers the same guesses", d.buf.text == "" and Reply.ghost(d) == B)
+	check("guesses: next steps the offer", Reply.step_guess(d, 1) and Reply.ghost(d) == C and d.buf.text == "")
+	Reply.step_guess(d, 1)
+	check("guesses: the last wraps to the first", Reply.ghost(d) == A and Reply.guess_at(d) == 1)
+	check("guesses: take puts the offer in the field as a guess", Reply.use_guess(d) and d.buf.text == A and d.predicted == A and Reply.ghost(d) == nil)
+	Reply.draft(ui, guessing(60, { A, B, C }), 1002)
+	check("guesses: a taken guess stays in the field", d.buf.text == A and d.predicted == A)
+	Reply.step_guess(d, 1)
+	Reply.draft(ui, guessing(60, { A, B, C }), 1003)
+	check("guesses: a later guess in the field stays while the set is the same", d.buf.text == B and d.predicted == B)
+	local record = Reply.action(ui, d, 1, 1004)
+	check("guesses: a later guess sends as it is", record ~= nil and record.payload.text == B)
+	Reply.on_ack(d, { status = "sent", gen = "w", at = 1005, dispatch = { draft = d.id } })
+	Reply.draft(ui, guessing(60, { A, B, C }), 1006)
+	check("guesses: a sent guess does not fill the field again", d.buf.text == "" and d.state == "sent")
+
+	-- A new set starts at its first guess.
+	local fresh = Reply.draft(ui, guessing(61, { A, B, C }), 1000)
+	Reply.clear(fresh)
+	Reply.step_guess(fresh, 1)
+	Reply.draft(ui, guessing(61, { "Run the tests.", "Ship it." }), 1001)
+	check("guesses: a new set fills the empty field with its first", fresh.buf.text == "Run the tests." and fresh.predicted == "Run the tests." and Reply.guess_at(fresh) == 1)
+	Reply.draft(ui, guessing(61, nil, nil), 1002)
+	check("guesses: none once omp offers none", fresh.buf.text == "" and Reply.ghost(fresh) == nil and Reply.guess_count(fresh) == 0)
+
+	-- One guess: the × leaves it as the offer, and take brings it back.
+	local one = Reply.draft(ui, guessing(62, nil, A), 1000)
+	Reply.clear(one)
+	check("guesses: with one guess the × offers it again", Reply.ghost(one) == A and Reply.guess_count(one) == 0 and not Reply.step_guess(one, 1))
+	check("guesses: take brings the one guess back", Reply.use_guess(one) and one.buf.text == A and one.predicted == A)
+
+	-- The guesses come after the ghost (the feed's 2-second watch).
+	local late = Reply.draft(ui, guessing(63, nil, A), 1000)
+	Reply.draft(ui, guessing(63, { A, B, C }), 1001)
+	check("guesses: guesses that come later keep the field's guess", late.buf.text == A and late.predicted == A and Reply.guess_count(late) == 3)
+	Reply.clear(late)
+	check("guesses: and the × then offers the next", Reply.ghost(late) == B)
+	local odd = Reply.draft(ui, guessing(64, { B, C }, A), 1000)
+	check("guesses: a list that does not start with omp's guess is not taken", odd.buf.text == A and Reply.guess_count(odd) == 0)
+
+	-- An edit is no pass: emptied, the field offers the guess you edited.
+	local edited = Reply.draft(ui, guessing(65, { A, B, C }), 1000)
+	Reply.step_guess(edited, 1)
+	Reply.key(edited, { name = "backspace" })
+	check("guesses: an edit makes a later guess your text", edited.predicted == nil and edited.buf.text == string.sub(B, 1, -2))
+	Reply.draft(ui, guessing(65, { A, B, C }), 1001)
+	check("guesses: the same set never replaces your text", edited.buf.text == string.sub(B, 1, -2))
+	Reply.key(edited, { name = "backspace", meta = true })
+	check("guesses: emptied, the field offers the guess you edited", edited.buf.text == "" and Reply.ghost(edited) == B)
+	local own = Reply.draft(ui, guessing(66, nil, nil), 1000)
+	typed(own, "mine")
+	Reply.draft(ui, guessing(66, { A, B, C }), 1001)
+	Reply.clear(own)
+	check("guesses: your own text cleared offers the first guess", Reply.ghost(own) == A)
+
+	-- ⇥ takes the offer; on a guess in the field ⇥ and ⇧⇥ step it.
+	local keyed = Reply.draft(ui, guessing(67, { A, B, C }), 1000)
+	Reply.key(keyed, { name = "tab" })
+	check("guesses: ⇥ on a guess in the field puts the next there", keyed.buf.text == B and keyed.predicted == B)
+	Reply.key(keyed, { name = "tab", shift = true })
+	Reply.key(keyed, { name = "tab", shift = true })
+	check("guesses: ⇧⇥ steps back, past the first to the last", keyed.buf.text == C and keyed.predicted == C)
+	Reply.clear(keyed)
+	check("guesses: the × after the last offers the first", Reply.ghost(keyed) == A)
+	Reply.key(keyed, { name = "tab" })
+	check("guesses: ⇥ in the empty field takes the offer", keyed.buf.text == A and keyed.predicted == A)
+	Reply.clear(keyed)
+	Reply.key(keyed, { name = "tab", shift = true })
+	check("guesses: ⇧⇥ in the empty field takes the guess before the offer", keyed.buf.text == A and keyed.predicted == A, keyed.buf.text)
+
+	-- A list that drops the field's guess takes it out; a shorter one keeps the offer in range.
+	local D = "Run it on a copy."
+	local shrunk = Reply.draft(ui, guessing(68, { A, B, C }), 1000)
+	Reply.step_guess(shrunk, 1)
+	Reply.draft(ui, guessing(68, { A, D }), 1001)
+	check("guesses: a guess the new list no longer holds goes back to the first", shrunk.buf.text == A and shrunk.predicted == A and Reply.guess_at(shrunk) == 1)
+	Reply.step_guess(shrunk, 1)
+	Reply.draft(ui, guessing(68, { A, D, B }), 1002)
+	check("guesses: a guess the new list still holds stays, at its new place", shrunk.buf.text == D and Reply.guess_at(shrunk) == 2)
+	local offer = Reply.draft(ui, guessing(69, { A, B, C }), 1000)
+	Reply.clear(offer)
+	Reply.step_guess(offer, 1)
+	Reply.draft(ui, guessing(69, { A, D }), 1001)
+	check("guesses: an offer the new list no longer holds goes back to the first", Reply.ghost(offer) == A and Reply.guess_at(offer) == 1 and Reply.guess_count(offer) == 2)
+
+	-- A guess saved with the draft goes when omp offers none after a reload.
+	local saved = Reply.restore(Reply.dump(Reply.draft(ui, guessing(70, { A, B, C }), 1000)))
+	check("guesses: a saved guess comes back as a guess", saved ~= nil and saved.predicted == A)
+	local reloaded = new_ui()
+	reloaded.drafts["70"] = saved
+	Reply.draft(reloaded, guessing(70, nil, nil), 1001)
+	check("guesses: a saved guess goes once omp offers none", saved.buf.text == "" and saved.predicted == nil)
+
+	-- No stepping while a guess is on its way: the send holds its text.
+	local flying = Reply.draft(ui, guessing(71, { A, B, C }), 1000)
+	Reply.action(ui, flying, 1, 1001)
+	Reply.key(flying, { name = "tab" })
+	check("guesses: ⇥ leaves a guess in flight as sent", flying.buf.text == A and Reply.guess_count(flying) == 0 and not Reply.step_guess(flying, 1))
+end
+
 T.done()

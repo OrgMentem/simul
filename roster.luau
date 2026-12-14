@@ -83,6 +83,7 @@ local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, ["paste-mode"] = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
 	["stream-toggle"] = true, ["stream-pick"] = true, ["resend-cancel"] = true,
+	["guess-take"] = true, ["guess-next"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -4607,9 +4608,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		elseif verdict == "hold" and prompt == nil then
 			draft.after_turn, draft.held_source = true, source
-			if draft.predicted ~= nil then
-				draft.dropped, draft.predicted = draft.predicted, nil
-			end
+			Reply.keep_guess(draft)
 			if ui.choosing == pane then
 				ui.choosing = nil
 			end
@@ -4664,10 +4663,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 		draft.stopping, draft.stop_at, draft.held_source = true, nil, source
-		if draft.predicted ~= nil then
-			-- The guess is your pick now: a new one does not replace it.
-			draft.dropped, draft.predicted = draft.predicted, nil
-		end
+		-- The guess is your pick now: a new one does not replace it.
+		Reply.keep_guess(draft)
 		ui.choosing = nil
 		save_now(roster)
 		leave_editor(roster)
@@ -7150,12 +7147,26 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "clear" then
 		-- The × in the reply field empties it; a prediction there stays out.
+		-- The guess the take button just put in sits under the × now: a
+		-- second tap of a quick double tap does not take it out again.
 		local pane = tonumber(value) or ui.editing
 		local draft = if pane ~= nil then ui.drafts[tostring(pane)] else nil
-		if draft ~= nil then
+		if draft ~= nil and not (draft.predicted ~= nil and draft.guess_took ~= nil and tern.now() - draft.guess_took < Reply.GUESS_TAP_MS) then
 			Reply.clear(draft)
 			if ui.choosing == pane then
 				ui.choosing = nil
+			end
+		end
+	elseif act == "guess-take" or act == "guess-next" then
+		-- The empty field's guess buttons (lib/v_card.luau `reply_area`): take
+		-- the guess it offers, or offer the next.
+		local pane = tonumber(value) or ui.editing
+		local draft = if pane ~= nil then ui.drafts[tostring(pane)] else nil
+		if draft ~= nil then
+			if act == "guess-next" then
+				Reply.step_guess(draft, 1)
+			elseif Reply.use_guess(draft) then
+				draft.guess_took = tern.now()
 			end
 		end
 	elseif act == "quick" then
@@ -7449,9 +7460,12 @@ local function on_focus(roster: Roster, id: string)
 		end
 		return
 	end
-	-- The × overlay keeps the keyboard up, then gives focus back to the
-	-- editor. Only the button's click clears the draft.
-	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$"))
+	-- The overlays of the field's buttons (×, the guess's take and next) keep
+	-- the keyboard up, then give focus back to the editor. Only the button's
+	-- click acts.
+	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$")
+		or string.match(id, "%.a(%d+)%.reply%.take%.tap%.editor$")
+		or string.match(id, "%.a(%d+)%.reply%.next%.tap%.editor$"))
 	if cleared ~= nil and ui.view == "agents" then
 		local crew = Route.Crew.find(list, cleared)
 		if crew ~= nil then cleared = Route.Crew.picked(ui, crew) end

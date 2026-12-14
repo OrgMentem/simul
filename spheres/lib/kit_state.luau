@@ -819,6 +819,8 @@ function Kit.key(st, key, bound)
 		if plain and name == "escape" and st.display then st.display = nil; return true end
 		return false
 	end
+	-- Manage this Kit here? closes on esc like every Kit sheet; on the phone esc is its pull.
+	if plain and name == "escape" and st.owner_claim then Kit.act(st, "kit-owner-claim-no"); return true end
 	if Git.key(st, key) then return true end
 	if Sources.key(st, key) then return true end
 	if st.proactive_panel then

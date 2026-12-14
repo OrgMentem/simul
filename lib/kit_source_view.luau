@@ -186,11 +186,14 @@ local function sheet(st, cx, title, icon, body, foot, compact, meta)
 	local bottom = cx.cols <= 80 or cx.rows <= 25
 	if form.error then table.insert(body, U.text("kit-write-error", form.error, "error")) end
 	if st.sources.busy then table.insert(foot, U.wait_spinner(title)) end
+	-- Tap outside, esc and the phone's pull close the sheet; with no verb it has no foot.
+	local verbs = #foot > 0
 	local panel = U.node("overlay", {
 		key = "kit-source", role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
 		size = if bottom then 0.85 elseif compact then "sm" else "md", head = title, icon = icon, meta = meta,
-		modal = true, actions = { outside = act("close") }, foot = "layer.scrim.kit-source.foot",
-	}, { U.div("ar-sheet-b kit-sheet ks-sheet ks-screen-" .. form.screen, body, "body"), U.div("ar-sheet-f kit-acts ks-foot", foot, "foot") })
+		modal = true, actions = { outside = act("close") }, foot = if verbs then "layer.scrim.kit-source.foot" else nil,
+	}, { U.div("ar-sheet-b kit-sheet ks-sheet ks-screen-" .. form.screen, body, "body"),
+		if verbs then U.div("ar-sheet-f kit-acts ks-foot", foot, "foot") else nil })
 	return U.node("col", nil, { U.div("ar-sheet-layer kit-layer ks-layer", { panel }, "scrim") })
 end
 
@@ -365,7 +368,7 @@ local function imports(st, cx, form)
 	table.insert(rows, editor("Another project folder", form.input, "project", "/path/to/project",
 		button("read", "Read lock", act("project"))))
 	return sheet(st, cx, "Import from skills CLI", "terminal", rows,
-		{ button("close", "Close", act("close")), if s.loading then U.wait_spinner("Read locks") else nil }, false)
+		{ if s.loading then U.wait_spinner("Read locks") else nil }, false)
 end
 
 local function source_fallback(form)
@@ -381,17 +384,15 @@ function V.sheet(st, cx, launch)
 	local busy = s.busy
 	local source = s.by_id[form.id]
 	local back = button("back", "Back", if not busy then act("back") else nil)
-	local close = button("close", "Close", if not busy then act("close") else nil)
 	local local_review = if not busy and form.error and form.stack_notice and not form.draft
 		then button("local-skills", "Review local skills", act("local-skills")) else nil
 	if screen == "detail" then
 		if st.wide and not launch then return nil end
 		if launch or not source then
 			local body = if not form.error and not busy then { U.text("kit-ro", "Source no longer in Kit", "note") } else {}
-			return sheet(st, cx, "Review update", "branch", body, { close }, true)
+			return sheet(st, cx, "Review update", "branch", body, {}, true)
 		end
 		local body, foot = detail(st, source)
-		table.insert(foot, 1, close)
 		return sheet(st, cx, source.name, "branch", body, foot, false)
 	elseif screen == "paste" then
 		local rows = {}

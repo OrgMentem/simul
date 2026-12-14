@@ -183,7 +183,7 @@ settings() {
 	else
 		phone_hold '.ar-row-pt' Settings
 	fi
-	wait_for '.ar-pref-close' '.count > 0'
+	wait_for "[data-role='ar.settings']" '.count > 0'
 }
 dump() {
 	local screen=$tag-$1
@@ -308,8 +308,8 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	t ctl plugins run appearance:light >/dev/null
 	dump settings-light
 	t ctl plugins run appearance:dark >/dev/null
-	t click '.ar-pref-close'
-	wait_for '.ar-pref-close' '.count == 0'
+	t click '.ar-sheet-layer .sf-ov-dim'
+	wait_for "[data-role='ar.settings']" '.count == 0'
 
 	if [ "$phone" = on ]; then t click '.ar-row-new'; else t key n >/dev/null; fi
 	wait_for '.ar-naf-panel.is-open' '.count == 1'

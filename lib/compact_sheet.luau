@@ -703,8 +703,7 @@ local function body(ctx: any, v: View, f: Facts, open: boolean): { any }
 	return {
 		U.div("ar-cold-head", { U.text("ar-cold-title", v.title, "t"),
 			U.el("button", { key = "info", class = "ar-info-b" .. (if info then " is-on" else ""), title = "About these choices",
-				attrs = { ["aria-label"] = "About these choices", ["aria-expanded"] = tostring(info) }, actions = { click = "info=" .. INFO } }, { U.icon("info") }),
-			U.el("button", { key = "close", class = "ar-cold-x", title = "Close", actions = { click = "compact-close=" .. v.pane } }, { U.icon("x") }) }, "head"),
+				attrs = { ["aria-label"] = "About these choices", ["aria-expanded"] = tostring(info) }, actions = { click = "info=" .. INFO } }, { U.icon("info") }) }, "head"),
 		U.div("cpx-scroll", kids, "scroll"),
 	}
 end

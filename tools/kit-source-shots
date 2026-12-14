@@ -89,8 +89,11 @@ class Capture:
         shutil.move(png, folder / f'{label}.png')
         png.with_suffix('.layout.json').unlink(missing_ok=True)
 
-    def close(self, selector='.ks-layer .ks-foot [title="Close"]'):
-        self.click(selector)
+    def close(self, selector=None):
+        if selector:
+            self.click(selector)
+        else:
+            self.ctl('key', 'escape')
         self.node('.ks-sheet', missing=True)
 
     def context(self, size, theme):
@@ -143,11 +146,11 @@ class Capture:
             self.node('.ks-screen-diff [title="changelog-lint"] .ks-check.is-on')
             self.node('.ks-foot .ks-update-apply[title="Follow rename"]')
         self.click('.ks-foot [title="Back"]')
-        self.close('.ks-detail-close' if self.size == 'wide' else '.ks-foot [title="Close"]')
+        self.close('.ks-detail-close' if self.size == 'wide' else None)
         self.click('.ks-clash')
         self.shot('skill-order', '.ks-screen-diff')
         self.click('.ks-foot [title="Back"]')
-        self.close('.ks-detail-close' if self.size == 'wide' else '.ks-foot [title="Close"]')
+        self.close('.ks-detail-close' if self.size == 'wide' else None)
         self.click('.ks-add-trigger')
         self.node('.ks-screen-paste')
         editor = '.ks-screen-paste [data-role="kit-in-m"]'

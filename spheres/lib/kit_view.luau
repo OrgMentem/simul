@@ -840,14 +840,17 @@ local function field(label, body, key, mono)
 	return U.div("kit-field", { U.text("kit-fl", label, "l"), U.text("kit-ro" .. (if mono then " is-mono" else ""), body, "v") }, key)
 end
 
+-- A sheet closes by its outside act: a tap outside, esc, or the phone's pull.
+-- With no verb the sheet has no foot.
 local function overlay(cx, key, title, icon, close, children, foot, compact)
 	local bottom = cx.cols <= 80 or cx.rows <= 25
+	local verbs = #foot > 0
 	local panel = U.node("overlay", {
 		key = key, role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
 		-- A drawer may take 0.85 of the block; kit.css lets a short one end at its content.
 		size = if bottom then 0.85 elseif compact then "sm" else "md", head = title, icon = icon, modal = true,
-		actions = { outside = close }, foot = "layer.scrim." .. key .. ".foot",
-	}, { U.div("ar-sheet-b kit-sheet", children, "body"), U.div("ar-sheet-f kit-acts", foot, "foot") })
+		actions = { outside = close }, foot = if verbs then "layer.scrim." .. key .. ".foot" else nil,
+	}, { U.div("ar-sheet-b kit-sheet", children, "body"), if verbs then U.div("ar-sheet-f kit-acts", foot, "foot") else nil })
 	return U.node("col", nil, { U.div("ar-sheet-layer kit-layer", { panel }, "scrim") })
 end
 V.overlay = overlay
@@ -891,10 +894,7 @@ local function kit_hint(st, cx)
 	if st.tip then
 		return overlay(cx, "kit-hint", "Kit hint", "info", "kit-info-close", {
 			U.div("kit-ib", hint_body(st), "guide"),
-		}, {
-			button("close", "Close", "kit-info-close"),
-			button("tour", "Show the tour", if Kit.can_start_tour(st) then "kit-tour-show" else nil, "is-primary"),
-		}, true)
+		}, { button("tour", "Show the tour", if Kit.can_start_tour(st) then "kit-tour-show" else nil, "is-primary") }, true)
 	end
 	return nil
 end
@@ -1010,11 +1010,7 @@ item_detail = function(st, wide, cx)
 	end
 	local content = U.div("kit-ib", children, "ib")
 	if not wide then
-		if editing then
-			close = if not st.write_busy then "kit-w-close" else nil
-		else
-			table.insert(foot, button("close", "Close", close))
-		end
+		if editing then close = if not st.write_busy then "kit-w-close" else nil end
 		return overlay(cx, "kit-item", item.name, ICONS[item.kind], close, { content }, foot)
 	end
 	return U.div("kit-insp kit-item-panel", nodes(
@@ -1050,8 +1046,7 @@ function V.sheet(st, cx)
 	if st.git.form then return Git.sheet(st, cx, button, overlay) end
 	local panel = st.proactive_panel
 	if panel == "cost" then
-		return overlay(cx, "kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true),
-			{ button("close", "Close", "kit-proactive-close") })
+		return overlay(cx, "kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true), {})
 	elseif type(panel) == "table" and panel.kind == "stack-skills" then
 		local body = { field("Project", Model.short(panel.project, st.model.home), "project", true),
 			U.text("kit-ro", panel.message, "reason") }
@@ -1059,8 +1054,7 @@ function V.sheet(st, cx)
 			table.insert(body, notice_line("skill-" .. i, skill.name, Model.short(skill.path, st.model.home), "info",
 				"Open skill", "kit-proactive-skill=" .. i))
 		end
-		return overlay(cx, "kit-stack", "Review skills", "puzzle", "kit-proactive-close", body,
-			{ button("close", "Close", "kit-proactive-close") })
+		return overlay(cx, "kit-stack", "Review skills", "puzzle", "kit-proactive-close", body, {})
 	elseif panel then
 		local rule = panel.kind == "rule-secret"
 		return overlay(cx, "kit-proactive", if rule then "Possible secret" else "MCP server failed to start",
@@ -1069,8 +1063,7 @@ function V.sheet(st, cx)
 				if rule and panel.line then field("Line", tostring(panel.line), "line") else nil,
 				if not rule and panel.name then field("Server", panel.name, "name")
 					elseif panel.category then field("Category", U.sentence(panel.category:gsub("-", " ")), "category") else nil
-			), secret_actions(st, panel, nodes(button("close", "Close", "kit-proactive-close"),
-				if rule then button("open", "Open in editor", "kit-proactive-file") else nil)), true)
+			), secret_actions(st, panel, nodes(if rule then button("open", "Open in editor", "kit-proactive-file") else nil)), true)
 	end
 	local guide = kit_hint(st, cx)
 	if guide then return guide end

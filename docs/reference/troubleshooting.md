@@ -196,4 +196,4 @@ chezmoi owns a link that it manages, not the folder that the link reaches. When 
 | A chezmoi rule for this path uses a template, a pattern or a link. | A remove rule or an external uses a template or a pattern, or a source folder on the path is a link. Make the change in the chezmoi source. |
 | chezmoi did not give a complete answer. | chezmoi stopped with an error. Run `chezmoi managed` in a terminal to see the error, fix it, then make the change again. |
 
-To clear a review entry without changing the file, select **Dismiss**.
+To clear a review entry without changing the file, select **Keep in Learned** for a new learned skill or **Dismiss** for a fault.

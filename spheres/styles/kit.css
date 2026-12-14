@@ -332,11 +332,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	   under the name's box, and an item that cannot move keeps the icons' column. */
 	.kit-n > .kit-pk-k { flex: none; width: 44px; }
 	.kit-mx .kit-n > :is(.kit-pick,.kit-pk-k) { margin-right: -8px; }
-	.kit-g > .kit-n:not(.ks-bundle) { gap: 14px; }
+	.kit-g > .kit-n > .kit-g-t.is-al { margin-left: 7px; }
 	.kit-g > .kit-n > .sf-icon { width: 15px; height: 15px; }
 	.kit-nm { font-size: 14.5px; }
 	.kit-g-t { font-size: 14px; }
-	.kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 37px; }
+	.kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 43px; }
 	:is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; }
 	.kit-pick > .kit-pk-k > .sf-icon { width: 15px; height: 15px; }
 	.kit-pk-r { width: 20px; height: 20px; }
@@ -382,11 +382,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	   under the name's box, and an item that cannot move keeps the icons' column. */
 	.kit-n > .kit-pk-k { flex: none; width: 44px; }
 	.kit-mx .kit-n > :is(.kit-pick,.kit-pk-k) { margin-right: -8px; }
-	.kit-g > .kit-n:not(.ks-bundle) { gap: 14px; }
+	.kit-g > .kit-n > .kit-g-t.is-al { margin-left: 7px; }
 	.kit-g > .kit-n > .sf-icon { width: 15px; height: 15px; }
 	.kit-nm { font-size: 14.5px; }
 	.kit-g-t { font-size: 14px; }
-	.kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 37px; }
+	.kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 43px; }
 	:is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; }
 	.kit-pick > .kit-pk-k > .sf-icon { width: 15px; height: 15px; }
 	.kit-pk-r { width: 20px; height: 20px; }

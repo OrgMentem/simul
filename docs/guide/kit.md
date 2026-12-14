@@ -16,20 +16,20 @@ Kit offers a short tour on your first visit. To take it again, open **Kit displa
 
 The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
 
-In a wide window, the **Spheres** pane shows the skill count and description tokens for each sphere. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. Select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
+In a wide window, the **Spheres** pane shows the skill count and description tokens for each sphere. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
 
 On the phone, the sphere row shows the item count and the context of the sphere in view. A `≈` before the item count means the count is an estimate.
 
 Kit compares the estimated start of a session with the **Start budget**. **High context cost** marks an estimate above the budget. Until Simul has measured the start of a project in the sphere, Kit counts items only. Select **View in Kit** to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
 
-Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…**. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
+Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…** while no pick or draft waits. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-light.webp#only-light)
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-dark.webp#only-dark)
 
 ![Spheres shows one sphere at a time in Kit on the phone](../assets/screenshots/kit-phone-dark.webp)
 
-Each cell has one mark. **Kit hint** shows the legend. On the phone, the list holds what the sphere in view gets, so a row has no dot. A row shows a mark only for another state. The last group holds the items that the sphere does not get. A review lists items of every sphere, so there a dot marks an item that the sphere in view gets. A flame marks a new learned skill, and a label names the bundle only when it is not the sphere's own.
+Each cell has one mark. **Kit hint** shows the legend. On the phone, the list holds what the sphere in view gets, so a row has no dot. A row shows a mark only for another state. An item with a fault that omp does not load stays in the list, dimmed, with **Not loaded**. The last group holds the items that the sphere does not get. A review lists items of every sphere, so there a dot marks an item that the sphere in view gets. A flame marks a new learned skill. Outside a review, a label names the bundle only when it is not the sphere's own.
 
 | Mark | State | What it means |
 | --- | --- | --- |
@@ -68,11 +68,11 @@ When you add a matching source, Kit selects the suggested spheres and names the 
 
 **Not read in 30 days** means Kit found no reads of that skill in the sphere's checked omp session records. It does not count reads outside those records. Select **Turn off in** the named sphere to review a deny. The skill file stays in its bundle.
 
-**New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. When Kit knows the sphere where the skill was learned, **Move to** that sphere comes first. Otherwise, select **Keep in Learned**. This clears the review entry and leaves the skill where it is.
+**New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Keep in Learned**. This clears the review entry and leaves the skill where it is. When Kit knows the sphere where omp learned the skill, the first button moves the skill to that sphere's bundle.
 
 **Faults** shows items that need attention. You can dismiss a notice about a disabled item, a namespace or a name clash. The entry returns when its file changes. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file.
 
-On the Mac, select a review control above the table. On the phone, use the two controls at the end of the sphere row: the flame shows new learned skills and the warning mark shows faults. Select the same control again to return to all items.
+On the Mac, select a review control above the table. On the phone, use the flame or the warning mark at the end of the sphere row: the flame shows new learned skills and the warning mark shows faults. A control shows while its list has entries or is open. Select the same control again to return to all items.
 
 ## Change a bundle
 
@@ -80,9 +80,9 @@ Select **Move to…** to choose a bundle for any movable item, including a learn
 
 To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap the item's icon. A ring then takes the place of each icon that you can pick. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
 
-To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. Select the cell again to take the draft back. On the phone, open the item, then select the sphere under **Who gets it**. Select **Deny** or **Lift deny**. A row that shows a mark also opens that choice from the mark. The item's details also let you choose another list.
+To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. Select the cell again to take the draft back. On the phone, open the item, then select the sphere under **Who gets it**. Select **Deny** or **Lift deny**. A row that shows **Denied** or **Not allowed** also opens that choice from the mark. The item's details also let you choose another list.
 
-Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it, or **Keep** to keep the change and end Undo. On the phone, this choice is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list.
+Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it, or **Keep** to keep the change and end Undo. On an upright phone, this choice is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
 
 A form that holds text you type has no **Cancel** button: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Give to Simul**. Press `esc`, pull the sheet down on the phone or tap outside it to close the form. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. Forms with choices only, such as **Move to…** and **Who gets it**, keep **Cancel**.
 

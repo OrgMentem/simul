@@ -8,6 +8,7 @@ local U = require("./view_ui")
 local Write = require("./kit_write")
 local Writes = require("./kit_write_view")
 local SourceView = require("./kit_source_view")
+local Sources = require("./kit_sources")
 local Git = require("./kit_git")
 local StartBudget = require("./start_budget")
 local V = {}
@@ -66,6 +67,7 @@ end
 local function display(st, phone)
 	local model = st.model
 	local writable = model and not model.managed_on
+	local sources = st.phone and writable and not st.review and Sources.idle(st)
 	local function option(key, label, icon, act, checked)
 		return U.div("ar-vm-line", { U.el("div", { key = "t", class = "ar-vm-row" .. (if checked then " is-on" else ""),
 			title = label, attrs = { role = "button", ["aria-label"] = label, ["aria-pressed"] = if checked ~= nil then tostring(checked) else nil },
@@ -102,9 +104,10 @@ local function display(st, phone)
 			U.div("ar-vm-list", nodes(
 				budget_row,
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
-				-- A phone has no toolbar row: its two source verbs sit with the other setup verbs.
-				if st.phone and writable and not st.review then option("add-source", "Add source…", "branch", "kit-s-new") else nil,
-				if st.phone and writable and not st.review then option("import", "Import from skills CLI…", "terminal", "kit-s-import") else nil,
+				-- A phone has no toolbar row: its two source verbs sit with the other setup verbs,
+				-- while Sources takes them (no pick, draft or write in the way).
+				if sources then option("add-source", "Add source…", "branch", "kit-s-new") else nil,
+				if sources then option("import", "Import from skills CLI…", "terminal", "kit-s-import") else nil,
 				if writable then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
 				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
 					elseif writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
@@ -300,6 +303,8 @@ local function hint_body(st)
 		legend_row("deny", U.icon(STATE_ICONS.deny), "Denied by a list"),
 		legend_row("locked", U.icon(STATE_ICONS.restricted), "Not allowed by a restricted list"),
 		legend_row("off", U.icon(STATE_ICONS.off), "Off in its file"),
+		-- A phone's row has the flame without its word.
+		legend_row("new", U.icon("flame"), "New learned skill"),
 	}
 	local body = { U.text("kit-ro", INFO, "intro"), U.text("kit-strong", "Legend", "legend-title"), U.div("kit-lgs", legend, "legend") }
 	local cols = st.model and st.model.columns
@@ -425,12 +430,18 @@ local function cell_node(st, item, col)
 		label = col.name .. (if staged == "open" then " gets it after Apply" else " loses it after Apply")
 		title, kids = label, { U.icon(if staged == "open" then "plus" else "minus") }
 	elseif st.phone then
-		-- Every row above "does not get" is one the sphere gets, so a plain "gets it" has no mark.
+		-- A row above "does not get" is one the sphere gets, so a plain "gets it" has no mark.
+		-- A fault can keep an item there that omp does not load: that row has its words.
 		-- A review lists the whole kit: there the dot says that this sphere gets the item.
-		if cell.tone == "absent" or (cell.tone == "open" and not st.review) then return nil end
+		if cell.tone == "open" and not st.review then return nil end
+		if cell.tone == "absent" then
+			if st.review or not Model.attached_fault(st.model, item, col) then return nil end
+			label, title = col.name .. ": Not loaded", col.name .. ": " .. cell.reason
+		end
 		-- The Mac's marks, and words for the state.
 		-- A review covers the whole kit, so its rows keep only the mark.
 		kids = nodes(mark(cell), if worded(cell) or st.review then nil
+			elseif cell.tone == "absent" then U.text("kit-st-t", "Not loaded", "state")
 			else U.text("kit-st-t", cell.label .. (if cell.list then " · " .. cell.list else ""), "state"))
 	else
 		kids = nodes(mark(cell))
@@ -512,7 +523,8 @@ local function group_head(st, group, index, cols)
 		SourceView.head(git), SourceView.update(git)) else nil
 	local head = nodes(if not st.phone or folded then U.icon(if folded then "chev-r" else "chev") else nil,
 		if icon then U.icon(icon) else nil,
-		U.text("kit-g-t", source.label, "t"),
+		-- is-al: on a phone an unfolded head's title stands over its items' names (kit.css).
+		U.text("kit-g-t" .. (if st.phone and not folded then " is-al" else ""), source.label, "t"),
 		if has_path then U.text(if st.phone then "kit-g-w is-mono" else "kit-g-p" .. (if kind == "learned" then " is-keep" else ""), path, "p") else nil,
 		if st.phone and label and not has_path then U.text("kit-g-w", label, "reach") else nil,
 		if not kind or kind == "rest" or kind == "review" then U.text("kit-g-w", tostring(#group.rows), "n")
@@ -543,8 +555,10 @@ local BROKEN = { ["front-matter"] = "Missing or invalid front matter", ["blank-d
 -- a tone has a mark.
 local function notice_line(key, title, detail, icon, label, act, line)
 	if line then
+		-- The line is one button: its name holds the notice's words, then the verb.
+		local name = title .. (if detail then " · " .. detail else "") .. (if label then ": " .. label else "")
 		return U.el("div", { key = key, class = "kit-nt ks-notice kit-proactive is-line" .. (if icon == "x-circle" then " is-error" elseif icon == "info" then " is-info" else ""),
-			attrs = if act then { role = "button", ["aria-label"] = label } else nil,
+			attrs = if act then { role = "button", ["aria-label"] = name } else nil,
 			actions = if act then { click = act } else nil }, nodes(
 			U.el("span", { key = "mark", class = "kit-nt-i" }, if icon == "info" then {} else { U.icon(icon) }),
 			U.div("kit-proactive-copy", nodes(U.text("kit-nt-t", title, "title"),
@@ -772,7 +786,7 @@ local function cost_rows(st, drawer)
 					.. (if pick then " kit-sph-row" .. (if col.index == st.column then " is-on" else "") else ""),
 				title = if cost and cost.estimateOnly and type(st.model.start_budget) == "number" then "Items only, no probe"
 					elseif drawer then nil else title,
-				attrs = if pick then { ["aria-pressed"] = tostring(col.index == st.column) } else nil,
+				attrs = if pick then { ["aria-label"] = col.name, ["aria-pressed"] = tostring(col.index == st.column) } else nil,
 				actions = if pick then { click = "kit-sphere=" .. col.name } elseif drawer then nil else { click = "kit-column=" .. col.index } },
 				nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
 					if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
@@ -881,11 +895,11 @@ function V.footer(st)
 	local bar, slim
 	if writable then bar, slim = Writes.bar(st, button, false) end
 	-- A phone has two rows in one box: the sphere's name opens the spheres, and
-	-- Kit display holds the source verbs. On its side the two share one line
-	-- unless a draft needs the width (kit.css).
+	-- Kit display holds the source verbs. On its side a line that only waits
+	-- for Undo shares the sphere row's line (kit.css); a draft keeps its own.
 	if st.phone then
 		-- is-find: with the keyboard up, a line that only waits for Undo gives its room to the list.
-		return { U.div("kit-foot" .. (if slim or not bar then " is-row" else "") .. (if st.find then " is-find" else ""),
+		return { U.div("kit-foot" .. (if slim then " is-row" else "") .. (if st.find then " is-find" else ""),
 			nodes(bar, sphere_row(st)), "kit-foot") }
 	end
 	local costs = not st.wide and not st.write.form and next(st.model.cost_by_sphere)

@@ -125,10 +125,13 @@ function Inbox.scan(done: ({ string }) -> ())
 	end
 end
 
+-- One file a take moved: its new path and its name in the inbox.
+export type Taken = { path: string, name: string }
+
 -- Takes the named files out of the inbox into the private paste folder:
--- `done` gets the new paths, in the order given, without the ones that were
--- gone or taken by another roster.
-function Inbox.take(names: { string }, done: ({ string }) -> ())
+-- `done` gets the files moved, in the order given, without the ones that
+-- were gone or taken by another roster.
+function Inbox.take(names: { string }, done: ({ Taken }) -> ())
 	local dir = Inbox.dir()
 	if dir == nil or #names == 0 then
 		done({})
@@ -142,17 +145,40 @@ function Inbox.take(names: { string }, done: ({ string }) -> ())
 		if result.status ~= 0 then
 			warn_once("take failed", result.stderr)
 		end
-		local paths: { string } = {}
+		local moved: { Taken } = {}
 		for _, line in lines(result.stdout) do
-			if string.sub(line, 1, 1) == "/" then
-				table.insert(paths, line)
+			local path, name = string.match(line, "^(/[^\t]+)\t(.+)$")
+			if path ~= nil and name ~= nil then
+				table.insert(moved, { path = path, name = name })
 			end
 		end
-		done(paths)
+		done(moved)
 	end)
 	if not ok then
 		warn_once("cannot run inbox.sh", tostring(err))
 		done({})
+	end
+end
+
+-- Puts taken files back in the inbox under their names (the field they
+-- were for closed while they moved).
+function Inbox.give_back(files: { Taken })
+	local dir = Inbox.dir()
+	if dir == nil or #files == 0 then
+		return
+	end
+	local argv = { "/bin/bash", script(), "return", dir }
+	for _, file in files do
+		table.insert(argv, file.path)
+		table.insert(argv, file.name)
+	end
+	local ok, err = pcall(tern.process.run, argv, { timeout_ms = 20000 }, function(result: ProcessResult)
+		if result.status ~= 0 then
+			warn_once("return failed", result.stderr)
+		end
+	end)
+	if not ok then
+		warn_once("cannot run inbox.sh", tostring(err))
 	end
 end
 

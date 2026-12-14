@@ -1,0 +1,92 @@
+#!/bin/bash
+# Simul's inbox folder (lib/inbox.luau): the image files another tool puts
+# there, which Simul offers in the field being typed.
+#
+#   inbox.sh scan INBOX MAX_AGE TRASH
+#   inbox.sh take INBOX NAME...
+#
+# Both work only on an INBOX that is a real folder (not a link) of this user,
+# and only on its direct entries that are regular files (not links), whose
+# names do not start with a dot and end in .png, .jpg, .jpeg, .gif or .webp.
+#
+# scan: moves each such file whose modification time is more than MAX_AGE
+# seconds old to the Trash, reading the time again just before the move, and
+# prints `MTIME<TAB>NAME` for each one left, one line each (an expired file
+# that could not move is not listed). TRASH is
+# `trash` (/usr/bin/trash), `keep` (move nothing) or a folder path (the tests'
+# and the sandbox's fixture trash). Without /usr/bin/trash nothing moves and
+# the script says so on stderr; it still prints the list and exits 0.
+#
+# take: moves each NAME into this user's private folder (tools/private-dir.sh
+# simul, where pasted images go) under a new name made like a paste's
+# (MMDD-HHMMSS-XXXXXX.EXT) and prints each new path, one line each, in the
+# order given. A name that is gone, or that another roster took first, is
+# skipped. Exits 1 when the inbox or the private folder is refused.
+set -u
+umask 077
+
+mode=${1:-}
+inbox=${2:-}
+[ -n "$inbox" ] || { echo "usage: inbox.sh scan INBOX MAX_AGE TRASH | take INBOX NAME..." >&2; exit 2; }
+shift 2
+uid=$(id -u) || exit 1
+if [ -L "$inbox" ] || [ -z "$(find "$inbox" -prune -type d -user "$uid" 2>/dev/null)" ]; then
+	echo "$inbox is not a folder of this user (or is a link)" >&2
+	exit 1
+fi
+
+# NAME is an image file Simul may offer or take.
+offered() {
+	case $1 in '' | .* | */* | *$'\n'*) return 1 ;; esac
+	local lower
+	lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+	case $lower in *.png | *.jpg | *.jpeg | *.gif | *.webp) ;; *) return 1 ;; esac
+	[ -f "$inbox/$1" ] && [ ! -L "$inbox/$1" ]
+}
+
+case $mode in
+scan)
+	max=${1:-1800}
+	trash=${2:-keep}
+	if [ "$trash" = trash ] && [ ! -x /usr/bin/trash ]; then
+		echo "no /usr/bin/trash: inbox files stay" >&2
+		trash=keep
+	fi
+	now=$(date +%s)
+	for path in "$inbox"/*; do
+		name=${path##*/}
+		offered "$name" || continue
+		mtime=$(/usr/bin/stat -f %m "$path" 2>/dev/null) || continue
+		if [ $((now - mtime)) -gt "$max" ]; then
+			# Read again at the move: a file replaced since is judged anew.
+			if offered "$name" && mtime=$(/usr/bin/stat -f %m "$path" 2>/dev/null) && [ $(($(date +%s) - mtime)) -gt "$max" ]; then
+				if [ "$trash" = trash ]; then
+					/usr/bin/trash "$path" >/dev/null 2>&1 || echo "could not move $name to the Trash" >&2
+				elif [ "$trash" != keep ]; then
+					mkdir -p "$trash" && mv -n "$path" "$trash/" 2>/dev/null
+				fi
+				# Expired: never listed, moved or not.
+				continue
+			fi
+		fi
+		printf '%s\t%s\n' "$mtime" "$name"
+	done
+	;;
+take)
+	dir=$(/bin/sh "$(dirname "$0")/private-dir.sh" simul) || exit 1
+	for name in "$@"; do
+		offered "$name" || continue
+		ext=$(printf '%s' "${name##*.}" | tr '[:upper:]' '[:lower:]')
+		base=$(mktemp "$dir/$(date +%m%d-%H%M%S)-XXXXXX") || exit 1
+		if mv -n "$inbox/$name" "$base.$ext" 2>/dev/null && [ -f "$base.$ext" ]; then
+			printf '%s\n' "$base.$ext"
+		fi
+		rm -f "$base"
+	done
+	;;
+*)
+	echo "usage: inbox.sh scan INBOX MAX_AGE TRASH | take INBOX NAME..." >&2
+	exit 2
+	;;
+esac
+exit 0

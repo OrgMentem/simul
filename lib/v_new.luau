@@ -648,6 +648,11 @@ function V.form(ctx: C.ViewCtx): any
 					title = if extra.pending ~= nil then "Opening the new agent" else "Start anyway" })
 			else U.ibutton("send", "send", if extra.pending ~= nil then "Opening the new agent" else "Open the new agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
+		-- The inbox's chip, before send (lib/inbox_offer.luau).
+		local inbox_chip = require("./inbox_offer").chip(ctx, "f")
+		if inbox_chip ~= nil then
+			table.insert(kids[#kids].c, 3, inbox_chip)
+		end
 		-- The cause of a failed start stays as a line right above the field,
 		-- led by the failed glyph, where the reply field says its own
 		-- (lib/v_card.luau `outcome_rows`); nothing goes under the field.

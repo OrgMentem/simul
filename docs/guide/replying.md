@@ -116,6 +116,44 @@ Simul cannot save stays in the field as text; when Simul names a folder it
 cannot save to, that folder must be yours and closed to other users. A saved
 paste Simul cannot read when you send stops the send.
 
+## Images from the inbox
+
+Simul offers the images in its inbox folder. An image that another tool puts
+in that folder appears as a chip inside the field: the newest image and, when
+more than one waits, their count. Tap the chip to attach all of them, oldest
+first. Simul never attaches an image by itself.
+
+- The tap takes the files out of the inbox. Simul moves each one to the
+  private folder where it keeps pasted images, and the field gets a token, the
+  same as a pasted image. From then on the image is a pasted image: macOS
+  clears that folder in time.
+- If you remove an attached image from the field, the chip does not offer it
+  again, because it is no longer in the inbox.
+- The field with the chip is the new agent's message when that form is open.
+  Else it is the reply that you type, else the open card's reply.
+- An image whose file was last changed more than 30 minutes ago leaves the
+  offer, and Simul moves it to the Trash.
+
+The folder is `inbox` in Simul's export folder, next to the `attention.json`
+file that [the bar item and the hotkey](bar-and-hotkey.md) read. By default
+that is `~/.local/state/simul/inbox`, or `$XDG_STATE_HOME/simul/inbox`. The
+`SIMUL_INBOX_DIR` environment variable names another folder. The folder must
+be yours and a real folder, not a link. Simul reads only the regular files
+directly in it: PNG, JPEG, GIF and WebP files whose names do not start with a
+dot. It does not read subfolders or links, and does not touch other files.
+
+### Feed the inbox
+
+Any tool that puts image files in the folder can feed it: a screenshot tool, a
+script, or a sync app. To prevent half-written images, write each file under a
+name that starts with a dot, then rename it.
+
+For example, to send images from an iPhone: share them to the Mac with
+Taildrop (Tailscale's file sharing), and let a folder watcher (Hazel, a
+Folder Action or a Hammerspoon `hs.pathwatcher`) move each new image from the
+Taildrop folder into the inbox. Then tap the chip in the reply you type on
+the phone.
+
 ## omp's guess
 
 omp can guess your next message after each turn. Simul shows the guess in an

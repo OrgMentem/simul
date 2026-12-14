@@ -797,8 +797,13 @@ local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: strin
 		end
 	end
 	local out: { [string]: { blob: string, size: string?, fresh: boolean? } }? = nil
+	-- The inbox image the field's chip shows (lib/inbox_offer.luau).
+	local lists: { { string } } = { require("./lib/inbox_offer").paths() }
 	for _, buf in bufs do
-		for _, path in Images.paths(buf) do
+		table.insert(lists, Images.paths(buf))
+	end
+	for _, paths in lists do
+		for _, path in paths do
 			local shown = image_of(roster, cx, path)
 			if shown ~= nil then
 				local found = out or {}
@@ -3242,6 +3247,13 @@ local function tick()
 				elseif subs_due == true then
 					asked = true
 				end
+			end
+			-- The inbox's offer changed: a new offer on a reply comes into view.
+			local Offer = require("./lib/inbox_offer")
+			if Offer.poll(roster.ui) then
+				asked = true
+				local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, Offer.reveal_pane(roster.ui))
+				if agent ~= nil then queue_frame(roster, { card_path(roster, agent) .. ".reply" }, nil, "nearest") end
 			end
 			local flash = roster.scroll_flash
 			if flash ~= nil and tern.now() >= flash.until_ms then
@@ -5727,6 +5739,16 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if act == "inbox-add" then
+		require("./lib/inbox_offer").perform(ui, value, {
+			attach = function(buf: any, draft: C.Draft?, path: string) attach_token(roster, buf, draft, path) end,
+			agent = function(pane: number?) return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) end,
+			open_field = function(agent: C.Agent) open_field(roster, agent) end,
+			reveal = function(agent: C.Agent) queue_frame(roster, { card_path(roster, agent) .. ".reply" }, nil, "nearest") end,
+			render = function() pcall(function() roster.cx:render(); roster.cx:save() end) end,
+		})
+		return
+	end
 	-- A text tap whose field has gone already (find, an earlier tap of the
 	-- same view) does nothing, and keeps the wait that tap started.
 	if act == "text-leave" and ui.editing ~= tonumber(value) then

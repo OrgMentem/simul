@@ -113,6 +113,15 @@ near the phone, then paste within two minutes. See
 [Images and long pastes](replying.md#images-and-long-pastes) and
 [Known limits](../reference/limits.md#display-and-alerts).
 
+### Attach an image from the inbox
+
+When an image waits in Simul's inbox folder, a chip with its thumbnail shows
+in the field. Tap the chip to attach the images. Simul takes them out of the
+inbox, the same as pasted images. The keyboard stays open, so
+you can continue to type. See
+[Images from the inbox](replying.md#images-from-the-inbox) for how to feed
+the folder.
+
 ## New agent
 
 With omp, **＋** opens **Find a project** with the keyboard ready. The list

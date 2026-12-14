@@ -1403,6 +1403,36 @@ do
 	finish({ version = 1 })
 	click("kit-s-close")
 
+	-- Add source keeps a typed Source closed without Find skills, for its own target.
+	local function source_text()
+		return node(View.sheet(page, cx), function(p) return p.role == "kit-in-m" end).text
+	end
+	local typed = "acme/release-skills"
+	click("kit-s-new")
+	Kit.key(page, { name = "a", text = typed })
+	Kit.key(page, { name = "escape" })
+	check("esc closes Add source with typed text", page.sources.form == nil)
+	click("kit-s-new")
+	check("Add source reopens with the typed Source and the caret at its end",
+		source_text() == typed and page.sources.form.input.cursor == #typed)
+	click("kit-s-close")
+	notice(1)
+	check("a stack suggestion opens with its own Source, not the Add source draft", source_text() == next_url)
+	click("kit-s-close")
+	click("kit-s-new")
+	click("kit-s-resolve")
+	finish({ version = 1, refused = "No source at this address" })
+	click("kit-s-close")
+	click("kit-s-new")
+	check("a refused Find skills keeps the draft", source_text() == typed)
+	click("kit-s-resolve")
+	finish({ version = 1, candidate = "acme", name = "Release skills", commit = "a1b2c3d",
+		skills = { { name = "release", path = "skills/release", files = {} } } })
+	click("kit-s-close")
+	click("kit-s-new")
+	check("Find skills that resolves clears the draft", source_text() == "")
+	click("kit-s-close")
+
 	click("kit-column=3")
 	check("the suggestion has a row even when the selected sphere has no bundle folder",
 		text(View.body(page, nil, cx), "Next.js skills for 3 spheres"))

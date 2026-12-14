@@ -404,8 +404,7 @@ function V.sheet(st, cx, launch)
 		end
 		return sheet(st, cx, "Add source", "branch", {
 			editor("Source", form.input, "remote", "owner/repo, Git URL or skills.sh"), section("examples", "Examples", rows),
-		}, { button("cancel", "Cancel", if not busy then act("close") else nil),
-			if form.error and not busy then button("login", "Use my Git login", act("resolve-login")) else nil,
+		}, { if form.error and not busy then button("login", "Use my Git login", act("resolve-login")) else nil,
 			local_review,
 			button("next", "Find skills", if not busy and form.input.text ~= "" then act("resolve") else nil, "is-primary ks-next") }, true)
 	elseif screen == "skills" then

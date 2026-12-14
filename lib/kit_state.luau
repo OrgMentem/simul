@@ -90,7 +90,11 @@ function Kit.init(ui, api, saved, callbacks)
 		-- The review shows one list: "new" (learned skills to file) or "fault".
 		-- A record from before the split holds `true`; `progress` resolves it.
 		review = if saved.review == "new" or saved.review == "fault" or saved.review == true then saved.review else nil,
-		seen = {}, left = {}, stamp = 0, visit = 0, dirty = true, review_count = 0 }
+		seen = {}, left = {}, stamp = 0, visit = 0, dirty = true, review_count = 0,
+		-- Typed text of sheets closed without a send, by sheet kind and target
+		-- (kit_sources, kit_write). Memory only: Kit.save leaves it out, so a
+		-- reload drops these drafts.
+		drafts = {} }
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending

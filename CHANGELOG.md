@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.405.4
+
+- **A crew card's header has the header band** (user, 2026-12-14: "now it
+  looks different from other cards"). The header of an open crew card now
+  has the same tinted band as the header of every other card. The tab
+  chips stay below it, on the card.
+
 ## Changes in 0.405.3
 
 - **The × puts the cursor in the reply field.** A tap on the × of a card

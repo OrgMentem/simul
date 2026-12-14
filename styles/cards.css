@@ -68,9 +68,11 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	gap: 8px;
 	min-width: 0;
 }
-/* Header band (user, 2026-10-31: "tint/shade bg"); not on a one-line row. */
+/* Header band (user, 2026-10-31: "tint/shade bg"); not on a one-line row.
+   A crew card's header takes it too, its tabs below it (user, 2026-12-14:
+   "now it looks different from other cards"). */
 .sf-region.sf-region {
-& .ar-card-main > .ar-card-head {
+& .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
 	margin: -10px calc(-1 * var(--_c)) 0;
 	padding: 10px var(--_c) 8px;
 	background: var(--_h);
@@ -3061,7 +3063,8 @@ html.tn-touch .ar-card.is-open {
 	[data-surface^='plugin.simul.'] .ar-lane .ar-card.ar-crew.is-open {
 		height: auto; min-height: 0; max-height: none; flex: 0 0 100%;
 	}
-	.ar-crew-heading { width: 100%; }
+	/* The full width plus the header band's side margins. */
+	.ar-crew-heading { width: calc(100% + 2 * var(--_c)); }
 	.sf-region.sf-region .ar-crew .ar-card-main { padding: 4px 10px; }
 	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 2px 10px 0; --tab-h: 26px; }
 }

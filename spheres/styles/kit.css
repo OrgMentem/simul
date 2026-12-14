@@ -534,8 +534,9 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-proactive-copy > .kit-o { overflow-wrap: anywhere; }
 .kit-proactive.is-info > .sf-icon { color: var(--t3); }
 .kit-proactive.is-error > .sf-icon { color: var(--sf-c-error); }
-.kit-cost-row .kit-sum-t { flex: 1 1 0; min-width: 28%; overflow-wrap: anywhere; }
-.kit-cost-row .kit-sum-total { flex: 0 1 auto; min-width: 0; line-height: 1.25; }
+.kit-cost-row .kit-sum-t { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kit-cost-row .kit-sum-total { flex: none; white-space: nowrap; }
+.kit-cost-row.is-warn > .sf-icon, .kit-cost-row.is-warn .kit-sum-total { color: var(--sf-c-warning); }
 .kit-cost-tools { align-items: center; }
 .sf-region.sf-region button.ks-log { justify-content: flex-start; padding: 0 8px 0 42px; min-height: 24px; color: var(--t3); background: none; text-align: left; }
 .sf-region.sf-region button.ks-log:hover { background: var(--sf-shade); }

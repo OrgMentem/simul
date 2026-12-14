@@ -761,39 +761,53 @@ local function cost_text(cost, budget)
 	return label .. " · " .. tokens(cost.startTokens) .. " / " .. (budget / 1000) .. "k budget"
 end
 
-local function cost_warning(st, sphere, view)
+-- A sphere's row has room for one line: the skills and the start estimate.
+-- The budget shows only on a sphere over it, beside the warning mark; the
+-- row's tip holds the full numbers.
+local function cost_brief(cost, warning)
+	local start = cost.startTokens
+	local label = U.plural(cost.skills, "skill", "skills") .. " · " .. tokens(if type(start) == "number" then start else cost.descriptionTokens)
+	if warning then return label .. " / " .. (warning.startBudget / 1000) .. "k" end
+	return label
+end
+
+local function cost_warning(st, sphere)
 	local n = st.model.cost_warnings[sphere]
 	if n then
 		return notice_line("cost-warning-" .. sphere, "High context cost",
 			tokens(n.startTokens) .. " / " .. (n.startBudget / 1000) .. "k budget"
-				.. (if n.estimateOnly then " · Items only, no probe" else ""),
-			"warn", if view then n.action.label else nil, if view then "kit-cost-view=" .. sphere else nil)
+				.. (if n.estimateOnly then " · Items only, no probe" else ""), "warn")
 	end
 	return nil
 end
 
+-- Each sphere has one row. A sphere over the start budget marks its numbers
+-- with the warning; the row itself shows the sphere in Kit.
 local function cost_rows(st, drawer)
 	local rows = {}
 	for _, col in st.model.columns do
 		local draft = not drawer and Writes.project(st, col)
 		local cost = st.model.cost_by_sphere[col.name]
-		local title = col.reason or ("Show only what " .. col.name .. " gets")
+		local warning = st.model.cost_warnings[col.name]
 		-- A phone's sheet is its list of spheres: every sphere has a row, and a row shows that sphere.
 		local pick = drawer and st.phone
 		if cost or not drawer or pick then
-			table.insert(rows, U.el(if drawer and not pick then "div" else "button", { key = "c" .. col.index,
-				class = "kit-sum" .. (if cost then " kit-cost-row" else "")
-					.. (if pick then " kit-sph-row" .. (if col.index == st.column then " is-on" else "") else ""),
-				title = if cost and cost.estimateOnly and type(st.model.start_budget) == "number" then "Items only, no probe"
-					elseif drawer then nil else title,
+			local tip = table.concat(nodes(
+				if warning then "High context cost" else nil,
+				if cost then cost_text(cost, st.model.start_budget) else nil,
+				if cost and cost.estimateOnly and type(st.model.start_budget) == "number" then "Items only, no probe" else nil,
+				if drawer then nil else col.reason or ("Show only what " .. col.name .. " gets")), "\n")
+			table.insert(rows, U.el("button", { key = "c" .. col.index,
+				class = "kit-sum" .. (if cost then " kit-cost-row" else "") .. (if warning then " is-warn" else "")
+					.. (if drawer then " kit-sph-row" .. (if pick and col.index == st.column then " is-on" else "") else ""),
+				title = if tip ~= "" then tip else nil,
 				attrs = if pick then { ["aria-label"] = col.name, ["aria-pressed"] = tostring(col.index == st.column) } else nil,
-				actions = if pick then { click = "kit-sphere=" .. col.name } elseif drawer then nil else { click = "kit-column=" .. col.index } },
+				actions = { click = if pick then "kit-sphere=" .. col.name elseif drawer then "kit-cost-view=" .. col.name else "kit-column=" .. col.index } },
 				nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
 					if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
 						if col.estimated and st.model.sdk.status == "ready" then "Estimate" else nil), " · "), "p") else nil,
-					if not draft then U.text("kit-sum-total", if cost then cost_text(cost, st.model.start_budget) else count(col, true), "total") else nil)))
-			local warning = cost_warning(st, col.name, true)
-			if warning then table.insert(rows, warning) end
+					if warning and not draft then U.icon("warn") else nil,
+					if not draft then U.text("kit-sum-total", if cost then cost_brief(cost, warning) else count(col, true), "total") else nil)))
 		end
 	end
 	return rows
@@ -807,7 +821,7 @@ local function sphere_inspector(st)
 			or (if col.checked then count(col) .. " at the start of a session" else "Unknown"), "total"))
 		local cost = st.model.cost_by_sphere[col.name]
 		if cost then table.insert(body, U.text("kit-meta-k", cost_text(cost, st.model.start_budget), "context-cost")) end
-		local warning = cost_warning(st, col.name, false)
+		local warning = cost_warning(st, col.name)
 		if warning then table.insert(body, warning) end
 		for _, line in SourceView.sphere_lines(st, col.name) do table.insert(body, line) end
 		table.insert(body, sum_head("Bundles"))

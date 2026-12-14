@@ -1174,9 +1174,15 @@ do
 		has(mcp, "preview-tools") and has(mcp, "~/alpha/.agents/mcp.json") and not has(mcp, secret))
 	Kit.key(page, { name = "escape" })
 	check("the Spheres panel compares estimated start tokens with the budget",
-		has(body, "4 skills · ≈896 description tokens · ≈32.8k / 32k budget") and has(body, "Items only, no probe") and has(body, "View in Kit"))
+		has(body, "4 skills · ≈32.8k / 32k") and has(body, "4 skills · ≈896 description tokens · ≈32.8k / 32k budget")
+		and has(body, "Items only, no probe") and not has(body, "View in Kit"))
+	Kit.act(page, "kit-cost")
+	local sheet = View.sheet(page, cx)
+	check("the Spheres sheet gives the costly sphere one row and no separate warning line",
+		has(sheet, "4 skills · ≈32.8k / 32k") and not has(sheet, "View in Kit"))
+	Kit.act(page, "kit-proactive-close")
 	Kit.act(page, "kit-cost-view", "alpha")
-	check("View in Kit selects the costly sphere", page.only and page.column_name == "alpha")
+	check("a costly sphere's row selects that sphere", page.only and page.column_name == "alpha")
 	check("a broken item stays beside its attached bundle even when omp does not load it",
 		has(View.body(page, nil, cx), "Open skill"))
 	Kit.act(page, "kit-proactive", page.stamp .. ":3")

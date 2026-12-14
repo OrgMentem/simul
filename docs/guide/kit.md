@@ -16,11 +16,11 @@ Kit offers a short tour on your first visit. To take it again, open **Kit displa
 
 The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
 
-In a wide window, the **Spheres** pane shows the skill count and description tokens for each sphere. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
+In a wide window, the **Spheres** pane shows each sphere on one row, with its skill count and the estimated start of a session. Hover a row to see its description tokens. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
 
 On the phone, the sphere row shows the item count and the context of the sphere in view. A `≈` before the item count means the count is an estimate.
 
-Kit compares the estimated start of a session with the **Start budget**. **High context cost** marks an estimate above the budget. Until Simul has measured the start of a project in the sphere, Kit counts items only. Select **View in Kit** to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
+Kit compares the estimated start of a session with the **Start budget**. A warning mark and the budget show on the row of a sphere whose estimate is above the budget. Until Simul has measured the start of a project in the sphere, Kit counts items only. Select the row to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
 
 Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…** while no pick or draft waits. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 

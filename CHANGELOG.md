@@ -1,5 +1,27 @@
 # Simul and Spheres changelog
 
+## Changes in 0.409.2
+
+- Publishes the 0.409.0 changes: forms keep what you typed, and Cancel goes.
+
+## Changes in 0.409.0
+
+- **Forms keep what you typed; Cancel goes** (user, 2026-12-14: "keep
+  drafts on reopen, then drop Cancel"). Esc, the phone's pull and a tap
+  outside close the form, and the text stays for that form and target.
+  Open the same form again and the text is back, caret at the end. A save
+  ends the draft. Drafts live in memory: a reload drops them.
+  - **Settings:** a quick action (by its place), the **Classifier model**
+    search and the **Spheres** pattern. Esc in a field now closes the sheet
+    (it used to stop the field only). The foot holds **Save** alone.
+  - **Kit:** **Add source** keeps the typed Source for plain Add source and
+    for each stack suggestion; **Find skills** that resolves ends it.
+    **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**,
+    **Use existing Kit folder** and the bundle name in **Give to Simul**
+    keep their text by item; **Review change** ends it. These forms lose
+    **Cancel**. Choice-only forms (**Move to…**, **Who gets it**, **Give to
+    Simul**'s choice, an open Undo and the consent sheet) keep it.
+
 ## Changes in 0.408.1
 
 - **The inbox chip keeps clear of send on the phone.** On the phone the send

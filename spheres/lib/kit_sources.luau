@@ -122,6 +122,20 @@ local function buffer(value)
 	return buf
 end
 
+-- The Source text of an Add source closed without Find skills (esc, the
+-- phone's pull, a tap outside) waits for the same target: plain Add source,
+-- or one stack suggestion. Find skills that resolves clears it.
+local function paste_key(notice)
+	return if notice then "source-paste\0" .. notice.sphere .. "\0" .. (notice.stack_key or notice.stack) else "source-paste"
+end
+
+local function keep_paste(st, form)
+	if form.screen ~= "paste" and form.screen ~= "resolve-login" then return end
+	local notice, text = form.stack_notice, form.input.text
+	-- An empty field, or a suggestion's own text, is no draft.
+	st.drafts[paste_key(notice)] = if text ~= "" and not (notice and text == notice.input) then text else nil
+end
+
 local function available(st)
 	return not (st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or st.write.form or st.write.request or st.write.plan or st.write.parked or st.write.picked)
@@ -193,7 +207,7 @@ function S.review_stack(st, notice)
 			if not why then stage(st, form, raw, "attach") end
 		end)
 	else
-		show(st, { screen = "paste", input = buffer(notice.input), spheres = {}, stack_notice = notice })
+		show(st, { screen = "paste", input = buffer(st.drafts[paste_key(notice)] or notice.input), spheres = {}, stack_notice = notice })
 	end
 end
 
@@ -204,6 +218,7 @@ local function resolve(st, form, login)
 	request(st, "resolve", { input = form.input.text, login = login, sourceHint = hint }, function(raw, why)
 		form.screen = "paste"
 		if why or not (raw and raw.candidate and raw.skills) then return end
+		st.drafts[paste_key(notice)] = nil
 		form.resolved, form.screen, form.focus = raw, "skills", nil
 		form.skills = if raw.selected then { [raw.selected] = true } else {}
 		form.spheres, form.suggestions = {}, {}
@@ -301,7 +316,7 @@ function S.act(st, act, value)
 	if not available(st) or s.busy then return true end
 	local verb = act:sub(7)
 	if form and form.draft and (verb == "detail" or verb == "update" or verb == "follow" or verb == "notice" or verb == "new" or verb == "import") then return true end
-	if verb == "new" then show(st, { screen = "paste", input = buffer(), spheres = {} })
+	if verb == "new" then show(st, { screen = "paste", input = buffer(st.drafts[paste_key()]), spheres = {} })
 	elseif verb == "import" then
 		show(st, { screen = "import", input = buffer(s.project) })
 		refresh_after(st)
@@ -312,7 +327,9 @@ function S.act(st, act, value)
 		show(st, form)
 		review(st, form, if verb == "follow" then "follow" else "review", { id = value })
 	elseif not form then return true
-	elseif verb == "close" then release(st, form)
+	elseif verb == "close" then
+		keep_paste(st, form)
+		release(st, form)
 	elseif verb == "local-skills" and form.stack_notice and form.error and not form.draft then
 		st.proactive_panel = form.stack_notice
 		show(st, nil)

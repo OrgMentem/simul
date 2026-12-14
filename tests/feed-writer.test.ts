@@ -1266,9 +1266,23 @@ try {
 		watch();
 		assert.deepEqual(feed().prediction, { entry: "g6b", choices: ["Use bold here.", "Done."] },
 			"escapes and controls go, and a line with a secret placeholder is no guess");
-		branch.push(guess("late", "Old branch.\nOther.", { activeLeafId: "elsewhere" }), guess("late2", "Gone.", { activeLeafId: "elsewhere", completion: { offered: false } }));
+		// Off the leaf (`activeLeafId`): an effort change after the request still
+		// answers the last message; a late request of another branch does not.
+		const getEntry = ctx.sessionManager.getEntry;
+		ctx.sessionManager.getEntry = (id: string) => (physical ?? branch).find(entry => entry.id === id);
+		const effort: Entry = { type: "thinking_level_change", id: "effort", parentId: "g6b" };
+		const old: Entry = { type: "message", id: "old", message: { role: "user", content: "On another branch" } };
+		branch.push(effort);
+		physical = [...branch, old, guess("g6c", "Go on.\nStop here.", { parentId: "g6b", activeLeafId: "effort" })];
 		watch();
-		assert.deepEqual(feed().prediction?.entry, "g6b", "an entry appended off the leaf neither sets nor clears the guesses");
+		assert.deepEqual(feed().prediction, { entry: "g6c", choices: ["Go on.", "Stop here."] }, "an effort change keeps a late request's guesses");
+		physical.push(guess("late", "Old branch.\nOther.", { parentId: "old", activeLeafId: "effort" }),
+			guess("late2", "Gone.", { parentId: "old", activeLeafId: "effort", completion: { offered: false } }));
+		watch();
+		assert.deepEqual(feed().prediction?.entry, "g6c", "a late request of another branch neither sets nor clears the guesses");
+		ctx.sessionManager.getEntry = getEntry;
+		physical = undefined;
+		emit("session_tree"); flush();
 		branch.push(guess("g6", `${"x".repeat(501)}\nGo.`));
 		watch();
 		branch.push({ type: "model_usage", id: "other", parentId: "ask", purpose: "title", completion: { offered: true, reply: "Title" } });

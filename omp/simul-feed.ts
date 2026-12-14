@@ -1050,10 +1050,10 @@ function composerHolds(composer: string, text: string): boolean {
 const NO_PREDICTION = "NO_PREDICTION";
 const GUESS_MARKER = /^\s*(?:[-*\u2022]|\d{1,2}[.)])\s+/;
 const GUESS_QUOTED = /^(?:"([^"]*)"|\u201C([^\u201C\u201D]*)\u201D|`([^`]*)`)$/;
-// CSI and OSC sequences and two-character escapes, then the C0 (but tab and
-// line feed), DEL and C1 controls left.
-const GUESS_ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+// The C0 (but tab and line feed), DEL and C1 controls an escape strip leaves.
 const GUESS_CONTROL = /[\x00-\x08\x0B-\x1F\x7F-\x9F]/g;
+// omp strips escapes with Bun's own stripper, and the writer runs in omp's Bun.
+declare const Bun: { stripANSI(text: string): string };
 const SECRET_PLACEHOLDER = /\$\$(?:[A-Z0-9]+_)?[A-Z0-9]{4,}(?::[ULCM])?\$\$/;
 function predictionChoices(reply: string): string[] | null {
 	const lines = reply.split(/\r?\n/).map(line => line.replace(GUESS_MARKER, "")).filter(line => line.trim() !== "");
@@ -1064,7 +1064,8 @@ function predictionChoices(reply: string): string[] | null {
 		if (out.length === 0 && line.includes(NO_PREDICTION)) return null;
 		let text = line.toWellFormed();
 		if (text !== line) text = text.replaceAll("\uFFFD", "");
-		text = text.replace(GUESS_ANSI, "").replace(GUESS_CONTROL, "").replace(/\s+/g, " ").trim();
+		if (text.includes("\x1b")) text = Bun.stripANSI(text);
+		text = text.replace(GUESS_CONTROL, "").replace(/\s+/g, " ").trim();
 		const quoted = GUESS_QUOTED.exec(text);
 		if (quoted) text = (quoted[1] ?? quoted[2] ?? quoted[3] ?? "").trim();
 		// omp's bound is in UTF-16 units, which is never fewer than code points.
@@ -3562,14 +3563,16 @@ class Feed {
 
 	// One session entry for `prediction` (FEED.md §4.15): a composer-prediction
 	// usage entry gives the guesses omp offered (none when it offered none), and
-	// a message after it ends them. An entry appended off the leaf (a late
-	// request of another branch: `activeLeafId`) counts for nothing, as omp's
-	// own restore skips it. Returns whether `prediction` changed.
+	// a message after it ends them. An entry appended off the leaf
+	// (`activeLeafId`: an effort change, or a late request of another branch)
+	// counts only while it answers the conversation's last message, as omp
+	// offers it only then. Returns whether `prediction` changed.
 	#notePrediction(entry: Obj): boolean {
 		let next = this.prediction;
 		if (entry.type === "message") {
 			next = null;
-		} else if (entry.type === "model_usage" && entry.purpose === "composer-prediction" && entry.activeLeafId === undefined) {
+		} else if (entry.type === "model_usage" && entry.purpose === "composer-prediction" && (entry.activeLeafId === undefined
+			|| (this.#lastMessage(str(entry.parentId)) ?? false) === this.#lastMessage(str(this.ctx.sessionManager?.getLeafId?.())))) {
 			const completion = obj(entry.completion);
 			const reply = entry.stopReason === "stop" && completion?.offered === true ? str(completion.reply) : null;
 			const choices = reply !== null ? predictionChoices(reply) : null;
@@ -3581,6 +3584,19 @@ class Feed {
 		if (next?.entry === this.prediction?.entry) return false;
 		this.prediction = next;
 		return true;
+	}
+
+	// The id of the newest `message` entry at or above entry `id` on its
+	// branch; null when there is none within REPLAY_ENTRIES hops.
+	#lastMessage(id: string | null): string | null {
+		const sm = this.ctx.sessionManager;
+		let cursor = id === null ? undefined : obj(sm?.getEntry?.(id));
+		for (let hops = 0; cursor && hops < REPLAY_ENTRIES; hops++) {
+			if (cursor.type === "message") return str(cursor.id);
+			const parent = str(cursor.parentId);
+			cursor = parent === null ? undefined : obj(sm?.getEntry?.(parent));
+		}
+		return null;
 	}
 
 	compaction(at: number): void {

@@ -894,10 +894,7 @@ local function kit_hint(st, cx)
 	if st.tip then
 		return overlay(cx, "kit-hint", "Kit hint", "info", "kit-info-close", {
 			U.div("kit-ib", hint_body(st), "guide"),
-		}, {
-			button("close", "Close", "kit-info-close"),
-			button("tour", "Show the tour", if Kit.can_start_tour(st) then "kit-tour-show" else nil, "is-primary"),
-		}, true)
+		}, { button("tour", "Show the tour", if Kit.can_start_tour(st) then "kit-tour-show" else nil, "is-primary") }, true)
 	end
 	return nil
 end

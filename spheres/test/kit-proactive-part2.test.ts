@@ -214,6 +214,8 @@ test("Only verified successful omp skill reads use the cached observation, and a
 		const at = (delta: number) => new Date(start + delta).toISOString(), seal = new Date(start + 12_000);
 		const newSkill = skill(f.a, "failed-read"), used = skill(f.a, "called"), shared = skill(f.rel("omp"), "shared");
 		const otherClient = skill(f.a, "other-client");
+		// Spheres' own skill is never "not read": the rare task that needs it may come after a month.
+		skill(f.rel("spheres-bundle"), "spheres-kit");
 		const header = (id: string, cwd: string) => ({ type: "session", version: 3, id, cwd, timestamp: at(0) });
 		const request = (id: string, name: string) => ({ type: "message", timestamp: at(1), message: { role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: { path: `skill://${name}` } }] } });
 		const response = (id: string, name: string, file: string, isError = false) => ({ type: "message", timestamp: at(2), message: { role: "toolResult", toolName: "read", toolCallId: id, isError,

@@ -54,6 +54,8 @@ Select an item to see its source, where omp loads it and how much context it add
 
 Kit's sheets and panels have no **Close** button. On the Mac, press `esc` or click outside a sheet to close it. On the phone, pull the sheet down or tap outside it.
 
+The **Spheres** bundle holds the `spheres-kit` skill. Every session with a spheres file gets it, in every sphere and in Other. The skill tells agents how to read and change what sessions get through `simul kit`. Spheres ships the skill and a release updates it, so Kit cannot move or change it. You can deny it in a sphere.
+
 **Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
 chezmoi can link a bundle folder to a folder in its source whose name starts with a dot, such as `.agent-bundles`. Kit changes the files there, and **Allow** names that folder. Kit does not change files behind any other link.

@@ -44,6 +44,10 @@ folder, in [match order](../reference/spheres-file.md#3-which-spheres-hold-a-fol
   its projects folder, then its extra bundles. It takes the same bundles
   from spheres in **Also use**, without following their **Also use** entries.
   omp uses each real bundle folder once and skips missing folders.
+- **The Spheres skill:** every session also gets the `spheres-kit` skill.
+  It tells the agent how to read and change what sessions get, with
+  `simul which`, `simul why` and `simul kit`. A Spheres release updates it.
+  To turn it off, deny `skill:spheres-kit`.
 - **Settings:** omp merges arrays without duplicates. The first sphere
   value wins for each record key and for each other setting.
 - **Allows:** The first sphere and any spheres tied with it supply their allows.

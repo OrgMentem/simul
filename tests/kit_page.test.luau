@@ -75,6 +75,15 @@ check("a restricted glob explains the exact glob match", Model.reach(model.items
 check("a deny also names another matching source", Model.reach(model.items[2], first):find("/home/beta/.agents/rules/review.md", 1, true) ~= nil)
 check("an unrun provider is unknown and retains its reason", Model.cell(model.items[5], first).label == "Unknown" and Model.reach(model.items[5], first) == "Executable provider did not run")
 check("a missing projects folder does not read as a deny", Model.cell(model.items[1], model.columns[2]).label == "Varies by project")
+do
+	local raw = scan(2)
+	table.insert(raw.bundles, { kind = "spheres", path = "/rel/spheres/bundle", owner = { kind = "unmanaged", writable = false } })
+	table.insert(raw.items, { name = "spheres-kit", kind = "skill", path = "/rel/spheres/bundle/skills/spheres-kit/SKILL.md", bundle = "/rel/spheres/bundle" })
+	local loaded = Model.load(raw)
+	local last = loaded.bundles[#loaded.bundles]
+	check("Spheres' own bundle sorts after Learned and names its skill's group Spheres",
+		last.kind == "spheres" and last.label == "Spheres" and loaded.bundles[#loaded.bundles - 1].kind == "learned" and last.rows[1].name == "spheres-kit")
+end
 local function verify_children(node)
 	local n = 0
 	for k, child in node.c or {} do

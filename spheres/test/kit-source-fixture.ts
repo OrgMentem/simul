@@ -104,6 +104,7 @@ export function sourceFixture() {
 		PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: agentDir, OMP_PROFILE: "",
 		GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C",
 		SIMUL_KIT_TEST_GIT_CONFIG: config,
+		SIMUL_SPHERES_BUNDLE: f.rel("spheres-bundle"),
 	};
 	function git(cwd: string, ...args: string[]) {
 		const p = Bun.spawnSync([gitBin, "-c", "user.name=Kit fixture", "-c", "user.email=fixture@example.invalid",

@@ -344,6 +344,20 @@ test("scan and draft projection keep Shelf out of project reach", () => {
 	}
 });
 
+test("Kit shows Spheres' own skill as a read-only bundle that every project reaches, only with a spheres file", () => {
+	const f = fixture("spheres-bundle");
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+	const bundle = kit.bundles.find(b => b.kind === "spheres");
+	expect(bundle?.owner).toMatchObject({ writable: false });
+	const own = kit.items.find(i => i.bundle === bundle?.path && i.name === "spheres-kit");
+	expect(own?.owner).toMatchObject({ writable: false });
+	const project = projectKit(kit, f.projects);
+	expect(project.items).toContainEqual(own);
+	expect(project.plan.writes.find(w => w.id === "skills.customDirectories")?.value).toContain(canonicalPath(path.join(bundle!.path, "skills")));
+	const none = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(undefined, f.home), chezmoi: false });
+	expect(none.bundles.some(b => b.kind === "spheres")).toBe(false);
+});
+
 test("the lightweight estimate carries the member that restricts a skill", () => {
 	const f = fixture("estimate-restriction");
 	const cli = path.join(repo, "bin", "simul");

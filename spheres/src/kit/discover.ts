@@ -99,7 +99,7 @@ async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: 
 	const omp = options.omp === undefined ? installedOmp(kit.home) : options.omp ?? undefined;
 	const version = omp?.version;
 	const projection = project ? projectKit(kit, project) : undefined;
-	const staticItems = projection?.items ?? kit.items.filter(item => kit.bundles.some(b => b.path === item.bundle && ["global", "learned", "external"].includes(b.kind)));
+	const staticItems = projection?.items ?? kit.items.filter(item => kit.bundles.some(b => b.path === item.bundle && ["global", "learned", "external", "spheres"].includes(b.kind)));
 	const fallback = (reason: string): KitDiscovery => ({
 		version: KIT_VERSION, sphere, project, ompVersion: version ?? null, status: "unchecked", notices: [...notices, { message: reason }],
 		cells: staticItems.map(item => ({ ...item, state: "unknown", reason })), spheres: projection?.plan.spheres ?? [sphere], bundles: projection?.plan.bundles ?? [],

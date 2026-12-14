@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile, projectFacts } from "../anchors.ts";
-import { bundleModules, moduleName } from "../bundle.ts";
+import { bundleModules, moduleName, SPHERES_BUNDLE, SPHERES_SKILLS } from "../bundle.ts";
 import { ompProfile } from "../move/common.ts";
 import { files, isUnder, policyAddress } from "../paths.ts";
 import { planStartup, type PlanInput } from "../plan.ts";
@@ -11,7 +11,7 @@ import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
 import { localState, plainConsent } from "./owners/index.ts";
-import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
+import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice, type KitOwner } from "./types.ts";
 import { managedSourceAt, scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
 import { itemNotice, provenanceSphere } from "./proactive.ts";
 import { ruleSecrets } from "./rule-secrets.ts";
@@ -191,6 +191,8 @@ function profileConfig(agentDir: string, notices: KitNotice[]) {
 	} catch { notices.push({ path: agentDir, message: "Cannot read omp's configuration" }); }
 }
 
+const SPHERES_OWNER: KitOwner = { kind: "unmanaged", root: SPHERES_BUNDLE, writable: false, reason: "Spheres ships this; a release updates it" };
+
 function* configuredPackages(config: Record<string, unknown> | undefined, home: string) {
 	for (const entry of array(config?.extensions)) {
 		if (typeof entry !== "string" || !(entry.startsWith("~/") || path.isAbsolute(entry))) continue;
@@ -241,6 +243,10 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	addRoot(agentDir, "global");
 	addRoot(path.join(agentDir, "managed-skills"), "learned");
 	addRoot(path.join(home, ".agents"), "external");
+	if (policy.present && fs.existsSync(SPHERES_SKILLS)) {
+		addRoot(SPHERES_BUNDLE, "spheres");
+		roots.get(canonicalPath(SPHERES_BUNDLE))!.owner = SPHERES_OWNER;
+	}
 	const shelf = configured ? path.join(selectedFolder, "shelf") : state.shelf;
 	addRoot(shelf, "shelf");
 	if (fs.existsSync(localShelf) && canonicalPath(shelf) !== canonicalPath(localShelf)) {
@@ -285,7 +291,8 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		if (options.items || capped || budget.left === 0) break;
 		inventory(bundle, notices, budget, item => {
 			if (items.length >= MAX_ITEMS) { capped = true; return; }
-			item.owner = bundle.kind === "learned" ? { kind: "unmanaged", root: bundle.path, writable: false, reason: "omp owns Learned" } : own(item.path, bundle.path, bundle.kind === "package");
+			item.owner = bundle.kind === "learned" ? { kind: "unmanaged", root: bundle.path, writable: false, reason: "omp owns Learned" }
+				: bundle.kind === "spheres" ? SPHERES_OWNER : own(item.path, bundle.path, bundle.kind === "package");
 			items.push(item);
 		}, undefined, origins);
 	}
@@ -338,6 +345,7 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 		},
 		pathKey: p => canonicalPath(path.resolve(project, p === "~" ? home : p.startsWith("~/") ? home + p.slice(1) : p)),
 		sourceSkills: (bundle, spheres) => scopedSourceSkills(bundle, policy, spheres),
+		ownSkills: SPHERES_SKILLS,
 		...settings,
 	});
 }

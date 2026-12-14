@@ -1164,7 +1164,8 @@ if [ "${1:-}" = layers ]; then
 	t click '.ar-vm-eye.is-layers'
 	t click '.ar-vm-b[title^="Tracker"]'
 	shot projects-layer-sheet-wide-dark
-	t click '.ar-lcard-b[title="Close"]'
+	# The layers button closes the sheet and its menu.
+	t click '.ar-vm-eye.is-layers'
 	sleep 0.6
 	t click '.ar-row-pivot[title="Cards by layer"]'
 	t size 390 844

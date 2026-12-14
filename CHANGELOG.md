@@ -1,5 +1,377 @@
 # Simul and Spheres changelog
 
+## Changes in 0.404.2
+
+- **Release housekeeping.** Simul works as in 0.404.0. Each release now
+  also goes to the public repository.
+
+## Changes in 0.404.1
+
+- **Release housekeeping.** Simul works as in 0.404.0. This version is the
+  first public release since 0.382.0.
+
+## Changes in 0.404.0
+
+- **Automatic updates now install minor versions too.** The setting is now
+  **Install updates automatically**. A new major version still waits for
+  you to choose **Update**.
+- **A copy made by a release tool on another Mac now updates itself.**
+  Simul checks it like any installed copy. On its first update, Simul makes
+  the release clone at `~/.local/share/simul-release`. If the new version
+  does not start, Simul puts the copy you had back.
+
+## Changes in 0.403.2
+
+- **Simul no longer puts an older Spheres over a newer one.** Update leaves
+  a newer Spheres in place, and Kit asks you to update Simul instead of
+  offering an older Spheres.
+- **Edit spheres opens again after Simul installs Spheres for it,** instead
+  of leaving you in Projects after Tern reloads its plugins.
+- **No install after you leave.** If you leave Kit or Edit spheres before the
+  check ends, Simul does not install Spheres.
+- **A linked Spheres no longer uses up the automatic repair.** Once the link
+  is gone, Simul can still install Spheres by itself.
+
+## Changes in 0.403.1
+
+- **No second banner for each card after a Tern daemon update.** The fix in
+  0.309.2 covered a window that opens again, not a new session daemon. The
+  roster runs in the daemon, so a new daemon starts it again with nothing
+  remembered, and for a few seconds the window lists idle agents as exited.
+  Each card that came back to Needs you then got its banner again. Now,
+  for a minute after the roster starts, a card that its first lists left
+  out, whose wait and turn began before the roster started, comes back with
+  no banner and no count pop. A turn that ends after the start still gets
+  its banner.
+
+## Changes in 0.403.0
+
+- **Kit and Edit spheres set up Spheres themselves.** When Spheres is
+  missing, or is an older copy that Kit cannot use, Simul installs the
+  Spheres from its own release when you open Kit or Edit spheres. You do not
+  have to press a button. It tries once for each Simul version, and it does
+  not change a linked or newer Spheres.
+- **An older Spheres no longer stops Kit.** Kit opens with any Spheres that
+  has the same Kit contract. Before, almost every Simul release asked for a
+  new Spheres.
+- **Update also updates Spheres.** When Simul updates itself, it also
+  installs the matching Spheres over an installed copy.
+
+## Changes in 0.402.6
+
+- **The eye sits in the middle of Find on the iPhone again.** The eye in
+  the bottom row and in the open Find field sat low, most visibly in
+  landscape.
+
+## Changes in 0.402.4
+
+- **The eye opens its spheres on the Mac again.** When Tern kept a phone's
+  pane size after the phone left, or in a short or narrow Mac pane, the Mac
+  drew the spheres and the layers menu above the top of the window, out of
+  sight. They now rise over the start of the bottom row.
+
+## Changes in 0.402.2
+
+- **Kit can install or update Spheres itself.** When Kit shows that it needs
+  Spheres, or the Spheres from this Simul release, **Install Spheres** or
+  **Update Spheres** installs the Spheres folder that came with Simul. Tern
+  then reloads its plugins and Kit opens. A failure stays under the buttons.
+  A linked Spheres is left alone: update its folder.
+- **Check again** repeats the check without leaving Kit, for example after
+  you install Spheres by hand.
+
+## Changes in 0.402.1
+
+- **The compaction sheet scrolls to its end.** The sheet took its largest
+  height from the window, not from the room the pane or the phone's drawer
+  gave it, so the end of the ⓘ panel could stay out of reach.
+- **Its ⓘ and × are now the same size, on one line.**
+- **Its button names the choice only.** The cost is in the verdict above it.
+
+## Changes in 0.402.0
+
+- **The compaction sheet now opens with a verdict.** **Compact context** and
+  **Before your message** say in one sentence what happens and what it costs
+  against doing nothing, for example "omp runs Smolscan first: ≤$0.58, not
+  $3.28." One button takes that choice. A choice that already stands for your
+  next send shows a tick.
+- **Other choices** opens a row for each choice: its name, a bar and a size
+  for the context after, and one cost through your next reply. The rows no
+  longer carry text; a row's tooltip and the new **ⓘ** panel say what each
+  choice keeps.
+- **Compact context has "Leave as is", and every cost runs through the next
+  send.** You can now weigh a method against doing nothing. On a warm cache
+  the verdict says after how many turns a summary pays back: compact a warm
+  context for room, not for cost.
+- **The ⓘ panel plots the choices,** cost against the context after, with
+  Tern's scatter chart.
+- **Smolscan names your smol model and shows ceilings.** The model of omp's
+  `smol` role picks the turns that Smolscan keeps, and a test found very
+  different results by model. The sheet says which model that is and shows
+  Smolscan's size and cost with **≤**. Simul never recommends Smolscan.
+- **A cold card that omp does not compact gets a one-tap saving.** When a
+  method with no model call costs less than sending as is, the verdict names
+  it and a button takes it.
+- When omp's own cold step is none of the sheet's choices (a local summary in
+  your idle order), the sheet now shows it as omp's default. It used to mark
+  nothing.
+- The sheet opens in the middle of the pane on a Mac, as other sheets do.
+
+## Changes in 0.401.1
+
+- **`simul doctor` passes again with omp 19.6.0.** omp 19.6.0 keeps its
+  daemon running after the omp that started it stops. The doctor's second
+  launch then used the MCP server of the first launch and started none, so
+  the doctor reported that the extension did not attach it. Each launch now
+  has its own omp daemon, and the doctor stops that daemon after the launch.
+
+## Changes in 0.401.0
+
+- **The compaction sheet's sizes and prices now follow measured runs.** They
+  come from 14,704 omp session files:
+    - **Summary** leaves about 50K (61K for omp's local summary, 47K for a
+      handoff), whatever the context was. Simul said 12% of it, so a 51K
+      context showed "≈6K after".
+    - **Shake** keeps about 42% and stops at omp's 64K target. Simul said 92%.
+    - **Snapcompact** keeps about 49%, or about 32% on a context that stands
+      on a summary.
+    - **Smolscan**'s call reads at most 64K on the smol model, not the whole
+      context.
+- **A summary on a warm cache shows a price range.** Its read of the cache can
+  miss: 78 of 175 calls on one model did. The low end is a read that hits.
+- **A summary on a cold cache is priced as the provider bills it:** a cache
+  write at the short-lived rate for the provider's summary, new text for
+  omp's local one. Both counts used to differ between the two sheets.
+- **The cold warning counts only the choices the sheet offers.** A cheaper
+  send on another role no longer starts it; the sheet has had no roles since
+  0.398.0.
+
+## Changes in 0.400.2
+
+- **See when a reply makes a worker report to you.** The crew card explains
+  the change beside the quick replies. The note stays above the field while
+  you type or when omp suggests a reply.
+
+## Changes in 0.400.1
+
+- **An alert time or a snooze no longer counts as a move.** These keep the
+  agent in its lane: an alert time, a snooze outside Needs you, and taking a
+  message back from omp's queue. If the agent then moves by itself, the open
+  card follows it.
+- **A dismissed card no longer takes the Idle cursor.**
+- **Interrupt and send, and a command held for the turn's end, keep the card
+  with the agent.** They no longer clear another member's move on the same
+  crew card.
+- **A failed restart no longer counts as a move.**
+
+## Changes in 0.400.0
+
+- **Your reply no longer takes the open card to Working.** After a reply, an
+  answer or a send moves the agent to another lane, the next card of the old
+  lane opens. This now also applies to a crew card, the last card of a lane,
+  and an agent that starts work up to a minute after your send. An
+  empty lane shows no open card. The lane toggle still lands on the agent.
+- **An interrupt opens the next working card.** After **Interrupt and send**,
+  the card stays with the agent while its turn stops and starts again.
+- **A prompt you type in the agent's pane counts as yours.** If you jump to
+  the pane with `⏎` and type a prompt there, the next card opens in Simul,
+  as after a reply from the card.
+- **The open card no longer waits in its old lane.** An agent that moves by
+  itself takes its open card along at once, with no **Now Working** chip.
+  The lane counts no longer lag behind.
+
+## Changes in 0.399.3
+
+- **Scroll through a long draft without moving the cursor.** In New agent,
+  replies, dialog answers and quick actions, you can read from the first
+  line to the last. Typing or moving the cursor brings it back into view.
+
+## Changes in 0.399.2
+
+- **Snapcompact after a summary no longer claims to grow the context.**
+  0.398.1 said Snapcompact brings the summarised turns back. It does not: it
+  draws the summary and the turns since as images, and omp refuses a result
+  that does not shrink the context. The row is back with the other methods
+  that make no model call. At or under 64K it shows no size.
+
+## Changes in 0.399.1
+
+- **A prompt typed in a worker's pane moves it only when its lead is really
+  done.** A lead that started a new turn since it finished keeps the worker,
+  and so does a lead that Simul could not see but that still runs. Messages
+  your earlier **Leave crew** cancelled stay cancelled after the move. An omp
+  started on 0.399.0 needs a restart for a typed prompt to move it.
+
+## Changes in 0.399.0
+
+- **A prompt typed in a worker's omp pane moves it to you.** When the lead
+  finished with an idle worker or closed, a prompt you type in the worker's
+  pane makes it report to you, as a reply from Simul does. The worker reads a
+  note with your prompt. An omp started before this version needs a restart.
+- **The member list fills the crew card.** It grows down to the reply field
+  as its rows need, then scrolls, and its scrollbar shows on the phone too.
+- **The lead stands apart from its workers.** In the member list, the
+  workers' rows sit under the lead's row, indented, and the lead's row has an
+  **×** too: Simul asks first, and the workers stay open. A thin rule sets the
+  lead's tab apart from the workers' tabs.
+
+## Changes in 0.398.1
+
+- **The compaction sheet knows about an earlier summary.** After omp's summary,
+  **Snapcompact** brings the summarised turns back as images, so the context
+  can grow. The row now shows that size and sits under **More detail** when it
+  grows. The sheet also shows the summary's sizes.
+- **No recommendation for a small context.** At or under omp's 64K target the
+  sheet recommends nothing and says why. Before your message, **Spotlight**
+  and **Smolscan** are off there, and **Shake** says it drops only unused
+  output.
+
+## Changes in 0.398.0
+
+- **One sheet for compaction.** **Compact context…** in a card's menu, and a
+  tap on the context line of an open card, open the same sheet on the Mac and
+  on the phone. Each row says what it keeps, what it costs and how large the
+  context is after it.
+- **One Summary row.** Simul picks the command: `/handoff` while the agent
+  works, or on a warm cache when the provider has no server compaction;
+  otherwise `/compact remote`. Text in the reply field goes with it as the
+  focus.
+- **Before your message.** On a cold agent the sheet shows what runs before
+  your next send: omp's own method (marked **omp default**), Spotlight,
+  Smolscan, Snapcompact, Shake, Summary or **Send as is**. A pick runs with
+  your next send, and Simul cancels omp's own compaction for that send. The
+  context line names what runs, for example `before send: smolscan`.
+- The choices after omp's idle summary are in the same sheet. Role tabs, the
+  role step and **Always follow the recommendation** are gone; the setting
+  stays in **Settings › Replies**.
+
+## Changes in 0.397.0
+
+- **Crews no longer say "loose".** The member list shows **Land** only for a
+  worker whose lead never took its report and did not use it. A worker whose
+  lead closed has no **Lead closed** mark.
+- **A reply moves a finished worker to you.** When the lead finished with an
+  idle worker or closed, a message you send it from Simul makes it report to
+  you, as **Leave crew** does. The reply field says so. A `/` command does not.
+- **A removed folder shows as gone.** A folder with a minus takes the place of
+  the project mark on the tab, the card and the reply field.
+
+## Changes in 0.396.2
+
+- **Tap the header dots to see crew members.** Only the member list shows
+  loose workers and the option to ask their lead to land their work.
+  The tabs fade at the right edge as you scroll sideways.
+
+## Changes in 0.396.1
+
+- **The crew tabs now keep the chevron on the right.** Tap it to see all
+  member titles. The tabs take less height, and the × sits closer to the
+  active name. Messages fade as they scroll under the tabs.
+
+## Changes in 0.396.0
+
+- **Settings › Replies › Idle compaction shows omp's idle method order.**
+  The key to the card's cache line now names what omp does at each piece:
+  the methods of its idle timer at the mark (for example **Server
+  compaction**, 6 min before a one-hour cache goes cold) and the rest at
+  cold, where omp runs them before your next send (for example **Smolscan**,
+  else **Snapcompact**, else **Shake**). It also says that omp never
+  compacts an idle OpenAI Codex agent.
+- The cache line's mark follows omp 19.5's own plan for each agent's
+  model. A model whose first usable method works on a cold cache (omp's
+  default order, or a provider without server compaction) no longer shows a
+  compaction mark that never comes. The mark's title, and the title of
+  `compacts in 9m`, name the method.
+
+## Changes in 0.395.0
+
+- **Every command that a card sends ends from what omp does, not from what
+  it says.** Simul's omp extension now reports the outcome of `/compact`
+  with any method, `/btw`, `/switch`, a command omp does not know, code
+  commands and continue. A new omp version that words these outcomes
+  differently no longer leaves the card on its spinner until **Delivery not
+  confirmed**.
+- A refused compaction or side question shows after about 3 seconds. A
+  `/switch` that omp refuses fails after about 3 seconds: the card checks
+  that the model changed.
+- A command that omp still holds when the wait ends (it waits for the turn)
+  now shows as not confirmed, not as sent.
+- omp 19.5.1 draws each card of an ask's deck as its own pip. Simul read a
+  3-card deck as 1 card; it now reads all of them.
+
+## Changes in 0.391.0
+
+- **A handoff from a card ends from what omp does, not from what it says.**
+  Simul's omp extension now reports each `/handoff`: started, done, or
+  refused. The card moves to **Working** when omp starts the handoff and
+  comes back when omp applies it, also beside a running turn. A new omp
+  version that words its handoff differently no longer leaves the card on
+  its spinner until **Delivery not confirmed**.
+- A refused handoff still shows omp's reason when omp's pane shows one.
+  Otherwise the card says that omp did not start the handoff. A refusal
+  shows after about 3 seconds.
+- A handoff that you cancel in the pane (Esc), or that fails after it
+  starts, keeps the card in **Working** and shows as not confirmed after
+  the wait (up to 5 minutes): omp does not report it.
+
+## Changes in 0.387.0
+
+- **The arrival banner shows everywhere.** When an agent enters **Needs
+  you** and that lane is out of sight, a banner shows over the bottom row:
+  in **Arena**, **Kit**, on a project page, and in another lane on the phone
+  or in a narrow pane. Its point shows the control that opens **Needs
+  you**, and a tap on it opens the card there. A wide window with the
+  cursor in another lane shows the banner in the **Needs you** column. The
+  banner never covers a reply field, **Find**, a sheet or an edit.
+- **Settings › Alerts › Arrival banner** has three values: **Everywhere**
+  (the default), **Needs you** (the lane only, as before) and **Off**. A
+  banner that you had turned off stays off.
+- **Tern's agent banners: Fallback is gone.** Since Tern 0.9.52, a waiting
+  agent gets a card that stays until you answer it. With **Fallback**,
+  these cards came and went each time you opened a field or a sheet. A
+  saved **Fallback** now reads as **Hide**.
+- **Recommended Tern settings in Settings › Alerts › Tern.** The group
+  shows Tern's **Bring to the middle** (recommended: off) and **Needs
+  attention notification** (recommended: on). A tap changes the setting in
+  Tern. The install guide lists them too.
+
+## Changes in 0.386.3
+
+- **A restart no longer plays arrivals.** After **Restart idle agents that
+  run an older omp**, each restarted agent keeps its card as it was. Its
+  card gets no banner, no header sheen, no rail pip and no lane count pop.
+  A turn that the agent ends after the restart arrives as usual.
+
+## Changes in 0.384.0
+
+- **Rewinds in omp 19.5 reach the card again.** omp 19.5 (Tern 0.9.52)
+  rewinds inside the same session, so Simul's omp extension now reports
+  each move of the session's branch. A rewind in omp's pane (Edit &
+  resend, or the rewind page that `esc` twice opens) fills the card's
+  field again and shows the "Rewound in omp's pane" mark. An omp that
+  started before this update needs a restart.
+- **No Undo for an omp 19.5 rewind on the card.** On the mark and beside
+  _edited_, use omp's own Undo (the "Rewound … · Undo" notice in its
+  pane) or its rewind page. With omp 19.4, Undo works as before.
+- **The card follows omp's branch.** After a rewind in omp 19.5, the card
+  shows only the text of the branch omp is on, never a reply from the
+  branch it left.
+
+## Changes in 0.383.0
+
+- **Tern's needs-you cards for agents stay hidden on Simul.** Tern now
+  shows an agent that waits on you (a question, an approval, a sign-in) as
+  a card at the top right, not as a banner. With **Tern agent banners** at
+  **Hide**, or at **Fallback** while Simul's own banner can show, Simul
+  hides these cards while it has focus. Cards from plugins and failed
+  shell commands still show. A card stays until you handle it, so it shows
+  again when you leave Simul. Tern's Notification Center ⇧⌘I lists all
+  cards.
+- **Jump to next agent waiting for input is gone.** Use Tern's
+  **Peek next waiting** ⇧⌘U (Ctrl+Alt+U) instead. It also goes to the
+  agent that has waited longest first. A key binding to
+  `plugin.simul.next-waiting` no longer does anything.
+
 ## Changes in 0.382.0
 
 - **Secrets for MCP servers.** Move a password or token out of a server's

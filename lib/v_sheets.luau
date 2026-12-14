@@ -34,11 +34,8 @@ local ModelPick = require("./model_pick")
 local Sheets = {}
 
 -- `page`: the tab that shows the row (Sheets.PAGES); `head`: a group heading
--- drawn over the row; `of`: the device a choice is for, named beside its
--- segments; `joined`: the row is the next device's line of the setting
--- above (label and hint drawn once, on that row; user, 2026-11-26: the
--- active card's desktop and phone rows "reunited under one").
-export type Setting = { name: string, label: string, hint: string, default: boolean | string, page: number, head: string?, of: string?, joined: boolean? }
+-- drawn over the row.
+export type Setting = { name: string, label: string, hint: string, default: boolean | string, page: number, head: string? }
 
 -- The tabs (0.244.0; user, 2026-11-25, on the settings refactor: "should
 -- this item be in settings, or in the UI closer to the change it makes?",
@@ -59,16 +56,14 @@ Sheets.ALERTS, Sheets.REPLIES, Sheets.DISPLAY, Sheets.PROJECTS = 1, 2, 3, 4
 -- actions are the rows after these (`#Sheets.SETTINGS + n`).
 Sheets.SETTINGS = {
 	{ name = "sound", label = "Arrival sound", hint = "Plays when an agent starts waiting or finishes without a Tern alert", default = false, page = 1 },
-	{ name = "arrival_banner", label = "Simul arrival banner", hint = "Names each agent that enters Needs you", default = true, page = 1 },
-	{ name = "tern_banners", label = "Tern agent banners", hint = "While Simul has focus; Fallback shows one only when Simul cannot", default = "hide", page = 1 },
+	{ name = "arrival_banner", label = "Arrival banner", hint = "Names each agent that enters Needs you; Everywhere also shows it over Arena, Kit and the other lanes", default = "everywhere", page = 1 },
 	{ name = "snooze_alert", label = "Snooze alert", hint = "Wakes snoozed cards this long before their cache goes cold", default = "5", page = 1 },
 	{ name = "snooze_return", label = "Dismissed cards", hint = "Return puts dismissed cards back in Needs you at the snooze alert", default = "stay", page = 1 },
+	{ name = "tern_banners", label = "Agent banners", hint = "Tern's banners and cards for agents while Simul has focus", default = "hide", page = 1, head = "Tern" },
 	{ name = "update_check", label = "Check for updates", hint = "Asks GitHub once a day for the newest Simul version; sends no data about you", default = true, page = 1, head = "Updates" },
-	{ name = "update_auto", label = "Install patches automatically", hint = "Installs newer patch versions when update checks are on", default = false, page = 1 },
+	{ name = "update_auto", label = "Install updates automatically", hint = "Installs newer minor and patch versions when update checks are on; a new major version waits for you", default = false, page = 1 },
 	{ name = "palette", label = "Palette", hint = "Changes the colours of the lane rail, reason pills and project icons", default = "signal", page = 3 },
-	{ name = "active_card", label = "Active card", hint = "Outlines the card with the keys or dims the other cards", default = "ring", page = 3, of = "Desktop" },
-	{ name = "active_card_phone", label = "Active card on phone", hint = "Sets how the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
-	{ name = "quiet", label = "Compact other lanes", hint = "Folds and dims cards in other lanes while a card is open", default = false, page = 3 },
+	{ name = "other_lanes", label = "Other lanes", hint = "On desktop, dim other lanes while a card is open; Compact shows only dimmed headers", default = "normal", page = 3 },
 	{ name = "all_windows", label = "All windows", hint = "Includes agents from other Tern windows, even closed ones", default = false, page = 3 },
 	{ name = "key_hints", label = "Key hints", hint = "Learning hides key hints as you use the keys", default = "learn", page = 3, head = "Keys" },
 	{ name = "thumb", label = "Controls side", hint = "Moves the lane toggle and rail to the chosen side", default = "right", page = 3, head = "Phone" },
@@ -327,9 +322,6 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 				then { button, U.text("ar-set-d", "(default)", "d") }
 				else { button }))
 		end
-		if field.of ~= nil then
-			table.insert(right, U.text("ar-set-of", field.of, "of"))
-		end
 		table.insert(right, U.div("ar-choice-segments", segments, "segments"))
 		if field.name == "key_hints" then
 			-- Every hint again (roster.luau `hints-reset`).
@@ -351,19 +343,11 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 			U.text("ar-set-d", if on == field.default then "(default)" else "", "d"),
 		}, "t"))
 	end
-	local next_field = Sheets.SETTINGS[i + 1]
-	local joins = next_field ~= nil and next_field.joined == true
-	-- One setting over two rows: the label beside the first device's line,
-	-- the hint beside the next one's (its own hint is never drawn), so the
-	-- text and the lines each read as one column. The first row keeps the
-	-- hint too, for the phone's stacked rows (sheets.css shows one of them).
-	local text: { any } = if field.joined then { U.text("ar-set-h", Sheets.SETTINGS[i - 1].hint) }
-		else { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }
+	local text = { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }
 	local kids: { any } = { U.div("ar-set-b", text, "b"), U.div("ar-set-r", right, "r") }
 	return U.el("div", {
 		key = "row-" .. i,
-		class = "ar-set" .. (if choice then " ar-choice-setting" else "") .. (if sheet.sel == i then " is-cur" else "")
-			.. (if field.joined then " is-joined" else "") .. (if joins then " has-joined" else ""),
+		class = "ar-set" .. (if choice then " ar-choice-setting" else "") .. (if sheet.sel == i then " is-cur" else ""),
 		actions = if choice then nil else { click = "set=" .. field.name },
 	}, kids)
 end
@@ -392,6 +376,11 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			else
 				if field.head ~= nil then table.insert(body, group(field.head)) end
 				table.insert(body, setting_row(ctx, sheet, i, field))
+				if field.name == "tern_banners" then
+					-- Tern settings that conflict with Simul, while they are on
+					-- (lib/tern_prefs.luau).
+					for _, node in require("./tern_prefs").rows(ctx.tern_prefs) do table.insert(body, node) end
+				end
 				if field.name == "update_auto" and ctx.update ~= nil then
 					-- What the last check found, and Update (lib/update.luau).
 					local sessions: { string } = {}
@@ -650,6 +639,23 @@ local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 end
 
 local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local members = Route.extra(sheet).members
+	if members ~= nil then
+		local body = {}
+		for _, member in members do
+			local pane = member.identity.pane
+			local draft = ctx.ui.drafts[tostring(pane)]
+			local row = { U.lamp(member.identity.state), U.text("ar-sheet-agent-t", member.title) }
+			if draft ~= nil and string.find(draft.buf.text, "%S") ~= nil then
+				table.insert(row, U.text("ar-faint", "Draft"))
+			end
+			table.insert(body, U.div("ar-sheet-agent", row, "member-" .. pane))
+		end
+		return Sheets.panel(ctx, "close", "x", "Close the crew?",
+			"This stops the listed agents and deletes their drafts.",
+			U.div("ar-sheet-b", body, "body"),
+			confirm_foot(sheet, "Close " .. #members .. (if #members == 1 then " agent" else " agents"), true, true))
+	end
 	local row = Route.extra(sheet).background
 	if row ~= nil then
 		local body: { any } = { background_line(ctx, row) }
@@ -670,7 +676,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	for _, crew in (if ctx.list ~= nil then ctx.list.crews else nil) or {} do
 		if agent ~= nil and crew.root == agent.pane and #crew.members > 1 then
 			local n = #crew.members - 1
-			table.insert(body, U.text("ar-sheet-p", string.format("Its crew breaks up: %d %s open, loose", n, if n == 1 then "worker stays" else "workers stay"), "crew"))
+			table.insert(body, U.text("ar-sheet-p", string.format("Its crew breaks up: %d %s open", n, if n == 1 then "worker stays" else "workers stay"), "crew"))
 		end
 	end
 	local draft = if sheet.pane ~= nil then ctx.ui.drafts[tostring(sheet.pane)] else nil

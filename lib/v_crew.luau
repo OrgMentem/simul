@@ -108,7 +108,7 @@ function Crew.step(order: { number }, picked: number, n: number): number?
 	return if to ~= at then order[to] else nil
 end
 
--- Each member's name on its tab, lamp, loose mark and buttons: its tag
+-- Each member's name on its tab, lamp and buttons: its tag
 -- (Crew.short). Members that share a tag (a forked session, two titles that
 -- start the same, untitled `omp`s) add the first word of 3 to 12 letters
 -- that no other such member's title holds; when any of them has no such
@@ -166,7 +166,7 @@ end
 -- A crew's card, built in place of its root's (lib/links.luau): the crew's
 -- cache line as its top edge, as on every card, a header with the crew's
 -- title and lamps, then, open, the members' tabs and the picked member's own
--- card parts (Card.render). Card.finish gives it the outer node every card
+-- card parts (Card.body_parts). Card.finish gives it the outer node every card
 -- has; `place` as Card.member's.
 function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local Card = require("./v_card")
@@ -198,13 +198,25 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	else
 		cache, edge = Card.top_edge(ctx, root)
 	end
-	local heading = U.div("ar-crew-heading", {
-		U.div("ar-card-title ar-crew-title", {
-			U.icon("tree"),
-			U.text("ar-crew-title-t", C.project_label(ctx.settings, root.project) .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "t"),
-		}, "title"),
+	-- The header leads with the lead's own mark, as the lead's card of its
+	-- own would (Card.head_parts in its own lane: its project tile, with its
+	-- reason badge or spinner; the project's name in the tile's tooltip).
+	-- Nothing else marks the crew: the worker lamps and count say it closed,
+	-- the member tabs open (user, 2026-12-12, prototype crew-head design A:
+	-- "a crew card should not have a different logo at the start of it's
+	-- header; it should show the project logo of the lead").
+	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
+	local head_title = if parts ~= nil then parts.lead else {}
+	table.insert(head_title, U.text("ar-crew-title-t", root.title, "t"))
+	local row = {
+		U.div("ar-card-title ar-crew-title", head_title, "title"),
 		Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil),
-	}, "head")
+	}
+	if open and picked ~= nil then
+		for _, icon in require("./snooze").corner(ctx, picked, {}) do table.insert(row, icon) end
+	end
+	table.insert(row, U.ibutton("close-crew", "x", "Close all " .. #crew.members .. " crew members", "crew-close=" .. root.pane, "ar-card-x is-close"))
+	local heading = U.div("ar-crew-heading", row, "head")
 	local head = { heading }
 	if not open and crew.needs[1] ~= nil then
 		local need = Crew.agent(ctx.list, crew.needs[1])
@@ -225,21 +237,29 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	end
 	local main = U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head)
 	table.insert(kids, main)
+	-- The member list in place of the tabs (the header dots, Crew.lamps).
+	local listing = open and picked ~= nil and ctx.ui.info == "crew-titles-" .. root.pane
 	if open and picked ~= nil then
 		-- The member tabs: Simul's own buttons in Tern's segmented look (a
 		-- native tab's label takes spans only), each with its cache's time
 		-- left as a line along its top edge (user, 2026-11-29: "just the top
 		-- line for cache ttl", prototype/crew-tab-meters).
 		local tabs = {}
+		-- The list's worker rows, under the lead's row (user, 2026-12-13:
+		-- "we should distinguish the lead from the workers").
+		local workers = {}
+		local body = {}
 		-- A crew whose members run from more than one project gives each tab
 		-- its member's project mark, as the card header draws it (its tile
 		-- with the reason or spinner badge, Card.head_parts), in place of the
 		-- lane dot, and the project in the tab's title (user, 2026-12-11,
 		-- prototype/crew-tabs design A: "shouldnt we match card headers?").
+		-- A member whose folder is gone names no project: its mark says the
+		-- folder is gone (Crew.gone_mark).
 		local seen: { [string]: boolean }, projects = {}, 0
 		for _, pane in crew.members do
 			local member = Crew.agent(ctx.list, pane)
-			if member ~= nil and not seen[member.project] then
+			if member ~= nil and not member.cwd_gone and not seen[member.project] then
 				seen[member.project], projects = true, projects + 1
 			end
 		end
@@ -252,45 +272,67 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		for _, pane in Crew.order(crew) do
 			local member = Crew.agent(ctx.list, pane)
 			if member ~= nil then
-				local needs = table.find(crew.needs, pane) ~= nil
 				local line = Model.cache_line(member.cache, ctx.now)
 				local name = names[pane] or Crew.short(member)
-				local mark = if mixed then header_mark(member) else nil
-				local label = {
-					mark or U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"),
-					U.text("", name, "name"),
-				}
-				if member.loose and not needs then table.insert(label, U.text("is-n", "· loose", "n")) end
+				local gone = member.cwd_gone == true
+				local mark = if gone then Crew.gone_mark(member) elseif mixed then header_mark(member) else nil
+				local label = {}
+				table.insert(label, mark or U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"))
+				local caption = if listing and member.title ~= Crew.short(member) then member.title else name
+				table.insert(label, U.text(if listing then "ar-ct-full" else "", caption, "name"))
+				-- Land, with no state word, only for a worker its lead never took
+				-- a report from nor used (Links.unreported).
+				if listing and member.unreported then
+					local land = Crew.land(ctx, member, names)
+					if land ~= nil then table.insert(label, land) end
+				end
 				if line ~= nil then
 					table.insert(label, U.el("i", { key = "ttl", class = "ar-crew-ttl" .. (if line.tone == "expiring" then " is-expiring" else "") }, {
 						U.el("i", { key = "f", class = Model.width_class(line.value) }),
 					}))
 				end
+				if pane == picked.pane then
+					local member_ctx = table.clone(ctx)
+					member_ctx.ui = table.clone(ctx.ui)
+					member_ctx.ui.open, member_ctx.ui.crew_active = pane, nil
+					body = Card.body_parts(member_ctx, picked, {}, label)
+				end
+				-- Every row of the list closes its member only, the lead's too
+				-- (user, 2026-12-13: "the lead has no x to close"): a lead's close
+				-- asks first, and its workers stay open (lib/close_undo.luau). The
+				-- header's × closes them all.
+				local lead = pane == root.pane
+				if listing or pane == picked.pane then
+					table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close"))
+				end
 				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
-				local title = name .. (if mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
-				table.insert(tabs, U.el("button", {
+				local title = name .. (if lead then " · lead" else "") .. (if gone then " · its folder is gone" elseif mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
+				table.insert(if listing and not lead then workers else tabs, U.el("button", {
 					key = "t" .. pane,
-					class = "ar-ct" .. (if pane == picked.pane then " is-on" else ""),
+					class = "ar-ct" .. (if lead then " is-lead" else "") .. (if pane == picked.pane then " is-on" else "") .. (if gone then " is-gone" else ""),
 					title = title,
 					actions = { click = "crew-pick=" .. root.pane .. ":" .. pane },
 				}, label))
+				-- The tabs set the lead's apart from its workers' with a rule.
+				if lead and not listing and #crew.members > 1 then table.insert(tabs, U.el("i", { key = "sep", class = "ar-ct-sep" })) end
 			end
 		end
-		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs" }, tabs))
-		if picked.loose then table.insert(kids, Crew.loose_actions(ctx, picked, names)) end
-		local member_ctx = table.clone(ctx)
-		member_ctx.ui = table.clone(ctx.ui)
-		member_ctx.ui.open, member_ctx.ui.crew_active = picked.pane, nil
-		-- Its text box is keyed by the member (Card.box_key), so each tab keeps
-		-- its own place (lib/scroll_memory.luau).
-		local marked: any = member_ctx
-		marked.crew_member = root.pane
-		-- Its parts carry no top edge: the crew's line stands for it (Card.member).
-		local body = Card.render(member_ctx, picked)
-		for _, child in body.c or {} do
-			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
-			-- The member's header must not share the crew header's key.
-			if key == "main" then child.p.key = "member-main" end
+		-- The list is Tern's scroll node: its thumb shows on each scroll, also
+		-- on a phone, where a plain scroller's bar never shows (it waits for a
+		-- pointer; user, 2026-12-13: "there's no scrollbar here, even though it
+		-- does scroll"). Its worker rows sit in a group under the lead's row.
+		local members: any
+		if listing then
+			-- `tabs` holds the lead's row alone here (Crew.order puts it first).
+			table.insert(tabs, U.div("ar-crew-workers", workers, "workers"))
+			members = U.node("scroll", { key = "members", role = "ar-crew-scroll" }, tabs)
+		else
+			members = U.div("ar-crew-members", tabs, "members")
+		end
+		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, { members }))
+		for _, child in body do
+			-- Only a need or a work update can remain in the member's tap area.
+			if child.p.key == "main" then child.p.key = "member-info" end
 			table.insert(kids, child)
 		end
 		-- The tabs you are not on keep the form tabs omp draws for them
@@ -315,7 +357,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	end
 	-- Its menu and copy check are the picked member's (Card.finish: one check,
 	-- also while the crew is closed and draws no member parts).
-	local class = Card.classes(ctx, root, place, edge, false) .. " ar-crew"
+	local class = Card.classes(ctx, root, place, edge, false) .. " ar-crew" .. (if listing then " is-listing" else "")
 	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then
 		class ..= " is-dialog"
 	end
@@ -327,12 +369,9 @@ end
 
 -- The crew header's right end: a mark per worker (U.lane_mark: its lane's
 -- dot, or the kind's icon of one that needs you, its reason in the title),
--- their count, and first its loose workers (CONTEXT.md: loose
--- child): one by name, several by count with the names in the title, so the
--- mark keeps one width however many there are (six untagged `omp` workers
--- spelt out squeezed the crew's title to a column of letters on a phone).
+-- and their count. On an open card these toggle the member list.
 function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, picked: number?): any
-	local kids, loose, policies = {}, {}, nil
+	local kids, policies = {}, nil
 	for _, pane in Crew.order(crew) do
 		local member = Crew.agent(ctx.list, pane)
 		if member ~= nil and pane ~= picked then
@@ -348,18 +387,19 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 			local said = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on another agent" else lane
 			local name = names[pane] or Crew.short(member)
 			table.insert(kids, U.lane_mark(lane, member, ctx.settings.palette, "ar-crew-dot", "d" .. pane, name .. ": " .. said))
-			if member.loose then table.insert(loose, name) end
 		end
 	end
 	local n = #crew.members - 1
 	table.insert(kids, U.text("ar-crew-n", tostring(n), "n"))
 	local out = { U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids) }
 	if policies ~= nil then table.insert(out, 1, Marks.policy_mark(table.concat(policies, "\n"))) end
-	if #loose > 0 then
-		local names = table.concat(loose, ", ")
-		local said = if #loose == 1 then loose[1] else tostring(#loose)
-		table.insert(out, 1, U.el("span", { key = "loose", class = "ar-crew-loose", title = names .. ": the lead finished without " .. (if #loose == 1 then "it" else "them") },
-			{ U.icon("warn"), U.text("ar-crew-loose-t", said .. " loose", "t") }))
+	if picked ~= nil then
+		local id = "crew-titles-" .. crew.root
+		local listing = ctx.ui.info == id
+		return U.el("button", {
+			key = "count", class = "ar-crew-count ar-crew-titles", title = if listing then "Show tabs" else "Show members",
+			attrs = { ["aria-expanded"] = tostring(listing) }, actions = { click = "info=" .. id },
+		}, out)
 	end
 	return U.el("span", { key = "count", class = "ar-crew-count" }, out)
 end
@@ -401,22 +441,21 @@ function Crew.parent(list: C.List?, agent: C.Agent): C.Agent?
 	end)
 end
 
--- A loose worker's ways out, under the tabs while its tab is picked: close
--- it, or ask its parent to land its work (CONTEXT.md: land, close), only while
--- a live parent can take that prompt.
-function Crew.loose_actions(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string }): any
-	local name = names[member.pane] or Crew.short(member)
-	local pane = tostring(member.pane)
-	local kids = {
-		U.el("button", { key = "close", class = "ar-crew-act", actions = { click = "sheet-close=" .. pane } },
-			{ U.icon("x"), U.text("", "Close " .. name, "t") }),
-	}
+-- A tab's mark for a member whose folder is gone, in place of its dot.
+function Crew.gone_mark(member: C.Agent): any
+	return U.el("span", { key = "dot", class = "ar-crew-gone", title = "Its folder is gone: " .. member.cwd }, { U.icon("folder-minus") })
+end
+
+-- An unreported worker's Land: close lives on the tab. Only a live parent
+-- can take the land prompt.
+function Crew.land(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string }): any?
 	local parent = Crew.parent(ctx.list, member)
-	if parent ~= nil then
-		table.insert(kids, U.el("button", { key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. pane } },
-			{ U.icon("check"), U.text("", "Ask " .. (names[parent.pane] or Crew.short(parent)) .. " to land " .. name, "t") }))
-	end
-	return U.div("ar-crew-acts", kids, "acts")
+	if parent == nil then return nil end
+	local name = names[member.pane] or Crew.short(member)
+	return U.el("button", {
+		key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. member.pane },
+		title = "Ask " .. (names[parent.pane] or Crew.short(parent)) .. " to land " .. name,
+	}, { U.text("", "Land", "t") })
 end
 
 return Crew

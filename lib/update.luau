@@ -3,7 +3,8 @@
 -- update command, so Simul asks the public repository for its version tags
 -- at most once a day (Settings › Alerts › Check for updates, on by default)
 -- or when you ask, and Update runs the documented steps for this install
--- kind. Automatic patch updates are opt-in.
+-- kind. Automatic updates (minor and patch versions, never a new major) are
+-- opt-in.
 --
 -- tools/update.sh does the Git and Tern work: `check` names the install kind
 -- and lists the tags with one anonymous `git ls-remote`; `run` fetches, checks
@@ -124,10 +125,16 @@ function Update.record(api: any): Record?
 	return raw :: any
 end
 
+-- A tools/tern-release folder on the Mac that holds its source: that Mac
+-- releases with tern-release. A copy of one on another Mac, whose source
+-- folder is not there, updates from the public release like any copy.
 local function release_managed(api: any): boolean
 	if S.release_managed == nil then
-		local ok, exists = pcall(api.fs.exists, api.plugin.dir .. "/.tern-release.json")
-		S.release_managed = ok and exists == true
+		local ok, text = pcall(api.fs.read, api.plugin.dir .. "/.tern-release.json", 65536)
+		local source = if ok and type(text) == "string" then string.match(text, '"source"%s*:%s*"([^"]+)"') else nil
+		local found, exists = false, false
+		if source ~= nil then found, exists = pcall(api.fs.exists, source) end
+		S.release_managed = found and exists == true
 	end
 	return S.release_managed == true
 end
@@ -356,7 +363,7 @@ local function start_run(api: any, now: number, record: Record?, automatic: bool
 	if S.run ~= nil and S.run.state == "running" then return false end
 	local version, current = record.latest, Update.current(api)
 	if version == nil or not Update.newer(version, current) then return false end
-	if automatic and (not Auto.is_patch(version, current) or (expected ~= nil and version ~= expected)
+	if automatic and (not Auto.is_minor(version, current) or (expected ~= nil and version ~= expected)
 		or version == skipped_version(api) or auto_attempted(api, version)) then return false end
 	local cli = cli_path(api)
 	if cli == nil then

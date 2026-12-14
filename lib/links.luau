@@ -371,7 +371,7 @@ end
 -- `sessions`: the omp sessions alive anywhere on this machine (the host's
 -- turn facts, every window's panes), so a parent that only another window
 -- lists is not taken for a closed one. Nil (a list merged again): an agent
--- whose parent this list does not hold keeps the loose mark it came with.
+-- whose parent this list does not hold keeps the released mark it came with.
 -- A crew's root stands in its crew's lane and keeps its own lane as
 -- `own_lane`; every other field of every member stays its own (the crew's
 -- card finds the member it stands for itself, Model.face).
@@ -380,13 +380,16 @@ function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boo
 	local was: { [number]: boolean } = {}
 	for _, a in list.agents do
 		if a.own_lane then a.lane = a.own_lane end
-		was[a.pane] = a.loose == true
-		a.crew, a.hidden_in_crew, a.loose, a.own_lane = nil, nil, nil, nil
+		was[a.pane] = a.released == true
+		a.crew, a.hidden_in_crew, a.own_lane, a.released, a.unreported = nil, nil, nil, nil, nil
 		agents[a.pane] = a
 	end
 	local crews = L.crews(agents, edges)
 	for _, a in agents do
-		if L.loose(a, agents, edges, sessions, was[a.pane]) then a.loose = true end
+		if L.released(a, agents, edges, sessions, was[a.pane]) then
+			a.released = true
+			if L.unreported(a, agents) then a.unreported = true end
+		end
 	end
 	local counts = { needs = 0, working = 0, idle = 0 }
 	for _, crew in crews do
@@ -402,13 +405,27 @@ function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boo
 	list.facts.counts = C.lane_counts(list.agents)
 end
 
--- A loose child (CONTEXT.md): a live, idle worker that still reports to its
--- parent when the parent closed, or ended a turn with a done report (no
--- reason, `done` or `finished`) that did not use it (its turn's hands do not
--- name the worker), with no open message between them. A parent this list
--- does not hold is closed only when `sessions` does not name it either;
--- without `sessions`, `was` (the mark the agent came with) stands.
-function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [string]: boolean }?, was: boolean?): boolean
+-- Whether the live parent `p` no longer waits on its idle worker `a`: it
+-- neither works nor waits, ended its turn with a done report (no reason,
+-- `done` or `finished`), and no message between them is open.
+local function finished(p: C.Agent, a: C.Agent, edges: { SavedEdge }): boolean
+	if busy(p) then return false end
+	local why = if p.reason ~= nil then p.reason.kind else nil
+	if why ~= nil and why ~= "done" and why ~= "finished" then return false end
+	for _, e in edges do
+		if (e.from == p.pane and e.to == a.pane) or (e.from == a.pane and e.to == p.pane) then return false end
+	end
+	return true
+end
+
+-- A released worker (CONTEXT.md): a live, idle worker that still reports to
+-- its parent when the parent closed, or ended a turn with a done report (no
+-- reason, `done` or `finished`) with no open message between them, whether
+-- or not that turn used the worker. A message from you makes it report to
+-- you (roster.luau do_send). A parent this list does not hold is closed only
+-- when `sessions` does not name it either; without `sessions`, `was` (the
+-- mark the agent came with) stands.
+function L.released(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [string]: boolean }?, was: boolean?): boolean
 	if not live(a) or a.state ~= "idle" or a.reports_to ~= "parent" or a.lineage == nil then return false end
 	local session = (a.lineage :: C.Lineage).parent_session
 	local parent = C.stands_for(agents, session, function(o) return o.pane ~= a.pane and live(o) end)
@@ -423,15 +440,21 @@ function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [
 		if sessions == nil then return was == true end
 		return sessions[session] ~= true
 	end
+	return finished(parent :: C.Agent, a, edges)
+end
+
+-- An unreported worker (CONTEXT.md): a released worker `a` whose live parent
+-- never took its report (its last turn answered the parent's request:
+-- `reported`, Links.prepare) and whose parent's last turn did not use it
+-- either: the one worker the member list offers to land. The parent's last
+-- turn alone is not enough: a worker merged two turns ago is not unreported.
+function L.unreported(a: C.Agent, agents: Agents): boolean
+	local parent = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= a.pane and live(o) end)
+	if parent == nil then return false end
 	local p = parent :: C.Agent
-	if busy(p) then return false end
-	local why = if p.reason ~= nil then p.reason.kind else nil
-	if why ~= nil and why ~= "done" and why ~= "finished" then return false end
+	if a.reported ~= nil and a.prompt_sender == p.pane then return false end
 	for _, hand in p.hands or {} do
 		if hand.to == a.pane then return false end
-	end
-	for _, e in edges do
-		if (e.from == p.pane and e.to == a.pane) or (e.from == a.pane and e.to == p.pane) then return false end
 	end
 	return true
 end
@@ -604,14 +627,16 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	end
 	return turns
 end
-local function store(t: any, edges: { SavedEdge }, turns: any, previous: any)
+-- `released`: the released workers' sessions (L.released_sessions), for the
+-- omp extension.
+local function store(t: any, edges: { SavedEdge }, turns: any, previous: any, released: any)
 	local rows: { [string]: { SavedEdge } } = {}
 	for _, e in edges do
 		local key = tostring(e.from)
 		rows[key] = rows[key] or {}
 		table.insert(rows[key], e)
 	end
-	local value = { schema = 1, panes = rows, turns = turns }
+	local value = { schema = 1, panes = rows, turns = turns, released = released }
 	if not Kv.equal(value, previous) then Kv.set(t, C.LINKS_KEY, value) end
 end
 
@@ -706,7 +731,8 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 	end
 	for _, e in retained do
 		if facts[e.from] == nil or facts[e.to] == nil then
-			store(t, retained, if type(view) == "table" then view.turns else {}, previous)
+			store(t, retained, if type(view) == "table" then view.turns else {}, previous,
+				if type(previous) == "table" then previous.released else nil)
 			return
 		end
 	end
@@ -741,7 +767,35 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			a.reports_to, a.cancelled = C.reports_to(a.lineage, if ok then C.read_report(raw) else nil)
 		end
 	end
-	store(t, L.reconcile(agents, retained, now), turns, previous)
+	local edges = L.reconcile(agents, retained, now)
+	store(t, edges, turns, previous, L.released_sessions(agents, edges))
+end
+
+-- The omp sessions of the released workers among `agents` (L.released), or
+-- nil for none: the ledger's `released`, which the omp extension reads when
+-- you type a prompt to a worker (omp/FEED.md, the leave by your prompt).
+-- Each is `{ why, turn? }`: `finished` (its live lead finished with it;
+-- `turn` is when that lead's last turn began, so a later turn's request is
+-- not covered) or `closed` (no live pane runs its lead). `agents` are the
+-- host's, every pane of the machine with facts, so a lead whose pane has no
+-- facts yet reads as closed: the extension checks the lead's own feed.
+function L.released_sessions(agents: Agents, edges: { SavedEdge }): { [string]: { why: string, turn: number? } }?
+	local sessions: { [string]: boolean } = {}
+	for _, a in agents do
+		if a.omp_session ~= nil then sessions[a.omp_session :: string] = true end
+		for _, old in a.forked_from or {} do sessions[old] = true end
+	end
+	local out: { [string]: { why: string, turn: number? } }? = nil
+	for _, a in agents do
+		local session = a.omp_session
+		if session ~= nil and L.released(a, agents, edges, sessions) then
+			local lead = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= a.pane and live(o) end)
+			local set = out or {}
+			set[session] = if lead ~= nil then { why = "finished", turn = lead.turn_started } else { why = "closed" }
+			out = set
+		end
+	end
+	return out
 end
 
 return L

@@ -1,0 +1,8 @@
+#!/bin/bash
+# tern-release runs this after a Simul release is live (TERN_RELEASE_DIR, the
+# release folder; TERN_RELEASE_SOURCE, the source checkout). It publishes that
+# release: the public main, the release branch and the version tag. A non-zero
+# exit makes tern-release report "release is live but publishing failed".
+set -euo pipefail
+: "${TERN_RELEASE_DIR:?run by tern-release}" "${TERN_RELEASE_SOURCE:?run by tern-release}"
+exec "$TERN_RELEASE_SOURCE/tools/publish-release" "$TERN_RELEASE_DIR" --push

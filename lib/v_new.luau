@@ -612,13 +612,14 @@ function V.form(ctx: C.ViewCtx): any
 			}, "updates"))
 		end
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
-		-- `maxLines` is only the switch for Tern's caret follow: new-agent.css takes
-		-- the line cap off and bounds the box by the form's share instead (55 %).
+		-- `maxLines` enables the scroller; new-agent.css replaces the line cap
+		-- with the form's share (55 %).
 		local kids: { any } = {
 			U.node("editor", {
 				key = "editor",
 				text = form.prompt.text,
 				cursor = TextEdit.cursor16(form.prompt),
+				followCursor = active and require("./composer_scroll").follow(ctx, form.prompt, nil, ctx.ui.settings_rows),
 				decor = Images.decor(form.prompt.text),
 				placeholder = "What should the agent do?",
 				maxLines = 99,

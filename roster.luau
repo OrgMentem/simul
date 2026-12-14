@@ -138,13 +138,13 @@ type Roster = {
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
-	closing: { [string]: number }, -- close action id -> pane; its draft goes when the close is `done`
+	closing: { [string]: { pane: number, after: ((string) -> ())? } }, -- one pending close per action id
 	sent_out: { [string]: { pane: number, at: number, hand_to: number?, picks: number } }, -- a send's action id -> its card folded at the send (`fold_sent`), the card it handed the open card on to, and `picks` then
 	picks: number, -- how many times `select_pane` ran: a failed send reopens its card only if no card was picked since it
 	minute: number,
 	frame: Frame,
 	frame_timer: any,
-	tap: Route.Tap?, -- the card a tap just opened or closed: a second tap within Route.DOUBLE_MS jumps
+	tap: Route.Tap?, -- guard controls while a card moves
 	-- The open card's last failed message read: its idle spell, the reads that
 	-- failed in it and when the last one did (os.time; `retry_due`).
 	failed_full: { pane: number, since: number, tries: number, at: number }?,
@@ -164,10 +164,11 @@ type Roster = {
 	-- once (ctx.arrived, ctx.bumped, ctx.leaving, ctx.images[...].fresh).
 	arrived_at: { [number]: number },
 	arrival: any, -- lib/arrival.luau's state (Arrival.State): landings, banners, the tap guard
+	read: any, -- lib/read.luau's state (Read.State): the needs-you card you read in Simul
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
 	leaving_from: { [number]: string }, -- pane -> the lane its card leaves (a close; a dismissal leaves needs)
-	acted_at: { [number]: number }, -- pane (and the crew card it sits on) -> tern.now() of your last act on it that can move it to another lane (lib/own_moves.luau; `repair`)
+	acted_at: { [number]: any }, -- pane (and the crew card it sits on) -> your last act on it that can move it out of its lane (OwnMoves.Note; `repair`)
 	attached_at: { [string]: number },
 	copied_at: { [string]: number }, -- row origin -> a copy came from it (lib/fx.luau)
 	started_at: { [number]: number }, -- pane -> the new-agent form started it and the list shows it
@@ -181,6 +182,7 @@ type Roster = {
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
 	scroll_flash: { pane: number, until_ms: number }?, -- the card whose scrollbar a key just showed
+	composer_scroll: any, -- lib/composer_scroll.luau's State for the active editor
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- long texts pasted in this run, for their file names
@@ -389,7 +391,7 @@ local function read_settings(raw: any): C.Settings
 	local settings: C.Settings = {
 		sound = base.sound,
 		all_windows = base.all_windows,
-		quiet = base.quiet,
+		other_lanes = base.other_lanes,
 		auto_dismiss = base.auto_dismiss,
 		ask_marks = base.ask_marks,
 		update_check = base.update_check,
@@ -404,8 +406,6 @@ local function read_settings(raw: any): C.Settings
 		snooze_alert = base.snooze_alert,
 		snooze_return = base.snooze_return,
 		thumb = base.thumb,
-		active_card = base.active_card,
-		active_card_phone = base.active_card_phone,
 		key_hints = base.key_hints,
 		start_budget = base.start_budget,
 		discovery = base.discovery,
@@ -439,13 +439,13 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
+		tostring(s.sound), tostring(s.all_windows), tostring(s.other_lanes), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
 		tostring(s.update_auto),
 		tostring(s.bar_hide), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
-		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card), tostring(s.active_card_phone), tostring(s.key_hints),
+		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.key_hints),
 		tostring(s.start_budget), tostring(s.discovery),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 		map_sig(s.display_names), map_sig(s.mark_kinds), map_sig(s.mark_icons),
@@ -693,6 +693,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- for the settings sheet's classifier row; read only while it is open.
 		classifier = if sheet ~= nil and sheet.kind == "settings" then C.read_classifier(select(2, pcall(tern.kv.get, C.CLASSIFIER_KEY))) else nil,
 		classify_stats = if sheet ~= nil and sheet.kind == "settings" then C.read_classify_stats(select(2, pcall(tern.kv.get, C.CLASSIFY_STATS_KEY))) else nil,
+		tern_prefs = if sheet ~= nil and sheet.kind == "settings" then require("./lib/tern_prefs").read(select(2, pcall(tern.kv.get, "tern_prefs_v1"))) else nil,
 		-- The update check and Update (lib/update.luau): the settings row and
 		-- the view switch's notice.
 		update = require("./lib/update").view(tern, roster.settings.update_check ~= false, sheet ~= nil and sheet.kind == "settings"),
@@ -1104,13 +1105,11 @@ local function keep_open_selected(roster: Roster)
 end
 
 -- A later list: a selected agent that left (or moved to another lane) hands
--- the cursor to its lane's nearest card, and the open card follows it. When
--- the open card was its lane's last card and moved to another lane, the
--- selection goes with it (user, 2026-11-05: replying to the last card in
--- needs you "should probably follow the agent's focus to the working lane");
--- a dismissed card does not take it along.
+-- the cursor to its lane's nearest card, and the open card follows it,
+-- unless the open card goes along to its agent's new lane (below).
 local function repair(roster: Roster, prev: { [string]: { number } })
 	local ui = roster.ui
+	local OwnMoves = require("./lib/own_moves")
 	for _, lane in C.LANES do
 		local order = roster.order[lane]
 		local pane = ui.cursor[lane]
@@ -1122,24 +1121,35 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 				ui.open = target
 				-- The open card stays with its agent when the agent moves to
 				-- another lane by itself (a message from another agent starts
-				-- its turn, the turn you watch ends), when it was its lane's
-				-- last card, and when you type in it (a handoff that started):
-				-- the card goes to the new lane and the field stays open
-				-- (user, 2026-12-11: "when reading i was yanked to the top
-				-- card"). A move that your own act caused a moment before (a
-				-- reply or answer that did not fold the card, a send to an
-				-- idle card) hands the open card on to the nearest card of its
-				-- old lane, and so does a dismissal.
-				local yours = require("./lib/own_moves").yours(roster.acted_at, pane, tern.now() :: number)
-				local follow = (target == nil or ui.editing == pane or not yours) and lane == ui.lane
-				local moved = if follow then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
-				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane) then
+				-- its turn, the turn you watch ends), and while you type in its
+				-- open field: the card goes to the new lane (user, 2026-12-11:
+				-- "when reading i was yanked to the top card"). A move that
+				-- your own act caused (lib/own_moves.luau: a reply or answer
+				-- that did not fold the card, a send to an idle card, an
+				-- interrupt, a prompt in the pane you jumped to) hands the open
+				-- card on to the nearest card of its old lane, or closes it in
+				-- an empty lane (user, 2026-12-13: "a user prompt to a needs
+				-- you card should never follow the card to working"). A
+				-- dismissed card hands on too.
+				local yours = OwnMoves.yours(roster.acted_at, pane, lane, tern.now() :: number)
+				local moved = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane)
+					and lane == ui.lane and (not yours or ui.editing == pane) then
 					ui.lane, ui.open = moved.lane, pane
 					set_cursor(ui, moved.lane, pane)
 				end
 			end
 		elseif pane == nil and lane == ui.lane and #order > 0 then
 			ui.cursor[lane] = order[1]
+		end
+	end
+	-- A card your act moved out of its lane, also one folded at its send:
+	-- the new lane's cursor lands on it, so the lane toggle opens it. A
+	-- dismissed card does not take the cursor.
+	for pane, lane in OwnMoves.landed(roster.acted_at, roster.order, tern.now() :: number) do
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+		if lane ~= ui.lane and not (agent ~= nil and agent.dismissed) then
+			set_cursor(ui, lane, pane)
 		end
 	end
 	if ui.open ~= nil and Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.open) == nil then
@@ -1410,30 +1420,55 @@ end
 
 -- From one list to the next: the cards that came into the needs-you lane and
 -- the lanes whose count went up. The first list after a load has nothing to
--- compare, so a reload animates nothing, and a card that lists left out for a
--- moment comes back with no landing (lib/arrival.luau `returned`). `list`:
--- the whole list taken in, which tells Arrival.remember what lists left out.
+-- compare, so a reload animates nothing, and a card that was there before
+-- the load comes back in the minute after it (a renewal of Tern's session
+-- daemon reloads the roster). Such a card, and a card that comes back to a
+-- lane (lists left it out for a moment, or a restart moved it to a new
+-- pane), gets no landing (lib/arrival.luau `echo`), and a lane whose count went up
+-- only by such cards does not pop. `list`: the whole list taken in, which
+-- tells Arrival.remember what lists left out.
 local function note_arrivals(roster: Roster, before: C.List?, after: C.List, list: C.List)
 	local Arrival = require("./lib/arrival")
 	local at = tern.now() :: number
 	if before ~= nil then
-		local was: { [number]: boolean } = {}
+		local was: { [number]: C.Lane } = {}
+		local hid: { [number]: boolean } = {}
 		for _, agent in before.agents do
-			if agent.lane == "needs" then
-				was[agent.pane] = true
-			end
+			was[agent.pane] = agent.lane
+			hid[agent.pane] = agent.hidden_in_crew == true
 		end
+		local came: { [string]: boolean } = {}
+		local back: { [string]: boolean } = {}
+		local memo = {}
 		for _, agent in after.agents do
-			if agent.lane == "needs" and not was[agent.pane] and not Arrival.returned(roster, after, agent, at) then
-				roster.arrived_at[agent.pane] = at
-				Arrival.note(roster, agent.pane, at)
+			if was[agent.pane] == agent.lane then
+				-- A crew that comes apart counts its member in its lane again.
+				if hid[agent.pane] and not agent.hidden_in_crew then came[agent.lane] = true end
+			else
+				-- A crew member under its crew's card counts in no lane
+				-- (Top.counts), so it neither pops nor holds a count.
+				local counted = not agent.hidden_in_crew
+				if Arrival.echo(roster, after, agent, at, memo) then
+					if counted then back[agent.lane] = true end
+				else
+					if counted then came[agent.lane] = true end
+					if agent.lane == "needs" then
+						roster.arrived_at[agent.pane] = at
+						Arrival.note(roster, agent.pane, at)
+					end
+				end
 			end
 		end
 		local all = roster.settings.all_windows
 		local old = Top.counts(before, if all then before.background else nil)
 		local new = Top.counts(after, if all then after.background else nil)
+		-- A closed window's row that came into a lane pops it whatever else
+		-- came back there.
+		local old_bg = if all then Top.counts(nil, before.background) else nil
+		local new_bg = if all then Top.counts(nil, after.background) else nil
 		for lane, n in new do
-			if n > (old[lane] or 0) then
+			local bg = old_bg ~= nil and new_bg ~= nil and new_bg[lane] > old_bg[lane]
+			if n > (old[lane] or 0) and (came[lane] or bg or not back[lane]) then
 				roster.bumped_at[lane] = at
 			end
 		end
@@ -1719,9 +1754,9 @@ end
 -- Appends a record within LIMIT.out_records and out_bytes. A full outbox
 -- refuses (the notice says so); it never drops a record. A long text goes
 -- beside the outbox (lib/spill.luau).
-local function append(roster: Roster, record: C.Action): boolean
+local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: boolean?): boolean
 	if #roster.outbox >= C.LIMIT.out_records then
-		notice(roster, "Busy, try again")
+		if not quiet then notice(roster, "Busy, try again") end
 		return false
 	end
 	-- An agent of another window is served by that window, not by this roster's
@@ -1743,7 +1778,7 @@ local function append(roster: Roster, record: C.Action): boolean
 			local value = if record.payload ~= nil then record.payload[field] else nil
 			long = long or (type(value) == "string" and #value > Spill.MAX_BYTES)
 		end
-		notice(roster, if long or #roster.outbox == 0 then "Too long to send" else "Busy, try again")
+		if not quiet then notice(roster, if long or #roster.outbox == 0 then "Too long to send" else "Busy, try again") end
 		return false
 	end
 	if not write_outbox(roster) then
@@ -1751,15 +1786,16 @@ local function append(roster: Roster, record: C.Action): boolean
 		-- in `sending` for an action no window will ever see.
 		table.remove(roster.outbox)
 		Spill.drop(record, tern.fs, tern.plugin.data)
-		notice(roster, "Could not store the action, try again")
+		if not quiet then notice(roster, "Could not store the action, try again") end
 		return false
 	end
 	roster.out_dirty = false
 	-- An act that can move its agent to another lane: when the list shows
-	-- the open card's agent moved soon after, `repair` hands the card on
-	-- (lib/own_moves.luau).
+	-- the open card's agent moved out of its lane, `repair` hands the card on
+	-- (lib/own_moves.luau). `stays`: the card stays with its agent (the stop
+	-- and the send of "interrupt and send", a command held for the turn's end).
 	local OwnMoves = require("./lib/own_moves")
-	local moving = OwnMoves.panes(record)
+	local moving = if stays then {} else OwnMoves.panes(record, roster.list)
 	if #moving > 0 then
 		OwnMoves.note(roster.acted_at, moving, roster.list, Search.current(roster, os.time()), tern.now() :: number)
 	end
@@ -1768,10 +1804,11 @@ local function append(roster: Roster, record: C.Action): boolean
 end
 
 -- One action for the window: an id `<pane>.<gen>.<counter>`. Nothing acts
--- while the list is stale.
-local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?): C.Action?
+-- while the list is stale. `quiet`: an action you did not ask for (a read,
+-- lib/read.luau) shows no notice when it cannot be stored.
+local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?, quiet: boolean?, stays: boolean?): C.Action?
 	if stale_now(roster) then
-		notice(roster, "Not updating, try again later")
+		if not quiet then notice(roster, "Not updating, try again later") end
 		return nil
 	end
 	local ui = roster.ui
@@ -1784,7 +1821,7 @@ local function make_action(roster: Roster, act: C.ActKind, pane: number?, identi
 		payload = payload,
 		at = os.time(),
 	}
-	if not append(roster, record) then
+	if not append(roster, record, quiet, stays) then
 		return nil
 	end
 	ui.counter += 1
@@ -1807,6 +1844,16 @@ end
 local function local_text(pane: number, asking: C.Agent?): (string?, { C.AskPost }?)
 	if fixture.enabled then
 		return fixture.final_text(pane), if asking ~= nil then fixture.ask_posts(pane) else nil
+	end
+	-- omp 19.5 moved its branch inside the session (the feed's `tree`: a
+	-- rewind, its Undo, /tree) to a point with no reply. The window's read,
+	-- Tern's transcript of the session file, would give the newest reply of
+	-- the whole file, which can be on the branch omp left (2026-12-11 sandbox,
+	-- omp 19.5.0: after a rewind of the first prompt the card showed the
+	-- abandoned reply). The branch has no message to show.
+	local feed = if asking == nil then Transcript.feed(pane, os.time()) else nil
+	if feed ~= nil and feed.tree ~= nil and feed.turn.last == nil then
+		return "", nil
 	end
 	if Transcript.finished(pane) then
 		local text = Transcript.full_final_text(pane)
@@ -1924,7 +1971,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.pending[name] = nil
 			end
 		end
-		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" then
+		-- A read (lib/read.luau) shows nothing; one that did not land gives
+		-- its pip back to the list's word.
+		if record.act == "read" and (status == "refused" or status == "failed") then
+			require("./lib/read").settle(roster.read, record.pane, if record.payload ~= nil then record.payload.at else nil)
+		end
+		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" and record.act ~= "read" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "Not done: " .. (detail or status))
 			end
@@ -1993,6 +2045,14 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		-- (LEAVING_MS more); a refusal or a failed delivery brings it back,
 		-- with the notice or the draft's reason and text.
 		local failed = status == "not_sent" or status == "not_delivered" or status == "refused" or status == "failed"
+		-- An act that did not happen moves nothing: a later move of its agent
+		-- takes the open card along (lib/own_moves.luau).
+		if failed then
+			local OwnMoves = require("./lib/own_moves")
+			for _, moving in OwnMoves.panes(record) do
+				OwnMoves.forget(roster.acted_at, moving, roster.list, Search.current(roster, os.time()))
+			end
+		end
 		local out = roster.sent_out[id]
 		if out ~= nil then
 			roster.sent_out[id] = nil
@@ -2071,8 +2131,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				notice(roster, "Not answered: " .. (detail or status))
 			end
 		end
+		local closing = roster.closing[id]
 		if record.act == "close" then
-			local pane = roster.closing[id]
+			local pane = if closing then closing.pane else nil
 			roster.closing[id] = nil
 			if status == "done" and pane ~= nil then
 				-- The agent is closed: its draft goes with it. On any other
@@ -2153,6 +2214,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			end
 		end
 		remove_record(roster, id)
+		if closing and closing.after then closing.after(status) end
 		changed = true
 	end
 	return changed
@@ -3185,6 +3247,11 @@ local function tick()
 				roster.scroll_flash = nil
 				asked = true
 			end
+			-- End caret follow even if nothing else needs a render after typing.
+			local scroll = roster.composer_scroll
+			if scroll ~= nil and scroll.until_ms ~= nil and tern.now() >= scroll.until_ms then
+				asked = true
+			end
 			if not ok then
 				warn_once("look", "cannot read the roster", tostring(due))
 			end
@@ -4204,6 +4271,11 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		close_sheet(roster)
 		return
 	end
+	if held == nil and sheet.kind == "close" and not Route.close_ready(sheet, roster.list) then
+		close_sheet(roster)
+		notice(roster, "The crew changed. Review the crew before closing it.")
+		return
+	end
 	local outcome = Route.outcome(sheet, roster.list)
 	if outcome == nil then
 		if sheet.kind == "new" then
@@ -4229,7 +4301,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	if record == nil and not hold then
 		-- Busy or not updating: the sheet stays, so nothing is lost. A held
 		-- close has no sheet left: its card comes back.
-		if held ~= nil and outcome.pane ~= nil then
+		if held ~= nil and outcome.pane ~= nil and Route.extra(sheet).members == nil then
 			roster.leaving_at[outcome.pane], roster.leaving_from[outcome.pane] = nil, nil
 			require("./lib/recent_closed").landed(roster.rc_landing, outcome.pane, nil)
 			require("./lib/close_undo").refused(roster, outcome.pane)
@@ -4248,24 +4320,25 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	local hand_to: number? = nil
 	if outcome.act == "close" and outcome.pane ~= nil then
 		Lanes.release(ui)
-		-- The draft goes only when the window says the agent is closed. The
-		-- card leaves at once (`is-leaving`, as a dismissal's does) rather
-		-- than when omp has exited and the next list drops it (user,
-		-- 2026-11-12: "a slight delay on closing before the card
-		-- disappears"); a refusal brings it back. An open card hands on to
-		-- its lane's nearest card now (0.94.1 did it at the window's answer).
 		local pane = outcome.pane
 		if record ~= nil then
-			roster.closing[record.id] = pane
+			local after = nil
+			if Route.extra(sheet).members ~= nil then
+				after = function(status: string)
+					if Route.close_next(sheet, status) then
+						sheet_confirm(roster, sheet)
+					elseif status ~= "done" then
+						notice(roster, "Crew close stopped. Check the remaining agents.")
+					end
+				end
+			end
+			roster.closing[record.id] = { pane = pane, after = after }
 		end
+		-- Fold the card now. Only the window's acknowledgement drops its draft.
 		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
 			hand_to = fold_out(roster, closed)
 		end
-		-- Its row in the idle lane's closed sessions comes at once, and the
-		-- line there lights (lib/recent_closed.luau, landings; user,
-		-- 2026-12-09: "it would be nice if it appeared immediately with an
-		-- animation").
 		local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
 		if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
 			roster.bumped_at.closed = tern.now() :: number
@@ -4422,7 +4495,7 @@ end
 -- (lib/send_counts.luau): "field" (the reply field: an unedited guess or
 -- typed), "option", "action:<key>", or a source a held or delayed send kept;
 -- nil (the card menu's commands, a crew's reminder) counts nothing.
-local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?)
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?, after_stop: boolean?)
 	local ui = roster.ui
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
@@ -4585,7 +4658,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt ~= nil or blank(draft.buf.text) then
 			return
 		end
-		if make_action(roster, "interrupt", pane, identity_of(agent), nil) == nil then
+		-- The card stays with its agent through the stop and the send
+		-- (`after_stop`): neither moves it as your act (lib/own_moves.luau).
+		if make_action(roster, "interrupt", pane, identity_of(agent), nil, nil, true) == nil then
 			return
 		end
 		draft.stopping, draft.stop_at, draft.held_source = true, nil, source
@@ -4612,7 +4687,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
-		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source) end,
+		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source, after_stop) end,
 		function(command) do_send(roster, pane, "/" .. command, nil) end, still) then
 		save_now(roster)
 		leave_editor(roster)
@@ -4627,6 +4702,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if literal and record.payload ~= nil then record.payload.literal = true end
+	-- A reply to a released worker (its lead closed or finished with it)
+	-- makes it report to you, as Leave crew does, with no button; a command
+	-- (`/…`) does not (CONTEXT.md: released worker).
+	if agent.released and answer == nil and not C.is_slash(wanted) then
+		require("./lib/crew_choice").save(tern, roster.list, agent, true, function(t) notice(roster, t) end, function()
+			require("./lib/own_moves").note(roster.acted_at, { pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number)
+		end)
+	end
 	-- The draft (text, id, `sending`) is saved before the record is written:
 	-- a reload in between brings the text back with a notice, never loses it.
 	save_now(roster)
@@ -4638,7 +4721,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			Reply.move_ack(record.id, "not_sent")
 			return
 		end
-		if not append(roster, record) then
+		if not append(roster, record, nil, after_stop) then
 			Reply.move_ack(record.id, "not_sent")
 			draft.state, draft.detail, draft.id = before.state, before.detail, before.id
 			-- Another draft may have sent while the note waited.
@@ -4689,8 +4772,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			leave_editor(roster)
 			if mode ~= nil then place_open(roster) end
 		end
-		-- Only a plain reply ends the wait and folds the card.
-		if answer == nil and mode == nil and (literal or not C.is_command(wanted)) then
+		-- Only a plain reply ends the wait and folds the card; the text of
+		-- "interrupt and send" does not (the card stays with its agent).
+		if answer == nil and mode == nil and not after_stop and (literal or not C.is_command(wanted)) then
 			fold_sent(roster, agent, record.id)
 		end
 	end
@@ -4749,8 +4833,11 @@ send_stopped = function(roster: Roster)
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
 				-- tried again at the next look.
+				-- The text of "interrupt and send", or a command you typed
+				-- while the agent worked: the card stays with its agent.
+				local after_stop = draft.stopping == true or draft.after_turn == true
 				draft.stopping, draft.stop_at = nil, nil
-				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source)
+				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source, after_stop)
 			elseif draft.stopping then
 				-- The interrupt's ack says only that omp got its esc: a turn
 				-- that goes on (a tool that cannot stop, or Tern still listing
@@ -5461,25 +5548,19 @@ local function jump_to(roster: Roster, pane: number)
 	end)
 	if not ok then
 		notice(roster, "Cannot jump: " .. tostring(err))
+		return
 	end
+	-- A prompt you type in the pane is your act until your next tap or key
+	-- in Simul: the open card then hands on (lib/own_moves.luau).
+	require("./lib/own_moves").note(roster.acted_at, { pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number, true)
 end
 
 -- A tap on a card or a row (Route.tap; `head`: on a card's header). On the
--- open card's header it closes the card, as esc does; on its text, or on the
--- row of a parked or exited agent, it jumps to the agent, and the second click
--- of a double tap there does nothing more. While that card's reply field has
--- the focus, the first tap only leaves the field (on the phone it puts the
--- keyboard away). Any other card opens in the view on screen with its top at
--- the top of its scroller: in the agents view in its lane, in the projects
--- view in place of its line, and the view stays. A second tap within
--- Route.DOUBLE_MS jumps (the event hook, Route.second_tap).
+-- Headers toggle cards. Body clicks only leave the reply field.
 local function tap_card(roster: Roster, pane: number, typing: number?, head: boolean)
 	local ui = roster.ui
 	local what = Route.tap(ui, pane, typing, head)
-	if what == "jump" then
-		jump_to(roster, pane)
-		roster.tap = { pane = pane, at = tern.now() :: number, jumped = true }
-	elseif what == "close" then
+	if what == "close" then
 		ui.open, ui.open_in_projects = nil, nil
 		roster.tap = { pane = pane, at = tern.now() :: number, closed = true }
 	elseif what == "open" then
@@ -5566,7 +5647,8 @@ end
 require("./lib/after_dialog").perform = function(roster: Roster, act: string, value: string)
 	if act == "cmd" then
 		-- An omp command from a card's menu or the context row
-		-- (`cmd=<pane>:handoff`, `…:compact`, `…:switch <model>`): it goes as
+		-- (`cmd=<pane>:handoff`, `…:compact`, `…:compact <method>`,
+		-- `…:switch <model>`): it goes as
 		-- typed in the card's field, so it waits for a working agent's turn
 		-- to end where omp refuses it then, and its outcome shows under the
 		-- field (lib/commands.luau). Text you typed there stays: the command
@@ -5574,7 +5656,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 		local pane_text, command = string.match(value or "", "^(%d+):(.+)$")
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
 		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
-			or command == "compact snapcompact" or command == "compact remote"
+			or require("./lib/commands").compact_method(command) ~= nil
 			or command == "simul-uncompact snapcompact" or command == "simul-uncompact full"
 			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then
@@ -5702,8 +5784,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local function check(done: (string) -> ())
 			ready.check(tern, done)
 		end
-		check(function(result: string)
-			if ui.view ~= "projects" or ui.sheet ~= nil or ui.page ~= nil then return end
+		-- Entry installs this Simul's Spheres when that is absent or older. The
+		-- install reloads every plugin: `spheres_reopen` (saved with the view)
+		-- opens Edit spheres again in the new roster.
+		local request = {}
+		;(ui :: any).spheres_request = request
+		local function current(): boolean
+			return (ui :: any).spheres_request == request and ui.view == "projects" and ui.sheet == nil
+				and ui.page == nil and not (ui :: any).arena_kit
+		end
+		ready.ensure(tern, function(result: string)
+			(ui :: any).spheres_reopen = nil
+			if not current() then return end
+			(ui :: any).spheres_request = nil
 			(ui :: any).spheres_status = if result == "ready" then nil else result
 			if result == "ready" then
 				local ctx: any = ctx_of(roster)
@@ -5713,7 +5806,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				st.authorize = check
 			end
 			roster.cx:render()
-		end)
+		end, {
+			live = current,
+			starting = function()
+				(ui :: any).spheres_reopen = true
+				pcall(function() roster.cx:save() end)
+			end,
+		})
 		return
 	elseif act == "sph:repos-grid" then
 		(ui :: any).sph_repos_grid = not (ui :: any).sph_repos_grid
@@ -5799,7 +5898,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(value) :: number
 		require("./lib/ask_bubble").toggle(pane, (ui.asks or {})[tostring(pane)], function() pcall(function() roster.cx:render() end) end)
 	end
+	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
+	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
+	if act == "cold-skip" then
+		-- omp's own compaction before the next send stays out, by its
+		-- composer chip's cancel (lib/actions.luau `cold-skip`; lib/v_cold.luau
+		-- `run_choice`, before a pick's message).
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(value))
+		if agent ~= nil then make_action(roster, "cold-skip", agent.pane, identity_of(agent), nil, true) end
+		return
+	end
 	if string.sub(act, 1, 7) == "update-" then
 		-- The update row in Settings › Alerts (lib/update.luau).
 		if act == "update-restart" then
@@ -6163,6 +6272,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		open_sheet(roster, "restart", pick)
 	elseif act == "sheet-new" then
 		open_sheet(roster, "new", value)
+	elseif act == "crew-close" and value ~= nil then
+		local root = tonumber(value)
+		if root ~= nil then
+			ui.sheet = Route.close_crew(ui, Search.current(roster, os.time()), root)
+			if ui.sheet == nil then notice(roster, "That crew is gone") end
+		end
 	elseif act == "sheet-interrupt" or act == "sheet-close" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
@@ -6242,6 +6357,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		sheet_cancel(roster)
 	elseif act == "settings-close" then
 		close_sheet(roster)
+	elseif act == "tern-settings" then
+		-- Settings › Alerts › Open Tern Settings (lib/tern_prefs.luau): the
+		-- window half opens Tern's Settings.
+		roster.cx:open(require("./lib/tern_prefs").OPEN)
 	elseif act == "hints-reset" then
 		-- Settings › Display › Start over (lib/hints.luau): every key hint
 		-- shows again.
@@ -6731,7 +6850,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "crew-land" then
-		-- A loose worker's "ask LEAD to land W1": a prompt to its lead
+		-- An unreported worker's "ask LEAD to land W1": a prompt to its lead
 		-- (CONTEXT.md: land, cleanup duty).
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, target_pane(roster, value))
 		local lead = if agent ~= nil then require("./lib/v_crew").parent(roster.list, agent :: C.Agent) else nil
@@ -6740,51 +6859,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			do_send(roster, lead.pane, string.format("%s (pane %d) is still open from your last task. Land its work, then close it.", name, agent.pane))
 		end
 	elseif act == "crew-leave" or act == "crew-join" then
-		-- Your leave or join choice, in the agent's own kv key (one omp
-		-- session each, so two windows never merge a shared map): every
-		-- window's next poll draws the crews again from it. A leave cancels
-		-- the lead's messages to the worker that are open now (their keys, not
-		-- a time: Luau has no sub-second clock), and a join keeps that list.
+		-- Your leave or join choice (lib/crew_choice.luau).
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, target_pane(roster, value))
-		if agent ~= nil and agent.omp_session ~= nil and agent.lineage ~= nil then
-			local key = C.report_key(agent.omp_session :: string)
-			local ok, raw = pcall(tern.kv.get, key)
-			if not ok then
-				notice(roster, "Could not read the crew choice, try again")
-				return
-			end
-			local old = C.read_report(raw)
-			local leaving = act == "crew-leave"
-			local cancelled: { string } = if old ~= nil and old.cancelled ~= nil then table.clone(old.cancelled) else {}
-			if leaving then
-				-- Every open message to the worker: the host's ledger (the parent
-				-- may be in a window this list does not show) and this list's
-				-- crew edges. Other senders' keys are harmless: L.cancelled
-				-- drops only messages from the parent's session.
-				local Links = require("./lib/links")
-				local function add(e: { to: number, id: string?, at: number })
-					local k = Links.edge_key(e)
-					if e.to == agent.pane and table.find(cancelled, k) == nil then table.insert(cancelled, k) end
-				end
-				local ok_ledger, ledger = pcall(tern.kv.get, C.LINKS_KEY)
-				if not ok_ledger then
-					notice(roster, "Could not read the open messages, try again")
-					return
-				end
-				for _, e in Links.read(ledger) do add(e) end
-				for _, crew in (if roster.list ~= nil then roster.list.crews else nil) or {} do
-					for _, e in crew.edges do add(e) end
-				end
-			end
-			-- Rounded up: a choice must order after a lineage stamped in the same second.
-			local row = { reports_to = if leaving then "user" else "parent", at = os.time() + 1,
-				cancelled = if #cancelled > 0 then cancelled else nil }
-			if not pcall(require("./lib/kv").shared, tern, key, row) then
-				notice(roster, "Could not save the crew change")
-			else
+		if agent ~= nil then
+			local pane = agent.pane
+			require("./lib/crew_choice").save(tern, roster.list, agent, act == "crew-leave", function(text) notice(roster, text) end, function()
 				-- The crew card moves at the next poll: your act (lib/own_moves.luau).
-				require("./lib/own_moves").note(roster.acted_at, { agent.pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number)
-			end
+				require("./lib/own_moves").note(roster.acted_at, { pane }, roster.list, Search.current(roster, os.time()), tern.now() :: number)
+			end)
 		end
 	elseif act == "snooze-alert" then
 		-- `<pane>:<minutes>`: a snoozed card's own wake time (0.83.0); on a
@@ -7581,6 +7663,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		image_blobs = {},
 		arrived_at = {},
 		arrival = require("./lib/arrival").new(),
+		read = require("./lib/read").new(),
 		bumped_at = {},
 		rc_landing = {},
 		leaving_at = {},
@@ -7705,12 +7788,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
-	-- rail.css); `active_card` at `spot` fades every card but the active one
-	-- on the Mac, `active_card_phone` on the phone (cards.css: both classes
-	-- ride the shared view, `html.tn-phone` picks); `bar_hide` hides Tern's
-	-- phone top bar (base.css); the banner settings give the classes of
-	-- Arrival.root_class.
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.active_card_phone == "spot" then " is-spot-ph" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
+	-- rail.css); `bar_hide` hides Tern's phone top bar (base.css).
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
 	-- The open card whose omp swipe deck you entered takes its lane on a
 	-- phone; once its deck ended, it goes back to its place (lib/deck_fill.luau).
@@ -7855,6 +7934,11 @@ tern.block.define("roster", {
 				function(brief: string) open_sheet(roster, "new", nil, brief) end)
 			;(roster :: any).restored_kit_view = nil
 		end
+		-- Edit spheres asked for, then Spheres installed and every plugin reloaded.
+		if (roster.ui :: any).spheres_reopen then
+			(roster.ui :: any).spheres_reopen = nil
+			if roster.ui.view == "projects" and not (roster.ui :: any).arena_kit then perform(roster, "sph:open") end
+		end
 		-- Long pasted texts go to files in this user's own folder: learn its path now.
 		pcall(function()
 			require("./lib/pastes").start(tern.process.run, tern.plugin.dir .. "/tools/private-dir.sh")
@@ -7917,6 +8001,12 @@ tern.block.define("roster", {
 		extra.move_open = move_open
 		extra.card_scroll_box = scroll_box
 		extra.card_scroll_flash = roster.scroll_flash
+		-- A crew member can draw the reply from a shallow copy of ctx.
+		if ui.editing ~= nil or ui.sheet ~= nil then
+			local scroll = roster.composer_scroll or {}
+			scroll.seen = false
+			extra.composer_scroll = scroll
+		end
 		-- Where the open card's drawer draws its rows and fields (lib/v_drawer.luau).
 		extra.card_path = function(open: C.Agent): string
 			return card_path(roster, open, ctx)
@@ -7930,6 +8020,15 @@ tern.block.define("roster", {
 		require("./lib/slow_render").mark("blobs")
 		recent(roster, ctx)
 		ctx.arrival = require("./lib/arrival").view(roster, ctx)
+		-- The needs-you card you read here (lib/read.luau): its spell counts as
+		-- seen. Never a notice: with the list stale or the outbox full it
+		-- waits for a later render.
+		require("./lib/read").view(roster, ctx, function(pane: number, since: number, state: string): boolean?
+			if not roster.started or stale_now(roster) or #roster.outbox >= C.LIMIT.out_records then
+				return nil
+			end
+			return make_action(roster, "read", pane, nil, { at = since, state = state }, true) ~= nil
+		end)
 		require("./lib/slow_render").mark("recent+arrival")
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card
 		-- whose cache reached the alert time wakes into the queue, once a spell.
@@ -8077,11 +8176,13 @@ tern.block.define("roster", {
 				ui.ask_pop = nil
 			end
 		end
-		-- The cold choices (lib/v_cold.luau) when no sheet or pop-out is up.
-		if layer == nil and ui.sheet == nil and open_agent ~= nil then
-			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
+		-- The compaction sheet (lib/compact_sheet.luau) when no sheet or pop-out is up.
+		if layer == nil and ui.sheet == nil then
+			layer = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
+		local scroll = extra.composer_scroll
+		roster.composer_scroll = if scroll and scroll.seen then scroll else nil
 		if roster.view_state.pending then
 			local sheet = ui.sheet
 			local focus = if sheet ~= nil then Sheets.field_path(sheet)
@@ -8187,6 +8288,8 @@ tern.block.define("roster", {
 		-- The Return key follows the looks that ended since the last render.
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		require("./lib/own_moves").touched(roster.acted_at) -- a prompt in a pane you jumped to is no longer yours
+		require("./lib/read").touch(roster.read, tern.now()) -- input for a card's read
 		check_editing(roster)
 		-- A tap on the open card's text left its field; what the phone's
 		-- keyboard still types goes back into it, and esc only ends the wait
@@ -8213,6 +8316,11 @@ tern.block.define("roster", {
 		if roster.ui.editing == nil and not roster.ui.search_open and roster.ui.sheet == nil and type(key) == "table"
 			and key.name == "escape" and not key.meta and not key.ctrl and not key.alt
 			and require("./lib/v_layer_sheet").escape(roster.ui) then
+			cx:render()
+			return true
+		end
+		-- Esc closes the compaction sheet (lib/compact_sheet.luau).
+		if require("./lib/compact_sheet").key(roster, key, function(a, v) perform(roster, a, v, nil, nil) end) then
 			cx:render()
 			return true
 		end
@@ -8380,6 +8488,13 @@ tern.block.define("roster", {
 		end
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		-- Input for a card's read, and a prompt in a pane you jumped to is no
+		-- longer yours (lib/own_moves.luau), but not Spheres' move link, which
+		-- arrives as an action event without your hand on Simul (lib/v_move.luau).
+		if not (ev.ev == "action" and ev.act == "move-checkout") then
+			require("./lib/read").touch(roster.read, tern.now())
+			require("./lib/own_moves").touched(roster.acted_at)
+		end
 		if require("./lib/project_setup").editor_event(require("./lib/spheres_editor").setup(roster.ui), ev) then
 			cx:render()
 			return
@@ -8464,10 +8579,7 @@ tern.block.define("roster", {
 				end,
 			}
 		end
-		if ev.ev == "select" and require("./lib/v_cold").select(roster, ev) then
-			-- The cold choices' drawer in the card: a step's tab or a row.
-			return
-		elseif ev.ev == "select" and type((ev :: any).item) == "string" and string.match(ev.id or "", "%.l%-[^%.]+%.table") ~= nil then
+		if ev.ev == "select" and type((ev :: any).item) == "string" and string.match(ev.id or "", "%.l%-[^%.]+%.table") ~= nil then
 			-- A row of a layer's table card (lib/v_layer_shapes.luau): its
 			-- folder's line, as a tap on a list's line.
 			perform(roster, "stop-go", (ev :: any).item, nil, nil)
@@ -8502,14 +8614,9 @@ tern.block.define("roster", {
 			local tap = roster.tap
 			local field = tonumber(string.match(ev.id, "%.a(%d+)%.reply%.editor$"))
 			if tap ~= nil and field == tap.pane and tern.now() - tap.at <= Route.DOUBLE_MS then
-				-- The second tap of a double tap landed on the reply field that
-				-- slid under it: Tern focused the field, so free it and jump
-				-- (unless the first tap jumped already).
+				-- The reply field slid under the pointer. Return focus to the card.
 				roster.tap = nil
 				queue_frame(roster, nil, "main.app", nil)
-				if not tap.jumped then
-					perform(roster, "jump", tostring(tap.pane), nil, nil)
-				end
 			else
 				on_focus(roster, ev.id)
 				-- Native editing (lib/native.luau) acts on the field that holds
@@ -8544,27 +8651,14 @@ tern.block.define("roster", {
 					act, value = name, rest
 				end
 			end
-			-- A click soon after a tap on a card is the second tap of a double
-			-- tap (Route.second_tap): it jumps to the card the first tap opened
-			-- or closed (a closed one opens again in its place: the double tap
-			-- only jumps), or does nothing when the first tap jumped already. A
-			-- tap on another card after an open is a tap of its own (the
-			-- carousel's next or previous card). Any click ends the window; a
-			-- tap on a card starts a new one.
+			-- Ignore a second tap on the moving card. Neighbouring headers still work.
 			-- The Spheres acts carry a sphere's name, which may start with digits,
 			-- never a pane (lib/focus_controls.luau `list_control`). A tap on the
 			-- open card's text while you reply only leaves the field.
 			local tap = roster.tap
 			local second = if act == "layer-act" or act == "text-leave" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
 			roster.tap = nil
-			if second ~= nil then
-				if tap ~= nil and tap.closed then
-					select_pane(roster, second, "start")
-				end
-				if tap ~= nil and not tap.jumped then
-					perform(roster, "jump", tostring(second), nil, nil)
-				end
-			else
+			if second == nil then
 				perform(roster, act, value, nil, if string.sub(act, 1, 4) == "sph:" then ev else nil)
 				if act == "info" and value ~= nil and roster.ui.info == value then
 					local path = require("./lib/info").settings_path(ev.id)

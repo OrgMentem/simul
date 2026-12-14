@@ -40,6 +40,7 @@
 
 local C = require("./contracts")
 local Model = require("./model")
+local Moves = require("./moves")
 local Palette = require("./palette")
 local U = require("./ui")
 
@@ -59,6 +60,9 @@ local HOLD_MAX_MS = 20000
 -- same card (Arrival.returned): a Tern window that opens again (an update
 -- relaunches it) lists some agents only from its second poll.
 local RETURN_MS = 60000
+-- How long a restart's mark counts while it runs (window.luau
+-- RESTART_SETTLE_S), in seconds.
+local RESTART_S = 120
 
 local SIDES = { "l", "r" }
 
@@ -79,6 +83,7 @@ type Seen = {
 	gen: number,
 	gone: number?,
 	live: boolean?,
+	own: boolean?, -- it changed lanes as an arrival (Arrival.echo): no restart's card now
 }
 
 -- One roster's arrivals (Roster.arrival), all stamps tern.now() ms.
@@ -92,10 +97,12 @@ export type State = {
 	held_since: number?,
 	input_at: number, -- the last tap, key, roll, or the lane coming into view
 	open_seen: number?,
-	looking_seen: boolean?,
+	looking_seen: string?, -- the surface (surface_of) at the last view
 	due: { [number]: boolean }, -- the renders asked for, by 50 ms slot
 	lanes: { [number]: Seen }, -- by pane
 	lanes_gen: number, -- the lists Arrival.remember took
+	-- The first list Arrival.remember took: tern.now() ms and epoch s.
+	first: { ms: number, s: number }?,
 }
 
 function Arrival.new(): State
@@ -113,6 +120,7 @@ function Arrival.new(): State
 		due = {},
 		lanes = {},
 		lanes_gen = 0,
+		first = nil,
 	}
 end
 
@@ -185,6 +193,9 @@ end
 -- the time of the first list without it, until RETURN_MS after that.
 function Arrival.remember(roster: any, list: C.List, view: C.List, at: number)
 	local s: State = roster.arrival
+	if s.first == nil then
+		s.first = { ms = at, s = os.time() }
+	end
 	s.lanes_gen += 1
 	local gen = s.lanes_gen
 	for _, agent in list.agents do
@@ -217,28 +228,179 @@ function Arrival.remember(roster: any, list: C.List, view: C.List, at: number)
 	end
 end
 
+-- What Arrival.echo needs to know of restarts, read from `tern.kv` once per
+-- list and only when a card changes lanes: each pane a restart in a new pane
+-- moved an agent to in the last RESTART_S, with the panes it left
+-- (Moves.read follows a chain), and whether a restart in a new pane runs now
+-- (a mark in window.luau RESTARTS_KEY with `split` and no `done`).
+type Restarts = { from: { [number]: { number } }, running: boolean }
+
+local function restarts(memo: { r: Restarts? }): Restarts
+	local known = memo.r
+	if known ~= nil then
+		return known
+	end
+	local now = os.time()
+	local from: { [number]: { number } } = {}
+	local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
+	local recent: { [string]: any } = {}
+	if ok_moves and type(raw_moves) == "table" and type(raw_moves.panes) == "table" then
+		for key, entry in raw_moves.panes do
+			if type(entry) == "table" and type(entry.at) == "number" and now - entry.at < RESTART_S then
+				recent[key] = entry
+			end
+		end
+	end
+	for old, new in (Moves.read({ schema = if ok_moves and type(raw_moves) == "table" then raw_moves.schema else nil, panes = recent }, now)) do
+		local olds = from[new] or {}
+		table.insert(olds, old)
+		from[new] = olds
+	end
+	local running = false
+	local ok_marks, marks = pcall(tern.kv.get, "restarts")
+	if ok_marks and type(marks) == "table" then
+		for _, mark in marks do
+			if type(mark) == "table" and mark.split == true and type(mark.began) == "number" and mark.done == nil and now - mark.began < RESTART_S then
+				running = true
+				break
+			end
+		end
+	end
+	local out = { from = from, running = running }
+	memo.r = out
+	return out
+end
+
+-- roster.luau note_arrivals: whether `agent`, now in a lane the last list did
+-- not show it in (in `view`, the list as the roster shows it), comes back to
+-- it rather than arrives. Such a card gets no landing and no count pop.
+-- Three cases:
+--
+-- * Lists left it out for a moment: in the needs-you lane as
+--   Arrival.returned says, in another lane when it left from that lane at
+--   most RETURN_MS ago.
+-- * The roster began a moment ago (user, 2026-12-14: "i just updated the
+--   daemon and all the cards gave banners again"). The roster runs in Tern's
+--   session daemon, so a renewal of the daemon starts it again with nothing
+--   remembered, and the window's lists of that moment leave out the idle
+--   panes the renewal shows as exited for a few seconds. So for RETURN_MS
+--   after its first list, a card no list of this roster showed, whose spell
+--   and turn began before that list, was there before the roster and comes
+--   back.
+-- * A restart moved it (user, 2026-12-12: "after restart older omp i get
+--   animations for every restarted agent? rail, banner, headers"). Simul
+--   restarts an omp that is its pane's own program in a new pane, one agent
+--   after the other (lib/restart.luau DIRECT): the new pane shows while the
+--   old one still does, and once the restart ends the new pane takes the old
+--   pane's spell (`simul.move_spell`), which puts it in the needs-you lane
+--   when the old card was there. So a pane no list showed before that comes
+--   while a restart runs, or that a restart moved an agent to, is no
+--   arrival; nor is a moved card that comes into the lane its old pane was
+--   in the needs-you lane only with the same spell (`since`) and no
+--   banner left to show, until the new pane changes lanes as an arrival
+--   (`own`). An agent you start while a restart in a new pane runs gets
+--   no landing or count pop either: no list says which new pane is which.
+--
+-- `memo`: a table kept for one list (`restarts`).
+function Arrival.echo(roster: any, view: C.List, agent: C.Agent, at: number, memo: { r: Restarts? }): boolean
+	local s: State = roster.arrival
+	local lane = agent.lane
+	local seen = s.lanes[agent.pane]
+	if lane == "needs" then
+		if Arrival.returned(roster, view, agent, at) then
+			return true
+		end
+	elseif seen ~= nil and seen.gone ~= nil and seen.lane == lane and at - (seen.gone :: number) <= RETURN_MS then
+		return true
+	end
+	local first = s.first
+	if seen == nil and first ~= nil and at - first.ms <= RETURN_MS then
+		local face = if lane == "needs" then Model.face(view, agent) else agent
+		if face.since < first.s and (face.turn_started == nil or face.turn_started < first.s) then
+			return true
+		end
+	end
+	local r = restarts(memo)
+	local olds = r.from[agent.pane]
+	if seen == nil and (r.running or olds ~= nil) then
+		return true
+	end
+	if olds ~= nil and not (seen ~= nil and seen.own) then
+		local since = if lane == "needs" then Model.face(view, agent).since else nil
+		for _, old in olds do
+			local was = s.lanes[old]
+			if was ~= nil and was.lane == lane and (was.gone == nil or at - (was.gone :: number) <= RETURN_MS)
+				and (lane ~= "needs" or (not was.live and was.since == since)) then
+				return true
+			end
+		end
+		-- Only once the move is known: omp's start can move the new pane
+		-- between lanes before the restart records it.
+		if seen ~= nil then
+			seen.own = true
+		end
+	end
+	return false
+end
+
 -- Whether the needs-you lane is on screen with nothing typed or open over it.
 local function looking_of(ui: C.Ui): boolean
 	return ui.view == "agents" and ui.lane == "needs" and ui.editing == nil and ui.sheet == nil
 		and ui.search_open ~= true and ui.page == nil
 end
 
--- The root classes of the banner settings (contracts.luau `tern_banners`,
--- `arrival_banner`; base.css and arrival.css read them, each only while the
--- roster is the focused pane of the tab shown, which the block cannot see):
--- `is-tern-quiet` hides Tern's agent banners, always with `hide` and with
--- `fallback` while this roster's banner can show (its lane in view, nothing
--- open over it, the banner on); `is-tern-fallback` hides this roster's
--- banner in a pane that is not focused, where Tern's shows instead.
-function Arrival.root_class(ctx: C.ViewCtx): string
-	local mode = C.read_choice("tern_banners", ctx.settings.tern_banners)
-	local own = ctx.settings.arrival_banner ~= false
-	if mode == "hide" then
-		return " is-tern-quiet"
-	elseif mode == "fallback" and own then
-		return if looking_of(ctx.ui) then " is-tern-fallback is-tern-quiet" else " is-tern-fallback"
+-- The arrival banner setting (contracts.luau `arrival_banner`): `everywhere`,
+-- `lane` (Needs you only) or `off`.
+local function mode_of(ctx: C.ViewCtx): string
+	return C.read_choice("arrival_banner", ctx.settings.arrival_banner)
+end
+
+-- Nothing typed or open over the view: no field, sheet, Find, project-page
+-- edit or Kit search.
+local function calm_of(ui: C.Ui): boolean
+	if ui.editing ~= nil or ui.sheet ~= nil or ui.search_open == true then
+		return false
 	end
-	return ""
+	if ui.page ~= nil and ui.page.edit ~= nil then
+		return false
+	end
+	if ui.view == "projects" and (ui :: any).arena_kit == true and ui.page == nil then
+		local kit: any = require("./kit_state").get(ui)
+		if kit ~= nil and kit.find == true then
+			return false
+		end
+	end
+	return true
+end
+
+-- Where a banner can show now (user, 2026-12-12: "banners only show when in
+-- needs you. id like to extend this to other screens, and make
+-- configurable"): `lane` (the needs-you lane with the keys), `lanes` (the
+-- agents view with the cursor in another lane: the needs-you column of a
+-- wide window shows the lane banners, and a narrow one, which shows one
+-- lane, the away banner; arrival.css knows which), `away` (Arena, Kit or a
+-- project page: the away banner), or nil. Only `everywhere` has the last
+-- two, and never over a field, a sheet, Find or an edit.
+local function surface_of(ctx: C.ViewCtx): string?
+	local ui = ctx.ui
+	local mode = mode_of(ctx)
+	if mode == "off" then
+		return nil
+	end
+	if looking_of(ui) then
+		return "lane"
+	end
+	if mode ~= "everywhere" or not calm_of(ui) then
+		return nil
+	end
+	return if ui.view == "agents" and ui.page == nil then "lanes" else "away"
+end
+
+-- The root class of `tern_banners` (contracts.luau): `is-tern-quiet` hides
+-- Tern's agent banners and needs-you cards (base.css), only while the
+-- roster is the focused pane of the tab shown, which the block cannot see.
+function Arrival.root_class(ctx: C.ViewCtx): string
+	return if C.read_choice("tern_banners", ctx.settings.tern_banners) == "hide" then " is-tern-quiet" else ""
 end
 
 -- The title without the icon omp puts before it (a private-use glyph).
@@ -289,15 +451,18 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 	local s: State = roster.arrival
 	local now = tern.now() :: number
 	local ui = ctx.ui
-	local looking = looking_of(ui)
-	-- `tern_banners` at fallback: a landing while this banner cannot show got
-	-- Tern's banner (base.css), so it never waits for one here.
-	local tern_had = not looking and C.read_choice("tern_banners", ctx.settings.tern_banners) == "fallback"
+	-- `looking` draws the lane banners, `away` the away banner alone
+	-- (surface_of).
+	local mode = mode_of(ctx)
+	local surface = surface_of(ctx)
+	local looking = surface == "lane" or surface == "lanes"
+	local away = surface == "away"
 	-- A roll moves every header under the finger, and so does the lane coming
-	-- into view: both count as input.
+	-- into view or another surface: each counts as input.
 	local by_input = false
-	if ui.open ~= s.open_seen or looking ~= s.looking_seen then
-		s.open_seen, s.looking_seen = ui.open, looking
+	local seen_key = (surface or "-") .. ":" .. ui.view .. ":" .. ui.lane
+	if ui.open ~= s.open_seen or seen_key ~= s.looking_seen then
+		s.open_seen, s.looking_seen = ui.open, seen_key
 		s.input_at = math.max(s.input_at, now)
 		by_input = true
 	end
@@ -326,10 +491,10 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 		end
 	end
 	local below = if open_at ~= nil then cards[(open_at :: number) + 1] else nil
-	local host = if below ~= nil then tostring(below.pane) elseif open_at ~= nil then "anchor" .. tostring(ui.open) else "foot"
+	local host = if away then "away" elseif below ~= nil then tostring(below.pane) elseif open_at ~= nil then "anchor" .. tostring(ui.open) else "foot"
 	local items: { [number]: any } = {}
 	local side: { [string]: any } = {}
-	local waiting: { [string]: { any } } = { l = {}, r = {} }
+	local waiting: { [string]: { any } } = { l = {}, r = {}, a = {} }
 	local any = false
 	for pane, at in s.landed do
 		local i = index[pane]
@@ -345,8 +510,11 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 		else
 			local agent = cards[i]
 			local d = if open_at ~= nil then i - (open_at :: number) else nil
-			local sd = if d ~= nil and d < 0 then "l" else "r"
-			local own = below ~= nil and below.pane == pane
+			local sd = if away then "a" elseif d ~= nil and d < 0 then "l" else "r"
+			-- The next card marked in place; under `everywhere` only while
+			-- the needs-you lane has the keys, since elsewhere the card is
+			-- out of sight and the away banner names it.
+			local own = below ~= nil and below.pane == pane and (surface == "lane" or mode ~= "everywhere")
 			if own and own_at == nil then
 				own_at = now
 				s.owned[pane] = now
@@ -356,7 +524,7 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 			-- Hidden, or its header moved, or it changed sides: back to waiting
 			-- (never for a landing shown in place, and never once its banner ran
 			-- its hold: one on its way out would come back with a new hold).
-			if ban ~= nil and (own or not looking or ban.host ~= host or ban.side ~= sd) then
+			if ban ~= nil and (own or not (looking or away) or ban.host ~= host or ban.side ~= sd) then
 				-- Moved by a list change, not by input, from one next card's
 				-- header to another's (the same place under the open card): its
 				-- hit sphere stays there a moment, so a tap on its way opens it.
@@ -394,8 +562,6 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 			any = true
 			if ban ~= nil then
 				side[sd] = item
-			elseif own_at == nil and tern_had then
-				s.spent[pane] = true
 			elseif own_at == nil and not s.spent[pane] then
 				table.insert(waiting[sd], item)
 			end
@@ -414,13 +580,13 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 	end
 	-- One banner a side, the oldest landing first, on a still lane only.
 	local quiet = now - s.input_at >= QUIET_MS
-	local count: { [string]: number } = { l = 0, r = 0 }
-	for _, sd in SIDES do
+	local count: { [string]: number } = { l = 0, r = 0, a = 0 }
+	for _, sd in if away then { "a" } else SIDES do
 		local queue = waiting[sd]
 		table.sort(queue, function(a: any, b: any): boolean
 			return a.at < b.at or (a.at == b.at and a.pane < b.pane)
 		end)
-		if side[sd] == nil and #queue > 0 and looking and ctx.settings.arrival_banner ~= false then
+		if side[sd] == nil and #queue > 0 and (looking or away) then
 			if quiet then
 				local first = table.remove(queue, 1)
 				first.ban = { at = now, host = host, side = sd }
@@ -443,6 +609,7 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 		next = if below ~= nil then below.pane else nil,
 		open = open_at ~= nil,
 		looking = looking,
+		surface = surface,
 	}
 end
 
@@ -459,7 +626,9 @@ end
 -- header makes room for each banner until the hold ends).
 function Arrival.card_class(ctx: C.ViewCtx, agent: C.Agent, d: number?): string
 	local L = ctx.arrival
-	if L == nil or d == nil or d == 0 then
+	-- A landing in another lane has no carousel distance, but it must
+	-- still stand out when that lane is dim or compact.
+	if L == nil or d == 0 then
 		return ""
 	end
 	local touched, lit = false, false
@@ -549,7 +718,7 @@ end
 -- The banner of landing `b` on side `sd`, then its hit sphere once armed. The
 -- banner takes no taps; the hit sphere lies over the same box and stays still
 -- while the banner moves. A tap there is a tap on the card's header.
-local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
+local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string, aw: { more: number, arrow: string }?): { any }
 	local agent = b.agent
 	local title = short_title(agent.title)
 	local mark = Palette.mark(ctx.settings.palette, b.face.reason)
@@ -562,9 +731,10 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	end
 	-- Up for a card above the open one; down for one below. With no card
 	-- open the banner sits at the lane's foot, so every card is above it.
+	-- An away banner points down at the row's control that opens the card.
 	local up = sd == "l" or not L.open
-	local arrow = U.el("span", { class = "ar-ld-arrow", key = "arrow" }, { U.icon(if up then "arrow-up" else "arrow-down") })
-	if sd == "l" then
+	local arrow = U.el("span", { class = "ar-ld-arrow", key = "arrow" }, { U.icon(if aw ~= nil then aw.arrow elseif up then "arrow-up" else "arrow-down") })
+	if sd == "l" and aw == nil then
 		table.insert(box, arrow)
 	end
 	local tile = mark_of(ctx, b)
@@ -578,10 +748,11 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 			U.text("ar-ld-w", word, "w"),
 		}),
 	}, "txt"))
-	if L.count[sd] > 0 then
-		table.insert(box, U.text("ar-ld-more", "+" .. tostring(L.count[sd]), "more"))
+	local more = if aw ~= nil then aw.more else L.count[sd]
+	if more > 0 then
+		table.insert(box, U.text("ar-ld-more", "+" .. tostring(more), "more"))
 	end
-	if sd == "r" then
+	if sd == "r" or aw ~= nil then
 		table.insert(box, arrow)
 	end
 	local kids: { any } = { U.div("ar-ld-box", box, "box"), time_line("time") }
@@ -592,7 +763,7 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 			U.div("ar-ld-star is-3", nil, "s3"),
 		}, "stars"))
 	end
-	local class = "ar-ld-ban is-" .. sd .. " is-t-" .. b.tone
+	local class = "ar-ld-ban is-" .. (if aw ~= nil then "aw" else sd) .. " is-t-" .. b.tone
 		.. (if b.fl ~= nil then " ar-ld-fl-" .. b.fl else "")
 		.. (if b.ban_out then " is-out" else "")
 	local stamp = tostring(b.ban.at) .. "-" .. tostring(b.pane)
@@ -600,13 +771,47 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	if b.armed then
 		table.insert(out, U.el("button", {
 			key = "hit-" .. sd .. stamp,
-			class = "ar-ld-hit is-" .. sd,
+			class = "ar-ld-hit is-" .. (if aw ~= nil then "aw" else sd),
 			title = "Open " .. title,
 			attrs = { ["aria-label"] = "Open " .. title },
-			actions = { click = "head=" .. tostring(b.pane) },
+			-- An away banner opens the card in Needs you, from any view
+			-- (roster.luau `row-open`: it leaves Arena, Kit or a page).
+			actions = { click = (if aw ~= nil then "row-open=" else "head=") .. tostring(b.pane) },
 		}))
 	end
 	return out
+end
+
+-- The away banner, where the needs-you lane is out of sight: a callout over
+-- the one row (lib/v_row.luau), its point at the control that opens Needs
+-- you (the Mac's Agents tab, the phone's lane toggle; arrival.css). The owner
+-- chose this design (A) from three on 2026-12-12 (`prototype/away-banner`).
+-- Arena, Kit and a page show the away landing (`side.a`); the agents view
+-- with another lane shows the oldest lane banner, which CSS shows only in a
+-- window of one lane (`is-lanes`; a wide window draws the needs-you column,
+-- with the lane banners in it).
+function Arrival.away_node(ctx: C.ViewCtx): any?
+	local L = ctx.arrival
+	if L == nil or (L.surface ~= "away" and L.surface ~= "lanes") then
+		return nil
+	end
+	local b: any, sd: string, more = nil, "a", 0
+	if L.surface == "away" then
+		b, more = L.side.a, L.count.a
+	elseif L.surface == "lanes" then
+		local l, r = L.side.l, L.side.r
+		if l ~= nil and (r == nil or l.ban.at <= r.ban.at) then
+			b, sd = l, "l"
+		else
+			b, sd = r, "r"
+		end
+		more = L.count.l + L.count.r + (if l ~= nil and r ~= nil then 1 else 0)
+	end
+	if b == nil then
+		return nil
+	end
+	return U.div("ar-aw" .. (if L.surface == "lanes" then " is-lanes" else ""),
+		banner_nodes(ctx, L, b, sd, { more = more, arrow = "arrow-down" }), "ar-aw")
 end
 
 -- The banners there are, one a side, each with its hit sphere once armed, and
@@ -698,7 +903,7 @@ end
 -- above its context line (a zero-height anchor), clear of the reply field.
 function Arrival.open_anchor(ctx: C.ViewCtx, agent: C.Agent): any?
 	local L = ctx.arrival
-	if L == nil or not L.looking or L.next ~= nil or agent.pane ~= ctx.ui.open then
+	if L == nil or not L.looking or not L.open or L.next ~= nil or agent.pane ~= ctx.ui.open then
 		return nil
 	end
 	local kids = banners(ctx, L, false)

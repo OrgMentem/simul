@@ -38,6 +38,35 @@ const SENDS_MAX = 16;
 const SEND_KEEP_S = 600;
 const SEND_MIN_HELD_S = 1;
 const SEND_FREE_S = 0.5;
+// Compaction runs (FEED.md §4.12): what omp did with each /handoff or
+// /compact it got, from omp's events, never from its screen.
+const COMPACTIONS_MAX = 8;
+const COMPACTION_KEEP_S = 600;
+// A compaction that omp starts reaches `session.compacting` within
+// milliseconds of its input (omp 19.5.1), or for a method with no start event
+// its `session_compact` within about 2 s; one that omp refuses gives neither.
+// A later `session.compacting` is a speculative compaction, not the run's.
+const COMPACTION_START_S = 3;
+const COMPACTION_ERROR_CHARS = 300;
+// omp's compaction methods, in omp's order (19.5.1 `/compact` completions).
+const COMPACTION_METHODS: Record<string, true> = { remote: true, snapcompact: true, handoff: true, spotlight: true, shake: true, smolscan: true, soft: true };
+// Methods that give no start event in omp 19.5.1: smolscan's `session_compact`
+// came 1.6 s after its input (later on a long session); shake and spotlight
+// give only their marker message (COMPACTION_MARKER) and no `session_compact`.
+// A run that asked one of them waits up to COMPACTION_STARTLESS_S for its end.
+const STARTLESS_METHODS: Record<string, true> = { smolscan: true, shake: true, spotlight: true };
+const COMPACTION_STARTLESS_S = 60;
+// omp 19.5.1 ends a `/shake`, `/compact shake` or `/compact spotlight` with one
+// `message_start` of `{ role: "custom", customType: "idle-compaction-marker",
+// display: true, attribution: "agent", excludeFromContext: true, details:
+// { method: "shake" | "spotlight", trigger: "shake", tokensBefore, tokensFreed } }`
+// (probed 2026-12-12). An idle compaction sends the same type with another trigger.
+const COMPACTION_MARKER = "idle-compaction-marker";
+// Side-question runs (FEED.md §4.13): each `/btw <question>` omp got, and
+// whether omp started it (a new topic file in the session's btw-history).
+const SIDE_RUNS_MAX = 8;
+const SIDE_KEEP_S = 600;
+const SIDE_START_S = 3;
 // The open ask's form file beside the feed file (FEED.md §4.10), at most this
 // many bytes (the host reads no more).
 const ASK_FILE_BYTES = 262144;
@@ -65,7 +94,7 @@ const REPLAY_ENTRIES = 4000;
 const AFTER_WALK = 2000;
 
 // omp's errorMessage on a turn the user stopped (USER_INTERRUPT_LABEL in omp;
-// Simul's Contracts.OMP_USER_INTERRUPT). Other aborts are omp's own: its resume
+// Simul's lib/omp_words.luau OmpWords.USER_INTERRUPT). Other aborts are omp's own: its resume
 // notice after a process exit, a failed streaming edit preview.
 const OMP_USER_INTERRUPT = "Interrupted by user";
 
@@ -119,7 +148,59 @@ type Obj = Record<string, unknown>;
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
 
-type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number };
+type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number; via?: "message" | "free" | "composer" };
+type ContextRow = { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null; at: number };
+type CompactionState = "waiting" | "running" | "done" | "cancelled" | "failed" | "not_started";
+type CompactionRun = { fp: string; at: number; asked: string | null; state: CompactionState; started_at?: number; done_at?: number; method?: string; error?: string };
+
+// How long a waiting run can wait for its start (or a startless method's end).
+function compactionWindow(run: CompactionRun): number {
+	return run.asked !== null && Object.hasOwn(STARTLESS_METHODS, run.asked) ? COMPACTION_STARTLESS_S : COMPACTION_START_S;
+}
+
+// The input's fingerprint as receipts write it (FEED.md §4.11).
+function fingerprint(text: string): string {
+	return `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
+}
+type SideRun = { fp: string; qfp: string; at: number; state: "waiting" | "started" | "not_started"; topic?: string; started_at?: number };
+
+// The method a compaction command names (FEED.md §4.12): `undefined` when the
+// text is no compaction command; `handoff` for /handoff; for /compact its
+// first word when it is one of omp's methods (omp takes it in any case), else
+// null (a focus, or omp's own method choice).
+function compactionAsked(text: string): string | null | undefined {
+	const match = /^\/(handoff|compact)(?:\s+(\S+))?(?:\s|$)/.exec(text);
+	if (match === null) return undefined;
+	if (match[1] === "handoff") return "handoff";
+	const word = match[2]?.toLowerCase();
+	return word !== undefined && Object.hasOwn(COMPACTION_METHODS, word) ? word : null;
+}
+
+// The topic ids in a session's btw-history folder (omp 18.16 `btw-history.ts`
+// names each topic `entry-<id>.json`), or null when the folder is unreadable.
+function sideTopics(sessionFile: string | null): Set<string> | null {
+	if (sessionFile === null) return null;
+	try {
+		const topics = new Set<string>();
+		for (const name of fs.readdirSync(path.join(sessionFile.replace(/\.jsonl$/, ""), "btw-history"))) {
+			const match = /^entry-(.+)\.json$/.exec(name);
+			if (match) topics.add(match[1]);
+		}
+		return topics;
+	} catch {
+		return null;
+	}
+}
+
+// The fingerprint of a topic file's `question`, or null when it is unreadable.
+function topicQuestionFp(sessionFile: string, id: string): string | null {
+	try {
+		const question = obj(JSON.parse(fs.readFileSync(path.join(sessionFile.replace(/\.jsonl$/, ""), "btw-history", `entry-${id}.json`), "utf8")))?.question;
+		return typeof question === "string" ? fingerprint(question.trim()) : null;
+	} catch {
+		return null;
+	}
+}
 
 interface FeedCtx {
 	mode?: unknown;
@@ -145,6 +226,7 @@ interface FeedCtx {
 	hasPendingMessages?(): boolean;
 	getContextUsage?(): unknown;
 	getContextThresholds?(): unknown;
+	modelRegistry?: { authStorage?: { keys?: { source?(id: string): unknown } } };
 	ui?: {
 		notify(message: string, type?: "info" | "warning" | "error"): void;
 		getEditorText?(): string;
@@ -427,6 +509,26 @@ const TOK_RE = /(?:[A-Za-z_][A-Za-z0-9_]*[_./-][A-Za-z0-9_./-]+|[A-Za-z]+[A-Z][a
 function reasonOf(value: unknown): CompactionReason | null {
 	return value === "idle" || value === "threshold" || value === "overflow" || value === "manual" ? value : null;
 }
+// A move of the active branch inside the session (FEED.md `tree`), from omp's
+// `session_tree` event and the target its `session_before_tree` named.
+// `prompt` is the user message omp put back in its composer: omp 19.5 does
+// that only when the target is a user message (Edit & resend, the rewind
+// page, /tree on a prompt), and goes to its parent (or a branch summary on
+// it). A /tree pick of an answer or omp's Undo gives nothing back.
+type TreeMove = { from: string; to: string | null; at: number; prompt: string | null };
+function treeMove(event: Obj, target: string | null, ctx: FeedCtx | undefined): TreeMove | null {
+	const from = bounded(str(event.oldLeafId), RESTORE_FROM_BYTES);
+	if (from === null) return null;
+	const picked = target === null ? undefined : obj(ctx?.sessionManager?.getEntry?.(target));
+	const message = picked?.type === "message" ? obj(picked.message) : undefined;
+	return {
+		from,
+		to: bounded(str(event.newLeafId), RESTORE_FROM_BYTES),
+		at: Math.round(nowS() * 1000) / 1000,
+		prompt: message?.role === "user" ? clip(textOf(message.content), LIMIT.prompt) || null : null,
+	};
+}
+
 function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: Obj } | undefined {
 	const got = ctx.sessionManager?.getBranch?.();
 	if (!Array.isArray(got)) return undefined;
@@ -488,13 +590,15 @@ function readKv(): Obj | undefined {
 // (`Links.edge_key`, kept after a join): your leave or join choice in Simul's
 // kv (`reports_v1.<session>`) when it is newer than the lineage, else the
 // lineage.
+// The cancelled requests stay with a newer lineage that reports to you (a
+// leave by your prompt), so none comes back; a new spawn's lineage drops them.
 function reportsTo(lineage: Lineage, session: string, kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
 	const row = obj(kv?.[`reports_v1.${session}`]);
+	const cancelled = Array.isArray(row?.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
 	if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
-		const cancelled = Array.isArray(row.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
 		return { to: row.reports_to, cancelled };
 	}
-	return { to: lineage.reports_to, cancelled: [] };
+	return { to: lineage.reports_to, cancelled: lineage.reports_to === "user" ? cancelled : [] };
 }
 // The omp session id of a pane's session file (`<stamp>_<id>.jsonl`).
 function sessionOfFile(file: string): string | undefined {
@@ -570,9 +674,10 @@ function headerParent(file: string): string | null {
 	return found;
 }
 // The feeds of the live sessions (pid alive): their sessions, lineages,
-// states, the sessions they continue and their Tern panes (null: an omp
-// outside Tern; undefined: an older writer, which does not say).
-type LiveFeed = { session: string; lineage: Lineage | null; state: string; forkedFrom: string[]; pane: number | null | undefined };
+// states, when their turn began, the sessions they continue and their Tern
+// panes (null: an omp outside Tern; undefined: an older writer, which does
+// not say).
+type LiveFeed = { session: string; lineage: Lineage | null; state: string; turn: number | null; forkedFrom: string[]; pane: number | null | undefined };
 function liveFeeds(): LiveFeed[] {
 	const out: LiveFeed[] = [];
 	let names: string[] = [];
@@ -585,7 +690,7 @@ function liveFeeds(): LiveFeed[] {
 			if (session === null || pid === null || !pidAlive(pid)) continue;
 			const forked = Array.isArray(value?.forked_from) ? value.forked_from.filter((id): id is string => typeof id === "string") : [];
 			const pane = value?.pane === undefined ? undefined : num(value.pane);
-			out.push({ session, lineage: lineageOf(value?.lineage), state: str(value?.state) ?? "idle", forkedFrom: forked, pane });
+			out.push({ session, lineage: lineageOf(value?.lineage), state: str(value?.state) ?? "idle", turn: num(obj(value?.turn)?.started_at), forkedFrom: forked, pane });
 		} catch {}
 	}
 	return out;
@@ -932,7 +1037,8 @@ function composerHolds(composer: string, text: string): boolean {
 
 // omp's `ask` result when you cancelled the question (Esc, or the drawer's
 // Cancel). An omp that exits ends the call with "Ask input was cancelled"
-// instead, and its restore asks again: that one is no cancel of yours.
+// instead, and its restore asks again: that one is no cancel of yours. Simul
+// keeps the same words in lib/omp_words.luau.
 const ASK_CANCELLED = "Ask tool was cancelled by the user";
 
 // Whether an assistant message holds no text and no tool call.
@@ -1772,9 +1878,34 @@ let swept = false;
 // `changed_at`: when the three settings that re-arm omp's idle compaction
 // timer last changed while this omp ran (omp's `cfgIdleCompaction`: enabled,
 // threshold, delay; null until one does). omp counts a delay from then.
-type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; methods: string[]; changed_at: number | null };
+// `order`: `compaction.idleMethodOrder` (omp 19.5), and `warm` the ids in
+// it that need the warm cache (omp's `requiresWarmPrefix`); null for an omp
+// without them.
+type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; order: string[] | null; warm: string[] | null; changed_at: number | null };
+// omp's own idle plan for one model (FEED.md `idle_compaction.plan`).
+type IdlePlan = { timer: string[]; cold: string[]; persistent: boolean; server: boolean | null };
 type Keys = { model_next: string[]; model_prev: string[]; thinking: string[] };
 let IDLE: IdleCompaction | null = null;
+// omp's functions that make its idle plan, from its own modules (omp
+// 19.5): `cfgCompaction.get` reads the settings that omp's idle gate reads,
+// `resolveIdleCompactionPlan` drops what a model cannot run and splits the
+// order, `isPromptCachePersistent` names the models omp never compacts
+// while idle, `canUseRemoteCompaction` with `resolveMethodSettings` says
+// whether `/compact remote` runs on the provider (null without them). Null
+// until loaded, and for an omp without them.
+type PlanApi = {
+	settings(scope: unknown): unknown;
+	plan(model: unknown, settings: unknown, availability: { spotlightAvailable?: boolean }): { warmPrefixMethods: unknown; coldResumeMethods: unknown; armsIdleTimer: unknown };
+	persistent(model: unknown): unknown;
+	// omp's `resolveCompactionMethodOrder`: the known ids of a raw order, once each.
+	order(raw: unknown): unknown;
+	warm(method: string): unknown;
+	server: ((model: unknown, settings: unknown) => unknown) | null;
+};
+let PLAN_API: PlanApi | null = null;
+// Every read of a setting that the plan depends on bumps it, so each feed
+// works out its plan again (Feed `#idleCompaction`).
+let IDLE_REV = 0;
 let ROLES: Record<string, string> | null = null;
 // omp's Ctrl+P role order (`cycleOrder`), role names only.
 let CYCLE: string[] | null = null;
@@ -1788,8 +1919,17 @@ let OVERRIDES: Record<string, string> | null = null;
 // level of a session whose branch holds no `thinking_level_change`.
 let DEFAULT_THINKING: string | null = null;
 let KEYS: Keys | null = null;
+// omp's Spotlight settings (FEED.md `spotlight`): `models.noSpotlight` or
+// `models.offline` turns it off, unless `spotlight.url` is Stencil's own and
+// the session runs on the `stencil` provider. Null until read.
+let SPOTLIGHT: { off: boolean; url: unknown } | null = null;
+const STENCIL_SPOTLIGHT_URL = "https://cloud.stencil.so/v1/spotlight";
 let settingsWatched = false;
-const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds", "compaction.methodOrder"] as const;
+// The scope the settings handles read from, for omp's `cfgCompaction.get`.
+let SETTINGS_SCOPE: SettingsScope | undefined;
+const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds"] as const;
+// The rest of what omp's idle plan reads: its order (omp 19.5) and whether server compaction can run.
+const PLAN_IDS = ["compaction.idleMethodOrder", "compaction.remoteEndpoint", "compaction.remoteStreamingV2Enabled"] as const;
 const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle" } as const;
 type SettingHandle = { get(scope: unknown): unknown; listen(scope: unknown, onChange: () => void): () => void };
 type SettingsScope = {
@@ -1802,26 +1942,59 @@ function watchSettings(pi: FeedApi): void {
 	const scope = pi.pi?.settings as SettingsScope | undefined;
 	if (settingsWatched || scope === undefined) return;
 	settingsWatched = true;
+	SETTINGS_SCOPE = scope;
 	const changed = () => {
 		if (MAIN !== undefined && !MAIN.closed) MAIN.dirty();
 	};
 	import("@oh-my-pi/pi-coding-agent/config/registry").then((registry: { lookup(id: string): SettingHandle | undefined }) => {
 		const handles = IDLE_IDS.map(id => registry.lookup(id));
 		if (!handles.some(handle => handle === undefined)) {
-			const [enabled, threshold, timeout, order] = handles as SettingHandle[];
+			const [enabled, threshold, timeout] = handles as SettingHandle[];
+			const [order] = PLAN_IDS.map(id => registry.lookup(id));
 			const read = () => {
-				const on = enabled.get(scope), min = threshold.get(scope), wait = timeout.get(scope), methods = order.get(scope);
+				const on = enabled.get(scope), min = threshold.get(scope), wait = timeout.get(scope);
 				const before = IDLE;
+				// The order as omp reads it (known ids, once each) once omp's functions load.
+				const raw = order === undefined ? null : PLAN_API !== null ? PLAN_API.order(order.get(scope)) : order.get(scope);
+				const ids = Array.isArray(raw) ? raw.filter((m): m is string => typeof m === "string").slice(0, 8) : null;
 				IDLE = typeof on === "boolean" && typeof min === "number" && typeof wait === "number"
-					? { enabled: on, threshold: min, timeout_s: wait,
-						methods: Array.isArray(methods) ? methods.filter((m): m is string => typeof m === "string").slice(0, 8) : [],
+					? { enabled: on, threshold: min, timeout_s: wait, order: ids,
+						warm: ids === null || PLAN_API === null ? null : ids.filter(id => PLAN_API!.warm(id) === true),
 						changed_at: before === null ? null
 							: before.enabled !== on || before.threshold !== min || before.timeout_s !== wait ? nowS() : before.changed_at }
 					: null;
+				IDLE_REV += 1;
 				changed();
 			};
+			// omp's own plan functions: once they load, the order's split and each feed's plan follow.
+			Promise.all([
+				import("@oh-my-pi/pi-coding-agent/session/context-settings"),
+				import("@oh-my-pi/pi-coding-agent/session/compaction/registry"),
+				import("@oh-my-pi/pi-catalog/compat/prompt-cache-persistent"),
+			]).then(([context, compaction, cache]: [
+				{ cfgCompaction?: { get?(scope: unknown): unknown } },
+				{ resolveIdleCompactionPlan?: PlanApi["plan"]; resolveCompactionMethodOrder?: PlanApi["order"]; requiresWarmPrefix?: PlanApi["warm"];
+					canUseRemoteCompaction?(model: unknown, settings: unknown): unknown; resolveMethodSettings?(settings: unknown, method: string): unknown },
+				{ isPromptCachePersistent?: PlanApi["persistent"] },
+			]) => {
+				const { cfgCompaction } = context, { resolveIdleCompactionPlan, resolveCompactionMethodOrder, requiresWarmPrefix, canUseRemoteCompaction, resolveMethodSettings } = compaction;
+				const { isPromptCachePersistent } = cache;
+				if (typeof cfgCompaction?.get !== "function" || typeof resolveIdleCompactionPlan !== "function" || typeof resolveCompactionMethodOrder !== "function"
+					|| typeof requiresWarmPrefix !== "function" || typeof isPromptCachePersistent !== "function") return;
+				PLAN_API = {
+					settings: s => cfgCompaction.get!(s),
+					plan: resolveIdleCompactionPlan,
+					persistent: isPromptCachePersistent,
+					order: resolveCompactionMethodOrder,
+					warm: requiresWarmPrefix,
+					server: typeof canUseRemoteCompaction === "function" && typeof resolveMethodSettings === "function"
+						? (model, settings) => canUseRemoteCompaction(model, resolveMethodSettings(settings, "remote")) : null,
+				};
+				read();
+			}).catch(err => report(pi, "idle compaction plan", err));
 			read();
 			for (const handle of handles as SettingHandle[]) handle.listen(scope, read);
+			for (const handle of PLAN_IDS.map(id => registry.lookup(id))) handle?.listen(scope, read);
 		}
 		const thinking = registry.lookup("defaultThinkingLevel");
 		if (thinking !== undefined) {
@@ -1834,6 +2007,16 @@ function watchSettings(pi: FeedApi): void {
 			};
 			read();
 			thinking.listen(scope, read);
+		}
+		const spotlight = ["models.noSpotlight", "models.offline", "spotlight.url"].map(id => registry.lookup(id));
+		if (!spotlight.some(handle => handle === undefined)) {
+			const [none, offline, url] = spotlight as SettingHandle[];
+			const read = () => {
+				SPOTLIGHT = { off: none.get(scope) === true || offline.get(scope) === true, url: url.get(scope) };
+				changed();
+			};
+			read();
+			for (const handle of spotlight as SettingHandle[]) handle.listen(scope, read);
 		}
 		// The roles of omp's global config, as `omp config get modelRoles` gave
 		// them: the merged value also holds this session's `--model`, which
@@ -1930,6 +2113,42 @@ function catalogRow(value: unknown): [string, CatalogModel] | undefined {
 	return [key, { name: bounded(str(model?.name), MODEL_NAME_BYTES) ?? id, window, cost: catalogCost(cost) }];
 }
 
+// FEED.md `idle_compaction.plan`: omp's own idle plan for `model`, as its
+// idle gate makes it; null until omp's functions load or for no model.
+function idlePlan(model: unknown, spotlight: boolean | null): IdlePlan | null {
+	if (PLAN_API === null || SETTINGS_SCOPE === undefined || model === undefined || model === null) return null;
+	try {
+		const settings = PLAN_API.settings(SETTINGS_SCOPE);
+		const plan = PLAN_API.plan(model, settings, spotlight === false ? { spotlightAvailable: false } : {});
+		const ids = (list: unknown) => Array.isArray(list) ? list.filter((m): m is string => typeof m === "string").slice(0, 8) : [];
+		return { timer: plan.armsIdleTimer === true ? ids(plan.warmPrefixMethods) : [], cold: ids(plan.coldResumeMethods), persistent: PLAN_API.persistent(model) === true,
+			server: PLAN_API.server === null ? null : PLAN_API.server(model, settings) === true };
+	} catch {
+		return null;
+	}
+}
+
+// FEED.md `spotlight`: false when omp's Spotlight compaction surely cannot
+// run, as omp 19.5.1's `spotlightSessionAccess` (spotlight/access.ts, which
+// omp does not give extensions) decides it: the settings turn it off, or no
+// Stencil credential can exist (no STENCIL_API_KEY, no `stencil` login, no
+// Tern pane to ask). True when it may run: omp's cached "denied" for an
+// account without Spotlight access is not readable here. Null when unknown.
+function spotlightReach(ctx: FeedCtx): boolean | null {
+	try {
+		if (SPOTLIGHT === null) return null;
+		const stencil = (SPOTLIGHT.url ?? STENCIL_SPOTLIGHT_URL) === STENCIL_SPOTLIGHT_URL && str(ctx.model?.provider) === "stencil";
+		if (SPOTLIGHT.off && !stencil) return false;
+		if (process.env.STENCIL_API_KEY?.trim()) return true;
+		const keys = ctx.modelRegistry?.authStorage?.keys;
+		if (typeof keys?.source !== "function") return null;
+		if (keys.source("stencil")) return true;
+		return Boolean(process.env.TERN_PANE_SOCKET?.trim() && /^\d+$/.test(process.env.TERN_PANE?.trim() ?? ""));
+	} catch {
+		return null;
+	}
+}
+
 class Feed {
 	readonly pi: FeedApi;
 	ctx: FeedCtx;
@@ -1949,6 +2168,8 @@ class Feed {
 	// Keep the full text only while matching it to a prompt. Never write it in a receipt.
 	#heldSends = new Map<SendReceipt, string>();
 	#sendFreeSince: number | undefined;
+	// Whether omp's composer is empty (FEED.md §4.14), read on each inbox poll.
+	#composer: { empty: boolean; at: number } | null = null;
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
 	#needsReplay = true;
@@ -1966,11 +2187,27 @@ class Feed {
 	#rev = 0; // writes whose content changed
 	#changedAt: number | null = null;
 	#contextDirty = true;
-	#context: { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null } | null = null;
+	#context: ContextRow | null = null;
 	#contextWindow: number | null | undefined = undefined;
 	#contextWarn: number | null = null;
 	#contextBad: number | null = null;
 	#modelKey: string | null | undefined = undefined;
+	// FEED.md `images`: whether the current model takes image input.
+	#modelImages: boolean | null = null;
+	// FEED.md `idle_compaction`: this omp's settings with omp's plan for the
+	// session's model, worked out again when the model, a setting the plan
+	// reads (`IDLE_REV`) or Spotlight's reach changes.
+	#idleKey: string | null = null;
+	#idlePlan: IdlePlan | null = null;
+	#idleCompaction(spotlight: boolean | null): (IdleCompaction & { plan: IdlePlan | null }) | null {
+		if (IDLE === null) return null;
+		const key = `${this.#modelKey ?? ""}\u0000${IDLE_REV}\u0000${spotlight}`;
+		if (key !== this.#idleKey) {
+			this.#idleKey = key;
+			this.#idlePlan = idlePlan(this.ctx.model, spotlight);
+		}
+		return { ...IDLE, plan: this.#idlePlan };
+	}
 	// FEED.md `models`, and the model and roles it was resolved for.
 	#models: { key: string; value: Record<string, CatalogModel> | null } | undefined = undefined;
 	// The display role and, only after a primary restore, omp's distinct cycle marker.
@@ -1983,7 +2220,12 @@ class Feed {
 	compacted: CompactionInfo | null = null;
 	// What the last /simul-uncompact did to the summary `from` (Simul's shake fallback reads `refused`).
 	restore: { from: string; outcome: "running" | "done" | "refused"; at: number } | null = null;
+	// The newest move of the active branch inside this session (FEED.md `tree`): omp 19.5's
+	// rewind, its Undo, /tree. Set after the reset of that move.
+	tree: TreeMove | null = null;
 	autoReason: CompactionReason | null = null;
+	// The running automatic compaction's method (`auto_compaction_start`'s `action`).
+	autoAction: string | null = null;
 	autoCompactionId: string | null = null;
 	readonly compactionCache = new Map<string, Omit<CompactionInfo, "user_since" | "undo">>();
 
@@ -2133,8 +2375,8 @@ class Feed {
 
 	start(): void {
 		this.#heartbeat = this.ctx.setInterval?.(() => {
-			// omp rewrites the history with no event an extension sees (`/shake`,
-			// the per-turn read and useless-result pruning, a model switch's new
+			// omp rewrites the history with no event an extension sees (the
+			// per-turn read and useless-result pruning, a model switch's new
 			// window): read the context again each heartbeat, so the file is at
 			// most one heartbeat behind omp's own meter.
 			this.#contextDirty = true;
@@ -2158,22 +2400,47 @@ class Feed {
 		}, ms);
 	}
 
-	// Poll the inbox (FEED.md §9) and the submission receipts on the same timer.
+	// Poll the inbox (FEED.md §9), the composer, the submission receipts and
+	// the runs on the same timer.
 	listen(callback: () => void): void {
 		this.#inboxTimer = this.ctx.setInterval?.(() => {
+			const now = nowS();
+			const editor = this.#readComposer(now);
 			try {
-				this.#pollSends();
+				this.#pollSends(now, editor);
 			} catch (err) {
 				this.#sendFreeSince = undefined;
 				report(this.pi, "submission receipts", err);
+			}
+			try {
+				this.#pollCompactions(now);
+				this.#pollSideRuns(now);
+			} catch (err) {
+				report(this.pi, "compaction and side runs", err);
 			}
 			callback();
 		}, INBOX_POLL_MS);
 	}
 
+	// omp's composer text, trimmed, or null when the editor method is missing
+	// or throws. Writes `composer` when its emptiness changes.
+	#readComposer(now: number): string | null {
+		let text: string | null = null;
+		try {
+			const read = this.ctx.ui?.getEditorText?.();
+			if (typeof read === "string") text = read.trim();
+		} catch {}
+		const empty = text === null ? null : text === "";
+		if (empty !== (this.#composer?.empty ?? null)) {
+			this.#composer = empty === null ? null : { empty, at: round3(now)! };
+			this.dirty();
+		}
+		return text;
+	}
+
 	recordSend(text: string): void {
 		const at = round3(nowS())!;
-		const fp = `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
+		const fp = fingerprint(text);
 		const receipt: SendReceipt = { fp, at, state: "held" };
 		this.#sends.push(receipt);
 		this.#heldSends.set(receipt, text.trim());
@@ -2182,7 +2449,248 @@ class Feed {
 			const [oldest] = this.#sends.splice(done < 0 ? 0 : done, 1);
 			this.#heldSends.delete(oldest);
 		}
+		this.#recordCompaction(text, fp, at);
+		this.#recordSideRun(text, fp, at);
 		this.dirty();
+	}
+
+	// Compaction runs (FEED.md §4.12) -----------------------------------------
+
+	// Each /handoff or /compact omp got, and what omp did with it. omp gives an
+	// extension no event for a refusal, a cancel or a failure after the start
+	// (19.5.1 mirrors `manual_compaction_end` to its own screen only), so a run
+	// that never starts becomes `not_started` after COMPACTION_START_S. Like
+	// the receipts, the runs belong to the process: a session switch keeps them.
+	#compactions: CompactionRun[] = [];
+	// The run whose command was omp's last input: only a compaction that
+	// starts right after it is the run's.
+	#compactionInput: CompactionRun | undefined;
+	#compactionRunning: CompactionRun | undefined;
+
+	// Any later input takes the place of a command that waits for its start:
+	// a compaction that starts after another input is not the run's, as a
+	// prompt can bring a speculative one. A startless run stays the input
+	// until the next compaction command: only its own method's end is its
+	// (a prompt typed while smolscan works must not lose it).
+	#recordCompaction(text: string, fp: string, at: number): void {
+		const asked = compactionAsked(text);
+		const last = this.#compactionInput;
+		if (asked !== undefined || last?.state !== "waiting" || compactionWindow(last) === COMPACTION_START_S) this.#compactionInput = undefined;
+		if (asked === undefined) return;
+		const run: CompactionRun = { fp, at, asked, state: "waiting" };
+		this.#compactions.push(run);
+		this.#compactionInput = run;
+		while (this.#compactions.length > COMPACTIONS_MAX) {
+			const ended = this.#compactions.findIndex(one => one.done_at !== undefined);
+			const [gone] = this.#compactions.splice(ended < 0 ? 0 : ended, 1);
+			if (gone === this.#compactionRunning) this.#compactionRunning = undefined;
+		}
+	}
+
+	// `session.compacting`: omp prepares a summary. Never `session_before_compact`:
+	// any handler of that event turns off omp's speculative compaction (omp
+	// 19.5.1 `session-maintenance.ts`). An automatic compaction (it came after
+	// `auto_compaction_start`) or a speculative one (more than
+	// COMPACTION_START_S after the input) is no run's, and it can run beside a
+	// background handoff. omp runs one manual compaction at a time (`compact()`
+	// refuses a second), so a new one means that the last one ended without
+	// its result. omp 19.5.1 sends `session.compacting` twice for a bare
+	// /compact (its method chain): the second finds the run already running.
+	// A startless run never takes a start: this one is speculative.
+	compactionStarted(): void {
+		const run = this.#compactionInput;
+		if (run === undefined || this.compacting || run.state !== "waiting" || compactionWindow(run) !== COMPACTION_START_S
+			|| nowS() >= run.at + COMPACTION_START_S) return;
+		this.#compactionInput = undefined;
+		this.compactionEnded("failed");
+		run.state = "running";
+		run.started_at = round3(nowS())!;
+		this.#compactionRunning = run;
+		this.dirty();
+	}
+
+	// `session_compact` with `method` (omp's `compactionEntry.method`). It ends
+	// the running run, a waiting run that asked a startless method when this
+	// is that method within COMPACTION_STARTLESS_S of the input, or another
+	// waiting run within COMPACTION_START_S. A waiting run that asked this
+	// method takes it from a running run that asked another or none
+	// (#claimsFromRunning). Not the run's: a method other than the one the run asked for (a
+	// speculative compaction applied beside it), or the compaction omp runs on
+	// its own between `auto_compaction_start` and its end when that one can
+	// give this method (its `action` names remote, snapcompact or handoff;
+	// "context-full" stands for any other).
+	compactionApplied(method: string | null): void {
+		if (this.compacting) {
+			const auto = this.autoAction;
+			if (auto === null || method === null || auto === method
+				|| (auto === "context-full" && method !== "remote" && method !== "snapcompact" && method !== "handoff")) return;
+		}
+		const waiting = this.#compactionInput;
+		const startless = waiting !== undefined && compactionWindow(waiting) !== COMPACTION_START_S;
+		const live = waiting?.state === "waiting" && nowS() < waiting.at + compactionWindow(waiting);
+		if (this.#claimsFromRunning(method) !== undefined) this.compactionEnded("failed");
+		const run = this.#compactionRunning
+			?? (live && (!startless || method === waiting!.asked) ? waiting : undefined);
+		if (run === undefined || (run.asked !== null && method !== null && method !== run.asked)) return;
+		if (run === waiting) this.#compactionInput = undefined;
+		this.#compactionRunning = run;
+		run.state = "running";
+		this.compactionEnded("done", undefined, method);
+	}
+
+	// omp's compaction marker message (COMPACTION_MARKER). omp sends it after
+	// it rewrote the history (any trigger: a `/shake`, a `/compact shake` or
+	// `/compact spotlight`, an idle compaction), so the writer reads the usage
+	// again. With trigger "shake" it is also the end of a `/compact shake` or
+	// `/compact spotlight`, which gives no `session_compact`: it ends the
+	// waiting or running run that asked that method (or omp's method order),
+	// as `session_compact` does.
+	compactionMarked(message: Obj): void {
+		if (message.customType !== COMPACTION_MARKER) return;
+		this.#contextDirty = true;
+		this.dirty();
+		const details = obj(message.details);
+		const method = details?.method;
+		if (details?.trigger !== "shake" || (method !== "shake" && method !== "spotlight")) return;
+		const waiting = this.#compactionInput;
+		const live = waiting?.state === "waiting" && nowS() < waiting.at + compactionWindow(waiting);
+		const run = this.#claimsFromRunning(method) ?? this.#compactionRunning ?? (live ? waiting : undefined);
+		if (run === undefined || (run.asked !== null && run.asked !== method)) return;
+		this.compactionApplied(method);
+	}
+
+	// The waiting run that takes the end of `method` from the running run, if
+	// any: a live waiting run that asked `method`, beside a running run that
+	// asked another method or none. omp runs one manual compaction at a time,
+	// so that running run ended without its result (a cancelled `/compact
+	// soft`, or a bare `/compact` omp cancelled: omp 19.5.1 gives an extension
+	// no cancel). A running run that asked no method keeps an end only when no
+	// waiting run asked that method.
+	#claimsFromRunning(method: string | null): CompactionRun | undefined {
+		const waiting = this.#compactionInput;
+		const running = this.#compactionRunning;
+		if (method === null || running === undefined || running.asked === method || waiting?.state !== "waiting"
+			|| waiting.asked !== method || nowS() >= waiting.at + compactionWindow(waiting)) return undefined;
+		return waiting;
+	}
+
+	// The running run ended: `session_compact` or the shake marker (done), the next run's start
+	// (failed), or omp's own end event where omp gives it.
+	compactionEnded(state: "done" | "cancelled" | "failed", error?: string | null, method?: string | null): void {
+		const run = this.#compactionRunning;
+		if (run === undefined || run.state !== "running") return;
+		this.#compactionRunning = undefined;
+		run.state = state;
+		run.done_at = round3(nowS())!;
+		if (method) run.method = method;
+		if (state === "failed" && error) run.error = clip(error, COMPACTION_ERROR_CHARS);
+		this.dirty();
+	}
+
+	#pollCompactions(now: number): void {
+		for (let i = this.#compactions.length - 1; i >= 0; i--) {
+			const run = this.#compactions[i];
+			if (run.state === "waiting" && now >= run.at + compactionWindow(run)) {
+				run.state = "not_started";
+				run.done_at = round3(now)!;
+				if (this.#compactionInput === run) this.#compactionInput = undefined;
+				this.dirty();
+			} else if (run.done_at !== undefined && now > run.done_at + COMPACTION_KEEP_S) {
+				this.#compactions.splice(i, 1);
+				this.dirty();
+			}
+		}
+	}
+
+	// Side-question runs (FEED.md §4.13) --------------------------------------
+
+	// Each `/btw <question>` omp got. omp gives an extension no event for a
+	// side question, so the writer watches the session's btw-history folder:
+	// a topic id that was not there at the input starts the run. Like the
+	// receipts, the runs belong to the process.
+	#sideRuns: SideRun[] = [];
+	// Each waiting run's topic ids at its input (`base`) and its session file.
+	// A run's `qfp` is the fingerprint of its question (the text after
+	// `/btw`, trimmed, as omp writes the topic's `question`).
+	#sideWait = new Map<SideRun, { base: Set<string>; file: string }>();
+
+	// No session file (omp `--no-session`): omp keeps no topics to watch, so
+	// the writer makes no run and writes `side_runs: null`.
+	#recordSideRun(text: string, fp: string, at: number): void {
+		if (!/^\/btw[\s:]\s*\S/.test(text)) return;
+		const file = str(this.ctx.sessionManager?.getSessionFile?.());
+		if (file === null) return;
+		const run: SideRun = { fp, qfp: fingerprint(text.replace(/^\/btw[\s:]/, "").trim()), at, state: "waiting" };
+		this.#sideRuns.push(run);
+		this.#sideWait.set(run, { base: sideTopics(file) ?? new Set(), file });
+		while (this.#sideRuns.length > SIDE_RUNS_MAX) {
+			const ended = this.#sideRuns.findIndex(one => one.state !== "waiting");
+			const [gone] = this.#sideRuns.splice(ended < 0 ? 0 : ended, 1);
+			this.#sideWait.delete(gone);
+		}
+	}
+
+	// A new topic goes to the waiting run whose question it holds; only a
+	// topic whose question no waiting run asked (unreadable, or omp changed
+	// the text) goes by time order. So a refused run never takes the topic
+	// of a later input.
+	#pollSideRuns(now: number): void {
+		for (let i = 0; i < this.#sideRuns.length; i++) {
+			const run = this.#sideRuns[i];
+			if (run.state === "waiting") continue;
+			// A run ends at its start, or SIDE_START_S after its input.
+			if (now > (run.started_at ?? run.at + SIDE_START_S) + SIDE_KEEP_S) {
+				this.#sideRuns.splice(i--, 1);
+				this.dirty();
+			}
+		}
+		if (this.#sideWait.size === 0) return;
+		const file = str(this.ctx.sessionManager?.getSessionFile?.());
+		// A switch, resume, branch or new session: a waiting run's baseline
+		// belongs to the old session, so it never starts.
+		for (const [run, wait] of this.#sideWait) {
+			if (wait.file === file) continue;
+			run.state = "not_started";
+			this.#sideWait.delete(run);
+			this.dirty();
+		}
+		if (this.#sideWait.size === 0) return;
+		const topics = file === null ? null : sideTopics(file);
+		const taken = new Set(this.#sideRuns.map(run => run.topic));
+		const qfps = new Map<string, string | null>();
+		const qfpOf = (id: string): string | null => {
+			if (!qfps.has(id)) qfps.set(id, topicQuestionFp(file!, id));
+			return qfps.get(id)!;
+		};
+		const fresh = (run: SideRun): string[] => {
+			const { base } = this.#sideWait.get(run)!;
+			return [...topics ?? []].filter(id => !base.has(id) && !taken.has(id));
+		};
+		const start = (run: SideRun, topic: string): void => {
+			run.state = "started";
+			run.topic = topic;
+			run.started_at = round3(now)!;
+			taken.add(topic);
+			this.#sideWait.delete(run);
+			this.dirty();
+		};
+		const live = [...this.#sideWait.keys()].filter(run => now < run.at + SIDE_START_S);
+		for (const run of live) {
+			const topic = fresh(run).find(id => qfpOf(id) === run.qfp);
+			if (topic !== undefined) start(run, topic);
+		}
+		const asked = new Set(live.filter(run => run.state === "waiting").map(run => run.qfp));
+		for (const run of live) {
+			if (run.state !== "waiting") continue;
+			const topic = fresh(run).find(id => { const qfp = qfpOf(id); return qfp === null || !asked.has(qfp); });
+			if (topic !== undefined) start(run, topic);
+		}
+		for (const run of [...this.#sideWait.keys()]) {
+			if (now < run.at + SIDE_START_S) continue;
+			run.state = "not_started";
+			this.#sideWait.delete(run);
+			this.dirty();
+		}
 	}
 
 	takeSend(content: unknown): void {
@@ -2190,36 +2698,36 @@ class Feed {
 		const text = textOf(content).trim();
 		for (const [receipt, held] of this.#heldSends) {
 			if (held !== text) continue;
-			this.#completeSend(receipt, "taken", nowS());
+			this.#completeSend(receipt, "taken", "message", nowS());
 			break;
 		}
 	}
 
-	#completeSend(receipt: SendReceipt, state: "taken" | "back", now: number): void {
+	#completeSend(receipt: SendReceipt, state: "taken" | "back", via: "message" | "free" | "composer", now: number): void {
 		this.#heldSends.delete(receipt);
 		if (this.#heldSends.size === 0) this.#sendFreeSince = undefined;
 		receipt.state = state;
 		receipt.done_at = round3(now)!;
+		receipt.via = via;
 		this.dirty();
 	}
 
-	#pollSends(): void {
+	// `editor` is this poll's composer text (#readComposer); a missing editor
+	// method or a read that throws counts as an empty composer.
+	#pollSends(now: number, editor: string | null): void {
 		if (this.closed || this.#sends.length === 0) return;
-		const now = nowS();
 		for (let i = this.#sends.length - 1; i >= 0; i--) {
 			const done = this.#sends[i].done_at;
 			if (done === undefined || now <= done + SEND_KEEP_S) continue;
 			this.#sends.splice(i, 1);
 			this.dirty();
 		}
-		let composer: string | undefined;
+		const composer = editor ?? "";
+		let checked = false;
 		for (const [receipt, text] of this.#heldSends) {
 			if (now < receipt.at + SEND_MIN_HELD_S) continue;
-			if (composer === undefined) {
-				try { composer = this.ctx.ui?.getEditorText?.().trim() ?? ""; }
-				catch { composer = ""; }
-			}
-			if (composerHolds(composer, text)) this.#completeSend(receipt, "back", now);
+			checked = true;
+			if (composerHolds(composer, text)) this.#completeSend(receipt, "back", "composer", now);
 		}
 		if (this.#heldSends.size === 0 || this.compacting || this.retrying
 			|| this.ctx.isIdle?.() !== true || this.ctx.hasPendingMessages?.() !== false) {
@@ -2227,9 +2735,9 @@ class Feed {
 			return;
 		}
 		const since = this.#sendFreeSince ??= now;
-		if (now < since + SEND_FREE_S || composer === undefined) return;
+		if (now < since + SEND_FREE_S || !checked) return;
 		for (const receipt of this.#heldSends.keys()) {
-			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "taken", now);
+			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "taken", "free", now);
 		}
 	}
 
@@ -2257,7 +2765,9 @@ class Feed {
 		this.waits.clear();
 		this.compacting = false;
 		this.restore = null;
+		this.tree = null;
 		this.autoReason = null;
+		this.autoAction = null;
 		this.autoCompactionId = null;
 		this.retrying = false;
 		this.retryCancelled = false;
@@ -3209,17 +3719,7 @@ class Feed {
 		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
 		if (this.#contextDirty) {
 			this.#contextDirty = false;
-			try {
-				const usage = obj(ctx.getContextUsage?.());
-				const thresholds = obj(usage?.thresholds);
-				const warn = num(thresholds?.warn), bad = num(thresholds?.bad);
-				this.#context = usage
-					? { tokens: num(usage.tokens), window: num(usage.contextWindow), percent: round3(num(usage.percent)),
-						thresholds: warn !== null && bad !== null && warn >= 0 && warn <= bad && bad <= 1 ? { warn, bad } : null }
-					: null;
-			} catch {
-				this.#context = null;
-			}
+			this.#context = this.#readContext();
 		}
 		const body = this.#body(sessionId, sessionFile);
 		const target = path.join(FEED_DIR, `${sessionId}.json`);
@@ -3294,6 +3794,24 @@ class Feed {
 		return value;
 	}
 
+	// `ctx.getContextUsage()` as the feed writes it (FEED.md §4.5), with `at`
+	// when it was read; null when omp has no usage or the call throws.
+	#readContext(): ContextRow | null {
+		try {
+			const usage = obj(this.ctx.getContextUsage?.());
+			if (!usage) return null;
+			const thresholds = obj(usage.thresholds);
+			const warn = num(thresholds?.warn), bad = num(thresholds?.bad);
+			// omp 19.5.1 reports `percent` above 100 after a large tool result; readers reject it.
+			const percent = num(usage.percent);
+			return { tokens: num(usage.tokens), window: num(usage.contextWindow), percent: percent === null ? null : round3(Math.min(100, Math.max(0, percent))),
+				thresholds: warn !== null && bad !== null && warn >= 0 && warn <= bad && bad <= 1 ? { warn, bad } : null,
+				at: round3(nowS())! };
+		} catch {
+			return null;
+		}
+	}
+
 	// The public session-scoped metadata API does not scan the transcript.
 	// Its settings and same-ID model-window changes invalidate the cached usage.
 	#watchContextMetadata(): boolean {
@@ -3317,17 +3835,22 @@ class Feed {
 	// cache-using request resets the cache, as a `model_change` entry does.
 	#watchModel(): boolean {
 		let key: string | null = null;
+		let images: boolean | null = null;
 		try {
 			const model = this.ctx.model;
 			const id = str(model?.id);
 			const provider = str(model?.provider);
 			if (id !== null && provider !== null) key = `${provider}/${id}`;
+			const input: unknown = (model as { input?: unknown } | undefined)?.input;
+			if (key !== null && Array.isArray(input)) images = input.includes("image");
 		} catch {}
 		const previous = this.#modelKey;
 		this.#modelKey = key;
+		const imagesChanged = this.#modelImages !== images;
+		this.#modelImages = images;
 		const role = this.#watchRole();
 		const configured = this.#watchConfigured();
-		const picked = this.#watchEffort() || role || configured;
+		const picked = this.#watchEffort() || role || configured || imagesChanged;
 		if (previous === undefined || previous === key) return picked;
 		this.modelChange(key, nowS());
 		return true;
@@ -3606,6 +4129,7 @@ class Feed {
 		const spherePolicy: SpherePolicy = policy ? { state: policy.state, reason: policy.reason }
 			: sphereConfigExists() ? { state: "unavailable", reason: "extension_unavailable" }
 			: { state: "not_configured" };
+		const spotlight = spotlightReach(this.ctx);
 		return JSON.stringify({
 			schema: SCHEMA,
 			writer: WRITER,
@@ -3631,6 +4155,10 @@ class Feed {
 			compacting: this.compacting,
 			retrying: this.retrying,
 			sends: this.#sends,
+			compactions: this.#compactions,
+			// null: no session file, so no topics to watch (FEED.md §4.13).
+			side_runs: sessionFile === null ? null : this.#sideRuns,
+			composer: this.#composer,
 			run: {
 				started_at: round3(this.run.started_at),
 				ended_at: round3(this.run.ended_at),
@@ -3711,6 +4239,8 @@ class Feed {
 			usage: this.usage === null ? null
 				: { ...this.usage, provider: bounded(this.usage.provider), model: bounded(this.usage.model), stop: bounded(this.usage.stop, 32) },
 			model: bounded(this.#modelKey ?? null),
+			images: this.#modelImages,
+			spotlight,
 			model_role: bounded(this.#role.role),
 			cycle_role: this.#role.cycleRole,
 			effort: bounded(this.#effort, 32),
@@ -3728,13 +4258,14 @@ class Feed {
 			written_at: round3(this.writtenAt),
 			context: this.#context,
 			compaction: this.compacted,
-			idle_compaction: IDLE,
+			idle_compaction: this.#idleCompaction(spotlight),
 			roles: ROLES,
 			role_overrides: OVERRIDES,
 			cycle: CYCLE,
 			keys: KEYS,
 			models: this.#catalog(),
 			restore: this.restore !== null && bounded(this.restore.from, RESTORE_FROM_BYTES) === null ? null : this.restore,
+			tree: this.tree,
 			subagents: this.#subRows(sessionFile),
 			jobs: this.jobs,
 			commands: this.commands,
@@ -4442,7 +4973,17 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	main("session_switch", (f, _event, ctx) => resession(f, ctx));
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
-	main("session_tree", (f, _event, ctx) => resession(f, ctx));
+	// The entry a tree move goes to (omp's `preparation.targetId`); the
+	// `session_tree` event names only the leaves.
+	let treeTarget: string | null = null;
+	on("session_before_tree", event => {
+		treeTarget = str(obj(event.preparation)?.targetId);
+	});
+	main("session_tree", (f, event, ctx) => {
+		resession(f, ctx);
+		f.tree = treeMove(event, treeTarget, ctx);
+		treeTarget = null;
+	});
 
 	const uncompact: Parameters<NonNullable<FeedApi["registerCommand"]>>[1] = {
 		description: "Restore the context before the latest summary; optionally snapcompact it without a model call.",
@@ -4509,7 +5050,9 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	pi.registerCommand?.("simul-uncompact", uncompact);
 
+	main("session.compacting", f => f.compactionStarted());
 	main("session_compact", (f, event) => {
+		f.compactionApplied(str(obj(event.compactionEntry)?.method));
 		const reason = reasonOf(event.reason) ?? f.autoReason ?? (f.compacting ? null : "manual");
 		f.compacting = false;
 		f.compaction(nowS());
@@ -4517,6 +5060,7 @@ export default function simulFeed(pi: FeedApi) {
 	});
 	main("auto_compaction_start", (f, event) => {
 		f.compacting = true;
+		f.autoAction = str(event.action);
 		f.autoReason = reasonOf(event.reason);
 		f.autoCompactionId = str(activeCompaction(f.ctx)?.entry.id);
 	});
@@ -4528,7 +5072,15 @@ export default function simulFeed(pi: FeedApi) {
 			f.compactionChanged(event, str(latest?.id) !== f.autoCompactionId ? reasonOf(event.reason) ?? f.autoReason : undefined);
 		}
 		f.autoReason = null;
+		f.autoAction = null;
 		f.autoCompactionId = null;
+	});
+	// omp 19.5.1 sends this to its own screen only; an omp that also gives it
+	// to extensions says why a started compaction run failed.
+	main("manual_compaction_end", (f, event) => {
+		if (event.result !== undefined && event.result !== null) return;
+		if (event.aborted === true) f.compactionEnded("cancelled");
+		else f.compactionEnded("failed", str(event.errorMessage));
 	});
 	main("auto_retry_start", f => {
 		f.retrying = true;
@@ -4760,7 +5312,11 @@ export default function simulFeed(pi: FeedApi) {
 	// a steer, before it has run any tool.
 	type To = "parent" | "user";
 	const CREW_RESCAN = 15;
-	let crew: { session: string; mtime?: number; ticks: number; self?: To; kids: Map<string, To> } | undefined;
+	// How long a prompt waits for Tern's pane list (crewAtPrompt).
+	const PROMPT_INSPECT_MS = 1500;
+	// `carried`: a note on this worker's own leave or join that a prompt of
+	// yours took along (crewAtPrompt); it counts as told once omp shows it.
+	let crew: { session: string; mtime?: number; ticks: number; self?: To; carried?: { to: To; content: string }; kids: Map<string, To> } | undefined;
 	let looking = false;
 	const crewNotices = async (f: Feed) => {
 		if (looking) return;
@@ -4771,7 +5327,8 @@ export default function simulFeed(pi: FeedApi) {
 			if (f.closed || file === undefined || session === null || pi.sendMessage === undefined) return;
 			if (crew === undefined || crew.session !== session) crew = { session, ticks: 0, kids: new Map() };
 			const told = crew;
-			// Until a look finishes (it sets `mtime`), nothing is known to compare.
+			// Until a look finishes (it sets `mtime`), nothing is known to compare,
+			// unless a leave by your prompt set this worker's own (crewAtPrompt).
 			const first = told.mtime === undefined;
 			const mtime = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 			told.ticks += 1;
@@ -4781,7 +5338,10 @@ export default function simulFeed(pi: FeedApi) {
 			if (kv === undefined) return;
 			const changed: Array<{ worker: string; lead: string; to: To }> = [];
 			const self = f.lineage === null ? undefined : reportsTo(f.lineage, session, kv).to;
-			if (!first && f.lineage !== null && self !== (told.self ?? f.lineage.reports_to))
+			// What this worker had heard before the pane list's wait: a prompt that
+			// shows a note meanwhile sets it, and this look must not undo that.
+			const heard = told.self;
+			if ((!first || heard !== undefined) && f.lineage !== null && self !== (heard ?? f.lineage.reports_to))
 				changed.push({ worker: session, lead: f.lineage.parent_session, to: self as To });
 			const kids = new Map<string, To>();
 			for (const child of liveChildren(session)) {
@@ -4796,15 +5356,14 @@ export default function simulFeed(pi: FeedApi) {
 				if (f.closed || str(f.ctx.sessionManager?.getSessionId?.()) !== session || f.ctx.isIdle?.() === false) return;
 				for (const { worker, lead, to } of changed) {
 					const mine = worker === session;
+					// A prompt of yours took this note, or a newer one, along while
+					// the pane list loaded.
+					if (mine && (to === told.self || told.self !== heard)) continue;
 					const target = mine ? standsFor(liveFeeds(), lead) ?? lead : worker;
 					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === target);
 					let content: string;
 					if (mine) {
-						const name = pane === undefined ? "your lead" : paneName(pane);
-						const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
-						content = to === "user"
-							? `You left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
-							: `You joined ${crewOf} and report to ${name} now. Send it your results with simul_message.`;
+						content = selfNote(to, pane);
 					} else {
 						const name = pane === undefined ? "A worker" : `${paneName(pane)} (pane ${String(pane.pane)})`;
 						content = to === "user"
@@ -4814,11 +5373,97 @@ export default function simulFeed(pi: FeedApi) {
 					pi.sendMessage({ customType: "tern-radar-crew", content: simulNote(content), display: true }, { triggerTurn: false });
 				}
 			}
-			if (self !== undefined) told.self = self;
+			if (self !== undefined && told.self === heard) told.self = self;
 			for (const [child, to] of kids) told.kids.set(child, to);
 			told.mtime = mtime;
 		} catch (err) { report(pi, "crew notices", err); }
 		finally { looking = false; }
+	};
+
+	// A worker's own note on its leave or join; `lead` is its lead's pane when
+	// the pane list names it.
+	const selfNote = (to: To, lead: Obj | undefined): string => {
+		const name = lead === undefined ? "your lead" : paneName(lead);
+		const crewOf = lead === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(lead.pane)})`;
+		return to === "user"
+			? `You left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
+			: `You joined ${crewOf} and report to ${name} now. Send it your results with simul_message.`;
+	};
+
+	// The leave by your prompt (CONTEXT.md: released worker): before a prompt
+	// you typed, a worker that still reports to its lead leaves the crew as
+	// Leave crew does when Simul's host marks it released (`links_v1`
+	// `released`, Links.released_sessions) and the lead's own feed agrees: a
+	// lead the host saw finish (`finished`) is idle (not working, no open
+	// ask), and one it saw close (`closed`) runs in no live pane (a lead
+	// whose pane had no facts yet reads as closed to the host). The leave is
+	// a lineage entry that reports to you, ordered after any choice in Simul's
+	// kv (the extension never writes Tern's kv file), and its note comes with
+	// this prompt, so the turn knows whom it reports to. A leave or a join you
+	// made in Simul that this worker has not heard yet (its look waits for an
+	// idle omp) comes with the prompt too. The lineage is the prompt's own
+	// session's: a switch replays the feed later. Returns the note and whom
+	// the worker reports to, or undefined.
+	const crewAtPrompt = async (f: Feed, session: string, ctx: FeedCtx | undefined): Promise<{ to: To; text: string } | undefined> => {
+		const lineage = lineageIn(ctx?.sessionManager) ?? (f.spawned !== undefined && f.spawned.session === session ? f.spawned.lineage : null);
+		if (lineage === null) return undefined;
+		const kv = readKv();
+		if (kv === undefined) return undefined;
+		let to = reportsTo(lineage, session, kv).to;
+		let left = false;
+		let panes: Obj[] | undefined;
+		const mark = obj(obj(obj(kv.links_v1)?.released)?.[session]);
+		if (to === "parent" && (mark?.why === "finished" || mark?.why === "closed") && pi.appendEntry !== undefined) {
+			const feeds = liveFeeds();
+			const lead = standsFor(feeds, lineage.parent_session);
+			const leadFeed = lead === undefined ? undefined : feeds.find(each => each.session === lead);
+			// A finished mark holds for the lead's turn the host saw finish: a
+			// later turn (a new request to this worker) waits for the next mark.
+			// A replay after a reload dates the turn from its saved entry, which
+			// can differ from the live clock by a moment.
+			const turn = num(mark.turn);
+			let free = leadFeed === undefined ? mark.why === "closed"
+				: mark.why === "finished" && leadFeed.state === "idle" && (turn === null || (leadFeed.turn !== null && Math.abs(leadFeed.turn - turn) < 1));
+			// A lead with no feed (an omp without Simul, or one not written yet)
+			// still runs while a pane runs its session. The prompt waits for the
+			// pane list at most PROMPT_INSPECT_MS.
+			if (free && leadFeed === undefined) {
+				panes = await inspect(true, AbortSignal.timeout(PROMPT_INSPECT_MS)).catch(() => undefined);
+				free = panes !== undefined && !panes.some(p => isOmp(p) && sessionOfFile(p.omp_session_file) === lineage.parent_session)
+					// The prompt's session still runs (a switch while the list loaded).
+					&& str(ctx?.sessionManager?.getSessionId?.()) === session;
+			}
+			if (free) {
+				// After a choice Simul stamped ahead of the clock (os.time() + 1); a
+				// Join in that same second then waits for the next one.
+				const chosen = num(obj(kv[`reports_v1.${session}`])?.at) ?? 0;
+				const leave: Lineage = { ...lineage, reports_to: "user", at: Math.max(nowS(), chosen + 0.001) };
+				pi.appendEntry(LINEAGE, leave);
+				f.lineage = leave;
+				f.dirty();
+				// Before the first look, this worker has heard of the crew it left:
+				// a note omp drops still comes from the crew notices.
+				if (crew === undefined || crew.session !== session) crew = { session, ticks: 0, kids: new Map(), self: to };
+				else crew.self ??= to;
+				to = "user";
+				left = true;
+			}
+		}
+		// A look finished, or a leave by your prompt set what it heard.
+		const told = crew !== undefined && crew.session === session && (crew.mtime !== undefined || crew.self !== undefined) ? crew : undefined;
+		if (!left && (told === undefined || to === (told.self ?? lineage.reports_to))) return undefined;
+		panes ??= await inspect(false, AbortSignal.timeout(PROMPT_INSPECT_MS)).catch(() => [] as Obj[]);
+		const target = standsFor(liveFeeds(), lineage.parent_session) ?? lineage.parent_session;
+		const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === target);
+		if (!left) {
+			// A choice you made while the pane list loaded: the crew notices tell it.
+			const now = readKv();
+			if (now === undefined || reportsTo(lineage, session, now).to !== to) return undefined;
+			return { to, text: selfNote(to, pane) };
+		}
+		const name = pane === undefined ? "your lead" : paneName(pane);
+		const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
+		return { to, text: `This prompt is the user's, and ${name} no longer waits on you: you left ${crewOf} and report to the user now. Send ${name} no result.` };
 	};
 
 	// The reminder (CONTEXT.md: cleanup duty): before a prompt you typed, a
@@ -4826,7 +5471,9 @@ export default function simulFeed(pi: FeedApi) {
 	// the new prompt continues their task. Another agent's message (an
 	// envelope, from the inbox) and omp's own prompts (a compaction's
 	// continuation, never typed) bring none. `typed` holds what you submitted
-	// and its turn has not started yet (a queued message waits there).
+	// and its turn has not started yet (a queued message waits there). The
+	// leave by your prompt (crewAtPrompt) uses the same match, and its note
+	// comes first.
 	const typed: string[] = [];
 	on("input", (event, ctx) => {
 		if (bind(ctx) !== "main") return;
@@ -4849,21 +5496,39 @@ export default function simulFeed(pi: FeedApi) {
 			if (ENVELOPE.test(prompt) || PREFIX.test(prompt)) return undefined;
 			const session = str(ctx?.sessionManager?.getSessionId?.());
 			if (session === null) return undefined;
-			const workers = openWorkers(session);
-			if (workers.length === 0) return undefined;
-			const panes = await inspect();
-			const named: string[] = [];
-			for (const worker of workers) {
-				const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === worker.session);
-				if (pane === undefined) continue;
-				named.push(`${paneName(pane)} (pane ${String(pane.pane)}, ${worker.state})`);
-			}
-			if (named.length === 0) return undefined;
-			const one = named.length === 1;
-			const list = one ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
-			return { message: { customType: "tern-radar-workers", display: true,
-				content: simulNote(`${list} from your earlier task ${one ? "is" : "are"} still open. `
-					+ `If this prompt is new work, land or close ${one ? "it" : "them"} first. If it continues that task, keep ${one ? "it" : "them"}.`) } };
+			const notes: string[] = [];
+			let customType = "tern-radar-workers";
+			let carried: To | undefined;
+			try {
+				const said = feed === undefined || feed.closed ? undefined : await crewAtPrompt(feed, session, ctx);
+				if (said !== undefined) {
+					notes.push(said.text);
+					customType = "tern-radar-crew";
+					carried = said.to;
+				}
+			} catch (err) { report(pi, "leave by prompt", err); }
+			try {
+				const workers = openWorkers(session);
+				const panes = workers.length === 0 ? [] : await inspect();
+				const named: string[] = [];
+				for (const worker of workers) {
+					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === worker.session);
+					if (pane === undefined) continue;
+					named.push(`${paneName(pane)} (pane ${String(pane.pane)}, ${worker.state})`);
+				}
+				if (named.length > 0) {
+					const one = named.length === 1;
+					const list = one ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+					notes.push(`${list} from your earlier task ${one ? "is" : "are"} still open. `
+						+ `If this prompt is new work, land or close ${one ? "it" : "them"} first. If it continues that task, keep ${one ? "it" : "them"}.`);
+				}
+			} catch (err) { report(pi, "workers reminder", err); }
+			if (notes.length === 0) return undefined;
+			const content = simulNote(notes.join("\n\n"));
+			// Told once omp shows it (message_end): omp may drop a prompt you
+			// stop now, and the crew notices then tell it when it is idle.
+			if (carried !== undefined && crew !== undefined && crew.session === session) crew.carried = { to: carried, content };
+			return { message: { customType, display: true, content } };
 		} catch (err) { report(pi, "workers reminder", err); }
 		return undefined;
 	});
@@ -4893,12 +5558,18 @@ export default function simulFeed(pi: FeedApi) {
 		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
 		const message = obj(event.message);
 		if (message?.role === "user" && message.attribution !== "agent") feed.takeSend(message.content);
+		else if (message?.role === "custom") feed.compactionMarked(message);
 	});
 	on("message_end", (event, ctx) => {
 		const r = bind(ctx);
 		const message = obj(event.message);
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			if (message) feed.liveMessage(message, nowS());
+			// The crew note a prompt of yours took along is in the history now.
+			if (message?.role === "custom" && crew?.carried !== undefined && textOf(message.content) === crew.carried.content) {
+				crew.self = crew.carried.to;
+				crew.carried = undefined;
+			}
 			if (message?.role === "user") {
 				feed.compactionChanged();
 				// The task's prompt is in the history now: the side turn that names the session sees it.

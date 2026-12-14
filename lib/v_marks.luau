@@ -44,6 +44,12 @@ function Marks.of(ctx: C.ViewCtx, agent: C.Agent): any?
 	if list == nil or agent.crew ~= nil then
 		return nil
 	end
+	-- An agent whose folder is gone says so, in place of who stands behind it.
+	if agent.cwd_gone then
+		local tip = "Its folder is gone: " .. agent.cwd
+		return U.el("span", { key = "origin", class = "ar-origin is-gone", title = tip, attrs = { ["aria-label"] = tip } },
+			{ U.icon("folder-minus"), U.text("ar-origin-n", "folder gone", "n") })
+	end
 	local lineage = agent.lineage
 	if lineage ~= nil then
 		local parent = C.stands_for(list.agents, lineage.parent_session, function(o) return o.pane ~= agent.pane end)
@@ -55,11 +61,8 @@ function Marks.of(ctx: C.ViewCtx, agent: C.Agent): any?
 				actions = { click = "head=" .. tostring(parent.pane) },
 			}, { U.icon("corner-down-right"), U.text("ar-origin-n", short(parent), "n") })
 		end
-		if agent.loose then
-			local tip = "Its lead closed: land its work or close it"
-			return U.el("span", { key = "origin", class = "ar-origin is-loose", title = tip, attrs = { ["aria-label"] = tip } },
-				{ U.icon("corner-down-right"), U.text("ar-origin-n", "Lead closed", "n") })
-		end
+		-- A worker whose lead closed has no mark: an idle agent like any other
+		-- (a reply from you makes it yours).
 	end
 	local from = agent.prompt_sender
 	if from == nil or from == agent.pane or agent.lane ~= "working" or answered(agent, from) then

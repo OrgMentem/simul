@@ -249,38 +249,12 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 	while last_in > 1 and gone(agents[last_in]) do
 		last_in -= 1
 	end
-	local view = ctx.carousel
-	local quiet = at == nil and view ~= nil and view.quiet and view.lane ~= lane
 	-- The idle lane's tiers: each tier's first card after another draws a
 	-- firmer top edge (lib/snooze.luau).
 	local starts = if lane == "idle" then Snooze.tier_starts(list, ctx.now) else nil
-	-- The active card's neighbours (Spotlight, cards.css): the nearest card
-	-- above and below that is not on its way out.
-	local cur: number? = nil
-	if ctx.ui.lane == lane then
-		for i, agent in agents do
-			if agent.pane == ctx.ui.cursor[lane] then
-				cur = i
-			end
-		end
-	end
-	local above, below = 0, 0
-	local by = "open"
-	if cur ~= nil then
-		by = if agents[cur].pane == ctx.ui.open then "open" else "shut"
-		above = cur - 1
-		while above >= 1 and gone(agents[above]) do
-			above -= 1
-		end
-		below = cur + 1
-		while below <= #agents and gone(agents[below]) do
-			below += 1
-		end
-	end
 	for i, agent in agents do
 		local place: Card.Place = {
-			first = i <= first_in, last = i >= last_in, d = if at ~= nil then i - at else nil, quiet = quiet,
-			by = if cur ~= nil and (i == above or i == below) then by else nil,
+			first = i <= first_in, last = i >= last_in, d = if at ~= nil then i - at else nil,
 			lane = true, tier_start = starts ~= nil and starts[agent.pane] == true,
 		}
 		local crew = Crew.find(list, agent.pane)
@@ -313,6 +287,15 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 		if layout.shown[lane] then gone = false end
 	end
 	local class = "ar-lane is-" .. lane
+	-- The phone shares this tree. Only desktop CSS uses the other-lane choice.
+	local open_lane = if ctx.carousel ~= nil then ctx.carousel.lane else nil
+	if open_lane ~= nil and open_lane ~= lane then
+		if ctx.settings.other_lanes == "compact" then
+			class ..= " is-compact"
+		elseif ctx.settings.other_lanes == "dim" then
+			class ..= " is-dim"
+		end
+	end
 	local history = ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0 and history_lane(ctx) == lane
 	if count == 0 and not history and not RecentClosed.has(ctx, lane) then
 		class ..= " is-empty"

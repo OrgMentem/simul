@@ -210,7 +210,7 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
-Contracts.LINKS_KEY = "links_v1" -- open messages by sender; host is the only writer
+Contracts.LINKS_KEY = "links_v1" -- open messages by sender, turn rows, released workers' sessions (Links.released_sessions); host is the only writer
 Contracts.CREW_WOKE_KEY = "crew_woke_v1" -- crew snooze group id -> when a member woke with it (simul.woke_mark); windows write it
 Contracts.CLASSIFIER_KEY = "classifier_v1" -- the classifier's last failure (ClassifierFailure); host is the only writer, deleted after an answer
 Contracts.CLASSIFY_STATS_KEY = "classifier_stats_v1" -- the classifier's last calls (ClassifyStats); host is the only writer
@@ -314,19 +314,6 @@ export type StorePointer = { file: string, rev: number }
 function Contracts.store_key(value_key: string): string
 	return "store_v1:" .. value_key
 end
-
--- omp's resume notice: when omp resumes a session whose process exited, it
--- writes an empty `aborted` assistant message with this `errorMessage` (a
--- constant in omp), and Tern shows it as the agent's last message and in its
--- chat. It is omp's own words, never the agent's answer: the window's full
--- text skips it and a card never shows it as the agent's text (user,
--- 2026-10-31: an open card "keeps switching between response msg and process
--- error message"); lib/transcript.luau keeps the turn before it.
-Contracts.OMP_RESUME_NOTICE = "Previous OMP process exited before completing the turn."
--- omp's errorMessage on a turn the user stopped (Esc, a stop from the UI;
--- USER_INTERRUPT_LABEL in omp). Other aborts (its resume notice above, a
--- failed streaming edit preview) are omp's own, never your interruption.
-Contracts.OMP_USER_INTERRUPT = "Interrupted by user"
 
 -- Tern may flatten `omp.turn.usage` into the assistant's text. Match only
 -- omp's final line: `[duration · ]N tok[ · $cost] this turn`.
@@ -582,11 +569,13 @@ Contracts.TIME = {
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
 	places_s = 5, -- the window looks at its Tern sessions' projects at most this often
 	answer_wait_s = 15, -- an answered dialog's card waits this long for the list to show the next question or step
-	-- An open card whose agent changes lane this soon after one of Simul's
-	-- own acts on it (Contracts.MOVING_ACTS) hands on to the nearest card of
-	-- its old lane; a later move, or one with no act, takes the card along
-	-- (roster.luau `repair`).
-	own_move_ms = 15000,
+	-- An open card whose agent leaves its lane within this of one of
+	-- Simul's own acts on it (Contracts.MOVING_ACTS) hands on to the nearest
+	-- card of that lane; a later move, or one with no act, takes the card
+	-- along (roster.luau `repair`, lib/own_moves.luau). A jump to the
+	-- agent's pane counts until your next tap or key, at most own_jump_ms.
+	own_move_ms = 60000,
+	own_jump_ms = 600000,
 	ask_text_s = 2, -- an ask call the host read is the dialog the list shows when the waiting began within this of the call
 	-- A window half that stopped: Tern drops one whose load runs past its
 	-- budget and loads it again only at the next reload (Model.revive_next).
@@ -974,11 +963,12 @@ export type FormField = {
 -- the agent never changes how it draws (0.265.0: a seen card's line was
 -- faded, though a reply costs the same).
 -- `compacts_at`: when omp's idle compaction is expected, before the deadline
--- (lib/idle.luau). `undo_until`: after omp's idle summary (Cold.summary), when
+-- (lib/idle.luau), and `compacts_with` the method omp tries first then (an
+-- id such as "remote"; nil when the feed has no plan). `undo_until`: after omp's idle summary (Cold.summary), when
 -- the context from before it stops being cached (cache.State), and
 -- `compacted_at` when that summary was written; both nil after any other
 -- compaction, whose full context Simul never restores (lib/wmodel.luau).
-export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, compacts_at: number?, undo_until: number?, compacted_at: number? }
+export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, compacts_at: number?, compacts_with: string?, undo_until: number?, compacted_at: number? }
 
 -- Normalized to-do progress (never raw `details`).
 export type Progress = {
@@ -1152,6 +1142,10 @@ export type Agent = {
 	-- Fresh feed detail for cold-return prices and safe compaction undo.
 	model_key: string?, -- current model, else the last request's provider/model
 	current_model: string?, -- fresh feed.model; nil for older feed writers
+	model_images: boolean?, -- fresh feed.images: the current model takes images; nil when unknown
+	spotlight: boolean?, -- fresh feed.spotlight: false when omp's Spotlight compaction cannot run; nil when unknown
+	compact_server: boolean?, -- fresh feed.idle_compaction.plan.server: `/compact remote` runs on the provider; nil when unknown
+	cold_plan: { string }?, -- what omp runs before the next send once the cache is cold (its plan's cold step at or above its idle threshold); empty for none, nil when unknown
 	model_role: string?, -- display role or the marker for an unassigned pick
 	cycle_role: string?, -- raw marker when the Ctrl+P position differs from the display role
 	-- The roles this agent's omp runs on selectors other than the global
@@ -1169,6 +1163,9 @@ export type Agent = {
 	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string } }?,
 	session_file: string?,
 	context_tokens: number?,
+	-- The fresh feed's context window in tokens (`context.window`): set by
+	-- lib/wmodel.luau, read by lib/cold.luau when the model table has none.
+	context_window: number?,
 	compaction: Cold.Compaction?,
 	restore: Cold.Restore?, -- outcome of the last context restore (lib/v_cold.luau's shake fallback)
 	-- The length of the last finished turn's final message in code points
@@ -1192,7 +1189,14 @@ export type Agent = {
 	re_question: boolean?, -- TurnFacts.re_question: the prompt answers a question of this agent (true) or its report or reply (false)
 	crew: number?,
 	hidden_in_crew: boolean?,
-	loose: boolean?, -- a loose child (Links.loose): its lead closed, or finished without using it
+	-- A released worker (Links.released): its lead closed or finished, and no
+	-- message between them is open. A message from you makes it report to you.
+	released: boolean?,
+	-- A released worker whose live lead never took its report nor used it
+	-- (Links.unreported): the member list's Land.
+	unreported: boolean?,
+	-- Its folder no longer exists (WModel.Input `gone`).
+	cwd_gone: boolean?,
 	-- A crew's root: its own lane, while it stands in its crew's (Links.project).
 	own_lane: Lane?,
 	omp: Omp?,
@@ -1235,6 +1239,13 @@ export type Agent = {
 	rewound: string?,
 	rewound_in: string?,
 	rewound_card: boolean?,
+	-- Undo on the rewind mark (`rewound_undo`) and beside a card resend's
+	-- "edited" (`resend_undo`) can go: omp 19.4's `/resume` of the session
+	-- the rewind left (lib/rewound.luau). Nil hides it: a rewind that stayed
+	-- in its session (omp 19.5; its own Undo and rewind page undo it), a
+	-- Simul reload.
+	rewound_undo: boolean?,
+	resend_undo: boolean?,
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
@@ -1284,9 +1295,11 @@ export type Facts = {
 	-- sorted, de-duplicated union, at most 200. Nil when no listed agent's
 	-- feed has the field. Omp's own commands (the builtins) are not in it.
 	commands: { string }?,
-	-- omp's idle compaction settings (FEED.md `idle_compaction`) from the
-	-- first listed agent's fresh feed that has them; nil when none has.
-	idle: { enabled: boolean, threshold: number, timeout_s: number, methods: { string }, changed_at: number? }?,
+	-- omp's idle compaction settings (FEED.md `idle_compaction`, lib/idle.luau
+	-- `Idle.Settings`) from the first listed agent's fresh feed that has
+	-- them, one with omp's idle order before one without; nil when none has.
+	idle: { enabled: boolean, threshold: number, timeout_s: number, order: { string }?, warm: { string }?,
+		plan: { timer: { string }, cold: { string }, persistent: boolean, server: boolean? }?, changed_at: number? }?,
 }
 
 -- The facts' lane counts (Facts.counts) from a list's agents: needs you
@@ -1390,16 +1403,18 @@ export type ActKind =
 	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
 	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
+	| "cold-skip" -- cancels omp's own compaction before the next send of an idle omp by its composer chip (lib/v_cold.luau run_choice)
 	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
+	| "read" -- you read the needs-you card of agent `pane` in Simul (lib/read.luau): its spell payload.at (the card's `since`) counts as seen; no feedback
 
 -- The acts that can move their agent to another lane: a turn starts or
 -- stops, or the card leaves needs you. When the list shows the open card's
--- agent in another lane within TIME.own_move_ms of one, the act moved it,
+-- agent out of its lane within TIME.own_move_ms of one, the act moved it,
 -- and the open card hands on in its old lane (roster.luau `repair`); `text`,
 -- `consumed` and the rest never move an agent.
 Contracts.MOVING_ACTS = {
 	dismiss = true, send = true, answer = true, interrupt = true, close = true, unpark = true,
-	restart = true, recall = true, ["edit-turn"] = true, ["undo-rewind"] = true,
+	restart = true, ["edit-turn"] = true, ["undo-rewind"] = true,
 } :: { [string]: boolean }
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
@@ -1443,7 +1458,9 @@ export type Dispatch = {
 	draft: string,
 	pane: number,
 	identity: Identity,
-	text_fp: string, -- Actions.fingerprint of the text, as omp's receipts name it
+	-- Actions.fingerprint of the text as sent (a slash command to omp goes as
+	-- lib/commands.luau `Commands.wire` gives it), as omp's receipts name it.
+	text_fp: string,
 	-- When omp got its newest submission before this record was made (0:
 	-- none; nil: no receipts then): the send's receipt comes after it
 	-- (FEED.md §4.11).
@@ -1468,14 +1485,28 @@ export type Dispatch = {
 	-- A resend's edit (lib/resend.luau): it goes only into the conversation
 	-- omp rewound to (window.luau `ask`).
 	resend: boolean?,
-	-- A slash command's outcome is read in the pane's surface, not the
-	-- transcript (lib/commands.luau): its name, its text, the newest
-	-- transcript node before the send (nil when that read failed), when it
-	-- went (epoch s), and whether a turn ran then (its notices are not the
-	-- command's).
-	-- `loader_before`: a handoff's loader was in the dock before this send, so
-	-- it is no proof that this send's handoff started.
-	command: { name: string, text: string, after: string?, at: number, beside: boolean?, question_fp: string?, prior_toast: string?, loader_before: boolean? }?,
+	-- A slash command, code or omp's continue shortcut (lib/actions.luau
+	-- `command_step`): its name ("handoff" or "compact" for a compaction,
+	-- "btw" for a side question, "shell" or "python" for code, "continue"),
+	-- its text, when it went (epoch s), and whether a turn ran then. Its
+	-- outcome comes from omp's extension (omp/FEED.md), never from omp's
+	-- words: a compaction's or a side question's run (`feed`: §4.12, §4.13),
+	-- else the text's receipt (§4.11, `receipt` above). `floor` is the newest
+	-- run of its kind omp had before the send (this send's run comes after
+	-- it; nil when the feed was missing), and `run` the `at` of the run it
+	-- claimed. `after` is the newest transcript node before the send (nil
+	-- when that read failed): omp's words after it are display text only.
+	-- `asked`: a compaction's method as the feed writer names it for the
+	-- sent text (lib/commands.luau `Commands.asked`); only a run asked the
+	-- same is the send's. `live`: the feed gave its live facts at a /switch
+	-- (lib/actions.luau `receipt_step`; a /switch with arguments), and
+	-- `model` and `effort` the model and thinking level it named then (the
+	-- feed's `effort_configured`; nil: none): the switch's outcome is the
+	-- feed's model or level. `settled`: when the /switch's receipt left
+	-- `held` (epoch s). `qfp`: a side question's fingerprint of its question
+	-- (lib/actions.luau `Actions.fingerprint` of the text after `/btw`), as
+	-- the feed's runs name it (FEED.md §4.13).
+	command: { name: string, text: string, after: string?, at: number, beside: boolean?, feed: boolean?, floor: number?, run: number?, asked: string?, live: boolean?, model: string?, effort: string?, settled: number?, qfp: string? }?,
 }
 
 -- `check`: an answer that went to omp's dialog, while the window waits to see
@@ -1528,9 +1559,9 @@ export type TurnFacts = {
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
 	-- "aborted" when the user stopped `turn` (omp's errorMessage
-	-- Contracts.OMP_USER_INTERRUPT), "error" when it failed (omp's `error`,
-	-- a provider's refusal too), else nil: omp's own aborts, other stops and
-	-- a turn the next prompt replaced carry none.
+	-- OmpWords.USER_INTERRUPT), "error" when it failed (omp's `error`, a
+	-- provider's refusal too), else nil: omp's own aborts, other stops and a
+	-- turn the next prompt replaced carry none.
 	stop: string?,
 	-- With stop "error": why, as lib/failure.luau puts it (nil when omp gave
 	-- no words).
@@ -1899,10 +1930,8 @@ export type Settings = {
 	-- 2026-11-04: "its probably worth building the feature and having a user
 	-- toggle"). Each window then publishes its whole list.
 	all_windows: boolean,
-	-- While a card is open, the cards of the other lanes show their headers
-	-- alone, shrunk and faded (user, 2026-11-05: "G as a toggle", the quiet
-	-- carousel); lib/carousel.luau, carousel.css. Off by default.
-	quiet: boolean,
+	-- Desktop lanes beside an open card: normal, dim, or compact (headers only).
+	other_lanes: string?,
 	-- A finished turn the classifier reads as a report (it found no request)
 	-- leaves the queue by itself (user, 2026-11-07: "default stay,
 	-- experimental dismiss setting"); WModel.auto_dismissals. Off by default.
@@ -1914,7 +1943,7 @@ export type Settings = {
 	-- Asks the public repository once a day for a newer version
 	-- (lib/update.luau). On by default.
 	update_check: boolean?,
-	-- Installs patch releases when update checks are on. Off by default.
+	-- Installs minor and patch releases when update checks are on. Off by default.
 	update_auto: boolean?,
 	return_key: string?,
 	-- The omp role (`@smol`, the default: CLASSIFY.model) or model selector
@@ -1951,24 +1980,21 @@ export type Settings = {
 	-- Which banners announce an agent while the roster is the focused pane of
 	-- the tab shown (0.173.0; user, 2026-11-19: "separate to two toggles, one
 	-- for simul and one for tern ... a no banner at all case (zen-like
-	-- mode)"). `arrival_banner` (default on): Simul's own banner for a card
-	-- that comes into the needs-you lane (lib/arrival.luau); off, the card's
-	-- sheen, badge and rail pulse stay. `tern_banners` (Contracts.CHOICES):
-	-- `hide` (default) Tern's finished, failed and waiting banners, `fallback`
-	-- hides them only while Simul's banner can show (root class
-	-- `is-tern-quiet` follows lib/arrival.luau `looking_of`) and hides Simul's banner in a
-	-- roster that is not focused, or `show` them. base.css and arrival.css
-	-- read the root classes.
-	arrival_banner: boolean?,
+	-- mode)"). `arrival_banner` (Contracts.CHOICES; 0.387.0, user,
+	-- 2026-12-12: "banners only show when in needs you. id like to extend
+	-- this to other screens, and make configurable"): Simul's own banner for
+	-- a card that comes into the needs-you lane (lib/arrival.luau),
+	-- `everywhere` (default; also over Arena, Kit, a project page and the
+	-- other lanes), `lane` (Needs you only, as before 0.387.0) or `off` (the
+	-- card's sheen, badge and rail pulse stay). The boolean it was reads as
+	-- `everywhere` (true) or `off` (false). `tern_banners`: `hide` (default)
+	-- Tern's finished, failed and waiting banners and needs-you cards (root
+	-- class `is-tern-quiet`, base.css) or `show` them. `fallback` went in
+	-- 0.387.0 (user, 2026-12-12: "drop fallback"): Tern 0.9.52's needs-you
+	-- cards stay until answered, so they came and went with every field and
+	-- sheet; it reads as `hide`.
+	arrival_banner: string?,
 	tern_banners: string?,
-	-- How the active card stands out (0.86.0): `ring` (default; an accent
-	-- ring) or `spot` (every other card fades; cards.css). One value for the
-	-- Mac and one for the phone (0.257.0; user, 2026-11-26: Spotlight dims
-	-- well on the phone, the Mac reads the other cards). The view is shared,
-	-- so both ride the root (`is-spot`, `is-spot-ph`) and the CSS picks by
-	-- `html.tn-phone`, which only the phone shell sets.
-	active_card: string?,
-	active_card_phone: string?,
 	-- The Mac dock's key hints (0.262.0, lib/hints.luau): `learn` (default;
 	-- a hint goes once its key is learned), `always` or `off`.
 	key_hints: string?,
@@ -2010,10 +2036,10 @@ Contracts.CHOICES = {
 	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
 	snooze_return = { { "stay", "Stay idle" }, { "back", "Return" } },
 	thumb = { { "right", "Right" }, { "left", "Left" } },
-	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
-	active_card_phone = { { "spot", "Spotlight" }, { "ring", "Ring" } },
+	other_lanes = { { "normal", "Normal" }, { "dim", "Dim" }, { "compact", "Compact" } },
 	key_hints = { { "learn", "Learning" }, { "always", "Always" }, { "off", "Off" } },
-	tern_banners = { { "hide", "Hide" }, { "fallback", "Fallback" }, { "show", "Show" } },
+	arrival_banner = { { "everywhere", "Everywhere" }, { "lane", "Needs you" }, { "off", "Off" } },
+	tern_banners = { { "hide", "Hide" }, { "show", "Show" } },
 	start_budget = StartBudget.CHOICES,
 	discovery = { { "7", "7 d" }, { "30", "30 d" }, { "off", "Off" } },
 } :: { [string]: { { string } } }
@@ -2106,10 +2132,14 @@ end
 
 -- Whom an agent reports to now, and the lead's messages your leave
 -- cancelled: your choice when it is newer than the lineage, else the
--- lineage. Nil, nil when nothing spawned it (it reports to you).
+-- lineage. The cancelled messages stay with a newer lineage that reports to
+-- you (a leave by your prompt, omp/FEED.md), so none comes back; a new
+-- spawn's lineage drops them. Nil, nil when nothing spawned it (it reports
+-- to you).
 function Contracts.reports_to(lineage: Lineage?, choice: Report?): (ReportsTo?, { string }?)
 	if lineage == nil then return nil, nil end
-	if choice == nil or choice.at < lineage.at then return lineage.reports_to, nil end
+	if choice == nil then return lineage.reports_to, nil end
+	if choice.at < lineage.at then return lineage.reports_to, if lineage.reports_to == "user" then choice.cancelled else nil end
 	return choice.reports_to, choice.cancelled
 end
 
@@ -2676,14 +2706,13 @@ export type LayersAsk = { git: boolean, forge: boolean, repos: boolean, dirs: { 
 -- is the step that plays (where each line was, `prev`, the alternating
 -- tag, its speed (0 the first, Carousel.SPEEDS) and how long its classes
 -- stay, `ms`); `lane` and `at` the agents view's lane with the open card and
--- its place there; `quiet` the `quiet` setting with a card open in that view.
+-- its place there.
 export type CarouselRoll = { at: number, tag: string, prev: { [string]: number }, speed: number, ms: number }
 export type CarouselView = {
 	seen: { [string]: number },
 	roll: CarouselRoll?,
 	lane: Lane?,
 	at: number?,
-	quiet: boolean,
 }
 
 -- The context every view module receives.
@@ -2777,6 +2806,9 @@ export type ViewCtx = {
 	classifier: ClassifierFailure?,
 	-- The classifier's last calls (kv `classifier_stats_v1`), read likewise.
 	classify_stats: ClassifyStats?,
+	-- Tern's own alert settings (lib/tern_prefs.luau, kv `tern_prefs_v1`, the
+	-- window writes them); read only while the settings sheet is open.
+	tern_prefs: { [string]: boolean }?,
 	-- Chosen repository projects in view. Their names already distinguish
 	-- them from other projects, including projects outside the current focus.
 	repo_projects: { LayerRepo }?,
@@ -3076,12 +3108,23 @@ function Contracts.reply_text(program: string?, text: string): string
 	return if question ~= "" then "/btw " .. question else text
 end
 
--- The slash and last byte of the command name, before the arguments.
+-- The slash and last byte of the command name, before the arguments. omp
+-- splits a command at its first space or `:` (omp's `parseSlashCommand`):
+-- when a builtin whose colon form Simul handles runs into other text past a
+-- colon (`/switch:x/y`, `/btw:why?`), the name ends before that colon. omp
+-- looks names up as typed, so only these lower-case names count; any other
+-- text (`/path:12. Please inspect`) is not a command.
+local COLON_BUILTINS: { [string]: boolean } = { switch = true, compact = true, handoff = true, btw = true, shake = true }
+
 function Contracts.slash_bounds(text: string): (number?, number?)
 	local at = Contracts.skip_composer_space(text, 1)
 	local first, last = string.find(text, "^/[%w][%w%-_:]*", at)
 	if first and last and (last == #text or Contracts.skip_composer_space(text, last + 1) > last + 1) then
 		return first, last
+	end
+	local colon_first, colon = string.find(text, "^/[%w][%w%-_]*:", at)
+	if colon_first and colon and COLON_BUILTINS[string.sub(text, colon_first + 1, colon - 1)] then
+		return colon_first, colon - 1
 	end
 	return nil, nil
 end

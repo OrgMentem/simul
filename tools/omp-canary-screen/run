@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# The screen canary (dev/notes/omp-canary.md): checks the omp words that Simul
+# still reads from omp's screen (lib/omp_words.luau: QUEUE_STEERING,
+# queue_text, note_for, OTHER/other_typed, note_mark, cut_head, mask,
+# DECK_PIP, has_attachment) and ASK_CANCELLED, which only omp's card in Tern
+# can give, against what a real omp draws.
+#
+# It starts a THROWAWAY Tern sandbox with the window-only probe plugin
+# (tools/omp-canary-screen/probe, which records omp's TSP surfaces as JSON),
+# runs omp (haiku) in the sandbox's shell, drives the scenarios with
+# tern-sandbox type/key/click and `tern send … paste`, then judges the
+# snapshots with check.ts (which runs lib/omp_words.luau itself through
+# eval.luau). It prints PASS, FAIL or NOT-COVERED per entry and exits 1 on a
+# FAIL. It always kills its omp and stops its sandbox at the end, also on a
+# failure or a signal. A run costs a few cents of haiku.
+#
+# usage: tools/omp-canary-screen/run [--omp PATH] [--model NAME] [--name NAME] [--keep]
+#   --omp PATH    the omp to check (default: omp on PATH)
+#   --model NAME  the model of its turns (default: haiku)
+#   --name NAME   the sandbox instance name (default: canary)
+#   --keep        keep the work folder (snapshots, sessions, marks.json)
+#
+# Needs: ~/@dev/tern-plugins/tools/tern-sandbox (or $TERN_SANDBOX), Tern,
+# bun, luau, jq; ffmpeg for the video attachment (else NOT-COVERED).
+set -uo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+PROBE=$HERE/probe
+T=${TERN_SANDBOX:-$HOME/@dev/tern-plugins/tools/tern-sandbox}
+OMP=omp MODEL=haiku NAME=canary KEEP=0
+while (($#)); do
+	case $1 in
+		--omp) OMP=$2; shift 2 ;;
+		--model) MODEL=$2; shift 2 ;;
+		--name) NAME=$2; shift 2 ;;
+		--keep) KEEP=1; shift ;;
+		-h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+		*) echo "omp-canary-screen: unknown option $1" >&2; exit 2 ;;
+	esac
+done
+for tool in bun luau jq "$T" "$OMP"; do
+	command -v "$tool" >/dev/null || { echo "omp-canary-screen: $tool not found" >&2; exit 2; }
+done
+
+# What the scenarios type; check.ts reads them from marks.json.
+NOTE_OPTION=Red
+NOTE_TEXT="check this"
+OTHER_TEXT="green tea"
+PASSWORD="correct-horse1"
+LONG_LABEL="Keep every nightly build for thirty days"
+DECK_CARDS=3
+
+WORK=$(mktemp -d /tmp/omp-canary-screen.XXXXXX)
+SNAPS=$WORK/snaps
+MARKS=$WORK/marks.json
+B=/tmp/tern-sandbox/omp-canary-screen/$NAME
+mkdir -p "$SNAPS" "$WORK/sessions" "$WORK/work"
+echo '{"values":{},"steps":{}}' > "$MARKS"
+
+tsb() { "$T" --plugin "$PROBE" "$NAME" "$@"; }
+# The tern CLI against the sandbox only, with a clean environment
+# (skill tern-plugins/sandbox.md, "Tern CLI against an instance").
+tclean() {
+	env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" SHELL="$SHELL" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+		TERN_CONFIG_DIR="$B/config" TERN_DAEMON_SOCKET="$B/config/daemon.sock" STENCIL_LOG_DIR="$B/logs" "$HOME/.local/bin/tern" "$@"
+}
+
+cleanup() {
+	trap - EXIT INT TERM HUP
+	# This run's omp, found by its session folder, which no other omp uses.
+	pkill -TERM -f "session-dir $WORK/sessions" 2>/dev/null
+	sleep 1
+	pkill -KILL -f "session-dir $WORK/sessions" 2>/dev/null
+	if [[ -d $B ]]; then
+		tsb stop >/dev/null 2>&1 || tsb stop >/dev/null 2>&1 || echo "omp-canary-screen: sandbox $NAME did not stop; run: $T --plugin $PROBE $NAME stop" >&2
+	fi
+	if ((KEEP)); then echo "kept $WORK"; else rm -rf "$WORK"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+mark_value() { jq --arg k "$1" --argjson v "$2" '.values[$k] = $v' "$MARKS" > "$MARKS.tmp" && mv "$MARKS.tmp" "$MARKS"; }
+mark_step() { jq --arg k "$1" --arg v "$2" '.steps[$k] = (if $v == "" then null else $v end)' "$MARKS" > "$MARKS.tmp" && mv "$MARKS.tmp" "$MARKS"; }
+
+# jq helpers over one snapshot.
+DEFS='
+def nodes(r): [r | .. | objects | select(has("id"))];
+def composer: [.dock | .. | objects | select(.p.role? == "omp.composer.line") | .c[]? | select(.k == "editor")][0];
+def working: (nodes(.dock) | map(select(.p.role? == "omp.working")) | length) > 0;
+def card: [.rows[]? | select(.p.role? == "omp.ask.card")] | last;
+def group(i): card as $c | nodes($c) | map(select(.id == "\($c.id)/body/g\(i)")) | first;
+'
+newest() { local f; f=$(ls "$SNAPS" | grep "^$PANE-" | tail -1); [[ -n $f ]] && echo "$SNAPS/$f"; }
+jqs() { jq -r "$DEFS $1" "$(newest)"; }
+# step NAME SECONDS FILTER: wait until the newest snapshot of omp's pane passes
+# FILTER, and record that snapshot for check.ts (null when it never did).
+step() {
+	local name=$1 end=$((SECONDS + $2)) filter=$3 f
+	while ((SECONDS < end)); do
+		f=$(newest)
+		if [[ -n $f ]] && jq -e "$DEFS $filter" "$f" >/dev/null 2>&1; then
+			mark_step "$name" "$f"
+			return 0
+		fi
+		sleep 0.3
+	done
+	mark_step "$name" ""
+	echo "  step $name: not shown within $2 s"
+	return 1
+}
+click() { tsb click "[data-id=\"$1\"]" >/dev/null; }
+# After a scenario that went wrong: omp's first Esc hands an open ask's keys
+# to the composer, the second stops the turn; the composer is cleared, so the
+# next scenario starts at an idle, empty omp.
+settle() {
+	if [[ $(jqs 'working') == true ]]; then
+		tsb key escape >/dev/null; sleep 1; tsb key escape >/dev/null
+		step "settle_$1" 30 'working | not' >/dev/null
+	fi
+	[[ $(jqs 'composer.p.text // ""') == "" ]] || tsb key ctrl+c >/dev/null
+	step "settle_$1" 10 '(working | not) and (composer.p.text // "") == ""' >/dev/null
+}
+say() { tsb type "$1" >/dev/null && sleep 0.3 && tsb key enter >/dev/null; }
+
+echo "omp screen canary: $("$OMP" --version 2>/dev/null) ($(command -v "$OMP")), work folder $WORK"
+
+# The sandbox --------------------------------------------------------------------
+if [[ -d $B ]]; then tsb stop >/dev/null 2>&1; fi
+# A window-only plugin opens no block: the tool reports that and exits 1.
+OMP_CANARY_SCREEN_OUT=$SNAPS "$T" --plugin "$PROBE" --open new_tab "$NAME" start >/dev/null 2>&1
+PANE=$(tsb ctl state 2>/dev/null | jq -r '.focused.id // empty')
+[[ -n $PANE ]] || { echo "FAIL        the sandbox did not start"; exit 1; }
+
+cat > "$WORK/omp.yml" <<'EOF'
+memory:
+  backend: "off"
+autolearn:
+  enabled: false
+EOF
+cat > "$WORK/work/form.html" <<EOF
+<form>
+<fieldset><legend>Pick a colour</legend>
+<label><input type="radio" name="colour" value="red"> $NOTE_OPTION</label>
+<label><input type="radio" name="colour" value="blue"> Blue</label>
+</fieldset>
+<fieldset><legend>Pick a plan</legend>
+<label><input type="radio" name="plan" value="long"> $LONG_LABEL</label>
+<label><input type="radio" name="plan" value="short"> Short</label>
+</fieldset>
+<label>Token <input type="password" name="token"></label>
+</form>
+EOF
+cat > "$WORK/work/deck.html" <<'EOF'
+<form>
+<p>Which findings should I fix?</p>
+<booldeck yes="Fix" no="Ignore">
+<card name="first"><p>First finding</p></card>
+<card name="second"><p>Second finding</p></card>
+<card name="third"><p>Third finding</p></card>
+</booldeck>
+</form>
+EOF
+for k in NOTE_OPTION NOTE_TEXT OTHER_TEXT PASSWORD LONG_LABEL; do mark_value "$k" "$(jq -n --arg v "${!k}" '$v')"; done
+mark_value DECK_CARDS "$DECK_CARDS"
+
+say "cd $(printf %q "$WORK/work") && $(printf %q "$OMP") --model $(printf %q "$MODEL") --no-extensions --no-skills --no-rules --no-context-files --no-title --no-lsp --only-mcp=none --tools ask,read --config $(printf %q "$WORK/omp.yml") --session-dir $(printf %q "$WORK/sessions")"
+if ! step omp_ready 60 'composer != null and (working | not)'; then
+	echo "FAIL        omp did not draw its composer in the sandbox within 60 s"
+	exit 1
+fi
+ASK_PROMPT="Read the file %s, then call the ask tool once with the whole file content, unchanged, as its html. Write no text before the call. After the answer, reply with only the word ok."
+
+# Form: a note, Other, a long label, a password ------------------------------------
+echo "== form"
+say "$(printf "$ASK_PROMPT" form.html)"
+if step form_start 120 'card != null and (nodes(card) | map(select(.p.role? == "omp.ask.open" or .p.role? == "omp.ask.fold")) | length) >= 3
+	and (nodes(card) | map(select(.k == "list")) | first | .p.selected // "" | endswith("/o0"))'; then
+	CARD=$(jqs 'card.id')
+	# omp's note key on the highlighted option (the first).
+	tsb key n >/dev/null
+	if step note_open 10 '(nodes(card) | map(select(.p.role? == "omp.ask.note")) | length) > 0
+		and (nodes(group(0)) | map(select(.k == "input" or .k == "editor")) | length) > 0'; then
+		tsb type "$NOTE_TEXT" >/dev/null; tsb key enter >/dev/null
+		step note_saved 10 '(nodes(card) | map(select(.k == "item" and .p.detail != null)) | length) > 0'
+	fi
+	click "$CARD/body/g1"
+	if step plan_open 10 'group(1).p.role == "omp.ask.open"'; then
+		click "$(jqs 'nodes(group(1)) | map(select(.k == "item" and (.id | endswith("/other")))) | first | .id')"
+		if step other_input 10 '(nodes(group(1)) | map(select(.k == "input")) | length) > 0'; then
+			tsb type "$OTHER_TEXT" >/dev/null; tsb key enter >/dev/null
+			step other_done 10 'nodes(group(1)) | map(select(.p.role? == "omp.ask.pill" and .p.on == true)) | length > 0'
+		fi
+	fi
+	[[ $(jqs 'group(2).p.role') == omp.ask.open ]] || click "$CARD/body/g2"
+	if step token_open 10 '(nodes(group(2)) | map(select(.k == "input")) | length) > 0'; then
+		click "$(jqs 'nodes(group(2)) | map(select(.k == "input")) | first | .id')"
+		tsb type "$PASSWORD" >/dev/null
+		sleep 0.5
+		tsb key shift+tab >/dev/null
+		step masked 10 'nodes(group(2)) | map(select(.p.role? == "omp.ask.fold.answer")) | length > 0'
+	fi
+	click "$CARD/actions/submit"
+	step answered 30 '(nodes(.rows) | map(select(.p.role? == "omp.tool.answer")) | length) >= 2'
+	step form_idle 60 'working | not'
+fi
+
+# Deck: its pips, then the card's Cancel -------------------------------------------
+echo "== deck"
+settle deck
+mark_value deck_at "$(date +%s)"
+say "$(printf "$ASK_PROMPT" deck.html)"
+if step deck 120 'card != null and (nodes(card) | map(select(.p.role? == "omp.swipe.card")) | length) > 0'; then
+	click "$(jqs 'nodes(card) | map(select(.k == "button" and .p.actions.click? == "cancel")) | first | .id')"
+	sleep 1
+	step deck_cancelled 60 'working | not'
+fi
+
+# Steer: a two-line text queued while a turn runs ------------------------------
+echo "== steer"
+settle steer
+say "Write an essay of at least 1500 words on the history of lighthouses. Do not use any tools."
+if step steer_turn 60 'working'; then
+	sleep 2
+	tsb type "steer line one" >/dev/null; tsb key shift+enter >/dev/null; tsb type "  steer line two" >/dev/null
+	if step steer_typed 5 'composer.p.text // "" | contains("steer line two")'; then
+		tsb key enter >/dev/null
+		step steer_queued 10 'nodes(.dock) | map(select(.p.role? == "omp.queue.item")) | length > 0'
+	fi
+	# omp's interrupt; the queued steer comes back into the composer.
+	tsb key escape >/dev/null
+	step steer_stopped 60 'working | not'
+fi
+
+# Composer attachments: a folded paste, an image and a video ----------------------
+echo "== attachments"
+settle attachments
+tsb shot "$WORK/work/pic.png" >/dev/null
+if command -v ffmpeg >/dev/null; then
+	ffmpeg -loglevel error -y -f lavfi -i color=c=red:s=64x64:d=1 "$WORK/work/clip.mp4"
+fi
+for kind in paste image video; do
+	case $kind in
+		paste) payload=$(seq 1 40 | sed 's/^/pasted line /') ;;
+		image) payload=$WORK/work/pic.png ;;
+		video) payload=$WORK/work/clip.mp4 ;;
+	esac
+	if [[ $kind != paste && ! -s $payload ]]; then
+		mark_value "no_$kind" "$(jq -n --arg v "no $kind file to paste (ffmpeg missing?)" '$v')"
+		continue
+	fi
+	tclean send "$PANE" paste "$payload" >/dev/null
+	step "attach_$kind" 15 "[composer.p.decor[]?.richAtom.type] | index(\"$kind\") != null"
+	settle "attach_$kind"
+done
+
+echo
+bun "$HERE/check.ts" "$WORK"

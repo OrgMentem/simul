@@ -775,8 +775,23 @@ function V.body(st, status_text, cx)
 	if phone ~= st.phone then st.phone, st.dirty = phone, true end
 	local children, shown = {}, 0
 	if status_text and status_text ~= "ready" then
-		table.insert(children, U.div("kit-empty", nodes(U.text("", status_text, "state"),
-			if status_text == "Install Spheres" or status_text == "Update Spheres" then button("help", "Installation help", "kit-help") else nil
+		-- Simul's Arena: Spheres is absent, older or newer than this Simul, or
+		-- not loaded. Simul draws this without Spheres' kit.css, so the
+		-- classes are Simul's (styles/projects.css). Each control retries in place.
+		local busy = st.presence_pending ~= nil
+		local offer = status_text == "Install Spheres" or status_text == "Update Spheres"
+		local newer = status_text == "Update Simul"
+		table.insert(children, U.div("ar-kit-need", nodes(
+			U.text("ar-kit-need-t", if newer then "This Spheres is newer than Simul: update Simul"
+				elseif status_text == "Install Spheres" then "Kit needs the Spheres plugin"
+				elseif status_text == "Update Spheres" then "Kit needs the Spheres from this Simul release" else status_text, "state"),
+			U.div("ar-kit-need-a", nodes(
+				if offer then button("install", status_text, if busy then nil else "kit-spheres-install", "is-primary") else nil,
+				button("recheck", "Check again", if busy then nil else "kit-recheck"),
+				if offer then button("help", "Installation help", "kit-help") else nil,
+				if busy then U.wait_spinner("Spheres") else nil), "actions"),
+			if st.install_error then U.div("ar-draft-state is-bad", { U.fail_glyph(true, st.install_fails),
+				U.text("ar-draft-text", st.install_error, "t") }, "install-error") else nil
 		), "empty"))
 	elseif not st.model then
 		table.insert(children, U.div("kit-empty", nodes(U.text("", st.error or "Reading Kit…", "state"),
@@ -799,7 +814,8 @@ function V.body(st, status_text, cx)
 	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true, cx)
 		else SourceView.inspector(st) or sphere_inspector(st)) else nil
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
-	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else ""),
+	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "")
+		.. (if status_text and status_text ~= "ready" then " ar-kit-out" else ""),
 		actions = if st.display then { click = "kit-outside" } else nil },
 		nodes(U.div("kit-mx" .. (if phone then " is-phone" else "") .. (if st.only then " has-col" else "")
 			.. (if shown > 0 then " is-c" .. shown else "") .. (if picking then " is-picking" else ""), children, "matrix"), panel))
@@ -994,8 +1010,12 @@ item_detail = function(st, wide, cx)
 	end
 	local content = U.div("kit-ib", children, "ib")
 	if not wide then
-		if not editing then table.insert(foot, button("close", "Close", close)) end
-		return overlay(cx, "kit-item", item.name, ICONS[item.kind], if editing then "kit-w-close" else close, { content }, foot)
+		if editing then
+			close = if not st.write_busy then "kit-w-close" else nil
+		else
+			table.insert(foot, button("close", "Close", close))
+		end
+		return overlay(cx, "kit-item", item.name, ICONS[item.kind], close, { content }, foot)
 	end
 	return U.div("kit-insp kit-item-panel", nodes(
 		U.div("kit-insp-b", { content }, "body"),

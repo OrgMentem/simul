@@ -84,6 +84,16 @@ local function read_spheres(v: any): { string }?
 	return if type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_%-]*$") then { name } else {}
 end
 
+-- omp's compaction method ids (C.Agent.cold_plan), at most 8; others are dropped.
+local function read_methods(v: any): { string }?
+	if type(v) ~= "table" then return nil end
+	local out: { string } = {}
+	for _, id in v do
+		if type(id) == "string" and #id <= 32 and #out < 8 then table.insert(out, id) end
+	end
+	return out
+end
+
 -- role -> model selector (C.Agent.role_overrides); bad entries are dropped.
 local function read_selectors(v: any): { [string]: string }?
 	if type(v) ~= "table" then return nil end
@@ -320,6 +330,7 @@ local function read_cache(v: any): C.Cache?
 		deadline = num(t.deadline),
 		ttl = num(t.ttl),
 		compacts_at = num(t.compacts_at),
+		compacts_with = str(t.compacts_with),
 		undo_until = num(t.undo_until),
 		compacted_at = num(t.compacted_at),
 	}
@@ -487,6 +498,10 @@ local function read_agent(v: any): C.Agent?
 		context_thresholds = C.read_context_thresholds(t.context_thresholds),
 		model_key = str(t.model_key),
 		current_model = str(t.current_model),
+		model_images = if type(t.model_images) == "boolean" then t.model_images else nil,
+		spotlight = if type(t.spotlight) == "boolean" then t.spotlight else nil,
+		compact_server = if type(t.compact_server) == "boolean" then t.compact_server else nil,
+		cold_plan = read_methods(t.cold_plan),
 		model_role = str(t.model_role),
 		cycle_role = str(t.cycle_role),
 		role_overrides = read_selectors(t.role_overrides),
@@ -495,6 +510,9 @@ local function read_agent(v: any): C.Agent?
 		omp_keys = if type(t.omp_keys) == "table" then require("./omp_keys").read(t.omp_keys) else nil,
 		session_file = str(t.session_file),
 		context_tokens = num(t.context_tokens),
+		-- The model's context window from the feed (lib/wmodel.luau); lib/cold.luau
+		-- `Cold.facts` needs it on the roster's side too.
+		context_window = if num(t.context_window) ~= nil and t.context_window > 0 then t.context_window else nil,
 		compaction = Cold.compaction(t.compaction),
 		restore = Cold.restore(t.restore),
 		turn_chars = num(t.turn_chars),
@@ -516,7 +534,10 @@ local function read_agent(v: any): C.Agent?
 		user_prompt_at = num(t.user_prompt_at),
 		crew = num(t.crew),
 		hidden_in_crew = bool(t.hidden_in_crew),
-		loose = if bool(t.loose) == true then true else nil,
+		released = if bool(t.released) == true then true else nil,
+		unreported = if bool(t.unreported) == true then true else nil,
+		reported = if type(t.reported) == "string" then t.reported else nil,
+		cwd_gone = if bool(t.cwd_gone) == true then true else nil,
 		own_lane = if type(t.own_lane) == "string" and LANES[t.own_lane] then t.own_lane else nil,
 		omp = read_omp(t.omp),
 		queue = num(t.queue),
@@ -536,6 +557,8 @@ local function read_agent(v: any): C.Agent?
 		rewound = str(t.rewound),
 		rewound_in = str(t.rewound_in),
 		rewound_card = if bool(t.rewound_card) == true then true else nil,
+		rewound_undo = if bool(t.rewound_undo) == true then true else nil,
+		resend_undo = if bool(t.resend_undo) == true then true else nil,
 		undrawn = if bool(t.undrawn) == true then true else nil,
 		interrupted = num(t.interrupted),
 		failed = num(t.failed),

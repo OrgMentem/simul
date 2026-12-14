@@ -141,7 +141,7 @@ end
 -- 0.9.26 sandbox, 2026-11-18). A closed card's menu sits on all of it.
 local PART: { [string]: string } = {
 	main = "header",
-	["member-main"] = "header",
+	["member-info"] = "update",
 	cache = "cache line",
 	ctx = "context line",
 	quick = "quick replies",
@@ -194,6 +194,21 @@ local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
 	else
 		table.insert(out, item("layer-act", "Run", nil, { items = run }))
 	end
+end
+
+-- Whether the agent's menu offers omp's commands: an omp at its prompt,
+-- working, or on a dialog that a pick can wait for (lib/after_dialog.luau).
+function Menus.takes_compact(agent: C.Agent): boolean
+	local after = require("./after_dialog").waits(agent, "cmd")
+	return agent.omp ~= nil and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true
+end
+
+-- One row opens Simul's compaction sheet (lib/compact_sheet.luau) on every
+-- size (user, 2026-12-13, design A of the compaction prototype): Tern drew
+-- a submenu off the iPhone's screen, and the methods as rows filled the
+-- menu's height (user, 2026-12-12).
+local function add_compact(out: { Entry }, pane: string)
+	table.insert(out, item("compact-open=" .. pane .. ":now", "Compact context…"))
 end
 
 -- An agent's card or line. Only what no click or tap on the card reaches:
@@ -299,13 +314,12 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	-- (lib/after_dialog.luau; user, 2026-12-10), under a dim line that says so;
 	-- only where the list names the session, which the pick must keep to.
 	local after = require("./after_dialog").waits(agent, "cmd")
-	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true then
+	if Menus.takes_compact(agent) then
 		table.insert(out, "-")
 		if after then
 			table.insert(out, { header = "After you answer" })
 		end
-		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off context"))
-		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
+		add_compact(out, pane)
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
 		-- /switch would record "temporary". One line for each role in omp's

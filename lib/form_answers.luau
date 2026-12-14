@@ -22,6 +22,7 @@ local Ask = require("./ask")
 local Form = require("./form")
 local simul = require("./simul")
 local Progress = require("./progress")
+local OmpWords = require("./omp_words")
 
 local FormAnswers = {}
 
@@ -121,11 +122,12 @@ local function trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or text
 end
 
--- The answer omp's Review shows for a field (omp's `Xye` over its data).
+-- The answer omp's Review shows for a field (omp's `Xye` over its data), in
+-- omp's words (OmpWords.mask, OmpWords.OTHER).
 local function answer_text(field: Form.Field, value: Value): string
 	if field.kind == "text" then
 		if field.password then
-			return string.rep("•", utf8.len(value.text) or #value.text)
+			return OmpWords.mask(value.text)
 		end
 		return (string.gsub(value.text, "%s+", " "))
 	end
@@ -138,9 +140,9 @@ local function answer_text(field: Form.Field, value: Value): string
 	local own = trim(value.own)
 	if field.other and own ~= "" then
 		if field.kind == "one" then
-			return "Other: " .. own
+			return OmpWords.OTHER .. own
 		end
-		table.insert(parts, "Other: " .. own)
+		table.insert(parts, OmpWords.OTHER .. own)
 	end
 	if field.kind == "one" then
 		return parts[1] or ""
@@ -433,12 +435,11 @@ function FormAnswers.dialog(state: State): C.Dialog
 end
 
 -- Whether omp 19's pill `shown` is option `label`: omp clips a long pill
--- itself, to its first characters and "…", shorter than the card's own clip
--- (2026-11-19: "No, every pick stayed" showed as "No, every pick stay…",
+-- itself (OmpWords.cut_head), shorter than the card's own clip (2026-11-19:
 -- the store was refused and every native pick in the card reverted).
 local function pill_of(label: string, shown: string): boolean
-	local head = string.match(shown, "^(.-)…$")
-	return head ~= nil and head ~= "" and string.sub(label, 1, #head) == head
+	local head = OmpWords.cut_head(shown)
+	return head ~= nil and string.sub(label, 1, #head) == head
 end
 
 -- Whether a field of the form matches one the card shows from the pane.

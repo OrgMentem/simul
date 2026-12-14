@@ -181,7 +181,7 @@ end
 -- the preview covers it while closed; a closed line's label shows the button
 -- itself (`preview`). `sub`: a quiet line under the preview, which the
 -- closed editor covers too, so a tap on it edits as one on the button.
-local function field(part: string, buf: any, active: boolean, placeholder: string, label: string?, preview: any?, sub: string?): any
+local function field(ctx: C.ViewCtx, part: string, buf: any, active: boolean, placeholder: string, label: string?, preview: any?, sub: string?): any
 	local kids: { any } = {}
 	if label ~= nil then
 		table.insert(kids, U.text("ar-field-l", label))
@@ -190,7 +190,11 @@ local function field(part: string, buf: any, active: boolean, placeholder: strin
 	if sub ~= nil then
 		table.insert(kids, U.text("ar-qa-sends ar-lquiet", sub, "sends"))
 	end
-	table.insert(kids, U.node("editor", { key = "editor", class = "ar-set-input is-" .. part, text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = placeholder, maxLines = if part == "prompt" then 4 else 1 }))
+	table.insert(kids, U.node("editor", {
+		key = "editor", class = "ar-set-input is-" .. part, text = buf.text, cursor = TextEdit.cursor16(buf),
+		placeholder = placeholder, maxLines = if part == "prompt" then 4 else 1,
+		followCursor = if part == "prompt" then active and require("./composer_scroll").follow(ctx, buf) else nil,
+	}))
 	return U.div("ar-field ar-pref-field ar-qa-f is-" .. part .. (if active then " is-active" else ""), kids, part)
 end
 
@@ -379,7 +383,7 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 	-- focus and native edits use (lib/v_sheets.luau field_path, parse_focus).
 	local fields: { any } = {
 		U.div("ar-qa-edit-pv", { preview(shown) }, "pv"),
-		field("label", edit.label, part == "label", "Button text"),
+		field(ctx, "label", edit.label, part == "label", "Button text"),
 		require("./info").mark(ctx.ui, "quick-edit", "About action badges", INFO),
 	}
 	local twin = Quick.same_label(actions, n, edit.label.text)
@@ -387,7 +391,7 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 		table.insert(fields, notes_node("twin", { { tone = "warn", text = "Same button text as line " .. twin .. "; both can show" } }))
 	end
 	table.insert(fields, state_choices(n, set, ruled, keep))
-	table.insert(fields, field("prompt", edit.prompt, part == "prompt", "Message or /command", "Sends"))
+	table.insert(fields, field(ctx, "prompt", edit.prompt, part == "prompt", "Message or /command", "Sends"))
 	local notes = notes_node("notes", Quick.notes(edit.prompt.text, known(ctx)))
 	if notes ~= nil then
 		table.insert(fields, notes)
@@ -414,8 +418,8 @@ local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number
 	local sent = if counts ~= nil then counts.actions[SendCounts.id(a)] else nil
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set" .. cur }, {
 		U.div("ar-set-r ar-qa-fields is-closed", {
-			field("label", { text = a.label, cursor = 0 }, false, "Button text", nil, preview(a), if sent ~= nil then string.format("%d %s", sent, if sent == 1 then "send" else "sends") else nil),
-			field("prompt", { text = a.prompt, cursor = 0 }, false, "Message or /command", nil),
+			field(ctx, "label", { text = a.label, cursor = 0 }, false, "Button text", nil, preview(a), if sent ~= nil then string.format("%d %s", sent, if sent == 1 then "send" else "sends") else nil),
+			field(ctx, "prompt", { text = a.prompt, cursor = 0 }, false, "Message or /command", nil),
 		}, "r"),
 		U.div("ar-qa-side", side, "b"),
 	})
@@ -477,8 +481,8 @@ function VQuick.settings_page(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, first:
 			-- The line after the last: a tap on it edits a new action.
 			line = U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set is-add" .. cur }, {
 				U.div("ar-set-r ar-qa-fields is-closed is-add", {
-					field("label", { text = "", cursor = 0 }, false, "Add action"),
-					field("prompt", { text = "", cursor = 0 }, false, ""),
+					field(ctx, "label", { text = "", cursor = 0 }, false, "Add action"),
+					field(ctx, "prompt", { text = "", cursor = 0 }, false, ""),
 				}, "r"),
 			})
 		end

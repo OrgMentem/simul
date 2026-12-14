@@ -13,6 +13,8 @@ local FIELDS: { [string]: string } = {
 	-- The projects view's pivot, `project` or `layer` (lib/v_projects.luau).
 	pivot = "string",
 	arena_kit = "boolean",
+	-- Edit spheres to open again after Spheres installed (roster.luau `sph:open`).
+	spheres_reopen = "boolean",
 	folds = "table", checks = "table",
 	-- The one row (0.84.0, lib/v_row.luau): the agents opened last, which
 	-- the lane toggle's hold lists.

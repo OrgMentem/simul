@@ -16,13 +16,17 @@
 # the network address and the time, as for any download.
 #
 # Kinds:
-#   none     a tools/tern-release folder, or a link to a folder that is not a
-#            clone of the release branch: no check.
+#   none     a tools/tern-release folder whose source folder is on this Mac,
+#            or a link to a folder that is not a clone of the release
+#            branch: no check.
 #   pull     a link to a clone of the release branch.
 #   install  a copy in Tern's plugin folder whose release clone
 #            (SIMUL_RELEASE_DIR, default ~/.local/share/simul-release) holds
 #            the same version, or that this script updated from that clone
-#            before (DATA_DIR/update-source).
+#            before (DATA_DIR/update-source). Also a copy of a tern-release
+#            folder from another Mac: with no release clone, `run` makes
+#            one at the tag it installs and keeps the installed copy to put
+#            back if the new version does not start.
 #   url      a copy installed from a Git URL (`.tern-origin.json`): unsupported,
 #            the notice links to the install guide.
 #   manual   any other copy (pinned, or installed from another folder): the
@@ -114,6 +118,11 @@ top_field() {
 	sed '/^[[:space:]]*\[/,$d' | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\([^\"]*\)\"[[:space:]]*\(#.*\)\{0,1\}\$/\1/p" | head -n 1
 }
 version_of() { top_field version <"$1"; }
+# Whether version $1 is above version $2 (major.minor.patch; unreadable is 0).
+above() {
+	awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, ".")
+		for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0); exit 1 }'
+}
 
 # A clone of the release branch whose plugin ID is simul.
 release_clone() {
@@ -127,9 +136,17 @@ check() {
 	dir=$(phys "$1") || { echo "kind=none"; return 0; }
 	cli=$2 data=$3
 	echo "current=$(version_of "$dir/plugin.toml")"
+	# A tools/tern-release folder whose source folder is on this Mac: that
+	# Mac releases with tern-release. A copy of one on another Mac updates
+	# from the public release like any copy.
+	released=0
 	if [ -e "$dir/.tern-release.json" ]; then
-		echo "kind=none"
-		return 0
+		origin=$(sed -n 's/^[[:space:]]*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$dir/.tern-release.json" | head -n 1)
+		if [ -z "$origin" ] || [ -e "$origin" ]; then
+			echo "kind=none"
+			return 0
+		fi
+		released=1
 	fi
 	if [ -z "$cli" ]; then
 		printf 'kind=none\nreason=nocli\n'
@@ -160,12 +177,17 @@ check() {
 			echo "kind=none"
 			return 0
 		fi
-		src=$(phys "${SIMUL_RELEASE_DIR:-$HOME/.local/share/simul-release}") || src=
+		want_src=${SIMUL_RELEASE_DIR:-$HOME/.local/share/simul-release}
+		src=$(phys "$want_src") || src=
 		known=$(cat "$data/update-source" 2>/dev/null) || known=
 		if [ -n "$src" ] && release_clone "$src" &&
-			{ [ "$(version_of "$src/plugin.toml")" = "$(version_of "$dir/plugin.toml")" ] || [ "$known" = "$src" ]; }; then
+			{ [ "$released" = 1 ] || [ "$(version_of "$src/plugin.toml")" = "$(version_of "$dir/plugin.toml")" ] || [ "$known" = "$src" ]; }; then
 			echo "kind=install"
 			echo "source=$src"
+		elif [ "$released" = 1 ] && [ ! -e "$want_src" ] && [ ! -L "$want_src" ]; then
+			# `run` makes the release clone at the version it installs.
+			echo "kind=install"
+			echo "source=$want_src"
 		else
 			echo "kind=manual"
 		fi
@@ -226,6 +248,8 @@ run() {
 	auto=0
 	run_state=
 	export_dir=
+	fresh=0
+	backup=
 	pending() { if [ -e "$feedmark" ]; then echo 1; else echo 0; fi; }
 	status() { # state step message
 		printf 'id=%s\nstate=%s\nstep=%s\nversion=%s\nfeed=%s\nat=%s\nmessage=%s\nauto=%s\n' \
@@ -284,6 +308,9 @@ run() {
 			status failed "$run_step" "The update stopped before it finished"
 		fi
 		[ -z "$export_dir" ] || rm -rf "$export_dir"
+		[ -z "$backup" ] || rm -rf "$backup"
+		# A release clone this run made goes again unless the update finished.
+		[ "$fresh" = 0 ] || [ "$run_state" = done ] || rm -rf "$src"
 		rm -rf "$lock"
 	' EXIT
 	trap 'exit 1' HUP INT TERM
@@ -298,6 +325,20 @@ run() {
 	status running fetch "" || exit 1
 	printf 'id=%s\n' "$id"
 	case $kind in pull|install) ;; *) fail start "This copy cannot update itself" ;; esac
+	# A copy of a tern-release folder has no release clone yet: make one at
+	# the tag v$want (its own commit is the one published).
+	if [ "$kind" = install ] && [ ! -e "$src" ] && [ ! -L "$src" ]; then
+		fresh=1
+		mkdir -p "$(dirname "$src")" && git init --quiet "$src" 2>"$err" || fail start "Cannot make the release folder $src"
+		ref=refs/simul-update/$$
+		qgit -C "$src" fetch --quiet --no-tags --no-write-fetch-head "$remote" "+refs/tags/v$want:$ref" 2>"$err" ||
+			fail fetch "The download failed: $(last "$err")"
+		git -C "$src" checkout --quiet -B release "$ref" 2>"$err" || fail fetch "Cannot check out v$want: $(last "$err")"
+		git -C "$src" update-ref -d "$ref" 2>/dev/null
+		git -C "$src" remote add origin "${SIMUL_UPDATE_REMOTE:-https://github.com/OrgMentem/simul.git}" &&
+			git -C "$src" config branch.release.remote origin &&
+			git -C "$src" config branch.release.merge refs/heads/release || fail start "Cannot set up the release folder $src"
+	fi
 	release_clone "$src" || fail start "$src is not a clone of Simul's release branch"
 	[ -z "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ] || fail start "The release folder has local changes: update it by hand"
 	old=$(git -C "$src" rev-parse HEAD) || fail start "Cannot read $src"
@@ -344,6 +385,12 @@ run() {
 		# beside it.
 		export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") || fail_install "Cannot make a temporary folder"
 		git -C "$src" archive "$new" | tar -x -C "$export_dir" 2>"$err" || fail_install "Cannot export the release: $(last "$err")"
+		if [ "$fresh" = 1 ]; then
+			# The new clone holds no earlier version: keep the installed copy
+			# to put back if the new version does not start.
+			backup=$(mktemp -d "${TMPDIR:-/tmp}/simul-backup.XXXXXX") && cp -R "$plugins/simul/." "$backup/" ||
+				fail_install "Cannot keep a copy of the installed Simul"
+		fi
 		pause_if_busy install
 		printf '%s\n' "$src" >"$data/update-source.tmp" && mv -f "$data/update-source.tmp" "$data/update-source" ||
 			fail_install "Cannot record the release folder"
@@ -359,18 +406,31 @@ run() {
 	if ! loaded "$want"; then
 		why=$(last "$err")
 		git -C "$src" reset --quiet --keep "$old" 2>/dev/null
-		if [ "$kind" = install ]; then
+		if [ -n "$backup" ]; then
+			"$cli" plugin install "$backup" --force >/dev/null 2>&1
+			was=$(version_of "$backup/plugin.toml")
+		elif [ "$kind" = install ]; then
 			rm -rf "$export_dir" && export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") &&
 				git -C "$src" archive "$old" | tar -x -C "$export_dir" &&
 				"$cli" plugin install "$export_dir" --force >/dev/null 2>&1
 		else
 			"$cli" plugin reload simul >/dev/null 2>&1
 		fi
-		was=$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)
+		[ -n "$backup" ] || was=$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)
 		if loaded "$was"; then
 			fail verify "Simul $want did not start ($why), so Simul $was is back"
 		fi
 		fail verify "Simul $want did not start ($why), and Simul $was did not start again: install it with the install guide's steps"
+	fi
+	# Kit draws with the styles of the installed Spheres: give an installed
+	# copy the Spheres of this release too. A linked Spheres follows its own
+	# folder, a newer one stays, and an absent one stays absent until Kit
+	# installs it. Simul is updated whatever this gives.
+	if [ "$kind" = install ]; then spheres_src=$export_dir/spheres; else spheres_src=$src/spheres; fi
+	plugins=${plugins:-$("$cli" plugin dir 2>/dev/null)} || plugins=
+	if [ -n "$plugins" ] && [ -d "$plugins/spheres" ] && [ ! -e "$plugins/spheres.path" ] && [ -f "$spheres_src/plugin.toml" ] &&
+		! above "$(version_of "$plugins/spheres/plugin.toml" 2>/dev/null)" "$(version_of "$spheres_src/plugin.toml")"; then
+		"$cli" plugin install "$spheres_src" --force >/dev/null 2>&1 || :
 	fi
 	status done done ""
 }

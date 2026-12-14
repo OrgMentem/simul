@@ -716,7 +716,8 @@ end
 function B.key(ctx: C.ViewCtx, key: any, focus: (path: string) -> ()): boolean
 	local S = cur(ctx)
 	local f = S.field
-	if f == nil then
+	-- Esc is the sheet's: it closes it, and `draft` keeps the typing.
+	if f == nil or key.name == "escape" or key.name == "esc" then
 		return false
 	end
 	local result = (TextEdit.key :: any)(f.buf, key, false)
@@ -725,9 +726,6 @@ function B.key(ctx: C.ViewCtx, key: any, focus: (path: string) -> ()): boolean
 		if B.field_commit(ctx) then
 			focus("main.app")
 		end
-	elseif result == "cancel" then
-		S.field = nil
-		focus("main.app")
 	elseif result == "changed" or result == "cut" then
 		field_changed()
 	end

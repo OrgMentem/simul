@@ -284,7 +284,11 @@ only **Start budget** takes the row cursor. The **Spheres** and **Focus**
 controls need direct selection.
 
 While you edit a quick action, digit keys enter text and the field-switch
-key moves between fields. `⏎` and a tab change save the edit. The close key
-cancels the edit first. The sheet has no **Close** button. On the Mac,
-`esc`, `,` or a click outside the sheet returns you to Simul. On the phone,
-pull the sheet down or tap outside it.
+key moves between fields. `⏎`, **Save** and a tab change save the edit. The
+sheet has no **Close** or **Cancel** button. On the Mac, `esc`, `,` or a
+click outside the sheet returns you to Simul. On the phone, pull the sheet
+down or tap outside it.
+
+A field that you close without a save keeps what you typed: a quick action,
+the **Classifier model** search and the **Spheres** pattern. Open the same
+field again to continue. A save ends the draft. A reload of Simul drops it.

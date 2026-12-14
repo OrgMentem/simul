@@ -30,6 +30,7 @@ local U = require("./ui")
 local VQuick = require("./v_quick")
 local SpheresEditor = require("./spheres_editor")
 local ModelPick = require("./model_pick")
+local FormDrafts = require("./form_drafts")
 
 local Sheets = {}
 
@@ -160,6 +161,48 @@ function Sheets.select_page(ctx: C.ViewCtx, page: number)
 	if sheet == nil or sheet.kind ~= "settings" then return end
 	Route.extra(sheet).page = (page - 1) % #Sheets.PAGES + 1
 	sheet.sel = Sheets.page_bounds(ctx)
+end
+
+-- True when a quick action's edit differs from the action it opened on (a
+-- new one: when it holds any text).
+local function quick_changed(edit: any, a: C.QuickAction?): boolean
+	if a == nil then
+		return string.find(edit.label.text, "%S") ~= nil or string.find(edit.prompt.text, "%S") ~= nil
+	end
+	if edit.label.text ~= a.label or edit.prompt.text ~= a.prompt or edit.mode ~= (if a.mode == "after" then "after" else "now") then
+		return true
+	end
+	local on = 0
+	for _, yes in edit.when do
+		if yes then on += 1 end
+	end
+	for _, w in a.when do
+		if not edit.when[w] then return true end
+	end
+	return on ~= #a.when
+end
+
+-- The settings sheet closes (esc, `,`, the phone's pull, a tap outside,
+-- another sheet) with a field open: what the field held stays as that
+-- field's draft, and opening the field again shows it (lib/form_drafts.luau:
+-- a quick action by its place, the classifier model row, the spheres
+-- pattern in its own `draft`). Only Save keeps a value.
+function Sheets.park(ui: any, sheet: C.Sheet, actions: { C.QuickAction }, api: any)
+	local extra = Route.extra(sheet)
+	if extra.field == "quick" and extra.edit ~= nil then
+		local n = sheet.sel - #Sheets.SETTINGS
+		local a = actions[n]
+		local edit = extra.edit
+		FormDrafts.put(ui, FormDrafts.quick_key(n, a ~= nil), if quick_changed(edit, a) then {
+			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode,
+			-- The action it was opened on: a draft for a place that now holds
+			-- another action (a move, a save in another window) is dropped.
+			was = if a ~= nil then { label = a.label, prompt = a.prompt } else nil,
+		} else nil)
+		extra.edit, extra.part, extra.field = nil, nil, nil
+	end
+	if ModelPick.editing(sheet) then ModelPick.park(sheet, api) end
+	SpheresEditor.state(ui).field = nil
 end
 
 local function row_for(act: string, when: string): Keys.Key?
@@ -407,30 +450,28 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(body, group("Focus"))
 		for _, node in require("./focus_ui").settings_page(ctx) do table.insert(body, node) end
 	end
-	-- While a quick action is edited the footer stops or saves the edit, so a
-	-- touch screen needs no ⏎. No Close: a tap outside, esc, `,` and the
-	-- phone's pull close the sheet.
+	-- While a field is edited the footer saves it, so a touch screen needs no
+	-- ⏎. No Close and no Cancel: a tap outside, esc, `,` and the phone's pull
+	-- close the sheet, and the field keeps what was typed as its draft
+	-- (Sheets.park).
 	local spheres_field = page == Sheets.PROJECTS and SpheresEditor.state(ctx.ui).field ~= nil
 	local spheres_saving = page == Sheets.PROJECTS and SpheresEditor.state(ctx.ui).saving.field ~= nil
 	local model_field = ModelPick.editing(sheet)
 	local editing_field = extra.field == "quick" or spheres_field or model_field
 	local buttons: { any } = if editing_field
-		then {
-			U.button("cancel", "Cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
-			U.button("save", "Save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }),
-		}
+		then { U.button("save", "Save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }) }
 		else {}
 	if spheres_saving then
 		local save = U.button("save", "Save", nil, { class = "is-primary", title = "Saving spheres" })
 		table.insert(save.c, 1, U.wait_spinner("Saving spheres"))
-		if editing_field then buttons[2] = save else table.insert(buttons, 1, save) end
+		buttons = { save }
 	end
-	-- Only an open field says its keys (what esc does to the text you typed
-	-- is not visible). Browsing needs no words: the rows and tabs say it.
+	-- Only an open field says its keys (that esc closes the sheet and keeps
+	-- the text is not visible). Browsing needs no words: the rows and tabs say it.
 	local note = if extra.field == "quick"
-		then "⏎ save · ⇥ next field · esc cancel"
-		elseif spheres_field then "⏎ save · esc cancel"
-		elseif model_field then "↑↓ choose · ⏎ select · esc cancel"
+		then "⏎ save · ⇥ next field · esc close"
+		elseif spheres_field then "⏎ save · esc close"
+		elseif model_field then "↑↓ choose · ⏎ select · esc close"
 		else nil
 	if note ~= nil then table.insert(buttons, 1, U.text("ar-sheet-note", note, "note")) end
 	local tabs = {}
@@ -446,8 +487,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		}, children))
 	end
 	-- A second copy of the tabs in the foot row: shown only on a phone,
-	-- upright or on its side (sheets.css, kit C12 R3). A field's Cancel and
-	-- Save take that row while it is edited, so the copy goes. A foot that
+	-- upright or on its side (sheets.css, kit C12 R3). A field's Save takes
+	-- that row while it is edited, so the copy goes. A foot that
 	-- holds only the copy (`is-tabs`) goes where the copy is hidden.
 	local tabs_only = not editing_field and not spheres_saving
 	if tabs_only then

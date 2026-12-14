@@ -694,8 +694,10 @@ if [ "${1:-}" = settings ]; then
 	check_shot settings-tab-next
 	t key shift+tab
 	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor'
+	# Esc in a field closes the sheet (an untouched field keeps no draft).
 	t key escape
-	t key backspace
+	t key ,
+	sleep 0.5
 	# The Return key: Replies' first row, over the Classifier group.
 	t key 2
 	t click '.ar-set.is-cur .ar-set-sw:nth-child(2) .ar-choice'

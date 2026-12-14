@@ -84,7 +84,7 @@ class Capture(SHARED['Capture']):
             self.click('[title="Kit display"]')
         wide = self.size == 'wide'
         if not wide:
-            self.click('.kit-cost-trigger')
+            self.click('.kit-sp' if self.size == 'phone' else '.kit-cost-trigger')
         self.node('.kit-proactive .kit-o', '≈47.3k / 32k budget · Items only, no probe')
         if self.size == 'phone':
             storefront = self.node('.kit-cost-row .kit-sum-t', 'Storefront')
@@ -99,8 +99,8 @@ class Capture(SHARED['Capture']):
         self.ctl('key', 'escape')
         self.node('.kit-layer', missing=True)
         self.click('[title="Show 1 new learned skill"]')
-        self.shot(KIT[3], '.kit-proactive [title="Review move"]')
-        self.click('.kit-proactive [title="Review move"]')
+        self.shot(KIT[3], '.kit-rvw [title="Move to Studio"]')
+        self.click('.kit-rvw [title="Move to Studio"]')
         self.node('.kit-sheet .kit-fl', 'No longer loads in')
         self.node('.kit-sheet .kit-ro', 'Storefront, Docs, Lab, Other')
         self.shot(KIT[4], '.kit-layer [title="Apply"]')
@@ -108,7 +108,7 @@ class Capture(SHARED['Capture']):
             self.click('.kit-layer [title="Apply"]')
             self.node('.kit-undo')
             self.click('.kit-undo')
-            self.node('.kit-proactive [title="Review move"]')
+            self.node('.kit-rvw [title="Move to Studio"]')
         else:
             self.click('.kit-layer [title="Cancel"]')
         self.click('[title="Show all items"]')

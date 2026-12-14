@@ -598,7 +598,7 @@ function Kit.act(st, act, value)
 	if st.model and Git.act(st, act, value) then return true end
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
-	if panel and act ~= "kit-cost-view" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill"
+	if panel and act ~= "kit-cost-view" and act ~= "kit-sphere" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill"
 		and not act:match("^kit%-w%-secret") then return true end
 	local learned = st.write.request and st.write.request.op == "move-learned"
 	if learned and not st.recover_id and st.write.plan and not st.write.form and act:sub(1, 6) ~= "kit-w-" then return true end
@@ -645,6 +645,13 @@ function Kit.act(st, act, value)
 		local skill = type(panel) == "table" and panel.kind == "stack-skills" and panel.skills[tonumber(value) or 0]
 		if skill and skill.path:sub(1, 1) == "/" and skill.path:sub(-9) == "/SKILL.md" then st.callbacks.open(skill.path) end
 	elseif act == "kit-cost" and st.model then st.proactive_panel = "cost"
+	elseif act == "kit-sphere" and st.model then
+		-- A row of the phone's list of spheres: that sphere, with Find and the review as they are.
+		-- By name: a scan can reorder the spheres while the sheet is open.
+		st.proactive_panel = nil
+		for _, col in st.model.columns do
+			if col.name == value then change_column(st, col.index, true); break end
+		end
 	elseif act == "kit-cost-view" and st.model then
 		for _, col in st.model.columns do
 			if col.name == value then

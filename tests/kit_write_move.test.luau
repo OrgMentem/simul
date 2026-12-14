@@ -99,5 +99,5 @@ permission.undo = { op = "consent", target = "/home/target", receipt = "permissi
 permission.write.error = "Another owner manages this file"
 local bar = View.bar(permission, button)
 assert(text(bar, "Folder permission · ~/target"))
-assert(text(bar, "Undo permission").p.actions.click == "kit-w-undo=permission-receipt")
+assert(text(bar, "Undo").p.actions.click == "kit-w-undo=permission-receipt")
 print("ok the permission receipt does not claim that Kit can change the folder")

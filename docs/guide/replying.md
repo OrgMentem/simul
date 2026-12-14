@@ -25,6 +25,9 @@ Plain `⏎` follows [**Settings › Replies › Return key**](settings.md#replie
 - Under **Auto**, a pane that keeps a phone's size after Tern reports no phone
   sends again, since a phone that went away leaves its size behind.
 
+You can scroll through a long draft without moving the cursor. When you
+type or move the cursor, the field scrolls to show it again.
+
 The other editor keys are on [Simul keys](../reference/keys.md#editor).
 
 ## Edit and resend a prompt
@@ -39,21 +42,23 @@ turn changed stay changed, and the band counts those edits. The field's ×,
 
 The field's send arrow (its tip reads **Rewind and send**, or **Stop, rewind
 and send** for a working agent) runs
-omp's own **Edit & resend**: omp rewinds to the point before the prompt, goes
-on in a new session, and keeps the old one whole as a copy. Simul then sends
-your edited text in its place, and the new prompt reads _edited_. The pen
-pulses while omp rewinds. The pen hides while a send from the card is on its
-way or waits in omp's queue, because omp drops its queue when it rewinds.
-Once the turn is over, **Undo** beside _edited_ returns omp to the first
-version, until omp moves to another session. Later, `/resume` in omp finds it.
+omp's own **Edit & resend**: omp rewinds to the point before the prompt and
+keeps the first version as a branch of the session. Simul then sends your
+edited text in its place, and the new prompt reads _edited_. The pen pulses
+while omp rewinds. The pen hides while a send from the card is on its way or
+waits in omp's queue, because omp drops its queue when it rewinds. To go
+back to the first version, use omp's own **Undo**: the "Rewound … · Undo"
+notice that omp shows in its pane right after the rewind, or omp's rewind
+page (`esc` twice in omp), which keeps every version.
 
-**Edit & resend** in omp's own pane puts the prompt in the card's empty field
-too, and a mark at the end of the card says omp went back and keeps a copy.
-The prompt then sits in both fields and stays linked: a send or a change in
-the pane empties the card's copy, and a send from the card empties omp's
-field. An edit in the card makes the prompt your draft. **Undo** on the mark
-returns omp to the session before the rewind, as omp's own **Undo** does: the
-prompt leaves omp's field, and the card's unedited copy goes with it.
+**Edit & resend** in omp's own pane, or a rewind from omp's rewind page, puts
+the prompt in the card's empty field too, and a mark at the end of the card
+says omp went back and keeps a copy. The prompt then sits in both fields and
+stays linked: a send or a change in the pane empties the card's copy, and a
+send from the card empties omp's field. An edit in the card makes the prompt
+your draft. To undo the rewind, use omp's own **Undo** in its pane (the
+"Rewound … · Undo" notice) or its rewind page. omp's Undo also takes the
+prompt out of its field, and the card's unedited copy goes with it.
 
 ![A prompt being edited for a resend, with the band over the dimmed turn](../assets/screenshots/reply-rewind.png)
 
@@ -138,8 +143,8 @@ command omp does not know goes as a message, and the card says so.
 | `/switch NAME` | Changes this session's model. |
 | `/model` | Opens the pane's model picker. Simul refuses `/model NAME`. |
 | `/handoff` or `/compact handoff` | Prepares a summary in the same session while the response continues. The card can show `Handing off the context`, then a line such as `✦ handoff 640K→54K`. You can draft meanwhile; the send waits for the handoff. |
-| `/compact` with another mode | Waits under **after the turn**; **×** cancels the wait. |
-| `?question` or `/btw question` | Asks a side question while the main turn continues. The **btw** box above the field shows the latest question and answer, also for questions asked in the pane. It can end **Cancelled**, **Stopped**, **Failed** or **No answer**. |
+| `/compact` with another mode | Waits under **after the turn**; **×** cancels the wait. The card shows when omp starts and applies the compaction. If omp does not start it within about 3 seconds, the card shows it as refused. |
+| `?question` or `/btw question` | Asks a side question while the main turn continues. The **btw** box above the field shows the latest question and answer, also for questions asked in the pane. It can end **Cancelled**, **Stopped**, **Failed** or **No answer**. If omp does not start the question within about 3 seconds (another side question runs, or no model), the card shows it as refused. |
 
 The card's right-click menu has the same [context and model
 actions](../reference/menus.md#change-omps-context-or-model).
@@ -158,7 +163,11 @@ Simul confirms each send in the way the agent allows:
 
 - An ordinary message to omp: omp says it took the text. Simul's omp
   extension reports this, so Simul does not read omp's screen.
-- A command to omp: an outcome appears.
+- A command to omp: an outcome appears. Simul's omp extension reports what
+  omp did with each command: `/handoff`, `/compact` with any method,
+  `/btw`, `/switch`, a command omp does not know, and code. `/switch` counts
+  only when the model changes. Continue counts when the agent starts a new
+  turn. The result does not depend on the words omp shows.
 - Any other agent, or an omp that runs without Simul's extension: Tern
   accepted the text.
 

@@ -10,7 +10,7 @@ Card scrolling, quick replies (`⌃1` to `⌃4`), dialog options (`⌃1` to `⌃
 The current view gets the remaining keys. Tern gets unused keys with modifiers.
 A shortcut you assign to a plugin command runs that command.
 
-The cursor stays with the same agent across updates. Press Enter or click the open card's text to jump to the agent.
+The cursor stays with the same agent across updates. Press Enter to jump to the agent.
 If the reply field has focus, the first click on the card's text leaves the field.
 On a past session, Enter resumes it.
 
@@ -243,4 +243,4 @@ To change what Return does on its own, see [**Settings › Replies**](../guide/s
 
 For an agent in a closed window, use the [row controls](troubleshooting.md#an-agent-is-in-a-closed-window).
 
-For the cold-return drawer, see [Plan before you send](../decides/prompt-cache.md#plan-before-you-send).
+For the compaction sheet, see [Before your message](../decides/prompt-cache.md#before-your-message).

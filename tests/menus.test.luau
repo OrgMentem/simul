@@ -30,6 +30,7 @@ local ACTS: { [string]: boolean } = {
 	["crew-leave"] = true,
 	["crew-join"] = true,
 	["cmd"] = true,
+	["compact-open"] = true,
 	["role-switch"] = true,
 	["role-level"] = true,
 	["dismiss"] = true,
@@ -91,11 +92,20 @@ local function entry(menu: { any }, id: string): any
 end
 
 -- Every id is `<act>=<value>` with a known act and a value, or `copy` (Tern's
--- own copy of the held node's text, under the plugin's label).
+-- own copy of the held node's text, under the plugin's label). A submenu's
+-- row sends nothing; its entries are checked instead.
 local function wellformed(menu: { any }): boolean
-	for _, id in ids(menu) do
-		local act, value = string.match(id, "^([^=]+)=(.+)$")
-		if id ~= "copy" and (act == nil or value == nil or not ACTS[act]) then
+	for _, e in menu do
+		if type(e) ~= "table" or e.id == nil then
+			continue
+		elseif e.items ~= nil then
+			if not wellformed(e.items) then
+				return false
+			end
+			continue
+		end
+		local act, value = string.match(e.id, "^([^=]+)=(.+)$")
+		if e.id ~= "copy" and (act == nil or value == nil or not ACTS[act]) then
 			return false
 		end
 	end
@@ -168,7 +178,22 @@ check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle",
 -- for a role omp names a model for.
 local roles = { default = "anthropic/claude-haiku-5-5", smol = "openai-codex/gpt-6.1-terra", slow = "bad model; rm -rf" }
 local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles) or {}
-check("an omp's menu hands off and compacts its context", has(omp_menu, "cmd=20:handoff") and has(omp_menu, "cmd=20:compact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
+do
+	-- One row opens the compaction sheet (lib/compact_sheet.luau) on every
+	-- size (user, 2026-12-13): no submenu, no method rows of their own.
+	local small = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles, nil, { narrow = true }) or {}
+	local function compact_rows(menu: { any }): string
+		local out: { string } = {}
+		for _, id in ids(menu) do
+			if string.match(id, "^compact") ~= nil or string.match(id, "^cmd=20:") ~= nil then table.insert(out, id) end
+		end
+		return table.concat(out, " ")
+	end
+	check("Compact context… is one row that opens the sheet, on the Mac and on a small pane",
+		compact_rows(omp_menu) == "compact-open=20:now" and compact_rows(small) == "compact-open=20:now"
+			and entry(omp_menu, "compact-open=20:now").label == "Compact context…" and entry(omp_menu, "compact-open=20:now").items == nil
+			and wellformed(omp_menu) and tidy(omp_menu) and wellformed(small) and tidy(small), compact_rows(omp_menu))
+end
 check("a role's entry switches this session to the role", has(omp_menu, "role-switch=20:default") and has(omp_menu, "role-switch=20:smol"))
 do
 	local labelled = Menus.agent(agent(23, "working", "working", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "default" }), "agents", NOW, { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }) or {}
@@ -265,8 +290,8 @@ do
 			and has(ideas, "role-switch=26:smol"), table.concat(ids(ideas), " "))
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
-check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff")
-	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))
+check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "compact-open=21:now")
+	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "compact-open=22:now"))
 do
 	-- On a dialog the keys would go to it: the entries say they run after the answer.
 	local menu = Menus.agent(agent(22, "needs", "waiting_input", { omp = current, omp_session = "s22" }), "agents", NOW, roles) or {}
@@ -275,10 +300,10 @@ do
 		if type(e) == "table" and e.header == "After you answer" then at = i end
 	end
 	check("an omp agent on a dialog offers its commands under 'After you answer'",
-		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "cmd=22:handoff" and has(menu, "cmd=22:compact"))
+		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "compact-open=22:now" and menu[at + 1].label == "Compact context…")
 	-- The pick keeps to the session it was made in: none before the list names it.
 	local unnamed = Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}
-	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "cmd=22:handoff"))
+	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "compact-open=22:now"))
 end
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.
@@ -380,7 +405,7 @@ end
 do
 	check("the copy entries are one group, the copy row last in it", group_of(menu, "copy") == "copy-path=a7|/work/ledger copy-text=7 copy" and entry(menu, "copy").label == "Copy card text", group_of(menu, "copy"))
 	local busy = Menus.agent(agent(20, "working", "working", { omp = current, text = "done" }), "agents", NOW, roles) or {}
-	check("the copy group comes before omp's commands", group_of(busy, "copy") == "copy-path=a20|/work/ledger copy-text=20 copy" and (table.find(ids(busy), "copy") :: number) < (table.find(ids(busy), "cmd=20:handoff") :: number), table.concat(ids(busy), " "))
+	check("the copy group comes before omp's commands", group_of(busy, "copy") == "copy-path=a20|/work/ledger copy-text=20 copy" and (table.find(ids(busy), "copy") :: number) < (table.find(ids(busy), "compact-open=20:now") :: number), table.concat(ids(busy), " "))
 	local line = Menus.agent(needs, "projects", NOW, nil, nil, { noun = "line" }) or {}
 	check("an agent's line names a line", entry(line, "copy").label == "Copy line text")
 	check("an open card names its header", entry(Menus.agent(needs, "agents", NOW, nil, nil, { noun = "header" }) or {}, "copy").label == "Copy header text")
@@ -395,7 +420,7 @@ end
 -- Agents' lines, plus and last-session line (its own default is the dots
 -- alone): the menus ride on them.
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0, layer_views = { agents = { head = { "new" }, row = { "-lines", "session" } } } }
-local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = false, arrival_banner = false, actions = C.default_actions() }
+local settings: C.Settings = { sound = false, all_windows = false, other_lanes = "dim", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = false, arrival_banner = "off", actions = C.default_actions() }
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end
@@ -614,7 +639,11 @@ do
 		return n.k == "switch"
 	end)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
-	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.t.sw") == 2)
+	local switch_row = 0
+	for i, field in Sheets.SETTINGS do
+		if field.name == "update_check" then switch_row = i end
+	end
+	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-" .. switch_row .. ".r.t.sw") == switch_row)
 	check(
 		"a change on another node names no row",
 		Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-" .. rows_by_name.return_key .. ".r.t.sw") == nil
@@ -638,12 +667,11 @@ do
 	local mono_row = Fake.by_key(mono_layer, "row-" .. tostring(rows_by_name.palette))
 	check("another palette is the chosen segment, with no (default) and no Reset", Fake.has_class(Fake.by_class(mono_row, "ar-choice")[3], "is-on") and Fake.by_key(mono_row, "d") == nil and Fake.by_key(mono_row, "reset") == nil)
 	settings.palette = nil
-	local quiet_row = rows_by_name.quiet
-	local quiet_node = if quiet_row ~= nil then row_node(quiet_row) else nil
-	check(
-		"the quiet carousel is a switch of its own, off, and its row flips it",
-		quiet_row ~= nil and (row_switch(quiet_row) :: Fake.Node).p.on == false and Fake.act(quiet_node :: Fake.Node) == "set=quiet"
-	)
+	local lanes = row_node(rows_by_name.other_lanes)
+	local choices = Fake.by_class(lanes, "ar-choice")
+	check("the saved Dim choice is distinct from folding the other lanes",
+		#choices == 3 and Fake.has_class(choices[2], "is-on") and Fake.by_key(lanes, "d") == nil
+			and Fake.act(choices[1]) == "choice=other_lanes:normal" and Fake.act(choices[3]) == "choice=other_lanes:compact")
 	local auto_row = rows_by_name.auto_dismiss
 	local auto_node = if auto_row ~= nil then row_node(auto_row) else nil
 	check(

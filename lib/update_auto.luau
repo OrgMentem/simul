@@ -82,20 +82,20 @@ function Auto.publish_busy(api: any, now: number, busy: boolean): boolean
 	return own and not any_busy
 end
 
--- Whether `a` is a newer patch than `b`, with no major or minor change.
-function Auto.is_patch(a: string?, b: string?): boolean
+-- Whether `a` is a newer minor or patch version than `b`, with the same major.
+function Auto.is_minor(a: string?, b: string?): boolean
 	if a == nil or b == nil then return false end
 	local major_a, minor_a, patch_a = string.match(a, VERSION)
 	local major_b, minor_b, patch_b = string.match(b, VERSION)
-	return patch_a ~= nil and patch_b ~= nil
-		and tonumber(major_a) == tonumber(major_b) and tonumber(minor_a) == tonumber(minor_b)
-		and (tonumber(patch_a) :: number) > (tonumber(patch_b) :: number)
+	if patch_a == nil or patch_b == nil or tonumber(major_a) ~= tonumber(major_b) then return false end
+	local ma, mb = tonumber(minor_a) :: number, tonumber(minor_b) :: number
+	return ma > mb or (ma == mb and (tonumber(patch_a) :: number) > (tonumber(patch_b) :: number))
 end
 
 function Auto.due(view: View, opts: Options): boolean
 	return opts.enabled and opts.auto and not opts.busy and view.phase == "available"
 		and (view.kind == "pull" or view.kind == "install")
-		and view.latest ~= view.skipped and Auto.is_patch(view.latest, view.current)
+		and view.latest ~= view.skipped and Auto.is_minor(view.latest, view.current)
 end
 
 return Auto

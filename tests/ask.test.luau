@@ -241,6 +241,13 @@ do
 	check("its question: the card's place and title, its text, then the form's text",
 		start.question == "1 of 3 · N+1 queries in /orders\nEach order row loads its customer again.\nWhich findings should I fix?", start.question)
 	check("the card keeps omp's nodes for the drawer", dialog.tree ~= nil and dialog.tree.p.role == "omp.ask.card")
+	-- omp 19.5.1 draws a text per pip; 19.4.0 one text with every pip.
+	local new = deck("start_19_5_1")
+	check("omp 19.5.1's pips, a text per card: 3 cards, card 1 on top",
+		new.deck ~= nil and new.deck.of == 3 and new.deck.at == 1 and not new.deck.done,
+		new.deck and (new.deck.at .. " of " .. new.deck.of) or "no deck")
+	check("omp 19.4.0's pips, one text: still 3 cards, card 1 on top",
+		start.deck ~= nil and start.deck.of == 3 and start.deck.at == 1 and not start.deck.done)
 	local yes = deck("yes")
 	check("the next card has labels of its own", yes.deck ~= nil and yes.deck.at == 2 and yes.items[1].label == "Clear" and yes.items[2].label == "Keep", yes.question)
 	check("a thrown card leaves the third on top", deck("swiped").deck.at == 3 and deck("undone").deck.at == 3)

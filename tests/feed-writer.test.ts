@@ -38,7 +38,7 @@ const ctx = {
 		return { replyText: `<title glyph="e7a8" emoji="🦀" code="pkg">Check the package.</title>` };
 	},
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
-	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string } | undefined,
+	model: { provider: "anthropic", id: "old-model" } as { provider?: string; id?: string; input?: string[] } | undefined,
 	isIdle: () => true,
 	hasPendingMessages: (() => false) as (() => boolean) | undefined,
 	ui: undefined as { notify(message: string): void; getEditorText?(): string } | undefined,
@@ -114,6 +114,10 @@ const document = (raw: string) => {
 		subagents: (value.subagents as unknown[]).map(record),
 		commands: value.commands as Array<{ name: string; source: string }> | null,
 		sends: (value.sends as unknown[]).map(record),
+		handoffs: value.handoffs,
+		compactions: value.compactions === undefined ? undefined : (value.compactions as unknown[]).map(record),
+		sideRuns: value.side_runs == null ? value.side_runs as null | undefined : (value.side_runs as unknown[]).map(record),
+		composer: value.composer as { empty: boolean; at: number } | null | undefined,
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, answersCancelled: turn.answers_cancelled as boolean | undefined,
 			started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
@@ -398,7 +402,7 @@ try {
 			assert.deepEqual(sends(), first, "a prompt hook does not take a receipt before the message starts");
 			now += 12;
 			start([{ type: "text", text: "\u2003continue\u00a0" }]);
-			assert.deepEqual(sends(), [{ ...first[0], state: "taken", done_at: now / 1000 }, ...first.slice(1)]);
+			assert.deepEqual(sends(), [{ ...first[0], state: "taken", done_at: now / 1000, via: "message" }, ...first.slice(1)]);
 			start("héllo wörld 😀");
 			start("line one\nline two");
 			assert.deepEqual(sends().map(row => row.state), ["taken", "taken", "taken", "held"]);
@@ -410,13 +414,13 @@ try {
 			assert.equal(equal[0].fp, equal[1].fp);
 			now += 1;
 			start("X");
-			const oldestTaken = { ...equal[0], state: "taken", done_at: now / 1000 };
+			const oldestTaken = { ...equal[0], state: "taken", done_at: now / 1000, via: "message" };
 			assert.deepEqual(sends().slice(-2), [oldestTaken, equal[1]], "one user message takes only the oldest submission");
 			start("X\n\nX");
 			assert.deepEqual(sends().slice(-2), [oldestTaken, equal[1]], "a joined message does not match a shorter submission");
 			now += 1;
 			start("X");
-			assert.deepEqual(sends().at(-1), { ...equal[1], state: "taken", done_at: now / 1000 });
+			assert.deepEqual(sends().at(-1), { ...equal[1], state: "taken", done_at: now / 1000, via: "message" });
 
 			submit("yes");
 			submit("\u00a0say yes\u2003");
@@ -424,7 +428,7 @@ try {
 			emit("message_start", { message: { role: "user", attribution: "agent", content: "say yes" } });
 			assert.deepEqual(sends().slice(-2), replies, "an agent's message does not take a receipt");
 			start("say yes");
-			assert.deepEqual(sends().slice(-2), [replies[0], { ...replies[1], state: "taken", done_at: now / 1000 }],
+			assert.deepEqual(sends().slice(-2), [replies[0], { ...replies[1], state: "taken", done_at: now / 1000, via: "message" }],
 				"a user message takes only a matching receipt, not a substring");
 			start("yes");
 
@@ -447,20 +451,23 @@ try {
 			const held = sends().slice(-5);
 			assert.deepEqual(poll(250).slice(-5), held);
 			assert.deepEqual(poll(500).slice(-5), held, "two free checks cannot finish a receipt younger than one second");
-			assert.equal(editorReads, 0, "young receipts do not need a composer read");
+			assert.deepEqual(readFeed().composer, { empty: false, at: (now - 500) / 1000 },
+				"the composer field says omp's composer holds text, from the poll that first saw it");
 
 			ctx.isIdle = () => false;
 			pending = true;
+			editorReads = 0;
 			const working = poll(250).slice(-5);
 			assert.deepEqual(working, [
-				{ ...held[0], state: "back", done_at: now / 1000 },
-				{ ...held[1], state: "back", done_at: now / 1000 },
+				{ ...held[0], state: "back", done_at: now / 1000, via: "composer" },
+				{ ...held[1], state: "back", done_at: now / 1000, via: "composer" },
 				held[2], held[3],
-				{ ...held[4], state: "back", done_at: now / 1000 },
+				{ ...held[4], state: "back", done_at: now / 1000, via: "composer" },
 			], "a whole composer block goes back at once, even while omp works");
-			assert.equal(editorReads, 1, "one composer read serves all held receipts on the same poll");
+			assert.equal(editorReads, 1, "one composer read serves all held receipts and the composer field on the same poll");
 			editor = "";
 			assert.deepEqual(poll(250).slice(-5), working, "clearing the composer before omp is free keeps back receipts");
+			assert.deepEqual(readFeed().composer, { empty: true, at: now / 1000 }, "an emptied composer writes the field again");
 			ctx.isIdle = isIdle;
 			poll(250);
 			assert.deepEqual(poll(500).slice(-5), working, "a nonempty queue keeps receipts held if the composer does not hold them");
@@ -484,12 +491,12 @@ try {
 			assert.deepEqual(poll(250).slice(-5), working, "the first free check starts another spell");
 			assert.deepEqual(poll(250).slice(-5), working, "the free checks must be at least half a second apart");
 			const polled = poll(250);
-			assert.deepEqual(polled[3], { ...first[3], state: "taken", done_at: now / 1000 },
+			assert.deepEqual(polled[3], { ...first[3], state: "taken", done_at: now / 1000, via: "free" },
 				"a slash command can finish without entering the conversation");
 			assert.deepEqual(polled.slice(-5), [
 				working[0], working[1],
-				{ ...held[2], state: "taken", done_at: now / 1000 },
-				{ ...held[3], state: "taken", done_at: now / 1000 },
+				{ ...held[2], state: "taken", done_at: now / 1000, via: "free" },
+				{ ...held[3], state: "taken", done_at: now / 1000, via: "free" },
 				working[4],
 			], "only remaining held receipts become taken when omp is free");
 
@@ -502,6 +509,7 @@ try {
 			delete ctx.ui.getEditorText;
 			poll(500);
 			assert.equal(poll(500).at(-1)?.state, "taken", "a missing editor method counts as an empty composer");
+			assert.equal(readFeed().composer, null, "but the composer field says it does not know");
 
 			submit("Editor read failed");
 			ctx.ui.getEditorText = () => { throw new Error("fixture editor read failed"); };
@@ -539,6 +547,271 @@ try {
 			ctx.sessionManager.getSessionFile = getSessionFile;
 		}
 		console.log("ok   sends: fingerprints, exact user messages, session switches, composer checks and retention");
+	}
+
+	{
+		// Compaction runs (FEED.md §4.12): omp's events, as a real omp 19.5.1
+		// gave them (2026-12-12): the input, then `session.compacting` within
+		// milliseconds, then `session_compact` with the method omp applied;
+		// smolscan gives no start event. A refusal and omp's Esc give no event.
+		const realNow = Date.now;
+		let now = realNow() - 601_000;
+		Date.now = () => now;
+		const feed = () => ([...timers.values()].some(timer => timer.ms === 250) ? flush() : readFeed());
+		const runs = () => feed().compactions!;
+		const submit = (text: string) => handlers.get("input")!({ text, source: "interactive" }, ctx);
+		const poll = (ms: number) => { now += ms; tick(); return runs(); };
+		const start = () => emit("session.compacting", { sessionId: "fixture", messages: [] });
+		const compacted = (method?: string) => emit("session_compact", { compactionEntry: { type: "compaction", id: `c-${now}`, method, summary: "s", tokensBefore: 28_000 } });
+		// The marker a real omp 19.5.1 sent for `/compact shake` (2026-12-12), its only event.
+		const marker = (method: string, trigger = "shake") => emit("message_start", { message: { role: "custom", customType: "idle-compaction-marker",
+			content: "Shaken · 30K tokens freed", display: true, attribution: "agent", excludeFromContext: true, timestamp: now,
+			details: { method, trigger, tokensBefore: 56_477, tokensFreed: 30_283 } } });
+		try {
+			assert.ok(!handlers.has("session_before_compact"), "a session_before_compact handler would turn off omp's speculative compaction");
+			assert.equal(feed().handoffs, undefined, "0.392.0 writes `compactions` in place of `handoffs`");
+			const before = runs().length;
+			submit("/handoff keep it short");
+			const [waiting] = runs().slice(before);
+			assert.deepEqual(waiting, { fp: waiting.fp, at: now / 1000, asked: "handoff", state: "waiting" });
+			assert.match(String(waiting.fp), /^22:[0-9a-f]{16}$/, "a run carries the input's receipt fingerprint");
+			now += 2;
+			start();
+			assert.deepEqual(runs().at(-1), { ...waiting, state: "running", started_at: now / 1000 });
+			now += 20_000;
+			compacted("handoff");
+			assert.deepEqual(runs().at(-1), { ...waiting, state: "done", started_at: (now - 20_000) / 1000, done_at: now / 1000, method: "handoff" });
+			console.log("ok   compactions: input, start and compaction make a done run with its method");
+
+			for (const [text, asked] of [["/compact", null], ["/compact SOFT keep tests", "soft"], ["/compact remote", "remote"],
+				["/compact keep the tests", null], ["/compact snapcompact", "snapcompact"], ["/handoff", "handoff"]] as const) {
+				submit(text);
+				assert.equal(runs().at(-1)!.asked, asked, `${text} asks for ${asked}`);
+			}
+			poll(3_000);
+			const count = runs().length;
+			submit("/handoffs");
+			submit("/compacting");
+			submit("handoff now");
+			submit("/shake");
+			assert.equal(runs().length, count, "other text, /shake included, makes no run");
+			console.log("ok   compactions: the asked method of /handoff and /compact");
+
+			// omp 19.5.1 sends `session.compacting` twice for a bare /compact,
+			// then applies the method its chain picked.
+			submit("/compact");
+			start();
+			now += 2_500;
+			start();
+			assert.equal(runs().at(-1)!.state, "running");
+			compacted("snapcompact");
+			assert.deepEqual([runs().at(-1)!.state, runs().at(-1)!.method], ["done", "snapcompact"], "a bare /compact takes the method omp applied");
+
+			// smolscan: no `session.compacting`, its `session_compact` about 1.6 s after the input.
+			submit("/compact smolscan");
+			now += 1_600;
+			compacted("smolscan");
+			const smol = runs().at(-1)!;
+			assert.deepEqual([smol.state, smol.started_at, smol.done_at, smol.method], ["done", undefined, now / 1000, "smolscan"],
+				"a method with no start event goes from waiting to done");
+			// smolscan on a long session can take longer than 3 s, and a prompt typed meanwhile does not take its place.
+			submit("/compact smolscan");
+			now += 3_000;
+			submit("keep going");
+			start();
+			assert.equal(poll(0).at(-1)!.state, "waiting", "a startless run waits past 3 s and takes no start");
+			compacted("soft");
+			assert.equal(runs().at(-1)!.state, "waiting", "another method's compaction is not a startless run's");
+			now += 20_000;
+			compacted("smolscan");
+			assert.deepEqual([runs().at(-1)!.state, runs().at(-1)!.method], ["done", "smolscan"], "its own method's compaction ends it after another input");
+			submit("/compact smolscan");
+			now += 60_000;
+			compacted("smolscan");
+			assert.equal(poll(0).at(-1)!.state, "not_started", "a compaction 60 s or later is not the run's");
+
+			// shake and spotlight end with omp's marker message only.
+			for (const method of ["shake", "spotlight"]) {
+				submit(`/compact ${method}`);
+				marker(method, "idle-timer");
+				marker(method === "shake" ? "spotlight" : "shake");
+				assert.equal(runs().at(-1)!.state, "waiting", "an idle marker or another method's marker is not the run's");
+				now += 5_000;
+				marker(method);
+				assert.deepEqual([runs().at(-1)!.state, runs().at(-1)!.done_at, runs().at(-1)!.method], ["done", now / 1000, method], `/compact ${method} ends at its marker`);
+			}
+			submit("/compact shake");
+			assert.equal(poll(60_000).at(-1)!.state, "not_started", "no marker within 60 s is a refusal");
+			marker("shake");
+			assert.equal(runs().at(-1)!.state, "not_started");
+
+			submit("/compact HANDOFF focus");
+			start();
+			// Retention can drop older runs and shift indexes: find the run by its input time.
+			const firstAt = runs().at(-1)!.at;
+			const firstRun = () => runs().find(run => run.at === firstAt)!;
+			assert.equal(firstRun().state, "running");
+			compacted("snapcompact");
+			assert.equal(firstRun().state, "running", "a speculative compaction of another method is not its end");
+			emit("auto_compaction_start", { reason: "threshold", action: "context-full" });
+			start();
+			compacted("soft");
+			emit("auto_compaction_end", { aborted: false });
+			emit("auto_compaction_start", { reason: "threshold", action: "handoff" });
+			compacted("handoff");
+			emit("auto_compaction_end", { aborted: false });
+			assert.equal(firstRun().state, "running", "an automatic compaction beside it, even a handoff, is not its end");
+			submit("/compact soft");
+			start();
+			assert.deepEqual([firstRun().state, runs().at(-1)!.state], ["failed", "running"], "omp runs one compaction at a time: the next one's start ends the last");
+			compacted("soft");
+			assert.deepEqual([runs().at(-1)!.state, runs().at(-1)!.method], ["done", "soft"]);
+
+			// omp 19.5.1 gives no end for a cancelled /compact soft or bare
+			// /compact: a later run's compaction (or shake marker) is that run's
+			// and ends the stale one.
+			for (const staleText of ["/compact soft", "/compact"]) {
+				for (const [method, end] of [["remote", () => compacted("remote")], ["shake", () => marker("shake")]] as const) {
+					submit(staleText);
+					start();
+					const staleAt = runs().at(-1)!.at;
+					now += 10_000;
+					submit(`/compact ${method}`);
+					now += 1_000;
+					end();
+					const stale = runs().find(run => run.at === staleAt)!;
+					assert.deepEqual([stale.state, runs().at(-1)!.state, runs().at(-1)!.method], ["failed", "done", method],
+						`a stale running run (${staleText}) does not take /compact ${method}'s end`);
+				}
+			}
+			// A running bare /compact keeps its own end when the waiting run asked another method.
+			submit("/compact");
+			start();
+			const bareAt = runs().at(-1)!.at;
+			now += 3_500;
+			submit("/compact shake");
+			compacted("snapcompact");
+			const bare = runs().find(run => run.at === bareAt)!;
+			assert.deepEqual([bare.state, bare.method, runs().at(-1)!.state], ["done", "snapcompact", "waiting"],
+				"a bare /compact takes a method no waiting run asked");
+			marker("shake");
+			assert.deepEqual([runs().at(-1)!.state, runs().at(-1)!.method], ["done", "shake"]);
+
+			submit("/compact remote");
+			assert.equal(runs().at(-1)!.state, "waiting");
+			assert.equal(poll(2_000).at(-1)!.state, "waiting");
+			assert.deepEqual(poll(1_000).at(-1), { ...runs().at(-1), state: "not_started", done_at: now / 1000 }, "no start in 3 s is a refusal");
+			start();
+			assert.equal(runs().at(-1)!.state, "not_started", "a refusal is final: a later compaction is a speculative one");
+
+			submit("/handoff");
+			submit("summarize the plan");
+			start();
+			assert.equal(runs().at(-1)!.state, "waiting", "a compaction after another input, such as a speculative one a prompt brings, is not the run's");
+			submit("/handoff");
+			emit("auto_compaction_start", { reason: "threshold", action: "context-full" });
+			start();
+			assert.equal(runs().at(-1)!.state, "waiting", "an automatic compaction is not the run's");
+			emit("auto_compaction_end", { aborted: true });
+
+			submit("/handoff");
+			start();
+			emit("manual_compaction_end", { aborted: false, errorMessage: "provider overloaded" });
+			assert.deepEqual([runs().at(-1)!.state, runs().at(-1)!.error], ["failed", "provider overloaded"], "an omp that gives its end event names the failure");
+			submit("/compact remote");
+			start();
+			emit("manual_compaction_end", { aborted: true });
+			assert.equal(runs().at(-1)!.state, "cancelled", "and a cancel");
+
+			assert.equal(poll(3_000).filter(run => run.state === "waiting").length, 0);
+			assert.ok(runs().length <= 8, "at most eight runs");
+			assert.deepEqual(poll(600_001), [], "ended runs stay for ten minutes");
+			console.log("ok   compactions: other methods, automatic and speculative ones, the next run, refusal, omp's end event and retention");
+		} finally {
+			Date.now = realNow;
+		}
+	}
+
+	{
+		// Side-question runs (FEED.md §4.13): omp gives no event, so the writer
+		// watches the session's btw-history folder for a new topic.
+		const realNow = Date.now;
+		const getSessionFile = ctx.sessionManager.getSessionFile;
+		const sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-btw-"));
+		const history = path.join(sessionDir, "time_fixture", "btw-history");
+		let now = realNow() - 601_000;
+		Date.now = () => now;
+		ctx.sessionManager.getSessionFile = () => path.join(sessionDir, "time_fixture.jsonl");
+		const runs = () => ([...timers.values()].some(timer => timer.ms === 250) ? flush() : readFeed()).sideRuns!;
+		const submit = (text: string) => handlers.get("input")!({ text, source: "interactive" }, ctx);
+		const poll = (ms: number) => { now += ms; tick(); return runs(); };
+		const topic = (id: string, question?: string) => fs.writeFileSync(path.join(history, `entry-${id}.json`), JSON.stringify(question === undefined ? {} : { question }));
+		try {
+			const before = runs().length;
+			submit("/btw");
+			assert.equal(runs().length, before, "a bare /btw opens omp's history and makes no run");
+			submit("/btw why?");
+			const [waiting] = runs().slice(before);
+			assert.deepEqual(waiting, { fp: waiting.fp, qfp: waiting.qfp, at: now / 1000, state: "waiting" });
+			assert.match(String(waiting.qfp), /^4:[0-9a-f]{16}$/, "qfp is the fingerprint of the question after /btw");
+			fs.mkdirSync(history, { recursive: true });
+			topic("1797059000000");
+			assert.equal(poll(250).at(-1)!.state, "started", "a folder made after the input holds a new topic");
+			assert.deepEqual(runs().at(-1), { ...waiting, state: "started", topic: "1797059000000", started_at: now / 1000 });
+
+			submit("/btw and then?");
+			assert.equal(poll(250).at(-1)!.state, "waiting", "a topic there at the input does not start the run");
+			assert.equal(poll(2_750).at(-1)!.state, "not_started", "no new topic within 3 s is a refusal");
+			topic("1797059000001");
+			assert.equal(poll(250).at(-1)!.state, "not_started", "a later topic does not start a refused run");
+
+			submit("/btw one");
+			submit("/btw two");
+			topic("1797059000002");
+			const pair = poll(250).slice(-2);
+			assert.deepEqual(pair.map(run => run.state), ["started", "waiting"], "one new topic starts only one run");
+			assert.equal(pair[0].topic, "1797059000002");
+			assert.equal(poll(3_000).at(-1)!.state, "not_started");
+
+			// omp refused the first question; the topic holds the second's question.
+			submit("/btw first?");
+			submit("/btw  second? ");
+			topic("1797059000003", "second?");
+			const asked = poll(250).slice(-2);
+			assert.deepEqual(asked.map(run => [run.state, run.topic]), [["waiting", undefined], ["started", "1797059000003"]],
+				"a topic goes to the run that asked its question, not the earlier refused one");
+			assert.match(String(asked[1].qfp), /^7:[0-9a-f]{16}$/, "qfp is of the trimmed question");
+			submit("/btw:second?");
+			assert.equal(runs().at(-1)!.qfp, asked[1].qfp, "/btw:question is a side question with the same qfp");
+			assert.deepEqual(poll(3_000).slice(-3).map(run => run.state), ["not_started", "started", "not_started"]);
+			assert.ok(runs().length <= 8, "at most eight runs");
+			assert.deepEqual(poll(600_001), [], "ended runs stay for ten minutes");
+
+			// A session switch: the waiting run's baseline belongs to the old session.
+			submit("/btw switch?");
+			const other = path.join(sessionDir, "other.jsonl");
+			ctx.sessionManager.getSessionFile = () => other;
+			fs.mkdirSync(path.join(sessionDir, "other", "btw-history"), { recursive: true });
+			fs.writeFileSync(path.join(sessionDir, "other", "btw-history", "entry-1797059000009.json"), JSON.stringify({ question: "switch?" }));
+			assert.deepEqual([poll(250).at(-1)!.state, runs().at(-1)!.topic], ["not_started", undefined], "a session switch ends a waiting run");
+			ctx.sessionManager.getSessionFile = () => path.join(sessionDir, "time_fixture.jsonl");
+			// A run that never started stays SIDE_START_S + SIDE_KEEP_S after its input.
+			assert.deepEqual(poll(603_001), []);
+
+			// omp --no-session: no session file, so no topics to watch.
+			ctx.sessionManager.getSessionFile = () => undefined;
+			submit("/btw why?");
+			assert.equal(runs(), null, "no session file writes side_runs: null");
+			ctx.sessionManager.getSessionFile = () => path.join(sessionDir, "time_fixture.jsonl");
+			// omp sends no event for this fixture's swap back: the heartbeat writes again.
+			for (const beat of intervals.values()) if (beat.ms === 60000) beat.callback();
+			assert.deepEqual(runs(), [], "and makes no run");
+			console.log("ok   side_runs: a new btw topic starts a run, none within 3 s is a refusal, and retention");
+		} finally {
+			Date.now = realNow;
+			ctx.sessionManager.getSessionFile = getSessionFile;
+			fs.rmSync(sessionDir, { recursive: true, force: true });
+		}
 	}
 
 	// The first wake can arrive before the next debounced write replays the session.
@@ -812,7 +1085,7 @@ try {
 	snapshot = { running: [], recent: [], delivery: {} };
 	console.log("ok   writer: jobs mapping, cap, signature-only writes, polling and older omp");
 
-	// `/shake` rewrites the context with no event: the heartbeat reads it again.
+	// omp prunes the history with no event: the heartbeat reads the context again.
 	const contextOf = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).context;
 	usage = { tokens: 72000, contextWindow: 100000, percent: 72, thresholds: { warn: 0.23, bad: 0.61 } };
 	message("assistant", [{ type: "text", text: "Read it." }], { stopReason: "stop", usage: { totalTokens: 72000 } });
@@ -825,6 +1098,12 @@ try {
 	beats[0].callback();
 	assert.equal(record(contextOf()).percent, 31.7, "the heartbeat writes the context omp has now");
 	assert.equal(record(contextOf()).thresholds, null, "older omp keeps thresholds unknown");
+	// omp 19.5.1 reports more than 100 % after a large tool result: the feed clamps it.
+	usage = { tokens: 131700, contextWindow: 100000, percent: 131.7 };
+	beats[0].callback();
+	assert.equal(record(contextOf()).percent, 100, "the writer clamps percent to 0..100");
+	usage = { tokens: 31700, contextWindow: 100000, percent: 31.7 };
+	beats[0].callback();
 	for (const thresholds of [true, {}, { warn: "0.2", bad: 0.8 }, { warn: -0.1, bad: 0.8 },
 		{ warn: 0.2, bad: 1.01 }, { warn: 0.8, bad: 0.2 }, { warn: NaN, bad: 0.8 }, { warn: 0.2, bad: Infinity }]) {
 		usage = { tokens: 31700, contextWindow: 100000, percent: 31.7, thresholds };
@@ -833,10 +1112,33 @@ try {
 	}
 	console.log("ok   writer: resolved context steps, missing steps and malformed steps");
 	console.log("ok   writer: the heartbeat reads the context again");
-
-	// The existing watcher sees a switch without a message or a heartbeat.
+	// The 2 s watches below run outside Tern: with a socket each one would also
+	// run a crew look, and its baseline would leak into the crew notices test.
 	const modelSocket = process.env.TERN_PANE_SOCKET;
 	delete process.env.TERN_PANE_SOCKET;
+	{
+		// From 0.392.0 omp's compaction marker (FEED.md §4.5), any trigger,
+		// refreshes the context; the 2 s watcher never reads the usage.
+		usage = { tokens: 16900, contextWindow: 100000, percent: 16.9 };
+		for (const each of intervals.values()) if (each.ms === 2000) each.callback();
+		for (const [id, timer] of [...timers]) if (timer.ms === 250) { timers.delete(id); timer.callback(); }
+		assert.equal(record(contextOf()).tokens, 31700, "the watcher does not read changed tokens");
+		// A real omp 19.5.1 marker for `/shake` (FEED.md §4.12).
+		emit("message_start", { message: { role: "custom", customType: "idle-compaction-marker", display: true, attribution: "agent",
+			excludeFromContext: true, details: { method: "shake", trigger: "shake", tokensBefore: 31700, tokensFreed: 14800 } } });
+		flush();
+		const marked = record(contextOf());
+		assert.equal(marked.tokens, 16900, "the marker writes the context with no heartbeat");
+		assert.equal(typeof marked.at, "number", "a marked context says when the writer read it");
+		usage = { tokens: 9000, contextWindow: 100000, percent: 9 };
+		emit("message_start", { message: { role: "custom", customType: "idle-compaction-marker", display: true, attribution: "agent",
+			excludeFromContext: true, details: { method: "snapcompact", trigger: "idle-timer", tokensBefore: 16900 } } });
+		flush();
+		assert.equal(record(contextOf()).tokens, 9000, "an idle compaction's marker refreshes the context too");
+		console.log("ok   writer: omp's compaction marker writes the context; the 2 s watcher reads no usage");
+	}
+
+	// The existing watcher sees a switch without a message or a heartbeat.
 	{
 		const start = 1_000_000_000_000;
 		const reply: Entry = { type: "message", id: "reply", timestamp: new Date(start).toISOString(),
@@ -931,11 +1233,17 @@ try {
 	const currentDocument = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
 	const previousUsage = currentDocument().usage;
 	const previousCache = record(currentDocument().cache);
-	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra" };
+	assert.equal(currentDocument().images, null, "a model without `input` leaves image input unknown");
+	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra", input: ["text"] };
 	usage = { tokens: 32000, contextWindow: 500000, percent: 6.4, thresholds: { warn: 0.12, bad: 0.34 } };
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, "openai-codex/gpt-6.1-terra");
+	assert.equal(currentDocument().images, false, "a text-only model takes no images");
+	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra", input: ["text", "image"] };
+	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	flush();
+	assert.equal(currentDocument().images, true, "the same model id with image input is written again");
 	assert.deepEqual(currentDocument().usage, previousUsage, "a switch does not rewrite the last request's model");
 	assert.deepEqual(record(currentDocument().cache), { ...previousCache, reset: "model" });
 	assert.equal(record(currentDocument().context).window, 500000);
@@ -958,6 +1266,7 @@ try {
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, null, "an incomplete current model is unknown");
+	assert.equal(currentDocument().images, null, "an unknown model's image input is unknown");
 	ctx.model = undefined;
 	if (modelSocket === undefined) delete process.env.TERN_PANE_SOCKET;
 	else process.env.TERN_PANE_SOCKET = modelSocket;
@@ -2091,6 +2400,96 @@ try {
 	assert.deepEqual(notes(), ["A worker left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result."]);
 	fs.rmSync(path.join(dir, "w2-session.json"));
 	console.log("ok   crew notices: a leave or a join shows once to an idle worker and its lead; none on a first look, while working, from a bad kv file or for another session");
+	// The leave by your prompt: a worker that Simul's host marks released
+	// (links_v1.released) leaves its lead's crew when you prompt it: a lineage
+	// entry that reports to you, after any kv choice, and a note with the
+	// prompt that the crew notices do not repeat once omp shows it. Not for a
+	// worker the host does not mark, not while its lead works or asks, not
+	// when a lead the host took for closed runs, not for another agent's message.
+	const leadFeed = path.join(dir, "lead-session.json");
+	const leadBefore = fs.existsSync(leadFeed) ? fs.readFileSync(leadFeed, "utf8") : undefined;
+	const leadIs = (state: string, started = 70) => fs.writeFileSync(leadFeed,
+		JSON.stringify({ session_id: "lead-session", pid: process.pid, state, pane: 16, turn: { started_at: started } }));
+	const prompted = async (text: string) => {
+		typed({ type: "input", text, source: "interactive" }, ctx);
+		const result = await remind({ type: "before_agent_start", prompt: text }, ctx);
+		return result === undefined ? undefined : record(record(result).message);
+	};
+	// omp shows a note the prompt took along.
+	const shown = (note: Record<string, unknown> | undefined) =>
+		emit("message_end", { message: { role: "custom", customType: note?.customType, content: note?.content, display: true } });
+	const movedOut = { "reports_v1.w1-session": { reports_to: "user", at: 9 } };
+	kvRaw(JSON.stringify(movedOut));
+	await look();
+	notes();
+	const entriesBefore = appended.length;
+	assert.equal(await prompted("Plan the docs."), undefined, "a worker the host does not mark stays in the crew");
+	// A join Simul stamped ahead of the clock: the leave still comes after it.
+	const ahead = Date.now() / 1000 + 5;
+	const marked = (why: string) => kvRaw(JSON.stringify({ ...movedOut, "reports_v1.fixture": { reports_to: "parent", at: ahead },
+		links_v1: { released: { fixture: why === "finished" ? { why, turn: 70 } : { why } } } }));
+	marked("finished");
+	leadIs("idle", 80);
+	assert.equal(await prompted("Plan the docs."), undefined, "a mark from the lead's earlier turn does not cover its new one");
+	leadIs("working");
+	assert.equal(await prompted("Plan the docs."), undefined, "a lead that works again since the mark keeps it");
+	leadIs("waiting-for-input");
+	assert.equal(await prompted("Plan the docs."), undefined, "a lead that asks something keeps it");
+	leadIs("idle");
+	marked("closed");
+	assert.equal(await prompted("Plan the docs."), undefined, "a lead the host took for closed but that runs keeps it");
+	fs.rmSync(leadFeed);
+	assert.equal(await prompted("Plan the docs."), undefined, "so does one without a feed whose pane still runs its session");
+	// The same turn, dated a moment apart after the lead's reload: it counts.
+	leadIs("idle", 70.4);
+	marked("finished");
+	assert.equal(await prompted("[simul_message id: lv1; from: 16; title: LEAD; reply: no; re: -]\nNext part."), undefined,
+		"another agent's message moves nothing");
+	assert.equal(appended.length, entriesBefore, "nothing written");
+	const left = await prompted("Plan the docs.");
+	assert.equal(left?.customType, "tern-radar-crew");
+	assert.match(String(left?.content), /\nThis prompt is the user's, and LEAD no longer waits on you: you left LEAD's crew \(pane 16\) and report to the user now\. Send LEAD no result\.\n/);
+	const leave = record(appended.at(-1)?.data);
+	assert.deepEqual({ ...leave, at: 0 }, { ...spawnedLineage, reports_to: "user", at: 0 }, "the leave copies the lineage and reports to you");
+	assert.ok(Number(leave.at) > ahead, "the leave comes after the choice");
+	flush();
+	const feedFile = path.join(dir, "fixture.json");
+	assert.equal(record(record(JSON.parse(fs.readFileSync(feedFile, "utf8"))).lineage).reports_to, "user", "its feed says it reports to you");
+	shown(left);
+	await look();
+	assert.deepEqual(notes(), [], "the crew notices do not repeat a leave omp showed");
+	assert.equal(await prompted("And the changelog."), undefined, "a worker that left gets no second note");
+	// A join you made in Simul that the worker has not heard comes with your
+	// next prompt. When omp drops that prompt, the crew notices still tell it.
+	kvRaw(JSON.stringify({ ...movedOut, "reports_v1.fixture": { reports_to: "parent", at: Number(leave.at) + 1 } }));
+	const joined = await prompted("Back to the lead's task.");
+	assert.match(String(joined?.content), /\nYou joined LEAD's crew \(pane 16\) and report to LEAD now\. Send it your results with simul_message\.\n/);
+	await look();
+	assert.deepEqual(notes(), [youJoined], "a note omp did not show still comes");
+	kvRaw(JSON.stringify({ ...movedOut, "reports_v1.fixture": { reports_to: "user", at: Number(leave.at) + 2 } }));
+	const again = await prompted("Do the changelog yourself.");
+	assert.match(String(again?.content), /\nYou left LEAD's crew \(pane 16\) and report to the user now\./);
+	shown(again);
+	await look();
+	assert.deepEqual(notes(), [], "the crew notices do not repeat a leave the prompt carried");
+	// A leave by your prompt before the session's first look: when omp drops
+	// its note, that first look tells it.
+	const ownSessionId = ctx.sessionManager.getSessionId;
+	ctx.sessionManager.getSessionId = () => "fresh";
+	persist({ type: "custom", customType: "tern-radar-lineage", data: spawnedLineage } as Entry);
+	kvRaw(JSON.stringify({ links_v1: { released: { fresh: { why: "finished", turn: 70 } } } }));
+	assert.match(String((await prompted("A new task."))?.content), /you left LEAD's crew \(pane 16\)/);
+	await look();
+	assert.deepEqual(notes(), [youLeft], "the first look tells a leave omp did not show");
+	ctx.sessionManager.getSessionId = ownSessionId;
+	// The spawn's lineage again, for the checks below.
+	persist({ type: "custom", customType: "tern-radar-lineage", data: spawnedLineage } as Entry);
+	emit("session_switch");
+	flush();
+	assert.deepEqual(record(JSON.parse(fs.readFileSync(feedFile, "utf8"))).lineage, spawnedLineage);
+	if (leadBefore === undefined) fs.rmSync(leadFeed, { force: true });
+	else fs.writeFileSync(leadFeed, leadBefore);
+	console.log("ok   leave by your prompt: a prompt from you to a released worker moves it out of the crew once, with a note; a join or leave it has not heard comes with the next prompt");
 	fs.rmSync(path.join(dir, "w1-session.json"));
 	fs.rmSync(socketDir, { recursive: true, force: true });
 	if (previousSocket === undefined) delete process.env.TERN_PANE_SOCKET;
@@ -2460,10 +2859,12 @@ try {
 	await regression("a turn a little over the bound keeps its answers and a prompt cut to 400 code points", async () => {
 		const wide = (n: number) => "界".repeat(n);
 		// Control characters take six bytes each in JSON: the document is about 64 000 bytes before the guard.
+		// The margin is narrow: a field that every document carries (`compactions`, `side_runs`,
+		// `composer`, 0.392.0) moves it.
 		message("user", wide(2000));
 		message("assistant", [{ type: "toolCall", id: "cut-ask", name: "ask", arguments: { html: "<form></form>" } }], { stopReason: "toolUse" });
 		emit("tool_execution_end", { toolCallId: "cut-ask", toolName: "ask", result: { details: {
-			answers: Array.from({ length: 8 }, (_, i) => ({ name: `f${i}`, question: "\u001b".repeat(600), answer: "\u001b".repeat(200) + wide(400) })) } } });
+			answers: Array.from({ length: 8 }, (_, i) => ({ name: `f${i}`, question: "\u001b".repeat(580), answer: "\u001b".repeat(200) + wide(400) })) } } });
 		flush();
 		const raw = fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
 		assert.ok(Buffer.byteLength(raw) <= 61440, `${Buffer.byteLength(raw)} bytes`);
@@ -2773,6 +3174,40 @@ try {
 	flush();
 	assert.equal(record(coldFeed().compaction).reason, "overflow", "a reload uses the prior feed's reason for that id");
 	console.log("ok   cold feed: goals, cached cover, active branch, reasons, user_since, undo and uncompact refusal/full/snap paths");
+
+	// omp 19.5 rewinds inside the session: `tree` names the move's leaves and,
+	// only when omp's target was a message of yours, that message (omp put it
+	// back in its composer).
+	const at = new Date().toISOString();
+	const u1 = { type: "message", id: "u1", timestamp: at, message: { role: "user", content: "First" } };
+	const a1 = { type: "message", id: "a1", parentId: "u1", timestamp: at, message: { role: "assistant", content: "One" } };
+	const u2 = { type: "message", id: "u2", parentId: "a1", timestamp: at, message: { role: "user", content: [{ type: "text", text: "Second" }] } };
+	const a2 = { type: "message", id: "a2", parentId: "u2", timestamp: at, message: { role: "assistant", content: "Two" } };
+	const sum = { type: "branch_summary", id: "sum", parentId: "a1", timestamp: at, summary: "Left: Second" };
+	branch = [u1, a1, u2, a2, sum];
+	// A fresh binding: the cold one above is no longer the main one.
+	const treeHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+	const treeCommands = new Map<string, (args: string, context: typeof ctx) => Promise<void>>();
+	install({ ...api, on(name, handler) { treeHandlers.set(name, handler); },
+		registerCommand(name, options) { treeCommands.set(name, options.handler); } });
+	treeHandlers.get("session_start")!({}, coldCtx);
+	flush();
+	const moveTree = (target: string, oldLeafId: string, newLeafId: string | null) => {
+		treeHandlers.get("session_before_tree")!({ preparation: { targetId: target } }, coldCtx);
+		treeHandlers.get("session_tree")!({ oldLeafId, newLeafId }, coldCtx);
+		flush();
+		const tree = coldFeed().tree;
+		return tree === null ? null : { ...record(tree), at: 0 };
+	};
+	assert.deepEqual(moveTree("u2", "a2", "a1"), { from: "a2", to: "a1", at: 0, prompt: "Second" }, "a rewind gives back its target message");
+	assert.deepEqual(moveTree("a2", "a1", "a2"), { from: "a1", to: "a2", at: 0, prompt: null }, "a move to a later point (Undo) gives nothing back");
+	assert.equal(moveTree("a1", "a2", "a1")?.prompt, null, "a /tree pick of an answer gives nothing back, though a prompt of yours follows it");
+	assert.equal(moveTree("u1", "a2", null)?.prompt, "First", "a rewind to before the first message");
+	assert.equal(moveTree("u2", "a2", "sum")?.prompt, "Second", "a rewind with a branch summary");
+	treeHandlers.get("session_switch")!({}, coldCtx);
+	flush();
+	assert.equal(coldFeed().tree, null, "a session switch clears the move");
+	console.log("ok   tree: a move's leaves and the message omp put back in its composer");
 
 	// The recommender imports without credentials and renders without network.
 	const render = (entries: unknown[], cap = 700000) => {

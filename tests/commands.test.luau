@@ -1,7 +1,8 @@
 --!nonstrict
 -- Run with: luau tests/commands.test.luau
--- The captured surfaces come from tests/samples/commands.luau. The handoff
--- cases use omp 19's command-controller notices and native compaction label.
+-- The captured surfaces come from tests/samples/commands.luau. A command's
+-- outcome comes from the feed (tests/actions.test.luau); omp's surface gives
+-- only the card's words.
 local Commands = require("../lib/commands")
 local json = require("./helpers/json")
 local samples = require("./samples/commands")
@@ -13,41 +14,122 @@ local function tree(name: string): any
 	return json.decode((samples :: any)[name])
 end
 
--- What the window does: the rows after the send, then the outcome.
-local function outcome(name: string, text: string, main: any, after: string?, dock: any?, layer: any?, settled: boolean?, beside: boolean?, previous: string?)
-	local rows, rebuilt = Commands.new_rows(main, after)
-	return Commands.outcome(name, text, {
-		rows = rows,
-		rebuilt = rebuilt,
-		previous = previous,
-		beside = beside == true,
-		working = Commands.working(dock),
-		handing_off = Commands.handing_off(dock),
-		opened = Commands.opened(layer),
-		settled = settled == true,
-	})
-end
-
 -- Parsing.
 local name, args = Commands.parse("  /Handoff keep the plan  ")
 check("parse: name in lower case, the rest trimmed", name == "handoff" and args == "keep the plan")
 check("parse: a bare command has no rest", select(2, Commands.parse("/compact")) == "" and Commands.parse("/compact") == "compact")
 check("parse: a path or a word is no command", Commands.parse("/tmp/x is a path") == nil and Commands.parse("hello /btw") == nil and Commands.parse("/skill:writing go") == "skill:writing")
 check("parse: a name runs into other text", Commands.parse("/btw?") == nil)
+-- omp splits a command at its first space or `:` (omp's parseSlashCommand):
+-- the builtins Simul treats on their own take the colon form; an
+-- extension's name keeps its colon.
+for _, case in {
+	{ "/switch:anthropic/claude-haiku-4-5", "switch", "anthropic/claude-haiku-4-5" },
+	{ "/compact:soft keep it ", "compact", "soft keep it" }, { "/Handoff:focus", "handoff", "focus" },
+	{ "/btw:  why now", "btw", "why now" }, { "/model:haiku", "model:haiku", "" }, { "/shake:", "shake", "" },
+	{ "/skill:writing go", "skill:writing", "go" }, { "/frob:x", "frob:x", "" },
+} do
+	local n, a = Commands.parse(case[1])
+	check("parse: " .. case[1] .. " is " .. case[2] .. " with " .. case[3], n == case[2] and a == case[3], tostring(n) .. "|" .. a)
+end
+
+-- lib/contracts.luau `slash_bounds`: a name that runs into other text past
+-- a colon ends before the colon; a name that ends at a space or the end
+-- keeps its bounds, colon and all.
+do
+	local C = require("../lib/contracts")
+	local function bounds(text: string): string
+		local first, last = C.slash_bounds(text)
+		return tostring(first) .. "," .. tostring(last)
+	end
+	for _, case in {
+		{ "/switch:anthropic/claude-x", "1,7", "switch", "anthropic/claude-x" },
+		{ " /btw:why?", "2,5", "btw", "why?" },
+		{ "/skill:writing args", "1,14", "skill:writing", "args" },
+		{ "/compact:soft", "1,13", "compact", "soft" },
+		{ "/handoff", "1,8", "handoff", "" },
+	} do
+		local n, a = Commands.parse(case[1])
+		check("bounds: " .. case[1] .. " is " .. case[2], bounds(case[1]) == case[2] and C.is_slash(case[1]), bounds(case[1]))
+		check("bounds: " .. case[1] .. " parses as " .. case[3] .. " with " .. case[4], n == case[3] and a == case[4], tostring(n) .. "|" .. a)
+	end
+	for _, text in { "/btw?", "/tmp/x is a path", "see /btw", "/:x", "/path:12. Please inspect this line.", "/tmp/x:12",
+		"/model:haiku.", "/Switch:x/y" } do
+		check("bounds: " .. text .. " is no command", C.slash_bounds(text) == nil and not C.is_slash(text))
+	end
+end
+
+-- What Simul sends for a compaction: omp's /handoff alias for a handoff,
+-- else /compact and its arguments, with no space at either end.
+local function wire(text: string): string?
+	local name, args = Commands.parse(text)
+	return Commands.compaction_wire(name, args)
+end
+for _, case in {
+	{ "/handoff", "/handoff" }, { " /handoff keep the plan\u{3000}", "/handoff keep the plan" },
+	{ "/compact handoff", "/handoff" }, { "/compact HANDOFF\tfocus on tests", "/handoff focus on tests" },
+	{ "/compact", "/compact" }, { "/compact soft", "/compact soft" }, { "\u{FEFF}/Compact\u{2009}soft\u{A0}keep it ", "/compact soft\u{A0}keep it" },
+	{ "/compact handoffs", "/compact handoffs" }, { "/compact:soft keep", "/compact soft keep" }, { "/compact:handoff go", "/handoff go" },
+	{ "/handoff:focus", "/handoff focus" },
+} do
+	check("wire: " .. case[1] .. " goes as " .. case[2], wire(case[1]) == case[2], tostring(wire(case[1])))
+end
+check("wire: another command has none", wire("/shake") == nil and wire("/model") == nil and wire("hello") == nil)
+
+-- Every other slash command goes as typed, trimmed only at both ends as
+-- omp's composer trims it: newlines and indentation inside it stay. A
+-- compaction goes as above. omp fingerprints the text after its own trim,
+-- Unicode spaces too.
+for _, case in {
+	{ " /Switch\u{A0}anthropic/claude-haiku-4-5\u{A0}", "/Switch\u{A0}anthropic/claude-haiku-4-5" },
+	{ "/usage\u{3000}", "/usage" }, { "/frob\ttwo  words\n", "/frob\ttwo  words" },
+	{ "\n/frob one\n  two\n\tthree \n", "/frob one\n  two\n\tthree" }, { "/switch:x/y:high ", "/switch:x/y:high" },
+	{ "/btw:why\u{A0}now ", "/btw:why\u{A0}now" },
+	{ "\u{FEFF}/compact\u{2009}handoff", "/handoff" }, { "/compact soft ", "/compact soft" }, { "/compact:soft", "/compact soft" },
+} do
+	check("canonical: " .. case[1] .. " goes as " .. case[2], Commands.wire(case[1]) == case[2], tostring(Commands.wire(case[1])))
+end
+check("canonical: a text that is no command has none", Commands.wire("hello") == nil and Commands.wire("/tmp/x is a path") == nil)
+
+-- The method a sent compaction asks for, by the feed writer's rule
+-- (omp/simul-feed.ts `compactionAsked`): a run must have asked the same.
+for _, case in {
+	{ "/handoff", "handoff" }, { "/handoff keep the plan", "handoff" }, { "/compact soft", "soft" },
+	{ "/compact SOFT keep it", "soft" }, { "/compact remote", "remote" }, { "/compact soft\u{A0}keep", "soft" },
+	{ "/compact", nil }, { "/compact softer", nil }, { "/compact handoffs", nil }, { "/compact focus on soft", nil },
+	{ "/model", nil }, { "/compact:remote", "remote" }, { "/handoff:focus", "handoff" },
+	{ "/handoff --local", nil }, { "/handoff: --local", nil }, { "/handoff --local keep", "handoff" },
+} do
+	check("asked: " .. case[1] .. " asks " .. tostring(case[2]), Commands.asked(case[1]) == case[2], tostring(Commands.asked(case[1])))
+end
 
 -- What the roster does before a send.
 for _, text in { "/handoff", "/handoff focus on tests", "/compact handoff", "/compact HANDOFF\tfocus on tests",
-	"/compact handoff\u{A0}focus", "\u{FEFF}/compact\u{2009}handoff\u{3000}focus" } do
+	"/compact handoff\u{A0}focus", "\u{FEFF}/compact\u{2009}handoff\u{3000}focus", "/compact:handoff", "/handoff:focus" } do
 	check("check: send now, working or idle: " .. text, Commands.check(text, true) == "send" and Commands.check(text, false) == "send")
 end
 for _, text in { "/compact", "/compact soft", "/compact remote", "/compact snapcompact", "/compact handoffs",
-	"/compact handoff\u{200B}focus", "/compact focus on handoff", "/shake", "/simul-uncompact full" } do
+	"/compact handoff\u{200B}focus", "/compact focus on handoff", "/shake", "/simul-uncompact full", "/compact:soft", "/shake:all" } do
 	check("check: hold only while working: " .. text, Commands.check(text, true) == "hold" and Commands.check(text, false) == "send")
 end
 check("check: a side question goes beside the turn", Commands.check("/btw what now?", true) == "send")
 local verdict, why = Commands.check("/model haiku", false)
 check("check: /model with a name is refused, with /switch named", verdict == "refuse" and why ~= nil and string.find(why, "/switch haiku", 1, true) ~= nil)
 check("check: bare /model is sent", Commands.check("/model", true) == "send")
+check("check: /model:haiku goes to omp unchanged", Commands.check("/model:haiku", false) == "send" and Commands.wire("/model:haiku") == "/model:haiku")
+for _, case in {
+	{ "/handoff --local", true }, { "/handoff: --local", true }, { " /Handoff   --local ", true },
+	{ "/handoff --local keep", false }, { "/handoff", false }, { "/compact --local", false },
+} do
+	check("local handoff: " .. case[1], Commands.is_local_handoff(Commands.wire(case[1])) == case[2])
+end
+for _, case in {
+	{ "anthropic/claude-x", true }, { "claude-x", true }, { "Claude-X:high", true }, { "anthropic/CLAUDE-X:low --fast", true },
+	{ "claude-y", false }, { "openai/claude-x", false }, { "default", false }, { "", false },
+} do
+	check("switch names: " .. case[1], Commands.switch_names(case[1], "anthropic/claude-x") == case[2])
+end
+check("switch names: no feed model names nothing", not Commands.switch_names("claude-x", nil))
 check("check: plain text is sent", Commands.check("hello", true) == "send")
 
 -- The baseline is the newest top-level row.
@@ -55,154 +137,12 @@ check("baseline: the newest row", Commands.baseline(tree("typed_before")) == "1u
 check("baseline: a read of every region", Commands.baseline({ main = tree("typed_before") }) == "1u")
 check("baseline: no transcript, none", Commands.baseline(nil) == nil and Commands.baseline({ id = "main", k = "col" }) == nil)
 
--- omp 19.1 starts a handoff with a loader in its dock (its turn's label may
--- come first); a start toast counts too. Both spellings use omp's compaction
--- errors and completion toast.
-local function status(id, words)
-	return { id = id, k = "toast", p = { role = "omp.toast.status", text = words } }
-end
-local function notice(role, words)
-	return { id = "error", k = "row", p = { role = role }, c = { { k = "text", p = { spans = { { t = words } } } } } }
-end
-local function divider(label)
-	return { id = "cut", k = "section", p = { role = "omp.compaction", head = {
-		{ t = label }, { t = " · 66K" }, { t = " → " }, { t = "10K tokens" },
-	} } }
-end
-for _, text in { "/handoff keep the plan", "/compact handoff keep the plan" } do
-	local command = Commands.parse(text)
-	local function receipt(rows, after, previous)
-		return outcome(command, text, { k = "col", c = rows }, after or "base", tree("turn_dock"), tree("picker_layer"), true, true, previous)
-	end
-	local base = { id = "base", k = "card" }
-	local started = status("start", "Compacting context in the background… (esc to cancel)")
-	local complete = status("end", "Compaction complete")
-	local handed = divider("Handed-off")
-	local noise = { base, status("switch", "Session-only model: x/y."),
-		notice("omp.notice.warning", "The tool could not handle compact input"), divider("Soft-compacted"),
-		{ id = "note", k = "text", p = { text = "Compaction complete" } },
-		{ id = "reply", k = "col", p = { role = "omp.assistant" } } }
-	local quiet = receipt(noise)
-	check(text .. ": the turn, picker, other toasts and end of the turn prove nothing",
-		quiet.state == "pending" and quiet.detail == Commands.running("handoff"), quiet.detail)
-	table.insert(noise, started)
-	local running = receipt(noise)
-	check(text .. ": the start toast is progress, even after the turn settles",
-		running.state == "pending" and running.detail == "Compacting context in the background…", running.detail)
-	for _, refusal in {
-		notice("omp.notice.warning", "Context compaction is already in progress"),
-		notice("omp.notice.warning", "Nothing to compact (no messages yet)"),
-		notice("omp.notice.error", "Compaction failed: Nothing to compact (session too small)"),
-		notice("omp.notice.error", "Compaction cancelled"),
-	} do
-		local refused = receipt({ base, started, refusal, handed, complete })
-		check(text .. ": a refusal wins over another handoff's completion",
-			refused.state == "failed" and refused.detail == Commands.text_of(refusal, Commands.TEXT), refused.detail)
-	end
-	local done = receipt({ base, started, complete })
-	check(text .. ": the completion toast ends it, with no words", done.state == "sent" and done.detail == nil)
-	check(text .. ": an earlier completion is not the new handoff's", receipt({ base, complete, started }).state == "pending")
-	local cut = receipt({ base, started, handed })
-	check(text .. ": a fresh handoff divider ends it, with no words (the context line shows it)", cut.state == "sent" and cut.detail == nil)
-	check(text .. ": a rebuild can erase this command's refusal and show the first handoff's result",
-		receipt({ handed, complete }, "gone").state == "pending" and receipt({ started, handed, complete }, "gone").state == "pending")
-	local rebuilt = receipt({ handed, complete }, "gone", running.detail)
-	check(text .. ": an observed start and completion survive separate polls", rebuilt.state == "sent" and rebuilt.detail == nil)
-end
-
--- omp 19's TUI handoff, as a sandbox omp 19.2.0 drew it (2026-11-26): no
--- start toast; while it writes the summary the dock's `omp.working` row holds
--- an `omp.working.label` "Compacting context in the background…" (Tern lists
--- the agent idle); then a redrawn transcript (new ids) with an
--- `omp.compaction` "Handed-off · 12K → 7.6K tokens" and the toast
--- "Compaction complete". FAULTS, 2026-11-25: the card waited out its 300 s
--- and said the handoff was not confirmed.
-do
-	local function working(id, words)
-		return { id = id, k = "row", p = { role = "omp.working" }, c = {
-			{ k = "text", p = { role = "omp.working.sep", text = "·" } },
-			{ k = "shimmer", p = { role = "omp.working.label", text = words } },
-			{ k = "row", p = { role = "omp.working.stop" }, c = { { k = "text", p = { text = "Stop" } } } },
-		} }
-	end
-	local alone = { id = "dock", k = "col", c = { working("w", "Compacting context in the background…") } }
-	local beside = { id = "dock", k = "col", c = { working("t", "Working…"), working("w", "Compacting context in the background…") } }
-	check("handing_off: omp's label", Commands.handing_off(alone) and Commands.working(alone) == "Compacting context in the background…")
-	check("handing_off: the label behind a turn's", Commands.handing_off(beside) and Commands.working(beside) == "Working…")
-	check("handing_off: a turn alone is not a handoff", not Commands.handing_off(tree("turn_dock")))
-	check("handing_off: a foreground /compact is not a handoff",
-		not Commands.handing_off({ id = "dock", k = "col", c = { working("w", "Compacting context…") } }))
-	local base = { id = "base", k = "card" }
-	local writing = outcome("handoff", "/handoff", { k = "col", c = { base } }, "base", alone)
-	check("handoff: the dock label is the start", writing.state == "pending" and writing.detail == "Compacting context in the background…", writing.detail)
-	local redrawn = { k = "col", c = { { id = "3~1", k = "col", p = { role = "omp.assistant" } }, divider("Handed-off"), status("5~1", "Compaction complete") } }
-	local done = outcome("handoff", "/handoff", redrawn, "base", nil, nil, true, false, writing.detail)
-	check("handoff: the redraw ends it, with no words", done.state == "sent" and done.detail == nil, done.detail)
-end
-
--- /switch: its toast is the success; the context line shows the new model.
-local switched = outcome("switch", "/switch openai-codex/gpt-6.1-terra", tree("switched"), "2k")
-check("switch: the toast is a success with no words", switched.state == "sent" and switched.detail == nil, switched.detail)
-
--- Bare /model: the picker in the layer.
-local picked = outcome("model", "/model", tree("switch_before"), "2k", nil, tree("picker_layer"))
-check("model: omp opened its picker", picked.state == "sent" and picked.detail == "omp opened Models in its pane", picked.detail)
-
--- /model haiku went to the model as a message.
-local typed = outcome("model", "/model haiku", tree("typed"), "1u")
-check("typed: says omp sent the text to the model", typed.state == "sent" and typed.detail ~= nil and string.find(typed.detail, "sent the text to the model", 1, true) ~= nil, typed.detail)
-
--- Nothing shows: pending, then run once settled.
-local nothing = outcome("usage", "/usage", tree("typed"), "1x")
-check("nothing: pending at first", nothing.state == "pending" and nothing.detail == nil)
-check("nothing: run once settled", outcome("usage", "/usage", tree("typed"), "1x", nil, nil, true).state == "sent")
--- A turn's own label is no command's progress.
-local turn = outcome("usage", "/usage", tree("typed"), "1x", tree("turn_dock"))
-check("a turn's Working… is not shown as the command's", turn.state == "pending" and turn.detail == nil)
-check("working: a turn's label", Commands.working(tree("turn_dock")) == "Working…")
-
--- An automatic compaction's own warnings are not the command's failure.
-local auto = { id = "main", k = "col", c = {
-	{ id = "0", k = "card", p = { role = "omp.user" } },
-	{ id = "a", k = "row", p = { role = "omp.notice.warning" }, c = { { id = "a.1", k = "text", p = { spans = { { t = "compaction: snapcompact: kept history alone exceeds the context budget." } } } } } },
-} }
-local skipped = outcome("usage", "/usage", auto, "0", nil, nil, true)
-check("auto compaction warnings are skipped", skipped.state == "sent" and skipped.detail == nil)
-
--- A turn's own notice is not a command's sent beside it; the toast is.
-local beside = { id = "main", k = "col", c = {
-	{ id = "0", k = "card", p = { role = "omp.user" } },
-	{ id = "w", k = "row", p = { role = "omp.notice.warning" }, c = { { id = "w.1", k = "text", p = { spans = { { t = "Fallback: the provider is busy, using another model." } } } } } },
-	{ id = "t", k = "toast", p = { role = "omp.toast.status", text = "Session-only model: x/y. Use M." } },
-} }
-local aside = outcome("switch", "/switch x/y", beside, "0", nil, nil, false, true)
-check("beside a turn: its notice is skipped, the toast counts", aside.state == "sent" and aside.detail == nil, aside.detail)
-check("at the prompt: a new notice is the command's", outcome("switch", "/switch x/y", beside, "0").state == "failed")
-check("beside a turn: a notice naming a model is no /model failure", outcome("model", "/model", beside, "0", nil, tree("picker_layer"), false, true).detail == "omp opened Models in its pane")
-
--- No baseline (its read failed): no row can be told new.
-local unknown = outcome("switch", "/switch x", tree("failed"), nil, nil, nil, true)
-check("no baseline: old rows are not the outcome", unknown.state == "sent" and unknown.detail == nil)
--- The transcript drawn again: only a compaction counts, and only for a
--- context command.
-local redrawn = outcome("switch", "/switch x", tree("handed_off"), "gone", nil, nil, true)
-check("drawn again: another command's look ignores the old rows", redrawn.state == "sent" and redrawn.detail == nil, redrawn.detail)
-check("drawn again: an old notice does not resolve a handoff", outcome("handoff", "/handoff", tree("failed"), "gone", nil, nil, true).state == "pending")
-
--- A text with runs of space matches its message as drawn.
-local spaced = { id = "main", k = "col", c = {
-	{ id = "0", k = "card", p = { role = "omp.assistant" } },
-	{ id = "u", k = "card", p = { role = "omp.user" }, c = { { id = "u.t", k = "md", p = { text = "/frob  two\n  lines" } } } },
-} }
-check("typed: runs of space still match", string.find(outcome("frob", "/frob  two\n  lines", spaced, "0").detail or "", "sent the text to the model", 1, true) ~= nil)
-
--- A text from omp keeps its words, without omp's icons (private-use
--- characters); a line in omp's accent colour is its success line, so no words.
-local icon = { id = "main", k = "col", c = { { id = "0", k = "card" }, { id = "t", k = "text", p = { spans = { { t = "Saved \u{F0635} M. Next." } } } } } }
-check("a text from omp keeps its words, icons left out", outcome("x", "/x", icon, "0").detail == "Saved M. Next.", outcome("x", "/x", icon, "0").detail)
-local fresh = { id = "main", k = "col", c = { { id = "0", k = "card" }, { id = "t", k = "text", p = { spans = { { s = "accent icon", t = "\u{F00C}" }, { s = "accent", t = "New session started" } } } } } }
-local started_new = outcome("new", "/new", fresh, "0")
-check("omp's accent success line is a success with no words", started_new.state == "sent" and started_new.detail == nil, started_new.detail)
+-- The card's words from omp: bare /model's picker in the layer, and a text
+-- without omp's icons (private-use characters).
+check("opened: omp's picker", Commands.opened(tree("picker_layer")) == "Models")
+check("opened: nothing open", Commands.opened(nil) == nil and Commands.opened({ id = "layer", k = "col", c = {} }) == nil)
+local icon = { id = "t", k = "text", p = { spans = { { t = "Saved \u{F0635} M." }, { s = "accent icon", t = "\u{F00C}" }, { t = " Next." } } } }
+check("text: omp's words, icons left out", Commands.text_of(icon, Commands.TEXT) == "Saved M. Next.", Commands.text_of(icon, Commands.TEXT))
 
 -- Rows: after the send, at most ROWS.
 local many = { id = "main", k = "col", c = {} }
@@ -242,22 +182,6 @@ check("list: joining nothing is nil", Commands.join({ nil, nil }) == nil)
 check("name: a command name's shape",
 	Commands.name("a-1_b:c.d") == "a-1_b:c.d" and Commands.name("/a") == nil
 		and Commands.name(string.rep("a", 65)) == nil and Commands.name("") == nil and Commands.name(false) == nil)
-
--- omp's continue shortcut (`c` or `.` alone): sent once omp works on the turn
--- again; a message that is only `c` (a /guided-goal interview) went to the
--- model; another message holding a `c` is not it.
-local function look(rows: { any }, working: string?): any
-	return { rows = rows, rebuilt = false, beside = false, working = working, opened = nil, settled = false }
-end
-local function user_row(id: string, text: string): any
-	return { id = id, k = "card", p = { role = "omp.user" }, c = { { id = id .. ".tools", k = "row", p = { role = "omp.user.tools" }, c = { { id = id .. ".t", k = "text", p = { spans = { { t = "06:39 PM" } } } } } }, { id = id .. ".1", k = "md", p = { text = text } } } }
-end
-local going = Commands.outcome("continue", "c", look({}, "Working…"))
-check("continue: omp's working label is it going on, with no words", going.state == "sent" and going.detail == nil)
-check("continue: a new assistant row is it going on", Commands.outcome("continue", "c", look({ { id = "a", k = "col", p = { role = "omp.assistant" } } })).state == "sent")
-check("continue: nothing yet waits", Commands.outcome("continue", ".", look({})).state == "pending")
-check("continue: a lone c as your message went to the model", Commands.outcome("continue", "c", look({ user_row("u", "c") })).detail == "omp sent it to the model as a message")
-check("continue: another message with a c in it is not it", Commands.outcome("continue", "c", look({ user_row("u", "check the cache") })).state == "pending")
 
 -- lib/handoffs.luau: a roster's handoff moves its card only once omp shows it started.
 do

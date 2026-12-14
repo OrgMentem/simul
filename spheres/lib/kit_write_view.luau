@@ -495,7 +495,9 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	local kind = if sheet.kind == "file-in" then "move" else sheet.kind
 	local item = Write.item(st, sheet.item)
 	local close_text = if st.consent_pending then "Close" else "Cancel"
-	local kids, foot = {}, { button("cancel", close_text, "kit-w-close") }
+	-- Kit takes no write action while a call runs, so Close waits with the rest.
+	local close = if not st.write_busy then "kit-w-close" else nil
+	local kids, foot = {}, { button("cancel", close_text, close) }
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
 	local function choices()
 		local rows = Write.choices(st, sheet)
@@ -585,7 +587,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	local form = U.div("kit-ib", kids, "kit-write")
 	if inline then return form, foot end
 	return overlay(cx, "kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Let Kit change this folder"),
-		if kind == "move" then "arrow-right" else "pen", "kit-w-close", { form }, foot, kind == "move" or kind == "cell")
+		if kind == "move" then "arrow-right" else "pen", close, { form }, foot, kind == "move" or kind == "cell")
 end
 
 return V

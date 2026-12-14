@@ -22,6 +22,14 @@
 }
 /* The Mac: it hangs from find's pill, over the eye; a phone: over the row. */
 .ar-vm { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 6; gap: 6px; width: 380px; max-height: min(640px, calc(100vh - 140px)); padding: 8px; border: 1px solid var(--l2); border-radius: 18px; box-shadow: 0 18px 42px -14px rgb(0 0 0 / 45%); color: var(--t1); font-family: var(--sans); overflow-y: auto; animation: ar-ae 180ms ease-out; }
+/* A pane with a phone's size in a wide window puts the menu after the row
+   (lib/view_menu.luau `floating`), out of find's pill: a short or narrow
+   pane, or the size a phone left on the pane (Tern keeps it after the
+   phone goes). Measured from the app, the rule above hung it over the
+   window's top (user, 2026-12-13: "on mac the eye menu isn't opening
+   anything"). It rises over the row's start instead, as high as from the
+   pill. The phone's rules below follow, so they win on a phone. */
+:where(.ar-app) > .ar-vm { left: 14px; bottom: 49px; }
 /* Find open hides the layers' menu; the spheres over find (`is-keys`) stay. */
 .ar-app:has(.ar-row.is-open) .ar-vm:not(.is-keys) { display: none; }
 .ar-vm-sec { position: relative; flex: none; }
@@ -65,7 +73,6 @@
 }
 
 .ar-key-row.is-now,
-.ar-cold-pop button.ar-cold-tab.is-on,
 .ar-app .ar-vm-so.is-on,
 .ar-app .ar-vm-lorder.is-open.is-open {
 	background: var(--_j);

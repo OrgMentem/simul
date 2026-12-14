@@ -32,6 +32,21 @@ Windows, with `git` and `tern` on `PATH`.
 **Show Simul** in Tern's palette opens Simul. See
 [Jump to an agent](guide/basics.md#jump-to-an-agent).
 
+### Tern settings that affect Simul
+
+Tern's default settings work with Simul. Simul never changes Tern's
+settings. Change them in Tern's own Settings.
+
+- **Bring to the middle** (Settings › Agents › Notifications, off by
+  default): when it is on, a waiting agent covers Simul and takes the keys.
+  While it is on, Simul's **Alerts** settings say so and offer **Open Tern
+  Settings**.
+- **Needs attention** (Settings › Agents › Notifications): Tern posts it
+  only while Tern is not the front app, where Simul's banner does not show.
+  Keep it on or off as you prefer.
+
+See [Settings](guide/settings.md#tern).
+
 ### Install Spheres
 
 Install Spheres on the host where you edit its policy. Use the `spheres`
@@ -43,8 +58,18 @@ tern plugin install "$release_dir/spheres"
 
 Use **Spheres: Projects** in Tern's palette to open Spheres. Select **Kit** or **Edit spheres** at the bottom.
 With both plugins, open [**Kit**](guide/kit.md) or **Edit spheres** in Simul's Arena.
-Without Spheres, Simul still groups projects by sphere. If Simul shows
-**Update Spheres**, install Spheres from the same Simul release.
+Without Spheres, Simul still groups projects by sphere.
+
+You do not need to keep the two in step. When you open **Kit** or **Edit
+spheres** and Spheres is missing, or is an older copy that Kit cannot use,
+Simul installs the Spheres folder from its own release, and Tern reloads its
+plugins once. Simul's **Update** also updates an installed copy of Spheres.
+Simul does not change a linked Spheres or a newer one. With a newer Spheres
+that Kit cannot use, Kit asks you to update Simul.
+
+If Kit still shows **Install Spheres** or **Update Spheres**, select it to try
+again, or use **Check again** after you install Spheres by hand. For a linked
+Spheres, update its folder.
 
 ### Install on the iPhone
 
@@ -73,9 +98,12 @@ A newer version brings the dot back.
   **Update**.
 - A copy installed from a Git address, pinned to a version or missing its
   release clone gets a shell command instead.
-- A copy managed by a release tool, or a folder linked from outside the
-  release branch, cannot check. The row gives the reason instead of
-  offering **Check now**.
+- A copy that a release tool made on this Mac, or a folder linked from
+  outside the release branch, cannot check. The row gives the reason
+  instead of offering **Check now**.
+- A copy that a release tool made on another Mac updates from the public
+  release branch. On its first update, Simul makes the release clone at
+  `~/.local/share/simul-release`.
 
 An update takes about 10 seconds. Agents keep running while Simul reloads
 and restores the view, open card, open settings and unsent drafts. If the
@@ -88,7 +116,7 @@ folder has local changes or commits of your own, or is not a clone of the
 release branch, use the install guide. If the new version does not start,
 Simul puts the previous version back and gives the reason.
 
-See [Alerts](guide/settings.md#alerts) to turn off checks or install patches
+See [Alerts](guide/settings.md#alerts) to turn off checks or install updates
 automatically, and [Privacy and data](reference/privacy.md#update-check)
 for what Simul sends.
 
@@ -170,7 +198,7 @@ shortcut on the Mac.
 
 Start each command ID with `plugin.simul.` and add one of these names:
 `open`, `settings`, `queue-head`, `next-attention`, `attention-head`,
-`next-waiting`, `next-idle`, `back`, `prev-attention`, `previous-agent`,
+`next-idle`, `back`, `prev-attention`, `previous-agent`,
 `dismiss`, `marker-1` to `marker-5`, `restart-outdated` and `restart-agent`.
 
 - On the Mac, see [Simul keys](reference/keys.md#global) for the default shortcuts.

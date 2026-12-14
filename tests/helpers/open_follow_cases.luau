@@ -1,13 +1,18 @@
 --!nonstrict
 -- The open card stays with its agent when the agent changes lane by itself
 -- (a message from another agent wakes it, its turn ends while you watch it):
--- the card goes along to the new lane. Only a move that Simul's own act on
--- the card caused a moment before hands the open card on to the nearest card
--- of its old lane (user, 2026-12-11: "i just ... saw a banner for the psyc102
--- session, tapped it, went to that card, and when reading i was yanked to the
--- top card"; an IRC message had started that agent's next turn).
+-- the card goes along to the new lane. A move that Simul's own act on the
+-- card caused hands the open card on to the nearest card of its old lane,
+-- and the new lane's cursor lands on the agent (user, 2026-12-11: "when
+-- reading i was yanked to the top card"; 2026-12-13: "a user prompt to a
+-- needs you card should never follow the card to working ... and a working
+-- card should not remain in the needs you lane").
 local H = require("./focus_runtime")
 local C = require("../../lib/contracts")
+local Model = require("../../lib/model")
+local OwnMoves = require("../../lib/own_moves")
+local Reply = require("../../lib/reply")
+local TextEdit = require("../../lib/textedit")
 local sample = require("../samples/model")
 local Cases = {}
 
@@ -43,10 +48,10 @@ local function take(R, roster, list, ms)
 	R.adopt(roster, list, os.time())
 end
 
-local function fresh(R)
+local function fresh(R, list)
 	local roster = R.init(H.cx, nil)
 	roster.ui.view, roster.ui.lane = "agents", "needs"
-	local list = copy(sample.list)
+	list = list or copy(sample.list)
 	list.at = os.time()
 	take(R, roster, list, 0)
 	return roster, list
@@ -54,6 +59,12 @@ end
 
 local function where(roster)
 	return tostring(roster.ui.lane) .. ":" .. tostring(roster.ui.open)
+end
+
+local function type_into(roster, pane, text)
+	local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, pane), os.time())
+	TextEdit.set(draft.buf, text)
+	return draft
 end
 
 function Cases.run(R)
@@ -74,17 +85,134 @@ function Cases.run(R)
 	take(R, roster, moved(list, 105, "needs", "idle"), 30000)
 	check("a card whose turn ends stays open in needs you", where(roster) == "needs:105", where(roster))
 
+	-- A steer to the working card moves nothing: its turn ends later, by
+	-- itself, and the card goes along.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "105", nil, nil)
+	R.send(roster, 105, "Also check the logs", "steer")
+	check("the steer is in the outbox", roster.outbox[#roster.outbox].act == "send")
+	take(R, roster, moved(list, 105, "needs", "idle"), 2000)
+	check("a steer does not count as a move of the working card", where(roster) == "needs:105", where(roster))
+
+	-- A reply to a needs-you card folds it at the send; when the list moves
+	-- the agent, the working lane's cursor lands on it.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	R.send(roster, 101, "Yes, go ahead", nil)
+	check("a reply hands the open card on at once", where(roster) == "needs:104", where(roster))
+	take(R, roster, moved(list, 101, "working", "working"), 2000)
+	check("the card stays on the next needs-you card", where(roster) == "needs:104", where(roster))
+	check("the working lane's cursor lands on the folded card", roster.ui.cursor.working == 101, tostring(roster.ui.cursor.working))
+
 	-- Your own send to an idle card starts the agent's turn: the open card
-	-- hands on in its lane, as before.
+	-- hands on in its lane.
 	roster, list = fresh(R)
 	R.perform(roster, "head", "108", nil, nil)
 	check("the tap opens the idle card", where(roster) == "idle:108", where(roster))
 	R.send(roster, 108, "Check the backups again", nil)
 	local record = roster.outbox[#roster.outbox]
 	check("the send is in the outbox", record ~= nil and record.act == "send" and record.pane == 108)
-	local after_send = moved(list, 108, "working", "working")
-	take(R, roster, after_send, 2000)
+	take(R, roster, moved(list, 108, "working", "working"), 2000)
 	check("a move your own act caused hands the open card on", roster.ui.lane == "idle" and roster.ui.open ~= nil and roster.ui.open ~= 108, where(roster))
+	check("the working lane's cursor lands on the card", roster.ui.cursor.working == 108, tostring(roster.ui.cursor.working))
+	R.perform(roster, "lane", "working", nil, nil)
+	check("the lane toggle opens the card", where(roster) == "working:108", where(roster))
+	-- The note held for that move: the turn ends by itself, and the card
+	-- goes along.
+	take(R, roster, moved(list, 108, "needs", "idle"), 5000)
+	check("its next move by itself takes the card along", where(roster) == "needs:108", where(roster))
+
+	-- The same send on the lane's last card: the card does not follow.
+	local alone = copy(sample.list)
+	local kept = {}
+	for _, agent in alone.agents do
+		if agent.lane ~= "idle" or agent.pane == 108 then table.insert(kept, agent) end
+	end
+	alone.agents = kept
+	roster, list = fresh(R, alone)
+	R.perform(roster, "head", "108", nil, nil)
+	R.send(roster, 108, "Check the backups again", nil)
+	take(R, roster, moved(list, 108, "working", "working"), 2000)
+	check("your send to a lane's last card closes the card there", where(roster) == "idle:nil", where(roster))
+	check("and the lane toggle lands on it", roster.ui.cursor.working == 108, tostring(roster.ui.cursor.working))
+
+	-- Text left in the closed field after the send: the card hands on.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "108", nil, nil)
+	R.send(roster, 108, "Check the backups again", nil)
+	type_into(roster, 108, "and the logs")
+	take(R, roster, moved(list, 108, "working", "working"), 2000)
+	check("a draft in a closed field does not take the card along", roster.ui.lane == "idle" and roster.ui.open ~= 108, where(roster))
+
+	-- You type in the open field when the move comes: the card goes along.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "108", nil, nil)
+	R.send(roster, 108, "Check the backups again", nil)
+	type_into(roster, 108, "and the logs")
+	roster.ui.editing = 108
+	take(R, roster, moved(list, 108, "working", "working"), 2000)
+	check("an open field takes the card along", where(roster) == "working:108", where(roster))
+
+	-- You interrupt the working card: the next working card opens.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "105", nil, nil)
+	R.perform(roster, "sheet-interrupt", "105", nil, nil)
+	R.perform(roster, "sheet-do", nil, nil, nil)
+	record = roster.outbox[#roster.outbox]
+	check("the interrupt is in the outbox", record ~= nil and record.act == "interrupt" and record.pane == 105, if record then record.act else "none")
+	take(R, roster, moved(list, 105, "needs", "idle"), 2000)
+	check("an interrupt hands the open card on", roster.ui.lane == "working" and roster.ui.open ~= nil and roster.ui.open ~= 105, where(roster))
+	check("and the needs-you cursor lands on it", roster.ui.cursor.needs == 105, tostring(roster.ui.cursor.needs))
+
+	-- "Interrupt and send": the card stays with its agent through the stop
+	-- and the send.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "105", nil, nil)
+	local held = type_into(roster, 105, "Stop and check the tests")
+	R.send(roster, 105, nil, "interrupt", nil, nil, nil, "field")
+	check("the text waits for the stop", held.stopping == true and roster.outbox[#roster.outbox].act == "interrupt")
+	local stopped = moved(list, 105, "needs", "idle")
+	take(R, roster, stopped, 2000)
+	check("the stop takes the card along", where(roster) == "needs:105", where(roster))
+	R.stopped(roster)
+	record = roster.outbox[#roster.outbox]
+	check("the text goes once the turn stopped", record.act == "send" and record.pane == 105 and held.stopping == nil)
+	check("the text does not fold the card", where(roster) == "needs:105" and roster.leaving_at[105] == nil, where(roster))
+	take(R, roster, moved(stopped, 105, "working", "working"), 2000)
+	check("the send takes the card along", where(roster) == "working:105", where(roster))
+
+	-- You jump to the agent's pane and type a prompt there: your act.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	R.perform(roster, "jump", "101", nil, nil)
+	take(R, roster, moved(list, 101, "working", "working"), 60000)
+	check("a prompt in the pane you jumped to hands the open card on", where(roster) == "needs:104", where(roster))
+	check("and the working lane's cursor lands on it", roster.ui.cursor.working == 101, tostring(roster.ui.cursor.working))
+
+	-- A tap or key in Simul after the jump: a later move is not yours.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	R.perform(roster, "jump", "101", nil, nil)
+	OwnMoves.touched(roster.acted_at) -- what the block's key and event hooks call
+	take(R, roster, moved(list, 101, "working", "working"), 2000)
+	check("after OwnMoves.touched (a tap in Simul) the card goes along", where(roster) == "working:101", where(roster))
+
+	-- An alert time on an idle card does not move it: a later wake by
+	-- another agent's message takes the card along.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "108", nil, nil)
+	R.perform(roster, "snooze-alert", "108:30", nil, nil)
+	check("the alert time is in the outbox", roster.outbox[#roster.outbox].act == "dismiss")
+	take(R, roster, moved(list, 108, "working", "working"), 30000)
+	check("an alert time does not count as a move", where(roster) == "working:108", where(roster))
+
+	-- A send that failed moved nothing: the agent's later move is its own.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "108", nil, nil)
+	R.send(roster, 108, "Check the backups again", nil)
+	R.absorb(roster, roster.outbox[#roster.outbox].id, { status = "failed", detail = "no pane" })
+	take(R, roster, moved(list, 108, "working", "working"), 2000)
+	check("a failed send does not count as your move", where(roster) == "working:108", where(roster))
 
 	-- The same send long before the move: the agent moved by itself.
 	roster, list = fresh(R)
@@ -118,6 +246,7 @@ function Cases.run(R)
 	worker_now.crew, worker_now.hidden_in_crew = nil, nil
 	take(R, roster, apart, 2000)
 	check("leaving a crew hands the open crew card on", roster.ui.lane == "needs" and roster.ui.open ~= nil and roster.ui.open ~= 105, where(roster))
+	check("and the working lane's cursor lands on the lead", roster.ui.cursor.working == 105, tostring(roster.ui.cursor.working))
 
 	-- A dismissed card still hands on: you sent it away.
 	roster, list = fresh(R)
@@ -126,6 +255,20 @@ function Cases.run(R)
 	by_pane(gone, 101).dismissed = true
 	take(R, roster, gone, C.TIME.own_move_ms + 1000)
 	check("a dismissed card hands the open card on", roster.ui.lane == "needs" and roster.ui.open == 104, where(roster))
+
+	-- Your dismissal: the idle lane's cursor does not land on the card.
+	roster, list = fresh(R)
+	R.perform(roster, "head", "101", nil, nil)
+	local timers = #H.timers
+	R.perform(roster, "dismiss", nil, nil, nil)
+	-- The card leaves after its leave timer (roster.luau `dismiss_soon`).
+	for i = timers + 1, #H.timers do
+		H.timers[i].fn()
+	end
+	check("the dismissal is in the outbox", roster.outbox[#roster.outbox].act == "dismiss" and roster.outbox[#roster.outbox].pane == 101)
+	take(R, roster, gone, 2000)
+	check("a dismissed card does not take the idle cursor", roster.ui.cursor.idle ~= 101, tostring(roster.ui.cursor.idle))
+	check("and the needs-you lane keeps an open card", roster.ui.lane == "needs" and roster.ui.open ~= 101, where(roster))
 end
 
 return Cases

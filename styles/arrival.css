@@ -18,55 +18,13 @@
 .ar-ld-fx { position: absolute; inset: 0; z-index: 2; border-radius: inherit; overflow: hidden; pointer-events: none; }
 @keyframes ar-l { to { opacity: 0; } }
 @keyframes ar-n { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: none; } }
-/* Full strength over the carousel's fade and Spotlight's (cards.css), back
-   to it on the way out (not a copy's check: it keeps its own pop). */
-.sf-region.sf-region {
-	& .ar-lane .ar-card {
-		&.ar-ld-lit.cs { opacity: 1; }
-		&.ar-ld-dim.cs { animation: ar-k 420ms ease-out both; }
-	}
+/* Keep urgent cards and banners legible over either lane fade. Match the
+   carousel's specificity. A landing in another lane has no .cs class. */
+.sf-region.sf-region .ar-lane .ar-card.ar-card {
+	&.ar-ld-lit, &.is-arrived, &.is-started { opacity: 1; }
+	&:has(> .ar-card-cache.is-expiring), &:has(.is-t-stuck) { opacity: 1; }
+	&.ar-ld-dim { animation: ar-k 420ms ease-out both; }
 }
-/* Spotlight is the device's class (`is-spot` on the Mac, `is-spot-ph` on
-   the phone; cards.css). Its parts fade back in on the way out. The root
-   is `.ar-app` (twice: the region prefix's weight). */
-:where(html:not(.tn-phone)) .ar-app.ar-app.is-spot, :where(html.tn-phone) .ar-app.ar-app.is-spot-ph {
-	& .ar-ld-dim:not(.ar-ld-host) > :not(.ar-copied) { animation: ar-k 420ms ease-out both; }
-	/* Spotlight on the banner card (below) in the carousel: while a banner
-	   holds, the card is at full strength (above) and the carousel's 0.85 moves
-	   into the fade of its parts, so they match the other cards. On the way out
-	   the card goes back to 0.85 (above) while its parts rise from that folded
-	   fade to Spotlight's own, so the two together stay where they were. */
-	& .ar-card.ar-ld-host.ar-ld-lit.cs {
-		--_p: 0.425;
-		&:hover { --_p: 0.7225; }
-	}
-}
-/* Spotlight on the card that holds the banners, until they are gone: the
-   banners keep full strength, and so do the card's own arrival marks when
-   it is itself new (the overlay `ar-ld-fx`, `New`); the rest of the card
-   fades as the other cards do (`--_p`, cards.css). Its header's other
-   half is the card's own, so the fade goes down the path to the banners:
-   the card's other parts (a parked card's banners sit there), the main
-   part's other rows, the header's other items. The main part and its
-   header stay unfaded, so their band (`--_h`, base.css) takes the
-   fade in its colour. */
-:where(html:not(.tn-phone)) .is-spot, :where(html.tn-phone) .is-spot-ph {
-	& .ar-ld-host:not(.is-cursor) {
-		& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx),
-		& > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading),
-		& > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { opacity: var(--_p); }
-		& > .ar-card-main { --_h: rgb(from var(--t1) r g b / calc(0.06 * var(--_p))); }
-	}
-	/* Its way out in the carousel (above): the parts rise from the folded fade
-	   as the card falls to 0.85. The start is 0.425 even under the pointer:
-	   Tern does not read `var()` in a keyframe (a sandbox showed the bump). */
-	& .ar-ld-host.ar-ld-dim.cs:not(.is-cursor) {
-		& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx):not(.ar-copied),
-		& > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading),
-		& > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { animation: ar-ak 420ms ease-out both; }
-	}
-}
-@keyframes ar-ak { from { opacity: 0.425; } }
 @keyframes ar-k { from { opacity: 1; } }
 
 /* The new pip grows and settles; rings go out of it twice. */
@@ -110,21 +68,11 @@
 	&.is-l > .ar-ld-box { border-right: 2px solid var(--_l); }
 	&.is-r > .ar-ld-box { border-left: 2px solid var(--_l); }
 }
-/* The split's header room follows the banner: none in a roster that hides
-   its banners (`tern_banners` at fallback in a pane that is not focused,
-   below). `:where()` keeps the rules' weight as before 0.173.0. */
-.sf-region[data-surface='plugin.simul.roster'] :where(.ar-app:not(.is-tern-fallback)) .ar-card.ar-ld-split-l .ar-card-main > :is(.ar-card-head, .ar-crew-heading),
-:where(.tn-pane.on) .sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-l .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { padding-left: calc(50% + 8px); }
-.sf-region[data-surface='plugin.simul.roster'] :where(.ar-app:not(.is-tern-fallback)) .ar-card.ar-ld-split-r .ar-card-main > :is(.ar-card-head, .ar-crew-heading),
-:where(.tn-pane.on) .sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { padding-right: calc(50% + 8px); }
-/* The right split would move the snooze and × under the thumb.
-   `tern_banners` at fallback (0.173.0; lib/arrival.luau Arrival.root_class):
-   a roster that is not the focused pane draws no banner of its own, since
-   Tern's banner shows there (base.css). Its hold runs on unseen, so a focus
-   within it shows the rest. */
-.sf-region[data-surface='plugin.simul.roster'] :where(.ar-app:not(.is-tern-fallback)) .ar-card.ar-ld-split-r .ar-card-head .ar-card-x,
-:where(.tn-pane.on) .sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-head .ar-card-x,
-.tn-pane:not(.on) .ar-app.is-tern-fallback :is(.ar-ld-ban, .ar-ld-hit, .ar-ld-foot) { display: none; }
+/* The split's header room follows the banner. */
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-l .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { padding-left: calc(50% + 8px); }
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { padding-right: calc(50% + 8px); }
+/* The right split would move the snooze and × under the thumb. */
+.sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-head .ar-card-x { display: none; }
 /* A wide window's closed header is one line: title and reason share it. */
 .ar-ld-txt { display: flex; align-items: center; gap: 6px; min-width: 0; flex: auto; }
 .ar-ld-t, .ar-ld-d { overflow: hidden; white-space: nowrap; }
@@ -237,4 +185,53 @@
 @keyframes ar-ah { 0% { opacity: 0; transform: scale(0); } 25% { opacity: 1; transform: scale(1.35); } 40% { transform: none; } 60% { transform: scale(1.25); } 75% { transform: none; } }
 .ar-ld-fl-shake .ar-ld-box { animation: ar-ar 620ms ease-in-out 460ms both; }
 @keyframes ar-ar { 20% { transform: translateX(-6px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(2px); } }
+
+/* The away banner (0.387.0, `arrival_banner` at everywhere; lib/arrival.luau
+   Arrival.away_node): where the needs-you lane is out of sight, a callout
+   over the one row at the control that opens Needs you, its point turned
+   down at it: the Mac's Agents tab (left), the phone's lane toggle (the
+   thumb's side). The owner chose it (design A) from three on 2026-12-12. It
+   takes the lane banner's box, in a holder of its own, a full-round edge in
+   the reason's tone and the hold's line inside the edge. */
+.sf-region.sf-region {
+	& .ar-row:has(> .ar-aw) { position: relative; }
+	& .ar-aw { position: absolute; z-index: 9; height: 44px; pointer-events: none; bottom: calc(100% + 10px); left: 14px; width: min(380px, calc(100% - 28px)); }
+	& .ar-aw > :is(.ar-ld-ban, .ar-ld-hit) { inset: 0; width: auto; }
+	& .ar-aw > .ar-ld-hit { pointer-events: auto; }
+	& .ar-aw .ar-ld-box { border: 1.5px solid var(--_l); border-radius: 22px; box-shadow: 0 6px 18px rgb(0 0 0 / 28%); }
+	& .ar-aw .ar-ld-time { left: 16px; right: 16px; bottom: 1.5px; }
+	& .ar-aw > .ar-ld-ban::after { content: ''; position: absolute; bottom: -5px; left: 52px; width: 10px; height: 10px; box-sizing: border-box; border-right: 1.5px solid var(--_l); border-bottom: 1.5px solid var(--_l); background: var(--_lf); transform: rotate(45deg); }
+	/* The agents view with the cursor in another lane: a window of one lane
+	   alone shows the away banner; a wider one draws the needs-you column,
+	   with the lane banners in it. */
+	& .ar-aw.is-lanes { display: none; }
+}
+.ar-ld-ban.is-aw:not(.is-out) { animation: ar-xa 380ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+@keyframes ar-xa { 0% { opacity: 0; transform: translateY(14px) scale(0.96); } }
+/* One lane at a time (the phone, a narrow pane, a short window): at the
+   lane toggle's needs-you half, on the thumb's side. Arena's toggle is two
+   glyphs; the agents view's lights the lane shown, so its needs half sits
+   further in. Two equal blocks: no sheet here uses a media list. */
+@media (max-width: 640px) {
+	.sf-region.sf-region {
+		& .ar-aw.is-lanes { display: block; }
+		& .ar-aw { left: auto; right: 8px; width: min(360px, calc(100% - 16px)); }
+		& .ar-aw > .ar-ld-ban::after { left: auto; right: 61px; }
+		& .ar-aw.is-lanes > .ar-ld-ban::after { right: 116px; }
+		& .ar-app.is-thumb-left .ar-aw { left: 8px; right: auto; }
+		& .ar-app.is-thumb-left .ar-aw > .ar-ld-ban::after { left: 61px; right: auto; }
+		& .ar-app.is-thumb-left .ar-aw.is-lanes > .ar-ld-ban::after { left: 116px; }
+	}
+}
+@media (max-height: 500px) {
+	.sf-region.sf-region {
+		& .ar-aw.is-lanes { display: block; }
+		& .ar-aw { left: auto; right: 8px; width: min(360px, calc(100% - 16px)); }
+		& .ar-aw > .ar-ld-ban::after { left: auto; right: 61px; }
+		& .ar-aw.is-lanes > .ar-ld-ban::after { right: 116px; }
+		& .ar-app.is-thumb-left .ar-aw { left: 8px; right: auto; }
+		& .ar-app.is-thumb-left .ar-aw > .ar-ld-ban::after { left: 61px; right: auto; }
+		& .ar-app.is-thumb-left .ar-aw.is-lanes > .ar-ld-ban::after { left: 116px; }
+	}
+}
 

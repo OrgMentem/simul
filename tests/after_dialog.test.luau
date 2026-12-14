@@ -127,6 +127,7 @@ do
 	local held = AfterDialog.of(ui, 5)
 	check("a later pick replaces the earlier", held ~= nil and held.act == "role-switch" and held.label == "Switch to slow")
 	check("labels name the menu's verb", AfterDialog.label("cmd", "5:handoff") == "Hand off context" and AfterDialog.label("cmd", "5:compact") == "Compact context"
+		and AfterDialog.label("cmd", "5:compact smolscan") == "Compact context: Smolscan"
 		and AfterDialog.label("role-level", "5:default") == "Put back default's level")
 end
 

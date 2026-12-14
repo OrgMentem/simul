@@ -88,7 +88,9 @@ function Restart.normal(cx, targets, opts)
 		if reason then table.insert(failed, { name = name, reason = reason }); continue end
 		pcall(function()
 			local marks = Simul.restarts(api.kv.get(opts.key))
-			marks[tostring(pane)] = Simul.restart_mark(agent, os.time())
+			local mark = Simul.restart_mark(agent, os.time())
+			mark.split = if not launch.shell then true else nil
+			marks[tostring(pane)] = mark
 			Kv.shared(api, opts.key, marks)
 		end)
 		opts.restarting[pane] = true

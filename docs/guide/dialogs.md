@@ -119,8 +119,8 @@ field to answer it in your own words.
 
 ## Answer in the pane
 
-`Answer in its pane` means you need to answer in the agent's pane. A
-double-click that jumps to the pane does not pick an answer. If the
+`Answer in its pane` means you need to answer in the agent's pane. Press Enter
+to go there. If the
 question changes before you answer, Simul does not send the answer and
 shows the reason on the card or in the dock.
 

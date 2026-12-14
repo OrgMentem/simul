@@ -354,6 +354,22 @@ do
 	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == nil)
 end
 
+-- omp 19.5 rewinds inside the session file: Tern's last message is the file's
+-- newest text, which can belong to the branch omp left. After a branch move
+-- (the feed's `tree`) only the feed's text, which follows the branch, counts.
+do
+	local since = NOW - 1000
+	local move = { tree = { from = "e9", to = "e1", at = NOW - 5, prompt = "Reply with the single word OK" } }
+	local function text_of(facts: C.TurnFacts?): string?
+		return find(build({ finished(1, since, { last_message = "YES" }) }, if facts then { [1] = facts } else nil), 1).text
+	end
+	check("tree: a rewind to an empty branch shows no text, not the abandoned reply", text_of(tf({ feed = move })) == nil)
+	check("tree: the branch's own reply shows, also from an older turn", text_of(tf({ feed = move, turn_at = since - 600, text = "OK" })) == "OK")
+	local trimmed = { tree = move.tree, turn = { last = { text = "OK" } } }
+	check("tree: facts the host trimmed keep the feed's reply of the branch", text_of(tf({ feed = trimmed, turn_at = since - 600 })) == "OK")
+	check("tree: without a move Tern's last message still stands in", text_of(tf({ feed = {} })) == "YES" and text_of(nil) == "YES")
+end
+
 -- A closed card's preview drops tables; `text` keeps them for every other reader.
 do
 	local since = NOW - 1000
@@ -679,6 +695,14 @@ do
 	custom_key = WModel.key(steps)
 	steps.agents[1].context_thresholds.bad = 0.62
 	check("the key changes on an error-step change alone", WModel.key(steps) ~= custom_key)
+	-- The compaction sheet routes and marks by these (lib/compact_sheet.luau).
+	custom_key = WModel.key(steps)
+	steps.agents[1].compact_server = false
+	check("the key changes when omp's server compaction answer changes alone", WModel.key(steps) ~= custom_key)
+	custom_key = WModel.key(steps)
+	steps.agents[1].cold_plan = { "smolscan" }
+	check("the key changes when omp's cold step for the agent changes alone", WModel.key(steps) ~= custom_key)
+	steps.agents[1].compact_server, steps.agents[1].cold_plan = nil, nil
 	steps.agents[1].context_thresholds = nil
 	check("the key changes when resolved steps disappear", WModel.key(steps) == base)
 	local queued = build({ finished(1, NOW - 100) })

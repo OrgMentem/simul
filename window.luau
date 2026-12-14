@@ -915,6 +915,14 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		focus_spheres_file = if Cross.Focus.current ~= nil then Cross.Focus.current.spheres_file else nil,
 		focus_home = if Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
 		folder_spheres = if Cross.Focus.current ~= nil then Cross.Focus.current.folder_spheres else nil,
+		-- A worker's folder is gone when this machine runs its pane and the
+		-- folder does not exist; the fixture names its own
+		-- (prototype/fixture.luau `cwd_gone`).
+		gone = if fixture.enabled then fixture.cwd_gone else function(pane: number, cwd: string): boolean
+			if cwd == "" or not pane_is_local(cx, pane) then return false end
+			local ok, found = pcall(tern.fs.exists, cwd .. "/.")
+			return ok and found == false
+		end,
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
@@ -1174,19 +1182,34 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				contexts[agent.pane] = held
 				read_text = if composer ~= nil then composer.text else nil
 			end
-			-- omp's own meter, read in the last two rounds, beats the feed: the
-			-- feed reads the context again only on an event or its 60 s
-			-- heartbeat, and `/shake` sends no event (probe, omp 18.20.0,
-			-- 2026-11-13: "Shook 3 tool results (~40600 tokens freed)", omp's
-			-- line at 31.7 % while the feed still said 72.3 %). The feed stays
-			-- the source for a pane with no fresh read.
+			-- A feed that polls omp's usage (`context.at`, FEED.md §4.5) is the
+			-- only source: it catches `/shake`, which sends no event. An older
+			-- extension wrote the context only on an event or its 60 s
+			-- heartbeat (probe, omp 18.20.0, 2026-11-13: omp's line at 31.7 %
+			-- while the feed still said 72.3 %), so for it omp's own meter, read
+			-- in the last two rounds, still beats the feed.
 			local read_now = held ~= nil and held.context ~= nil and started - held.at <= 2 * CONTEXT_EVERY_MS
-			agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
-			agent.prediction = if held then simul.prediction(held.composer, agent.state) else nil
+			if feed_context ~= nil and feed_context.polled then
+				agent.context = feed_context
+			else
+				agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
+			end
+			-- The feed says whether the composer is empty (§4.14); the ghost
+			-- text itself is display, read from the screen.
+			agent.prediction = if held then simul.prediction(held.composer, agent.state, Feed.composer(if facts ~= nil then facts.feed else nil, now)) else nil
 			-- The prompt a rewind gave back to omp's composer, which the
 			-- card's field shows too (lib/reply.luau `Reply.sync`).
+			-- omp 19.5 rewinds inside its session: the feed tells the branch
+			-- move (omp/FEED.md `tree`). Undo from the card shows only for a
+			-- rewind that moved to a new session (omp 19.4: Rewound.from,
+			-- Rewound.can_unresend).
 			if agent.program == nil or agent.program == "omp" then
-				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now)
+				local feed = if facts ~= nil then facts.feed else nil
+				local fed = type(feed) == "table"
+				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now,
+					if fed then feed.tree else nil, if fed and type(feed.updated_at) == "number" then feed.updated_at else nil)
+				agent.rewound_undo = if Rewound.from(agent.pane) ~= nil then true else nil
+				agent.resend_undo = if Rewound.can_unresend(agent.pane) then true else nil
 			end
 		end
 	end
@@ -1556,7 +1579,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 	end
 	-- Every window's omp sessions and the sessions each one continues (the
 	-- host's facts cover the machine): a parent only another window lists is
-	-- alive (Links.loose).
+	-- alive (Links.released).
 	local sessions: { [string]: boolean } = {}
 	for _, facts in turns.panes do
 		if type(facts) == "table" and type(facts.omp_session) == "string" then
@@ -2001,7 +2024,10 @@ local function poll_fixture(cx: WindowCx)
 	listed = #list
 	turns_view = fixture_turns(now)
 	dialogs = read_dialogs(cx, list)
-	attach_turns(list, nil, turns_view)
+	-- The machine's sessions, as a real poll keeps them, so a worker whose
+	-- parent is no session reads as leaderless.
+	local attached = attach_turns(list, nil, turns_view)
+	if attached ~= nil and turns_view ~= nil then turns_view.sessions = attached.sessions end
 	simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 	simul.sort(list)
 	-- The queue orders cold and unknown caches by the reason each card shows.
@@ -2130,6 +2156,7 @@ local function poll(cx: WindowCx)
 		if agent.program == nil then
 			agent.program = pane_program(infos[item.pane])
 		end
+		agent.read = entry.read
 		agent.dismissed = entry.dismissed
 		agent.dismissed_at = entry.dismissed_at
 		agent.dismissed_alert = entry.dismissed_alert
@@ -2207,6 +2234,7 @@ local function poll(cx: WindowCx)
 				entry = simul.acted(entry)
 			end
 			if entry ~= nil then
+				agent.read = entry.read
 				agent.dismissed = entry.dismissed
 				agent.dismissed_at = entry.dismissed_at
 				agent.dismissed_alert = entry.dismissed_alert
@@ -2336,6 +2364,8 @@ local function safe_poll(cx: WindowCx)
 	if status == "busy" then
 		return
 	end
+	-- Tern's alert settings for Settings › Alerts (lib/tern_prefs.luau).
+	pcall(require("./lib/tern_prefs").publish, cx, tern, os.time())
 	local took = tern.now() - started
 	Perf.add(perf, "poll", took)
 	-- A call past 50 ms of Lua (500 ms with native calls) pauses its hook: the
@@ -3297,15 +3327,6 @@ tern.command({
 })
 
 tern.command({
-	id = "next-waiting",
-	title = "Jump to next agent waiting for input",
-	icon = "bell",
-	run = function(cx: WindowCx)
-		jump(cx, "waiting_input", "No agent is waiting for input")
-	end,
-})
-
-tern.command({
 	id = "next-idle",
 	title = "Jump to next idle agent",
 	icon = "pause",
@@ -3527,8 +3548,8 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	end
 	-- What omp's field holds goes back after the send as words only, and omp
 	-- drops an attachment whose marker the sent text lacks: the send waits,
-	-- with the text kept on the card (`simul.attached`).
-	if simul.attached(field.text) then
+	-- with the text kept on the card (lib/omp_words.luau `has_attachment`).
+	if require("./lib/omp_words").has_attachment(field.text) then
 		return false, "an attachment waits in omp's field: send or clear it in the pane first"
 	end
 	-- The prompt a rewind gave back, when the card's text stands for it.
@@ -3602,8 +3623,8 @@ local real_verbs = {
 	-- `clearDraftForRecall`): a text you began in the pane left the screen.
 	-- With text there, the send goes through the composer instead, which puts
 	-- that text back after the submit (`through_composer`). Not when that text
-	-- holds an attachment (`simul.attached`): the composer path would refuse,
-	-- and `ask` keeps all of it in omp's recall.
+	-- holds an attachment (lib/omp_words.luau `has_attachment`): the composer
+	-- path would refuse, and `ask` keeps all of it in omp's recall.
 	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		-- The card's own Edit & resend waits for omp (lib/rewound.luau): a
@@ -3643,7 +3664,7 @@ local real_verbs = {
 		if consumed then
 			typed = ""
 		end
-		if string.find(typed, "%S") ~= nil and not simul.attached(typed) then
+		if string.find(typed, "%S") ~= nil and not require("./lib/omp_words").has_attachment(typed) then
 			return through_composer(cx, pane, text, function(composer: simul.Composer)
 				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
 			end, rewound)
@@ -3697,7 +3718,7 @@ local real_verbs = {
 		local last = simul.queue_next(simul.queue(tree))
 		if last == nil or last.edit == nil then
 			return false, "omp holds no queued message"
-		elseif last.text ~= simul.queue_text(text) then
+		elseif last.text ~= require("./lib/omp_words").queue_text(text) then
 			return false, "it is not omp's newest queued message"
 		end
 		return attempt(function()
@@ -3709,10 +3730,11 @@ local real_verbs = {
 		end)
 	end,
 	-- omp's Edit & resend on its newest user message, when that message is
-	-- `text` as the card shows it: omp moves to a new session that ends
-	-- before the message and puts the message in its composer (an `action`
-	-- event on the message's pen does what a click does; probed 2026-12-05,
-	-- omp 19.4.4). The card's field shows the prompt from the next list on
+	-- `text` as the card shows it: omp goes back to before the message (omp
+	-- 19.4 in a new session, omp 19.5 on a new branch of the same one) and
+	-- puts the message in its composer (an `action` event on the message's
+	-- pen does what a click does; probed 2026-12-05, omp 19.4.4; 2026-12-11,
+	-- omp 19.5.0). The card's field shows the prompt from the next list on
 	-- (lib/rewound.luau).
 	edit_turn = function(cx: any, pane: number, text: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
@@ -4207,16 +4229,23 @@ local real_verbs = {
 	-- omp's receipts from the session's feed file (FEED.md §1, §4.11), read
 	-- here at once: the host's feed poll runs on its own clock.
 	receipts = function(_cx: any, session: string, pane: number): { any }?
-		if string.match(session, "^[A-Za-z0-9._%-]+$") == nil then
-			return nil
-		end
-		local dir = tern.getenv("SIMUL_FEED_DIR") or ((tern.getenv("HOME") or "") .. "/.omp/run/simul")
-		local ok, raw = pcall(tern.fs.read, dir .. "/" .. session .. ".json", 65536)
-		if not ok or type(raw) ~= "string" then
-			return nil
-		end
-		local decoded, value = pcall(tern.json.decode, raw)
-		return if decoded then require("./lib/feed").receipts(value, session, os.time(), pane) else nil
+		local Feed = require("./lib/feed")
+		return Feed.receipts(Feed.read_file(tern, session), session, os.time(), pane)
+	end,
+	-- What omp did with each compaction it was asked for (FEED.md §4.12), from the same file.
+	compactions = function(_cx: any, session: string, pane: number): ({ any }?, number?, boolean?)
+		local Feed = require("./lib/feed")
+		return Feed.compactions(Feed.read_file(tern, session), session, os.time(), pane)
+	end,
+	-- What omp did with each `/btw <question>` it got (FEED.md §4.13).
+	side_runs = function(_cx: any, session: string, pane: number): ({ any }?, number?)
+		local Feed = require("./lib/feed")
+		return Feed.side_runs(Feed.read_file(tern, session), session, os.time(), pane)
+	end,
+	-- The model and run start from the same file (lib/feed.luau `Feed.live_facts`).
+	live_facts = function(_cx: any, session: string, pane: number): { model: string?, run_started: number?, effort: string? }?
+		local Feed = require("./lib/feed")
+		return Feed.live_facts(Feed.read_file(tern, session), session, os.time(), pane)
 	end,
 	-- A fresh read of one agent before an unsafe verb: `cx.agents:get` raises
 	-- when the pane runs no agent, and the listing gives its state and
@@ -4511,6 +4540,9 @@ end))
 tern.route.link(function(link, cx)
 	if string.sub(link.url, 1, #"tern-simul-move://") == "tern-simul-move://" then
 		return require("./lib/v_move").simul_route(link, cx)
+	end
+	if string.sub(link.url, 1, #"tern-simul-tern://") == "tern-simul-tern://" then
+		return require("./lib/tern_prefs").route(link, cx)
 	end
 	return nil
 end)
@@ -4820,6 +4852,38 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		end,
 		verbs = active_verbs,
 		dismiss = dismiss_agent,
+		-- You read the agent's needs-you card in Simul (lib/read.luau): the
+		-- spell that began at `at` counts as seen (`read`) at once on the bar
+		-- and the roster's rail, and Tern's own alert for it goes as a
+		-- dismissal's does (`Alert.clear`). A card of another spell is left
+		-- alone: a late read never marks a newer one. False when this window
+		-- has no such spell (the roster's pip shows the list's word again).
+		mark_read = function(read_cx: WindowCx, read_pane: number, at: number, state: string?): boolean
+			local agent = Model.by_pane(agents, read_pane)
+			if agent ~= nil and agent.read == true and agent.since == at then
+				return true
+			end
+			if agent == nil or agent.since ~= at or (state ~= nil and agent.state ~= state) then
+				return false
+			end
+			if fixture.enabled then
+				fixture.read(read_pane)
+			else
+				local stored = load_since()
+				local marked, ok = simul.mark_read(stored, read_pane, at, simul.activity(agent))
+				if not ok then
+					return false
+				end
+				if marked ~= stored then
+					require("./lib/kv").shared(tern, SINCE_KEY, marked)
+					Alert.clear(read_cx, read_pane)
+				end
+			end
+			agent.read = true
+			export(read_cx, os.time(), read_cx.session:focused())
+			dirty = true
+			return true
+		end,
 		restart = restart_agents,
 		unpark = unpark_agent,
 		settings = change_setting,

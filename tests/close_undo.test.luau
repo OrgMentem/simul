@@ -206,6 +206,12 @@ do
 	w.background = { pane = 9, window = "2", working = true }
 	busy.ui.sheet = w
 	check("a working background row keeps the sheet", CloseUndo.hold(busy, w, 9, hooks({}, {})) == false)
+	local stale = roster()
+	local group = sheet(1)
+	group.members = { { identity = { pane = 1 } }, { identity = { pane = 2 } } }
+	stale.ui.sheet = group
+	check("a stale tab tap cannot hold a crew confirmation", not CloseUndo.hold(stale, group, 2, hooks({}, {}))
+		and not CloseUndo.hold(stale, group, 1, hooks({}, {})) and stale.ui.sheet == group and stale.ui.close_held == nil)
 	local crew = roster()
 	crew.list.agents[1].crew, crew.list.agents[2].crew = 1, 1
 	check("a crew's lead keeps the sheet (its close leaves its workers loose)", hold(crew, hooks({}, {}), 1) == false)

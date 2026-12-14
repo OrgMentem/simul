@@ -15,6 +15,9 @@ See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pa
 - Tern can keep the phone's pane size after the phone leaves. Simul checks
   attached devices every ten seconds and on a key press. Until it detects
   the departure, Return on the Mac can add a line. `⌘⏎` still sends.
+- While the pane keeps the phone's size, or in a Mac pane shorter than about
+  500 px or narrower than about 640 px, the eye's spheres and the layers menu
+  rise over the start of the bottom row instead of over Find.
 - After the phone returns, Simul can take about two seconds to detect it.
   During that time, Return on the phone can send instead of adding a line.
 - A Mac pane narrower than about 500 px or shorter than about 400 px keeps
@@ -39,10 +42,31 @@ With omp, the [prompt cache guide](../decides/prompt-cache.md) explains
 recommendations, compaction and when a cold-return plan clears.
 
 - Context sizes and costs are estimates. A restore can cost a cold write if the cache expires early.
+- The size after a compaction method is a median from one user's omp sessions.
+  Your sessions can differ. Snapcompact has no estimate at or under 64K, and
+  Smolscan had only three measured runs.
+- A summary on a warm cache can miss the cache and cost the top of its price
+  range. The cause is not known.
+- Smolscan's result depends on the model of omp's `smol` role, and Simul
+  cannot tell how well your model does. In one test of four sessions, the
+  context after Smolscan kept 38% to 81% of the checked facts, by model, and
+  83% when omp ran it with no model.
+- The plot in the compaction sheet's **ⓘ** panel needs a Tern app that has the
+  scatter chart. An older app, for example on a phone, draws a grid of cells
+  in its place.
 - The recommendation can be wrong. See the
   [identifier check](../decides/prompt-cache.md#after-the-cache-expires)
   for how Simul decides without a judge verdict.
 - A draft in omp's editor can delay compaction without Simul seeing it.
+- Smolscan and Spotlight picked in **Before your message** run as `/compact`
+  commands before your message is sent, so they may not use your message to
+  choose what to keep.
+- **Send as is** and a pick other than omp's default cancel omp's own
+  compaction for that send by its composer chip. An omp without the chip
+  (before 19.5) compacts anyway. If the cancel fails, Simul shows **Not done**
+  and the message still goes, so omp can compact first.
+- Without omp's answer on server compaction (an older omp), Simul assumes
+  the Anthropic, OpenAI and OpenAI Codex providers have it.
 - If the card lacks a compaction point, the session may need a restart to
   load the current feed.
 - A window can miss the compaction animation if it learns of compaction late.
@@ -184,10 +208,12 @@ See [Simul keys](keys.md) for lane navigation and
 - See [Run from a header menu](../guide/run-commands.md#run-from-a-header-menu)
   for the phone's menu height limit.
 - Reloading Simul can clear your scroll position and selection outside fields.
-- Simul counts a lane change as yours only if it comes within 15 seconds
-  of your act on the card in Simul. After a later change, or an answer
-  that you type in the agent's pane, the open card follows the agent to
-  its new lane. The next card of the old lane does not open.
+- Simul counts a lane change as yours only if it is the agent's first
+  change in the minute after your act on the card in Simul. After a later
+  change, the open card follows the agent to its new lane. A prompt that
+  you type in the agent's pane counts as yours only if you went there from
+  the card with `⏎` and did not tap or press a key in Simul since, for at
+  most 10 minutes.
 - If the whole message for an open idle card or a card with an open dialog
   is missing locally, Simul can ask the agent's home window for it. The
   successive retries become due 2, 5 and 10 seconds after each failed read.
@@ -222,11 +248,20 @@ See [Simul keys](keys.md) for lane navigation and
 - A turn that ends without a completion status can enter the queue without a sound.
 - Tern can stay silent for a second finish or wait in the same pane until you look at it or act on it.
 - A change of focus can briefly show both Tern's banner and Simul's banner.
-- When Tern's banners use **Fallback**, an arrival while you type or view another lane does not get a later Simul banner.
+- The away banner points at the lane toggle by measured places. In the Idle lane on the phone, its point can miss the toggle's **Needs you** half.
 - Recent taps or key presses can delay Simul's banner.
 - Hiding Tern's agent banners also hides crew workers' banners.
 - An unchanged **Needs you** card may get no new banner if it leaves the list for a minute or less.
 - A Tern update can break banner hiding. A banner that resembles a shell command can still appear.
+- Tern's needs-you cards for agents (questions, approvals, sign-ins) stay
+  until you handle them. Simul hides them only while it has focus. When you
+  leave Simul, each card that is still open shows again at the top right.
+  Tern's **Notification Center** ⇧⌘I (Ctrl+Shift+I) always lists them.
+- Simul knows a card is an agent's by the program that Tern detects in its
+  pane. If Tern does not detect a coding agent, its cards still show. A
+  plugin's cards and failed shell commands always show.
+- In a group of cards, the count on the group still includes the hidden
+  agent cards.
 - Clearing an alert can leave the agent's tab selected in its Tern session.
 - Parking a pane does not clear its alert. **Bring back** opens the pane and
   clears the alert.
@@ -326,6 +361,32 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   commands need the pane.
 - omp can refuse a command while another command runs. See
   [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
+- A `/handoff`, a `/compact` or a `/btw` question that omp does not start
+  within about 3 seconds counts as refused. A compaction that you cancel in
+  the pane, or that fails after it starts, keeps the card in **Working** and
+  shows as not confirmed after the wait, up to 5 minutes: omp tells its
+  extensions about the start and the end, but not about a cancel or a
+  failure. An omp that started before you updated Simul reports no command
+  outcomes, so the card counts each command as sent once Tern accepts it.
+  Restart the agent to get the outcomes. An omp that runs without Simul's
+  extension shows a compaction as not confirmed.
+- A `/switch` counts as done when the agent's model or thinking level
+  changes within about 3 seconds. A model that you pick in the pane in
+  that time counts for the card's `/switch` too. A `/switch` to the
+  agent's current model counts as sent; when omp refuses it, the card
+  shows omp's message.
+- A command that you send while the agent works, such as `/switch` with no
+  model, counts as sent when the agent's turn ends, also when omp ran it at
+  once.
+- A `/compact` that you queue in the pane while another compaction runs
+  can take the first compaction's result when the first ends within about
+  3 seconds.
+- A command that omp refuses with a message on its screen, other than a
+  compaction, a `/btw` question or a `/switch`, counts as sent. The card
+  shows omp's message.
+- The restart cost in a folder move needs the model's context window from
+  Simul's model list or from the agent's extension. Without either, the
+  card leaves the cost out.
 - **interrupt and send** stops waiting after 30 seconds.
 - An attachment in omp's composer can block steers, follow-ups and commands,
   including code commands. Sending or clearing the attachment in the pane
@@ -338,20 +399,31 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   characters.
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
-  10 seconds of the session change. A Simul reload at that moment misses it.
+  10 seconds of the rewind. A Simul reload at that moment misses it.
+- With omp 19.5, Simul's omp extension reports each rewind. An omp that
+  started before a Simul update with that report runs the older extension: a
+  rewind in its pane does not fill the card's field. Restart that omp to load
+  the new extension.
 - The card's pen edits the newest prompt of yours only, one of 2,000
   characters or fewer, and only while omp's queue is empty. Use omp's pane
   for an older or longer prompt.
 - An edit for a resend is not kept when Simul reloads: the field keeps its
   text as a plain draft.
-- **Undo** on a rewind's mark works while omp's field still holds the prompt
-  as the rewind gave it back. After an edit or a send in the pane, undo the
-  rewind in omp.
+- With omp 19.5, the card has no **Undo** for a rewind: omp stays in the
+  same session, and Simul cannot drive omp's branches safely from outside.
+  Use omp's own **Undo** (the "Rewound … · Undo" notice in its pane, shown
+  right after the rewind) or its rewind page (`esc` twice in omp).
+- With omp 19.4, which rewinds to a new session, **Undo** on a rewind's mark
+  works while omp's field still holds the prompt as the rewind gave it back,
+  and **Undo** beside _edited_ shows once the turn is over and works while
+  omp's field is empty and omp is still in the session the rewind made.
+  Neither shows after Simul reloads. Otherwise `/resume` in omp finds the
+  first version.
 - The mark of a rewind in the pane shows only while omp's field holds the
   prompt as the rewind gave it back.
-- **Undo** beside _edited_ works once the turn is over, while omp's field is
-  empty and omp is still in the session the rewind made, and not after Simul
-  reloads. Otherwise `/resume` in omp finds the first version.
+- With omp 19.5, if you edit the card's copy of a rewound prompt and use
+  omp's own **Undo** within the same second, a send from the card can still
+  clear omp's restored draft when that draft has the same words.
 
 ### Dialogs
 
@@ -397,7 +469,7 @@ See [Why an agent needs you](../decides/index.md) for how Simul picks a reason.
 Use one Simul pane per Tern window. Simul serves the first two panes it
 registers, in creation order, regardless of their windows.
 
-For a narrow Mac pane, see [**Active card** in Settings](../guide/settings.md#display).
+A narrow Mac pane keeps the [desktop ring and lane settings](../guide/settings.md#display).
 
 ### Phone controls
 

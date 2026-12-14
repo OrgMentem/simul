@@ -60,6 +60,7 @@
 local C = require("./contracts")
 local simul = require("./simul")
 local Progress = require("./progress")
+local OmpWords = require("./omp_words")
 
 local Ask = {}
 
@@ -240,7 +241,8 @@ local function button(read: Read, node: any)
 	end
 end
 
--- A choice row's note follows the dim note mark in its detail.
+-- A choice row's note follows the dim note mark in its detail
+-- (OmpWords.note_mark).
 local function option_note(spans: any): string?
 	if type(spans) ~= "table" then
 		return nil
@@ -252,7 +254,7 @@ local function option_note(spans: any): string?
 		end
 		if parts ~= nil then
 			table.insert(parts, span.t)
-		elseif span.s == "dim" and string.sub(trim(span.t), 1, 3) == "✎" then
+		elseif OmpWords.note_mark(span.t, span.s) then
 			parts = {}
 		end
 	end
@@ -287,7 +289,7 @@ local function form_item(node: any): Item?
 end
 
 -- An omp 19 pill's option: its number (1-based) from "pick:<i>:<o>", or
--- Other's typed answer from its text "Other: <text>".
+-- Other's typed answer from its text (OmpWords.other_typed).
 local function pill_item(node: any): Item?
 	local p = node.p
 	local actions = p.actions
@@ -300,7 +302,7 @@ local function pill_item(node: any): Item?
 	if o ~= nil then
 		return { id = node.id, kind = "option", n = o + 1, label = label, picked = p.on == true, recommended = false, act = act }
 	end
-	local typed = string.match(label, "^Other: (.*)$")
+	local typed = OmpWords.other_typed(label)
 	if typed ~= nil then
 		return { id = node.id, kind = "other", label = label, picked = true, recommended = false, detail = trim(typed) }
 	end
@@ -351,7 +353,7 @@ local function read_card(root: any, budget: { n: number }): Read?
 				end
 				return
 			elseif role == "omp.ask.note" then
-				local label = string.match(str(p.text) or trim(spans_text(p.spans)), "^Note for (.+)$")
+				local label = OmpWords.note_for(str(p.text) or trim(spans_text(p.spans)))
 				if label ~= nil then
 					noting, read.note_for = true, label
 				end
@@ -496,7 +498,11 @@ end
 --           tables), and three texts role omp.swipe.stamp, tone success, error
 --           and muted: the yes label, the no label and "Skip"
 --       text role omp.swipe.pips          a "●" per card: success, error or
---           muted once decided, accent for the card on top, dim the rest
+--           muted once decided, accent for the card on top, dim the rest.
+--           omp 19.4.0 draws one such text with a span per card; omp 19.5.1
+--           draws one text per card (ids <card>/body/pips/0/p0, p1, ... under
+--           a col <card>/body/pips), each with one span, so read_deck takes
+--           the spans of every pips text in order.
 --       row role omp.swipe.buttons         buttons undo, no, skip and yes
 --           (`actions.click` each; disabled while none applies)
 --     row role omp.actions                buttons cancel and submit ("Submit
@@ -508,7 +514,7 @@ end
 local function read_deck(root: any, budget: { n: number }): Read?
 	local intro: { string } = {}
 	local deck: any? = nil
-	local pips: any? = nil
+	local pips: { any } = {}
 	local read = new_read("question")
 	-- One walk: the intro and the deck are read apart below, each once, so a
 	-- long intro costs its nodes once against the budget.
@@ -536,7 +542,11 @@ local function read_deck(root: any, budget: { n: number }): Read?
 			deck = node
 			return
 		elseif role == "omp.swipe.pips" then
-			pips = p.spans
+			if type(p.spans) == "table" then
+				for _, span in p.spans do
+					table.insert(pips, span)
+				end
+			end
 		elseif node.k == "button" and role == "omp.btn" then
 			button(read, node)
 		end
@@ -545,12 +555,12 @@ local function read_deck(root: any, budget: { n: number }): Read?
 		end
 	end
 	scan(root)
-	if deck == nil or type(pips) ~= "table" or read.buttons.submit == nil or read.buttons.cancel == nil then
+	if deck == nil or #pips == 0 or read.buttons.submit == nil or read.buttons.cancel == nil then
 		return nil
 	end
 	local of, decided = 0, 0
 	for _, span in pips do
-		if type(span) == "table" and span.t == "●" then
+		if type(span) == "table" and span.t == OmpWords.DECK_PIP then
 			of += 1
 			if span.s == "success" or span.s == "error" or span.s == "muted" then
 				decided += 1
@@ -1036,26 +1046,25 @@ local function collapsed(text: string): string
 end
 
 -- Whether a folded text field (omp 19) shows `text`: its text collapsed, or
--- as many dots as a password has characters.
+-- a password's mask (OmpWords.mask).
 local function fold_shows(value: string, text: string): boolean
 	if value == collapsed(text) then
 		return true
 	end
-	local _, dots = string.gsub(value, "•", "")
-	return dots > 0 and value == string.rep("•", dots) and dots == (utf8.len(text) or #text)
+	return value ~= "" and value == OmpWords.mask(text)
 end
 
 -- Whether a folded choice's Other pill (omp 19, see the header) shows `own`:
--- omp shows it with whitespace collapsed and cuts a pill past 20 characters
--- to its start and "…". A cut pill confirms only a field that was open once
+-- omp shows it with whitespace collapsed and cuts a long pill
+-- (OmpWords.cut_head). A cut pill confirms only a field that was open once
 -- (`settled`), since its start cannot tell two answers apart.
 local function pill_shows(typed: string, own: string, settled: boolean): boolean
 	local full = collapsed(own)
 	if typed == own or typed == full then
 		return true
 	end
-	local head = string.match(typed, "^(.-)…$")
-	return settled and head ~= nil and head ~= ""
+	local head = OmpWords.cut_head(typed)
+	return settled and head ~= nil
 		and (string.sub(own, 1, #head) == head or string.sub(full, 1, #head) == head)
 end
 

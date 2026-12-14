@@ -27,20 +27,19 @@ local function clone(value)
 	return out
 end
 
-local function context(open: number?, quiet: boolean?)
+local function context(open: number?)
 	return {
 		list = clone(sample.list),
 		now = sample.now,
 		ui = { view = "agents", lane = "needs", open = open, cursor = { needs = open }, drafts = {}, gen = "g1", counter = 1 },
-		settings = { quiet = quiet == true, actions = C.default_actions() },
+		settings = { actions = C.default_actions() },
 	}
 end
 
 -- Distance classes -------------------------------------------------------------------------------
 do
-	local view = { seen = {}, quiet = false }
-	check("no distance, no class", Carousel.classes(view, "a1", nil) == "" and Carousel.classes(view, "a1", nil, false) == "")
-	check("a quiet card is cs-quiet alone", Carousel.classes(view, "a1", nil, true) == " cs-quiet")
+	local view = { seen = {} }
+	check("no distance, no class", Carousel.classes(view, "a1", nil) == "")
 	check("the open card is level 0, no side", Carousel.classes(view, "a5", 0) == " cs cs-n0")
 	check("above and below by sign", Carousel.classes(view, "a4", -1) == " cs cs-n1 cs-above" and Carousel.classes(view, "a6", 2) == " cs cs-n2 cs-below")
 	check("the level stops at 3", Carousel.classes(view, "a9", 7) == " cs cs-n3 cs-below" and Carousel.level(-12) == 3)
@@ -161,28 +160,24 @@ do
 	check("no step, no tick", Carousel.tick(idle, "needs") == "")
 end
 
--- Place, quiet and the root class --------------------------------------------------------------
+-- Place in the visible lane --------------------------------------------------------------------
 do
 	local list = clone(sample.list)
 	local needs = Model.lane(list, "needs")
-	local ctx = context(needs[2].pane, true)
+	local ctx = context(needs[2].pane)
 	Carousel.decorate(Carousel.new(), ctx, 0)
 	check("the open card's lane and place", ctx.carousel.lane == "needs" and ctx.carousel.at == 2)
 	check("the place only in that lane", Carousel.place(ctx, "needs") == 2 and Carousel.place(ctx, "working") == nil)
-	check("quiet with a card open and the setting on", ctx.carousel.quiet and Carousel.root_class(ctx) == " is-cs-quiet")
-	local off = context(needs[2].pane, false)
-	Carousel.decorate(Carousel.new(), off, 0)
-	check("not quiet with the setting off", not off.carousel.quiet and Carousel.root_class(off) == "")
-	local projects = context(needs[2].pane, true)
+	local projects = context(needs[2].pane)
 	projects.ui.view = "projects"
 	projects.ui.open_in_projects = true
 	Carousel.decorate(Carousel.new(), projects, 0)
-	check("the projects view has no lane place and is never quiet", projects.carousel.lane == nil and not projects.carousel.quiet)
-	local filtered = context(needs[2].pane, true)
+	check("the projects view has no lane place", projects.carousel.lane == nil)
+	local filtered = context(needs[2].pane)
 	filtered.visible = { agents = {}, facts = filtered.list.facts }
 	Carousel.decorate(Carousel.new(), filtered, 0)
-	check("a filter that hides the open card: no place, not quiet", filtered.carousel.lane == nil and not filtered.carousel.quiet)
-	check("no view at all: no place, no root class", Carousel.place({ ui = ctx.ui } :: any, "needs") == nil and Carousel.root_class({ ui = ctx.ui } :: any) == "")
+	check("a filter that hides the open card leaves no active lane", filtered.carousel.lane == nil)
+	check("no view at all: no place", Carousel.place({ ui = ctx.ui } :: any, "needs") == nil)
 end
 
 -- A list update: the cards above the open one ------------------------------------------------

@@ -3,13 +3,24 @@
 -- idle compaction threshold on the cache ttl line … make sure any change is
 -- conditional on the users omp settings"). Pure: no Tern, clock or files.
 --
--- omp 18.22 (`session/idle-maintenance.ts`) compacts an idle session once,
--- after its run ends, when ALL of these hold:
+-- omp 19.5 (`session/idle-maintenance.ts`, `session/compaction/idle-gate.ts`)
+-- compacts an idle session when ALL of these hold:
 --   * `compaction.idleEnabled` (default off) and `idleThresholdTokens` > 0;
 --   * the context has at least `idleThresholdTokens` tokens (default 200K);
 --   * the model's prompt cache can expire (omp's `prompt-cache-persistent`
 --     catalog axis: only `openai-codex` on its own endpoint).
--- When: with a 1h (long-tier) entry, just before omp's warmer would refresh it,
+-- `compaction.idleMethodOrder` then splits into two steps (omp's
+-- `resolveIdleCompactionPlan`, after it drops the methods the model cannot
+-- run): the methods that need the warm cache (server compaction, handoff,
+-- soft compaction) run on an idle timer, but only when the first usable
+-- method is one of them; the others (Spotlight, Shake, Smolscan,
+-- Snapcompact) run before a person's next send once the cache is cold, with
+-- that message as their query. Each step tries its methods in order until
+-- one runs. Probed with omp 19.5.1 (2026-12-12): server compaction on the
+-- timer of a Claude session; Smolscan before a cold send; Snapcompact when
+-- Smolscan could not run; no timer and Smolscan, Shake for a model without
+-- server compaction or image input; nothing at all on OpenAI Codex.
+-- The timer: with a 1h (long-tier) entry, just before omp's warmer would refresh it,
 -- `touchedAt + min(0.9 ttl, ttl - 10 s) - 5 s` (6 min 5 s before cold), or at
 -- once when the run settles after that; any other entry (5 min, OpenAI's
 -- 30 min, unknown) `idleTimeoutSeconds` (60..3600, default 300) after the run
@@ -26,13 +37,33 @@
 
 local Idle = {}
 
+-- omp's own plan for one session's current model (FEED.md
+-- `idle_compaction.plan`): method ids, each list in omp's order.
+export type Plan = {
+	-- What the idle timer tries while the cache is warm; empty when no timer
+	-- arms for this model.
+	timer: { string },
+	-- What omp tries before a person's next send once the cache is cold.
+	cold: { string },
+	-- The model's cache does not expire: omp never compacts it while idle.
+	persistent: boolean,
+	-- `/compact remote` runs on the provider (omp's `canUseRemoteCompaction`);
+	-- nil from an omp without it.
+	server: boolean?,
+}
+
 -- The feed's `idle_compaction`.
 export type Settings = {
 	enabled: boolean,
 	threshold: number,
 	timeout_s: number,
-	-- `compaction.methodOrder`: the method omp tries first (Settings names it).
-	methods: { string },
+	-- `compaction.idleMethodOrder` and the ids in it that need the warm cache
+	-- (omp's `requiresWarmPrefix`); nil from a writer or omp without them.
+	order: { string }?,
+	warm: { string }?,
+	-- The plan for the feed's own session; nil when unknown. Settings, which
+	-- speak for every agent, use `order` and `warm` instead.
+	plan: Plan?,
 	-- When `enabled`, `threshold` or `timeout_s` last changed while that omp
 	-- ran (epoch s): omp then starts its idle delay again from that moment.
 	changed_at: number?,
@@ -41,6 +72,31 @@ export type Settings = {
 -- The seconds a snooze wakes ahead of the compaction, at least.
 Idle.LEAD = 30
 
+-- Up to 8 strings of array `raw`; nil when it is no table.
+local function ids(raw: any): { string }?
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local out: { string } = {}
+	for _, id in raw do
+		if type(id) == "string" and #out < 8 then
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+
+local function read_plan(raw: any): Plan?
+	if type(raw) ~= "table" or type(raw.persistent) ~= "boolean" then
+		return nil
+	end
+	local timer, cold = ids(raw.timer), ids(raw.cold)
+	if timer == nil or cold == nil then
+		return nil
+	end
+	return { timer = timer, cold = cold, persistent = raw.persistent, server = if type(raw.server) == "boolean" then raw.server else nil }
+end
+
 -- The feed's `idle_compaction`, or nil for anything else (an older writer,
 -- an omp without the settings registry).
 function Idle.read(raw: any): Settings?
@@ -48,14 +104,32 @@ function Idle.read(raw: any): Settings?
 		or raw.threshold ~= raw.threshold or raw.timeout_s ~= raw.timeout_s then
 		return nil
 	end
-	local methods: { string } = {}
-	for _, method in (if type(raw.methods) == "table" then raw.methods else {}) do
-		if type(method) == "string" and #methods < 8 then
-			table.insert(methods, method)
-		end
-	end
-	return { enabled = raw.enabled, threshold = raw.threshold, timeout_s = raw.timeout_s, methods = methods,
+	local order = ids(raw.order)
+	return { enabled = raw.enabled, threshold = raw.threshold, timeout_s = raw.timeout_s, order = order,
+		warm = if order ~= nil then ids(raw.warm) else nil, plan = read_plan(raw.plan),
 		changed_at = if type(raw.changed_at) == "number" and raw.changed_at == raw.changed_at then raw.changed_at else nil }
+end
+
+-- The two steps of `s.order` for every agent, as omp splits it before it
+-- drops what a model cannot run: `timer` is empty unless the first method
+-- needs the warm cache. Nil without an order.
+function Idle.steps(s: Settings): { timer: { string }, cold: { string } }?
+	local order, warm = s.order, s.warm
+	if order == nil or warm == nil then
+		return nil
+	end
+	local is_warm: { [string]: boolean } = {}
+	for _, id in warm do
+		is_warm[id] = true
+	end
+	local timer: { string }, cold: { string } = {}, {}
+	for _, id in order do
+		table.insert(if is_warm[id] then timer else cold, id)
+	end
+	if order[1] == nil or not is_warm[order[1]] then
+		table.clear(timer)
+	end
+	return { timer = timer, cold = cold }
 end
 
 export type Subject = {
@@ -80,7 +154,12 @@ function Idle.at(s: Settings?, facts: { last: number, ttl: number?, source: stri
 	if who.program ~= "omp" or who.state ~= "idle" or who.tokens == nil or who.tokens < s.threshold then
 		return nil
 	end
-	if who.model_key ~= nil and string.match(who.model_key, "^openai%-codex/") ~= nil then
+	local plan = s.plan
+	if plan ~= nil then
+		if plan.persistent or plan.timer[1] == nil then
+			return nil
+		end
+	elseif who.model_key ~= nil and string.match(who.model_key, "^openai%-codex/") ~= nil then
 		return nil
 	end
 	local deadline = facts.last + facts.ttl

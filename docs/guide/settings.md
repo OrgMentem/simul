@@ -18,17 +18,16 @@ for access there.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Arrival sound | Off | Plays when an agent starts waiting for input or when its turn finishes or fails. |
-| Simul arrival banner | On | Shows the name of an agent that enters **Needs you**. If you turn off the banner, Simul still highlights the card's arrival and pulses its rail pip. |
-| Tern agent banners | Hide | **Hide** suppresses Tern's banners for finished, failed or waiting agents. **Show** allows them. **Fallback** allows them when Simul cannot show its own. |
+| Arrival banner | Everywhere | Shows the name of an agent that enters **Needs you**. **Everywhere** also shows it when **Needs you** is out of sight. **Needs you** shows it only in that lane. If you choose **Off**, Simul still highlights the card's arrival and pulses its rail pip. |
 | Snooze alert | 5m | Sets how long before the cache goes cold a snoozed card wakes by default. Choose **2m**, **5m**, **10m** or **15m**. You can change the alert per card. Simul can adjust the wake time before idle compaction or when little cache time remains. See [Snooze before compaction](../decides/prompt-cache.md#snooze-before-compaction). |
 | Dismissed cards | Stay idle | At the snooze alert, **Stay idle** leaves the card in **Idle** and turns its rail pip and the Idle count red. **Return** moves the card back to **Needs you**, once. A card that you dismiss after its snooze alert stays in **Idle**, also after it came back. |
 | Check for updates | On | Asks GitHub once a day for the newest Simul version. See [Update or remove Simul](../install.md#update-or-remove-simul) and [Privacy and data](../reference/privacy.md#update-check). |
-| Install patches automatically | Off | Installs newer patches when **Check for updates** is on. |
+| Install updates automatically | Off | Installs newer minor and patch versions when **Check for updates** is on. |
 
 Automatic installation requires both versions to have three numeric parts.
-The major and minor numbers must match, and the patch number must increase.
-For example, `1.2.3` to `1.2.4` qualifies. `1.2.3` to `1.3.4` needs
-**Update**, even though the patch number increases too.
+The major numbers must match, and the version must be newer.
+For example, `1.2.3` to `1.2.4` and `1.2.3` to `1.3.0` qualify. `1.2.3` to
+`2.0.0` needs **Update**.
 
 An open sheet, an edit on a project page or a typed reply draft in any Simul
 window delays installation. A new-agent prompt counts as an open sheet.
@@ -44,14 +43,44 @@ pane, for panes Tern already announced and, when following Focus, for panes
 outside that Focus. It usually plays one sound in one window, even if
 several agents start waiting at once.
 
-The two banner settings control announcements while Simul is the focused pane of the visible tab. Tern still shows bells and failed shell commands.
+### Where the arrival banner shows
 
-With **Fallback**, you can get a Tern banner in these cases:
+With **Everywhere**, the banner shows in these places:
 
-- You are looking at another lane or at **Arena**.
-- You have the reply field, **Find**, a sheet or a project page open.
-- You turn off **Simul arrival banner**.
-- Simul is in an unfocused pane of a split.
+- In **Needs you**, on the card under the open one, as before.
+- In a wide window with the cursor in another lane, in the **Needs you**
+  column.
+- Where **Needs you** is out of sight, over the bottom row: in **Arena**,
+  **Kit**, on a project page, and in another lane on the phone or in a
+  narrow pane. Its point shows the control that opens **Needs you**. A tap
+  on the banner opens the card there.
+
+The banner never covers a reply field, **Find**, a sheet or an edit on a
+project page. It waits until you close them, for up to 20 seconds. One
+banner shows at a time, the oldest first, and `+N` counts the others.
+
+### Tern
+
+The **Tern** group controls how Tern's announcements show beside Simul.
+Simul never changes Tern's settings.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Agent banners | Hide | **Hide** suppresses Tern's banners for finished, failed or waiting agents, and Tern's needs-you cards for agents that wait on you. **Show** allows them. |
+
+While Tern's **Bring to the middle** is on, a row says so: Tern moves an
+agent that starts to wait over Simul and gives it the keys, so Simul is not
+the focused pane and Tern's cards show again. **Open Tern Settings** opens
+Tern's Settings; change it under Agents › Notifications. The row goes away
+when you turn it off.
+
+Tern's **Needs attention** notification does not affect Simul: Tern posts
+it only while Tern is not the front app.
+
+**Agent banners** controls announcements while Simul is the focused pane of the visible tab. Tern still shows bells, failed shell commands and the needs-you cards of plugins.
+A hidden needs-you card shows again when you leave Simul, until you answer it.
+Simul reads **Bring to the middle** from a Mac window. On the phone alone
+the row does not show.
 
 ## Replies
 
@@ -92,7 +121,7 @@ you to choose between a summary and more context. See
 | --- | --- | --- |
 | Cold cache warning | $1 | Sets the estimated cost at which Simul can warn about the next send. Choose **$0.50**, **$1**, **$2** or **$5**. **Off** stops the warning. Cards with a summary still show their choices. |
 | Ask about the summary | When unsure | Controls [when Simul asks](../decides/prompt-cache.md#when-simul-asks) on eligible sends without a plan to idle agents with summaries. **Always** asks, **When unsure** checks the recommendation, and **Never** follows it. A model or role change during the check makes every mode ask. |
-| Idle compaction | Off in omp | Shows whether omp shortens the context of an idle agent. See [Idle compaction](../decides/prompt-cache.md#idle-compaction) to change it in omp. |
+| Idle compaction | Off in omp | Shows whether omp shortens the context of an idle agent and its key to the card's cache line. The key names omp's methods in order: those of the timer at the mark, the rest at cold, where they run before your next send. See [Idle compaction](../decides/prompt-cache.md#idle-compaction) to change it in omp. |
 
 The **Ask about the summary** info button shows how often Simul asked on
 sends without a plan and how often you took its recommendation. See
@@ -137,9 +166,12 @@ message starts a new count.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Palette | Signal | Colours the rail, reason marks, project reason icons and marks in crew cards and the new-agent form. |
-| Active card | Desktop: Ring; Phone: Spotlight | **Ring** outlines the card with the keys. **Spotlight** dims the others. Desktop uses its own choice even in a narrow window. |
-| Compact other lanes | Off | Folds and dims the cards in other lanes while a card is open. You still see their headers. |
+| Other lanes | Normal | On desktop, **Dim** dims the cards in other lanes while a card is open. **Compact** shows only their dimmed headers. **Normal** leaves them unchanged. |
 | All windows | Off | Includes agents from open and closed Tern windows in the lanes and counts. A tag names the window. See [what happens when this is off](agents-view.md#see-agents-in-another-window). |
+
+On desktop, a ring marks the card that takes your keys, even in a narrow
+pane. When you fold the card, every lane returns to normal brightness.
+New arrivals, failures and cache lines in their last quarter stay bright.
 
 Every palette keeps the warning colour for **Needs you** totals and the
 failure colour for failures, blocked agents and **not drawn** panes.

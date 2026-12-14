@@ -37,10 +37,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { sound = true, all_windows = false, quiet = false, actions = C.default_actions() }
+local SETTINGS = { sound = true, all_windows = false, actions = C.default_actions() }
 
 local function with_actions(actions)
-	return { sound = true, all_windows = false, quiet = false, actions = actions }
+	return { sound = true, all_windows = false, actions = actions }
 end
 
 -- Puts typed text in a draft.
@@ -1706,23 +1706,23 @@ end
 
 -- The carousel (lib/carousel.luau): every card of the open card's lane names
 -- its signed distance from it, the level capped at 3; the other lanes carry
--- no carousel class unless the `quiet` setting is on.
+-- no carousel class. The desktop preference affects entire lanes.
 do
 	local Carousel = require("../lib/carousel")
-	local function drawn(open: number, quiet: boolean?)
+	local function drawn(open: number?, mode: string?)
 		local settings = table.clone(SETTINGS)
-		settings.quiet = quiet == true
+		settings.other_lanes = mode
 		local ctx = ctx_of({ open = open, settings = settings })
 		Carousel.decorate(Carousel.new(), ctx, NOW)
 		return ctx, app_of(ctx)
 	end
-	local function classes_of(open: number, lane: string, quiet: boolean?): string
-		local ctx, root = drawn(open, quiet)
+	local function classes_of(open: number, lane: string): string
+		local ctx, root = drawn(open)
 		local marked = {}
 		for _, agent in Model.lane(ctx.list, lane :: any) do
 			local card = card_of(root, agent)
 			local parts = {}
-			for _, class in { "cs", "cs-n0", "cs-n1", "cs-n2", "cs-n3", "cs-above", "cs-below", "cs-quiet" } do
+			for _, class in { "cs", "cs-n0", "cs-n1", "cs-n2", "cs-n3", "cs-above", "cs-below" } do
 				if Fake.has_class(card, class) then
 					table.insert(parts, class)
 				end
@@ -1741,22 +1741,20 @@ do
 	check("carousel: the level stops at 3", string.find(classes_of(needs[4].pane, "needs"), needs[1].pane .. ":cs+cs-n3+cs-above", 1, true) ~= nil, classes_of(needs[4].pane, "needs"))
 	local others = classes_of(needs[3].pane, "working")
 	check("carousel: another lane's cards carry no carousel class", others == string.format("%d: %d: %d:", working[1].pane, working[2].pane, working[3].pane), others)
-	local quiet = classes_of(needs[3].pane, "working", true)
-	check("quiet carousel: another lane's cards are quiet while a card is open", quiet == string.format("%d:cs-quiet %d:cs-quiet %d:cs-quiet", working[1].pane, working[2].pane, working[3].pane), quiet)
-	check("quiet carousel: the open card's own lane still names distances", classes_of(needs[3].pane, "needs", true) == expect)
-	check("quiet carousel: the root says the other lanes are quiet", Carousel.root_class((drawn(needs[3].pane, true))) == " is-cs-quiet" and Carousel.root_class((drawn(needs[3].pane))) == "")
-	local quiet_settings = table.clone(SETTINGS)
-	quiet_settings.quiet = true
-	local closed = ctx_of({ settings = quiet_settings })
-	Carousel.decorate(Carousel.new(), closed, NOW)
-	local none = app_of(closed)
-	local any = false
-	for _, agent in closed.list.agents do
-		if Fake.has_class(card_of(none, agent), "cs-quiet") or Fake.has_class(card_of(none, agent), "cs") then
-			any = true
+	for _, mode in { "normal", "dim", "compact" } do
+		local _, root = drawn(needs[3].pane, mode)
+		local _, closed = drawn(nil, mode)
+		for _, path in { "a.needs", "a.working", "b.idle" } do
+			local lane = Fake.path(root, "main.app.body.lanes." .. path)
+			local overview = Fake.path(closed, "main.app.body.lanes." .. path)
+			check(mode .. " affects only lanes beside the open card: " .. path,
+				Fake.has_class(lane, "is-dim") == (mode == "dim" and path ~= "a.needs")
+					and Fake.has_class(lane, "is-compact") == (mode == "compact" and path ~= "a.needs"))
+			check(mode .. " restores the overview on collapse: " .. path,
+				not Fake.has_class(overview, "is-dim") and not Fake.has_class(overview, "is-compact")
+					and #Fake.by_class(overview, "cs") == 0)
 		end
 	end
-	check("quiet carousel: with no card open nothing is quiet", not any and Carousel.root_class(closed) == "")
 	-- The open card's place: the lane header says `3 of 4`; the lane toggle
 	-- says the count only (`4`; the rail shows the place); the other lanes
 	-- say nothing.
@@ -2229,6 +2227,13 @@ do
 		elseif name == "pivot" then
 			-- The layers menu changes what a project card stands for.
 			ok = value == "project" or value == "layer"
+		elseif name == "compact-more" then
+			-- The compaction sheet's other choices (lib/compact_sheet.luau).
+			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
+		elseif name == "compact-open" then
+			-- The open card's context line opens the compaction sheet (lib/compact_sheet.luau).
+			local mode = string.match(value or "", "^%d+:(%a+)$")
+			ok = mode == "auto" or mode == "now" or mode == "send"
 		elseif name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil then
 			-- A working agent's delivery mode (lib/contracts.luau Mode).
 			local mode = string.match(value, "^%d+:([%a_]+)$")
@@ -2594,9 +2599,9 @@ do
 	check("crew marks show an affected worker's reason", #closed_policy == 1 and string.find(closed_policy[1].p.title, "omp skipped a deny or restriction", 1, true) ~= nil)
 	ctx.ui.open = 106
 	local picked_card = Fake.by_class(app_of(ctx), "ar-crew")[1]
-	check("the picked member's policy moves to its open header without a duplicate",
+	check("the picked member's tab shows its policy once",
 		#Fake.by_class(picked_card, "ar-sphere-policy") == 1
-		and Fake.by_key(Fake.by_key(picked_card, "member-main"), "sphere-policy") ~= nil)
+		and Fake.by_key(Fake.by_key(picked_card, "t101"), "sphere-policy") ~= nil)
 	w3.sphere_policy = nil
 	local tree = app_of(ctx)
 	check("crew draws once", #Fake.by_class(tree, "ar-crew") == 1 and Fake.path(tree, C.path_card("needs", 101)) == nil)
@@ -2604,6 +2609,14 @@ do
 	check("the crew keeps one cache edge first with its root's header action", crew_card.c[1].p.key == "cache"
 		and Fake.act(crew_card.c[1]) == "head=106" and #Fake.by_class(crew_card, "ar-card-cache") == 1)
 	check("crew tabs default to first need", Fake.by_key(Fake.by_key(tree, "crew-tabs"), "t101").p.class == "ar-ct is-on")
+	-- The crew header leads with the lead's own project mark, and its title
+	-- names no project (the tile's tooltip does).
+	local crew_title = Fake.by_class(Fake.by_class(tree, "ar-crew-heading")[1], "ar-crew-title")[1]
+	local lead_mark = crew_title.c[1]
+	check("the crew header leads with the lead's project mark", lead_mark.p.key == "mark" and Fake.has_class(lead_mark, "ar-hd-tile")
+		and lead_mark.p.title == "Project: " .. C.project_label(ctx.settings, root.project))
+	check("the crew title names no project",
+		string.find(Fake.text(Fake.by_class(crew_title, "ar-crew-title-t")[1]), C.project_label(ctx.settings, root.project) .. " · ", 1, true) == nil)
 	-- A crew of one project keeps the lane dot; one of several projects
 	-- puts each member's header mark (its project tile) in its place.
 	local function tab_mark(t: any, pane: number): any?
@@ -2626,7 +2639,32 @@ do
 	check("crew steps hold at the first and the last tab",
 		Crew.step({ 106, 101, 104 }, 106, -1) == nil and Crew.step({ 106, 101, 104 }, 104, 1) == nil
 		and Crew.step({ 106, 101, 104 }, 101, -1) == 106 and Crew.step({ 106, 101, 104 }, 101, 1) == 104)
-	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
+	check("the header keeps the lead's full title above another member without a second heading",
+		Fake.text(Fake.by_class(crew_title, "ar-crew-title-t")[1]) == root.title
+		and #Fake.by_class(crew_card, "ar-card-title") == 1)
+	check("the header closes the crew even when a worker is selected",
+		Fake.act(Fake.by_key(Fake.by_key(crew_card, "main"), "close-crew")) == "crew-close=106")
+	local trigger = Fake.by_key(Fake.by_key(crew_card, "main"), "count")
+	check("header dots open the member list", Fake.act(trigger) == "info=crew-titles-106")
+	ctx.ui.info = "crew-titles-106"
+	local directory = Fake.by_class(app_of(ctx), "ar-crew-list")[1]
+	for _, pane in crew.members do
+		local tab = Fake.by_key(Fake.by_key(crew_card, "crew-tabs"), "t" .. pane)
+		local close = Fake.by_key(tab, "close")
+		check("only the selected tab has a close: " .. pane,
+			if pane == 101 then Fake.act(close) == "sheet-close=101" else close == nil)
+		local row = Fake.by_key(directory, "t" .. pane)
+		local button = Fake.by_key(row, "close")
+		check("the directory names and selects member " .. pane, Fake.text(Fake.by_key(row, "name")) == by_pane(ctx.list, pane).title
+			and Fake.act(row) == "crew-pick=106:" .. pane)
+		check("every directory row closes its own member, the lead's too: " .. pane, Fake.act(button) == "sheet-close=" .. pane)
+	end
+	local group = Fake.by_key(directory, "workers")
+	check("the directory sets the lead's row apart: first, and its workers' rows in a group under it",
+		Fake.has_class(Fake.by_key(directory, "t106"), "is-lead") and group ~= nil and Fake.by_key(group, "t106") == nil
+		and Fake.by_key(group, "t101") ~= nil and Fake.by_key(group, "t104") ~= nil)
+	check("the tabs set the lead's tab apart with a rule", Fake.by_key(Fake.by_key(crew_card, "crew-tabs"), "sep") ~= nil)
+	ctx.ui.info = nil
 	check("a crew counts once, in its card's lane", Top.counts(ctx.list).needs == #Model.lane(ctx.list, "needs")
 		and Top.counts(ctx.list).working == #Model.lane(ctx.list, "working") and Top.counts(ctx.list).idle == #Model.lane(ctx.list, "idle"))
 	local in_crews = ctx.list.facts.in_crews
@@ -2687,19 +2725,10 @@ do
 		check("crew: one cache line, the card's first child (" .. (if open > 0 then "open" else "closed") .. ")",
 			#lines == 1 and card.c[1] == lines[1] and #Fake.by_class(Fake.by_key(card, "main"), "ar-card-cache") == 0)
 	end
-	-- A loose worker: named in the crew header, `· loose` on its tab, and its
-	-- close and land under the tabs while picked.
 	crew.needs = {}
-	w2.loose = true
+	w2.released, w2.unreported = true, true
 	ctx.ui.open = nil
-	local loose_head = Fake.by_class(app_of(ctx), "ar-crew-loose")[1]
-	check("a loose worker is named in the closed crew's header", loose_head ~= nil and string.find(Fake.text(loose_head), Crew.short(w2) .. " loose", 1, true) ~= nil)
-	-- Several loose workers: a count, not a list of names that squeezes the title.
-	w3.loose = true
-	local loose_many = Fake.text(Fake.by_class(app_of(ctx), "ar-crew-loose")[1] or {})
-	check("several loose workers are counted in the header, not listed", string.find(loose_many, "2 loose", 1, true) ~= nil
-		and string.find(loose_many, Crew.short(w2), 1, true) == nil)
-	w3.loose = nil
+	check("closed crews keep Land out of the header", #Fake.by_class(app_of(ctx), "ar-crew-act") == 0)
 	-- Members that share a tag get distinct names: a word only their own title
 	-- holds; when one of them has none, all take a number in pane order.
 	local twins = { agents = {
@@ -2723,17 +2752,54 @@ do
 	Crew.choose(ctx.ui, ctx.list, 106, 104)
 	local open_tree = app_of(ctx)
 	local tab_label = Fake.text(Fake.by_key(Fake.by_key(open_tree, "crew-tabs"), "t104"))
-	local acts = acts_under(Fake.by_class(open_tree, "ar-crew-acts")[1] or {})
-	check("its tab says loose, and close and land sit under the tabs", string.find(tab_label, "· loose", 1, true) ~= nil
-		and table.find(acts, "sheet-close=104") ~= nil and table.find(acts, "crew-land=104") == nil)
+	check("a released worker without a live parent has only its tab close", not string.find(string.lower(tab_label), "loose", 1, true)
+		and Fake.act(Fake.by_key(Fake.by_key(open_tree, "t104"), "close")) == "sheet-close=104"
+		and #Fake.by_class(open_tree, "ar-crew-act") == 0)
+	ctx.ui.info = "crew-titles-106"
+	check("no Land action without a live parent", #Fake.by_class(app_of(ctx), "ar-crew-act") == 0)
+	ctx.ui.info = nil
 	-- Land only while a live parent can take it, named by its own tag.
 	root.omp_session = "lead"
 	w2.lineage, w2.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "s", at = 1 }, "parent"
-	local landed = Fake.by_class(app_of(ctx), "ar-crew-acts")[1]
-	local rtag = Crew.short(root)
-	check("with a live parent, land asks that parent by its tag", table.find(acts_under(landed), "crew-land=104") ~= nil
-		and string.find(Fake.text(landed), "Ask " .. rtag .. " to land", 1, true) ~= nil)
-	w2.loose, w2.lineage, w2.reports_to, root.omp_session = nil, nil, nil, nil
+	check("the open card keeps Land out of the tabs and body", #Fake.by_class(app_of(ctx), "ar-crew-act") == 0)
+	ctx.ui.info = "crew-titles-106"
+	local members = Fake.by_class(app_of(ctx), "ar-crew-list")[1]
+	check("the worker row names no state", not string.find(string.lower(Fake.text(Fake.by_key(members, "t104"))), "loose", 1, true))
+	local landed = Fake.by_key(Fake.by_key(members, "t104"), "land")
+	w2.unreported = nil
+	check("a released worker that reported has no Land", Fake.by_key(Fake.by_key(Fake.by_class(app_of(ctx), "ar-crew-list")[1], "t104"), "land") == nil)
+	ctx.ui.info = nil
+	check("Land on the worker row targets that worker and names its parent", Fake.act(landed) == "crew-land=104"
+		and string.find(landed.p.title, "Ask " .. Crew.short(root) .. " to land", 1, true) ~= nil)
+	do
+		local function worker()
+			return Fake.by_class(app_of(ctx), "ar-crew")[1]
+		end
+		local function explains(node)
+			local hint = Fake.by_key(node, "crew-hint")
+			return hint ~= nil and string.find(Fake.text(hint), "reports to you", 1, true) ~= nil
+		end
+		w2.program, w2.prediction = "omp", "Check the package again."
+		local predicted = worker()
+		local field = Fake.by_key(Fake.by_key(predicted, "reply"), "editor")
+		check("a prediction and the reporting change are visible together", field.p.text == w2.prediction and explains(predicted))
+		local draft = ctx.ui.drafts["104"]
+		Reply.clear(draft)
+		local cleared = worker()
+		check("clearing the prediction keeps its ghost and the reporting change", explains(cleared)
+			and Fake.by_key(Fake.by_key(cleared, "reply"), "editor").p.placeholder == w2.prediction)
+		ctx.ui.editing = 104
+		Reply.replace(draft, "Try again")
+		local typing = worker()
+		check("typing hides quick replies but not the reporting change", Fake.by_key(typing, "quick") == nil and explains(typing))
+		for _, command in { "/compact", "? what changed?" } do
+			Reply.replace(draft, command)
+			check("no crew change for " .. command, not explains(worker()))
+		end
+		ctx.ui.editing, w2.prediction, ctx.ui.drafts["104"] = nil, nil, nil
+	end
+	w2.released, w2.lineage, w2.reports_to, root.omp_session = nil, nil, nil, nil
+	check("a worker the lead still needs has no reporting hint", Fake.by_key(app_of(ctx), "crew-hint") == nil)
 	-- Nobody needs you: a closed crew's line is the lead's step, or whom it waits on.
 	ctx.ui.open = nil
 	root.state, root.progress = "working", { done = 1, total = 3, current = "Draft the changelog" }

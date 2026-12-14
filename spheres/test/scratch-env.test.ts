@@ -33,21 +33,30 @@ function output(cmd: string[], env: NodeJS.ProcessEnv): string {
 
 const capture = 'printf "%s|%s|%s\\n" "${OMP_PROFILE-unset}" "${PI_PROFILE-unset}" "$PI_CODING_AGENT_DIR"';
 
-test("doctor launches all three scratch omp processes without the caller's named profile", () => {
+// Each omp process of the doctor: its first argument, its profile, its agent folder and its daemon folder.
+const doctorCapture = 'printf "%s|%s|%s|%s|%s\\n" "$1" "${OMP_PROFILE-unset}" "${PI_PROFILE-unset}" "$PI_CODING_AGENT_DIR" "${OMP_DAEMON_DIR-unset}"';
+
+test("doctor runs every scratch omp process without the caller's named profile, and stops each launch's own daemon", () => {
 	fixture((root, env) => {
 		const omp = path.join(root, "omp");
 		const seen = path.join(root, "seen");
 		fs.writeFileSync(path.join(root, "script"), '#!/bin/sh\nshift 2\nexec "$@"\n', { mode: 0o755 });
 		fs.writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-		fs.writeFileSync(omp, `#!/bin/sh\n${capture} >> "$CAPTURE"\nprintf '%s\\n' '{"agent":{"kind":"main"}}' > "$SIMUL_SPHERES_OBSERVE"\ntouch "$(dirname "$SIMUL_SPHERES_OBSERVE")/markers.txt" "$(dirname "$SIMUL_SPHERES_OBSERVE")/module-marker.txt"\n`, { mode: 0o755 });
+		fs.writeFileSync(omp, `#!/bin/sh\n${doctorCapture} >> "$CAPTURE"\nprintf '%s\\n' '{"agent":{"kind":"main"}}' > "$SIMUL_SPHERES_OBSERVE"\ntouch "$(dirname "$SIMUL_SPHERES_OBSERVE")/markers.txt" "$(dirname "$SIMUL_SPHERES_OBSERVE")/module-marker.txt"\n`, { mode: 0o755 });
 		const scratch = output([process.execPath, "-e", `
 			import { doctor } from "./src/doctor.ts";
 			const r = await doctor({ extension: "extension/simul-spheres.ts", observer: "probes/observer.ts",
 				omp: ${JSON.stringify(omp)}, timeout: 1, keep: false, tmp: ${JSON.stringify(root)}, log() {} });
 			console.log(r.root);
 		`], { ...env, CAPTURE: seen });
-		const expected = `unset|unset|${path.join(scratch, "agent")}`;
-		expect(fs.readFileSync(seen, "utf8").trim().split("\n")).toEqual([expected, expected, expected]);
+		// Two terminal launches and the RPC launch, each followed by `omp ps` in the same daemon folder: the
+		// daemon it stops is that launch's, never the caller's.
+		const line = (arg: string, daemon: string) => `${arg}|unset|unset|${path.join(scratch, "agent")}|${path.join(scratch, "daemon", daemon)}`;
+		expect(fs.readFileSync(seen, "utf8").trim().split("\n")).toEqual([
+			line("--no-session", "1"), line("ps", "1"),
+			line("--no-session", "2"), line("ps", "2"),
+			line("--mode", "rpc"), line("ps", "rpc"),
+		]);
 	});
 }, 30_000);
 

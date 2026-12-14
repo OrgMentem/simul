@@ -1,0 +1,3 @@
+# Plugin folders that tern-release releases with Simul, from the same commit.
+# Kit needs the live Spheres to match the live Simul.
+spheres

@@ -45,7 +45,7 @@ Each [crew](crews.md) has one marker for its first agent in the queue.
 | Amber line | The [prompt cache](../decides/prompt-cache.md) is warm or its lifetime is unknown. A shorter line means less time remains when Simul knows the lifetime. |
 | Red line | The cache is in the last quarter of its lifetime. |
 | Grey dot | The cache is cold. |
-| Dim marker | You have seen the agent. It keeps its place in the queue. |
+| Dim marker | You have seen the agent: you read its card in Simul, acted on it or focused its pane (see [Read the rail](agents-view.md#read-the-rail)). It keeps its place in the queue. |
 | White outline | The marker belongs to the focused agent. |
 
 The item shows up to six lines, then up to three dots, in queue order within
@@ -177,7 +177,8 @@ Schema 3 example:
 When `live` is `false`, ignore the queue fields. Simul includes `focus` and `elsewhere` only when it has Focus data for the live queue.
 
 A focused pane can still be unseen if its turn ended behind another app.
-Tern clears the alert when you look.
+Tern clears the alert when you look. A card that you read in Simul counts as
+seen even if Tern's alert stays.
 
 Simul replaces the file when the queue, a title or cache, a seen marker or
 the active pane changes. It normally refreshes the file about once a minute.

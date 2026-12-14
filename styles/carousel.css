@@ -61,12 +61,15 @@
 	color: var(--t2);
 }
 
-/* The `quiet` setting: while a card is open, every card of the other lanes
-   looks as a card next to the open one does, with no nudge, at every width;
-   the header alone only where the layout holds (below). */
-.sf-region.sf-region .ar-card.cs-quiet {
-	transform: scale(0.955);
-	opacity: 0.85;
+/* The other lanes on desktop. Hover restores a card without reflow. */
+:where(html:not(.tn-touch)) .ar-lane:is(.is-dim,.is-compact) .ar-card:not(:hover) {
+	opacity: 0.72;
+}
+
+/* Phone Spotlight: keep the adjacent headers at the carousel's 85%.
+   Only more distant headers recede further. No open card, no distances. */
+html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {
+	--_p: 0.72;
 }
 
 /* Distance from the open card: scale 1/0.955/0.91/0.87, opacity
@@ -76,7 +79,7 @@
 	& .ar-lane .ar-card {
 		&:is(.cs-n1,.cs-n2,.cs-n3).cs-above,
 		&:is(.cs-n1,.cs-n2,.cs-n3).cs-below {
-			opacity: 0.85;
+			opacity: var(--_p, 0.85);
 		}
 		&.cs-n1.cs-above {
 			transform: translateY(4px) scale(0.955);
@@ -100,7 +103,7 @@
 	& .ar-lane.is-idle .ar-card {
 		&:is(.cs-n1,.cs-n2,.cs-n3).cs-above,
 		&:is(.cs-n1,.cs-n2,.cs-n3).cs-below {
-			opacity: 0.85;
+			opacity: var(--_p, 0.85);
 		}
 		&.cs-n1.cs-above {
 			transform: translateY(2px) scale(0.955);
@@ -477,24 +480,23 @@
 		max-height: var(--_sm, none);
 	}
 }
-/* The other cards of the open card's lane, and under the `quiet` setting
-   every card of the other lanes: the header alone (36 px, 50 on the
+/* The other cards of the open card's lane: the header alone (36 px, 50 on the
    phone; with its gap, the slot above), on the header's band. The header
    takes the band and centres its row; the rest of the
    card comes after it, past the card's edge, where the card (overflow
    hidden) clips it: no `display` changes, so the two stacks can undo it.
    A one-line idle or parked row is a header already. */
-.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
+.ar-card:is(.cs-above,.cs-below):is(.is-needs,.is-working) {
 	height: var(--_ch, 36px);
 }
 .sf-region.sf-region {
-	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
+	& .ar-card:is(.cs-above,.cs-below) > .ar-card-main:not(.is-row) {
 		flex: var(--_u, none);
 		padding-top: var(--_9, 0);
 		padding-bottom: var(--_9, 0);
 		background: var(--_h);
 	}
-	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+	& .ar-card:is(.cs-above,.cs-below) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
 		flex: var(--_u, none);
 		height: var(--_cb, 34px);
 		box-sizing: border-box;
@@ -506,14 +508,43 @@
 	/* Each header around the open card stays a positioned box. It held the
 	   cache bar on its bottom edge until the cache line moved to the card's
 	   top edge for good (0.124.0); kept so nothing drawn on it moves. */
-	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
+	& .ar-card:is(.cs-above,.cs-below) {
 		position: var(--_ps, relative);
 	}
 }
-.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
+.ar-card:is(.cs-above,.cs-below):is(.is-needs,.is-working) .ar-card-title {
 	white-space: var(--_cw, nowrap);
 	overflow: var(--_co, hidden);
 	text-overflow: var(--_ce, ellipsis);
+}
+
+:where(html:not(.tn-touch)) .sf-region.sf-region .ar-lane.is-compact {
+	& .ar-card:is(.is-needs,.is-working) {
+		height: 36px;
+	}
+	& .ar-card > .ar-card-main:not(.is-row) {
+		flex: none;
+		padding-top: 0;
+		padding-bottom: 0;
+		background: var(--_h);
+	}
+	& .ar-card > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+		flex: none;
+		height: 34px;
+		box-sizing: border-box;
+		margin-top: 0;
+		padding-top: 6px;
+		padding-bottom: 6px;
+		background: none;
+	}
+	& .ar-card {
+		position: relative;
+	}
+	& .ar-card:is(.is-needs,.is-working) .ar-card-title {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 }
 
 /* The two stacks: each lane is too short for the layout (at 760 x 900 the
@@ -552,10 +583,10 @@
 		--_ce: clip;
 	}
 	.sf-region.sf-region {
-		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
+		& .ar-card:is(.cs-above,.cs-below) > .ar-card-main:not(.is-row) {
 			background: none;
 		}
-		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
+		& .ar-card:is(.cs-above,.cs-below) > .ar-card-main > .ar-card-head {
 			background: var(--_h);
 		}
 	}
@@ -596,10 +627,10 @@
 	--_ce: clip;
 }
 .sf-region.sf-region {
-	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
+	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below) > .ar-card-main:not(.is-row) {
 		background: none;
 	}
-	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
+	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below) > .ar-card-main > .ar-card-head {
 		background: var(--_h);
 	}
 }
@@ -644,10 +675,10 @@
 		--_ce: ellipsis;
 	}
 	.sf-region.sf-region {
-		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
+		& .ar-card:is(.cs-above,.cs-below) > .ar-card-main:not(.is-row) {
 			background: var(--_h);
 		}
-		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+		& .ar-card:is(.cs-above,.cs-below) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
 			background: none;
 		}
 		& .ar-lane .ar-card.cs {
@@ -700,12 +731,12 @@
 		scrollbar-width: thin;
 		scrollbar-color: var(--t3) transparent;
 	}
-	.ar-card.cs-n0.is-open.is-cursor {
+	:where(html:not(.tn-touch)) .ar-app .ar-card.cs-n0.is-open.is-cursor {
 		border: 2px solid var(--accent);
 		&::after { content: none; }
 	}
 	/* The border is the ring and covers none of the bar: no offset, or 2px of card show between them. */
-	:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
+	:where(html:not(.tn-touch)) .ar-app {
 		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache, & .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache + * {
 			margin-top: 0;
 		}
@@ -727,11 +758,11 @@
 		overflow-y: hidden;
 		flex: none;
 	}
-	.ar-card.cs-n0.is-open.is-cursor {
+	:where(html:not(.tn-touch)) .ar-app .ar-card.cs-n0.is-open.is-cursor {
 		border: 1px solid transparent;
 		&::after { content: ''; }
 	}
-	:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
+	:where(html:not(.tn-touch)) .ar-app {
 		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache {
 			margin-top: 2px;
 			& + * { margin-top: -2px; }

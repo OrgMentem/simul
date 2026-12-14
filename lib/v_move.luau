@@ -378,7 +378,7 @@ function V.costs(ctx)
 					if model.name == a.model then copy.model_key = key; break end
 				end
 			end
-			local f = Cold.facts(copy, ctx.now, catalog, nil, Cold.settings(nil), nil)
+			local f = Cold.facts(copy, ctx.now, catalog)
 			if f then
 				local n = Cold.short(f.tokens)
 				local extra = f.here.price and f.here.price - f.tokens * f.here.model.cost.cacheRead / 1e6

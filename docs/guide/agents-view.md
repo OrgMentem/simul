@@ -33,15 +33,30 @@ a shortened prompt. See [Known limits](../reference/limits.md#display-and-alerts
 for when Simul remembers your place, and [Reply to an agent](replying.md)
 for delivery choices, quick replies and pastes.
 
-Press `⏎` or double-click the header to jump to the pane. Use the pane when
+Press `⏎` to jump to the pane. Use the pane when
 the card says **The rest is in the pane** or **Message unavailable · open the pane**.
 For phone gestures, see [Phone](phone.md#browse-and-open-cards).
 
-The open card stays with its agent. If the agent moves to another lane by
-itself, the card moves with it and stays open. For example, a message from
-another agent can start its next turn while you read. After your own act
-moves the agent, such as a dismissal or an answer, the next card of the
-lane opens. See [Known limits](../reference/limits.md#display-and-alerts).
+The open card stays with its agent when the agent moves to another lane by
+itself. For example, a message from another agent can start its next turn
+while you read. The card then moves with the agent and stays open.
+
+When your own act moves the agent, the next card of the lane opens. If the
+lane has no other card, no card is open. Your acts include a reply, an
+answer, a send to an idle card, an interrupt, and a prompt that you type in
+the agent's pane after you jump there from the card with `⏎`. The agent's card is
+then the selected card of its new lane, so the lane toggle opens it. A
+dismissed card does not come back.
+
+These cases keep the card with its agent:
+
+- You type in the card's open field when the agent moves.
+- You use **Interrupt and send**. The card follows the agent while the turn
+  stops and again when your text starts the next turn.
+- A send to a working agent does not move it. When its turn ends later, the
+  card follows it.
+
+See [Known limits](../reference/limits.md#display-and-alerts).
 
 | Command | Does |
 | --- | --- |
@@ -50,8 +65,8 @@ lane opens. See [Known limits](../reference/limits.md#display-and-alerts).
 | **Close** `x` | Closes the pane, as does **×**. |
 | **Stop** `i` | Asks you to interrupt a working agent. **Interrupt** stops only the turn and leaves the pane open. |
 
-Simul asks you to confirm a close for a working agent and for a crew's lead,
-because the lead's workers stay open as loose workers. Other closes, from a
+Simul asks you to confirm before you close a working agent, a crew's lead
+or a [whole crew](crews.md). Other closes, from a
 card, a crew tab, Arena or a closed window's row, happen at once.
 **Undo** `u` cancels a pending close within six seconds. `⌘Z` also works if
 no field or sheet takes the keys. Each eligible close or undo restarts the
@@ -91,9 +106,31 @@ and at least two cards. Each pip marks one card, in lane order. The open
 card's pip stays wide and bright. In **Needs you**, another bright pip means
 you have not seen that card since it began waiting.
 
+A card counts as seen when one of these happens:
+
+- You open it in Simul with a tap or a key and keep it open for 1.5
+  seconds. You can type in its reply field during that time.
+- You act on it: you send, answer, interrupt or dismiss.
+- You focus its Tern pane.
+
+Cards that you roll past in less than 1.5 seconds stay bright. A card that
+opens by itself, for example when the card before it leaves, stays bright
+until you tap or press a key while it is open. A sheet, a project page or
+the search over the card stops the count. For a crew card, the member that
+the header shows counts as seen. When the agent finishes another turn or
+asks again, its card is bright again. The bar's markers use the same rule.
+
 In **Idle**, an orange pip marks a warm cache. A red pip and count mark a
 cache at or past its alert point. See [Display settings](settings.md#display)
 for palette colours.
+
+In **Needs you** and **Idle**, the pips of cards with a warm cache sit in a
+faint orange band. Warm cards come first, so the band ends where the cold
+cards start, and a small gap marks that point. A card whose cache time is
+not known counts as cold. In Idle, a snoozed card stays first after its
+cache runs out, but outside the band. A crew card's pip follows the cache
+line on the card. The band does not change a pip's own colour or dimming.
+The **Working** rail has no band, because it sorts by time.
 
 ![The rail beside an open card in the Signal palette](../assets/screenshots/rail-signal-wide-light.png#only-light)
 ![The rail beside an open card in the Signal palette](../assets/screenshots/rail-signal-wide-dark.png#only-dark)
@@ -104,7 +141,9 @@ A spinner can mark work or a handoff. A working card shows its age in the
 header after the first minute. The project mark names the project on hover.
 
 **↳** links to the parent that spawned the agent or to the sender of the
-message that began this turn. **↳ Lead closed** is a label, not a link.
+message that began this turn. A worker whose lead closed has no mark: it is
+an idle agent like any other. A folder with a minus means the agent's folder
+is gone.
 
 The **Needs you** badge gives the [reason](../decides/index.md) and age on
 hover. See what [**by rules**](../decides/index.md#when-the-card-says-by-rules)

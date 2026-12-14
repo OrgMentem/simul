@@ -87,6 +87,15 @@ both manifests and the release notes together. Run
 `tools/publish-release --preflight REV` on that commit. For local Tern
 releases, pass the same commit to `tern-release` for each plugin.
 
+Each `tern-release` of Simul also publishes it. When the new release is
+live, `tern-release` runs `tools/release-publish` from the release folder.
+The hook runs `tools/publish-release RELEASE_DIR --push` from the source
+checkout, which pushes main, the release branch and the version tag. If
+the push fails, `tern-release` prints "release is live but publishing
+failed" and exits with status 1. The release stays live. Fix the cause,
+then run the hook again by hand with the same `TERN_RELEASE_DIR` and
+`TERN_RELEASE_SOURCE`, or run `tools/publish-release RELEASE_DIR --push`.
+
 ## Tests
 
 Install Luau, Bash, Python 3, Git and jq. The feed and spheres tests need

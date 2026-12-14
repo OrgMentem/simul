@@ -15,24 +15,26 @@ check("bad goals fail closed", Cold.compaction({ id = "x", at = 1, user_since = 
 local unknown = table.clone(summary); unknown.cover = nil; unknown.before = nil
 check("nullable signal and token count survive", Cold.compaction(unknown) ~= nil and Cold.compaction(unknown).cover == nil)
 check("all summary facts affect the change key", Cold.compaction_key(summary) ~= Cold.compaction_key(unknown))
-check("one hour Anthropic write is twice input", near(Cold.miss(model, "anthropic/opus", 37000, 3600), 0.000008))
-check("five minute Anthropic write uses catalog", near(Cold.miss(model, "anthropic/opus", 37000, 300), 0.000005))
-check("OpenAI ignores a write premium", near(Cold.miss(model, "openai/model", 37000, 3600), 0.000004))
-local tier = table.clone(model)
-tier.long = { inputThreshold = 200000, input = 8, output = 40, cacheRead = 0.4, cacheWrite = 10 }
-check("threshold itself uses the base tier", near(Cold.miss(tier, "anthropic/opus", 200000, 3600), 0.000008))
-check("above threshold uses the long tier", near(Cold.miss(tier, "anthropic/opus", 200001, 3600), 0.000016))
-local free = { name = "Free", window = 1000000, cost = { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } }
-check("zero price falls back to tokens", Cold.miss(free, "commandcode/model", 37000, nil) == nil)
+-- The numbers are lib/compact_estimate.luau's (tests/compact_estimate.test.luau).
 local prices = Cold.prices(37000, model, "anthropic/opus", 3600, 369000)
 check("keep price uses the summarized context", near(prices.price, 0.296))
-check("snap estimate is half the pre-summary context", prices.ways[1].after == 184500 and prices.ways[1].estimate)
-check("snap estimate has no model call cost", near(prices.ways[1].price, 1.476))
+check("snap estimate is 49% of the pre-summary context", near(prices.ways[1].after, 180810) and prices.ways[1].estimate)
+check("snap estimate has no model call cost", near(prices.ways[1].price, 1.44648))
 check("full context uses its own tier and size", prices.ways[2].after == 369000 and near(prices.ways[2].price, 2.952))
-check("after a summary there is no hand off: it would summarize the summary", #prices.ways == 2)
+check("after a summary: the restored context, or snapcompact on it", #prices.ways == 2)
 local ordinary = Cold.prices(300000, model, "anthropic/opus", 3600, nil)
-check("ordinary cold popup has four steps", #ordinary.ways == 4)
-check("ordinary snap uses half the context", ordinary.ways[2].after == 150000)
+check("a cold card with no summary weighs the two methods with no model call", #ordinary.ways == 2
+	and ordinary.ways[1].id == "shake" and near(ordinary.ways[1].after, 126000) and ordinary.ways[2].id == "snapcompact" and near(ordinary.ways[2].after, 147000))
+check("under omp's target snapcompact has no measured size and is left out", #Cold.prices(51000, model, "anthropic/opus", 3600, nil).ways == 1)
+local small_before = Cold.prices(37000, model, "anthropic/opus", 3600, 60000)
+check("after a restore snapcompact stays a choice with no measured size: the restored context is only its ceiling", #small_before.ways == 2
+	and small_before.ways[1].id == "snap" and small_before.ways[1].bound == true and small_before.ways[1].after == 60000 and prices.ways[1].bound == nil)
+local bound_offer = Cold.offer({ tokens = 37000, summary = summary, here = small_before }, { pane = 7, omp_session = "s" },
+	{ rule = "keep", reason = "Reason", signals = { status_or_go = false, msg_len = 100 } })
+check("a ceiling is never logged as the snapcompact estimate", bound_offer.snap_est == nil and bound_offer.price.snap == nil and bound_offer.price.full ~= nil)
+check("snapcompact on a standing summary uses that summary's share, as the sheet does",
+	near(Cold.prices(300000, model, "anthropic/opus", 3600, nil, nil, "remote").ways[2].after, 96000)
+		and near(Cold.prices(37000, model, "anthropic/opus", 3600, 369000, nil, "remote").ways[1].after, 180810))
 check("a step over the model window cannot run", Cold.prices(37000, { name = "Small", window = 100000, cost = model.cost }, "anthropic/small", 3600, 369000).ways[1].off == true)
 check("restore outcomes outside the feed's set read as absent", Cold.restore({ from = "c", outcome = "maybe", at = 1 }) == nil
 	and Cold.restore({ from = "c", outcome = "refused", at = 1 }).outcome == "refused")
@@ -44,48 +46,25 @@ check("token size: a count that would round to 1000K reads in millions (simul-8f
 check("money formatting", Cold.money(1.476) == "$1.48" and Cold.money(1) == "$1")
 check("thinking suffix strips", Cold.model_key("anthropic/opus:max") == "anthropic/opus")
 check("model id suffix stays", Cold.model_key("openrouter/model:free") == "openrouter/model:free")
-check("Anthropic write rates also work through a gateway", near(Cold.miss(model, "openrouter/anthropic/opus", 37000, 3600), 0.000008))
 do
-	-- Every role of omp's Ctrl+P cycle but the session's own, in cycle order,
-	-- dearer ones too, priced here by a table.
-	local roles = { default = "a/mid", smol = "a/cheap:auto", slow = "a/dear:max", plan = "a/cheapest:high", task = "a/unpriced" }
-	local prices = { ["a/mid"] = 2, ["a/cheap"] = 1, ["a/dear"] = 9, ["a/cheapest"] = 0.5 }
-	local function price_of(k: string): any return if prices[k] ~= nil then { price = prices[k] } else nil end
-	local function names(list: { any }): string
-		local out = {}
-		for _, alt in list do table.insert(out, alt.role .. "=" .. tostring(alt.prices.price)) end
-		return table.concat(out, ",")
-	end
-	check("every other role of the default cycle, dearer ones too, in cycle order",
-		names(Cold.alternatives(roles, nil, "default", price_of)) == "smol=1,slow=9")
-	check("a user's own cycle offers its own roles", names(Cold.alternatives(roles, { "slow", "plan", "default" }, "slow", price_of)) == "plan=0.5,default=2")
-	check("a pick with no role offers every role", names(Cold.alternatives(roles, nil, nil, price_of)) == "smol=1,default=2,slow=9")
-	check("a role with no price is left out", names(Cold.alternatives(roles, { "task", "default" }, "default", price_of)) == "")
-	check("unread roles offer none", #Cold.alternatives(nil, nil, nil, price_of) == 0)
-end
-do
-	-- Every offered role prices the full context cold, the session's own
-	-- model too: the presses on the way can pass another model, which resets
-	-- the cache.
+	-- The context from before the summary, while its cache entry lasts.
 	local now = 10000
 	local agent = { state = "idle", model_key = "anthropic/opus", current_model = "anthropic/opus", model_role = "slow",
 		context_tokens = 37000, compaction = summary, cache = { deadline = now - 1, ttl = 3600, undo_until = now + 600 } }
-	local catalog = { models = { ["anthropic/opus"] = model, ["anthropic/small"] = { name = "Small", window = 1000000, cost = model.cost } } }
-	local roles = { slow = "anthropic/opus:max", default = "anthropic/opus", smol = "anthropic/small" }
-	local f = assert(Cold.facts(agent, now, catalog, roles, Cold.settings(nil), nil))
-	local function full(role: string): any
-		for _, way in (assert(Cold.alt(f, role))).prices.ways do if way.id == "full" then return way end end
-		return nil
-	end
-	check("the session's own model on another role prices the full context cold", full("default").cached == nil and near(full("default").price, 2.952))
-	check("the session's role keeps the cached price", f.here.ways[2].cached == true)
+	local f = assert(Cold.facts(agent, now, { models = { ["anthropic/opus"] = model } }))
+	check("the full context still cached costs a cache read", f.here.ways[2].cached == true and near(f.here.ways[2].price, 369000 * 0.2 / 1e6))
+	local manual = table.clone(summary); manual.reason, manual.user_since = "manual", 2
+	local standing = assert(Cold.facts({ state = "idle", model_key = "anthropic/opus", context_tokens = 300000, compaction = manual,
+		cache = { deadline = now - 1, ttl = 3600 } }, now, { models = { ["anthropic/opus"] = model } }))
+	check("a cold card on a summary that is not omp's idle one weighs snapcompact at that summary's share",
+		standing.summary == nil and near(standing.here.ways[2].after, 96000))
 end
 do
-	-- The feed writes a window of a billion tokens as "1B" (Feed.compact).
+	-- A model missing from the catalog takes the feed's numeric window, never the label.
 	local now = 10000
-	local agent = { state = "idle", model_key = "x/unknown", model = "Unknown", context = 0.5, context_total = "1B", cache = { deadline = now - 1, ttl = 3600 } }
-	local f = Cold.facts(agent, now, { models = {} }, {}, Cold.settings(nil), nil)
-	check("a context window written in billions reads as one", f ~= nil and f.tokens == 5e8 and (f.here :: any).model.window == 1e9)
+	local agent = { state = "idle", model_key = "x/unknown", model = "Unknown", context = 0.5, context_total = "1M", context_window = 1e9, cache = { deadline = now - 1, ttl = 3600 } }
+	local f = Cold.facts(agent, now, { models = {} })
+	check("the feed's numeric window prices an uncatalogued model", f ~= nil and f.tokens == 5e8 and (f.here :: any).model.window == 1e9)
 end
 do
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
@@ -142,18 +121,20 @@ do
 end
 local settings = Cold.settings({ rule = "size", size = 50000 })
 check("old settings read as the one $1 threshold", settings.cost == 1 and (settings :: any).rule == nil)
-local f = { tokens = 37000, summary = summary, here = prices, roles = {} }
+local f = { tokens = 37000, summary = summary, here = prices }
 check("summary always exposes the choices", Cold.warns(f, Cold.settings({ cost = 0 })))
-local plain = { tokens = 300000, here = ordinary, roles = {} }
+local plain = { tokens = 300000, here = ordinary }
 check("ordinary cold cost warning", Cold.warns(plain, settings))
 check("a higher threshold hides it", not Cold.warns(plain, Cold.settings({ cost = 5 })))
 check("off hides it", not Cold.warns(plain, Cold.settings({ cost = 0 })))
--- A send as is that saves under 20% warns only when another role's prices do.
-local flat = { tokens = 300000, here = Cold.prices(300000, { name = "Flat", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 0 } }, "openai/flat", nil, nil), roles = {} }
+local flat = { tokens = 300000, here = Cold.prices(300000, { name = "Flat", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 0 } }, "openai/flat", nil, nil) }
 for _, way in flat.here.ways do way.off = true end
 check("no way that saves 20%: no warning", not Cold.warns(flat, settings))
-flat.roles = { { role = "smol", prices = Cold.prices(300000, { name = "Cheap", window = 1000000, cost = { input = 1, output = 5, cacheRead = 0.1, cacheWrite = 0 } }, "openai/cheap", nil, nil) } }
-check("another role's cheaper send warns", Cold.warns(flat, settings))
+-- 60K at $8 per million costs $0.48 to send; under omp's 64K target Shake
+-- leaves it as it is and Snapcompact has no estimate.
+check("under omp's target no method takes a fifth off: no warning",
+	not Cold.warns({ tokens = 60000, here = Cold.prices(60000, model, "anthropic/opus", 3600, nil) }, Cold.settings({ cost = 0.5 }))
+		and Cold.warns({ tokens = 100000, here = Cold.prices(100000, model, "anthropic/opus", 3600, nil) }, Cold.settings({ cost = 0.5 })))
 local status, go = Cold.cues("What is the status?")
 check("status cue", status and not go)
 status, go = Cold.cues("  Please do the changes")
@@ -182,7 +163,7 @@ for _, rule in { "keep", "snap" } do
 	check(rule .. " default is the rule", offer.default == rule and offer.reason == "Reason")
 	local null = {}
 	local logged = Cold.log(offer, "choice", "snap", 1234, null)
-	check(rule .. " log shape", logged.v == 1 and logged.at == 1234 and logged.event == "choice" and logged.choice == "snap" and logged.price.full ~= nil and logged.room.snap == 665500 and logged.arm == null)
+	check(rule .. " log shape", logged.v == 1 and logged.at == 1234 and logged.event == "choice" and logged.choice == "snap" and logged.price.full ~= nil and logged.room.snap == 669190 and logged.arm == null)
 	check(rule .. " log has no text", logged.message == nil and logged.text == nil and logged.session_file == nil)
 end
 check("the ask setting defaults to When unsure", Cold.settings(nil).ask == "unsure" and Cold.settings({ ask = "snap" }).ask == "unsure"

@@ -187,12 +187,99 @@ do
 	check("resent: before the host tells the new session, Undo waits", from == nil and why ~= nil, why)
 	Rewound.observe(30, "b", "", 110)
 	local back, sent = Rewound.resent_from(30)
-	check("resent: in the new session, Undo goes back to the old one", back == "a" and sent == "Fix it better")
+	check("resent: in the new session, Undo goes back to the old one", back == "a" and sent == "Fix it better" and Rewound.can_unresend(30))
 	Rewound.observe(30, "c", "", 120)
 	from = Rewound.resent_from(30)
 	check("resent: once omp moved on, Undo refuses", from == nil)
 	Rewound.observe(31, "x", "", 100)
 	check("resent: no resend, no Undo", Rewound.resent_from(31) == nil)
+end
+
+-- omp 19.5 rewinds inside its session: the feed tells the branch move
+-- (omp/FEED.md `tree`) and its own clock. Only a move made after this half
+-- first read the pane's feed counts.
+local function move(from: string, to: string?, at: number, prompt: string?)
+	return { from = from, to = to, at = at, prompt = prompt }
+end
+
+-- A rewind in the pane (Esc Esc): omp fills its composer before the feed
+-- tells the move, so the composer read before it holds the prompt. It stays
+-- in its session, so the card offers no Undo (omp's own Undo does it).
+do
+	check("tree: a move already in the first feed read tells no rewind", Rewound.observe(40, "s", "", 100, move("e1", "e0", 99.2, "Old prompt"), 99.5) == nil and not Rewound.armed(40))
+	check("tree: the prompt before the feed tells the move tells nothing", Rewound.observe(40, "s", "Fix the parser", 101, move("e1", "e0", 99.2, "Old prompt"), 100.4) == nil)
+	local text, shown, card = Rewound.observe(40, "s", "Fix the parser", 102, move("e9", "e4", 101.5, "Fix the parser"), 101.6)
+	check("tree: the move links the prompt omp's composer shows", text == "Fix the parser" and shown == "s" and card ~= true)
+	check("tree: a rewind that stayed in its session has no Undo from the card", Rewound.from(40) == nil)
+	check("tree: the same move told again changes nothing", Rewound.observe(40, "s", nil, 103, move("e9", "e4", 101.5, "Fix the parser"), 102.6) == "Fix the parser" and not Rewound.armed(40))
+	check("tree: a move that gave nothing back (omp's Undo) ends it", Rewound.observe(40, "s", "Fix the parser", 106, move("e4", "e9", 105, nil), 105.1) == nil and not Rewound.armed(40))
+end
+
+-- A move is a rewind only when omp's composer shows the message omp put
+-- back, within ARM_S; a move that gave nothing back, or an old one, is none.
+do
+	Rewound.observe(41, "s", "my draft", 100, nil, 99.5)
+	check("tree: the move's message must show in the composer", Rewound.observe(41, "s", "my draft", 101, move("a2", "a1", 100.5, "Fix it"), 100.6) == nil and Rewound.armed(41))
+	check("tree: other text never counts", Rewound.observe(41, "s", "my draft", 101 + Rewound.ARM_S + 1) == nil and not Rewound.armed(41))
+	Rewound.observe(42, "s", "my draft", 100, nil, 99.5)
+	check("tree: a move that gave nothing back is no rewind, and leaves a draft alone", Rewound.observe(42, "s", "my draft", 101, move("b1", "b5", 100.5, nil), 100.6) == nil and not Rewound.armed(42))
+	check("tree: a move older than ARM_S is no rewind", Rewound.observe(42, "s", "Fix", 130, move("b5", "b1", 110, "Fix"), 129) == nil and not Rewound.armed(42))
+end
+
+-- A reload in the same second as a move: the feed's own clock, to the
+-- millisecond, tells that the move came before this half's first read.
+do
+	check("tree: a move a moment before the first feed read is none", Rewound.observe(43, "s", "Go", 101, move("h2", "h1", 100.7, "Go"), 100.9) == nil and not Rewound.armed(43))
+	check("tree: a pane read before its feed came takes the first feed read as its start",
+		Rewound.observe(44, "s", "Go", 101) == nil and Rewound.observe(44, "s", "Go", 102, move("h2", "h1", 101.7, "Go"), 101.9) == nil and not Rewound.armed(44))
+	check("tree: a move after it counts", Rewound.observe(44, "s", "Go", 103, move("h4", "h1", 102.5, "Go"), 102.6) == "Go")
+end
+
+-- The card's own Edit & resend in omp 19.5: the feed's move tells nothing
+-- new, the card's prompt stays the card's, and its resend has no Undo (the
+-- session never changes).
+do
+	Rewound.observe(45, "s", "", 100, nil, 99.5)
+	Rewound.arm(45, "Go on", 101)
+	check("tree: the card's prompt counts at once", Rewound.observe(45, "s", "Go on", 102) == "Go on")
+	Rewound.observe(45, "s", "Go on", 103, move("c7", "c3", 102.2, "Go on"), 102.3)
+	check("tree: the card's rewind stays the card's", select(3, Rewound.observe(45, "s", "Go on", 104)) == true and not Rewound.armed(45))
+	check("tree: and has no Undo from the card", Rewound.from(45) == nil)
+	Rewound.resent(45, "Go on, faster")
+	Rewound.forget(45)
+	for t = 105, 130 do
+		Rewound.observe(45, "s", "", t)
+	end
+	check("tree: the resend's Undo never shows", not Rewound.can_unresend(45))
+end
+
+-- A link a branch move made never gives Undo: a later change to a session
+-- the pane never had, with the same words in its composer, ends the link
+-- instead of telling a rewind from the old session.
+do
+	Rewound.observe(46, "A", "", 100, nil, 99.5)
+	check("tree link: the move links the prompt", Rewound.observe(46, "A", "Go", 102, move("m2", "m1", 101.5, "Go"), 101.6) == "Go")
+	check("tree link: the session change ends it", Rewound.observe(46, "B", "Go", 104) == nil and Rewound.held(46) == nil)
+	check("tree link: and tells no rewind from A", not Rewound.armed(46) and Rewound.from(46) == nil and Rewound.observe(46, "B", "Go", 106) == nil)
+end
+
+-- The card's own rewind gets Undo only from the session change it made,
+-- told within ARM_S (omp 19.4). A session change long after it, or after
+-- the feed told a branch move, ends the link and gives the resend no Undo.
+do
+	Rewound.observe(47, "A", "", 100)
+	Rewound.arm(47, "Go", 101)
+	Rewound.observe(47, "A", "Go", 102)
+	check("card link: a session change long after the rewind ends the link", Rewound.observe(47, "B", "Go", 101 + Rewound.ARM_S + 5) == nil and Rewound.from(47) == nil)
+
+	Rewound.observe(48, "A", "", 100, nil, 99.5)
+	Rewound.arm(48, "Go", 101)
+	Rewound.observe(48, "A", "Go", 102)
+	Rewound.observe(48, "A", "Go", 103, move("n2", "n1", 102.5, "Go"), 102.6)
+	Rewound.resent(48, "Go faster")
+	Rewound.forget(48)
+	Rewound.observe(48, "B", "", 105)
+	check("card link: a resend whose rewind the feed told stayed in A: no Undo after a session change", not Rewound.can_unresend(48))
 end
 
 T.done()

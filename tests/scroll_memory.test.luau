@@ -232,7 +232,7 @@ end
 local lanes_list = clone(sample.list)
 local cards = { view = "agents", lane = "needs", cursor = { needs = 101 }, drafts = {}, gen = "g1", counter = 1 }
 local holder = {}
-local SETTINGS = { sound = true, all_windows = false, quiet = false, actions = C.default_actions() }
+local SETTINGS = { sound = true, all_windows = false, actions = C.default_actions() }
 -- The tree roster.luau draws around the lanes, with `open` open.
 local function app(open, detail, keep)
 	cards.open = open

@@ -1,5 +1,7 @@
 --!strict
 -- Cold-return arithmetic and decisions. No Tern, process, clock or file access.
+-- What a method leaves and costs is lib/compact_estimate.luau's.
+local Estimate = require("./compact_estimate")
 local ModelRole = require("./model_role")
 
 local Cold = {}
@@ -19,17 +21,13 @@ export type Compaction = {
 -- The feed's `restore`: what the last context restore did to the summary `from`.
 -- `refused` means snapcompact did not run and the full context stays restored.
 export type Restore = { from: string, outcome: string, at: number }
-export type Rates = { input: number, output: number, cacheRead: number, cacheWrite: number }
-export type Model = { name: string, window: number, cost: Rates, long: (Rates & { inputThreshold: number })? }
-export type Way = { id: string, label: string, icon: string, cmd: string, after: number, price: number?, later: number?, estimate: boolean, off: boolean?, cached: boolean? }
+export type Model = Estimate.Model
+-- `bound`: `after` and `price` are only a ceiling (no run measured the way).
+export type Way = { id: string, label: string, icon: string, cmd: string, after: number, price: number?, estimate: boolean, off: boolean?, cached: boolean?, bound: boolean? }
 export type Prices = { key: string, model: Model, ttl: number?, price: number?, ways: { Way }, fits: boolean }
--- A role the cold choices offer besides the one the session is on: its
--- name and this send's prices on its model.
-export type Alt = { role: string, prices: Prices }
 -- `undo`: while the context from before an idle summary is still cached
 -- (cache.State `undo_until`, at least UNDO_MARGIN ahead), its deadline.
--- `roles`: Cold.alternatives, in omp's cycle order.
-export type Facts = { tokens: number, summary: Compaction?, here: Prices, roles: { Alt }, undo: number? }
+export type Facts = { tokens: number, summary: Compaction?, here: Prices, undo: number? }
 export type Signals = { jev_unrecoverable: number?, jev_missing: number?, jev_worse: number?, cover: number?, status_or_go: boolean, msg_len: number }
 export type Decision = { rule: string, reason: string, signals: Signals, jev_ms: number? }
 -- `cost` (user, 2026-11-17): the next send's price that makes a card
@@ -107,79 +105,42 @@ function Cold.model_key(value: string?): string?
 	return (ModelRole.split(value))
 end
 
--- The roles the cold choices offer besides the one the session is on
--- (`current`, ModelRole.current; nil for a pick with no role, which offers
--- them all): every role of omp's Ctrl+P cycle, the user's own roles and
--- order (ModelRole.cycle), in that order, each priced on its model,
--- dearer ones too (user, 2026-11-29: "let the user pick from any of their
--- cycleorder roles"; 2026-11-17: "it needs to work for users with a
--- modified role set"). `price_of` prices a model key; a role whose model
--- is not in the catalog (nil) is left out, one priced at zero shows tokens.
-function Cold.alternatives(roles: any, order: { string }?, current: string?, price_of: (string) -> Prices?): { Alt }
-	local out: { Alt } = {}
-	if type(roles) ~= "table" then return out end
-	for _, role in (ModelRole.cycle(roles, nil, nil, order)) do
-		local key = if role ~= current then Cold.model_key(roles[role]) else nil
-		local p = if key ~= nil then price_of(key) else nil
-		if p ~= nil then table.insert(out, { role = role, prices = p }) end
-	end
-	return out
-end
-
--- The offered role named `role`, or nil.
-function Cold.alt(f: Facts, role: string?): Alt?
-	if role == nil then return nil end
-	for _, alt in f.roles do
-		if alt.role == role then return alt end
-	end
-	return nil
-end
-
-local function rates(model: Model, tokens: number): Rates
-	return if model.long ~= nil and tokens > model.long.inputThreshold then model.long else model.cost
-end
-
-function Cold.miss(model: Model, key: string, tokens: number, ttl: number?): number?
-	local r = rates(model, tokens)
-	if r.input <= 0 then return nil end
-	local writes = r.cacheWrite > 0 and string.match(key, "^openai/") == nil and string.match(key, "^openai%-codex/") == nil
-	local rate = if writes and ttl == 3600 then 2 * r.input
-		elseif writes then r.cacheWrite else r.input
-	return rate / 1e6
-end
-
+-- The next send of a cold card as it is, and what else it could send: after
+-- omp's idle summary (`before`: the context it replaced) the restored full
+-- context or Snapcompact on it; else the two methods with no model call,
+-- which Cold.warns weighs. Snapcompact on a context no run measured (at or
+-- under omp's target) is left out of those two; after a restore it stays a
+-- choice, bound by the restored size, which omp lets it only shrink.
 -- `cached`: the context from before the summary is still in the prompt cache
 -- (Facts.undo), so restoring it reads `before` at the cache-read rate.
-function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, cached: boolean?): Prices
-	local function price(n: number): number?
-		local rate = Cold.miss(model, key, n, ttl)
-		return if rate ~= nil then n * rate else nil
-	end
+-- `standing`: the method of the compaction the context stands on.
+function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, cached: boolean?, standing: string?): Prices
 	local ways: { Way } = {}
-	local function add(id: string, label: string, icon: string, command: string, n: number, call: boolean)
-		local later = price(n)
-		table.insert(ways, { id = id, label = label, icon = icon, cmd = command, after = n,
-			price = if call and later ~= nil then tokens * rates(model, tokens).input / 1e6 + later else later,
-			later = if call then later else nil, estimate = id ~= "full", off = if n > model.window then true else nil })
+	local function add(id: string, label: string, icon: string, command: string, method: string, on: number, keep: boolean?)
+		local c: Estimate.Context = { tokens = on, key = key, model = model, ttl = ttl, standing = if before == nil then standing else nil }
+		local e = Estimate.of(method, c)
+		local bound = e.after == nil and keep == true
+		if bound then e = Estimate.of("none", c) end
+		local after = e.after
+		if after == nil then return end
+		table.insert(ways, { id = id, label = label, icon = icon, cmd = command, after = after, price = e.send,
+			estimate = id ~= "full", off = if after > model.window then true else nil, bound = if bound then true else nil })
 	end
 	if before ~= nil then
-		add("snap", "snapcompact instead", "shrink", Cold.UNCOMPACT_SNAP, before * 0.5, false)
-		add("full", "full context", "revert", Cold.UNCOMPACT_FULL, before, false)
+		add("snap", "snapcompact instead", "shrink", Cold.UNCOMPACT_SNAP, "snapcompact", before, true)
+		add("full", "full context", "revert", Cold.UNCOMPACT_FULL, "none", before)
 		if cached == true then
 			local full = ways[#ways]
-			local read = rates(model, before).cacheRead
+			local read = Estimate.rates(model, before).cacheRead
 			full.price = if read > 0 then before * read / 1e6 else full.price
 			full.cached = true
 		end
 	else
-		-- These medians are estimates, not promises about a particular transcript.
-		add("shake", "shake", "eraser", "shake", tokens * 0.92, false)
-		add("snapcompact", "snapcompact", "shrink", "compact snapcompact", tokens * 0.5, false)
-		add("compact", "compact", "file", "compact remote", tokens * 0.12, true)
+		add("shake", "shake", "eraser", "shake", "shake", tokens)
+		add("snapcompact", "snapcompact", "shrink", "compact snapcompact", "snapcompact", tokens)
 	end
-	-- After a summary there is no hand off: it would write a summary of the summary.
-	if before == nil then add("handoff", "hand off", "share", "handoff", tokens * 0.06, true) end
-	return { key = key, model = model, ttl = ttl, price = price(tokens), ways = ways, fits = tokens <= model.window }
+	return { key = key, model = model, ttl = ttl, price = Estimate.of("none", { tokens = tokens, key = key, model = model, ttl = ttl }).send,
+		ways = ways, fits = tokens <= model.window }
 end
 
 Cold.UNPRICED = 100000
@@ -199,17 +160,14 @@ end
 -- expires (the command, its confirmation, then the send).
 Cold.UNDO_MARGIN = 30
 
-function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings: Settings, order: { string }?): Facts?
+function Cold.facts(agent: any, now: number, catalog: any): Facts?
 	if not Cold.cold(agent, now) or agent.parked or agent.undrawn then return nil end
 	local summary = if agent.state == "idle" then Cold.summary(agent.compaction) else nil
 	local key = Cold.model_key(agent.model_key) or ""
 	local models = if type(catalog) == "table" and type(catalog.models) == "table" then catalog.models else {}
 	local model = models[key]
 	local window = if type(model) == "table" then model.window else nil
-	if window == nil and type(agent.context_total) == "string" then
-		local n, unit = string.match(agent.context_total, "^(%d+%.?%d*)([KMB]?)$")
-		window = if n ~= nil then (tonumber(n) :: number) * (if unit == "B" then 1e9 elseif unit == "M" then 1e6 elseif unit == "K" then 1e3 else 1) else nil
-	end
+	if window == nil and finite(agent.context_window) then window = agent.context_window end
 	local tokens = if finite(agent.context_tokens) then agent.context_tokens elseif finite(agent.context) and window ~= nil then agent.context * window elseif summary ~= nil then summary.after else nil
 	if tokens == nil then return nil end
 	if type(model) ~= "table" then
@@ -222,28 +180,19 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	-- UNDO_MARGIN to run: only on the same model (the cache is per model).
 	local until_at = if summary ~= nil and type(cache) == "table" and finite(cache.undo_until) then cache.undo_until else nil
 	local undo = if until_at ~= nil and until_at - now >= Cold.UNDO_MARGIN then until_at else nil
-	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil), roles = {}, undo = undo }
-	local current = ModelRole.current(roles, agent.current_model, agent.model_role, order)
-	f.roles = Cold.alternatives(roles, order, current, function(k: string): Prices?
-		local m = models[k]
-		-- Cold, on the session's own model too: the presses on the way can
-		-- pass another model, which resets the feed's cache, and a new
-		-- thinking level can miss Anthropic's message cache.
-		return if type(m) == "table" then Cold.prices(tokens, m, k, ttl, before) else nil
-	end)
-	return f
+	local standing = Cold.compaction(agent.compaction)
+	return { tokens = tokens, summary = summary, undo = undo,
+		here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil, if standing ~= nil then standing.method else nil) }
 end
 
+-- A card with omp's idle summary always has its choices. One without warns
+-- when a method with no model call takes a fifth off a next send that costs
+-- at least the setting.
 function Cold.warns(f: Facts, settings: Settings): boolean
 	if f.summary ~= nil then return true end
 	local base = f.here.price or f.tokens
 	local best = base
-	local each = { f.here }
-	for _, alt in f.roles do table.insert(each, alt.prices) end
-	for _, p in each do
-		if p.fits then best = math.min(best, p.price or f.tokens) end
-		for _, way in p.ways do if not way.off then best = math.min(best, way.price or way.after) end end
-	end
+	for _, way in f.here.ways do if not way.off then best = math.min(best, way.price or way.after) end end
 	if base <= 0 or 1 - best / base < 0.2 then return false end
 	if settings.cost <= 0 then return false end
 	if f.here.price == nil then return f.tokens >= Cold.UNPRICED end
@@ -304,8 +253,7 @@ end
 -- What each call after the first costs: a cache read of the context (what a
 -- call adds costs the same whichever context it starts from).
 function Cold.per_turn(q: Prices, tokens: number): number
-	local r = if q.model.long ~= nil and tokens > q.model.long.inputThreshold then q.model.long else q.model.cost
-	return tokens * r.cacheRead / 1e6
+	return tokens * Estimate.rates(q.model, tokens).cacheRead / 1e6
 end
 
 -- The cached full context, while the context from before the summary is
@@ -365,7 +313,7 @@ function Cold.offer(f: Facts, agent: any, decision: Decision): any
 	local prices, room = { keep = f.here.price }, { keep = Cold.room(f.tokens) }
 	local snap_est = nil
 	for _, way in f.here.ways do
-		if way.id == "snap" or way.id == "full" then
+		if (way.id == "snap" or way.id == "full") and not way.bound then
 			prices[way.id], room[way.id] = way.price, Cold.room(way.after)
 			if way.id == "snap" then snap_est = way.after end
 		end

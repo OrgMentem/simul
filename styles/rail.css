@@ -125,12 +125,72 @@
 		margin: 0;
 		background: none;
 	}
-	/* The idle lane's first pip of a tier (lib/snooze.luau Snooze.idle_rail): a
-	   gap marks where the cold tier starts. As specific as the pip's own rule
-	   above (`margin: 0`) plus the class, so it wins in every layout. */
-	& .ar-rail-pip.ar-rail-pip.is-tier-start {
-		margin-top: 6px;
+	/* The first pip after the warm/cold edge (lib/rail_tiers.luau): a small
+	   gap where a sleeve ends or starts. The bar gives it up inside its own
+	   pip, 4 px off its top, so the edge adds no height and a full rail keeps
+	   every pip in view (0.393.3; a margin on the pip pushed the last one
+	   past the rail's clip). In a full rail (6 px pips) the gap gives way to
+	   the bar's 3 px, the height every bar has there. The pip holds its
+	   sleeve (`position: relative`). */
+	& .ar-rail-pip.ar-rail-pip {
+		position: relative;
+		&.is-tier-start > :is(.ar-rail-bar, .ar-ld-pin) {
+			align-self: flex-end;
+			height: calc(100% - 4px);
+			min-height: 3px;
+		}
 	}
+}
+/* The warm sleeve (0.392.0, lib/rail_tiers.luau): a 9 px band in a faint
+   warm tint round each warm pip's bar, joined pip to pip (the pip's padding
+   is inside it), rounded and closed at the run's ends. Only its sides and
+   caps are tinted: the 3 px down the middle stays clear, so a dim bar shows
+   over the gutter in its own colour, as off the sleeve (0.393.3). */
+.ar-rail-trk {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 2.5px;
+	right: 2.5px;
+	box-sizing: border-box;
+	border: 0 solid color-mix(in srgb, var(--warn) 34%, var(--_a));
+	border-left-width: 3px;
+	border-right-width: 3px;
+}
+.ar-rail-pip.is-run-first > .ar-rail-trk {
+	top: -1px;
+	border-top-width: 2.5px;
+	border-top-left-radius: 4.5px;
+	border-top-right-radius: 4.5px;
+}
+.ar-rail-pip.is-run-last > .ar-rail-trk {
+	bottom: -1px;
+	border-bottom-width: 2.5px;
+	border-bottom-left-radius: 4.5px;
+	border-bottom-right-radius: 4.5px;
+}
+/* A warm run that starts at the edge: its 2.5 px cap ends where the bar
+   starts, as on any run's first pip. The bar sits at the pip's foot
+   (above), so the sleeve is the bar (pip - 7 px, at least 3 px) + the cap
+   + 1.5 px of padding below; 1 px more when the run also ends there
+   (`bottom: -1px`). */
+.ar-rail-pip.is-tier-start.is-run-first > .ar-rail-trk {
+	top: auto;
+	height: calc(100% - 3px);
+	min-height: 7px;
+}
+.ar-rail-pip.is-tier-start.is-run-first.is-run-last > .ar-rail-trk {
+	height: calc(100% - 2px);
+	min-height: 8px;
+}
+/* The open card's 6 px bar: the clear middle widens to its width, so the
+   bar shows over the gutter while it grows in (ar-a6) too. */
+.ar-rail-pip.is-open > .ar-rail-trk {
+	border-left-width: 1.5px;
+	border-right-width: 1.5px;
+}
+.ar-rail-pip.is-warm > .ar-rail-bar {
+	position: relative;
 }
 .ar-rail-bar {
 	width: 3px;
@@ -180,6 +240,10 @@
 	.ar-app .ar-rail-pip.ar-rail-pip {
 		width: 22px;
 	}
+	.ar-rail-trk {
+		left: 6.5px;
+		right: 6.5px;
+	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
@@ -189,6 +253,10 @@
 	}
 	.ar-app .ar-rail-pip.ar-rail-pip {
 		width: 22px;
+	}
+	.ar-rail-trk {
+		left: 6.5px;
+		right: 6.5px;
 	}
 }
 /* end short copy */
@@ -223,6 +291,25 @@
 			justify-content: flex-start;
 			padding: 1.5px 0 1.5px 3px;
 		}
+		/* The sleeve round the bar at the edge. */
+		& .ar-rail-trk {
+			left: auto;
+			right: 0;
+			width: 9px;
+		}
+		&.is-thumb-left .ar-rail-trk {
+			left: 0;
+			right: auto;
+		}
+		/* The open 6 px bar sits 3 px off the edge: clear its width. */
+		& .ar-rail-pip.is-open > .ar-rail-trk {
+			border-left-width: 0;
+			border-right-width: 3px;
+		}
+		&.is-thumb-left .ar-rail-pip.is-open > .ar-rail-trk {
+			border-left-width: 3px;
+			border-right-width: 0;
+		}
 	}
 }
 /* short copy (tools/short_css.py) */
@@ -236,6 +323,25 @@
 			width: 100%;
 			justify-content: flex-start;
 			padding: 1.5px 0 1.5px 3px;
+		}
+		/* The sleeve round the bar at the edge. */
+		& .ar-rail-trk {
+			left: auto;
+			right: 0;
+			width: 9px;
+		}
+		&.is-thumb-left .ar-rail-trk {
+			left: 0;
+			right: auto;
+		}
+		/* The open 6 px bar sits 3 px off the edge: clear its width. */
+		& .ar-rail-pip.is-open > .ar-rail-trk {
+			border-left-width: 0;
+			border-right-width: 3px;
+		}
+		&.is-thumb-left .ar-rail-pip.is-open > .ar-rail-trk {
+			border-left-width: 3px;
+			border-right-width: 0;
 		}
 	}
 }

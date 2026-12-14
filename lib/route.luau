@@ -90,6 +90,7 @@ export type Extra = {
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
+	members: { { identity: C.Identity, title: string } }?,
 	restart_reason: "feed"?,
 	restart_elsewhere: number?,
 	pending: string?,
@@ -1145,14 +1146,10 @@ end
 
 -- Taps ------------------------------------------------------------------------------
 
--- How long after a tap opened or closed a card a second tap still belongs to
--- it (ms), so a double tap on a card jumps to its agent (macOS waits 500 ms
--- for a double click by default, iOS about 300 ms).
+-- Ignore rapid taps on controls that slide under the pointer as a card moves.
 Route.DOUBLE_MS = 450
 
--- The card a tap just opened, closed (`closed`) or jumped from (`jumped`), and
--- when (`tern.now()`).
-export type Tap = { pane: number, at: number, jumped: boolean?, closed: boolean? }
+export type Tap = { pane: number, at: number, closed: boolean? }
 
 
 -- What a tap on the card or row of `pane` does, in the view on screen. `head`:
@@ -1164,7 +1161,7 @@ export type Tap = { pane: number, at: number, jumped: boolean?, closed: boolean?
 -- has the focus (`typing`: the first tap only leaves the field, on the phone
 -- it puts the keyboard away); else "close" on its header, as esc does (user,
 -- 2026-11-02: "make tapping an agent card header collapse the card"), and
--- "jump" anywhere else. An open crew card shows its picked member
+-- "stay" anywhere else. An open crew card shows its picked member
 -- (`crew_active`, the pane C.open_pane gives), but its header acts on the
 -- crew's root (`ui.open`), so a tap there closes the crew card too.
 function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): string
@@ -1176,26 +1173,17 @@ function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): str
 	if typing == open then
 		return "leave"
 	end
-	return if head == true then "close" else "jump"
+	return if head == true then "close" else "stay"
 end
 
--- The pane a click jumps to as the second tap of a double tap, or nil. The
--- first tap opened `tap.pane` and moved it (the card grows, the lane scrolls it
--- into place) or closed it (the cards under it move up), so the second tap
--- lands on whatever slid under the finger. After a close, any card's tap area
--- counts. After an open, only the opened card's own tap area and buttons
--- count, so a double tap never presses a button that moved there: the
--- opened card sits between the header of the card before it and the header
--- of the card after it (the carousel, carousel.css), and a quick tap on one of
--- those headers steps to that card (user, 2026-11-03: "allows user quick
--- prev/next taps like a carousel").
+-- Protect moving controls, but always allow a harmless copy.
 function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?
-	if tap == nil or now - tap.at > Route.DOUBLE_MS then
+	if tap == nil or now - tap.at > Route.DOUBLE_MS or string.sub(act, 1, 5) == "copy-" then
 		return nil
 	end
 	-- Acts on one agent carry its pane first: `head=7`, `dismiss=7`, `quick=7:2`.
 	local pane = tonumber(string.match(value or "", "^(%d+)"))
-	if (act == "card" or act == "head") and (tap.closed or tap.jumped) then
+	if (act == "card" or act == "head") and tap.closed then
 		return tap.pane
 	end
 	if pane == tap.pane then
@@ -1212,6 +1200,44 @@ end
 -- cancels"); ⇥ ← → go to Cancel and esc cancels.
 function Route.sheet(kind: C.SheetKind, pane: number?): C.Sheet
 	return { kind = kind, pane = pane, sel = 1, cancel = false }
+end
+
+-- Freeze just the members on this card, not a hidden branch of the crew
+-- or an agent that joins while the confirmation is open.
+function Route.close_crew(ui: C.Ui, list: C.List?, root: number): C.Sheet?
+	local crew = Crew.find(list, root)
+	if crew == nil or list == nil then return nil end
+	local sheet = Route.sheet("close", root)
+	local members = {}
+	for _, pane in Crew.order(Crew.shown(ui, crew)) do
+		local agent = Model.by_pane(list.agents, pane)
+		if agent == nil then return nil end
+		table.insert(members, { identity = Route.identity(agent), title = agent.title })
+	end
+	Route.extra(sheet).members = members
+	return sheet
+end
+
+-- Before sending the first close, reject an already stale confirmation.
+-- Each window still checks its own member immediately before stopping it.
+function Route.close_ready(sheet: C.Sheet, list: C.List?): boolean
+	local members = Route.extra(sheet).members
+	if members == nil then return true end
+	local Actions = require("./actions")
+	for _, member in members do
+		local agent = Model.by_pane(if list then list.agents else nil, member.identity.pane)
+		if not Actions.identity_ok(agent, member.identity) then return false end
+	end
+	return true
+end
+
+-- Only a successful close releases the next member. A refusal, timeout
+-- or lost acknowledgement must never release the lead.
+function Route.close_next(sheet: C.Sheet, status: string): boolean
+	local members = Route.extra(sheet).members
+	if members == nil or status ~= "done" or #members <= 1 then return false end
+	table.remove(members)
+	return true
 end
 
 function Route.confirmation(kind: C.SheetKind): boolean
@@ -1232,13 +1258,18 @@ end
 
 -- What the confirm button of a sheet asks for. nil: a confirmation on Cancel
 -- (nothing is asked), a sheet that has nothing to confirm, or a form that is
--- not ready. A confirmed sheet asks for exactly one action.
+-- not ready. A crew close takes one member at a time, the lead last.
 function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 	local extra = Route.extra(sheet)
 	if CONFIRM[sheet.kind] and sheet.cancel then
 		return nil
 	end
 	if sheet.kind == "close" then
+		local members = extra.members
+		if members ~= nil then
+			local identity = members[#members].identity
+			return { act = "close", pane = identity.pane, identity = identity }
+		end
 		-- A background agent's close names its window (no identity: no window
 		-- call reaches it, lib/actions.luau `background_of`).
 		local row = extra.background

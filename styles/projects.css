@@ -258,8 +258,7 @@
 		&.is-cursor { background: var(--_j); }
 	}
 }
-:where(html:not(.tn-phone)) .ar-app.ar-app.ar-app.is-spot .ar-prow.is-cursor,
-:where(html.tn-phone) .ar-app.ar-app.ar-app.is-spot-ph .ar-prow.is-cursor {
+html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	background: var(--_h);
 }
 .ar-prow {
@@ -714,3 +713,12 @@
 
 /* Find's "Other folders" card (0.134.0, lib/v_projects.luau other_card): closed sessions in folders with no project card. */
 .ar-pother .ar-pfolder { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); font-size: 11.5px; }
+
+/* Kit in the Arena without a matching Spheres (lib/kit_view.luau V.body):
+   Spheres' kit.css is absent or older here, so Simul styles this state. */
+.sf-region .kit-a.ar-kit-out { display: flex; flex: auto; flex-direction: column; }
+.sf-region .ar-kit-out > .kit-mx { display: flex; flex: auto; flex-direction: column; align-items: center; justify-content: center; }
+.ar-kit-need { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 520px; padding: 24px 16px; text-align: center; }
+.ar-kit-need-t { color: var(--t2); font-size: 14px; }
+.ar-kit-need-a { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.ar-kit-need > .ar-draft-state { color: var(--t2); font-size: 13px; text-align: left; }

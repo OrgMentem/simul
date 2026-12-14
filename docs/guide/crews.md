@@ -16,6 +16,25 @@ If a parent leaves the list, its child can head a crew with its own workers.
 
 ## Read a crew card
 
+The header starts with the lead's project mark, as the lead's own card
+does: a badge on the mark shows the lead's reason or a spinner shows that
+it works. The dots at the right end show the workers, then their count.
+The header keeps the lead's full title when you switch tabs.
+Each tab shows the member's short name. Its messages appear below the tabs.
+
+- Tap the header dots on an open crew to see all titles. Select a row to switch tabs.
+  The lead's row comes first, and the workers' rows sit under it, indented.
+  When the lead never took a worker's report and did not use it, that row has
+  **Land**: it asks the lead to land the worker's work.
+  Each row has an **×** that closes only that agent. Simul asks before it
+  closes the lead, and the workers stay open.
+  The list grows down to the reply field as its rows need, then scrolls.
+- Select **×** on the active tab to close only that agent. If you close the lead,
+  the workers stay open. A thin rule sets the lead's tab apart from the workers' tabs.
+- Select **×** in the card header to close the crew. Check the list of
+  agents before you confirm. Simul stops their turns and deletes their drafts.
+  It leaves agents outside the list open.
+
 The lead's tab comes first, then workers who need you in queue order,
 then the other workers in pane order. Workers who need you but have no
 queue position come after those with one. Ties follow pane order.
@@ -58,8 +77,19 @@ appears in **Needs you**.
 In the worker's [header menu](../reference/menus.md),
 **Leave crew (reports to you)** lists the worker separately and makes it
 report to you.
+When the lead finished with an idle worker or closed, a message you send the
+worker does the same, from Simul or typed in its omp pane. The crew card
+shows this note above the reply field: **After you reply, this worker reports
+to you.** The note stays visible when omp suggests a reply or you type your own.
+The worker reads a note with your prompt that it reports to you now.
+A `/` command does not move the worker. Neither does a `?` side question in Simul.
+If your omp session is older than this feature, restart it for prompts in its pane
+to move the worker.
 Leaving cancels the open messages its parent sent to it. Later messages
 still go through.
+
+If a worker's folder is gone (for example, a removed worktree), a folder with
+a minus takes the place of its project mark.
 
 **Join parent's crew** makes a child report to its parent, even if it has
 always reported to you. Joining does not restore cancelled messages. If a

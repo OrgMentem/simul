@@ -15,7 +15,7 @@
 }
 /* Needs-you: lane, reason icon and cache line mark it. */
 /* Active card: 2px accent ring (0.86.0; user, 2026-11-11, design A). One ::after; border clear, since both drew arcs with a seam (0.89.5). */
-.ar-card.is-cursor {
+:where(html:not(.tn-touch)) .ar-card.is-cursor {
 	border-color: transparent;
 	background-clip: padding-box;
 	&::after {
@@ -31,15 +31,11 @@
 		font-weight: 650;
 	}
 }
-/* The cache line is a needs-you card's top edge: no top border (0.86.0);
-   in Spotlight, the active card's too (below).
-   Spotlight is a root class per device (0.257.0): `is-spot` on the Mac,
-   `is-spot-ph` on the phone, picked by `html.tn-phone` (only the phone
-   shell sets it; base.css). One view serves both, so Luau cannot pick.
-   `:where()` keeps each rule's weight what it was with `.is-spot` alone. */
-.ar-app .ar-card.is-needs.has-cache:not(.is-cursor) { border-top-width: 0; }
-/* Ring (no Spotlight on this device). */
-:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
+/* Only desktop reserves space for a ring. A phone tap leaves no keyboard
+   selection behind, even when both clients share the same roster. */
+.ar-app .ar-card.is-needs.has-cache:not(.is-cursor),
+html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
+:where(html:not(.tn-touch)) .ar-app {
 /* The ring covers the bar's top 2px; offset so nothing shifts. The bar
    reaches 1px up under the ring, so no card shows between them. The user's
    iPhone drew the ring at y 192.08pt and the bar at 195pt, 0.92pt below it,
@@ -66,7 +62,7 @@
 	}
 }
 }
-:is(.ar-card-head, .ar-crew-heading, .ar-mk-top, .ar-mk-steps, .ar-naf-card-top, .ar-qa-prev-row, .ar-cold-opt-top) {
+:is(.ar-card-head, .ar-crew-heading, .ar-mk-top, .ar-mk-steps, .ar-naf-card-top, .ar-qa-prev-row) {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -83,6 +79,18 @@
 	background: var(--_h);
 }
 }
+/* omp can supply a colour emoji instead of a font icon. Filter the title
+   text alone, not the crew's status marks or project tile. */
+.ar-card-title:not(.ar-crew-title),
+.ar-crew-title-t,
+.ar-ct-full,
+.ar-ptitle,
+.ar-sheet-agent-t,
+.ar-ses-row-title,
+.ar-naf-line-title {
+	filter: grayscale(100%);
+}
+
 .ar-card-title {
 	flex: auto;
 	min-width: 0;
@@ -287,8 +295,8 @@
 & button.ar-origin:hover {
 	color: var(--t1);
 }
-& .ar-origin.is-loose {
-	color: var(--sf-c-warning);
+& .ar-origin.is-gone {
+	color: var(--t3);
 }
 }
 /* The context mark at a card's line end (0.133.0; lib/v_marks.luau
@@ -767,34 +775,19 @@
 	background: var(--sf-shade);
 }
 /* Active row ring. */
-.ar-card:is(.is-idle, .is-row).is-cursor:not(.is-open) {
+:where(html:not(.tn-touch)) .ar-card:is(.is-idle, .is-row).is-cursor:not(.is-open) {
 	border-color: var(--accent);
 }
-.ar-card:is(.is-idle, .is-row).is-cursor:not(.is-open)::after {
+:where(html:not(.tn-touch)) .ar-card:is(.is-idle, .is-row).is-cursor:not(.is-open)::after {
 	content: none;
 }
 .ar-card.is-idle.is-open {
 	background: var(--_h);
 }
-/* Spotlight: others fade, hover restores. A card an arrival lights
-   (arrival.css, lib/arrival.luau) keeps full strength; on the card that
-   holds the banners (`ar-ld-host`) only the banners do (arrival.css).
-   `--_p` is the fade, set on every card so both fades share the hover;
-   only the rules that read it skip the active card. The device's class
-   picks it (the cache line above). The active card's neighbours above and
-   below (`is-by`, lib/v_lanes.luau) fade less, and less again while it is
-   folded (`is-by-shut`): a folded card says the lane's other headers are
-   wanted (user, 2026-11-26). */
-:where(html:not(.tn-phone)) .ar-app.is-spot, :where(html.tn-phone) .ar-app.is-spot-ph {
-& .ar-card.is-needs.has-cache { border-top-width: 0; }
-& .ar-card.is-cursor::after { content: none; }
-& .ar-card.is-cursor { border-color: color-mix(in srgb, var(--t1) 22%, transparent); }
-& .ar-card.is-cursor:is(.is-idle, .is-row) { border-color: transparent; background: var(--_h); }
-& .ar-card { --_p: 0.5; }
-& .ar-card.is-by { --_p: 0.68; }
-& .ar-card.is-by-shut { --_p: 0.8; }
-& .ar-card:hover { --_p: 0.85; }
-& .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * { opacity: var(--_p); }
+/* The carousel alone sets phone contrast. Do not fade its children again. */
+html.tn-touch .ar-card.is-open {
+	border-color: color-mix(in srgb, var(--t1) 22%, transparent);
+	&:is(.is-idle, .is-row) { border-color: transparent; background: var(--_h); }
 }
 .sf-region.sf-region .ar-card-main.is-row {
 	flex-direction: row;
@@ -2865,8 +2858,8 @@
 	& .ar-card-title { flex: 1; min-width: 0; }
 }
 .ar-crew-title { display: flex; align-items: center; gap: 6px; }
-/* The header's right end: its loose workers (one by name, several by count),
-   then a lamp per worker in its own lane's colour and their count. A worker
+.ar-crew-title-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* The header's right end: a lamp per worker and their count. A worker
    that needs you takes its reason's palette tone (U.lane_class, rail.css),
    the text colour when that tone is muted, so it still stands apart from an
    idle worker's grey. */
@@ -2886,21 +2879,28 @@
 	& .sf-icon { width: 11px; height: 11px; }
 }
 .ar-crew-n { margin-left: 2px; }
-.ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
-/* A loose worker's close and land, under the tabs. */
-.ar-crew-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 8px; }
+/* A folder that is gone, where the project mark goes: the tab's glyph in
+   place of its dot, the card header's tile (and a closed card's mark, above). */
+.ar-ct > .ar-crew-gone {
+	display: inline-flex; flex: none; color: var(--t3);
+	& .sf-icon { width: 13px; height: 13px; }
+}
+.ar-hd-tile.is-gone > .ar-ptile {
+	display: inline-flex; align-items: center; justify-content: center;
+	background: var(--l1); color: var(--t3);
+	& .sf-icon { width: 62%; height: 62%; }
+}
+/* Ask an unreported worker's parent to land its work. */
 .sf-region.sf-region {
 & .ar-crew-act {
-	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
+	display: inline-flex; flex: none; align-items: center; height: 26px; padding: 0 10px;
 	border-radius: var(--_f); background: var(--l2); font-size: 12px; color: var(--t1);
 	&:hover { background: var(--sf-shade); }
 }
 }
 .ar-crew-preview { color: var(--t2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The member tabs: one row as wide as its tabs, up to the card's width less
-   its side margins (--m, which the narrow and short blocks below change with
-   the margin); past that it scrolls sideways (Crew.order puts the members
-   that need you first). Without a cap the row ran out of the card. The
+/* The member tabs scroll sideways beneath a fade at the right.
+   Crew.order puts the members that need you first. The
    `.ar-card` outranks the carousel's `.ar-card.cs-n0 > * { flex: 0 1 auto }`
    (carousel.css, short and stacked layouts), which shrank the row to its
    4 px of padding on a phone on its side.
@@ -2912,12 +2912,54 @@
    its member's cache line along its top edge, as the card's own top line:
    the text at 42%, the error colour near cold. */
 .ar-card.ar-crew {
-	& [data-role='ar.crew-tabs'] { --m: 10px; display: flex; align-self: flex-start; gap: 2px; flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; padding: 2px; scroll-padding: 0 2px; border-radius: 9px; box-sizing: border-box; background: var(--l1); }
-	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t3); white-space: nowrap; }
+	& [data-role='ar.crew-tabs'] { --tab-h: 24px; display: flex; align-self: stretch; flex: none; margin: 6px 10px 0; border-radius: 9px; background: var(--l1); }
+	& .ar-crew-members { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; padding: 2px; scroll-padding: 0 2px; }
+	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: var(--tab-h); padding: 0 0 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t3); white-space: nowrap; }
+	& .ar-ct .ar-ct-x { flex: none; width: var(--tab-h); height: 100%; color: var(--t3); border-radius: 6px; }
+	& .ar-ct .ar-ct-x.is-close { margin-left: -5px; }
+	& .ar-ct .ar-ct-x:hover { background: var(--l2); color: var(--sf-c-error); }
+	& .ar-ct .ar-ct-x .sf-icon { width: 12px; height: 12px; }
 	& .ar-ct:is(:hover, .is-on) { color: var(--t1); }
 	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }
 }
-.ar-ct > .is-n { color: var(--warn); }
+.sf-region.sf-region .ar-crew .ar-crew-titles {
+	display: inline-flex; align-items: center; height: 32px; margin: -6px 0; padding: 0 4px; border-radius: 7px; color: var(--t2);
+	&:hover { color: var(--t1); background: var(--l2); }
+}
+.ar-card.ar-crew [data-role='ar.crew-tabs']:not(.ar-crew-list) .ar-crew-members {
+	padding-right: 18px;
+	mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+}
+.ar-card.ar-crew .ar-ct:not(.is-on) { padding-right: 10px; }
+/* The lead's tab comes first, set apart from its workers' tabs by a rule
+   (user, 2026-12-13: "we should distinguish the lead from the workers"). */
+.ar-card.ar-crew .ar-ct-sep { flex: none; align-self: center; width: 1px; height: 14px; margin: 0 3px; background: var(--l3); }
+/* The member list (the header dots) takes its rows' height, at most the room
+   down to the composer: the picked member's text box gives way to it (user,
+   2026-12-13: "the crew panel should fill the composer as needed"). It is
+   Tern's scroll node, whose thumb shows on each scroll, also on a phone
+   (lib/v_crew.luau Crew.card); the thumb runs in a gutter right of the
+   rows' × buttons. The workers' rows sit under the lead's, indented along a
+   guide line. */
+.ar-card.ar-crew.is-listing {
+	& > [data-role='ar.crew-tabs'] { flex: 0 1 auto; min-height: 0; flex-direction: column; }
+	/* The text box keeps the 18 px the context meter lays over it, so the
+	   meter never covers the list's last row; the stream's pill, which floats
+	   above that box, waits for the list to close. */
+	& > :is(.ar-card-body, .ar-card-scroll) { flex: 1 1 0; min-height: 18px; }
+	& .ar-s-pill { display: none; }
+}
+.ar-card.ar-crew [data-role='ar.crew-tabs'].ar-crew-list {
+	& > [data-role=ar-crew-scroll] {
+		flex: 0 1 auto; min-height: 0;
+		& > .sf-scroll-view { display: flex; flex-direction: column; gap: 2px; padding: 2px 12px 2px 2px; overscroll-behavior: contain; }
+		& > .sf-scroll-bar > .sf-scroll-thumb { background: var(--t3); }
+	}
+	& .ar-crew-workers { display: flex; flex-direction: column; gap: 2px; margin-left: 13px; padding-left: 4px; border-left: 1px solid var(--l3); }
+	& .ar-ct { min-height: 34px; height: auto; align-self: stretch; padding-right: 0; }
+	& .ar-ct-full { flex: 1; min-width: 0; padding: 7px 0; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.25; }
+	& .ar-ct .ar-ct-x { height: 34px; width: 34px; }
+}
 .ar-crew-ttl {
 	position: absolute; inset: 0 0 auto; height: 2px; background: rgb(from var(--t1) r g b / 9%);
 	& > i { display: block; height: 100%; background: rgb(from var(--t1) r g b / 42%); }
@@ -2938,7 +2980,7 @@
 }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 @media (max-width: 520px) {
-	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; --m: 6px; }
+	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 5px 6px 0; --tab-h: 28px; }
 	.ar-crew-count { font-size: 11px; }
 }
 .ar-crew { min-width: 0; max-width: 100%; }
@@ -2951,7 +2993,7 @@
 	}
 	.ar-crew-heading { width: 100%; }
 	.sf-region.sf-region .ar-crew .ar-card-main { padding: 4px 10px; }
-	.ar-card.ar-crew [data-role='ar.crew-tabs'] { align-self: flex-start; margin: 2px 10px; --m: 10px; }
+	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 2px 10px 0; --tab-h: 26px; }
 }
 
 /* Asks (lib/v_asks.luau). */
@@ -3190,9 +3232,8 @@
 /* Tern's icons in place of Unicode marks (0.98.0). */
 .sf-region.sf-region {
 	& :is(.ar-reason-i, .ar-hd-ri, .ar-draft, .ar-todo-m, .ar-mk-pick) .sf-icon { width: 12px; height: 12px; }
-	& :is(.ar-ask-noted, .ar-crew-loose, .ar-crew-act) .sf-icon { width: 11px; height: 11px; }
+	& .ar-ask-noted .sf-icon { width: 11px; height: 11px; }
 	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
-	& .ar-crew-title .sf-icon { color: var(--t2); }
 	& :is(.ar-reason-i, .ar-hd-ri).is-dot { width: 4px; height: 4px; margin: 0 2px; border-radius: 2px; background: currentColor; }
 }
 
@@ -3235,7 +3276,11 @@
 		z-index: 3;
 		overflow: visible;
 	}
-	& > .ar-card-main::after {
+	/* Crew tabs stay opaque. Fade only the scroller below the tabs and any member update. */
+	&.ar-crew > :is(.ar-card-body,.ar-card-scroll) {
+		mask-image: linear-gradient(180deg, transparent, #000 10px);
+	}
+	&:not(.ar-crew) > .ar-card-main::after {
 		content: "";
 		position: absolute;
 		left: 0;

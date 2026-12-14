@@ -14,6 +14,7 @@ local Commands = require("./commands")
 local cache = require("./cache")
 local simul = require("./simul")
 local Links = require("./links")
+local OmpWords = require("./omp_words")
 local Feed = require("./feed")
 local Cold = require("./cold")
 local Idle = require("./idle")
@@ -47,6 +48,8 @@ export type Input = {
 	focus_spheres_file: string?,
 	focus_home: string?,
 	folder_spheres: { [string]: { string } }?,
+	-- Whether the folder of an agent's pane is gone (Agent.cwd_gone).
+	gone: ((pane: number, cwd: string) -> boolean)?,
 }
 
 local LIMIT = C.LIMIT
@@ -141,15 +144,29 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	local message = agent.last_message
 	-- The turn's own text from the transcript comes first: Tern's last message
 	-- can be a notice omp wrote when it resumed the session, which is never
-	-- the agent's text (Contracts.OMP_RESUME_NOTICE).
+	-- the agent's text (OmpWords.RESUME_NOTICE).
 	local source = message
-	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == C.OMP_RESUME_NOTICE then
+	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == OmpWords.RESUME_NOTICE then
 		source = nil
 	elseif source ~= nil and agent.program == "omp" then
 		source = C.without_omp_turn_usage(source)
 	end
 	if facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
 		source = facts.text
+	end
+	-- omp 19.5 moves its branch inside the session file (a rewind, its Undo,
+	-- /tree), and Tern's last message is the newest text of that file, which
+	-- can belong to the branch omp left (2026-12-11 sandbox, omp 19.5.0: after
+	-- a rewind of the first prompt the card showed the abandoned reply). After
+	-- such a move (the feed's `tree`) the feed's text, which follows the
+	-- branch, is the only one: the facts' text, or the feed's own last reply
+	-- when the host trimmed that text from the facts; none only while the
+	-- branch holds no reply.
+	local feed = if facts ~= nil then facts.feed else nil
+	if type(feed) == "table" and feed.tree ~= nil then
+		local last = if type(feed.turn) == "table" then feed.turn.last else nil
+		local reply = if type(last) == "table" and type(last.text) == "string" then last.text else nil
+		source = if facts ~= nil and type(facts.text) == "string" then facts.text else reply
 	end
 	if source ~= nil and source ~= "" then
 		local plain = simul.clip(simul.plain(source), LIMIT.text)
@@ -504,6 +521,8 @@ function WModel.build(input: Input): C.List
 			cancelled = agent.cancelled,
 			prompt_sender = agent.prompt_sender,
 			user_prompt_at = agent.user_prompt_at,
+			cwd_gone = if input.gone ~= nil and agent.state ~= "exited" and input.gone(agent.pane, agent.cwd) then true else nil,
+			reported = agent.reported,
 			queue = queue_index[agent.pane],
 			seen = seen,
 			dismissed = agent.dismissed == true,
@@ -522,6 +541,8 @@ function WModel.build(input: Input): C.List
 			rewound = if agent.rewound ~= nil and (utf8.len(agent.rewound) or math.huge) <= LIMIT.rewound then agent.rewound else nil,
 			rewound_in = agent.rewound_in,
 			rewound_card = if agent.rewound_card == true then true else nil,
+			rewound_undo = if agent.rewound_undo == true then true else nil,
+			resend_undo = if agent.resend_undo == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
 			interrupted = d.interrupted,
 			failed = d.failed,
@@ -550,6 +571,8 @@ function WModel.build(input: Input): C.List
 				row.model_key = usage.provider .. "/" .. usage.model
 			end
 			row.current_model = if type(feed.model) == "string" then feed.model else nil
+			row.model_images = if type(feed.images) == "boolean" then feed.images else nil
+			row.spotlight = if type(feed.spotlight) == "boolean" then feed.spotlight else nil
 			row.model_role = if type(feed.model_role) == "string" then feed.model_role else nil
 			row.cycle_role = feed.cycle_role
 			row.role_overrides = feed.role_overrides
@@ -558,16 +581,34 @@ function WModel.build(input: Input): C.List
 			row.omp_keys = feed.keys
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
+			-- The window in tokens (lib/cold.luau prices by it), not the label.
+			if type(feed.context) == "table" and type(feed.context.window) == "number" then row.context_window = feed.context.window end
 			row.context_thresholds = if type(feed.context) == "table" then C.read_context_thresholds(feed.context.thresholds) else nil
 			-- When omp will compact it while idle, if before its cache goes
-			-- cold: by the settings this omp holds (FEED.md `idle_compaction`).
+			-- cold, and with what: by the settings this omp holds and its plan
+			-- for this model (FEED.md `idle_compaction`). Settings take the
+			-- first feed that carries omp's idle order.
 			local cached = row.cache
 			local settings = Idle.read(feed.idle_compaction)
-			idle_settings = idle_settings or settings
+			local plan = if settings ~= nil then settings.plan else nil
+			row.compact_server = if plan ~= nil then plan.server else nil
+			-- What omp runs before this agent's next send once its cache is
+			-- cold: its own plan's cold step, at or above its threshold
+			-- (lib/compact_sheet.luau); none for a model whose cache never
+			-- expires. Unknown without the feed's token count (the sheet
+			-- then reads the window's settings against the meter).
+			row.cold_plan = if settings == nil or plan == nil or row.context_tokens == nil then nil
+				elseif settings.enabled and settings.threshold > 0 and (row.context_tokens or 0) >= settings.threshold and not plan.persistent then plan.cold
+				else {}
+			if idle_settings == nil or (idle_settings.order == nil and settings ~= nil and settings.order ~= nil) then
+				idle_settings = settings
+			end
 			if cached ~= nil and cached.deadline ~= nil then
 				cached.compacts_at = Idle.at(settings, agent.cache, {
 					program = agent.program, state = agent.state, since = agent.since, tokens = row.context_tokens, model_key = row.model_key,
 				})
+				local plan = if settings ~= nil then settings.plan else nil
+				cached.compacts_with = if cached.compacts_at ~= nil and plan ~= nil then plan.timer[1] else nil
 			end
 		end
 		-- The context from before any compaction stays cached until its own
@@ -707,7 +748,7 @@ function WModel.key(list: C.List): string
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
-			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
+			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.rewound_undo), field(agent.resend_undo), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
@@ -718,6 +759,7 @@ function WModel.key(list: C.List): string
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
 		end
 		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
+		table.insert(parts, "compact:" .. field(agent.compact_server) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
 		if agent.sphere_local then table.insert(parts, "sphere-local") end
 		local policy = agent.sphere_policy
 		if policy ~= nil then table.insert(parts, "sphere-policy:" .. policy.state .. ":" .. (policy.reason or "")) end
@@ -783,7 +825,7 @@ function WModel.key(list: C.List): string
 		end
 		local cached = agent.cache
 		if cached ~= nil then
-			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.compacts_at), field(cached.undo_until), field(cached.compacted_at) }, "\1"))
+			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.compacts_at), field(cached.compacts_with), field(cached.undo_until), field(cached.compacted_at) }, "\1"))
 		else
 			table.insert(parts, "")
 		end
@@ -814,7 +856,7 @@ function WModel.key(list: C.List): string
 		local irc = agent.start_irc
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
-		table.insert(parts, field(agent.loose))
+		table.insert(parts, field(agent.released) .. "\1" .. field(agent.unreported) .. "\1" .. field(agent.cwd_gone))
 		table.insert(parts, field(agent.omp_session) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
@@ -841,7 +883,8 @@ function WModel.key(list: C.List): string
 			field(facts.latest), field(facts.projects),
 			table.concat(others, ";"),
 			if facts.commands ~= nil then "+" .. table.concat(facts.commands, ",") else "-",
-			if facts.idle ~= nil then table.concat({ field(facts.idle.enabled), field(facts.idle.threshold), field(facts.idle.timeout_s), table.concat(facts.idle.methods, ",") }, "\1") else "-",
+			if facts.idle ~= nil then table.concat({ field(facts.idle.enabled), field(facts.idle.threshold), field(facts.idle.timeout_s),
+				if facts.idle.order ~= nil then table.concat(facts.idle.order, ",") else "-", if facts.idle.warm ~= nil then table.concat(facts.idle.warm, ",") else "-" }, "\1") else "-",
 		}, "\t")
 	)
 	local places: { string } = {}

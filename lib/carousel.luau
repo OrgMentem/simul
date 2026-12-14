@@ -8,8 +8,6 @@
 -- its lane shows its header alone, shrunk and faded by its distance from the
 -- open card. Card classes (Card.member, from the distance v_lanes.luau gives):
 --   cs cs-n<0..3> [cs-above | cs-below]   the signed distance, level capped at 3
---   cs-quiet                              the `quiet` setting: a card of another lane
---                                         while a card is open (header alone, n1 look)
 -- A step of the open card to another card of the same stack (j/k, the
 -- arrows, a tap; in the projects view another agent line of the same project
 -- card) rolls the stack: for Carousel.MS every line whose level or side changed
@@ -77,7 +75,7 @@ function Carousel.decorate(state: State, ctx: C.ViewCtx, now: number)
 	if roll ~= nil and (now < roll.at or now - roll.at >= roll.ms) then
 		state.roll, roll = nil, nil
 	end
-	local view: View = { seen = seen, roll = roll, quiet = false }
+	local view: View = { seen = seen, roll = roll }
 	ctx.carousel = view
 	local ui = ctx.ui
 	local list = ctx.visible or ctx.list
@@ -94,15 +92,13 @@ function Carousel.decorate(state: State, ctx: C.ViewCtx, now: number)
 			end
 		end
 	end
-	view.quiet = view.lane ~= nil and ctx.settings.quiet == true
 end
 
 -- A line's classes, with a leading space, or "": `d` its signed distance from
--- the open card (nil: its stack has none), `quiet` a card of another lane under
--- the `quiet` setting. Records `d` in the view's `seen` under `key`.
-function Carousel.classes(view: View?, key: string, d: number?, quiet: boolean?): string
+-- the open card (nil: its stack has none). Records `d` in `seen` under `key`.
+function Carousel.classes(view: View?, key: string, d: number?): string
 	if d == nil then
-		return if quiet then " cs-quiet" else ""
+		return ""
 	end
 	local lv = Carousel.level(d)
 	local out = " cs cs-n" .. lv .. (if d < 0 then " cs-above" elseif d > 0 then " cs-below" else "")
@@ -221,13 +217,6 @@ function Carousel.align(ui: C.Ui, list: C.List?, path: string, align: string): s
 		end
 	end
 	return align
-end
-
--- The root's class, with a leading space, or "": `is-cs-quiet` while the
--- `quiet` setting fades the other lanes (their notices too).
-function Carousel.root_class(ctx: C.ViewCtx): string
-	local view = ctx.carousel
-	return if view ~= nil and view.quiet then " is-cs-quiet" else ""
 end
 
 -- The open card's place in `lane` (1 = first; the lane header says `2 of 6`,

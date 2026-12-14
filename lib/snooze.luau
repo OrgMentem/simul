@@ -21,13 +21,14 @@
 -- agent that is idle sits here too (0.133.0). There are no caption rows and
 -- no tier tags (0.106.0;
 -- user, 2026-11-13: "remove the warm/cold badges from Simul card headers"):
--- the cache line and the rail say the tier, and the rail leaves a gap before
--- each tier's first pip. `J` / `K` step to the next tier's first card or back
+-- the cache line and the rail say the tier: the warm pips sit in a sleeve
+-- (lib/rail_tiers.luau, 0.392.0). `J` / `K` step to the next tier's first card or back
 -- to a tier's first card.
 
 local C = require("./contracts")
 local Idle = require("./idle")
 local Model = require("./model")
+local RailTiers = require("./rail_tiers")
 local U = require("./ui")
 
 local Snooze = {}
@@ -366,7 +367,7 @@ function Snooze.tier_starts(list: C.List, now: number): { [number]: boolean }
 end
 
 -- The idle lane's rail, always shown in the agents view: a pip per card in
--- lane order, a gap before each tier's first; warm pips orange, past the
+-- lane order, the warm tier's in a sleeve (lib/rail_tiers.luau); warm pips orange, past the
 -- alert time red (no pulse); the open card's pip the accent as on every rail.
 -- A card on its way out (a held close, a fold) has no pip, as on the other
 -- rails (Model.settled).
@@ -378,25 +379,34 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 	if #tiers == 0 then
 		return nil
 	end
-	local kids: { any } = {}
-	for ti, tier in tiers do
-		local shown = 0
+	local rows: { { agent: C.Agent, open: boolean, tone: string, left: number? } } = {}
+	local warms: { boolean } = {}
+	for _, tier in tiers do
 		for _, agent in tier.agents do
 			local open = agent.pane == ctx.ui.open
 			if ctx.leaving == nil or not ctx.leaving[agent.pane] or open then
-				shown += 1
 				local face = Model.idle_face(list, agent, ctx.now)
 				local near = Snooze.alert_s(ctx, face)
 				local left = Snooze.left(face, ctx.now)
 				local tone = if left == nil then "mute" elseif left <= near then "due" else "warm"
-				table.insert(kids, U.el("button", {
-					key = "s" .. agent.pane,
-					class = "ar-rail-pip is-t-" .. tone .. (if open then " is-open" else "") .. (if shown == 1 and ti > 1 then " is-tier-start" else ""),
-					title = agent.title .. (if left ~= nil then " · cache " .. tostring(math.ceil(left / 60)) .. "m" else ""),
-					actions = if open then nil else { click = "head=" .. agent.pane },
-				}, { U.div("ar-rail-bar", nil, "bar") }))
+				table.insert(rows, { agent = agent, open = open, tone = tone, left = left })
+				-- The sleeve holds the pips with cache left, the warm and due
+				-- ones: a snoozed card whose cache ran out (or is unknown)
+				-- stays in its tier but out of the sleeve.
+				table.insert(warms, left ~= nil)
 			end
 		end
+	end
+	local kids: { any } = {}
+	for i, row in rows do
+		local agent = row.agent
+		local left = row.left
+		table.insert(kids, U.el("button", {
+			key = "s" .. agent.pane,
+			class = "ar-rail-pip is-t-" .. row.tone .. (if row.open then " is-open" else "") .. RailTiers.classes(warms, i),
+			title = agent.title .. (if left ~= nil then " · cache " .. tostring(math.ceil(left / 60)) .. "m" else ""),
+			actions = if row.open then nil else { click = "head=" .. agent.pane },
+		}, RailTiers.kids(warms[i], U.div("ar-rail-bar", nil, "bar"))))
 	end
 	if #kids == 0 then
 		return nil

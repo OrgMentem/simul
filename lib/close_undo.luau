@@ -14,8 +14,8 @@
 -- An undo (the row's Undo, `u`, or ⌘Z) sends nothing; the card comes back
 -- and opens again. A working agent keeps the close sheet: its close ends a
 -- turn in progress ("maybe only the working lane should have a confirmation
--- prompt"). So does a crew's lead: its close breaks the crew up and leaves
--- its workers loose. A crew's worker, a line of the projects view and a
+-- prompt"). So does a crew's lead: its close breaks the crew up and releases
+-- its workers. A crew's worker, a line of the projects view and a
 -- closed window's row (a background agent) close with an undo as any card
 -- does (user, 2026-12-10: "A, and yes include projects view and background
 -- rows"): the crew card drops the worker's tab and lamp (lib/v_crew.luau
@@ -185,6 +185,8 @@ end
 -- false leaves the sheet up (a working agent, a crew's lead, another view).
 function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): boolean
 	local extra = Route.extra(sheet)
+	-- A stale tap can leave the previous confirmation open.
+	if sheet.pane ~= pane or extra.members ~= nil then return false end
 	local view = roster.ui.view
 	if view ~= "agents" and view ~= "projects" then
 		return false

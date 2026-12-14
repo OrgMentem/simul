@@ -34,7 +34,7 @@ local function context(list, open: number?, palette: string?, over)
 		list = list,
 		now = sample.now,
 		ui = { view = "agents", lane = "needs", open = open, cursor = { needs = open }, drafts = {}, gen = "g1", counter = 1 },
-		settings = { quiet = false, palette = palette, actions = C.default_actions() },
+		settings = { palette = palette, actions = C.default_actions() },
 	}
 	for k, v in over or {} do
 		ctx[k] = v
@@ -126,6 +126,14 @@ do
 	check("signal: a dialog and an ask are your answer, blocked and failed are stuck", by[102].tone == "you" and by[101].tone == "you" and by[104].tone == "stuck" and by[103].tone == "stuck")
 	check("a card not seen since it began to wait is unseen, one you looked at is not", by[102].unseen and not by[101].unseen and by[104].unseen)
 	check("the title names the agent, the reason and `not seen`", by[102].title == "Publish the release · dialog · not seen" and by[101].title == "Pick a migration path · asks")
+	-- A card this roster just marked read (lib/read.luau) dims at once, only
+	-- for the spell it marked.
+	local since104 = Model.by_pane(list.agents, 104).since
+	local sent = {}
+	for _, pip in Rail.pips(context(list, 102, nil, { read_pending = { [104] = since104, [102] = 1 } }), list, "needs") or {} do
+		sent[pip.pane] = pip
+	end
+	check("a card just read here dims before the list says so; another spell's mark does not", not sent[104].unseen and sent[102].unseen)
 	local mono = context(list, 102, "mono")
 	local m = {}
 	for _, pip in Rail.pips(mono, list, "needs") or {} do
@@ -195,6 +203,61 @@ do
 	check("the open card's pip has no act and is open", open_pip ~= nil and Fake.act(open_pip) == nil and Fake.has_class(open_pip, "is-open"))
 	check("a pip carries its tone, unseen and title", Fake.has_class(Fake.by_key(node, "s104"), "is-t-stuck") and Fake.has_class(Fake.by_key(node, "s104"), "is-unseen") and not Fake.has_class(Fake.by_key(node, "s101"), "is-unseen") and Fake.by_key(node, "s104").p.title == "Test the phone layout · blocked · 2 to-dos open · not seen")
 	check("no rail, no node", Rail.node(context(list, nil), list, "needs") == nil)
+end
+
+-- The warm sleeve (0.392.0, lib/rail_tiers.luau): warm caches first, each run
+-- of warm pips in a sleeve, a gap where the edge is; unknown counts as cold.
+do
+	local RailTiers = require("../lib/rail_tiers")
+	local list = clone(sample.list)
+	local needs = Model.lane(list, "needs")
+	check("the sample has three cards in needs you", #needs >= 3)
+	for i, agent in needs do
+		agent.cache = if i <= 2 then { deadline = sample.now + 600 * i } elseif i == 3 then { deadline = sample.now - 60 } else nil
+	end
+	local node = Rail.node(context(list, needs[1].pane), list, "needs")
+	local first, second, third = Fake.by_key(node, "s" .. needs[1].pane), Fake.by_key(node, "s" .. needs[2].pane), Fake.by_key(node, "s" .. needs[3].pane)
+	check("warm pips start and end their run", Fake.has_class(first, "is-run-first") and not Fake.has_class(first, "is-run-last")
+		and Fake.has_class(second, "is-run-last") and not Fake.has_class(second, "is-run-first"))
+	check("each warm pip holds the sleeve; a cold one does not", #Fake.by_class(first, "ar-rail-trk") == 1 and #Fake.by_class(second, "ar-rail-trk") == 1
+		and #Fake.by_class(third, "ar-rail-trk") == 0 and not Fake.has_class(third, "is-warm"))
+	check("the first cold pip starts the new tier", Fake.has_class(third, "is-tier-start") and not Fake.has_class(second, "is-tier-start"))
+	check("all warm: one run, no edge", RailTiers.classes({ true, true }, 1) == " is-warm is-run-first" and RailTiers.classes({ true, true }, 2) == " is-warm is-run-last")
+	check("all cold: nothing", RailTiers.classes({ false, false }, 2) == "")
+	check("cold, then warm: the warm pip starts both its tier and its run", RailTiers.classes({ false, true }, 2) == " is-warm is-tier-start is-run-first is-run-last")
+	-- Working sorts by time, not cache: its rail has no sleeve and no edge.
+	local working = Model.lane(list, "working")
+	check("the sample has two working cards", #working >= 2)
+	working[1].cache = { deadline = sample.now + 600 }
+	working[2].cache = nil
+	local wnode = Rail.node(context(list, working[1].pane, nil, { ui = { view = "agents", lane = "working", open = working[1].pane, cursor = { working = working[1].pane }, drafts = {}, gen = "g1", counter = 1 } }), list, "working")
+	check("the working rail has no sleeve and no edge", wnode ~= nil and #Fake.by_class(wnode, "ar-rail-trk") == 0
+		and #Fake.by_class(wnode, "is-warm") == 0 and #Fake.by_class(wnode, "is-tier-start") == 0)
+end
+
+-- The idle rail's sleeve holds the pips with cache left: a snoozed card
+-- whose cache ran out keeps its tier (after the warm card) but leaves the
+-- sleeve. Model.lane sorts by os.time(), so the fixture uses that clock.
+do
+	local Snooze = require("../lib/snooze")
+	local list = clone(sample.list)
+	local now = os.time()
+	local idle = Model.lane(list, "idle")
+	check("the sample has three idle cards", #idle == 3)
+	local expired, warm, unknown = idle[1], idle[2], idle[3]
+	expired.snoozed, expired.cache = true, { deadline = now - 60 }
+	warm.cache = { deadline = now + 1800 }
+	unknown.cache = nil
+	local ctx = context(list, nil, nil, { now = now })
+	ctx.settings.snooze_alert = "5"
+	local node = Snooze.idle_rail(ctx, list)
+	local function pip(agent) return Fake.by_key(node, "s" .. agent.pane) end
+	check("the idle rail is warm, expired snoozed, unknown", node ~= nil and node.c[1] == pip(warm) and node.c[2] == pip(expired) and node.c[3] == pip(unknown))
+	check("the warm pip is the sleeve's whole run", Fake.has_class(pip(warm), "is-warm") and #Fake.by_class(pip(warm), "ar-rail-trk") == 1
+		and Fake.has_class(pip(warm), "is-run-first") and Fake.has_class(pip(warm), "is-run-last") and not Fake.has_class(pip(warm), "is-tier-start"))
+	check("the expired snoozed pip is out of the sleeve, after the one gap", not Fake.has_class(pip(expired), "is-warm") and #Fake.by_class(pip(expired), "ar-rail-trk") == 0
+		and Fake.has_class(pip(expired), "is-tier-start") and #Fake.by_class(node, "is-tier-start") == 1)
+	check("the unknown pip is out of the sleeve", not Fake.has_class(pip(unknown), "is-warm"))
 end
 
 -- In the lanes ---------------------------------------------------------------------------------------
@@ -275,6 +338,26 @@ do
 	end
 	check("picking the dialog member makes the pip your answer", again[1].tone == "you" and string.find(again[1].title, " · dialog", 1, true) ~= nil)
 	check("the pip is unseen while its shown member is", again[1].unseen)
+	-- The sleeve follows the crew card's cache line (the member that needs
+	-- you first), whichever member is picked.
+	w3.cache, w2.cache = { deadline = sample.now + 600 }, { deadline = sample.now - 60 }
+	open.ui.crew_pick = { [1] = 3 }
+	local picked_cold = {}
+	for _, pip in Rail.pips(open, list, "needs") or {} do
+		picked_cold[pip.pane] = pip
+	end
+	check("picking a cold member keeps a crew with a warm card line in the sleeve", picked_cold[1].warm and picked_cold[1].tone == "mute")
+	-- Closing the members that need you (held for undo) falls the card back
+	-- to its lead; a snoozed lead with no cache left has no warm line, so no
+	-- sleeve, though the closed W3 is still warm.
+	root.snoozed, root.cache = true, { deadline = sample.now - 60 }
+	open.ui.close_held = { [3] = true, [4] = true }
+	local held = {}
+	for _, pip in Rail.pips(open, list, "needs") or {} do
+		held[pip.pane] = pip
+	end
+	check("a crew fallen back to a cold snoozed lead is out of the sleeve", held[1] ~= nil and not held[1].warm)
+	open.ui.close_held, root.snoozed, root.cache = nil, nil, nil
 	-- No pointer rows: the crew's working members are no card of the working
 	-- lane, and the crew card's lamps show their lanes.
 	local working = Model.lane(list, "working")

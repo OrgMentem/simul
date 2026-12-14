@@ -123,6 +123,40 @@ do
 	check("a new spell in the same second is still another spell", simul.dismiss(same_second, 1, true, { state = "idle", at = 100, from_at = 40 }) == same_second)
 end
 
+-- A card you read in Simul (0.388.0, lib/read.luau): `mark_read` marks the
+-- spell it names, which then counts as seen despite Tern's alert, until a
+-- new spell; a late read of an older spell changes nothing.
+do
+	local since: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working", from_at = 40 } }
+	local read = simul.mark_read(since, 1, 100)
+	check("a read marks the current spell", read["1"].read == true and read["1"].at == 100 and since["1"].read == nil)
+	check("a read of another spell changes nothing", simul.mark_read(since, 1, 90) == since and simul.mark_read(since, 1, 130) == since)
+	check("a read of a pane with no entry changes nothing", simul.mark_read(since, 2, 100) == since)
+	local again, again_ok = simul.mark_read(read, 1, 100)
+	check("a second read changes nothing and says the spell is read", again == read and again_ok)
+	local other_state, other_ok = simul.mark_read(since, 1, 100, "waiting_input")
+	check("a read of the same second in another state changes nothing", other_state == since and not other_ok)
+	local _, idle_ok = simul.mark_read(since, 1, 100, "idle")
+	check("a read that names the spell's state marks it", idle_ok)
+	check("the mark is stored and read back", simul.since(read)["1"].read == true and simul.since({ ["1"] = { state = "idle", at = 1, read = "yes" } })["1"].read == nil)
+	local renewed = simul.track(read, { { pane = 1, state = "idle", alert = true } }, 100 + 61)
+	check("the mark holds while the spell does", renewed["1"].read == true)
+	local working = simul.track(renewed, { { pane = 1, state = "working" } }, 170)
+	check("a new state is a new spell, unread", working["1"].read == nil)
+	-- The first spell a window recorded (no `from`) can show an earlier start
+	-- on its card (the transcript's, simul.state_began): its read matches.
+	local first: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100 } }
+	check("the first spell takes a read of its card's earlier start", simul.mark_read(first, 1, 80)["1"].read == true
+		and simul.mark_read(first, 1, 120) == first)
+	-- During an exit the held idle spell is the card's.
+	local exited: simul.Since = { ["1"] = { state = "exited", at = 150, seen = 150, from = "idle", from_at = 100, held = since["1"] } }
+	local marked = simul.mark_read(exited, 1, 100)
+	check("during an exit the held spell is marked", marked["1"].held ~= nil and (marked["1"].held :: any).read == true and marked["1"].state == "exited")
+	check("a card read in Simul is seen though Tern's alert stays",
+		simul.seen(agent(1, "idle", 100, { from = "working", read = true, alert = true }))
+			and not simul.seen(agent(1, "idle", 100, { from = "working", alert = true })))
+end
+
 -- Snooze (0.79.0): a dismissal marked snoozed; it holds with the spell, goes
 -- with it when the state changes, and wake takes it back.
 do
@@ -719,6 +753,8 @@ do
 	local dialog_editor = { id = "q", k = "col", p = { role = "omp.editor.ask" }, c = { { id = "q/field", k = "editor", p = { text = "dialog", ghost = "nope" } } } }
 	local mixed = simul.composer(dock({ text = "" }, { dialog_editor }))
 	check("another editor in the dock is not the composer", mixed ~= nil and mixed.id == "j.line/input" and mixed.ghost == nil)
+	check("a guess needs both the feed and the screen to say the field is empty", simul.prediction(typed, "idle", true) == nil
+		and simul.prediction(empty, "idle", false) == nil and simul.prediction(empty, "idle", true) == "Go with the first one.")
 	check("no composer, no guess", simul.composer({ main = { id = "dock", k = "col", c = {} } }) == nil and simul.composer("text") == nil and simul.prediction(nil, "idle") == nil)
 	-- omp 19.4 draws its subagent tray before the composer: 42 cards made
 	-- 631 nodes there (2026-12-02), past the walk's old 500.
@@ -741,13 +777,14 @@ do
 	check("a tree-level more counts", simul.cut({ more = 3 }) and not simul.cut("text") and not simul.cut(nil))
 end
 
--- attached: omp's attachment markers and chips in its composer text (omp
--- 18.20.3 `composer-attachments.ts`, `symbols.ts`), which a send through the
--- composer would lose.
+-- has_attachment: omp's attachment markers and chips in its composer text
+-- (omp 18.20.3 `composer-attachments.ts`, `symbols.ts`), which a send through
+-- the composer would lose.
 do
-	check("attached: omp's markers", simul.attached("look [Image #1, 800x600] here") and simul.attached("[Paste #2 +40 lines]") and simul.attached("[Video #1]"))
-	check("attached: unicode, nerd and ASCII chips", simul.attached("see \u{1F5BC} #1 now") and simul.attached("\u{1F5BC}\u{FE0F} #2") and simul.attached("\u{F03E} #3") and simul.attached("img #1 then") and simul.attached("a txt #2") and simul.attached("vid #1"))
-	check("attached: plain text is not", not simul.attached("fix issue #12 and #3") and not simul.attached("check [Issue #12]") and not simul.attached("[Paste] #1") and not simul.attached("café #12") and not simul.attached("→ #3") and not simul.attached("img#1") and not simul.attached("bigimg #1") and not simul.attached(""))
+	local attached = require("../lib/omp_words").has_attachment
+	check("has_attachment: omp's markers", attached("look [Image #1, 800x600] here") and attached("[Paste #2 +40 lines]") and attached("[Video #1]"))
+	check("has_attachment: unicode, nerd and ASCII chips", attached("see \u{1F5BC} #1 now") and attached("\u{1F5BC}\u{FE0F} #2") and attached("\u{F03E} #3") and attached("img #1 then") and attached("a txt #2") and attached("vid #1"))
+	check("has_attachment: plain text is not", not attached("fix issue #12 and #3") and not attached("check [Issue #12]") and not attached("[Paste] #1") and not attached("café #12") and not attached("→ #3") and not attached("img#1") and not attached("bigimg #1") and not attached(""))
 end
 
 -- btw_close: the Close of omp's BTW sheet in the layer region, as omp 18.19
@@ -830,13 +867,24 @@ do
 	check("sound reads a stored boolean only", simul.settings({ sound = true }).sound and not simul.settings({ sound = "on" }).sound)
 	check("all windows is off by default and toggles on and back", not d.all_windows and simul.toggle(d, "all_windows").all_windows and not simul.toggle(simul.toggle(d, "all_windows"), "all_windows").all_windows)
 	check("all windows reads a stored boolean only", simul.settings({ all_windows = true }).all_windows and not simul.settings({ all_windows = 1 }).all_windows)
-	check("the quiet carousel is off by default and toggles on and back", not d.quiet and simul.toggle(d, "quiet").quiet and not simul.toggle(simul.toggle(d, "quiet"), "quiet").quiet)
-	check("the quiet carousel reads a stored boolean only", simul.settings({ quiet = true }).quiet and not simul.settings({ quiet = "on" }).quiet)
-	check("the banner settings default to Simul's banner on and Tern's hidden",
-		d.arrival_banner == true and d.tern_banners == "hide"
-			and simul.settings({ tern_banners = "fallback" }).tern_banners == "fallback"
-			and simul.settings({ tern_banners = "loud" }).tern_banners == "hide"
-			and not simul.toggle(d, "arrival_banner").arrival_banner)
+	check("only the old desktop Spotlight choice dims other lanes",
+		simul.settings({ active_card = "spot" }).other_lanes == "dim"
+			and simul.settings({ active_card_phone = "spot", quiet = "on" }).other_lanes == "normal")
+	check("Compact takes priority over Spotlight until the user chooses another mode",
+		simul.settings({ quiet = true, active_card = "spot" }).other_lanes == "compact"
+			and simul.settings({ quiet = true, other_lanes = "normal" }).other_lanes == "normal"
+			and simul.settings({ other_lanes = "dim" }).other_lanes == "dim"
+			and simul.settings({ other_lanes = "compact" }).other_lanes == "compact"
+			and simul.settings({ other_lanes = "invalid" }).other_lanes == "normal")
+	check("the banner settings default to Simul's banner everywhere and Tern's hidden",
+		d.arrival_banner == "everywhere" and d.tern_banners == "hide"
+			and simul.settings({ tern_banners = "fallback" }).tern_banners == "hide"
+			and simul.settings({ tern_banners = "loud" }).tern_banners == "hide")
+	check("the arrival banner reads its old boolean and its three values",
+		simul.settings({ arrival_banner = true }).arrival_banner == "everywhere"
+			and simul.settings({ arrival_banner = false }).arrival_banner == "off"
+			and simul.settings({ arrival_banner = "lane" }).arrival_banner == "lane"
+			and simul.settings({ arrival_banner = "loud" }).arrival_banner == "everywhere")
 	check("auto dismiss is off by default (reports stay), toggles on and back, and reads a stored boolean only",
 		not d.auto_dismiss and simul.toggle(d, "auto_dismiss").auto_dismiss and not simul.toggle(simul.toggle(d, "auto_dismiss"), "auto_dismiss").auto_dismiss
 			and simul.settings({ auto_dismiss = true }).auto_dismiss and not simul.settings({ auto_dismiss = "on" }).auto_dismiss)
@@ -856,7 +904,7 @@ do
 	check("the palette is signal by default and reads a stored choice only",
 		d.palette == "signal" and simul.settings({ palette = "mono" }).palette == "mono" and simul.settings({ palette = "multicolour" }).palette == "multicolour"
 			and simul.settings({ palette = "neon" }).palette == "signal" and simul.settings({ palette = true }).palette == "signal")
-	check("toggle leaves the palette alone", simul.toggle(simul.settings({ palette = "mono" }), "quiet").palette == "mono")
+	check("toggle leaves the palette alone", simul.toggle(simul.settings({ palette = "mono" }), "sound").palette == "mono")
 end
 
 -- The queue and roster order as keys, for agents of several windows.

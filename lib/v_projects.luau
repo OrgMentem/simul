@@ -55,7 +55,7 @@
 -- a folded card keeps `head` and the plus overlay. A tap
 -- on an agent's line (act `card=<pane>`) opens the agent's full card in place
 -- of the line, under the same key (Card.render); the view stays. A tap on the
--- open card's header closes it back to its line, a tap on its text jumps
+-- open card's header closes it back to its line. A tap on its text leaves it open
 -- (lib/v_card.luau). Needs-you agents come first among the lines, as in the
 -- agents view's lanes.
 --

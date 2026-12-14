@@ -345,6 +345,35 @@ do
 	check("commands: more than 200 rows drops the field", kept ~= nil and kept.commands == nil)
 end
 
+-- omp 19.5's branch move (FEED.md `tree`): additive detail, so a bad value
+-- drops the field and never the feed.
+do
+	local value: any = sample()
+	value.tree = { from = "a2c4", to = "a1", at = 1767225720.5, prompt = "Fix the parser" }
+	local valid = Feed.validate(value, PATH)
+	check("tree: a valid move validates", valid ~= nil and valid.tree.from == "a2c4" and valid.tree.prompt == "Fix the parser")
+	value.tree = { from = "a2c4", at = 1767225720.5 }
+	valid = Feed.validate(value, PATH)
+	check("tree: a move that gave nothing back keeps no prompt", valid ~= nil and valid.tree ~= nil and valid.tree.prompt == nil and valid.tree.to == nil)
+	for _, bad in {
+		"tree",
+		{ at = 1 },
+		{ from = "", at = 1 },
+		{ from = "has space", at = 1 },
+		{ from = string.rep("a", 257), at = 1 },
+		{ from = "a", at = "now" },
+		{ from = "a", at = 1, to = 7 },
+		{ from = "a", at = 1, to = "has space" },
+		{ from = "a", at = 1, to = string.rep("b", 257) },
+		{ from = "a", at = 1, prompt = string.rep("界", 2001) },
+	} do
+		local copy: any = sample()
+		copy.tree = bad
+		local kept = Feed.validate(copy, PATH)
+		check("tree: a bad value drops the field, never the feed", kept ~= nil and kept.tree == nil)
+	end
+end
+
 local malformed = {
 	{ "schema", function(v) v.schema = 2 end },
 	{ "writer", function(v) v.writer = "other" end },
@@ -400,6 +429,19 @@ local malformed = {
 	{ "cache shape", function(v) v.cache = true end },
 	{ "cache ttl", function(v) v.cache.ttl_measured = 500 end },
 	{ "cache reset", function(v) v.cache.reset = {} end },
+	{ "subagent shape", function(v) v.subagents = { false } end },
+	{ "subagent state", function(v) v.subagents[1].state = "mystery" end },
+	{ "subagent path", function(v) v.subagents[1].path = {} end },
+	{ "subagent tool", function(v) v.subagents[1].tool.target = {} end },
+	{ "subagent time", function(v) v.subagents[1].updated_at = "now" end },
+}
+for _, case in malformed do
+	local value = sample()
+	case[2](value)
+	check("reject malformed " .. case[1], Feed.validate(value, PATH) == nil)
+end
+-- A bad `context` reads as absent; the feed itself still holds.
+local bad_context = {
 	{ "context shape", function(v) v.context = true end },
 	{ "context tokens", function(v) v.context.tokens = "10000" end },
 	{ "context percent", function(v) v.context.percent = 101 end },
@@ -411,16 +453,12 @@ local malformed = {
 	{ "context thresholds reversed", function(v) v.context.thresholds = { warn = 0.8, bad = 0.2 } end },
 	{ "context thresholds nan", function(v) v.context.thresholds = { warn = 0 / 0, bad = 0.8 } end },
 	{ "context thresholds infinite", function(v) v.context.thresholds = { warn = 0.2, bad = math.huge } end },
-	{ "subagent shape", function(v) v.subagents = { false } end },
-	{ "subagent state", function(v) v.subagents[1].state = "mystery" end },
-	{ "subagent path", function(v) v.subagents[1].path = {} end },
-	{ "subagent tool", function(v) v.subagents[1].tool.target = {} end },
-	{ "subagent time", function(v) v.subagents[1].updated_at = "now" end },
 }
-for _, case in malformed do
+for _, case in bad_context do
 	local value = sample()
 	case[2](value)
-	check("reject malformed " .. case[1], Feed.validate(value, PATH) == nil)
+	local kept = Feed.validate(value, PATH)
+	check("bad " .. case[1] .. " reads as absent, feed kept", kept ~= nil and kept.context == nil and kept.run ~= nil)
 end
 local nullable = sample()
 nullable.wait, nullable.dialog, nullable.tool, nullable.todo = nil, nil, nil, nil
@@ -880,6 +918,157 @@ do
 	value.sends = {}
 	local empty = Feed.receipts(value, "alpha", NOW)
 	check("receipts: no receipt yet is an empty list", empty ~= nil and #empty == 0)
+end
+
+-- omp's compaction runs (FEED.md §4.12): the same gates as the receipts; a
+-- writer that keeps none gives nil, a bad row is left out, a bad method name
+-- reads as absent.
+do
+	local value = sample()
+	value.compactions = {
+		{ fp = "8:E256EE8E7AFF6957", at = 990.5, asked = "handoff", state = "running", started_at = 990.6 },
+		{ fp = "8:e256ee8e7aff6957", at = 991, asked = "Remote", state = "failed", done_at = 991.2, error = "provider overloaded" },
+		{ fp = "8:e256ee8e7aff6957", at = 991.5, asked = "two words", state = "done", done_at = 992, method = string.rep("a", 33) },
+		{ fp = "8:e256ee8e7aff6957", at = 992, state = "lost" },
+		{ fp = "3:abc", at = "soon", state = "done" },
+	}
+	local list = Feed.compactions(value, "alpha", NOW)
+	check("compactions: a writer with compactions is not legacy", select(3, Feed.compactions(value, "alpha", NOW)) == nil)
+	check("compactions: valid rows, oldest first, fingerprints in lowercase", list ~= nil and #list == 3 and list[1].fp == "8:e256ee8e7aff6957"
+		and list[1].state == "running" and list[1].asked == "handoff" and list[2].error == "provider overloaded")
+	check("compactions: method names in lowercase", list ~= nil and list[2].asked == "remote")
+	check("compactions: a bad method name reads as absent", list ~= nil and list[3].asked == nil and list[3].method == nil and list[3].state == "done")
+	value.compactions[2].error = string.rep("x", 400)
+	local long = Feed.compactions(value, "alpha", NOW)
+	check("compactions: a long error is clipped", long ~= nil and utf8.len(long[2].error :: string) :: number <= 300)
+	check("compactions: another session's feed gives none", Feed.compactions(value, "beta", NOW) == nil)
+	check("compactions: a stale feed gives none", Feed.compactions(value, "alpha", NOW + Feed.FRESH_S) == nil)
+	value.pane = 7
+	local other = Feed.compactions(value, "alpha", NOW, 8)
+	check("compactions: another pane's omp on the session gives none of this pane's", other ~= nil and #other == 0)
+	value.pane = nil
+	value.compactions = nil
+	local none, written = Feed.compactions(value, "alpha", NOW)
+	check("compactions: a writer without runs gives none, with its write time", none == nil and written == value.updated_at)
+	check("compactions: no fresh feed gives no write time either", select(2, Feed.compactions(value, "beta", NOW)) == nil)
+	-- A 0.391.0 writer (until its omp restarts) writes `handoffs`, not
+	-- `compactions`: its rows read as compactions asked as `handoff`.
+	value.handoffs = {
+		{ fp = "8:E256EE8E7AFF6957", at = 990.5, state = "not_started", method = "remote" },
+		{ fp = "8:e256ee8e7aff6957", at = 991, state = "failed", done_at = 991.2, error = "no model" },
+		{ fp = "8:e256ee8e7aff6957", at = 992, state = "lost" },
+	}
+	local old = Feed.compactions(value, "alpha", NOW)
+	check("compactions: a 0.391.0 writer's handoffs read as handoff runs", old ~= nil and #old == 2
+		and old[1].fp == "8:e256ee8e7aff6957" and old[1].asked == "handoff" and old[1].method == nil
+		and old[1].state == "not_started" and old[2].state == "failed" and old[2].error == "no model")
+	check("compactions: a 0.391.0 writer's rows are marked legacy", select(3, Feed.compactions(value, "alpha", NOW)) == true)
+	check("compactions: a stale 0.391.0 feed gives none", Feed.compactions(value, "alpha", NOW + Feed.FRESH_S) == nil)
+	value.pane = 7
+	local other_old = Feed.compactions(value, "alpha", NOW, 8)
+	check("compactions: another pane's 0.391.0 omp gives none of this pane's", other_old ~= nil and #other_old == 0)
+	value.pane = nil
+	value.compactions = {}
+	local empty = Feed.compactions(value, "alpha", NOW)
+	check("compactions: no run yet is an empty list, handoffs ignored", empty ~= nil and #empty == 0)
+	check("compactions: an empty compactions list is not legacy", select(3, Feed.compactions(value, "alpha", NOW)) == nil)
+end
+
+-- The live model and run start (shared with window.luau `live_facts`).
+do
+	local value = sample()
+	value.model = "anthropic/claude-haiku-4-5"
+	value.effort_configured = "high"
+	local facts = Feed.live_facts(value, "alpha", NOW, 7)
+	check("live_facts: the feed's model and run start", facts ~= nil and facts.model == value.model and facts.model ~= nil
+		and facts.run_started == 980)
+	check("live_facts: the feed's configured effort", facts ~= nil and facts.effort == "high")
+	check("live_facts: another session gives none", Feed.live_facts(value, "beta", NOW, 7) == nil)
+	check("live_facts: a stale feed gives none", Feed.live_facts(value, "alpha", NOW + Feed.FRESH_S, 7) == nil)
+	value.pane = 7
+	check("live_facts: this pane's omp gives facts", Feed.live_facts(value, "alpha", NOW, 7) ~= nil)
+	check("live_facts: another pane's omp gives none", Feed.live_facts(value, "alpha", NOW, 8) == nil)
+	value.model, value.run, value.effort_configured = "no slash", { started_at = "soon" }, "two words"
+	local bad = Feed.live_facts(value, "alpha", NOW, 7)
+	check("live_facts: a bad model, run start and effort read as absent", bad ~= nil and bad.model == nil and bad.run_started == nil
+		and bad.effort == nil)
+end
+
+-- omp's side-question runs (FEED.md §4.13): the same return rules.
+do
+	local value = sample()
+	value.side_runs = {
+		{ fp = "8:E256EE8E7AFF6957", at = 990.5, state = "started", topic = "t1", started_at = 990.9, qfp = "5:ABCDEF0123456789" },
+		{ fp = "8:e256ee8e7aff6957", at = 991, state = "not_started", topic = 5, qfp = "not a fingerprint" },
+		{ fp = "8:e256ee8e7aff6957", at = 992, state = "running" },
+	}
+	local list = Feed.side_runs(value, "alpha", NOW)
+	check("side_runs: valid rows, oldest first", list ~= nil and #list == 2 and list[1].fp == "8:e256ee8e7aff6957"
+		and list[1].topic == "t1" and list[1].started_at == 990.9 and list[2].state == "not_started" and list[2].topic == nil)
+	check("side_runs: the question fingerprint in lowercase, a bad one absent", list ~= nil and list[1].qfp == "5:abcdef0123456789"
+		and list[2].qfp == nil)
+	check("side_runs: another session's feed gives none", Feed.side_runs(value, "beta", NOW) == nil)
+	check("side_runs: a stale feed gives none", Feed.side_runs(value, "alpha", NOW + Feed.FRESH_S) == nil)
+	value.pane = 7
+	local other = Feed.side_runs(value, "alpha", NOW, 8)
+	check("side_runs: another pane's omp gives none of this pane's", other ~= nil and #other == 0)
+	value.pane = nil
+	value.side_runs = nil
+	local none, written = Feed.side_runs(value, "alpha", NOW)
+	check("side_runs: a writer without runs gives none, with its write time", none == nil and written == value.updated_at)
+	value.side_runs = {}
+	local empty = Feed.side_runs(value, "alpha", NOW)
+	check("side_runs: no run yet is an empty list", empty ~= nil and #empty == 0)
+end
+
+-- omp's composer (FEED.md §4.14): known only from a fresh feed's valid value.
+do
+	local value = sample()
+	value.composer = { empty = true, at = 990 }
+	check("composer: empty", Feed.composer(value, NOW) == true)
+	value.composer = { empty = false, at = 990 }
+	check("composer: holds text", Feed.composer(value, NOW) == false)
+	check("composer: a stale feed is unknown", Feed.composer(value, NOW + Feed.FRESH_S) == nil)
+	value.composer = nil
+	check("composer: missing is unknown", Feed.composer(value, NOW) == nil)
+	value.composer = { empty = "yes", at = 990 }
+	check("composer: malformed is unknown", Feed.composer(value, NOW) == nil)
+	local bad = sample()
+	bad.composer = "nope"
+	local kept = Feed.validate(bad, PATH)
+	check("composer: a bad value does not reject the feed", kept ~= nil and kept.composer == nil)
+end
+
+-- Receipt `via` (FEED.md §4.11): only omp's three words.
+do
+	local value = sample()
+	value.sends = {
+		{ fp = "8:e256ee8e7aff6957", at = 990, state = "taken", done_at = 991, via = "message" },
+		{ fp = "8:e256ee8e7aff6957", at = 991, state = "taken", done_at = 992, via = "free" },
+		{ fp = "8:e256ee8e7aff6957", at = 992, state = "back", done_at = 993, via = "composer" },
+		{ fp = "8:e256ee8e7aff6957", at = 993, state = "taken", done_at = 994, via = "screen" },
+		{ fp = "8:e256ee8e7aff6957", at = 994, state = "held" },
+	}
+	local list = Feed.receipts(value, "alpha", NOW)
+	check("receipts: via read", list ~= nil and #list == 5 and list[1].via == "message" and list[2].via == "free" and list[3].via == "composer")
+	check("receipts: an unknown via reads as absent, the row kept", list ~= nil and list[4].via == nil and list[4].state == "taken" and list[5].via == nil)
+end
+
+-- Context window and polling (FEED.md §4.5).
+do
+	local value = sample()
+	value.context = { tokens = 1000, window = 200000, percent = 0.5 }
+	local plain = Feed.context(value, NOW)
+	check("context: the raw window, not polled without at", plain ~= nil and plain.window == 200000 and plain.polled == false)
+	value.context.at = 995
+	local polled = Feed.context(value, NOW)
+	check("context: at means polled", polled ~= nil and polled.polled == true)
+	local bad = sample()
+	bad.context = { tokens = 1000, percent = 0.5, at = "now" }
+	local kept = Feed.validate(bad, PATH)
+	check("context: a bad at reads as absent, the feed kept", kept ~= nil and kept.context.at == nil)
+	local read = kept and Feed.context(kept, NOW)
+	check("context: no window gives none", read ~= nil and read.window == nil and read.polled == false)
 end
 
 print("feed tests passed")

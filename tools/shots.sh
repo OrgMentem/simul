@@ -17,9 +17,9 @@ there. With no MODE it captures the full set the docs use. Modes:
   asks       ask-*.png
   dialog     dialog-*.png, phone-dialog-options.png
   rail       rail-signal-wide-*.png
-  active     active-*-wide-dark.png, settings-active-card.png
+  active     Other lanes choices and the phone overview in the temporary checks folder
   idle       idle-*.png
-  cold       cold-drawer-wide-dark.png
+  cold       cold-drawer-wide-dark.png, compact-info-wide-dark.png
   crews      crew-both-*.png
   new-agent  new-agent-*.png, phone-new-agent-project.png
   settings   settings-*.png (the checks' images go to ${TMPDIR:-/tmp}/simul-checks)
@@ -259,7 +259,7 @@ hold_shot() {
 }
 # A choice setting (its button in the settings sheet, by label) set from the
 # sheet at wide; `$2` is the key of the tab that holds it (3, Display, by
-# default: the palette and the active card). A tap in the phone shell can
+# default: the palette and other lanes). A tap in the phone shell can
 # leave the reply field focused, where `,` would be typed: Esc first. Esc
 # closes the sheet and the open card with it.
 set_choice() {
@@ -508,25 +508,34 @@ if [ "${1:-}" = rail ]; then
 	t log
 	exit
 fi
-# Compare the active card styles and show their setting.
+# Compare desktop lanes and the phone overview on the same roster.
 if [ "${1:-}" = active ]; then
 	start
 	t size 1280 860
 	t theme dark
-	for mode in ring spot; do
-		scenario baseline
-		# The sheet's Esc closes the open card: open the crew card again.
-		if [ "$mode" = spot ]; then set_choice Spotlight; t click '.ar-lane.is-needs .ar-crew-head'; fi
-		shot "active-$mode-wide-dark"
+	scenario baseline
+	t key escape
+	t click '.ar-lane.is-needs .ar-crew-head'
+	check_shot active-normal-wide-dark
+	for mode in Dim Compact; do
+		set_choice "$mode"
+		t click '.ar-lane.is-needs .ar-crew-head'
+		check_shot "active-$mode-wide-dark"
 	done
 	t key ,
 	sleep 1
 	t key 3
-	sleep 0.5
-	t ctl move 1100 500 >/dev/null
-	t ctl wheel 0 2000 >/dev/null
-	sleep 0.8
-	shot settings-active-card
+	check_shot settings-other-lanes
+	t key escape
+	t ctl phone on
+	t size 390 844
+	t ctl home-indicator 34
+	scenario busy6
+	t key escape
+	t click '.ar-lane.is-needs .ar-card-head'
+	sleep 1
+	t click '.ar-lane.is-needs .ar-card.is-open .ar-card-head'
+	check_shot phone-overview
 	t log
 	exit
 fi
@@ -565,7 +574,17 @@ if [ "${1:-}" = cold ]; then
 	t key 1
 	open_title "Speed up the catalog"
 	t click '.ar-cold-hit'
+	sleep 1.5
+	t click '.cpx-more'
 	shot cold-drawer-wide-dark
+	# The ⓘ's panel on a cold card that omp compacts itself before a send.
+	t key escape
+	sleep 0.5
+	open_title "Close the quarter"
+	t click '.ar-cold-hit'
+	sleep 1.5
+	t click '.ar-cold-head .ar-info-b'
+	shot compact-info-wide-dark
 	t log
 	exit
 fi

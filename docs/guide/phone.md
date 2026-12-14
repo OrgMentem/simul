@@ -11,6 +11,9 @@ the keyboard. [The Agents view](agents-view.md), [Replying](replying.md) and
 After you [install Simul](../install.md), **Show Simul** in Tern's palette on
 the iPhone shows placeholders until the Mac supplies the list.
 
+While a card is open, Simul dims the other headers in its lane. Tap the
+open card’s header to fold it and see the whole lane at normal brightness.
+
 ![The Agents view and the bottom bar](../assets/screenshots/phone-needs.png)
 
 ## Use the bottom bar
@@ -72,14 +75,8 @@ card. On some cards, a tap on the message opens the pane on the Mac.
   type goes back into the field, and a tap on the header puts the keyboard
   away without folding the card. See
   [Known limits](../reference/limits.md#phone-layout-and-motion).
-- A double tap on a header opens the agent's pane on the Mac. Simul counts
-  a second tap within 450 ms. If the first tap folded the card, a second
-  tap on any card header or row reopens the original card and opens its
-  pane, even if a different card moved under your finger.
-- If the first tap opened a card, a quick tap on a neighbouring header
-  opens that neighbour instead. Within 450 ms, a tap on a button that acts
-  on the original pane opens the pane instead of pressing the button.
-  omp dialog tabs still switch tabs because they do not act on the pane.
+- Tap a nearby header to switch cards. A double tap does not open a pane.
+  You can copy text as soon as the card opens.
 
 ![An open card with the headers of nearby cards](../assets/screenshots/phone-carousel.png)
 
@@ -99,8 +96,7 @@ hides the bottom bar and quick replies. A quick reply sends at once, and its
 ![A reply field with the keyboard open](../assets/screenshots/phone-keyboard.png)
 
 An omp [dialog](dialogs.md#choose-an-answer) puts the question below the
-agent's message. If the card says **Answer in its pane**, a double tap on the
-header takes you to the pane on the Mac.
+agent's message. If the card says **Answer in its pane**, use the agent's pane on the Mac.
 
 ![A dialog with answer options](../assets/screenshots/phone-dialog-options.png)
 

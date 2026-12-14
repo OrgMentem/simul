@@ -444,11 +444,11 @@ do
 	local none = make({ view = "projects", cursor = { projects = 101 } })
 	check("a tap on an agent with no open card opens it", Route.tap(none.ui, 101, nil) == "open" and Route.tap(none.ui, 105, nil) == "open")
 	local open = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
-	check("a tap on the open card's text jumps, a tap on another agent opens it", Route.tap(open.ui, 101, nil) == "jump" and Route.tap(open.ui, 105, nil) == "open")
+	check("a tap on the open card's text stays put, a tap on another agent opens it", Route.tap(open.ui, 101, nil) == "stay" and Route.tap(open.ui, 105, nil) == "open")
 	check("with the reply field focused the first tap only leaves it", Route.tap(open.ui, 101, 101) == "leave" and Route.tap(open.ui, 105, 101) == "open")
 	local agents_opened = make({ view = "projects", cursor = { projects = 101 }, open = 101 })
 	check("a card the agents view opened is not jumped from in the projects view", Route.tap(agents_opened.ui, 101, nil) == "open")
-	check("in the agents view a tap on the open card's text jumps", Route.tap(make({ cursor = { needs = 101 }, open = 101 }).ui, 101, nil) == "jump")
+	check("in the agents view a tap on the open card's text stays put", Route.tap(make({ cursor = { needs = 101 }, open = 101 }).ui, 101, nil) == "stay")
 	check("a row's act counts as the second tap", Route.second_tap({ pane = 105, at = 1000 }, "card", "105:box", 1200) == 105 and Route.second_tap({ pane = 105, at = 1000 }, "card", "105:box", 1500) == nil)
 end
 
@@ -462,7 +462,7 @@ do
 	check("the header of a card open in place closes it back to its line", Route.tap(in_place.ui, 101, nil, true) == "close")
 	check("a card the agents view opened is not closed from the projects view", Route.tap(make({ view = "projects", cursor = { projects = 101 }, open = 101 }).ui, 101, nil, true) == "open")
 	-- A double tap on the open card's header: the first tap closed it, and the
-	-- second, on the same header or on a card that moved under the finger, jumps.
+	-- second, on the same header or on a card that moved under the finger, is ignored.
 	local closed = { pane = 101, at = 1000, closed = true }
 	check("a header tap soon after a header tap closed a card is the second tap", Route.second_tap(closed, "head", "101", 1200) == 101 and Route.second_tap(closed, "head", "104", 1200) == 101 and Route.second_tap(closed, "card", "104", 1200) == 101)
 	check("a header tap after the window is a tap of its own", Route.second_tap(closed, "head", "101", 1000 + Route.DOUBLE_MS + 1) == nil)
@@ -812,15 +812,13 @@ do
 	check("every `when` of the KEYS table is understood", #unknown == 0, table.concat(unknown, "; "))
 end
 
--- A double tap: a click soon after a tap opened a card jumps to that card; a
--- tap on another card is the carousel's next or previous card ------------------
+-- Guard controls that move as a card opens.
 do
 	local tap = { pane = 7, at = 1000 }
-	check("the opened card's own header or text soon after jumps to it", Route.second_tap(tap, "head", "7", 1200) == 7 and Route.second_tap(tap, "card", "7", 1200) == 7)
+	check("the opened card's own header or text soon after is ignored", Route.second_tap(tap, "head", "7", 1200) == 7 and Route.second_tap(tap, "card", "7", 1200) == 7)
 	check("another card's header or text soon after an open is a step, not a jump", Route.second_tap(tap, "head", "9", 1200) == nil and Route.second_tap(tap, "card", "9", 1200) == nil and Route.second_tap(tap, "head", "70", 1200) == nil)
-	local jumped = { pane = 7, at = 1000, jumped = true }
-	check("after a tap that jumped, any card's tap area soon after is still swallowed", Route.second_tap(jumped, "head", "9", 1200) == 7 and Route.second_tap(jumped, "card", "7", 1200) == 7)
-	check("a button of the opened card soon after jumps instead of acting", Route.second_tap(tap, "quick", "7:2", 1200) == 7 and Route.second_tap(tap, "dismiss", "7", 1200) == 7 and Route.second_tap(tap, "sheet-close", "7", 1200) == 7)
+	check("copy works immediately after opening", Route.second_tap(tap, "copy-text", "7", 1200) == nil)
+	check("a button of the opened card soon after does not act", Route.second_tap(tap, "quick", "7:2", 1200) == 7 and Route.second_tap(tap, "dismiss", "7", 1200) == 7 and Route.second_tap(tap, "sheet-close", "7", 1200) == 7)
 	check("a button of another card is no second tap", Route.second_tap(tap, "quick", "8:2", 1200) == nil and Route.second_tap(tap, "dismiss", "70", 1200) == nil)
 	check("a tab or a bar button is no second tap", Route.second_tap(tap, "lane", "working", 1200) == nil and Route.second_tap(tap, "sheet-settings", nil, 1200) == nil)
 	check("a click after the window is a tap of its own", Route.second_tap(tap, "card", "7", 1000 + Route.DOUBLE_MS + 1) == nil and Route.second_tap(tap, "card", "7", 1000 + Route.DOUBLE_MS) == 7)
@@ -1028,6 +1026,31 @@ do
 	ctx.ui.view = "projects"
 	ctx.ui.cursor.projects = 106
 	check("project selection remains independent", Route.selected(ctx).pane == 106)
+	ctx.ui.close_held = { [101] = true }
+	local close = Route.close_crew(ctx.ui, list, 106)
+	local targets = Route.extra(close).members
+	check("a fresh crew confirmation can proceed", Route.close_ready(close, list))
+	local changed = table.clone(list)
+	changed.agents = table.clone(list.agents)
+	for i, agent in changed.agents do
+		if agent.pane == 104 then
+			changed.agents[i] = table.clone(agent)
+			changed.agents[i].since += 1
+		end
+	end
+	check("a new worker turn invalidates the confirmation before the first close", not Route.close_ready(close, changed))
+	list.crews = nil
+	close.cancel = true
+	check("cancel leaves the entire crew alone", Route.outcome(close, list) == nil)
+	close.cancel = false
+	local worker = Route.outcome(close, list)
+	check("crew close freezes visible members and skips a pending tab close",
+		#targets == 2 and worker.pane == 104 and worker.identity.pane == 104)
+	check("a worker refusal or failure never releases the lead", not Route.close_next(close, "refused")
+		and not Route.close_next(close, "failed") and Route.outcome(close, list).pane == 104)
+	check("only worker success releases the lead, once", Route.close_next(close, "done")
+		and Route.outcome(close, list).pane == 106 and not Route.close_next(close, "done"))
+	check("a stale header cannot close a different crew", Route.close_crew(ctx.ui, list, 106) == nil)
 end
 
 local sphere_key = require("../lib/spheres_mode").key_act

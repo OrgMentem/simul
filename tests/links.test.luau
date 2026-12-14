@@ -245,6 +245,37 @@ do
 	check("reload retains the remaining prompt cutoff", ledger.turns["1"].cut == 10 and ledger.turns["2"] == nil)
 end
 
+-- The host marks the sessions of released workers in the ledger, for the omp
+-- extension (Links.released_sessions): a worker its lead finished with, and
+-- one whose lead no pane runs; not the lead, and not a worker whose lead works.
+do
+	local ledger = nil
+	local lease_kv = {}
+	local api = { kv = {
+		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+		set = function(key, value) if key == C.LINKS_KEY then ledger = value else lease_kv[key] = value end end,
+	} }
+	local primary = Primary.new(api, "a")
+	primary.tick(20); primary.tick(24)
+	local function from(parent: string)
+		return { parent_session = parent, parent_pane = 1, reports_to = "parent", spawn_id = "s-" .. parent, at = 1 }
+	end
+	local facts = {
+		[1] = { at = 30, turn = "end", turn_at = 29, turn_started = 10, reason = { kind = "done", source = "rules" }, omp_session = "lead" },
+		[2] = { at = 30, turn_at = 25, turn_started = 21, omp_session = "w1", lineage = from("lead") },
+		[3] = { at = 30, turn_at = 25, turn_started = 21, omp_session = "w2", lineage = from("gone") },
+	}
+	local states = { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "idle", at = 25 }, ["3"] = { state = "idle", at = 25 } }
+	L.publish(api, facts, states, { true, true, true }, 30)
+	local released = if ledger ~= nil then ledger.released else nil
+	check("the host marks a worker its lead finished with, with the lead's turn, and one whose lead no pane runs",
+		released ~= nil and released.w1 ~= nil and released.w1.why == "finished" and released.w1.turn == 10
+		and released.w2 ~= nil and released.w2.why == "closed" and released.lead == nil)
+	states["1"].state = "working"
+	L.publish(api, facts, states, { true, true, true }, 31)
+	check("not a worker whose lead works", ledger.released ~= nil and ledger.released.w1 == nil and ledger.released.w2.why == "closed")
+end
+
 local function envelope(id, from, expects_reply, reply_to)
 	return { id = id, from_pane = from, from_title = "sender renamed", expects_reply = expects_reply, reply_to = reply_to }
 end
@@ -762,33 +793,43 @@ do
 	local ring = listed({ a, b })
 	L.project(ring, {})
 	check("two sessions that name each other make no crew", #ring.crews == 0)
-	-- Loose children (CONTEXT.md): the lead closed, or it finished a turn
-	-- that did not use the idle worker, with no open message between them.
+	-- Released workers (CONTEXT.md): the lead closed, or it finished a turn
+	-- with no open message between them, whether or not that turn used the
+	-- idle worker. Unreported ones: a live lead that never took the worker's
+	-- report nor used it in its last turn (the member list's Land).
 	do
 		local ld = agent(20, "idle", 10, "LEAD"); ld.omp_session = "ld"
 		local wk = agent(21, "idle", 21, "WK"); wk.omp_session = "wk"; wk.lineage, wk.reports_to = lineage("ld", 20), "parent"
 		local by = { [20] = ld, [21] = wk }
-		check("a worker of a lead that finished a turn without it is loose", L.loose(wk, by, {}))
+		check("a worker of a lead that finished a turn without it is released", L.released(wk, by, {}))
+		check("never used nor reported to: unreported", L.unreported(wk, by))
+		wk.reported, wk.prompt_sender = "r1", 20
+		check("one that reported to its lead is not unreported", not L.unreported(wk, by))
+		wk.prompt_sender = 99
+		check("a report to another agent leaves it unreported", L.unreported(wk, by))
+		wk.reported, wk.prompt_sender = nil, nil
 		ld.hands = { { to = 21, at = 15 } }
-		check("not while the lead's turn used it", not L.loose(wk, by, {}))
+		check("a lead whose last turn used it still released it", L.released(wk, by, {}))
+		check("but it is not unreported", not L.unreported(wk, by))
 		ld.hands = {}
-		check("not while a message between them is open", not L.loose(wk, by, { { from = 20, to = 21, at = 15, awaits = true } }))
+		check("not while a message between them is open", not L.released(wk, by, { { from = 20, to = 21, at = 15, awaits = true } }))
 		ld.state = "working"
-		check("not while the lead works", not L.loose(wk, by, {}))
+		check("not while the lead works", not L.released(wk, by, {}))
 		ld.state, ld.reason = "idle", { kind = "asks", source = "rules" }
-		check("not while the lead asks you something", not L.loose(wk, by, {}))
+		check("not while the lead asks you something", not L.released(wk, by, {}))
 		ld.reason, wk.state = nil, "working"
-		check("not while the worker works", not L.loose(wk, by, {}))
+		check("not while the worker works", not L.released(wk, by, {}))
 		wk.state, ld.state = "idle", "exited"
-		check("a worker whose lead closed is loose", L.loose(wk, by, {}))
+		check("a worker whose lead closed is released", L.released(wk, by, {}))
+		check("with nobody to land it, it is not unreported", not L.unreported(wk, by))
 		wk.reports_to = "user"
-		check("a child that reports to you is never loose", not L.loose(wk, by, {}))
+		check("a child that reports to you is never released", not L.released(wk, by, {}))
 		-- A parent this list does not hold: another window's, or closed.
 		wk.reports_to = "parent"
 		local alone = { [21] = wk }
-		check("a parent alive in another window keeps its worker from loose", not L.loose(wk, alone, {}, { ld = true }))
-		check("a parent no window has closed: loose", L.loose(wk, alone, {}, {}))
-		check("without the machine's sessions the mark stands as it came", L.loose(wk, alone, {}, nil, true) and not L.loose(wk, alone, {}, nil, false))
+		check("a parent alive in another window keeps its worker", not L.released(wk, alone, {}, { ld = true }))
+		check("a parent no window has: released", L.released(wk, alone, {}, {}))
+		check("without the machine's sessions the mark stands as it came", L.released(wk, alone, {}, nil, true) and not L.released(wk, alone, {}, nil, false))
 	end
 	-- Leave crew cancels the lead's messages to the worker that were open at
 	-- the tap (by id, or by time for a legacy one), also after a join, in
@@ -815,8 +856,12 @@ do
 	local rt1, c1 = C.reports_to(l5, { reports_to = "user", at = 30, cancelled = { "id:a" } })
 	local rt2, c2 = C.reports_to(l5, { reports_to = "parent", at = 40, cancelled = { "id:a" } })
 	local rt3, c3 = C.reports_to(l5, { reports_to = "user", at = 2, cancelled = { "id:a" } })
-	check("reports_to: a newer choice counts and a join keeps the cancelled list; an older one does not count",
+	-- A leave by your prompt: a newer lineage that reports to you.
+	local left = lineage("lead", 7, 5); left.reports_to = "user"
+	local rt4, c4 = C.reports_to(left, { reports_to = "parent", at = 2, cancelled = { "id:a" } })
+	check("reports_to: a newer choice counts and a join keeps the cancelled list; an older one does not count, and a new spawn drops its list",
 		rt1 == "user" and c1[1] == "id:a" and rt2 == "parent" and c2[1] == "id:a" and rt3 == "parent" and c3 == nil and C.reports_to(nil, nil) == nil)
+	check("reports_to: a leave by your prompt keeps the list an older leave cancelled", rt4 == "user" and c4 ~= nil and c4[1] == "id:a")
 end
 
 do

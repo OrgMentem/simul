@@ -105,7 +105,7 @@ value it stands in for.
 | `session_id` | S | omp session id (`sessionManager.getSessionId()`), `[A-Za-z0-9._-]+`. | `session_start`, `session_switch` | — |
 | `session_file` | S? | Absolute path of the session `.jsonl` (`getSessionFile()`). The file may not exist yet: omp writes it at the first assistant message. | same | `Link.path` |
 | `cwd` | S? | omp's working directory. | every write | the `cwd` fallback input (`cache.fallback`) |
-| `lineage` | object? | Who spawned this session, from the newest `tern-radar-lineage` custom entry of the session (the `simul_spawn` tool's, later a leave crew or join crew): `{ parent_session: S, parent_pane: N, reports_to: "parent" \| "user", spawn_id: S, at: T }`. `null` when no parent is recorded (the agent reports to the user). Writers before 0.119.0 omit it. | `session_start`, replay | — |
+| `lineage` | object? | Who spawned this session, from the newest `tern-radar-lineage` custom entry of the session (the `simul_spawn` tool's, or a later leave by your prompt, §4.3, which copies it with `reports_to: "user"` and a new `at`): `{ parent_session: S, parent_pane: N, reports_to: "parent" \| "user", spawn_id: S, at: T }`. `null` when no parent is recorded (the agent reports to the user). Writers before 0.119.0 omit it. | `session_start`, replay | — |
 | `forked_from` | S[] | The sessions this one continues, nearest first, at most 16: the header's `parentSession` (an id, or the old session's file), then that session file's header, and so on. omp's Edit & resend, Rewind to here, `/branch`, `/fork` and a handoff write one; `/new` writes none. `[]` for a session that continues none. Older writers omit it. | `session_start`, a session change | `Links.crews` |
 | `pid` | N | omp process id. | — | — |
 | `pane` | N? | The Tern pane this omp runs in (`TERN_PANE`), `null` outside Tern. Only a session in a pane can stand for a lead (below). Older writers omit it. | every write | — |
@@ -288,10 +288,11 @@ The `simul_spawn` tool runs `/bin/sh -c '<lock>' sh <lock file> tern new tab|spl
 With `resume` (an omp session id or id prefix), the tool reopens that session: `cwd` must be the session's folder, and the call fails when a live omp pane already runs a session file whose name holds `_<resume>`. The resumed session's new lineage entry is its newest, so it replaces an older spawn's. `prompt` is optional then: without one, no first prompt goes, `details` has no `id` and `expects_reply` (so no hand), and `details.delivered` is false.
 The lock file is `plugin-data/simul/spawn.lock` beside the pane's daemon socket (`TERN_PANE_SOCKET` with links resolved; a spawn outside a Tern pane is refused), so the spawns that reach one Tern daemon call `tern new|split` one at a time. Tern 0.9.30 loses a tab when two such calls run at the same moment: one pane keeps running in no tab, and Simul shows it as parked. The `<lock>` script opens the file on fd 9, takes an OS lock on it and execs `tern`, which inherits fd 9: the kernel holds the lock until that Tern process exits, also when the omp or the shell was killed first, and the file is never removed. On Linux it waits with `flock -E 75 -w 20 9`. On macOS it tries `lockf -s -t 0 9` every 50 ms for 20 s, because `lockf -t` on a descriptor retries without sleeping. A spawn that waited 20 s for the lock fails with `spawn: another spawn held <lock file> for 20 s.`; the whole call stops after 25 s, so a hung Tern call can hold the lock that long.
 
-Three messages follow the reports-to relation (`CONTEXT.md`). Each uses the lineage and Simul's leave or join choice (`reports_v1.<session>` in `plugin-data/simul/kv.json`, beside Tern's daemon socket with links resolved, as for the spawn lock; a choice counts while it is newer than the lineage). The parent's session is the one `lineage.parent_session` names while a live feed in a Tern pane runs it, else the live one in a pane whose `forked_from` names it nearest (on a tie the lower pane), as Simul's cards pick the lead: a lead that edited its own prompt, rewound, branched, forked or handed off goes on in a new session and keeps its workers. "Its session" below means that session.
+Three messages and one leave follow the reports-to relation (`CONTEXT.md`). Each uses the lineage and Simul's leave or join choice (`reports_v1.<session>` in `plugin-data/simul/kv.json`, beside Tern's daemon socket with links resolved, as for the spawn lock; a choice counts while it is newer than the lineage). The extension only reads that file: Tern's app and daemon each rewrite it whole. The parent's session is the one `lineage.parent_session` names while a live feed in a Tern pane runs it, else the live one in a pane whose `forked_from` names it nearest (on a tie the lower pane), as Simul's cards pick the lead: a lead that edited its own prompt, rewound, branched, forked or handed off goes on in a new session and keeps its workers. "Its session" below means that session.
 
 - **The report.** When a worker's turn ends (`agent_end`, not `willContinue`, stop reason `stop` or `error`, nothing queued: `hasPendingMessages()` false before and after the `tern inspect`), that turn began with a message from its parent (the envelope's sender pane still runs the parent's session, by its session file in `tern inspect`), and the turn sent that pane nothing since the parent's newest message in this turn (the writer numbers each steer and each hand in the order it folds them, not by clock: a message to the parent counts only when it came after the newest steer from that pane, so work that a steer asked for after a reply still reports), the extension hands the turn's last message to the parent, at most 6 000 code points (a cut names the worker's pane). Such a message stands in for the report only when it leaves no request open for the report to answer (below), or when the worker waits for the parent's answer to a question (one this turn asked, or an earlier one about the same request, that no prompt or steer from the parent answered yet; a question whose receipt came after the answer is answered); a message sent before the turn's newest failure report stands in for nothing, so a later result of the turn still reports. A status or an acknowledgement that leaves the request open is no reply, so the turn still reports on the request. The message answers the parent's request (`re: <id>`): the turn's own when it asked for a reply, else the request that the hand the prompt answers was about (`re:` names a hand of this worker: a question, or an acknowledgement of the parent's answer), while that request still waits for a reply (the writer keeps the requests it took, prompt or steer, until a hand names them in `reply_to` or a `simul-answered` custom entry does; it links a hand to the request its turn worked on, and to none after a steer from that parent), else none (`Feed.task`, `turn.task`). One case differs: when the request the turn began on (`turn.task`, fixed then) is not open any more (this turn answered it) or there was none, and the parent's newest steer that expects a reply still waits for one, the report answers that steer. It expects none, and joins `turn.hands` while that turn is still the current one. Its id is known before the delivery waits for the receipt: the writer keeps it as a hand that expected no reply (`turn.re_question`) and writes it in the `simul-answered` custom entry `{ id, reply_to? }` (for every automatic report; `reply_to` only when the report answers a request), so the parent's answer that arrives during the wait, or after a replay of the session, still finds it. Older entries have `reply_to` only. A turn that stopped with `error` reports after 1 s, unless omp started a retry in that time (`auto_retry_start`), omp's retry ended as cancelled (`auto_retry_end` with `finalError: "Retry cancelled"`: you interrupted it), or anything else ran: its report is a Simul note (§9) with omp's `errorMessage` and the worker's pane, which asks the parent to retry, go on or tell the user, then the turn's text if it has any. A later result of the same turn (a retry you ran) reports too: the failure report does not count as the turn's message to the parent. An `aborted` turn (you stopped it) and a `length` turn send none. Every check runs again right before the message file is written (also the request the report answers and your leave or join choice), after the delivery's own pane list, which must still show the parent's session in that pane; only then does the turn count as reported, and a request it answers gets its `simul-answered` entry in the worker's session, so a resume keeps it answered. One report per turn and kind. A turn you prompted reports to you; a worker you moved out of the crew sends none, and a request your leave cancelled (`cancelled` holds `id:<id>`, kept after a join) gets no answer. A turn that began with a message and sends no report writes one debug log line, `tern-radar-feed: no report` with `{ why, session, env }` (`env` is the turn's envelope id), through omp's `logger.debug`; `why` names the cause, for example `already messaged the parent`, `messages pending`, `reports to the user`, `request cancelled`, `request changed` or `sender pane runs another session`. A turn you started logs none.
 - **The reminder.** Before a prompt you typed (omp's `input` event, matched to the turn's prompt; not an envelope or a `[NAME session]` prompt, and never omp's own prompts such as a compaction's continuation), a lead whose live workers still report to it (live feeds whose `lineage.parent_session` is its session, pid alive, in a pane of this window) gets one `tern-radar-workers` custom message, shown in its stream, a Simul note (§9): "W1 (pane N, idle) from your earlier task is still open. If this prompt is new work, land or close it first. If it continues that task, keep it."
+- **The leave by your prompt.** Before a prompt you typed (the reminder's match: a prompt typed in the pane, or one Simul sends from a card, which reaches omp as input), a worker whose session's newest lineage still reports to its parent leaves the crew when Simul's host marks it released (`kv.json` `links_v1.released[<session>]` = `{ why, turn? }`, Links.released_sessions) and the parent's own feed agrees: `finished` (the parent ended a turn with a done report, with no message between them open; `turn` is that turn's `turn.started_at`) needs the parent's live feed to say `idle` with that same `turn.started_at` (within 1 s: a replay after a reload dates the turn from its saved entry), so a mark from an earlier turn does not cover a new one; `closed` needs no live feed in a Tern pane to stand for the parent and no omp pane running the parent's session in a fresh `tern inspect` (the host reads a parent whose pane has no facts yet as closed). The prompt waits at most 1.5 s for that pane list; without it, the worker stays. The extension appends a `tern-radar-lineage` entry that copies the lineage with `reports_to: "user"` and `at` now, or just after the session's choice in `kv.json` when Simul stamped that one ahead of the clock, so the leave counts (the choice's `cancelled` list still holds: a newer lineage that reports to the user keeps it, while a new spawn's lineage drops it); Simul's cards and every check here then read the worker as reporting to you, and a later Join crew in Simul makes a newer choice. The prompt's turn gets one `tern-radar-crew` Simul note before it: "This prompt is the user's, and LEAD no longer waits on you: you left LEAD's crew (pane N) and report to the user now. Send LEAD no result." A leave or join choice made in Simul that the worker's crew notices have not told it yet (they wait for an idle omp) comes before a typed prompt in the same way, in the crew notices' words. Such a note counts as told once omp shows it (`message_end`): a prompt omp drops leaves it to the crew notices. When this omp also leads workers, the reminder follows in the same note. The lead hears of the leave through its crew notices.
 - **The crew notices.** Every 2 s each omp looks at the `kv.json` modification time; it also looks every 30 s (a child feed that was missing before). On a change, a worker compares whom it reports to now with what it was last told, and a lead does the same for each live child (feeds whose `lineage.parent_session` is its session, pid alive). The first look in a session only takes note, so a restart repeats nothing; a child first seen later starts from its lineage. One look runs at a time. A look that cannot finish (`kv.json` does not parse, or the omp is working) runs again on the next tick, so a working omp hears the change when its turn ends, and a leave and a join before then cancel out. Each change sends one `tern-radar-crew` custom message, a Simul note (§9), to an idle omp (`triggerTurn: false`: it shows at once and starts no turn), unless the session changed while the pane list was read: to the worker "You left LEAD's crew (pane N) and report to the user now. Send LEAD no result; its open requests to you are cancelled." or "You joined LEAD's crew (pane N) and report to LEAD now. Send it your results with simul_message."; to the lead "W1 (pane N) left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result." or "W1 (pane N) joined your crew and reports to you now." Without a pane list the notes say "your lead" and "A worker". omp checks for a running turn after a short await of its own, so a turn that starts in that moment takes the note as a steer, before it has run a tool.
 
 
@@ -359,6 +360,8 @@ turn's plan, not this turn's progress.
 | `cache.provider` | S? | | `Obs.provider` |
 | `cache.model` | S? | | `Obs.model` |
 | `model` | S? | The **current** model from `ctx.model`, as `provider/id`; `null` when either part is unknown. Never a `before_provider_request` context's: omp 19.4 fixes that context's `model` to the request's. Written at bind and refreshed by the existing watcher (every 2 s, then the 250 ms write debounce), or by any earlier write. Unlike `usage.provider/model` and `cache.provider/model`, this field does not describe a previous request. | — (new) |
+| `images` | B? | Whether the current model (`model`) takes image input: `ctx.model.input` includes `"image"`. omp offers snapcompact only for such a model (`sendsImageInputOnWire`, which also checks a Chat Completions route's vision support; the feed does not). `null` when `model` is unknown or omp gives no `input`. Refreshed with `model`. | — (new) |
+| `spotlight` | B? | `false` when omp's Spotlight compaction cannot run in this session: `models.noSpotlight` or `models.offline` is on (unless `spotlight.url` is Stencil's own and the provider is `stencil`), or no Stencil credential can exist (no `STENCIL_API_KEY`, no `stencil` key in omp's auth storage, no Tern pane: `TERN_PANE_SOCKET` and `TERN_PANE`). `true` when it may run: omp 19.5.1's own check (`spotlightSessionAccess`) also reads a cached "denied" for an account without Spotlight access, which extensions cannot import. `null` before the settings are read or without `ctx.modelRegistry.authStorage`. Read at each write. | — (new) |
 | `model_role` | S? | Role or model-change marker on the active branch. A session-only pick (`temporary`) displays the model name even when a configured role names that model. Ctrl+P still uses the matching model as its cycle position. Thinking changes leave the role unchanged. | — |
 | `cycle_role` | S? | `"fallback"` when omp restores the primary model after a retry. In that case `model_role` identifies the restored role, but Ctrl+P still uses the raw fallback marker to find its position. Absent when both agree. | — |
 | `effort` | S? | The thinking level the session runs at now, `pi.getThinkingLevel()`: under `auto`, the level auto resolved to. Read at each write and 2 s watch. For display only (the cold popup's tab shows `model:effort`); the role never comes from it. `null` on an omp without the call. | — (new) |
@@ -367,7 +370,7 @@ turn's plan, not this turn's progress.
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
 | `cache.reset` | S? | `"compaction"` or `"model"` after a compaction or model change; `"miss"` after a confirmed refresh miss without a cache write. | `Obs.reset` |
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
-| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. | the window's context meter |
+| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100: omp 19.5.1 reports more than 100 after a large tool result, so the writer clamps it to 0..100, and a reader rejects a `percent` above 100). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. The watcher never reads `getContextUsage()` itself: that call can be costly on a long session, so an unchanged tick reads no usage. From 0.392.0 omp's compaction marker (a `message_start` of a custom message with `customType` `idle-compaction-marker`, any `trigger`; §4.12) also refreshes usage through the same coalesced write: omp 19.5.1 sends it after a `/shake`, a `/compact shake` or `/compact spotlight` and an idle compaction that changed the history. `context.at` (T) is when the writer read the usage. A reader takes a feed with `context.at` as the source and omp's meter only without it. | the window's context meter |
 
 The settings live in omp under `contextIndicators`: `warningPercent`,
 `warningTokens`, `purplePercent`, `purpleTokens`, `errorPercent` and
@@ -442,6 +445,21 @@ changes no context. It navigates to the compaction's parent with
 snapcompact refuses, the full context remains and a notification gives the
 reason. Tree navigation changes the active branch; it does not delete the old
 summary or its branch.
+
+`tree` is `null` until the active branch moves inside this session binding
+(omp's `session_tree` event); a session switch or branch clears it. omp 19.5
+rewinds this way (Edit & resend, Esc Esc's rewind page), and so do its Undo
+and `/tree` (`/simul-uncompact` clears it again). omp 19.4 rewound to a new
+session file instead, which shows as a new `session_id`. Simul reads it to
+mirror the prompt a rewind gave back (lib/rewound.luau); it offers no Undo of
+such a move: omp's own Undo and its rewind page undo it.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `tree.from` | S | The leaf entry id before the move, at most 256 bytes (a longer one writes `tree` as `null`). |
+| `tree.to` | S? | The leaf entry id after the move; `null` when the branch is empty or the id is over 256 bytes. |
+| `tree.at` | T | When the writer saw the move. |
+| `tree.prompt` | S? | The user message omp put back in its composer (cut at `LIMIT.prompt` = 2000): the move's target (`session_before_tree`'s `preparation.targetId`) when that is a user message, which omp 19.5 gives back as it goes to its parent (Edit & resend, the rewind page, `/tree` on a prompt). `null` for any other target: a `/tree` pick of an answer, omp's Undo. |
 
 
 `tools/cold-recommend` accepts one JSON object on stdin:
@@ -549,7 +567,9 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `idle_compaction.enabled` | B | `compaction.idleEnabled` |
 | `idle_compaction.threshold` | N | `compaction.idleThresholdTokens` |
 | `idle_compaction.timeout_s` | N | `compaction.idleTimeoutSeconds` |
-| `idle_compaction.methods` | S[] | `compaction.methodOrder`, at most 8 |
+| `idle_compaction.order` | S[]? | `compaction.idleMethodOrder` as omp reads it (`resolveCompactionMethodOrder`: known ids, once each), at most 8; `null` for an omp without the setting (before 19.5) |
+| `idle_compaction.warm` | S[]? | The ids in `order` that need the warm cache (omp's `requiresWarmPrefix`: `remote`, `handoff`, `soft`); `null` until omp's compaction functions load, and for an omp without them |
+| `idle_compaction.plan` | object? | omp's own plan for this session's current model (`resolveIdleCompactionPlan` with the settings omp's idle gate reads, `cfgCompaction`): `timer` (S[]) the methods its idle timer tries while the cache is warm, empty when no timer arms (the first usable method needs no warm cache); `cold` (S[]) the methods it tries before a person's next send once the cache is cold; `persistent` (B) the model's cache never expires (`isPromptCachePersistent`, OpenAI Codex on its own endpoint), so omp never compacts it while idle; `server` (B?) `/compact remote` runs on the provider for this model (`canUseRemoteCompaction` with the settings `resolveMethodSettings` makes for `remote`: a configured endpoint or the provider's own compaction), `null` for an omp without these functions. Worked out again when the model, a setting it reads or `spotlight` changes. `null` until omp's functions load, and for an omp without them |
 | `idle_compaction.changed_at` | N? | When `idleEnabled`, `idleThresholdTokens` or `idleTimeoutSeconds` last changed while this omp ran (epoch s; `null` until one does): omp starts an idle session's compaction delay again from then (`IdleMaintenance.refresh`). |
 | `roles` | object | `modelRoles` of omp's global config: role -> model selector (`anthropic/claude-opus-5-5:max`), at most 16. The global layer, as `omp config get modelRoles` gave it: the merged value also holds this session's `--model`, which `role_overrides` carries. |
 | `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. Simul's starts with the feed pass no `--model` (§9.1). `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads. |
@@ -559,7 +579,10 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 
 `idle_compaction` is the main session's view: the global file, the project
 file of omp's folder and runtime overrides. Simul marks omp's idle
-compaction on the cache line and keeps a snooze ahead of it (lib/idle.luau);
+compaction on the cache line only when `plan.timer` names a method (no
+`plan`: as before omp 19.5, unless the model is OpenAI Codex), and keeps a
+snooze ahead of it (lib/idle.luau); Settings › Replies shows `order` split by
+`warm` (lib/v_idle.luau);
 its window takes `roles`, `cycle` and `keys` from the freshest feed (kv
 `model_roles`, `model_cycle`, `omp_keys`; the newest writer by `bound_at`, so
 two omps started with different keybindings never take turns) and its host
@@ -602,8 +625,9 @@ and the masked answers come only from there.
 ### 4.11 Receipts of submissions
 
 `sends` is an array of at most 16 receipts, oldest first. Each receipt has
-`{ fp: S, at: T, state: "held" | "taken" | "back", done_at?: T }`. Older
-writers omit `sends`. The schema stays at 1.
+`{ fp: S, at: T, state: "held" | "taken" | "back", done_at?: T, via?: S }`.
+Older writers omit `sends`, and writers before 0.392.0 omit `via`. The
+schema stays at 1.
 
 The writer removes ASCII whitespace (space, tab, line feed, vertical tab,
 form feed, and carriage return) from both ends of each main binding's
@@ -628,6 +652,12 @@ Simul claims each matching receipt only once.
 - `back`: omp's composer holds the text. This can happen after Alt+Up or
   Esc, or when omp refuses a prompt and restores it.
 
+`via` says how a receipt left `held`: `"message"` when a user
+`message_start` took it (omp put the text in the conversation: for a slash
+command, omp did not run it as a command and sent the text to the model),
+`"free"` when the free rule below took it (omp ran or dropped it without a
+user message), `"composer"` for `back`.
+
 On each 250 ms inbox poll, the writer checks held receipts at least 1 s
 old, even while omp works. It reads `ctx.ui.getEditorText()` once if any
 receipt is old enough. It applies JavaScript `trim()` to the receipt text
@@ -642,6 +672,9 @@ return `true` and `ctx.hasPendingMessages()` must return `false`.
 Neither compaction nor a retry can be in progress. A failed check resets
 the wait. A missing queue method cannot prove omp is free. Omp may have
 changed the text, or an input hook may have handled it.
+A builtin command that omp runs at once during a turn (a bare `/switch`)
+stays `held` until omp is free: no extension event tells a run command
+from a queued steer.
 
 The writer sets `done_at` when it marks a receipt `taken` or `back`.
 It drops receipts more than 600 s after `done_at`. At the 16-receipt limit,
@@ -650,6 +683,137 @@ it drops the oldest `taken` or `back` receipt first. If all receipts are
 process switches sessions. Changes to `sends` follow the usual 250 ms
 write interval. The size guard keeps `sends`.
 
+### 4.12 Compaction runs (lib/actions.luau `compaction_step`)
+
+`compactions` is an array of at most 8 runs, oldest first. Each run says
+what omp did with one compaction command that it got as input: `/handoff
+[focus]`, or `/compact [method] [focus]`. Each run is
+`{ fp: S, at: T, asked: S?, state: S, started_at?: T, done_at?: T, method?: S, error?: S }`.
+`fp` and `at` are those of the input's receipt (§4.11). `asked` is the method
+the command names, in lower case: `handoff` for `/handoff`, else the first
+word after `/compact` when it is one of omp's methods (`remote`,
+`snapcompact`, `handoff`, `spotlight`, `shake`, `smolscan`, `soft`), else
+`null` (omp's method order). `method` is the method omp applied
+(`compactionEntry.method` of `session_compact`, or `details.method` of the
+shake marker), when omp gives one. Writers
+before 0.392.0 omit `compactions` (0.391.0 wrote the handoff-only
+`handoffs`); the schema stays at 1.
+
+The states come from omp's extension events only, never from omp's screen.
+omp 19.5.1 gave these in a real TUI omp (2026-12-12): the `input`, then
+`session.compacting` within 4 ms when omp starts a handoff, then
+`session_compact` with `compactionEntry.method` `"handoff"` when it applies
+it (after the running turn ends, for a handoff beside a turn). A refusal
+("Nothing to compact (session too small)", "Already compacted") and omp's
+Esc give no event after the input. The writer never handles
+`session_before_compact`: any handler of that event turns off omp's
+speculative compaction for the whole session (omp 19.5.1
+`session-maintenance.ts`). A real TUI omp 19.5.1 with haiku (2026-12-12)
+gave these events to an extension after each input (times from the input):
+
+| Input | Events after `input` | `compactionEntry.method` |
+| --- | --- | --- |
+| `/handoff` | `session.compacting` (2 ms), `session_compact` (3 s) | `handoff` |
+| `/compact` | `session.compacting` (7 ms), a second `session.compacting` (2.5 s), `session_compact` (5 s) | `snapcompact` (omp's method chain chose it) |
+| `/compact soft` | `session.compacting` (6 ms), `session_compact` (4.4 s) | `soft` |
+| `/compact snapcompact` | `session.compacting` (5 ms), `session_compact` (15 ms) | `snapcompact` |
+| `/compact remote` | `session.compacting` (7 ms), `session_compact` (4.2 s) | `remote` |
+| `/compact smolscan` | no `session.compacting`; `session_compact` (1.6 s) | `smolscan` |
+| `/compact spotlight` | none (omp refused: "Spotlight failed: … requires Stencil auth") | — |
+| `/compact shake` | none when omp said "Nothing to shake" (also with 38K tokens of history) | — |
+| `/compact shake` (56K tokens, 30K freed) | `message_start` of the shake marker only; no `session.compacting`, no `session_compact` | `details.method` `shake` |
+| `/shake` (no run) | the probe recorded none, while `getContextUsage().tokens` fell (38K → 17K); omp 19.5.1's code sends the shake marker for it (below) | `details.method` `shake` |
+| `c` (continue shortcut) | no `input`; a `developer` message "Continue." starts a turn | — |
+| `/switch haiku` | not submitted: the first Enter takes the completion (`/switch anthropic/claude-haiku-5-5`) | — |
+
+The shake marker, as a real omp 19.5.1 (haiku, `--mode json`, 2026-12-12)
+sent it for `/compact shake`, is a `message_start` with this `message`:
+
+```json
+{"role":"custom","customType":"idle-compaction-marker","content":"Shaken · 30K tokens freed","display":true,"attribution":"agent","excludeFromContext":true,"timestamp":<ms>,"details":{"method":"shake","trigger":"shake","tokensBefore":56477,"tokensFreed":30283}}
+```
+
+omp 19.5.1 builds it for every successful shake path (`#G` in its
+compaction code), the bare `/shake` included (`handleShakeCommand` calls
+`session.shake`, which ends in `#G`). `/compact spotlight` (which needs
+Stencil auth) gives the same marker with `details.method` `"spotlight"`
+(`usedSpotlight`); without Spotlight access omp refuses it with no marker.
+An idle compaction sends the same `customType` with `trigger` `idle-timer`,
+`cold-resume` or `model-switch`: that is no run's end. Every marker, any
+`trigger`, makes the writer read `context` again (§4.5).
+
+No `auto_compaction_*` came for a typed command. An automatic compaction at
+the threshold gave `auto_compaction_start` (`action: "remote"`),
+`session.compacting`, `session_compact` (`remote`), `auto_compaction_end`.
+After a turn near the threshold omp also sent a lone `session.compacting`
+(a speculative compaction) with no input before it. The `action` of
+`auto_compaction_start` is `remote`, `snapcompact`, `handoff` or
+`context-full` (any other method; omp 19.5.1 `runAutoCompaction`).
+
+| State | Meaning |
+| --- | --- |
+| `waiting` | omp got the text and started no compaction yet. |
+| `running` | omp started it within 3 s of the input (`session.compacting`, or the method's own start event), while this run's input was omp's last input and no automatic compaction ran (`started_at`). A run that asked a startless method (below) never takes a start. |
+| `done` | `session_compact` came for it (`done_at`, `method`), or for a run that asked `shake` or `spotlight` (or `null`) the shake marker with `trigger` `"shake"` and that `details.method`. The startless methods `smolscan`, `shake` and `spotlight` give no start event: a run that asked one goes from `waiting` to `done` when its own method's `session_compact` or marker comes within 60 s of the input (smolscan took 1.6 s on a short session, longer on a long one); another input that is no compaction command does not take its place. Any other waiting run takes a `session_compact` only within 3 s. A compaction of another method than the run's `asked` (a speculative one) is not its end. During an automatic compaction (between `auto_compaction_start` and its end) a `session_compact` is the run's only when its method is not one the automatic compaction can give (`action` `context-full` gives any method but remote, snapcompact and handoff): omp runs automatic compactions beside a background handoff. |
+| `cancelled` | omp's `manual_compaction_end` said `aborted`. |
+| `failed` | It ended without its result: the next compaction run started (omp runs one manual compaction at a time), the next run took its end (below), or omp's `manual_compaction_end` came without a result, whose `errorMessage` is `error` (at most 300 code points). omp 19.5.1 gives `manual_compaction_end` to its own screen only, so a run that fails or is cancelled after its start stays `running` until the next run starts or ends. A `session_compact` or shake marker of a method that the waiting run (the newest compaction command, in its window) asked is that run's end, and a `running` run that asked another method or none fails: a cancelled `/compact soft`, or a bare `/compact` that started and that omp cancelled. A `running` run that asked no method keeps an end only when no waiting run asked that method. |
+| `not_started` | No start within 3 s of the input (no end within 60 s for a startless method): omp refused it. The state is final: a later `session.compacting` is a speculative compaction. |
+
+The writer drops a run more than 600 s after `done_at`. Past 8 runs it
+drops the oldest ended run first. Runs carry over when the process switches
+sessions, like the receipts. The size guard keeps `compactions`.
+
+A reader sends `/handoff` or `/handoff <focus>`, or `/compact` and its
+arguments, with no space at either end. It claims a run only once the feed
+holds the send's own input: the feed's `updated_at` is 1.5 s past the send's
+whole-second time, or 3 s passed. Runs match by time, not by `fp`: omp can
+change the text before its input hook (emoji autocomplete turns `:)` into an
+emoji). The reader takes an unclaimed run later than the newest run the feed
+held before the send and earlier than 10 s after the send's second; a run
+omp started beats one it did not start, then the newest. So a compaction
+command typed in the pane less than a second before the send, which omp
+then refuses, can stand for it. A `running` run beside a turn ends after
+that turn; a `running` run that never ends is an unknown outcome, never a
+success.
+
+### 4.13 Side-question runs (lib/actions.luau `side_step`)
+
+`side_runs` is an array of at most 8 runs, oldest first, one per `/btw
+<question>` input (a bare `/btw` opens omp's history and makes no run):
+`{ fp: S, qfp: S, at: T, state: "waiting" | "started" | "not_started", topic?: S, started_at?: T }`.
+`side_runs` is `null` when the session has no file (omp `--no-session`:
+`getSessionFile()` is empty, so omp keeps no topic to watch and the writer
+makes no run). A reader reads `null` as absent: the writer keeps no runs.
+`fp` and `at` are those of the input's receipt. omp keeps each side question
+as a topic file `entry-<id>.json` in `<session file without .jsonl>/btw-history/`
+(omp 18.16 `btw-history.ts`; Simul's roster reads the answers there,
+lib/btw.luau). The writer lists that folder when it records the input and
+on each 250 ms poll while a run waits. A topic id that was not there at the
+input, seen within 3 s of it, starts the run (`topic`, `started_at`); none
+makes it `not_started` (omp refused it: another side question runs, or no
+model). A new topic goes to the waiting run whose question it holds: the
+writer writes as `qfp` the fingerprint (§4.11 form) of the input's text
+after `/btw `, trimmed with JavaScript `trim()`, and compares it with the
+fingerprint of the topic file's `question`, trimmed. Only a topic whose
+question no waiting run asked (an unreadable file, or omp changed the text)
+goes to the oldest waiting run. So a refused earlier run never takes the
+topic of a later input. A session switch, resume, branch or new session
+(the session file changes) ends every waiting run as `not_started`: its
+topic list belongs to the old session. A real omp 19.5.1 (2026-12-12) wrote `entry-<16 hex>.json` and a
+`.lock` beside it within 150 ms of `/btw why?`; a second `/btw why?` 0.6 s
+later gave its `input` but no topic (omp put the text back in the composer).
+omp gives an extension no other event for a side question. Writers before 0.392.0 omit `side_runs`. The writer drops a run
+600 s after it ended; the size guard keeps `side_runs`. A reader claims a run
+as it claims a compaction run (§4.12); when the row has `qfp`, the reader claims by `qfp`, the fingerprint of its own question.
+
+### 4.14 Composer (lib/simul.luau `prediction`)
+
+`composer` is `{ empty: B, at: T }` or `null`: whether omp's composer holds no
+text (`ctx.ui.getEditorText()` trimmed with JavaScript `trim()`), read on
+each 250 ms poll; the writer writes when `empty` changes, and `at` is when it
+read that value. `null` when the editor method is missing or throws. Writers
+before 0.392.0 omit it. A reader uses it to decide whether omp's prediction
+can count; the prediction itself is display text from omp's screen.
 
 ## 5. Mapping to Simul, by consumer
 

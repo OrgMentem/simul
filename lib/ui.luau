@@ -282,7 +282,8 @@ function U.cache_line(cache: C.Cache?, now: number, act: string?, moment: string
 	local props: { [string]: any } = { key = "line", role = "ar.cache", style = "bar", value = line.value, label = line.left, total = line.lifetime }
 	local c = line.compacts
 	if c ~= nil then
-		title ..= string.format("; omp compacts it while idle at %s left, then keeps its full context cached until cold", line.compacts_left or "?")
+		local with = if cache ~= nil and cache.compacts_with ~= nil then require("./commands").method_label(cache.compacts_with) else "its idle compaction"
+		title ..= string.format("; omp runs %s while idle at %s left, then keeps its full context cached until cold", with, line.compacts_left or "?")
 		props.parts = if line.value > c then { { value = c, hatch = true }, { value = line.value - c } } else { { value = line.value, hatch = true } }
 		props.marks = { { at = c } }
 	end

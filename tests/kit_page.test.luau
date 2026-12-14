@@ -304,6 +304,21 @@ returnScan.items[5].discovered = true
 finish(returnScan)
 check("returning to Kit restores the edited item and its unsaved text",
 	reloaded.selected == edit.item and reloaded.write.form == edit and edit.buffers.description.text == "new text")
+do
+	local function outside(node)
+		if node.p and node.p.key == "kit-item" then return node.p.actions.outside end
+		for _, child in node.c or {} do
+			local action = outside(child)
+			if action then return action end
+		end
+	end
+	local phone = { cols = 40, rows = 60 }
+	reloaded.wide, reloaded.write_busy = false, true
+	check("a busy inline edit ignores taps outside the item sheet", outside(View.sheet(reloaded, phone)) == nil)
+	reloaded.write_busy = false
+	check("an idle inline edit closes the edit on an outside tap", outside(View.sheet(reloaded, phone)) == "kit-w-close")
+	reloaded.wide = true
+end
 Kit.act(reloaded, "kit-w-close")
 Kit.act(reloaded, "kit-w-discard")
 Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
@@ -485,6 +500,34 @@ Kit.act(after_undo, "kit-w-recover-consent")
 finish({ version = 1, undone = true })
 finish(pattern_scan())
 check("a recovered consent Undo clears the old receipt", Kit.save(after_undo).undo == nil and Kit.save(after_undo).consent_pending == nil)
+
+-- Kit takes no write action while the Grant runs, so the sheet offers none:
+-- a live-looking Close that did nothing left the phone user stuck.
+table.clear(requests)
+local slow_grant = Kit.init({}, api, { write = { form = { kind = "consent", target = "/home/alpha/.agents" } } }, callbacks)
+Kit.open(slow_grant)
+finish(pattern_scan())
+Kit.act(slow_grant, "kit-w-grant", "/home/alpha/.agents")
+finish({ version = 1, operation = receipt })
+local function close_actions(node, found)
+	found = found or {}
+	if type(node) ~= "table" then return found end
+	local p = node.p
+	if p and p.title == "Close" then table.insert(found, if p.actions then p.actions.click or false else false) end
+	if p and p.actions and p.actions.outside ~= nil then table.insert(found, p.actions.outside) end
+	for _, child in node.c or {} do close_actions(child, found) end
+	return found
+end
+local function live_close(sheet)
+	for _, act in close_actions(sheet) do if act then return true end end
+	return false
+end
+local busy_sheet = View.sheet(slow_grant, { cols = 40, rows = 60 })
+check("the consent sheet shows Close off while the Grant runs",
+	slow_grant.write_busy and slow_grant.write.form.kind == "consent" and #close_actions(busy_sheet) > 0 and not live_close(busy_sheet))
+finish({ version = 1, refused = "Another Kit command is writing on this host; try again", retryable = true })
+check("Close is live again once the Grant call ends", live_close(View.sheet(slow_grant, { cols = 40, rows = 60 })))
+Kit.leave(slow_grant)
 
 -- An older Undo entry keeps its buttons: Undo runs that entry's plan, Done
 -- ends it, and neither one can run while a write is in flight.
@@ -1432,6 +1475,93 @@ do
 	for _, done in runs do done({ status = 0, stdout = "{}" }) end
 	check("a second Spheres check still answers the Kit write that waits on the first",
 		got.write == "Install Spheres" and got.arena == "Install Spheres")
+end
+do
+	local Presence = require("../lib/spheres_presence")
+	local function install(linked, status)
+		local runs, reply = {}, nil
+		Presence.install({
+			kv = { get = function() return "tern" end }, getenv = function() return nil end,
+			plugin = { dir = "/p/simul" },
+			fs = { exists = function(path)
+				return path == "/p/simul/spheres/plugin.toml" or (linked and path == "/plugins/spheres.path")
+			end },
+			process = { run = function(argv, _, done)
+				table.insert(runs, table.concat(argv, " "))
+				if argv[3] == "dir" then done({ status = 0, stdout = "/plugins\n" })
+				else done({ status = status, stdout = "", stderr = "warning\nerror: copy failed\n" }) end
+			end },
+		}, function(err) reply = err end)
+		return reply, runs
+	end
+	local err, runs = install(false, 0)
+	check("Update Spheres installs the Spheres folder of this Simul over the old copy",
+		err == nil and runs[2] == "tern plugin install /p/simul/spheres --force")
+	err, runs = install(true, 0)
+	check("a linked Spheres is left alone and says why", err == "Spheres is linked: update its folder" and #runs == 1)
+	err = install(false, 1)
+	check("a failed install keeps Tern's last error line for the control", err == "error: copy failed")
+end
+do
+	local Presence = require("../lib/spheres_presence")
+	local block = string.sub(require("../lib/spheres_view_kind"), #"spheres." + 1)
+	-- `installed`: nil for no Spheres, else its version; `fresh`: whether it has this build's block.
+	local function ensure(installed, fresh, files, opts)
+		opts = opts or {}
+		local runs, reply = {}, nil
+		local function list()
+			if installed == nil then return { plugins = {} } end
+			return { plugins = { { id = "spheres", version = installed, status = "ready", host = true,
+				blocks = { { id = "page" }, { id = if fresh then block else "page-c0" } } } } }
+		end
+		Presence.ensure({
+			kv = { get = function() return "tern" end }, getenv = function() return nil end,
+			plugin = { dir = "/p/simul", data = "/d" },
+			json = { decode = function(text) return text end },
+			fs = {
+				exists = function(path)
+					return path == "/p/simul/spheres/plugin.toml" or (opts.linked == true and path == "/plugins/spheres.path")
+				end,
+				read = function(path)
+					if path == "/p/simul/spheres/plugin.toml" then return 'schema = 1\nid = "spheres"\nversion = "1.2.0"\n' end
+					if files[path] then return files[path] end
+					error("no file")
+				end,
+				write = function(path, text) files[path] = text end,
+			},
+			process = { run = function(argv, _, done)
+				local verb = argv[3]
+				table.insert(runs, verb)
+				if verb == "list" then done({ status = 0, stdout = list() })
+				elseif verb == "dir" then done({ status = 0, stdout = "/plugins\n" })
+				else installed, fresh = "1.2.0", true; done({ status = 0, stdout = "", stderr = "" }) end
+			end },
+		}, function(status) reply = status end, { live = opts.live })
+		return reply, table.concat(runs, " ")
+	end
+	local files = {}
+	local status, runs = ensure(nil, false, files)
+	check("Kit installs an absent Spheres from Simul's folder and opens", status == "ready" and runs == "list dir install list")
+	status, runs = ensure("1.1.0", false, files)
+	check("a second repair for the same Simul version stays a button, not a reload loop",
+		status == "Update Spheres" and runs == "list")
+	status, runs = ensure("1.1.0", false, {})
+	check("an older installed Spheres without the block is updated without asking", status == "ready" and runs == "list dir install list")
+	status, runs = ensure("1.3.0", false, {})
+	check("a newer Spheres is left alone and asks for a newer Simul, not an older Spheres",
+		status == "Update Simul" and runs == "list")
+	status, runs = ensure("1.1.0", true, {})
+	check("an older Spheres with this contract opens Kit as it is", status == "ready" and runs == "list")
+	files = {}
+	status, runs = ensure("1.1.0", false, files, { linked = true })
+	check("a linked Spheres is not replaced and leaves no repair mark", status == "Update Spheres"
+		and runs == "list dir" and files["/d/spheres-repair"] == nil)
+	status, runs = ensure("1.1.0", false, files)
+	check("so once the link is gone, the repair still runs", status == "ready" and runs == "list dir install list")
+	files = {}
+	status, runs = ensure(nil, false, files, { live = function() return false end })
+	check("a request that went stale before the install starts none and leaves no mark",
+		status == "Install Spheres" and runs == "list dir" and files["/d/spheres-repair"] == nil)
 end
 do
 	local Write = require("../lib/kit_write")

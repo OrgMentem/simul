@@ -94,8 +94,8 @@ end
 
 -- Used models take priority over the role models when either cap fills.
 -- The role models are those of omp's Ctrl+P cycle (`order`, the user's
--- `cycleOrder`, ModelRole.cycle), the roles the cold choices offer
--- (Cold.alternatives); none while no feed names a model. A feed whose omp
+-- `cycleOrder`, ModelRole.cycle), which hold the smol role that Smolscan
+-- calls (lib/compact_sheet.luau); none while no feed names a model. A feed whose omp
 -- runs roles on its own selectors (ModelRole.session_roles: `--model` moves
 -- its `default`) adds its own roles' models too.
 function Catalog.keys(parsed: Parsed, feeds: { any }, roles: any, order: { string }?): { string }

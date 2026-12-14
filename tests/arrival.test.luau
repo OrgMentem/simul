@@ -491,12 +491,13 @@ do
 	check("a lane of leaving cards opens nothing", Arrival.first(roster, { needs = {} }) == nil)
 end
 
--- The banner settings (0.173.0): Simul's banner off keeps the landing's own
--- marks; the root classes tell base.css when to hide Tern's banners.
+-- The banner settings (0.173.0; 0.387.0): Simul's banner off keeps the
+-- landing's own marks; the root class tells base.css when to hide Tern's
+-- banners; `everywhere` shows the away banner where Needs you is out of sight.
 do
 	local roster = roster_of(101)
 	clock = 0
-	local off = { palette = "multicolour", actions = C.default_actions(), arrival_banner = false }
+	local off = { palette = "multicolour", actions = C.default_actions(), arrival_banner = "off" }
 	local ctx: any = { list = roster.list, ui = roster.ui, settings = off, now = sample.now }
 	ctx.arrival = Arrival.view(roster, ctx)
 	Arrival.note(roster, 103, 100)
@@ -507,43 +508,70 @@ do
 	check("with Simul's banner off no banner shows and the next card's header keeps its width",
 		#classes(card_fx(ctx, next_card, 1), "ar-ld-ban") == 0 and not string.find(Arrival.card_class(ctx, next_card, 1), "split", 1, true))
 	check("but the new card still lights up", string.find(Arrival.card_class(ctx, by_pane(roster.list, 103), 2), "ar-ld-lit", 1, true) ~= nil)
+	roster.ui.lane, roster.ui.open = "working", 106
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("a new arrival stays bright beside an open Working card even without a banner",
+		string.find(Arrival.card_class(ctx, by_pane(roster.list, 103), nil), "ar-ld-lit", 1, true) ~= nil)
 	local function cls(settings: any, ui: any): string
 		return Arrival.root_class({ settings = settings, ui = ui } :: any)
 	end
 	local look = { view = "agents", lane = "needs" }
-	local typing = { view = "agents", lane = "needs", editing = { pane = 1 } }
-	check("Tern's banners: hide by default, show on request",
-		cls({}, look) == " is-tern-quiet" and cls({ tern_banners = "show" }, look) == "")
-	check("fallback hides Tern's only while Simul's banner can show: lane in view, nothing typed, banner on",
-		cls({ tern_banners = "fallback" }, look) == " is-tern-fallback is-tern-quiet"
-			and cls({ tern_banners = "fallback" }, typing) == " is-tern-fallback"
-			and cls({ tern_banners = "fallback" }, { view = "agents", lane = "idle" }) == " is-tern-fallback"
-			and cls({ tern_banners = "fallback", arrival_banner = false }, look) == "")
-	-- With fallback, a card that lands while you type got Tern's banner: when
-	-- the typing ends, Simul shows none of its own (no second banner). With
-	-- hide, it still shows once the lane is in view again.
-	local function after_typing(mode: string): number
-		local r = roster_of(101)
-		local st = { palette = "multicolour", actions = C.default_actions(), tern_banners = mode }
-		clock = 0
-		r.ui.editing = { pane = 101 }
+	check("Tern's banners: hide by default, show on request, and the old fallback reads as hide",
+		cls({}, look) == " is-tern-quiet" and cls({ tern_banners = "show" }, look) == ""
+			and cls({ tern_banners = "fallback" }, { view = "agents", lane = "idle" }) == " is-tern-quiet")
+	-- A card that lands while you type shows its banner once the typing ends.
+	local r = roster_of(101)
+	clock = 0
+	r.ui.editing = { pane = 101 }
+	local c: any = ctx_of(r)
+	c.arrival = Arrival.view(r, c)
+	Arrival.note(r, 103, 100)
+	clock = 2000
+	c = ctx_of(r)
+	c.arrival = Arrival.view(r, c)
+	r.ui.editing = nil
+	clock = 5000
+	c = ctx_of(r)
+	c.arrival = Arrival.view(r, c)
+	clock = 6500
+	c = ctx_of(r)
+	c.arrival = Arrival.view(r, c)
+	check("a card that landed while you typed gets its banner afterwards", #classes(card_fx(c, by_pane(r.list, 104), 1), "ar-ld-ban") == 1)
+end
+
+-- The away banner (0.387.0): a landing seen from Arena, Kit, a page or
+-- another lane. `ui` changes the view before the landing; `typing` holds a
+-- field open through it.
+local function away_after(mode: string?, ui: { [string]: any }, sheet: boolean?): any?
+	local r = roster_of(101)
+	for k, v in ui do r.ui[k] = v end
+	if sheet then r.ui.sheet = { kind = "settings", sel = 1 } end
+	local st = { palette = "multicolour", actions = C.default_actions(), arrival_banner = mode }
+	local function ctx(): any
 		local c: any = { list = r.list, ui = r.ui, settings = st, now = sample.now }
 		c.arrival = Arrival.view(r, c)
-		Arrival.note(r, 103, 100)
-		clock = 2000
-		c = { list = r.list, ui = r.ui, settings = st, now = sample.now }
-		c.arrival = Arrival.view(r, c)
-		r.ui.editing = nil
-		clock = 5000
-		c = { list = r.list, ui = r.ui, settings = st, now = sample.now }
-		c.arrival = Arrival.view(r, c)
-		clock = 6500
-		c = { list = r.list, ui = r.ui, settings = st, now = sample.now }
-		c.arrival = Arrival.view(r, c)
-		return #classes(card_fx(c, by_pane(r.list, 104), 1), "ar-ld-ban")
+		return c
 	end
-	check("fallback: a card that landed while you typed gets no Simul banner afterwards; hide still shows it",
-		after_typing("fallback") == 0 and after_typing("hide") == 1, tostring(after_typing("fallback")) .. "/" .. tostring(after_typing("hide")))
+	clock = 0
+	ctx()
+	Arrival.note(r, 103, 100)
+	clock = 1100
+	ctx()
+	clock = 2300
+	return Arrival.away_node(ctx())
+end
+do
+	local arena = away_after(nil, { view = "projects" })
+	check("everywhere (the default): Arena shows the away banner, which opens the card in Needs you",
+		arena ~= nil and #classes(arena, "ar-ld-ban") == 1 and not string.find(arena.p.class, "is-lanes", 1, true)
+			and #classes(arena, "ar-ld-hit") == 1 and classes(arena, "ar-ld-hit")[1].p.actions.click == "row-open=103")
+	check("Needs you only: Arena shows no banner", away_after("lane", { view = "projects" }) == nil)
+	check("off: Arena shows no banner", away_after("off", { view = "projects" }) == nil)
+	check("never over a sheet", away_after(nil, { view = "projects" }, true) == nil)
+	local lanes = away_after(nil, { lane = "working", open = nil })
+	check("another lane: the lane banner, marked for one-lane windows only",
+		lanes ~= nil and string.find(lanes.p.class, "is-lanes", 1, true) ~= nil)
+	check("the needs-you lane itself draws no away banner", away_after(nil, {}) == nil)
 end
 
 -- A crew's card that lists leave out for a moment (Arrival.remember,

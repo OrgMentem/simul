@@ -321,6 +321,13 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	.ar-app {
 		& > .ar-note { display: none; }
 		& > .ar-row { padding: 6px 6px 8px; border-top: 0; }
+		/* The eye's cell fills find's 44 px pill, its border included. It
+		   sits in this file, after the base rule it overrides: Spheres loads
+		   its own copy of this file, with the base rule, and where its sheet
+		   came after Simul's (the iPhone app), the base's 3 px margin and
+		   start alignment beat this rule in focus.css. The eye sat 4 px low
+		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
+		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
 	}
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
 	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
@@ -349,6 +356,13 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	.ar-app {
 		& > .ar-note { display: none; }
 		& > .ar-row { padding: 6px 6px 8px; border-top: 0; }
+		/* The eye's cell fills find's 44 px pill, its border included. It
+		   sits in this file, after the base rule it overrides: Spheres loads
+		   its own copy of this file, with the base rule, and where its sheet
+		   came after Simul's (the iPhone app), the base's 3 px margin and
+		   start alignment beat this rule in focus.css. The eye sat 4 px low
+		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
+		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
 	}
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
 	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }

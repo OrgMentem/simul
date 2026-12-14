@@ -6,6 +6,7 @@
 local cache = require("./cache")
 local Contracts = require("./contracts")
 local Links = require("./links")
+local OmpWords = require("./omp_words")
 local Pane = require("./move_panes")
 
 local simul = {}
@@ -28,6 +29,9 @@ export type Agent = {
 	from_at: number?,
 	-- Some window has had its pane focused since it entered `state`.
 	looked: boolean?,
+	-- You read its card in Simul during this spell (lib/read.luau,
+	-- `simul.mark_read`): it counts as seen even while Tern's alert stays.
+	read: boolean?,
 	-- The user dismissed it during this spell: it is out of the queue until its
 	-- state changes.
 	dismissed: boolean?,
@@ -88,6 +92,12 @@ export type Agent = {
 	rewound: string?,
 	rewound_in: string?,
 	rewound_card: boolean?,
+	-- Undo on the card's rewind mark, and beside a card resend's "edited",
+	-- can go: the rewind moved to a new session (omp 19.4, lib/rewound.luau
+	-- `Rewound.from`, `Rewound.can_unresend`). A rewind that stayed in its
+	-- session (omp 19.5) has no Undo from the card.
+	rewound_undo: boolean?,
+	resend_undo: boolean?,
 	-- The program the agent runs, `simul.program` of its command: "omp" for omp.
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.
@@ -133,6 +143,8 @@ export type Agent = {
 	placed_lane: Contracts.Lane?,
 	link_reason: Contracts.Reason?,
 	crew_edges: { Links.SavedEdge }?,
+	-- Links.prepare's `reported`, for Links.unreported.
+	reported: string?,
 	-- The lead's pane of the crew this agent is in (Links.crews), from
 	-- `simul.place`; nil outside a crew. The bar shows a crew once (`simul.cards`).
 	crew_root: number?,
@@ -170,7 +182,8 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- last listed it (`seen`) and is dropped only once no window has for a while.
 -- `from` is the state before this one and `from_at` when that state began;
 -- `looked` is set once a window has had
--- the pane focused during this spell; `dismissed` once the user dismissed it,
+-- the pane focused during this spell, `read` once you read its card in Simul
+-- (`simul.mark_read`); `dismissed` once the user dismissed it,
 -- with `dismissed_at` (os.time()) and `dismissed_alert` (the `snooze_alert`
 -- setting then) when (lib/snooze.luau `to_wake`), and
 -- `auto` with it when the dismissal was automatic (`auto_dismiss`);
@@ -189,6 +202,7 @@ export type Spell = {
 	from: string?,
 	from_at: number?,
 	looked: boolean?,
+	read: boolean?,
 	dismissed: boolean?,
 	dismissed_at: number?,
 	dismissed_alert: string?,
@@ -253,6 +267,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		from = if type(entry.from) == "string" then entry.from else nil,
 		from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
 		looked = if entry.looked == true then true else nil,
+		read = if entry.read == true then true else nil,
 		dismissed = if entry.dismissed == true then true else nil,
 		dismissed_at = if entry.dismissed == true and type(entry.dismissed_at) == "number" then entry.dismissed_at else nil,
 		dismissed_alert = if entry.dismissed == true and Contracts.read_choice("snooze_alert", entry.dismissed_alert) == entry.dismissed_alert then entry.dismissed_alert else nil,
@@ -449,6 +464,37 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	return put_acted(since, key, entry, marked)
 end
 
+-- `since` with the pane's current spell marked `read`: you read its card in
+-- Simul (lib/read.luau), so it counts as seen (`simul.seen`) until its state
+-- changes, which `simul.track` makes a new spell without the mark. `at` is
+-- the card's spell start: when the stored spell began at another time (a
+-- newer spell, or another window recorded one while the action waited),
+-- nothing changes. The first spell a window recorded for a pane has no
+-- `from`, and the card's start can be earlier than its `at` (the
+-- transcript's time, `simul.state_began`): that spell matches any `at` up to
+-- its own. With `state`, the spell must be in that state too (two spells can
+-- begin in the same second). Unchanged when the pane has no entry or the
+-- spell is read already. During an exit, the held idle spell is the one
+-- marked (`acted`). The second result: the spell is read now (it was
+-- marked here or before); false when there is no such spell.
+function simul.mark_read(since: Since, pane: number, at: number, state: string?): (Since, boolean)
+	local key = tostring(pane)
+	local entry = since[key]
+	if entry == nil then
+		return since, false
+	end
+	local target = acted(entry)
+	if (state ~= nil and target.state ~= state) or not (target.at == at or (target.from == nil and at <= target.at)) then
+		return since, false
+	end
+	if target.read == true then
+		return since, true
+	end
+	local marked = table.clone(target)
+	marked.read = true
+	return put_acted(since, key, entry, marked), true
+end
+
 -- A list of pane numbers as stored (at most 32), or nil.
 function simul.panes(raw: any): { number }?
 	if type(raw) ~= "table" then
@@ -603,8 +649,10 @@ end
 -- been looked at (`looked`), which the restarted spell keeps. `from`, on the
 -- new pane of a restart in a new pane, is the pane its agent left, whose
 -- spell the new pane takes once it shows omp's idle start
--- (`simul.move_spell`).
-export type Mark = { began: number, done: number?, turn: boolean?, looked: boolean?, from: number? }
+-- (`simul.move_spell`). `split`: the restart runs omp in a new pane
+-- (lib/restart.luau DIRECT), whose first listing is no arrival
+-- (lib/arrival.luau `echo`).
+export type Mark = { began: number, done: number?, turn: boolean?, looked: boolean?, from: number?, split: boolean? }
 export type Restarts = { [string]: Mark }
 
 function simul.restarts(raw: any): Restarts
@@ -618,6 +666,7 @@ function simul.restarts(raw: any): Restarts
 					turn = if mark.turn == true then true else nil,
 					looked = if mark.looked == true then true else nil,
 					from = if type(mark.from) == "number" then mark.from else nil,
+					split = if mark.split == true then true else nil,
 				}
 			end
 		end
@@ -633,7 +682,7 @@ function simul.restart_mark(agent: Agent, now: number): Mark
 	return {
 		began = now,
 		turn = if turn then true else nil,
-		looked = if turn and (agent.looked == true or agent.focused) then true else nil,
+		looked = if turn and (agent.looked == true or agent.read == true or agent.focused) then true else nil,
 	}
 end
 
@@ -833,13 +882,20 @@ function simul.next_agent(agents: { Agent }, state: string, focused: number?): A
 end
 
 -- Whether the user has seen an agent that needs them, for the bar, which dims
--- its marker: a window has its pane focused, or had it focused during this
--- spell (`looked`), and Tern's own alert for it is gone. Tern raises that alert
--- when a turn ends where the user cannot see it, also in the focused pane of a
--- window behind another app (proven in a 0.9.7 sandbox), and keeps it until
--- the user sees the pane, so the focus alone is not enough. After a restart,
--- Tern's alert for the old omp's exit is not one: the turn it carries counts.
+-- its marker, and the rail, which dims its pip: you read its card in Simul
+-- during this spell (`read`, lib/read.luau), or a window has its pane
+-- focused, or had it focused during this spell (`looked`), and Tern's own
+-- alert for it is gone. Tern raises that alert when a turn ends where the
+-- user cannot see it, also in the focused pane of a window behind another
+-- app (proven in a 0.9.7 sandbox), and keeps it until the user sees the pane,
+-- so the focus alone is not enough. A read in Simul needs your taps or keys
+-- there, so Tern's alert does not count against it (`Alert.clear` does not
+-- clear one on Tern 0.9.44, lib/alert.luau). After a restart, Tern's alert for the
+-- old omp's exit is not one: the turn it carries counts.
 function simul.seen(agent: Agent): boolean
+	if agent.read == true then
+		return true
+	end
 	if agent.restarted then
 		return agent.focused or agent.looked == true
 	end
@@ -1025,6 +1081,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 	for _, a in agents do
 		local p = placed[a.pane]
 		a.placed_lane, a.crew_edges = p.lane, edges
+		a.reported = rows[a.pane].reported
 		a.prompt_sender, a.user_prompt_at = rows[a.pane].prompt_sender, rows[a.pane].user_prompt_at
 		if p.kind then
 			local target = if p.target then rows[p.target] else nil
@@ -1219,9 +1276,7 @@ export type Settings = {
 	sound: boolean,
 	-- List the agents of the other Tern windows in each roster.
 	all_windows: boolean,
-	-- While a card is open, the other lanes show their cards' headers alone
-	-- (the quiet carousel, 0.52.0); off by default.
-	quiet: boolean,
+	other_lanes: string,
 	-- Experimental (0.70.0): a finished turn that the classifier reads as a
 	-- report (it found no request) leaves the queue by itself
 	-- (WModel.auto_dismissals); off by default.
@@ -1231,7 +1286,7 @@ export type Settings = {
 	ask_marks: boolean,
 	-- The daily update check (lib/update.luau); on by default.
 	update_check: boolean,
-	-- Installs patch releases when update checks are on; off by default.
+	-- Installs minor and patch releases when update checks are on; off by default.
 	update_auto: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
@@ -1251,15 +1306,12 @@ export type Settings = {
 	bar_hide: boolean,
 	-- 0.234.0 (Contracts.Settings): views follow the Focus; on by default.
 	follow_focus: boolean,
-	-- 0.173.0 (Contracts.Settings): Simul's arrival banner, and which of
-	-- Tern's agent banners show while the roster is focused (`hide`,
-	-- `fallback` or `show`; Contracts.CHOICES).
-	arrival_banner: boolean,
+	-- 0.173.0 (Contracts.Settings): where Simul's arrival banner shows
+	-- (`everywhere`, `lane` or `off` since 0.387.0), and whether Tern's
+	-- agent banners show while the roster is focused (`hide` or `show`;
+	-- Contracts.CHOICES).
+	arrival_banner: string,
 	tern_banners: string?,
-	-- 0.86.0 (Contracts.CHOICES): how the active card stands out on the Mac;
-	-- 0.257.0: on the phone.
-	active_card: string?,
-	active_card_phone: string?,
 	-- 0.262.0 (Contracts.CHOICES, lib/hints.luau): the Mac dock's key hints.
 	key_hints: string?,
 	-- 0.198.0 (Contracts.CHOICES): the start budget, a token count (32000
@@ -1274,7 +1326,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1284,20 +1336,23 @@ function simul.settings(raw: any): Settings
 	out.snooze_alert = Contracts.read_choice("snooze_alert", raw.snooze_alert)
 	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)
 	out.thumb = Contracts.read_choice("thumb", raw.thumb)
-	out.active_card = Contracts.read_choice("active_card", raw.active_card)
-	out.active_card_phone = Contracts.read_choice("active_card_phone", raw.active_card_phone)
+	-- Before 0.394, Compact and desktop Spotlight could both be on.
+	out.other_lanes = if raw.other_lanes ~= nil then Contracts.read_choice("other_lanes", raw.other_lanes)
+		elseif raw.quiet == true then "compact"
+		elseif raw.active_card == "spot" then "dim"
+		else "normal"
 	out.key_hints = Contracts.read_choice("key_hints", raw.key_hints)
 	out.start_budget = Contracts.read_choice("start_budget", raw.start_budget)
 	out.discovery = Contracts.read_choice("discovery", raw.discovery)
 	out.tern_banners = Contracts.read_choice("tern_banners", raw.tern_banners)
+	-- A boolean from before 0.387.0: on is the new default, off stays off.
+	out.arrival_banner = if raw.arrival_banner == false then "off"
+		else Contracts.read_choice("arrival_banner", raw.arrival_banner)
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound
 	end
 	if type(raw.all_windows) == "boolean" then
 		out.all_windows = raw.all_windows
-	end
-	if type(raw.quiet) == "boolean" then
-		out.quiet = raw.quiet
 	end
 	if type(raw.auto_dismiss) == "boolean" then
 		out.auto_dismiss = raw.auto_dismiss
@@ -1317,9 +1372,6 @@ function simul.settings(raw: any): Settings
 	if type(raw.follow_focus) == "boolean" then
 		out.follow_focus = raw.follow_focus
 	end
-	if type(raw.arrival_banner) == "boolean" then
-		out.arrival_banner = raw.arrival_banner
-	end
 	out.classify_model = Contracts.read_model(raw.classify_model)
 	return out
 end
@@ -1331,8 +1383,6 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.sound = not settings.sound
 	elseif name == "all_windows" then
 		out.all_windows = not settings.all_windows
-	elseif name == "quiet" then
-		out.quiet = not settings.quiet
 	elseif name == "auto_dismiss" then
 		out.auto_dismiss = not settings.auto_dismiss
 	elseif name == "ask_marks" then
@@ -1345,8 +1395,6 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.bar_hide = not settings.bar_hide
 	elseif name == "follow_focus" then
 		out.follow_focus = not settings.follow_focus
-	elseif name == "arrival_banner" then
-		out.arrival_banner = not settings.arrival_banner
 	end
 	return out
 end
@@ -1683,37 +1731,6 @@ function simul.cut(tree: any): boolean
 	return false
 end
 
--- Whether a composer text holds an attachment: an image, a video or a folded
--- paste, as omp 18.20.3 shows it there: its `[Image #1…]`, `[Video #1…]` or
--- `[Paste #1…]` marker, or the chip of its icon presets (`chip.image`,
--- `chip.video`, `chip.paste` in `symbols.ts`: 🖼 🎞 📄, the nerd font's
--- U+F03E U+F008 U+F15C, the ASCII preset's `img`, `vid`, `txt`) and ` #1`. A
--- send through the composer replaces the text and puts back the words only,
--- and omp drops at its submit every attachment whose marker the submitted
--- text lacks (`#compactDraftImages`), so such a draft would lose it.
-function simul.attached(text: string): boolean
-	if string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil then
-		return true
-	end
-	for _, chip in { "🖼", "🎞", "📄", "\u{F03E}", "\u{F008}", "\u{F15C}" } do
-		local at = string.find(text, chip, 1, true)
-		while at ~= nil do
-			local rest = string.sub(text, at + #chip)
-			-- An emoji may carry its presentation selector (U+FE0F).
-			if string.sub(rest, 1, 3) == "\u{FE0F}" then
-				rest = string.sub(rest, 4)
-			end
-			if string.match(rest, "^ #[1-9]") ~= nil then
-				return true
-			end
-			at = string.find(text, chip, at + 1, true)
-		end
-	end
-	return string.find(text, "%f[%w]img #[1-9]") ~= nil
-		or string.find(text, "%f[%w]vid #[1-9]") ~= nil
-		or string.find(text, "%f[%w]txt #[1-9]") ~= nil
-end
-
 -- The Close button of omp's BTW history sheet in a pane's surface tree, or
 -- nil when no sheet is open. Under Tern, omp 18.19 shows a /btw answer in a
 -- modal `overlay` with the role `omp.overlay.btwHistory` in the `layer`
@@ -1753,7 +1770,7 @@ end
 
 -- omp's queue in a pane's surface tree (omp 18.16 `queued-messages.ts`): the
 -- rows with the role `omp.queue.item`, oldest first, each with its text as
--- omp shows it (line breaks as " ↵ ") and the id of its Edit (`omp.queue.edit`,
+-- omp shows it (OmpWords.queue_text) and the id of its Edit (`omp.queue.edit`,
 -- action `queue.edit`, which gives back the newest message whichever row it
 -- is on), and whether it is a steer. Empty when the tree holds no queue.
 export type Queued = { text: string, edit: string?, steer: boolean }
@@ -1775,8 +1792,8 @@ function simul.queue(tree: any): { Queued }
 		visited += 1
 		local props = node.p
 		if type(props) == "table" and props.role == "omp.queue.item" and type(node.c) == "table" then
-			-- The row's title is its group: "Steering" or "After yield".
-			local item: Queued = { text = "", steer = props.title == "Steering" }
+			-- The row's title is its group (OmpWords.QUEUE_STEERING).
+			local item: Queued = { text = "", steer = props.title == OmpWords.QUEUE_STEERING }
 			for _, child in node.c do
 				local p = if type(child) == "table" then child.p else nil
 				if type(p) == "table" then
@@ -1809,18 +1826,16 @@ function simul.queue_next(queue: { Queued }): Queued?
 	return steer or queue[#queue]
 end
 
--- A message as omp's queue shows it: line breaks (and the space around them)
--- as " ↵ ", trimmed.
-function simul.queue_text(text: string): string
-	local shown = string.gsub(text, "%s*\r?\n%s*", " ↵ ")
-	return (string.match(shown, "^%s*(.-)%s*$") :: string)
-end
-
 -- omp's guess at the user's next message: the composer's ghost while its field
 -- is empty and the agent is idle. omp keeps the old ghost for a moment after a
--- send, while the agent already works, so a working agent has none.
-function simul.prediction(composer: Composer?, state: string): string?
-	if composer == nil or state ~= "idle" or composer.text ~= "" then
+-- send, while the agent already works, so a working agent has none. `empty`
+-- is the feed's word on the field (lib/feed.luau `Feed.composer`). The feed can
+-- be up to 250 ms older than the screen snapshot that holds the ghost, and a
+-- typed prefix of the prediction leaves only its rest as ghost; so both must
+-- say empty: the feed's `empty` is not false (nil: an older extension) and the
+-- same snapshot's field text is "". The ghost itself is display text.
+function simul.prediction(composer: Composer?, state: string, empty: boolean?): string?
+	if composer == nil or state ~= "idle" or empty == false or composer.text ~= "" then
 		return nil
 	end
 	return composer.ghost

@@ -9,9 +9,7 @@
 -- context line), `quick` and `reply` > `editor`. `main` and `body` are the
 -- card's tap area: a tap on an inactive card opens it; on the open card a tap
 -- on its header (`main`, act `head=<pane>`) closes it, and a tap on its text
--- (`body`, act `card=<pane>`) jumps to the agent, as does a double tap on any
--- card (Route.tap). A parked or exited agent's row has no open form: its
--- `main` acts `card=<pane>`, so a tap on the open one jumps. The buttons inside
+-- (`body`, act `card=<pane>`) leaves it open. The buttons inside
 -- keep their own acts. The title is the omp session title as omp names it.
 -- Only the open card shows the context line, between its content and its
 -- answer area (user, 2026-11-01). The form follows `agent.lane`:
@@ -67,6 +65,7 @@ local Stream = require("./v_stream")
 local Prompt = require("./v_prompt")
 local ScrollMemory = require("./scroll_memory")
 local VCold = require("./v_cold")
+local CompactSheet = require("./compact_sheet")
 local VDrawer = require("./v_drawer")
 local Marks = require("./v_marks")
 local Snooze = require("./snooze")
@@ -323,7 +322,13 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local label = C.project_label(ctx.settings, agent.project)
 	local tile = U.tile(agent.project, ctx.logos, label, ctx.settings)
 	local holder: any? = nil
-	if tile ~= nil then
+	-- A folder that is gone names no project (the letter of its folder's name
+	-- read as another project, user 2026-12-12).
+	if agent.cwd_gone then
+		holder = U.el("span", { class = "ar-hd-tile is-gone", key = "mark", title = "Its folder is gone: " .. agent.cwd },
+			{ U.el("span", { class = "ar-ptile", key = "tile" }, { U.icon("folder-minus") }) })
+		table.insert(lead, holder)
+	elseif tile ~= nil then
 		holder = U.el("span", {
 			class = "ar-hd-tile is-c" .. tostring(U.tile_color(agent.project, ctx.settings)),
 			key = "mark",
@@ -386,7 +391,7 @@ end
 -- The card's tap area (Route.tap): the header (`main`) of a card with an open
 -- form acts `head=<pane>`, so a tap on the open card's header closes it; the
 -- open card's text (`body`) and a parked or exited agent's row act
--- `card=<pane>`, so a tap on the open card there jumps. The buttons, links and
+-- `card=<pane>`, so a tap on the open card leaves it open. The buttons, links and
 -- fields inside keep their own acts: Tern gives a click to the innermost
 -- element with an act.
 local function tap_area(tag: string, act: string, agent: C.Agent, key: string, class: string, kids: { any }): any
@@ -397,8 +402,6 @@ local function tap_area(tag: string, act: string, agent: C.Agent, key: string, c
 	}, kids)
 end
 
--- The header is a button: Tern sends both clicks of a mouse double click on
--- a button, which a double tap needs (Route.second_tap).
 local function main_area(agent: C.Agent, class: string, kids: { any }): any
 	return tap_area("button", "head", agent, "main", "ar-card-main " .. class, kids)
 end
@@ -589,7 +592,7 @@ local function pending_label(draft: C.Draft): string
 	elseif pending_glyph(draft) == "clock" then
 		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "Queued: omp has it and has not taken it yet"
 	elseif draft.state == "confirming" and commanding(draft) then
-		-- omp's progress words ("Compacting context in the background…")
+		-- omp's progress words ("Handing off in the background…")
 		-- go in the title only (C11).
 		return draft.detail or "Sent: waiting for what omp shows"
 	elseif draft.state == "confirming" then
@@ -658,16 +661,22 @@ end
 
 -- The text field of the reply area and of a dialog's own answer or note: one
 -- line when empty, growing a line at a time up to four, then scrolling inside
--- itself with the caret in view, so it never grows over the card's text or
--- quick replies (user, 2026-11-07). `live` says the draft's caret applies (a
+-- itself, so it never grows over the card's text or quick replies.
+-- `live` says the draft's caret applies (a
 -- closed dialog field shows a preview with the caret at its start); `decor`
 -- marks pasted images in the reply field.
-local function field_editor(draft: any, editing: boolean, text: string, placeholder: string, live: boolean, decor: any?): any
+local function field_editor(ctx: C.ViewCtx, agent: C.Agent, draft: any, editing: boolean, text: string, placeholder: string, live: boolean, decor: any?): any
+	local follow = false
+	if editing and ctx.ui.sheet == nil then
+		local path = if ctx.card_path then ctx.card_path(agent) else nil
+		follow = require("./composer_scroll").follow(ctx, draft.buf, path)
+	end
 	return U.node("editor", {
 		key = "editor",
 		class = if editing then "ar-editor is-active" else "ar-editor",
 		text = text,
 		cursor = if live then TextEdit.cursor16(draft.buf) else 0,
+		followCursor = follow,
 		anchor = if live then TextEdit.anchor16(draft.buf) else nil,
 		decor = decor,
 		placeholder = placeholder,
@@ -690,7 +699,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 	if state ~= nil then
 		table.insert(kids, state)
 	end
-	table.insert(kids, field_editor(draft, editing, text, if note and not active then "" else placeholder, active))
+	table.insert(kids, field_editor(ctx, agent, draft, editing, text, if note and not active then "" else placeholder, active))
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
 		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
@@ -1249,8 +1258,7 @@ end
 -- (`is-predicted`) until you edit it; the × over the field's end empties it.
 -- A working agent's send shows the modes in place of the send button, and
 -- its empty field holds stop in the send's slot (stop_icon).
-local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
-	local draft = Reply.draft(ctx.ui, agent, ctx.now)
+local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips: boolean): any
 	local text = Reply.text(draft)
 	local filled = has_text(text)
 	local flying = IN_FLIGHT[draft.state] == true
@@ -1288,7 +1296,10 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	-- for ⇥ (Reply.ghost), as omp's composer shows its ghost text; a turn
 	-- whose one ask is an open question says what it asks (VAsks.placeholder).
 	local placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else VAsks.placeholder(agent) or "Reply to this agent…")
-	table.insert(kids, field_editor(draft, editing, text, placeholder, true, Images.decor(text)))
+	if agent.cwd_gone and not Model.steers(agent) and Reply.ghost(draft) == nil then
+		placeholder = "Its folder " .. (string.match(agent.cwd, "([^/]+)/*$") or agent.cwd) .. " is gone…"
+	end
+	table.insert(kids, field_editor(ctx, agent, draft, editing, text, placeholder, true, Images.decor(text)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then
 		table.insert(kids, images)
@@ -1482,12 +1493,12 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- quick row ends with the ask button, the row's one control that opens a
 	-- picker: the tray, or one marked "which of these"'s pop-out (quick.css).
 	local ask = VAsks.ask_button(ctx, agent)
+	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local quick: any? = nil
 	if ctx.ui.editing ~= agent.pane then
 		-- The quick actions whose states hold (lib/v_quick.luau).
-		local draft = ctx.ui.drafts[tostring(agent.pane)]
-		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
-		quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil, ask)
+		local sending = if draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
+		quick = VQuick.row(ctx, agent, sending, draft.state, ask)
 	end
 	local tray = VAsks.tray(ctx, agent)
 	if tray ~= nil then
@@ -1497,8 +1508,14 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	if quick ~= nil then
 		table.insert(out, quick)
 	end
-	local chips = quick ~= nil
-	table.insert(out, reply_area(ctx, agent, chips))
+	-- Keep the consequence outside both the scrolling buttons and the field:
+	-- omp can fill the field or offer its guess there even after a clear.
+	-- The ask button owns the row's right edge when present.
+	if agent.released and agent.crew ~= nil and draft.resend == nil and not C.is_slash(C.reply_text(agent.program, Reply.text(draft))) then
+		local hint = U.text("ar-crew-hint", "After you reply, this worker reports to you.", "crew-hint")
+		table.insert(if quick ~= nil and ask == nil then quick.c else out, hint)
+	end
+	table.insert(out, reply_area(ctx, agent, draft, quick ~= nil))
 end
 
 -- The forms ------------------------------------------------------------------------
@@ -1572,29 +1589,22 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 end
 
 -- Returns the card's children; Card.member puts its top edge over them.
-local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
+local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { any }?): { any }
 	local reason = agent.reason
 	local dialog = is_dialog(agent)
-	-- In the agents view the header row says what the meta line said (Card.head_parts).
-	local parts = Card.head_parts(ctx, agent)
-	local trail = if parts ~= nil then parts.trail else {}
-	local mark = draft_mark(ctx, agent)
-	if mark ~= nil then
-		table.insert(trail, 1, mark)
+	local parts = if tab == nil then Card.head_parts(ctx, agent) else nil
+	local main_kids: { any } = {}
+	if tab == nil then
+		local trail = if parts ~= nil then parts.trail else {}
+		local mark = draft_mark(ctx, agent)
+		if mark ~= nil then table.insert(trail, 1, mark) end
+		for _, icon in Snooze.corner(ctx, agent, { close_icon(agent) }) do
+			table.insert(trail, icon)
+		end
+		table.insert(main_kids, Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window,
+			if parts ~= nil then parts.lead else { U.lamp(if agent.lane == "needs" then "needs" else "idle") }, trail))
 	end
-	-- A needs-you card's corner: snooze (a warm cache only), then ×; a
-	-- snoozed card's: the × alone (lib/snooze.luau).
-	for _, icon in require("./snooze").corner(ctx, agent, { close_icon(agent) }) do
-		table.insert(trail, icon)
-	end
-	-- The projects view, which mixes states, leads the header with a lamp as
-	-- the agent's line there does (v_projects.luau): the needs lamp, or idle
-	-- for a snoozed agent; the agents view's tile says it (Card.head_parts).
-	local main_kids: { any } = {
-		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window,
-			if parts ~= nil then parts.lead else { U.lamp(if agent.lane == "needs" then "needs" else "idle") }, trail),
-	}
-	if parts == nil then
+	if tab == nil and parts == nil then
 		table.insert(main_kids, joined(
 			"ar-card-meta",
 			"meta",
@@ -1663,11 +1673,18 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 	end
 	-- The reason's words lead the need line (Card.head_parts `words`); a card
 	-- with no need line under its header has the tile's badge alone.
-	local words = if parts ~= nil then parts.words else nil
-	local after = main_kids[2]
-	if words ~= nil and after ~= nil and type(after.p) == "table" and string.match(after.p.class or "", "^ar%-card%-need ") ~= nil then
-		local tone = string.match(words.p.class, "is%-t%-%a+") or ""
-		main_kids[2] = U.div("ar-card-lead " .. tone, { words, after }, "lead")
+	local at = if tab ~= nil then 1 else 2
+	local after = main_kids[at]
+	if after ~= nil and type(after.p) == "table" and string.match(after.p.class or "", "^ar%-card%-need ") ~= nil then
+		local words = if parts ~= nil then parts.words else nil
+		if tab ~= nil then
+			local _, label = reason_marks(ctx, agent, Model.age(math.max(0, ctx.now - agent.since)))
+			words = label
+		end
+		if words ~= nil then
+			local tone = string.match(words.p.class, "is%-t%-%a+") or ""
+			main_kids[at] = U.div("ar-card-lead " .. tone, { words, after }, "lead")
+		end
 	end
 	-- Top to bottom: the cache line (its top edge, which Card.member puts
 	-- there), the header and need sentence, the whole message (a dialog's
@@ -1679,7 +1696,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 	-- header does: in the carousel it is the top of the header that shows
 	-- above or below the open card (carousel.css).
 	local out: { any } = {}
-	table.insert(out, main_area(agent, "is-needs", main_kids))
+	if #main_kids > 0 then table.insert(out, main_area(agent, "is-needs", main_kids)) end
 	if now_dialog ~= nil or dialog then
 		local scroll: { any } = {}
 		if #body > 0 then
@@ -1711,9 +1728,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 		if anchor ~= nil then
 			table.insert(out, anchor)
 		end
-		table.insert(out, VCold.line(ctx, agent))
+		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
+		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -1774,25 +1792,23 @@ end
 
 -- `fill`: the card is open in a lane, where the carousel gives it the lane's
 -- room (fill_box).
-local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill: boolean): { any }
-	-- The agents view draws the spinner on the tile (Card.head_parts); the
-	-- projects view, which mixes states, keeps the lamp before the title.
-	local parts = Card.head_parts(ctx, agent)
-	local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" or agent.handing_off then "working" else "idle") }
-	local trail = if parts ~= nil then parts.trail else {}
-	local mark = draft_mark(ctx, agent)
-	if mark ~= nil then
-		table.insert(trail, 1, mark)
-	end
-	if open and agent.state == "working" and (not Model.can_send(agent) or Model.answer_field(ctx.ui, agent)) then
-		table.insert(trail, stop_icon(agent, "ar-card-x is-stop"))
-	end
-	table.insert(trail, close_icon(agent))
-	local main_kids: { any } = {
-		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window, lead, trail),
-	}
-	if parts == nil then
-		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(ctx, agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
+local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill: boolean, tab: { any }?): { any }
+	local main_kids: { any } = {}
+	local stop = open and agent.state == "working" and (not Model.can_send(agent) or Model.answer_field(ctx.ui, agent))
+	if tab ~= nil then
+		if stop then table.insert(tab, stop_icon(agent, "ar-ct-x is-stop")) end
+	else
+		local parts = Card.head_parts(ctx, agent)
+		local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" or agent.handing_off then "working" else "idle") }
+		local trail = if parts ~= nil then parts.trail else {}
+		local mark = draft_mark(ctx, agent)
+		if mark ~= nil then table.insert(trail, 1, mark) end
+		if stop then table.insert(trail, stop_icon(agent, "ar-card-x is-stop")) end
+		table.insert(trail, close_icon(agent))
+		table.insert(main_kids, Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window, lead, trail))
+		if parts == nil then
+			table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(ctx, agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
+		end
 	end
 	-- The open card's stream ends with the call it runs now, so the header
 	-- keeps no step line above it (user, 2026-11-07: "the current command
@@ -1839,7 +1855,8 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 			else progress_line(progress)
 		table.insert(main_kids, U.text("ar-card-progress" .. (if wrapping then " is-wrapping" else ""), line, "progress"))
 	end
-	local out: { any } = { main_area(agent, "is-working", main_kids) }
+	local out: { any } = {}
+	if #main_kids > 0 then table.insert(out, main_area(agent, "is-working", main_kids)) end
 	if open then
 		local shown = Stream.render(ctx, agent, KIT, out)
 		if not shown then
@@ -1848,9 +1865,10 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 				table.insert(out, box)
 			end
 		end
-		table.insert(out, VCold.line(ctx, agent))
+		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
+		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -1870,7 +1888,7 @@ local function idle_text(ctx: C.ViewCtx, agent: C.Agent, where: boolean): { any 
 	return body
 end
 
-local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
+local function idle_row(ctx: C.ViewCtx, agent: C.Agent, open: boolean): any
 	-- In the agents view the project's mark leads the header, as on the other
 	-- lanes' cards, and the open card has no project and folder line under it
 	-- (user, 2026-11-07: "idle cards use a dir line under the header, but they
@@ -1900,17 +1918,26 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	if open then
 		table.insert(trail, close_icon(agent))
 	end
-	local out: { any } = {
-		Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "head=" .. agent.pane } }, title_node(agent), agent.window, lead, trail, "button"),
-	}
+	return Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "head=" .. agent.pane } }, title_node(agent), agent.window, lead, trail, "button")
+end
+
+local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { any }?): { any }
+	local out: { any } = {}
+	if tab == nil then
+		table.insert(out, idle_row(ctx, agent, open))
+	else
+		local dismissed = dismissed_mark(agent)
+		if dismissed ~= nil then table.insert(tab, dismissed) end
+	end
 	if open then
-		local body = idle_text(ctx, agent, parts == nil)
+		local body = idle_text(ctx, agent, ctx.ui.view == "projects")
 		if #body > 0 then
 			table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
 		end
-		table.insert(out, VCold.line(ctx, agent))
+		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		VCold.decorate(ctx, agent, out)
+		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -2016,17 +2043,13 @@ end
 -- or last; the open one carries them (`is-first`, `is-last`), so it keeps the
 -- room of the header it has no neighbour for empty and stays in the middle
 -- (carousel.css). `d` is its signed distance from the open card of its lane,
--- or of its project card in the projects view (nil: none there), and `quiet`
--- marks a card of a lane without the open card under the `quiet` setting: the
--- carousel's classes (lib/carousel.luau). `lane`: a card in a lane of the
+-- or of its project card in the projects view (nil: none there).
+-- `lane`: a card in a lane of the
 -- agents view, which alone gets the arrival (lib/arrival.luau), a closed
 -- card's marks (lib/v_marks.luau) and a snoozed card's wake tick and row
 -- (lib/snooze.luau). `tier_start`: the first card of an idle tier after
 -- another (Snooze.tier_starts).
--- `by`: the card is the active card's neighbour above or below in its lane
--- (Spotlight lifts its fade): "open" while that card is open, "shut" while
--- it is folded.
-export type Place = { first: boolean?, last: boolean?, d: number?, quiet: boolean?, lane: boolean?, tier_start: boolean?, by: string? }
+export type Place = { first: boolean?, last: boolean?, d: number?, lane: boolean?, tier_start: boolean? }
 
 -- The check a copy from a card's or row's menu pops on it (C11), or nil.
 function Card.copied(ctx: C.ViewCtx, key: string): any?
@@ -2073,9 +2096,6 @@ function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string
 	elseif remembered then
 		class ..= " is-remembered"
 	end
-	if place.by ~= nil then
-		class ..= if place.by == "shut" then " is-by is-by-shut" else " is-by"
-	end
 	if open then
 		class ..= " is-open"
 		if VCold.held(ctx.ui, agent.pane) then class ..= " has-cold-held" end
@@ -2110,7 +2130,7 @@ function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string
 	if dialog then
 		class ..= " is-dialog"
 	end
-	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d, place.quiet)
+	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d)
 	if agent.lane == "idle" and not agent.snoozed and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"
 	end
@@ -2133,15 +2153,8 @@ function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: strin
 	if ctx.ui.open == agent.pane then
 		Menus.label_parts(children, menu)
 	end
-	-- One check, also when a crew's open tab drew its member's already.
 	local copied = Card.copied(ctx, "a" .. owner.pane)
-	if copied ~= nil then
-		local found = false
-		for _, child in children do
-			if type(child) == "table" and child.p ~= nil and child.p.key == copied.p.key then found = true end
-		end
-		if not found then table.insert(children, copied) end
-	end
+	if copied ~= nil then table.insert(children, copied) end
 	if wake ~= nil then
 		local at = #children + 1
 		for i, child in children do
@@ -2172,13 +2185,20 @@ local function part(parts: { any }?, key: string): any?
 	return nil
 end
 
--- One agent's card (a crew's is Crew.card). `place`: where it is drawn.
-function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
-	local at: Place = place or {}
+-- A crew draws these parts directly under its tabs. Only the outer card
+-- installs the menu, copy feedback and arrival decorations.
+function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }?): ({ any }, string)
 	local d = at.d
 	local open = ctx.ui.open == agent.pane
-	-- A crew member's tab in its crew card (Crew.card marks its context).
-	local in_crew = agent.crew ~= nil and (ctx :: any).crew_member == agent.crew
+	local in_crew = tab ~= nil
+	if tab ~= nil then
+		local mark = draft_mark(ctx, agent)
+		if mark ~= nil then table.insert(tab, mark) end
+		local policy = Marks.policy(agent)
+		if policy ~= nil then table.insert(tab, policy) end
+		local window = U.window_tag(agent.window)
+		if window ~= nil then table.insert(tab, window) end
+	end
 	-- A card you left keeps its text box (lib/scroll_memory.luau). A crew
 	-- card keeps none of its own: its members' tabs do.
 	local memory = if agent.crew == nil or in_crew then (ctx :: any).scroll_memory else nil
@@ -2192,13 +2212,13 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
 	local kids: { any }
 	-- A snoozed agent keeps its full needs-you card, in the idle lane (0.79.0).
 	if agent.state == "parked" then
-		kids = parked_card(ctx, agent, open)
+		kids = if in_crew then { parked_open(ctx, agent) } else parked_card(ctx, agent, open)
 	elseif agent.lane == "needs" or agent.snoozed then
-		kids = needs_card(ctx, agent, open)
+		kids = needs_card(ctx, agent, open, tab)
 	elseif agent.lane == "working" then
-		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects")
+		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects", tab)
 	else
-		kids = idle_card(ctx, agent, open)
+		kids = idle_card(ctx, agent, open, tab)
 	end
 	-- The top edge (Card.top_edge), the same on every card; a crew member's
 	-- tab has none: the crew's line stands for it (Crew.card).
@@ -2254,9 +2274,17 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
 	if not replying and draft ~= nil and Model.live(agent) == nil then
 		local state = state_node(draft, false, ctx.now)
 		if state ~= nil then
-			table.insert(kids, if cache_class ~= "" then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
+			table.insert(kids, if in_crew then 1 elseif cache_class ~= "" then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
 	end
+	return kids, cache_class
+end
+
+-- One agent's card (a crew's is Crew.card). `place`: where it is drawn.
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
+	local at: Place = place or {}
+	local open = ctx.ui.open == agent.pane
+	local kids, cache_class = Card.body_parts(ctx, agent, at, nil)
 	-- Every builder keys its tap area `main` among the card's parts; in the
 	-- needs-you and working forms it holds the header row `head`, and an
 	-- idle or parked row is that row itself.

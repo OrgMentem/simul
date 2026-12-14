@@ -387,7 +387,8 @@ for _, managed in { false, true } do
 	Update.reset()
 	local api = fake("1.2.3")
 	if managed then
-		api.files[DIR .. "/.tern-release.json"] = "{}"
+		api.files[DIR .. "/.tern-release.json"] = '{\n  "id": "simul",\n  "source": "/src/simul"\n}\n'
+		api.files["/src/simul"] = ""
 	else
 		Update.tick(api, 1000, true)
 		answer(api, "current=1.2.3\nkind=none\n")
@@ -401,6 +402,26 @@ for _, managed in { false, true } do
 	Update.act(api, "update-check", 1001)
 	Update.tick(api, 1001 + DAY, true)
 	check("an ineligible copy never checks the remote", #api.runs == (if managed then 0 else 1))
+end
+
+-- A tern-release copy from another Mac: its source folder is not here, so it
+-- checks like any copy and installs a new minor version by itself.
+do
+	Update.reset()
+	local api = fake("1.2.3")
+	api.files[DIR .. "/.tern-release.json"] = '{\n  "id": "simul",\n  "source": "/elsewhere/simul"\n}\n'
+	Update.tick(api, 1000, true, true)
+	check("a tern-release copy from another Mac checks the remote", #api.runs == 1 and api.runs[1].argv[3] == "check")
+	answer(api, "current=1.2.3\nkind=install\nsource=/rel\ntag=v1.3.0\ntag=v2.0.0\nanswer=yes\n")
+	local _, _, auto = Update.tick(api, 1001, true, true)
+	check("a new major version is never installed by itself", auto == nil)
+	Update.reset()
+	api = fake("1.2.3")
+	api.files[DIR .. "/.tern-release.json"] = '{\n  "id": "simul",\n  "source": "/elsewhere/simul"\n}\n'
+	Update.tick(api, 1000, true, true)
+	answer(api, "current=1.2.3\nkind=install\nsource=/rel\ntag=v1.3.0\nanswer=yes\n")
+	_, _, auto = Update.tick(api, 1001, true, true)
+	check("a new minor version installs by itself", auto == "1.3.0")
 end
 
 -- A copy from a Git URL, or one whose release folder is missing.
@@ -595,7 +616,7 @@ do
 end
 
 for _, case in {
-	{ name = "minor", latest = "1.3.0", notes = true },
+	{ name = "major", latest = "2.0.0", notes = true },
 	{ name = "busy", busy = true, notes = true },
 	{ name = "skipped", skipped = true },
 	{ name = "checks off", off = true },

@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.405.1
+
+- **Crew tabs stand apart** (user, 2026-12-14: "the background strip on the
+  tab bar appears to make the tabs less defined"). An open crew card's
+  member tabs no longer sit in a grey strip. Each tab is a chip of its own,
+  in the fill of the reply chips, and the picked tab is brighter, with a
+  ring. The list of members (the header's dots) keeps its panel.
+
 ## Changes in 0.405.0
 
 - **Step through omp's guesses in the reply field.** With

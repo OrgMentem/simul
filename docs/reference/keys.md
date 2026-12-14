@@ -147,6 +147,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | --- | --- |
 | `⏎` when Return sends; `⌘⏎` otherwise | Send |
 | `⇥` | omp's guess back in the field |
+| `⇥` | omp's next guess (⇧⇥ the one before) |
 | `⇧⏎` when Return sends; `⏎` otherwise | New line |
 | `⌃1–4` | Send a quick action; the draft stays |
 | `⌃1` | Steer (also ⏎) |

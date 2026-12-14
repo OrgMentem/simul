@@ -120,8 +120,26 @@ paste Simul cannot read when you send stops the send.
 
 omp can guess your next message after each turn. Simul shows the guess in an
 idle card's empty field: send it as it stands, or edit it into your draft.
-Cleared, the guess stays as a hint, and `⇥` puts it back. An untouched guess
-disappears when the agent starts work.
+An untouched guess disappears when the agent starts work.
+
+When you clear a guess with **×**, the empty field shows it as a hint. The
+button where the **×** was puts the hint in the field, as `⇥` does.
+
+omp can also give up to four guesses, the most likely first:
+
+```sh
+omp config set composer.predictionAlternatives true
+```
+
+Then **×** on a guess shows the next guess as the hint, and **›** where the
+send arrow was shows the guess after that. The button counts them, for
+example `2/4`. After the last guess, it goes back to the first. On a Mac, `⇥`
+on a guess in the field puts the next guess there, and `⇧⇥` puts the guess
+before it there. Simul gets the other guesses through its omp extension, so
+an omp session started before you updated Simul shows only the first one
+until it restarts.
+
+![The second of four guesses as the empty field's hint](../assets/screenshots/reply-guesses.png)
 
 Each guess costs one more billed request over the whole conversation, so omp
 makes it a setting:

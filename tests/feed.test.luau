@@ -1039,6 +1039,33 @@ do
 	check("composer: a bad value does not reject the feed", kept ~= nil and kept.composer == nil)
 end
 
+-- Guesses (FEED.md §4.15): only while omp's composer shows the first as its ghost.
+do
+	local value = sample()
+	value.prediction = { entry = "u1", choices = { "Ship it.", "Run the tests first.", "Wait." } }
+	local got = Feed.guesses(value, NOW, "Ship it.")
+	check("guesses: the list while the ghost is the first", got ~= nil and #got == 3 and got[1] == "Ship it." and got[3] == "Wait.")
+	got = Feed.guesses(value, NOW, " Ship  it. ")
+	check("guesses: the first as the ghost shows it, spacing aside", got ~= nil and got[1] == " Ship  it. " and got[2] == "Run the tests first.")
+	check("guesses: another ghost takes none", Feed.guesses(value, NOW, "Run the tests first.") == nil)
+	check("guesses: no ghost takes none", Feed.guesses(value, NOW, nil) == nil)
+	check("guesses: a stale feed takes none", Feed.guesses(value, NOW + Feed.FRESH_S, "Ship it.") == nil)
+	value.prediction = { entry = "u2", choices = { "Ship it." } }
+	check("guesses: one guess is no list", Feed.guesses(value, NOW, "Ship it.") == nil)
+	value.prediction = { entry = "u3", choices = { "Ship it.", "a", "b", "c", "d" } }
+	check("guesses: more than four is malformed", Feed.guesses(value, NOW, "Ship it.") == nil)
+	value.prediction = { entry = "u4", choices = { "Ship it.", string.rep("x", 501) } }
+	check("guesses: a guess over 500 characters is malformed", Feed.guesses(value, NOW, "Ship it.") == nil)
+	value.prediction = { entry = "u5", choices = { "Ship it.", 7 } }
+	check("guesses: a guess that is no text is malformed", Feed.guesses(value, NOW, "Ship it.") == nil)
+	-- Tern's decoded arrays carry a locked metatable, which table.clone refuses.
+	value.prediction = { entry = "u6", choices = setmetatable({ "Ship it.", "Wait." }, { __metatable = "locked" }) }
+	local ok, locked = pcall(Feed.guesses, value, NOW, "Ship it.")
+	check("guesses: a decoded array with a locked metatable copies", ok and locked ~= nil and locked[2] == "Wait.", tostring(locked))
+	value.prediction = nil
+	check("guesses: an older writer has none", Feed.guesses(value, NOW, "Ship it.") == nil)
+end
+
 -- Receipt `via` (FEED.md §4.11): only omp's three words.
 do
 	local value = sample()

@@ -127,6 +127,8 @@ const LIMIT = {
 	question: 600,
 	options: 8,
 	option: 80,
+	guesses: 4, // prediction.choices (LIMIT.guesses): omp asks for up to four
+	guess: 500, // one guess (LIMIT.guess): omp drops a longer line
 	task_subagents: 8, // task names per task call (Transcript subagents_of)
 	todo_text: 200, // phases[].name, tasks[].content, tasks[].blocker before the reader's own cut
 	todo_tasks: 100, // more tasks than this: phases omitted, progress kept
@@ -1033,6 +1035,48 @@ function composerHolds(composer: string, text: string): boolean {
 		if (/^(?:[^\p{L}\p{N}\s]{1,3} ?)?$/u.test(lead) && (end === composer.length || composer.startsWith("\n\n", end))) return true;
 	}
 	return false;
+}
+
+// omp's guesses at the user's next message in one composer-prediction reply
+// (FEED.md §4.15), parsed as omp 19.6 parses them with
+// `composer.predictionAlternatives` (packages/coding-agent/src/session/
+// composer-prediction.ts): one a line, a list marker and wrapping quotes taken
+// off, each whitespace run one space, a lead-in line that ends in ":" skipped,
+// a line that repeats an earlier one in other case or punctuation dropped, at
+// most LIMIT.guesses. NO_PREDICTION on the first line means none. A single
+// guess is one too: omp's single mode asks for one line. Each line first loses
+// ANSI escapes and control characters (omp's `sanitizeText`), and a line that
+// holds one of omp's secret placeholders is no guess.
+const NO_PREDICTION = "NO_PREDICTION";
+const GUESS_MARKER = /^\s*(?:[-*\u2022]|\d{1,2}[.)])\s+/;
+const GUESS_QUOTED = /^(?:"([^"]*)"|\u201C([^\u201C\u201D]*)\u201D|`([^`]*)`)$/;
+// The C0 (but tab and line feed), DEL and C1 controls an escape strip leaves.
+const GUESS_CONTROL = /[\x00-\x08\x0B-\x1F\x7F-\x9F]/g;
+// omp strips escapes with Bun's own stripper, and the writer runs in omp's Bun.
+declare const Bun: { stripANSI(text: string): string };
+const SECRET_PLACEHOLDER = /\$\$(?:[A-Z0-9]+_)?[A-Z0-9]{4,}(?::[ULCM])?\$\$/;
+function predictionChoices(reply: string): string[] | null {
+	const lines = reply.split(/\r?\n/).map(line => line.replace(GUESS_MARKER, "")).filter(line => line.trim() !== "");
+	const out: string[] = [];
+	const seen = new Set<string>();
+	for (const [i, line] of lines.entries()) {
+		if (out.length === LIMIT.guesses) break;
+		if (out.length === 0 && line.includes(NO_PREDICTION)) return null;
+		let text = line.toWellFormed();
+		if (text !== line) text = text.replaceAll("\uFFFD", "");
+		if (text.includes("\x1b")) text = Bun.stripANSI(text);
+		text = text.replace(GUESS_CONTROL, "").replace(/\s+/g, " ").trim();
+		const quoted = GUESS_QUOTED.exec(text);
+		if (quoted) text = (quoted[1] ?? quoted[2] ?? quoted[3] ?? "").trim();
+		// omp's bound is in UTF-16 units, which is never fewer than code points.
+		if (text === "" || text.includes(NO_PREDICTION) || text.length > LIMIT.guess || SECRET_PLACEHOLDER.test(text)) continue;
+		if (i === 0 && i < lines.length - 1 && text.endsWith(":")) continue;
+		const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() || text;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(text);
+	}
+	return out.length > 0 ? out : null;
 }
 
 // omp's `ask` result when you cancelled the question (Esc, or the drawer's
@@ -2321,6 +2365,8 @@ class Feed {
 	todo: { at: number; progress: Progress; phases: TodoPhase[] | null; blocked: string[] } | null = null;
 	usage: Usage | null = null;
 	cache: CacheFacts | null = null;
+	// omp's guesses at the user's next message (FEED.md §4.15).
+	prediction: { entry: string; choices: string[] } | null = null;
 	#entriesScanned = 0;
 	#lastOutcome = 0;
 	// The response for a long request can arrive after its own warm refresh.
@@ -2819,6 +2865,7 @@ class Feed {
 		this.todo = null;
 		this.usage = null;
 		this.cache = null;
+		this.prediction = null;
 		this.#lastOutcome = 0;
 		this.#refresh = null;
 		this.#cleared = false;
@@ -3476,6 +3523,7 @@ class Feed {
 		let changed = false;
 		for (; this.#entriesScanned < entries.length; this.#entriesScanned++) {
 			const entry = obj(entries[this.#entriesScanned]);
+			if (entry !== undefined) changed = this.#notePrediction(entry) || changed;
 			if (entry?.type === "reset_boundary") {
 				changed ||= this.cache !== null;
 				this.cache = null;
@@ -3511,6 +3559,44 @@ class Feed {
 			}
 		}
 		return changed;
+	}
+
+	// One session entry for `prediction` (FEED.md §4.15): a composer-prediction
+	// usage entry gives the guesses omp offered (none when it offered none), and
+	// a message after it ends them. An entry appended off the leaf
+	// (`activeLeafId`: an effort change, or a late request of another branch)
+	// counts only while it answers the conversation's last message, as omp
+	// offers it only then. Returns whether `prediction` changed.
+	#notePrediction(entry: Obj): boolean {
+		let next = this.prediction;
+		if (entry.type === "message") {
+			next = null;
+		} else if (entry.type === "model_usage" && entry.purpose === "composer-prediction" && (entry.activeLeafId === undefined
+			|| (this.#lastMessage(str(entry.parentId)) ?? false) === this.#lastMessage(str(this.ctx.sessionManager?.getLeafId?.())))) {
+			const completion = obj(entry.completion);
+			const reply = entry.stopReason === "stop" && completion?.offered === true ? str(completion.reply) : null;
+			const choices = reply !== null ? predictionChoices(reply) : null;
+			const id = str(entry.id);
+			next = choices !== null && id !== null ? { entry: id, choices } : null;
+		} else {
+			return false;
+		}
+		if (next?.entry === this.prediction?.entry) return false;
+		this.prediction = next;
+		return true;
+	}
+
+	// The id of the newest `message` entry at or above entry `id` on its
+	// branch; null when there is none within REPLAY_ENTRIES hops.
+	#lastMessage(id: string | null): string | null {
+		const sm = this.ctx.sessionManager;
+		let cursor = id === null ? undefined : obj(sm?.getEntry?.(id));
+		for (let hops = 0; cursor && hops < REPLAY_ENTRIES; hops++) {
+			if (cursor.type === "message") return str(cursor.id);
+			const parent = str(cursor.parentId);
+			cursor = parent === null ? undefined : obj(sm?.getEntry?.(parent));
+		}
+		return null;
 	}
 
 	compaction(at: number): void {
@@ -4019,6 +4105,7 @@ class Feed {
 				continue;
 			}
 			next++;
+			this.#notePrediction(entry);
 			const message = obj(entry.message);
 			const at = isoToS(entry.timestamp) ?? msToS(message?.timestamp) ?? nowS();
 			if (entry.type === "message" && message) {
@@ -4159,6 +4246,7 @@ class Feed {
 			// null: no session file, so no topics to watch (FEED.md §4.13).
 			side_runs: sessionFile === null ? null : this.#sideRuns,
 			composer: this.#composer,
+			prediction: this.prediction,
 			run: {
 				started_at: round3(this.run.started_at),
 				ended_at: round3(this.run.ended_at),

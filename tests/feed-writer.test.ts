@@ -1225,6 +1225,77 @@ try {
 		branch = [];
 		emit("session_tree"); flush();
 	}
+	// omp's guesses (FEED.md §4.15): the newest composer-prediction entry, parsed as omp parses it, until a message.
+	{
+		const feed = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
+		// A watch that changed nothing arms no write.
+		const watch = () => {
+			for (const each of [...intervals.values()].filter(interval => interval.ms === 2000)) each.callback();
+			if ([...timers.values()].some(timer => timer.ms === 250)) flush();
+		};
+		const prompt: Entry = { type: "message", id: "ask", message: { role: "user", content: "Which path?" } };
+		const guess = (id: string, reply: string, extra: Record<string, unknown> = {}): Entry => ({
+			type: "model_usage", id, parentId: "ask", purpose: "composer-prediction", provider: "anthropic", model: "old-model",
+			stopReason: "stop", completion: { offered: true, reply }, ...extra,
+		});
+		branch = [prompt];
+		emit("session_tree"); flush();
+		assert.equal(feed().prediction, null, "no prediction entry, no guesses");
+		branch.push(guess("g1", '1. "Migrate now."\n- Show me both paths.\n• migrate NOW\n\n`Wait for the port.`\nRun it   on a copy.\nOne more.'));
+		watch();
+		const four = { entry: "g1", choices: ["Migrate now.", "Show me both paths.", "Wait for the port.", "Run it on a copy."] };
+		assert.deepEqual(feed().prediction, four, "markers and quotes go, a repeat goes, spaces collapse, four at most");
+		emit("session_tree"); flush();
+		assert.deepEqual(feed().prediction, four, "a replay finds the same guesses");
+		branch.push(guess("g2", "Here are my guesses:\nGo.\nStop."));
+		watch();
+		assert.deepEqual(feed().prediction, { entry: "g2", choices: ["Go.", "Stop."] }, "a lead-in line is no guess; the newest entry counts");
+		branch.push(guess("g3", "Ship it."));
+		watch();
+		assert.deepEqual(feed().prediction, { entry: "g3", choices: ["Ship it."] }, "one guess in single mode");
+		branch.push(guess("g4", "Fine.", { completion: { offered: false, reply: "Fine." } }));
+		watch();
+		assert.equal(feed().prediction, null, "a guess omp did not offer ends the last one");
+		branch.push(guess("g5", "NO_PREDICTION\nGo."));
+		watch();
+		assert.equal(feed().prediction, null, "NO_PREDICTION first is none");
+		branch.push(guess("g6", `${"x".repeat(501)}\nGo.`));
+		watch();
+		assert.deepEqual(feed().prediction, { entry: "g6", choices: ["Go."] }, "a guess over 500 units is dropped, as omp drops it");
+		branch.push(guess("g6b", "Use \x1b[1mbold\x1b[0m\x07 here.\nSend $$TOKEN_ABCD1234EFGH:U$$ to it.\nDone."));
+		watch();
+		assert.deepEqual(feed().prediction, { entry: "g6b", choices: ["Use bold here.", "Done."] },
+			"escapes and controls go, and a line with a secret placeholder is no guess");
+		// Off the leaf (`activeLeafId`): an effort change after the request still
+		// answers the last message; a late request of another branch does not.
+		const getEntry = ctx.sessionManager.getEntry;
+		ctx.sessionManager.getEntry = (id: string) => (physical ?? branch).find(entry => entry.id === id);
+		const effort: Entry = { type: "thinking_level_change", id: "effort", parentId: "g6b" };
+		const old: Entry = { type: "message", id: "old", message: { role: "user", content: "On another branch" } };
+		branch.push(effort);
+		physical = [...branch, old, guess("g6c", "Go on.\nStop here.", { parentId: "g6b", activeLeafId: "effort" })];
+		watch();
+		assert.deepEqual(feed().prediction, { entry: "g6c", choices: ["Go on.", "Stop here."] }, "an effort change keeps a late request's guesses");
+		physical.push(guess("late", "Old branch.\nOther.", { parentId: "old", activeLeafId: "effort" }),
+			guess("late2", "Gone.", { parentId: "old", activeLeafId: "effort", completion: { offered: false } }));
+		watch();
+		assert.deepEqual(feed().prediction?.entry, "g6c", "a late request of another branch neither sets nor clears the guesses");
+		ctx.sessionManager.getEntry = getEntry;
+		physical = undefined;
+		emit("session_tree"); flush();
+		branch.push(guess("g6", `${"x".repeat(501)}\nGo.`));
+		watch();
+		branch.push({ type: "model_usage", id: "other", parentId: "ask", purpose: "title", completion: { offered: true, reply: "Title" } });
+		watch();
+		assert.deepEqual(feed().prediction, { entry: "g6", choices: ["Go."] }, "another usage entry leaves the guesses");
+		branch.push({ type: "message", id: "next", parentId: "g6", message: { role: "user", content: "Go." } });
+		watch();
+		assert.equal(feed().prediction, null, "the next message ends them");
+		emit("session_tree"); flush();
+		assert.equal(feed().prediction, null, "and a replay agrees");
+		branch = [];
+		emit("session_tree"); flush();
+	}
 	message("assistant", [{ type: "text", text: "Cached reply." }], {
 		stopReason: "stop", provider: "anthropic", model: "old-model",
 		usage: { input: 100, cacheRead: 900, totalTokens: 1000 },

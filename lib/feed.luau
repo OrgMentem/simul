@@ -524,6 +524,32 @@ function Feed.composer(value: any, now: number): boolean?
 	return c.empty
 end
 
+-- omp's guesses at your next message (FEED.md §4.15), most likely first,
+-- while omp's composer shows the first as its ghost (`ghost`, display text
+-- from its screen): the ghost says omp still offers them, as the feed can lag
+-- omp by its 2-second watch. Nil for one guess (the ghost is all there is),
+-- for a stale or older feed, and when the first guess is not the ghost.
+function Feed.guesses(value: any, now: number, ghost: string?): { string }?
+	if ghost == nil or not Feed.fresh(value, now) then return nil end
+	local p = value.prediction
+	if type(p) ~= "table" or not array(p.choices, C.LIMIT.guesses, function(v: any): boolean
+		return bounded(v, C.LIMIT.guess) and v ~= ""
+	end) or #p.choices < 2 then
+		return nil
+	end
+	local function plain(s: string): string
+		return (string.gsub(string.gsub(s, "%s+", " "), "^ ?(.-) ?$", "%1"))
+	end
+	if plain(p.choices[1]) ~= plain(ghost) then return nil end
+	-- The first as omp's composer shows it: the field's guess is the ghost.
+	-- Copied by index: Tern's decoded arrays refuse table.clone.
+	local out = { ghost }
+	for i = 2, #p.choices do
+		out[i] = p.choices[i]
+	end
+	return out
+end
+
 -- The decoded feed file of session `session` (FEED.md §1), read through
 -- `api` (`tern`: getenv, fs, json); nil when the id is not a file name, or
 -- the file is missing or does not decode. Validation is the caller's.

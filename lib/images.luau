@@ -269,7 +269,7 @@ function Images.strip(ctx: C.ViewCtx, buf: any, field: string): any?
 			key = "p" .. i,
 			class = "ar-attach is-loading",
 			attrs = { role = "status", ["aria-label"] = "Getting the image from the clipboard" },
-		}, { U.div("ar-attach-wait", { U.node("spinner", { style = "braille", tone = "accent" }) }, "wait") }))
+		}, { U.div("ar-attach-wait", { U.busy_spinner() }, "wait") }))
 	end
 	for _, node in texts do
 		table.insert(tiles, node)

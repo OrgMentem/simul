@@ -171,7 +171,7 @@ end
 -- exited are rings.
 function U.lamp(state: string): any
 	if state == "working" then
-		return U.node("spinner", { style = "starburst", tone = "accent" })
+		return U.agent_spinner()
 	end
 	return U.el("span", { class = "ar-lamp is-" .. state })
 end

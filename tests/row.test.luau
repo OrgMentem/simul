@@ -206,6 +206,7 @@ do
 	end
 	local busy = working_half(ctx_of())
 	check("off the working lane, working agents spin Tern's starburst", Fake.find(busy, function(n) return n.k == "spinner" and n.p.style == "starburst" end) ~= nil)
+	check("a Simul wait does not borrow the working starburst", Fake.find(U.wait_spinner("Saving"), function(n) return n.k == "spinner" and n.p.style == "braille" end) ~= nil)
 	local calm_ctx = ctx_of()
 	for _, agent in calm_ctx.list.agents do
 		if agent.lane == "working" then

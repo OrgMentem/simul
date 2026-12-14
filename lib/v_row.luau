@@ -182,7 +182,7 @@ local function lane_mark(lane: string, n: number): any
 	if lane ~= "working" then
 		return U.icon(ICON[lane])
 	elseif n > 0 then
-		return U.node("spinner", { key = "i", style = "starburst", tone = "accent" })
+		return U.agent_spinner("i")
 	end
 	return U.text("ar-row-still", "✳", "i")
 end

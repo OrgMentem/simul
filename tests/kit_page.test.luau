@@ -2067,3 +2067,38 @@ do
 	check("Move to secrets drafts a move of exactly that field", #queue == 1 and queue[1].argv:find("secret move", 1, true) ~= nil)
 	check("Move to secrets leaves the Git sheet for the secrets flow", moved)
 end
+do
+	-- A form with typed text keeps it when it closes without a send, for its
+	-- own sheet and target only, until a send clears it.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	Kit.open(page)
+	finish(pattern_scan())
+	local function edit(i, value)
+		Kit.act(page, "kit-w-row-edit", page.stamp .. ":" .. i)
+		if value then finish({ version = 1, fields = { { key = "description", value = value, present = true } } }) end
+		return page.write.form
+	end
+	local form = edit(1, "Before")
+	Edit.set(form.buffers.description, "Typed draft")
+	Kit.key(page, { name = "escape" })
+	check("esc closes an edit with typed text", page.write.form == nil)
+	edit(1)
+	check("the same item's edit reopens with the typed text and caret at the end, without reading the file again",
+		page.write.form == form and form.buffers.description.text == "Typed draft"
+			and form.buffers.description.cursor == #"Typed draft" and #requests == 0)
+	Kit.act(page, "kit-w-close")
+	local other = edit(2, "Other")
+	check("another item's edit opens with its own text, not the draft", other ~= form and other.buffers.description.text == "Other")
+	Kit.act(page, "kit-w-close")
+	check("the first item's draft still waits for its edit", edit(1) == form and form.buffers.description.text == "Typed draft"
+		and #requests == 0)
+	Kit.act(page, "kit-w-review")
+	finish({ version = 1, id = "typed", op = "edit", effect = "fx", phase = "planned" })
+	Kit.act(page, "kit-w-apply", "typed:fx")
+	finish({ version = 1, id = "typed", op = "edit", phase = "done" })
+	while requests[1] do finish(pattern_scan()) end
+	check("after the change applies, the item's edit reads the file again", edit(1, "After").buffers.description.text == "After")
+	Kit.leave(page)
+end

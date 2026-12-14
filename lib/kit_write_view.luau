@@ -509,7 +509,11 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	local close_text = if st.consent_pending then "Close" else "Cancel"
 	-- Kit takes no write action while a call runs, so Close waits with the rest.
 	local close = if not st.write_busy then "kit-w-close" else nil
-	local kids, foot = {}, { button("cancel", close_text, close) }
+	-- A form with typed text has no Cancel: esc, the phone's pull and a tap
+	-- outside close it and keep the draft (kit_write `reopen`). The wide
+	-- inspector is no overlay and has no outside, so its inline edit keeps it.
+	local typed = Write.draft_key(sheet) ~= nil and not (inline and st.wide)
+	local kids, foot = {}, if typed then {} else { button("cancel", close_text, close) }
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
 	local function choices()
 		local rows = Write.choices(st, sheet)
@@ -546,7 +550,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		else table.insert(foot, button("grant", "Allow", if not st.write_busy then "kit-w-grant=" .. sheet.target else nil, "is-primary")) end
 	else
 		local missing = (kind == "edit" or kind == "new-list") and not item
-		if missing then add("Kit cannot find this item. Copy your text before you cancel.", "missing", "kit-write-error") end
+		if missing then add("Kit cannot find this item. Copy your text to keep it.", "missing", "kit-write-error") end
 		if kind == "adopt-bundle" and sheet.target then add(Model.short(sheet.target, st.model.home), "source", "kit-folder-path") end
 		for _, name in sheet.order do
 			if name ~= "try" then

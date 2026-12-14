@@ -84,6 +84,8 @@ To deny an item for one sphere on the Mac, select its dot in that sphere's colum
 
 Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it, or **Keep** to keep the change and end Undo. On the phone, this choice is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list.
 
+A form that holds text you type has no **Cancel** button: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Give to Simul**. Press `esc`, pull the sheet down on the phone or tap outside it to close the form. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. Forms with choices only, such as **Move to…** and **Who gets it**, keep **Cancel**.
+
 ## Set up a Kit folder
 
 1. Open **Kit display**. Select **Set up Kit folder**.

@@ -8626,7 +8626,11 @@ tern.block.define("roster", {
 				or string.match(ev.id, "%.a(%d+)%.reply%.%a+%.tap%.editor$"))
 			if tap ~= nil and field == tap.pane and tern.now() - tap.at <= Route.DOUBLE_MS then
 				-- The reply field slid under the pointer. Return focus to the card.
-				roster.tap = nil
+				-- An overlay keeps the tap: its button's click comes next and
+				-- must be ignored as the second tap (Route.second_tap).
+				if string.match(ev.id, "%.reply%.editor$") ~= nil then
+					roster.tap = nil
+				end
 				queue_frame(roster, nil, "main.app", nil)
 			else
 				on_focus(roster, ev.id)

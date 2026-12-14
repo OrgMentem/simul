@@ -141,6 +141,11 @@ local function available(st)
 		or st.write.form or st.write.request or st.write.plan or st.write.parked or st.write.picked)
 end
 
+-- True while `kit-s-new` and `kit-s-import` open their form (S.act refuses them otherwise).
+function S.idle(st)
+	return available(st) and not st.sources.busy
+end
+
 local function show(st, form)
 	st.sources.form = form
 	st.selected, st.find, st.display, st.project_focus = nil, nil, nil, nil

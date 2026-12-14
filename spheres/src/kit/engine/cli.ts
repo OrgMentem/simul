@@ -1015,7 +1015,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (command === "recover" && !yes) return recoveryView(ctx, j);
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
 			if (command === "done") {
-				if (j.phase !== "done" || j.undo || j.parent) refuse(`Operation ${arg} is not ready for Done`);
+				if (j.phase !== "done" || j.undo || j.parent) refuse(`Operation ${arg} is not ready to close`);
 				if (j.plan.op === "adopt-bundle" && !j.closed) refuse("Check what loads before closing this adoption", "Check what loads");
 				j.closed = true;
 				save(journalPath(ctx, arg), j);

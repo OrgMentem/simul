@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.408.1
+
+- **The inbox chip keeps clear of send on the phone.** On the phone the send
+  button is 34 px wide, and the chip touched it. Now an 8 px gap separates
+  them.
+
 ## Changes in 0.408.0
 
 - **Kit on the phone gives the list its room** (user, 2026-12-14, after a

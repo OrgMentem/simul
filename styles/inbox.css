@@ -41,6 +41,25 @@
 	&.has-inbox .sf-editor { padding-right: 64px; }
 	&.has-inbox:is(.has-send, .has-stop) .sf-editor { padding-right: 96px; }
 }
+/* The phone's send, stop and next are 34 px high and send 34 px wide, 3 px
+   from the edge (cards.css): the chip keeps an 8 px gap from them (user,
+   2026-12-14: "its very snug with send"; it touched send at 402 px). */
+@media (max-width: 520px) {
+	/* + short: tools/short_css.py */
+	.ar-reply {
+		&:is(.has-send, .has-stop) > .ar-inbox-chip { margin-right: 45px; }
+		&.has-inbox:is(.has-send, .has-stop) .sf-editor { padding-right: 104px; }
+	}
+}
+/* short copy (tools/short_css.py) */
+@media (max-height: 500px) {
+	.ar-reply {
+		&:is(.has-send, .has-stop) > .ar-inbox-chip { margin-right: 45px; }
+		&.has-inbox:is(.has-send, .has-stop) .sf-editor { padding-right: 104px; }
+	}
+}
+/* end short copy */
+
 /* In the new-agent message: in its bar, before send. */
 .ar-naf-bar > .ar-inbox-chip {
 	flex: none;

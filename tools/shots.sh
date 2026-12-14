@@ -672,7 +672,7 @@ if [ "${1:-}" = settings ]; then
 	sleep 0.5
 	t click '.ar-set .sf-switch'
 	check_shot settings-switch-changed
-	t click '.ar-sheet-f .ar-btn'
+	t key escape
 	t key ,
 	sleep 0.5
 	check_shot settings-switch-reopened
@@ -707,10 +707,6 @@ if [ "${1:-}" = settings ]; then
 	sleep 0.5
 	t click '.ar-sheet-layer .sf-ov-dim'
 	check_shot settings-scrim-closed
-	t key ,
-	sleep 0.5
-	t click '.ar-sheet-f .ar-btn'
-	check_shot settings-close-button
 	t key ,
 	t theme light
 	sleep 0.5 # Wait for the sheet.

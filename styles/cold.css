@@ -24,11 +24,6 @@
 		   scroller (compact.css `.cpx-scroll`) ends inside the card. */
 		& .sf-ov-body { display: flex; flex-direction: column; overflow: hidden; }
 	}
-	& button.ar-cold-x {
-		flex: none; width: 32px; height: 32px; padding: 0; margin: -4px -4px 0 auto; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--t3); cursor: pointer;
-
-		&:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }
-	}
 	/* Settings: a setting's label and its ⓘ (info.css): Cold cache's ask, Classifier model. */
 	& .ar-set-top { display: flex; align-items: center; gap: 4px; }
 }

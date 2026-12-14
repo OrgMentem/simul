@@ -1025,12 +1025,13 @@ local function grouped_followups(r, short, folds, out, warnings)
 	return stop_runs
 end
 
+-- `foot` nil: no foot (a tap outside, esc and the phone's pull run `cancel`).
 local function move_panel(ctx, title, route, cancel, body, foot, variant)
 	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
 	local panel = U.node("overlay", {
 		key = "sheet", role = "ar.move-folder", head = title, meta = route, icon = "folder-open",
 		modal = true, actions = { outside = cancel }, anchor = if bottom then nil else "center",
-		side = if bottom then "bottom" else nil, size = "sm", foot = "layer.scrim.sheet.foot",
+		side = if bottom then "bottom" else nil, size = "sm", foot = if foot then "layer.scrim.sheet.foot" else nil,
 	}, { U.div("ar-sheet-b ar-mv-body", body, "body"), foot })
 	local class = "ar-sheet-layer is-move-folder" .. (if bottom then " is-mv-drawer" else "")
 	if variant then class ..= " " .. variant end
@@ -1062,16 +1063,20 @@ local function recovery_sheet(ctx, r, short)
 		end
 	end
 	local cancel = bound_action("move-cancel", r)
-	local controls = { U.button("cancel", if e.confirmation then "Cancel" else "Close", cancel) }
+	-- A confirmation's Cancel is a decision. With nothing to confirm the
+	-- sheet has no foot verb: no Close, as in every sheet.
+	local foot = nil
 	if e.confirmation then
-		table.insert(controls, 1, U.text("ar-mv-sub ar-mv-recovery-note", if keep
-			then "Resume stopped agents at the old path without moving session files."
-			else "Continue the repairs without moving session files.", "consequence"))
-		table.insert(controls, U.button("go", if keep then "Keep old folder" else "Confirm recovery",
-			bound_action("move-confirm", r, e.confirmation),
-			{ class = "is-primary" }))
+		foot = U.div("ar-sheet-f", {
+			U.text("ar-mv-sub ar-mv-recovery-note", if keep
+				then "Resume stopped agents at the old path without moving session files."
+				else "Continue the repairs without moving session files.", "consequence"),
+			U.button("cancel", "Cancel", cancel),
+			U.button("go", if keep then "Keep old folder" else "Confirm recovery",
+				bound_action("move-confirm", r, e.confirmation),
+				{ class = "is-primary" }),
+		}, "foot")
 	end
-	local foot = U.div("ar-sheet-f", controls, "foot")
 	if r.error and r.error ~= e.reason then
 		foot = U.div("ar-mv-footer", { U.text("ar-mv-problem", r.error, "error"), foot }, "foot")
 	end
@@ -1096,7 +1101,7 @@ function V.sheet(ctx, home, owner)
 		if r.error then table.insert(body, U.text("ar-mv-problem", r.error, "error")) end
 		local pending = r.queued and r.queued["rollback-retry"]
 		if pending then table.insert(body, U.text("ar-mv-sub", if r.offline then "Finishes when a desktop window opens" else "Queued", "pending")) end
-		local foot = U.div("ar-sheet-f", { U.button("cancel", "Close", cancel),
+		local foot = U.div("ar-sheet-f", {
 			U.button("go", "Retry", if pending then nil else bound_action("move-confirm", r), { class = "is-primary" }) }, "foot")
 		return move_panel(ctx, "Restore folder links", "Still at " .. short(r.from), cancel, body, foot, "is-mv-recover")
 	end

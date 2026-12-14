@@ -348,8 +348,7 @@ function G.sheet(st, cx, button, overlay)
 		if (s.outside or 0) > 0 then
 			table.insert(body, line("Outside changes: " .. plural(s.outside, "file", "files") .. ". Commit them after you read the list.", "outside"))
 		end
-		foot = { button("close", "Close", close),
-			if (s.outside or 0) > 0 then button("outside", "Review outside changes", "kit-g-outside", "is-primary") else nil }
+		foot = { if (s.outside or 0) > 0 then button("outside", "Review outside changes", "kit-g-outside", "is-primary") else nil }
 	elseif form.screen == "repo" then
 		table.insert(body, field("Branch", (s.branch or "Detached") .. " · " .. (if s.head then G.short(s.head) else "No commits"), "head", true))
 		if s.remote and s.ahead then
@@ -357,8 +356,7 @@ function G.sheet(st, cx, button, overlay)
 		end
 		table.insert(body, editor("Remote", form.remote, "remote", "Any Git remote URL"))
 		if form.saved then table.insert(body, line("Remote saved: " .. form.saved.url, "saved")) end
-		foot = { button("close", "Close", close),
-			if s.remote then button("unremote", "Remove remote", if busy then nil else "kit-g-unremote") else nil,
+		foot = { if s.remote then button("unremote", "Remove remote", if busy then nil else "kit-g-unremote") else nil,
 			button("remote", "Save remote", if busy then nil else "kit-g-remote"),
 			if s.remote then button("push", "Push", if busy then nil else "kit-g-push", "is-primary") else nil }
 	elseif form.screen == "retry" or form.screen == "retried" then
@@ -367,18 +365,16 @@ function G.sheet(st, cx, button, overlay)
 			local done = form.done or {}
 			table.insert(body, line(if done.state == "unchanged" then "The files already match the last commit. Nothing to commit."
 				else "Committed · " .. G.short(done.commit), "result"))
-			foot = { button("close", "Close", close) }
 		else
 			table.insert(body, line("Kit applied this change, but the commit failed. Retry commits it without applying it again.", "why"))
 			if form.reason then table.insert(body, field("Reason", form.reason, "reason")) end
-			foot = { button("close", "Close", close), button("retry", "Retry commit", if busy then nil else "kit-g-do-retry", "is-primary") }
+			foot = { button("retry", "Retry commit", if busy then nil else "kit-g-do-retry", "is-primary") }
 		end
 	elseif form.screen == "outside" or form.screen == "committed" then
 		title = "Commit outside changes"
 		if form.screen == "committed" then
 			local c = form.committed or {}
 			table.insert(body, line("Committed " .. plural(#(c.files or {}), "file", "files") .. " · " .. G.short(c.commit), "result"))
-			foot = { button("close", "Close", close) }
 		else
 			table.insert(body, line("These files in the Kit folder changed outside Kit. The commit holds them as they are now.", "why"))
 			for i, file in form.files or {} do
@@ -404,8 +400,7 @@ function G.sheet(st, cx, button, overlay)
 			if form.push.detail then table.insert(body, field("Git says", form.push.detail, "detail", true)) end
 			table.insert(body, line("Nothing changed in the Kit folder.", "local"))
 		end
-		foot = { button("close", "Close", close),
-			if not busy and not (r and r.pushed) then button("push", "Push again", "kit-g-push", "is-primary") else nil }
+		foot = { if not busy and not (r and r.pushed) then button("push", "Push again", "kit-g-push", "is-primary") else nil }
 	end
 	if form.secrets and #form.secrets > 0 then
 		table.insert(body, line("A plaintext secret blocks this. Move it to secrets, or remove it, then try again.", "secret-why"))

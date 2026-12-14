@@ -1661,6 +1661,10 @@ do
 	Kit.act(page, "kit-owner-claim-no")
 	check("Cancel keeps the Kit managed elsewhere", page.owner_claim == nil and #requests == asked and count(View.sheet(page, wide), "Manage this Kit here?") == 0)
 	Kit.act(page, "kit-owner-claim")
+	-- On the phone a pull on the sheet sends esc: it must close the confirm, not leave Kit.
+	check("esc closes the confirm like Cancel", Kit.key(page, { name = "escape" }) == true
+		and page.owner_claim == nil and #requests == asked and page.active)
+	Kit.act(page, "kit-owner-claim")
 	Kit.act(page, "kit-owner-claim-yes")
 	local claim = requests[#requests]
 	check("Manage here runs kit owner claim --yes", #requests == asked + 1 and table.find(claim.argv, "owner") ~= nil

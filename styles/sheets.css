@@ -53,7 +53,6 @@
    screen (lib/v_sheets.luau `Sheets.panel`). */
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-sheet-layer .ar-sheet-note { margin-left: 0; }
-	& .ar-pref-close { margin-left: auto; }
 	& .ar-pref-content { display: flex; flex-direction: column; flex: auto; min-height: 0; overflow: hidden; }
 	& .ar-pref-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; flex: none; gap: 8px; padding: 12px 16px 8px; }
 	& .ar-pref-tab { flex: none; background: none; }
@@ -77,8 +76,11 @@
 		& .ar-btn.is-cursor { outline: 2px solid var(--accent); outline-offset: 1px; }
 		& .ar-btn .kbd { font-size: 11.5px; }
 	}
-	/* Settings' second tab row, in the foot: only on a phone on its side. */
+	/* Settings' second tab row, in the foot: only on a phone, upright or on
+	   its side. Browsing Settings has no foot verb (no Close: a tap outside,
+	   esc or `,`), so a foot that holds only that row goes with it. */
 	& .ar-pref-foot-tabs { display: none; }
+	& .sf-ov-foot:has(.ar-sheet-f.is-tabs) { display: none; }
 	& [data-role='ar.keys'] .sf-ov-card { width: 740px; }
 	& [data-role='ar.sessions'] .sf-ov-card { width: 920px; height: 640px; }
 	/* Keys that work now are bright, the rest dim. */
@@ -586,10 +588,11 @@
 		& .ar-set.is-cur { background: none; }
 		& .ar-sheet-group { padding: 10px 0 0 8px; }
 		& .ar-set-h { font-size: 12px; }
-		/* Settings' tabs share the foot row with Close, as on a phone on its
-		   side (kit C12 R3): one pinned row instead of two. While a field is
-		   edited the foot holds its Cancel and Save, and no tabs (lib/v_sheets.luau). */
+		/* Settings' tabs move to the foot row, as on a phone on its side
+		   (kit C12 R3): pinned low. While a field is edited the foot holds
+		   its Cancel and Save, and no tabs (lib/v_sheets.luau). */
 		& .ar-pref-content > .ar-pref-tabs { display: none; }
+		& .sf-ov-foot:has(.ar-sheet-f.is-tabs) { display: flex; }
 		& .ar-pref-foot-tabs {
 			display: flex;
 			flex: 1 1 0;
@@ -597,8 +600,7 @@
 			gap: 2px;
 			padding: 0;
 		}
-		& .ar-pref-foot-tabs .ar-pref-tab,
-		& .ar-sheet-layer .ar-pref-close { padding: 0 11px; }
+		& .ar-pref-foot-tabs .ar-pref-tab { padding: 0 11px; }
 		& :is([data-role='ar.keys'], [data-role='ar.sessions']) .sf-ov-card { width: 100%; height: 85%; }
 		/* Sessions: the list alone; a tapped row's detail replaces it. */
 		& .ar-sheet-layer.is-detail {
@@ -671,8 +673,9 @@
 		& .ar-sheet-layer .sf-ov-body { overflow-y: auto; padding-bottom: 24px; scroll-padding-bottom: 24px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
 		& .ar-pref-content { flex: none; overflow: visible; }
 		& .ar-pref-scroll { flex: none; overflow: visible; padding-bottom: 0; mask-image: none; }
-		/* Settings' tabs move into the foot row, left of Close (kit C12 R3). */
+		/* Settings' tabs move into the foot row (kit C12 R3). */
 		& .ar-pref-content > .ar-pref-tabs { display: none; }
+		& .sf-ov-foot:has(.ar-sheet-f.is-tabs) { display: flex; }
 		& .ar-pref-foot-tabs { display: flex; flex: 1 1 0; min-width: 0; padding: 0; }
 		& .ar-sheet-layer .ar-key-row .kbds { display: none; }
 		/* No keys on a phone on its side either: no row cursor (as the phone block). */

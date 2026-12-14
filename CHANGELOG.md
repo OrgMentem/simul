@@ -1,5 +1,23 @@
 # Simul and Spheres changelog
 
+## Changes in 0.406.0
+
+- **Sheets drop their Close button** (user, 2026-12-14: "i almost never
+  want a "Close" button in my plugins, especially on mobile"). On the phone,
+  pull a sheet down or tap outside it. On the Mac, click outside it or press
+  `esc`. This covers Settings, Keys, the past-session explorer, the
+  compaction sheet, the folder-move rollback and recovery sheets, and Kit's
+  hint, item, Git, cost, stack, secret, imports and source sheets. A foot now
+  holds only verbs: Settings keeps its page tabs on the phone and Cancel and
+  Save while you edit, Keys keeps **Show the tour** on the Mac, and the
+  explorer keeps **Resume** (and **Back** when the new-agent form opened it).
+- **A layer's sheet has no ×.** **‹** returns to the layers menu; a tap
+  outside or `esc` closes it.
+- **The marked-request pop-out has no × on the phone.** A pull down closes
+  the pop-out and leaves the card open. The Mac keeps its ×.
+- **`esc` closes Kit's Manage this Kit here?** On the phone, a pull down
+  now closes it, the same as **Cancel**.
+
 ## Changes in 0.405.5
 
 - **A double tap that opens a card no longer opens the keyboard.** On the

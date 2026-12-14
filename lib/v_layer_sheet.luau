@@ -63,14 +63,14 @@ function Sheet.rows(ui: any, col: any): { any }
 	return out
 end
 
--- A layer's sheet: ‹ back to the menu, its icon and name, ×; its rows.
+-- A layer's sheet: ‹ back to the menu, its icon and name; its rows. No ×:
+-- esc, a tap outside and the layers button close it.
 function Sheet.card(ui: any, layer: Top.Layer, col: any): any
 	local kids: { any } = {
 		U.div("ar-lcard-h", {
 			U.el("button", { key = "back", class = "ar-lcard-b", title = "Back to the layers", attrs = { ["aria-label"] = "Back to the layers" }, actions = { click = "layer-edit=back" } }, { U.icon("arrow-left") }),
 			U.icon(layer.icon),
 			U.el("span", { class = "ar-lcard-n", text = layer.label, title = layer.label, key = "n" }),
-			U.el("button", { key = "x", class = "ar-lcard-b", title = "Close", attrs = { ["aria-label"] = "Close" }, actions = { click = "layer-edit=close" } }, { U.icon("x") }),
 		}, "head"),
 	}
 	local rows = Sheet.rows(ui, col)

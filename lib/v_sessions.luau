@@ -352,15 +352,19 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 		-- Keyed by the selection, so a new one starts at the top of the pane.
 		U.div("ar-ses-pane", { detail(ctx, current, extra.cwd or "") }, "d" .. tostring(sheet.sel)),
 	}, "body")
-	local foot = Sheets.foot({
+	local buttons = {
 		U.button("resume", "Resume", if current ~= nil then "sheet-change" else nil, {
 			class = "is-primary" .. (if current == nil then " is-off" else ""),
 			caps = caps("sheet-change"),
 			title = "Resume the selected session in a new tab",
 		}),
-		-- Opened from the new-agent form, esc goes back to it.
-		U.button("close", if extra.back ~= nil then "Back" else "Close", "sheet-cancel", { caps = caps("sheet-cancel") }),
-	}, nil)
+	}
+	-- Opened from the new-agent form, Back (and esc) goes back to it. No
+	-- Close otherwise: a tap outside, esc and the phone's pull close it.
+	if extra.back ~= nil then
+		table.insert(buttons, U.button("close", "Back", "sheet-cancel", { caps = caps("sheet-cancel") }))
+	end
+	local foot = Sheets.foot(buttons, nil)
 	return Sheets.panel(ctx, "sessions", "history", name .. " · past sessions",
 		U.plural(#list, "session", "sessions") .. ", newest first", body, foot)
 end

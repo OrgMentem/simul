@@ -4,13 +4,13 @@
    parts: the verdict, its button, the choices and the ⓘ's panel. */
 
 .cpx-pop { gap: 12px; }
-/* The ⓘ and the × are one size on one line, the × at the sheet's edge
-   (info.css makes the ⓘ a 30 px circle and cold.css lifts the ×). */
+/* The ⓘ at the sheet's edge, on the title's line (info.css makes it a
+   30 px circle). No ×: a tap outside, esc and the phone's pull close the
+   sheet. */
 .sf-layer[data-surface='plugin.simul.roster'] .cpx-pop .ar-cold-head {
 	gap: 2px;
 
-	& :is(button.ar-info-b, button.ar-cold-x) { width: 32px; height: 32px; margin: -4px 0; border-radius: 8px; }
-	& button.ar-cold-x { margin-right: -4px; }
+	& button.ar-info-b { width: 32px; height: 32px; margin: -4px -4px -4px 0; border-radius: 8px; }
 	& button .sf-icon { width: 15px; height: 15px; }
 }
 /* What does not fit scrolls under the title: the sheet takes the height
@@ -121,8 +121,7 @@
 
 @media (max-width: 520px) {
 	.sf-layer[data-surface='plugin.simul.roster'] .cpx-pop .ar-cold-head {
-		& :is(button.ar-info-b, button.ar-cold-x) { width: 44px; height: 44px; margin: -10px 0; border-radius: 10px; }
-		& button.ar-cold-x { margin-right: -10px; }
+		& button.ar-info-b { width: 44px; height: 44px; margin: -10px -10px -10px 0; border-radius: 10px; }
 		& button .sf-icon { width: 17px; height: 17px; }
 	}
 	.cpx-pop button.cpx-go.cpx-go, .cpx-pop button.cpx-more.cpx-more, .cpx-on { min-height: 44px; }

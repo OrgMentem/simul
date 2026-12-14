@@ -249,9 +249,10 @@ end
 
 -- Every blocking sheet but Settings (user, 2026-11-25, popups prototype):
 -- Tern's modal overlay, centred on the Mac, a bottom drawer on a touch
--- screen (the settings rule), with its buttons in the foot. The restart
--- review lists agent titles, so it takes Tern's middle width on the Mac.
-function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string, sub: string, body: any, foot: any): any
+-- screen (the settings rule), with its buttons in the foot (none: no foot;
+-- a tap outside, esc and the phone's pull close it). The restart review
+-- lists agent titles, so it takes Tern's middle width on the Mac.
+function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string, sub: string, body: any, foot: any?): any
 	local bottom = touch(ctx)
 	local large = kind == "keys" or kind == "sessions"
 	return U.node("overlay", {
@@ -259,7 +260,7 @@ function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string,
 		modal = true, actions = { outside = "sheet-cancel" },
 		anchor = if bottom then nil else "center", side = if bottom then "bottom" else nil,
 		size = if bottom and large then 0.85 elseif large then "lg" elseif not bottom and kind == "restart" then "md" else "sm",
-		foot = "layer.scrim.sheet.foot",
+		foot = if foot ~= nil then "layer.scrim.sheet.foot" else nil,
 	}, { body, foot })
 end
 
@@ -407,7 +408,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		for _, node in require("./focus_ui").settings_page(ctx) do table.insert(body, node) end
 	end
 	-- While a quick action is edited the footer stops or saves the edit, so a
-	-- touch screen needs no ⏎; otherwise it closes the sheet.
+	-- touch screen needs no ⏎. No Close: a tap outside, esc, `,` and the
+	-- phone's pull close the sheet.
 	local spheres_field = page == Sheets.PROJECTS and SpheresEditor.state(ctx.ui).field ~= nil
 	local spheres_saving = page == Sheets.PROJECTS and SpheresEditor.state(ctx.ui).saving.field ~= nil
 	local model_field = ModelPick.editing(sheet)
@@ -416,16 +418,15 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		then {
 			U.button("cancel", "Cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
 			U.button("save", "Save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }),
-			U.button("close", "Close", "settings-close", { class = "ar-pref-close" }),
 		}
-		else { U.button("close", "Close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
+		else {}
 	if spheres_saving then
 		local save = U.button("save", "Save", nil, { class = "is-primary", title = "Saving spheres" })
 		table.insert(save.c, 1, U.wait_spinner("Saving spheres"))
 		if editing_field then buttons[2] = save else table.insert(buttons, 1, save) end
 	end
 	-- Only an open field says its keys (what esc does to the text you typed
-	-- is not visible). Browsing needs no words: the rows, tabs and Close say it.
+	-- is not visible). Browsing needs no words: the rows and tabs say it.
 	local note = if extra.field == "quick"
 		then "⏎ save · ⇥ next field · esc cancel"
 		elseif spheres_field then "⏎ save · esc cancel"
@@ -444,10 +445,12 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			actions = { click = "settings-page=" .. i },
 		}, children))
 	end
-	-- A second copy of the tabs in the foot row, left of Close: shown only on
-	-- a phone, upright or on its side (sheets.css, kit C12 R3). A field's
-	-- Cancel and Save take that row while it is edited, so the copy goes.
-	if not editing_field and not spheres_saving then
+	-- A second copy of the tabs in the foot row: shown only on a phone,
+	-- upright or on its side (sheets.css, kit C12 R3). A field's Cancel and
+	-- Save take that row while it is edited, so the copy goes. A foot that
+	-- holds only the copy (`is-tabs`) goes where the copy is hidden.
+	local tabs_only = not editing_field and not spheres_saving
+	if tabs_only then
 		table.insert(buttons, 1, U.div("ar-pref-tabs ar-pref-foot-tabs", tabs, "tabs"))
 	end
 	local side = if touch(ctx) then "bottom" else "right"
@@ -461,7 +464,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.div("ar-pref-tabs", tabs, "tabs"),
 			U.keep_scroll("ar-sheet-b ar-pref-scroll", body, "body", editing_field),
 		}, "content"),
-		U.div("ar-sheet-f", buttons, "foot"),
+		U.div("ar-sheet-f" .. (if tabs_only then " is-tabs" else ""), buttons, "foot"),
 	})
 end
 
@@ -485,15 +488,12 @@ local function keys_sheet(ctx: C.ViewCtx): any
 		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
 	end
 	-- The first-run tour again (lib/tour.luau), where the keys are explained:
-	-- the Mac only, as the tour.
-	local buttons: { any } = {}
-	if ctx.ui.return_touch ~= true then
-		table.insert(buttons, U.button("tour", "Show the tour", "show-tour", { title = "Restart the tour from the first step" }))
-	end
-	table.insert(buttons, U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }))
+	-- the Mac only, as the tour. The phone's sheet has no foot.
+	local foot = if ctx.ui.return_touch ~= true
+		then Sheets.foot({ U.button("tour", "Show the tour", "show-tour", { title = "Restart the tour from the first step" }) }, nil)
+		else nil
 	return Sheets.panel(ctx, "keys", "keyboard", "Keys", "Bright keys work now",
-		U.div("ar-sheet-b", body, "body"),
-		Sheets.foot(buttons, nil))
+		U.div("ar-sheet-b", body, "body"), foot)
 end
 
 -- Confirmations ----------------------------------------------------------------------------

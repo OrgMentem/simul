@@ -660,6 +660,7 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 	local picks, typed = Asks.read(items, field_of(ctx, agent))
 	local at = table.find(layout.order, pop.n)
 	local top: { any } = { group_chip(ctx, it), U.text("ar-mk-pop-need", it.need or "The agent asks this", "need") }
+	-- The phone's sheet hides the × (cards.css): its pull sends esc.
 	table.insert(top, U.ibutton("x", "x", "Close · esc", "ask-close=" .. agent.pane, "ar-mk-x"))
 	local nav: any? = nil
 	if at ~= nil and #layout.order > 1 then

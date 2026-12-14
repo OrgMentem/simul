@@ -3417,6 +3417,23 @@ if fixture.enabled then
 			end,
 		})
 	end
+	-- Images that arrive in the fixture inbox (SIMUL_INBOX_DIR, lib/inbox.luau).
+	for _, n in { 1, 3 } do
+		tern.command({
+			id = "fixture-inbox-" .. n,
+			title = if n == 1 then "Fixture: an image arrives in the inbox" else "Fixture: three images arrive in the inbox",
+			run = function()
+				require("./lib/inbox").arrive(n)
+			end,
+		})
+	end
+	tern.command({
+		id = "fixture-inbox-reset",
+		title = "Fixture: empty the inbox and its trash",
+		run = function()
+			require("./lib/inbox").reset()
+		end,
+	})
 	tern.command({
 		id = "fixture-stall",
 		title = "Stall the next fixture poll past the hook budget",

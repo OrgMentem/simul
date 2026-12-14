@@ -236,6 +236,17 @@ See [Simul keys](keys.md) for lane navigation and
 - On the phone, a pasted image can take up to 10 seconds to show on its tile.
   See [Paste an image](../guide/phone.md#paste-an-image) for clipboard limits.
 - On the phone, holding a field to open Tern's pane menu closes the keyboard.
+- Simul looks in the inbox folder once a second, so a new image can take up to
+  two seconds to show on the chip. The 30-minute limit counts from the file's
+  modification time, not from when the file came into the folder: a tool that
+  keeps an old modification time (`mv` keeps it) makes an old image expire at
+  once. Simul moves files to the Trash with `/usr/bin/trash` (macOS 14 and
+  later). Without it, inbox files stay in the folder and Simul logs one
+  warning.
+- The chip shows only one field at a time. A crew member's reply shows it only
+  while you type in it.
+- After Simul moves a sent image to the Trash, the sent message shows the
+  image's path instead of its thumbnail when Simul opens again.
 - Tern can ask **Allow paste?** for text with line breaks. **Cancel** pastes
   nothing. See [Images and long pastes](../guide/replying.md#images-and-long-pastes).
 - The first long paste after you open Simul can stay in the field if Simul does not yet have its temporary folder.

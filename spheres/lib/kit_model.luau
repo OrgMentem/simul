@@ -1,6 +1,6 @@
 --!nonstrict
 local Model = {}
-Model.KINDS = { skill = "Skills", rule = "Rules", mcp = "MCP servers", agent = "Subagents", command = "Commands", extension = "Providers" }
+Model.KINDS = { skill = "Skills", rule = "Rules", mcp = "MCP servers", agent = "Subagents", command = "Commands", extension = "Extensions" }
 local ORDER = { "skill", "rule", "mcp", "agent", "command", "extension" }
 local OUTSIDE = "Project and package sources"
 local CLOSED = { label = "Not attached", reason = "omp did not load this item for the sphere's projects folder", tone = "absent" }

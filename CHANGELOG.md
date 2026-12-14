@@ -1,5 +1,29 @@
 # Simul and Spheres changelog
 
+## Changes in 0.411.1
+
+- **omp's `:::` blocks no longer show as text.** omp now asks agents to
+  write blocks such as `:::insight`, `:::cards` and `:::details`, and a
+  card showed their colon lines as words. Now a note, tip, warning or
+  insight shows as a callout with its label or title. Cards, columns,
+  tabs, steps, stats, trees and folds show each title in bold above the
+  text. A fold stays open: Tern still shows the text of a shut fold.
+
+## Changes in 0.411.0
+
+- **The working spinner now means an agent is working.** Simul's own waits
+  (saving, checking, updating, reading a session, probing a folder) show
+  the small braille spinner, not omp's starburst.
+
+## Changes in 0.410.4
+
+- **Spheres: one row per sphere in Kit's Spheres list.** A row shows the
+  skill count and the estimated start of a session, as in
+  "24 skills · ≈2.5k". A sphere over the start budget shows a warning mark
+  and the budget on its row, as in "⚠ 38 skills · ≈35.7k / 32k". The
+  separate "High context cost" line and its **View in Kit** button are
+  gone: select the row. Hover a row to see its description tokens.
+
 ## Changes in 0.410.3
 
 - **A Kit draft is readable on the phone.** Its words used the narrow

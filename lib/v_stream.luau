@@ -225,7 +225,7 @@ local function chev(isopen: boolean): any
 end
 
 local function spinner(): any
-	return U.el("span", { class = "ar-s-spin" }, { U.node("spinner", { style = "braille", tone = "accent" }) })
+	return U.el("span", { class = "ar-s-spin" }, { U.busy_spinner() })
 end
 
 -- One call: its line, and open, its input and output.

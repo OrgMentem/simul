@@ -65,6 +65,14 @@ class Capture:
             self.ctl('click', x, y)
         time.sleep(.38 if self.size == 'phone' else .12)
 
+    def source_verb(self, trigger, title):
+        # A phone has no toolbar row: its source verbs sit in Kit display.
+        if self.size == 'phone':
+            self.click('[title="Kit display"]')
+            self.click(f'.kit-vm.is-phone [title="{title}"]')
+        else:
+            self.click(trigger)
+
     def show_row(self):
         selector = '[title="Source details: papertrail/agent-skills"]'
         row = self.node(selector)
@@ -114,8 +122,8 @@ class Capture:
         self.show_row()
         self.shot('kit', '.ks-bundle .ks-update')
         self.node('.ks-short-commit', 'f20c1a7')
-        self.node('.kit-pk-r')
         if self.size != 'phone':
+            self.node('.kit-pk-r')
             self.node('.kit-sh-n', 'No own bundle')
             self.node('.ks-footer .ks-add-trigger')
         if self.size == 'wide':
@@ -151,7 +159,7 @@ class Capture:
         self.shot('skill-order', '.ks-screen-diff')
         self.click('.ks-foot [title="Back"]')
         self.close('.ks-detail-close' if self.size == 'wide' else None)
-        self.click('.ks-add-trigger')
+        self.source_verb('.ks-add-trigger', 'Add source…')
         self.node('.ks-screen-paste')
         editor = '.ks-screen-paste [data-role="kit-in-m"]'
         self.click(editor)
@@ -173,7 +181,7 @@ class Capture:
         self.click('.ks-foot [title="Back"]')
         self.click('.ks-foot [title="Back"]')
         self.close('.ks-foot [title="Cancel"]')
-        self.click('.ks-import-trigger')
+        self.source_verb('.ks-import-trigger', 'Import from skills CLI…')
         self.shot('import', '.ks-screen-import .ks-adopt')
         self.click('.ks-screen-import .ks-adopt')
         self.click('.ks-screen-spheres [title="docs"]')

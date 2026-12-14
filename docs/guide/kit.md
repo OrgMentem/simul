@@ -8,7 +8,7 @@ Kit shows which skills, rules, MCP servers and subagents a new omp session can u
 - In Spheres, select **Kit** at the bottom of the block. On the Mac, **Spheres: Kit** also opens it from Tern's palette.
 - In a sphere's sheet, select **View in Kit** to see that sphere.
 
-On the phone, the Arena toggle returns to the page you last used. In Kit, use the arrows in the sphere row to see another sphere.
+On the phone, the Arena toggle returns to the page you last used. In Kit, tap the sphere's name above the bottom row, then select a sphere.
 
 Kit offers a short tour on your first visit. To take it again, open **Kit display**, select the info icon at the top right, then select **Show the tour**.
 
@@ -16,18 +16,20 @@ Kit offers a short tour on your first visit. To take it again, open **Kit displa
 
 The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
 
-In a wide window, the **Spheres** pane shows the skill count and description tokens for each sphere. In a narrow window or on the phone, select **Spheres** to open the pane. Select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
+In a wide window, the **Spheres** pane shows the skill count and description tokens for each sphere. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. Select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
+
+On the phone, the sphere row shows the item count and the context of the sphere in view. A `≈` before the item count means the count is an estimate.
 
 Kit compares the estimated start of a session with the **Start budget**. **High context cost** marks an estimate above the budget. Until Simul has measured the start of a project in the sphere, Kit counts items only. Select **View in Kit** to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
 
-Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
+Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…**. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-light.webp#only-light)
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-dark.webp#only-dark)
 
 ![Spheres shows one sphere at a time in Kit on the phone](../assets/screenshots/kit-phone-dark.webp)
 
-Each cell has one mark. **Kit hint** shows the legend. On the phone, each row shows the mark for the sphere in view.
+Each cell has one mark. **Kit hint** shows the legend. On the phone, the list holds what the sphere in view gets, so a row has no dot. A row shows a mark only for another state. The last group holds the items that the sphere does not get. A review lists items of every sphere, so there a dot marks an item that the sphere in view gets. A flame marks a new learned skill, and a label names the bundle only when it is not the sphere's own.
 
 | Mark | State | What it means |
 | --- | --- | --- |
@@ -66,21 +68,21 @@ When you add a matching source, Kit selects the suggested spheres and names the 
 
 **Not read in 30 days** means Kit found no reads of that skill in the sphere's checked omp session records. It does not count reads outside those records. Select **Turn off in** the named sphere to review a deny. The skill file stays in its bundle.
 
-**New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Dismiss**. This clears the review entry and leaves the skill where it is.
+**New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. When Kit knows the sphere where the skill was learned, **Move to** that sphere comes first. Otherwise, select **Keep in Learned**. This clears the review entry and leaves the skill where it is.
 
 **Faults** shows items that need attention. You can dismiss a notice about a disabled item, a namespace or a name clash. The entry returns when its file changes. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file.
 
-On the Mac, select a review control above the table. On the phone, use the buttons beside the sphere name. Select the same control again to return to all items.
+On the Mac, select a review control above the table. On the phone, use the two controls at the end of the sphere row: the flame shows new learned skills and the warning mark shows faults. Select the same control again to return to all items.
 
 ## Change a bundle
 
 Select **Move to…** to choose a bundle for any movable item, including a learned skill. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash.
 
-To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap the item's icon. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
+To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap the item's icon. A ring then takes the place of each icon that you can pick. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
 
-To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. Select the cell again to take the draft back. On the phone, tap the mark at the end of the row, then select **Deny** or **Lift deny**. The item's details also let you choose another list.
+To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. Select the cell again to take the draft back. On the phone, open the item, then select the sphere under **Who gets it**. Select **Deny** or **Lift deny**. A row that shows a mark also opens that choice from the mark. The item's details also let you choose another list.
 
-Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it.
+Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it, or **Keep** to keep the change and end Undo. On the phone, this choice is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list.
 
 ## Set up a Kit folder
 
@@ -108,9 +110,9 @@ After Kit checks what omp loads, it removes an original only if its contents sti
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
 
 While **Give to Simul** has an open Undo entry, **Move folder** waits before moving the source.
-Select **Done** to check the moving project first. If Kit needs more time, select **Continue checks**.
+Select **Keep** to check the moving project first. If Kit needs more time, select **Continue checks**.
 Kit closes the entry when omp confirms that a project gets the bundle. **Undo** stays available until then.
-Review the move again after **Done** or **Undo**.
+Review the move again after **Keep** or **Undo**.
 At a terminal, use `simul kit done ID --project PATH --yes` to start with a particular project. Repeat the command to continue.
 The Kit folder and the configured spheres file must stay outside the move.
 

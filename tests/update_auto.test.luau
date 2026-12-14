@@ -5,15 +5,16 @@ local simul = require("../lib/simul")
 local T = require("./helpers/check")
 local check = T.check
 
-check("a newer patch compares by number", Auto.is_patch("1.2.10", "1.2.9"))
-check("the same patch does not qualify", not Auto.is_patch("1.2.9", "1.2.9"))
-check("an older patch does not qualify", not Auto.is_patch("1.2.9", "1.2.10"))
-check("a new minor version does not qualify", not Auto.is_patch("1.3.10", "1.2.9"))
-check("a new major version does not qualify", not Auto.is_patch("2.2.10", "1.2.9"))
-check("a prerelease is not a patch", not Auto.is_patch("1.2.10-rc.1", "1.2.9"))
-check("an invalid current version cannot qualify", not Auto.is_patch("1.2.10", "1.2"))
-check("a missing current version cannot qualify", not Auto.is_patch("1.2.10", nil))
-check("a missing latest version cannot qualify", not Auto.is_patch(nil, "1.2.9"))
+check("a newer patch compares by number", Auto.is_minor("1.2.10", "1.2.9"))
+check("the same patch does not qualify", not Auto.is_minor("1.2.9", "1.2.9"))
+check("an older patch does not qualify", not Auto.is_minor("1.2.9", "1.2.10"))
+check("a new minor version qualifies", Auto.is_minor("1.3.0", "1.2.9"))
+check("an older minor version does not qualify", not Auto.is_minor("1.1.10", "1.2.9"))
+check("a new major version does not qualify", not Auto.is_minor("2.2.10", "1.2.9"))
+check("a prerelease is not a patch", not Auto.is_minor("1.2.10-rc.1", "1.2.9"))
+check("an invalid current version cannot qualify", not Auto.is_minor("1.2.10", "1.2"))
+check("a missing current version cannot qualify", not Auto.is_minor("1.2.10", nil))
+check("a missing latest version cannot qualify", not Auto.is_minor(nil, "1.2.9"))
 
 do
 	local data = "/plugin-data/simul"
@@ -102,7 +103,9 @@ check("patches do not install while busy", not Auto.due(view, opts))
 opts.busy = false
 
 view.latest = "1.3.0"
-check("an available minor release still needs a manual update", not Auto.due(view, opts))
+check("an available minor release installs by itself", Auto.due(view, opts))
+view.latest = "2.0.0"
+check("an available major release still needs a manual update", not Auto.due(view, opts))
 view.latest = "1.2.10"
 view.skipped = "1.2.10"
 check("a skipped patch does not install", not Auto.due(view, opts))

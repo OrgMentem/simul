@@ -83,7 +83,7 @@ shows this note above the reply field: **After you reply, this worker reports
 to you.** The note stays visible when omp suggests a reply or you type your own.
 The worker reads a note with your prompt that it reports to you now.
 A `/` command does not move the worker. Neither does a `?` side question in Simul.
-If you started omp before Simul 0.399.1, restart it for prompts in its pane
+If your omp session is older than this feature, restart it for prompts in its pane
 to move the worker.
 Leaving cancels the open messages its parent sent to it. Later messages
 still go through.

@@ -1522,6 +1522,21 @@ html.tn-touch .ar-card.is-open {
 		color: var(--t1);
 	}
 }
+/* The take's face: a ⇥ key cap, as the dock draws its keys. */
+& .ar-reply-cap {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 22px;
+	height: 20px;
+	padding: 0 4px;
+	box-sizing: border-box;
+	border: 1px solid var(--l2);
+	border-radius: 5px;
+	font-size: 14px;
+	line-height: 1;
+	pointer-events: none;
+}
 /* The next guess, where the send arrow sits: quiet, as it sends nothing. */
 & .ar-reply-next {
 	justify-self: end;

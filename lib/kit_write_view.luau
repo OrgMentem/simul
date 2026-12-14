@@ -9,8 +9,9 @@ local field_labels = { description = "Description", name = "Name", path = "Path 
 	command = "Command", args = "Arguments (JSON list)", url = "URL", type = "Type", timeout = "Timeout", try = "Try on text" }
 field_labels.folder = "Kit folder"
 
--- Pick controls keep their ring beside the item's kind icon. A source
--- skill cannot move independently of its source draft.
+-- Pick controls keep their ring beside the item's kind icon; on a phone the
+-- icon is the control and kit.css shows the ring only while a pick is on. A
+-- source skill cannot move independently of its source draft.
 function V.pick(st, item, icon)
 	local glyph = U.el("span", { key = "k", class = "kit-pk-k" }, { U.icon(icon) })
 	if st.sources.by_bundle[item.group.path] or not Write.can_move(item) then
@@ -313,12 +314,21 @@ local function secret_form(st, cx, form, button, overlay, editor)
 	return overlay(cx, "kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
 end
 
+-- A phone's one-line bar keeps a path's last two folders.
+local function tail(path)
+	local parts = string.split(path, "/")
+	if #parts <= 3 then return path end
+	return "…/" .. parts[#parts - 1] .. "/" .. parts[#parts]
+end
+
 function V.bar(st, button, detail)
 	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) or (st.selected and not st.wide and not detail) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
 	if not (req or st.write.parked or #items > 0 or st.undo or st.write_busy or st.write.error or st.recover_id or st.recovery) then return nil end
 	local kids, lines, controls = {}, {}, {}
+	-- On a phone a change that only waits for Undo or Keep is one line.
+	local slim = false
 	local function line(text, tone)
 		table.insert(lines, U.text(tone or "kit-draft-t", text, "line" .. #lines))
 	end
@@ -459,7 +469,8 @@ function V.bar(st, button, detail)
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
-		if st.undo.target then line("Folder permission · " .. Model.short(st.undo.target, st.model.home))
+		slim = st.phone == true and #lines == 0 and #controls == 0 and not st.write.error
+		if st.undo.target then line("Folder permission · " .. (if slim then tail(st.undo.target) else Model.short(st.undo.target, st.model.home)))
 		else
 			local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
 			if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
@@ -467,8 +478,9 @@ function V.bar(st, button, detail)
 		end
 		local action = action and not Write.source_end_blocked(st)
 		local undo_id = st.undo.receipt or st.undo.id
-		table.insert(controls, button("undo", if st.undo.receipt then "Undo permission" else "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
-		if not req then table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Done", if action then "kit-w-done" else nil)) end -- c11-ok: ends Undo.
+		-- The line names what Undo takes back. Keep says what the other button does: the change stays, and Undo ends.
+		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
+		if not req then table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Keep", if action then "kit-w-done" else nil)) end
 	end
 	if #lines > 0 then
 		table.insert(kids, U.div("kit-draft", if draft then { U.icon("pen"), U.div("kit-draft-lines", lines, "lines") }
@@ -476,7 +488,7 @@ function V.bar(st, button, detail)
 	end
 	if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
 	for _, control in controls do table.insert(kids, control) end
-	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else ""), kids, "kbar")
+	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else ""), kids, "kbar"), slim
 end
 
 function V.sheet(st, cx, button, overlay, field, inline)
@@ -521,7 +533,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		add(label[sheet.entry.op] or sheet.entry.op, "op", "kit-strong")
 		add(sheet.entry.id, "id", "kit-folder-path")
 		table.insert(foot, button("undo", "Undo", if not st.write_busy then "kit-w-old-undo" else nil))
-		table.insert(foot, button("done", if sheet.entry.remaining then "Continue checks" else "Done", if not st.write_busy then "kit-w-old-done" else nil, "is-primary")) -- c11-ok: ends Undo.
+		table.insert(foot, button("done", if sheet.entry.remaining then "Continue checks" else "Keep", if not st.write_busy then "kit-w-old-done" else nil, "is-primary"))
 	elseif kind == "consent" then
 		add("Kit changes files in this folder only after you allow it on this host. It asks once.", "consent")
 		add(Model.short(sheet.target, st.model.home), "path", "kit-folder-path")

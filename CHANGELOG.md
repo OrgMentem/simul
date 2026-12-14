@@ -1,5 +1,38 @@
 # Simul and Spheres changelog
 
+## Changes in 0.408.0
+
+- **Kit on the phone gives the list its room** (user, 2026-12-14, after a
+  screenshot of Kit on his iPhone: "land all of it. rename Done to Keep,
+  and drop the chevrons"). Two rows now stand over the list's foot, not
+  four, so the list is about a sixth taller, and item rows show on a phone
+  on its side and with the keyboard up.
+  - The sphere's name opens the list of spheres, with each sphere's counts.
+    A row shows that sphere. The ‹ › and the **Spheres** button are gone
+    from the phone.
+  - The item count and the context stand on two short lines, so a long
+    sphere name no longer cuts them. A `≈` before the count means an
+    estimate.
+  - **Add source…** and **Import from skills CLI…** are in **Kit display**
+    on the phone.
+  - A row is its icon and its name. The icon is the pick control, and
+    rings show only while you pick. A row has a mark only when the sphere
+    does not simply get the item. The sphere's own bundle has no label, and
+    a flame marks a new learned skill. Long names are no longer cut before
+    their labels.
+  - A notice under an item is one line, and a tap anywhere on it acts.
+  - To deny an item for the sphere in view, open the item and select the
+    sphere under **Who gets it**.
+- **Undo until Keep.** The button that keeps a change and ends Undo reads
+  **Keep**, not **Done**, on every size. The Undo button for a folder
+  permission reads **Undo**. On the phone this choice is one line, and it
+  gives its room to the list while you type in Find.
+- **Verbs that name their result.** **Review move** reads **Move to** and
+  the sphere. In the review of new learned skills that verb comes first,
+  and **Dismiss** reads **Keep in Learned**. The review's control and
+  heading show the flame that marks a new skill.
+- Checked in Tern's phone layout on the Mac, not in the iPhone app.
+
 ## Changes in 0.407.0
 
 - **Images from the inbox folder** (user, 2026-12-14: an iPhone screenshot

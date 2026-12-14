@@ -33,8 +33,10 @@ local function worded(cell)
 end
 local TONES = { open = "on", namespace = "ns", restricted = "locked", deny = "off", off = "file" }
 local SPANS = { global = "Every agent", learned = "Every agent", shelf = "No sphere" }
+-- A flame marks a new learned skill on its row, its review and the review's
+-- control (conventions C13); the brain is the Learned bundle.
 local REVIEWS = {
-	{ id = "new", icon = "brain", count = "new" },
+	{ id = "new", icon = "flame", count = "new" },
 	{ id = "fault", icon = "warn", count = "faults" },
 }
 local item_detail
@@ -100,6 +102,9 @@ local function display(st, phone)
 			U.div("ar-vm-list", nodes(
 				budget_row,
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
+				-- A phone has no toolbar row: its two source verbs sit with the other setup verbs.
+				if st.phone and writable and not st.review then option("add-source", "Add source…", "branch", "kit-s-new") else nil,
+				if st.phone and writable and not st.review then option("import", "Import from skills CLI…", "terminal", "kit-s-import") else nil,
 				if writable then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
 				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
 					elseif writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
@@ -177,18 +182,18 @@ local function reviews(st, short)
 	return out
 end
 
--- On a phone each review is a round button in the sphere row, its count a
--- badge on the corner, so it never takes a row of its own.
+-- On a phone each review is a control in the sphere row, its mark and its
+-- count side by side, so it never takes a row of its own.
 local function review_badges(st)
 	local out = {}
 	for _, r in REVIEWS do
 		local n, on = st[r.count] or 0, st.review == r.id
 		if n > 0 or on then
 			local title = review_title(st, r)
-			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-ph-b kit-rv is-" .. r.id .. (if on then " is-on" else ""),
+			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-rc is-" .. r.id .. (if on then " is-on" else ""),
 				title = title, attrs = { ["aria-label"] = title, ["aria-pressed"] = tostring(on) },
-				actions = { click = "kit-review=" .. r.id } }, nodes(U.icon(r.icon),
-				if n > 0 then U.text("kit-rv-n", if n > 99 then "99+" else tostring(n), "n") else nil)))
+				actions = { click = "kit-review=" .. r.id } }, { U.icon(r.icon),
+				U.text("kit-rc-n", if n > 99 then "99+" else tostring(n), "n") }))
 		end
 	end
 	return out
@@ -344,18 +349,25 @@ local function column_pager(st, cols)
 	}, "columns")
 end
 
+-- The phone's sphere row: the sphere in view, whose name opens the list of
+-- spheres; its numbers on two short lines, so a long name never cuts them;
+-- then the reviews. The status row says "Estimated", so here an estimate is
+-- the ≈ before the count.
 local function sphere_row(st)
 	local col = st.model.columns[st.column]
 	if not col then return nil end
 	local draft = Writes.project(st, col)
-	-- The spacer keeps the review controls at the end of the sphere row.
-	local kids = nodes(
-		button("prev", "Previous sphere", if st.column > 1 then "kit-column-step=-1" else nil, "kit-ph-b kit-prev", "chev-r"),
-		U.text("kit-ph-t", col.name, "sphere"),
-		button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-ph-b", "chev-r"),
-		U.el("span", { key = "counts", text = draft or count(col, true), title = col.reason or count(col), class = "kit-ph-n" }))
-	for _, badge in review_badges(st) do table.insert(kids, badge) end
-	return U.div("kit-srow", kids, "srow")
+	local label = col.name .. ": all spheres"
+	local counts = if draft or not col.checked
+		then U.el("span", { key = "counts", text = draft or "Unknown", title = col.reason or count(col), class = "kit-ph-n" })
+		else U.el("div", { key = "counts", class = "kit-sn", title = col.reason or count(col) }, {
+			U.text("kit-sn-a", (if col.estimated then "≈" else "") .. U.plural(col.count, "item", "items"), "items"),
+			U.text("kit-sn-b", context(col) .. " tokens", "tokens") })
+	return U.div("kit-srow", nodes(
+		U.el("button", { key = "sphere", class = "kit-sp", title = label, attrs = { ["aria-label"] = label },
+			actions = { click = "kit-cost" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
+		counts,
+		table.unpack(review_badges(st))), "srow")
 end
 
 local function headings(st, cols)
@@ -413,10 +425,12 @@ local function cell_node(st, item, col)
 		label = col.name .. (if staged == "open" then " gets it after Apply" else " loses it after Apply")
 		title, kids = label, { U.icon(if staged == "open" then "plus" else "minus") }
 	elseif st.phone then
-		if cell.tone == "absent" then return nil end
-		-- The Mac's marks, and words only for a state that is not plain "gets it".
+		-- Every row above "does not get" is one the sphere gets, so a plain "gets it" has no mark.
+		-- A review lists the whole kit: there the dot says that this sphere gets the item.
+		if cell.tone == "absent" or (cell.tone == "open" and not st.review) then return nil end
+		-- The Mac's marks, and words for the state.
 		-- A review covers the whole kit, so its rows keep only the mark.
-		kids = nodes(mark(cell), if cell.tone == "open" or worded(cell) or st.review then nil
+		kids = nodes(mark(cell), if worded(cell) or st.review then nil
 			else U.text("kit-st-t", cell.label .. (if cell.list then " · " .. cell.list else ""), "state"))
 	else
 		kids = nodes(mark(cell))
@@ -445,9 +459,16 @@ end
 
 local function row(st, item, cols)
 	local value = st.stamp .. ":" .. item.index
+	-- On a phone the sphere's own bundle is the configured case: only another bundle has its label.
+	local own = st.phone and not st.review and st.model.columns[st.column]
 	local kids = nodes(Writes.pick(st, item, ICONS[item.kind] or "file"), U.text("kit-nm", item.name, "name"),
-		if st.review == "fault" or (st.by_kind and not st.review) then U.text("kit-o", item.group.label, "bundle") else nil,
-		if st.review ~= "new" and Model.is_new(st, item) then U.div("kit-tag is-new", { U.icon("flame"), U.text("", "New", "t") }, "new") else nil,
+		if (st.review == "fault" or (st.by_kind and not st.review)) and not (own and own.own == item.group)
+			then U.text("kit-o kit-bl", item.group.label, "bundle") else nil,
+		if st.review ~= "new" and Model.is_new(st, item) then
+			-- A phone's row keeps the mark alone, so the name has the width.
+			(if st.phone then U.el("span", { key = "new", class = "kit-new", title = "New learned skill",
+				attrs = { ["aria-label"] = "New learned skill" } }, { U.icon("flame") })
+			else U.div("kit-tag is-new", { U.icon("flame"), U.text("", "New", "t") }, "new")) else nil,
 		if item.notice and st.review ~= "fault" then U.el("span", { class = "kit-tag is-bad", key = "warning", title = item.notice }, { U.icon("warn") }) else nil,
 		secret_state(st, item),
 		Writes.mark(st, item))
@@ -484,7 +505,7 @@ local function group_head(st, group, index, cols)
 		})
 	end
 	local has_path = path and (not st.phone or kind == "learned")
-	local icon = if kind == "review" then (if st.review == "fault" then "warn" else "brain")
+	local icon = if kind == "review" then (if st.review == "fault" then "warn" else "flame")
 		elseif kind ~= "rest" then GROUP_ICONS[kind] or KIND_ICONS[source.label] or "box" else nil
 	local source_nodes = if git then nodes(
 		button("fold", if folded then "Expand bundle" else "Fold bundle", fold, "ks-fold", if folded then "chev-r" else "chev"),
@@ -517,7 +538,20 @@ end
 
 local BROKEN = { ["front-matter"] = "Missing or invalid front matter", ["blank-description"] = "Blank description" }
 
-local function notice_line(key, title, detail, icon, label, act)
+-- `line`: on a phone a notice under an item is one control, its words under
+-- the item's name and its verb at the end. ⓘ explains nothing there, so only
+-- a tone has a mark.
+local function notice_line(key, title, detail, icon, label, act, line)
+	if line then
+		return U.el("div", { key = key, class = "kit-nt ks-notice kit-proactive is-line" .. (if icon == "x-circle" then " is-error" elseif icon == "info" then " is-info" else ""),
+			attrs = if act then { role = "button", ["aria-label"] = label } else nil,
+			actions = if act then { click = act } else nil }, nodes(
+			U.el("span", { key = "mark", class = "kit-nt-i" }, if icon == "info" then {} else { U.icon(icon) }),
+			U.div("kit-proactive-copy", nodes(U.text("kit-nt-t", title, "title"),
+				if detail then U.text("kit-o", detail, "detail") else nil), "copy"),
+			if label then U.el("span", { key = "action", class = "kit-nt-go" .. (if act then "" else " is-off"), title = label },
+				{ U.text("", label, "label"), U.icon("chev-r") }) else nil))
+	end
 	return U.div("kit-nt ks-notice kit-proactive" .. (if icon == "info" then " is-info" elseif icon == "x-circle" then " is-error" else ""), nodes(U.icon(icon),
 		U.div("kit-proactive-copy", nodes(U.text("kit-nt-t", title, "title"),
 			if detail then U.text("kit-o", detail, "detail") else nil), "copy"),
@@ -529,6 +563,8 @@ local function row_notice(st, index)
 	local kind = n.kind
 	if st.review == "fault" and kind == "learned-skill" then return nil end
 	if kind == "unused-skill" and not Kit.unused_target(st, n) then return nil end
+	-- In the review of new skills the suggestion is the row's first verb (review_line).
+	if st.review == "new" and kind == "learned-skill" then return nil end
 	local title, detail, icon
 	if kind == "broken-skill" then
 		title, detail, icon = "Broken skill", BROKEN[n.category] or "Check the front matter", "warn"
@@ -541,9 +577,11 @@ local function row_notice(st, index)
 	end
 	local needs_draft = kind == "learned-skill" or kind == "unused-skill"
 	local ready = not needs_draft or Kit.can_propose(st)
-	local label = if kind == "unused-skill" then "Turn off in " .. n.sphere else n.action.label
+	-- The control names its result (PRODUCT.md, What to show, 6).
+	local label = if kind == "unused-skill" then "Turn off in " .. n.sphere
+		elseif kind == "learned-skill" and n.sphere then "Move to " .. n.sphere else n.action.label
 	return notice_line("proactive-" .. index, title, detail, icon, label,
-		if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil)
+		if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil, st.phone)
 end
 
 local function bundle_notices(st, path, shown)
@@ -563,7 +601,7 @@ local function bundle_notices(st, path, shown)
 		rows = rows or {}
 		local label = if notice.existing_source then "Use in " .. notice.sphere else notice.action.label
 		table.insert(rows, notice_line("stack-" .. index, title, notice.message, "info", label,
-			if not key or Kit.can_propose(st) and not st.sources.busy then "kit-proactive=" .. st.stamp .. ":" .. index else nil))
+			if not key or Kit.can_propose(st) and not st.sources.busy then "kit-proactive=" .. st.stamp .. ":" .. index else nil, st.phone))
 	end
 	return rows
 end
@@ -575,6 +613,17 @@ local function review_line(st, item)
 	if picking and st.review ~= "fault" then return nil end
 	local value = st.stamp .. ":" .. item.index
 	local acts = if picking then {} else Writes.verbs(st, item, button, true, true)
+	if not picking and st.review == "new" then
+		-- The sphere where the skill was learned leads, with its name.
+		for _, index in item.proactive or {} do
+			local n = st.model.row_notices[index]
+			if n.kind == "learned-skill" and n.sphere then
+				table.insert(acts, 1, button("suggested", "Move to " .. n.sphere,
+					if Kit.can_propose(st) then "kit-proactive=" .. st.stamp .. ":" .. index else nil))
+				break
+			end
+		end
+	end
 	local why
 	if st.review == "fault" and (item.notice or not item.proactive_fault) then
 		local icon = if item.notice then "warn" elseif item.disabled then STATE_ICONS.off else "info"
@@ -582,7 +631,8 @@ local function review_line(st, item)
 		why = U.div("kit-why", { U.icon(icon), U.text("", U.sentence(reason), "t") }, "why")
 	end
 	if not picking and item.mtime and (st.review ~= "fault" or not (item.notice or item.proactive_fault)) then
-		table.insert(acts, button("seen", "Dismiss", "kit-seen=" .. value, "kit-quiet"))
+		-- For a new skill the button says where it stays.
+		table.insert(acts, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value, "kit-quiet"))
 	end
 	return U.div("kit-rvw" .. (if item.notice then " is-warn" else ""), nodes(why, if #acts > 0 then U.div("kit-acts", acts, "acts") else nil), "review-" .. item.index)
 end
@@ -627,7 +677,7 @@ local function grid(st, cols)
 			for i, finding in Write.secret_findings(st, item) do
 				table.insert(rows, notice_line("secret-" .. item.index .. "-" .. i, "Possible secret",
 					"Line " .. tostring(finding.line) .. (if finding.key then " · " .. finding.key else ""), "warn", "Review",
-					"kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line)))
+					"kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line), st.phone))
 			end
 			local source = st.sources.by_bundle[item.group.path]
 			if source and item.kind == "skill" then
@@ -714,12 +764,16 @@ local function cost_rows(st, drawer)
 		local draft = not drawer and Writes.project(st, col)
 		local cost = st.model.cost_by_sphere[col.name]
 		local title = col.reason or ("Show only what " .. col.name .. " gets")
-		if cost or not drawer then
-			table.insert(rows, U.el(if drawer then "div" else "button", { key = "c" .. col.index,
-				class = "kit-sum" .. (if cost then " kit-cost-row" else ""),
+		-- A phone's sheet is its list of spheres: every sphere has a row, and a row shows that sphere.
+		local pick = drawer and st.phone
+		if cost or not drawer or pick then
+			table.insert(rows, U.el(if drawer and not pick then "div" else "button", { key = "c" .. col.index,
+				class = "kit-sum" .. (if cost then " kit-cost-row" else "")
+					.. (if pick then " kit-sph-row" .. (if col.index == st.column then " is-on" else "") else ""),
 				title = if cost and cost.estimateOnly and type(st.model.start_budget) == "number" then "Items only, no probe"
 					elseif drawer then nil else title,
-				actions = if drawer then nil else { click = "kit-column=" .. col.index } },
+				attrs = if pick then { ["aria-pressed"] = tostring(col.index == st.column) } else nil,
+				actions = if pick then { click = "kit-sphere=" .. col.name } elseif drawer then nil else { click = "kit-column=" .. col.index } },
 				nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
 					if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
 						if col.estimated and st.model.sdk.status == "ready" then "Estimate" else nil), " · "), "p") else nil,
@@ -824,12 +878,19 @@ end
 function V.footer(st)
 	if not st.model then return {} end
 	local writable = not st.model.managed_on
-	local bar = if writable then Writes.bar(st, button, false) else nil
+	local bar, slim
+	if writable then bar, slim = Writes.bar(st, button, false) end
+	-- A phone has two rows in one box: the sphere's name opens the spheres, and
+	-- Kit display holds the source verbs. On its side the two share one line
+	-- unless a draft needs the width (kit.css).
+	if st.phone then
+		-- is-find: with the keyboard up, a line that only waits for Undo gives its room to the list.
+		return { U.div("kit-foot" .. (if slim or not bar then " is-row" else "") .. (if st.find then " is-find" else ""),
+			nodes(bar, sphere_row(st)), "kit-foot") }
+	end
 	local costs = not st.wide and not st.write.form and next(st.model.cost_by_sphere)
-	local sources = if writable and st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
-	local toolbar = if costs then U.div("ks-toolbar kit-cost-tools", nodes(
-		button("cost", "Spheres", "kit-cost", "kit-cost-trigger"), sources), "cost-tools") else sources
-	return nodes(bar, if st.phone then sphere_row(st) else nil, toolbar)
+	return nodes(bar, if costs then U.div("ks-toolbar kit-cost-tools", {
+		button("cost", "Spheres", "kit-cost", "kit-cost-trigger") }, "cost-tools") else nil)
 end
 
 function V.floating(st)
@@ -857,7 +918,7 @@ V.overlay = overlay
 
 local TOUR = {
 	{ "What Kit shows", "Choose a sphere to see which skills, rules and tools its projects can load. Select an item to see where it comes from." },
-	{ "New learned skills", "Learned skills are available across projects. Dismiss a review entry to keep the skill in Learned. It returns to the review if the file changes." },
+	{ "New learned skills", "Learned skills are available across projects. Select Keep in Learned to leave a skill there. It returns to the review if the file changes." },
 	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Select several item icons to move them together. Review the change before you apply it." },
 }
 
@@ -1006,7 +1067,7 @@ item_detail = function(st, wide, cx)
 	if draft then table.insert(children, draft) end
 	local foot = edits or Writes.verbs(st, item, button, false)
 	if st.review and not editing and item.mtime and (if st.review == "fault" then not item.notice and not item.proactive_fault and Model.is_fault(st, item) else Model.is_new(st, item)) then
-		table.insert(foot, button("seen", "Dismiss", "kit-seen=" .. value))
+		table.insert(foot, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value))
 	end
 	local content = U.div("kit-ib", children, "ib")
 	if not wide then

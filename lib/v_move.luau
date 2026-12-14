@@ -1182,7 +1182,7 @@ function V.sheet(ctx, home, owner)
 	local controls = { U.button("cancel", "Cancel", cancel) }
 	local adoption = plan and plan.adoption
 	if adoption then
-		table.insert(controls, U.button("kit-done", if adoption.phase == "undoing" then "Finish Undo" elseif adoption.remaining then "Continue checks" else "Done",
+		table.insert(controls, U.button("kit-done", if adoption.phase == "undoing" then "Finish Undo" elseif adoption.remaining then "Continue checks" else "Keep",
 			if r.adoption_busy then nil else bound_action("move-kit-done", r, adoption.id)))
 		if adoption.phase ~= "undoing" then
 			table.insert(controls, U.button("kit-undo", "Undo", if r.adoption_busy then nil else bound_action("move-kit-undo", r, adoption.id)))

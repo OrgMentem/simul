@@ -1,5 +1,35 @@
 # Simul and Spheres changelog
 
+## Changes in 0.410.2
+
+- Publishes the 0.410.1 changes: the fixes to Kit on the phone.
+
+## Changes in 0.410.1
+
+- **Kit's Undo line on the phone, after more reviews of 0.408.0.**
+  - A folder near home keeps its `~`: the line read `…/you/.agents` for
+    `~/.agents`. Only a longer path is cut to its last two folders.
+  - An item's sheet shows the whole line again, not the one-line form.
+  - While a new change waits for its draft, the line keeps **Cancel draft**
+    in view when the keyboard is up for Find.
+  - On a phone on its side with no change that waits for Undo, the sphere
+    row stays at the left.
+- A row of the phone's list of spheres has the sphere's name as its
+  accessible name, and a notice line has its words and its verb.
+- On the phone, an item with a fault that omp does not load shows **Not
+  loaded**. Like the other rows of the list it had no mark, so only its
+  dimmed name told it apart.
+- On the phone, **… N more** and **Other files** stand under the item
+  names, and a folded bundle's heading has its old spacing.
+- **Kit hint** has the flame in its legend, since a phone's row shows it
+  without the word **New**.
+- On the phone, **Kit display** shows **Add source…** and **Import from
+  skills CLI…** only while they can open. With a pick or a draft in the
+  way, a tap on one did nothing and left the menu open.
+- Two refusals of `simul kit done` no longer name the old **Done** button:
+  "Kit needs a matching omp check first" and "Operation … is not ready to
+  close".
+
 ## Changes in 0.410.0
 
 - **The rewind page** (user, 2026-12-14: "i'd like full response turns, at
@@ -64,17 +94,20 @@
   - **Add source…** and **Import from skills CLI…** are in **Kit display**
     on the phone.
   - A row is its icon and its name. The icon is the pick control, and
-    rings show only while you pick. A row has a mark only when the sphere
-    does not simply get the item. The sphere's own bundle has no label, and
-    a flame marks a new learned skill. Long names are no longer cut before
-    their labels.
-  - A notice under an item is one line, and a tap anywhere on it acts.
+    rings show only while you pick. Outside a review, a row has a mark only
+    when the sphere does not simply get the item. The sphere's own bundle
+    has no label, and a flame marks a new learned skill. Long names are no
+    longer cut before their labels.
+  - A notice from Kit's checks under an item (a fault, a suggestion) is one
+    line, and a tap anywhere on it acts. A Git source's own notices keep
+    their button.
   - To deny an item for the sphere in view, open the item and select the
     sphere under **Who gets it**.
 - **Undo until Keep.** The button that keeps a change and ends Undo reads
   **Keep**, not **Done**, on every size. The Undo button for a folder
-  permission reads **Undo**. On the phone this choice is one line, and it
-  gives its room to the list while you type in Find.
+  permission reads **Undo**. On the phone this choice is one line. On an
+  upright phone it gives its room to the list while the keyboard is up for
+  Find.
 - **Verbs that name their result.** **Review move** reads **Move to** and
   the sphere. In the review of new learned skills that verb comes first,
   and **Dismiss** reads **Keep in Learned**. The review's control and

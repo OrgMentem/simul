@@ -330,7 +330,7 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 		return 1;
 	};
 	if (request && j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, request)) return refused(j.adoptionRefusals[request].why);
-	if (!scan.policy.present || !sphere || sdk.status !== "ready") return refused("Kit needs a matching omp check before Done");
+	if (!scan.policy.present || !sphere || sdk.status !== "ready") return refused("Kit needs a matching omp check first");
 	const dirs = [...projects];
 	const key = createHash("sha256").update(JSON.stringify([sdk.installedVersion, bundle, dirs, scan.policy.raw])).digest("hex");
 	const previous = j.reachProgress?.key === key ? j.reachProgress : undefined;

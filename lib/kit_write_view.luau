@@ -314,7 +314,8 @@ local function secret_form(st, cx, form, button, overlay, editor)
 	return overlay(cx, "kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
 end
 
--- A phone's one-line bar keeps a path's last two folders.
+-- A phone's one-line bar keeps the last two folders of a long path. `path`
+-- is the short form, so a folder near home keeps its `~`.
 local function tail(path)
 	local parts = string.split(path, "/")
 	if #parts <= 3 then return path end
@@ -469,8 +470,11 @@ function V.bar(st, button, detail)
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
-		slim = st.phone == true and #lines == 0 and #controls == 0 and not st.write.error
-		if st.undo.target then line("Folder permission · " .. (if slim then tail(st.undo.target) else Model.short(st.undo.target, st.model.home)))
+		-- One line only in the page's foot, and only when the bar holds nothing else:
+		-- an item's sheet has the room, and a request's Cancel draft must stay in view.
+		slim = st.phone == true and not detail and #kids == 0 and #lines == 0 and #controls == 0 and not st.write.error
+		local folder = Model.short(st.undo.target or "", st.model.home)
+		if st.undo.target then line("Folder permission · " .. (if slim then tail(folder) else folder))
 		else
 			local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
 			if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end

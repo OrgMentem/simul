@@ -304,6 +304,14 @@ function Model.review(model, seen, left)
 	return new, faults + #model.orphans
 end
 
+-- A fault can prevent omp from loading an item in a bundle that the sphere
+-- gets: such an item stays in the sphere's list, not under "does not get".
+function Model.attached_fault(model, item, col)
+	local bundle = item.group
+	return item.proactive_fault == true and (bundle == col.own or bundle.kind == "global"
+		or bundle.kind == "learned" or col.bundles_by_path[Model.short(bundle.path, model.home)] == true)
+end
+
 function Model.groups(st)
 	local model = st.model
 	local sources = model.bundles
@@ -328,11 +336,7 @@ function Model.groups(st)
 			if st.review == "fault" and not Model.is_fault(st, item) then continue end
 			if st.review and st.review ~= "fault" and not Model.is_new(st, item) then continue end
 			if col and col.checked and Model.cell(item, col) == CLOSED then
-				local bundle = item.group
-				-- A fault can prevent omp from loading an item in a bundle that the sphere gets.
-				local attached_fault = item.proactive_fault and (bundle == col.own or bundle.kind == "global"
-					or bundle.kind == "learned" or col.bundles_by_path[Model.short(bundle.path, model.home)])
-				table.insert(if attached_fault then rows else rest, item)
+				table.insert(if Model.attached_fault(model, item, col) then rows else rest, item)
 			else table.insert(rows, item) end
 		end
 		-- A bundle with no items shows only when its folder exists: a new

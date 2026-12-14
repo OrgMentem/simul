@@ -1010,11 +1010,7 @@ item_detail = function(st, wide, cx)
 	end
 	local content = U.div("kit-ib", children, "ib")
 	if not wide then
-		if editing then
-			close = if not st.write_busy then "kit-w-close" else nil
-		else
-			table.insert(foot, button("close", "Close", close))
-		end
+		if editing then close = if not st.write_busy then "kit-w-close" else nil end
 		return overlay(cx, "kit-item", item.name, ICONS[item.kind], close, { content }, foot)
 	end
 	return U.div("kit-insp kit-item-panel", nodes(

@@ -1,5 +1,26 @@
 # Simul and Spheres changelog
 
+## Changes in 0.405.3
+
+- **The × puts the cursor in the reply field.** A tap on the × of a card
+  whose field was not open cleared the guess, but the keyboard closed, and
+  a second tap was needed (user, 2026-12-14: "the cursor still doesnt land
+  in the composer if i use x to enter the field"). The × and the guess
+  buttons now open the field for typing.
+- **The take button shows a ⇥ key cap,** the key that takes the guess on a
+  Mac, in place of the T.
+- **No › on a card?** The other guesses come from Simul's omp extension,
+  which an omp session loads only when it starts. Restart a session once to
+  get them.
+
+## Changes in 0.405.2
+
+- **The to-dos and subagents pill takes its taps again** (user, 2026-12-14:
+  "i cant tap the jobs/subagent pill - opens the compaction sheet
+  instead"). Since 0.398.0 every omp card's context line has the tap that
+  opens the compaction sheet, and its area lay over the pill. The pill now
+  sits over it.
+
 ## Changes in 0.405.1
 
 - **Crew tabs stand apart** (user, 2026-12-14: "the background strip on the

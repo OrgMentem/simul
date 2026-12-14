@@ -61,7 +61,7 @@ Sheets.SETTINGS = {
 	{ name = "snooze_return", label = "Dismissed cards", hint = "Return puts dismissed cards back in Needs you at the snooze alert", default = "stay", page = 1 },
 	{ name = "tern_banners", label = "Agent banners", hint = "Tern's banners and cards for agents while Simul has focus", default = "hide", page = 1, head = "Tern" },
 	{ name = "update_check", label = "Check for updates", hint = "Asks GitHub once a day for the newest Simul version; sends no data about you", default = true, page = 1, head = "Updates" },
-	{ name = "update_auto", label = "Install patches automatically", hint = "Installs newer patch versions when update checks are on", default = false, page = 1 },
+	{ name = "update_auto", label = "Install updates automatically", hint = "Installs newer minor and patch versions when update checks are on; a new major version waits for you", default = false, page = 1 },
 	{ name = "palette", label = "Palette", hint = "Changes the colours of the lane rail, reason pills and project icons", default = "signal", page = 3 },
 	{ name = "other_lanes", label = "Other lanes", hint = "On desktop, dim other lanes while a card is open; Compact shows only dimmed headers", default = "normal", page = 3 },
 	{ name = "all_windows", label = "All windows", hint = "Includes agents from other Tern windows, even closed ones", default = false, page = 3 },

@@ -1286,7 +1286,7 @@ export type Settings = {
 	ask_marks: boolean,
 	-- The daily update check (lib/update.luau); on by default.
 	update_check: boolean,
-	-- Installs patch releases when update checks are on; off by default.
+	-- Installs minor and patch releases when update checks are on; off by default.
 	update_auto: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules

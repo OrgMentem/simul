@@ -325,7 +325,10 @@ check "the linked clone is back on the old commit" grep -q '^version = "1.6.0"' 
 tr_dir=$tmp/tern-plugins/simul/1.2.3-abcdef0
 mkdir -p "$tr_dir" && cp "$copy/plugin.toml" "$tr_dir/" && echo '{}' >"$tr_dir/.tern-release.json"
 out=$(sh "$script" check "$tr_dir" "$cli" "$data")
-check "a tern-release folder is never checked" has "$out" "kind=none"
+check "a tern-release folder with no source is never checked" has "$out" "kind=none"
+printf '{\n  "id": "simul",\n  "source": "%s",\n  "branch": "main"\n}\n' "$src" >"$tr_dir/.tern-release.json"
+out=$(sh "$script" check "$tr_dir" "$cli" "$data")
+check "a tern-release folder whose source is on this Mac is never checked" has "$out" "kind=none"
 check "and asks no remote" bash -c '! printf "%s\n" "$1" | grep -q "^answer="' _ "$out"
 main=$tmp/main
 q clone --branch main "$remote" "$main"
@@ -357,6 +360,33 @@ out=$(SIMUL_RELEASE_DIR=$tmp/nowhere sh "$script" check "$copy" "$cli" "$data")
 check "a copy without its release clone is manual" has "$out" "kind=manual"
 sh "$script" run manual "$tmp/nowhere" "$data" "$cli" 1.6.0
 check "a manual copy never runs" test "$(field "$run" state)" = failed
+
+# A copy of a tern-release folder from another Mac: its source folder is not
+# here, and neither is a release clone.
+printf '{\n  "id": "simul",\n  "source": "%s",\n  "branch": "main"\n}\n' "$tmp/other-mac/simul" >"$copy/.tern-release.json"
+fresh_rel=$tmp/fresh/simul-release
+out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$data")
+check "a tern-release copy from another Mac is an install" has "$out" "kind=install"
+check "its source is the release clone to make" has "$out" "source=$fresh_rel"
+check "and it hears of new versions" has "$out" "tag=v1.6.1"
+fdata=$tmp/fresh-data
+: >"$tmp/installs"
+STUB_BROKEN=1.6.1 SIMUL_UPDATE_AUTO=1 sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.1
+check "a fresh install that does not start puts the copy back" grep -q '^message=Simul 1.6.1 did not start (.*), so Simul 1.2.3 is back$' "$fdata/update-run.txt"
+check "the copy goes back with its tern-release record" test "$(tail -n 1 "$tmp/installs" | cut -d' ' -f2)" = '"1.2.3"'
+check "a failed fresh run leaves no release clone" test ! -e "$fresh_rel"
+check "the failed version stays claimed" grep -qx 1.6.1 "$fdata/update-auto"
+rm "$fdata/update-auto"
+SIMUL_UPDATE_AUTO=1 sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.1
+check "a fresh automatic install finishes" test "$(field "$fdata/update-run.txt" state)" = done
+check "the new release clone sits on the tag" test "$(git -C "$fresh_rel" rev-parse HEAD)" = "$(git -C "$src" rev-parse v1.6.1)"
+check "the new release clone is on the release branch" test "$(git -C "$fresh_rel" symbolic-ref --short HEAD)" = release
+check "the new release clone pulls from the remote" test "$(git -C "$fresh_rel" config remote.origin.url)" = "$remote"
+check "the installed export is clean" test "$(tail -n 1 "$tmp/installs")" = '--force "1.6.1" clean nogit'
+check "the release folder is recorded" test "$(cat "$fdata/update-source")" = "$fresh_rel"
+rm "$copy/.tern-release.json"
+out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$fdata")
+check "after it, the copy updates from its new clone" has "$out" "kind=install"
 
 notes_file=$tmp/CHANGELOG.md
 printf '## Changes in 1.6.1\n\n- **A change.** More detail.\n' >"$notes_file"

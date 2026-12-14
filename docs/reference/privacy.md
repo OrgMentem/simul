@@ -51,7 +51,7 @@ GitHub sees the version Simul asks for, your network address and the time of the
 Simul sends no credentials and no data about you or your agents.
 
 **Update** downloads the release from the same public repository.
-If you turn on **Install patches automatically**, Simul can also download and install patches without asking each time.
+If you turn on **Install updates automatically**, Simul can also download and install minor and patch versions without asking each time.
 
 ## Local files
 

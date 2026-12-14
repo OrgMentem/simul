@@ -98,9 +98,12 @@ A newer version brings the dot back.
   **Update**.
 - A copy installed from a Git address, pinned to a version or missing its
   release clone gets a shell command instead.
-- A copy managed by a release tool, or a folder linked from outside the
-  release branch, cannot check. The row gives the reason instead of
-  offering **Check now**.
+- A copy that a release tool made on this Mac, or a folder linked from
+  outside the release branch, cannot check. The row gives the reason
+  instead of offering **Check now**.
+- A copy that a release tool made on another Mac updates from the public
+  release branch. On its first update, Simul makes the release clone at
+  `~/.local/share/simul-release`.
 
 An update takes about 10 seconds. Agents keep running while Simul reloads
 and restores the view, open card, open settings and unsent drafts. If the
@@ -113,7 +116,7 @@ folder has local changes or commits of your own, or is not a clone of the
 release branch, use the install guide. If the new version does not start,
 Simul puts the previous version back and gives the reason.
 
-See [Alerts](guide/settings.md#alerts) to turn off checks or install patches
+See [Alerts](guide/settings.md#alerts) to turn off checks or install updates
 automatically, and [Privacy and data](reference/privacy.md#update-check)
 for what Simul sends.
 

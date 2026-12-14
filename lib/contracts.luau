@@ -1943,7 +1943,7 @@ export type Settings = {
 	-- Asks the public repository once a day for a newer version
 	-- (lib/update.luau). On by default.
 	update_check: boolean?,
-	-- Installs patch releases when update checks are on. Off by default.
+	-- Installs minor and patch releases when update checks are on. Off by default.
 	update_auto: boolean?,
 	return_key: string?,
 	-- The omp role (`@smol`, the default: CLASSIFY.model) or model selector

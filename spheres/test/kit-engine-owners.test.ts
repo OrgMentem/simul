@@ -310,6 +310,59 @@ test.if(isolatedChez)("Kit edits an MCP file through a chezmoi link and does not
 	} finally { f.close(); }
 }, 30_000);
 
+test.if(isolatedChez)("an MCP file behind a templated chezmoi link takes edit, remove and move, each with Undo", () => {
+	const f = fixture();
+	try {
+		// The layout of a bundle whose skills already live in `.agent-bundles`: a private
+		// mcp.json reached through a `symlink_mcp.json.tmpl` that names `.chezmoi.sourceDir`.
+		const src = f.rel("data/chezmoi"), held = path.join(src, ".agent-bundles/a/mcp.json");
+		fs.mkdirSync(path.join(src, ".git"), { recursive: true });
+		json(held, { mcpServers: { mail: { command: "true", timeout: 30 }, item: { type: "http", url: "https://example.invalid/mcp", enabled: false } } });
+		fs.chmodSync(held, 0o600);
+		write(path.join(src, "a", "symlink_mcp.json.tmpl"), "{{ .chezmoi.sourceDir }}/.agent-bundles/a/mcp.json\n");
+		const link = path.join(f.a, "mcp.json");
+		fs.symlinkSync(held, link);
+		const old = read(held), servers = () => Object.keys(JSON.parse(read(held)).mcpServers);
+		const chezmoi = (...args: string[]) => Bun.spawnSync([chez!, ...args], { env: f.env, stdout: "pipe", stderr: "pipe" });
+		const clean = () => {
+			expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+			expect(fs.statSync(held).mode & 0o777).toBe(0o600);
+			// A later `chezmoi apply` changes nothing: chezmoi owns the link, not the file it reaches.
+			const verify = chezmoi("verify", "--no-tty");
+			expect(verify.stderr.toString()).toBe("");
+			expect(verify.exitCode).toBe(0);
+		};
+		clean();
+		f.grant(f.a);
+		const edit = { op: "edit", path: link, name: "item", fields: { url: "https://example.invalid/other" } };
+		expect(f.cli(["plan", "-"], edit).reply?.consentTarget).toBe(path.dirname(held));
+		f.grant(path.dirname(held));
+		f.grant(f.b);
+		const edited = f.plan(edit);
+		f.apply(edited);
+		expect(JSON.parse(read(held)).mcpServers.item.url).toBe("https://example.invalid/other");
+		clean();
+		f.undo(edited);
+		expect(read(held)).toBe(old);
+		const removed = f.plan({ op: "remove", path: link, name: "item" });
+		f.apply(removed);
+		expect(servers()).toEqual(["mail"]);
+		expect(JSON.parse(read(path.join(f.shelf, "mcp.json"))).mcpServers.item.url).toBe("https://example.invalid/mcp");
+		clean();
+		f.undo(removed);
+		expect(read(held)).toBe(old);
+		const moved = f.plan({ op: "move", path: link, name: "item", destination: f.b });
+		f.apply(moved);
+		expect(servers()).toEqual(["mail"]);
+		expect(Object.keys(JSON.parse(read(path.join(f.b, "mcp.json"))).mcpServers)).toEqual(["item"]);
+		clean();
+		f.undo(moved);
+		expect(read(held)).toBe(old);
+		expect(fs.existsSync(path.join(f.b, "mcp.json"))).toBe(false);
+		clean();
+	} finally { f.close(); }
+}, 60_000);
+
 test.if(isolatedChez)("only a deployed chezmoi link into a dot folder of its source opens the folder behind it", () => {
 	const f = fixture();
 	try {

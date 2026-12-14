@@ -95,6 +95,12 @@ local function folder_draft(st)
 	return draft and draft.kitFolder and not st.recover_id and draft
 end
 
+-- A warning names a folder by its full path ("Git: /Users/…/repo. …"); show it from `~`.
+local function home_short(text, home)
+	if type(home) ~= "string" or home == "" then return text end
+	return (text:gsub(home:gsub("%p", "%%%0") .. "/", "~/"))
+end
+
 local function learned_draft(st)
 	local req = st.write.request
 	return req and req.op == "move-learned" and not st.recover_id and st.write.plan
@@ -197,7 +203,7 @@ local function review_folder(st, cx, draft, button, overlay)
 		if draft.op == "init-existing" and step.target then add(short(step.paths[1]) .. " → " .. short(step.target), "link" .. i, "kit-folder-path")
 		elseif step.command then add(table.concat(step.command, " "), "command" .. i, "kit-folder-path") end
 	end
-	for i, warning in draft.warnings do add(warning, "warning" .. i) end
+	for i, warning in draft.warnings do add(home_short(warning, st.model.home), "warning" .. i) end
 	if st.write.stale then add("The scan changed. Apply checks this draft again.", "stale") end
 	if st.write.error then
 		local text, path = error_text(st, button, foot)
@@ -330,8 +336,9 @@ function V.bar(st, button, detail)
 	local kids, lines, controls = {}, {}, {}
 	-- On a phone a change that only waits for Undo or Keep is one line.
 	local slim = false
+	-- Each line is its own block: a tone only adds its look.
 	local function line(text, tone)
-		table.insert(lines, U.text(tone or "kit-draft-t", text, "line" .. #lines))
+		table.insert(lines, U.text("kit-draft-t" .. (if tone then " " .. tone else ""), text, "line" .. #lines))
 	end
 	local action = if st.write_busy then nil else true
 	local owner = Write.owner_result(st)
@@ -409,7 +416,7 @@ function V.bar(st, button, detail)
 		if #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
 		for _, warning in draft.warnings do
 			line(if warning == "This leaves Learned. Every sphere that did not deny it had it."
-				then "New sessions that do not use this bundle may lose the moved Learned skills." else warning)
+				then "New sessions that do not use this bundle may lose the moved Learned skills." else home_short(warning, st.model.home))
 		end
 		for _, change in draft.changes or {} do
 			line(Model.short(change.project, st.model.home), "kit-strong")

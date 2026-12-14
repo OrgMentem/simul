@@ -1,5 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.410.3
+
+- **A Kit draft is readable on the phone.** Its words used the narrow
+  column between **Cancel draft** and **Apply**, and the bar cut them off.
+  Now they take the bar's whole width, with **Cancel draft** and **Apply**
+  under them.
+- In a draft, each bold line starts on its own line. Two of them ran
+  together, as in "→ Shelf~/@life · redbark".
+- **Move to the Shelf** no longer ends with "→ Shelf".
+- A draft's notes show folders from `~`, such as
+  "Git: ~/.local/share/chezmoi".
+
 ## Changes in 0.410.2
 
 - Publishes the 0.410.1 changes: the fixes to Kit on the phone.

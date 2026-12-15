@@ -72,7 +72,10 @@ local Alert = require("./lib/alert")
 local Perf = require("./lib/perf")
 -- Timings of the poll's parts, the kv stores and the callbacks, logged as one
 -- summary every 10 minutes (`lib/perf.luau`).
-local perf = Perf.new(tern.now, os.clock)
+local perf = Perf.new(tern.now)
+if not Perf.count_api(perf, tern) then
+	tern.log.warn("simul perf", "cannot time some native calls; their time counts as Lua")
+end
 
 local TIME = Contracts.TIME
 
@@ -109,7 +112,7 @@ local BACK_KEY = MOD .. "+alt+shift+j"
 local HEAD_KEY = "ctrl+cmd+alt+j"
 -- The chords the kanata agent layer reaches through Hammerspoon (macOS only,
 -- like HEAD_KEY). Hyper plus a key Hammerspoon does not bind itself.
-local PREV_KEY = "ctrl+cmd+alt+k"
+local PREV_KEY = "ctrl+cmd+alt+u"
 local RECENT_KEY = "ctrl+cmd+alt+h"
 local DISMISS_KEY = "ctrl+cmd+alt+n"
 local ROSTER_KEY = "ctrl+cmd+alt+s"
@@ -484,6 +487,9 @@ local Cross: {
 	-- outside a poll (`background_done`): a publish that waited at a safe point
 	-- stops when the count moved meanwhile, as its facts are old.
 	published: number,
+	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
+	-- a list build that waited stops when it moved meanwhile.
+	placed: number,
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
 	-- After an answer: reads that pane's dialog again until it changed, and
@@ -518,6 +524,7 @@ local Cross: {
 	Restart: any,
 	FolderMove: any,
 	MoveWindow: any,
+	move_tick: (nil, string?, WindowCx?) -> (),
 	-- A new agent's first message or a resumed session's message is still
 	-- watched (lib/actions.luau `watch_starts`): `act_for` looks at it while
 	-- its roster holds nothing, `act_step` while no roster is left.
@@ -536,7 +543,7 @@ local Cross: {
 	queue_head: (cx: WindowCx) -> (),
 	queue_ask: (cx: WindowCx, roster: number, pane: number) -> (),
 	queue_dismiss: (cx: WindowCx, roster: number) -> (),
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, chased = {}, waiting = {} } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, placed = 0, chased = {}, waiting = {} } :: any
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
@@ -902,11 +909,14 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	local ms = tern.now()
 	local window = cx:window_key()
 	local queue = simul.attention(agents, now)
-	local list = WModel.build({
+	local placed = Cross.placed
+	local built = WModel.build({
 		window = Contracts.window_name(window),
 		gen = OWNER,
 		now = now,
-		agents = agents,
+		-- The build can wait at its safe points, and a dismissal re-sorts
+		-- `agents` in place (`dismiss_pane`): the build walks this copy.
+		agents = table.clone(agents),
 		queue = queue,
 		turns = turns_view,
 		latest = versions_latest,
@@ -928,7 +938,16 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 			local ok, found = pcall(tern.fs.exists, cwd .. "/.")
 			return ok and found == false
 		end,
+		-- A safe point after each agent: a wait takes the next call's cx, and
+		-- a publish or a dismissal that came meanwhile stops this one.
+		pause = function(): boolean
+			return superseded() or Cross.placed ~= placed
+		end,
 	})
+	if built == nil or superseded() or Cross.placed ~= placed then
+		return
+	end
+	local list = built :: Contracts.List
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
 	-- the settings' warning about an action omp cannot run.
@@ -1160,7 +1179,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				local omp = agent.program == nil or agent.program == "omp"
 				local got: boolean, slot: any = false, nil
 				if omp then
-					got, slot = pcall(function()
+					got, slot = pcall(Perf.native, perf, function()
 						return cx.session:surface(agent.pane, simul.COMPOSER_READ)
 					end)
 				end
@@ -1168,7 +1187,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				local context = if composer ~= nil then simul.context(slot) else nil
 				local drawn: boolean? = if composer ~= nil then true else nil
 				if waiting or composer == nil then
-					local ok, tree = pcall(function()
+					local ok, tree = pcall(Perf.native, perf, function()
 						if waiting then
 							return cx.session:surface(agent.pane, { as = "table", root = "dock", nodes = Ask.MAX_NODES })
 						end
@@ -1266,7 +1285,7 @@ end
 -- gave it (nil when the read failed), which `session_rows` reuses.
 local function pane_infos(cx: WindowCx): ({ [number]: PaneInfo }, { PaneInfo }?)
 	local out: { [number]: PaneInfo } = {}
-	local ok, panes = pcall(function()
+	local ok, panes = pcall(Perf.native, perf, function()
 		return cx.session:panes()
 	end)
 	if ok and type(panes) == "table" then
@@ -1303,7 +1322,7 @@ end
 -- Tern lost and excludes other programs, such as full-screen dashboards.
 local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
 	local out: { AgentBlock } = {}
-	for _, item in cx.agents:list() do
+	for _, item in Perf.native(perf, function() return cx.agents:list() end) do
 		local info = infos[item.pane]
 		-- Without a command, Tern's `program` is the first word of the line the
 		-- shell ran (`cd` for `cd /work && omp`): the pane's running line
@@ -1334,7 +1353,7 @@ local function make_agent(
 	local project, home = project_of(cwd, locals == nil or locals[item.pane] == true)
 	local title = str(extra.title)
 	if title == nil then
-		local info = cx.session:pane(item.pane)
+		local info = Perf.native(perf, function() return cx.session:pane(item.pane) end)
 		title = if info then str(info.title) else nil
 	end
 	return {
@@ -1389,7 +1408,7 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 	local Background = require("./lib/background")
 	local ok_done, done = pcall(tern.kv.get, Background.DONE_KEY)
 	local function held(pane: number): boolean
-		local read, info = pcall(function()
+		local read, info = pcall(Perf.native, perf, function()
 			return cx.session:pane(pane)
 		end)
 		return read and simul.in_tab(info)
@@ -1641,7 +1660,7 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
 	end
 	if tree == nil then
-		local ok, got = pcall(function()
+		local ok, got = pcall(Perf.native, perf, function()
 			return cx.session:surface(pane, { root = "dock", nodes = Ask.MAX_NODES })
 		end)
 		tree = if ok then got else nil
@@ -1651,7 +1670,7 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 		return read
 	end
 	local function surface(opts: { [string]: any }): any
-		return cx.session:surface(pane, opts)
+		return Perf.native(perf, function() return cx.session:surface(pane, opts) end)
 	end
 	return Ask.read_card(surface) or Ask.read_layer(surface)
 end
@@ -1866,7 +1885,7 @@ local function session_rows(cx: WindowCx, locals: { [number]: boolean }?, panes:
 		end
 	end
 	local out: { Places.Session } = {}
-	for _, info in cx.session:sessions() do
+	for _, info in Perf.native(perf, function() return cx.session:sessions() end) do
 		local cwds: { string } = {}
 		for _, tab in info.tabs do
 			for _, cwd in by_tab[tab] or {} do
@@ -2364,22 +2383,24 @@ end
 -- the list goes stale and the roster refuses actions until a poll works again.
 local function safe_poll(cx: WindowCx)
 	local Slice = Cross.Slice
-	local started = tern.now()
+	local started, native = tern.now(), perf.native
 	if not Slice.waiting(Cross.slice) then
 		last_poll = started
 	end
-	local status, err = Slice.step(Cross.slice, cx, poll)
+	-- `cb.step`, `cb.prefs` and `cb.runs` (with `.lua`) split a call's time.
+	local status, err = Perf.call(perf, "step", Slice.step, Cross.slice, cx, poll)
 	if status == "busy" then
 		return
 	end
 	-- Tern's alert settings for Settings › Alerts (lib/tern_prefs.luau).
-	pcall(require("./lib/tern_prefs").publish, cx, tern, os.time())
+	Perf.call(perf, "prefs", pcall, require("./lib/tern_prefs").publish, cx, tern, os.time())
 	local took = tern.now() - started
 	Perf.add(perf, "poll", took)
 	-- A call past 50 ms of Lua (500 ms with native calls) pauses its hook: the
 	-- 10-minute summary says how close each call of a poll comes; a call of
-	-- Perf.SLOW_MS or more also says at once where its time went.
-	local slow = Perf.slow(perf, took)
+	-- Perf.SLOW_MS or more, or with Perf.SLOW_LUA_MS of Lua, also says at once
+	-- where its time went.
+	local slow = Perf.slow(perf, took, took - (perf.native - native))
 	if slow ~= nil then
 		tern.log.warn("simul poll slow", slow)
 	end
@@ -2391,7 +2412,7 @@ local function safe_poll(cx: WindowCx)
 		Perf.add(perf, "poll.calls", Cross.slice.calls)
 	end
 	-- The runs Simul started (lib/runs.luau): their panes' states and URLs.
-	local ok_runs, err_runs = pcall(require("./lib/runs").tick, cx)
+	local ok_runs, err_runs = Perf.call(perf, "runs", pcall, require("./lib/runs").tick, cx)
 	if not ok_runs then tern.log.warn("simul runs", tostring(err_runs)) end
 	local ok = status == "done"
 	local open, begins = simul.episode(outage_open, not ok)
@@ -2543,18 +2564,24 @@ function Cross.sleep_drive(_: nil, _err: string?, cx: WindowCx?)
 	Perf.call(perf, "sleep", drive, 2, cx)
 end
 
+function Cross.move_tick(_: nil, _err: string?, cx: WindowCx?)
+	if cx == nil then return end
+	Perf.call(perf, "sleep.move", Cross.MoveWindow.tick, cx, function(_owner: WindowCx, memory: Places.Memory)
+		place_memory = memory
+		place_memory_sig = Places.signature(memory)
+		places_at = 0
+	end)
+end
+
 -- The sleep loop also starts the watch loop, at its first call: a process
 -- spawn at load counts against the 500 ms a window load gets.
 local watch_started = tern.runtime.os == "windows"
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	tern.sleep(SLEEP_MS):next(sleep_loop)
-	if cx ~= nil then
-		Perf.call(perf, "sleep.move", Cross.MoveWindow.tick, cx, function(_owner: WindowCx, memory: Places.Memory)
-			place_memory = memory
-			place_memory_sig = Places.signature(memory)
-			places_at = 0
-		end)
-	end
+	-- The move tick gets an `await` call of its own: at p90 30 ms beside a
+	-- drive of up to 48 ms, one call ran past Tern's 50 ms (tern.log,
+	-- 2026-12-15 perf lines: sleep.move max 55 ms).
+	if cx ~= nil then tern.sleep(0):next(Cross.move_tick) end
 	if Cross.paused.timer ~= nil then
 		tern.sleep(0):next(Cross.sleep_drive)
 		Perf.call(perf, "sleep.act", act_step, cx)
@@ -3110,6 +3137,8 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		agent.snooze_panes = if mode == "snooze" and group ~= nil then group.panes else nil
 	end
 	simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
+	-- A build that waits with the agent's old row stops (`publish_rosters`).
+	Cross.placed += 1
 	export(cx, os.time(), cx.session:focused())
 end
 

@@ -68,7 +68,7 @@ local function build(agents: { simul.Agent }, facts: { [number]: C.TurnFacts }?,
 	for key, value in extra or {} do
 		(input :: any)[key] = value
 	end
-	return WModel.build(input)
+	return WModel.build(input) :: C.List
 end
 
 local function find(list: C.List, pane: number): C.Agent
@@ -104,6 +104,40 @@ do
 	local read = find(Model.read(list) :: C.List, 4)
 	check("the roster reads when a card was dismissed and at which alert setting", read.dismissed and read.dismissed_at == NOW - 30
 		and read.dismissed_alert == "10")
+end
+
+-- A build that waits at its safe points (`pause`, once after each agent in
+-- each pass) gives the same list as one in one go, also when another build
+-- runs while it waits.
+do
+	local function agents(): { simul.Agent }
+		return { mk(1, "working", NOW - 20), finished(2, NOW - 100), mk(3, "idle", NOW - 50) }
+	end
+	local whole = WModel.key(build(agents()))
+	local pauses = 0
+	local thread = coroutine.create(function(): C.List
+		return build(agents(), nil, { pause = function(): boolean
+			pauses += 1
+			coroutine.yield()
+			return false
+		end })
+	end)
+	local _, first = coroutine.resume(thread)
+	build({ mk(9, "working", NOW - 5) })
+	local done, list = false, first
+	while coroutine.status(thread) == "suspended" do
+		_, list = coroutine.resume(thread)
+		done = coroutine.status(thread) == "dead"
+	end
+	check("pause: a waiting build gives the list of one in one go", done and WModel.key(list) == whole, tostring(pauses))
+	check("pause: one wait after each agent in each pass", pauses == 6, tostring(pauses))
+	local stops = 0
+	local stopped = WModel.build({ window = "main", gen = "g1", now = NOW, agents = agents(), queue = {}, turns = nil, latest = nil, others = {},
+		pause = function(): boolean
+			stops += 1
+			return true
+		end })
+	check("pause: true stops the build at that safe point, with no list", stopped == nil and stops == 1)
 end
 
 local function length(text: string?): number

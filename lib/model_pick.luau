@@ -532,7 +532,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 		table.insert(field_kids, U.el("span", { key = "preview", class = "ar-set-preview ar-mp-chip" }, {
 			U.text("ar-mp-v", if current == "off" then "Local phrase rules" else current, "v"),
 			if to ~= nil then U.text("ar-mp-to", to, "to") else nil,
-			U.icon("chevron-down"),
+			U.icon("chev"),
 		}))
 	end
 	local buf = if e ~= nil then e.buf else { text = "", cursor = 0 }

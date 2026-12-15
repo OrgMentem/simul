@@ -29,8 +29,10 @@
 .ar-lane.ar-tour-at { overflow: visible; }
 
 .ar-tour-card {
-	--f: rgb(from var(--pop-bg) r g b / 100%); position: absolute; z-index: 90; width: 360px; padding: 18px; border-radius: var(--_m); background: var(--f); color: var(--t2); font: 13px/1.5 var(--sans);
-	&::before { content: ''; position: absolute; width: 14px; height: 14px; background: var(--f); transform: rotate(45deg); }
+	--f: var(--pop-face, var(--pop-bg)); position: absolute; z-index: 90; width: 360px; padding: 18px; border-radius: var(--_m); background: var(--pop-fill, var(--f)); backdrop-filter: var(--pop-filter); color: var(--t2); font: 13px/1.5 var(--sans);
+	/* The arrow is glass like the card; its clip keeps only the half outside
+	   the card, so no solid tab or doubled glass shows. */
+	&::before { content: ''; position: absolute; width: 14px; height: 14px; background: var(--pop-fill, var(--f)); backdrop-filter: var(--pop-filter); transform: rotate(45deg); }
 }
 .ar-tour-top, .ar-tour-foot { display: flex; align-items: center; gap: 8px; }
 .ar-tour-title { flex: 1; color: var(--t1); font-size: 16px; font-weight: 650; }
@@ -48,10 +50,10 @@
 .ar-tour-s1::before, .ar-tour-in::before, .ar-tour-ph::before { display: none; }
 .ar-tour-s2 {
 	top: 56px; left: calc(100% + 16px);
-	&::before { top: 22px; left: -7px; }
+	&::before { top: 22px; left: -7px; clip-path: polygon(0 0, 0 100%, 100% 100%); }
 }
 .ar-tour-s3, .ar-tour-s4, .ar-tour-s5 { bottom: calc(100% + 14px); }
-.ar-tour-s3::before, .ar-tour-s4::before, .ar-tour-s5::before { bottom: -7px; }
+.ar-tour-s3::before, .ar-tour-s4::before, .ar-tour-s5::before { bottom: -7px; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 .ar-tour-s3 {
 	left: 0;
 	&::before { left: 40px; }

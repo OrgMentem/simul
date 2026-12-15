@@ -5821,6 +5821,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		require("./lib/rewind_page").act(ui, act, value, n, hooks)
 		return
 	end
+	-- Settings › Projects › Kit (lib/kit_settings.luau): Open needs no Kit;
+	-- the forms are Kit's, so Settings closes and Kit opens with the form.
+	local kit_form = nil
+	if act == "settings-kit" then
+		-- A project edit keeps Kit closed (`view-kit` below), so Settings stays.
+		if not ui.sheet or ui.sheet.kind ~= "settings" or (ui.page and ui.page.edit) then return end
+		if value == "open" then
+			local folder = require("./lib/kit_settings").folder(ctx_of(roster))
+			if folder then roster.cx:open(folder) end
+			return
+		end
+		close_sheet(roster)
+		kit_form = if value == "existing" then "kit-w-init-existing" else "kit-w-setup-folder"
+		act, value = "view-kit", nil
+	end
 	if act == "view-kit" or act == "sph:kit" then
 		if ui.page and ui.page.edit or ui.sheet then return end
 		local spheres = SphereView.mode.get(ui)
@@ -5839,6 +5854,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			open_sheet(roster, "new", nil, brief)
 		end, value)
 		;(roster :: any).restored_kit_view = nil
+		if kit_form then require("./lib/kit_state").queue(require("./lib/kit_state").get(ui), kit_form) end
 		return
 	end
 	if act == "sph:open" or act == "sph:pick-open" then

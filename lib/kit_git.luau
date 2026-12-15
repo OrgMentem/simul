@@ -239,7 +239,7 @@ end
 function G.event(st, ev)
 	local form = st.git and st.git.form
 	if not form or not form.remote or not ev.id:match("%.kit%-git%..-%.remote%.editor$") then return false end
-	if ev.ev == "focus" then return true end
+	if ev.ev == "focus" then st.callbacks.focus(ev.id); return true end
 	if ev.ev == "edit" then
 		if Edit.native(form.remote, ev, true) == "changed" then form.error = nil end
 		return true
@@ -277,7 +277,7 @@ end
 local function editor(label, buf, key, placeholder)
 	return U.div("kit-field", { U.text("kit-fl", label, "label"), U.node("editor", {
 		key = "editor", role = "kit-in-m", text = buf.text, cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf),
-		maxLines = 1, nowrap = true, placeholder = placeholder,
+		placeholder = placeholder,
 	}) }, key)
 end
 

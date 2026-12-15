@@ -238,9 +238,13 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 [data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) > .kit-strong { margin-bottom: 8px; }
 [data-role='kit-sheet'] .kit-bar { padding: 8px 0 0; }
 .kit-to-w { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Kit's fields have no line cap: a long path or URL wraps and the field grows,
+   so the caret stays in view. A one-line cap (`maxLines = 1`) scrolled inside a
+   scroller that Tern sizes with its own 16.5px line, not the field's, and the
+   iPhone drew a scroll bar in the field; `nowrap` hid the caret past the edge. */
 :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'],
 :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] {
-	width: 100%; height: 32px; box-sizing: border-box; padding: 6px 9px; border: 1px solid var(--l2);
+	width: 100%; min-height: 32px; box-sizing: border-box; padding: 6px 9px; border: 1px solid var(--l2);
 	border-radius: var(--_q); background: var(--chip-bg); color: var(--t1); font: 13px/1.4 var(--sans); outline: none; box-shadow: none;
 }
 :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { font: 12px/1.5 var(--mono); }
@@ -366,8 +370,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-lgs { gap: 7px; }
 	.ar-app > .kit-vm.is-phone { display: flex; }
 	.kit-find > .kit-vm, .ar-app.is-kit > .ar-row.is-open > .sph-nav-edit { display: none; }
-	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { height: 44px; padding: 10px 12px; font-size: 14.5px; }
-	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { height: 44px; padding: 11px 12px; font-size: 13px; }
+	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { min-height: 44px; padding: 10px 12px; font-size: 14.5px; }
+	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { min-height: 44px; padding: 11px 12px; font-size: 13px; }
 	.sf-layer .ar-sheet-layer.kit-layer { bottom: 0; }
 	.kit-layer .kit-sheet { padding-inline: 12px; }
 	.sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
@@ -416,8 +420,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-lgs { gap: 7px; }
 	.ar-app > .kit-vm.is-phone { display: flex; }
 	.kit-find > .kit-vm, .ar-app.is-kit > .ar-row.is-open > .sph-nav-edit { display: none; }
-	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { height: 44px; padding: 10px 12px; font-size: 14.5px; }
-	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { height: 44px; padding: 11px 12px; font-size: 13px; }
+	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { min-height: 44px; padding: 10px 12px; font-size: 14.5px; }
+	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { min-height: 44px; padding: 11px 12px; font-size: 13px; }
 	.sf-layer .ar-sheet-layer.kit-layer { bottom: 0; }
 	.kit-layer .kit-sheet { padding-inline: 12px; }
 	.sf-layer .kit-layer .ar-sheet-f { gap: 6px; }

@@ -2,10 +2,18 @@
 # Check the release before Tern links it. Do not write to the release folder.
 # Every run: the shared fixtures (fixtures.luau matches the JSON files, and the
 # two Luau tests read them; under a second), doctor (~6 seconds) and the
-# spheres-file reads. The full gate adds the Bun tests (~47 seconds), the oracle
-# (~33 seconds), without model calls. It skips both when spheres/, the
-# fixtures, the omp version and the omp config (including its absence) match
-# the last full gate that passed.
+# spheres-file reads. The full gate adds the Bun tests and the oracle (~33
+# seconds), without model calls. It skips both when spheres/, the fixtures,
+# the omp version and the omp config (including its absence) match the last
+# full gate that passed.
+#
+# The Bun tests run in 6 worker processes, the slowest files first (their
+# durations from the last full gate, kept beside its state file): ~220 seconds
+# at a load average near 30, against 880 to 1010 seconds one file at a time
+# (2026-12-15, 1257 tests in 43 files). Most tests start omp or the Simul CLI
+# several times, so on a busy machine many passed the 5-second default only
+# by a little; the gate gives each test 30 seconds. A test that sets its own
+# timeout keeps it.
 set -euo pipefail
 
 fail() {
@@ -83,7 +91,9 @@ else
 		[[ $test == */check-words.test.ts ]] || tests+=("$test")
 	done
 	printf 'Checking the spheres Bun tests.\n'
-	bun test --only-failures "${tests[@]}"
+	mkdir -p -- "$(dirname "$state")"
+	bun test --only-failures --parallel=6 --timeout=30000 \
+		--timings "$state.timings.json" --update-timings "${tests[@]}"
 	bun spheres/probes/oracle.ts
 fi
 

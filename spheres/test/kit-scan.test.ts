@@ -8,7 +8,7 @@ import { DISCOVERY_TIMEOUT, discoveryEnv, discoveryLimit, DiscoveryTimeout, isol
 import { awaitProcessSignals } from "../src/procs.ts";
 import { KitOracleTransport } from "./kit-oracle-transport.ts";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
-import type { WorkerResult } from "../src/kit/discovery-worker.ts";
+import { runJobs, type WorkerResult } from "../src/kit/discovery-worker.ts";
 import type { ListReach } from "../src/kit/deny.ts";
 import { patch, type Edit } from "../src/kit/engine/fields";
 import type { Plan } from "../src/kit/engine/steps";
@@ -424,6 +424,107 @@ test("without omp, discovery returns unchecked cells and the scan names the miss
 	expect(JSON.parse(result.stdout.toString()).omp).toEqual({ status: "missing", version: null, reason: "Kit cannot find omp on this host" });
 });
 
+test("the omp version and omp's own project sources are part of the fingerprint, and a light refresh agrees with a check", () => {
+	const f = fixture("omp-version");
+	const kit = (version: string, args: string[]) => {
+		const bin = path.dirname(put(f.p(`omp-${version}/omp`), `#!/bin/sh\necho omp/${version}\n`, 0o755));
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: `${bin}:/usr/bin:/bin` } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	const light = kit("9.9.9", ["--refresh"]);
+	expect(kit("9.9.9", ["--reach"]).fingerprint).toBe(light.fingerprint);
+	expect(kit("9.9.9", ["--refresh", light.fingerprint]).unchanged).toBe(true);
+	const upgraded = kit("9.9.10", ["--refresh", light.fingerprint]);
+	expect(upgraded.unchanged).toBeUndefined();
+	expect(upgraded.fingerprint).not.toBe(light.fingerprint);
+	// omp reads a projects folder's .omp/rules; Kit does not list it as a bundle.
+	rule(path.join(f.projects, ".omp"), "project-local", "A rule that only omp finds.");
+	const added = kit("9.9.9", ["--refresh", light.fingerprint]);
+	expect(added.unchanged).toBeUndefined();
+	expect(added.fingerprint).not.toBe(light.fingerprint);
+	expect(kit("9.9.9", ["--reach"]).fingerprint).toBe(added.fingerprint);
+	expect(kit("9.9.9", ["--refresh", added.fingerprint]).unchanged).toBe(true);
+});
+
+test("the fingerprint follows configured skill folders, and a source walk past its limit is unverified", () => {
+	const f = fixture("source-walk");
+	const kit = (args: string[]) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin" } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	const config = path.join(f.agentDir, "config.yml");
+	fs.writeFileSync(config, Bun.YAML.stringify({ ...Bun.YAML.parse(fs.readFileSync(config, "utf8")) as object, skills: { customDirectories: [f.p("custom-skills")] } }));
+	const before = kit(["--refresh"]);
+	expect(before.sourcesUnverified).toBeUndefined();
+	skill(f.p("custom-skills"), "configured", "A skill in a configured folder.");
+	const added = kit(["--refresh", before.fingerprint]);
+	expect(added.unchanged).toBeUndefined();
+	expect(added.fingerprint).not.toBe(before.fingerprint);
+	expect(kit(["--reach"]).fingerprint).toBe(added.fingerprint);
+	const many = f.p("alpha", ".omp", "rules");
+	fs.mkdirSync(many, { recursive: true });
+	for (let i = 0; i < 4_000; i++) fs.writeFileSync(path.join(many, `r${i}.md`), "");
+	const walked = kit(["--refresh"]);
+	expect(walked.sourcesUnverified).toBe(true);
+	expect(kit(["--reach"])).toMatchObject({ fingerprint: walked.fingerprint, sourcesUnverified: true });
+	expect(kit(["--refresh", walked.fingerprint])).toMatchObject({ unchanged: true, sourcesUnverified: true });
+});
+
+test("the fingerprint follows the user sources that omp reads and Kit does not list", () => {
+	const f = fixture("user-sources");
+	let profile: Record<string, string> = {};
+	const kit = (args: string[]) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin", ...profile } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	let last = kit(["--refresh"]).fingerprint;
+	const changed = (what: string) => {
+		const light = kit(["--refresh", last]);
+		expect(light.unchanged, what).toBeUndefined();
+		expect(light.fingerprint, what).not.toBe(last);
+		expect(kit(["--reach"]).fingerprint, what).toBe(light.fingerprint);
+		last = light.fingerprint;
+	};
+	// omp 19.6.1 reads ~/.agent (Kit lists ~/.agents only); it does not read ~/.claude for discovery.
+	skill(f.p(".agent"), "user-agent-skill", "A user skill that only omp finds.");
+	changed("a new skill in ~/.agent/skills");
+	const config = path.join(f.agentDir, "config.yml");
+	const edit = (change: object) => fs.writeFileSync(config, Bun.YAML.stringify({ ...Bun.YAML.parse(fs.readFileSync(config, "utf8")) as object, ...change }));
+	edit({ skills: { enableAgentsUser: false } });
+	changed("a provider switch in the user config.yml");
+	// A saved model role is not something discovery reads.
+	edit({ modelRoles: { default: "kit-fixture/fixture-model" } });
+	expect(kit(["--refresh", last]).unchanged).toBe(true);
+	profile = { OMP_PROFILE: "work" };
+	last = kit(["--refresh"]).fingerprint;
+	put(f.p(".omp", "profiles", "work", "plugins", "installed_plugins.json"), "{}\n");
+	changed("a plugin registry in the named profile's plugins folder");
+	expect(kit(["--refresh", last]).unchanged).toBe(true);
+});
+
+test("a batch check keeps each finished job, the error of a failed job, and null for jobs past its deadline", async () => {
+	// The worker races a job that never settles against the platform clock inside omp, where fake timers do not reach.
+	const started = performance.now();
+	const results = await runJobs(["ok", "fails", "hangs", "never"], async job => {
+		if (job === "fails") throw new Error("boom");
+		if (job === "hangs") await new Promise(() => {});
+		return job.toUpperCase();
+	}, started + 100, 1024);
+	expect(results).toEqual(["OK", "boom", null, null]);
+	expect(performance.now() - started).toBeLessThan(1500);
+});
+
+test("a batch job over the reply limit gets an error, and the other jobs keep their results", async () => {
+	const results = await runJobs(["large", "small"], async job => job === "large" ? "x".repeat(2048) : job, performance.now() + 60_000, 1024);
+	expect(results).toEqual(["Discovery reply exceeds the limit", "small"]);
+});
+
 test("the CLI reports a versioned read contract", () => {
 	const cli = path.join(repo, "bin", "simul");
 	const f = fixture("cli");
@@ -441,7 +542,8 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 	const f = fixture("owner-timer");
 	const deployed = rule(f.alpha, "timer-template", "From chezmoi.");
 	const source = put(f.p("data/chezmoi/alpha/dot_agents/rules/timer-template.md.tmpl"), fs.readFileSync(deployed, "utf8"));
-	const bin = path.dirname(put(f.p("light-bin/omp"), `#!/bin/sh\nprintf called > '${f.execMarker}'\n`, 0o755));
+	// A light refresh asks only the omp version, which the full scans got from the real omp.
+	const bin = path.dirname(put(f.p("light-bin/omp"), `#!/bin/sh\n[ "$1" = --version ] && ${exec ? `exec '${exec}' --version` : "exit 1"}\nprintf called > '${f.execMarker}'\n`, 0o755));
 	put(path.join(bin, "chezmoi"), `#!/bin/sh\nprintf called > '${f.ownerMarker}'\n`, 0o755);
 	const linked = f.p("alpha/.agents/rules/stowed.md");
 	const a = put(f.p("stow/A/stowed.md"), fs.readFileSync(deployed, "utf8"));
@@ -890,9 +992,19 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 		return JSON.parse(run.stdout.toString()).columns;
 	};
 	expect(scan()[0]).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining("Discovery command failed") });
+	// One omp start checks the three projects. A failed job and the jobs past the deadline keep their estimates.
+	const checked: WorkerResult = { active: [], candidates: [], spheres: ["alpha"], allow: [], deny: [], bundles: [], startupSources: [], warnings: 0,
+		removals: [], disabled: [], ignoredSkills: [], disabledAgents: [] };
+	fakeOmp(f.p("fake"), `process.stdout.write(${JSON.stringify(`\u001esimul-kit ${JSON.stringify({ result: [checked, "boom", null] })}\n`)}); await Bun.sleep(5000);`);
+	expect(scan()).toMatchObject([
+		{ name: "alpha", checked: true, estimated: false },
+		{ name: "beta", checked: false, estimated: true, reason: "Estimate · Not checked with omp 9.9.9: Discovery command failed: boom" },
+		{ name: "extra", checked: false, estimated: true, reason: expect.stringContaining(`Estimate · Not checked with omp 9.9.9: ${DISCOVERY_TIMEOUT}`) },
+	]);
 	// The child must outlive the real process deadline. Fake timers cannot stop it.
 	fakeOmp(f.p("fake"), "await Bun.sleep(5000);");
-	expect(scan("250")[0]).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining(`Estimate · Not checked with omp 9.9.9: ${DISCOVERY_TIMEOUT}`) });
+	for (const column of scan("250"))
+		expect(column).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining(`Estimate · Not checked with omp 9.9.9: ${DISCOVERY_TIMEOUT}`) });
 	const run = Bun.spawnSync([process.execPath, "test", import.meta.path, "-t", "^seeded Kit writes"],
 		{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: "250", SIMUL_KIT_FUZZ_CASES: "1",
 			SIMUL_KIT_FUZZ_START: "0", SIMUL_KIT_FUZZ_WORKERS: "1", SIMUL_KIT_FUZZ_SEED: "741893" }, timeout: 10000 });

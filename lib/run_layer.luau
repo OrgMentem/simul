@@ -383,7 +383,7 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?,
 	local rest = #cmds - #shown
 	if rest > 0 or (p ~= nil and #p > 0) then
 		table.insert(actions, if open then a("more", "Less", "arrow-up", "more", "Hide the other commands")
-			else a("more", if rest > 0 then "⋯ " .. tostring(rest) .. " more" else "⋯", "chevron-down", "more", "Show every command, to run or pin"))
+			else a("more", if rest > 0 then "⋯ " .. tostring(rest) .. " more" else "⋯", "chev", "more", "Show every command, to run or pin"))
 	end
 	local name = string.match(cwd, "([^/]+)/*$") or cwd
 	table.insert(actions, a("add", "", "plus", "add", "Add a command for " .. name))

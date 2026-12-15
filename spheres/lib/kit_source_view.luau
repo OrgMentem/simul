@@ -30,7 +30,7 @@ end
 local function editor(label, buf, key, placeholder, enter)
 	return U.div("kit-field", { U.text("kit-fl", label, "label"), U.node("editor", {
 		key = "editor", role = "kit-in-m", text = buf.text, cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf),
-		maxLines = 1, nowrap = true, placeholder = placeholder,
+		placeholder = placeholder,
 	}), enter }, key)
 end
 

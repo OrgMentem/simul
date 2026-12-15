@@ -45,9 +45,15 @@ export function installedOmpVersion(home: string): string | undefined {
 	return installedOmp(home)?.version;
 }
 
-/** What the caller asks for. The project is the folder that omp would start in. */
+/**
+ * What the caller asks for. The project is the folder that omp would start in.
+ * A batch checks each job's project in turn and replies with one entry per job:
+ * its result, its error text, or null when the deadline came first. A result
+ * larger than `jobBytes` as JSON becomes that job's error.
+ */
 export type WorkerRequest =
 	| { mode: "declarative"; agentDir: string; home: string; project: string; input: DeclarativeInput }
+	| { mode: "declarative-batch"; agentDir: string; home: string; jobBytes: number; jobs: { project: string; input: DeclarativeInput }[] }
 	| { mode: "provider"; file: string; project: string };
 
 /** What the worker reads: the request, the named omp profile, and its own deadline. */
@@ -103,7 +109,7 @@ export async function runHostedWorker<T>(omp: OmpHost, request: WorkerRequest,
 		const { OMP_PROFILE, PI_PROFILE, ...env } = options.env;
 		// Kit's own rule, as for its agent folder: an empty OMP_PROFILE or "default" is the default profile.
 		// A process that Kit started without the profile in its environment gets it from its caller.
-		const profile = request.mode === "declarative" ? options.profile ?? ompProfileName() : "";
+		const profile = request.mode === "provider" ? "" : options.profile ?? ompProfileName();
 		const hosted: HostedRequest = { ...request, ms: options.ms, ...(profile && { profile }) };
 		const file = path.join(scratch, "request.json");
 		fs.writeFileSync(file, JSON.stringify(hosted), { mode: 0o600 });

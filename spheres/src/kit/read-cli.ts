@@ -1,17 +1,18 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { takeOpt, Usage } from "../cli-args.ts";
 import { isMap, readSpheresFile } from "../spheres-file.ts";
-import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS } from "./discover.ts";
+import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS, startDiscoveryBatch, type DiscoveryBatch } from "./discover.ts";
 import { installedOmp, installedOmpVersion, ompAbsence, ompState, type OmpHost } from "./omp-host.ts";
 import { ompProfileName } from "../move/common.ts";
-import { kitLocation, projectKit, scanKit, type KitScan } from "./scan.ts";
+import { kitLocation, kitPolicy, projectKit, scanKit, type KitScan } from "./scan.ts";
 import { discoveryEnv, DISCOVERY_TIMEOUT } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
 import { previewFiles } from "./preview-files.ts";
+import { projectFolders, projectSources, type ProjectSources } from "./project-sources.ts";
 import type { WorkerResult } from "./discovery-worker.ts";
 import { KitRefusal, under } from "./engine/disk.ts";
 import { checkRetained, kitWriteCli } from "./engine/cli.ts";
@@ -116,10 +117,14 @@ function startContext(flags: string[]) {
 	return { startBudget, probes };
 }
 
-// `omp` is undefined for a light refresh, which checks nothing, and null when omp is not installed.
+/** A full scan's omp check, and the project sources as they were before it started. */
+interface ReachCheck { batch: DiscoveryBatch; sources: ProjectSources }
+
+// `check` is undefined for a light refresh, which checks nothing; its `omp` is null when omp is not installed.
 async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, probes }: ReturnType<typeof startContext>,
-	omp?: OmpHost | null, since?: string, watched?: Record<string, string>) {
+	check?: ReachCheck, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
+	const omp = check?.batch.omp;
 	const absent = omp === null ? ompAbsence() : undefined;
 	notices.push(...adoptions.kept);
 	mcpStartupNotices(scan);
@@ -143,58 +148,62 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	for (const item of scan.items) add(item);
 	const spheres = policy.present ? policy.spheres : [];
 	const bundleInfo = bundles.map(bundleFacts);
-	const projects = new Set(spheres.flatMap(({ projects_folder: folder }) => {
-		try { return folder && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() ? [folder] : []; }
-		catch { return []; }
-	}));
-	const fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
+	const projects = projectFolders(scan), sources = check?.sources ?? projectSources(scan, projects);
+	let fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
 		[...adoptions.closed], adoptions.kept,
 		// The owner depends on chezmoi, which only a full scan asks; the grant reads the same in both scans.
 		bundleInfo.map(b => [b.path, b.consent === true, b.exists, b.other]),
-		notices.filter(n => n.kind || n.path && n.message.includes("regular expression")), startBudget, costs])).digest("hex");
+		notices.filter(n => n.kind || n.path && n.message.includes("regular expression")), startBudget, costs,
+		// A light refresh after an omp upgrade must find a change, so it asks the version that a check would use.
+		omp === undefined ? installedOmpVersion(home) ?? null : omp?.version ?? null,
+		// omp also reads project sources that are not Kit items, such as .omp/rules in a projects folder.
+		sources.stamps])).digest("hex");
+	const unverified = sources.unverified && { sourcesUnverified: true };
 	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
 	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))
-		return { version: KIT_VERSION, unchanged: true, sourceSupport: true, startBudget };
+		return { version: KIT_VERSION, unchanged: true, sourceSupport: true, startBudget, ...unverified };
 	const remoteDependent = policy.present && policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
-	// Consume results in policy order so row IDs and the limit stay stable.
+	// One omp start checks every project; consume results in policy order so row IDs and the limit stay stable.
+	check?.batch.attach(scan);
+	const results = await Promise.all(spheres.map(sphere => omp
+		? discoverKit(sphere.name, { omp }, scan).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : null));
+	// A project source that changed while omp checked: no later refresh may match this reply.
+	if (check && JSON.stringify(projectSources(scan, projects)) !== JSON.stringify(check.sources))
+		fingerprint = createHash("sha256").update(fingerprint + randomUUID()).digest("hex");
 	const columns = [];
-	for (let i = 0; i < spheres.length; i += 2) {
-		const results = await Promise.all(spheres.slice(i, i + 2).map(sphere => omp
-			? discoverKit(sphere.name, { omp }, scan).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : null));
-		for (const [offset, result] of results.entries()) {
-			const sphere = spheres[i + offset], failure = result instanceof Error ? discoveryFailure(omp?.version ?? null, result)
-				: result?.status === "unchecked" ? result.notices.at(-1)?.message : undefined;
-			const report = result instanceof Error ? null : result;
-			const cells: Record<number, CellFacts> = {};
-			for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of report?.cells ?? []) {
-				const index = add(item, true);
-				if (index !== undefined) cells[index + 1] = { state, list, reason, policyClose, loadedAs, loadedFrom, tokens: item.tokens };
-			}
-			const checked = report?.status === "checked" && report.ompVersion === omp?.version;
-			const folder = sphere.projects_folder;
-			const needsRemote = omp === undefined && remoteDependent;
-			const estimate = !needsRemote && !checked && folder && projects.has(folder)
-				? summarize(scan, [folder], projectKit).projects[0] : undefined;
-			if (estimate) for (const cell of estimate.cells) {
-				const index = identities.get(key(cell));
-				if (index === undefined) continue;
-				cells[index + 1] = { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
-					reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.reason === "disabled in settings" ? "Disabled in omp settings"
-						: cell.reason === "unavailable" ? UNAVAILABLE_REASON
-						: cell.list ? cell.reason : "Estimate of what loads",
-					policyClose: cell.member ? { reason: cell.reason === "restricted" ? "restricted" : "deny", member: cell.member } : undefined,
-					tokens: cell.tokens ?? undefined };
-			}
-			const reason = checked ? undefined : estimate ? "Estimate · " + (failure ?? "omp has not checked what loads")
-				: needsRemote ? "Check what loads to read this project's Git remote"
-				: failure ?? (omp === undefined ? "Varies by project; choose an existing project folder"
-				: omp ? "The check did not complete for this sphere"
-				: absent!.reason);
-			columns.push({ name: sphere.name, project: report?.project ?? sphere.projects_folder, checked,
-				basedOn: policy.present ? policy.links[sphere.name] : undefined,
-				estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
+	for (const [i, result] of results.entries()) {
+		const sphere = spheres[i], failure = result instanceof Error ? discoveryFailure(omp?.version ?? null, result)
+			: result?.status === "unchecked" ? result.notices.at(-1)?.message : undefined;
+		const report = result instanceof Error ? null : result;
+		const cells: Record<number, CellFacts> = {};
+		for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of report?.cells ?? []) {
+			const index = add(item, true);
+			if (index !== undefined) cells[index + 1] = { state, list, reason, policyClose, loadedAs, loadedFrom, tokens: item.tokens };
 		}
+		const checked = report?.status === "checked" && report.ompVersion === omp?.version;
+		const folder = sphere.projects_folder;
+		const needsRemote = omp === undefined && remoteDependent;
+		const estimate = !needsRemote && !checked && folder && projects.has(folder)
+			? summarize(scan, [folder], projectKit).projects[0] : undefined;
+		if (estimate) for (const cell of estimate.cells) {
+			const index = identities.get(key(cell));
+			if (index === undefined) continue;
+			cells[index + 1] = { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
+				reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.reason === "disabled in settings" ? "Disabled in omp settings"
+					: cell.reason === "unavailable" ? UNAVAILABLE_REASON
+					: cell.list ? cell.reason : "Estimate of what loads",
+				policyClose: cell.member ? { reason: cell.reason === "restricted" ? "restricted" : "deny", member: cell.member } : undefined,
+				tokens: cell.tokens ?? undefined };
+		}
+		const reason = checked ? undefined : estimate ? "Estimate · " + (failure ?? "omp has not checked what loads")
+			: needsRemote ? "Check what loads to read this project's Git remote"
+			: failure ?? (omp === undefined ? "Varies by project; choose an existing project folder"
+			: omp ? "The check did not complete for this sphere"
+			: absent!.reason);
+		columns.push({ name: sphere.name, project: report?.project ?? sphere.projects_folder, checked,
+			basedOn: policy.present ? policy.links[sphere.name] : undefined,
+			estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
 	if (omp && scan.kitFolder && policy.present) {
@@ -206,7 +215,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		}
 	}
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
-	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, ownerSources, closedAdoptions: [...adoptions.closed],
+	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, ...unverified, ownerSources, closedAdoptions: [...adoptions.closed],
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
@@ -453,20 +462,29 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			result = await reach(scanKit({ chezmoi: false }), adoptions, context, undefined, flags[1], watched as Record<string, string> | undefined);
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
-			const scan = scanKit(), omp = installedOmp(scan.home) ?? null;
+			let scan: KitScan, check: ReachCheck | undefined;
+			if (flags.length) {
+				// omp checks the projects while the chezmoi owner check (synchronous, about 0.5 s) runs here.
+				// Both scans read one spheres file; the reply takes owners and notices from the full scan.
+				const policy = kitPolicy(), light = scanKit({ ...policy, chezmoi: false });
+				const sources = projectSources(light, projectFolders(light));
+				check = { batch: startDiscoveryBatch(light, installedOmp(light.home) ?? null), sources };
+				scan = scanKit(policy);
+			} else scan = scanKit();
 			// Kit 0.411.1 and older kept an omp SDK copy here for each omp version, about 350 MB each.
 			fs.rmSync(path.join(kitLocation(scan.home).stateDir, "kit-sdk"), { recursive: true, force: true });
-			if (!flags.length) {
+			if (check) result = await reach(scan, adoptions, context, check);
+			else {
 				mcpStartupNotices(scan);
 				stackNotices(scan);
 				skillUsageNotices(scan);
+				const costs = contextCosts(scan, projectKit, context.startBudget, context.probes), omp = installedOmp(scan.home);
+				const { policy, home: _home, baseline: _baseline, ...base } = scan;
+				result = { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, omp: ompState(omp), closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept], managedOn: managedOn(policy, scan.home),
+					deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, scan.home) : false,
+					policy: policy.present ? { present: true, owner: policy.owner,
+						spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 			}
-			const costs = flags.length ? undefined : contextCosts(scan, projectKit, context.startBudget, context.probes);
-			const { policy, home: _home, baseline: _baseline, ...base } = scan;
-			result = flags.length ? await reach(scan, adoptions, context, omp) : { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, omp: ompState(omp ?? undefined), closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept], managedOn: managedOn(policy, scan.home),
-				deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, scan.home) : false,
-				policy: policy.present ? { present: true, owner: policy.owner,
-					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 		}
 	} else if (op === "waiting-updates") {
 		const project = takeOpt(flags, "--project"), sphere = takeOpt(flags, "--sphere");

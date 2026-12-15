@@ -48,6 +48,8 @@ To check a different project, open the item. Enter the path on the host, then se
 
 Kit checks what omp loads with the omp that is installed on the host, so a check uses omp's own rules at the version that your sessions run. A check starts no session, MCP server or extension, and it does not change your omp installation. After you upgrade omp, the next check uses the new version. **Estimated** means Kit could not check a sphere; hover or select it to see the cause. If omp is not installed, Kit shows **omp not found** and estimates what loads. Checks need the compiled omp executable; for an npm or bun install, Kit shows **omp cannot run**.
 
+Kit shows rows as soon as it opens. After Simul or Spheres reloads, Kit shows the result of its last check and **Checking with omp** until the new check ends. Without an earlier check, Kit first shows estimates. If you come back to Kit within 2 minutes and nothing that Kit reads has changed, Kit keeps its last check and does not run omp again. An omp upgrade counts as a change. A sphere whose bundles depend on a project's Git remote gets a new check each time. One check runs omp once for all spheres. If omp takes more than about 20 seconds, the spheres that it did not check show **Estimated**.
+
 ## Inspect an item
 
 Select an item to see its source, where omp loads it and how much context it adds. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
@@ -90,7 +92,8 @@ A form that holds text you type has no **Cancel** button: **Add source**, **Edit
 
 ## Set up a Kit folder
 
-1. Open **Kit display**. Select **Set up Kit folder**.
+1. In Simul, open **Settings › Projects**. Under **Kit**, select **Set up…**.
+   In Spheres, open **Kit display** and select **Set up Kit folder**.
 2. Review the path. The default is `~/.config/simul/kit`.
 3. Select **Review change**, then **Apply**.
 
@@ -131,7 +134,7 @@ Make the change on the managing host, then copy the files again.
 An item whose secret the other host cannot read shows **Secret not readable on this host**.
 
 To link the other host to the copy, run `simul kit init --existing PATH` there with the path to the Kit folder.
-You can also use **Kit display › Use existing Kit folder**.
+You can also use **Settings › Projects › Kit › Use existing…** in Simul, or **Kit display › Use existing Kit folder** in Spheres.
 The command makes this host's links into the Kit folder and lists the files or folders the host still needs.
 It does not change the Kit folder, the spheres file or the managing host.
 If this host already has a Shelf, Kit shows its items under **Local Shelf**.

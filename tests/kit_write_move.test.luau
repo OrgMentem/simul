@@ -21,7 +21,7 @@ local function fixture(picked)
 	for _, i in picked do table.insert(keys, items[i].key) end
 	local calls = {}
 	local st = {
-		stamp = 3, visit = 0, active = true, model = {
+		stamp = 3, visit = 0, writes = 0, active = true, model = {
 			bundles = { learned, source, target, shelf, global }, home = "/home", items = items, by_key = by_key,
 		},
 		callbacks = { focus = function() end, render = function() end },

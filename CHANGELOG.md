@@ -1,5 +1,109 @@
 # Simul and Spheres changelog
 
+## Changes in 0.415.5
+
+- **Spheres: a quick return to Kit sees changes to your omp settings.**
+  Kit's light check did not read the omp settings and folders outside your
+  projects that decide what loads, such as `skills.*` in `config.yml`,
+  `~/.agent/skills` and the installed omp plugins. A return to Kit within
+  2 minutes kept the old check after such a change. Now the light check
+  reads them, and Kit checks with omp again when one changes. A change to
+  a model role or a theme does not count.
+- **Simul: a Kit form from Settings waits for a running change.** When
+  Kit was open and a change was still running, Set up or Use existing
+  Kit folder from Settings › Projects › Kit did not open. Now the form
+  opens when the change ends.
+- **Spheres: Kit's estimates say that they are estimates.** Before the
+  first check, the **Checking with omp** tip said that the rows came from
+  the last check, and the **Estimate** label was hidden. Now both say
+  that the rows are estimates.
+
+## Changes in 0.415.4
+
+- **The tour arrow is glass too.** Since 0.414.0 the tour card was glass,
+  but its arrow stayed a solid square that showed as a tab beside the card.
+  Now only the point outside the card shows, in the same glass.
+- **Focus tiles in the view menu have no solid ring.** The sphere tiles sit
+  side by side with a small gap in place of an outline.
+
+## Changes in 0.415.3
+
+- **Simul no longer pauses while the display is off.** With about 30
+  agents, one step of Simul's refresh built every card in one go and ran
+  about 30 ms of Tern's 50 ms limit. With the display off the Mac runs
+  slower, so that step passed the limit about 6 times an hour, and Tern
+  paused Simul for up to 5 minutes each time. The step now stops after
+  each agent when it has run long enough, and goes on in the next call.
+
+## Changes in 0.415.2
+
+- **Timings split a refresh call.** The timing line has `cb.step`,
+  `cb.prefs` and `cb.runs`, each with its Lua time. A refresh call with
+  30 ms of Lua, past half of Tern's 50 ms limit, logs its parts at once
+  (`simul poll slow`).
+
+## Changes in 0.415.0
+
+- **Kit shows rows as soon as it opens.** After Simul or Spheres reloaded,
+  Kit showed "Reading Kit…" until omp had checked every sphere. Now Kit
+  shows the result of its last check at once, with **Checking with omp**
+  until the new check ends. With no earlier check, it shows estimates
+  first.
+- **Kit checks every sphere with one omp start.** Kit started omp once for
+  each sphere, two at a time, and the chezmoi check ran first. Now one omp
+  checks all spheres while the chezmoi check runs. On a Mac with 7 spheres,
+  a check took about 1.5 s and now takes about 0.8 s. If omp hangs, the
+  spheres that it did not check show **Estimated** after at most 20 s; the
+  page no longer fails with nothing after 30 s.
+- **A quick return to Kit does not check again.** Kit checked with omp
+  each time you opened it. Now, within 2 minutes of a check, Kit checks
+  again only when something that omp reads has changed: a Kit item, a
+  project's own omp files, or the omp version. A check that ends while Kit
+  is hidden now shows when you return, and a return during a check no
+  longer starts a second one.
+- **Kit's 10-second refresh starts again after Tern drops a timer.** When
+  another timer ran past its time limit, Tern could drop Kit's refresh,
+  and Kit stopped noticing changes until a reload. Simul's timing summary
+  now also lists the refresh as `cb.kit.tick`.
+- **Simul: Kit opens without waiting for the Spheres check.** After the
+  first visit, Kit opens at once and checks Spheres at the same time.
+
+## Changes in 0.414.0
+
+- **Menus and tips are glass again, not see-through.** Tern 0.9.55
+  removed the colour that Simul and Spheres painted their floats with, so
+  the view menu, info tips, sort lists, the to-do card, the tour card and
+  Kit's error tips showed the cards under them. They now use Tern's own
+  glass. The ask card in the drawer has its fill again.
+- **Chevrons show again.** The model picker, the compact sheet, run
+  layers and layer cards drew a blank where a chevron goes.
+- **Previous agent in the queue is now ⌃⌥⌘U.** Tern binds ⌃⌥⌘K to
+  Find pane in all sessions, so Simul's ⌃⌥⌘K never ran. The Hammerspoon
+  connector sends the new chord for the kanata agent layer.
+- **Fewer pauses from Tern's time limit.** The folder-move check runs in
+  a call of its own, apart from the refresh.
+- **Docs:** the layer provider examples use icons that Tern has.
+
+## Changes in 0.413.3
+
+- **The Kit folder moves to Settings › Projects › Kit.** Setting up a Kit
+  folder, or linking this host to a copied one, is host setup that you do
+  once. It is not an option for what Kit shows. **Kit folder** shows the
+  folder that the spheres file names, or **Not set up**. **Set up…** and
+  **Use existing…** open Kit with their form, and **Open** opens the
+  folder. In Simul, **Kit display** no longer lists these rows. Spheres has
+  no Settings, so its **Kit display** keeps them.
+
+## Changes in 0.412.3
+
+- **Spheres: Kit fields take a caret and a selection.** A tap or a click in
+  a Kit field, such as the Kit folder path in Set up Kit folder, showed no
+  caret, so you could not move in the text or select it. Now the field
+  takes the focus: the caret shows, a tap places it, and a drag selects.
+- **Spheres: a long value in a Kit field wraps.** A Kit field held one
+  line, and on the iPhone it showed a scroll bar. Now a long path or URL
+  wraps, and the field grows to show it.
+
 ## Changes in 0.412.2
 
 - **Cards no longer freeze for 2 minutes when Tern pauses Simul.** When a

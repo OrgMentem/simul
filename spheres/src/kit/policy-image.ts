@@ -22,7 +22,10 @@ export interface PolicyImage { version: 1; seq: number; intent: string; writer: 
 	/** The physical file the writer renames onto: its resolved path and its folder's identity. */
 	dest?: string;
 	/** A random ID made with the record: `seq` starts again after Stop, the ID never repeats. */
-	id?: string }
+	id?: string;
+	/** `device:inode` of the file the rename replaces (null: none) and of the temp file it renames. A rename keeps the
+	 * inode, so the live file's inode alone tells whether the rename happened. */
+	beforeIno?: string | null; afterIno?: string }
 /** The host flag: snapshots are on for this host. `snapshot` is the hash Start committed. */
 export interface PolicyFlag { version: 1; snapshot: string }
 export interface ImageFile { file: string; record: PolicyImage }
@@ -197,9 +200,11 @@ export function withImageQueue<T>(target: string, fn: () => T): T {
 	return journal ? withQueue(journal, fn) : fn();
 }
 
-/** Writer step 1, under the policy lock and before the rename: record the after-image with state `intent`.
- * Returns undefined when this host keeps no history for `target` or the bytes do not change. */
-export function recordIntent(target: string, after: string | Uint8Array, writer: string): ImageFile | undefined {
+export function inodeOf(info: { dev: bigint; ino: bigint } | undefined) { return info && `${info.dev}:${info.ino}`; }
+
+/** Writer step 1, under the policy lock with the durable `temp` file in place, just before the rename: record the
+ * after-image with state `intent`. Returns undefined when this host keeps no history for `target` or the bytes do not change. */
+export function recordIntent(target: string, after: string | Uint8Array, writer: string, temp: string): ImageFile | undefined {
 	const journal = recording(target);
 	if (!journal) return;
 	const before = readOrNull(target), next = Buffer.from(after);
@@ -210,7 +215,9 @@ export function recordIntent(target: string, after: string | Uint8Array, writer:
 	const seq = last + 1;
 	writePrivate(counter, `${seq}\n`);
 	const secret = scanBlobs([{ path: "spheres.json", text }]).length > 0;
-	const record: PolicyImage = { version: 1, seq, id: randomUUID(), dest: destinationOf(target), intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
+	const beforeIno = inodeOf(fs.statSync(target, { bigint: true, throwIfNoEntry: false })) ?? null;
+	const afterIno = inodeOf(fs.lstatSync(temp, { bigint: true }));
+	const record: PolicyImage = { version: 1, seq, id: randomUUID(), beforeIno, afterIno, dest: destinationOf(target), intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
 		before: before ? hash(before) : null, after: hash(next), state: "intent",
 		...(editorOnly(beforeText, text) && { editorOnly: true as const }), ...(secret ? { secret: true as const } : { image: text }) };
 	const file = path.join(imagesDir(journal), `${String(seq).padStart(12, "0")}.json`);
@@ -227,10 +234,10 @@ export function recordLanded(image: ImageFile | undefined) {
 }
 
 /** Steps 1 to 3 around one write of `target`. Call it under the policy lock. */
-export function withImage<T>(target: string, after: string | Uint8Array, writer: string, write: () => T): T {
+export function withImage<T>(target: string, after: string | Uint8Array, writer: string, write: (beforeRename: (temp: string) => void) => T): T {
 	return withImageQueue(target, () => {
-		const image = recordIntent(target, after, writer);
-		const out = write();
+		let image: ImageFile | undefined;
+		const out = write(temp => { image = recordIntent(target, after, writer, temp); });
 		checkpoint("policy-image:renamed");
 		recordLanded(image);
 		return out;
@@ -243,7 +250,7 @@ if (import.meta.main) {
 	const [verb, first, second] = process.argv.slice(2);
 	try {
 		if (verb === "intent" && first && second) {
-			const image = recordIntent(first, fs.readFileSync(second), "Edit spheres");
+			const image = recordIntent(first, fs.readFileSync(second), "Edit spheres", second);
 			if (image) console.log(image.file);
 		} else if (verb === "landed" && first) {
 			const record = JSON.parse(fs.readFileSync(first, "utf8")) as PolicyImage;

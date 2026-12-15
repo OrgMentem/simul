@@ -375,7 +375,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			}
 		}
 		if (kit) { kit.publish(file, next); kit.finish(file); return; }
-		withImage(file, JSON.stringify(next, null, 2) + "\n", "folder move", () => writeJsonAtomic(file, next));
+		withImage(file, JSON.stringify(next, null, 2) + "\n", "folder move", temp => writeJsonAtomic(file, next, temp));
 		syncFile(file);
 		syncFile(path.dirname(file));
 	}, { move: kit?.move });

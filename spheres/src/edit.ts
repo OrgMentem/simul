@@ -122,7 +122,7 @@ export function editSpheresFile(io: EditIo): number {
 			if (now === null || before === null ? now !== before : !now.equals(before)) return "changed";
 			if (now !== null && now.equals(Buffer.from(text))) return "same";
 			if (now !== null) rawForWrite(io.file, now.toString("utf8"));
-			withImage(io.file, text, "simul edit", () => writeTextAtomic(io.file, text));
+			withImage(io.file, text, "simul edit", temp => writeTextAtomic(io.file, text, temp));
 			return "wrote";
 		});
 	} catch (e) {

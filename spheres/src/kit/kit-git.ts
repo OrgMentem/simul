@@ -8,7 +8,7 @@ import { stepPaths, type Step } from "./engine/steps";
 import { checkpoint, entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
 import { mcpFindings, scanBlobs, secretFiles } from "./secrets";
 import { authorize, type LocalState } from "./owners/index";
-import { clearImages, destinationOf, dropImage, listImages, readFlag, safeIntent, saveImage, SNAPSHOT, withQueue, writeFlag, type ImageFile } from "./policy-image";
+import { clearImages, destinationOf, dropImage, inodeOf, listImages, readFlag, safeIntent, saveImage, SNAPSHOT, withQueue, writeFlag, type ImageFile } from "./policy-image";
 import { deliveredCopy } from "./kit-owner";
 import { linkTarget } from "../paths";
 import { withLock } from "../write";
@@ -1074,12 +1074,13 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 		const fd = fs.openSync(physical, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
 		try { live = fs.readFileSync(fd); opened = fs.fstatSync(fd, { bigint: true }); } finally { fs.closeSync(fd); }
 	} catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-	const liveHash = live && hash(live);
+	const liveHash = live && hash(live), liveIno = inodeOf(opened);
 	checkpoint("policy-chain:read");
 	// The bytes came from the file the path names now: the same inode is the same file, so a read through a folder
 	// swapped in and out again shows here. The link moved while Kit sampled it: classify nothing either way.
 	const named = fs.lstatSync(physical, { bigint: true, throwIfNoEntry: false });
 	const sameFile = opened ? !!named?.isFile() && named.dev === opened.dev && named.ino === opened.ino : !named;
+	checkpoint("policy-chain:checked");
 	if (!sameFile || destination() !== dest)
 		return { live, publish: [], settled: [], landed: [], waiting: all, ambiguous: [], gap: false, secret: false, busy: true };
 	const committed = snapshotAt(root, head);
@@ -1100,13 +1101,13 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 		const { record } = row;
 		if (record.state === "intent") {
 			if (busy) { chain.busy = true; stopped = true; break; }
-			// The writer stopped between its record and its mark. Only evidence from its own file tells whether it renamed:
-			// the next record for that file, or else the live read when the link still names it. Without that evidence the
-			// record is never deleted: it stays apart, as ambiguous, for outside review, and the walk goes on.
-			const later = records.slice(index + 1).find(other => destOf(other) === destOf(row));
-			const next = later ? later.record.before : destOf(row) === dest ? liveHash : undefined;
-			if (next !== undefined && next === record.after) chain.landed.push(row);
-			else if (next !== undefined && next === record.before) { chain.settled.push(row); continue; }
+			// The writer stopped between its record and its mark. A rename keeps the inode, so only inodes prove the outcome:
+			// the open file Kit read, or a file a later writer recorded it replaced. Its temp file's inode means the rename
+			// happened; the replaced file's inode means it did not. Anything else (no inode record, another file, a path
+			// Kit cannot tie to the read) keeps the record apart, as ambiguous, for outside review; the walk goes on.
+			const seen = new Set([liveIno, ...records.slice(index + 1).map(other => other.record.beforeIno)].filter(Boolean));
+			if (record.afterIno && seen.has(record.afterIno)) chain.landed.push(row);
+			else if (record.beforeIno && seen.has(record.beforeIno)) { chain.settled.push(row); continue; }
 			else { chain.ambiguous.push(row); continue; }
 		}
 		if (record.after === cur && record.before !== cur) { chain.settled.push(row); continue; }

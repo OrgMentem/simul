@@ -930,7 +930,8 @@ test("outside approval names the interrupted writes it discards and refuses when
 		const interrupt = (name: string) => {
 			write(f.policy, JSON.stringify(withDeny(JSON.parse(original), `hand-${name}`), null, 2) + "\n");
 			expect(f.tsWrite(withDeny(f.raw(), name), "policy-image:renamed").signalCode).toBe("SIGKILL");
-			write(f.policy, original);
+			// Another program replaces the file (a new inode): nothing proves whether the rename happened.
+			fs.renameSync(write(f.rel("replace.tmp"), original), f.policy);
 		};
 		interrupt("one");
 		const first = f.gitOk("outside");
@@ -975,7 +976,8 @@ test("an outside review does not survive Stop and Start: records carry random ID
 		const interrupt = () => {
 			write(f.policy, JSON.stringify(withDeny(JSON.parse(original), "hand"), null, 2) + "\n");
 			expect(f.tsWrite(withDeny(f.raw(), "one"), "policy-image:renamed").signalCode).toBe("SIGKILL");
-			write(f.policy, original);
+			// Another program replaces the file (a new inode): nothing proves whether the rename happened.
+			fs.renameSync(write(f.rel("replace.tmp"), original), f.policy);
 		};
 		interrupt();
 		const reviewed = f.gitOk("outside");
@@ -986,5 +988,28 @@ test("an outside review does not survive Stop and Start: records carry random ID
 		expect(stale.status).toBe(1);
 		expect(stale.reply?.actions).toEqual(["Review again"]);
 		expect(f.images()).toHaveLength(1);
+	} finally { f.close(); }
+}, 120_000);
+
+test("only inodes classify an interrupted write: a folder swapped in and restored after the checks keeps the record (gate 9)", () => {
+	const f = history();
+	try {
+		const dir = f.rel("targets"), first = path.join(dir, "one.json"), old = read(f.policy);
+		write(first, old);
+		fs.rmSync(f.policy);
+		fs.symlinkSync(first, f.policy);
+		expect(f.tsWrite(withDeny(f.raw(), "on-a"), "policy-image:renamed").signalCode).toBe("SIGKILL");
+		const swap = `fs.renameSync(${JSON.stringify(dir)}, ${JSON.stringify(`${dir}-real`)}); fs.mkdirSync(${JSON.stringify(dir)});
+			fs.writeFileSync(${JSON.stringify(first)}, ${JSON.stringify(old)});`;
+		const back = `fs.rmSync(${JSON.stringify(dir)}, { recursive: true }); fs.renameSync(${JSON.stringify(`${dir}-real`)}, ${JSON.stringify(dir)});`;
+		// Swapped before the read, restored after the inode check and before the destination check.
+		const done = hooked(f, ["git", "policy", "--yes"], "policy-chain:listed",
+			`${swap} process.env.SIMUL_KIT_TEST_CRASH = "policy-chain:checked"; process.env.HOOK = ${JSON.stringify(back)}; fired = false;`);
+		expect(done.status).toBe(0);
+		expect(f.images()).toHaveLength(1);
+		// The live file is the writer's temp file by inode: the next sweep publishes it.
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.committed()).toBe(read(first));
+		expect(f.images()).toEqual([]);
 	} finally { f.close(); }
 }, 120_000);

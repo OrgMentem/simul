@@ -19,12 +19,13 @@ export class Refused extends Error {
 }
 
 /** Two-space JSON with a final newline, via a temp file in the same folder and a rename. */
-export function writeJsonAtomic(file: string, value: unknown): void {
-	writeTextAtomic(file, JSON.stringify(value, null, 2) + "\n");
+export function writeJsonAtomic(file: string, value: unknown, beforeRename?: (temp: string) => void): void {
+	writeTextAtomic(file, JSON.stringify(value, null, 2) + "\n", beforeRename);
 }
 
-/** Text via a durable temp file in the same folder and a rename. The file keeps its mode; a new file gets 0600. */
-export function writeTextAtomic(file: string, text: string): void {
+/** Text via a durable temp file in the same folder and a rename. The file keeps its mode; a new file gets 0600.
+ * `beforeRename` sees the durable temp file (the spheres file history records its inode). */
+export function writeTextAtomic(file: string, text: string, beforeRename?: (temp: string) => void): void {
 	const dir = path.dirname(file);
 	fs.mkdirSync(dir, { recursive: true });
 	const mode = (fs.statSync(file, { throwIfNoEntry: false })?.mode ?? 0o600) & 0o7777;
@@ -36,6 +37,7 @@ export function writeTextAtomic(file: string, text: string): void {
 			fs.writeFileSync(fd, text);
 			fs.fsyncSync(fd);
 		} finally { fs.closeSync(fd); }
+		beforeRename?.(tmp);
 		fs.renameSync(tmp, file);
 	} catch (e) {
 		fs.rmSync(tmp, { force: true });
@@ -136,7 +138,7 @@ export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw
 		const next = prepareBasedOn(start, change(start));
 		const text = JSON.stringify(next, null, 2);
 		rawForWrite(target, text);
-		withImage(target, text + "\n", opts.writer ?? "Simul", () => writeTextAtomic(target, text + "\n"));
+		withImage(target, text + "\n", opts.writer ?? "Simul", temp => writeTextAtomic(target, text + "\n", temp));
 		return next;
 	}, opts);
 }

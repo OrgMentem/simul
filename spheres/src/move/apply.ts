@@ -639,8 +639,9 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				const base = readText(target), text = JSON.stringify(raw, null, 2) + "\n";
 				// The spheres file history records this write like any other, so the sweep does not take it for an outside edit.
 				withImageQueue(target, () => {
-					const image = recordIntent(target, text, "folder move");
+					let image: ReturnType<typeof recordIntent> = undefined;
 					const ok = publishText(target, scratch, text, base, mode(lstat(target)!), temp => {
+						image = recordIntent(target, text, "folder move", temp);
 						j.kit_policy!.published = evidence(temp)!;
 						save(file, j);
 						hook("prepared:kit-policy");

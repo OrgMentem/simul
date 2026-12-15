@@ -2178,6 +2178,30 @@ do
 	Kit.leave(queued)
 end
 
+-- Kit can open before Settings asks for a form; a write that still runs would
+-- refuse it, so the form waits for that write's scan.
+do
+	while requests[1] do table.remove(requests, 1) end
+	kv.kit_tour_seen_v1 = true
+	local busy = Kit.init({}, api, nil, { render = function() end, focus = function() end, folder_settings = true })
+	open_page(busy)
+	local raw = scan(2)
+	raw.defaultKitFolder = "/home/.config/simul/kit"
+	finish(raw)
+	drain_secrets()
+	while requests[1] do table.remove(requests, 1) end
+	busy.recover_id = "running"
+	Kit.queue(busy, "kit-w-setup-folder")
+	check("a form asked for during a write waits for it", busy.write.form == nil and busy.queued == "kit-w-setup-folder")
+	busy.recover_id = nil
+	busy.write_scan()
+	finish(raw)
+	drain_secrets()
+	check("the write's scan opens the form", busy.write.form ~= nil and busy.write.form.kind == "setup-folder" and busy.queued == nil)
+	Kit.act(busy, "kit-w-close")
+	Kit.leave(busy)
+end
+
 -- A form asked for from Settings belongs to that visit: leaving Kit before
 -- the scan drops it, so a later visit opens no form.
 do
@@ -2250,6 +2274,8 @@ do
 	answer(estimates)
 	check("the estimates show at once and say the check is running",
 		first.model and first.model.omp.status == "checking" and chip(first, "Checking") and not chip(first, "omp not found"))
+	check("the chip calls them estimates, not the last check",
+		any_node(View.body(first), function(p) return p.title == "These rows are estimates. Kit is checking with omp." end))
 	local full = scan(2)
 	table.insert(full.notices, { kind = "mcp-start-failure", path = "/home/alpha/.agents/mcp.json", name = "tools",
 		message = "token ghp_cached", action = { label = "View error" } })
@@ -2264,7 +2290,8 @@ do
 	local reloaded = page()
 	Kit.open(reloaded)
 	check("after a reload the last check shows before any scan replies",
-		reloaded.model and reloaded.model.omp.status == "ready" and reloaded.provisional and kinds() == "--reach" and chip(reloaded, "Checking"))
+		reloaded.model and reloaded.model.omp.status == "ready" and reloaded.provisional == "cache" and kinds() == "--reach" and chip(reloaded, "Checking")
+		and any_node(View.body(reloaded), function(p) return p.title == "These rows are from the last check. Kit is checking with omp again." end))
 	Kit.leave(reloaded)
 	answer(scan(3))
 	Kit.open(reloaded)

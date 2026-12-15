@@ -231,6 +231,11 @@ check "project paths resolve through folder links" $(printf '%s\0%s\0' "$tmp/fol
 ln -s "$target" "$dir/marker"
 check "the resolver follows file links and paths below folder links" $(printf '%s\0%s\0' "$dir/marker" "$tmp/folder-alias/absent" | sh "$SCRIPT" --folders | cmp -s - <(printf '%s\0%s\0' "$target" "$dir/absent") && echo 0 || echo 1)
 ln -s .. "$dir/parent-marker"
+ln -s "$tmp/gone.json" "$tmp/dangling.json"
+check "--resolve marks a dangling leaf link" $([ "$(sh "$SCRIPT" --resolve "$tmp/dangling.json")" = "$tmp/gone.json
+link" ] && echo 0 || echo 1)
+check "--resolve marks an absent path under a folder link as a plain file" $([ "$(sh "$SCRIPT" --resolve "$tmp/folder-alias/none.json")" = "$dir/none.json
+file" ] && echo 0 || echo 1)
 check "a marker link to a parent resolves outside its folder" $(printf '%s\0' "$dir/parent-marker" | sh "$SCRIPT" --markers | cmp -s - <(printf '%s\0' "${dir%/*}") && echo 0 || echo 1)
 
 markers=() marker_results=()

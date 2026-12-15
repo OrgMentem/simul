@@ -175,9 +175,19 @@ export type View = {
 
 local cache: any = nil
 local graph: any = nil
--- The file each spheres path names after its links; false when the resolver failed.
-local resolved: { [string]: string | false } = {}
+-- What each spheres path names after its links, checked at `at`. `real` is
+-- nil when the resolver failed; `link` says the leaf itself is a link.
+type Link = { real: string?, link: boolean, at: number }
+local resolved: { [string]: Link } = {}
 local resolving: { [string]: { (real: string?) -> () } } = {}
+-- Views to redraw when a path's resolution finishes, each once.
+local waiting: { [string]: { [() -> ()]: boolean } } = {}
+local function wait_link(path: string, changed: (() -> ())?)
+	if changed == nil then return end
+	local set = waiting[path]
+	if set == nil then set = {}; waiting[path] = set end
+	set[changed] = true
+end
 
 local function command(io: Io, ...: string): { string }
 	return { "/bin/sh", io.plugin_dir .. "/" .. Store.SCRIPT, ... }
@@ -241,9 +251,10 @@ local function read_graph(io: Io, text: string, done: (string?, string?) -> (), 
 	if not started then finish(nil, "Cannot start the sphere link resolver", true) end
 end
 
-local function resolve_link(io: Io, path: string, done: (string?) -> ())
+local function resolve_link(io: Io, path: string, done: (string?, boolean?) -> ())
 	local started = pcall(io.run, command(io, "--resolve", path), { timeout_ms = 3000 }, function(result: any)
-		done(if result.status == 0 then string.match(result.stdout or "", "^(.-)\n$") else nil)
+		local real, kind = string.match(result.stdout or "", "^([^\n]+)\n(%a+)\n$")
+		if result.status == 0 and real then done(real, kind == "link") else done(nil) end
 	end)
 	if not started then done(nil) end
 end
@@ -268,39 +279,43 @@ local function refresh_link(io: Io, path: string, done: ((string?) -> ())?)
 	end
 	local callbacks: { (string?) -> () } = if done then { done } else {}
 	resolving[path] = callbacks
-	local function finish(real: string?)
+	local function finish(real: string?, link: boolean?)
 		resolving[path] = nil
-		local value = real or false
-		if resolved[path] ~= value then resolved[path], cache = value, nil end
+		local old = resolved[path]
+		resolved[path] = { real = real, link = link == true, at = io.now() }
+		local moved = old == nil or old.real ~= real or old.link ~= (link == true)
+		if moved then cache = nil end
 		for _, callback in callbacks do callback(real) end
+		local views = waiting[path]
+		waiting[path] = nil
+		if moved and views then
+			for view in views do view() end
+		end
 	end
 	resolve_link(io, path, finish)
 end
 
 -- Tern's bounded read refuses a link, and `exists` follows one, so a linked
--- or dangling file looks unreadable or absent. Follow the path first when the
--- plain read gives no text, then read the target with the same bound. The
--- third result is true while the first resolution runs; `changed` runs when
--- it finishes or when the target moves.
+-- or dangling file looks unreadable or absent. When the plain read gives no
+-- text, follow the path, then read the target with the same bound. A known
+-- target is checked again after Store.PATH_MS, so a moved link shows. The
+-- third result is true while the first resolution runs; `changed` runs once
+-- when it finishes or when the target moves.
 local function read_current(io: Io, path: string, changed: (() -> ())?): (boolean, any, boolean?)
+	local ok, text = pcall(Store.read_text, io.fs, path)
+	if ok and text ~= nil then return ok, text end
 	local known = resolved[path]
-	if known == nil or known == path then
-		local ok, text = pcall(Store.read_text, io.fs, path)
-		if (ok and text ~= nil) or known == path then return ok, text end
-	elseif known then
-		local ok, text = pcall(Store.read_text, io.fs, known)
-		if ok and text ~= nil then return ok, text end
+	if known == nil or known.real == nil or io.now() - known.at >= Store.PATH_MS then
+		wait_link(path, changed)
+		refresh_link(io, path)
+		known = resolved[path]
 	end
-	local returned = false
-	refresh_link(io, path, function(real)
-		if returned and (real or false) ~= known and changed then changed() end
-	end)
-	returned = true
-	local real = resolved[path]
-	if real == nil then return true, nil, true end
-	if real == false then return false, "cannot follow the link at " .. path end
-	if real ~= path and not io.fs.exists(real) then
-		return false, "the link at " .. path .. " points to " .. real .. ", which does not exist"
+	if known == nil then return true, nil, true end
+	local real = known.real
+	if real == nil then return false, "cannot follow the link at " .. path end
+	if not io.fs.exists(real) then
+		if known.link then return false, "the link at " .. path .. " points to " .. real .. ", which does not exist" end
+		return true, nil
 	end
 	return pcall(Store.read_text, io.fs, real)
 end
@@ -394,8 +409,10 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 	local now = io.now()
 	local key = J.encode(J.arr(entries))
 	if cache ~= nil and cache.key == key and now - cache.at < Store.CACHE_MS then
+		if cache.reading then wait_link(cache.reading, changed) end
 		return cache.view
 	end
+	local reading: string? = nil
 	local paths, off = Store.paths(io.getenv, io.fs)
 	local view: View = {
 		path = if paths ~= nil then paths.spheres_file else nil, off = off, exists = false, reg = Spheres.read(nil, home),
@@ -405,8 +422,11 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 		local file = paths.spheres_file
 		local ok, text, pending = read_current(io, file, changed)
 		if pending then
-			view.exists = true
-			view.readonly = "Reading the spheres file link…"
+			-- The same waiting state as a based-on read, so every page shows loading.
+			reading = file
+			view.exists, view.link_pending = true, true
+			view.link_issue = "Reading the spheres file link…"
+			view.readonly = view.link_issue
 			view.reg = Spheres.read(nil, home, view.readonly)
 		elseif not ok then
 			view.exists = true
@@ -454,7 +474,7 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 			end
 		end
 	end
-	cache = { at = now, key = key, view = view }
+	cache = { at = now, key = key, view = view, reading = reading }
 	return view
 end
 
@@ -619,6 +639,7 @@ function Store.reset()
 	graph = nil
 	table.clear(resolved)
 	table.clear(resolving)
+	table.clear(waiting)
 end
 
 -- The production io: the plugin's own process and file calls.

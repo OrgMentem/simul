@@ -43,8 +43,8 @@ local function world(env: { [string]: string })
 			end,
 		},
 		run = function(argv: { string }, opts: any, cb: (any) -> ())
-			-- A plain file resolves to itself, as tools/spheres-write.sh --resolve does.
-			if argv[3] == "--resolve" then cb({ status = 0, stdout = argv[4] .. "\n" }); return end
+			-- A plain path resolves through its folders; on macOS /tmp is a link to /private/tmp.
+			if argv[3] == "--resolve" then cb({ status = 0, stdout = (string.gsub(argv[4], "^/tmp/", "/private/tmp/")) .. "\nfile\n" }); return end
 			w.runs += 1
 			local reg, tmp, mode = argv[3], argv[5], argv[6]
 			if w.lock_pid ~= nil then
@@ -528,7 +528,7 @@ do
 	w.io.run = function(argv, options, cb)
 		if argv[3] == "--resolve" then
 			assert(argv[4] == REG)
-			cb({ status = 0, stdout = target .. "\n" })
+			cb({ status = 0, stdout = target .. "\nlink\n" })
 		else
 			assert(argv[3] == REG)
 			argv[3] = target
@@ -722,7 +722,7 @@ do
 	local target = first
 	w.io.run = function(argv, _, done)
 		assert(argv[3] == "--resolve" and argv[4] == REG)
-		done(if target then { status = 0, stdout = target .. "\n" } else { status = 2 })
+		done(if target then { status = 0, stdout = target .. "\nlink\n" } else { status = 2 })
 	end
 	local function expect(text, failed)
 		local invoked = false
@@ -739,41 +739,91 @@ do
 	expect(nil, true)
 end
 
--- A cold view of a linked spheres file (a second host after `kit init
--- --existing`, a devbox generation) waits for the link, then shows the
--- target's policy; a dangling link is an error, never an empty policy.
-local function linked(dangling: boolean)
+-- A linked spheres file (a second host after `kit init --existing`, a
+-- devbox generation): Tern's bounded read refuses the link and `exists`
+-- follows it. `target` is where the link points; nil makes the resolver fail.
+local function linked_world()
 	Store.reset()
 	local w = world(ENV)
-	local target = "/kit/spheres.json"
-	local policy = '{"version":2,"owner":"tools","spheres":[{"name":"kit"}]}'
-	if not dangling then w.files[target] = policy end
+	local clock = 0
+	w.io.now = function() return clock end
 	local read = w.io.fs.read
 	w.io.fs.read = function(path, cap)
-		if path == REG then error("not a regular file") end
+		if path == REG and w.link then error("not a regular file") end
 		return read(path, cap)
 	end
-	local finish
+	w.link, w.resolves, w.queue = true, 0, {}
 	w.io.run = function(argv, _, done)
 		assert(argv[3] == "--resolve" and argv[4] == REG)
-		finish = done
+		w.resolves += 1
+		local answer = if w.link then { status = 0, stdout = w.target .. "\nlink\n" } else { status = 0, stdout = REG .. "\nfile\n" }
+		if w.hold then table.insert(w.queue, function() done(answer) end) else done(answer) end
 	end
+	w.tick = function(ms) clock += ms end
+	return w
+end
+local function policy(name) return '{"version":2,"owner":"tools","spheres":[{"name":"' .. name .. '"}]}' end
+
+-- A cold view waits for the link, shows loading to every page, then the
+-- target's policy; each waiting view redraws exactly once.
+do
+	local w = linked_world()
+	w.target, w.hold = "/kit/a.json", true
+	w.files["/kit/a.json"] = policy("kit")
+	local a, b = 0, 0
+	local function view_a() a += 1 end
+	local view = Store.view(w.io, {}, HOME, view_a)
+	check("a cold linked view shows loading, not an empty policy", view.exists and not view.writable
+		and view.link_pending and view.link_issue ~= nil and not view.reg.present and a == 0)
+	Store.view(w.io, {}, HOME, function() b += 1 end)
+	Store.view(w.io, {}, HOME, view_a)
+	check("views that meet the cached loading view do not start a second resolve", w.resolves == 1)
+	w.queue[1]()
+	check("each waiting view redraws once", a == 1 and b == 1)
+	view = Store.view(w.io, {}, HOME)
+	check("the redrawn view reads the link target's policy", view.writable and not view.link_pending
+		and #view.reg.spheres == 1 and view.reg.spheres[1].name == "kit")
+end
+
+-- A link moved to another readable target shows the new policy after PATH_MS.
+do
+	local w = linked_world()
+	w.target = "/kit/a.json"
+	w.files["/kit/a.json"], w.files["/kit/b.json"] = policy("old"), policy("new")
+	check("the first target shows", Store.view(w.io, {}, HOME).reg.spheres[1].name == "old")
+	w.target = "/kit/b.json"
+	w.tick(Store.CACHE_MS)
+	check("a fresh target is not checked again", Store.view(w.io, {}, HOME).reg.spheres[1].name == "old" and w.resolves == 1)
+	w.tick(Store.PATH_MS)
 	local woken = 0
 	local view = Store.view(w.io, {}, HOME, function() woken += 1 end)
-	check("a cold linked view waits for the link, without an empty policy",
-		view.exists and not view.writable and view.readonly ~= nil and not view.reg.present and woken == 0)
-	finish({ status = 0, stdout = target .. "\n" })
-	check("the finished link refreshes the waiting view once", woken == 1)
-	return Store.view(w.io, {}, HOME, function() woken += 1 end), target
+	check("a retargeted link shows the new target's policy", view.reg.spheres[1].name == "new" and w.resolves == 2)
 end
+
+-- A plain file that a link later replaces: the link is followed at once.
 do
-	local view = linked(false)
-	check("the refreshed view reads the link target's policy",
-		view.writable and view.text ~= nil and #view.reg.spheres == 1 and view.reg.spheres[1].name == "kit")
-	local dangling, target = linked(true)
-	check("a dangling link reports the missing target, not an empty policy",
-		not dangling.writable and not dangling.reg.present
-			and string.find(dangling.readonly, target, 1, true) ~= nil and string.find(dangling.readonly, "does not exist", 1, true) ~= nil)
+	local w = linked_world()
+	w.link = false
+	w.files[REG] = policy("plain")
+	check("a plain file reads without the resolver", Store.view(w.io, {}, HOME).reg.spheres[1].name == "plain" and w.resolves == 0)
+	w.link, w.target = true, "/kit/a.json"
+	w.files["/kit/a.json"] = policy("kit")
+	w.tick(Store.CACHE_MS)
+	check("a link that replaces the file shows its target", Store.view(w.io, {}, HOME).reg.spheres[1].name == "kit")
+end
+
+-- An absent file under a linked folder (macOS /tmp is /private/tmp) is a first
+-- run; only a link whose target is missing is dangling.
+do
+	Store.reset()
+	local w = world(ENV)
+	local view = Store.view(w.io, {}, HOME)
+	check("an absent file under /tmp is an empty, writable start", not view.exists and view.writable and view.readonly == nil)
+	local l = linked_world()
+	l.target = "/kit/gone.json"
+	view = Store.view(l.io, {}, HOME)
+	check("a dangling link reports the missing target, not an empty policy", not view.writable and not view.reg.present
+		and string.find(view.readonly, "/kit/gone.json", 1, true) ~= nil and string.find(view.readonly, "does not exist", 1, true) ~= nil)
 end
 
 T.done()

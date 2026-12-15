@@ -67,8 +67,8 @@ function G.policy_text(policy)
 	return "History on"
 end
 
--- A commit subject fits one pill line in the narrowest sheet; the pill's title keeps the whole text.
-local LOG_WIDTH = 48
+-- A commit subject fits one pill line in the history sheet; the pill's title keeps the whole text.
+local LOG_WIDTH = 64
 
 function G.clip(text, width)
 	if utf8.len(text) <= width then return text end
@@ -451,7 +451,7 @@ function G.sheet(st, cx, button, overlay)
 		if form.swept then table.insert(body, line("Committed " .. plural(#form.swept, "change", "changes"), "result")) end
 		if policy.enabled then
 			table.insert(body, line("Kit commits a copy of the spheres file after each change. Git never writes the file itself.", "why"))
-			if policy.gap then table.insert(body, line("The file changed outside Kit. Review it in Commit outside changes.", "gap")) end
+			if policy.gap then table.insert(body, line("The file changed outside Kit. Review the changes, then commit them.", "gap")) end
 			foot = { button("close", "Close", close), button("stop", "Stop history", if busy then nil else "kit-g-stop"),
 				if policy.gap or policy.secret then button("outside", "Review changes", "kit-g-outside") else nil,
 				if (policy.pending or 0) > 0 and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep", "is-primary") else nil }

@@ -2201,9 +2201,9 @@ do
 	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
 	sheet = View.sheet(page, mac)
 	local full = "0123456 · Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)"
-	local clipped = "0123456 · Kit: spheres file: Edit spheres (Stud…"
+	local clipped = "0123456 · Kit: spheres file: Edit spheres (Studio: allow, deny;…"
 	check("a long commit subject ends in an ellipsis and keeps its whole text as the title",
-		Git.clip(full, 48) == clipped and find(sheet, clipped) ~= nil and find(sheet, full) ~= nil and find(sheet, full).title == full)
+		Git.clip(full, 64) == clipped and find(sheet, clipped) ~= nil and find(sheet, full) ~= nil and find(sheet, full).title == full)
 	check("the history lists past commits newest first with when, subject and the Outside mark",
 		find(sheet, "2026-12-15 10:20 · Outside") ~= nil and find(sheet, "fff0000 · Kit: spheres file: outside edit") ~= nil
 		and find(sheet, "2026-12-14 09:00") ~= nil and acts(sheet, "kit-g-restore=abc1234def"))

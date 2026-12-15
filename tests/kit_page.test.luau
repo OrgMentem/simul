@@ -376,8 +376,11 @@ light.columns[1].cells["1"] = { state = "open" }
 light.columns[1].estimated = true
 finish(light)
 check("the timer preserves measured reach and discovery-only rows",
-	reloaded.model.reach_stale and not reloaded.model.columns[1].estimated and #reloaded.model.items == 5
+	reloaded.model.columns[1].stale and not reloaded.model.columns[1].estimated and #reloaded.model.items == 5
 	and Model.cell(reloaded.model.items[1], reloaded.model.columns[1]).tone == "restricted")
+check("a change the timer finds starts the omp check without a button",
+	#requests == 1 and requests[1].argv[7] == "--reach" and reloaded.pending == "full"
+	and not any_node(View.body(reloaded), function(p) return p.text == "May have changed" or p.label == "Check with omp" end))
 do
 	local function noticed(notices)
 		local data = scan(14)
@@ -398,6 +401,14 @@ local shelfScan = scan(12)
 table.insert(shelfScan.bundles, { kind = "shelf", path = "/shelf" })
 table.insert(shelfScan.items, { kind = "skill", name = "one", path = "/shelf/skills/one/SKILL.md", bundle = "/shelf" })
 table.insert(shelfScan.items, { kind = "skill", name = "two", path = "/shelf/skills/two/SKILL.md", bundle = "/shelf" })
+table.remove(requests, 1).done({ status = 1, stderr = "omp failed" })
+for i, timer in timers do
+	if timer.delay == 10000 then table.remove(timers, i).callback(); break end
+end
+check("after a failed check the timer compares with the change it already found",
+	reloaded.error and #requests == 1 and requests[1].argv[7] == "--refresh" and requests[1].argv[9] == "changed")
+finish({ version = 1, unchanged = true })
+check("a failed check does not run again until the next change", #requests == 0)
 Kit.act(reloaded, "kit-refresh")
 finish(shelfScan)
 Kit.act(reloaded, "kit-row", reloaded.stamp .. ":6")
@@ -491,6 +502,8 @@ check("the timer keeps known remote reach and the approved effect",
 	returned.model.columns[1].estimated and returned.model.columns[1].stale
 		and returned.model.columns[1].bundles[1] == "/home/beta/.agents"
 		and returned.write.plan == approval and returned.write.stale)
+check("the timer's change starts the omp check", requests[1].argv[7] == "--reach")
+finish(pattern_scan())
 Kit.act(returned, "kit-w-apply", "old:old-hash")
 finish({ version = 1, refused = "The draft changed: review it again", actions = { "Review draft" },
 	draft = { version = 1, id = "new", effect = "new-hash", phase = "planned" } })
@@ -679,6 +692,8 @@ local sheet = View.sheet(owner_page, cx)
 Kit.act(owner_page, "kit-source", owner_page.stamp .. ":2")
 check("an unrelated edit keeps the template warning and Open source",
 	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and opened == template and owner_page.model.items[4].mtime == 21)
+check("the timer's change starts the omp check", requests[1].argv[7] == "--reach")
+finish(owner_scan("unrelated", "original", checked))
 tick()
 finish(owner_scan("unrelated", "new source", unchecked, true))
 sheet = View.sheet(owner_page, cx)
@@ -687,8 +702,7 @@ Kit.act(owner_page, "kit-source", owner_page.stamp .. ":2")
 check("a source-only change marks the old owner stale and closes its source action",
 	visible(sheet, "chezmoi template") and visible(sheet, "Source changed") and visible(sheet, "Check source")
 		and not visible(sheet, "Open source") and not opened)
-Kit.act(owner_page, "kit-refresh")
-check("Check source runs a full scan from the compact item sheet", requests[1].argv[7] == "--reach")
+check("a changed owner source starts the omp check", requests[1].argv[7] == "--reach")
 local failed = owner_scan("unrelated", "new source", unchecked)
 failed.ownerSources[template] = nil
 failed.notices = { { ownerCheckFailed = true, message = "Cannot check owners." } }
@@ -697,6 +711,7 @@ sheet = View.sheet(owner_page, cx)
 check("a failed owner check keeps the warning and Check source action",
 	visible(sheet, "chezmoi template") and visible(sheet, "Check source") and not visible(sheet, "Open in editor"))
 Kit.act(owner_page, "kit-refresh")
+check("Check source runs a full scan from the compact item sheet", requests[1].argv[7] == "--reach")
 finish(owner_scan("unrelated", "new source", checked))
 sheet = View.sheet(owner_page, cx)
 check("a full check refreshes the owner and restores Open source", visible(sheet, "Open source") and not visible(sheet, "Source changed"))
@@ -709,6 +724,10 @@ tick()
 finish(retargeted)
 Kit.act(owner_page, "kit-source", owner_page.stamp .. ":3")
 check("Open source follows a retargeted Stow link", opened == package_b)
+local retargeted_check = owner_scan("retargeted", "new source", checked)
+retargeted_check.items[3].owner, retargeted_check.items[3].resolvedPath = { kind = "stow", source = package_b }, package_b
+retargeted_check.ownerSources[package_b], retargeted_check.ownerSources[package_a] = "package B", nil
+finish(retargeted_check)
 tick()
 check("the timer keeps only current source paths", inputs.request[package_b] == "package B" and inputs.request[package_a] == nil)
 finish({ unchanged = true })
@@ -732,6 +751,9 @@ tick()
 finish(granted)
 check("the timer uses current consent instead of the first-change note",
 	not visible(View.sheet(owner_page, cx), "Kit asks before its first change here"))
+local granted_check = owner_scan("consented", "new source", checked)
+granted_check.items[1].owner = { kind = "consented", writable = true }
+finish(granted_check)
 Kit.act(owner_page, "kit-close")
 Kit.act(owner_page, "kit-row", owner_page.stamp .. ":2")
 local managed_consent = owner_scan("managed-consent", "new source", { kind = "consented", writable = true }, true)
@@ -740,6 +762,40 @@ finish(managed_consent)
 sheet = View.sheet(owner_page, cx)
 check("a new grant hides the first-change note without hiding the checked template warning",
 	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and not visible(sheet, "Kit asks before its first change here"))
+finish(owner_scan("managed-consent", "new source", checked))
+local reached = owner_scan("context-1", "new source", checked)
+reached.reach = "same"
+Kit.act(owner_page, "kit-refresh")
+finish(reached)
+tick()
+local context_only = owner_scan("context-2", "new source", checked, true)
+context_only.reach = "same"
+finish(context_only)
+check("a change of the start context alone starts no check", #requests == 0 and not owner_page.model.columns[1].stale)
+tick()
+owner_page.write_busy = true
+local moved = owner_scan("context-3", "new source", checked, true)
+moved.reach = "other"
+finish(moved)
+check("a write in flight holds the check back", #requests == 0 and owner_page.held_check)
+owner_page.write_cli("plan", {}, nil, function() owner_page.write_busy = nil end)
+finish({ version = 1 })
+check("the held check starts when the write ends", #requests == 1 and requests[1].argv[7] == "--reach")
+local held_end = owner_scan("context-3", "new source", checked)
+held_end.reach = "other"
+finish(held_end)
+tick()
+local again = owner_scan("context-4", "new source", checked, true)
+again.reach = "changed-again"
+finish(again)
+table.remove(requests, 1).done({ status = 1, stderr = "omp failed" })
+tick()
+local context_after_failure = owner_scan("context-5", "new source", checked, true)
+context_after_failure.reach = "changed-again"
+finish(context_after_failure)
+check("after a failed check a context change keeps the error and the unknown change, and starts no check",
+	#requests == 0 and owner_page.error and owner_page.model.columns[1].stale
+	and owner_page.fingerprint == "context-5")
 Kit.leave(Kit.get(owner_pane))
 
 -- The review is two lists, a cell is a control, and a sheet of choices takes keys.

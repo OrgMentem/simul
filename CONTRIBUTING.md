@@ -87,6 +87,12 @@ both manifests and the release notes together. Run
 `tools/publish-release --preflight REV` on that commit. For local Tern
 releases, pass the same commit to `tern-release` for each plugin.
 
+Release only from main. Merge your branch into main, take the next version
+above both main and the live release, then run `tern-release simul`.
+`tools/release-branch` names `main`, and `tern-release` refuses a commit
+that is not on it. If another release runs, `tern-release` waits for it and
+then releases the newest main. Do not wrap it in a wait loop.
+
 Each `tern-release` of Simul also publishes it. When the new release is
 live, `tern-release` runs `tools/release-publish` from the release folder.
 The hook runs `tools/publish-release RELEASE_DIR --push` from the source
@@ -142,9 +148,12 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   `spheres/`, `bin/simul`, the fixtures, the omp version, or
   `~/.omp/agent/config.yml` (including its absence) differs from the last
   full pass, the gate also runs the Bun tests and the oracle without
-  model calls. The oracle always runs its synthetic cases and runs the
-  real-config cases only when the config file exists. The gate does not run
-  the startup probes.
+  model calls. The Bun tests run in 6 worker processes and give each test
+  30 seconds, so a full gate takes about 5 minutes. The oracle always runs
+  its synthetic cases and runs the real-config cases only when the config
+  file exists. The gate does not run the startup probes. `tern-release`
+  keeps the output of each gate in
+  `~/.local/share/tern-plugins/simul/logs/`.
 
 To generate `tern.d.luau`, run `tern plugin types DIR`, where `DIR` is the
 plugin folder. Use `tern plugin types .` from the repository root. Point

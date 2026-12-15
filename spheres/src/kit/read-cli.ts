@@ -149,16 +149,20 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const spheres = policy.present ? policy.spheres : [];
 	const bundleInfo = bundles.map(bundleFacts);
 	const projects = projectFolders(scan), sources = check?.sources ?? projectSources(scan, projects);
-	let fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
+	// `reach`: what omp loads depends on these. The fingerprint adds the start context, which a probe changes alone.
+	let reach = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
 		[...adoptions.closed], adoptions.kept,
 		// The owner depends on chezmoi, which only a full scan asks; the grant reads the same in both scans.
 		bundleInfo.map(b => [b.path, b.consent === true, b.exists, b.other]),
-		notices.filter(n => n.kind || n.path && n.message.includes("regular expression")), startBudget, costs,
+		// A cost warning follows the start context, which the fingerprint adds below.
+		notices.filter(n => n.kind && n.kind !== "high-context-cost" || n.path && n.message.includes("regular expression")),
 		// A light refresh after an omp upgrade must find a change, so it asks the version that a check would use.
 		omp === undefined ? installedOmpVersion(home) ?? null : omp?.version ?? null,
 		// omp also reads project sources that are not Kit items, such as .omp/rules in a projects folder.
 		sources.stamps])).digest("hex");
+	const context = JSON.stringify([startBudget, costs, notices.filter(n => n.kind === "high-context-cost")]);
+	let fingerprint = createHash("sha256").update(reach + context).digest("hex");
 	const unverified = sources.unverified && { sourcesUnverified: true };
 	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
 	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))
@@ -169,8 +173,10 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const results = await Promise.all(spheres.map(sphere => omp
 		? discoverKit(sphere.name, { omp }, scan).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : null));
 	// A project source that changed while omp checked: no later refresh may match this reply.
-	if (check && JSON.stringify(projectSources(scan, projects)) !== JSON.stringify(check.sources))
-		fingerprint = createHash("sha256").update(fingerprint + randomUUID()).digest("hex");
+	if (check && JSON.stringify(projectSources(scan, projects)) !== JSON.stringify(check.sources)) {
+		reach = createHash("sha256").update(reach + randomUUID()).digest("hex");
+		fingerprint = createHash("sha256").update(reach + context).digest("hex");
+	}
 	const columns = [];
 	for (const [i, result] of results.entries()) {
 		const sphere = spheres[i], failure = result instanceof Error ? discoveryFailure(omp?.version ?? null, result)
@@ -215,7 +221,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		}
 	}
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
-	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, ...unverified, ownerSources, closedAdoptions: [...adoptions.closed],
+	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, reach, ...unverified, ownerSources, closedAdoptions: [...adoptions.closed],
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,

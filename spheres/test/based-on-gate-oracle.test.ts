@@ -311,11 +311,25 @@ const luau = Bun.which("luau");
 const repository = path.resolve(import.meta.dir, "../..");
 interface KitRequest { args: string[]; stdin?: string; outside: boolean }
 interface Exchange { ask: KitRequest; result: { status: number | null; stdout: string; stderr: string } }
+// A Spheres review checks the project in two isolated omp starts: about 1 s alone, 2-5 s
+// with 12-20 copies of these cases at once, and 11.6 s at worst. So the processes of a host
+// case share one deadline, which only stops a hung process; the case has the gate's 30 s.
+const hostCaseMs = 28_000;
+function child(label: string, deadline: number, argv: string[], options: { cwd?: string; env?: typeof process.env; stdin?: string } = {}) {
+	const started = performance.now();
+	const run = Bun.spawnSync(argv, { cwd: options.cwd, env: options.env, stdin: options.stdin === undefined ? "ignore" : Buffer.from(options.stdin),
+		timeout: Math.max(1, Math.floor(deadline - started)) });
+	// A stopped process has no reply for the host to replay.
+	if (run.signalCode) throw new Error(`${label} ${run.exitedDueToTimeout ? "was still running at the case deadline" : `ended on ${run.signalCode}`}`
+		+ ` after ${Math.round(performance.now() - started)} ms\nstdout: ${run.stdout}\nstderr: ${run.stderr}`);
+	return run;
+}
 
 for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", "claim", "same"]) {
 	const action = outsideEdit === "delete" ? "refreshes an unadjusted draft after template deletion" :
 		outsideEdit === "claim" ? "opens its first Adjust after a folder claim" : "opens Adjust when another window claimed the folder with the same name";
 	test.skipIf(!luau)(`based-on gate oracle: ${flavor} ${action}`, () => runCases(start, 1, (_seed, trace) => {
+		const deadline = performance.now() + hostCaseMs;
 		const f = fixture(), scratch = fs.mkdtempSync(path.join(os.tmpdir(), "simul-setup-route-"));
 		try {
 			const folder = f.rel("clients");
@@ -350,8 +364,8 @@ for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", 
 				while (input.includes(`]${delimiter}]`)) delimiter += "=";
 				const main = write(path.join(scratch, "run.luau"),
 					`require("./tests/helpers/based_on_host_oracle").run(${JSON.stringify(flavor)}, [${delimiter}[${input}]${delimiter}])\n`);
-				const run = Bun.spawnSync([luau!, main], { cwd: scratch, timeout: 3000 });
-				assert(run.success, run.stderr.toString());
+				const run = child("The luau host", deadline, [luau!, main], { cwd: scratch });
+				assert(run.success, `The luau host exited with status ${run.exitCode}\n${run.stderr}`);
 				const response = JSON.parse(run.stdout.toString()) as { done?: boolean; request?: KitRequest };
 				if (response.done) {
 					assert(outsideWritten, "The host never reached a review");
@@ -363,21 +377,19 @@ for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", 
 				const [command] = ask.args;
 				trace.push(`real Kit ${command}${command === "apply" && replies.some(entry => entry.ask.args[0] === "apply") ? " (same obsolete draft)" : ""}`);
 				const entry = flavor === "simul" ? [simul, "kit"] : [path.join(repository, "spheres/src/kit/read-cli.ts")];
-				const cli = (args: string[], stdin?: string) => Bun.spawnSync([process.execPath, ...entry, ...args], {
-					env: f.env, timeout: 3000, stdin: stdin === undefined ? "ignore" : Buffer.from(stdin) });
-				const result = cli(ask.args, ask.stdin);
+				const result = child(`Kit ${command}`, deadline, [process.execPath, ...entry, ...ask.args], { env: f.env, stdin: ask.stdin });
 				replies.push({ ask, result: { status: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() } });
 				if (command === "plan" && !outsideWritten && result.success) {
 					assert.equal(read(f.policy), before, "Review changed policy");
 					if (outsideEdit === "same") {
 						const request = JSON.parse(ask.stdin!);
-						const rival = cli(["plan", "-", "--json"], JSON.stringify({ ...request, template: null }));
-						assert(rival.success, rival.stdout.toString() || rival.stderr.toString());
-						const claim = JSON.parse(rival.stdout.toString()) as Reply;
-						const applied = cli(["apply", claim.id, claim.effect, "--yes", "--json"]);
-						assert(applied.success, applied.stdout.toString() || applied.stderr.toString());
+						trace.push(`another window Creates ${request.name} in the same folder`);
+						// Only the other window's row is under test, not its review. Kit's write engine
+						// writes the row without the review's omp project check.
+						const claim = f.ok(["plan", "-"], { ...request, template: null });
+						f.ok(["apply", claim.id, claim.effect, "--yes"]);
 						after = read(f.policy);
-						trace.push(`another window Creates ${request.name} in the same folder`, "press Create, then first Adjust");
+						trace.push("press Create, then first Adjust");
 					} else {
 						trace.push(outsideEdit === "delete" ? "outside deletes the guessed template; press Create" :
 							"outside assigns the folder to rival; press Create, then first Adjust");
@@ -391,7 +403,7 @@ for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", 
 			fs.rmSync(scratch, { recursive: true, force: true });
 			f.close();
 		}
-	}), 20_000);
+	}), hostCaseMs + 2_000);
 }
 
 test("based-on gate oracle: an explicit adopted path does not act like the template's own bundle", () => runCases(start, 1, (_seed, trace) => {

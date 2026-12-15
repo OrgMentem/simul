@@ -231,7 +231,7 @@ test.if(isolatedChez)("a source entry that reaches an existing file through a de
 		expect(stopped.reply?.chezmoiOwner).toEqual({ status: "managed", path: f.rel("z-alias", "skills", "item", "SKILL.md"), source });
 		expect(read(file)).toBe(old);
 	} finally { f.close(); }
-}, 20_000);
+});
 
 test.if(isolatedChez)("a configured chezmoi source folder that does not exist does not block an edit", () => {
 	const f = fixture();
@@ -242,7 +242,7 @@ test.if(isolatedChez)("a configured chezmoi source folder that does not exist do
 		f.apply(f.plan({ op: "edit", path: file, fields: { description: "Kit value" } }));
 		expect(read(file)).toContain("Kit value");
 	} finally { f.close(); }
-}, 20_000);
+});
 
 test.if(isolatedChez)("a broken source link and a process template do not hide the owner of a path", () => {
 	const f = fixture();
@@ -403,7 +403,7 @@ test.if(isolatedChez)("Apply refuses when chezmoi now declares another target fo
 		expect(fs.existsSync(path.join(held, "incoming"))).toBe(false);
 		expect(read(file)).toBe(old);
 	} finally { f.close(); }
-}, 20_000);
+});
 
 test.if(isolatedChez)("a folder that chezmoi creates only for an external does not own the chezmoi source", () => {
 	const f = fixture();
@@ -419,7 +419,7 @@ test.if(isolatedChez)("a folder that chezmoi creates only for an external does n
 		f.grant(held);
 		expect(f.plan({ op: "move", path: file, destination: f.b }).phase).toBe("planned");
 	} finally { f.close(); }
-}, 20_000);
+});
 
 test.if(isolatedChez)("an owner check that runs out of time says so", () => {
 	const f = fixture();
@@ -574,9 +574,9 @@ test.skipIf(!chez)("hand-kept policy requires the exact enrollment; a chezmoi te
 	} finally { f.close(); }
 });
 
-test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled owner", () => {
+/** A policy deployed by chezmoi from `chez-source`, read through a linked config folder, with its exact owner enrolled. */
+function linkedSphere() {
 	const f = fixture();
-	let tmpAlias: string | undefined;
 	try {
 		const src = f.rel("chez-source"), dest = f.rel("config");
 		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
@@ -593,6 +593,17 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 		f.env.XDG_CONFIG_HOME = alias;
 		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
 		const request = { op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" };
+		return { f, src, dest, config, source, initial, alias, request };
+	} catch (error) {
+		f.close();
+		throw error;
+	}
+}
+
+test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled owner", () => {
+	const { f, src, dest, config, source, initial, alias, request } = linkedSphere();
+	let tmpAlias: string | undefined;
+	try {
 		const disclosure = {
 			proposal: { ownerWarnings: [expect.stringContaining(src)] },
 			steps: expect.arrayContaining([expect.objectContaining({ type: "deploy", command: expect.arrayContaining(["apply", f.policy]) })]),
@@ -624,6 +635,15 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 		f.undo(draft);
 		expect(read(f.policy)).toBe(initial);
 		expect(read(source)).toBe(initial);
+	} finally {
+		if (tmpAlias) fs.rmSync(tmpAlias, { recursive: true, force: true });
+		f.close();
+	}
+});
+
+test.skipIf(!chez)("A new linked sphere with its own folder refuses Undo after a later write to the deployed policy", () => {
+	const { f, source, initial, request } = linkedSphere();
+	try {
 		const standalone = f.plan({ ...request, createFolder: true });
 		f.ok(["apply", standalone.id, standalone.effect, "--yes"]);
 		const deployed = read(f.policy);
@@ -636,7 +656,16 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 		f.undo(standalone);
 		expect(fs.existsSync(request.destination)).toBe(false);
 		expect(read(f.policy)).toBe(initial);
-		for (const point of ["pending", "prepared:0", "receipt:0", "effect:1", "done"]) {
+	} finally {
+		f.close();
+	}
+});
+
+// One test per crash point: each case starts eleven processes, so one loop over all points outgrew its time under load.
+for (const point of ["pending", "prepared:0", "receipt:0", "effect:1", "done"]) {
+	test.skipIf(!chez)(`A new linked sphere Undo stopped in put-back at ${point} keeps a later policy write and the folder`, () => {
+		const { f, source, request } = linkedSphere();
+		try {
 			const started = f.plan({ ...request, createFolder: true });
 			f.ok(["apply", started.id, started.effect, "--yes"]);
 			const bytes = read(source), inode = fs.statSync(request.destination).ino;
@@ -652,12 +681,11 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 			expect(fs.statSync(request.destination).ino).toBe(inode);
 			write(f.policy, bytes);
 			f.undo(started);
+		} finally {
+			f.close();
 		}
-	} finally {
-		if (tmpAlias) fs.rmSync(tmpAlias, { recursive: true, force: true });
-		f.close();
-	}
-}, 20_000);
+	});
+}
 
 test("An exact Stow policy grant uses the real directory and keeps the deployed leaf link", () => {
 	const f = fixture();

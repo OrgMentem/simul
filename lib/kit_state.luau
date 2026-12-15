@@ -61,6 +61,8 @@ local function cli(st, args, timeout, done, stdin)
 	if not ok then done({ status = 1, stderr = "Kit cannot start Bun on this host" }) end
 end
 
+local scan, watch
+
 local function result(st, res)
 	if res.status ~= 0 then
 		return nil, if res.timed_out then "The check took too long" else string.sub((res.stderr or ""):match("[^\r\n]+") or "The check did not complete", 1, 240)
@@ -123,8 +125,18 @@ function Kit.init(ui, api, saved, callbacks)
 	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
 		elseif type(saved.write) == "table" then saved.write else {}
 	if st.write.plan then st.write.stale = true end
+	-- The check that a timer change asked for during a write starts once no write runs. A full
+	-- scan that the write's end started already covers it.
+	st.release_check = function()
+		if not st.held_check or not st.active or st.write_busy then return end
+		st.held_check = nil
+		if st.pending ~= "full" then scan(st) end
+	end
 	st.write_cli = function(cmd, args, input, done)
-		Kit.command(api, cmd, args, input, done)
+		Kit.command(api, cmd, args, input, function(...)
+			done(...)
+			st.release_check()
+		end)
 	end
 	Sources.init(st, saved.source_draft)
 	Git.init(st)
@@ -199,8 +211,7 @@ local function merge_scan(st, data, light)
 		col.checked, col.estimated, col.stale = not previous.estimated, previous.estimated, true
 		col.remoteDependent = col.remoteDependent or previous.remoteDependent
 		col.bundles, col.cells = previous.bundles, {}
-		col.reason = "What omp loads may have changed. Check with omp."
-		data.reachStale = true
+		col.reason = "What loads changed since the last check"
 		for id, raw_cell in previous.raw_cells do
 			local item = old.items[tonumber(id)]
 			if item and keep[item.key] then col.cells[tostring(index[item.key])] = raw_cell end
@@ -245,7 +256,7 @@ local function receive(st, data, mode)
 		st.undo = nil
 		if st.callbacks.save then st.callbacks.save() end
 	end
-	st.fingerprint, st.lists = data.fingerprint, data.lists or {}
+	st.fingerprint, st.reach, st.lists = data.fingerprint, data.reach, data.lists or {}
 	st.owner_sources = {}
 	if data.ownerSources then
 		for _, rows in { data.items, data.bundles } do
@@ -353,7 +364,7 @@ end
 -- Rows from a full scan of this visit or one before it, with no change the
 -- light scan has found since.
 local function fresh(st)
-	if not st.model or st.provisional or st.error or not st.full_at or st.model.reach_stale or st.unverified then return false end
+	if not st.model or st.provisional or st.error or not st.full_at or st.unverified then return false end
 	if now(st) - st.full_at >= FRESH_MS then return false end
 	for _, col in st.model.columns do if col.stale or col.remoteDependent then return false end end
 	return true
@@ -380,10 +391,11 @@ local function scan_args(st, mode, budget)
 	return args, input
 end
 
-local scan, watch
-
 -- One reply of a scan that started in this visit's write state. A probe that
--- finds a change asks for a full scan and shows nothing of its own.
+-- finds a change asks for a full scan and shows nothing of its own. A timer
+-- scan that finds one shows it at once, with the last check for the items
+-- that did not change, and asks for a full scan. Its fingerprint is the new
+-- one, so a full scan that fails runs again only after the next change.
 local function apply(st, data, mode)
 	if (mode == "light" or mode == "probe") and data.unchanged then
 		-- A probe comes from an open, and a leave dropped what these read: read them again.
@@ -398,14 +410,34 @@ local function apply(st, data, mode)
 	local light = mode == "light"
 	if light and not st.model then return end
 	data.omp = data.omp or st.model.omp
+	-- Only the start context changed (a probe began or ended): the rows, the columns and any
+	-- check error stay; the costs and the fingerprint follow the reply.
+	local same = light and data.reach ~= nil and data.reach == st.reach
+	if same and st.owner_sources then
+		for source, stamp in st.owner_sources do
+			if not data.ownerSources or data.ownerSources[source] ~= stamp then same = false; break end
+		end
+	end
+	if same then
+		Model.set_context(st.model, data)
+		st.fingerprint = data.fingerprint
+		if data.sourceSupport then Sources.refresh(st, true) end
+		Git.refresh(st, true)
+		return
+	end
 	if light then merge_scan(st, data, true)
 	elseif st.model then
 		for _, notice in data.notices do
 			if notice.ownerCheckFailed then merge_scan(st, data, false); break end
 		end
 	end
-	if light and st.write.plan then st.write.stale = true end
+	if light then
+		-- A write that runs would drop the scan: its end starts it (`st.write_cli`).
+		if st.write_busy then st.held_check = true else queue(st, "full") end
+		if st.write.plan then st.write.stale = true end
+	end
 	if mode == "full" then
+		st.held_check = nil
 		-- `sourcesUnverified`: the scan could not stamp every project source omp reads.
 		st.full_at, st.needs_secrets, st.unverified = now(st), Write.needs_status(data), data.sourcesUnverified == true
 		save_cache(st, data)

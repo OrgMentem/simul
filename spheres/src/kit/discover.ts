@@ -2,14 +2,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { skillMatches, startupRemovalApplies } from "../plan.ts";
-import { discoveryEnv, discoveryLimit, DISCOVERY_TIMEOUT, NO_SANDBOX } from "./discovery-isolation.ts";
-import type { WorkerResult, WorkerRow } from "./discovery-worker.ts";
+import { discoveryEnv, discoveryLimit, DISCOVERY_TIMEOUT, DiscoveryTimeout, NO_SANDBOX } from "./discovery-isolation.ts";
+import type { DeclarativeInput, WorkerResult, WorkerRow } from "./discovery-worker.ts";
 import { installedOmp, ompAbsence, runHostedWorker, type OmpHost } from "./omp-host.ts";
 import { projectKit, scanKit, sourceBundle, type KitScan } from "./scan.ts";
 import { KIT_VERSION, type KitCell, type KitItem, type KitNotice } from "./types.ts";
 import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
+const BATCH_OVERHEAD = 64 * 1024;
 const packageProvider = /^(?:agent-plugins|claude-plugins|skillshare)$/;
 const key = (item: Pick<KitItem, "kind" | "path" | "name">) => `${item.kind}\0${canonicalPath(item.path)}\0${["mcp", "command"].includes(item.kind) ? item.name : ""}`;
 
@@ -79,19 +80,46 @@ export function discoveryFailure(version: string | null, error: unknown): string
 
 /** Cache only within an immutable static snapshot. A new scan always reads new disk facts. */
 const snapshotResults = new WeakMap<KitScan, Map<string, Promise<KitDiscovery>>>();
-export function discoverKit(sphere: string, options: DiscoveryOptions = {}, kit = scanKit()): Promise<KitDiscovery> {
+function snapshotCache(kit: KitScan) {
 	let cache = snapshotResults.get(kit);
 	if (!cache) snapshotResults.set(kit, cache = new Map());
-	const cacheKey = JSON.stringify([sphere, options.project, options.trust, options.omp]);
-	let result = cache.get(cacheKey);
+	return cache;
+}
+const cacheKey = (sphere: string, options: DiscoveryOptions) => JSON.stringify([sphere, options.project, options.trust, options.omp]);
+
+export function discoverKit(sphere: string, options: DiscoveryOptions = {}, kit = scanKit()): Promise<KitDiscovery> {
+	const cache = snapshotCache(kit), id = cacheKey(sphere, options);
+	let result = cache.get(id);
 	if (!result) {
 		result = discoverSnapshot(sphere, options, kit);
-		cache.set(cacheKey, result);
+		cache.set(id, result);
 	}
 	return result;
 }
 
-async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: KitScan): Promise<KitDiscovery> {
+interface WorkerJob { omp: OmpHost; project: string; input: DeclarativeInput }
+type WorkerOutcome = { result: WorkerResult } | { error: unknown };
+
+/** The worker job that checks a project with omp, or why the static scan alone answers for it. */
+function workerJob(project: string | null, omp: OmpHost | undefined, kit: KitScan): WorkerJob | string {
+	if (!project || !fs.existsSync(project)) return "Varies by project; choose an existing project folder";
+	if (!omp) return `Not checked with omp: ${ompAbsence().reason}`;
+	const policy = kit.policy.present ? kit.policy.raw : null;
+	const remotes = kit.policy.present && kit.policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote"))
+		? projectFacts(project).remotes : [];
+	return { omp, project, input: { policy, remotes } };
+}
+
+/** One sphere's check as the static scan sees it, and its report when omp does not check the project. */
+interface SphereCheck {
+	sphere: string;
+	project: string | null;
+	omp: OmpHost | undefined;
+	notices: KitNotice[];
+	fallback(reason: string): KitDiscovery;
+}
+
+function sphereCheck(sphere: string, options: DiscoveryOptions, kit: KitScan): SphereCheck {
 	const spec = kit.policy.present && kit.policy.spheres.find(s => s.name === sphere);
 	if (!spec) throw new Error(`Unknown sphere: ${sphere}`);
 	const project = options.project ? path.resolve(options.project) : spec.projects_folder;
@@ -104,17 +132,71 @@ async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: 
 		version: KIT_VERSION, sphere, project, ompVersion: version ?? null, status: "unchecked", notices: [...notices, { message: reason }],
 		cells: staticItems.map(item => ({ ...item, state: "unknown", reason })), spheres: projection?.plan.spheres ?? [sphere], bundles: projection?.plan.bundles ?? [],
 	});
-	if (!project || !fs.existsSync(project)) return fallback("Varies by project; choose an existing project folder");
-	if (!omp) return fallback(`Not checked with omp: ${ompAbsence().reason}`);
-	const policy = kit.policy.present ? kit.policy.raw : null;
-	const remotes = kit.policy.present && kit.policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote"))
-		? projectFacts(project).remotes : [];
-	const limits = { ms: discoveryLimit(DISCOVERY_WORKER_MS), bytes: MAX_OUTPUT };
-	let result: WorkerResult;
+	return { sphere, project, omp, notices, fallback };
+}
+
+async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: KitScan): Promise<KitDiscovery> {
+	const check = sphereCheck(sphere, options, kit), job = workerJob(check.project, check.omp, kit);
+	if (typeof job === "string") return check.fallback(job);
+	let outcome: WorkerOutcome;
 	try {
-		result = await limited(() => runHostedWorker<WorkerResult>(omp, { mode: "declarative", agentDir: kit.agentDir, home: kit.home, project, input: { policy, remotes } },
-			{ env: discoveryEnv(kit.home, kit.agentDir), ...limits }));
-	} catch (error) { return fallback(discoveryFailure(omp.version, error)); }
+		outcome = { result: await limited(() => runHostedWorker<WorkerResult>(job.omp,
+			{ mode: "declarative", agentDir: kit.agentDir, home: kit.home, project: job.project, input: job.input },
+			{ env: discoveryEnv(kit.home, kit.agentDir), ms: discoveryLimit(DISCOVERY_WORKER_MS), bytes: MAX_OUTPUT })) };
+	} catch (error) { outcome = { error }; }
+	return finishCheck(check, job, options, kit, outcome);
+}
+
+/** One omp start for many projects: the time for one check and 1.5 s for each other project, at most 20 s. */
+function batchLimit(jobs: number) {
+	return discoveryLimit(Math.min(20_000, DISCOVERY_WORKER_MS + 1_500 * (jobs - 1)));
+}
+
+export interface DiscoveryBatch {
+	omp: OmpHost | null;
+	/**
+	 * Give `discoverKit(sphere, { omp }, kit)` this batch's report for each
+	 * sphere. `kit` is a scan that read the same spheres file as the batch's
+	 * scan; owners and notices come from `kit`, as for a check of `kit` itself.
+	 */
+	attach(kit: KitScan): void;
+}
+
+/**
+ * Check the project of every sphere in one omp start. The child process starts
+ * before this returns, so a caller can do slow synchronous work while omp runs.
+ */
+export function startDiscoveryBatch(kit: KitScan, omp: OmpHost | null): DiscoveryBatch {
+	const spheres = kit.policy.present ? kit.policy.spheres : [];
+	const jobs = spheres.map(spec => workerJob(spec.projects_folder, omp ?? undefined, kit));
+	const run = jobs.filter(job => typeof job !== "string");
+	const replies = omp && run.length ? runHostedWorker<(WorkerResult | string | null)[]>(omp,
+		{ mode: "declarative-batch", agentDir: kit.agentDir, home: kit.home, jobBytes: MAX_OUTPUT, jobs: run.map(({ project, input }) => ({ project, input })) },
+		// The worker holds each job to the limit of one project's check; the rest is room for omp's own lines.
+		{ env: discoveryEnv(kit.home, kit.agentDir), ms: batchLimit(run.length), bytes: MAX_OUTPUT * run.length + BATCH_OVERHEAD }) : Promise.resolve([]);
+	// A failed batch fails each check; a job that the deadline stopped, or that never started, timed out.
+	const outcomes: Promise<WorkerOutcome[]> = replies.then(results => results.map(result => result === null
+		? { error: new DiscoveryTimeout("the batch reached its deadline before this project's check finished") }
+		: typeof result === "string" ? { error: new Error(`Discovery command failed: ${result}`) } : { result }),
+		(error: unknown) => run.map(() => ({ error })));
+	return { omp, attach(scan) {
+		const cache = snapshotCache(scan), options: DiscoveryOptions = { omp };
+		for (const [i, spec] of spheres.entries()) {
+			const id = cacheKey(spec.name, options), job = jobs[i];
+			if (cache.has(id)) continue;
+			cache.set(id, (async () => {
+				const check = sphereCheck(spec.name, options, scan);
+				if (typeof job === "string") return check.fallback(job);
+				return finishCheck(check, job, options, scan, (await outcomes)[run.indexOf(job)]);
+			})());
+		}
+	} };
+}
+
+async function finishCheck(check: SphereCheck, { omp, project }: WorkerJob, options: DiscoveryOptions, kit: KitScan, outcome: WorkerOutcome): Promise<KitDiscovery> {
+	if ("error" in outcome) return check.fallback(discoveryFailure(omp.version, outcome.error));
+	const { result } = outcome, { sphere, notices } = check;
+	const limits = { ms: discoveryLimit(DISCOVERY_WORKER_MS), bytes: MAX_OUTPUT };
 	if (result.warnings) notices.push({ message: `omp reported ${result.warnings} discovery or policy warning(s)` });
 	const attached = new Set(result.bundles);
 	const known = new Map<string, KitItem>();

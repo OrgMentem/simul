@@ -53,6 +53,19 @@ local function finish(raw)
 	inputs.reply = raw
 	table.remove(requests, 1).done({ status = 0, stdout = "reply" })
 end
+-- An empty page asks for the light scan's estimates beside its full scan;
+-- most checks here answer the full scan alone.
+local function scan_kind(entry)
+	local argv = type(entry) == "table" and entry.argv
+	if type(argv) == "string" then return argv:match(" scan (%-%-%a+)") end
+	return argv and argv[6] == "scan" and argv[7]
+end
+local function open_page(st, sphere, queue)
+	queue = queue or requests
+	local before = #queue
+	Kit.open(st, sphere)
+	if scan_kind(queue[before + 1]) == "--refresh" and scan_kind(queue[before + 2]) == "--reach" then table.remove(queue, before + 1) end
+end
 -- A scan with MCP servers or a possible secret asks for the secret status next.
 local function drain_secrets()
 	if requests[1] and table.find(requests[1].argv, "secret") then
@@ -65,11 +78,20 @@ local state = Kit.init({}, api, nil, {
 	reveal = function(path) revealed = path end,
 })
 Kit.open(state)
+check("an empty page asks for the estimates beside the full scan",
+	#requests == 2 and requests[1].argv[7] == "--refresh" and #requests[1].argv == 8 and requests[2].argv[7] == "--reach")
+local painting = table.remove(requests, 1)
 Kit.leave(state)
 Kit.open(state)
 check("a second visit waits for the first scan to end", #requests == 1)
 finish(scan(1, "missing"))
-check("an old result cannot reach a new visit", state.model == nil and #requests == 1)
+check("a result from before this visit shows, and a light scan checks it",
+	state.model and state.model.omp.status == "missing" and #requests == 1 and requests[1].argv[7] == "--refresh")
+inputs.reply = scan(0)
+painting.done({ status = 0, stdout = "reply" })
+check("late estimates never replace a full scan", state.model.omp.status == "missing")
+finish(scan(1))
+check("a change since that result asks for a full scan", #requests == 1 and requests[1].argv[7] == "--reach" and state.model.omp.status == "missing")
 finish(scan(2))
 local model = state.model
 local first = model.columns[1]
@@ -105,7 +127,7 @@ local unchecked = scan(0)
 local deadline = "Estimate · Not checked with omp 9.9.9: The isolated omp discovery check timed out"
 unchecked.columns[1].checked, unchecked.columns[1].estimated, unchecked.columns[1].reason = false, true, deadline
 local estimates = Kit.init({}, api, nil, { render = function() end, focus = function() end })
-Kit.open(estimates)
+open_page(estimates)
 finish(unchecked)
 local function deadline_visible(node)
 	if node.p and node.p.title == deadline then return true end
@@ -171,7 +193,7 @@ api.json.encode = function(value)
 end
 do
 	local pick = Kit.init({}, api, nil, { render = function() end, focus = function() end })
-	Kit.open(pick)
+	open_page(pick)
 	local shelves = scan(7)
 	table.insert(shelves.bundles, { kind = "shelf", path = "/home/clone/shelf" })
 	table.insert(shelves.bundles, { kind = "shelf", path = "/home/config/shelf", localShelf = true })
@@ -189,7 +211,7 @@ local writer = Kit.init(pane, api, nil, { render = function() end, focus = funct
 	save = function() saved = Kit.save(Kit.get(pane)); return true end })
 local firstScan = scan(7)
 firstScan.fingerprint = "before"
-Kit.open(writer)
+open_page(writer)
 finish(firstScan)
 do
 	local col = writer.model.columns[writer.column]
@@ -269,13 +291,13 @@ table.remove(timers, 1).callback()
 check("leaving Kit stops ten-second scans", #requests == 0 and #timers == 0)
 
 local clone = Kit.init({}, api, { recover_id = "cloned", recover_op = "apply" }, { render = function() end, focus = function() end })
-Kit.open(clone)
+open_page(clone)
 Kit.leave(clone)
 finish({ version = 1, id = "cloned", op = "init-existing", phase = "done",
 	kitFolder = { path = "/home/cloned", consent = true, missing = { "/home/extra/.agents" } } })
 local linked_clone = Kit.save(clone)
 clone = Kit.init({}, api, linked_clone, { render = function() end, focus = function() end })
-Kit.open(clone)
+open_page(clone)
 finish(scan(7))
 check("reopening after linking a clone offers consent and names missing bundles",
 	clone.undo.id == "cloned" and clone.write.form.kind == "consent" and clone.write.form.target == "/home/cloned"
@@ -286,7 +308,7 @@ table.remove(timers, 1).callback()
 local reloadedPane = {}
 local reloaded = Kit.init(reloadedPane, api, { recover_id = "saved-plan", recover_op = "apply" },
 	{ render = function() end, focus = function() end })
-Kit.open(reloaded)
+open_page(reloaded)
 reloaded.wide = true
 check("reopening asks the journal about an in-flight Apply", requests[1].argv[6] == "recover")
 Kit.leave(reloaded)
@@ -294,7 +316,7 @@ finish({ version = 1, id = "saved-plan", op = "move", phase = "done" })
 check("reopening after a completed Apply restores its Undo", reloaded.undo.id == "saved-plan" and not reloaded.recover_id)
 do
 	local gone = Kit.init({}, api, { recover_id = "gone", recover_op = "apply" }, { render = function() end, focus = function() end })
-	Kit.open(gone)
+	open_page(gone)
 	check("reopening asks the journal about the saved change", requests[1].argv[6] == "recover")
 	Kit.leave(gone)
 	finish({ version = 1, id = "gone", refused = "No Kit operation with ID gone exists on this host", missing = true })
@@ -307,7 +329,7 @@ before.fingerprint, before.policyFile = "new", "/home/spheres.json"
 before.items[5].discovered = true
 local ledger = Kit.save(reloaded)
 check("a hidden Kit restores the journal result without another action", ledger.undo.id == "saved-plan" and not ledger.recover_id)
-Kit.open(reloaded)
+open_page(reloaded)
 finish(before)
 Kit.act(reloaded, "kit-w-row-edit", reloaded.stamp .. ":1")
 finish({ version = 1, fields = { { key = "description", value = "before", present = true } } })
@@ -316,11 +338,10 @@ edit.buffers.description.text = "new text"
 Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
 check("a matrix click cannot discard an open inline edit", reloaded.write.form == edit and edit.buffers.description.text == "new text")
 Kit.leave(reloaded)
-Kit.open(reloaded)
-local returnScan = scan(10)
-returnScan.fingerprint, returnScan.policyFile = "new", "/home/spheres.json"
-returnScan.items[5].discovered = true
-finish(returnScan)
+open_page(reloaded)
+check("returning to Kit keeps a fresh check and asks the light scan only",
+	#requests == 1 and requests[1].argv[7] == "--refresh" and requests[1].argv[9] == "new")
+finish({ version = 1, unchanged = true })
 check("returning to Kit restores the edited item and its unsaved text",
 	reloaded.selected == edit.item and reloaded.write.form == edit and edit.buffers.description.text == "new text")
 do
@@ -406,8 +427,8 @@ Kit.act(reloaded, "kit-w-new-list")
 reloaded.write.form.buffers.name.text = "Publish later"
 Kit.act(reloaded, "kit-w-restricted")
 Kit.leave(Kit.get(reloadedPane))
-Kit.open(reloaded)
-finish(pattern_scan())
+open_page(reloaded)
+finish({ version = 1, unchanged = true })
 Kit.act(reloaded, "kit-w-review")
 check("New list keeps its name, restriction, and target on return",
 	inputs.request.op == "new-list" and inputs.request.list == "Publish later" and inputs.request.restricted
@@ -421,8 +442,8 @@ reloaded.write.form.buffers.name.text = "Demos"
 reloaded.write.form.buffers.path.text = "~/demos"
 Kit.act(reloaded, "kit-w-sphere", "alpha")
 Kit.leave(reloaded)
-Kit.open(reloaded)
-finish(pattern_scan())
+open_page(reloaded)
+finish({ version = 1, unchanged = true })
 check("New bundle keeps its name, path, and sphere on return",
 	reloaded.write.form.buffers.name.text == "Demos" and reloaded.write.form.buffers.path.text == "~/demos"
 		and reloaded.write.form.spheres.alpha)
@@ -443,7 +464,7 @@ Kit.act(reloaded, "kit-w-consent", "/home/alpha/.agents")
 local record = Kit.save(reloaded)
 Kit.leave(reloaded)
 local returned = Kit.init({}, api, record, { render = function() end, focus = function() end })
-Kit.open(returned)
+open_page(returned)
 local prior = pattern_scan()
 prior.fingerprint = "remote-old"
 prior.columns[1].checked, prior.columns[1].estimated, prior.columns[1].remoteDependent = false, true, true
@@ -480,7 +501,7 @@ check("Apply shows but does not approve the CLI replacement draft",
 
 local callbacks = { render = function() end, focus = function() end }
 local consent = Kit.init({}, api, { write = { form = { kind = "consent", target = "/home/alpha/.agents" } } }, callbacks)
-Kit.open(consent)
+open_page(consent)
 finish(pattern_scan())
 Kit.act(consent, "kit-w-grant", "/home/alpha/.agents")
 local receipt = "00000000-0000-0000-0000-000000000001"
@@ -491,7 +512,7 @@ local interrupted_grant = Kit.save(consent)
 Kit.leave(consent)
 table.clear(requests)
 local after_grant = Kit.init({}, api, interrupted_grant, callbacks)
-Kit.open(after_grant)
+open_page(after_grant)
 check("a reload sends the original Grant operation", #requests == 1 and inputs.request.operation == receipt)
 local busy = { version = 1, refused = "Another Kit command is writing on this host; try again", retryable = true }
 finish(busy)
@@ -511,7 +532,7 @@ check("Undo saves the receipt before calling the CLI", interrupted_undo.consent_
 Kit.leave(after_grant)
 table.clear(requests)
 local after_undo = Kit.init({}, api, interrupted_undo, callbacks)
-Kit.open(after_undo)
+open_page(after_undo)
 finish(busy)
 finish(pattern_scan())
 check("a busy journal keeps the Undo receipt after reload", Kit.save(after_undo).consent_pending.receipt == receipt)
@@ -524,7 +545,7 @@ check("a recovered consent Undo clears the old receipt", Kit.save(after_undo).un
 -- a live-looking Close that did nothing left the phone user stuck.
 table.clear(requests)
 local slow_grant = Kit.init({}, api, { write = { form = { kind = "consent", target = "/home/alpha/.agents" } } }, callbacks)
-Kit.open(slow_grant)
+open_page(slow_grant)
 finish(pattern_scan())
 Kit.act(slow_grant, "kit-w-grant", "/home/alpha/.agents")
 finish({ version = 1, operation = receipt })
@@ -552,7 +573,7 @@ Kit.leave(slow_grant)
 -- ends it, and neither one can run while a write is in flight.
 table.clear(requests)
 local older = Kit.init({}, api, { undo = { id = "old-plan", op = "adopt-bundle" } }, callbacks)
-Kit.open(older)
+open_page(older)
 finish(pattern_scan())
 older.write.openUndo = { id = "old-plan", op = "adopt-bundle" }
 Kit.act(older, "kit-w-review-journal")
@@ -612,7 +633,7 @@ check("Undo also clears the wide project result and keeps the checked path",
 	after_undo.project_result == nil and after_undo.project_pending == nil and after_undo.project.text == "/home/alpha/nested")
 
 local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end })
-Kit.open(adopted)
+open_page(adopted)
 local adoption_scan = scan(10)
 adoption_scan.closedAdoptions = { "adopted" }
 finish(adoption_scan)
@@ -645,7 +666,7 @@ end
 local checked = { kind = "chezmoi", source = template, reason = "chezmoi template", writable = false }
 local unchecked = { kind = "git", writable = true }
 local cx = { cols = 48, rows = 45 }
-Kit.open(owner_page)
+open_page(owner_page)
 finish(owner_scan("initial", "original", checked))
 Kit.act(owner_page, "kit-row", owner_page.stamp .. ":2")
 tick()
@@ -729,7 +750,7 @@ do
 	local function page_with(data, saved_state)
 		local st = Kit.init({}, api, saved_state, { render = function() end, focus = function() end,
 			reveal = function() end, open = function(path) opened = path end })
-		Kit.open(st)
+		open_page(st)
 		finish(data)
 		drain_secrets()
 		Kit.progress(st)
@@ -905,7 +926,7 @@ do
 		Kit.act(page, "kit-owner-open", local_source)
 		check("opening the verified source does not run a command", opened == local_source and #requests == 0)
 		Kit.leave(page)
-		Kit.open(page)
+		open_page(page)
 		refresh()
 		opened = nil
 		Kit.act(page, "kit-owner-open", local_source)
@@ -1044,7 +1065,7 @@ do
 		finish({ version = 1, id = "left", effect = "hash", phase = "planned" })
 		Kit.act(page, "kit-w-apply", "left:hash")
 		Kit.leave(page)
-		Kit.open(page)
+		open_page(page)
 		ready("ready")
 		check("a host readiness result from a prior Kit visit only refreshes, never applies",
 			#requests == 1 and requests[1].argv[6] == "scan" and not page.recover_id)
@@ -1156,7 +1177,7 @@ do
 		budget = function() return budget end, set_budget = function(value) budget = value end,
 		open = function(path) opened = path end, save = function() return true end,
 	})
-	Kit.open(page)
+	open_page(page)
 	local budget_arg = table.find(requests[1].argv, "--start-budget")
 	check("the first Kit scan passes the selected start budget", budget_arg and requests[1].argv[budget_arg + 1] == "32000")
 	finish(raw)
@@ -1250,7 +1271,7 @@ do
 	}
 	local st = Arena.init({ ui = {}, settings = { start_budget = "24000" },
 		list = { focus_home = "/home", focus_spheres_file = reg } }, nil)
-	Kit.open(st)
+	open_page(st)
 	local i = table.find(argv, "--start-budget")
 	check("the Arena scan forwards Simul's start budget", i and argv[i + 1] == "24000")
 	check("the Arena sends the largest current project start per sphere without copying probe contents",
@@ -1369,7 +1390,7 @@ do
 	local function notice(i)
 		click("kit-proactive=" .. page.stamp .. ":" .. i)
 	end
-	Kit.open(page)
+	open_page(page)
 	finish(raw)
 	finish({ version = 1, sources = {}, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" } })
 	local body = View.body(page, nil, cx)
@@ -1651,7 +1672,7 @@ do
 	data.managedOn = "studio"
 	data.kitFolder = "/home/.config/simul/kit"
 	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function() end })
-	Kit.open(page)
+	open_page(page)
 	finish(data)
 	Kit.progress(page)
 	local wide, phone = { cols = 160, rows = 45 }, { cols = 48, rows = 45 }
@@ -1734,7 +1755,7 @@ do
 		unavailable = "secret-not-readable-on-devbox" })
 	data.columns[1].cells[tostring(#data.items)] = { state = "closed", reason = "Not in the file omp loads" }
 	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function() end })
-	Kit.open(page)
+	open_page(page)
 	finish(data)
 	Kit.progress(page)
 	local wide = { cols = 160, rows = 45 }
@@ -1808,7 +1829,7 @@ do
 	page = Kit.init({}, secret_api, nil, { render = function() end, focus = function() end, reveal = function() end,
 		open = function() end, save = function() saved_state = Kit.save(page); return true end })
 	page.wide = true
-	Kit.open(page)
+	open_page(page, nil, calls)
 	reply(raw)
 	check("a scan with MCP servers asks for the secret status", verb() == "status")
 	reply(status(false))
@@ -1977,7 +1998,7 @@ do
 	local function click(act) Kit.event(page, { ev = "action", act = act }) end
 	local raw = scan(1)
 	raw.kitFolder = "/home/kit"
-	Kit.open(page)
+	open_page(page, nil, queue)
 	reply(raw)
 	check("a scan with a Kit folder reads its Git state", queue[1].argv:find("git status", 1, true) ~= nil)
 	reply(status({ repo = false }))
@@ -2092,7 +2113,7 @@ do
 	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
 		save = function() return true end })
 	table.clear(requests)
-	Kit.open(page)
+	open_page(page)
 	finish(pattern_scan())
 	local function edit(i, value)
 		Kit.act(page, "kit-w-row-edit", page.stamp .. ":" .. i)
@@ -2130,7 +2151,7 @@ do
 	kv.kit_tour_seen_v1 = nil
 	local queued = Kit.init({}, api, nil, { render = function() end, focus = function() end, folder_settings = true })
 	Kit.enter(queued)
-	Kit.open(queued)
+	open_page(queued)
 	Kit.queue(queued, "kit-w-setup-folder")
 	check("a queued Kit form waits for the scan", queued.write.form == nil and queued.queued == "kit-w-setup-folder")
 	-- Installing Spheres reloads the plugin before the scan: the saved view keeps the ask.
@@ -2139,7 +2160,7 @@ do
 	while requests[1] do table.remove(requests, 1) end
 	queued = Kit.init({}, api, saved, { render = function() end, focus = function() end, folder_settings = true })
 	Kit.enter(queued)
-	Kit.open(queued)
+	open_page(queued)
 	local raw = scan(2)
 	raw.defaultKitFolder = "/home/.config/simul/kit"
 	finish(raw)
@@ -2162,10 +2183,10 @@ end
 do
 	while requests[1] do table.remove(requests, 1) end
 	local left = Kit.init({}, api, nil, { render = function() end, focus = function() end, folder_settings = true })
-	Kit.open(left)
+	open_page(left)
 	Kit.queue(left, "kit-w-init-existing")
 	Kit.leave(left)
-	Kit.open(left)
+	open_page(left)
 	local raw = scan(2)
 	raw.defaultKitFolder = "/home/.config/simul/kit"
 	-- The first visit's scan ends after the second visit began, so Kit scans again.
@@ -2174,4 +2195,160 @@ do
 	drain_secrets()
 	check("leaving Kit drops a form asked for from Settings", left.write.form == nil and left.queued == nil)
 	Kit.leave(left)
+end
+
+do
+	-- After a reload, the last full reply on disk shows at once; a dropped
+	-- ten-second tick starts again from the next scan reply.
+	local files, queue, replies, ticks = {}, {}, {}, {}
+	local home, clock = "/home/cache", 0
+	local disk_api = {
+		plugin = { id = "spheres", dir = "/spheres", data = "/data" },
+		getenv = function(name) return if name == "HOME" then home else nil end,
+		kv = { get = function() return nil end, set = function() end },
+		now = function() return clock end,
+		timer = function(delay, fn) table.insert(ticks, { delay = delay, fn = fn }) end,
+		fs = {
+			read = function(path) return files[path] or error("no file " .. path) end,
+			write = function(path, text) files[path] = text end,
+		},
+		json = {
+			encode = function(value)
+				local token = "encoded" .. tostring(value)
+				replies[token] = value
+				return token
+			end,
+			decode = function(text) return replies[text] end,
+		},
+		process = { run = function(argv, _, done) table.insert(queue, { argv = argv, done = done }) end },
+	}
+	local function answer(raw)
+		local token = "reply" .. #files .. "-" .. #queue .. "-" .. tostring(raw)
+		replies[token] = raw
+		table.remove(queue, 1).done({ status = 0, stdout = token })
+	end
+	local function kinds()
+		local out = {}
+		for _, entry in queue do table.insert(out, scan_kind(entry) or "?") end
+		return table.concat(out, " ")
+	end
+	local function chip(st, text)
+		return any_node(View.body(st), function(p) return p.text == text end)
+	end
+	-- Kit keeps its states by the page's ui, weakly: hold each ui here.
+	local uis = {}
+	local function page()
+		local ui = {}
+		table.insert(uis, ui)
+		return Kit.init(ui, disk_api, nil, { render = function() end, focus = function() end, reveal = function() end })
+	end
+	local first = page()
+	Kit.open(first)
+	check("an empty page with nothing on disk asks for estimates and the full scan", kinds() == "--refresh --reach")
+	local estimates = scan(1)
+	estimates.omp, estimates.columns[1].checked, estimates.columns[1].estimated = nil, false, true
+	answer(estimates)
+	check("the estimates show at once and say the check is running",
+		first.model and first.model.omp.status == "checking" and chip(first, "Checking") and not chip(first, "omp not found"))
+	local full = scan(2)
+	table.insert(full.notices, { kind = "mcp-start-failure", path = "/home/alpha/.agents/mcp.json", name = "tools",
+		message = "token ghp_cached", action = { label = "View error" } })
+	answer(full)
+	local stored = replies[files["/data/kit-last-scan.json"]]
+	check("the full scan replaces the estimates and goes to disk",
+		first.model.omp.status == "ready" and not first.provisional and not chip(first, "Checking") and stored and stored.reply.items[1])
+	check("the file on disk never holds an MCP server's start error", stored.reply.notices[#stored.reply.notices].message == nil
+		and full.notices[#full.notices].kind == "mcp-start-failure")
+	Kit.leave(first)
+
+	local reloaded = page()
+	Kit.open(reloaded)
+	check("after a reload the last check shows before any scan replies",
+		reloaded.model and reloaded.model.omp.status == "ready" and reloaded.provisional and kinds() == "--reach" and chip(reloaded, "Checking"))
+	Kit.leave(reloaded)
+	answer(scan(3))
+	Kit.open(reloaded)
+	check("a scan that ended while Kit was hidden shows on return, and a light scan checks it",
+		not reloaded.provisional and reloaded.model.items[4].mtime == 3 and kinds() == "--refresh")
+	answer(nil)
+	check("a light scan that fails asks for the full scan", kinds() == "--reach")
+	answer(scan(4))
+
+	-- Tern dropped the due tick: no chain runs until a reply starts one.
+	table.clear(ticks)
+	clock = 31000
+	Kit.act(reloaded, "kit-refresh")
+	answer(scan(5))
+	check("a scan reply starts the ten-second scan again after a dropped tick", #ticks == 1 and ticks[1].delay == 10000)
+	table.remove(ticks, 1).fn()
+	check("the new chain asks for the light scan", kinds() == "--refresh")
+	answer({ version = 1, unchanged = true })
+	Kit.leave(reloaded)
+
+	Kit.open(reloaded)
+	check("a quick return asks the light scan only", kinds() == "--refresh")
+	Kit.leave(reloaded)
+	reloaded.write_scan()
+	Kit.open(reloaded)
+	check("a return during a scan waits for it", kinds() == "--refresh")
+	answer({ version = 1, unchanged = true })
+	check("a change that ended while Kit was hidden gets its full scan when the old scan ends", kinds() == "--reach")
+	answer(scan(6))
+	Kit.leave(reloaded)
+	reloaded.model.columns[1].remoteDependent = true
+	Kit.open(reloaded)
+	check("a sphere that a Git remote decides is checked with omp on every return", kinds() == "--reach")
+	local unverified = scan(7)
+	unverified.sourcesUnverified = true
+	answer(unverified)
+	Kit.leave(reloaded)
+	Kit.open(reloaded)
+	check("a scan that could not stamp every project source is checked with omp on every return", kinds() == "--reach")
+	answer(scan(8))
+	Kit.leave(reloaded)
+
+	home = "/home/other"
+	local other = page()
+	Kit.open(other)
+	check("another home does not read this home's last check", other.model == nil and kinds() == "--refresh --reach")
+	local estimate = table.remove(queue, 1)
+	answer(nil)
+	replies.late = scan(1)
+	estimate.done({ status = 0, stdout = "late" })
+	check("estimates that come after a failed check keep its error", other.model == nil and other.error ~= nil)
+	Kit.leave(other)
+
+	home = "/home/saved"
+	local wanted = scan(1).items[4]
+	local saved_ui = {}
+	local saved_item = Kit.init(saved_ui, disk_api, { item = Model.key(wanted), cursor = Model.key(wanted) },
+		{ render = function() end, focus = function() end, reveal = function() end })
+	Kit.open(saved_item)
+	local partial = scan(1)
+	partial.omp = nil
+	table.remove(partial.items, 4)
+	answer(partial)
+	Kit.progress(saved_item)
+	check("estimates without the saved item keep it and the cursor for the full scan",
+		saved_item.model and saved_item.selected == nil and saved_item.cursor_key == Model.key(wanted))
+	answer(scan(1))
+	Kit.progress(saved_item)
+	check("the full scan opens the saved item under the cursor",
+		saved_item.selected == Model.key(wanted) and saved_item.cursor_key == Model.key(wanted))
+	Kit.leave(saved_item)
+
+	home = "/home/retry"
+	local retry = page()
+	Kit.open(retry)
+	Kit.leave(retry)
+	Kit.open(retry)
+	local first_estimate = table.remove(queue, 1)
+	answer(nil)
+	check("a first scan that fails after a return is tried again", retry.error == nil and kinds() == "--reach")
+	replies.stale_estimate = scan(1)
+	first_estimate.done({ status = 0, stdout = "stale_estimate" })
+	check("estimates from the earlier visit do not show", retry.model == nil)
+	answer(scan(2))
+	check("the second try shows the rows", retry.model and retry.model.omp.status == "ready")
+	Kit.leave(retry)
 end

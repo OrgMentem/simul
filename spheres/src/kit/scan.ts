@@ -26,6 +26,8 @@ export interface ScanOptions {
 	home?: string;
 	agentDir?: string;
 	policy?: SpheresFile;
+	/** What reading `policy` reported; only with `policy`. */
+	policyWarnings?: string[];
 	items?: KitItem[];
 	consent?: readonly string[];
 	chezmoi?: string | false;
@@ -212,11 +214,18 @@ function itemSettings(config?: Record<string, unknown>, base?: ItemSettings): It
 }
 
 
+/** Read the spheres file once for two scans that must see the same one. */
+export function kitPolicy(): Pick<ScanOptions, "policy" | "policyWarnings"> {
+	const home = os.homedir(), agentDir = ompProfile();
+	const { policy, warnings } = readActivePolicy(kitLocation(home).policyFile, home, () => agentDir);
+	return { policy, policyWarnings: warnings };
+}
+
 export function scanKit(options: ScanOptions = {}): KitScan {
 	const home = options.home ?? os.homedir();
 	const agentDir = options.agentDir ?? ompProfile();
 	const { policyFile, kitFolder } = kitLocation(home);
-	const selected = options.policy ? { policy: options.policy, warnings: [] } : readActivePolicy(policyFile, home, () => agentDir);
+	const selected = options.policy ? { policy: options.policy, warnings: options.policyWarnings ?? [] } : readActivePolicy(policyFile, home, () => agentDir);
 	const policy = canonicalSpheresFile(selected.policy);
 	const state = localState(agentDir, policyFile, home);
 	const notices: KitNotice[] = [

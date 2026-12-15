@@ -497,6 +497,7 @@ local function change(st, cmd, id, choice, open_undo, complete)
 	end
 	local function perform()
 		st.visit += 1
+		st.writes += 1
 		st.recover_id = id
 		st.recover_op = if cmd == "recover" then st.recover_op else cmd
 		if open_undo then write.openUndo = nil end
@@ -1131,6 +1132,7 @@ local function needs_status(data)
 	for _, notice in data.notices do if notice.kind == "rule-secret" then return true end end
 	return false
 end
+Write.needs_status = needs_status
 
 function Write.secret_status(st, data)
 	-- From a scan: once a visit (Kit.leave drops it), and again after a secret change.

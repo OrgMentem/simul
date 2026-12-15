@@ -226,7 +226,7 @@ local function status(st)
 	end
 	if st.error then
 		table.insert(out, { bad = true, text = "Check failed", title = st.error, label = "Try again", act = "kit-refresh" })
-	elseif omp.status ~= "ready" then
+	elseif omp.status ~= "ready" and omp.status ~= "checking" then
 		-- The scan says whether a column is an estimate; with none, nothing was checked.
 		local estimated = false
 		for _, col in st.model.columns do estimated = estimated or col.estimated == true end
@@ -246,7 +246,12 @@ local function status(st)
 	end
 	local git = Git.state(st)
 	if git then table.insert(out, { text = git.text, label = git.label, act = git.act, title = git.title, joined = true }) end
-	if st.model.reach_stale then
+	-- Rows from the last check (on disk, or before this visit) or estimates
+	-- stay in view while the full scan runs.
+	if st.pending == "full" then
+		table.insert(out, { text = "Checking with omp", short = "Checking", busy = true,
+			title = if st.provisional then "These rows are from the last check. Kit is checking with omp again." else "Kit is checking with omp." })
+	elseif st.model.reach_stale then
 		table.insert(out, { text = "May have changed", short = "Check with omp", label = "Check with omp",
 			title = "What omp loads may have changed. Check with omp.", act = if st.pending then nil else "kit-refresh" })
 	end
@@ -260,7 +265,7 @@ local function status_chips(st)
 		if s.bad then continue end
 		local label = if st.wide then s.text else s.short or s.text
 		if s.joined and s.label then label = label .. " · " .. s.label end
-		local kids = nodes(if s.busy then U.wait_spinner(s.label) else nil, U.text("", label, "t"))
+		local kids = nodes(if s.busy then U.wait_spinner(s.label or s.text) else nil, U.text("", label, "t"))
 		-- A control stays a button while it waits, so its box does not change.
 		table.insert(out, U.el(if s.label then "button" else "span", { key = "status-" .. i, class = "kit-tag kit-est" .. (if s.label and not s.act then " is-off" else ""),
 			title = s.title .. (s.more or ""),
@@ -279,7 +284,7 @@ local function status_rows(st, phone)
 			if s.bad then U.icon("x-circle") else nil,
 			U.el("span", { key = "t", class = "kit-status-t", title = s.title, text = if s.bad then s.text .. ": " .. s.title else s.text }),
 			if s.label then button("act", s.label, s.act) else nil,
-			if s.busy then U.wait_spinner(s.label) else nil
+			if s.busy then U.wait_spinner(s.label or s.text) else nil
 		), "status-" .. i))
 	end
 	return out

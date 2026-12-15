@@ -34,8 +34,12 @@ export type State = {
 	slow_at: number, -- clock() of the last slow line
 }
 
+-- The newest State: the window half makes one (window.luau), so a module that
+-- times a callback of its own adds to the same summary (lib/kit_arena.luau).
+Perf.shared = nil :: State?
+
 function Perf.new(clock: () -> number): State
-	return {
+	local state: State = {
 		clock = clock,
 		native = 0,
 		depth = 0,
@@ -48,6 +52,8 @@ function Perf.new(clock: () -> number): State
 		parts = {},
 		slow_at = -math.huge,
 	}
+	Perf.shared = state
+	return state
 end
 
 -- Records one time under `name`.

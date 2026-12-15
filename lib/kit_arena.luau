@@ -8,6 +8,10 @@ local Spheres = require("./spheres")
 local Store = require("./spheres_file")
 local Arena = {}
 local HELP = "https://orgmentem.github.io/simul/install/#spheres"
+-- Spheres answered "ready" in this VM. An install or update of Spheres
+-- reloads every plugin, so the answer holds until the VM ends: later visits
+-- open Kit at once and check Spheres beside it.
+local ready = false
 
 local function start_probes(roster)
 	local ok, raw = pcall(tern.kv.get, "probes_v1")
@@ -66,6 +70,12 @@ function Arena.init(roster, saved, frame, ask)
 		check_write = function(done) Presence.check(tern, done) end,
 		budget = function() return tostring(C.budget(roster.settings) or "off") end,
 		start_probes = function() return start_probes(roster) end,
+		-- Kit's ten-second tick goes into the perf summary as `cb.kit.tick`.
+		timed = function(name, fn, ...)
+			local Perf = require("./perf")
+			if Perf.shared then return Perf.call(Perf.shared, name, fn, ...) end
+			return fn(...)
+		end,
 		save = function() return pcall(function() roster.cx:save() end) end,
 		ask = ask,
 		-- The Kit folder's setup rows live in Settings › Projects › Kit (lib/kit_settings.luau).
@@ -82,8 +92,17 @@ local function check(st, ui)
 	Presence.ensure(tern, function(status)
 		if st.presence_pending ~= request then return end
 		st.presence_pending, st.status = nil, status
+		ready = status == "ready"
 		if not Arena.active(ui) then return end
-		if status == "ready" then st.install_error = nil; Kit.open(st, st.entry_sphere) end
+		if status == "ready" then st.install_error = nil; Kit.open(st, st.entry_sphere)
+		elseif st.active then
+			-- The early open was wrong: back to the page that says what Spheres needs.
+			-- A form asked for from Settings waits for Spheres, as it did before the open.
+			local asked = st.queued
+			Kit.leave(st)
+			Kit.enter(st)
+			st.queued = asked
+		end
 		st.entry_sphere = nil
 		st.callbacks.render()
 	end, { live = function() return st.presence_pending == request and Arena.active(ui) end })
@@ -100,7 +119,12 @@ function Arena.select(roster, saved, frame, ask, sphere)
 	if st.presence_pending then
 		return
 	end
-	st.status = nil
+	if ready then
+		st.status, st.entry_sphere = "ready", nil
+		Kit.open(st, sphere)
+	else
+		st.status = nil
+	end
 	check(st, ui)
 end
 

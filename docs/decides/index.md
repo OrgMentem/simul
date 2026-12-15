@@ -54,8 +54,8 @@ Simul finds a mid-turn request in two ways:
   the tool counts.
 
 The request ends, and the card goes back to **Working**, when the agent
-writes more text, when you or another agent send it a message, or when its
-turn ends. A finished turn then gets its own reason. Text in the same
+writes more text, when you or another agent send it a message, when you
+answer its question in the chat, or when its turn ends. A finished turn then gets its own reason. Text in the same
 message as the tool call does not end the request. If you dismiss the card,
 it stays in **Working** until the agent makes a new request.
 

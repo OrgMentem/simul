@@ -1582,7 +1582,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 	end
 	local panes: { [string]: Contracts.TurnFacts } = {}
 	for _, agent in list do
-		if locals == nil or locals[agent.pane] == true or agent.state == "parked" then
+		if locals == nil or locals[agent.pane] == true or agent.state == "parked" or agent.parked == true then
 			local key = tostring(agent.pane)
 			local facts = turns.panes[key]
 			if type(facts) == "table" then
@@ -2216,7 +2216,13 @@ local function poll(cx: WindowCx)
 		-- the lane of Tern's state (0.133.0), kept as `parked_state`, so a
 		-- finished turn queues it too; no verb reaches it until it is back.
 		agent.parked = if parked_ids[item.pane] then true else nil
-		if agent.parked and agent.state ~= "waiting_input" and agent.state ~= "exited" then
+		-- A working agent that asks you to act outside the chat (an open
+		-- mid-turn request you have not dismissed, simul.mid_turn) needs you
+		-- as a wait for input does: it keeps its state, marked parked.
+		local turn_facts = if turns ~= nil then turns.panes[tostring(item.pane)] else nil
+		local request = if type(turn_facts) == "table" and type(turn_facts.midturn) == "table" then turn_facts.midturn else nil
+		local asking = agent.state == "working" and request ~= nil and request.kind == "midturn" and request.at ~= agent.request_dismissed
+		if agent.parked and agent.state ~= "waiting_input" and agent.state ~= "exited" and not asking then
 			agent.parked_state = agent.state
 			agent.state = "parked"
 		end
@@ -4514,7 +4520,10 @@ local real_verbs = {
 				end
 				local known = Model.by_pane(agents, pane)
 				local parked = (info ~= nil and info.parked == true) or (known ~= nil and known.parked == true)
-				if parked and state ~= "waiting_input" then
+				-- A parked agent that asks you to act while it works keeps its
+				-- state in the list (poll), as one that waits for input does.
+				local asking = state == "working" and known ~= nil and known.state == "working" and known.parked == true
+				if parked and state ~= "waiting_input" and not asking then
 					state = "parked"
 				end
 				return { state = state, cwd = str(item.cwd) or "", session = session }, nil

@@ -218,4 +218,22 @@ do
 	check("picking another member reads that one after its own HOLD_MS", pane == 3 and since == NOW - 400, tostring(pane))
 end
 
+-- A mid-turn request's card is read per request: a second request in the
+-- same working spell is read again.
+do
+	local s = Read.new()
+	local function asking(at: number)
+		return list_of({ agent(9, 500, { state = "working", reason = { kind = "midturn", source = "signal", need = "Touch the key", at = at } }) })
+	end
+	Read.touch(s, 0)
+	local pane = step(s, ctx_of(asking(510), 9), HOLD + 10)
+	check("midturn: the first request's card is read", pane == 9)
+	pane = step(s, ctx_of(asking(510), 9), HOLD + 20)
+	check("midturn: the same request is not read twice", pane == nil)
+	Read.touch(s, HOLD + 30)
+	step(s, ctx_of(asking(520), 9), HOLD + 40)
+	pane = step(s, ctx_of(asking(520), 9), 2 * HOLD + 40)
+	check("midturn: a second request in the same working spell is read again", pane == 9)
+end
+
 T.done()

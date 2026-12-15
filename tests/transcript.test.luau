@@ -1280,6 +1280,19 @@ do
 	check("needs_you: an omp message from another agent closes it", Transcript.needs_you(pane) == nil and Transcript.say(pane) == nil)
 	facts = Transcript.parse(pane, { ask_you("Check it."), msg("user", "A note from a peer", { attribution = "agent" }) }, facts, 66)
 	check("needs_you: another agent's message without an envelope closes it", Transcript.needs_you(pane) == nil)
+	facts = Transcript.parse(pane, {
+		msg("assistant", { { type = "text", text = "Which branch should I use?" }, { type = "toolCall", id = "q1", name = "ask", arguments = { question = "Which branch?", options = { { label = "main" } } } } }, { stopReason = "toolUse" }),
+		msg("toolResult", nil, { toolCallId = "q1", toolName = "ask", details = { question = "Which branch?", selectedOptions = { "main" } } }),
+		read,
+	}, facts, 68)
+	check("ask answered, then tool-only messages: the question is no mid-turn request",
+		Transcript.say(pane) == nil and Transcript.say_at(pane) == nil and Transcript.midturn_input(pane, "the user") == nil and not Transcript.asking(pane))
+	facts = Transcript.parse(pane, {
+		msg("assistant", { { type = "text", text = "Pick the folder." }, { type = "toolCall", id = "c1", name = "eval", arguments = { code = "await tool.ask({ html: `<form><input name=\"f\"></form>` })" } } }, { stopReason = "toolUse" }),
+		msg("toolResult", nil, { toolCallId = "c1", toolName = "eval" }),
+		read,
+	}, facts, 69)
+	check("an eval cell's ask answered: its text is no mid-turn request either", Transcript.say(pane) == nil)
 	facts = Transcript.parse(pane, { ask_you(), msg("user", "Use the passkey", { attribution = "user" }) }, facts, 70)
 	check("needs_you: a prompt closes it", Transcript.needs_you(pane) == nil)
 	facts = Transcript.parse(pane, { ask_you(), msg("assistant", { { type = "text", text = "Done." } }, { stopReason = "stop" }) }, facts, 80)

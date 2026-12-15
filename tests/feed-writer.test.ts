@@ -1634,6 +1634,18 @@ try {
 	message("user", "A note from a peer", { attribution: "agent" });
 	flush();
 	assert.equal(liveTurn().needs_you, null, "another agent's message without an envelope closes it");
+	// An ask you answered: its text asks no more once the agent works on.
+	message("assistant", [{ type: "text", text: "Which branch should I use?" }, { type: "toolCall", id: "mt-q", name: "ask", arguments: { question: "Which branch?" } }], { stopReason: "toolUse" });
+	message("toolResult", [], { toolCallId: "mt-q", toolName: "ask", details: { answers: [] } });
+	message("assistant", [call("mt-7", "read")], { stopReason: "toolUse" });
+	flush();
+	mid = liveTurn();
+	assert.equal(mid.say, null, "ask answered, then tool-only messages: no mid-turn text");
+	assert.equal(mid.say_at, null);
+	message("assistant", [{ type: "text", text: "Pick the folder." }, { type: "toolCall", id: "mt-c", name: "eval", arguments: { code: "await tool.ask({ html: '<form></form>' })" } }], { stopReason: "toolUse" });
+	message("toolResult", [], { toolCallId: "mt-c", toolName: "eval" });
+	flush();
+	assert.equal(liveTurn().say, null, "an eval cell's ask answered: its text asks no more");
 	askYou("ny-3");
 	flush();
 	assert.notEqual(liveTurn().needs_you, null);

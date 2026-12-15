@@ -1929,6 +1929,13 @@ function Transcript.say_at(pane: number): number?
 	return if memo ~= nil and memo.working and memo.say ~= nil then memo.say_at else nil
 end
 
+-- Whether `pane`'s turn has an `ask` open (its call came and no answer yet):
+-- the chat asks you then, so no mid-turn request does (host.luau).
+function Transcript.asking(pane: number): boolean
+	local memo = memos[pane]
+	return memo ~= nil and memo.ask ~= nil
+end
+
 -- `pane`'s open `needs_you` request while its turn works: the action the
 -- agent asked of you and when it asked (omp/FEED.md `turn.needs_you`). Newer
 -- text, a prompt, another agent's message in the turn and the turn's end
@@ -2496,6 +2503,13 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- dialog, else a tool's result.
 			fold.before = if message.toolName == "ask" then C.CLASSIFY.AFTER.answer else C.CLASSIFY.AFTER.tools
 			fold.before_kinds = nil
+			-- Your answer to an ask (also one an `eval` cell made) ends the
+			-- request; the text that asked it no longer asks (simul-feed.ts
+			-- #foldToolResult).
+			local seen_ask = asked[pane]
+			if message.toolName == "ask" or (seen_ask ~= nil and seen_ask.last ~= nil and seen_ask.last.call == message.toolCallId) then
+				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
+			end
 			-- A tool result is a turn at work: in a normal turn one never follows
 			-- the turn's end, but omp runs a pending call again when it resumes
 			-- a session, so an abort after that result is a real turn end.

@@ -245,6 +245,12 @@ local Proc = {
 	background_ok = -math.huge, -- when the last background look that finished well started (tern.now() ms)
 	background_gen = 0, -- the background looks that finished well
 	background_answered = {} :: { [string]: boolean }, -- the window keys the last of them answered for
+	-- The mid-turn requests the classifier found that the last run stored in
+	-- `turns_v2` (facts.midturn), by pane: a reload or a new primary takes
+	-- each one back while its text is still the pane's newest
+	-- (Classify.settle_mid), so it neither asks the classifier again nor
+	-- leaves the queue for a moment.
+	mid_seed = {} :: { [number]: Contracts.Reason },
 }
 local versions_at = -math.huge
 local versions_busy = false
@@ -929,6 +935,10 @@ local function restore_values()
 						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
 							stored[pane] = { turn = facts.turn, reason = facts.reason, at = facts.turn_at }
 						end
+						local midturn = facts.midturn
+						if type(midturn) == "table" and midturn.kind == "midturn" and midturn.source == "classifier" and type(midturn.at) == "number" then
+							Proc.mid_seed[pane] = midturn
+						end
 					end
 				end
 			end
@@ -1430,10 +1440,12 @@ end
 
 -- The newest text of `pane`'s working turn that the classifier may read for
 -- a mid-turn request, as `Classify.mid.judged` keys it (its time and words);
--- nil when the turn finished, the agent wrote no text, or a `needs_you` call
--- is open (that call is the request).
+-- nil when the turn finished, the agent wrote no text, a `needs_you` call is
+-- open (that call is the request), or an `ask` is open (the chat asks).
 function Classify.mid_key(pane: number): string?
-	if Transcript.finished(pane) or Transcript.needs_you(pane) ~= nil then
+	local link = sources()[pane]
+	local facts = if link ~= nil then link.facts else nil
+	if Transcript.finished(pane) or Transcript.needs_you(pane) ~= nil or Transcript.asking(pane) or (facts ~= nil and facts.dialog ~= nil) then
 		return nil
 	end
 	local say, at = Transcript.say(pane), Transcript.say_at(pane)
@@ -1464,6 +1476,14 @@ function Classify.settle_mid(pane: number, facts: Contracts.TurnFacts)
 	if asked ~= nil then
 		reason = { kind = "midturn", source = "signal", need = asked.action, at = asked.at }
 	elseif key ~= nil and at ~= nil and model ~= nil then
+		-- The request the last run found in this same text (Proc.mid_seed).
+		local seed = Proc.mid_seed[pane]
+		if seed ~= nil then
+			Proc.mid_seed[pane] = nil
+			if mid.judged[pane] == nil and seed.at ~= nil and string.format("%.3f", seed.at) == string.format("%.3f", at) then
+				mid.judged[pane] = { key = key, model = model, reason = seed, tries = 1 }
+			end
+		end
 		local known = mid.judged[pane]
 		local same = known ~= nil and known.key == key and known.model == model
 		if same and known ~= nil then
@@ -1539,7 +1559,8 @@ function Classify.run_mid(pane: number, job: { key: string, at: number, input: R
 end
 
 -- Starts the oldest waiting mid-turn read (kick_classify runs it after the
--- finished turns). A pane has at most one classifier request at a time, of
+-- finished turns, while one request of Gateway.MAX_IN_FLIGHT stays free for
+-- them). A pane has at most one classifier request at a time, of
 -- either kind. A job whose pane went or whose text is no longer the newest
 -- goes. False when none can start: none waits, the setting is off (the
 -- queue empties), or the classifier rests after a failure.
@@ -1608,8 +1629,9 @@ kick_classify = function()
 			end
 		end
 		if best == nil then
-			-- The finished turns go first; then the working agents' texts.
-			if Classify.start_mid() then
+			-- The finished turns go first; then the working agents' texts,
+			-- which leave one request free for the next finished turn.
+			if running < require("./lib/gateway").MAX_IN_FLIGHT - 1 and Classify.start_mid() then
 				continue
 			end
 			return
@@ -2016,6 +2038,7 @@ local function drop_pane(pane: number)
 	missed_turns[pane] = nil
 	Classify.mid.judged[pane] = nil
 	Classify.mid.pending[pane] = nil
+	Proc.mid_seed[pane] = nil
 	logged_turn[pane] = nil
 	carried_cache[pane] = nil
 	carried_turns[pane] = nil

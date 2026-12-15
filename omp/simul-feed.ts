@@ -2351,6 +2351,9 @@ class Feed {
 	// The open `needs_you` request of the working turn (FEED.md `turn.needs_you`):
 	// what the agent asked you to do outside the chat, and when.
 	needsYou: { action: string; at: number } | null = null;
+	// This turn's calls that ask in the chat (`ask`, an `eval` cell that runs
+	// `tool.ask`): their results are your answers, which end the request.
+	askCalls = new Set<string>();
 	hands: Hand[] = [];
 	// Other agents' requests that expect a reply from this agent and got none
 	// in a hand yet, and this agent's hands to the sender of a turn (by id)
@@ -2878,6 +2881,7 @@ class Feed {
 		this.say = null;
 		this.sayAt = null;
 		this.needsYou = null;
+		this.askCalls.clear();
 		this.hands = [];
 		this.asks = [];
 		this.topics.clear();
@@ -3009,16 +3013,16 @@ class Feed {
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
 		else if (message.role === "developer") this.#wentOn("developer");
 		else if (message.role === "custom") {
-			if (message.customType === "irc:incoming") this.#heard();
+			if (message.customType === "irc:incoming") this.heard();
 			this.#wentOn(message.customType);
 		}
 		if (message.role === "assistant" && this.runFresh !== null) this.runFresh = false;
 	}
 
 	// Another agent's message reached the turn (a steer, an aside, an omp
-	// message): it ends the agent's open request to you (FEED.md
-	// `turn.needs_you`), and its newest text no longer asks.
-	#heard(): void {
+	// message), or you answered its ask: it ends the agent's open request to
+	// you (FEED.md `turn.needs_you`), and its newest text no longer asks.
+	heard(): void {
 		this.say = null;
 		this.sayAt = null;
 		this.needsYou = null;
@@ -3043,7 +3047,7 @@ class Feed {
 			if (this.steers.length > LIMIT.steers) this.steers.shift();
 			this.steerSeq.set(steer.from_pane, ++this.seq);
 			this.#asked(steer);
-			this.#heard();
+			this.heard();
 			// omp goes on with it, also after a complete reply: the turn works
 			// again, so an abort that follows ends it (as a prompt would).
 			this.working = true;
@@ -3051,7 +3055,7 @@ class Feed {
 			return;
 		}
 		if (message.synthetic === true || (agent && env === undefined)) {
-			if (agent) this.#heard();
+			if (agent) this.heard();
 			this.#wentOn(agent ? "agent" : "custom");
 			return;
 		}
@@ -3091,6 +3095,7 @@ class Feed {
 		this.say = null;
 		this.sayAt = null;
 		this.needsYou = null;
+		this.askCalls.clear();
 		this.promptFrom = irc === undefined ? PREFIX.exec(text)?.[1] ?? null : null;
 		if (this.promptFrom !== null && Buffer.byteLength(this.promptFrom) > 40) this.promptFrom = null;
 	}
@@ -3292,8 +3297,13 @@ class Feed {
 				} else if (part.name === NEEDS_YOU) {
 					const action = needsYouAction(args);
 					if (action !== null) this.needsYou = { action, at };
+				} else if (part.name === "eval" && typeof part.id === "string" && typeof args?.code === "string" && /tool\.ask\s*\(/.test(args.code)) {
+					this.askCalls.add(part.id);
 				} else if (part.name === "ask") {
-					if (typeof part.id === "string") this.askPasswords.set(part.id, passwordNames(args));
+					if (typeof part.id === "string") {
+						this.askPasswords.set(part.id, passwordNames(args));
+						this.askCalls.add(part.id);
+					}
 					const dialog = dialogOf(args);
 					if (dialog !== null) {
 						this.dialog = dialog;
@@ -3394,6 +3404,9 @@ class Feed {
 
 	#foldToolResult(message: Obj, at: number): void {
 		this.working = true;
+		// Your answer to an ask ends the request; the text that asked it no
+		// longer asks (transcript.luau, the toolResult).
+		if (message.toolName === "ask" || (typeof message.toolCallId === "string" && this.askCalls.has(message.toolCallId))) this.heard();
 		this.streamCall(message.toolCallId, item => {
 			const out = outputTail(message.content);
 			if (out !== undefined) item.out = out;
@@ -4174,7 +4187,7 @@ class Feed {
 			} else if (entry.type === "custom_message") {
 				owners.clear();
 				this.#refresh = null;
-				if (entry.customType === "irc:incoming") this.#heard();
+				if (entry.customType === "irc:incoming") this.heard();
 				this.#wentOn(entry.customType);
 			} else if (entry.type === "compaction") {
 				owners.clear();
@@ -5838,6 +5851,7 @@ export default function simulFeed(pi: FeedApi) {
 		if (event.toolName !== "ask" || str(event.parentToolCallId) === null) return;
 		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
 		feed.dropAsk(event.toolCallId);
+		feed.heard();
 		feed.dirty();
 	});
 

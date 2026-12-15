@@ -141,7 +141,9 @@ with either choice.
 An intact token reaches omp as an `@` mention of the saved file, and an edited
 token goes as plain text. A tap on a thumbnail opens the image larger in
 Tern's image viewer, also while you type; on the phone the keyboard can go
-down. **×** on a thumbnail or tile removes it. A paste
+down. **×** on a thumbnail or tile removes it. The field's own **×** removes
+only the words: the images and folded pastes stay, and a field with only
+attachments has no **×**. A paste
 Simul cannot save stays in the field as text; when Simul names a folder it
 cannot save to, that folder must be yours and closed to other users. A saved
 paste Simul cannot read when you send stops the send.
@@ -157,8 +159,9 @@ first. Simul never attaches an image by itself.
   private folder where it keeps pasted images, and the field gets a token, the
   same as a pasted image. From then on the image is a pasted image: macOS
   clears that folder in time.
-- If you remove an attached image from the field, the chip does not offer it
-  again, because it is no longer in the inbox.
+- If you remove an attached image with **×** on its thumbnail, Simul puts it
+  back in the inbox, and the chip offers it again. After Simul reloads, an
+  image you remove stays out of the inbox.
 - The field with the chip is the new agent's message when that form is open.
   Else it is the reply that you type, else the open card's reply.
 - An image whose file was last changed more than 30 minutes ago leaves the

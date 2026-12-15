@@ -353,15 +353,49 @@ function Reply.step_guess(draft: C.Draft, by: number): boolean
 	return true
 end
 
--- Empties the field (the × in it); a prediction there stays out of it, and a
--- text held for "interrupt and send" or for the turn's end is not sent. The
--- × on a guess passes it over: the empty field offers the next one (user,
--- 2026-12-14: "implicitly they've rejected the first guess").
+-- The field's image and paste tokens that name one of its images or pastes,
+-- in order, each followed by a space, and the text without them. A token
+-- whose number names none is text.
+local function split_tokens(buf: any): (string, string)
+	local out: { string } = {}
+	local images, pastes = buf.images or {}, buf.pastes or {}
+	-- A callback that returns nil keeps the match (another glyph's `#n`).
+	local rest = ((string.gsub :: any)(buf.text, "(" .. utf8.charpattern .. ")#(%d+)", function(icon: string, digits: string): string?
+		-- `#01` is text: the tile's × takes out only the token as written.
+		local n = tonumber(digits) :: number
+		if tostring(n) == digits and ((icon == Images.ICON and images[n] ~= nil) or (icon == Pastes.ICON and pastes[n] ~= nil)) then
+			table.insert(out, icon .. "#" .. digits .. " ")
+			return ""
+		end
+		return nil
+	end)) :: string
+	return table.concat(out), rest
+end
+
+-- Whether the field holds words, not only image and paste tokens (the ×
+-- is for words).
+function Reply.has_words(draft: C.Draft): boolean
+	local _, rest = split_tokens(draft.buf)
+	return not blank(rest)
+end
+
+-- Takes the words out of the field (the × in it); its images and long
+-- pastes stay, each with its own × (user, 2026-12-16: the × on a guess took
+-- the screenshots added to it, with no way back). A prediction there stays
+-- out of it, and a text held for "interrupt and send" or for the turn's end
+-- is not sent. The × on a guess passes it over: the empty field offers the
+-- next one (user, 2026-12-14: "implicitly they've rejected the first guess").
+-- The words were the rewound prompt's: the attachments left do not stand
+-- for it (`from_rewind`).
 function Reply.clear(draft: C.Draft)
 	local passed = draft.predicted ~= nil and draft.guesses ~= nil and #draft.guesses > 1
 	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
-	TextEdit.set(draft.buf, "")
-	draft.buf.images, draft.buf.pastes = nil, nil
+	draft.from_rewind = nil
+	local kept = split_tokens(draft.buf)
+	TextEdit.set(draft.buf, kept)
+	if kept == "" then
+		draft.buf.images, draft.buf.pastes = nil, nil
+	end
 	touched(draft, 0)
 	if passed then
 		Reply.step_guess(draft, 1)

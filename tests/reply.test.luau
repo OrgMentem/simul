@@ -633,6 +633,43 @@ do
 	check("queued: an image taken out after the send leaves only the new text", draft.flights[1].text == "check the cache" and string.match(Reply.text(draft), "^next%s*$") ~= nil, Reply.text(draft))
 end
 
+-- The × takes out the words only: images and long pastes added to a guess
+-- stay, and with no words the field shows no ×.
+do
+	local Images = require("../lib/images")
+	local Pastes = require("../lib/pastes")
+	local TextEdit = require("../lib/textedit")
+	local I, P = Images.ICON, Pastes.ICON
+	local ui = new_ui()
+	local a = agent(61)
+	a.prediction = "Ship it."
+	local draft = Reply.draft(ui, a, 1000)
+	draft.buf.cursor = #"Ship it."
+	draft.buf.images = { "/tmp/a.png", "/tmp/b.png" }
+	draft.buf.pastes = { { text = "long paste" } }
+	Reply.insert(draft, " " .. I .. "#1 " .. I .. "#2 " .. P .. "#1 ")
+	check("clear: a guess with images is your text", draft.predicted == nil and Reply.has_words(draft))
+	Reply.clear(draft)
+	check("clear: the × keeps the images and pastes", Reply.text(draft) == I .. "#1 " .. I .. "#2 " .. P .. "#1 " and #draft.buf.images == 2 and #draft.buf.pastes == 1, Reply.text(draft))
+	check("clear: only tokens left is no words", not Reply.has_words(draft))
+	Reply.insert(draft, "and #3")
+	check("clear: a plain #3 is words", Reply.has_words(draft))
+	TextEdit.set(draft.buf, I .. "#01 ")
+	check("clear: a token written #01 is words", Reply.has_words(draft))
+	TextEdit.set(draft.buf, I .. "#1 " .. I .. "#9 ")
+	check("clear: a token that names no image is words", Reply.has_words(draft))
+	Reply.clear(draft)
+	check("clear: the × takes out a token that names no image", Reply.text(draft) == I .. "#1 ", Reply.text(draft))
+	draft.from_rewind = "rewound-key"
+	Reply.insert(draft, "the prompt")
+	Reply.clear(draft)
+	check("clear: attachments left do not stand for a rewound prompt", draft.from_rewind == nil)
+	local plain = Reply.draft(ui, agent(62), 1000)
+	typed(plain, "plain")
+	Reply.clear(plain)
+	check("clear: a field of words empties", Reply.text(plain) == "")
+end
+
 -- A queued send's images come back with it, numbered after the field's own.
 do
 	local Images = require("../lib/images")

@@ -236,6 +236,11 @@ See [Simul keys](keys.md) for lane navigation and
 - On the phone, a pasted image can take up to 10 seconds to show on its tile.
   See [Paste an image](../guide/phone.md#paste-an-image) for clipboard limits.
 - On the phone, holding a field to open Tern's pane menu closes the keyboard.
+- The reply field's **×** keeps the images and folded pastes. While they stay,
+  the field does not offer omp's guess as a hint, and `⇥` does not take it.
+  Remove the attachments to see the hint again.
+- An inbox image that you remove from the field goes back to the inbox as a
+  copy. The attached file stays in Simul's paste folder until macOS clears it.
 - Simul looks in the inbox folder once a second, so a new image can take up to
   two seconds to show on the chip. Simul checks the ages once a minute, so an
   image can stay on the chip up to a minute past its 30 minutes.

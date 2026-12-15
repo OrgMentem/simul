@@ -26,7 +26,7 @@ import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from 
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { checkSecretUndo, clearSecretScratch, PlaintextSecret, rewindSecretStep, SecretRefusal, type SecretStep } from "../secret-steps";
-import { captureApply, commitApply, gitCommand, gitView, GitRefusal, recordAfter } from "../kit-git";
+import { captureApply, commitApply, gitCommand, gitView, GitRefusal, policyStep, recordAfter } from "../kit-git";
 import { ClaimInSource, KitManagedElsewhere, managedOn, refuseElsewhere } from "../kit-owner";
 
 export const KIT_PROTOCOL = 1;
@@ -267,11 +267,11 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			}
 			checkpoint(`intent:${i}`);
-			j.inverse[i] = runStep(step, resumed, tempFor(j, step, i), fds, next => {
+			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i), fds, next => {
 				j.plan.steps[i] = next;
 				persist();
 				checkpoint(`${((next.type === "file" || next.type === "source-marker") && !next.created || next.type === "patch" && !next.staged) ? "scratch" : "prepared"}:${i}`);
-			}, point => checkpoint(`${point ?? "staged"}:${i}`));
+			}, point => checkpoint(`${point ?? "staged"}:${i}`)));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
 			const shelf = j.plan.shelfRelocation;

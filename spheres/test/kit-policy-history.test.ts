@@ -560,3 +560,137 @@ test("Kit 0.382.0 (8ec54060) with policy-images present: recover and entries wor
 		expect(f.images()).toHaveLength(1);
 	} finally { f.close(); }
 }, 120_000);
+
+const ENGINE = path.join(import.meta.dir, "../src/kit/engine/cli.ts"), SCANNER = path.join(import.meta.dir, "../src/kit/scan.ts");
+/** Kit's CLI where the first stop at `point` runs `hook` (JavaScript) instead and goes on: another program acting
+ * between two of Kit's steps. */
+function hooked(f: ReturnType<typeof history>, args: string[], point: string, hook: string, extra: Record<string, string> = {}) {
+	const code = `import * as fs from "node:fs"; const kill = process.kill.bind(process); let fired = false;
+		process.kill = (pid, signal) => { if (pid === process.pid && signal === "SIGKILL" && !fired) { fired = true; eval(process.env.HOOK); return true; } return kill(pid, signal); };
+		const {kitWriteCli} = await import(${JSON.stringify(ENGINE)}); const {scanKit,projectKit} = await import(${JSON.stringify(SCANNER)});
+		process.exit(kitWriteCli(process.argv.slice(1), scanKit, (scan,dir,planned,files,forecast)=>projectKit(scan,dir,planned,undefined,forecast==="init")));`;
+	const p = Bun.spawnSync([process.execPath, "-e", code, "--", ...args], { env: { ...f.env, ...extra, SIMUL_KIT_TEST_CRASH: point, HOOK: hook, POLICY: f.policy, KIT: f.kit },
+		stdout: "pipe", stderr: "pipe" });
+	const out = p.stdout.toString();
+	if (!out) throw new Error(p.stderr.toString());
+	return { status: p.exitCode, reply: JSON.parse(out) as Reply };
+}
+
+test("an edit after Kit's Apply wrote the spheres file stays out of the Apply commit and shows as an outside row", () => {
+	const f = history();
+	try {
+		const draft = f.plan({ op: "deny", path: skill(f.a, "denied"), spheres: ["a"] });
+		const index = draft.steps.findIndex(step => step.type === "patch" && step.paths.includes(f.policy));
+		expect(index).toBeGreaterThanOrEqual(0);
+		const done = hooked(f, ["apply", draft.id, draft.effect, "--yes"], `effect:${index}`, `
+			const raw = JSON.parse(fs.readFileSync(process.env.POLICY, "utf8"));
+			raw.lists.hand = { items: ["skill:hand"] };
+			fs.writeFileSync(process.env.POLICY, JSON.stringify(raw, null, 2) + "\\n");`);
+		if (!done.reply.git) throw new Error(JSON.stringify(done.reply));
+		expect(done.reply.git?.state).toBe("committed");
+		const snapshot = JSON.parse(f.committed());
+		expect(snapshot.lists.hand).toBeUndefined();
+		expect(snapshot.lists).toEqual(Object.fromEntries(Object.entries(f.raw().lists).filter(([name]) => name !== "hand")));
+		expect(f.status()).toMatchObject({ gap: true, pending: 0 });
+		const listed = f.gitOk("outside");
+		expect(listed.files).toEqual([expect.objectContaining({ path: SNAPSHOT, policy: true })]);
+		expect(listed.files![0].diff).toContain('"hand"');
+	} finally { f.close(); }
+}, 120_000);
+
+test("editor-only writes before a Kit Apply go into the Apply commit and leave no gap", () => {
+	const f = history();
+	try {
+		const last = f.raw();
+		last.editors.simul.last = "a";
+		f.shellWrite(last);
+		expect(f.images()).toHaveLength(1);
+		const before = f.count();
+		const draft = f.plan({ op: "deny", path: skill(f.a, "denied"), spheres: ["a"] });
+		const done = f.ok(["apply", draft.id, draft.effect, "--yes"]) as unknown as Reply;
+		expect(done.git?.state).toBe("committed");
+		expect(f.count()).toBe(before + 1);
+		expect(f.subject()).toStartWith("Kit: deny denied");
+		expect(f.committed()).toBe(read(f.policy));
+		expect(JSON.parse(f.committed()).editors.simul.last).toBe("a");
+		expect(f.images()).toEqual([]);
+		expect(f.status()).toMatchObject({ pending: 0, gap: false });
+		f.tsWrite(withDeny(f.raw(), "next"));
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.committed()).toBe(read(f.policy));
+	} finally { f.close(); }
+}, 120_000);
+
+test("a published batch with folded records settles before the next write meets HEAD", () => {
+	const f = history();
+	try {
+		const mode = f.raw();
+		mode.editors.simul.mode = "auto";
+		f.tsWrite(mode);
+		f.tsWrite(withDeny(f.raw(), "one"));
+		expect(f.crashGit("policy-sweep:ref", "policy", "--yes").crash).toBe("SIGKILL");
+		expect(f.committed()).toBe(read(f.policy));
+		f.tsWrite(withDeny(f.raw(), "two"));
+		expect(f.status()).toMatchObject({ pending: 1, gap: false });
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.subject()).toBe("Kit: spheres file: simul import: sphere a (deny); new list two");
+		expect(f.committed()).toBe(read(f.policy));
+		expect(f.images()).toEqual([]);
+	} finally { f.close(); }
+}, 120_000);
+
+test("Commit outside changes publishes the recorded writes before the outside edit, then asks for a new review", () => {
+	const f = history();
+	try {
+		const start = f.count();
+		f.tsWrite(withDeny(f.raw(), "one"));
+		f.tsWrite(withDeny(f.raw(), "two"));
+		write(f.policy, JSON.stringify(withDeny(f.raw(), "hand"), null, 2) + "\n");
+		expect(f.status()).toMatchObject({ pending: 2, gap: true });
+		const listed = f.gitOk("outside");
+		const refused = f.kitGit("outside", listed.token!, "--yes");
+		expect(refused.status).toBe(1);
+		expect(refused.reply?.actions).toEqual(["Review again"]);
+		expect(f.count()).toBe(start + 2);
+		expect(f.subject("HEAD~1")).toBe("Kit: spheres file: simul import: sphere a (deny); new list one");
+		expect(f.subject()).toBe("Kit: spheres file: simul import: sphere a (deny); new list two");
+		const again = f.gitOk("outside");
+		expect(again.token).not.toBe(listed.token);
+		expect(again.files![0].intent).toBeUndefined();
+		f.gitOk("outside", again.token!, "--yes");
+		expect(f.subject()).toBe("Kit: spheres file: outside edit");
+		expect(f.committed()).toBe(read(f.policy));
+		expect(f.images()).toEqual([]);
+	} finally { f.close(); }
+}, 120_000);
+
+test("Start again while history is on keeps the queue and makes no commit", () => {
+	const f = history();
+	try {
+		f.tsWrite(withDeny(f.raw(), "one"));
+		f.tsWrite(withDeny(f.raw(), "two"));
+		const before = f.count();
+		const again = f.gitOk("policy", "start", "--yes");
+		expect(again.policy?.enabled).toBe(true);
+		expect(again.commit).toBeUndefined();
+		expect(f.count()).toBe(before);
+		expect(f.images()).toHaveLength(2);
+		expect(f.sweep().commits).toHaveLength(2);
+	} finally { f.close(); }
+}, 120_000);
+
+test("the sweep stops when HEAD moves to another branch between two commits", () => {
+	const f = history();
+	try {
+		f.tsWrite(withDeny(f.raw(), "one"));
+		f.tsWrite(withDeny(f.raw(), "two"));
+		const start = f.sh(["rev-parse", "HEAD"]).trim();
+		const done = hooked(f, ["git", "policy", "--yes"], "policy-sweep:ref",
+			`Bun.spawnSync(["git", "switch", "-q", "-c", "other"], { cwd: process.env.KIT, env: process.env })`);
+		expect(done.status).toBe(0);
+		expect(f.sh(["rev-parse", "--abbrev-ref", "HEAD"]).trim()).toBe("other");
+		expect(f.sh(["rev-list", "--count", `${start}..main`]).trim()).toBe("1");
+		expect(f.sh(["rev-parse", "main"]).trim()).toBe(f.sh(["rev-parse", "other"]).trim());
+		expect(f.images()).toHaveLength(1);
+	} finally { f.close(); }
+}, 120_000);

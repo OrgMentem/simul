@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { exists, hash, KitRefusal, real, refuse, stat, under } from "./engine/disk";
-import { stepPaths } from "./engine/steps";
+import { stepPaths, type Step } from "./engine/steps";
 import { checkpoint, entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
 import { mcpFindings, scanBlobs, secretFiles } from "./secrets";
 import { authorize, type LocalState } from "./owners/index";
@@ -149,13 +149,35 @@ function writeBlob(store: Store, algorithm: string, oid: string, content: Buffer
 
 const imageKey = (j: Journal, side: "before" | "after") => `${j.plan.id}:${side}`;
 
-/** Snapshot `names` and keep the image: sealed, plain when no secret is in it, or in this process only. */
-function captureImage(ctx: LocalState, j: Journal, side: "before" | "after", skip: Set<string>) {
+/** The spheres file bytes of an Apply that runs in this process: `start` when Kit captured it, `base` before the first
+ * step that can write it, `next` after the last such step. The after-image takes `next`, never a later read, so an
+ * editor's change after Kit's write stays an outside change. */
+const policyRun = new Map<string, { start: Buffer | null; base?: Buffer | null; next?: Buffer | null; broken?: true }>();
+
+/** Run one Apply step; when it can write the spheres file, keep the bytes it found and left. A policy patch must leave
+ * exactly the text its receipt names. */
+export function policyStep<T>(ctx: LocalState, j: Journal, step: Step, write: () => T): T {
+	const run = j.git?.policy && j.git.state === "applying" ? policyRun.get(j.plan.id) : undefined;
+	const writes = step.type === "deploy" || step.type === "patch" && step.format === "policy"
+		|| (step.type === "file" || step.type === "link") && step.path === ctx.policy;
+	if (!run || !writes) return write();
+	const pre = livePolicy(ctx);
+	const out = write();
+	const post = livePolicy(ctx), receipt = out as { type?: string; path?: string; exact?: { digest: string } } | null;
+	if (run.base === undefined) run.base = pre;
+	if (receipt?.type === "patch" && receipt.exact && receipt.path && linkTarget(receipt.path) === linkTarget(ctx.policy) && (!post || hash(post) !== receipt.exact.digest))
+		run.broken = true;
+	run.next = post;
+	return out;
+}
+
+/** Snapshot `names` and keep the image: sealed, plain when no secret is in it, or in this process only. With history
+ * on, `policy` is the spheres file side, read by the caller under the policy lock this Apply holds. */
+function captureImage(ctx: LocalState, j: Journal, side: "before" | "after", skip: Set<string>, policy: Buffer | null = null) {
 	const record = j.git!, root = record.root;
 	return withStore(ctx, root, store => {
 		const blobs = snapshot(root, record.paths, store, record.policy ? new Set([...skip, SNAPSHOT]) : skip);
-		// The snapshot's side is the live spheres file, read under the policy lock this Apply holds.
-		const live = record.policy ? livePolicy(ctx) : null;
+		const live = record.policy ? policy : null;
 		if (live) blobs[SNAPSHOT] = { mode: "100644", oid: git(root, ["hash-object", "-w", "--stdin"], { input: live, objects: store }).trim() };
 		const image = readObjects(root, store, Object.values(blobs).map(blob => blob.oid));
 		held.set(imageKey(j, side), image);
@@ -513,15 +535,28 @@ export function captureApply(ctx: LocalState, j: Journal) {
 	// recorded writes are published first, so the commit holds only this operation's change.
 	const policy = historyOn(ctx, root) && (j.plan.access.some(entry => entry.use === "policy")
 		|| j.plan.steps.some(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy));
+	let start: Buffer | null = null, base: Buffer | null = null, folded: string[] = [];
 	if (policy) {
 		try { withStore(ctx, root, store => sweep(ctx, root, store)); }
 		catch { /* An unpublished write stays an outside row; this commit still holds only Kit's change. */ }
 		if (!names.includes(SNAPSHOT)) names.push(SNAPSHOT);
+		start = base = livePolicy(ctx);
+		// Clean editor-only records on top of the committed snapshot fold into this commit: its base is that snapshot.
+		const head = symbolicHead(root) && headOf(root);
+		if (head) {
+			const chain = policyChain(ctx, root, head);
+			if (!chain.gap && !chain.busy && !chain.publish.length && chain.waiting.length
+				&& chain.waiting.every(row => row.record.editorOnly && !row.record.secret && row.record.state !== "intent")) {
+				base = snapshotAt(root, head);
+				folded = chain.waiting.map(row => row.file);
+			}
+		}
 	}
 	if (!names.length) return;
-	j.git = { root, paths: names, state: "applying", ...(policy && { policy: true as const }) };
+	j.git = { root, paths: names, state: "applying", ...(policy && { policy: true as const }), ...(folded.length && { folded }) };
 	try {
-		j.git.before = captureImage(ctx, j, "before", hostOnly(ctx, root));
+		j.git.before = captureImage(ctx, j, "before", hostOnly(ctx, root), base);
+		if (policy) policyRun.set(j.plan.id, { start });
 		unbroken.add(j.plan.id);
 	}
 	catch (error) {
@@ -537,13 +572,21 @@ export function captureApply(ctx: LocalState, j: Journal) {
 export function recordAfter(ctx: LocalState, j: Journal) {
 	const record = j.git;
 	if (!record || record.state !== "applying" || record.after || !record.before) return;
+	const run = policyRun.get(j.plan.id);
+	policyRun.delete(j.plan.id);
 	if (!unbroken.has(j.plan.id)) {
 		record.state = "not-committed";
 		record.reason = "Apply stopped and finished later, so Kit cannot tell its result from a later edit; use Commit outside changes";
 		return;
 	}
+	if (record.policy && (!run || run.broken || run.base !== undefined && (run.base && run.start ? !run.base.equals(run.start) : run.base !== run.start))) {
+		record.state = "not-committed";
+		record.reason = "The spheres file changed outside Kit during Apply, so Kit cannot tell its write from the other edit; use Commit outside changes";
+		return;
+	}
 	try {
-		record.after = captureImage(ctx, j, "after", new Set([...hostOnly(ctx, record.root), ...cleanupNames(record.root, j)]));
+		record.after = captureImage(ctx, j, "after", new Set([...hostOnly(ctx, record.root), ...cleanupNames(record.root, j)]),
+			run ? run.next !== undefined ? run.next : run.start : null);
 	} catch (error) {
 		record.state = "not-committed";
 		record.reason = `Kit could not read Git after Apply: ${reason(error)}`;
@@ -612,6 +655,8 @@ function attempt(ctx: LocalState, j: Journal) {
 		record.reason = reason(error);
 	}
 	if (record.state === "committed" || record.state === "unchanged") dropImages(j);
+	// The editor-only records this commit carries: settled only once the ref holds the commit.
+	if (record.state === "committed" && record.folded) { for (const file of record.folded) dropImage(file); delete record.folded; }
 	if (record.policy && record.state === "committed") writeSnapshot(record.root, snapshotAt(record.root, record.commit!));
 }
 
@@ -686,6 +731,12 @@ function commitOutside(ctx: LocalState, token: string) {
 				throw new GitRefusal(secretMessage(hits), { secrets: hits }, ["Open in editor", "Store as secret"]);
 			}
 			if (!symbolicHead(root)) refuse("HEAD is detached in the Kit folder; switch to a branch first");
+			// Kit's recorded spheres file writes before the outside edit get their own commits first; the outside edit
+			// then needs a new review, with a new token and diff.
+			if (chain?.gap && chain.publish.length) {
+				sweep(ctx, root, store);
+				refuse("Kit committed its recorded spheres file changes first: review the outside change again", "Review again");
+			}
 			const changes = files.map(file => ({ path: file.path, to: file.blob }));
 			const secrets = scanChanges(root, changes, store);
 			if (secrets.length) throw new GitRefusal(secretMessage(secrets), { secrets }, ["Open in editor", "Store as secret"]);
@@ -980,11 +1031,20 @@ interface Chain {
 
 /** Walk the open records from the committed snapshot. Reads only; the sweep and Commit outside changes act on it. */
 function policyChain(ctx: LocalState, root: string, head: string | undefined): Chain {
-	const records = listImages(ctx.dir), busy = writerBusy(ctx);
+	const busy = writerBusy(ctx);
 	const live = livePolicy(ctx), liveHash = live && hash(live);
 	const committed = snapshotAt(root, head);
 	let cur = committed && hash(committed);
 	const chain: Chain = { live, publish: [], settled: [], landed: [], waiting: [], gap: false, secret: false, busy: false };
+	// A batch whose commit a branch already holds is settled first, folded records included, before the rest meets HEAD.
+	const published = new Set<number>();
+	const all = listImages(ctx.dir);
+	for (const { record } of all) {
+		const p = record.publishing;
+		if (p?.batch && !published.has(record.seq) && landedOn(root, p.commit)) for (const seq of p.batch) published.add(seq);
+	}
+	const records = all.filter(row => !published.has(row.record.seq));
+	chain.settled.push(...all.filter(row => published.has(row.record.seq)));
 	let folded: ImageFile[] = [], stopped = false;
 	for (const [index, row] of records.entries()) {
 		const { record } = row;
@@ -1038,9 +1098,9 @@ function writeSnapshot(root: string, bytes: Buffer | null) {
 
 /** Publish the records in order: one commit each, against the expected ref. Stops at a gap, a secret, or a running writer. */
 function sweep(ctx: LocalState, root: string, store: Store) {
-	// A detached HEAD refuses before any record changes.
-	targetOf(root);
-	const chain = policyChain(ctx, root, headOf(root)), commits: string[] = [];
+	// A detached HEAD refuses before any record changes. The sweep stays on the branch and commit it checked.
+	const expected = targetOf(root);
+	const chain = policyChain(ctx, root, expected.old), commits: string[] = [];
 	for (const row of chain.landed) { row.record.state = "landed"; saveImage(row.file, row.record); }
 	for (const row of chain.settled) {
 		// A commit that landed before the sweep stopped: finish its staging-area work and its working-tree copy.
@@ -1053,7 +1113,9 @@ function sweep(ctx: LocalState, root: string, store: Store) {
 		dropImage(row.file);
 	}
 	for (const row of chain.publish) {
-		const target = targetOf(root), tree = treeOf(root, target.old);
+		const now = targetOf(root);
+		if (now.ref !== expected.ref || now.old !== expected.old) break;
+		const target = { ...expected }, tree = treeOf(root, target.old);
 		// The commit starts where the first folded record started.
 		const committed = snapshotAt(root, target.old);
 		if ((committed && hash(committed)) !== (row.folded[0] ?? row).record.before) break;
@@ -1062,12 +1124,12 @@ function sweep(ctx: LocalState, root: string, store: Store) {
 		const secrets = scanChanges(root, changes, store);
 		if (secrets.length) throw new GitRefusal(secretMessage(secrets), { secrets }, ["Open in editor"]);
 		const commit = commitChanges(root, target, changes, `Kit: spheres file: ${safeIntent(row.record.intent, row.record.writer)}\n\nKit-Policy-Image: ${row.record.seq}\n`, store, id => {
-			row.record.publishing = { ...target, commit: id };
+			row.record.publishing = { ...target, commit: id, batch: [...row.folded, row].map(done => done.record.seq) };
 			saveImage(row.file, row.record);
 			checkpoint("policy-sweep:publishing");
 		});
 		checkpoint("policy-sweep:ref");
-		if (commit) { finish(root, commit, tree, changes); commits.push(commit); }
+		if (commit) { finish(root, commit, tree, changes); commits.push(commit); expected.old = commit; }
 		writeSnapshot(root, image);
 		for (const done of [...row.folded, row]) dropImage(done.file);
 	}
@@ -1111,6 +1173,8 @@ function startHistory(ctx: LocalState, root: string) {
 	if (!exists(physical)) refuse("There is no spheres file yet");
 	if (under(real(physical), real(root))) refuse("The spheres file is inside the Kit folder, so its history is already in Git");
 	return withLock(`${physical}.lock`, () => {
+		// Start again while history is on changes nothing: the recorded writes stay queued.
+		if (historyOn(ctx, root)) return { policy: policyView(ctx, root) };
 		const bytes = livePolicy(ctx) ?? refuse("There is no spheres file yet");
 		const hits = scanBlobs([{ path: SNAPSHOT, text: bytes.toString("utf8") }]);
 		if (hits.length) {

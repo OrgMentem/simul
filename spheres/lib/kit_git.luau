@@ -264,7 +264,8 @@ function G.act(st, act, value)
 	elseif verb == "review" and form.screen == "outside" then list_outside(st, form)
 	elseif verb == "keep" and form.screen == "policy" and s and s.policy and not s.policy.enabled then
 		request(st, form, { "policy", "start" }, true, function(raw)
-			if raw.commit then form.started = raw.commit
+			-- A Start that finds history on (or finishes one stopped after its commit) returns no commit.
+			if raw.policy and raw.policy.enabled then form.started = raw.commit or true
 			else refused(form, raw, raw.reason or "Kit could not keep spheres file history") end
 		end)
 	elseif verb == "stop" and form.screen == "policy" and s and s.policy and s.policy.enabled then
@@ -423,7 +424,7 @@ function G.sheet(st, cx, button, overlay)
 		table.insert(body, field("State", G.policy_text(policy), "state"))
 		if OWNERS[policy.owner] then table.insert(body, field("Owner", OWNERS[policy.owner], "owner")) end
 		if st.model.policy_path then table.insert(body, field("File", Model.short(st.model.policy_path, st.model.home), "file", true)) end
-		if form.started then table.insert(body, line("History on · " .. G.short(form.started), "result")) end
+		if form.started then table.insert(body, line(if form.started == true then "History on" else "History on · " .. G.short(form.started), "result")) end
 		if form.stopped then table.insert(body, line("History off. Past commits stay in Git.", "result")) end
 		if form.swept then table.insert(body, line("Committed " .. plural(#form.swept, "change", "changes"), "result")) end
 		if policy.enabled then
@@ -431,7 +432,7 @@ function G.sheet(st, cx, button, overlay)
 			if policy.gap then table.insert(body, line("The file changed outside Kit. Review it in Commit outside changes.", "gap")) end
 			foot = { button("stop", "Stop history", if busy then nil else "kit-g-stop"),
 				if policy.gap or policy.secret then button("outside", "Review outside changes", "kit-g-outside") else nil,
-				if (policy.pending or 0) > 0 and not policy.gap and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep", "is-primary") else nil }
+				if (policy.pending or 0) > 0 and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep", "is-primary") else nil }
 		elseif policy.owner ~= "none" then
 			table.insert(body, line("Kit can commit a copy of the spheres file after each change. The file stays where it is.", "why"))
 			foot = { button("close", "Not now", close), button("keep", "Keep spheres file history", if busy then nil else "kit-g-keep", "is-primary") }

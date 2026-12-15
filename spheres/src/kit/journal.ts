@@ -31,7 +31,8 @@ export interface SecretHit { path: string; line: number; category: string; commi
  * operation again. `policy` marks an operation that writes the spheres file while its history is on: its images hold
  * the live file as `policy/spheres.json` (slice 15). Spheres file images of other writers live in `policy-images/`,
  * which `entries` never reads. */
-export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>; policy?: true;
+/** `folded`: the editor-only spheres file records this Apply's commit carries; Kit drops them once the commit lands. */
+export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>; policy?: true; folded?: string[];
 	images?: { before?: string; after?: string };
 	publishing?: { ref: string; old?: string; commit: string; changes: { path: string; to: GitBlob | null }[] };
 	state: "applying" | "committed" | "unchanged" | "not-committed"; commit?: string; reason?: string; secrets?: SecretHit[]; notices?: string[] }

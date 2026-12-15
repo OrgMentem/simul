@@ -18,7 +18,7 @@ export const SNAPSHOT = "policy/spheres.json";
  * absent when the secret scan hit (`secret`). `editorOnly` marks a write that changes only editor keys, which folds
  * into the next commit. `publishing` names the commit the sweep built before it moved the ref. */
 export interface PolicyImage { version: 1; seq: number; intent: string; writer: string; before: string | null; after: string;
-	state: "intent" | "landed"; editorOnly?: true; secret?: true; image?: string; publishing?: { ref: string; old?: string; commit: string } }
+	state: "intent" | "landed"; editorOnly?: true; secret?: true; image?: string; publishing?: { ref: string; old?: string; commit: string; batch?: number[] } }
 /** The host flag: snapshots are on for this host. `snapshot` is the hash Start committed. */
 export interface PolicyFlag { version: 1; snapshot: string }
 export interface ImageFile { file: string; record: PolicyImage }

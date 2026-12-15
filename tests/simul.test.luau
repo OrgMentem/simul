@@ -1764,8 +1764,9 @@ do
 	check("a damaged history is empty", #simul.history({ recent = "no", back = { pane = "4" } }, 8).recent == 0 and simul.history(nil, 8).back == nil)
 end
 
--- Poll drivers relay: one polls, a later one takes over only after the ones
--- before it have been silent for the whole wait while it kept beating.
+-- Poll drivers relay: one polls, a later one takes over once Tern paused the
+-- hooks of the ones before it, or after they have been silent for the whole
+-- wait while it kept beating.
 do
 	local T = 120000
 	-- Beats every second from 0 to `stop` (ms), the way a driver's loop runs.
@@ -1791,6 +1792,21 @@ do
 	local third = { run(0, 10000, 1000), run(500, 20500, 1000), run(0, 150000, 10000) }
 	check("the third driver waits for every driver before it", not simul.may_poll(third, 3, 140000, T) and simul.may_poll(third, 3, 150000, T))
 	check("a driver with no beats does not hold the turn", simul.may_poll({ [2] = run(0, 130000, 1000) }, 2, 130000, T))
+	-- Tern pauses the timer hook at 10 s for 5 minutes (its `budget` event).
+	local tripped = { run(0, 10000, 1000), run(500, 10500, 1000) }
+	local timer_off = { timer = 10000 + 300000 }
+	check("the second driver polls at once when Tern paused the first one's hook", simul.may_poll(tripped, 2, 10500, T, timer_off))
+	check("a young run of the second driver still polls while the first is paused", simul.may_poll({ tripped[1], run(9000, 10500, 1000) }, 2, 10500, T, timer_off))
+	-- The pause ends at 310 s (its stored end, before or without the resume event).
+	check("a first driver whose pause ended takes its turn again",
+		not simul.may_poll({ simul.beat(tripped[1], 310500, 3000), run(500, 311000, 1000) }, 2, 311000, T, timer_off))
+	check("a pause of another driver's hook does not hand the turn on", not simul.may_poll(tripped, 2, 10500, T, { process = 400000 }))
+	local both = { run(0, 10000, 1000), run(500, 20500, 1000), run(0, 30000, 10000) }
+	check("the third driver waits while the second, not paused, holds its turn", not simul.may_poll(both, 3, 30000, T, timer_off))
+	check("the third driver polls at once when Tern paused both hooks before it", simul.may_poll(both, 3, 30000, T, { timer = 310000, await = 25500 + 5000 }))
+	local sleep_off = { await = 400000 }
+	check("a driver before it that stopped with no pause holds the turn for the whole wait",
+		not simul.may_poll(both, 3, 30000, T, sleep_off) and simul.may_poll({ both[1], both[2], run(0, 130000, 10000) }, 3, 130000, T, sleep_off))
 end
 
 -- finish and track: the result of a finished turn stays on the spell.

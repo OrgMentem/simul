@@ -450,7 +450,7 @@ class Planner {
 
 /** A hand-owned spheres file: programs never write it, so Restore shows the restored text for the person to copy. */
 export class CopyPolicyEdit extends KitRefusal {
-	constructor(message: string, readonly manualEdit: { target: string; text: string }) { super(message, ["Copy edit", "Open in editor"]); }
+	constructor(message: string, readonly manualEdit: { target: string; text: string }, actions = ["Copy edit", "Open in editor"]) { super(message, actions); }
 }
 
 function sphereReach(file: SpheresFile, name: string): SphereReach | undefined {
@@ -481,31 +481,54 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 	const restored = parseSpheresFile(text, scan.home);
 	if (!restored.present || restored.problems.length) refuse(`The spheres file in ${short} is not a valid spheres file`);
 	if (!scan.policy.present) refuse("There is no spheres file to restore into", "Open in editor");
+	// A manual Restore goes where the person can edit it: a file chezmoi deploys is overwritten by the next apply, so
+	// the text goes to its verified source, or the person uses `chezmoi edit` when Kit cannot verify one.
+	const handoff = (message: string): never => {
+		let source: string | undefined, unverified = false;
+		try { checkHostOwners(scan.home, [ctx.policy]); }
+		catch (error) {
+			if (!(error instanceof ChezmoiOwnerRefusal)) throw error;
+			if (error.owner.status === "managed" && error.owner.source) source = error.owner.source;
+			else unverified = true;
+		}
+		if (unverified) throw new CopyPolicyEdit(`${message}. chezmoi may deploy this file, and Kit cannot verify its source: run chezmoi edit ${ctx.policy} and paste the version there`,
+			{ target: ctx.policy, text }, ["Copy edit"]);
+		throw new CopyPolicyEdit(source ? `${message}. chezmoi deploys it: copy the version into its chezmoi source` : message, { target: source ?? ctx.policy, text });
+	};
 	let owner: Owner;
 	// An enrolled owner (chezmoi, Stow, a Git link) deploys the file, whatever its `owner` key says; an unenrolled
 	// hand-owned file gets the text to copy.
 	try { owner = p.owner(ctx.policy, "policy"); }
 	catch (error) {
 		if (!(error instanceof KitRefusal) || scan.policy.owner === "tools") throw error;
-		throw new CopyPolicyEdit(`The spheres file has owner "hand", so programs do not write it. Copy the version from ${short} into it`, { target: ctx.policy, text });
+		handoff(`The spheres file has owner "hand", so programs do not write it. Copy the version from ${short} into it`);
 	}
 	if (owner.kind === "policy") {
 		// Without an enrollment only `owner: "tools"` lets Kit write the file, so Kit cannot write and then check a
 		// version that gives the file to the person; that person copies it in.
-		if (restored.owner !== "tools")
-			throw new CopyPolicyEdit(`The version from ${short} gives the spheres file to you (owner "hand"), so Kit does not write it. Copy it into the file`, { target: ctx.policy, text });
+		if (restored.owner !== "tools") handoff(`The version from ${short} gives the spheres file to you (owner "hand"), so Kit does not write it. Copy it into the file`);
 		// A file chezmoi deploys without an exact enrollment (a template has none) is written in its source.
 		try { checkHostOwners(scan.home, [ctx.policy]); }
 		catch (error) {
 			if (!(error instanceof ChezmoiOwnerRefusal) || error.owner.status !== "managed") throw error;
-			throw new CopyPolicyEdit(`chezmoi deploys the spheres file, so Kit does not write it. Copy the version from ${short} into its chezmoi source`,
-				{ target: error.owner.source ?? ctx.policy, text });
+			handoff(`chezmoi deploys the spheres file, so Kit does not write it. Copy the version from ${short}`);
 		}
 	}
 	const live = readText(owner.physical);
 	refuseSecret(ctx.policy, live);
 	// The lossless reader keeps a number's digits from the snapshot through the draft, Apply and Undo.
 	const doc = document(live, "policy"), next = parseWriterJson(text) as Raw;
+	// Which host manages the Kit is not part of a Restore: the live manager stays, so Undo and recovery stay on this
+	// host. `kit owner claim` changes it.
+	const manager = (raw: Raw) => isMap(raw.editors) && isMap(raw.editors.simul) ? raw.editors.simul.kit_owner : undefined;
+	const current = manager(doc.data as Raw);
+	if (!equal(manager(next), current)) {
+		if (!isMap(next.editors)) next.editors = {};
+		const editors = next.editors as Raw;
+		if (!isMap(editors.simul)) editors.simul = {};
+		const simul = editors.simul as Raw;
+		if (current === undefined) delete simul.kit_owner; else simul.kit_owner = current;
+	}
 	const edits: Edit[] = [];
 	for (const key of new Set([...Object.keys(doc.data), ...Object.keys(next)])) {
 		const before = get(doc.data, [key]), after = Object.hasOwn(next, key) ? value(next[key]) : { present: false };

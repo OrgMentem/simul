@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
-import { exists, hash, KitRefusal, real, refuse, stat, under } from "./engine/disk";
+import { exchange, exists, hash, KitRefusal, real, refuse, renameNew, stat, under } from "./engine/disk";
 import { stepPaths, type Step } from "./engine/steps";
 import { checkpoint, entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
 import { mcpFindings, scanBlobs, secretFiles } from "./secrets";
@@ -1081,7 +1081,8 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 }
 
 /** The working-tree snapshot (mode 0444) beside its commit. Kit leaves a `policy` entry that is not a folder. */
-function writeSnapshot(root: string, bytes: Buffer | null) {
+/** `allowed`: Start replaces only an entry with one of these contents and keeps any other entry it displaces. */
+export function writeSnapshot(root: string, bytes: Buffer | null, allowed?: Buffer[]) {
 	const dir = path.join(root, "policy"), info = stat(dir), file = path.join(root, SNAPSHOT);
 	if (info && !info.isDirectory()) return;
 	if (!bytes) { fs.rmSync(file, { force: true }); return; }
@@ -1092,14 +1093,28 @@ function writeSnapshot(root: string, bytes: Buffer | null) {
 	try {
 		const fd = fs.openSync(temp, "wx", 0o444);
 		try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-		fs.renameSync(temp, file);
+		if (!allowed) fs.renameSync(temp, file);
+		else if (!current) renameNew(temp, file);
+		else {
+			// Start: an editor can replace the entry after the last check. The exchange keeps what it displaces, and
+			// an entry that is not one Start approved stays beside the snapshot.
+			exchange(temp, file);
+			const displaced = stat(temp);
+			if (displaced?.isFile() && allowed.some(bytes => fs.readFileSync(temp).equals(bytes))) return;
+			const kept = path.join(dir, `spheres.kept-${randomUUID()}.json`);
+			renameNew(temp, kept);
+			refuse(`${SNAPSHOT} changed while Kit wrote it. Kit kept that version at ${path.relative(root, kept)}; move it away and start again`, "Open in editor");
+		}
 	} finally { fs.rmSync(temp, { force: true }); }
 }
 
 /** Publish the records in order: one commit each, against the expected ref. Stops at a gap, a secret, or a running writer. */
-function sweep(ctx: LocalState, root: string, store: Store) {
-	// A detached HEAD refuses before any record changes. The sweep stays on the branch and commit it checked.
+function sweep(ctx: LocalState, root: string, store: Store, reviewed?: Target) {
+	// A detached HEAD refuses before any record changes. The sweep stays on the branch and commit it checked: the
+	// reviewed one when a caller passes it.
 	const expected = targetOf(root);
+	if (reviewed && (reviewed.ref !== expected.ref || reviewed.old !== expected.old))
+		refuse("Someone committed in the Kit folder at the same time: review the outside changes again", "Review again");
 	const chain = policyChain(ctx, root, expected.old), commits: string[] = [];
 	for (const row of chain.landed) { row.record.state = "landed"; saveImage(row.file, row.record); }
 	for (const row of chain.settled) {
@@ -1211,7 +1226,7 @@ function startHistory(ctx: LocalState, root: string) {
 			} catch (error) { refuse(reason(error)); }
 		}
 		checkReserved(root, SNAPSHOT, allowed);
-		writeSnapshot(root, bytes);
+		writeSnapshot(root, bytes, allowed);
 		if (!stat(path.join(root, README))) fs.writeFileSync(path.join(root, README), readme, { mode: 0o644 });
 		checkpoint("policy-start:flag");
 		for (const row of listImages(ctx.dir)) dropImage(row.file);

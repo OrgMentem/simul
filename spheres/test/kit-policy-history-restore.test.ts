@@ -1,8 +1,10 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { kitCommand } from "./move-apply-fixture.ts";
+import { writeSnapshot } from "../src/kit/kit-git";
 import { fixture as moveFixture, put, type Fixture as MoveFixture } from "./move-fixture.ts";
 
 // Slice 15 gate 1, findings 10 to 14 and 17 and the Restore preview: Restore, second-host setup, Start and the folder move.
@@ -152,5 +154,62 @@ test.if(Boolean(Bun.which("chezmoi")))("Restore of a spheres file a chezmoi temp
 		expect(copy.reply.actions).toEqual(["Copy edit", "Open in editor"]);
 		expect(copy.reply.manualEdit).toEqual({ target: template, text });
 		expect(read(f.policy)).toBe(live);
+	} finally { f.close(); }
+}, 120_000);
+
+test("Restore keeps this host as the Kit manager, so Undo stays on this host (gate 2 R10)", () => {
+	const f = history();
+	try {
+		const other = JSON.parse(read(f.policy));
+		other.editors.simul.kit_owner = { id: "another-host", name: "other" };
+		other.spheres[0].deny = ["later"];
+		other.lists = { later: { items: ["skill:later"] } };
+		const live = JSON.parse(read(f.policy));
+		const draft = f.restore(f.commitSnapshot(other)).reply;
+		expect(draft.refused).toBeUndefined();
+		const done = f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const restored = JSON.parse(read(f.policy));
+		expect(restored.editors.simul.kit_owner).toEqual(live.editors.simul.kit_owner);
+		expect(restored.spheres[0].deny).toEqual(["later"]);
+		f.undo(done as never);
+		expect(JSON.parse(read(f.policy))).toEqual(live);
+	} finally { f.close(); }
+}, 120_000);
+
+test("Start keeps a snapshot entry that an editor puts in place after the last check (gate 2 R13)", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-snapshot-"));
+	try {
+		const file = path.join(root, SNAPSHOT), approved = Buffer.from("old\n"), next = Buffer.from("next\n");
+		write(file, "editor\n");
+		expect(() => writeSnapshot(root, next, [approved])).toThrow(/kept that version/);
+		expect(fs.readFileSync(file)).toEqual(next);
+		const kept = fs.readdirSync(path.dirname(file)).filter(name => name.startsWith("spheres.kept-"));
+		expect(kept.map(name => read(path.join(root, "policy", name)))).toEqual(["editor\n"]);
+		// The approved entry is replaced; an absent one is created.
+		fs.rmSync(file);
+		write(file, "old\n");
+		writeSnapshot(root, next, [approved]);
+		fs.rmSync(file);
+		writeSnapshot(root, next, [approved]);
+		expect(fs.readFileSync(file)).toEqual(next);
+		expect(fs.readdirSync(path.dirname(file)).filter(name => name.startsWith("spheres.kept-"))).toHaveLength(1);
+	} finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test.if(Boolean(Bun.which("chezmoi")))("every manual Restore of a template-deployed file goes to the template (gate 2 R17)", () => {
+	const f = history();
+	try {
+		const commit = f.sh(["rev-parse", "HEAD"]).trim(), text = f.sh(["show", `HEAD:${SNAPSHOT}`]);
+		const hand = { ...JSON.parse(read(f.policy)), owner: "hand", lists: { later: { items: ["skill:later"] } } };
+		const template = write(f.rel("data/chezmoi/config/simul/spheres.json.tmpl"), JSON.stringify(hand, null, 2) + "\n");
+		const applied = Bun.spawnSync([Bun.which("chezmoi")!, "--no-tty", "--force", "apply"], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		expect(applied.stderr.toString()).toBe("");
+		// The deployed file says "hand".
+		expect(f.restore(commit).reply.manualEdit).toEqual({ target: template, text });
+		// The snapshot says "hand".
+		const handSnapshot = f.commitSnapshot({ ...hand, lists: {} });
+		write(template, JSON.stringify({ ...hand, owner: "tools" }, null, 2) + "\n");
+		Bun.spawnSync([Bun.which("chezmoi")!, "--no-tty", "--force", "apply"], { env: f.env, stdin: "ignore" });
+		expect(f.restore(handSnapshot).reply.manualEdit?.target).toBe(template);
 	} finally { f.close(); }
 }, 120_000);

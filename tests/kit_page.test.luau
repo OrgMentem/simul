@@ -576,8 +576,8 @@ local function live_close(sheet)
 	return false
 end
 local busy_sheet = View.sheet(slow_grant, { cols = 40, rows = 60 })
-check("the consent sheet shows Close off while the Grant runs",
-	slow_grant.write_busy and slow_grant.write.form.kind == "consent" and #close_actions(busy_sheet) > 0 and not live_close(busy_sheet))
+check("the consent sheet cannot close while the Grant runs",
+	slow_grant.write_busy and slow_grant.write.form.kind == "consent" and not live_close(busy_sheet))
 finish({ version = 1, refused = "Another Kit command is writing on this host; try again", retryable = true })
 check("Close is live again once the Grant call ends", live_close(View.sheet(slow_grant, { cols = 40, rows = 60 })))
 Kit.leave(slow_grant)

@@ -1314,7 +1314,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		if resend.going == nil then
 			clear_act, clear_label = "resend-cancel=" .. agent.pane, "Cancel the edit"
 		end
-	elseif filled and not flying then
+	elseif filled and not flying and (Reply.has_words(draft) or draft.stopping or draft.after_turn) then
 		clear_act = "clear=" .. agent.pane
 		clear_label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
 	end

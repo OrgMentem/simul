@@ -105,14 +105,14 @@ The spheres file stays at its current path.
 **Move to Kit** puts a sphere's bundle in the Kit folder, with the rest of your Kit and its Git history. Agents keep the same items.
 
 1. Open **Kit display**. Select **Move bundle to Kit…**.
-2. Choose one bundle. Kit names a path bundle after its folder. It asks for a name only when that name cannot be used.
+2. Choose one bundle. Kit names a path bundle after its folder. It asks for a name only when that name cannot be used. A bundle that cannot move shows why: it has no Kit items, or its items are links into another folder, such as a dotfiles repository. **Open** shows that folder, where you edit those items.
 3. Read the draft. **From** and **To** name the folders. **Moves** lists what goes into the Kit folder, and **Stays** lists what stays with the reason. A check mark says that agents get the same items. Otherwise the draft lists the items that change. **Not checked** names the projects and spheres that Kit could not check.
 4. Select **Move**. Kit moves the items and the files that their providers import. It keeps other files in the original folder and puts links at the old paths.
 
 **Details** shows the attachment order before and after. When another sphere lists the bundle by its path and omp loads the same items in the same order, Kit drafts the move with **Also use** instead of the path, and **Details** says so. If Kit cannot confirm that, the draft keeps the path.
 
 If an older Undo entry blocks **Move to Kit**, select **Review journal**. You can undo or close that entry.
-Kit keeps a provider at its original path when it cannot move the provider with the files it uses: a file outside the bundle, a package, or a path that the provider builds at run time.
+Kit keeps a provider at its original path when it cannot move the provider with the files it uses: a file outside the bundle, a package, or a path that the provider builds at run time. A link in the bundle also stays where it is, and **Stays** says where it points.
 
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
 After Kit checks what omp loads, it removes an original only if its contents still match.

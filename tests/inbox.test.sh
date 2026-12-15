@@ -58,6 +58,16 @@ printf z > "$T/in/z.png"
 out=$(run return "$T/in" "$second" z.png)
 check "return: never over a file that is there" "$([ "$(cat "$T/in/z.png")" = z ] && [ -e "$second" ] && echo ok || echo bad)"
 
+# copy puts a copy back with the file's time and keeps the taken file, which
+# a send may still name; never over a file that is there.
+touch -t 202601020304.05 "$second"
+printf staged > "$T/in/.copied.png"
+out=$(run copy "$T/in" "$second" copied.png)
+check "copy: a copy goes back and the taken file stays" "$([ -e "$second" ] && [ "$(cat "$T/in/copied.png")" = "$(cat "$second")" ] && [ "$(/usr/bin/stat -f %m "$T/in/copied.png")" = "$(/usr/bin/stat -f %m "$second")" ] && echo ok || echo bad)"
+check "copy: another tool's dot file stays, and no copy is left" "$([ "$(cat "$T/in/.copied.png")" = staged ] && [ -z "$(ls -A "$T/in" | grep '^\.simul-copy')" ] && echo ok || echo bad)"
+out=$(run copy "$T/in" "$second" z.png)
+check "copy: never over a file that is there" "$([ "$(cat "$T/in/z.png")" = z ] && [ ! -e "$T/in/.z.png" ] && echo ok || echo bad)"
+
 # A linked inbox is refused.
 ln -s "$T/other" "$T/linked"
 out=$(run take "$T/linked" d.png); rc=$?

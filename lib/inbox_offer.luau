@@ -4,9 +4,9 @@
 -- their count. A tap TAKES them all: tools/inbox.sh moves each file into
 -- Simul's private paste folder, and the field attaches each new path, oldest
 -- first, the way a paste does (roster.luau `attach_token`). From then on the
--- image lives as a pasted clipboard image does; the inbox no longer holds
--- it, so removing it from the field does not offer it again. Simul never
--- takes an image by itself.
+-- image lives as a pasted clipboard image does. Its tile's × in the field
+-- puts a copy back in the inbox, which offers it again (roster.luau
+-- `give_back_inbox`, `O.returned`). Simul never takes an image by itself.
 --
 -- The inbox is listed at most once a second; the offer is worked out again
 -- (tools/inbox.sh scan, which also moves expired files to the Trash) only
@@ -231,7 +231,7 @@ function O.perform(ui: any, value: string?, hooks: any)
 			return
 		end
 		for _, file in moved do
-			hooks.attach(buf, draft, file.path)
+			hooks.attach(buf, draft, file.path, file.name)
 		end
 		if agent ~= nil then
 			if ui.editing ~= agent.pane then
@@ -241,6 +241,13 @@ function O.perform(ui: any, value: string?, hooks: any)
 		end
 		hooks.render()
 	end)
+end
+
+-- An image given back to the inbox (its tile's × in the field, roster.luau
+-- `unattach`): the next look lists it and offers it again.
+function O.returned(name: string)
+	state.taken[name] = nil
+	state.listing, state.listed_at = "", -LIST_MS
 end
 
 -- Tests: forget every listing and offer.

@@ -298,7 +298,7 @@ export function providerMoves(source: string, destination: string, names: string
 		if (!(KIT_ITEMS as readonly string[]).includes(name) && !plain(path.join(root, name)))
 			stay(name, { file: path.join(root, name), problem: "is not a plain file or folder" });
 	}
-	for (const [name, marker] of held) stay(name, { file: path.join(root, name), problem: `stays for marker ${marker}` });
+	for (const [name, problem] of held) stay(name, { file: path.join(root, name), problem });
 	for (const [file, problem] of problems) stay(top(file), { file, problem });
 	const settle = () => {
 		for (let changed = true; changed;) {

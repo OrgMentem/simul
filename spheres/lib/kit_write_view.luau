@@ -121,7 +121,7 @@ local unknown_causes = {
 
 local function error_text(st, button, controls)
 	local owner = Write.owner_result(st)
-	if not owner then return st.write.error end
+	if not owner then return home_short(st.write.error, st.model and st.model.home) end
 	local source = Write.owner_source(st)
 	if source then table.insert(controls, button("owner-source", "Open source", "kit-owner-open=" .. source)) end
 	if not st.write_busy and Write.owner_draft(st) and Write.owner_recheck(owner) then
@@ -553,6 +553,7 @@ function V.bar(st, button, detail)
 			line(text, "kit-write-error")
 			if path then line(path, "kit-folder-path") end
 		end
+		if st.write.refusal then table.insert(controls, button("refusal-open", st.write.refusal.label, "kit-w-refusal-open")) end
 		plaintext_controls(st, button, lines, controls)
 		if Write.can_replace(st) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
@@ -637,7 +638,21 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		choices()
 	elseif kind == "adopt-bundle" and not sheet.target then
 		add("Kit moves the bundle's files into the Kit folder and leaves links at the old paths. Agents keep their items.", "lede")
-		if choices() == 0 then add("No bundle outside the Kit folder can move", "none") end
+		local shown = choices()
+		-- A bundle with nothing to move shows why, and opens where its items live.
+		for i, bundle in st.model.bundles do
+			local block = bundle.adoptBlock
+			if not (block and bundle.adoptable and bundle.exists and not bundle.managedSource) then continue end
+			shown += 1
+			local why = if block.why == "empty" then "It has no Kit items."
+				elseif block.target then "Its items are links into " .. Model.short(block.target, st.model.home) .. ". Edit them there."
+				else "Its items are links to other folders. Edit them there."
+			local row = { U.icon("box"), U.div("kit-off-t", { U.text("sph-value", bundle.ownSphere or bundle.label, "name"),
+				U.text("kit-off-why", why, "why") }, "t") }
+			if block.target then table.insert(row, button("open", "Open", "kit-w-adopt-open=" .. block.target, "kit-off-open")) end
+			table.insert(kids, U.div("kit-off", row, "off" .. i))
+		end
+		if shown == 0 then add("No bundle outside the Kit folder can move", "none") end
 	elseif kind == "cell" and item then
 		add(item.name .. " · " .. sheet.column, "item", "kit-strong")
 		if sheet.limits then add(sheet.limits, "restriction") end
@@ -710,6 +725,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		local text, path = error_text(st, button, foot)
 		add(text, "error", "kit-write-error")
 		if path then add(path, "owner-path", "kit-folder-path") end
+		if st.write.refusal then table.insert(foot, 1, button("refusal-open", st.write.refusal.label, "kit-w-refusal-open")) end
 		plaintext_controls(st, button, kids, foot)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")

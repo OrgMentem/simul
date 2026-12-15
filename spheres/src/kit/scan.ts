@@ -4,9 +4,9 @@ import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile, projectFacts } from "../anchors.ts";
 import { bundleModules, moduleName, SPHERES_BUNDLE, SPHERES_SKILLS } from "../bundle.ts";
 import { ompProfile } from "../move/common.ts";
-import { files, isUnder, policyAddress } from "../paths.ts";
+import { files, isUnder, linkedEntries, linkFolder, policyAddress } from "../paths.ts";
 import { planStartup, type PlanInput } from "../plan.ts";
-import { array, isMap, kitFolderOf, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
+import { array, isMap, kitFolderOf, kitItemName, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
@@ -195,6 +195,22 @@ function profileConfig(agentDir: string, notices: KitNotice[]) {
 
 const SPHERES_OWNER: KitOwner = { kind: "unmanaged", root: SPHERES_BUNDLE, writable: false, reason: "Spheres ships this; a release updates it" };
 
+/** What the Move to Kit picker says instead of offering `root`: the plan would refuse it. */
+function adoptBlock(root: string, home: string): KitBundle["adoptBlock"] {
+	let names: string[];
+	try { names = fs.readdirSync(root).filter(kitItemName); }
+	catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+		throw error;
+	}
+	if (!names.length) return { why: "empty" };
+	const links = linkedEntries(root, names);
+	if (links.size < names.length) return undefined;
+	const target = linkFolder([...links.values()], home);
+	return { why: "links", ...(target && { target }) };
+}
+
 function* configuredPackages(config: Record<string, unknown> | undefined, home: string) {
 	for (const entry of array(config?.extensions)) {
 		if (typeof entry !== "string" || !(entry.startsWith("~/") || path.isAbsolute(entry))) continue;
@@ -275,8 +291,11 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 			addRoot(adoptedSources.get(real) ?? root, "sphere", sphere.name);
 			const bundle = roots.get(canonicalPath(adoptedSources.get(real) ?? root))!;
 			if (folder && root === path.join(folder, ".agents")) bundle.ownSphere = sphere.name;
-			if (configured && !bundle.managedSource && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root)
+			if (configured && !bundle.managedSource && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root) {
 				bundle.adoptable = true;
+				const block = adoptBlock(root, home);
+				if (block) bundle.adoptBlock = block;
+			}
 		}
 	}
 	const kitBundles = path.join(selectedFolder, "bundles");

@@ -88,7 +88,7 @@ test("A helper that cannot move keeps every module that imports it", () => {
 
 test("An entry a marker holds keeps the modules that import it", () => {
 	expect(moves(at({ "m.ts": "import data from './rules/data.json';\nexport default data;", "rules/data.json": "{}", "skills/s/SKILL.md": "s" }),
-		new Map([["rules", "gate: .agents/rules/data.json"]]))).toEqual({ moving: ["skills"], staying: { "m.ts": "rules stays for marker gate: .agents/rules/data.json" } });
+		new Map([["rules", "stays for marker gate: .agents/rules/data.json"]]))).toEqual({ moving: ["skills"], staying: { "m.ts": "rules stays for marker gate: .agents/rules/data.json" } });
 });
 
 test("A staying root index keeps every module file, so the Kit copy loads no new provider", () => {

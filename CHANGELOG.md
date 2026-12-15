@@ -1,5 +1,27 @@
 # Simul and Spheres changelog
 
+## Changes in 0.417.2
+
+- **Move to Kit says which bundles cannot move, before you pick.** A
+  bundle whose items are links into another folder, such as a dotfiles
+  repository, shows why, and **Open** shows that folder. A bundle with no
+  Kit items says so. In a bundle that has both, the links stay where they
+  are and the draft lists them under **Stays**.
+- **A refused choice stays in its sheet.** When Kit refuses a move, a
+  bundle or a deny that you picked in a sheet, the sheet stays open with
+  the reason in plain words and the button that the reason names, such as
+  **Open source**. A link, a hard link or a special file each gets its
+  own reason, instead of "Not a plain item".
+
+## Changes in 0.417.1
+
+- **The reply field's × keeps your images.** It removes only the words,
+  so a screenshot you add to omp's guess stays when you clear the guess.
+  Each image and folded paste keeps its own **×**. A field with only
+  attachments shows no field **×**.
+- **An inbox image you remove goes back to the inbox.** **×** on its
+  thumbnail puts a copy back, and the chip offers it again.
+
 ## Changes in 0.417.0
 
 - **Give to Simul is now Move to Kit, and its draft says what happens.**

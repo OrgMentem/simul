@@ -63,6 +63,10 @@ do
 	check("slow: at most one a minute", Perf.slow(state, 400) == nil)
 	ms += 1
 	check("slow: then the next", Perf.slow(state, 400) ~= nil)
+	ms += Perf.SLOW_EVERY_MS
+	check("slow: a quick call with little Lua has no line", Perf.slow(state, 40, Perf.SLOW_LUA_MS - 1) == nil)
+	local lua = Perf.slow(state, 40, Perf.SLOW_LUA_MS)
+	check("slow: a quick call with SLOW_LUA_MS of Lua has one, with its Lua", lua ~= nil and string.find(lua, string.format("40 ms (lua %d): ", Perf.SLOW_LUA_MS), 1, true) == 1, lua)
 end
 
 do

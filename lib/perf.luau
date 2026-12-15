@@ -17,6 +17,8 @@ local Perf = {}
 Perf.EVERY_MS = 600000
 Perf.SLOW_MS = 100
 Perf.SLOW_EVERY_MS = 60000
+-- A call with this much Lua is past half of the window's 50 ms budget.
+Perf.SLOW_LUA_MS = 30
 -- Times kept per name between two lines; later ones only count.
 Perf.KEEP = 1200
 
@@ -208,15 +210,17 @@ function Perf.flush(state: State): string?
 	return line
 end
 
--- The line of a poll that took `took` ms, when it took SLOW_MS or more and no
--- such line came in the last SLOW_EVERY_MS; else nil.
-function Perf.slow(state: State, took: number): string?
+-- The line of a poll's call that took `took` ms, `lua` of them Lua, when it
+-- took SLOW_MS or more or ran SLOW_LUA_MS of Lua, and no such line came in
+-- the last SLOW_EVERY_MS; else nil. The parts are the poll's so far.
+function Perf.slow(state: State, took: number, lua: number?): string?
 	local now = state.clock()
-	if took < Perf.SLOW_MS or now - state.slow_at < Perf.SLOW_EVERY_MS then
+	if (took < Perf.SLOW_MS and (lua == nil or lua < Perf.SLOW_LUA_MS)) or now - state.slow_at < Perf.SLOW_EVERY_MS then
 		return nil
 	end
 	state.slow_at = now
-	return string.format("%d ms: %s", took, table.concat(state.parts, ", "))
+	local head = if lua ~= nil then string.format("%d ms (lua %d)", took, lua) else string.format("%d ms", took)
+	return head .. ": " .. table.concat(state.parts, ", ")
 end
 
 return Perf

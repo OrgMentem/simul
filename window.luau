@@ -2368,22 +2368,24 @@ end
 -- the list goes stale and the roster refuses actions until a poll works again.
 local function safe_poll(cx: WindowCx)
 	local Slice = Cross.Slice
-	local started = tern.now()
+	local started, native = tern.now(), perf.native
 	if not Slice.waiting(Cross.slice) then
 		last_poll = started
 	end
-	local status, err = Slice.step(Cross.slice, cx, poll)
+	-- `cb.step`, `cb.prefs` and `cb.runs` (with `.lua`) split a call's time.
+	local status, err = Perf.call(perf, "step", Slice.step, Cross.slice, cx, poll)
 	if status == "busy" then
 		return
 	end
 	-- Tern's alert settings for Settings › Alerts (lib/tern_prefs.luau).
-	pcall(require("./lib/tern_prefs").publish, cx, tern, os.time())
+	Perf.call(perf, "prefs", pcall, require("./lib/tern_prefs").publish, cx, tern, os.time())
 	local took = tern.now() - started
 	Perf.add(perf, "poll", took)
 	-- A call past 50 ms of Lua (500 ms with native calls) pauses its hook: the
 	-- 10-minute summary says how close each call of a poll comes; a call of
-	-- Perf.SLOW_MS or more also says at once where its time went.
-	local slow = Perf.slow(perf, took)
+	-- Perf.SLOW_MS or more, or with Perf.SLOW_LUA_MS of Lua, also says at once
+	-- where its time went.
+	local slow = Perf.slow(perf, took, took - (perf.native - native))
 	if slow ~= nil then
 		tern.log.warn("simul poll slow", slow)
 	end
@@ -2395,7 +2397,7 @@ local function safe_poll(cx: WindowCx)
 		Perf.add(perf, "poll.calls", Cross.slice.calls)
 	end
 	-- The runs Simul started (lib/runs.luau): their panes' states and URLs.
-	local ok_runs, err_runs = pcall(require("./lib/runs").tick, cx)
+	local ok_runs, err_runs = Perf.call(perf, "runs", pcall, require("./lib/runs").tick, cx)
 	if not ok_runs then tern.log.warn("simul runs", tostring(err_runs)) end
 	local ok = status == "done"
 	local open, begins = simul.episode(outage_open, not ok)

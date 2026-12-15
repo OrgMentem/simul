@@ -1044,3 +1044,29 @@ test("a writer stopped before its rename: the sweep drops its record and its tem
 		expect(f.status()).toMatchObject({ pending: 0, gap: false });
 	} finally { f.close(); }
 }, 120_000);
+
+test("a write whose rename happened and whose sync then failed keeps its record (gate 11)", () => {
+	const f = history();
+	try {
+		const image = path.join(import.meta.dir, "../src/kit/policy-image.ts");
+		// The writer's own failure path: rename, then a failing sync, then the abort step that writeTextAtomic runs.
+		const code = `import * as fs from "node:fs"; import {withImage} from ${JSON.stringify(image)};
+			const file = process.env.POLICY, text = process.env.NEXT, tmp = file + ".gate11.tmp";
+			try {
+				withImage(file, text, "simul import", before => {
+					fs.writeFileSync(tmp, text);
+					const abort = before(tmp);
+					fs.renameSync(tmp, file);
+					try { throw new Error("sync failed"); } catch (error) { abort(); throw error; }
+				});
+			} catch (error) { if (error.message !== "sync failed") throw error; }`;
+		const next = JSON.stringify(withDeny(f.raw(), "synced"), null, 2) + "\n";
+		const p = Bun.spawnSync([process.execPath, "-e", code], { env: { ...f.env, POLICY: f.policy, NEXT: next }, stderr: "pipe" });
+		expect(p.stderr.toString()).toBe("");
+		expect(read(f.policy)).toBe(next);
+		expect(f.images()).toHaveLength(1);
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.committed()).toBe(next);
+		expect(f.images()).toEqual([]);
+	} finally { f.close(); }
+}, 120_000);

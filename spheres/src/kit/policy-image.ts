@@ -232,12 +232,19 @@ export function recordLanded(image: ImageFile | undefined) {
 	saveImage(image.file, image.record);
 }
 
+/** A writer's failed step: remove its own record only when its temp file is still at its path with its inode, the
+ * proof that the rename did not happen. After a rename (a sync that failed later) the record stays. */
+export function abortIntent(image: ImageFile | undefined) {
+	const { afterPath, afterIno } = image?.record ?? {};
+	if (image && afterPath && afterIno && inodeOf(fs.lstatSync(afterPath, { bigint: true, throwIfNoEntry: false })) === afterIno) dropImage(image.file);
+}
+
 /** Steps 1 to 3 around one write of `target`. Call it under the policy lock. */
 export function withImage<T>(target: string, after: string | Uint8Array, writer: string, write: (beforeRename: (temp: string) => () => void) => T): T {
 	return withImageQueue(target, () => {
 		let image: ImageFile | undefined;
 		// A failed rename removes its own record before the temp file goes.
-		const out = write(temp => { image = recordIntent(target, after, writer, temp); return () => { if (image) dropImage(image.file); image = undefined; }; });
+		const out = write(temp => { image = recordIntent(target, after, writer, temp); return () => { abortIntent(image); image = undefined; }; });
 		checkpoint("policy-image:renamed");
 		recordLanded(image);
 		return out;
@@ -253,11 +260,11 @@ if (import.meta.main) {
 			const image = recordIntent(first, fs.readFileSync(second), "Edit spheres", second);
 			if (image) console.log(image.file);
 		} else if (verb === "abort" && first && !second) {
-			dropImage(first);
+			abortIntent({ file: first, record: JSON.parse(fs.readFileSync(first, "utf8")) as PolicyImage });
 		} else if (verb === "abort" && first && second) {
 			// The intent step failed, maybe after its record: drop the record that names this temp file.
 			const journal = recording(first), temp = path.resolve(second);
-			if (journal) for (const row of listImages(journal)) if (row.record.state === "intent" && row.record.afterPath === temp) dropImage(row.file);
+			if (journal) for (const row of listImages(journal)) if (row.record.state === "intent" && row.record.afterPath === temp) abortIntent(row);
 		} else if (verb === "landed" && first) {
 			const record = JSON.parse(fs.readFileSync(first, "utf8")) as PolicyImage;
 			recordLanded({ file: first, record });

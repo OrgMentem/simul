@@ -487,6 +487,9 @@ local Cross: {
 	-- outside a poll (`background_done`): a publish that waited at a safe point
 	-- stops when the count moved meanwhile, as its facts are old.
 	published: number,
+	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
+	-- a list build that waited stops when it moved meanwhile.
+	placed: number,
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
 	-- After an answer: reads that pane's dialog again until it changed, and
@@ -540,7 +543,7 @@ local Cross: {
 	queue_head: (cx: WindowCx) -> (),
 	queue_ask: (cx: WindowCx, roster: number, pane: number) -> (),
 	queue_dismiss: (cx: WindowCx, roster: number) -> (),
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, chased = {}, waiting = {} } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, placed = 0, chased = {}, waiting = {} } :: any
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
@@ -906,11 +909,14 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	local ms = tern.now()
 	local window = cx:window_key()
 	local queue = simul.attention(agents, now)
-	local list = WModel.build({
+	local placed = Cross.placed
+	local built = WModel.build({
 		window = Contracts.window_name(window),
 		gen = OWNER,
 		now = now,
-		agents = agents,
+		-- The build can wait at its safe points, and a dismissal re-sorts
+		-- `agents` in place (`dismiss_pane`): the build walks this copy.
+		agents = table.clone(agents),
 		queue = queue,
 		turns = turns_view,
 		latest = versions_latest,
@@ -932,7 +938,16 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 			local ok, found = pcall(tern.fs.exists, cwd .. "/.")
 			return ok and found == false
 		end,
+		-- A safe point after each agent: a wait takes the next call's cx, and
+		-- a publish or a dismissal that came meanwhile stops this one.
+		pause = function(): boolean
+			return superseded() or Cross.placed ~= placed
+		end,
 	})
+	if built == nil or superseded() or Cross.placed ~= placed then
+		return
+	end
+	local list = built :: Contracts.List
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
 	-- the settings' warning about an action omp cannot run.
@@ -3122,6 +3137,8 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		agent.snooze_panes = if mode == "snooze" and group ~= nil then group.panes else nil
 	end
 	simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
+	-- A build that waits with the agent's old row stops (`publish_rosters`).
+	Cross.placed += 1
 	export(cx, os.time(), cx.session:focused())
 end
 

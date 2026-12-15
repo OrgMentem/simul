@@ -85,7 +85,7 @@ function scan(startBudget: number | null) {
 		if (startBudget !== null && startTokens > startBudget) notices.push({ kind: "high-context-cost", bundle: root("studio"),
 			sphere, startTokens, startBudget, estimateOnly, urgency: "warning", action: act("view-kit", "View in Kit") });
 	}
-	return { home, columns, bundles, items, notices, contextCosts, startBudget, sdk: { status: "ready" }, sourceSupport: true };
+	return { home, columns, bundles, items, notices, contextCosts, startBudget, omp: { status: "ready", version: "19.6.1" }, sourceSupport: true };
 }
 
 function run([verb, arg, ...args]: string[]) {

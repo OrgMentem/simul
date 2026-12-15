@@ -46,13 +46,15 @@ In a bundle's heading row, a large dot marks the sphere's own bundle and a ring 
 
 To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
 
-**Estimated** means Kit has not checked what omp loads. Select **Estimated** on the Mac or **Check with omp…** on the phone to use omp's own rules. Kit offers to download a matching copy of omp and the packages it needs. It does not replace your omp installation, start MCP servers or run providers. After you upgrade omp, Kit can download the matching copy automatically. Select **Not now** to keep using Kit without the download.
+Kit checks what omp loads with the omp that is installed on the host, so a check uses omp's own rules at the version that your sessions run. A check starts no session, MCP server or extension, and it does not change your omp installation. After you upgrade omp, the next check uses the new version. **Estimated** means Kit could not check a sphere; hover or select it to see the cause. If omp is not installed, Kit shows **omp not found** and estimates what loads. Checks need the compiled omp executable; for an npm or bun install, Kit shows **omp cannot run**.
 
 ## Inspect an item
 
 Select an item to see its source, where omp loads it and how much context it adds. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
 
 Kit's sheets and panels have no **Close** button. On the Mac, press `esc` or click outside a sheet to close it. On the phone, pull the sheet down or tap outside it.
+
+The **Spheres** bundle holds the `spheres-kit` skill. Every session with a spheres file gets it, in every sphere and in Other. The skill tells agents how to read and change what sessions get through `simul kit`. Spheres ships the skill and a release updates it, so Kit cannot move or change it. You can deny it in a sphere.
 
 **Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 

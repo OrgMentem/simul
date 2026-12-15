@@ -6,9 +6,10 @@ import { canonicalPath, projectFacts } from "../anchors.ts";
 import { takeOpt, Usage } from "../cli-args.ts";
 import { isMap, readSpheresFile } from "../spheres-file.ts";
 import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS } from "./discover.ts";
-import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
-import { projectKit, scanKit, type KitScan } from "./scan.ts";
-import { discoveryEnv, DISCOVERY_TIMEOUT, isolatedCommand } from "./discovery-isolation.ts";
+import { installedOmp, installedOmpVersion, ompAbsence, ompState, type OmpHost } from "./omp-host.ts";
+import { ompProfileName } from "../move/common.ts";
+import { kitLocation, projectKit, scanKit, type KitScan } from "./scan.ts";
+import { discoveryEnv, DISCOVERY_TIMEOUT } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
 import { previewFiles } from "./preview-files.ts";
 import type { WorkerResult } from "./discovery-worker.ts";
@@ -115,9 +116,11 @@ function startContext(flags: string[]) {
 	return { startBudget, probes };
 }
 
+// `omp` is undefined for a light refresh, which checks nothing, and null when omp is not installed.
 async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, probes }: ReturnType<typeof startContext>,
-	sdk?: KitSdkState, since?: string, watched?: Record<string, string>) {
+	omp?: OmpHost | null, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
+	const absent = omp === null ? ompAbsence() : undefined;
 	notices.push(...adoptions.kept);
 	mcpStartupNotices(scan);
 	stackNotices(scan);
@@ -147,7 +150,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
 		[...adoptions.closed], adoptions.kept,
-		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
+		// The owner depends on chezmoi, which only a full scan asks; the grant reads the same in both scans.
+		bundleInfo.map(b => [b.path, b.consent === true, b.exists, b.other]),
 		notices.filter(n => n.kind || n.path && n.message.includes("regular expression")), startBudget, costs])).digest("hex");
 	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
 	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))
@@ -156,10 +160,10 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
 	for (let i = 0; i < spheres.length; i += 2) {
-		const results = await Promise.all(spheres.slice(i, i + 2).map(sphere => sdk?.status === "ready"
-			? discoverKit(sphere.name, {}, scan).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : null));
+		const results = await Promise.all(spheres.slice(i, i + 2).map(sphere => omp
+			? discoverKit(sphere.name, { omp }, scan).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : null));
 		for (const [offset, result] of results.entries()) {
-			const sphere = spheres[i + offset], failure = result instanceof Error ? discoveryFailure(sdk?.installedVersion ?? null, result)
+			const sphere = spheres[i + offset], failure = result instanceof Error ? discoveryFailure(omp?.version ?? null, result)
 				: result?.status === "unchecked" ? result.notices.at(-1)?.message : undefined;
 			const report = result instanceof Error ? null : result;
 			const cells: Record<number, CellFacts> = {};
@@ -167,9 +171,9 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 				const index = add(item, true);
 				if (index !== undefined) cells[index + 1] = { state, list, reason, policyClose, loadedAs, loadedFrom, tokens: item.tokens };
 			}
-			const checked = report?.status === "checked" && report.ompVersion === sdk?.installedVersion;
+			const checked = report?.status === "checked" && report.ompVersion === omp?.version;
 			const folder = sphere.projects_folder;
-			const needsRemote = !sdk && remoteDependent;
+			const needsRemote = omp === undefined && remoteDependent;
 			const estimate = !needsRemote && !checked && folder && projects.has(folder)
 				? summarize(scan, [folder], projectKit).projects[0] : undefined;
 			if (estimate) for (const cell of estimate.cells) {
@@ -184,17 +188,16 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 			}
 			const reason = checked ? undefined : estimate ? "Estimate · " + (failure ?? "omp has not checked what loads")
 				: needsRemote ? "Check what loads to read this project's Git remote"
-				: failure ?? (!sdk ? "Varies by project; choose an existing project folder"
-				: sdk.status === "ready" ? "The check did not complete for this sphere"
-				: sdk.status === "omp_unavailable" ? "Kit cannot read the installed omp version"
-				: `Kit does not have the check for omp ${sdk.installedVersion}`);
+				: failure ?? (omp === undefined ? "Varies by project; choose an existing project folder"
+				: omp ? "The check did not complete for this sphere"
+				: absent!.reason);
 			columns.push({ name: sphere.name, project: report?.project ?? sphere.projects_folder, checked,
 				basedOn: policy.present ? policy.links[sphere.name] : undefined,
 				estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
-	if (sdk?.status === "ready" && scan.kitFolder && policy.present) {
+	if (omp && scan.kitFolder && policy.present) {
 		const checked = columns.filter(col => col.checked);
 		if (checked.length) {
 			const cleanup = checkRetained(ompProfile(), { policy: policy.raw, bundles: new Set(checked.flatMap(col => col.bundles ?? [])), adoptions: adoptions.ids });
@@ -208,14 +211,14 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
 		lists: policy.present ? Object.keys(policy.lists) : [],
-		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
+		omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
 }
 
 function effectiveProjection() {
 	// Leave time for policy planning, journal writes and the reply within the page's 60 s limit.
 	const shortened = Number(process.env.SIMUL_KIT_TEST_DRAFT_MS);
 	const deadline = performance.now() + (Number.isSafeInteger(shortened) && shortened > 0 ? Math.min(36_000, shortened) : 36_000);
-	let worker: string[] | null | undefined, env: Record<string, string>;
+	let omp: OmpHost | null | undefined, env: Record<string, string>;
 	const snapshots = new WeakMap<KitScan, Map<string, WorkerResult | string>>();
 	const temporary = new Set<string>();
 	const project: ProjectKit<KitScan> = (scan, folder, plannedDirs, _files, forecast) => {
@@ -239,16 +242,13 @@ function effectiveProjection() {
 			for (const folder of folders) map.set(folder, expired);
 			return;
 		}
-		if (worker === undefined) {
-			const version = installedOmpVersion(scan.home);
-			const sdk = version && matchingSdk(scan.home, version);
-			const source = path.join(import.meta.dir, "discovery-worker.ts");
-			worker = sdk ? isolatedCommand([process.execPath, "--no-env-file", source, "declarative", sdk, scan.agentDir, scan.home]) : null;
+		if (omp === undefined) {
+			omp = installedOmp(scan.home) ?? null;
 			env = discoveryEnv(scan.home, scan.agentDir);
 			if (process.env.PI_CONFIG_FILES) env.PI_CONFIG_FILES = process.env.PI_CONFIG_FILES;
 		}
-		if (!worker) {
-			for (const folder of folders) map.set(folder, "The matching omp SDK or read-only sandbox is unavailable");
+		if (!omp) {
+			for (const folder of folders) map.set(folder, ompAbsence().reason);
 			return;
 		}
 		const mirror = files && previewFiles(scan, files);
@@ -280,7 +280,7 @@ function effectiveProjection() {
 				map.set(folder, "The planned change touches a native project source");
 				return [];
 			}
-			return [{ folder, input: JSON.stringify({ policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting }) }];
+			return [{ folder, input: { policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting } }];
 		});
 		if (!jobs.length) return;
 		const started = performance.now(), timeout = Math.min(24_000, Math.floor(deadline - started));
@@ -290,7 +290,7 @@ function effectiveProjection() {
 		}
 		const budget = Math.max(1, timeout - Math.min(1500, Math.ceil(timeout / 8)));
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
-			env, stdin: Buffer.from(JSON.stringify({ worker, jobs, budget })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
+			env, stdin: Buffer.from(JSON.stringify({ omp, agentDir: scan.agentDir, home: scan.home, profile: ompProfileName(), jobs, budget })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
 		});
 		// Keep the child's own reason when it gives one; never report a missing result as checked.
 		if (!run.success) {
@@ -322,7 +322,7 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 		for (const row of j.plan.after.projects) if (isMap(row) && typeof row.path === "string") projects.add(row.path);
 	if (scan.policy.present)
 		for (const row of scan.policy.spheres) if (row.projects_folder) projects.add(row.projects_folder);
-	const sdk = kitSdkState(scan.home);
+	const omp = installedOmp(scan.home);
 	const ctx = localState(profile), reply = { version: KIT_VERSION, id: j.plan.id, op: j.plan.op, phase: j.phase };
 	const refused = (message: string, extra?: object) => {
 		if (request) withJournal(ctx, () => recordAdoptionRefusal(ctx, j.plan.id, request, "done", message));
@@ -330,9 +330,9 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 		return 1;
 	};
 	if (request && j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, request)) return refused(j.adoptionRefusals[request].why);
-	if (!scan.policy.present || !sphere || sdk.status !== "ready") return refused("Kit needs a matching omp check first");
+	if (!scan.policy.present || !sphere || !omp) return refused("Kit needs omp to check the projects first");
 	const dirs = [...projects];
-	const key = createHash("sha256").update(JSON.stringify([sdk.installedVersion, bundle, dirs, scan.policy.raw])).digest("hex");
+	const key = createHash("sha256").update(JSON.stringify([omp.version, bundle, dirs, scan.policy.raw])).digest("hex");
 	const previous = j.reachProgress?.key === key ? j.reachProgress : undefined;
 	const unchecked = previous?.unchecked ?? [];
 	let next = previous ? dirs.length - previous.remaining : 0;
@@ -359,9 +359,9 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 				return refused(`${remaining} ${remaining === 1 ? "project" : "projects"} left to check`, { remaining, unchecked });
 			}
 			const batch = dirs.slice(next, next + (next === 0 && preferred ? 1 : 2));
-			const results = await Promise.all(batch.map(project => discoverKit(sphere.name, { project }, scan)));
+			const results = await Promise.all(batch.map(project => discoverKit(sphere.name, { project, omp }, scan)));
 			for (const [i, result] of results.entries()) {
-				if (result.status !== "checked" || result.ompVersion !== sdk.installedVersion) {
+				if (result.status !== "checked" || result.ompVersion !== omp.version) {
 					unchecked.push({ path: batch[i], message: result.notices.at(-1)?.message ?? "omp could not check this project" });
 					continue;
 				}
@@ -433,12 +433,6 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		console.log(JSON.stringify(refreshSkillUsage(scan)));
 		return 0;
 	}
-	if (op === "install-sdk") {
-		if (!options.length) return installKitSdk() ? 0 : 1;
-		if (options.length === 1 && options[0] === "--after-upgrade") return updateKitSdkAfterUpgrade() ? 0 : 1;
-		if (options.length === 2 && options[0] === "--omp-version" && options[1]) return installKitSdk(undefined, options[1]) ? 0 : 1;
-		throw new Usage("Use kit install-sdk [--after-upgrade | --omp-version VERSION]");
-	}
 	if (!options.includes("--json")) throw new Usage("Kit scan and discover require --json");
 	const flags = options.filter(option => option !== "--json");
 	let result: unknown;
@@ -459,7 +453,9 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			result = await reach(scanKit({ chezmoi: false }), adoptions, context, undefined, flags[1], watched as Record<string, string> | undefined);
 		} else {
 			if (flags.length > 1 || flags.length === 1 && flags[0] !== "--reach") throw new Usage("Use kit scan [--reach | --refresh] --json");
-			const scan = scanKit(), sdk = kitSdkState(scan.home);
+			const scan = scanKit(), omp = installedOmp(scan.home) ?? null;
+			// Kit 0.411.1 and older kept an omp SDK copy here for each omp version, about 350 MB each.
+			fs.rmSync(path.join(kitLocation(scan.home).stateDir, "kit-sdk"), { recursive: true, force: true });
 			if (!flags.length) {
 				mcpStartupNotices(scan);
 				stackNotices(scan);
@@ -467,7 +463,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			}
 			const costs = flags.length ? undefined : contextCosts(scan, projectKit, context.startBudget, context.probes);
 			const { policy, home: _home, baseline: _baseline, ...base } = scan;
-			result = flags.length ? await reach(scan, adoptions, context, sdk) : { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, sdk, closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept], managedOn: managedOn(policy, scan.home),
+			result = flags.length ? await reach(scan, adoptions, context, omp) : { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, omp: ompState(omp ?? undefined), closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept], managedOn: managedOn(policy, scan.home),
 				deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, scan.home) : false,
 				policy: policy.present ? { present: true, owner: policy.owner,
 					spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
@@ -497,7 +493,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			report.notices.push(...cleanup.notices);
 		}
 		result = report;
-	} else throw new Usage("Kit scan|discover|install-sdk|plan|apply|undo|recover|consent|rule-support");
+	} else throw new Usage("Kit scan|discover|plan|apply|undo|recover|consent|rule-support");
 	const text = JSON.stringify(result);
 	if (Buffer.byteLength(text) > OUTPUT_LIMIT) throw new Error("Kit output exceeds the limit");
 	console.log(text);

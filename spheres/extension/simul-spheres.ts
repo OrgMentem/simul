@@ -20,7 +20,7 @@ import {
 	taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
 	watchRefresh, whyReport, whyText, type Write, type PolicyState, type PolicyBridge, type DegradedReason, type UnavailableReason,
 	POLICY_BRIDGE, policyState, hasSkippedDeny, itemDecision, modelAllowed, startOnlyItems, projectFacts, type FactsCache, ReplaceError,
-	type SpheresFile, spheresFileFrom,
+	type SpheresFile, spheresFileFrom, SPHERES_SKILLS,
 } from "../src/index.ts";
 import { modelName, roleResolver } from "./roles.ts";
 import { readWorkerStartup, removeWorkerStartup, writeWorkerStartup, type WorkerStartup, type WorkerTools } from "./worker-startup.ts";
@@ -173,6 +173,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				if (skills !== undefined) generations.set(bundle, skills);
 				return skills;
 			},
+			ownSkills: SPHERES_SKILLS,
 		});
 		p.warnings.push(...warnings);
 		return { plan: p, spheresFile, remotes };

@@ -228,7 +228,7 @@ local function select_sphere(st, sphere)
 end
 
 local function scan(st, light)
-	if not st.active or st.installing or st.write_busy then return end
+	if not st.active or st.write_busy then return end
 	local budget = st.callbacks.budget and st.callbacks.budget()
 	if light and st.scan_budget ~= budget then light = false end
 	if st.pending then
@@ -260,9 +260,9 @@ local function scan(st, light)
 			return
 		end
 		if data and type(data.columns) == "table" and type(data.items) == "table" and type(data.bundles) == "table"
-			and type(data.notices) == "table" and (light or type(data.sdk) == "table") then
+			and type(data.notices) == "table" and (light or type(data.omp) == "table") then
 			if not light or st.model then
-				data.sdk = data.sdk or st.model.sdk
+				data.omp = data.omp or st.model.omp
 				if light then merge_scan(st, data, true)
 				elseif st.model then
 					for _, notice in data.notices do
@@ -301,7 +301,7 @@ end
 
 local function tour_blocked(st)
 	local write = st.write
-	return Sources.screen(st) or Git.screen(st) or st.download or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+	return Sources.screen(st) or Git.screen(st) or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
 		or st.proactive_panel or (st.secrets and st.secrets.form)
 		or (write.picked and #write.picked > 0)
@@ -349,7 +349,7 @@ function Kit.leave(st)
 	Git.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
-	st.selected, st.project_result, st.project_pending, st.download, st.owner_open = nil, nil, nil, nil, nil
+	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
 	st.proactive_panel = nil
 	st.write_focus = nil
 	st.secrets = nil
@@ -486,22 +486,6 @@ local function project_check(st, item, col)
 	end)
 end
 
-local function download(st)
-	local ver = st.download
-	if not ver or st.installing or st.pending or st.model.sdk.installedVersion ~= ver then return end
-	st.download, st.installing, st.error = nil, true, nil
-	cli(st, { "install-sdk", "--omp-version", ver }, 65000, function(res)
-		st.installing = nil
-		if not st.active then return end
-		if res.status == 0 then scan(st)
-		else
-			local _, reason = result(st, res)
-			st.error = reason or ("Kit could not download omp " .. ver)
-		end
-		st.callbacks.render()
-	end)
-end
-
 local function change_column(st, i, only)
 	local col = st.model.columns[i]
 	if not col then return end
@@ -537,7 +521,7 @@ local function cursor(st, dir)
 end
 
 function Kit.can_propose(st)
-	return not (st.download or st.write_busy or st.recover_id or st.recovery
+	return not (st.write_busy or st.recover_id or st.recovery
 		or st.consent_pending or st.write.form or st.write.request or st.write.parked or st.write.picked)
 end
 
@@ -615,7 +599,6 @@ function Kit.act(st, act, value)
 		})[act] then return true end
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
-	if st.download and act ~= "kit-download-ok" and act ~= "kit-download-cancel" then return true end
 	if act == "kit-owner-open" then
 		local source = Write.owner_source(st)
 		if source and value == source then st.callbacks.open(source) end
@@ -704,10 +687,7 @@ function Kit.act(st, act, value)
 		if st.find then st.find = nil; st.callbacks.focus("main.app") end
 		st.display = not st.display or nil
 	elseif act == "kit-info" and st.display then st.tip, st.display = true, nil
-	elseif act == "kit-download-cancel" then st.download = nil
-	elseif act == "kit-download-ok" then download(st)
 	elseif not st.model then return true
-	elseif act == "kit-download" and not st.installing and not st.write_busy then st.download = st.model.sdk.installedVersion
 	elseif act == "kit-group" or act == "kit-shelf" then
 		if act == "kit-group" then st.by_kind = not st.by_kind else st.hide_shelf = not st.hide_shelf end
 		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
@@ -754,7 +734,7 @@ function Kit.act(st, act, value)
 	elseif act == "kit-check" then
 		local item = st.selected and st.model.items[st.model.by_key[st.selected]]
 		local col = st.model.columns[st.column]
-		if item and col and st.model.sdk.status == "ready" then project_check(st, item, col) end
+		if item and col and st.model.omp.status == "ready" then project_check(st, item, col) end
 	elseif act == "kit-column" then
 		st.selected, st.project_focus, st.project_pending = nil, nil, nil
 		local i = tonumber(value)
@@ -842,13 +822,12 @@ function Kit.key(st, key, bound)
 		if plain and name == "escape" then Kit.act(st, "kit-w-clear") end
 		return plain and name ~= "tab"
 	end
-	if st.model and (st.write.form or not (st.find or st.project_focus or st.download or st.display)) then
+	if st.model and (st.write.form or not (st.find or st.project_focus or st.display)) then
 		local item = Write.item(st, st.cursor_key or st.selected)
 		if Write.key(st, key, item) then return true end
 	end
 	if plain and name == "escape" then
-		if st.download then st.download = nil
-		elseif st.selected then Kit.act(st, "kit-close")
+		if st.selected then Kit.act(st, "kit-close")
 		elseif st.display then st.display = nil
 		elseif st.find then Kit.act(st, "kit-find-close")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
@@ -858,7 +837,6 @@ function Kit.key(st, key, bound)
 		else return false end
 		return true
 	end
-	if st.download then return plain end
 	if st.project_focus or st.find then
 		if plain and name == "enter" and st.find then return Kit.act(st, "kit-find-close") end
 		-- The check always needs the button, not Return from its path field.

@@ -14,7 +14,9 @@ end
 local function scan(mtime, status)
 	return {
 		version = 1, home = "/home", notices = {},
-		sdk = { status = status or "ready", installedVersion = "19.4.8", downloadMB = 120 },
+		omp = if status == "missing" then { status = status, reason = "Kit cannot find omp on this host" }
+			elseif status == "unusable" then { status = status, reason = "Kit cannot run omp at /bin/omp to read its version" }
+			else { status = "ready", version = "19.6.1" },
 		bundles = {
 			{ kind = "sphere", path = "/home/alpha/.agents", owner = { kind = "git" } },
 			{ kind = "sphere", path = "/home/beta/.agents", owner = { kind = "consented" } },
@@ -66,8 +68,8 @@ Kit.open(state)
 Kit.leave(state)
 Kit.open(state)
 check("a second visit waits for the first scan to end", #requests == 1)
-finish(scan(1, "mismatch"))
-check("an old result cannot put a download action on a new visit", state.model == nil and #requests == 1)
+finish(scan(1, "missing"))
+check("an old result cannot reach a new visit", state.model == nil and #requests == 1)
 finish(scan(2))
 local model = state.model
 local first = model.columns[1]
@@ -75,6 +77,15 @@ check("a restricted glob explains the exact glob match", Model.reach(model.items
 check("a deny also names another matching source", Model.reach(model.items[2], first):find("/home/beta/.agents/rules/review.md", 1, true) ~= nil)
 check("an unrun provider is unknown and retains its reason", Model.cell(model.items[5], first).label == "Unknown" and Model.reach(model.items[5], first) == "Executable provider did not run")
 check("a missing projects folder does not read as a deny", Model.cell(model.items[1], model.columns[2]).label == "Varies by project")
+do
+	local raw = scan(2)
+	table.insert(raw.bundles, { kind = "spheres", path = "/rel/spheres/bundle", owner = { kind = "unmanaged", writable = false } })
+	table.insert(raw.items, { name = "spheres-kit", kind = "skill", path = "/rel/spheres/bundle/skills/spheres-kit/SKILL.md", bundle = "/rel/spheres/bundle" })
+	local loaded = Model.load(raw)
+	local last = loaded.bundles[#loaded.bundles]
+	check("Spheres' own bundle sorts after Learned and names its skill's group Spheres",
+		last.kind == "spheres" and last.label == "Spheres" and loaded.bundles[#loaded.bundles - 1].kind == "learned" and last.rows[1].name == "spheres-kit")
+end
 local function verify_children(node)
 	local n = 0
 	for k, child in node.c or {} do
@@ -82,6 +93,12 @@ local function verify_children(node)
 		assert(k == n, "Kit made a sparse node list")
 		verify_children(child)
 	end
+end
+local function any_node(node, pred)
+	if not node then return false end
+	if pred(node.p or {}) then return true end
+	for _, child in node.c or {} do if any_node(child, pred) then return true end end
+	return false
 end
 verify_children(View.body(state))
 local unchecked = scan(0)
@@ -128,17 +145,19 @@ check("an update to the learned source returns it to review", Model.review(state
 Kit.act(state, "kit-row", "1:4")
 check("an action from an old scan cannot open a new row", state.selected == nil)
 Kit.act(state, "kit-refresh")
-finish(scan(3, "mismatch"))
-verify_children(View.body(state))
-Kit.act(state, "kit-download")
-verify_children(View.sheet(state, { cols = 45, rows = 45 }))
-check("the download does not start before confirmation", #requests == 0)
-Kit.act(state, "kit-download-ok")
-local argv = requests[1].argv
-check("the download uses the version from the approval", argv[#argv - 1] == "--omp-version" and argv[#argv] == "19.4.8")
-table.remove(requests, 1).done({ status = 1, stderr = "Kit: omp changed from 19.4.8 to 19.4.9" })
-check("a version change reports the installer's reason without another download",
-	state.error == "Kit: omp changed from 19.4.8 to 19.4.9" and not state.installing and #requests == 0)
+finish(scan(3, "missing"))
+local missing = View.body(state)
+verify_children(missing)
+check("without omp the page names the cause and offers no download",
+	any_node(missing, function(p) return p.text == "omp not found" end)
+	and not any_node(missing, function(p) return p.text == "Check with omp…" or p.label == "Check with omp…" end)
+	and #requests == 0)
+Kit.act(state, "kit-refresh")
+finish(scan(4, "unusable"))
+local unusable = View.body(state)
+check("an omp that Kit cannot run is named apart from a missing omp, with its reason",
+	any_node(unusable, function(p) return p.text == "omp cannot run" end)
+	and any_node(unusable, function(p) return (p.title or ""):find("/bin/omp to read its version", 1, true) ~= nil end))
 
 Kit.leave(state)
 table.clear(requests)
@@ -329,7 +348,7 @@ for i, timer in timers do
 	if timer.delay == 10000 then table.remove(timers, i).callback(); break end
 end
 local light = scan(11)
-light.sdk, light.fingerprint = nil, "changed"
+light.omp, light.fingerprint = nil, "changed"
 light.items[5] = nil
 light.columns[1].cells["5"] = nil
 light.columns[1].cells["1"] = { state = "open" }
@@ -443,7 +462,7 @@ for i, timer in timers do
 	if timer.delay == 10000 then table.remove(timers, i).callback(); break end
 end
 local refreshing = pattern_scan()
-refreshing.sdk, refreshing.fingerprint = nil, "remote-new"
+refreshing.omp, refreshing.fingerprint = nil, "remote-new"
 refreshing.columns[1].checked, refreshing.columns[1].estimated, refreshing.columns[1].remoteDependent = false, false, true
 refreshing.columns[1].cells, refreshing.columns[1].bundles = {}, {}
 finish(refreshing)
@@ -614,7 +633,7 @@ local function owner_scan(fingerprint, stamp, owner, light)
 	data.items[2].owner = owner
 	data.items[3].owner, data.items[3].resolvedPath = { kind = "stow", source = package_a }, package_a
 	data.ownerSources[package_a] = "package A"
-	if light then data.sdk = nil end
+	if light then data.omp = nil end
 	return data
 end
 local function visible(node, text)
@@ -846,12 +865,6 @@ do
 	check("a question never covers a recovery: the bar keeps the refusal and its button",
 		page.write.form == nil and page.write.error ~= nil and visible(View.footer(page)[1], "Allow changes…"))
 	page.recover_id = nil
-	Kit.act(page, "kit-w-clear")
-	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
-	page.download = "19.4.8"
-	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })
-	check("nor the question about the omp check, which still closes", page.write.form == nil)
-	Kit.act(page, "kit-download-cancel")
 	Kit.act(page, "kit-w-clear")
 	do
 		local target = data.items[1].path

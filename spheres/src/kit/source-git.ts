@@ -61,8 +61,10 @@ function environment(home = "/var/empty"): NodeJS.ProcessEnv {
 function config(file: string, home: string) {
 	if (!path.isAbsolute(file) || !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return [];
 	const run = spawnSync("git", ["config", "--file", file, "--no-includes", "--null", "--list"], {
-		env: environment(home), cwd: "/", timeout: 1000, maxBuffer: MB,
+		env: environment(home), cwd: "/", timeout: 10_000, maxBuffer: MB,
 	});
+	// A killed read must not pass for an empty file: that would drop URL rewrites and credential helpers.
+	if (run.error || run.signal) throw new FetchFailure(`Kit cannot read the Git config ${file}`);
 	if (run.status !== 0) return [];
 	return run.stdout.toString().split("\0").filter(Boolean).map(line => {
 		const n = line.indexOf("\n");

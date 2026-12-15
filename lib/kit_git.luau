@@ -172,6 +172,10 @@ local function list_outside(st, form)
 	end)
 end
 
+local function policy_log(st, form)
+	request(st, form, { "policy", "log" }, false, function(raw) form.log = raw.commits or {} end)
+end
+
 local function push(st, form)
 	form.screen = "push"
 	form.result = nil
@@ -211,11 +215,16 @@ function G.act(st, act, value)
 		show(st, f)
 		list_outside(st, f)
 	elseif verb == "sweep" and s and s.repo and s.policy and s.policy.enabled then
-		local f = form or { screen = "policy", commit = buffer("") }
+		local f = form or { screen = "policy" }
 		show(st, f)
-		request(st, f, { "policy" }, true, function(raw) f.swept = raw.commits or {} end)
+		request(st, f, { "policy" }, true, function(raw)
+			f.swept = raw.commits or {}
+			policy_log(st, f)
+		end)
 	elseif verb == "history" and s and s.repo then
-		show(st, { screen = "policy", commit = buffer("") })
+		local f = { screen = "policy" }
+		show(st, f)
+		policy_log(st, f)
 	elseif verb == "push" and s and s.repo and s.remote then
 		local f = form or { screen = "push" }
 		show(st, f)
@@ -260,11 +269,15 @@ function G.act(st, act, value)
 		end)
 	elseif verb == "stop" and form.screen == "policy" and s and s.policy and s.policy.enabled then
 		request(st, form, { "policy", "stop" }, true, function() form.started, form.stopped = nil, true end)
-	elseif verb == "restore" and form.screen == "policy" then
-		local commit = form.commit.text:match("^%s*(.-)%s*$")
-		if not commit:match("^%x%x%x%x+$") or #commit > 64 then form.error = "Enter a commit ID"; return true end
-		show(st, nil)
-		Write.restore_policy(st, commit)
+	elseif verb == "restore" and form.screen == "policy" and value then
+		-- Only a commit from the list: Kit never restores a typed ID.
+		for _, entry in form.log or {} do
+			if entry.commit == value then
+				show(st, nil)
+				Write.restore_policy(st, value)
+				break
+			end
+		end
 	elseif verb == "live" and st.model.policy_path then
 		st.callbacks.open(st.model.policy_path)
 	elseif verb == "move" and value then
@@ -279,12 +292,10 @@ end
 
 function G.event(st, ev)
 	local form = st.git and st.git.form
-	local name = form and ev.id:match("%.kit%-git%..-%.(%a+)%.editor$")
-	local buf = name and (name == "remote" or name == "commit") and form[name]
-	if not buf then return false end
+	if not form or not form.remote or not ev.id:match("%.kit%-git%..-%.remote%.editor$") then return false end
 	if ev.ev == "focus" then st.callbacks.focus(ev.id); return true end
 	if ev.ev == "edit" then
-		if Edit.native(buf, ev, true) == "changed" then form.error = nil end
+		if Edit.native(form.remote, ev, true) == "changed" then form.error = nil end
 		return true
 	end
 	return false
@@ -296,11 +307,9 @@ function G.key(st, key)
 	local plain = not key.ctrl and not key.meta and not key.alt
 	if plain and key.name == "escape" then G.act(st, "kit-g-close"); return true end
 	if plain and key.name == "tab" then return false end
-	local buf = if form.screen == "policy" then form.commit elseif form.screen == "setup" or form.screen == "repo" then form.remote else nil
-	if buf and not st.git.busy then
-		if plain and key.name == "enter" then
-			G.act(st, if form.screen == "setup" then "kit-g-init" elseif form.screen == "policy" then "kit-g-restore" else "kit-g-remote")
-		elseif key.name ~= "enter" and #(key.text or "") <= 2048 and Edit.key(buf, key) == "changed" then form.error = nil end
+	if form.remote and (form.screen == "setup" or form.screen == "repo") and not st.git.busy then
+		if plain and key.name == "enter" then G.act(st, if form.screen == "setup" then "kit-g-init" else "kit-g-remote")
+		elseif key.name ~= "enter" and #(key.text or "") <= 2048 and Edit.key(form.remote, key) == "changed" then form.error = nil end
 	end
 	return plain
 end
@@ -420,15 +429,25 @@ function G.sheet(st, cx, button, overlay)
 		if policy.enabled then
 			table.insert(body, line("Kit commits a copy of the spheres file after each change. Git never writes the file itself.", "why"))
 			if policy.gap then table.insert(body, line("The file changed outside Kit. Review it in Commit outside changes.", "gap")) end
-			table.insert(body, editor("Restore from commit", form.commit, "commit", "Commit ID"))
 			foot = { button("stop", "Stop history", if busy then nil else "kit-g-stop"),
 				if policy.gap or policy.secret then button("outside", "Review outside changes", "kit-g-outside") else nil,
-				if (policy.pending or 0) > 0 and not policy.gap and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep") else nil,
-				button("restore", "Draft restore", if busy then nil else "kit-g-restore", "is-primary") }
+				if (policy.pending or 0) > 0 and not policy.gap and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep", "is-primary") else nil }
 		elseif policy.owner ~= "none" then
 			table.insert(body, line("Kit can commit a copy of the spheres file after each change. The file stays where it is.", "why"))
 			foot = { button("close", "Not now", close), button("keep", "Keep spheres file history", if busy then nil else "kit-g-keep", "is-primary") }
 		end
+		-- Past snapshots, newest first: a tap drafts a restore from that commit. Kept after Stop.
+		if form.log and #form.log > 0 then
+			table.insert(body, line("Restore from a past commit", "log-head", "kit-fl"))
+			for i, entry in form.log do
+				local when = if type(entry.when) == "string" then entry.when:sub(1, 16):gsub("T", " ") else ""
+				table.insert(body, U.div("kit-field", {
+					U.text("kit-fl", when .. (if entry.outside then " · Outside" else ""), "label"),
+					button("restore", (entry.short or G.short(entry.commit)) .. " · " .. (entry.subject or ""),
+						if busy then nil else "kit-g-restore=" .. entry.commit, "kit-link"),
+				}, "log-" .. i))
+			end
+		elseif form.log then table.insert(body, line("No spheres file commits yet.", "log-none")) end
 	elseif form.screen == "retry" or form.screen == "retried" then
 		title = "Applied, not committed"
 		if form.screen == "retried" then

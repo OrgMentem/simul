@@ -2167,10 +2167,14 @@ do
 	sheet = View.sheet(page, mac)
 	check("the Git sheet shows spheres file history off", find(sheet, "History off") ~= nil)
 	click("kit-g-history")
+	check("the history sheet reads the past spheres file commits", queue[1].argv:find("git policy log --json", 1, true) ~= nil
+		and not queue[1].argv:find("--yes", 1, true))
+	reply({ version = 1, commits = {} })
+	while #queue > 0 do reply(with(policy({ enabled = false, owner = "chezmoi" }))) end
 	sheet = View.sheet(page, mac)
+	check("no past commits says so", find(sheet, "No spheres file commits yet.") ~= nil)
 	check("a chezmoi-owned file offers Keep spheres file history", find(sheet, "Keep spheres file history") ~= nil
 		and find(sheet, "chezmoi writes it") ~= nil and find(sheet, "~/.config/simul/spheres.json") ~= nil)
-	check("history off offers no Restore", find(sheet, "Draft restore") == nil)
 	click("kit-g-keep")
 	check("Keep runs policy start with --yes", queue[1].argv:find("git policy start --json --yes", 1, true) ~= nil)
 	reply({ version = 1, policy = policy({ owner = "chezmoi" }), commit = "abc1234def" })
@@ -2188,11 +2192,17 @@ do
 	click("kit-g-close")
 
 	click("kit-g-history")
-	page.git.form.commit.text = "not a commit"
-	click("kit-g-restore")
-	check("Restore refuses text that is not a commit ID", page.git.form.error == "Enter a commit ID" and #queue == 0)
-	Edit.set(page.git.form.commit, "abc1234")
-	click("kit-g-restore")
+	reply({ version = 1, commits = {
+		{ commit = "fff0000aaa", short = "fff0000", when = "2026-12-15T10:20:30Z", subject = "Kit: spheres file: outside edit", outside = true },
+		{ commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "Kit: spheres file: Deny skill:x", outside = false } } })
+	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
+	sheet = View.sheet(page, mac)
+	check("the history lists past commits newest first with when, subject and the Outside mark",
+		find(sheet, "2026-12-15 10:20 · Outside") ~= nil and find(sheet, "fff0000 · Kit: spheres file: outside edit") ~= nil
+		and find(sheet, "2026-12-14 09:00") ~= nil and acts(sheet, "kit-g-restore=abc1234def"))
+	click("kit-g-restore=0000000")
+	check("Restore takes only a commit from the list", page.git.form ~= nil and #queue == 0)
+	click("kit-g-restore=abc1234def")
 	check("Restore drafts the commit's snapshot as a normal plan", page.git.form == nil
 		and queue[1].argv:find("plan -", 1, true) ~= nil)
 	reply({ version = 1, id = "restore-1", op = "restore-policy", effect = "hash", phase = "planned",
@@ -2219,8 +2229,9 @@ do
 
 	refresh(with(policy({ owner = "hand" })))
 	click("kit-g-history")
-	Edit.set(page.git.form.commit, "abc1234")
-	click("kit-g-restore")
+	reply({ version = 1, commits = { { commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "s", outside = false } } })
+	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
+	click("kit-g-restore=abc1234def")
 	reply({ version = 1, refused = "You edit the spheres file by hand", actions = { "Copy edit", "Open in editor" },
 		manualEdit = { target = "/home/.config/simul/spheres.json", text = "{\"version\":1}" } })
 	bar = View.footer(page)[1]

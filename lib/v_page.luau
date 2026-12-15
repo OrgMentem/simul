@@ -36,8 +36,24 @@ Page.api = nil :: any
 -- Both tap targets are native fields with the same key paths before and during typing.
 Page.PATH = Appearance.PATH
 Page.TITLE = Appearance.TITLE
-Page.STALE_S = 86400 -- a probe older than this is asked for again on open
-Page.WAIT_S = 120 -- how long the control waits for a probe after an ask
+Page.STALE_S = 86400 -- a probe older than this is asked for again
+Page.RETRY_S = 600 -- a failed probe older than this is asked for again
+Page.WAIT_S = 120 -- how long the page waits for a probe after an ask
+
+-- Whether the folder of `probe` needs a new probe: none yet, a failed one
+-- older than RETRY_S, or any one older than STALE_S. Nothing asks by hand
+-- (user, 2026-12-15): the page and the Health and Context layers ask when due.
+function Page.due(probe: any, now: number): boolean
+	if type(probe) ~= "table" then
+		return true
+	elseif probe.busy == true then
+		return false
+	elseif type(probe.at) ~= "number" then
+		return true
+	end
+	local age = now - probe.at
+	return age > Page.STALE_S or (probe.ok ~= true and age > Page.RETRY_S)
+end
 
 -- omp's own screens, in the order the page lists them.
 Page.SCREENS = {
@@ -191,12 +207,12 @@ local function signed(n: number): string
 	return (if n >= 0 then "+" else "−") .. Probe.k(n)
 end
 
-local function probed(now: number, at: number): string
-	return "Probed " .. Model.age(now - at, true)
+local function checked(now: number, at: number): string
+	return "Checked " .. Model.age(now - at, true)
 end
 
 local FIX_ICONS: { [string]: string } = {
-	agent = "sparkle", ["remove-worktree"] = "trash", ["open-file"] = "file", omp = "terminal", probe = "refresh", settings = "sliders",
+	agent = "sparkle", ["remove-worktree"] = "trash", ["open-file"] = "file", omp = "terminal", settings = "sliders",
 }
 
 local function button(key: string, label: string, act: string?, class: string?, icon: string?): any
@@ -303,9 +319,9 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: num
 		end
 	end
 	if type(probe) ~= "table" then
-		if #rows == 0 then table.insert(rows, U.text("ar-pg-m", "Not probed yet", "none")) end
+		if #rows == 0 then table.insert(rows, U.text("ar-pg-m", "Not checked yet", "none")) end
 	elseif probe.ok ~= true then
-		table.insert(rows, U.text("ar-pg-m", "The probe failed: " .. tostring(probe.error or "no reason given"), "none"))
+		table.insert(rows, U.text("ar-pg-m", "Check failed: " .. tostring(probe.error or "no reason given"), "none"))
 	else
 		for i, check in Page.checks(probe, cwd, budget) do
 			if check.ok then
@@ -370,12 +386,12 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 			table.insert(rows, U.text("ar-pg-m", "Largest: " .. table.concat(largest, " · "), "largest"))
 		end
 	elseif type(probe) == "table" and probe.ok ~= true then
-		table.insert(rows, U.text("ar-pg-m", "The last probe failed", "failed"))
+		table.insert(rows, U.text("ar-pg-m", "The last check failed", "failed"))
 	else
-		table.insert(rows, U.text("ar-pg-m", "Not probed yet", "none"))
+		table.insert(rows, U.text("ar-pg-m", "Not checked yet", "none"))
 	end
 	if not busy and type(probe) == "table" and type(probe.at) == "number" then
-		table.insert(rows, U.text("ar-pg-m", probed(now, probe.at), "when"))
+		table.insert(rows, U.text("ar-pg-m", checked(now, probe.at), "when"))
 	end
 	if ready and type(probe.changes) == "table" and #probe.changes > 0 then
 		table.insert(rows, U.text("ar-pg-sub", "What changed", "ch"))
@@ -389,9 +405,7 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 		end
 		table.insert(rows, U.div("ar-pg-chgs", changes, "chgs"))
 	end
-	local control = button("probe", "Probe", if not busy then "page-probe" else nil, nil, if not busy then "refresh" else nil)
-	if busy then table.insert(control.c, 1, U.wait_glyph("refresh", "Probing this folder", "g", true)) end
-	return block("start", "The start of a new agent", rows, { control })
+	return block("start", "The start of a new agent", rows, if busy then { U.wait_glyph("refresh", "Checking this folder", "g", true) } else nil)
 end
 
 -- In Simul -------------------------------------------------------------------------------
@@ -443,6 +457,8 @@ function Page.render(ctx: C.ViewCtx): any?
 	if page == nil then
 		return nil
 	end
+	-- Only a drawn page asks for its folder again (Page.poll).
+	page.cwd = nil
 	-- The host imports Page for probe checks, not its roster views.
 	local Move = require("./v_move")
 	local project = open_project(ctx, page, Move)
@@ -453,6 +469,7 @@ function Page.render(ctx: C.ViewCtx): any?
 	if move_root then Move.bind(page, move_root) end
 	for i, folder in folders do folders[i] = Move.page_path(page, folder) end
 	local cwd = Move.target(page) or folders[1]
+	page.cwd = cwd
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
 	local side = { look_card(ctx, page), folders_card(folders) }
 	-- The Run layer's commands of the card's own folder, where its Run row
@@ -503,8 +520,8 @@ local function append(key: string, put: (current: any) -> any)
 	end
 end
 
--- Asks the host to probe each of `cwds` (kv `probe_requests`; the page's
--- Probe and the Health and Context layers, lib/health_layers.luau).
+-- Asks the host to probe each of `cwds` (kv `probe_requests`; the page and
+-- the Health and Context layers, lib/health_layers.luau).
 function Page.ask(cwds: { string })
 	if #cwds == 0 then
 		return
@@ -548,8 +565,9 @@ local function offers_removal(probes: any, cwd: string, path: string): boolean
 end
 
 -- Reads the host's probes (the roster calls it while a page is open or the
--- Health or Context layer is on); true when a probe changed, or an ask for a
--- removal was dropped (the view draws again).
+-- Health or Context layer is on), and asks again for the open page's folder
+-- when it is due; true when a probe changed, or an ask for a removal was
+-- dropped (the view draws again).
 function Page.poll(roster: any): boolean
 	local ok, raw = pcall((Page.api or tern).kv.get, "probes_v1")
 	local map: any = if ok and type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then raw.projects else nil
@@ -578,25 +596,32 @@ function Page.poll(roster: any): boolean
 	-- The display signature omits probe details the layer can use for stops.
 	-- Give each acquired snapshot a new version for that cache.
 	roster.probes_rev = (roster.probes_rev or 0) + 1
+	-- A new ask draws the page again: its wait mark shows at once.
+	local redraw = false
+	local page = roster.ui.page
+	if page ~= nil and page.cwd ~= nil then
+		local now = os.time()
+		if Page.due(if map ~= nil then map[page.cwd] else nil, now) and (page.asked == nil or now - page.asked > Page.WAIT_S) then
+			Page.request(roster, page.cwd)
+			redraw = true
+		end
+	end
 	-- A removal's ask holds only while the probe still offers that leftover: a
 	-- later probe that lists the path again is a leftover to ask about anew,
 	-- not the one the first tap was for.
-	local dropped = false
-	local page = roster.ui.page
 	local armed = if page ~= nil then page.confirm else nil
 	if armed ~= nil and not offers_removal(map, armed.cwd, armed.path) then
 		page.confirm = nil
-		dropped = true
+		redraw = true
 	end
 	if sig == roster.probes_sig then
-		return dropped
+		return redraw
 	end
 	roster.probes_sig = sig
 	return true
 end
 
--- Opens the page of project `name`; asks for a probe when the folder has none
--- or a day-old one.
+-- Opens the page of project `name`; asks for a probe when it is due (Page.due).
 function Page.open(roster: any, name: string, hooks: Hooks, target: string?)
 	if name == "" then
 		return
@@ -610,8 +635,7 @@ function Page.open(roster: any, name: string, hooks: Hooks, target: string?)
 	if cwd == nil then
 		return
 	end
-	local probe: any = if roster.probes ~= nil then roster.probes[cwd] else nil
-	if type(probe) ~= "table" or type(probe.at) ~= "number" or os.time() - probe.at > Page.STALE_S then
+	if Page.due(if roster.probes ~= nil then roster.probes[cwd] else nil, os.time()) then
 		Page.request(roster, cwd)
 	end
 end
@@ -701,10 +725,6 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		ui.page = nil
 	elseif act == "page-pass" then
 		page.passing = not page.passing
-	elseif act == "page-probe" then
-		if cwd ~= nil then
-			Page.request(roster, cwd)
-		end
 	elseif act == "page-pin" then
 		-- A tap on the row flips the pin; the switch's `change` event names the
 		-- state it drew (`true` or `false`), taken only when it differs.
@@ -751,8 +771,6 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			end
 		elseif fix.kind == "open-file" then
 			hooks.action("open-file", { path = fix.path })
-		elseif fix.kind == "probe" then
-			Page.request(roster, cwd)
 		elseif fix.kind == "settings" and fix.tab ~= nil then
 			hooks.settings(fix.tab)
 		end

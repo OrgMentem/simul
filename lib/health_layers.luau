@@ -4,13 +4,14 @@
 -- lib/probe.luau):
 --   Health   a row on each project card: "2 failing" with the failing
 --            checks under it as items, each with its fixes as buttons, or
---            "4 checks pass" (quiet). Its card in cards by layer has Probe all.
+--            "4 checks pass" (quiet).
 --   Context  what a new agent starts with, as one stacked bar per folder:
 --            every project, the folders above, the project; the start
 --            budget (Settings.start_budget) as a mark across every bar.
 -- Both are off until you turn them on. While one is on, the roster asks the
--- host for a probe of each card folder that has none or a day-old one
--- (HealthLayers.ask). A fix never runs by itself: an agent fix, and the
+-- host for a probe of each card folder that has none, a failed one older than
+-- Page.RETRY_S or a day-old one (HealthLayers.ask, Page.due); nothing asks by
+-- hand (user, 2026-12-15). A fix never runs by itself: an agent fix, and the
 -- removal of a leftover worktree, open the new-agent sheet with a prompt you
 -- send yourself (lib/layer_act.luau `draft`).
 --
@@ -26,8 +27,8 @@ local U = require("./ui")
 local HealthLayers = {}
 
 -- A probe older than this is stale: the row says how old, and the roster
--- asks for a new one (the page asks at the same age).
-HealthLayers.STALE_S = 86400
+-- asks for a new one (Page.due).
+HealthLayers.STALE_S = Page.STALE_S
 -- A folder is asked for again after this long if no probe came.
 HealthLayers.ASK_AGAIN_S = 600
 -- The rosters take turns using one batch. Do not refill it one slot at a
@@ -55,16 +56,11 @@ type Schedule = {
 	id: number,
 	seen: { [string]: number },
 	asked: { [string]: number },
-	refreshing: { [string]: boolean },
 	ticket: number?,
 	waited_at: number?,
 }
 local schedules: { [C.Ui]: Schedule } = setmetatable({}, { __mode = "k" }) :: any
 local next_owner = 0
--- Explicit requests belong to the transport, not their owner. The first
--- polling roster can send every queued refresh in one batch.
-local queued: { string } = {}
-local refreshing: { [string]: boolean } = {}
 local sent: { [string]: number } = {}
 local batch_owner: number? = nil
 local ticket = 0
@@ -76,7 +72,7 @@ local function schedule(ui: C.Ui): Schedule
 	local mine = schedules[ui]
 	if mine == nil then
 		next_owner += 1
-		mine = { id = next_owner, seen = {}, asked = {}, refreshing = {}, ticket = nil, waited_at = nil } :: Schedule
+		mine = { id = next_owner, seen = {}, asked = {}, ticket = nil, waited_at = nil } :: Schedule
 		schedules[ui] = mine
 	end
 	return mine
@@ -92,30 +88,11 @@ function HealthLayers.close(ui: C.Ui)
 	schedules[ui] = nil
 end
 
--- An explicit refresh goes before automatic probes, even after its layer
--- turns off. A folder already waiting or on its way is not asked twice.
-local function refresh(cwds: { string }, ui: C.Ui?)
-	if ui == nil then return end
-	local mine = schedule(ui)
-	for _, cwd in cwds do
-		local folder = key(cwd)
-		-- Reuse an automatic probe already in flight.
-		if not refreshing[folder] then
-			refreshing[folder] = true
-			if sent[folder] == nil then table.insert(queued, folder) end
-		end
-		mine.refreshing[folder] = true
-	end
-end
-
+-- Whether this roster still has a batch on its way or waits for a turn: it
+-- keeps asking after its layers turn off, until that settles.
 function HealthLayers.pending(ui: C.Ui): boolean
 	local mine = schedules[ui]
-	return mine ~= nil and (batch_owner == mine.id or next(mine.refreshing) ~= nil or mine.ticket ~= nil)
-end
-
--- Any live roster can drive the transport after the requesting roster closes.
-function HealthLayers.refresh_pending(): boolean
-	return next(refreshing) ~= nil
+	return mine ~= nil and (batch_owner == mine.id or mine.ticket ~= nil)
 end
 
 local function landed(probes: { [string]: any }?, cwd: string, at: number): boolean
@@ -129,10 +106,6 @@ function HealthLayers.ask(ui: C.Ui, probes: { [string]: any }?, now: number, aut
 	for cwd, at in sent do
 		if landed(probes, cwd, at) or now - at > HealthLayers.BATCH_S then
 			sent[cwd] = nil
-			if refreshing[cwd] then
-				refreshing[cwd] = nil
-				for _, state in schedules do state.refreshing[cwd] = nil end
-			end
 		end
 	end
 	if next(sent) == nil then
@@ -141,68 +114,47 @@ function HealthLayers.ask(ui: C.Ui, probes: { [string]: any }?, now: number, aut
 		-- Owning this batch is already a turn, not a claim on the next one.
 		return
 	end
+	if mine == nil then return end
 	local want: { string } = {}
-	for _, cwd in queued do
-		table.insert(want, cwd)
-		if #want >= HealthLayers.ASK_MAX then break end
-	end
-	local forced = #want
-	if mine ~= nil then
-		for cwd, at in mine.seen do
-			if now - at > HealthLayers.SEEN_S then
-				mine.seen[cwd], mine.asked[cwd] = nil, nil
-				continue
-			end
-			if not auto or #want >= HealthLayers.ASK_MAX or sent[cwd] ~= nil or refreshing[cwd] then continue end
-			local probe = if probes ~= nil then probes[cwd] else nil
-			local fresh = type(probe) == "table" and (probe.busy == true or (type(probe.at) == "number" and now - probe.at <= HealthLayers.STALE_S))
-			if not fresh and now - (mine.asked[cwd] or -math.huge) > HealthLayers.ASK_AGAIN_S then
-				table.insert(want, cwd)
-			end
+	for cwd, at in mine.seen do
+		if now - at > HealthLayers.SEEN_S then
+			mine.seen[cwd], mine.asked[cwd] = nil, nil
+			continue
+		end
+		if not auto or #want >= HealthLayers.ASK_MAX or sent[cwd] ~= nil then continue end
+		local probe = if probes ~= nil then probes[cwd] else nil
+		if Page.due(probe, now) and now - (mine.asked[cwd] or -math.huge) > HealthLayers.ASK_AGAIN_S then
+			table.insert(want, cwd)
 		end
 	end
-	local my_ticket = math.huge
-	if mine ~= nil then
-		if #want > forced then
-			if mine.ticket == nil or now - (mine.waited_at or now) > WAITER_S then
-				ticket += 1
-				mine.ticket = ticket
-			end
-			my_ticket = mine.ticket :: number
-			mine.waited_at = now
-		elseif not auto or forced < HealthLayers.ASK_MAX then
-			mine.ticket, mine.waited_at = nil, nil
-		end
+	if #want == 0 then
+		mine.ticket, mine.waited_at = nil, nil
+		return
 	end
-	if #want == 0 then return end
+	if mine.ticket == nil or now - (mine.waited_at or now) > WAITER_S then
+		ticket += 1
+		mine.ticket = ticket
+	end
+	local my_ticket = mine.ticket :: number
+	mine.waited_at = now
 	if next(sent) ~= nil then return end
-	-- Explicit requests fill the batch first. Give any space left to the
-	-- oldest automatic waiter, even when a different roster polls first.
-	if forced < HealthLayers.ASK_MAX then
-		for _, other in schedules do
-			local older = other.ticket
-			if older ~= nil and older < my_ticket and now - (other.waited_at or now) <= WAITER_S then return end
-		end
+	-- The oldest waiter takes the batch, even when a different roster polls first.
+	for _, other in schedules do
+		local older = other.ticket
+		if older ~= nil and older < my_ticket and now - (other.waited_at or now) <= WAITER_S then return end
 	end
-
-	if mine ~= nil and #want > forced then mine.ticket, mine.waited_at = nil, nil end
+	mine.ticket, mine.waited_at = nil, nil
 	batch_owner = owner
-	for i, cwd in want do
+	for _, cwd in want do
 		sent[cwd] = now
-		if i <= forced then table.remove(queued, table.find(queued, cwd) :: number) end
-		if mine ~= nil and mine.seen[cwd] ~= nil then mine.asked[cwd] = now end
+		mine.asked[cwd] = now
 	end
 	Page.ask(want)
 end
 
-local function refresh_action(label: string, cwd: string): any
-	return { kind = "refresh", label = label, icon = "refresh", title = "Probe this project's folder", cwd = cwd }
-end
-
 -- A failing check's fixes as actions: an agent fix and a leftover
 -- worktree's removal are drafts (a removal needs no confirm: you send the
--- prompt yourself); a file opens; a probe runs again. omp's own screens stay
--- on the page.
+-- prompt yourself); a file opens. omp's own screens stay on the page.
 local function actions_of(check: Checks.Check, cwd: string): { any }
 	local out: { any } = {}
 	local removals = 0
@@ -224,8 +176,6 @@ local function actions_of(check: Checks.Check, cwd: string): { any }
 			})
 		elseif fix.kind == "open-file" and fix.path ~= nil then
 			table.insert(out, { kind = "open", label = "", icon = "file", title = "Open " .. Probe.short(fix.path, cwd), path = fix.path })
-		elseif fix.kind == "probe" then
-			table.insert(out, refresh_action(fix.label, cwd))
 		end
 	end
 	return out
@@ -233,18 +183,18 @@ end
 
 -- A folder's probe that cannot give checks or a start yet: none, running or
 -- failed. Nil when it can. Its text is the `probed` fact.
-local function pending(probe: any, cwd: string): any?
+local function pending(probe: any): any?
 	local bit: any, fact: any
 	if type(probe) ~= "table" then
-		bit = { text = "Not probed" }
-		fact = { title = "Not probed yet", weight = 1, actions = { refresh_action("Probe", cwd) } }
+		bit = { text = "Not checked" }
+		fact = { title = "Not checked yet", weight = 1 }
 	elseif probe.busy == true then
 		bit = { text = "", kind = "probe-wait" }
-		fact = { title = "Probing this folder", weight = 1 }
+		fact = { title = "Checking this folder", weight = 1 }
 	elseif probe.ok ~= true or type(probe.total) ~= "number" then
 		local why = if type(probe.error) == "string" then ": " .. probe.error else ""
-		bit = { text = "Probe failed", tone = "bad" }
-		fact = { title = "The probe failed" .. why, weight = 3, actions = { refresh_action("Probe again", cwd) } }
+		bit = { text = "Check failed", tone = "bad" }
+		fact = { title = "Check failed" .. why, weight = 3 }
 	else
 		return nil
 	end
@@ -257,10 +207,9 @@ end
 -- 2026-11-27): `failing`, "2 failing" or "4 checks pass", whose row form
 -- is a line for each failing check with its fixes; `passing`, "4 pass",
 -- whose row form is a line for each passing check; `probed`, the probe's
--- state when it needs a look (not probed, probing, failed, or old), with
--- Probe beside the row.
+-- state when it needs a look (not checked, checking, failed, or old).
 function HealthLayers.health_fact(probe: any, cwd: string, now: number, budget: number?): any
-	local waiting = pending(probe, cwd)
+	local waiting = pending(probe)
 	if waiting ~= nil then
 		return waiting
 	end
@@ -280,13 +229,13 @@ function HealthLayers.health_fact(probe: any, cwd: string, now: number, budget: 
 	local vals = { failing = #failing, passes = passes }
 	local parts: { [string]: any } = {}
 	if passes > 0 then parts.passing = { text = tostring(passes) .. " pass" } end
-	if stale then parts.probed = { text = "Probed " .. (ago :: string) } end
+	if stale then parts.probed = { text = "Checked " .. (ago :: string) } end
 	if #failing == 0 then
 		local said = U.plural(passes, "check passes", "checks pass")
 		parts.failing = { text = said }
 		if stale then
-			return { bits = { { text = "Probed " .. (ago :: string) } }, title = said .. " · probed " .. (ago :: string), weight = 1, vals = vals, parts = parts,
-				lines = { passing = passing }, actions = { refresh_action("Probe", cwd) } }
+			return { bits = { { text = "Checked " .. (ago :: string) } }, title = said .. " · checked " .. (ago :: string), weight = 1, vals = vals, parts = parts,
+				lines = { passing = passing } }
 		end
 		return { bits = { { text = said } }, title = said, weight = 0, quiet = true, vals = vals, parts = parts, lines = { passing = passing } }
 	end
@@ -303,12 +252,11 @@ function HealthLayers.health_fact(probe: any, cwd: string, now: number, budget: 
 	if stale then table.insert(bits, { text = ago :: string }) end
 	return {
 		bits = bits,
-		title = U.plural(#failing, "failing check", "failing checks") .. (if ago ~= nil then " · probed " .. ago else ""),
+		title = U.plural(#failing, "failing check", "failing checks") .. (if ago ~= nil then " · checked " .. ago else ""),
 		weight = 3,
 		vals = vals,
 		parts = parts,
 		lines = { failing = items, passing = passing },
-		actions = if stale then { refresh_action("Probe", cwd) } else nil,
 	}
 end
 
@@ -318,7 +266,7 @@ end
 -- (its row form adds the stacked bar), `above` and `own`; a probe that
 -- gives no start yet says why as its start.
 function HealthLayers.context_fact(probe: any, cwd: string, budget: number?): any
-	local waiting = pending(probe, cwd)
+	local waiting = pending(probe)
 	if waiting ~= nil then
 		waiting.parts = { start = waiting.bits[1] }
 		return waiting
@@ -341,7 +289,7 @@ function HealthLayers.context_fact(probe: any, cwd: string, budget: number?): an
 end
 
 -- Context's note for each sphere while the view groups by sphere: what the
--- folders above add to each of its probed projects, one figure when they
+-- folders above add to each of its checked projects, one figure when they
 -- agree, else the range.
 local function sphere_notes(probes: { [string]: any }?, folders: { string }, sphere_of: (cwd: string) -> string?): { [string]: string }
 	local low: { [string]: number } = {}
@@ -386,13 +334,12 @@ HealthLayers.HEALTH = {
 	label = "Health",
 	icon = "stethoscope",
 	title = "The checks of each project's page, with their fixes",
-	weighs = "Failed probes and failing checks first, then folders not probed yet, being probed, or passing but probed long ago.",
+	weighs = "Failed reads and failing checks first, then folders not checked yet, being checked, or passing but checked long ago.",
 	place = "row",
 	default_on = false,
 	own_rows = false,
 	wants = { "probes", "folders", "budget" },
 	shown = always,
-	refresh = refresh,
 	answer = function(ctx: any): any
 		local dirs: { [string]: any } = {}
 		remember(ctx.ui, ctx.folders or {}, ctx.now)
@@ -409,10 +356,9 @@ HealthLayers.HEALTH = {
 				{ id = "passing", label = "Passing checks", lines = true },
 				{ id = "probed", label = "Reading" },
 			},
-			-- The failing checks and a probe that needs a look, in the row.
+			-- The failing checks and a read that needs a look, in the row.
 			view = { shape = "list", facts = { "failing", "probed" } },
 			dirs = dirs,
-			actions = { { kind = "refresh", label = "Probe all", icon = "refresh", title = "Probe every project's folder, one at a time" } },
 		}
 	end,
 }
@@ -422,13 +368,12 @@ HealthLayers.CONTEXT = {
 	label = "Context",
 	icon = "gauge",
 	title = "What a new agent starts with in each project",
-	weighs = "Failed probes first, then starts over budget, then folders not probed yet or being probed.",
+	weighs = "Failed reads first, then starts over budget, then folders not checked yet or being checked.",
 	place = "row",
 	default_on = false,
 	own_rows = false,
 	wants = { "probes", "folders", "budget", "sphere" },
 	shown = always,
-	refresh = refresh,
 	answer = function(ctx: any): any
 		local dirs: { [string]: any } = {}
 		local folders: { string } = ctx.folders or {}

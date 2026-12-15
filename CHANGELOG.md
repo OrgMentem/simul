@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.416.4
+
+- **No more Probe buttons.** The project page, the Health and Context rows
+  and the Health card no longer have **Probe**, **Probe again** or
+  **Probe all**. Simul reads a folder by itself: when it has no reading,
+  when its reading is a day old, and 10 minutes after a reading failed.
+  The page and the rows say **Checked 3d ago**, **Not checked yet** and
+  **Check failed** instead of the word "probe". A wait mark in the head of
+  **The start of a new agent** shows a reading in progress.
+
 ## Changes in 0.416.3
 
 - **The rewind page no longer stops Simul on a long session** (user,

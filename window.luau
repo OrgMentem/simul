@@ -72,7 +72,10 @@ local Alert = require("./lib/alert")
 local Perf = require("./lib/perf")
 -- Timings of the poll's parts, the kv stores and the callbacks, logged as one
 -- summary every 10 minutes (`lib/perf.luau`).
-local perf = Perf.new(tern.now, os.clock)
+local perf = Perf.new(tern.now)
+if not Perf.count_api(perf, tern) then
+	tern.log.warn("simul perf", "cannot time some native calls; their time counts as Lua")
+end
 
 local TIME = Contracts.TIME
 
@@ -1160,7 +1163,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				local omp = agent.program == nil or agent.program == "omp"
 				local got: boolean, slot: any = false, nil
 				if omp then
-					got, slot = pcall(function()
+					got, slot = pcall(Perf.native, perf, function()
 						return cx.session:surface(agent.pane, simul.COMPOSER_READ)
 					end)
 				end
@@ -1168,7 +1171,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				local context = if composer ~= nil then simul.context(slot) else nil
 				local drawn: boolean? = if composer ~= nil then true else nil
 				if waiting or composer == nil then
-					local ok, tree = pcall(function()
+					local ok, tree = pcall(Perf.native, perf, function()
 						if waiting then
 							return cx.session:surface(agent.pane, { as = "table", root = "dock", nodes = Ask.MAX_NODES })
 						end
@@ -1266,7 +1269,7 @@ end
 -- gave it (nil when the read failed), which `session_rows` reuses.
 local function pane_infos(cx: WindowCx): ({ [number]: PaneInfo }, { PaneInfo }?)
 	local out: { [number]: PaneInfo } = {}
-	local ok, panes = pcall(function()
+	local ok, panes = pcall(Perf.native, perf, function()
 		return cx.session:panes()
 	end)
 	if ok and type(panes) == "table" then
@@ -1303,7 +1306,7 @@ end
 -- Tern lost and excludes other programs, such as full-screen dashboards.
 local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
 	local out: { AgentBlock } = {}
-	for _, item in cx.agents:list() do
+	for _, item in Perf.native(perf, function() return cx.agents:list() end) do
 		local info = infos[item.pane]
 		-- Without a command, Tern's `program` is the first word of the line the
 		-- shell ran (`cd` for `cd /work && omp`): the pane's running line
@@ -1334,7 +1337,7 @@ local function make_agent(
 	local project, home = project_of(cwd, locals == nil or locals[item.pane] == true)
 	local title = str(extra.title)
 	if title == nil then
-		local info = cx.session:pane(item.pane)
+		local info = Perf.native(perf, function() return cx.session:pane(item.pane) end)
 		title = if info then str(info.title) else nil
 	end
 	return {
@@ -1389,7 +1392,7 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 	local Background = require("./lib/background")
 	local ok_done, done = pcall(tern.kv.get, Background.DONE_KEY)
 	local function held(pane: number): boolean
-		local read, info = pcall(function()
+		local read, info = pcall(Perf.native, perf, function()
 			return cx.session:pane(pane)
 		end)
 		return read and simul.in_tab(info)
@@ -1641,7 +1644,7 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
 	end
 	if tree == nil then
-		local ok, got = pcall(function()
+		local ok, got = pcall(Perf.native, perf, function()
 			return cx.session:surface(pane, { root = "dock", nodes = Ask.MAX_NODES })
 		end)
 		tree = if ok then got else nil
@@ -1651,7 +1654,7 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 		return read
 	end
 	local function surface(opts: { [string]: any }): any
-		return cx.session:surface(pane, opts)
+		return Perf.native(perf, function() return cx.session:surface(pane, opts) end)
 	end
 	return Ask.read_card(surface) or Ask.read_layer(surface)
 end
@@ -1866,7 +1869,7 @@ local function session_rows(cx: WindowCx, locals: { [number]: boolean }?, panes:
 		end
 	end
 	local out: { Places.Session } = {}
-	for _, info in cx.session:sessions() do
+	for _, info in Perf.native(perf, function() return cx.session:sessions() end) do
 		local cwds: { string } = {}
 		for _, tab in info.tabs do
 			for _, cwd in by_tab[tab] or {} do

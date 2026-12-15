@@ -787,3 +787,45 @@ test("outside approval refuses its prefix sweep when HEAD moved to another branc
 		expect(f.images()).toHaveLength(1);
 	} finally { f.close(); }
 }, 120_000);
+
+test("a retargeted policy link cannot split the sweep and an image writer across two locks (N1)", () => {
+	const f = history();
+	try {
+		const first = f.rel("targets/one.json"), second = f.rel("targets/two.json");
+		write(first, read(f.policy));
+		write(second, read(f.policy));
+		fs.rmSync(f.policy);
+		fs.symlinkSync(first, f.policy);
+		const writer = `import {updateSpheresFile} from ${JSON.stringify(WRITE)};
+			updateSpheresFile(process.env.POLICY, () => JSON.parse(process.env.NEXT), { writer: "simul import" });`;
+		const done = hooked(f, ["git", "policy", "--yes"], "policy-chain:listed", `
+			fs.rmSync(process.env.POLICY); fs.symlinkSync(process.env.SECOND, process.env.POLICY);
+			fs.writeFileSync(process.env.RESULT, String(Bun.spawnSync([process.execPath, "-e", process.env.WRITER], { env: process.env }).exitCode));`,
+			{ WRITER: writer, NEXT: JSON.stringify(withDeny(f.raw(), "late")), RESULT: f.rel("writer-exit"), SECOND: second });
+		expect(done.status).toBe(0);
+		// The writer on the new target waits for the same queue lock and gives up: no record, no write.
+		expect(read(f.rel("writer-exit"))).not.toBe("0");
+		expect(f.images()).toEqual([]);
+		expect(read(second)).toBe(read(first));
+		f.tsWrite(withDeny(f.raw(), "late"));
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.committed()).toBe(read(second));
+	} finally { f.close(); }
+}, 120_000);
+
+test("with history off, Commit outside changes never resolves the spheres file", () => {
+	const f = history();
+	try {
+		f.gitOk("policy", "stop", "--yes");
+		write(path.join(f.kit, "notes.txt"), "user\n");
+		const listed = f.gitOk("outside");
+		const kept = read(f.policy);
+		fs.rmSync(f.policy);
+		fs.symlinkSync(f.policy, f.policy);
+		const done = f.gitOk("outside", listed.token!, "--yes");
+		expect(done.commit).toBeTruthy();
+		expect(f.subject()).toBe("Kit: commit outside changes");
+		fs.rmSync(f.policy);
+		write(f.policy, kept);
+	} finally { f.close(); }
+}, 120_000);

@@ -164,6 +164,28 @@ function readOrNull(file: string) {
 	catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
 }
 
+const LOCK_HELPER = path.join(import.meta.dir, "../../tools/spheres-write.sh");
+
+/** The image queue lock: one lock in `policy-images/`, whatever file the spheres file link names now. Each image
+ * writer holds it from its record to its mark, and the publisher while it lists, classifies and removes records, so a
+ * retargeted link cannot split them across two writer locks. A process that holds it already reuses it. */
+export function withQueue<T>(journal: string, fn: () => T): T {
+	const lock = path.join(imagesDir(journal), "queue.lock"), owner = path.join(lock, "pid");
+	const mine = () => { try { return fs.readFileSync(owner, "utf8").trim() === String(process.pid); } catch { return false; } };
+	if (mine()) return fn();
+	fs.mkdirSync(imagesDir(journal), { recursive: true, mode: 0o700 });
+	const got = Bun.spawnSync(["/bin/sh", LOCK_HELPER, "--lock", lock, String(process.pid), ""], { stdout: "pipe", stderr: "pipe" });
+	if (got.exitCode !== 0) throw new Error(got.stdout.toString().trim() || got.stderr.toString().trim() || `The spheres file history queue is busy: ${lock}`);
+	try { return fn(); }
+	finally { if (mine()) fs.rmSync(lock, { recursive: true, force: true }); }
+}
+
+/** `fn` under the image queue lock when this host keeps history for `target`. */
+export function withImageQueue<T>(target: string, fn: () => T): T {
+	const journal = recording(target);
+	return journal ? withQueue(journal, fn) : fn();
+}
+
 /** Writer step 1, under the policy lock and before the rename: record the after-image with state `intent`.
  * Returns undefined when this host keeps no history for `target` or the bytes do not change. */
 export function recordIntent(target: string, after: string | Uint8Array, writer: string): ImageFile | undefined {
@@ -195,11 +217,13 @@ export function recordLanded(image: ImageFile | undefined) {
 
 /** Steps 1 to 3 around one write of `target`. Call it under the policy lock. */
 export function withImage<T>(target: string, after: string | Uint8Array, writer: string, write: () => T): T {
-	const image = recordIntent(target, after, writer);
-	const out = write();
-	checkpoint("policy-image:renamed");
-	recordLanded(image);
-	return out;
+	return withImageQueue(target, () => {
+		const image = recordIntent(target, after, writer);
+		const out = write();
+		checkpoint("policy-image:renamed");
+		recordLanded(image);
+		return out;
+	});
 }
 
 // The shell writer (tools/spheres-write.sh) runs `intent REG CANDIDATE` before its rename (stdout: the record path,

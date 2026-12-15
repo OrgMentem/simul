@@ -70,6 +70,9 @@ release() {
 	if [ -n "$held" ] && IFS= read -r lock_owner 2>/dev/null <"$lock/pid" && [ "$lock_owner" = "$$" ]; then
 		rm -rf "$lock"
 	fi
+	if [ -n "$queue_held" ] && IFS= read -r lock_owner 2>/dev/null <"$queue/pid" && [ "$lock_owner" = "$$" ]; then
+		rm -rf "$queue"
+	fi
 	[ -z "$tmp" ] || rm -f "$tmp"
 	[ -z "$work" ] || rm -rf "$work"
 }
@@ -331,8 +334,16 @@ if [ -n "$5" ]; then
 fi
 # Spheres file history (slice 15): with the host flag on, record the after-image before the rename and mark it
 # landed after it, both under the lock. A failed record stops the write; a lost mark only delays the commit.
-image= history=
+# The image queue lock (policy-image.ts withQueue) is held from the record to the mark, whatever the link names.
+image= history= queue= queue_held=
 if [ -f "${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images/enabled" ]; then
+	queue=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images/queue.lock
+	queue_result=$(spheres_lock "$queue" "$$")
+	case $? in
+		0) queue_held=1 ;;
+		3) fail 3 "$queue_result" ;;
+		*) fail 1 "could not lock $queue" ;;
+	esac
 	history=$(dirname "$0")/../src/kit/policy-image.ts
 	[ -f "$history" ] || history=$(dirname "$0")/../spheres/src/kit/policy-image.ts
 	image=$(PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" intent "$reg" "$candidate") \

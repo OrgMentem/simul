@@ -8,7 +8,7 @@ import { stepPaths, type Step } from "./engine/steps";
 import { checkpoint, entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
 import { mcpFindings, scanBlobs, secretFiles } from "./secrets";
 import { authorize, type LocalState } from "./owners/index";
-import { clearImages, dropImage, listImages, readFlag, safeIntent, saveImage, SNAPSHOT, writeFlag, type ImageFile } from "./policy-image";
+import { clearImages, dropImage, listImages, readFlag, safeIntent, saveImage, SNAPSHOT, withQueue, writeFlag, type ImageFile } from "./policy-image";
 import { deliveredCopy } from "./kit-owner";
 import { linkTarget } from "../paths";
 import { withLock } from "../write";
@@ -731,59 +731,63 @@ function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 function commitOutside(ctx: LocalState, token: string) {
 	return withJournal(ctx, () => {
 		const root = requireRepo(ctx);
-		return withStore(ctx, root, store => withPolicyWriters(ctx, () => {
-			const { head, ref, tree, files, chain, token: now } = outsideFiles(ctx, root, store);
-			if (now !== token) refuse("The outside changes changed: review them again", "Review again");
-			if (!files.length) refuse("There are no outside changes to commit");
-			if (files.some(file => file.policy && file.secret)) {
-				// Its blob never reached the store: refuse from the live bytes, before any object of it exists.
-				const hits: SecretHit[] = scanBlobs([{ path: SNAPSHOT, text: chain!.live!.toString("utf8") }]);
-				throw new GitRefusal(secretMessage(hits), { secrets: hits }, ["Open in editor", "Store as secret"]);
-			}
-			if (!symbolicHead(root)) refuse("HEAD is detached in the Kit folder; switch to a branch first");
-			// Kit's recorded spheres file writes before the outside edit get their own commits first; the outside edit
-			// then needs a new review, with a new token and diff.
-			if (chain?.gap && chain.publish.length) {
-				sweep(ctx, root, store, { ref: ref!, old: head });
-				refuse("Kit committed its recorded spheres file changes first: review the outside change again", "Review again");
-			}
-			const changes = files.map(file => ({ path: file.path, to: file.blob }));
-			const secrets = scanChanges(root, changes, store);
-			if (secrets.length) throw new GitRefusal(secretMessage(secrets), { secrets }, ["Open in editor", "Store as secret"]);
-			const target = targetOf(root);
-			if (target.ref !== ref || target.old !== head) refuse("Someone committed in the Kit folder at the same time: review the outside changes again", "Review again");
-			// A spheres file change made outside Kit is never Kit's: its commit says so, and names the writes Kit recorded after it.
-			const policy = files.find(file => file.policy);
-			const outsideEdit = policy && `outside edit${policy.intent ? ` and ${policy.intent}` : ""}`;
-			const message = policy && files.length === 1 ? `Kit: spheres file: ${outsideEdit}\n`
-				: `Kit: commit outside changes\n\n${files.map(file => `${file.change} ${file.path}${file.policy ? ` (${outsideEdit})` : ""}`).join("\n")}\n`;
-			// Push scans blobs, not messages: a file name can hold a token too.
-			if (scanBlobs([{ path: "message", text: message }]).length) refuse("A file name in the outside changes holds a plaintext secret", "Open in editor");
-			let commit: string | undefined;
-			try { commit = commitChanges(root, target, changes, message, store); }
-			catch (error) { refuse(reason(error)); }
-			if (!commit) refuse("There are no outside changes to commit");
-			const notices = finish(root, commit, tree, changes);
-			if (policy && chain) {
-				writeSnapshot(root, chain.live);
-				for (const { file } of [...chain.settled, ...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting]) dropImage(file);
-			}
-			const settled: string[] = [];
-			const next = treeOf(root, commit);
-			for (const j of pending(ctx, root)) {
-				const record = j.git!;
-				if (!record.after || !record.before) continue;
-				const names = new Set([...Object.keys(record.before), ...Object.keys(record.after)]);
-				if (![...names].every(name => same(record.after![name], record.before![name]) || same(next.get(name), record.after![name]))) continue;
-				record.state = "committed";
-				record.commit = commit;
-				delete record.reason; delete record.secrets;
-				dropImages(j);
-				save(journalPath(ctx, j.plan.id), j);
-				settled.push(j.plan.id);
-			}
-			return { commit, files: files.map(({ blob: _blob, ...row }) => row), settled, ...(notices.length && { notices }) };
-		}));
+		// With history off, confirmation never resolves or locks the spheres file.
+		return withStore(ctx, root, store => {
+			const confirm = () => {
+				const { head, ref, tree, files, chain, token: now } = outsideFiles(ctx, root, store);
+				if (now !== token) refuse("The outside changes changed: review them again", "Review again");
+				if (!files.length) refuse("There are no outside changes to commit");
+				if (files.some(file => file.policy && file.secret)) {
+					// Its blob never reached the store: refuse from the live bytes, before any object of it exists.
+					const hits: SecretHit[] = scanBlobs([{ path: SNAPSHOT, text: chain!.live!.toString("utf8") }]);
+					throw new GitRefusal(secretMessage(hits), { secrets: hits }, ["Open in editor", "Store as secret"]);
+				}
+				if (!symbolicHead(root)) refuse("HEAD is detached in the Kit folder; switch to a branch first");
+				// Kit's recorded spheres file writes before the outside edit get their own commits first; the outside edit
+				// then needs a new review, with a new token and diff.
+				if (chain?.gap && chain.publish.length) {
+					sweep(ctx, root, store, { ref: ref!, old: head });
+					refuse("Kit committed its recorded spheres file changes first: review the outside change again", "Review again");
+				}
+				const changes = files.map(file => ({ path: file.path, to: file.blob }));
+				const secrets = scanChanges(root, changes, store);
+				if (secrets.length) throw new GitRefusal(secretMessage(secrets), { secrets }, ["Open in editor", "Store as secret"]);
+				const target = targetOf(root);
+				if (target.ref !== ref || target.old !== head) refuse("Someone committed in the Kit folder at the same time: review the outside changes again", "Review again");
+				// A spheres file change made outside Kit is never Kit's: its commit says so, and names the writes Kit recorded after it.
+				const policy = files.find(file => file.policy);
+				const outsideEdit = policy && `outside edit${policy.intent ? ` and ${policy.intent}` : ""}`;
+				const message = policy && files.length === 1 ? `Kit: spheres file: ${outsideEdit}\n`
+					: `Kit: commit outside changes\n\n${files.map(file => `${file.change} ${file.path}${file.policy ? ` (${outsideEdit})` : ""}`).join("\n")}\n`;
+				// Push scans blobs, not messages: a file name can hold a token too.
+				if (scanBlobs([{ path: "message", text: message }]).length) refuse("A file name in the outside changes holds a plaintext secret", "Open in editor");
+				let commit: string | undefined;
+				try { commit = commitChanges(root, target, changes, message, store); }
+				catch (error) { refuse(reason(error)); }
+				if (!commit) refuse("There are no outside changes to commit");
+				const notices = finish(root, commit, tree, changes);
+				if (policy && chain) {
+					writeSnapshot(root, chain.live);
+					for (const { file } of [...chain.settled, ...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting]) dropImage(file);
+				}
+				const settled: string[] = [];
+				const next = treeOf(root, commit);
+				for (const j of pending(ctx, root)) {
+					const record = j.git!;
+					if (!record.after || !record.before) continue;
+					const names = new Set([...Object.keys(record.before), ...Object.keys(record.after)]);
+					if (![...names].every(name => same(record.after![name], record.before![name]) || same(next.get(name), record.after![name]))) continue;
+					record.state = "committed";
+					record.commit = commit;
+					delete record.reason; delete record.secrets;
+					dropImages(j);
+					save(journalPath(ctx, j.plan.id), j);
+					settled.push(j.plan.id);
+				}
+				return { commit, files: files.map(({ blob: _blob, ...row }) => row), settled, ...(notices.length && { notices }) };
+			};
+			return historyOn(ctx, root) ? withQueue(ctx.dir, confirm) : confirm();
+		});
 	});
 }
 
@@ -1044,10 +1048,14 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	// List first, then sample the lock and the live file: a writer holds its lock from before its record to after its
 	// rename, so a listed `intent` either shows its writer busy or has its rename (or none) in the later sample. A
 	// record made after the list is not in this walk, so it is never settled against an older read.
+	const target = linkTarget(ctx.policy);
 	const all = listImages(ctx.dir);
 	checkpoint("policy-chain:listed");
 	const busy = writerBusy(ctx);
 	const live = livePolicy(ctx), liveHash = live && hash(live);
+	// The link moved while Kit sampled it: classify nothing against bytes of another file.
+	if (linkTarget(ctx.policy) !== target)
+		return { live, publish: [], settled: [], landed: [], waiting: all, gap: false, secret: false, busy: true };
 	const committed = snapshotAt(root, head);
 	let cur = committed && hash(committed);
 	const chain: Chain = { live, publish: [], settled: [], landed: [], waiting: [], gap: false, secret: false, busy: false };
@@ -1129,18 +1137,10 @@ export function writeSnapshot(root: string, bytes: Buffer | null, allowed?: Buff
 	} finally { if (!held) fs.rmSync(temp, { force: true }); }
 }
 
-/** Run `fn` under the spheres file writer lock, so the record list, the lock sample, the live bytes and any record
- * Kit removes form one view: no writer can record or rename in between. An Apply in this process that already holds
- * the lock reuses it. */
-function withPolicyWriters<T>(ctx: LocalState, fn: () => T): T {
-	const lock = `${linkTarget(ctx.policy)}.lock`;
-	let owner: string | undefined;
-	try { owner = fs.readFileSync(path.join(lock, "pid"), "utf8").trim(); } catch { /* Not held. */ }
-	return owner === String(process.pid) ? fn() : withLock(lock, fn);
-}
-
+/** The sweep holds the image queue lock, so the record list, the live bytes and any record Kit removes form one view:
+ * no image writer can record or rename in between, whichever file the spheres file link names. */
 function sweep(ctx: LocalState, root: string, store: Store, reviewed?: Target) {
-	return withPolicyWriters(ctx, () => sweepLocked(ctx, root, store, reviewed));
+	return withQueue(ctx.dir, () => sweepLocked(ctx, root, store, reviewed));
 }
 
 /** Publish the records in order: one commit each, against the expected ref. Stops at a gap, a secret, or a running writer. */

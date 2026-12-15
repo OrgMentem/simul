@@ -238,7 +238,8 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		if (entry) { if (sphere && !entry.spheres.includes(sphere)) entry.spheres.push(sphere); return; }
 		const managedSource = managedSourceAt(key);
 		roots.set(key, { path: root, kind, spheres: sphere ? [sphere] : [],
-			owner: own(root, root, kind === "package"), ...(managedSource && { managedSource: true }) });
+			owner: own(root, root, kind === "package"), ...(managedSource && { managedSource: true }),
+			...(writable(key) !== undefined && { consent: true }) });
 	};
 	addRoot(agentDir, "global");
 	addRoot(path.join(agentDir, "managed-skills"), "learned");

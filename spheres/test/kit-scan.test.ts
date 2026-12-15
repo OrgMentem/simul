@@ -449,23 +449,31 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 	const mtime = new Date(1_000_000);
 	for (const file of [a, b]) fs.utimesSync(file, mtime, mtime);
 	fs.symlinkSync(a, linked);
-	const scan = (args: string[], stamps?: unknown, fakeTools = Boolean(stamps)) => {
-		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], {
+	// chezmoi also manages a bundle that a consent grant covers. Only a full scan asks chezmoi, so the two scans name
+	// different owners for it, and the light refresh after a check must still find nothing changed.
+	const managedRule = path.join(f.also, "rules", "also-visible.md");
+	put(f.p("data/chezmoi/extra/dot_agents/rules/also-visible.md"), fs.readFileSync(managedRule, "utf8"));
+	const kit = (op: string[], input?: unknown, fakeTools = false) => {
+		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", ...op, "--json"], {
 			env: { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"),
 				PI_CODING_AGENT_DIR: f.agentDir, PATH: fakeTools ? bin : process.env.PATH, ...nativesEnv },
-			stdin: stamps ? Buffer.from(JSON.stringify(stamps)) : "ignore",
+			stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore",
 		});
 		if (!result.success) throw new Error(result.stderr.toString());
 		return JSON.parse(result.stdout.toString());
 	};
+	const scan = (args: string[], stamps?: unknown, fakeTools = Boolean(stamps)) => kit(["scan", ...args], stamps, fakeTools);
+	kit(["consent", "grant", "-", "--yes"], { target: f.also });
 	const full = scan(["--reach"]), stamp = full.ownerSources[source];
 	expect(full.items.find(item => item.path === deployed)?.owner).toMatchObject({ kind: "chezmoi", source, reason: "chezmoi template" });
+	expect(full.bundles.find(bundle => bundle.path === f.also)?.owner.kind).toBe("chezmoi");
 	expect(typeof stamp).toBe("string");
 	const args = ["--refresh", full.fingerprint, "--owner-sources"];
 	expect(scan(args, full.ownerSources).unchanged).toBe(true);
 	fs.appendFileSync(source, "\nA change to its own template.");
 	const light = scan(args, full.ownerSources);
 	expect(light.fingerprint).toBe(full.fingerprint);
+	expect(light.bundles.find(bundle => bundle.path === f.also)?.owner.kind).toBe("consented");
 	expect(light.ownerSources[source]).not.toBe(stamp);
 	expect(light.sdk).toBeUndefined();
 	expect(fs.existsSync(f.ownerMarker)).toBe(false);

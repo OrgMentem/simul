@@ -150,7 +150,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const fingerprint = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
 		[...adoptions.closed], adoptions.kept,
-		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
+		// The owner depends on chezmoi, which only a full scan asks; the grant reads the same in both scans.
+		bundleInfo.map(b => [b.path, b.consent === true, b.exists, b.other]),
 		notices.filter(n => n.kind || n.path && n.message.includes("regular expression")), startBudget, costs])).digest("hex");
 	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
 	if (since === fingerprint && (!refreshedSources || Object.entries(refreshedSources).every(([file, stamp]) => stamp === watched![file])))

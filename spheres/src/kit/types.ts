@@ -36,6 +36,8 @@ export interface KitBundle {
 	managedSource?: true;
 	adoptable?: boolean;
 	localShelf?: true;
+	/** A consent grant covers this bundle, whatever owner the scan found. */
+	consent?: true;
 }
 
 export type KitCell = KitItem & {

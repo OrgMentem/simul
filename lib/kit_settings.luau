@@ -29,7 +29,7 @@ function K.settings_page(ctx: C.ViewCtx): { any }
 	local folder = K.folder(ctx)
 	local info = require("./info").mark(ctx.ui, "kit-folder", "About the Kit folder", {
 		"Kit reads the bundles that are on this host already. You do not need a Kit folder.",
-		"A Kit folder holds the bundles that you give to Simul, in one folder that Git can track.",
+		"A Kit folder holds the bundles that you move to Kit, in one folder that Git can track.",
 		"Use existing links this host to a Kit folder copied from another host.",
 	}, { align = "start" })
 	local buttons: { any } = {}

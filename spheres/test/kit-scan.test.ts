@@ -941,12 +941,15 @@ const alsoUseRefusal = "cannot confirm that Also use keeps the same items and at
 // One test per policy layout and request: each Kit plan checks the projects with omp.
 test.if(hasOmp)("Also use requires the same attachment order and the same omp items: the same order offers it", () => {
 	const { cli, request } = alsoUseCase("same", "offered");
-	expect(cli(["plan", "-"], request).kitFolder.convert).toBe(true);
+	const offered = cli(["plan", "-"], request).kitFolder;
+	expect(offered.convert).toBe(true);
+	expect(offered.alsoUse).toBeUndefined();
 });
 
 test.if(hasOmp)("Also use requires the same attachment order and the same omp items: the same order converts and Undo restores it", () => {
 	const { bundle, file, cli, before, request } = alsoUseCase("same", "converted");
 	const converted = cli(["plan", "-"], { ...request, alsoUse: true });
+	expect(converted.kitFolder.alsoUse).toBe(true);
 	expect(cli(["apply", converted.id, converted.effect, "--yes"]).exitCode).toBe(0);
 	expect(JSON.parse(fs.readFileSync(file, "utf8")).spheres[1]).toMatchObject({ bundles: [bundle], also_use: ["extra"] });
 	expect(cli(["undo", converted.id, "--yes"]).exitCode).toBe(0);
@@ -1606,8 +1609,8 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 						expect(draft.proposal?.patternChanges).toContainEqual(expect.objectContaining({ sphere, member, added: false }));
 					expect(draft.proposal?.patternChanges).toContainEqual(expect.objectContaining({ sphere, member: "tool:*\\**", added: true }));
 				}
-				if (adopting) expect(draft.warnings.filter(warning => warning.startsWith("Keep provider at")).sort()).toEqual(
-					givenModules.filter(module => module.keep).map(module => `Keep provider at ${path.join(given, module.name)}: ${module.keep}`).sort());
+				if (adopting) expect(draft.kitFolder.stays.map(({ path: file, why }) => `${file}: ${why}`).sort()).toEqual(
+					givenModules.filter(module => module.keep).map(module => `${path.join(given, module.name)}: ${module.keep}`).sort());
 				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
 					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member, after: expect.objectContaining({ open: false }) }));
 				if (mode === 2) {

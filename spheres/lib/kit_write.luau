@@ -8,7 +8,7 @@ labels["file-in"] = labels.move -- Old journal entries can still be undone.
 labels["break-link"] = "Break link"
 labels.relink = "Use template"
 labels["new-sphere"] = "Set up project"
-labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Give to Simul", "Use existing Kit folder"
+labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set up Kit folder", "Move to Kit", "Use existing Kit folder"
 labels["source-add"], labels["source-adopt"], labels["source-update"], labels["source-remove"], labels["source-clash"] =
 	"Add source", "Move to Kit", "Update source", "Remove source", "Change skill order"
 labels["source-attach"] = "Also use"
@@ -353,6 +353,17 @@ function Write.restore(st)
 	return true
 end
 
+-- A bundle in the Kit folder already has this name.
+local function kit_bundle(st, name)
+	local folder = st.model.kit_folder
+	if not folder then return false end
+	local path = folder .. "/bundles/" .. name
+	for _, bundle in st.model.bundles do
+		if bundle.path == path then return true end
+	end
+	return false
+end
+
 local function cell_choices(st, item, col, cell)
 	local form = fields_sheet("cell", item)
 	form.column, form.list = col.name, cell.list
@@ -401,10 +412,34 @@ local function plan(st, draft, quick_cell)
 	end
 	request(st, cmd, args, input, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry = nil end
+		-- A Move to Kit that named the bundle after its folder asks for the name only when that refuses.
+		local name_form = write.name_form
+		-- The paths draft of a Move to Kit, kept while Kit plans Also use for it.
+		local paths = write.paths_plan
+		write.name_form, write.paths_plan = nil, nil
+		-- Also use did not plan: the paths draft stands, as it was. A refusal that needs the reader
+		-- (consent, an open Undo entry, an owner such as chezmoi, a secret) shows as for any draft.
+		if paths and (why or not raw or raw.phase ~= "planned")
+			and not (raw and (raw.consentTarget or raw.openUndo or raw.chezmoiOwner or raw.code or raw.manualEdit)) then
+			write.plan, write.request, write.error = paths.plan, paths.request, nil
+			return
+		end
 		if raw and not why and raw.phase == "planned" then
 			write.plan, write.quick_cell = raw, nil
+			-- Kit proved that Also use loads the same items in the same order: it drafts that
+			-- instead, with a command of its own, and keeps this draft if that one refuses.
+			local folder = raw.kitFolder
+			if draft.op == "adopt-bundle" and draft.alsoUse == nil and folder and folder.convert and not folder.alsoUse then
+				local converted = table.clone(draft)
+				converted.alsoUse = true
+				write.paths_plan = { plan = raw, request = draft }
+				plan(st, converted)
+				return
+			end
 		elseif write.pending and why and not (raw and (raw.consentTarget or raw.openUndo)) then
 			restore_pending(st)
+		elseif name_form and why and not (raw and (raw.consentTarget or raw.openUndo)) then
+			write.form, write.request = name_form, nil
 		end
 		if Write.owner_result(st) then return end
 		write.consentTarget = raw and raw.consentTarget
@@ -727,7 +762,7 @@ function Write.act(st, act, value, row_item)
 	if not sheet and write.pending and write.request and act ~= "kit-w-clear" and act ~= "kit-w-apply"
 		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit" and act ~= "kit-w-open-edit"
 		and act ~= "kit-w-owner-retry"
-		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-also-use"
+		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-details"
 		and act ~= "kit-w-review-journal" then return true end
 	-- A form with typed text opens over a parked draft: each keeps its own (`reopen`).
 	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
@@ -881,16 +916,21 @@ function Write.act(st, act, value, row_item)
 				else
 					sheet.target = bundle.path
 					local name = bundle.path:match("/([^/]+)$")
-					add_field(sheet, "name", if name and name:match("^[a-z0-9][a-z0-9_%-]*$") then name else "")
-					reopen(st, sheet)
+					local valid = name ~= nil and name:match("^[a-z0-9][a-z0-9_%-]*$") ~= nil
+					add_field(sheet, "name", if valid then name else "")
+					local key = Write.draft_key(sheet)
+					local kept = st.drafts[key] or (write.parked and Write.draft_key(write.parked) == key)
+					if valid and not kit_bundle(st, name) and not kept then
+						-- The folder's own name works: no question. A refusal opens the name form with it (`plan`).
+						write.name_form = sheet
+						plan(st, { op = "adopt-bundle", path = bundle.path, name = name })
+					else reopen(st, sheet) end
 				end
 				break
 			end
 		end
-	elseif act == "kit-w-also-use" and write.plan and write.plan.kitFolder and write.plan.kitFolder.convert and write.request then
-		local draft = table.clone(write.request)
-		draft.alsoUse = not draft.alsoUse
-		plan(st, draft)
+	elseif act == "kit-w-details" and write.plan then
+		write.details = not write.details or nil
 	elseif act == "kit-w-stage-again" and write.stage_again and st.recover_id then
 		change(st, "recover", st.recover_id, "put-back")
 	elseif act == "kit-w-new-bundle" then
@@ -1052,13 +1092,28 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-done" then
 		if st.undo and st.undo.id then
 			if source_op(st.undo.op) then st.write = { source_only = true } end
-			request(st, "done", { st.undo.id, "--yes" }, nil, function(raw, why)
-				if raw and st.undo then st.undo.remaining = raw.remaining end
-				if not why then
-					st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil
-					kept_notice(st, raw)
-				end
-			end)
+			local id, known = st.undo.id, st.undo.remaining
+			-- A Move to Kit closes only after omp checks a project. Each call checks what fits in
+			-- its time and says how many projects are left: Kit goes on while that number falls.
+			local function close(before)
+				st.undo_checking = st.undo.op == "adopt-bundle" or nil
+				request(st, "done", { id, "--yes" }, nil, function(raw, why)
+					local remaining = raw and type(raw.remaining) == "number" and raw.remaining or nil
+					if raw and st.undo and st.undo.id == id then st.undo.remaining = remaining end
+					if why and remaining and remaining > 0 and (not before or remaining < before)
+						and st.undo and st.undo.id == id and not st.write_busy then
+						close(remaining)
+						return
+					end
+					st.undo_checking = nil
+					if not why then
+						st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil
+						kept_notice(st, raw)
+					end
+					persist(st)
+				end)
+			end
+			close(known)
 		else st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil end
 		persist(st)
 	elseif act == "kit-w-recover" and st.recover_id then

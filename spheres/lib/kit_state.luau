@@ -124,6 +124,9 @@ function Kit.init(ui, api, saved, callbacks)
 	if saved.queued == "kit-w-setup-folder" or saved.queued == "kit-w-init-existing" then st.queued = saved.queued end
 	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
 		elseif type(saved.write) == "table" then saved.write else {}
+	-- A reload while Kit drafted Also use for a Move to Kit keeps the paths draft it had.
+	local paths = st.write.paths_plan
+	if paths and not st.write.plan then st.write.plan, st.write.request, st.write.paths_plan = paths.plan, paths.request, nil end
 	if st.write.plan then st.write.stale = true end
 	-- The check that a timer change asked for during a write starts once no write runs. A full
 	-- scan that the write's end started already covers it.

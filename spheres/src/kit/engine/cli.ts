@@ -554,7 +554,7 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 							notices.push({ path: held, message: `Original disposal did not finish. Kept at ${held}` });
 							continue;
 						}
-						const verb = j.plan.op === "adopt-bundle" ? "Give to Simul" : "Set up Kit folder";
+						const verb = j.plan.op === "adopt-bundle" ? "Move to Kit" : "Set up Kit folder";
 						const keep = (file = held) => notices.push({ path: file, message: `Original changed after ${verb}: ${step.from}. Kept at ${file}` });
 						const manifest = restore.disposalEntries ?? originalManifest(held, step.item);
 						if (!manifest) { keep(); continue; }
@@ -761,7 +761,7 @@ function checkBeforeUndo(j: Journal) {
 	const steps = j.inverse.filter((step): step is Step => step !== null);
 	if (j.plan.op === "adopt-bundle") for (const step of j.plan.steps) {
 		if (step.type === "publish-bundle" && (!step.staged || !matches(evidence(step.to), step.staged)))
-			refuse(`The Kit bundle changed since Give to Simul: ${step.to}`, "Keep the disk as it is");
+			refuse(`The Kit bundle changed since Move to Kit: ${step.to}`, "Keep the disk as it is");
 		if (step.type === "link" && (!stat(step.path)?.isSymbolicLink() || fs.readlinkSync(step.path) !== step.target))
 			refuse(`The bundle link changed: ${step.path}`, "Keep the disk as it is");
 		if (step.type === "hold-original" && step.link !== undefined && !isLink(step.from, step.link))

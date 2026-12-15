@@ -1069,7 +1069,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	else if (op === "claim-owner") claimOwner(p);
 	else if (op === "adopt-bundle") {
 		adoption = adoptFolder(p, request);
-		kitFolder = { path: adoption.dest, source: adoption.source };
+		kitFolder = { path: adoption.dest, source: adoption.source, moves: adoption.moves, stays: adoption.stays, unchecked: adoption.unchecked };
 		destinationLabel = adoption.dest;
 		selection.push({ kind: "bundle", path: adoption.source, name: path.basename(adoption.dest) });
 	} else if (op === "new-sphere" || op === "break-link" || op === "relink") {
@@ -1311,7 +1311,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		if (request.alsoUse) {
 			if (!canCheckAll || !sameAttachmentOrder(scan.policy, p.policy, scan.home, source, dest) || !sameAdoptionReach(before.projects, projected.projects, source, dest))
 				refuse("Kit cannot confirm that Also use keeps the same items and attachment order", "Keep the paths");
-			kitFolder.convert = true;
+			kitFolder.convert = kitFolder.alsoUse = true;
 		} else if (canCheckAll && p.policy.present) {
 			const previous = p.policy.raw, doc = document(JSON.stringify(previous), "policy");
 			patch(doc.data, converts, ctx.policy);

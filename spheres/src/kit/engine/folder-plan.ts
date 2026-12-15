@@ -200,10 +200,13 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	const providers = providerMoves(source, dest, sourceNames, heldEntries);
 	const held = sourceNames.filter(name => heldEntries.has(name) && (kitItemName(name) || providers.modules.has(name)));
 	const adoptedEntries = sourceNames.filter(name => providers.moving.has(name));
-	for (const name of held) p.warnings.add(`Keep ${path.join(source, name)} for marker ${heldEntries.get(name)}`);
-	if (!adoptedEntries.length) refuse(held.length ? `No independent Kit items to give in ${source}: markers hold ${held.map(name => path.join(source, name)).join(", ")}`
-		: `No Kit items to give in ${source}`, "Open in editor");
-	for (const { file, why } of providers.staying) p.warnings.add(`Keep provider at ${file}: ${why}`);
+	if (!adoptedEntries.length) refuse(held.length ? `No independent Kit items to move in ${source}: markers hold ${held.map(name => path.join(source, name)).join(", ")}`
+		: `No Kit items to move in ${source}`, "Open in editor");
+	// What stays in the source folder, and why: the draft shows each one.
+	const stays = [
+		...held.map(name => ({ path: path.join(source, name), why: `marker ${heldEntries.get(name)} points into it` })),
+		...providers.staying.map(({ file, why }) => ({ path: file, why })),
+	];
 	const inputs = adoptedEntries.map(name => path.join(source, name));
 	busy(p, [source, dest]);
 	p.owner(ctx.policy, "policy");
@@ -277,10 +280,12 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			p.preview[i] = { ...item, bundle: dest, path: path.join(dest, path.relative(source, item.path)) };
 		else p.preview[i] = { ...item, bundle: dest };
 	}
-	if (adoptedEntries.includes("prompts")) p.warnings.add("Prompts are not checked");
-	if (providers.modules.size || adoptedEntries.some(name => /\.[jt]s$/.test(name))) p.warnings.add("Executable providers are not checked");
-	p.warnings.add("Keep the original files until Kit confirms what loads");
-	return { source, dest, converts };
+	// Kit's check of what loads reads neither prompts nor executable providers: they move unchanged.
+	const unchecked = [
+		...(adoptedEntries.includes("prompts") ? ["prompts"] : []),
+		...(providers.modules.size || adoptedEntries.some(name => /\.[jt]s$/.test(name)) ? ["providers"] : []),
+	];
+	return { source, dest, converts, moves: adoptedEntries, stays, unchecked };
 }
 
 /**

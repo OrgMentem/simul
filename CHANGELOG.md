@@ -1,5 +1,25 @@
 # Simul and Spheres changelog
 
+## Changes in 0.417.0
+
+- **Give to Simul is now Move to Kit, and its draft says what happens.**
+  **Kit display › Move bundle to Kit…** lists the bundles that can move.
+  A path bundle moves under its folder's name without a name form. The
+  draft shows **From**, **To**, what **Moves**, what **Stays** and why,
+  and one line for agents: **Same items**, or the items that change. It
+  names the projects Kit could not check. The attachment order waits
+  under **Details**. The button says **Move**.
+- **Also use is automatic.** When another sphere lists the bundle by its
+  path and omp loads the same items in the same order, Kit drafts the move
+  with Also use. If Kit cannot confirm that, the draft keeps the paths.
+  **Switch to Also use** is gone.
+- **Keep checks to the end.** After a move, **Keep** goes on checking
+  projects until omp confirms the bundle, without **Continue checks**
+  after each call.
+- **Counts live in Spheres.** **Kit hint**, the column headings and the
+  phone's sphere row no longer show item and token counts. The **Spheres**
+  pane and sheet keep them.
+
 ## Changes in 0.416.8
 
 - **Kit keeps a history of the spheres file.** Each change becomes a Git

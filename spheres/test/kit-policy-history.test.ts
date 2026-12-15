@@ -566,13 +566,13 @@ const ENGINE = path.join(import.meta.dir, "../src/kit/engine/cli.ts"), SCANNER =
  * between two of Kit's steps. */
 function hooked(f: ReturnType<typeof history>, args: string[], point: string, hook: string, extra: Record<string, string> = {}) {
 	const code = `import * as fs from "node:fs"; const kill = process.kill.bind(process); let fired = false;
-		process.kill = (pid, signal) => { if (pid === process.pid && signal === "SIGKILL" && !fired) { fired = true; eval(process.env.HOOK); return true; } return kill(pid, signal); };
+		process.kill = (pid, signal) => { if (pid === process.pid && signal === "SIGKILL") { if (!fired) { fired = true; eval(process.env.HOOK); } return true; } return kill(pid, signal); };
 		const {kitWriteCli} = await import(${JSON.stringify(ENGINE)}); const {scanKit,projectKit} = await import(${JSON.stringify(SCANNER)});
 		process.exit(kitWriteCli(process.argv.slice(1), scanKit, (scan,dir,planned,files,forecast)=>projectKit(scan,dir,planned,undefined,forecast==="init")));`;
 	const p = Bun.spawnSync([process.execPath, "-e", code, "--", ...args], { env: { ...f.env, ...extra, SIMUL_KIT_TEST_CRASH: point, HOOK: hook, POLICY: f.policy, KIT: f.kit },
 		stdout: "pipe", stderr: "pipe" });
 	const out = p.stdout.toString();
-	if (!out) throw new Error(p.stderr.toString());
+	if (!out) throw new Error(`${p.exitCode} ${p.signalCode} ${p.stderr}`);
 	return { status: p.exitCode, reply: JSON.parse(out) as Reply };
 }
 
@@ -691,6 +691,83 @@ test("the sweep stops when HEAD moves to another branch between two commits", ()
 		expect(f.sh(["rev-parse", "--abbrev-ref", "HEAD"]).trim()).toBe("other");
 		expect(f.sh(["rev-list", "--count", `${start}..main`]).trim()).toBe("1");
 		expect(f.sh(["rev-parse", "main"]).trim()).toBe(f.sh(["rev-parse", "other"]).trim());
+		expect(f.images()).toHaveLength(1);
+	} finally { f.close(); }
+}, 120_000);
+
+test.if(Boolean(Bun.which("chezmoi")))("an edit after a policy deploy stays out of the Apply commit (R5)", () => {
+	const f = history(false);
+	try {
+		const chez = Bun.which("chezmoi")!, root = f.rel("chez-source"), destination = f.rel("config");
+		const config = { binary: chez, source: root, destination, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("chez-state.db"), cache: f.rel("chez-cache") };
+		const source = json(path.join(root, "simul/spheres.json"), f.raw());
+		Bun.spawnSync([chez, "-S", root, "-D", destination, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+			"--refresh-externals=never", "--no-tty", "--force", "apply"], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
+		f.gitOk("init", "--yes");
+		expect(f.gitOk("policy", "start", "--yes").policy?.enabled).toBe(true);
+		const at = f.committed();
+		const deny = f.plan({ op: "deny", path: skill(f.a, "denied"), spheres: ["a"] });
+		const index = deny.steps.findIndex(step => step.type === "deploy");
+		const done = hooked(f, ["apply", deny.id, deny.effect, "--yes"], `effect:${index}`, `
+			const raw = JSON.parse(fs.readFileSync(process.env.POLICY, "utf8"));
+			raw.lists.hand = { items: ["skill:hand"] };
+			fs.writeFileSync(process.env.POLICY, JSON.stringify(raw, null, 2) + "\\n");`);
+		expect(done.reply.git?.state).toBe("committed");
+		expect(f.committed()).not.toBe(at);
+		expect(JSON.parse(f.committed()).lists.hand).toBeUndefined();
+		expect(f.status()).toMatchObject({ gap: true });
+	} finally { f.close(); }
+}, 120_000);
+
+test("a Restore that cancels a waiting editor-only write settles it (R6)", () => {
+	const f = history();
+	try {
+		const head = f.sh(["rev-parse", "HEAD"]).trim(), at = f.committed();
+		const last = f.raw();
+		last.editors.simul.last = "a";
+		f.shellWrite(last);
+		expect(f.images()).toHaveLength(1);
+		const draft = f.ok(["plan", "restore-policy", "--commit", head]) as unknown as Reply;
+		expect((f.ok(["apply", draft.id, draft.effect, "--yes"]) as unknown as Reply).git?.state).toBe("unchanged");
+		expect(read(f.policy)).toBe(at);
+		expect(f.images()).toEqual([]);
+		expect(f.status()).toMatchObject({ pending: 0, gap: false });
+	} finally { f.close(); }
+}, 120_000);
+
+test("a writer record made after the sweep listed the records is not settled against the older live read (N1)", () => {
+	const f = history();
+	try {
+		const writer = `import {updateSpheresFile} from ${JSON.stringify(WRITE)};
+			updateSpheresFile(process.env.POLICY, () => JSON.parse(process.env.NEXT), { writer: "simul import" });`;
+		const done = hooked(f, ["git", "policy", "--yes"], "policy-chain:listed",
+			`Bun.spawnSync([process.execPath, "-e", process.env.WRITER], { env: { ...process.env, SIMUL_KIT_TEST_CRASH: "policy-image:intent" } })`,
+			{ WRITER: writer, NEXT: JSON.stringify(withDeny(f.raw(), "late")) });
+		expect(done.status).toBe(0);
+		expect(f.images()).toHaveLength(1);
+		// The writer's rename lands after the sweep.
+		const record = JSON.parse(read(f.rel("state/simul/kit-journal/policy-images", f.images()[0])));
+		write(f.policy, record.image);
+		expect(f.status()).toMatchObject({ pending: 1, gap: false });
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.committed()).toBe(read(f.policy));
+	} finally { f.close(); }
+}, 120_000);
+
+test("outside approval refuses its prefix sweep when HEAD moved to another branch after the review (N3)", () => {
+	const f = history();
+	try {
+		f.tsWrite(withDeny(f.raw(), "one"));
+		write(f.policy, JSON.stringify(withDeny(f.raw(), "hand"), null, 2) + "\n");
+		const listed = f.gitOk("outside"), main = f.sh(["rev-parse", "main"]).trim();
+		const done = hooked(f, ["git", "outside", listed.token!, "--yes"], "policy-chain:listed",
+			`Bun.spawnSync(["git", "switch", "-q", "-c", "other"], { cwd: process.env.KIT, env: process.env })`);
+		expect(done.status).toBe(1);
+		expect(done.reply.actions).toEqual(["Review again"]);
+		expect(f.sh(["rev-parse", "main"]).trim()).toBe(main);
+		expect(f.sh(["rev-parse", "other"]).trim()).toBe(main);
 		expect(f.images()).toHaveLength(1);
 	} finally { f.close(); }
 }, 120_000);

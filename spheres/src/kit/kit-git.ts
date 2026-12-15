@@ -158,15 +158,18 @@ const policyRun = new Map<string, { start: Buffer | null; base?: Buffer | null; 
  * exactly the text its receipt names. */
 export function policyStep<T>(ctx: LocalState, j: Journal, step: Step, write: () => T): T {
 	const run = j.git?.policy && j.git.state === "applying" ? policyRun.get(j.plan.id) : undefined;
-	const writes = step.type === "deploy" || step.type === "patch" && step.format === "policy"
+	const policy = linkTarget(ctx.policy);
+	const writes = step.type === "deploy" && linkTarget(step.target) === policy || step.type === "patch" && step.format === "policy"
 		|| (step.type === "file" || step.type === "link") && step.path === ctx.policy;
 	if (!run || !writes) return write();
 	const pre = livePolicy(ctx);
 	const out = write();
-	const post = livePolicy(ctx), receipt = out as { type?: string; path?: string; exact?: { digest: string } } | null;
+	const post = livePolicy(ctx), receipt = out as { type?: string; path?: string; before?: string; exact?: { digest: string } } | null;
 	if (run.base === undefined) run.base = pre;
-	if (receipt?.type === "patch" && receipt.exact && receipt.path && linkTarget(receipt.path) === linkTarget(ctx.policy) && (!post || hash(post) !== receipt.exact.digest))
-		run.broken = true;
+	// The sample must be the bytes the step verified: a patch's candidate, or the source a deploy checked.
+	const verified = receipt?.type === "patch" && receipt.path && linkTarget(receipt.path) === policy ? receipt.exact?.digest
+		: receipt?.type === "deploy" ? receipt.before : undefined;
+	if (verified !== undefined && (!post || hash(post) !== verified)) run.broken = true;
 	run.next = post;
 	return out;
 }
@@ -656,7 +659,12 @@ function attempt(ctx: LocalState, j: Journal) {
 	}
 	if (record.state === "committed" || record.state === "unchanged") dropImages(j);
 	// The editor-only records this commit carries: settled only once the ref holds the commit.
-	if (record.state === "committed" && record.folded) { for (const file of record.folded) dropImage(file); delete record.folded; }
+	// An unchanged result that already equals HEAD's snapshot cancels them, so they settle without a commit.
+	if (record.folded && (record.state === "committed" || record.state === "unchanged"
+		&& same(treeOf(record.root, headOf(record.root)).get(SNAPSHOT), record.after?.[SNAPSHOT]))) {
+		for (const file of record.folded) dropImage(file);
+		delete record.folded;
+	}
 	if (record.policy && record.state === "committed") writeSnapshot(record.root, snapshotAt(record.root, record.commit!));
 }
 
@@ -734,7 +742,7 @@ function commitOutside(ctx: LocalState, token: string) {
 			// Kit's recorded spheres file writes before the outside edit get their own commits first; the outside edit
 			// then needs a new review, with a new token and diff.
 			if (chain?.gap && chain.publish.length) {
-				sweep(ctx, root, store);
+				sweep(ctx, root, store, { ref: ref!, old: head });
 				refuse("Kit committed its recorded spheres file changes first: review the outside change again", "Review again");
 			}
 			const changes = files.map(file => ({ path: file.path, to: file.blob }));
@@ -1031,6 +1039,11 @@ interface Chain {
 
 /** Walk the open records from the committed snapshot. Reads only; the sweep and Commit outside changes act on it. */
 function policyChain(ctx: LocalState, root: string, head: string | undefined): Chain {
+	// List first, then sample the lock and the live file: a writer holds its lock from before its record to after its
+	// rename, so a listed `intent` either shows its writer busy or has its rename (or none) in the later sample. A
+	// record made after the list is not in this walk, so it is never settled against an older read.
+	const all = listImages(ctx.dir);
+	checkpoint("policy-chain:listed");
 	const busy = writerBusy(ctx);
 	const live = livePolicy(ctx), liveHash = live && hash(live);
 	const committed = snapshotAt(root, head);
@@ -1038,7 +1051,6 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	const chain: Chain = { live, publish: [], settled: [], landed: [], waiting: [], gap: false, secret: false, busy: false };
 	// A batch whose commit a branch already holds is settled first, folded records included, before the rest meets HEAD.
 	const published = new Set<number>();
-	const all = listImages(ctx.dir);
 	for (const { record } of all) {
 		const p = record.publishing;
 		if (p?.batch && !published.has(record.seq) && landedOn(root, p.commit)) for (const seq of p.batch) published.add(seq);

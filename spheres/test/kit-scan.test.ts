@@ -740,14 +740,12 @@ test.if(hasOmp)("a Move preview counts the loaded profile rule and names the sha
 });
 
 // One scenario in steps, one test each: about thirty CLI runs and six live omps outgrew one test under load.
-// A step runs the steps before it once, so a filtered run of a later step still works.
-function once<T>(run: () => Promise<T>): () => Promise<T> {
-	let done: Promise<T> | undefined;
-	return () => done ??= run();
-}
-const ownBundles = once(async () => {
-	const first = fixture("kit-attachments-first");
-	const second = fixture("kit-attachments-second");
+// Each step builds its own fixture and runs the steps before it, so steps pass alone and in any order.
+// The late steps rerun the whole scenario: about 8 s each at load 6, but 16-38 s under load, so they get a wider limit.
+const ownBundlesLimit = 120_000;
+function ownBundles(step: string) {
+	const first = fixture(`kit-attachments-${step}-first`);
+	const second = fixture(`kit-attachments-${step}-second`);
 	const names = ["a", "b", "c", "d", "e"];
 	const policy = { version: 2, owner: "tools", spheres: names.map(name => ({
 		name, projects_folder: name === "a" || name === "b" ? first.p("projects", name) : `~/projects/${name}`,
@@ -793,9 +791,10 @@ const ownBundles = once(async () => {
 		.map(([loaded]) => loaded).sort();
 	const saved: { id: string; sphere: string }[] = [];
 	return { first, second, names, cli, source, policyPath, kit, stablePolicy, skills, saved, clone: second.p("cloned-kit") };
-});
-async function adoptOwnBundle(name: "a" | "b") {
-	const { first, names, cli, source, policyPath, kit, skills, saved } = await ownBundles();
+}
+type OwnBundles = ReturnType<typeof ownBundles>;
+async function adoptOwnBundle(state: OwnBundles, name: "a" | "b") {
+	const { first, names, cli, source, policyPath, kit, skills, saved } = state;
 	const dir = first.p("projects", name), before = await oracle(first, dir, `before-${name}`, name === "a");
 	cli(first, ["consent", "grant", "-", "--yes"], { target: source(name) });
 	const draft = cli(first, ["plan", "-"], { op: "adopt-bundle", path: source(name) });
@@ -828,14 +827,15 @@ async function adoptOwnBundle(name: "a" | "b") {
 	}
 	saved.push({ id: draft.id, sphere: name });
 }
-const adoptedOwnA = once(() => adoptOwnBundle("a"));
-const adoptedOwnB = once(async () => {
-	await adoptedOwnA();
-	await adoptOwnBundle("b");
-});
-const clonedOwnBundles = once(async () => {
-	await adoptedOwnB();
-	const { first, second, cli, policyPath, kit, skills, saved, clone } = await ownBundles();
+async function adoptedOwnB(step: string) {
+	const state = ownBundles(step);
+	await adoptOwnBundle(state, "a");
+	await adoptOwnBundle(state, "b");
+	return state;
+}
+async function clonedOwnBundles(step: string) {
+	const state = await adoptedOwnB(step);
+	const { first, second, cli, policyPath, kit, skills, saved, clone } = state;
 	fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
 	put(policyPath(second), fs.readFileSync(policyPath(first), "utf8"));
 	cli(second, ["init", "--existing", clone]);
@@ -849,13 +849,13 @@ const clonedOwnBundles = once(async () => {
 	}
 	// The first host manages this Kit; the second host takes it over before it changes anything.
 	expect(() => cli(second, ["plan", "-"], { op: "new-bundle", name: "early", spheres: ["c"] })).toThrow("managed-elsewhere");
-});
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt a", () => adoptedOwnA());
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt b", () => adoptedOwnB());
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: a clone on a second host", () => clonedOwnBundles());
+	return state;
+}
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt a", () => adoptOwnBundle(ownBundles("adopt-a"), "a"));
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt b", async () => { await adoptedOwnB("adopt-b"); }, ownBundlesLimit);
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: a clone on a second host", async () => { await clonedOwnBundles("clone"); }, ownBundlesLimit);
 test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: an attachment made on the clone", async () => {
-	await clonedOwnBundles();
-	const { second, cli, policyPath, clone } = await ownBundles();
+	const { second, cli, policyPath, clone } = await clonedOwnBundles("attach");
 	cli(second, ["owner", "claim", "--yes"]);
 	expect(JSON.parse(fs.readFileSync(policyPath(second), "utf8")).editors.simul.kit_owner.id)
 		.toBe(fs.readFileSync(second.p("state/simul/kit-journal/.host-id"), "utf8").trim());
@@ -877,10 +877,9 @@ test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both 
 	cli(second, ["undo", linked.id, "--yes"]);
 	expect(fs.readFileSync(policyPath(second), "utf8")).toBe(prior);
 	expect(fs.readFileSync(path.join(sourceRef, "skills/reference/SKILL.md"), "utf8")).toBe(original);
-});
+}, ownBundlesLimit);
 test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: Undo on the first host", async () => {
-	await adoptedOwnB();
-	const { first, cli, source, policyPath, kit, stablePolicy, saved } = await ownBundles();
+	const { first, cli, source, policyPath, kit, stablePolicy, saved } = await adoptedOwnB("undo");
 	for (const { id, sphere: name } of saved.toReversed()) {
 		cli(first, ["undo", id, "--yes"]);
 		expect(fs.existsSync(path.join(kit, "bundles", name))).toBe(false);
@@ -888,7 +887,7 @@ test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both 
 		expect(fs.readFileSync(path.join(source(name), "skills", `kept-${name}`, "SKILL.md"), "utf8")).toContain(`Own skill in ${name}.`);
 	}
 	expect(fs.readFileSync(policyPath(first), "utf8")).toBe(stablePolicy);
-});
+}, ownBundlesLimit);
 
 /**
  * A Kit folder, consent for extra's bundle, and alpha with a path bundle before it. "reversed" puts extra's bundle

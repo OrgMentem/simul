@@ -1,0 +1,36 @@
+#!/bin/bash
+# Run a command under the machine-wide heavy-test lock: one 6-worker spheres
+# Bun run at a time (a release gate, another release's publish, an agent's
+# tests/run.sh). Overlapping runs on a busy machine made tests time out.
+# The lock is a flock on an open file that the command inherits across exec,
+# so the kernel releases it when the command exits, even on SIGKILL. The
+# command keeps this process ID, so Ctrl-C and SIGTERM reach it directly.
+# SIMUL_HEAVY_TESTS_LOCK points tests and sandboxes at another lock file.
+set -eu
+lock=${SIMUL_HEAVY_TESTS_LOCK:-${XDG_STATE_HOME:-$HOME/.local/state}/simul/heavy-tests.lock}
+# A nested run under the same lock would wait for itself forever.
+if [[ ${SIMUL_HEAVY_TESTS_LOCK_HELD:-} == "$lock" ]]; then
+	exec "$@"
+fi
+mkdir -p -- "$(dirname -- "$lock")"
+export SIMUL_HEAVY_TESTS_LOCK_HELD=$lock
+exec perl -MFcntl=:flock -e '
+	use strict;
+	use warnings;
+	# Keep the lock file open across exec (Perl sets close-on-exec above $^F).
+	BEGIN { $^F = 1023 }
+	my $lock = shift;
+	open(my $fh, "+>>", $lock) or die "heavy-tests lock: open $lock: $!\n";
+	unless (flock($fh, LOCK_EX | LOCK_NB)) {
+		seek($fh, 0, 0);
+		my $holder = <$fh>;
+		chomp $holder if defined $holder;
+		printf STDERR "Waiting for the heavy-test lock %s%s.\n", $lock,
+			defined $holder && length $holder ? " (held by $holder)" : "";
+		flock($fh, LOCK_EX) or die "heavy-tests lock: $lock: $!\n";
+	}
+	# Name the holder for the next waiter; the content is only informative.
+	truncate($fh, 0);
+	syswrite($fh, "pid $$: " . join(" ", @ARGV[0 .. ($#ARGV > 0 ? 1 : 0)]) . " in " . ($ENV{PWD} // "?") . "\n");
+	exec { $ARGV[0] } @ARGV or die "heavy-tests lock: exec $ARGV[0]: $!\n";
+' "$lock" "$@"

@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.416.2
+
+- **The tests no longer fail on a busy machine.** Only one large Spheres
+  test run uses the processor at a time. A second run waits and says which
+  run it waits for. Some slow tests are now several short tests, and a
+  timing check no longer depends on how busy the machine is. Simul and
+  Spheres work the same as in 0.416.1.
+
 ## Changes in 0.416.1
 
 - **An agent that waits for you while it works moves to Needs you.**

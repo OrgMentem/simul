@@ -465,4 +465,39 @@ do
 		Spheres.editor_value(J.decode(files[REG]), "pattern-kept:invalid-path") == true)
 end
 
+-- A linked spheres file that is loading, or whose link dangles, has no
+-- policy: the composer cannot fall back to the default folder, and the
+-- standalone Projects page says why instead of putting cards under Other.
+do
+	local run, read, saved = io.run, io.fs.read, files[REG]
+	files[REG] = nil
+	io.fs.read = function(path, max)
+		if path == REG then error("not a regular file") end
+		return read(path, max)
+	end
+	local answer
+	io.run = function(argv, opts, done)
+		if argv[3] ~= "--resolve" then return run(argv, opts, done) end
+		answer = function(target) done({ status = 0, stdout = target .. "\nlink\n" }) end
+	end
+	Store.reset()
+	local s = ctx_of("~/@dev")
+	B.begin(s.ui)
+	local draft = { filter = { text = "Kept", cursor = 4 } }
+	check("a loading linked file blocks the default folder", B.on(s) and B.finish(s, draft) == "nudge" and B.resolve(s, draft).cwd == nil)
+	answer("/gone/spheres.json")
+	Store.forget()
+	local view = B.view(s)
+	check("a dangling link blocks the default folder", view.link_issue ~= nil and not view.link_pending
+		and B.on(s) and B.finish(s, draft) == "nudge" and B.resolve(s, draft).cwd == nil)
+	local Mode = require("../spheres/lib/spheres_mode")
+	local st = { snap = { cards = {}, reg = view.reg }, inventory = { gaps = {}, host = "local" }, home = HOME,
+		view = view, reason = Mode.reason(view) }
+	local text = Fake.text(require("../spheres/lib/standalone_projects").board(st, { settings = { discovery = "off" } }))
+	check("standalone Projects shows the dangling link, not an empty or Other board",
+		string.find(text, "/gone/spheres.json", 1, true) ~= nil and string.find(text, "No projects to show", 1, true) == nil)
+	io.run, io.fs.read, files[REG] = run, read, saved
+	Store.reset()
+end
+
 T.done()

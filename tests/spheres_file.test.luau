@@ -798,6 +798,16 @@ do
 	local woken = 0
 	local view = Store.view(w.io, {}, HOME, function() woken += 1 end)
 	check("a retargeted link shows the new target's policy", view.reg.spheres[1].name == "new" and w.resolves == 2)
+	-- A target that goes away is followed again at once, not after PATH_MS.
+	w.files["/kit/b.json"], w.files["/kit/c.json"], w.target = nil, policy("third"), "/kit/c.json"
+	w.tick(Store.CACHE_MS)
+	view = Store.view(w.io, {}, HOME)
+	check("a cached target that vanished re-resolves at once", view.reg.spheres[1].name == "third" and w.resolves == 3)
+	w.files["/kit/c.json"] = nil
+	w.tick(Store.CACHE_MS)
+	view = Store.view(w.io, {}, HOME)
+	check("a target that stays missing resolves once per view and reports the dangling link", w.resolves == 4
+		and string.find(view.readonly, "does not exist", 1, true) ~= nil and view.link_issue ~= nil)
 end
 
 -- A plain file that a link later replaces: the link is followed at once.

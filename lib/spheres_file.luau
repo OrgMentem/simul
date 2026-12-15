@@ -301,11 +301,12 @@ end
 -- target is checked again after Store.PATH_MS, so a moved link shows. The
 -- third result is true while the first resolution runs; `changed` runs once
 -- when it finishes or when the target moves.
-local function read_current(io: Io, path: string, changed: (() -> ())?): (boolean, any, boolean?)
+local function read_current(io: Io, path: string, changed: (() -> ())?, again: boolean?): (boolean, any, boolean?)
 	local ok, text = pcall(Store.read_text, io.fs, path)
 	if ok and text ~= nil then return ok, text end
 	local known = resolved[path]
-	if known == nil or known.real == nil or io.now() - known.at >= Store.PATH_MS then
+	local fresh = known == nil or known.real == nil or io.now() - known.at >= Store.PATH_MS
+	if fresh then
 		wait_link(path, changed)
 		refresh_link(io, path)
 		known = resolved[path]
@@ -313,11 +314,21 @@ local function read_current(io: Io, path: string, changed: (() -> ())?): (boolea
 	if known == nil then return true, nil, true end
 	local real = known.real
 	if real == nil then return false, "cannot follow the link at " .. path end
-	if not io.fs.exists(real) then
+	local found = io.fs.exists(real)
+	local read, value = false, nil
+	if found then read, value = pcall(Store.read_text, io.fs, real) end
+	if not fresh and not again and not (read and value ~= nil) and (known.link or found or not ok) then
+		-- A cached link target that fails may have moved: look again now. A
+		-- plain absent file waits for PATH_MS, so a first run starts no process.
+		wait_link(path, changed)
+		refresh_link(io, path)
+		return read_current(io, path, changed, true)
+	end
+	if not found then
 		if known.link then return false, "the link at " .. path .. " points to " .. real .. ", which does not exist" end
 		return true, nil
 	end
-	return pcall(Store.read_text, io.fs, real)
+	return read, value
 end
 
 -- Resolve each path in a batch. A complete NUL record is valid even if the
@@ -431,6 +442,8 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 		elseif not ok then
 			view.exists = true
 			view.readonly = "Simul cannot read the file (" .. tostring(text) .. ")"
+			-- No policy at all: pages that act on placements stop, as while loading.
+			view.link_issue = view.readonly
 			view.reg = Spheres.read(nil, home, view.readonly)
 		else
 			view.exists = text ~= nil

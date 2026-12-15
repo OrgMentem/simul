@@ -531,8 +531,8 @@ local function make_ctx(world, agents, gen: string?)
 	ctx.dismiss = function(_cx, pane, mode, alert, group, at)
 		log("dismiss", pane, { mode = mode, alert = alert, group = group, at = at })
 	end
-	ctx.mark_read = function(_cx, pane, at, state)
-		log("read", pane, { at = at, state = state })
+	ctx.mark_read = function(_cx, pane, at, state, request)
+		log("read", pane, { at = at, state = state, request = request })
 		return pane ~= 7
 	end
 	ctx.restart = function(_cx, targets)
@@ -3274,6 +3274,10 @@ do
 	check("acts: a read without a spell fails and marks nothing", ack_of(acks, "900.b1.15").status == "failed" and count(world, "read", 5) == 0)
 	acks = cycle(box({ rec("900.b1.16", "read", { pane = 7, payload = { at = 4321, state = "idle" } }) }), acks, ctx)
 	check("acts: a read the window has no spell for fails", ack_of(acks, "900.b1.16").status == "failed")
+	check("acts: a finished turn's read names no request", read.request == nil)
+	acks = cycle(box({ rec("900.b1.17", "read", { pane = 6, payload = { at = 4321, state = "working", request = 4400.25 } }) }), acks, ctx)
+	local asked = last_call(world, "read")
+	check("acts: a mid-turn card's read names its request", ack_of(acks, "900.b1.17").status == "done" and asked.request == 4400.25, show(asked))
 end
 
 -- Expiry, other generations and other schemas.

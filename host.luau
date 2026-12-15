@@ -935,9 +935,9 @@ local function restore_values()
 						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
 							stored[pane] = { turn = facts.turn, reason = facts.reason, at = facts.turn_at }
 						end
-						local midturn = facts.midturn
-						if type(midturn) == "table" and midturn.kind == "midturn" and midturn.source == "classifier" and type(midturn.at) == "number" then
-							Proc.mid_seed[pane] = midturn
+						local seed = Reasons.midturn_seed(facts.midturn)
+						if seed ~= nil then
+							Proc.mid_seed[pane] = seed
 						end
 					end
 				end

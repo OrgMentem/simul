@@ -126,16 +126,18 @@ function Read.settle(s: State, pane: number?, at: any)
 end
 
 -- roster.luau `view`: one step, a render at the clock's end, and the action
--- when it ends. `send(pane, since, state)` stores the action: true when it
+-- when it ends. `send(pane, since, state, request)` stores the action
+-- (`request`: a mid-turn card's request `at`, which alone it marks): true when it
 -- went, nil when it cannot go yet (a stale list, a full outbox; tried again
 -- at the next render), false when storing it failed (not tried again).
-function Read.view(roster: any, ctx: C.ViewCtx, send: (number, number, string) -> boolean?)
+function Read.view(roster: any, ctx: C.ViewCtx, send: (number, number, string, number?) -> boolean?)
 	local s: State = roster.read
 	local now = tern.now() :: number
 	local subject = Read.subject(ctx)
 	local pane, since, due = Read.step(s, subject, now)
 	if pane ~= nil and since ~= nil and subject ~= nil then
-		local went = send(pane, since, subject.state)
+		local request = Model.mid_turn(subject)
+		local went = send(pane, since, subject.state, if request ~= nil then request.at else nil)
 		if went == nil then
 			s.sent[pane] = nil
 		elseif went then

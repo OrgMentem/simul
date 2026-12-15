@@ -236,4 +236,24 @@ do
 	check("midturn: a second request in the same working spell is read again", pane == 9)
 end
 
+-- The read of a mid-turn card names its request (Read.view), so a late read
+-- marks only that request; a finished turn's read names none.
+do
+	local sent = {}
+	local roster = { read = Read.new(), cx = { render = function() end } }
+	local asking = list_of({ agent(9, 500, { state = "working", reason = { kind = "midturn", source = "signal", need = "Touch the key", at = 510.5 } }) })
+	Read.touch(roster.read, -HOLD - 10)
+	local ctx = ctx_of(asking, 9)
+	local env = getfenv(Read.view)
+	local real_tern = env.tern
+	env.tern = { now = function() return 0 end, timer = function() end }
+	Read.view(roster, ctx, function(pane, since, state, request) table.insert(sent, { pane, since, state, request }); return true end)
+	local finished = { read = Read.new(), cx = roster.cx }
+	Read.touch(finished.read, -HOLD - 10)
+	Read.view(finished, ctx_of(list, 5), function(pane, since, state, request) table.insert(sent, { pane, since, state, request }); return true end)
+	env.tern = real_tern
+	check("midturn: the read names the request it showed", sent[1] ~= nil and sent[1][1] == 9 and sent[1][4] == 510.5)
+	check("a finished turn's read names no request", sent[2] ~= nil and sent[2][1] == 5 and sent[2][4] == nil)
+end
+
 T.done()

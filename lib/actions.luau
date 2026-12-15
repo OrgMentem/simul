@@ -212,7 +212,7 @@ export type Ctx = {
 	-- You read the agent's needs-you card in Simul (lib/read.luau): its spell
 	-- that began at `at` (the card's `since`) in `state` counts as seen
 	-- (`simul.mark_read`). False when the window has no such spell.
-	mark_read: (cx: any, pane: number, at: number, state: string?) -> boolean,
+	mark_read: (cx: any, pane: number, at: number, state: string?, request: number?) -> boolean,
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
@@ -1743,8 +1743,11 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 			return make_ack(ctx, "failed", "no spell named")
 		end
 		local state = if payload ~= nil and type(payload.state) == "string" then payload.state else nil
+		-- A mid-turn card's read names its request too (payload.request, its
+		-- `at`): only that request counts as read, not one that replaced it.
+		local request = if payload ~= nil and type(payload.request) == "number" then payload.request else nil
 		return call(ctx, function()
-			return ctx.mark_read(cx, pane :: number, at :: number, state)
+			return ctx.mark_read(cx, pane :: number, at :: number, state, request)
 		end, "no such spell")
 	elseif kind == "unpark" then
 		return call(ctx, function()

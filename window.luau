@@ -5131,12 +5131,22 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		-- dismissal's does (`Alert.clear`). A card of another spell is left
 		-- alone: a late read never marks a newer one. False when this window
 		-- has no such spell (the roster's pip shows the list's word again).
-		mark_read = function(read_cx: WindowCx, read_pane: number, at: number, state: string?): boolean
+		mark_read = function(read_cx: WindowCx, read_pane: number, at: number, state: string?, asked: number?): boolean
 			local agent = Model.by_pane(agents, read_pane)
 			-- A mid-turn request's card: the read marks that request alone
-			-- (simul.seen), not the working spell.
+			-- (simul.seen), not the working spell, and only the request the
+			-- card showed (`asked`, its `at`): a late read of one that another
+			-- request replaced marks neither. A read without `asked` is a
+			-- finished turn's card's.
 			local request = if agent ~= nil then agent.midturn else nil
-			if agent ~= nil and request ~= nil and request.at ~= nil and simul.mid_turn(agent) and agent.since == at then
+			if asked ~= nil then
+				if agent == nil or request == nil or request.at ~= asked or not simul.mid_turn(agent) or agent.since ~= at then
+					return false
+				end
+			elseif agent ~= nil and simul.mid_turn(agent) then
+				return false
+			end
+			if agent ~= nil and request ~= nil and request.at ~= nil and asked ~= nil and agent.since == at then
 				if agent.request_read ~= request.at then
 					if fixture.enabled then
 						fixture.mark_request(read_pane, "request_read", request.at)

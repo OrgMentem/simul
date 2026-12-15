@@ -586,4 +586,16 @@ do
 	check("midturn: an answer of the wrong shape is no answer", bad == nil and not bad_shaped)
 end
 
+-- A stored mid-turn request a reload takes back: one the size limit trimmed
+-- to no need words is read again instead.
+do
+	local full = { kind = "midturn", source = "classifier", need = "please approve with Touch ID", at = 10.5,
+		requests = { { quote = "please approve with Touch ID", kind = "use", required = true, only_user = true } } }
+	check("midturn_seed: a stored request with its need comes back", Reasons.midturn_seed(full) == full)
+	check("midturn_seed: one trimmed to no need and no requests does not",
+		Reasons.midturn_seed({ kind = "midturn", source = "classifier", at = 10.5 }) == nil)
+	check("midturn_seed: a needs_you request (signal) needs none", Reasons.midturn_seed({ kind = "midturn", source = "signal", need = "x", at = 1 }) == nil)
+	check("midturn_seed: no time, no seed", Reasons.midturn_seed({ kind = "midturn", source = "classifier", need = "x" }) == nil)
+end
+
 T.done()

@@ -510,6 +510,22 @@ function Reasons.midturn(answer: any, input: ClassifyInput, at: number): (C.Reas
 	return { kind = "midturn", source = "classifier", need = need, requests = kept, at = at }, true
 end
 
+-- A stored classifier mid-turn request (`turns_v2` facts.midturn) that a
+-- host reload may take back (host.luau Proc.mid_seed), else nil. One the size
+-- limit stored without its need words and requests (host.luau `exported`,
+-- level 6) is not: its card would say only "Waiting for you", so the
+-- classifier reads the text again. A `needs_you` request (signal) comes
+-- back from the transcript and needs no seed.
+function Reasons.midturn_seed(raw: any): C.Reason?
+	if type(raw) ~= "table" or raw.kind ~= "midturn" or raw.source ~= "classifier" or type(raw.at) ~= "number" then
+		return nil
+	end
+	if type(raw.need) ~= "string" and type(raw.requests) ~= "table" then
+		return nil
+	end
+	return raw
+end
+
 local ASK_PHRASES = { "do you want", "should i", "shall i" }
 local OFFER_PHRASES = { "for you to review", "i can start", "let me know", "if you agree", "if you want" }
 

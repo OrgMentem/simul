@@ -8135,11 +8135,11 @@ tern.block.define("roster", {
 		-- The needs-you card you read here (lib/read.luau): its spell counts as
 		-- seen. Never a notice: with the list stale or the outbox full it
 		-- waits for a later render.
-		require("./lib/read").view(roster, ctx, function(pane: number, since: number, state: string): boolean?
+		require("./lib/read").view(roster, ctx, function(pane: number, since: number, state: string, request: number?): boolean?
 			if not roster.started or stale_now(roster) or #roster.outbox >= C.LIMIT.out_records then
 				return nil
 			end
-			return make_action(roster, "read", pane, nil, { at = since, state = state }, true) ~= nil
+			return make_action(roster, "read", pane, nil, { at = since, state = state, request = request }, true) ~= nil
 		end)
 		require("./lib/slow_render").mark("recent+arrival")
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card

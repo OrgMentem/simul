@@ -1,5 +1,38 @@
 # Simul and Spheres changelog
 
+## Changes in 0.416.7
+
+- **The first public release of 0.416.5 and 0.416.6.** A linked spheres
+  file (second hosts, the devbox) now shows its policy on the first read.
+  A dangling link shows an error instead of an empty policy. A test now
+  expects the one link check of an absent spheres file.
+
+## Changes in 0.416.6
+
+- **The rewind page keeps omp's pick in a branch far below your newest
+  message.** 0.416.3 read the page around your newest message when omp's
+  pick was in the other branch of a fork. When that branch was far below,
+  the page lost the pick, and **Rewind here** did nothing. Now the page
+  finds the pick, also on a page too long for one read, and reads around
+  it.
+- **Every read of omp's page runs in its own step.** **Earlier messages**,
+  **Try again** and the read after a failed rewind read omp's page in the
+  same step as Simul's other work. On a long session that could again take
+  more than Tern's 50 ms. Now they run in their own step, as the opening
+  read does. When omp's page closes during such a read, the page says so at
+  once, and a read that fails leaves omp's page open under the rows you
+  see.
+- **A slow answer from omp no longer ends the page with an error.** When
+  Simul first looked at omp's page after 20 seconds, the page ended with
+  "Simul could not read omp's page in time" without reading it, and omp's
+  page stayed open. Now the page reads it.
+
+## Changes in 0.416.5
+
+- **A linked spheres file shows its policy on the first read.** On second
+  hosts and the devbox, a linked spheres file now shows its policy on the
+  first read. A dangling link shows an error instead of an empty policy.
+
 ## Changes in 0.416.4
 
 - **No more Probe buttons.** The project page, the Health and Context rows

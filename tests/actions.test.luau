@@ -211,6 +211,8 @@ local function make_verbs(world)
 				world.rewind_open = true
 				return true, nil, true
 			end
+			-- omp's page shows: the read waits for the receipt poll.
+			if world.rewind_open then return true, nil, "read" end
 			return true, nil
 		end,
 		rewind_do = function(_cx, pane, op)
@@ -3694,10 +3696,18 @@ do
 		rec("900.r1.4", "rewind-do", { pane = 5, payload = { turns = 4, op = { kind = "key", key = "q" } } }),
 		to("900.r1.5", 5), to("900.r1.6", 7), to("900.r1.7", 5, NOW - 25),
 		rec("900.r1.8", "rewind-to", { pane = 5, payload = { cancel = true } }),
+		rec("900.r1.9", "rewind-read", { pane = 5, payload = { turns = 8 } }),
 	}), nil, ctx)
+	local again = ack_of(acks, "900.r1.9")
+	check("rewind-read: a read of the open page waits as a read of its own", again.status == "confirming" and again.rewind.kind == "read"
+		and again.rewind.want == 8, show(again))
 	local open = ack_of(acks, "900.r1.1")
+	local first_read = nil
+	for _, call in world.calls do
+		if call.verb == "rewind_read" and first_read == nil then first_read = call end
+	end
 	check("rewind-read: opening omp's page waits for it", open.status == "confirming" and open.rewind.kind == "open"
-		and open.rewind.key == C.rewind_key(900) and open.rewind.req == "900.r1.1" and last_call(world, "rewind_read").open == true, show(open))
+		and open.rewind.key == C.rewind_key(900) and open.rewind.req == "900.r1.1" and first_read.open == true, show(open))
 	check("rewind-read: another program refuses", ack_of(acks, "900.r1.2").status == "refused" and count(world, "rewind_read", 7) == 0, show(ack_of(acks, "900.r1.2")))
 	local move = ack_of(acks, "900.r1.3")
 	check("rewind-do: a move waits for omp's pick, which it had before", move.status == "confirming" and move.rewind.kind == "do" and move.rewind.before == "main/8", show(move))
@@ -3714,7 +3724,7 @@ do
 	check("rewind-to: Cancel closes omp's page at once", ack_of(acks, "900.r1.8").status == "done" and last_call(world, "rewind_to").cancel == true, show(ack_of(acks, "900.r1.8")))
 	-- The receipt step looks at each waiting ack until its verb says it is over.
 	acks = tick(acks, ctx)
-	check("a waiting ack waits while omp has not answered", ack_of(acks, "900.r1.1").status == "confirming" and count(world, "rewind_poll", 5) == 3)
+	check("a waiting ack waits while omp has not answered", ack_of(acks, "900.r1.1").status == "confirming" and count(world, "rewind_poll", 5) == 4)
 	world.rewind_poll = "done"
 	acks = tick(acks, ctx)
 	check("an ack is done once omp answered", ack_of(acks, "900.r1.1").status == "done" and ack_of(acks, "900.r1.5").status == "done")

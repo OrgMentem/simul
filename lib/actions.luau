@@ -65,12 +65,13 @@ export type Verbs = {
 	edit_turn: (cx: any, pane: number, text: string) -> (boolean, string?),
 	-- The rewind page (lib/rewind_page.luau), on omp's own rewind page in
 	-- the agent's pane: `rewind_read` opens it (`open`; true third value:
-	-- the read waits for it) or reads it and stores it under `key` for the
-	-- record `req` of block generation `gen`; `rewind_do` moves on it (a
+	-- the read waits for it) or, when it shows ("read" third value), leaves
+	-- its read to `rewind_poll`, which stores it under `key` for the record
+	-- `req` of block generation `gen`; `rewind_do` moves on it (a
 	-- node's act or a key: RewindPage.Op) and returns omp's pick before;
 	-- `rewind_to` rewinds to omp's pick `pick` on page `sf`, or closes the
 	-- page (`cancel`); `rewind_poll` looks at a pending ack's RewindPage.Check.
-	rewind_read: (cx: any, pane: number, want: number, key: string, req: string, gen: string, open: boolean?) -> (boolean, string?, boolean?),
+	rewind_read: (cx: any, pane: number, want: number, key: string, req: string, gen: string, open: boolean?) -> (boolean, string?, (boolean | string)?),
 	rewind_do: (cx: any, pane: number, op: any) -> (boolean, string?, string?),
 	rewind_to: (cx: any, pane: number, key: string, pick: string?, sf: string?, cancel: boolean?, going: boolean?) -> (boolean, string?, string?),
 	rewind_poll: (cx: any, check: any, now_s: number, now_ms: number) -> (string?, string?, any?),
@@ -1469,7 +1470,7 @@ local function act_rewind_read(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	want = math.floor(want)
 	local worked, err, opened = ctx.verbs.rewind_read(cx, record.pane, want, C.rewind_key(ctx.roster_pane), record.id, record.gen, record.payload.open == true)
 	if worked and opened then
-		return rewind_wait(ctx, record, "open", want, nil)
+		return rewind_wait(ctx, record, if opened == "read" then "read" else "open", want, nil)
 	end
 	return verb_ack(ctx, worked, err)
 end

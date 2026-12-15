@@ -158,8 +158,10 @@ function read(id: string, file: string) {
 	const info = stat(file);
 	if (info && (Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!())) refuse(`The Kit journal is not private: ${file}`);
 	// The lossless reader: a policy value such as 2^53 + 1 in a Restore draft keeps its digits for Apply and Undo.
+	// Read outside the parse: a missing file stays ENOENT, which load reports as a missing journal.
+	const text = readText(file);
 	let j: Journal;
-	try { j = parseWriterJson(readText(file)) as Journal; }
+	try { j = parseWriterJson(text) as Journal; }
 	catch { refuse("The Kit journal is not valid JSON"); }
 	if (j.version !== 1 || j.plan.id !== id) throw new JournalMissing(id, `The Kit journal is not valid: ${file}`);
 	return j;

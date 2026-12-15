@@ -107,13 +107,8 @@ local function learned_draft(st)
 	return req and req.op == "move-learned" and not st.recover_id and st.write.plan
 end
 
-local function apply_button(draft, button, ready)
-	return button("apply", "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, "is-primary")
-end
-
-local function convert_button(st, button)
-	return button("convert", if st.write.request and st.write.request.alsoUse then "Keep paths" else "Switch to Also use",
-		if not st.write_busy then "kit-w-also-use" else nil)
+local function apply_button(draft, button, ready, text)
+	return button("apply", text or "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, "is-primary")
 end
 
 local unknown_causes = {
@@ -167,44 +162,103 @@ local function review_learned(st, cx, draft, button, overlay)
 	return overlay(cx, "kit-learned-move", label["move-learned"], "pen", cancel, kids, foot)
 end
 
+-- Kit's check of what loads reads neither kind (kitFolder.unchecked).
+local UNREAD = { prompts = "prompts", providers = ".ts providers" }
+-- The planner says this of every adoption; the verdict names what Kit checked instead.
+local OTHER_UNCHECKED = "Other projects are unchecked"
+
+-- A folder draft answers three questions: what moves where, what stays, and
+-- whether agents keep their items. The attachment order, Also use and the
+-- steps wait under Details. No counts: a change shows as the items it changes.
 local function review_folder(st, cx, draft, button, overlay)
 	local kids, foot = {}, { button("cancel", "Cancel", if not st.write_busy then "kit-w-clear" else nil) }
-	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
+	local folder, adoption = draft.kitFolder, draft.op == "adopt-bundle"
 	local function short(path) return Model.short(path, st.model.home) end
-	if draft.kitFolder.source then add(short(draft.kitFolder.source), "source", "kit-folder-path") end
-	add(short(draft.kitFolder.path), "path", "kit-folder-path")
+	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
+	local function field(name, values, key, class)
+		local row = { U.text("kit-fl", name, "label") }
+		for i, value in values do table.insert(row, U.text(class or "kit-ro", value, "v" .. i)) end
+		table.insert(kids, U.div("kit-field", row, key))
+	end
+	if adoption then
+		add("Kit moves the files into the Kit folder and leaves links at the old paths.", "lede")
+		field("From", { short(folder.source) }, "from", "kit-ro is-mono")
+		field("To", { short(folder.path) }, "to", "kit-ro is-mono")
+		if folder.moves and #folder.moves > 0 then field("Moves", { table.concat(folder.moves, " · ") }, "moves") end
+		if folder.stays and #folder.stays > 0 then
+			local prefix, rows = folder.source .. "/", {}
+			for _, stay in folder.stays do
+				local name = if stay.path:sub(1, #prefix) == prefix then stay.path:sub(#prefix + 1) else short(stay.path)
+				table.insert(rows, name .. ": " .. stay.why)
+			end
+			field("Stays", rows, "stays")
+		end
+	else
+		if folder.source then field("From", { short(folder.source) }, "from", "kit-ro is-mono") end
+		field(if folder.source then "To" else "Kit folder", { short(folder.path) }, "to", "kit-ro is-mono")
+	end
+	-- Agents: the items that change, else one line that none do; then what Kit could not check.
+	local changes = {}
+	for _, change in draft.changes or {} do
+		for _, item in change.items do
+			table.insert(changes, short(change.project) .. " · " .. item.name .. ": " .. item.before .. " → " .. item.after
+				.. (if item.shadowedBy then " · " .. short(item.shadowedBy) else ""))
+		end
+	end
+	local checked, missing, causes = 0, {}, {}
+	local function miss(why, name)
+		if not missing[why] then missing[why] = {}; table.insert(causes, why) end
+		table.insert(missing[why], name)
+	end
 	for i, after in draft.after.projects do
 		local before = draft.before.projects[i]
-		local unchecked = (before.unchecked and not before.checked) or (after.unchecked and not after.checked)
-		local rows = { U.text("kit-strong", short(after.path), "path"),
-			U.text("kit-note-text", (if unchecked then "Estimate · " else "") .. change_count(before, after), "count") }
-		if before.unchecked == after.unchecked then
-			if before.unchecked then table.insert(rows, U.text("kit-note-text", "Unchecked: " .. before.unchecked, "unchecked")) end
-		else
-			if before.unchecked then table.insert(rows, U.text("kit-note-text", "Before unchecked: " .. before.unchecked, "before")) end
-			if after.unchecked then table.insert(rows, U.text("kit-note-text", "After unchecked: " .. after.unchecked, "after")) end
-		end
-		local function order(paths)
-			local names = {}
-			for _, path in paths or {} do table.insert(names, short(path)) end
-			return if #names == 0 then "No bundles" else table.concat(names, " · ")
-		end
-		local from, to = order(before.bundles), order(after.bundles)
-		if from ~= to then table.insert(rows, U.text("kit-folder-path", from .. " → " .. to, "order")) end
-		for _, change in draft.changes or {} do
-			if change.project ~= after.path then continue end
-			for j, item in change.items do
-				table.insert(rows, U.text("kit-note-text", item.name .. ": " .. item.before .. " → " .. item.after
-					.. (if item.shadowedBy then " · " .. short(item.shadowedBy) else ""), "item" .. j))
-			end
-		end
-		table.insert(kids, U.div("kit-folder-reach", rows, "reach" .. i))
+		if after.checked and before.checked then checked += 1
+		else miss((not after.checked and after.unchecked) or (not before.checked and before.unchecked) or "omp did not check it", short(after.path)) end
 	end
-	for i, step in draft.steps do
-		if draft.op == "init-existing" and step.target then add(short(step.paths[1]) .. " → " .. short(step.target), "link" .. i, "kit-folder-path")
-		elseif step.command then add(table.concat(step.command, " "), "command" .. i, "kit-folder-path") end
+	local notes = {}
+	for _, warning in draft.warnings do
+		local sphere = warning:match("^(.-): no projects folder to check what loads$")
+		if sphere then miss("no projects folder", sphere)
+		elseif warning ~= OTHER_UNCHECKED then table.insert(notes, home_short(warning, st.model.home)) end
 	end
-	for i, warning in draft.warnings do add(home_short(warning, st.model.home), "warning" .. i) end
+	local agents = { U.text("kit-fl", "Agents", "label") }
+	for i, line in changes do table.insert(agents, U.text("kit-ro", line, "change" .. i)) end
+	if #changes == 0 and checked > 0 then
+		table.insert(agents, U.div("kit-lg", { U.el("span", { key = "m", class = "kit-lg-m" }, { U.icon("check") }),
+			U.text("kit-lg-t", "Same items" .. (if #causes > 0 then " in the checked projects" else ""), "t") }, "same"))
+	end
+	for i, why in causes do
+		table.insert(agents, U.text("kit-note-text", "Not checked · " .. table.concat(missing[why], ", ") .. ": " .. why, "unchecked" .. i))
+	end
+	local unread = {}
+	for _, kind in folder.unchecked or {} do table.insert(unread, UNREAD[kind] or kind) end
+	if #unread > 0 then
+		table.insert(agents, U.text("kit-note-text", "Kit's check does not read " .. table.concat(unread, " or ") .. ". They move unchanged.", "unread"))
+	end
+	if #agents > 1 then table.insert(kids, U.div("kit-field", agents, "agents")) end
+	for i, note in notes do add(note, "note" .. i) end
+	-- Details: what changes in the spheres file and on disk, for the reader who wants it.
+	local details = {}
+	local also = adoption and folder.alsoUse
+	local function order(paths)
+		local names = {}
+		for _, path in paths or {} do table.insert(names, short(path)) end
+		return if #names == 0 then "No bundles" else table.concat(names, " · ")
+	end
+	for i, after in draft.after.projects do
+		local from, to = order(draft.before.projects[i].bundles), order(after.bundles)
+		if from ~= to then table.insert(details, short(after.path) .. ": " .. from .. " → " .. to) end
+	end
+	for _, step in draft.steps do
+		if draft.op == "init-existing" and step.target then table.insert(details, short(step.paths[1]) .. " → " .. short(step.target))
+		elseif step.command then table.insert(details, table.concat(step.command, " ")) end
+	end
+	if also or #details > 0 then
+		local open = st.write.details == true
+		table.insert(kids, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet"))
+		if open and also then add("Spheres that list this folder get it through Also use.", "also") end
+		if open then for i, text in details do add(text, "detail" .. i, "kit-folder-path") end end
+	end
 	if st.write.stale then add("The scan changed. Apply checks this draft again.", "stale") end
 	if st.write.error then
 		local text, path = error_text(st, button, foot)
@@ -212,9 +266,10 @@ local function review_folder(st, cx, draft, button, overlay)
 		if path then add(path, "owner-path", "kit-folder-path") end
 	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
-	if draft.kitFolder.convert then table.insert(foot, convert_button(st, button)) end
-	table.insert(foot, apply_button(draft, button, not st.write_busy and not Write.owner_result(st)))
-	return overlay(cx, "kit-write", label[draft.op], "pen", if not st.write_busy then "kit-w-clear" else nil, kids, foot, false)
+	table.insert(foot, apply_button(draft, button, not st.write_busy and not Write.owner_result(st), if adoption then "Move" else nil))
+	local name = adoption and draft.selection and draft.selection[1] and draft.selection[1].name
+	return overlay(cx, "kit-write", if name then "Move " .. name .. " to Kit" else label[draft.op], "pen",
+		if not st.write_busy then "kit-w-clear" else nil, { U.div("kit-ib", kids, "kit-folder") }, foot, false)
 end
 
 local function secret_line(st, item)
@@ -427,7 +482,6 @@ function V.bar(st, button, detail)
 			for _, how in order do table.insert(parts, table.concat(groups[how], ", ") .. ": " .. how) end
 			line(table.concat(parts, " · "))
 		end
-		local adoption = draft.op == "adopt-bundle"
 		-- One cause for many projects is one line, not a line for each project.
 		local same, causes = {}, {}
 		for i, project in draft.after.projects do
@@ -448,17 +502,8 @@ function V.bar(st, button, detail)
 				if before.unchecked then line(folder .. " · Before unchecked: " .. before.unchecked) end
 				if project.unchecked then line(folder .. " · After unchecked: " .. project.unchecked) end
 			end
-			if adoption or before.count ~= project.count or before.tokens ~= project.tokens then
+			if before.count ~= project.count or before.tokens ~= project.tokens then
 				line(folder .. ": " .. (if (before.unchecked and not before.checked) or (project.unchecked and not project.checked) then "Estimate · " else "") .. change_count(before, project))
-			end
-			if adoption then
-				local function order(paths)
-					local names = {}
-					for _, path in paths or {} do table.insert(names, Model.short(path, st.model.home)) end
-					return if #names == 0 then "None" else table.concat(names, " · ")
-				end
-				local from, to = order(before.bundles), order(project.bundles)
-				if from ~= to then line(from .. " → " .. to) end
 			end
 		end
 		if #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
@@ -526,6 +571,7 @@ function V.bar(st, button, detail)
 		slim = st.phone == true and not detail and #kids == 0 and #lines == 0 and #controls == 0 and not st.write.error
 		local folder = Model.short(st.undo.target or "", st.model.home)
 		if st.undo.target then line("Folder permission · " .. (if slim then tail(folder) else folder))
+		elseif st.undo_checking and st.write_busy then line("Checking what loads before Keep")
 		else
 			local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
 			if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
@@ -583,7 +629,8 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	if kind == "move" then
 		choices()
 	elseif kind == "adopt-bundle" and not sheet.target then
-		if choices() == 0 then add("No bundles to give", "none") end
+		add("Kit moves the bundle's files into the Kit folder and leaves links at the old paths. Agents keep their items.", "lede")
+		if choices() == 0 then add("No bundle outside the Kit folder can move", "none") end
 	elseif kind == "cell" and item then
 		add(item.name .. " · " .. sheet.column, "item", "kit-strong")
 		if sheet.limits then add(sheet.limits, "restriction") end
@@ -606,7 +653,10 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	else
 		local missing = (kind == "edit" or kind == "new-list") and not item
 		if missing then add("Kit cannot find this item. Copy your text to keep it.", "missing", "kit-write-error") end
-		if kind == "adopt-bundle" and sheet.target then add(Model.short(sheet.target, st.model.home), "source", "kit-folder-path") end
+		if kind == "adopt-bundle" and sheet.target then
+			add("Name the bundle in the Kit folder.", "lede")
+			add(Model.short(sheet.target, st.model.home), "source", "kit-folder-path")
+		end
 		for _, name in sheet.order do
 			if name ~= "try" then
 				table.insert(kids, U.div("kit-field", {

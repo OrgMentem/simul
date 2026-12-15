@@ -850,7 +850,7 @@ end
 local function refusal_reason(r, refusal, short)
 	if refusal == "provider" or not (refusal or r.error) then return nil end
 	return if refusal == "exists" then short(r.to) .. " already exists"
-		elseif refusal == "kit_adoption" then "Finish Give to Simul before moving this folder"
+		elseif refusal == "kit_adoption" then "Finish the bundle move to Kit before moving this folder"
 		elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
 		elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
 end

@@ -1199,7 +1199,8 @@ do
 	click(page, "kit-info")
 	check("the Kit hint has the legend during load", visible(View.sheet(page, phone), "Gets the item"))
 	page.model = { columns = { { index = 1, name = "alpha", checked = true, count = 2, tokens = 100, mcp = 0 } } }
-	check("the Kit hint keeps the sphere counts", visible(View.sheet(page, phone), "alpha: 2 items · ≈100 tokens · no own bundle"))
+	check("the Kit hint explains the marks and shows no sphere counts", visible(View.sheet(page, phone), "Gets the item")
+		and not visible(View.sheet(page, phone), "2 items") and not visible(View.sheet(page, phone), "Sphere counts"))
 	click(page, "kit-tour-show")
 	check("the Kit hint restarts the tour", visible(View.sheet(page, wide), "What Kit shows"))
 	click(page, "kit-tour-next")
@@ -2612,4 +2613,108 @@ do
 	answer(scan(2))
 	check("the second try shows the rows", retry.model and retry.model.omp.status == "ready")
 	Kit.leave(retry)
+end
+
+do
+	-- Move to Kit: the draft says what moves where, what stays and whether agents keep their items; no counts.
+	local queue, replies = {}, {}
+	local api = {
+		plugin = { id = "spheres", dir = "/spheres" }, getenv = function() return nil end,
+		kv = { get = function() return 1 end, set = function() end },
+		json = { decode = function(k) return replies[k] end, encode = function() return "{}" end },
+		process = { run = function(argv, _, done) table.insert(queue, { argv = table.concat(argv, " "), done = done }) end },
+		timer = function() end,
+	}
+	local function reply(raw)
+		replies.reply = raw
+		table.remove(queue, 1).done({ status = 0, stdout = "reply" })
+	end
+	local function text(root, out)
+		out = out or {}
+		if root and root.p then
+			for _, key in { "text", "head", "title" } do
+				if type(root.p[key]) == "string" then table.insert(out, root.p[key]) end
+			end
+		end
+		for _, child in (root and root.c) or {} do text(child, out) end
+		return out
+	end
+	local function has(root, value)
+		for _, line in text(root) do if line:find(value, 1, true) then return true end end
+		return false
+	end
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end })
+	local mac = { cols = 145, rows = 45 }
+	local raw = scan(1)
+	raw.kitFolder = "/home/kit"
+	table.insert(raw.bundles, { kind = "sphere", path = "/home/work/shared", owner = { kind = "git" }, adoptable = true, exists = true })
+	open_page(page, nil, queue)
+	while #queue > 0 do reply(raw) end
+	Kit.event(page, { ev = "action", act = "kit-w-adopt-folder" })
+	check("the bundle picker says what the move does", has(View.sheet(page, mac), "leaves links at the old paths"))
+	Kit.event(page, { ev = "action", act = "kit-w-folder-pick", value = "/home/work/shared" })
+	check("a folder name that works skips the name form and plans at once",
+		page.write.form == nil and #queue > 0 and queue[1].argv:find("plan", 1, true) ~= nil)
+	reply({ version = 1, id = "adopt-1", op = "adopt-bundle", effect = "hash", phase = "planned",
+		selection = { { kind = "bundle", path = "/home/work/shared", name = "shared" } },
+		kitFolder = { path = "/home/kit/bundles/shared", source = "/home/work/shared", moves = { "rules", "skills" },
+			stays = { { path = "/home/work/shared/guard.ts", why = "imports package zod" } }, unchecked = { "providers" } },
+		before = { projects = {
+			{ path = "/home/alpha/app", count = 3, tokens = 3400, checked = true, bundles = { "/home/work/shared" } },
+			{ path = "/home/beta/app", count = 2, tokens = 900, unchecked = "omp timed out" } } },
+		after = { projects = {
+			{ path = "/home/alpha/app", count = 3, tokens = 3400, checked = true, bundles = { "/home/kit/bundles/shared" } },
+			{ path = "/home/beta/app", count = 2, tokens = 900, unchecked = "omp timed out" } } },
+		changes = {}, warnings = { "Other projects are unchecked", "gamma: no projects folder to check what loads" }, steps = {} })
+	local sheet = View.sheet(page, mac)
+	check("the draft names the move, the folders and what moves",
+		has(sheet, "Move shared to Kit") and has(sheet, "~/work/shared") and has(sheet, "~/kit/bundles/shared") and has(sheet, "rules · skills"))
+	check("the draft says what stays and why", has(sheet, "guard.ts: imports package zod"))
+	check("the draft gives one verdict and groups what Kit could not check",
+		has(sheet, "Same items in the checked projects") and has(sheet, "Not checked · ~/beta/app: omp timed out")
+		and has(sheet, "Not checked · gamma: no projects folder") and has(sheet, "They move unchanged"))
+	local counted = false
+	for _, line in text(sheet) do counted = counted or line:match("%d+ items?") ~= nil or line:find("tokens", 1, true) ~= nil end
+	check("the draft shows no counts, no token sizes and no planner boilerplate",
+		not counted and not has(sheet, "Other projects are unchecked"))
+	check("the attachment order waits under Details", has(sheet, "Details") and not has(sheet, "~/work/shared → ~/kit/bundles/shared"))
+	Kit.event(page, { ev = "action", act = "kit-w-details" })
+	check("Details shows the attachment order", has(View.sheet(page, mac), "~/alpha/app: ~/work/shared → ~/kit/bundles/shared"))
+	local function button(root, act)
+		if not root then return nil end
+		local p = root.p
+		if p and p.actions and p.actions.click == act then return root end
+		for _, child in root.c or {} do
+			local found = button(child, act)
+			if found then return found end
+		end
+		return nil
+	end
+	local apply = button(View.sheet(page, mac), "kit-w-apply=adopt-1:hash")
+	check("the primary button says Move", apply ~= nil and table.find(text(apply), "Move") ~= nil)
+	Kit.event(page, { ev = "action", act = "kit-w-clear" })
+	check("Cancel on a draft named after its folder closes it, with no name form behind it",
+		page.write.form == nil and page.write.plan == nil and View.sheet(page, mac) == nil)
+	while #queue > 0 do reply(raw) end
+	Kit.event(page, { ev = "action", act = "kit-w-adopt-folder" })
+	Kit.event(page, { ev = "action", act = "kit-w-folder-pick", value = "/home/work/shared" })
+	reply({ version = 1, refused = "The bundle name or path is already in use: /home/kit/bundles/shared" })
+	check("a refused folder name opens the name form with the reason",
+		page.write.form ~= nil and page.write.form.kind == "adopt-bundle" and page.write.form.target == "/home/work/shared"
+		and has(View.sheet(page, mac), "already in use"))
+	Kit.event(page, { ev = "action", act = "kit-w-close" })
+	while #queue > 0 do reply(raw) end
+	page.undo = { id = "adopt-1", op = "adopt-bundle" }
+	Kit.event(page, { ev = "action", act = "kit-w-done" })
+	check("Keep on a Move to Kit asks omp to check", #queue == 1 and queue[1].argv:find(" done ", 1, true) ~= nil and queue[1].argv:find("adopt-1 --yes", 1, true) ~= nil)
+	reply({ version = 1, id = "adopt-1", closed = false, refused = "2 projects left to check", remaining = 2 })
+	check("Keep goes on by itself while projects are left", #queue == 1 and queue[1].argv:find(" done ", 1, true) ~= nil and queue[1].argv:find("adopt-1 --yes", 1, true) ~= nil
+		and page.undo ~= nil and page.undo_checking == true)
+	reply({ version = 1, id = "adopt-1", closed = false, refused = "2 projects left to check", remaining = 2 })
+	check("Keep stops when a call checks no further project", #queue == 0 and page.undo.remaining == 2 and page.undo_checking == nil)
+	Kit.event(page, { ev = "action", act = "kit-w-done" })
+	reply({ version = 1, id = "adopt-1", closed = false, refused = "1 project left to check", remaining = 1 })
+	reply({ version = 1, id = "adopt-1", closed = true })
+	check("the check closes the move and ends Undo", page.undo == nil and page.undo_checking == nil)
+	Kit.leave(page)
 end

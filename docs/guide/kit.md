@@ -18,7 +18,7 @@ The columns show spheres. The rows group items by bundle. Select a sphere to see
 
 In a wide window, the **Spheres** pane shows each sphere on one row, with its skill count and the estimated start of a session. Hover a row to see its description tokens. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
 
-On the phone, the sphere row shows the item count and the context of the sphere in view. A `≈` before the item count means the count is an estimate.
+The **Spheres** pane and sheet are the one place for a sphere's numbers. The column headings, the phone's sphere row and **Kit hint** show no counts. A heading or the sphere row says **Unknown** when Kit cannot check the sphere, and a heading says **No own bundle** when the sphere has none.
 
 Kit compares the estimated start of a session with the **Start budget**. A warning mark and the budget show on the row of a sphere whose estimate is above the budget. Until Simul has measured the start of a project in the sphere, Kit counts items only. Select the row to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
 
@@ -88,7 +88,7 @@ To deny an item for one sphere on the Mac, select its dot in that sphere's colum
 
 Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it, or **Keep** to keep the change and end Undo. On an upright phone, this choice is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
 
-A form that holds text you type has no **Cancel** button: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Give to Simul**. Press `esc`, pull the sheet down on the phone or tap outside it to close the form. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. Forms with choices only, such as **Move to…** and **Who gets it**, keep **Cancel**.
+A form that holds text you type has no **Cancel** button: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Move to Kit**. Press `esc`, pull the sheet down on the phone or tap outside it to close the form. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. Forms with choices only, such as **Move to…** and **Who gets it**, keep **Cancel**.
 
 ## Set up a Kit folder
 
@@ -100,25 +100,28 @@ A form that holds text you type has no **Cancel** button: **Add source**, **Edit
 Kit creates `bundles/` and `shelf/`. If you have a Shelf, Kit moves it with its dates and Undo history.
 The spheres file stays at its current path.
 
-## Give one bundle to Simul
+## Move a bundle to Kit
 
-1. Open **Kit display**. Select **Give to Simul**.
-2. Choose one bundle. Kit checks for a different owner, occupied paths, links and open Undo entries.
-3. Review what omp can load before and after. Kit names the projects it cannot check.
-4. Use **Switch to Also use** only if Kit offers it. Kit offers it when omp loads the same items in the same order.
-5. Select **Apply**. Kit moves the items and the files that their providers import. It keeps other files in the original folder and puts links at the old paths.
+**Move to Kit** puts a sphere's bundle in the Kit folder, with the rest of your Kit and its Git history. Agents keep the same items.
 
-If an older Undo entry blocks **Give to Simul**, select **Review journal**. You can undo or close that entry.
-Kit keeps a provider at its original path when it cannot move the provider with the files it uses.
-The draft names that provider and the reason: a file outside the bundle, a package, or a path that the provider builds at run time.
+1. Open **Kit display**. Select **Move bundle to Kit…**.
+2. Choose one bundle. Kit names a path bundle after its folder. It asks for a name only when that name cannot be used.
+3. Read the draft. **From** and **To** name the folders. **Moves** lists what goes into the Kit folder, and **Stays** lists what stays with the reason. A check mark says that agents get the same items. Otherwise the draft lists the items that change. **Not checked** names the projects and spheres that Kit could not check.
+4. Select **Move**. Kit moves the items and the files that their providers import. It keeps other files in the original folder and puts links at the old paths.
+
+**Details** shows the attachment order before and after. When another sphere lists the bundle by its path and omp loads the same items in the same order, Kit attaches the bundle with **Also use** instead. **Details** says so.
+
+If an older Undo entry blocks **Move to Kit**, select **Review journal**. You can undo or close that entry.
+Kit keeps a provider at its original path when it cannot move the provider with the files it uses: a file outside the bundle, a package, or a path that the provider builds at run time.
 
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
 After Kit checks what omp loads, it removes an original only if its contents still match.
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
 
-While **Give to Simul** has an open Undo entry, **Move folder** waits before moving the source.
-Select **Keep** to check the moving project first. If Kit needs more time, select **Continue checks**.
-Kit closes the entry when omp confirms that a project gets the bundle. **Undo** stays available until then.
+After **Move**, select **Keep** to end Undo. Kit then checks what omp loads, one call after another, until omp confirms that a project gets the bundle. **Undo** stays available until then. **Continue checks** shows only if a call checked no further project.
+
+While **Move to Kit** has an open Undo entry, **Move folder** waits before moving the source.
+Select **Keep** to check the moving project first.
 Review the move again after **Keep** or **Undo**.
 At a terminal, use `simul kit done ID --project PATH --yes` to start with a particular project. Repeat the command to continue.
 The Kit folder and the configured spheres file must stay outside the move.

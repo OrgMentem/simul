@@ -114,7 +114,7 @@ local function display(st, phone)
 				-- (lib/kit_settings.luau); the Spheres block has no Settings, so here.
 				if folder_here and model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
 					elseif folder_here and writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
-				if writable and model.kit_folder then option("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
+				if writable and model.kit_folder then option("give", "Move bundle to Kit…", "box", "kit-w-adopt-folder") else nil,
 				-- Linking this host to a copied Kit is host-local, so a host that does not manage the Kit offers it too.
 				if folder_here and model and model.default_kit_folder then option("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
 			), "list"),
@@ -303,21 +303,8 @@ local function hint_body(st)
 		-- A phone's row has the flame without its word.
 		legend_row("new", U.icon("flame"), "New learned skill"),
 	}
-	local body = { U.text("kit-ro", INFO, "intro"), U.text("kit-strong", "Legend", "legend-title"), U.div("kit-lgs", legend, "legend") }
-	local cols = st.model and st.model.columns
-	if cols and #cols > 0 then
-		local counts, plus = {}, false
-		for _, col in cols do
-			table.insert(counts, U.text("kit-ro", col.name .. ": " .. count(col) .. (if col.own then "" else " · no own bundle"), "c" .. col.index))
-			plus = plus or (col.checked and col.mcp > 0)
-		end
-		table.insert(body, U.text("kit-strong", "Sphere counts", "counts-title"))
-		table.insert(body, U.div("kit-lgs", counts, "counts"))
-		if plus then
-			table.insert(body, U.text("kit-ro", "A plus after a token count means Kit cannot count an MCP server's tools.", "plus"))
-		end
-	end
-	return body
+	-- The hint explains what the marks mean. A sphere's numbers live in Spheres.
+	return { U.text("kit-ro", INFO, "intro"), U.text("kit-strong", "Legend", "legend-title"), U.div("kit-lgs", legend, "legend") }
 end
 
 local function based_on(st, col)
@@ -352,44 +339,35 @@ local function column_pager(st, cols)
 end
 
 -- The phone's sphere row: the sphere in view, whose name opens the list of
--- spheres; its numbers on two short lines, so a long name never cuts them;
--- then the reviews. The status row says "Estimated", so here an estimate is
--- the ≈ before the count.
+-- spheres (with their numbers), then the reviews. The space between says
+-- only "Unknown" when Kit could not check the sphere.
 local function sphere_row(st)
 	local col = st.model.columns[st.column]
 	if not col then return nil end
-	local draft = Writes.project(st, col)
 	local label = col.name .. ": all spheres"
-	local counts = if draft or not col.checked
-		then U.el("span", { key = "counts", text = draft or "Unknown", title = col.reason or count(col), class = "kit-ph-n" })
-		else U.el("div", { key = "counts", class = "kit-sn", title = col.reason or count(col) }, {
-			U.text("kit-sn-a", (if col.estimated then "≈" else "") .. U.plural(col.count, "item", "items"), "items"),
-			U.text("kit-sn-b", context(col) .. " tokens", "tokens") })
 	return U.div("kit-srow", nodes(
 		U.el("button", { key = "sphere", class = "kit-sp", title = label, attrs = { ["aria-label"] = label },
 			actions = { click = "kit-cost" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
-		counts,
+		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }),
 		table.unpack(review_badges(st))), "srow")
 end
 
 local function headings(st, cols)
-	local col = st.model.columns[st.column]
-	local short = st.only and not st.wide and not st.review
-	local draft = short and col and Writes.project(st, col)
 	local heads = {}
 	for _, c in cols do
 		local on = st.only and c.index == st.column
-		local label = c.name .. " · " .. count(c)
+		-- A heading names the sphere. Its numbers live in Spheres; only a state shows here.
+		local state = if not c.own then "No own bundle" elseif not c.checked then "Unknown" else nil
+		local label = c.name .. (if state then " · " .. state else "")
 		table.insert(heads, U.el("button", { key = "c" .. c.index, class = "kit-sh" .. (if on then " is-on" else ""),
 			title = c.reason or label, attrs = { ["aria-pressed"] = tostring(on), ["aria-label"] = label }, actions = { click = "kit-column=" .. c.index },
-		}, {
+		}, nodes(
 			U.text("kit-sh-t", c.name, "name"),
-			U.text("kit-sh-n", if not c.own then "No own bundle" elseif c.checked then tostring(c.count) else "Unknown", "count"),
-		}))
+			if state then U.text("kit-sh-n", state, "state") else nil
+		)))
 	end
 	local left = reviews(st, not st.wide)
 	for _, chip in status_chips(st) do table.insert(left, chip) end
-	if draft then table.insert(left, U.text("kit-o kit-sum-c", draft, "total")) end
 	local pager = column_pager(st, cols)
 	if pager then table.insert(left, pager) end
 	return U.div("kit-r kit-mx-h", { U.div("kit-n", left, "n"), U.div("kit-cells", heads, "cells") }, "headings")

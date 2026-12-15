@@ -36,6 +36,8 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	secret?: SecretDraft;
 	folderRefs?: Record<string, string[]>;
 	refreshRename?: { after: number; through: number }; kitFolder?: { path: string; source?: string; portable?: string; convert?: boolean; missing?: string[]; consent?: boolean;
+		/** An adoption: the entries that move, the files that stay and why, the kinds Kit's check cannot read. */
+		moves?: string[]; stays?: { path: string; why: string }[]; unchecked?: string[]; alsoUse?: boolean;
 		identity?: Pick<NodeEvidence, "dev" | "ino" | "birth"> };
 	shelfRelocation?: { from: string; to: string; nodes: { path: string; item: NodeEvidence; copy?: NodeEvidence }[] };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;

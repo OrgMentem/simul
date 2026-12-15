@@ -67,7 +67,7 @@ test.each(["prepared:0", "effect:0"])("adoption and its inverse refresh a linked
 	} finally { f.close(); }
 });
 
-test("Give to Simul moves root modules with their import closure, keeps the rest, and undoes exact bytes", () => {
+test("Move to Kit moves root modules with their import closure, keeps the rest, and undoes exact bytes", () => {
 	const f = layout();
 	try {
 		write(path.join(f.aProject, "lib", "outside.ts"), "export const far = 2;\n");
@@ -88,12 +88,13 @@ test("Give to Simul moves root modules with their import closure, keeps the rest
 		];
 		const bytes = new Map([...files, f.module, f.file].map(file => [file, read(file)]));
 		const draft = adopt(f);
-		expect(draft.warnings.filter(warning => warning.startsWith("Keep provider at"))).toEqual([
-			`Keep provider at ${path.join(f.own, "dynamic.ts")}: builds an import path at run time`,
-			`Keep provider at ${path.join(f.own, "external.ts")}: imports ../lib/outside.ts from outside the bundle`,
-			`Keep provider at ${path.join(f.own, "package.ts")}: imports package zod`,
-			`Keep provider at ${path.join(f.own, "uses-external.ts")}: external.ts imports ../lib/outside.ts from outside the bundle`,
+		expect(draft.kitFolder?.stays).toEqual([
+			{ path: path.join(f.own, "dynamic.ts"), why: "builds an import path at run time" },
+			{ path: path.join(f.own, "external.ts"), why: "imports ../lib/outside.ts from outside the bundle" },
+			{ path: path.join(f.own, "package.ts"), why: "imports package zod" },
+			{ path: path.join(f.own, "uses-external.ts"), why: "external.ts imports ../lib/outside.ts from outside the bundle" },
 		]);
+		expect(draft.kitFolder?.moves).toEqual(["assets", "extra.ts", "helpers", "host.ts", "provider.ts", "second.ts", "skills"]);
 		f.applyPlan(draft);
 		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a).toEqual({ source: "~/ap/.agents", sphere: "a",
 			entries: ["assets", "extra.ts", "helpers", "host.ts", "provider.ts", "second.ts", "skills"],
@@ -125,7 +126,7 @@ test("Adoption links only Kit entries, uses the same attachment roots in the nex
 	const f = layout();
 	try {
 		const draft = adopt(f), before = read(f.policy), content = read(f.file), module = read(f.module);
-		expect(draft.warnings).toContain("Executable providers are not checked");
+		expect(draft.kitFolder?.unchecked).toEqual(["providers"]);
 		expect(fs.existsSync(f.destination)).toBe(false);
 		f.applyPlan(draft);
 		expect(fs.lstatSync(path.join(f.own, "skills")).isSymbolicLink()).toBe(true);
@@ -372,7 +373,7 @@ test("An occupied basename attachment blocks adoption without touching the store
 	} finally { f.close(); }
 });
 
-test("An open Undo entry prevents Give to Simul until Done", () => {
+test("An open Undo entry prevents Move to Kit until Done", () => {
 	const f = layout();
 	try {
 		const edit = f.plan({ op: "edit", path: f.file, fields: { description: "Edited" } });
@@ -409,7 +410,7 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Give re
 	} finally { f.close(); fs.rmSync(outside, { recursive: true, force: true }); }
 });
 
-test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Give to Simul stops when chezmoi owns an item", () => {
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Move to Kit stops when chezmoi owns an item", () => {
 	const f = layout();
 	try {
 		f.applyPlan(f.plan({ op: "setup-folder" }));
@@ -512,7 +513,7 @@ test("Undo uses the verified copy after an interrupted disposal removes only par
 
 const volumeStats = otherVolume ? fs.statfsSync(otherVolume) : undefined;
 const volumeBytes = volumeStats ? volumeStats.bavail * volumeStats.bsize : Infinity;
-test.skipIf(volumeBytes > 128 * 1024 * 1024)("Give to Simul refuses a copy that cannot fit before it writes", () => {
+test.skipIf(volumeBytes > 128 * 1024 * 1024)("Move to Kit refuses a copy that cannot fit before it writes", () => {
 	const f = layout(), parent = fs.realpathSync(fs.mkdtempSync(path.join(otherVolume, "kit-folder-space-")));
 	try {
 		f.grant(parent);
@@ -553,7 +554,7 @@ test("adoption Undo follows the own bundle source after Edit spheres renames its
 	} finally { f.close(); }
 });
 
-test.each([false, true])("Give to Simul keeps a marker deny (marker is a link: %s)", linked => {
+test.each([false, true])("Move to Kit keeps a marker deny (marker is a link: %s)", linked => {
 	const f = layout();
 	try {
 		const held = path.join(f.own, "rules", "gate.md");
@@ -567,7 +568,7 @@ test.each([false, true])("Give to Simul keeps a marker deny (marker is a link: %
 		json(f.policy, raw);
 		f.applyPlan(f.plan({ op: "setup-folder" }));
 		const draft = f.plan({ op: "adopt-bundle", path: f.own });
-		expect(draft.warnings).toContain(`Keep ${path.join(f.own, "rules")} for marker gated: ${marker}`);
+		expect(draft.kitFolder?.stays).toContainEqual({ path: path.join(f.own, "rules"), why: `marker gated: ${marker} points into it` });
 		const project = draft.after.projects.find(row => row.path === f.aProject);
 		expect(project?.cells.find(cell => cell.path === denied)).toMatchObject({ open: false, reason: "deny", list: "Gate" });
 		f.apply(draft);

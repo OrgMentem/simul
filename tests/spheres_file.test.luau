@@ -43,6 +43,8 @@ local function world(env: { [string]: string })
 			end,
 		},
 		run = function(argv: { string }, opts: any, cb: (any) -> ())
+			-- A plain file resolves to itself, as tools/spheres-write.sh --resolve does.
+			if argv[3] == "--resolve" then cb({ status = 0, stdout = argv[4] .. "\n" }); return end
 			w.runs += 1
 			local reg, tmp, mode = argv[3], argv[5], argv[6]
 			if w.lock_pid ~= nil then
@@ -735,6 +737,43 @@ do
 	expect("second", false)
 	target = nil
 	expect(nil, true)
+end
+
+-- A cold view of a linked spheres file (a second host after `kit init
+-- --existing`, a devbox generation) waits for the link, then shows the
+-- target's policy; a dangling link is an error, never an empty policy.
+local function linked(dangling: boolean)
+	Store.reset()
+	local w = world(ENV)
+	local target = "/kit/spheres.json"
+	local policy = '{"version":2,"owner":"tools","spheres":[{"name":"kit"}]}'
+	if not dangling then w.files[target] = policy end
+	local read = w.io.fs.read
+	w.io.fs.read = function(path, cap)
+		if path == REG then error("not a regular file") end
+		return read(path, cap)
+	end
+	local finish
+	w.io.run = function(argv, _, done)
+		assert(argv[3] == "--resolve" and argv[4] == REG)
+		finish = done
+	end
+	local woken = 0
+	local view = Store.view(w.io, {}, HOME, function() woken += 1 end)
+	check("a cold linked view waits for the link, without an empty policy",
+		view.exists and not view.writable and view.readonly ~= nil and not view.reg.present and woken == 0)
+	finish({ status = 0, stdout = target .. "\n" })
+	check("the finished link refreshes the waiting view once", woken == 1)
+	return Store.view(w.io, {}, HOME, function() woken += 1 end), target
+end
+do
+	local view = linked(false)
+	check("the refreshed view reads the link target's policy",
+		view.writable and view.text ~= nil and #view.reg.spheres == 1 and view.reg.spheres[1].name == "kit")
+	local dangling, target = linked(true)
+	check("a dangling link reports the missing target, not an empty policy",
+		not dangling.writable and not dangling.reg.present
+			and string.find(dangling.readonly, target, 1, true) ~= nil and string.find(dangling.readonly, "does not exist", 1, true) ~= nil)
 end
 
 T.done()

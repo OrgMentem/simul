@@ -96,6 +96,8 @@ local io = {
 		end,
 	},
 	run = function(argv: { string }, opts: any, cb: (any) -> ())
+		-- A plain file resolves to itself, as tools/spheres-write.sh --resolve does.
+		if argv[3] == "--resolve" then cb({ status = 0, stdout = argv[4] .. "\n" }); return end
 		runs += 1
 		local reg, tmp, mode = argv[3], argv[5], argv[6]
 		local same = if mode == "absent" then files[reg] == nil else files[reg] == opts.stdin

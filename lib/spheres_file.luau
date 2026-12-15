@@ -175,11 +175,9 @@ export type View = {
 
 local cache: any = nil
 local graph: any = nil
-local resolved: { [string]: string } = {}
+-- The file each spheres path names after its links; false when the resolver failed.
+local resolved: { [string]: string | false } = {}
 local resolving: { [string]: { (real: string?) -> () } } = {}
-local function safe_read(fs: any, path: string): (boolean, any)
-	return pcall(Store.read_text, fs, resolved[path] or path)
-end
 
 local function command(io: Io, ...: string): { string }
 	return { "/bin/sh", io.plugin_dir .. "/" .. Store.SCRIPT, ... }
@@ -272,19 +270,39 @@ local function refresh_link(io: Io, path: string, done: ((string?) -> ())?)
 	resolving[path] = callbacks
 	local function finish(real: string?)
 		resolving[path] = nil
-		if real ~= nil and resolved[path] ~= real then resolved[path], cache = real, nil end
+		local value = real or false
+		if resolved[path] ~= value then resolved[path], cache = value, nil end
 		for _, callback in callbacks do callback(real) end
 	end
 	resolve_link(io, path, finish)
 end
 
-local function read_current(io: Io, path: string): (boolean, any)
-	local ok, text = pcall(Store.read_text, io.fs, path)
-	if ok then return ok, text end
-	refresh_link(io, path)
+-- Tern's bounded read refuses a link, and `exists` follows one, so a linked
+-- or dangling file looks unreadable or absent. Follow the path first when the
+-- plain read gives no text, then read the target with the same bound. The
+-- third result is true while the first resolution runs; `changed` runs when
+-- it finishes or when the target moves.
+local function read_current(io: Io, path: string, changed: (() -> ())?): (boolean, any, boolean?)
+	local known = resolved[path]
+	if known == nil or known == path then
+		local ok, text = pcall(Store.read_text, io.fs, path)
+		if (ok and text ~= nil) or known == path then return ok, text end
+	elseif known then
+		local ok, text = pcall(Store.read_text, io.fs, known)
+		if ok and text ~= nil then return ok, text end
+	end
+	local returned = false
+	refresh_link(io, path, function(real)
+		if returned and (real or false) ~= known and changed then changed() end
+	end)
+	returned = true
 	local real = resolved[path]
-	if real and real ~= path then return safe_read(io.fs, path) end
-	return ok, text
+	if real == nil then return true, nil, true end
+	if real == false then return false, "cannot follow the link at " .. path end
+	if real ~= path and not io.fs.exists(real) then
+		return false, "the link at " .. path .. " points to " .. real .. ", which does not exist"
+	end
+	return pcall(Store.read_text, io.fs, real)
 end
 
 -- Resolve each path in a batch. A complete NUL record is valid even if the
@@ -385,8 +403,12 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 	}
 	if paths ~= nil then
 		local file = paths.spheres_file
-		local ok, text = read_current(io, file)
-		if not ok then
+		local ok, text, pending = read_current(io, file, changed)
+		if pending then
+			view.exists = true
+			view.readonly = "Reading the spheres file link…"
+			view.reg = Spheres.read(nil, home, view.readonly)
+		elseif not ok then
 			view.exists = true
 			view.readonly = "Simul cannot read the file (" .. tostring(text) .. ")"
 			view.reg = Spheres.read(nil, home, view.readonly)

@@ -15,6 +15,7 @@ import { adoptionInMove, JournalBusy, save as saveKitState, withJournal, type Op
 import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
+import { abortIntent, recordIntent, recordLanded, withImageQueue } from "../kit/policy-image";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, KitBridgeLinkConflict, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
@@ -635,18 +636,27 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				}
 				hook("before:kit-policy");
 				const scratch = path.join(path.dirname(target), `.move-policy-${randomUUID()}.tmp`);
-				const base = readText(target);
-				const ok = publishText(target, scratch, JSON.stringify(raw, null, 2) + "\n", base, mode(lstat(target)!), temp => {
-					j.kit_policy!.published = evidence(temp)!;
-					save(file, j);
-					hook("prepared:kit-policy");
-				}, fd => {
-					const info = fs.fstatSync(fd, { bigint: true });
-					j.kit_policy = { scratch, identity: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } };
-					save(file, j);
-					hook("allocated:kit-policy");
+				const base = readText(target), text = JSON.stringify(raw, null, 2) + "\n";
+				// The spheres file history records this write like any other, so the sweep does not take it for an outside edit.
+				withImageQueue(target, () => {
+					let image: ReturnType<typeof recordIntent> = undefined;
+					let ok: boolean;
+					try { ok = publishText(target, scratch, text, base, mode(lstat(target)!), temp => {
+						image = recordIntent(target, text, "folder move", temp);
+						j.kit_policy!.published = evidence(temp)!;
+						save(file, j);
+						hook("prepared:kit-policy");
+					}, fd => {
+						const info = fs.fstatSync(fd, { bigint: true });
+						j.kit_policy = { scratch, identity: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } };
+						save(file, j);
+						hook("allocated:kit-policy");
+					}); } catch (error) { abortIntent(image); throw error; }
+					// A write that did not rename removes its own record.
+					if (!ok) abortIntent(image);
+					if (!ok) throw new Error(`The spheres file changed: ${target}`);
+					recordLanded(image);
 				});
-				if (!ok) throw new Error(`The spheres file changed: ${target}`);
 				hook("published:kit-policy");
 			},
 			finish(target) {

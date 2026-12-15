@@ -13,8 +13,8 @@ export function secretRefuse(code: string, message: string, ...actions: string[]
 }
 /** An item write would carry a plaintext secret into a draft or journal. The refusal names where, never the value. */
 export class PlaintextSecret extends SecretRefusal {
-	constructor(readonly finding: { path: string; line: number; category: string; server?: string; in?: "env" | "headers"; key?: string }) {
-		super("plaintext-secret", `${finding.path} has a plaintext secret on line ${finding.line}; store it as a secret before Kit changes this file`,
+	constructor(readonly finding: { path: string; line: number; category: string; server?: string; in?: "env" | "headers"; key?: string; commit?: string }) {
+		super("plaintext-secret", `${finding.path}${finding.commit ? ` in commit ${finding.commit}` : ""} has a plaintext secret on line ${finding.line}; store it as a secret before Kit changes this file`,
 			["Move to secrets", "Store as secret", "Open in editor"]);
 	}
 }

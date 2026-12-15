@@ -3985,13 +3985,34 @@ local real_verbs = {
 					cx.session:event(pane, { ev = "action", id = "dock/0/actions/cancel", act = "cancel", sf = late })
 				end
 			end
+			RewindPage.forget(check.req)
 			return "failed", RewindPage.CLOSED
 		end
-		local status, detail, moved = RewindPage.poll(surface, check, now_s, now_ms, function(): (boolean, string?)
-			return RewindPage.save(surface, check.key, pane, check.want, check.req, check.gen, set)
+		local status, detail, moved = RewindPage.poll(surface, check, now_s, now_ms, function(): (boolean?, string?)
+			-- The read runs in a timer call of its own, with its own 50 ms,
+			-- not inside this step beside Simul's own work.
+			return RewindPage.deferred(check.req, function(done: (boolean, string?) -> ())
+				tern.timer(0, function(tcx: any?)
+					-- Its check ended meanwhile (past WAIT_S): no late write.
+					if not RewindPage.wanted(check.req) then return end
+					if tcx == nil then return done(false, "Simul could not read omp's page") end
+					local function read_pane(opts: any): any return tcx.session:surface(pane, opts) end
+					-- omp's page changed meanwhile: this read is not for it.
+					if RewindPage.overlay(read_pane) ~= RewindPage.read_on(check.req) then return done(false, RewindPage.CLOSED) end
+					local ran, ok, why = pcall(RewindPage.save, read_pane, check.key, pane, check.want, check.req, check.gen, set)
+					done(ran and ok, if ran then why else "Simul could not read omp's page: " .. tostring(ok))
+				end)
+			end, RewindPage.overlay(surface))
 		end, function(at: number): boolean
 			return require("./lib/rewound").moved_after(pane, at, check.before)
 		end)
+		if check.kind == "open" and status == "failed" and detail ~= RewindPage.CLOSED then
+			-- With nothing to show, omp's page does not stay over its pane:
+			-- only the page this read began on (Try again opens it again).
+			local sf, was = RewindPage.overlay(surface), RewindPage.read_on(check.req)
+			if sf ~= nil and sf == was then cx.session:event(pane, { ev = "action", id = "dock/0/actions/cancel", act = "cancel", sf = sf }) end
+		end
+		if status ~= nil then RewindPage.forget(check.req) end
 		if check.kind == "go" and status == "done" then RewindPage.settled(pane) end
 		if check.kind == "go" and status == "done" and RewindPage.is(check.key, check.sf) then
 			-- omp closed its page when it rewound (a receipt of an earlier

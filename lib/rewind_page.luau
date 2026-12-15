@@ -39,7 +39,12 @@ RewindPage.FIRST = 4
 RewindPage.MORE = 4
 -- The nodes a read copies at most for FIRST messages (the newest message
 -- always comes); each Earlier messages adds as many again.
-RewindPage.NODES = 6000
+RewindPage.NODES = 4000
+-- The most rows a read copies, and the seconds it may take (os.clock):
+-- it runs in a timer call of its own, where omp's surface reads (most of
+-- this time) do not count against Tern's 50 ms, the Lua around them does.
+RewindPage.ROWS = 120
+RewindPage.READ_S = 0.025
 -- Seconds the page waits for omp: its page to open, a rewind to show in the
 -- feed. Past it the outcome is unknown (C11: still, with words).
 RewindPage.WAIT_S = 20
@@ -64,6 +69,10 @@ export type Read = {
 	schema: number, at: number, pane: number, req: string, sf: string,
 	rows: { any }, users: number, earlier: number, truncated: boolean,
 	pick: string?, counter: string?,
+	-- Rows after the last one the read copied (a long turn after the pick),
+	-- and your messages among them.
+	later: number?,
+	later_users: number?,
 }
 
 -- A move the page asks of omp (act `rewind-do`): a node's own act, or a key.
@@ -188,7 +197,7 @@ end
 -- yours (or omp's pick, when it is higher up) to the end, each row whole
 -- until the node budget is spent. Nil and why when omp's page is not the
 -- pane's top surface or cannot be read.
-function RewindPage.read(surface: (opts: any) -> any, want: number): ({ sf: string, rows: { any }, users: number, earlier: number, truncated: boolean, pick: string?, counter: string?, layout: string }?, string?)
+function RewindPage.read(surface: (opts: any) -> any, want: number): ({ sf: string, rows: { any }, users: number, earlier: number, truncated: boolean, pick: string?, counter: string?, layout: string, later: number, later_users: number }?, string?)
 	local t = top_of(surface, 1)
 	if t == nil or type(t.main) ~= "table" then
 		return nil, "omp's pane cannot be read"
@@ -231,25 +240,73 @@ function RewindPage.read(surface: (opts: any) -> any, want: number): ({ sf: stri
 			end
 		end
 	end
-	local budget = RewindPage.NODES * math.max(1, want / RewindPage.FIRST)
-	local out: { any } = {}
-	local from = #rows + 1
-	for i = #rows, first, -1 do
+	-- From omp's pick (else your newest message) both ways, a row at a time,
+	-- until the node budget, the row cap or the time cap is spent: a long
+	-- turn after the pick no longer reads whole (a 50 ms window hook does
+	-- this read between Simul's own work; Tern pauses a hook that runs over).
+	local anchor = math.max(first, math.min(pick_row or users[#users] or #rows, #rows))
+	-- Half the budget goes after the anchor, half (and each Earlier
+	-- messages' share) before it, so Earlier messages reaches further back
+	-- however long the turn after the pick.
+	local scale = math.max(1, want / RewindPage.FIRST)
+	local nodes = { RewindPage.NODES / 2, RewindPage.NODES / 2 * scale }
+	local cap = { RewindPage.ROWS // 2, math.floor(RewindPage.ROWS / 2 * scale) }
+	local got: { [number]: any } = {}
+	local lo, hi = anchor, anchor - 1
+	local taken, began = 0, os.clock()
+	local function take(i: number, way: number): boolean
+		if cap[way] <= 0 then return false end
 		local id = rows[i].id
-		if type(id) == "string" then
-			local ok, got = pcall(surface, { as = "table", root = id, depth = 64, nodes = 5000 })
-			local node = if ok and type(got) == "table" then got.main else nil
-			if type(node) == "table" then
-				local spent = count(node)
-				-- The rows of the newest message always come, and omp's pick.
-				if spent > budget and #out > 0 and (pick_row == nil or i < pick_row) and role_of(rows[i]) ~= "omp.user" then
-					break
+		if type(id) ~= "string" then return true end
+		local ok, read = pcall(surface, { as = "table", root = id, depth = 64, nodes = 5000 })
+		local node = if ok and type(read) == "table" then read.main else nil
+		if type(node) ~= "table" then return true end
+		local spent = count(node)
+		if spent > nodes[way] and taken > 0 then return false end
+		nodes[way] -= spent
+		cap[way] -= 1
+		taken += 1
+		got[i] = node
+		return true
+	end
+	local forward, backward = anchor <= #rows, anchor - 1 >= first
+	-- The time grows with Earlier messages as the caps do, so the caps stop
+	-- the read (under Tern's 500 ms of wall time for one call).
+	local time_cap = math.min(RewindPage.READ_S * scale, 0.2)
+	while (forward or backward) and os.clock() - began < time_cap do
+		if forward then
+			if take(hi + 1, 1) then
+				hi += 1
+				forward = hi + 1 <= #rows
+				-- The newest row came: what is left of its share goes back.
+				if not forward then
+					nodes[2] += math.max(0, nodes[1])
+					cap[2] += math.max(0, cap[1])
 				end
-				budget -= spent
-				table.insert(out, 1, node)
-				from = i
+			else
+				forward = false
 			end
 		end
+		if backward then
+			if take(lo - 1, 2) then
+				lo -= 1
+				backward = lo - 1 >= first
+			else
+				backward = false
+			end
+		end
+	end
+	local out: { any } = {}
+	local from = #rows + 1
+	for i = lo, hi do
+		if got[i] ~= nil then
+			table.insert(out, got[i])
+			if i < from then from = i end
+		end
+	end
+	local later, later_users = #rows - hi, 0
+	for _, u in users do
+		if u > hi then later_users += 1 end
 	end
 	local earlier = 0
 	for _, u in users do
@@ -270,7 +327,7 @@ function RewindPage.read(surface: (opts: any) -> any, want: number): ({ sf: stri
 	for _, row in rows do table.insert(ids, tostring(row.id)) end
 	return {
 		sf = t.surface.id, rows = out, users = #users, earlier = earlier, truncated = truncated,
-		pick = pick, counter = counter_of(surface), layout = table.concat(ids, ","),
+		pick = pick, counter = counter_of(surface), layout = table.concat(ids, ","), later = later, later_users = later_users,
 	}, nil
 end
 
@@ -417,6 +474,55 @@ function RewindPage.reap(key: string, gen: string?, load: () -> any, close: (pan
 	end
 end
 
+-- Reads that run in a timer call of their own (RewindPage.deferred): the
+-- request ids whose read is on its way, and the outcome of each that ended.
+local running: { [string]: boolean } = {}
+local results: { [string]: { ok: boolean, why: string? } } = {}
+-- The omp page each read began on.
+local began_on: { [string]: string } = {}
+
+-- The outcome of the read for request `req` once it ended; nil while it
+-- runs, after `start` began it (`start` calls `done` with the outcome).
+function RewindPage.deferred(req: string, start: (done: (boolean, string?) -> ()) -> (), sf: string?): (boolean?, string?)
+	local result = results[req]
+	if result ~= nil then
+		results[req] = nil
+		return result.ok, result.why
+	end
+	if running[req] then return nil, nil end
+	running[req], began_on[req] = true, sf
+	start(function(ok: boolean, why: string?)
+		running[req] = nil
+		results[req] = { ok = ok, why = why }
+	end)
+	return nil, nil
+end
+
+-- Whether request `req` started a read (on its way or ended).
+function RewindPage.reading(req: string): boolean
+	return running[req] ~= nil or results[req] ~= nil
+end
+
+-- Whether the read for `req` is still wanted (its check has not ended).
+function RewindPage.wanted(req: string): boolean
+	return running[req] == true
+end
+
+-- Whether the read for `req` ended and its outcome waits.
+function RewindPage.ended(req: string): boolean
+	return results[req] ~= nil
+end
+
+-- The omp page the read for `req` began on.
+function RewindPage.read_on(req: string): string?
+	return began_on[req]
+end
+
+-- Drops what is known of request `req`'s read: a late one writes nothing.
+function RewindPage.forget(req: string)
+	running[req], results[req], began_on[req] = nil, nil, nil
+end
+
 -- The keys a move sends to omp's page (pty input, as omp reads them).
 RewindPage.KEYS = { up = "\27[A", down = "\27[B", left = "\27[D", right = "\27[C", a = "a" } :: { [string]: string }
 
@@ -425,29 +531,46 @@ RewindPage.KEYS = { up = "\27[A", down = "\27[B", left = "\27[D", right = "\27[C
 -- and count as the third value. `read` reads and stores omp's page for the check's
 -- request (true, or false and why); `moved` says whether the feed told a
 -- branch move since epoch s `at`.
+-- A read still on its way: wait, but not past WAIT_S (a read that never
+-- ended, such as one Tern stopped, fails the check).
+local function late(check: Check, now_s: number): boolean
+	-- A read that ended in time counts, however late the poll comes.
+	return now_s - check.at > RewindPage.WAIT_S and not RewindPage.ended(check.req)
+end
+local READ_LATE = "Simul could not read omp's page in time"
+
 function RewindPage.poll(surface: (opts: any) -> any, check: Check, now_s: number, now_ms: number,
-	read: () -> (boolean, string?), moved: (at: number) -> boolean): (string?, string?, { pick: string?, counter: string? }?)
+	read: () -> (boolean?, string?), moved: (at: number) -> boolean): (string?, string?, { pick: string?, counter: string? }?)
 	local waited = now_ms - check.ms
 	if check.kind == "open" then
 		if RewindPage.overlay(surface) == nil then
 			if now_s - check.at > RewindPage.WAIT_S then return "failed", "omp's rewind page did not open" end
 			return nil, nil
 		end
+		if late(check, now_s) then return "failed", READ_LATE end
 		local ok, why = read()
+		if ok == nil then return nil, nil end
 		return if ok then "done" else "failed", why
 	elseif check.kind == "do" then
 		local sf = RewindPage.overlay(surface)
 		if sf == nil then return "failed", RewindPage.CLOSED end
-		local pick = RewindPage.pick_of(surface)
-		if waited < RewindPage.SETTLE_MS and pick == check.before then
+		-- omp's pick before the move still has its mark: nothing moved yet
+		-- (one node read, not the page).
+		if waited < RewindPage.SETTLE_MS and check.before ~= nil and RewindPage.picked(surface, check.before :: string) then
 			return nil, nil
 		end
+		if late(check, now_s) then return "failed", READ_LATE end
 		-- omp only moved its pick among the rows the page holds: the page
-		-- marks them itself (RewindPage.marked), with no new copy.
-		if check.op ~= "a" and RewindPage.holds(check.key, sf, pick, layout_of(surface)) then
-			return "done", nil, { pick = pick, counter = counter_of(surface) }
+		-- marks them itself (RewindPage.marked), with no new copy. A read
+		-- this move started decides (its save changed the rows held).
+		if check.op ~= "a" and not RewindPage.reading(check.req) then
+			local pick = RewindPage.pick_of(surface)
+			if RewindPage.holds(check.key, sf, pick, layout_of(surface)) then
+				return "done", nil, { pick = pick, counter = counter_of(surface) }
+			end
 		end
 		local ok, why = read()
+		if ok == nil then return nil, nil end
 		return if ok then "done" else "failed", why
 	end
 	if moved(check.at) then return "done", nil end
@@ -652,6 +775,12 @@ function RewindPage.takeover(ctx: C.ViewCtx): any?
 		for _, copy in copies do
 			table.insert(list, copy)
 		end
+		-- A long turn after omp's pick shows in part: moving the pick down
+		-- reads on from there.
+		local later = data.later or 0
+		if later > 0 then
+			table.insert(list, U.div("ar-rw-note ar-rw-later", { U.icon("chev"), U.text("", U.plural(later, "later step", "later steps") .. " not shown: move the pick down to read on", "t") }, "later"))
+		end
 	end
 	local takes = page.takes
 	local late = x.going ~= nil and stalled(x.going_at, ctx.now)
@@ -664,10 +793,13 @@ function RewindPage.takeover(ctx: C.ViewCtx): any?
 	elseif late then
 		table.insert(band, note(false, "No answer yet: check omp's pane before you try again", nil, ctx.now, "late"))
 	elseif takes ~= nil and data ~= nil and data.pick ~= nil then
-		local words = if takes.messages == 0 then "Keeps every message of yours"
-			elseif takes.messages == 1 then "Takes out 1 message of yours"
-			else "Takes out " .. takes.messages .. " messages of yours"
+		-- Your messages past the copy go too, unseen.
+		local messages = takes.messages + (data.later_users or 0)
+		local words = if messages == 0 then "Keeps every message of yours"
+			elseif messages == 1 then "Takes out 1 message of yours"
+			else "Takes out " .. messages .. " messages of yours"
 		if takes.steps > 0 then words ..= " and " .. U.plural(takes.steps, "step", "steps") end
+		if (data.later or 0) > 0 then words ..= ", and the steps after them" end
 		local parts = { U.div("ar-rw-take", { U.icon("history"), U.text("", words .. "; omp keeps a copy", "t") }, "takes") }
 		if agent ~= nil and agent.state == "working" then
 			table.insert(parts, U.div("ar-rw-take is-warn", { U.icon("stop"), U.text("", "Stops the current turn", "t") }, "stops"))

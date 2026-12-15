@@ -1,5 +1,21 @@
 # Simul and Spheres changelog
 
+## Changes in 0.416.3
+
+- **The rewind page no longer stops Simul on a long session** (user,
+  2026-12-15: "after a long wait testing the rewind on this session I got
+  an error. then when going to this pane it was dimmed"). The page read
+  every step after your newest message. In a session with a long turn,
+  that read took more than the 50 ms that Tern gives Simul for one step,
+  so Tern paused Simul's window again and again, for up to 5 minutes
+  each time. Simul did not update, the page ended with an error, and
+  omp's own rewind page stayed open over omp's pane. Now the page reads
+  at most 4,000 nodes and 120 rows, from omp's pick both ways, and the
+  read runs in its own step. In a long turn the page shows the steps near
+  the pick and says how many later steps it does not show. When the page
+  cannot read omp's page, it closes omp's page too, and **Try again**
+  opens it again.
+
 ## Changes in 0.416.2
 
 - **The tests no longer fail on a busy machine.** Only one large Spheres

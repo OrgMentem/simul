@@ -1,0 +1,4 @@
+# tern-release refuses a Spheres commit that is not on this branch, also
+# when Spheres is released alone (`tern-release spheres`). Simul's
+# tools/release-branch names the same branch: they share one version.
+main

@@ -18,6 +18,8 @@ const WRITE = path.join(import.meta.dir, "../src/write.ts");
 const EDIT = path.join(import.meta.dir, "../src/edit.ts");
 const SHELL = path.join(import.meta.dir, "../tools/spheres-write.sh");
 const SNAPSHOT = "policy/spheres.json";
+// The old-writer cases read Kit 0.382.0 from git; a release folder has no .git.
+const OLD_KIT = Bun.spawnSync(["git", "-C", import.meta.dir, "cat-file", "-e", "8ec54060^{commit}"], { stderr: "ignore" }).exitCode === 0;
 
 function history(start = true) {
 	const f = fixture();
@@ -270,17 +272,19 @@ test("a hand edit, chezmoi apply and an older writer between two images stop the
 		expect(f.count()).toBe(start + 2);
 		// The pre-slice-15 shell writer (0.382.0) records nothing.
 		// It checks Kit consent with the package's own owners module, so it sits in a package layout.
-		const older = write(f.rel("old/tools/spheres-write.sh"), f.sh(["-C", path.join(import.meta.dir, ".."), "show", "8ec54060:tools/spheres-write.sh"]));
-		fs.symlinkSync(path.join(import.meta.dir, "../src"), f.rel("old/src"));
-		f.tsWrite(withDeny(f.raw(), "before-old"));
-		f.shellWrite(withDeny(f.raw(), "old"), undefined, older);
-		f.tsWrite(withDeny(f.raw(), "after-old"));
-		expect(f.status()).toMatchObject({ pending: 1, gap: true });
-		f.sweep();
-		const again = f.gitOk("outside");
-		f.gitOk("outside", again.token!, "--yes");
-		expect(f.subject()).toBe("Kit: spheres file: outside edit and simul import: sphere a (deny); new list after-old");
-		expect(JSON.parse(f.committed()).spheres[0].deny).toContain("old");
+		if (OLD_KIT) {
+			const older = write(f.rel("old/tools/spheres-write.sh"), f.sh(["-C", path.join(import.meta.dir, ".."), "show", "8ec54060:tools/spheres-write.sh"]));
+			fs.symlinkSync(path.join(import.meta.dir, "../src"), f.rel("old/src"));
+			f.tsWrite(withDeny(f.raw(), "before-old"));
+			f.shellWrite(withDeny(f.raw(), "old"), undefined, older);
+			f.tsWrite(withDeny(f.raw(), "after-old"));
+			expect(f.status()).toMatchObject({ pending: 1, gap: true });
+			f.sweep();
+			const again = f.gitOk("outside");
+			f.gitOk("outside", again.token!, "--yes");
+			expect(f.subject()).toBe("Kit: spheres file: outside edit and simul import: sphere a (deny); new list after-old");
+			expect(JSON.parse(f.committed()).spheres[0].deny).toContain("old");
+		}
 		// chezmoi apply writes the file as any other tool does.
 		const chez = Bun.which("chezmoi");
 		if (chez) {
@@ -532,7 +536,7 @@ test("a second host copies a clone's policy/spheres.json as a plain file", () =>
 	} finally { f.close(); }
 }, 120_000);
 
-test("Kit 0.382.0 (8ec54060) with policy-images present: recover and entries work, and its Apply still commits items", () => {
+test.skipIf(!OLD_KIT)("Kit 0.382.0 (8ec54060) with policy-images present: recover and entries work, and its Apply still commits items", () => {
 	const f = history();
 	try {
 		f.tsWrite(withDeny(f.raw(), "pending"));

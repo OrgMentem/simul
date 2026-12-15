@@ -1,0 +1,5 @@
+# tern-release refuses a Simul commit that is not on this branch: release
+# only from main, so main always holds the live release and versions do not
+# fork (2026-12-15: 0.415.2 and 0.415.3 were each used twice, and 0.415.4
+# went live from a worktree branch that main did not contain).
+main

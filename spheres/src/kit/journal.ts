@@ -6,6 +6,7 @@ import { dlopen } from "bun:ffi";
 import { errno, KitRefusal, readText, refuse, renameNew, stat, sync, under } from "./engine/disk";
 import { stepPaths, type Plan, type Step } from "./engine/steps";
 import { parseKitJson } from "./engine/fields";
+import { parseWriterJson } from "../json-text";
 import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
@@ -155,7 +156,10 @@ export function hostId(dir: string, consent: string): string {
 function read(id: string, file: string) {
 	const info = stat(file);
 	if (info && (Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!())) refuse(`The Kit journal is not private: ${file}`);
-	const j = parseKitJson(readText(file), "The Kit journal is not valid JSON") as Journal;
+	// The lossless reader: a policy value such as 2^53 + 1 in a Restore draft keeps its digits for Apply and Undo.
+	let j: Journal;
+	try { j = parseWriterJson(readText(file)) as Journal; }
+	catch { refuse("The Kit journal is not valid JSON"); }
 	if (j.version !== 1 || j.plan.id !== id) throw new JournalMissing(id, `The Kit journal is not valid: ${file}`);
 	return j;
 }

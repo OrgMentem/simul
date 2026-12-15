@@ -24,8 +24,17 @@ import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-pla
 import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
-import { refusePlaintextWrites } from "../secrets";
+import { refusePlaintextWrites, scanBlobs } from "../secrets";
+import { PlaintextSecret } from "../secret-steps";
 import { snapshotOf } from "../kit-git";
+import { SNAPSHOT } from "../policy-image";
+import { parseWriterJson } from "../../json-text";
+
+/** Refuse spheres file text with a secret the scan finds, before a draft or a response holds any of it. */
+export function refuseSecret(file: string, text: string) {
+	const [hit] = scanBlobs([{ path: file, text }]);
+	if (hit) throw new PlaintextSecret(hit);
+}
 
 type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
@@ -454,6 +463,9 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 	const { ctx, scan } = p;
 	const { commit, text } = snapshotOf(ctx, request.commit);
 	const short = commit.slice(0, 7);
+	// The draft holds whole top-level values, both the restored ones and the live ones for Undo, and the manual edit
+	// returns the whole text: a secret on either side refuses before any of it leaves this function.
+	refuseSecret(`${SNAPSHOT} in ${short}`, text);
 	const restored = parseSpheresFile(text, scan.home);
 	if (!restored.present || restored.problems.length) refuse(`The spheres file in ${short} is not a valid spheres file`);
 	if (!scan.policy.present) refuse("There is no spheres file to restore into", "Open in editor");
@@ -465,7 +477,10 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 		if (!(error instanceof KitRefusal) || scan.policy.owner === "tools") throw error;
 		throw new CopyPolicyEdit(`The spheres file has owner "hand", so programs do not write it. Copy the version from ${short} into it`, { target: ctx.policy, text });
 	}
-	const doc = document(readText(owner.physical), "policy"), next = JSON.parse(text) as Raw;
+	const live = readText(owner.physical);
+	refuseSecret(ctx.policy, live);
+	// The lossless reader keeps a number's digits from the snapshot through the draft, Apply and Undo.
+	const doc = document(live, "policy"), next = parseWriterJson(text) as Raw;
 	const edits: Edit[] = [];
 	for (const key of new Set([...Object.keys(doc.data), ...Object.keys(next)])) {
 		const before = get(doc.data, [key]), after = Object.hasOwn(next, key) ? value(next[key]) : { present: false };

@@ -5,6 +5,7 @@ import { activePolicyFile, linkTarget, policyPaths } from "../paths";
 import { hash, stat, sync } from "./engine/disk";
 import { checkpoint } from "./journal";
 import { scanBlobs } from "./secrets";
+import { parseWriterJson } from "../json-text";
 
 /** Spheres file history (slice 15, design option D). The live spheres file never moves. Each program writer records
  * an ordered after-image under its policy lock in `kit-journal/policy-images/<seq>.json`, and Kit publishes one
@@ -84,7 +85,8 @@ const isMap = (value: unknown): value is Record<string, unknown> => typeof value
 
 function parsed(text: string | null) {
 	if (text === null) return undefined;
-	try { const value = JSON.parse(text); return isMap(value) ? value : undefined; } catch { return undefined; }
+	// The lossless reader: a number that does not round-trip keeps its digits, so 2^53 and 2^53 + 1 differ.
+	try { const value = parseWriterJson(text); return isMap(value) ? value : undefined; } catch { return undefined; }
 }
 
 function withoutEditorKeys(raw: Record<string, unknown>) {
@@ -102,6 +104,13 @@ export function editorOnly(before: string | null, after: string) {
 }
 
 const changed = (a: unknown, b: unknown) => !Bun.deepEquals(a, b, true);
+
+/** `intent` when the secret scan finds nothing in it; else the writer with a safe label. A sphere or list name can hold
+ * a token, and an intent reaches the journal, the outside review and commit messages. */
+export function safeIntent(intent: string, writer: string) {
+	if (!scanBlobs([{ path: "intent", text: intent }]).length) return intent;
+	return scanBlobs([{ path: "intent", text: writer }]).length ? "spheres file change" : `${writer}: spheres file change`;
+}
 
 /** The change in words: the writer, then the spheres, lists and keys it touched. Never a value. */
 export function intentOf(writer: string, before: string | null, after: string) {
@@ -168,7 +177,7 @@ export function recordIntent(target: string, after: string | Uint8Array, writer:
 	const seq = last + 1;
 	writePrivate(counter, `${seq}\n`);
 	const secret = scanBlobs([{ path: "spheres.json", text }]).length > 0;
-	const record: PolicyImage = { version: 1, seq, intent: intentOf(writer, beforeText, text), writer,
+	const record: PolicyImage = { version: 1, seq, intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
 		before: before ? hash(before) : null, after: hash(next), state: "intent",
 		...(editorOnly(beforeText, text) && { editorOnly: true as const }), ...(secret ? { secret: true as const } : { image: text }) };
 	const file = path.join(imagesDir(journal), `${String(seq).padStart(12, "0")}.json`);

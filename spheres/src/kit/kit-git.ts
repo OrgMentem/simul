@@ -8,7 +8,7 @@ import { stepPaths } from "./engine/steps";
 import { checkpoint, entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
 import { mcpFindings, scanBlobs, secretFiles } from "./secrets";
 import { authorize, type LocalState } from "./owners/index";
-import { clearImages, dropImage, listImages, readFlag, saveImage, SNAPSHOT, writeFlag, type ImageFile } from "./policy-image";
+import { clearImages, dropImage, listImages, readFlag, safeIntent, saveImage, SNAPSHOT, writeFlag, type ImageFile } from "./policy-image";
 import { deliveredCopy } from "./kit-owner";
 import { linkTarget } from "../paths";
 import { withLock } from "../write";
@@ -357,7 +357,8 @@ function scanChanges(root: string, changes: Change[], objects?: Store, commit?: 
 		if (!change.to || change.to.mode === "120000") continue;
 		const blob = run(root, ["cat-file", "blob", change.to.oid], { objects });
 		if (blob.code !== 0) throw new GitFailed(brief(blob.err));
-		if (!blob.bytes.includes(0)) blobs.push({ path: change.path, text: new TextDecoder("utf-8").decode(blob.bytes) });
+		// The snapshot is never binary: a NUL byte in it does not hide a token from the scan.
+		if (change.path === SNAPSHOT || !blob.bytes.includes(0)) blobs.push({ path: change.path, text: new TextDecoder("utf-8").decode(blob.bytes) });
 	}
 	const fields = new Map<string, ReturnType<typeof mcpFindings>>();
 	if (!commit) for (const blob of blobs) if (/\.json$/.test(blob.path)) fields.set(blob.path, mcpFindings(blob.path, blob.text).filter(row => row.server));
@@ -659,10 +660,11 @@ function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 	const chain = history && symbolicHead(root) ? policyChain(ctx, root, head) : undefined;
 	if (chain?.gap) {
 		const live = chain.live, was = tree.get(SNAPSHOT);
-		const blob = live && { mode: "100644", oid: git(root, ["hash-object", ...(store ? ["-w"] : []), "--stdin"], { input: live, objects: store }).trim() };
+		// A secret row never reaches the object store in the journal: Kit only hashes it, and commitOutside refuses it.
+		const blob = live && { mode: "100644", oid: git(root, ["hash-object", ...(store && !chain.secret ? ["-w"] : []), "--stdin"], { input: live, objects: store }).trim() };
 		const kit = owners.find(j => j.git!.policy)?.plan.id;
 		const intent = [...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting].filter(row => !row.record.editorOnly)
-			.map(row => row.record.intent).join("; ");
+			.map(row => safeIntent(row.record.intent, row.record.writer)).join("; ");
 		files.push({ path: SNAPSHOT, change: !blob ? "removed" : was ? "changed" : "added", ...(kit && { kit }), blob, policy: true,
 			...(intent && { intent }), ...(chain.secret && { secret: true }) });
 		files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
@@ -678,6 +680,11 @@ function commitOutside(ctx: LocalState, token: string) {
 			const { head, ref, tree, files, chain, token: now } = outsideFiles(ctx, root, store);
 			if (now !== token) refuse("The outside changes changed: review them again", "Review again");
 			if (!files.length) refuse("There are no outside changes to commit");
+			if (files.some(file => file.policy && file.secret)) {
+				// Its blob never reached the store: refuse from the live bytes, before any object of it exists.
+				const hits: SecretHit[] = scanBlobs([{ path: SNAPSHOT, text: chain!.live!.toString("utf8") }]);
+				throw new GitRefusal(secretMessage(hits), { secrets: hits }, ["Open in editor", "Store as secret"]);
+			}
 			if (!symbolicHead(root)) refuse("HEAD is detached in the Kit folder; switch to a branch first");
 			const changes = files.map(file => ({ path: file.path, to: file.blob }));
 			const secrets = scanChanges(root, changes, store);
@@ -689,6 +696,8 @@ function commitOutside(ctx: LocalState, token: string) {
 			const outsideEdit = policy && `outside edit${policy.intent ? ` and ${policy.intent}` : ""}`;
 			const message = policy && files.length === 1 ? `Kit: spheres file: ${outsideEdit}\n`
 				: `Kit: commit outside changes\n\n${files.map(file => `${file.change} ${file.path}${file.policy ? ` (${outsideEdit})` : ""}`).join("\n")}\n`;
+			// Push scans blobs, not messages: a file name can hold a token too.
+			if (scanBlobs([{ path: "message", text: message }]).length) refuse("A file name in the outside changes holds a plaintext secret", "Open in editor");
 			let commit: string | undefined;
 			try { commit = commitChanges(root, target, changes, message, store); }
 			catch (error) { refuse(reason(error)); }
@@ -1052,7 +1061,7 @@ function sweep(ctx: LocalState, root: string, store: Store) {
 		const changes: Change[] = [{ path: SNAPSHOT, to: { mode: "100644", oid: git(root, ["hash-object", "-w", "--stdin"], { input: image, objects: store }).trim() } }];
 		const secrets = scanChanges(root, changes, store);
 		if (secrets.length) throw new GitRefusal(secretMessage(secrets), { secrets }, ["Open in editor"]);
-		const commit = commitChanges(root, target, changes, `Kit: spheres file: ${row.record.intent}\n\nKit-Policy-Image: ${row.record.seq}\n`, store, id => {
+		const commit = commitChanges(root, target, changes, `Kit: spheres file: ${safeIntent(row.record.intent, row.record.writer)}\n\nKit-Policy-Image: ${row.record.seq}\n`, store, id => {
 			row.record.publishing = { ...target, commit: id };
 			saveImage(row.file, row.record);
 			checkpoint("policy-sweep:publishing");
@@ -1144,14 +1153,18 @@ export function snapshotOf(ctx: LocalState, rev: unknown) {
 	return { commit, text };
 }
 
-/** The unified diff from the committed snapshot to the live file, with Git's file headers removed. */
-function policyDiff(ctx: LocalState, root: string, head: string | undefined) {
+/** The unified diff from the committed snapshot to `live`, the bytes the row and its token came from, with Git's file
+ * headers removed. Undefined when the secret scan hits either side: no text of it reaches a file or the response. */
+function policyDiff(ctx: LocalState, root: string, head: string | undefined, live: Buffer | null) {
+	const committed = snapshotAt(root, head);
+	const sides = [committed, live].map(bytes => bytes?.toString("utf8") ?? "");
+	if (sides.some(text => scanBlobs([{ path: SNAPSHOT, text }]).length)) return undefined;
 	fs.mkdirSync(ctx.dir, { recursive: true, mode: 0o700 });
 	const dir = fs.mkdtempSync(path.join(ctx.dir, "policy-diff-"));
 	try {
 		const a = path.join(dir, "committed"), b = path.join(dir, "live");
-		fs.writeFileSync(a, snapshotAt(root, head) ?? "", { mode: 0o600 });
-		fs.writeFileSync(b, livePolicy(ctx) ?? "", { mode: 0o600 });
+		fs.writeFileSync(a, committed ?? "", { mode: 0o600 });
+		fs.writeFileSync(b, live ?? "", { mode: 0o600 });
 		const out = run(root, ["diff", "--no-index", "--no-color", "--no-ext-diff", "-U3", "--", a, b]).out;
 		const at = out.indexOf("\n@@");
 		return at < 0 ? "" : out.slice(at + 1);
@@ -1213,8 +1226,12 @@ export function gitCommand(ctx: LocalState, args: string[], yes: boolean, show: 
 	if (verb === "init" && !first) { confirm(); return init(ctx); }
 	if (verb === "retry" && first && !second) { confirm(); return show(retryCommit(ctx, first)); }
 	if (verb === "outside" && !first) {
-		const root = requireRepo(ctx), { head, files, token } = outsideFiles(ctx, root);
-		return { ...(head && { head }), token, files: files.map(({ blob: _blob, ...row }) => row.policy && !row.secret ? { ...row, diff: policyDiff(ctx, root, head) } : row) };
+		const root = requireRepo(ctx), { head, files, token, chain } = outsideFiles(ctx, root);
+		return { ...(head && { head }), token, files: files.map(({ blob: _blob, ...row }) => {
+			if (!row.policy || row.secret) return row;
+			const diff = policyDiff(ctx, root, head, chain?.live ?? null);
+			return diff === undefined ? { ...row, secret: true as const } : { ...row, diff };
+		}) };
 	}
 	if (verb === "policy" && first === "log" && !second) return policyLog(ctx);
 	if (verb === "policy" && (!first || first === "start" || first === "stop") && !second) {

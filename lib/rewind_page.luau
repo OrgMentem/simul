@@ -82,7 +82,8 @@ export type Op = { kind: "act", id: string, act: string } | { kind: "key", key: 
 -- page to open (`open`), omp to move its pick after a move (`do`, `before`
 -- the pick then), or the branch to move after Rewind here (`go`). `ms` is
 -- tern.now() when it went; `at` epoch s.
-export type Check = { kind: "open" | "do" | "go", pane: number, at: number, ms: number, key: string, req: string, want: number, gen: string, before: string?, op: string?, sf: string? }
+-- `read`: a read of omp's page that was already open (no page of its own).
+export type Check = { kind: "open" | "read" | "do" | "go", pane: number, at: number, ms: number, key: string, req: string, want: number, gen: string, before: string?, op: string?, sf: string? }
 
 -- Window side --------------------------------------------------------------------------
 
@@ -217,7 +218,28 @@ function RewindPage.read(surface: (opts: any) -> any, want: number): ({ sf: stri
 		end
 	end
 	-- The row of omp's pick: its own mark, or a part's in it.
-	local pick = RewindPage.pick_of(surface, 3)
+	-- (deep enough for a part in a fork's column, which may lie far from
+	-- your newest message: the read centres on its row).
+	local pick = RewindPage.pick_of(surface)
+	if pick == nil then
+		-- A long page cut before its end: omp's fork strips, newest first,
+		-- each read on its own.
+		for i = #rows, 1, -1 do
+			if role_of(rows[i]) == "omp.rewind.strip" and type(rows[i].id) == "string" then
+				local ok, got = pcall(surface, { as = "table", root = rows[i].id, depth = 4, nodes = 5000 })
+				if ok and type(got) == "table" and type(got.main) == "table" then
+					each(got.main, function(n: any): boolean?
+						if type(n.p) == "table" and n.p.mark == "pick" and type(n.id) == "string" then
+							pick = n.id
+							return true
+						end
+						return nil
+					end)
+				end
+				if pick ~= nil then break end
+			end
+		end
+	end
 	local pick_row: number? = nil
 	if pick ~= nil then
 		for i, row in rows do
@@ -535,15 +557,19 @@ RewindPage.KEYS = { up = "\27[A", down = "\27[B", left = "\27[D", right = "\27[C
 -- ended, such as one Tern stopped, fails the check).
 local function late(check: Check, now_s: number): boolean
 	-- A read that ended in time counts, however late the poll comes.
-	return now_s - check.at > RewindPage.WAIT_S and not RewindPage.ended(check.req)
+	-- Only a read that began: a poll that comes late starts one instead.
+	return now_s - check.at > RewindPage.WAIT_S and RewindPage.reading(check.req) and not RewindPage.ended(check.req)
 end
 local READ_LATE = "Simul could not read omp's page in time"
 
 function RewindPage.poll(surface: (opts: any) -> any, check: Check, now_s: number, now_ms: number,
 	read: () -> (boolean?, string?), moved: (at: number) -> boolean): (string?, string?, { pick: string?, counter: string? }?)
 	local waited = now_ms - check.ms
-	if check.kind == "open" then
+	if check.kind == "open" or check.kind == "read" then
 		if RewindPage.overlay(surface) == nil then
+			-- A page that was open (or that this check saw open: its read
+			-- began) closed meanwhile.
+			if check.kind == "read" or RewindPage.reading(check.req) then return "failed", RewindPage.CLOSED end
 			if now_s - check.at > RewindPage.WAIT_S then return "failed", "omp's rewind page did not open" end
 			return nil, nil
 		end

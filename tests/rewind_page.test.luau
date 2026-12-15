@@ -25,6 +25,15 @@ local function answer(id: string, text: string, mark: string?): any
 	return { id = id, k = "col", p = { role = "omp.assistant" }, c = { { id = id .. "/t1", k = "md", p = { text = text, actions = PICK, mark = mark } } } }
 end
 
+local function cut(node: any, depth: number): any
+	local copy = { id = node.id, k = node.k, p = node.p }
+	if depth > 0 and type(node.c) == "table" then
+		copy.c = {}
+		for _, child in node.c do table.insert(copy.c, cut(child, depth - 1)) end
+	end
+	return copy
+end
+
 local function surface(rows: { any }, role: string?, counter: string?): (any) -> any
 	local by: { [string]: any } = {}
 	for _, row in rows do by[row.id] = row end
@@ -33,8 +42,9 @@ local function surface(rows: { any }, role: string?, counter: string?): (any) ->
 		if opts.root == "main" then
 			local kids = {}
 			for _, row in rows do
-				-- depth 1 gives a row's own props, deeper its children too.
-				table.insert(kids, if (opts.depth or 0) >= 2 then row else { id = row.id, k = row.k, p = row.p })
+				-- depth 1 gives a row's own props, each level deeper one more
+				-- level of its children (as Tern cuts a read).
+				table.insert(kids, cut(row, (opts.depth or 0) - 1))
 			end
 			return { surface = sf, main = { id = "main", k = "col", c = if (opts.depth or 0) >= 1 then kids else nil } }
 		elseif opts.root == "dock" then
@@ -43,7 +53,7 @@ local function surface(rows: { any }, role: string?, counter: string?): (any) ->
 			} } }
 		end
 		local row = by[opts.root]
-		return if row ~= nil then { surface = sf, main = row } else nil
+		return if row ~= nil then { surface = sf, main = cut(row, opts.depth or 64) } else nil
 	end
 end
 
@@ -458,6 +468,21 @@ do
 	} })
 	local read = RewindPage.read(surface(deep), 1)
 	check("a nested pick is found in the copied rows", read.pick == "main/10/b1/r/t1")
+	-- Far below your newest message (a long turn before the strip).
+	local far = rows(nil)
+	for i = 1, 80 do table.insert(far, tool("main/x" .. i, "bash")) end
+	table.insert(far, deep[#deep])
+	local reach = RewindPage.read(surface(far), 4)
+	check("a nested pick far from your newest message still comes", reach.pick == "main/10/b1/r/t1" and reach.later == 0)
+	-- A page so long that Tern cuts its read of main before the strip: the
+	-- strip's own read finds the pick.
+	local whole = surface(far)
+	local cut_main = function(opts: any): any
+		if opts.root == "main" and (opts.depth or 0) > 1 then opts = table.clone(opts); opts.depth = 1 end
+		return whole(opts)
+	end
+	local strip = RewindPage.read(cut_main, 4)
+	check("a pick past a cut read of the page comes from its strip", strip.pick == "main/10/b1/r/t1" and strip.later == 0)
 	local ui, sent, log = harness()
 	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
 	read.schema, read.at, read.pane, read.req = C.SCHEMA, 1, 7, sent[1].id
@@ -498,9 +523,28 @@ do
 	local status = RewindPage.poll(surface(rows("main/8")), { kind = "open", pane = 7, at = 1000, ms = 1000000, key = C.rewind_key(60), req = "rq2", want = 4, gen = "g" },
 		1001, 1001000, function() return nil, nil end, function() return false end)
 	check("an open whose read runs still waits", status == nil)
-	local late, why = RewindPage.poll(surface(rows("main/8")), { kind = "open", pane = 7, at = 1000, ms = 1000000, key = C.rewind_key(60), req = "rq2", want = 4, gen = "g" },
-		1000 + RewindPage.WAIT_S + 1, 1000000 + (RewindPage.WAIT_S + 1) * 1000, function() return nil, nil end, function() return false end)
+	local open = { kind = "open", pane = 7, at = 1000, ms = 1000000, key = C.rewind_key(60), req = "rq2", want = 4, gen = "g" }
+	local after = 1000 + RewindPage.WAIT_S + 1
+	local reads = 0
+	local first = RewindPage.poll(surface(rows("main/8")), open, after, after * 1000, function()
+		reads += 1
+		return RewindPage.deferred("rq2", function() end)
+	end, function() return false end)
+	check("a late first poll starts the read instead of failing", first == nil and reads == 1)
+	local late, why = RewindPage.poll(surface(rows("main/8")), open, after, after * 1000, function()
+		return RewindPage.deferred("rq2", function() end)
+	end, function() return false end)
 	check("a read that never ends fails the open in time", late == "failed" and why ~= nil)
+	-- A read of a page that was open: its page closing ends it at once.
+	local gone, gone_why = RewindPage.poll(surface(rows("main/8"), "omp.session"), { kind = "read", pane = 7, at = 1000, ms = 1000000, key = C.rewind_key(60), req = "rq3", want = 8, gen = "g" },
+		1001, 1001000, function() return nil, nil end, function() return false end)
+	check("a read whose page closed fails as closed at once", gone == "failed" and gone_why == RewindPage.CLOSED)
+	-- An open whose page showed (its read began), then closed: at once too.
+	local seen = { kind = "open", pane = 7, at = 1000, ms = 1000000, key = C.rewind_key(60), req = "rq4", want = 4, gen = "g" }
+	RewindPage.deferred("rq4", function() end)
+	local shut, shut_why = RewindPage.poll(surface(rows("main/8"), "omp.session"), seen, 1002, 1002000,
+		function() return nil, nil end, function() return false end)
+	check("an open whose page closed after it showed fails as closed at once", shut == "failed" and shut_why == RewindPage.CLOSED)
 end
 
 T.done()

@@ -3895,7 +3895,9 @@ local real_verbs = {
 	-- rewind drops) or read and stored for the roster under `key`. The third
 	-- value says the open went and the read waits for omp's page
 	-- (Actions `check_rewinds`).
-	rewind_read = function(cx: any, pane: number, want: number, key: string, req: string, gen: string, open: boolean?): (boolean, string?, boolean?)
+	-- The third value: true when it opened omp's page, "read" when the page
+	-- showed already (its read waits for the receipt poll either way).
+	rewind_read = function(cx: any, pane: number, want: number, key: string, req: string, gen: string, open: boolean?): (boolean, string?, (boolean | string)?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local RewindPage = require("./lib/rewind_page")
 		local function surface(opts: any): any
@@ -3915,7 +3917,9 @@ local real_verbs = {
 			local opened, why = RewindPage.open_overlay(surface, function(ev: any) cx.session:event(pane, ev) end)
 			return opened, why, opened
 		end
-		return RewindPage.save(surface, key, pane, want, req, gen, function(k: string, v: any) require("./lib/store").set(tern, k, v) end)
+		-- omp's page shows: its read waits for the receipt poll, which runs
+		-- it in a timer call of its own (rewind_poll), not in this step.
+		return true, nil, "read"
 	end,
 	-- A move on omp's rewind page: a node's own act or a key (RewindPage.Op).
 	-- Returns omp's pick before it, which the read waits to see change.

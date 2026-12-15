@@ -135,7 +135,7 @@ end
 -- roster's open page, in lib/store.luau. One key per roster: each read
 -- replaces the last.
 function Contracts.rewind_key(roster_pane: number): string
-	return "rewind_v1:" .. tostring(roster_pane)
+	return "rewind_v2:" .. tostring(roster_pane)
 end
 
 -- The action a home window sends a roster block (`cx.session:event`) when
@@ -1416,8 +1416,9 @@ export type ActKind =
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
-	| "rewind-read" -- the rewind page's turns: omp's newest payload.turns messages of the agent's pane, stored under Contracts.rewind_key (lib/rewind_page.luau)
-	| "rewind-to" -- omp's Edit & resend on the rewind page's pick, payload { pen = its pen's node id, text = the message } (lib/rewind_page.luau)
+	| "rewind-read" -- the rewind page: omp's own rewind page (payload.open opens it first), from omp's payload.turns newest messages, stored under Contracts.rewind_key (lib/rewind_page.luau)
+	| "rewind-do" -- a move on omp's rewind page, payload { op = RewindPage.Op, turns }, then a read as rewind-read (lib/rewind_page.luau)
+	| "rewind-to" -- Rewind here on omp's rewind page, payload { pick = omp's picked node, sf = its page }, or { cancel = true } (lib/rewind_page.luau)
 	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
 	| "cold-skip" -- cancels omp's own compaction before the next send of an idle omp by its composer chip (lib/v_cold.luau run_choice)
@@ -1533,7 +1534,7 @@ export type AnswerCheck = { pane: number, sig: string, at: number }
 
 -- `inline`: the card itself shows this failure (omp's errors on a refused
 -- form's fields), so the roster adds no notice.
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean? }
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check)
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 

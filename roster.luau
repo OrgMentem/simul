@@ -1915,7 +1915,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	-- show on the page (C17), never as a notice.
 	-- Its hooks come from the page's first act (`perform`); a record from
 	-- before a reload, whose page did not come back, just goes.
-	if record.act == "rewind-read" or record.act == "rewind-to" then
+	if record.act == "rewind-read" or record.act == "rewind-do" or record.act == "rewind-to" then
 		local hooks = (roster :: any).rewind_hooks
 		if hooks ~= nil then
 			require("./lib/rewind_page").absorb(ui, record, ack, final, hooks)
@@ -7836,7 +7836,11 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		table.insert(children, note)
 	end
 	-- An open project page takes the body's place (lib/v_page.luau).
-	local page = require("./lib/v_page").render(ctx)
+	-- The rewind page takes it before a project page (lib/rewind_page.luau);
+	-- a page that went some other way than its own acts closes omp's page.
+	require("./lib/rewind_page").sync(ui, (roster :: any).rewind_hooks)
+	local rewinding = require("./lib/rewind_page").takeover(ctx)
+	local page = rewinding or require("./lib/v_page").render(ctx)
 	local kit = page == nil and ui.view == "projects" and (ui :: any).arena_kit == true
 	-- A pivot tap's own render keeps the cards it last drew (the `pivot` act).
 	local hold = roster.pivot_hold
@@ -7891,7 +7895,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- prototype: the wrapping col carries no key of its own.
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
 	-- rail.css); `bar_hide` hides Tern's phone top bar (base.css).
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. (if rewinding ~= nil then " has-rewind" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
 	-- The open card whose omp swipe deck you entered takes its lane on a
 	-- phone; once its deck ended, it goes back to its place (lib/deck_fill.luau).

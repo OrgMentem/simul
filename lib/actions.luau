@@ -63,15 +63,17 @@ export type Verbs = {
 	-- before the message (omp 19.4 in a new session, omp 19.5 on a new
 	-- branch of the same one) and puts it in its composer.
 	edit_turn: (cx: any, pane: number, text: string) -> (boolean, string?),
-	-- The rewind page (lib/rewind_page.luau): `rewind_read` stores omp's
-	-- newest `want` messages of the pane and what follows each under `key`
-	-- (lib/store.luau), tagged with the asking record's id `req`;
-	-- `rewind_to` presses the pen `pen` of the message `text` (omp's Edit &
-	-- resend), once that pen still stands in that message.
-	rewind_read: (cx: any, pane: number, want: number, key: string, req: string) -> (boolean, string?),
-	-- `seen`: how many messages of yours the page showed and the newest one's
-	-- row; a pane that has newer ones refuses (the page reads them first).
-	rewind_to: (cx: any, pane: number, pen: string, text: string, seen: { users: number, newest: string, sig: string, last: string?, deadline: number? }?) -> (boolean, string?),
+	-- The rewind page (lib/rewind_page.luau), on omp's own rewind page in
+	-- the agent's pane: `rewind_read` opens it (`open`; true third value:
+	-- the read waits for it) or reads it and stores it under `key` for the
+	-- record `req` of block generation `gen`; `rewind_do` moves on it (a
+	-- node's act or a key: RewindPage.Op) and returns omp's pick before;
+	-- `rewind_to` rewinds to omp's pick `pick` on page `sf`, or closes the
+	-- page (`cancel`); `rewind_poll` looks at a pending ack's RewindPage.Check.
+	rewind_read: (cx: any, pane: number, want: number, key: string, req: string, gen: string, open: boolean?) -> (boolean, string?, boolean?),
+	rewind_do: (cx: any, pane: number, op: any) -> (boolean, string?, string?),
+	rewind_to: (cx: any, pane: number, key: string, pick: string?, sf: string?, cancel: boolean?, going: boolean?) -> (boolean, string?, string?),
+	rewind_poll: (cx: any, check: any, now_s: number, now_ms: number) -> (string?, string?, any?),
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
@@ -198,6 +200,7 @@ export type Ctx = {
 	window: string,
 	gen: string, -- this window half's OWNER token
 	now: number,
+	now_ms: number?, -- tern.now() of this poll (the rewind page's short waits)
 	roster_pane: number,
 	agents: { any }, -- this poll's simul.Agent rows (after the crew placement, lib/links.luau)
 	-- The agents in the sessions of closed windows, as this window last read them.
@@ -1427,45 +1430,96 @@ local function act_edit_turn(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return verb_ack(ctx, worked, err)
 end
 
--- The rewind page's read (lib/rewind_page.luau): omp's newest
--- payload.turns messages of an omp agent's pane, stored for this roster.
+-- The rewind page (lib/rewind_page.luau): only an omp agent of this list.
+local function rewind_agent(record: C.Action, ctx: Ctx): (any?, C.Ack?)
+	local agent = Model.by_pane(ctx.agents, record.pane)
+	if agent == nil then
+		return nil, make_ack(ctx, "refused", "the agent is gone")
+	end
+	local program = agent.program
+	if type(program) == "string" and program ~= "omp" then
+		return nil, make_ack(ctx, "refused", "only omp can rewind")
+	end
+	return agent, nil
+end
+
+local function now_ms(ctx: Ctx): number
+	return ctx.now_ms or ctx.now * 1000
+end
+
+-- An ack that waits for omp (Actions.tick `check_rewinds`).
+local function rewind_wait(ctx: Ctx, record: C.Action, kind: string, want: number, before: string?, op: string?, sf: string?): C.Ack
+	local ack = make_ack(ctx, "confirming", nil)
+	ack.rewind = {
+		kind = kind, pane = record.pane, at = ctx.now, ms = now_ms(ctx), key = C.rewind_key(ctx.roster_pane),
+		req = record.id, want = want, gen = record.gen, before = before, op = op, sf = sf,
+	}
+	return ack
+end
+
+-- The rewind page's read: omp's own rewind page in the agent's pane,
+-- opened first (payload.open), from omp's newest payload.turns messages.
 local function act_rewind_read(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local want = if record.payload ~= nil then tonumber(record.payload.turns) else nil
 	if record.pane == nil or want == nil or want < 1 then
 		return make_ack(ctx, "failed", "nothing to read")
 	end
-	local agent = Model.by_pane(ctx.agents, record.pane)
-	if agent == nil then
-		return make_ack(ctx, "refused", "the agent is gone")
+	local _, refused = rewind_agent(record, ctx)
+	if refused ~= nil then return refused end
+	want = math.floor(want)
+	local worked, err, opened = ctx.verbs.rewind_read(cx, record.pane, want, C.rewind_key(ctx.roster_pane), record.id, record.gen, record.payload.open == true)
+	if worked and opened then
+		return rewind_wait(ctx, record, "open", want, nil)
 	end
-	local program = agent.program
-	if type(program) == "string" and program ~= "omp" then
-		return make_ack(ctx, "refused", "only omp can rewind")
-	end
-	local worked, err = ctx.verbs.rewind_read(cx, record.pane, math.floor(want), C.rewind_key(ctx.roster_pane), record.id)
 	return verb_ack(ctx, worked, err)
 end
 
--- Rewind on the rewind page: omp's Edit & resend on the picked message
--- (payload.pen, payload.text), with the guards of the card's own resend.
+local MOVE_KEYS: { [string]: boolean } = { up = true, down = true, left = true, right = true, a = true }
+
+-- A move on omp's rewind page (payload.op: a node's own act, or a key),
+-- then a read once omp moved its pick.
+local function act_rewind_do(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload
+	local op = if payload ~= nil then payload.op else nil
+	local want = if payload ~= nil then tonumber(payload.turns) else nil
+	local valid = type(op) == "table" and ((op.kind == "act" and type(op.id) == "string" and type(op.act) == "string")
+		or (op.kind == "key" and MOVE_KEYS[op.key] == true))
+	if record.pane == nil or not valid or want == nil or want < 1 then
+		return make_ack(ctx, "failed", "no move named")
+	end
+	local _, refused = rewind_agent(record, ctx)
+	if refused ~= nil then return refused end
+	local worked, err, before = ctx.verbs.rewind_do(cx, record.pane, op)
+	if not worked then
+		return verb_ack(ctx, false, err)
+	end
+	return rewind_wait(ctx, record, "do", math.floor(want), before, if op.kind == "key" then op.key else nil)
+end
+
+-- Rewind here on omp's rewind page (payload.pick, payload.sf), with the
+-- guards of the card's own resend; or its Cancel (payload.cancel).
 local function act_rewind_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
-	local pen = if payload ~= nil then payload.pen else nil
-	local text = if payload ~= nil then payload.text else nil
+	if record.pane == nil then
+		return make_ack(ctx, "failed", "no agent named")
+	end
+	if type(payload) == "table" and payload.cancel == true then
+		local worked, err = ctx.verbs.rewind_to(cx, record.pane, C.rewind_key(ctx.roster_pane), nil, nil, true, payload.going == true)
+		return verb_ack(ctx, worked, err)
+	end
+	local pick = if type(payload) == "table" then payload.pick else nil
+	local sf = if type(payload) == "table" then payload.sf else nil
 	local identity = record.identity
-	if type(pen) ~= "string" or type(text) ~= "string" or trim(text) == "" or record.pane == nil or identity == nil then
-		return make_ack(ctx, "failed", "no message named")
+	if type(pick) ~= "string" or type(sf) ~= "string" or identity == nil then
+		return make_ack(ctx, "failed", "no point named")
 	end
 	-- A rewind the page gave up waiting for never runs late: the page then
-	-- lets you rewind again, maybe to another message.
+	-- lets you rewind again, maybe to another point.
 	if type(record.at) == "number" and ctx.now - record.at > require("./rewind_page").WAIT_S then
 		return make_ack(ctx, "refused", "it waited too long: check omp's pane")
 	end
-	local agent = Model.by_pane(ctx.agents, record.pane)
-	local program = if agent ~= nil then agent.program else nil
-	if type(program) == "string" and program ~= "omp" then
-		return make_ack(ctx, "refused", "only omp can rewind")
-	end
+	local agent, refused = rewind_agent(record, ctx)
+	if refused ~= nil then return refused end
 	local ok, reason = Actions.identity_ok(agent, identity)
 	if not ok then
 		return make_ack(ctx, "refused", reason)
@@ -1474,15 +1528,11 @@ local function act_rewind_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if not fresh then
 		return make_ack(ctx, "refused", why)
 	end
-	-- The deadline goes with it: the verb checks it again right before it
-	-- presses omp's pen, however long this batch took.
-	local deadline = if type(record.at) == "number" then record.at + require("./rewind_page").WAIT_S else nil
-	local seen = if type(payload) == "table" and type(payload.users) == "number" and type(payload.newest) == "string"
-		and type(payload.sig) == "string"
-		then { users = payload.users, newest = payload.newest, sig = payload.sig, last = if type(payload.last) == "string" then payload.last else nil, deadline = deadline }
-		else nil
-	local worked, err = ctx.verbs.rewind_to(cx, record.pane, pen, text, seen)
-	return verb_ack(ctx, worked, err)
+	local worked, err, before = ctx.verbs.rewind_to(cx, record.pane, C.rewind_key(ctx.roster_pane), pick, sf, false)
+	if not worked then
+		return verb_ack(ctx, false, err)
+	end
+	return rewind_wait(ctx, record, "go", 1, before, nil, sf)
 end
 
 -- Undo on the card's mark of a rewind made in omp's pane (payload.rewound,
@@ -1597,6 +1647,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_edit_turn(cx, record, ctx)
 	elseif kind == "rewind-read" then
 		return act_rewind_read(cx, record, ctx)
+	elseif kind == "rewind-do" then
+		return act_rewind_do(cx, record, ctx)
 	elseif kind == "rewind-to" then
 		return act_rewind_to(cx, record, ctx)
 	elseif kind == "undo-rewind" then
@@ -2559,6 +2611,29 @@ local function check_answers(cx: any, ctx: Ctx, out: C.Acks): boolean
 	return changed
 end
 
+-- The rewind page's acks that wait for omp (RewindPage.Check): each one
+-- looked at every receipt step until its verb says it is over.
+local function check_rewinds(cx: any, ctx: Ctx, out: C.Acks): boolean
+	local changed = false
+	for id, ack in out.acks do
+		local check = ack.rewind
+		if ack.status ~= "confirming" or type(check) ~= "table" then
+			continue
+		end
+		local status, detail, moved = ctx.verbs.rewind_poll(cx, check, ctx.now, now_ms(ctx))
+		if status == "done" or status == "failed" then
+			-- A move that needs no new copy carries omp's pick and count.
+			local updated: C.Ack = { status = status :: C.Status, gen = ctx.gen, at = ctx.now, detail = detail, rewind = moved }
+			out.acks[id] = updated
+			if memo[id] ~= nil then
+				memo[id] = updated
+			end
+			changed = true
+		end
+	end
+	return changed
+end
+
 -- One receipt step: checks at most one pending dispatch against omp's
 -- transcript (`shown`); returns the acks to write and whether they differ.
 -- The dispatch checked longest ago goes first, so one slow receipt never
@@ -2567,6 +2642,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local out = working(acks, ctx)
 	local changed = stale_header(acks, ctx)
 	changed = check_answers(cx, ctx, out) or changed
+	changed = check_rewinds(cx, ctx, out) or changed
 	local pick: string? = nil
 	for id, ack in out.acks do
 		local d = ack.dispatch

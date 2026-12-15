@@ -786,16 +786,18 @@ rewind_shots() {
 	for _ in 1 2 3; do t key h; done
 	t key l
 	t click '.ar-card.is-open button[title="Rewind to an earlier message"]'
-	sleep 1
-	t key k
+	sleep 2
+	t click '.ar-rwt-opt:not(.is-on)'
+	for _ in 1 2 3; do t key k; sleep 1.2; done
 	shot reply-rewind-page
 	t key escape
 	t ctl phone on
 	t size 390 844
 	sleep 1
 	t click '.ar-card.is-open button[title="Rewind to an earlier message"]'
-	sleep 1
+	sleep 2
 	t key k
+	sleep 1.2
 	shot phone-rewind-page
 	t key escape
 	t ctl phone off

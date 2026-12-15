@@ -4458,8 +4458,14 @@ function verbs.edit_turn(pane: number, text: string, in_pane: boolean?): (boolea
 	return true, nil
 end
 
--- The rewind page's read (lib/rewind_page.luau): five turns of omp's own
--- nodes (prototype/rewind_turns.luau), the newest under the agent's prompt.
+-- The rewind page (lib/rewind_page.luau): omp's own rewind page for five
+-- turns (prototype/rewind_turns.luau), the newest under the agent's prompt.
+local function rewind_prompt(pane: number): string?
+	local stream = fixture.stream(pane)
+	local prompt = if stream ~= nil then stream.prompt else nil
+	return if type(prompt) == "string" and prompt ~= "" then prompt else nil
+end
+
 function verbs.rewind_read(pane: number, want: number): (any?, string?)
 	record("rewind_read", pane)
 	if not fixture.enabled then
@@ -4468,9 +4474,28 @@ function verbs.rewind_read(pane: number, want: number): (any?, string?)
 	if find(pane, os.time()) == nil then
 		return nil, "no such agent"
 	end
-	local stream = fixture.stream(pane)
-	local prompt = if stream ~= nil then stream.prompt else nil
-	return require("./rewind_turns").read(if type(prompt) == "string" and prompt ~= "" then prompt else nil, want), nil
+	return require("./rewind_turns").read(pane, rewind_prompt(pane), want), nil
+end
+
+function verbs.rewind_do(pane: number, op: any): (boolean, string?, string?)
+	record("rewind_do", pane)
+	if not fixture.enabled then
+		return false, "the fixture is off"
+	end
+	return true, nil, require("./rewind_turns").move(pane, op)
+end
+
+-- Rewind here: a message of yours comes back as the card's Edit & resend's does.
+function verbs.rewind_to(pane: number, pick: string?): (boolean, string?)
+	record("rewind_to", pane)
+	local ok, text = require("./rewind_turns").rewind(pane, pick, rewind_prompt(pane))
+	if not ok then
+		return false, "omp's pick moved: check it, then rewind"
+	end
+	if text ~= nil then
+		return verbs.edit_turn(pane, text, true)
+	end
+	return true, nil
 end
 
 -- omp's `/resume` of the session a rewind left (Undo on the card's mark):

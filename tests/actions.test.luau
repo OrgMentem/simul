@@ -205,13 +205,25 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
-		rewind_read = function(_cx, pane, want, key, req)
-			log("rewind_read", pane, { want = want, key = key, req = req })
+		rewind_read = function(_cx, pane, want, key, req, gen, open)
+			log("rewind_read", pane, { want = want, key = key, req = req, gen = gen, open = open })
+			if open and not world.rewind_open then
+				world.rewind_open = true
+				return true, nil, true
+			end
 			return true, nil
 		end,
-		rewind_to = function(_cx, pane, pen, text, seen)
-			log("rewind_to", pane, { pen = pen, text = text, seen = seen })
+		rewind_do = function(_cx, pane, op)
+			log("rewind_do", pane, { op = op })
+			return true, nil, "main/8"
+		end,
+		rewind_to = function(_cx, pane, key, pick, sf, cancel)
+			log("rewind_to", pane, { key = key, pick = pick, sf = sf, cancel = cancel })
 			return true, nil
+		end,
+		rewind_poll = function(_cx, check, now_s, now_ms)
+			log("rewind_poll", check.pane, { check = check })
+			return world.rewind_poll, nil
 		end,
 		fill = function(_cx, pane, text)
 			log("fill", pane, { text = text })
@@ -3659,30 +3671,49 @@ do
 	check("edit-turn: omp's refusal fails it with the reason", ack_of(acks, "900.b1.5").status == "failed" and ack_of(acks, "900.b1.5").detail == "that is no longer its newest message", show(ack_of(acks, "900.b1.5")))
 end
 
--- The rewind page: a read stores under this roster's key; a rewind goes
--- with what the page saw, and never once the page gave up waiting for it.
+-- The rewind page: opening omp's page waits for it; a move waits for omp
+-- to move its pick; Rewind here waits for the branch to move, and never runs
+-- once the page gave up waiting for it; Cancel goes at once.
 do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(7, "idle", 100, { program = "claude" }) })
-	local seen = { users = 3, newest = "main/8", sig = "0a1b2c3d" }
 	local function to(id: string, pane: number, at: number?)
-		local record = rec(id, "rewind-to", { pane = pane, identity = identity(pane), payload = { pen = "main/3/tools/edit", text = "Second", users = seen.users, newest = seen.newest, sig = seen.sig } })
+		local record = rec(id, "rewind-to", { pane = pane, identity = identity(pane), payload = { pick = "main/8", sf = "s:3" } })
 		if at ~= nil then record.at = at end
 		return record
 	end
 	local acks = cycle(box({
-		rec("900.r1.1", "rewind-read", { pane = 5, payload = { turns = 4 } }),
-		rec("900.r1.2", "rewind-read", { pane = 7, payload = { turns = 4 } }),
-		to("900.r1.3", 5), to("900.r1.4", 7), to("900.r1.5", 5, NOW - 25),
+		rec("900.r1.1", "rewind-read", { pane = 5, payload = { turns = 4, open = true } }),
+		rec("900.r1.2", "rewind-read", { pane = 7, payload = { turns = 4, open = true } }),
+		rec("900.r1.3", "rewind-do", { pane = 5, payload = { turns = 4, op = { kind = "key", key = "up" } } }),
+		rec("900.r1.4", "rewind-do", { pane = 5, payload = { turns = 4, op = { kind = "key", key = "q" } } }),
+		to("900.r1.5", 5), to("900.r1.6", 7), to("900.r1.7", 5, NOW - 25),
+		rec("900.r1.8", "rewind-to", { pane = 5, payload = { cancel = true } }),
 	}), nil, ctx)
-	check("rewind-read: an omp's read goes under this roster's key", ack_of(acks, "900.r1.1").status == "done"
-		and last_call(world, "rewind_read").key == C.rewind_key(900) and last_call(world, "rewind_read").req == "900.r1.1", show(ack_of(acks, "900.r1.1")))
+	local open = ack_of(acks, "900.r1.1")
+	check("rewind-read: opening omp's page waits for it", open.status == "confirming" and open.rewind.kind == "open"
+		and open.rewind.key == C.rewind_key(900) and open.rewind.req == "900.r1.1" and last_call(world, "rewind_read").open == true, show(open))
 	check("rewind-read: another program refuses", ack_of(acks, "900.r1.2").status == "refused" and count(world, "rewind_read", 7) == 0, show(ack_of(acks, "900.r1.2")))
-	check("rewind-to: the rewind goes with what the page saw", ack_of(acks, "900.r1.3").status == "done"
-		and count(world, "rewind_to", 5) == 1 and last_call(world, "rewind_to").seen.sig == seen.sig, show(ack_of(acks, "900.r1.3")))
-	check("rewind-to: another program refuses", ack_of(acks, "900.r1.4").status == "refused" and count(world, "rewind_to", 7) == 0, show(ack_of(acks, "900.r1.4")))
-	check("rewind-to: a rewind the page gave up on never runs", ack_of(acks, "900.r1.5").status == "refused" and count(world, "rewind_to", 5) == 1, show(ack_of(acks, "900.r1.5")))
+	local move = ack_of(acks, "900.r1.3")
+	check("rewind-do: a move waits for omp's pick, which it had before", move.status == "confirming" and move.rewind.kind == "do" and move.rewind.before == "main/8", show(move))
+	check("rewind-do: a key omp's page does not take fails", ack_of(acks, "900.r1.4").status == "failed" and count(world, "rewind_do", 5) == 1, show(ack_of(acks, "900.r1.4")))
+	local go = ack_of(acks, "900.r1.5")
+	local first_to = nil
+	for _, call in world.calls do
+		if call.verb == "rewind_to" and first_to == nil then first_to = call end
+	end
+	check("rewind-to: Rewind here goes with omp's pick and page, then waits", go.status == "confirming" and go.rewind.kind == "go"
+		and first_to.pick == "main/8" and first_to.sf == "s:3" and not first_to.cancel, show(go))
+	check("rewind-to: another program refuses", ack_of(acks, "900.r1.6").status == "refused", show(ack_of(acks, "900.r1.6")))
+	check("rewind-to: a rewind the page gave up on never runs", ack_of(acks, "900.r1.7").status == "refused", show(ack_of(acks, "900.r1.7")))
+	check("rewind-to: Cancel closes omp's page at once", ack_of(acks, "900.r1.8").status == "done" and last_call(world, "rewind_to").cancel == true, show(ack_of(acks, "900.r1.8")))
+	-- The receipt step looks at each waiting ack until its verb says it is over.
+	acks = tick(acks, ctx)
+	check("a waiting ack waits while omp has not answered", ack_of(acks, "900.r1.1").status == "confirming" and count(world, "rewind_poll", 5) == 3)
+	world.rewind_poll = "done"
+	acks = tick(acks, ctx)
+	check("an ack is done once omp answered", ack_of(acks, "900.r1.1").status == "done" and ack_of(acks, "900.r1.5").status == "done")
 end
 
 -- Undo on the mark of a rewind made in omp's pane: only an omp the block

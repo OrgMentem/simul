@@ -421,24 +421,29 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
   10 seconds of the rewind. A Simul reload at that moment misses it.
-- The rewind page copies what omp's pane holds when the page opens. Tern can
-  drop the oldest turns of a very long pane, and those turns are not on the
-  page. A turn that goes on while the page is open does not change there.
-- The rewind page's first read copies at most 12,000 of omp's nodes, so a
-  long turn can leave older messages for **Earlier messages**. Each
-  **Earlier messages** adds as many again, up to 40 messages in all.
-- The rewind page lists your own messages. omp's own messages, such as a
-  handoff, stay inside the turn before them.
-- The rewind page reads agents in this Tern window only. For an agent in
-  another window it shows why it cannot read it.
-- **Rewind** on the rewind page goes only while omp's pane shows what the
-  page showed: the same messages of yours on the same branch, the picked one
-  with the same words. Otherwise the page reads the pane again and says so.
-  Steps that a working turn adds after your newest message do not count.
-  The message fills the card's field under the same rule as a rewind in the
-  pane.
-- A rewind with no answer in 20 seconds leaves the page waiting with a note.
-  The window does not run it after that, so a second try is safe.
+- The rewind page is omp's own rewind page, which opens in omp's pane while
+  Simul shows it. On the Mac, omp's pane shows that page too until you
+  rewind or cancel. omp's page holds no queued message: with messages in
+  omp's queue the page does not open.
+- The rewind page copies at most 12,000 of omp's nodes for your 4 newest
+  messages, and as many again for each **Earlier messages**. Each read
+  stores the whole copy, so a move on a page with thousands of steps waits
+  longer.
+- A tap and the arrows go to omp, and the page shows omp's pick after omp
+  moved it: about half a second to a second and a half. While a move is on
+  its way, **Rewind here** waits.
+- **Rewind here** goes only while omp's page and its pick are the ones the
+  page shows. Otherwise the page reads omp's page again and says so.
+- The rewind page waits for Simul's omp extension to report the rewind.
+  Without the extension, or when omp asks something first (a summary of the
+  branch) and you do not answer, the page says after 20 seconds that no
+  answer came. omp may still rewind when you answer it in its pane: check
+  omp's pane before you rewind again. A **Rewind here** that waited more than
+  20 seconds to reach omp does not run.
+- A message that reaches omp's queue while the page is open, such as
+  another agent's steer, goes when you rewind, as with omp's own page.
+- omp's filter (`f` in omp's pane) is not on the page. Open it in omp's pane.
+- The rewind page reads agents in this Tern window only.
 - Simul tells omp by the program of the pane's command line. It skips shell
   setup, such as `cd /work && omp`, but not a wrapper script that starts omp
   under another name.

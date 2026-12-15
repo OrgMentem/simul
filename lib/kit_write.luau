@@ -417,8 +417,10 @@ local function plan(st, draft, quick_cell)
 		-- The paths draft of a Move to Kit, kept while Kit plans Also use for it.
 		local paths = write.paths_plan
 		write.name_form, write.paths_plan = nil, nil
-		if paths and (why or not raw or raw.phase ~= "planned") then
-			-- Also use did not plan: the paths draft stands, as it was.
+		-- Also use did not plan: the paths draft stands, as it was. A refusal that needs the reader
+		-- (consent, an open Undo entry, an owner such as chezmoi, a secret) shows as for any draft.
+		if paths and (why or not raw or raw.phase ~= "planned")
+			and not (raw and (raw.consentTarget or raw.openUndo or raw.chezmoiOwner or raw.code or raw.manualEdit)) then
 			write.plan, write.request, write.error = paths.plan, paths.request, nil
 			return
 		end

@@ -2749,5 +2749,18 @@ do
 		and not has(View.sheet(page, mac), "get it through Also use"))
 	Kit.event(page, { ev = "action", act = "kit-w-details" })
 	check("Details names Also use", has(View.sheet(page, mac), "Spheres that list this folder get it through Also use."))
+	Kit.event(page, { ev = "action", act = "kit-w-clear" })
+	while #queue > 0 do reply(raw) end
+	Kit.event(page, { ev = "action", act = "kit-w-adopt-folder" })
+	Kit.event(page, { ev = "action", act = "kit-w-folder-pick", value = "/home/work/shared" })
+	reply(paths_plan("paths-3"))
+	reply({ version = 1, refused = "Allow changes to /home/Studio/.agents first", consentTarget = "/home/Studio/.agents" })
+	check("a consent refusal of the Also use draft asks for consent instead of keeping the paths draft",
+		page.write.plan == nil and page.write.form ~= nil and page.write.form.kind == "consent")
 	Kit.leave(page)
+	local reloaded = Kit.init({}, api, { write = { request = { op = "adopt-bundle", path = "/home/work/shared", alsoUse = true },
+		paths_plan = { plan = paths_plan("paths-4"), request = { op = "adopt-bundle", path = "/home/work/shared" } } } },
+		{ render = function() end, focus = function() end })
+	check("a reload during the Also use draft keeps the paths draft", reloaded.write.plan ~= nil and reloaded.write.plan.id == "paths-4"
+		and reloaded.write.request.alsoUse == nil and reloaded.write.paths_plan == nil)
 end

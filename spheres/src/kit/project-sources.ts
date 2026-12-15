@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { canonicalPath } from "../anchors.ts";
 import { isMap } from "../spheres-file.ts";
 import { projectKit, type KitScan } from "./scan.ts";
+import { ompProfileName } from "../move/common.ts";
 
 /*
  * The project files that omp's own discovery reads for a projects folder, for
@@ -28,6 +29,25 @@ import { projectKit, type KitScan } from "./scan.ts";
  *                             commands, rules, agents, mcp.json and .mcp.json
  * The project root is the Git root, or the highest folder below home. Context
  * files (AGENTS.md, CLAUDE.md, SYSTEM.md) are not here: a Kit check does not read them.
+ *
+ * The user sources that omp 19.6.1 reads for the same items and that Kit's own
+ * scan does not read (Kit reads the items in the agent folder, managed-skills,
+ * ~/.agents and the configured extension packages):
+ *   config/settings.ts, discovery/builtin.ts, discovery/omp-extension-roots.ts
+ *                             the agent folder's config.yml, config.yaml and settings.json:
+ *                             only the settings in DISCOVERY_SETTINGS, so that saving a model
+ *                             role or a theme does not count as a change
+ *   discovery/builtin.ts      the agent folder's RULES.md
+ *   discovery/skillshare.ts   the agent folder's skills.lock.json
+ *   discovery/agents.ts       ~/.agent: skills, rules, commands
+ *   discovery/helpers.ts, extensibility/plugins/loader.ts (via utils dirs.ts getPluginsDir)
+ *                             the plugins folder's installed_plugins.json, omp-plugins.lock.json
+ *                             and package.json, which name the installed plugins. The folder is
+ *                             <data root>/plugins: the config root ~/<PI_CONFIG_DIR or .omp>, under
+ *                             profiles/<name> for a named profile, or $XDG_DATA_HOME/omp (and the
+ *                             same profile folder) when that exists. Kit stamps both candidates.
+ * omp 19.6.1 does not read ~/.claude, ~/.codex or ~/.config/opencode for discovery
+ * (discovery/claude.ts, codex.ts and opencode.ts read only project folders).
  */
 const AT_FOLDER = [
 	".omp/rules", ".omp/commands", ".omp/extensions", ".omp/mcp.json", ".omp/.mcp.json", ".omp/settings.json",
@@ -41,6 +61,21 @@ const TO_PROJECT_ROOT = [
 	".agent/skills", ".agent/rules", ".agent/commands", ".agents/skills", ".agents/rules", ".agents/commands",
 ];
 const TO_FILESYSTEM_ROOT = [".omp/agents"];
+const IN_AGENT_DIR = ["RULES.md", "skills.lock.json"];
+const SETTINGS_FILES = ["config.yml", "config.yaml", "settings.json"];
+/*
+ * The settings that change what a check finds, from omp 19.6.1: extensibility/settings.ts
+ * (extensions, disabledExtensions, enabledExtensions, skills.*, commands.*),
+ * config/model-settings.ts (disabledProviders, the provider switches of capability/index.ts),
+ * mcp/settings.ts (mcp.enableProjectConfig, mcp.allowedServers), task/settings.ts
+ * (task.disabledAgents) and export/ttsr-settings.ts (ttsr.*, which places the rules). A
+ * sphere's own settings block adds the ids that it names, as Kit's plan reads them.
+ * A policy warning can depend on the model roles; that warning count alone is not followed.
+ */
+const DISCOVERY_SETTINGS = ["extensions", "disabledExtensions", "enabledExtensions", "disabledProviders", "skills.*", "commands.*",
+	"mcp.enableProjectConfig", "mcp.allowedServers", "task.disabledAgents", "ttsr.*"];
+const IN_HOME = [".agent/skills", ".agent/rules", ".agent/commands"];
+const IN_PLUGINS_DIR = ["installed_plugins.json", "omp-plugins.lock.json", "package.json"];
 const IN_EXTENSION_ROOT = ["package.json", "plugin.json", "skills", "commands", "rules", "agents", "mcp.json", ".mcp.json"];
 const STAMP_LIMIT = 4_000;
 
@@ -65,6 +100,20 @@ function aboveProjects(dir: string, home: string) {
 }
 
 type Layer = { exists: false } | { exists: true; config?: Record<string, unknown> };
+
+/** The values of `ids` in a config, nested or written as a dotted key; `prefix.*` takes the whole group. */
+function pickSettings(config: Record<string, unknown>, ids: readonly string[]) {
+	const picked: Record<string, unknown> = {};
+	for (const id of ids) {
+		const group = id.endsWith(".*"), parts = (group ? id.slice(0, -2) : id).split(".");
+		let value: unknown = config;
+		for (const part of parts) value = isMap(value) ? value[part] : undefined;
+		if (value !== undefined) picked[id] = value;
+		for (const [key, flat] of Object.entries(config))
+			if (group ? key.startsWith(`${parts.join(".")}.`) : key === id && parts.length > 1) picked[key] = flat;
+	}
+	return picked;
+}
 
 /** A config file as omp's settings read it; an unreadable one exists without a config. */
 function layer(file: string, parse: (text: string) => unknown): Layer {
@@ -110,6 +159,20 @@ export function projectSources(scan: KitScan, folders: Iterable<string>): Projec
 	if (!userYaml.exists) userYaml = layer(path.join(agentDir, "config.yaml"), yaml);
 	const userJson = layer(path.join(agentDir, "settings.json"), json);
 	const bundles = new Set(scan.bundles.map(bundle => canonicalPath(bundle.path)));
+	const stamps: string[] = [];
+	const ids = [...new Set([...DISCOVERY_SETTINGS, ...(scan.policy.present ? scan.policy.spheres.flatMap(sphere => Object.keys(sphere.settings)) : [])])].sort();
+	for (const name of SETTINGS_FILES) {
+		const file = path.join(agentDir, name), read = layer(file, name.endsWith(".json") ? json : yaml);
+		if (read.exists && !read.config) unverified = true;
+		stamps.push(`${file}\0${!read.exists ? "-" : read.config ? JSON.stringify(pickSettings(read.config, ids)) : "?"}`);
+	}
+	// Both folders that omp could keep plugins in (utils dirs.ts DirResolver); a missing one stamps as missing.
+	const profile = ompProfileName(), named = profile && profile !== "default" ? ["profiles", profile] : [];
+	const data = process.env.XDG_DATA_HOME;
+	const pluginDirs = [path.join(home, process.env.PI_CONFIG_DIR || ".omp", ...named, "plugins"), ...(data ? [path.join(data, "omp", ...named, "plugins")] : [])];
+	for (const name of IN_AGENT_DIR) sources.add(path.join(agentDir, name));
+	for (const name of IN_HOME) sources.add(path.join(home, name));
+	for (const dir of pluginDirs) for (const name of IN_PLUGINS_DIR) sources.add(path.join(dir, name));
 	for (const folder of folders) {
 		for (const name of AT_FOLDER) sources.add(path.join(folder, name));
 		for (let dir = folder; !aboveProjects(dir, home); dir = path.dirname(dir)) {
@@ -136,7 +199,6 @@ export function projectSources(scan: KitScan, folders: Iterable<string>): Projec
 			else sources.add(root);
 		}
 	}
-	const stamps: string[] = [];
 	let left = STAMP_LIMIT;
 	// Each source and each folder entry read takes one from the budget, so a huge folder cannot make the walk long.
 	const visit = (file: string): boolean => {

@@ -250,7 +250,9 @@ local function status(st)
 	-- stay in view while the full scan runs.
 	if st.pending == "full" then
 		table.insert(out, { text = "Checking with omp", short = "Checking", busy = true,
-			title = if st.provisional then "These rows are from the last check. Kit is checking with omp again." else "Kit is checking with omp." })
+			title = if st.provisional == "cache" then "These rows are from the last check. Kit is checking with omp again."
+				elseif st.provisional == "paint" then "These rows are estimates. Kit is checking with omp."
+				else "Kit is checking with omp." })
 	elseif st.model.reach_stale then
 		table.insert(out, { text = "May have changed", short = "Check with omp", label = "Check with omp",
 			title = "What omp loads may have changed. Check with omp.", act = if st.pending then nil else "kit-refresh" })
@@ -805,7 +807,7 @@ local function cost_rows(st, drawer)
 				actions = { click = if pick then "kit-sphere=" .. col.name elseif drawer then "kit-cost-view=" .. col.name else "kit-column=" .. col.index } },
 				nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
 					if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
-						if col.estimated and st.model.omp.status == "ready" then "Estimate" else nil), " · "), "p") else nil,
+						if col.estimated and (st.model.omp.status == "ready" or st.model.omp.status == "checking") then "Estimate" else nil), " · "), "p") else nil,
 					if warning and not draft then U.icon("warn") else nil,
 					if not draft then U.text("kit-sum-total", if cost then cost_brief(cost, warning) else count(col, true), "total") else nil)))
 		end

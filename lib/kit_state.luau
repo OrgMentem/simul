@@ -214,6 +214,8 @@ end
 local function run_queued(st)
 	local act = st.queued
 	if not act or not st.model or st.provisional or not st.active then return end
+	-- A write or a grant that still runs would refuse the form; its scan reply opens it.
+	if st.write_busy or st.recover_id or st.recovery or st.consent_pending then return end
 	-- A tour that began before the scan comes back after the form.
 	if st.tour then st.tour_pending = true end
 	st.queued, st.tour, st.tip, st.display = nil, nil, nil, nil
@@ -258,7 +260,8 @@ local function receive(st, data, mode)
 		if not light then Write.secret_status(st, data) end
 		Git.refresh(st, light)
 	end
-	if mode ~= "light" then st.provisional = shown or nil end
+	-- `provisional`: "cache" (the last check, from disk) or "paint" (estimates).
+	if mode ~= "light" then st.provisional = if shown then mode else nil end
 	st.stamp += 1
 	-- A failed first full scan keeps its error under estimates: no full scan runs then.
 	if not (light and st.provisional) then st.error = nil end

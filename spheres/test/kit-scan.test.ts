@@ -474,6 +474,40 @@ test("the fingerprint follows configured skill folders, and a source walk past i
 	expect(kit(["--refresh", walked.fingerprint])).toMatchObject({ unchanged: true, sourcesUnverified: true });
 });
 
+test("the fingerprint follows the user sources that omp reads and Kit does not list", () => {
+	const f = fixture("user-sources");
+	let profile: Record<string, string> = {};
+	const kit = (args: string[]) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin", ...profile } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	let last = kit(["--refresh"]).fingerprint;
+	const changed = (what: string) => {
+		const light = kit(["--refresh", last]);
+		expect(light.unchanged, what).toBeUndefined();
+		expect(light.fingerprint, what).not.toBe(last);
+		expect(kit(["--reach"]).fingerprint, what).toBe(light.fingerprint);
+		last = light.fingerprint;
+	};
+	// omp 19.6.1 reads ~/.agent (Kit lists ~/.agents only); it does not read ~/.claude for discovery.
+	skill(f.p(".agent"), "user-agent-skill", "A user skill that only omp finds.");
+	changed("a new skill in ~/.agent/skills");
+	const config = path.join(f.agentDir, "config.yml");
+	const edit = (change: object) => fs.writeFileSync(config, Bun.YAML.stringify({ ...Bun.YAML.parse(fs.readFileSync(config, "utf8")) as object, ...change }));
+	edit({ skills: { enableAgentsUser: false } });
+	changed("a provider switch in the user config.yml");
+	// A saved model role is not something discovery reads.
+	edit({ modelRoles: { default: "kit-fixture/fixture-model" } });
+	expect(kit(["--refresh", last]).unchanged).toBe(true);
+	profile = { OMP_PROFILE: "work" };
+	last = kit(["--refresh"]).fingerprint;
+	put(f.p(".omp", "profiles", "work", "plugins", "installed_plugins.json"), "{}\n");
+	changed("a plugin registry in the named profile's plugins folder");
+	expect(kit(["--refresh", last]).unchanged).toBe(true);
+});
+
 test("a batch check keeps each finished job, the error of a failed job, and null for jobs past its deadline", async () => {
 	// The worker races a job that never settles against the platform clock inside omp, where fake timers do not reach.
 	const started = performance.now();

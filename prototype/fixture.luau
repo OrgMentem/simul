@@ -199,6 +199,7 @@ fixture.SCENARIOS = {
 	"cancelled", -- MAIL and DEPS: questions you cancelled (lib/v_cancelled.luau)
 	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau), SITE's reply before your answers
 	"interrupted", -- baseline; LEDGER's turn was interrupted before it replied (Esc): its card says so
+	"midturn", -- pair and two working agents that wait for you to act outside the chat (mid-turn requests): NAS by its text, SIGN by its needs_you call
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -1371,6 +1372,12 @@ type Spec = {
 	-- An idle summary (`idle_summary`) written this many seconds before the
 	-- scenario began (default 4200).
 	summary_age: number?,
+	-- A working agent's open mid-turn request (TurnFacts.midturn): from the
+	-- classifier (its quote as `need`, its short words as `short`) or from a
+	-- `needs_you` call (signal), made this many seconds before the scenario began.
+	midturn: { source: C.ReasonSource, need: string, short: string?, ago: number }?,
+	-- A working agent's stream (fixture.stream), in place of the default one.
+	script: { ScriptItem }?,
 }
 
 local function idle_agent(pane: number, title: string, project: string, age: number, text: string): Spec
@@ -1612,6 +1619,41 @@ local function lean(idle: boolean): { Spec }
 		table.insert(specs, all[9010])
 		table.insert(specs, all[9012])
 	end
+	return specs
+end
+
+-- `pair` and two working agents that wait for you to act outside the chat:
+-- NAS asked for a security key in its text (the classifier read it), SIGN
+-- called needs_you (the action is the need).
+local function midturn(): { Spec }
+	local specs = lean(false)
+	local ask = "A security key prompt should be open on this Mac for the DSM sign-in, so please click \"Use a security key\" and approve with Touch ID. I'll change the recycle bin setting once the page moves on."
+	table.insert(specs, {
+		pane = 9701, state = "working", title = "\u{f048b} NAS: Turn off the recycle bin on the share", project = "ledger-app", age = 140,
+		model = "Opus 5.5", session = 3, version = LATEST, context = 0.31, cache = { age = 20, ttl = 3600 },
+		tool = { name = "bash", target = "sleep 5 && agent-browser snapshot" },
+		midturn = { source = "classifier", need = ask, short = "Approve the security key prompt with Touch ID", ago = 40 },
+		prompt = "Turn off the recycle bin on the media share of the NAS.",
+		script = {
+			{ k = "text", text = "I will open DSM in the signed-in browser and find the share's settings." },
+			{ k = "call", name = "bash", target = "agent-browser open https://nas.local:5001", full = "agent-browser open https://nas.local:5001", out = "Opened DSM: the sign-in page asks for a security key.", secs = 3 },
+			{ k = "text", text = ask },
+			{ k = "call", name = "bash", target = "sleep 5 && agent-browser snapshot", full = "sleep 5 && agent-browser snapshot", out = "", secs = 5 },
+		},
+	})
+	table.insert(specs, {
+		pane = 9702, state = "working", title = "\u{f0306} SIGN: Rotate the deploy token", project = "pixel-forge", age = 90,
+		model = "Sonnet 5.5", session = 4, version = LATEST, context = 0.18, cache = { age = 10, ttl = 3600 },
+		tool = { name = "needs_you", target = nil },
+		midturn = { source = "signal", need = "Approve the Bitwarden sign-in on your phone", ago = 12 },
+		prompt = "Rotate the deploy token in the vault and update the CI secret.",
+		script = {
+			{ k = "text", text = "I will sign in to the vault with the CLI and rotate the token." },
+			{ k = "call", name = "bash", target = "bw login --method 1", full = "bw login --method 1", out = "Waiting for the device approval…", secs = 2 },
+			{ k = "call", name = "needs_you", target = "Approve the Bitwarden sign-in on your phone", full = "Approve the Bitwarden sign-in on your phone", out = "The user sees your request.", secs = 1 },
+			{ k = "call", name = "bash", target = "bw unlock --check", full = "bw unlock --check", out = "", secs = 4 },
+		},
+	})
 	return specs
 end
 
@@ -2705,6 +2747,8 @@ local function specs_of(name: string): { Spec }
 		built = askposts()
 	elseif name == "interrupted" then
 		built = interrupted()
+	elseif name == "midturn" then
+		built = midturn()
 	elseif name == "deck" then
 		built = deck()
 	else
@@ -2987,6 +3031,8 @@ local function agent_of(view: View, t0: number): simul.Agent
 		hands = hands,
 		turn_started = if same then t0 - (spec.turn_age or spec.age) else view.since,
 		reason_kind = if same and spec.reason then spec.reason.kind else nil,
+		request_dismissed = fixture.requests[tostring(spec.pane) .. ":request_dismissed"],
+		request_read = fixture.requests[tostring(spec.pane) .. ":request_read"],
 		prompt_from = spec.prompt_from,
 		undrawn = if lost then true else nil,
 	}
@@ -3145,6 +3191,12 @@ function fixture.turns(now: number): C.Turns
 			facts.text = spec.turn_text or spec.text
 			facts.stop = spec.stop
 			facts.error = spec.error
+		end
+		local open = spec.midturn
+		if same and view.state == "working" and open ~= nil then
+			local requests: { C.Request }? = if open.source == "classifier"
+				then { { quote = open.need, kind = "use", need = open.short, required = true, only_user = true } } else nil
+			facts.midturn = { kind = "midturn", source = open.source, need = open.need, requests = requests, at = t0 - open.ago }
 		end
 		if same then
 			facts.reason = spec.reason
@@ -3436,7 +3488,7 @@ function fixture.stream(pane: number): C.Stream?
 			answers_timed_out = if answered ~= nil then answered.timed_out else nil,
 			answers_cancelled = if answered ~= nil then answered.cancelled else nil }
 	end
-	local script = if pane == 9003 then RELEASE elseif pane == 9005 then REDESIGN else {
+	local script = if pane == 9003 then RELEASE elseif pane == 9005 then REDESIGN elseif view.spec.script ~= nil then view.spec.script else {
 		stream_say("I will read the project notes and check the current change."),
 		stream_call("read", project_dir(view.spec.project) .. "/README.md", 2, "Project notes and test commands."),
 		stream_think("Checking the change", "The current change needs a focused test before I continue."),
@@ -3446,7 +3498,7 @@ function fixture.stream(pane: number): C.Stream?
 	for _, item in script do duration += item.secs or 2 end
 	local at = epoch(os.time()) - duration
 	local stream: C.Stream = { items = {}, omitted = 0, whole = true, started = at,
-		prompt = if pane == 9003 then RELEASE_PROMPT elseif pane == 9005 then REDESIGN_PROMPT else PROTO_PROMPTS[pane] or "Check the current change and run its tests." }
+		prompt = if pane == 9003 then RELEASE_PROMPT elseif pane == 9005 then REDESIGN_PROMPT else view.spec.prompt or PROTO_PROMPTS[pane] or "Check the current change and run its tests." }
 	for i, item in script do
 		local copy: C.StreamItem = { k = item.k, text = item.text, title = item.title, name = item.name,
 			id = "fixture-" .. tostring(i), target = item.target, full = item.full, out = item.out, failed = item.failed }
@@ -3729,6 +3781,14 @@ function fixture.dismiss(pane: number, auto: boolean?, snooze: boolean?)
 	m.snoozed[tostring(pane)] = if snooze == true then true else nil
 	m.alerts[tostring(pane)] = nil
 	put(K.mut, m)
+end
+
+-- A mid-turn request you dismissed or read, by pane and field
+-- ("request_dismissed", "request_read"): its `at`, as the window's
+-- simul.mark_request keeps it (in this window only).
+fixture.requests = {} :: { [string]: number }
+function fixture.mark_request(pane: number, field: string, at: number)
+	fixture.requests[tostring(pane) .. ":" .. field] = at
 end
 
 -- You read the agent's card in Simul, as the window's `mark_read` does: it
@@ -4458,8 +4518,14 @@ function verbs.edit_turn(pane: number, text: string, in_pane: boolean?): (boolea
 	return true, nil
 end
 
--- The rewind page's read (lib/rewind_page.luau): five turns of omp's own
--- nodes (prototype/rewind_turns.luau), the newest under the agent's prompt.
+-- The rewind page (lib/rewind_page.luau): omp's own rewind page for five
+-- turns (prototype/rewind_turns.luau), the newest under the agent's prompt.
+local function rewind_prompt(pane: number): string?
+	local stream = fixture.stream(pane)
+	local prompt = if stream ~= nil then stream.prompt else nil
+	return if type(prompt) == "string" and prompt ~= "" then prompt else nil
+end
+
 function verbs.rewind_read(pane: number, want: number): (any?, string?)
 	record("rewind_read", pane)
 	if not fixture.enabled then
@@ -4468,9 +4534,28 @@ function verbs.rewind_read(pane: number, want: number): (any?, string?)
 	if find(pane, os.time()) == nil then
 		return nil, "no such agent"
 	end
-	local stream = fixture.stream(pane)
-	local prompt = if stream ~= nil then stream.prompt else nil
-	return require("./rewind_turns").read(if type(prompt) == "string" and prompt ~= "" then prompt else nil, want), nil
+	return require("./rewind_turns").read(pane, rewind_prompt(pane), want), nil
+end
+
+function verbs.rewind_do(pane: number, op: any): (boolean, string?, string?)
+	record("rewind_do", pane)
+	if not fixture.enabled then
+		return false, "the fixture is off"
+	end
+	return true, nil, require("./rewind_turns").move(pane, op)
+end
+
+-- Rewind here: a message of yours comes back as the card's Edit & resend's does.
+function verbs.rewind_to(pane: number, pick: string?): (boolean, string?)
+	record("rewind_to", pane)
+	local ok, text = require("./rewind_turns").rewind(pane, pick, rewind_prompt(pane))
+	if not ok then
+		return false, "omp's pick moved: check it, then rewind"
+	end
+	if text ~= nil then
+		return verbs.edit_turn(pane, text, true)
+	end
+	return true, nil
 end
 
 -- omp's `/resume` of the session a rewind left (Undo on the card's mark):

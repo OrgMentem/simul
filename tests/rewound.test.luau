@@ -282,4 +282,16 @@ do
 	check("card link: a resend whose rewind the feed told stayed in A: no Undo after a session change", not Rewound.can_unresend(48))
 end
 
+-- The rewind page waits for a branch move after its own Rewind here: not
+-- one from before it, nor the newest move it already knew.
+do
+	Rewound.observe(60, "A", "", 1000, { from = "a", to = "b", at = 999.5 }, 900)
+	local before = Rewound.move_key(60)
+	check("a move from before the rewind is not it", not Rewound.moved_after(60, 1000, before))
+	Rewound.observe(60, "A", "", 1001, { from = "a", to = "b", at = 1000.2 }, 900)
+	check("a move in the same second it already knew is not it either", not Rewound.moved_after(60, 1000, Rewound.move_key(60)))
+	Rewound.observe(60, "A", "", 1002, { from = "b", to = "c", at = 1001.4 }, 900)
+	check("a new move after it is", Rewound.moved_after(60, 1000, before))
+end
+
 T.done()

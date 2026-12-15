@@ -166,6 +166,13 @@ export type Agent = {
 	-- this epoch s: the agent keeps its real state, but sits in the working
 	-- lane until it ends.
 	handing_off: number?,
+	-- Its working turn's open mid-turn request (TurnFacts.midturn, a
+	-- `midturn` reason with its `at`): it waits for you to act outside the
+	-- chat while its turn goes on (`simul.mid_turn`).
+	midturn: Contracts.Reason?,
+	-- The spell's `request_dismissed` and `request_read` (Spell).
+	request_dismissed: number?,
+	request_read: number?,
 }
 
 export type Launch = Pane.Launch
@@ -222,6 +229,12 @@ export type Spell = {
 	returned: boolean?,
 	result: string?,
 	held: Spell?,
+	-- A working spell's mid-turn request (simul.mid_turn) that you dismissed,
+	-- and the one whose card you read, each by the request's `at`
+	-- (`simul.mark_request`). Kept apart from `dismissed` and `read`: they
+	-- end no crew link and say nothing of the turn's end.
+	request_dismissed: number?,
+	request_read: number?,
 }
 export type Since = { [string]: Spell }
 
@@ -287,6 +300,8 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		returned = if entry.returned == true then true else nil,
 		result = if type(entry.result) == "string" then entry.result else nil,
 		held = if nested then nil else read_spell(entry.held, true),
+		request_dismissed = if type(entry.request_dismissed) == "number" then entry.request_dismissed else nil,
+		request_read = if type(entry.request_read) == "number" then entry.request_read else nil,
 	}
 end
 
@@ -823,6 +838,34 @@ function simul.newly_waiting(prev: { [number]: string }, agents: { Agent }): { A
 	return out
 end
 
+-- The time of each listed agent's open mid-turn request (`simul.mid_turn`),
+-- by pane, for `simul.newly_asking` at the next poll.
+function simul.asking(agents: { Agent }): { [number]: number }
+	local out: { [number]: number } = {}
+	for _, agent in agents do
+		local request = agent.midturn
+		if request ~= nil and simul.mid_turn(agent) then
+			out[agent.pane] = request.at or 0
+		end
+	end
+	return out
+end
+
+-- The agents whose mid-turn request is new since the last poll (`before`,
+-- `now`: simul.asking of both polls): none before, or one made at another
+-- time. Not the focused pane: the user is looking at it. Tern raises no
+-- alert for a working agent, so this is the only signal besides the card.
+function simul.newly_asking(before: { [number]: number }, now: { [number]: number }, agents: { Agent }): { Agent }
+	local out: { Agent } = {}
+	for _, agent in agents do
+		local at = now[agent.pane]
+		if at ~= nil and before[agent.pane] ~= at and not agent.focused then
+			table.insert(out, agent)
+		end
+	end
+	return out
+end
+
 -- Whether a finished turn gets Simul's sound: the agent reported `done` or
 -- `failed` (a closed or exited agent is not a finished turn), the user is not
 -- looking at its pane, and Tern raised no alert of its own for it. Returns the
@@ -896,6 +939,12 @@ end
 -- clear one on Tern 0.9.44, lib/alert.luau). After a restart, Tern's alert for the
 -- old omp's exit is not one: the turn it carries counts.
 function simul.seen(agent: Agent): boolean
+	-- A mid-turn request is seen when you read its own card, or look at the
+	-- pane now: a look earlier in the working spell was not at it.
+	local request = agent.midturn
+	if request ~= nil and simul.mid_turn(agent) then
+		return agent.focused or agent.request_read == request.at
+	end
 	if agent.read == true then
 		return true
 	end
@@ -926,6 +975,7 @@ local IMPORTANCE: { [string]: number } = {
 	undrawn = 1,
 	dialog = 1,
 	waiting = 1,
+	midturn = 1,
 	asks = 2,
 	offers = 3,
 	blocked = 4,
@@ -995,9 +1045,43 @@ function simul.finished(agent: Agent): boolean
 	return agent.from == "working" or agent.from == "waiting_input" or agent.alert or agent.alerted == true
 end
 
+-- Whether a working agent waits for you to act outside the chat while its
+-- turn goes on (a mid-turn request, CONTEXT.md): its turn's request is open
+-- and you have not dismissed that request (`request_dismissed`, by its
+-- `at`). A later request (newer text that asks again, another `needs_you`
+-- call) brings the card back. It is no finished turn: the card goes back to
+-- working when the request ends.
+function simul.mid_turn(agent: Agent): boolean
+	local request = agent.midturn
+	if agent.state ~= "working" or request == nil or request.at == nil or agent.undrawn == true then
+		return false
+	end
+	return agent.request_dismissed ~= request.at
+end
+
+-- `since` with the pane's current working spell marking one mid-turn request
+-- (`field`: "request_dismissed" or "request_read"), named by its `at`, which
+-- no other request shares. Unchanged when the pane does not work (the turn
+-- ended: the mark would name nothing) or holds that mark already.
+function simul.mark_request(since: Since, pane: number, field: string, at: number): Since
+	local key = tostring(pane)
+	local entry = since[key]
+	if entry == nil or entry.state ~= "working" or (entry :: any)[field] == at then
+		return since
+	end
+	local marked = table.clone(entry);
+	(marked :: any)[field] = at
+	local out = table.clone(since)
+	out[key] = marked
+	return out
+end
+
 -- Placement decides attention before the queue and roster count agents.
 function simul.needs_you(agent: Agent): boolean
 	if agent.placed_lane ~= nil then return agent.placed_lane == "needs" end
+	if simul.mid_turn(agent) then
+		return true
+	end
 	return agent.dismissed ~= true
 		and (agent.state == "waiting_input" or agent.undrawn == true or simul.finished(agent))
 end
@@ -1075,7 +1159,9 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question,
 			omp_session = a.omp_session, forked_from = a.forked_from, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
-			reason = if a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" } else nil,
+			reason = if simul.mid_turn(a) then a.midturn
+				elseif a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" }
+				else nil,
 		}
 	end
 	Links.prepare(rows, ledger)

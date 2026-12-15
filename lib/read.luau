@@ -43,7 +43,11 @@ export type State = {
 	since: number?, -- and its spell's start
 	state: string?, -- and its state
 	start: number?, -- when its clock started (your tap or key), nil until one
-	sent: { [number]: number }, -- pane -> the spell marked read: never sent again
+	-- A mid-turn request's card (Model.mid_turn) is read per request: its
+	-- `at` names it here and in `sent`, so a second request in the same
+	-- working spell is read again.
+	request: number?,
+	sent: { [number]: number }, -- pane -> the spell (or mid-turn request) marked read: never sent again
 	pending: { [number]: number }, -- pane -> the spell the rail dims until the list says
 	due: number?, -- the render asked for at the clock's end
 }
@@ -86,12 +90,15 @@ end
 function Read.step(s: State, subject: C.Agent?, now: number): (number?, number?, number?)
 	local fresh = s.input_at > s.used
 	s.used = s.input_at
-	if subject == nil or subject.seen or s.sent[subject.pane] == subject.since then
-		s.pane, s.since, s.state, s.start = nil, nil, nil, nil
+	local request = if subject ~= nil then Model.mid_turn(subject) else nil
+	local key = if subject == nil then nil elseif request ~= nil and request.at ~= nil then request.at else subject.since
+	if subject == nil or subject.seen or s.sent[subject.pane] == key then
+		s.pane, s.since, s.state, s.start, s.request = nil, nil, nil, nil, nil
 		return nil, nil, nil
 	end
-	if subject.pane ~= s.pane or subject.state ~= s.state then
-		s.pane, s.state = subject.pane, subject.state
+	local at = if request ~= nil then request.at else nil
+	if subject.pane ~= s.pane or subject.state ~= s.state or at ~= s.request then
+		s.pane, s.state, s.request = subject.pane, subject.state, at
 		s.start = if fresh then s.input_at else nil
 	elseif s.start == nil and fresh then
 		s.start = s.input_at
@@ -105,7 +112,7 @@ function Read.step(s: State, subject: C.Agent?, now: number): (number?, number?,
 	if now < due then
 		return nil, nil, due
 	end
-	s.sent[subject.pane] = subject.since
+	s.sent[subject.pane] = key :: number
 	return subject.pane, subject.since, nil
 end
 
@@ -119,16 +126,18 @@ function Read.settle(s: State, pane: number?, at: any)
 end
 
 -- roster.luau `view`: one step, a render at the clock's end, and the action
--- when it ends. `send(pane, since, state)` stores the action: true when it
+-- when it ends. `send(pane, since, state, request)` stores the action
+-- (`request`: a mid-turn card's request `at`, which alone it marks): true when it
 -- went, nil when it cannot go yet (a stale list, a full outbox; tried again
 -- at the next render), false when storing it failed (not tried again).
-function Read.view(roster: any, ctx: C.ViewCtx, send: (number, number, string) -> boolean?)
+function Read.view(roster: any, ctx: C.ViewCtx, send: (number, number, string, number?) -> boolean?)
 	local s: State = roster.read
 	local now = tern.now() :: number
 	local subject = Read.subject(ctx)
 	local pane, since, due = Read.step(s, subject, now)
 	if pane ~= nil and since ~= nil and subject ~= nil then
-		local went = send(pane, since, subject.state)
+		local request = Model.mid_turn(subject)
+		local went = send(pane, since, subject.state, if request ~= nil then request.at else nil)
 		if went == nil then
 			s.sent[pane] = nil
 		elseif went then

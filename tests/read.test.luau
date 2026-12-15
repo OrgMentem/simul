@@ -218,4 +218,42 @@ do
 	check("picking another member reads that one after its own HOLD_MS", pane == 3 and since == NOW - 400, tostring(pane))
 end
 
+-- A mid-turn request's card is read per request: a second request in the
+-- same working spell is read again.
+do
+	local s = Read.new()
+	local function asking(at: number)
+		return list_of({ agent(9, 500, { state = "working", reason = { kind = "midturn", source = "signal", need = "Touch the key", at = at } }) })
+	end
+	Read.touch(s, 0)
+	local pane = step(s, ctx_of(asking(510), 9), HOLD + 10)
+	check("midturn: the first request's card is read", pane == 9)
+	pane = step(s, ctx_of(asking(510), 9), HOLD + 20)
+	check("midturn: the same request is not read twice", pane == nil)
+	Read.touch(s, HOLD + 30)
+	step(s, ctx_of(asking(520), 9), HOLD + 40)
+	pane = step(s, ctx_of(asking(520), 9), 2 * HOLD + 40)
+	check("midturn: a second request in the same working spell is read again", pane == 9)
+end
+
+-- The read of a mid-turn card names its request (Read.view), so a late read
+-- marks only that request; a finished turn's read names none.
+do
+	local sent = {}
+	local roster = { read = Read.new(), cx = { render = function() end } }
+	local asking = list_of({ agent(9, 500, { state = "working", reason = { kind = "midturn", source = "signal", need = "Touch the key", at = 510.5 } }) })
+	Read.touch(roster.read, -HOLD - 10)
+	local ctx = ctx_of(asking, 9)
+	local env = getfenv(Read.view)
+	local real_tern = env.tern
+	env.tern = { now = function() return 0 end, timer = function() end }
+	Read.view(roster, ctx, function(pane, since, state, request) table.insert(sent, { pane, since, state, request }); return true end)
+	local finished = { read = Read.new(), cx = roster.cx }
+	Read.touch(finished.read, -HOLD - 10)
+	Read.view(finished, ctx_of(list, 5), function(pane, since, state, request) table.insert(sent, { pane, since, state, request }); return true end)
+	env.tern = real_tern
+	check("midturn: the read names the request it showed", sent[1] ~= nil and sent[1][1] == 9 and sent[1][4] == 510.5)
+	check("a finished turn's read names no request", sent[2] ~= nil and sent[2][1] == 5 and sent[2][4] == nil)
+end
+
 T.done()

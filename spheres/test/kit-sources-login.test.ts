@@ -4,9 +4,20 @@ import { expect, test } from "bun:test";
 import { read } from "./kit-engine-fixture";
 import { kitSourceCli, sourceFixture, upstreamPath, write, type SourceDraft } from "./kit-source-fixture";
 
-test("Use my Git login calls the credential helper only for the approved HTTPS host", async () => {
+const loginTest = "Use my Git login calls the credential helper only for the approved HTTPS host";
+
+/**
+ * An upstream behind loopback HTTPS hosts that ask for a login, and a credential helper approved for the first
+ * host. The helper records each host it serves. Each part of the login test starts here, so one test runs only
+ * a few Kit fetches.
+ */
+function loginHost() {
 	const f = sourceFixture();
 	const servers: { stop: (closeActiveConnections: boolean) => void }[] = [];
+	const close = () => {
+		for (const server of servers) server.stop(true);
+		f.close();
+	};
 	try {
 		const remote = f.remote();
 		const crt = f.rel("loopback.crt"), key = f.rel("loopback.key");
@@ -55,7 +66,7 @@ extendedKeyUsage = serverAuth
 			f.gitConfig(`http.${server.url.origin}.sslCAInfo`, crt);
 			return { url: new URL(`/${remote.bare.split("/").at(-1)}`, server.url), seen };
 		}
-		const approved = serve(), other = serve();
+		const approved = serve();
 		const marker = f.rel("helper-hosts");
 		const helper = write(f.rel("credential-fixture"), `#!/bin/sh
 case "$1" in
@@ -77,14 +88,24 @@ esac
 			const [status, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
 			return { status, stdout, stderr };
 		}
+		return { f, remote, serve, approved, marker, helper, source, close };
+	} catch (error) {
+		close();
+		throw error;
+	}
+}
+
+test(`${loginTest} (resolve)`, async () => {
+	const h = loginHost();
+	try {
+		const { remote, approved, marker, source } = h, other = h.serve();
 		const withoutLogin = await source("resolve", { input: approved.url.href, login: false });
 		expect(withoutLogin.status).not.toBe(0);
 		expect(approved.seen).toContainEqual({ authenticated: false, path: `${approved.url.pathname}/info/refs` });
 		expect(fs.existsSync(marker)).toBe(false);
 		const withLogin = await source("resolve", { input: approved.url.href, login: true });
 		if (withLogin.status !== 0) throw new Error(JSON.stringify({ withLogin, seen: approved.seen }));
-		const resolved = JSON.parse(withLogin.stdout);
-		expect(resolved.commit).toBe(remote.initial);
+		expect(JSON.parse(withLogin.stdout).commit).toBe(remote.initial);
 		expect(approved.seen).toContainEqual({ authenticated: true, path: `${approved.url.pathname}/info/refs` });
 		const hosts = read(marker).trim().split("\n");
 		expect([...new Set(hosts)]).toEqual([approved.url.host]);
@@ -93,8 +114,16 @@ esac
 		expect(other.seen).toContainEqual({ authenticated: false, path: `${other.url.pathname}/info/refs` });
 		expect(other.seen.some(request => request.authenticated)).toBe(false);
 		expect(read(marker).trim().split("\n")).toEqual(hosts);
+	} finally { h.close(); }
+});
 
-		const add = await source("add", { candidate: resolved.candidate, skills: [upstreamPath], spheres: ["a"] });
+test(`${loginTest} (check)`, async () => {
+	const h = loginHost();
+	try {
+		const { f, remote, approved, marker, source } = h;
+		const resolved = await source("resolve", { input: approved.url.href, login: true });
+		if (resolved.status !== 0) throw new Error(JSON.stringify({ resolved, seen: approved.seen }));
+		const add = await source("add", { candidate: JSON.parse(resolved.stdout).candidate, skills: [upstreamPath], spheres: ["a"] });
 		if (add.status !== 0) throw new Error(JSON.stringify(add));
 		const { draft } = JSON.parse(add.stdout) as { draft: SourceDraft };
 		f.apply(draft);
@@ -111,8 +140,14 @@ esac
 		if (update.status !== 0) throw new Error(JSON.stringify(update));
 		expect(f.current(id).commit).toBe(commit);
 		expect([...new Set(read(marker).trim().split("\n"))]).toEqual([approved.url.host]);
+	} finally { h.close(); }
+});
 
-		const named = serve(), trusted = f.rel("fixture-git-exec");
+test(`${loginTest} (named helper)`, async () => {
+	const h = loginHost();
+	try {
+		const { f, remote, marker, helper } = h;
+		const named = h.serve(), trusted = f.rel("fixture-git-exec");
 		const systemExec = f.git(f.root, "--exec-path");
 		fs.mkdirSync(trusted);
 		for (const name of ["git-remote-http", "git-remote-https", "git-upload-pack"]) {
@@ -123,7 +158,6 @@ esac
 		fs.copyFileSync(helper, namedHelper);
 		fs.chmodSync(namedHelper, 0o755);
 		f.gitConfig(`credential.${named.url.origin}.helper`, "kit-fixture");
-		fs.rmSync(marker);
 		const git = path.join(import.meta.dir, "../src/kit/source-git.ts");
 		const p = Bun.spawn([process.execPath, "-e", `
 			import { fetchSource } from ${JSON.stringify(git)};
@@ -134,14 +168,11 @@ esac
 		});
 		const [namedStatus, namedCommit, namedError] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
 		if (namedStatus !== 0) throw new Error(namedError);
-		expect(namedCommit.trim()).toBe(commit);
+		expect(namedCommit.trim()).toBe(remote.initial);
 		expect(named.seen).toContainEqual({ authenticated: true, path: `${named.url.pathname}/git-upload-pack` });
 		expect([...new Set(read(marker).trim().split("\n"))]).toEqual([named.url.host]);
-	} finally {
-		for (const server of servers) server.stop(true);
-		f.close();
-	}
-}, 15_000);
+	} finally { h.close(); }
+});
 
 test("Kit refuses static HTTP before it starts downloading loose Git objects", async () => {
 	const f = sourceFixture();
@@ -166,4 +197,4 @@ test("Kit refuses static HTTP before it starts downloading loose Git objects", a
 		expect(requests).toContain("/static.git/info/refs");
 		expect(requests.some(file => file.startsWith("/static.git/objects/"))).toBe(false);
 	} finally { server.stop(true); f.close(); }
-}, 7_000);
+});

@@ -312,6 +312,20 @@ local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?,
 		return { kind = if asked then "dialog" else "waiting", source = "signal" }
 	end
 	local open = open_todos(facts)
+	-- A working agent in needs you waits for you to act outside the chat
+	-- (simul.mid_turn): its turn has not finished, so no finished turn's
+	-- reason applies.
+	local request = agent.midturn
+	if simul.mid_turn(agent) and request ~= nil then
+		return {
+			kind = "midturn",
+			source = request.source,
+			need = request.need,
+			open_todos = open,
+			requests = request.requests,
+			at = request.at,
+		}
+	end
 	if agent.result == "failed" then
 		return { kind = "failed", source = "signal", open_todos = open }
 	elseif agent.link_reason then
@@ -786,8 +800,9 @@ function WModel.key(list: C.List): string
 			table.insert(parts, field(reason.need))
 			table.insert(parts, field(reason.confidence))
 			table.insert(parts, field(reason.open_todos))
+			table.insert(parts, field(reason.at))
 			for _, request in reason.requests or {} do
-				table.insert(parts, request.kind .. "\2" .. request.quote)
+				table.insert(parts, request.kind .. "\2" .. request.quote .. "\2" .. field(request.need))
 			end
 			if reason.earlier ~= nil then
 				table.insert(parts, "\3" .. field(reason.earlier.at))

@@ -125,6 +125,7 @@ local STATES: { [string]: boolean } = { working = true, waiting_input = true, id
 local KINDS: { [string]: boolean } = {
 	undrawn = true, dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
 	done = true, unsure = true, finished = true, awaits = true, not_taken = true, unanswered = true,
+	midturn = true,
 }
 local SOURCES: { [string]: boolean } = { signal = true, classifier = true, rules = true }
 local TONES: { [string]: boolean } = { warm = true, expiring = true, cold = true, unknown = true }
@@ -194,6 +195,7 @@ local function read_reason(v: any): C.Reason?
 		open_todos = num(t.open_todos),
 		requests = read_requests(t.requests),
 		earlier = read_earlier(t.earlier),
+		at = num(t.at),
 	}
 end
 
@@ -1476,6 +1478,7 @@ Model.LABELS = {
 	awaits = "awaits",
 	not_taken = "not started",
 	unanswered = "unanswered",
+	midturn = "waits for you",
 } :: { [string]: string }
 
 -- The reason label, followed by the open to-do count when known.
@@ -1556,6 +1559,26 @@ end
 -- takes it (C.Mode), and quick replies (answers to a finished turn) stay off.
 function Model.steers(agent: C.Agent): boolean
 	return agent.state == "working"
+end
+
+-- The mid-turn request of a working agent in needs you (simul.mid_turn): its
+-- `midturn` reason, else nil. Its card is a working card that also shows
+-- the need.
+function Model.mid_turn(agent: C.Agent): C.Reason?
+	local reason = agent.reason
+	if agent.lane ~= "needs" or agent.state ~= "working" or reason == nil or reason.kind ~= "midturn" then
+		return nil
+	end
+	return reason
+end
+
+-- The words after "Waiting for you · " on a mid-turn request's card: the
+-- classifier's short words for the main request, else the need itself (the
+-- agent's quote, or the action of its `needs_you` call); nil when it has none.
+function Model.waits_for_you(reason: C.Reason): string?
+	local main = C.main_request(reason.requests)
+	local need = if main ~= nil and main.need ~= nil and main.need ~= "" then main.need else reason.need
+	return if need ~= nil and need ~= "" then need else nil
 end
 
 -- The dialog of the agent's pane that its card answers (lib/ask.luau), or nil:

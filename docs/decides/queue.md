@@ -14,7 +14,7 @@ that order on the Mac, Linux and Windows. So do the Mac's
 
 | Lane | Who appears there | Order |
 | --- | --- | --- |
-| **Needs you** | The agent needs input, Tern no longer draws its pane or its turn has finished. | Cache state first. See [Order within Needs you](#order-within-needs-you). |
+| **Needs you** | The agent needs input, Tern no longer draws its pane, its turn has finished, or it works but waits for you to act outside the chat (a [mid-turn request](index.md#requests-while-an-agent-works)). | Cache state first. See [Order within Needs you](#order-within-needs-you). |
 | **Working** | The agent is working or can still get a reply from another agent at work. | Simul sorts by when the current state began, earliest first. For a context handoff, it uses when the handoff began. |
 | **Idle** | Other agents, including agents you dismiss or snooze. | Warm and expiring caches come first, by earliest deadline. Snoozed cards with cold or unknown caches come next. Of the rest, the most recently idle agent comes first. |
 
@@ -68,7 +68,7 @@ The lower weight comes first when both caches are unknown or both are cold.
 
 | Weight | Reason |
 | --- | --- |
-| 1 | Tern no longer draws the pane, an omp dialog is open or the agent waits for input. |
+| 1 | Tern no longer draws the pane, an omp dialog is open, the agent waits for input or a working agent waits for you to act outside the chat. |
 | 2 | The agent asks you to decide, answer a question or sign in. |
 | 3 | The card says **offers** or **do**. |
 | 4 | A to-do is blocked or the turn failed. |

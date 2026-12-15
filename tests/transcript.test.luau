@@ -1234,6 +1234,72 @@ do
 	for p = 5102, 5106 do Transcript.forget(p) end
 end
 
+-- A mid-turn request from the transcript (omp/FEED.md turn.say_at,
+-- turn.needs_you): as the feed writer, the newest text's time, and the
+-- needs_you call that newer text, a message, a prompt and the turn's end close.
+do
+	local pane = 96
+	local function msg(role: string, content: any, extra: { [string]: any }?): any
+		local m: { [string]: any } = { role = role, content = content }
+		for k, v in extra or {} do
+			m[k] = v
+		end
+		return { type = "message", message = m }
+	end
+	local function ask_you(text: string?): any
+		local content: { any } = {}
+		if text ~= nil then table.insert(content, { type = "text", text = text }) end
+		table.insert(content, { type = "toolCall", id = "ny", name = "needs_you", arguments = { action = "  Approve the\nTouch ID prompt " } })
+		return msg("assistant", content, { stopReason = "toolUse" })
+	end
+	local read = msg("assistant", { { type = "toolCall", id = "r", name = "read", arguments = { path = "a.ts" } } }, { stopReason = "toolUse" })
+	local facts = Transcript.parse(pane, {
+		msg("user", "Turn off the recycle bin", { attribution = "user" }),
+		msg("assistant", { { type = "text", text = "Please approve with Touch ID." }, { type = "toolCall", id = "b", name = "bash", arguments = { command = "sleep 5" } } }, { stopReason = "toolUse" }),
+	}, nil, 10)
+	check("say_at: when omp wrote the newest text", Transcript.say(pane) == "Please approve with Touch ID." and Transcript.say_at(pane) == 10 and Transcript.needs_you(pane) == nil)
+	facts = Transcript.parse(pane, { read }, facts, 20)
+	check("say_at: a message with no text keeps the newest text's time", Transcript.say_at(pane) == 10)
+	local input = Transcript.midturn_input(pane, "the user")
+	check("midturn_input: the turn's prompt and the newest text as one block", input ~= nil and input.opening == "Turn off the recycle bin"
+		and #input.blocks == 1 and input.blocks[1].text == "Please approve with Touch ID." and input.blocks[1].after == "tool results", show(input))
+	facts = Transcript.parse(pane, { ask_you("I opened the page.") }, facts, 30)
+	local open = Transcript.needs_you(pane)
+	check("needs_you: the call opens a request; its own message's text does not close it", open ~= nil and open.action == "Approve the Touch ID prompt" and open.at == 30, show(open))
+	facts = Transcript.parse(pane, { read }, facts, 40)
+	check("needs_you: calls with no text keep it", Transcript.needs_you(pane) ~= nil)
+	facts = Transcript.parse(pane, { msg("assistant", { { type = "text", text = "Signed in." } , { type = "toolCall", id = "r2", name = "read", arguments = { path = "b.ts" } } }, { stopReason = "toolUse" }) }, facts, 50)
+	check("needs_you: newer text closes it", Transcript.needs_you(pane) == nil)
+	facts = Transcript.parse(pane, { ask_you(), msg("user", "[simul_message id: steer01; from: 5; title: Lead; reply: no; re: -]\nGo on", { attribution = "agent" }) }, facts, 60)
+	check("needs_you: another agent's message in the turn closes it, and its text asks no more",
+		Transcript.needs_you(pane) == nil and Transcript.say(pane) == nil and Transcript.say_at(pane) == nil and Transcript.midturn_input(pane, "the user") == nil)
+	facts = Transcript.parse(pane, { ask_you("Check it."), msg("assistant", { { type = "text", text = "  \n " }, { type = "toolCall", id = "r3", name = "read", arguments = { path = "c.ts" } } }, { stopReason = "toolUse" }) }, facts, 62)
+	check("needs_you: text of white space alone neither closes it nor replaces the newest text",
+		Transcript.needs_you(pane) ~= nil and Transcript.say(pane) == "Check it." and Transcript.say_at(pane) == 62)
+	facts = Transcript.parse(pane, { { type = "custom_message", customType = "irc:incoming", content = "<irc>hi</irc>", details = { id = "x1", from = "412" } } }, facts, 64)
+	check("needs_you: an omp message from another agent closes it", Transcript.needs_you(pane) == nil and Transcript.say(pane) == nil)
+	facts = Transcript.parse(pane, { ask_you("Check it."), msg("user", "A note from a peer", { attribution = "agent" }) }, facts, 66)
+	check("needs_you: another agent's message without an envelope closes it", Transcript.needs_you(pane) == nil)
+	facts = Transcript.parse(pane, {
+		msg("assistant", { { type = "text", text = "Which branch should I use?" }, { type = "toolCall", id = "q1", name = "ask", arguments = { question = "Which branch?", options = { { label = "main" } } } } }, { stopReason = "toolUse" }),
+		msg("toolResult", nil, { toolCallId = "q1", toolName = "ask", details = { question = "Which branch?", selectedOptions = { "main" } } }),
+		read,
+	}, facts, 68)
+	check("ask answered, then tool-only messages: the question is no mid-turn request",
+		Transcript.say(pane) == nil and Transcript.say_at(pane) == nil and Transcript.midturn_input(pane, "the user") == nil and not Transcript.asking(pane))
+	facts = Transcript.parse(pane, {
+		msg("assistant", { { type = "text", text = "Pick the folder." }, { type = "toolCall", id = "c1", name = "eval", arguments = { code = "await tool.ask({ html: `<form><input name=\"f\"></form>` })" } } }, { stopReason = "toolUse" }),
+		msg("toolResult", nil, { toolCallId = "c1", toolName = "eval" }),
+		read,
+	}, facts, 69)
+	check("an eval cell's ask answered: its text is no mid-turn request either", Transcript.say(pane) == nil)
+	facts = Transcript.parse(pane, { ask_you(), msg("user", "Use the passkey", { attribution = "user" }) }, facts, 70)
+	check("needs_you: a prompt closes it", Transcript.needs_you(pane) == nil)
+	facts = Transcript.parse(pane, { ask_you(), msg("assistant", { { type = "text", text = "Done." } }, { stopReason = "stop" }) }, facts, 80)
+	check("needs_you: the turn's end closes it", Transcript.needs_you(pane) == nil and Transcript.say_at(pane) == nil)
+	Transcript.forget(pane)
+end
+
 -- The open working card: what omp said, failed calls and subagents ----------
 
 do
@@ -1267,6 +1333,7 @@ do
 	check("a task call lists its named subagents, running, with the task's first line", #subs == 1 and subs[1].name == "MapReader" and subs[1].task == "Find where the reader drops results" and subs[1].state == "running", show(subs))
 	local facts = Transcript.parse(pane, { msg("assistant", { { type = "text", text = "Done." } }, { stopReason = "stop" }) }, Transcript.parse(pane, {}, nil, 1), 2)
 	check("a finished turn says nothing more", Transcript.say(pane) == nil and facts.turn ~= nil)
+	check("say_at: the time of the newest text; none once the turn ended", Transcript.say_at(pane) == nil)
 	Transcript.parse(pane, { msg("user", "next", { attribution = "user" }) }, facts, 3)
 	check("a new prompt clears the subagents", Transcript.subagents(pane) == nil)
 	check("sub_dir: the session file without .jsonl", Transcript.sub_dir("/s/a.jsonl") == "/s/a" and Transcript.sub_dir(nil) == nil)
@@ -1386,6 +1453,14 @@ do
 	running.todo, running.tools, running.subagents = nil, {}, {}
 	Transcript.adopt_feed(pane, running)
 	check("feed: a new turn clears stale lists and exposes say", not Transcript.finished(pane) and Transcript.say(pane) == "Checking" and Transcript.tasks(pane) == nil and #Transcript.blocked(pane) == 0 and Transcript.tools(pane) == nil and Transcript.subagents(pane) == nil)
+	local asking = table.clone(running)
+	asking.rev = 3
+	asking.turn = { started_at = 101, working = true, say = "Please approve the prompt.", say_at = 104.5,
+		needs_you = { action = "Approve the Touch ID prompt", at = 105.25 }, last = value.turn.last }
+	Transcript.adopt_feed(pane, asking)
+	local open = Transcript.needs_you(pane)
+	check("feed: the newest text's time and the open needs_you request", Transcript.say_at(pane) == 104.5
+		and open ~= nil and open.action == "Approve the Touch ID prompt" and open.at == 105.25, show(open))
 	local timed = table.clone(running)
 	timed.rev = 21
 	timed.tools = {
@@ -1796,12 +1871,15 @@ do
 			{ type = "toolCall", id = "a1", name = "ask", arguments = {} },
 			{ type = "thinking", thinking = "First words\n  without a heading" },
 			{ type = "thinking", thinkingSignature = "redacted" },
+			{ type = "thinking", narration = true, thinking = "Please approve the prompt with Touch ID." },
 		}, { stopReason = "toolUse" }),
 		msg("toolResult", nil, { toolCallId = "r1", isError = true }),
 	}, nil, 100)
 	local stream = Transcript.stream(pane) :: C.Stream
-	check("stream: keeps ordered text, thought and call parts; excludes todo/ask", #stream.items == 5
+	check("stream: keeps ordered text, thought and call parts; excludes todo/ask", #stream.items == 6
 		and stream.items[1].k == "text" and stream.items[2].k == "think" and stream.items[3].k == "call")
+	check("stream: a narration block is the agent's text, not a thought",
+		stream.items[6].k == "text" and stream.items[6].text == "Please approve the prompt with Touch ID.")
 	check("stream: thought titles prefer first bold heading then first words", stream.items[2].title == "Find the caller"
 		and stream.items[4].title == "First words without a heading")
 	check("stream: redacted thought has a title without text", stream.items[5].title == "Thinking" and stream.items[5].text == nil)
@@ -1836,7 +1914,7 @@ do
 	for i = 1, 65 do table.insert(parts, { type = "text", text = tostring(i) }) end
 	facts = Transcript.parse(pane, { msg("assistant", parts, { stopReason = "toolUse" }) }, facts, 101)
 	stream = Transcript.stream(pane) :: C.Stream
-	check("stream: keeps newest 60 and counts omitted items", #stream.items == 60 and stream.omitted == 10
+	check("stream: keeps newest 60 and counts omitted items", #stream.items == 60 and stream.omitted == 11
 		and stream.items[1].text == "6" and stream.items[60].text == "65")
 	facts = Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)
 	stream = Transcript.stream(pane) :: C.Stream

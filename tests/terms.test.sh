@@ -209,6 +209,8 @@ CONTEXT_ONLY = {
     ("Shown spheres", "view"): "Agents and Projects are views; a sphere can be in view",
     ("Preset", "role"): "omp model roles",
     ("Preset", "profile"): "omp profiles",
+    ("Mid-turn request", "interruption"): "you can interrupt a turn, and an interrupted turn's card says so",
+    ("Mid-turn request", "blocker"): "a blocked to-do's blocker, which the blocked reason shows",
     ("Weight", "priority"): "a tracker's own word",
     ("Weight", "needs you"): "the lane",
     ("Weight", "urgent"): "queue order",

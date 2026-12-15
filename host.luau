@@ -245,6 +245,12 @@ local Proc = {
 	background_ok = -math.huge, -- when the last background look that finished well started (tern.now() ms)
 	background_gen = 0, -- the background looks that finished well
 	background_answered = {} :: { [string]: boolean }, -- the window keys the last of them answered for
+	-- The mid-turn requests the classifier found that the last run stored in
+	-- `turns_v2` (facts.midturn), by pane: a reload or a new primary takes
+	-- each one back while its text is still the pane's newest
+	-- (Classify.settle_mid), so it neither asks the classifier again nor
+	-- leaves the queue for a moment.
+	mid_seed = {} :: { [number]: Contracts.Reason },
 }
 local versions_at = -math.huge
 local versions_busy = false
@@ -929,6 +935,10 @@ local function restore_values()
 						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
 							stored[pane] = { turn = facts.turn, reason = facts.reason, at = facts.turn_at }
 						end
+						local seed = Reasons.midturn_seed(facts.midturn)
+						if seed ~= nil then
+							Proc.mid_seed[pane] = seed
+						end
 					end
 				end
 			end
@@ -1011,6 +1021,12 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 		reason.need = nil
 		reason.earlier = nil
 		out.reason = reason
+	end
+	if level >= 6 and out.midturn ~= nil then
+		local midturn = require("./lib/kv").shallow(out.midturn)
+		midturn.need = nil
+		midturn.requests = nil
+		out.midturn = midturn
 	end
 	if level >= 7 then
 		out.prompt_from = nil
@@ -1210,6 +1226,82 @@ local function classify_model(): string?
 	return if model == "off" then nil else model
 end
 
+-- The classifier's calls, finished turns and mid-turn requests alike: the
+-- request (`ask`), its failure on the settings sheet (`note`) and its time
+-- (`stat`). `mid` keeps the mid-turn requests (CONTEXT.md) by pane, below.
+local Classify = {
+	mid = {
+		-- The working agent's newest text that the classifier read (`key`:
+		-- its time and words), with which model, and the request it found
+		-- there (nil: none).
+		-- A read that got no answer is read again at `due` (tern.now() ms),
+		-- at most LIMIT.classify_tries reads in all.
+		judged = {} :: { [number]: { key: string, model: string, reason: Contracts.Reason?, tries: number, due: number? } },
+		-- The texts waiting for the classifier, and those it reads now.
+		pending = {} :: { [number]: { key: string, at: number, input: Reasons.ClassifyInput } },
+		running = {} :: { [number]: boolean },
+	},
+}
+
+-- Keeps the classifier's last failure in kv `classifier_v1` for the settings
+-- sheet (Contracts.ClassifierFailure; this is its only writer): what is
+-- stored after each call is `Contracts.classifier_after`'s (a failure sets
+-- it, an answer clears it, a skipped call, the rest after an earlier
+-- failure, changes nothing). Nothing is written when it would not
+-- change, nor for a call of a model the setting no longer names (calls of
+-- two models can overlap since several run at once), nor, while the
+-- classifier rests, for a call that did not start the rest: the failure
+-- that did stays on the settings sheet, with its end, until the rest ends.
+function Classify.note(model: string, kind: string?, why: string?, pause_until: number?, recheck: boolean?)
+	if classify_model() ~= model or (pause_until == nil and require("./lib/gateway").resting()) then
+		return
+	end
+	local ok, raw = pcall(tern.kv.get, Contracts.CLASSIFIER_KEY)
+	local prev = if ok then Contracts.read_classifier(raw) else nil
+	local value, write = Contracts.classifier_after(prev, model, kind, why, os.time(), pause_until, recheck)
+	if not write then
+		return
+	end
+	local stored, failure = pcall(require("./lib/kv").set, host_api, Contracts.CLASSIFIER_KEY, value)
+	if not stored then
+		warn_once("classify-kv", "cannot store the classifier's failure", tostring(failure))
+	end
+end
+
+-- A kv read can raise while another VM rewrites kv.json: the binary the
+-- version look found last stands in. No managed or usual omp: the first on
+-- the daemon's PATH. A raise in the gateway leaves the turn to the rules.
+function Classify.ask(body: { [string]: any }, done: (any) -> ())
+	local Gateway = require("./lib/gateway")
+	local found, bin = pcall(omp_binary)
+	local path = (if found then bin else Proc.bin) or Gateway.on_path()
+	local sent, err = pcall(Gateway.ask, body, path, Proc.latest, done)
+	if not sent then
+		warn_once("classify-ask", "cannot ask the classifier", tostring(err))
+		tern.timer(0, function()
+			done({ error = "the classifier could not start: " .. string.sub(tostring(err), 1, 100), kind = "transport" })
+		end)
+	end
+end
+
+-- Keeps the first request's time, output tokens and outcome in kv
+-- `classifier_stats_v1` for the settings row (Contracts.ClassifyStats). A
+-- call skipped during a rest after a failure never asked omp, and a call of
+-- a model the setting no longer names is not counted for the new one.
+function Classify.stat(model: string, ms: number, out: any, ok: boolean)
+	if (type(out) == "table" and out.kind == "skipped") or classify_model() ~= model then
+		return
+	end
+	local usage = if type(out) == "table" and type(out.usage) == "table" then out.usage else nil
+	local tokens = if usage ~= nil and type(usage.completion_tokens) == "number" then usage.completion_tokens else nil
+	local got, raw = pcall(tern.kv.get, Contracts.CLASSIFY_STATS_KEY)
+	local value = Contracts.classify_stats_after(if got then Contracts.read_classify_stats(raw) else nil, model, { ms = math.floor(ms), out = tokens, ok = ok })
+	local stored, failure = pcall(require("./lib/kv").set, host_api, Contracts.CLASSIFY_STATS_KEY, value)
+	if not stored then
+		warn_once("classify-stats", "cannot store the classifier's calls", tostring(failure))
+	end
+end
+
 -- The turns the classifier did not answer (a timeout, omp skipped after a
 -- recent failure, an answer of the wrong shape), by pane. Each keeps the
 -- phrase rules' reason until a later read answers: a reason that stayed final
@@ -1286,29 +1378,8 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 		end
 		kick_classify()
 	end
-	-- Keeps the classifier's last failure in kv `classifier_v1` for the settings
-	-- sheet (Contracts.ClassifierFailure; this is its only writer): what is
-	-- stored after each call is `Contracts.classifier_after`'s (a failure sets
-	-- it, an answer clears it, a skipped call, the rest after an earlier
-	-- failure, changes nothing). Nothing is written when it would not
-	-- change, nor for a call of a model the setting no longer names (calls of
-	-- two models can overlap since several run at once), nor, while the
-	-- classifier rests, for a call that did not start the rest: the failure
-	-- that did stays on the settings sheet, with its end, until the rest ends.
 	local function note(kind: string?, why: string?, pause_until: number?, recheck: boolean?)
-		if classify_model() ~= model or (pause_until == nil and require("./lib/gateway").resting()) then
-			return
-		end
-		local ok, raw = pcall(tern.kv.get, Contracts.CLASSIFIER_KEY)
-		local prev = if ok then Contracts.read_classifier(raw) else nil
-		local value, write = Contracts.classifier_after(prev, model, kind, why, os.time(), pause_until, recheck)
-		if not write then
-			return
-		end
-		local stored, failure = pcall(require("./lib/kv").set, host_api, Contracts.CLASSIFIER_KEY, value)
-		if not stored then
-			warn_once("classify-kv", "cannot store the classifier's failure", tostring(failure))
-		end
+		Classify.note(model, kind, why, pause_until, recheck)
 	end
 	-- The reason in one request's Result (nil: none usable), how it came, and
 	-- the model's JSON object. Why there is none goes to the log and to `note`.
@@ -1336,43 +1407,12 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 		local via = (out.via or "classifier") .. (if out.model ~= nil then " " .. string.sub(out.model, 1, 80) else "")
 		return parsed, via, out.answer
 	end
-	-- A kv read can raise while another VM rewrites kv.json: the binary the
-	-- version look found last stands in. No managed or usual omp: the first on
-	-- the daemon's PATH. A raise in the gateway leaves the turn to the rules.
-	local function ask(body: { [string]: any }, done: (any) -> ())
-		local Gateway = require("./lib/gateway")
-		local found, bin = pcall(omp_binary)
-		local path = (if found then bin else Proc.bin) or Gateway.on_path()
-		local sent, err = pcall(Gateway.ask, body, path, Proc.latest, done)
-		if not sent then
-			warn_once("classify-ask", "cannot ask the classifier", tostring(err))
-			tern.timer(0, function()
-				done({ error = "the classifier could not start: " .. string.sub(tostring(err), 1, 100), kind = "transport" })
-			end)
-		end
-	end
-	-- Keeps the first request's time, output tokens and outcome in kv
-	-- `classifier_stats_v1` for the settings row (Contracts.ClassifyStats). A
-	-- call skipped during a rest after a failure never asked omp, and a call of
-	-- a model the setting no longer names is not counted for the new one.
-	local function stat(ms: number, out: any, ok: boolean)
-		if (type(out) == "table" and out.kind == "skipped") or classify_model() ~= model then
-			return
-		end
-		local usage = if type(out) == "table" and type(out.usage) == "table" then out.usage else nil
-		local tokens = if usage ~= nil and type(usage.completion_tokens) == "number" then usage.completion_tokens else nil
-		local got, raw = pcall(tern.kv.get, Contracts.CLASSIFY_STATS_KEY)
-		local value = Contracts.classify_stats_after(if got then Contracts.read_classify_stats(raw) else nil, model, { ms = math.floor(ms), out = tokens, ok = ok })
-		local stored, failure = pcall(require("./lib/kv").set, host_api, Contracts.CLASSIFY_STATS_KEY, value)
-		if not stored then
-			warn_once("classify-stats", "cannot store the classifier's calls", tostring(failure))
-		end
-	end
+	local ask = Classify.ask
 	classifying[pane] = true
 	local started_at = tern.now()
 	ask(Reasons.classify_body(input, model), function(out: any)
 		local reason, via, raw = read(out)
-		pcall(stat, tern.now() - started_at, out, reason ~= nil)
+		pcall(Classify.stat, model, tern.now() - started_at, out, reason ~= nil)
 		-- Not when this VM lost the primary role meanwhile: answer drops it.
 		local checked, quote, labels = pcall(Reasons.merged_pick, raw, input)
 		if reason ~= nil and checked and quote ~= nil and labels ~= nil and primary.owns() then
@@ -1394,6 +1434,162 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 		end
 		finish(reason, via)
 	end)
+end
+
+-- Mid-turn requests (CONTEXT.md) ------------------------------------------------
+
+-- The newest text of `pane`'s working turn that the classifier may read for
+-- a mid-turn request, as `Classify.mid.judged` keys it (its time and words);
+-- nil when the turn finished, the agent wrote no text, a `needs_you` call is
+-- open (that call is the request), or an `ask` is open (the chat asks).
+function Classify.mid_key(pane: number): string?
+	local link = sources()[pane]
+	local facts = if link ~= nil then link.facts else nil
+	if Transcript.finished(pane) or Transcript.needs_you(pane) ~= nil or Transcript.asking(pane) or (facts ~= nil and facts.dialog ~= nil) then
+		return nil
+	end
+	local say, at = Transcript.say(pane), Transcript.say_at(pane)
+	return if say ~= nil and at ~= nil then string.format("%.3f", at) .. "\n" .. say else nil
+end
+
+-- The working turn's open mid-turn request of `pane`, on its facts
+-- (`facts.midturn`): the agent's open `needs_you` call (Transcript.needs_you,
+-- source "signal") at once; else what the classifier found in its newest
+-- text (Transcript.say) once the agent wrote nothing newer for
+-- TIME.midturn_quiet_s, each text read once per model (Classify.mid.judged).
+-- Newer text, a message to the agent and the turn's end close it: the
+-- transcript then gives another text or none. With the classifier off, only
+-- the call counts, and a request it found before stops showing.
+function Classify.settle_mid(pane: number, facts: Contracts.TurnFacts)
+	local mid = Classify.mid
+	local reason: Contracts.Reason? = nil
+	local asked = if Transcript.finished(pane) then nil else Transcript.needs_you(pane)
+	local key = Classify.mid_key(pane)
+	local model = if CLASSIFY then classify_model() else nil
+	-- A queued read of a text that is no longer the newest goes, and so does
+	-- every one while the classifier is off.
+	local job = mid.pending[pane]
+	if job ~= nil and (job.key ~= key or model == nil) then
+		mid.pending[pane] = nil
+	end
+	local at = Transcript.say_at(pane)
+	if asked ~= nil then
+		reason = { kind = "midturn", source = "signal", need = asked.action, at = asked.at }
+	elseif key ~= nil and at ~= nil and model ~= nil then
+		-- The request the last run found in this same text (Proc.mid_seed).
+		local seed = Proc.mid_seed[pane]
+		if seed ~= nil then
+			Proc.mid_seed[pane] = nil
+			if mid.judged[pane] == nil and seed.at ~= nil and string.format("%.3f", seed.at) == string.format("%.3f", at) then
+				mid.judged[pane] = { key = key, model = model, reason = seed, tries = 1 }
+			end
+		end
+		local known = mid.judged[pane]
+		local same = known ~= nil and known.key == key and known.model == model
+		if same and known ~= nil then
+			reason = known.reason
+		end
+		local due = not same or (known ~= nil and known.due ~= nil and known.due <= tern.now())
+		if due and not mid.running[pane] and mid.pending[pane] == nil and os.time() - at >= Contracts.TIME.midturn_quiet_s then
+			local from_agent = facts.start_irc ~= nil or facts.prompt_env ~= nil or facts.prompt_from ~= nil
+			local input = Transcript.midturn_input(pane, Reasons.who(from_agent))
+			if input ~= nil then
+				mid.pending[pane] = { key = key, at = at, input = input }
+			end
+		end
+	end
+	local was = facts.midturn
+	if (was == nil) ~= (reason == nil) or (was ~= nil and reason ~= nil
+		and (was.source ~= reason.source or was.need ~= reason.need or was.at ~= reason.at)) then
+		facts.midturn = reason
+		turns_dirty = true
+	end
+end
+
+-- Asks the classifier whether one working agent's newest text (`job`) asks
+-- you to act (Reasons.midturn), and puts the answer on its facts at once.
+-- Its calls count on the settings sheet as the finished turns' do. The
+-- answer counts only while the pane is still linked, its newest text is
+-- still the one read (a pane that closed or moved on meanwhile keeps
+-- nothing: drop_pane's cleanup stands), and the setting still names `model`.
+function Classify.run_mid(pane: number, job: { key: string, at: number, input: Reasons.ClassifyInput }, model: string)
+	local mid = Classify.mid
+	mid.running[pane] = true
+	local started_at = tern.now()
+	Classify.ask(Reasons.classify_body(job.input, model), function(out: any)
+		mid.running[pane] = nil
+		local applied, failure = pcall(function()
+			if not primary.owns() or type(out) ~= "table" then return end
+			local reason: Contracts.Reason? = nil
+			local usable = false
+			if type(out.error) == "string" then
+				local kind, why = tostring(out.kind), string.sub(out.error, 1, 120)
+				-- The rest after a failure skipped it: read again once it ends.
+				if kind == "skipped" then return end
+				warn_once("midturn-" .. kind .. ":" .. why, "mid-turn classifier failed:", kind, why)
+				Classify.note(model, kind, why, out.pause_until)
+			else
+				local parsed, found, shaped = pcall(Reasons.midturn, out.answer, job.input, job.at)
+				usable = parsed and shaped == true
+				reason = if parsed then found else nil
+				if usable then
+					Classify.note(model)
+				else
+					warn_once("midturn-shape", "mid-turn classifier answer is not the expected shape")
+					Classify.note(model, "output", "the classifier's answer is not the expected shape")
+				end
+			end
+			pcall(Classify.stat, model, tern.now() - started_at, out, usable)
+			local link = sources()[pane]
+			if link == nil or link.facts == nil or Classify.mid_key(pane) ~= job.key or classify_model() ~= model then
+				return
+			end
+			local before = mid.judged[pane]
+			local tries = (if before ~= nil and before.key == job.key and before.model == model then before.tries else 0) + 1
+			mid.judged[pane] = { key = job.key, model = model, reason = reason, tries = tries,
+				due = if usable or tries >= Contracts.LIMIT.classify_tries then nil else tern.now() + Contracts.TIME.midturn_retry_s * 1000 }
+			Classify.settle_mid(pane, link.facts :: Contracts.TurnFacts)
+			publish_turns()
+		end)
+		if not applied then
+			warn_once("midturn-apply", "cannot apply a mid-turn reading", tostring(failure))
+		end
+		kick_classify()
+	end)
+end
+
+-- Starts the oldest waiting mid-turn read (kick_classify runs it after the
+-- finished turns, while one request of Gateway.MAX_IN_FLIGHT stays free for
+-- them). A pane has at most one classifier request at a time, of
+-- either kind. A job whose pane went or whose text is no longer the newest
+-- goes. False when none can start: none waits, the setting is off (the
+-- queue empties), or the classifier rests after a failure.
+function Classify.start_mid(): boolean
+	local mid = Classify.mid
+	local model = if CLASSIFY then classify_model() else nil
+	if model == nil then
+		table.clear(mid.pending)
+		return false
+	end
+	if require("./lib/gateway").resting() then
+		return false
+	end
+	local best_pane: number? = nil
+	local best: { key: string, at: number, input: Reasons.ClassifyInput }? = nil
+	for pane, job in mid.pending do
+		if sources()[pane] == nil or Classify.mid_key(pane) ~= job.key then
+			mid.pending[pane] = nil
+		elseif not mid.running[pane] and not classifying[pane]
+			and (best == nil or job.at < best.at or (job.at == best.at and pane < (best_pane :: number))) then
+			best_pane, best = pane, job
+		end
+	end
+	if best == nil or best_pane == nil then
+		return false
+	end
+	mid.pending[best_pane] = nil
+	Classify.run_mid(best_pane, best, model)
+	return true
 end
 
 -- Whether the classifier should first read the pane's transcript: the feed is
@@ -1419,17 +1615,25 @@ kick_classify = function()
 		for _ in classifying do
 			running += 1
 		end
+		for _ in Classify.mid.running do
+			running += 1
+		end
 		if running >= require("./lib/gateway").MAX_IN_FLIGHT then
 			return
 		end
 		local best_pane = 0
 		local best: { turn: string, at: number, wait: boolean? }? = nil
 		for pane, job in pending do
-			if not job.wait and not classifying[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
+			if not job.wait and not classifying[pane] and not Classify.mid.running[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
 				best_pane, best = pane, job
 			end
 		end
 		if best == nil then
+			-- The finished turns go first; then the working agents' texts,
+			-- which leave one request free for the next finished turn.
+			if running < require("./lib/gateway").MAX_IN_FLIGHT - 1 and Classify.start_mid() then
+				continue
+			end
 			return
 		end
 		local link = sources()[best_pane]
@@ -1509,6 +1713,7 @@ end
 -- tab would show the classifier's reading.
 local function settle(pane: number, facts: Contracts.TurnFacts)
 	if not primary.owns() then return end
+	Classify.settle_mid(pane, facts)
 	local turn = facts.turn
 	if turn == nil then
 		return
@@ -1831,6 +2036,9 @@ local function drop_pane(pane: number)
 	attempted[pane] = nil
 	pending[pane] = nil
 	missed_turns[pane] = nil
+	Classify.mid.judged[pane] = nil
+	Classify.mid.pending[pane] = nil
+	Proc.mid_seed[pane] = nil
 	logged_turn[pane] = nil
 	carried_cache[pane] = nil
 	carried_turns[pane] = nil

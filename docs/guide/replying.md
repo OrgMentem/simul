@@ -65,24 +65,28 @@ prompt out of its field, and the card's unedited copy goes with it.
 ## Rewind to an earlier message
 
 With omp, the rewind button beside the time under the prompt (or `w`) opens
-the rewind page. The page shows your newest messages to the agent and the
-whole turn after each one, as omp draws them in its own pane: thinking, tool
-cards, diffs and replies. **Earlier messages** at the top loads more.
+omp's own rewind page and shows it in Simul's place, so you stay on the
+card. The page holds the whole conversation, the messages from before a
+compaction too, as omp draws it: your messages, thinking, tool cards, diffs
+and replies. Your newest messages show first; **Earlier messages** at the top
+loads more.
 
-Tap one of your messages, or the turn under it, to pick it. On the Mac, `j`
-and `k` move the pick. The message gets a dashed edge, and it and everything
-after it dim. The foot says what the rewind takes out, that a working turn
-stops, and how many file edits stay on disk. A second tap on the message
-clears the pick.
+omp keeps the pick. It starts on your newest message. Tap a message, or any
+step of a reply, to move it there. The arrows in the bar, or `j` and `k`,
+move it too: in **Prompts** from one message of yours to the next, in **Every
+step** through each step. The pick gets a dashed edge, and what the rewind
+takes out dims. The bar says how many messages and steps go, that a working
+turn stops, and how many file edits stay on disk.
 
-**Rewind** (or `⏎`) runs omp's own **Edit & resend** on that message. omp
+**Rewind here** (or `⏎`) runs omp's own rewind. For a message of yours, omp
 goes back to the point before it, keeps the first version as a branch, and
-puts the message in its composer. The page closes, and the message waits in
-the card's reply field, ready for an edit and a send. If omp refuses, the
-page stays open and says why. To undo the rewind, use omp's own **Undo** in
-its pane or its rewind page (`esc` twice in omp).
+puts the message in its composer; the page closes, and the message waits in
+the card's reply field, ready for an edit and a send. For a step, omp goes on
+from that step and gives nothing back. If omp does not rewind, the page stays
+open and says why at the bar. **Cancel** (or `esc`) closes the page and omp's
+own rewind page with it. To undo a rewind, use omp's own **Undo** in its pane.
 
-![The rewind page with a message picked and the turns after it dimmed](../assets/screenshots/reply-rewind-page.png)
+![The rewind page with a step picked and what the rewind takes out dimmed](../assets/screenshots/reply-rewind-page.png)
 
 ![The rewind page on the phone](../assets/screenshots/phone-rewind-page.png)
 

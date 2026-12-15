@@ -480,6 +480,52 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 	return { kind = "done", source = "classifier" }
 end
 
+-- The mid-turn request (Contracts.TurnFacts.midturn, kind `midturn`) in the
+-- classifier's answer about a working agent's newest text (`input`: the
+-- turn's prompt and that text as its one block; the prompt is the finished
+-- turn's, unchanged). Only requests for an action count (not a wait) that
+-- the agent cannot go on without (`required`) and that only you can do
+-- (`only_user`): without the last, an agent's notes to itself ("Commit and
+-- run full suite.") count too (on 30 days of the user's sessions: 80 of 89
+-- real requests kept, and 10 more false ones in 250 quiet texts without it).
+-- `need` is the main kept request's quote, else its own words; `at` is when
+-- omp wrote the text. The second result: the answer was shaped like one
+-- (Reasons.classify_reason), so nil with true means no request.
+function Reasons.midturn(answer: any, input: ClassifyInput, at: number): (C.Reason?, boolean)
+	local reason = Reasons.classify_reason(answer, input)
+	if reason == nil then
+		return nil, false
+	end
+	local kept: { C.Request } = {}
+	for _, request in reason.requests or {} do
+		if request.kind ~= "wait" and request.required == true and request.only_user == true then
+			table.insert(kept, request)
+		end
+	end
+	if #kept == 0 then
+		return nil, true
+	end
+	local main = C.main_request(kept) :: C.Request
+	local need = if main.quote ~= "" then main.quote else main.need
+	return { kind = "midturn", source = "classifier", need = need, requests = kept, at = at }, true
+end
+
+-- A stored classifier mid-turn request (`turns_v2` facts.midturn) that a
+-- host reload may take back (host.luau Proc.mid_seed), else nil. One the size
+-- limit stored without its need words and requests (host.luau `exported`,
+-- level 6) is not: its card would say only "Waiting for you", so the
+-- classifier reads the text again. A `needs_you` request (signal) comes
+-- back from the transcript and needs no seed.
+function Reasons.midturn_seed(raw: any): C.Reason?
+	if type(raw) ~= "table" or raw.kind ~= "midturn" or raw.source ~= "classifier" or type(raw.at) ~= "number" then
+		return nil
+	end
+	if type(raw.need) ~= "string" and type(raw.requests) ~= "table" then
+		return nil
+	end
+	return raw
+end
+
 local ASK_PHRASES = { "do you want", "should i", "shall i" }
 local OFFER_PHRASES = { "for you to review", "i can start", "let me know", "if you agree", "if you want" }
 

@@ -235,6 +235,7 @@ To switch the open sandbox, run `prototype/run scenario NAME` or choose
 | `idle-compact` | [Idle compaction](docs/decides/prompt-cache.md#idle-compaction): two needs-you cards above 200K show dashed lines from the compaction point; one below has no dash. One agent compacted a minute ago and keeps its full context cached for five more minutes. |
 | `idle-lapse` | `idle-compact` with “Split the importer” going from 17 minutes of cache time through compaction to cold in 45 seconds. Run the scenario again to replay it. |
 | `tiers` | `baseline` with two warm idle agents before the cold agents. The rail has a gap before the first cold pip. |
+| `midturn` | `pair` and two working agents in Needs you that wait for you to act outside the chat: NAS asked in its text, SIGN called the `needs_you` tool. |
 
 Use the palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
 `fixture-send-unconfirmed`, `fixture-send-changed`, and `fixture-send-unreadable`

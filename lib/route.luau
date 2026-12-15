@@ -780,7 +780,8 @@ function Route.sheet_key(state: State, key: any): Command?
 		return if editor_owns(key) then { act = "field-key", key = key } else nil
 	end
 	if is_escape(key) then
-		return { act = "sheet-cancel" }
+		-- The rewind page closes omp's own page with it (lib/rewind_page.luau).
+		return { act = if kind == "rewind" then "rwp-cancel" else "sheet-cancel" }
 	end
 	if kind == "settings" then
 		if state.field ~= nil then
@@ -819,8 +820,8 @@ function Route.sheet_key(state: State, key: any): Command?
 	elseif kind == "sessions" then
 		-- The session explorer's rows take j k ↑ ↓ and ⏎ below.
 	elseif kind == "rewind" then
-		-- The rewind page (lib/rewind_page.luau): j k ↑ ↓ pick a message,
-		-- ⏎ rewinds to before it.
+		-- The rewind page (lib/rewind_page.luau): j k ↑ ↓ move omp's pick,
+		-- ⏎ rewinds there.
 		if not is_plain then
 			return nil
 		end

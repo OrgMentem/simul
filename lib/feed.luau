@@ -164,6 +164,12 @@ local function phase(value: any): boolean
 	return type(value) == "table" and text(value.name) and array(value.tasks, 100, task)
 end
 
+-- An open `needs_you` request (FEED.md `turn.needs_you`): one line of at
+-- most LIMIT.need code points and when omp wrote it.
+local function needs_you(value: any): boolean
+	return type(value) == "table" and text(value.action) and bounded(value.action, C.LIMIT.need) and number(value.at)
+end
+
 local function subagent(value: any): boolean
 	if type(value) ~= "table" then return false end
 	if value.state ~= "starting" and value.state ~= "running" and value.state ~= "done" then return false end
@@ -268,6 +274,10 @@ function Feed.validate(value: any, path: string): Value?
 		or not optional(turn.answers_cancelled, boolean)
 		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
 		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
+	-- The newest text's time and the open needs_you request are additive
+	-- schema-1 detail (Simul 0.413.4): a bad value reads as absent.
+	if turn.say_at ~= nil and not number(turn.say_at) then turn.say_at = nil end
+	if turn.needs_you ~= nil and not needs_you(turn.needs_you) then turn.needs_you = nil end
 	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end
 	-- Slash commands are additive schema-1 detail: a bad value reads as absent,
 	-- it never rejects the feed (the rest of the payload is still sound).

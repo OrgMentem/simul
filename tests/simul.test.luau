@@ -1988,4 +1988,55 @@ do
 	check("a stale file names no window", mark.window == nil)
 end
 
+
+-- A mid-turn request (simul.mid_turn): a working agent that waits for you to
+-- act outside the chat is in needs you while its turn goes on; without the
+-- request it works. A dismissal holds until a newer request.
+do
+	local request = { kind = "midturn", source = "classifier", need = "please approve with Touch ID", at = 100 }
+	local asking = agent(1, "working", 50, { turn_started = 50, midturn = request })
+	local plain = agent(2, "working", 50, { turn_started = 50 })
+	simul.place({ asking, plain }, 120)
+	check("midturn: a working agent with a request goes to needs you", asking.placed_lane == "needs" and simul.needs_you(asking))
+	check("midturn: a working agent without one stays working", plain.placed_lane == "working" and not simul.needs_you(plain))
+	check("midturn: it weighs as a wait for input, and it is no finished turn",
+		simul.reason_weight("midturn", "working") == simul.reason_weight("waiting", "waiting_input") and not simul.finished(asking))
+	asking.midturn = nil
+	simul.place({ asking, plain }, 130)
+	check("midturn: the request's end sends it back to working", asking.placed_lane == "working")
+	asking.midturn, asking.request_dismissed = request, 100
+	simul.place({ asking, plain }, 130)
+	check("midturn: a dismissal of the request holds, and leaves the spell undismissed (crew links stay)",
+		asking.placed_lane == "working" and asking.dismissed == nil)
+	asking.midturn = { kind = "midturn", source = "signal", need = "Approve the sign-in on your phone", at = 100.4 }
+	simul.place({ asking, plain }, 150)
+	check("midturn: a newer request in the same second brings the card back", asking.placed_lane == "needs")
+	asking.midturn.at = 140
+	asking.state = "waiting_input"
+	check("midturn: an agent that does not work has no mid-turn request", not simul.mid_turn(asking))
+	asking.state = "working"
+	asking.looked = true
+	check("midturn: a look earlier in the spell does not see a new request", not simul.seen(asking))
+	asking.request_read = 140
+	check("midturn: reading the request's card sees it", simul.seen(asking))
+	asking.looked, asking.request_read = nil, nil
+	local since = { ["1"] = { state = "working", at = 50, seen = 50 } }
+	local marked = simul.mark_request(since, 1, "request_dismissed", 140)
+	check("mark_request: marks the working spell by the request, not its dismissal",
+		marked["1"].request_dismissed == 140 and marked["1"].dismissed == nil and simul.since(marked)["1"].request_dismissed == 140)
+	check("mark_request: nothing once the pane does not work", simul.mark_request({ ["1"] = { state = "idle", at = 50, seen = 50 } }, 1, "request_dismissed", 140)["1"].request_dismissed == nil)
+	local claims = {}
+	local won1, after1 = simul.claim(claims, 1, string.format("asking@%.3f", 140), 140, 200, "w")
+	local won2 = simul.claim(after1, 1, string.format("asking@%.3f", 141.5), 141.5, 201, "w")
+	check("midturn: two requests 1.5 s apart each win their own sound claim", won1 and won2)
+	local before = simul.asking({ asking, plain })
+	check("midturn: the poll keeps each request's time", before[1] == 140 and before[2] == nil)
+	check("midturn: a request already seen sounds no more", #simul.newly_asking(before, simul.asking({ asking, plain }), { asking, plain }) == 0)
+	asking.midturn = { kind = "midturn", source = "signal", need = "Touch the key", at = 160 }
+	local due = simul.newly_asking(before, simul.asking({ asking, plain }), { asking, plain })
+	check("midturn: a new request sounds once", #due == 1 and due[1].pane == 1)
+	asking.focused = true
+	check("midturn: not for the pane you look at", #simul.newly_asking(before, simul.asking({ asking }), { asking }) == 0)
+end
+
 T.done()

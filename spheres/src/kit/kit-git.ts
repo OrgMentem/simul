@@ -8,7 +8,7 @@ import { stepPaths, type Step } from "./engine/steps";
 import { checkpoint, entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
 import { mcpFindings, scanBlobs, secretFiles } from "./secrets";
 import { authorize, type LocalState } from "./owners/index";
-import { clearImages, dropImage, listImages, readFlag, safeIntent, saveImage, SNAPSHOT, withQueue, writeFlag, type ImageFile } from "./policy-image";
+import { clearImages, destinationOf, dropImage, listImages, readFlag, safeIntent, saveImage, SNAPSHOT, withQueue, writeFlag, type ImageFile } from "./policy-image";
 import { deliveredCopy } from "./kit-owner";
 import { linkTarget } from "../paths";
 import { withLock } from "../write";
@@ -764,6 +764,11 @@ function commitOutside(ctx: LocalState, token: string) {
 				let commit: string | undefined;
 				try { commit = commitChanges(root, target, changes, message, store); }
 				catch (error) { refuse(reason(error)); }
+				// An ambiguous record whose file already matches HEAD: approval accepts the live file, so the record goes.
+				if (!commit && policy && files.length === 1 && chain?.ambiguous) {
+					for (const { file } of [...chain.settled, ...chain.waiting]) dropImage(file);
+					return { files: files.map(({ blob: _blob, ...row }) => row), settled: [] };
+				}
 				if (!commit) refuse("There are no outside changes to commit");
 				const notices = finish(root, commit, tree, changes);
 				if (policy && chain) {
@@ -1041,6 +1046,8 @@ interface Chain {
 	/** Records from the stop on, and trailing editor-only records that wait for the next policy change. */
 	waiting: ImageFile[];
 	gap: boolean; secret: boolean; busy: boolean;
+	/** An `intent` record for another file than the link names now: kept for outside review, never classified. */
+	ambiguous?: true;
 }
 
 /** Walk the open records from the committed snapshot. Reads only; the sweep and Commit outside changes act on it. */
@@ -1067,11 +1074,15 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	}
 	const records = all.filter(row => !published.has(row.record.seq));
 	chain.settled.push(...all.filter(row => published.has(row.record.seq)));
+	const dest = live ? destinationOf(ctx.policy) : undefined;
 	let folded: ImageFile[] = [], stopped = false;
 	for (const [index, row] of records.entries()) {
 		const { record } = row;
 		if (record.state === "intent") {
 			if (busy) { chain.busy = true; stopped = true; break; }
+			// The writer renamed onto another file than the link names now: no read here proves whether it renamed, so
+			// the record stays and the change shows for outside review.
+			if (record.dest && record.dest !== dest) { chain.gap = chain.ambiguous = true; chain.waiting.push(...folded, ...records.slice(index)); folded = []; stopped = true; break; }
 			// The writer stopped between its record and its mark: the next record, or else the live file, tells whether it renamed.
 			const next = index + 1 < records.length ? records[index + 1].record.before : liveHash;
 			if (next === record.after) chain.landed.push(row);
@@ -1093,7 +1104,7 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	chain.waiting.push(...folded);
 	if (!stopped && liveHash !== cur) chain.gap = true;
 	// The writes after the stop undid themselves (a secret taken out again): nothing is left to commit.
-	else if (chain.gap && liveHash === cur) {
+	else if (chain.gap && liveHash === cur && !chain.ambiguous) {
 		chain.gap = false;
 		chain.settled.push(...chain.waiting);
 		chain.waiting = [];

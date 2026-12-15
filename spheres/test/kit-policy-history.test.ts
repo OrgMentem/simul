@@ -829,3 +829,30 @@ test("with history off, Commit outside changes never resolves the spheres file",
 		write(f.policy, kept);
 	} finally { f.close(); }
 }, 120_000);
+
+test("a writer stopped after its rename, then a retargeted link: the record stays for outside review (gate 5)", () => {
+	const f = history();
+	try {
+		const first = f.rel("targets/one.json"), second = f.rel("targets/two.json");
+		write(first, read(f.policy));
+		write(second, read(f.policy));
+		fs.rmSync(f.policy);
+		fs.symlinkSync(first, f.policy);
+		const start = f.count();
+		expect(f.tsWrite(withDeny(f.raw(), "landed"), "policy-image:renamed").signalCode).toBe("SIGKILL");
+		expect(read(first)).not.toBe(read(second));
+		fs.rmSync(f.policy);
+		fs.symlinkSync(second, f.policy);
+		expect(f.sweep().commits).toEqual([]);
+		expect(f.images()).toHaveLength(1);
+		expect(f.status()).toMatchObject({ pending: 0, gap: true });
+		const listed = f.gitOk("outside");
+		expect(listed.files).toEqual([expect.objectContaining({ path: SNAPSHOT, policy: true })]);
+		expect(f.images()).toHaveLength(1);
+		// Approval accepts the live file as it is; the record goes and nothing is committed.
+		f.gitOk("outside", listed.token!, "--yes");
+		expect(f.count()).toBe(start);
+		expect(f.images()).toEqual([]);
+		expect(f.status()).toMatchObject({ pending: 0, gap: false });
+	} finally { f.close(); }
+}, 120_000);

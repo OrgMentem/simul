@@ -18,7 +18,9 @@ export const SNAPSHOT = "policy/spheres.json";
  * absent when the secret scan hit (`secret`). `editorOnly` marks a write that changes only editor keys, which folds
  * into the next commit. `publishing` names the commit the sweep built before it moved the ref. */
 export interface PolicyImage { version: 1; seq: number; intent: string; writer: string; before: string | null; after: string;
-	state: "intent" | "landed"; editorOnly?: true; secret?: true; image?: string; publishing?: { ref: string; old?: string; commit: string; batch?: number[] } }
+	state: "intent" | "landed"; editorOnly?: true; secret?: true; image?: string; publishing?: { ref: string; old?: string; commit: string; batch?: number[] };
+	/** The physical file the writer renames onto: its resolved path and its folder's identity. */
+	dest?: string }
 /** The host flag: snapshots are on for this host. `snapshot` is the hash Start committed. */
 export interface PolicyFlag { version: 1; snapshot: string }
 export interface ImageFile { file: string; record: PolicyImage }
@@ -180,6 +182,13 @@ export function withQueue<T>(journal: string, fn: () => T): T {
 	finally { if (mine()) fs.rmSync(lock, { recursive: true, force: true }); }
 }
 
+/** The physical destination of a write through `target`: the resolved file path with its folder's device and inode,
+ * so a link that names another file (or a folder replaced at the same path) reads as a different destination. */
+export function destinationOf(target: string) {
+	const file = linkTarget(target), dir = fs.statSync(path.dirname(file), { bigint: true });
+	return `${file}\0${dir.dev}:${dir.ino}`;
+}
+
 /** `fn` under the image queue lock when this host keeps history for `target`. */
 export function withImageQueue<T>(target: string, fn: () => T): T {
 	const journal = recording(target);
@@ -199,7 +208,7 @@ export function recordIntent(target: string, after: string | Uint8Array, writer:
 	const seq = last + 1;
 	writePrivate(counter, `${seq}\n`);
 	const secret = scanBlobs([{ path: "spheres.json", text }]).length > 0;
-	const record: PolicyImage = { version: 1, seq, intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
+	const record: PolicyImage = { version: 1, seq, dest: destinationOf(target), intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
 		before: before ? hash(before) : null, after: hash(next), state: "intent",
 		...(editorOnly(beforeText, text) && { editorOnly: true as const }), ...(secret ? { secret: true as const } : { image: text }) };
 	const file = path.join(imagesDir(journal), `${String(seq).padStart(12, "0")}.json`);

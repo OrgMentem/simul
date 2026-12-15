@@ -108,16 +108,16 @@ end
 
 do
 	local none = HealthLayers.health_fact(nil, CWD, NOW, nil)
-	check("health: no probe reads Not probed, with Probe", none.bits[1].text == "Not probed" and none.actions[1].kind == "refresh" and none.actions[1].cwd == CWD)
+	check("health: no probe reads Not checked, with no action", none.bits[1].text == "Not checked" and none.actions == nil)
 	local busy = HealthLayers.health_fact(probe(function(v: any) v.busy = true end), CWD, NOW, nil)
 	check("health: a running probe has a wait mark and no button", busy.bits[1].kind == "probe-wait" and busy.bits[1].text == "" and busy.actions == nil)
 	local failed = HealthLayers.health_fact(probe(function(v: any) v.ok = false; v.error = "omp took too long" end), CWD, NOW, nil)
-	check("health: a failed probe says why, with a refresh action", failed.bits[1].tone == "bad" and string.find(failed.title, "omp took too long", 1, true) ~= nil and failed.actions[1].kind == "refresh")
+	check("health: a failed probe says why, with no action", failed.bits[1].text == "Check failed" and failed.bits[1].tone == "bad" and string.find(failed.title, "omp took too long", 1, true) ~= nil and failed.actions == nil)
 	local good = HealthLayers.health_fact(probe(), CWD, NOW, nil)
 	check("health: all passing is quiet, with no failing lines and a line per passing check", good.quiet == true and good.items == nil and good.lines.failing == nil
 		and #good.lines.passing == 3 and good.parts.failing.text == "3 checks pass" and good.parts.passing.text == "3 pass" and good.bits[1].text == "3 checks pass", good.bits[1].text)
 	local old = HealthLayers.health_fact(probe(function(v: any) v.at = NOW - 3 * 86400 end), CWD, NOW, nil)
-	check("health: a stale probe that passes says its age, not quiet, with Probe", old.quiet == nil and old.bits[1].text == "Probed 3d ago" and old.actions[1].kind == "refresh", old.bits[1].text)
+	check("health: a stale probe that passes says its age, not quiet, with no action", old.quiet == nil and old.bits[1].text == "Checked 3d ago" and old.actions == nil, old.bits[1].text)
 
 	local bad = HealthLayers.health_fact(probe(function(v: any)
 		v.files.shadowed = { { path = CWD .. "/CLAUDE.md", by = MINE } }
@@ -210,19 +210,20 @@ do
 	check("ask: once it landed, the next batch asks for the rest", overlap == 0 and rest == 5 - HealthLayers.ASK_MAX, string.format("%d %d", overlap, rest))
 	check("ask: a stale or missing probe is asked for", (first["/work/p2"] or second["/work/p2"]) ~= nil
 		and (first["/work/p4"] or second["/work/p4"]) ~= nil)
+	check("ask: a batch on its way keeps the asking going after the layers turn off", HealthLayers.pending(ui))
+	for cwd in second do probes[cwd] = { at = NOW + 4, ok = true } end
+	local failed_at = NOW + 5
+	probes["/work/p1"] = { at = failed_at, ok = false, error = "omp took too long" }
 	store = {}
-	local running = next(second) :: string
-	HealthLayers.HEALTH.refresh({ "/work/p1", "/private/tmp/q", running }, ui)
-	check("ask: a refresh, or a batch on its way, keeps the asking going after the layers turn off", HealthLayers.pending(ui))
-	probes["/work/p8"] = nil -- It would need a probe if the layer were still on.
-	HealthLayers.ask(ui, probes, NOW + 4, false)
-	check("ask: a refresh does not ask again while the folder is on its way", store.probe_requests == nil)
-	HealthLayers.ask(ui, probes, NOW + HealthLayers.BATCH_S + 10, false)
-	local forced: { [string]: any } = store.probe_requests or {}
-	check("ask: a refresh goes out after a batch that never landed, fresh or not, by the probes' key",
-		forced["/work/p1"] ~= nil and forced["/tmp/q"] ~= nil and forced[running] == nil and forced["/work/p8"] == nil)
-	for cwd in forced do probes[cwd] = { at = NOW + HealthLayers.BATCH_S + 11, ok = true } end
-	HealthLayers.ask(ui, probes, NOW + HealthLayers.BATCH_S + 11, false)
+	HealthLayers.ask(ui, probes, failed_at + Page.RETRY_S - 1, true)
+	check("ask: a failed read is not asked for again at once", store.probe_requests == nil)
+	HealthLayers.ask(ui, probes, failed_at + Page.RETRY_S + 1, true)
+	local retry: { [string]: any } = store.probe_requests or {}
+	local retried = 0
+	for _ in retry do retried += 1 end
+	check("ask: a failed read is asked for again after RETRY_S, with no fresh folder", retry["/work/p1"] ~= nil and retried == 1, tostring(retried))
+	probes["/work/p1"] = { at = failed_at + Page.RETRY_S + 2, ok = true }
+	HealthLayers.ask(ui, probes, failed_at + Page.RETRY_S + 2, false)
 end
 
 do
@@ -255,7 +256,6 @@ do
 	HealthLayers.ask(b, probes, now + 1, true)
 	check("probe transport: one reply does not open the next batch", store.probe_requests == nil)
 	for cwd in first do probes[cwd] = { at = now + 2, ok = true } end
-	HealthLayers.HEALTH.refresh({ "/probe/manual" }, a)
 	HealthLayers.ask(a, probes, now + 2, true)
 	HealthLayers.ask(c, probes, now + 2, true)
 	HealthLayers.ask(b, probes, now + 2, true)
@@ -264,76 +264,9 @@ do
 	for cwd in next_batch do
 		if string.match(cwd, "^/probe/b") then oldest += 1 else refill += 1 end
 	end
-	check("probe transport: the oldest waiter fills the batch after the explicit refresh",
-		oldest == 3 and refill == 1 and next_batch["/probe/manual"] ~= nil)
+	check("probe transport: the oldest waiter fills the next batch", oldest == HealthLayers.ASK_MAX and refill == 0)
 	for cwd in next_batch do probes[cwd] = { at = now + 3, ok = true } end
 	HealthLayers.ask(b, probes, now + 3, false)
-end
-
-do
-	for i, arrival in { "queued", "running" } do
-		local now = NOW + (3 + i) * HealthLayers.BATCH_S + 10
-		local a, b = {} :: any, {} :: any
-		local cwd = "/probe/shared-" .. arrival
-		store = {}
-		HealthLayers.HEALTH.refresh({ cwd }, a)
-		if arrival == "queued" then HealthLayers.CONTEXT.refresh({ cwd }, b) end
-		HealthLayers.ask(a, {}, now, false)
-		local first = store.probe_requests
-		check("probe refresh: the shared folder goes out once (" .. arrival .. ")", type(first) == "table" and first[cwd] ~= nil)
-		store = {}
-		if arrival == "running" then HealthLayers.CONTEXT.refresh({ cwd }, b) end
-		local reply = { [cwd] = { at = now + 1, ok = true } }
-		HealthLayers.ask(a, reply, now + 1, false) -- A sees the reply before B polls.
-		HealthLayers.ask(b, reply, now + 1, false)
-		check("probe refresh: both rosters use the first probe (" .. arrival .. ")",
-			store.probe_requests == nil and not HealthLayers.pending(a) and not HealthLayers.pending(b))
-	end
-end
-
-do
-	local now = NOW + 6 * HealthLayers.BATCH_S
-	store = {}
-	local mine, other = {} :: any, {} :: any
-	local cols = Facts.columns({ on = { health = true, agents = false }, ui = mine, now = now, folders = { CWD } } :: any)
-	LayerAct.run("layer-act", "health|||1", {
-		columns = function() return cols end,
-		open_new = function() error("unexpected new agent") end,
-		open_file = function() error("unexpected file") end,
-		open_url = function() error("unexpected URL") end,
-	})
-	HealthLayers.ask(other, {}, now, false)
-	local first = store.probe_requests
-	check("probe refresh: another roster can send the queued action while its layer is off",
-		type(first) == "table" and first[CWD] ~= nil and HealthLayers.pending(mine))
-	store = {}
-	HealthLayers.ask(mine, {}, now, false)
-	check("probe refresh: the requesting roster does not send the same outstanding probe", store.probe_requests == nil)
-	HealthLayers.ask(mine, {}, now + HealthLayers.BATCH_S + 1, false)
-	check("probe refresh: a request lost before landing does not retry on its own",
-		store.probe_requests == nil and not HealthLayers.pending(mine))
-	HealthLayers.HEALTH.refresh({ CWD }, mine)
-	HealthLayers.ask(mine, {}, now + HealthLayers.BATCH_S + 1, false)
-	local retry = store.probe_requests
-	check("probe refresh: a new action can request the folder again after a timeout", type(retry) == "table" and retry[CWD] ~= nil)
-	HealthLayers.ask(mine, { [CWD] = { at = now + HealthLayers.BATCH_S + 2, ok = true } }, now + HealthLayers.BATCH_S + 2, false)
-end
-
-do
-	local now = NOW + 8 * HealthLayers.BATCH_S
-	local a, b = {} :: any, {} :: any
-	store = {}
-	local running, pending = "/probe/running", "/probe/after-close"
-	HealthLayers.HEALTH.refresh({running}, a)
-	HealthLayers.ask(a, {}, now, false)
-	store = {}
-	HealthLayers.CONTEXT.refresh({pending}, b)
-	HealthLayers.close(b)
-	HealthLayers.ask(a, { [running] = { at = now + 1, ok = true } }, now + 1, false)
-	local sent = store.probe_requests
-	check("probe refresh: a refresh survives closure of the roster that queued it",
-		type(sent) == "table" and sent[pending] ~= nil and sent[running] == nil)
-	HealthLayers.ask(a, { [pending] = { at = now + 2, ok = true } }, now + 2, false)
 end
 
 do
@@ -360,72 +293,16 @@ do
 end
 
 do
-	local now = NOW + 12 * HealthLayers.BATCH_S
-	local a, b = {} :: any, {} :: any
-	store = {}
-	HealthLayers.HEALTH.answer({ui = a, now = now, folders = {"/priority/auto1", "/priority/auto2", "/priority/auto3"}})
-	HealthLayers.HEALTH.refresh({"/priority/first"}, a)
-	HealthLayers.CONTEXT.refresh({"/priority/second"}, b)
-	HealthLayers.ask(a, {}, now, true)
-	local sent: { [string]: any } = store.probe_requests or {}
-	local count = 0
-	for _ in sent do count += 1 end
-	check("probe transport: one batch takes both rosters' refreshes before automatic folders",
-		count == 4 and sent["/priority/first"] ~= nil and sent["/priority/second"] ~= nil)
-	local replies: { [string]: any } = {}
-	for cwd in sent do replies[cwd] = { at = now + 1, ok = true } end
-	HealthLayers.ask(a, replies, now + 1, false)
-end
-
-do
-	local now = NOW + 14 * HealthLayers.BATCH_S
-	local owner = {} :: any
-	local cwd = "/probe/own-automatic"
-	store = {}
-	HealthLayers.HEALTH.answer({ on = { health = true }, folders = { cwd }, now = now, ui = owner })
-	HealthLayers.ask(owner, {}, now, true)
-	local automatic = store.probe_requests
-	HealthLayers.HEALTH.refresh({ cwd }, owner)
-	local joined = HealthLayers.refresh_pending()
-	store = {}
-	HealthLayers.ask(owner, {}, now + HealthLayers.BATCH_S + 1, false)
-	check("probe refresh: an explicit request joins the sender's automatic probe until it expires",
-		type(automatic) == "table" and automatic[cwd] ~= nil and joined and store.probe_requests == nil
-			and not HealthLayers.pending(owner) and not HealthLayers.refresh_pending())
-end
-
-do
-	local now = NOW + 16 * HealthLayers.BATCH_S
-	local a, b = {} :: any, {} :: any
-	local lost = { "/lost/a", "/lost/b", "/lost/c", "/lost/d" }
-	local next_cwd = "/probe/healthy-folder"
-	store = {}
-	HealthLayers.HEALTH.refresh(lost, a)
-	HealthLayers.ask(a, {}, now, false)
-	local sent: { [string]: any } = store.probe_requests or {}
-	local full = true
-	for _, cwd in lost do if sent[cwd] == nil then full = false end end
-	store = {}
-	HealthLayers.HEALTH.answer({ folders = { next_cwd }, now = now, ui = b })
-	HealthLayers.ask(b, {}, now + 1, true)
-	local waited = store.probe_requests == nil
-	HealthLayers.ask(b, {}, now + HealthLayers.BATCH_S + 1, true)
-	local next_batch: { [string]: any } = store.probe_requests or {}
-	check("probe transport: four lost refreshes release the next turn at timeout",
-		full and waited and next(next_batch) == next_cwd and next(next_batch, next_cwd) == nil and not HealthLayers.pending(a))
-end
-
-do
 	local drafted: { string } = {}
 	local opened: { string } = {}
 	local refreshed: { string } = {}
 	local cols: { any } = {
 		{
 			id = "health",
-			actions = { { kind = "refresh", label = "Probe all" } },
+			actions = { { kind = "refresh", label = "Again" } },
 			refresh = function(cwds: { string }) refreshed = cwds end,
 			cells = {
-				["/a"] = { actions = { { kind = "refresh", label = "Probe" } }, items = { { key = "k1", actions = { { kind = "draft", label = "Fix", prompt = "do it" }, { kind = "open", label = "", path = "/a/f.md" } } } } },
+				["/a"] = { actions = { { kind = "refresh", label = "Again" } }, items = { { key = "k1", actions = { { kind = "draft", label = "Fix", prompt = "do it" }, { kind = "open", label = "", path = "/a/f.md" } } } } },
 				["/b"] = {},
 			},
 		},

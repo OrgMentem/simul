@@ -67,7 +67,7 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	local kids: { any } = {}
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 	if tile ~= nil then table.insert(kids, tile) end
-	-- Keep the source's status (for example "Probe failed") with a line
+	-- Keep the source's status (for example "Check failed") with a line
 	-- that still needs attention but has none of the picked values.
 	if #cell.bits == 0 and cell.own ~= nil and #cell.own > 0 then
 		local shown = table.clone(cell)

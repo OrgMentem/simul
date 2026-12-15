@@ -10,8 +10,8 @@ local U = require("./ui")
 local Checks = {}
 
 -- kind "agent" (`brief`: opens the new-agent form with it), "remove-worktree"
--- (`path`), "open-file" (`path`), "probe" (probe again) or
--- "settings" (`tab`: opens that Settings tab, lib/v_sheets.luau `page_named`).
+-- (`path`), "open-file" (`path`) or "settings" (`tab`: opens that Settings
+-- tab, lib/v_sheets.luau `page_named`).
 export type Fix = { kind: string, label: string, brief: string?, path: string?, tab: string? }
 export type Check = { id: string, ok: boolean, text: string, sub: string?, fixes: { Fix } }
 
@@ -161,21 +161,21 @@ local function budget_check(total: number, budget: number, split: Probe.Split?):
 	}
 end
 
--- The checks for the folder `cwd`. No probe yet: one failing "not probed yet".
+-- The checks for the folder `cwd`. No probe yet: one failing "not checked yet".
 -- `budget`: the start budget in tokens (Contracts.budget), nil when it is off.
 function Checks.of(probe: Probe.ProbeValue?, cwd: string, budget: number?): { Check }
 	local out: { Check } = {}
 	if probe == nil or (probe.total == nil and probe.error == nil) then
-		table.insert(out, { id = "probe", ok = false, text = "Not probed yet", fixes = { { kind = "probe", label = "Probe" } } })
+		table.insert(out, { id = "probe", ok = false, text = "Not checked yet", fixes = {} })
 		return out
 	end
 	if probe.ok == false then
 		table.insert(out, {
 			id = "probe",
 			ok = false,
-			text = "omp could not be probed",
+			text = "omp could not read this folder",
 			sub = probe.error,
-			fixes = { { kind = "probe", label = "Probe again" } },
+			fixes = {},
 		})
 	end
 	local passing: { Check } = {}

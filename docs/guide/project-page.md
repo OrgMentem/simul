@@ -47,7 +47,8 @@ With omp, **Checks** reports problems in the primary folder:
   Settings.
 
 Review drafts in [New agent](new-agent.md) before sending them. If Simul
-cannot read what omp loads, refresh **The start of a new agent**.
+cannot read what omp loads, **Checks** says why. Simul tries again after
+10 minutes while the page is open, or when you open the page again.
 
 The Git worktree check offers up to three removal actions in total for
 leftover worktrees and confirmed task clones. Worktrees that another system
@@ -166,7 +167,9 @@ With omp, **The start of a new agent** counts tokens loaded in the primary
 folder before the first message. It can show the share of the model's context
 window in use and the five largest items. The breakdown estimates the share
 of the prompt, skills, tools, context files and other items. **What changed**
-compares readings. A refresh gets a current reading.
+compares readings. Simul reads the folder when you open the page and has no
+reading, a failed one more than 10 minutes old, or one more than 24 hours old.
+A wait mark in the card's head shows a reading in progress.
 
 ### In omp
 

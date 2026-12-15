@@ -87,7 +87,7 @@ do
 	local ctx = ctx_of("raven-kit")
 	local root = tree(ctx)
 	check("page: it takes the body's place under a node keyed pg", Fake.path(root, "main.app.body.pg") ~= nil)
-	check("page: with no probe it says so", string.find(Fake.text(root), "Not probed yet", 1, true) ~= nil)
+	check("page: with no probe it says so", string.find(Fake.text(root), "Not checked yet", 1, true) ~= nil)
 	check("page: the header has back, the mark, the name and the plus in the primary folder",
 		Fake.act(Fake.path(root, "main.app.body.pg.head.back") :: Fake.Node) == "page-close"
 		and Fake.by_key(Fake.path(root, "main.app.body.pg.head") :: Fake.Node, "tile") ~= nil
@@ -106,9 +106,10 @@ do
 	check("start: the total and its share of the window", string.find(text, "24.3k", 1, true) ~= nil and string.find(text, "2.4%", 1, true) ~= nil, text)
 	check("start: the parts bar has a segment per part", #Fake.by_class(root, "ar-pg-seg") == 5)
 	check("start: the largest items", string.find(text, "Largest: eval 9.1k", 1, true) ~= nil)
-	check("start: how long ago it was probed", string.find(text, "Probed 4m ago", 1, true) ~= nil, text)
+	check("start: how long ago it was checked", string.find(text, "Checked 4m ago", 1, true) ~= nil, text)
+	check("start: no Probe button", Fake.by_key(root, "probe") == nil and string.find(text, "Probe", 1, true) == nil, text)
 	local fresh_text = Fake.text(tree(ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { at = NOW - 30 }) })))
-	check("start: a probe under a minute reads now", string.find(fresh_text, "Probed now", 1, true) ~= nil, fresh_text)
+	check("start: a check under a minute reads now", string.find(fresh_text, "Checked now", 1, true) ~= nil, fresh_text)
 	check("start: what changed, with signed deltas", string.find(text, "+420", 1, true) ~= nil and string.find(text, "−540", 1, true) ~= nil)
 	local fails = Fake.by_class(root, "ar-pg-fix")
 	check("checks: a failing check shows with its fixes beside it", #fails >= 1 and #Fake.by_class(fails[1], "ar-btn") >= 1)
@@ -124,14 +125,14 @@ do
 	open.ui.page.passing = true
 	check("checks: the button opens them", #Fake.by_class(tree(open), "ar-pg-pass") > 0)
 	local busy = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { busy = true }) })
-	local busy_probe = Fake.by_key(tree(busy), "probe")
-	check("start: while the host probes, the Probe control breathes and has no action", busy_probe ~= nil
-		and Fake.by_key(busy_probe, "g") ~= nil and Fake.act(busy_probe) == nil)
+	local busy_start = Fake.by_key(tree(busy), "start")
+	check("start: while the host checks, a wait mark breathes in the head", busy_start ~= nil and Fake.by_key(busy_start, "g") ~= nil)
 	local asked = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { at = NOW - 500 }) })
 	asked.ui.page.asked = NOW - 5
-	check("start: right after a request the Probe control breathes too", Fake.by_key(Fake.by_key(tree(asked), "probe"), "g") ~= nil)
+	check("start: right after a request the wait mark breathes too", Fake.by_key(Fake.by_key(tree(asked), "start"), "g") ~= nil)
+	check("start: at rest no wait mark", Fake.by_key(Fake.by_key(root, "start"), "g") == nil)
 	local failed = ctx_of("raven-kit", nil, { [CWD] = { at = NOW, ok = false, error = "omp is not installed" } })
-	check("page: a failed probe says why", string.find(Fake.text(tree(failed)), "The probe failed: omp is not installed", 1, true) ~= nil)
+	check("page: a failed probe says why", string.find(Fake.text(tree(failed)), "Check failed: omp is not installed", 1, true) ~= nil)
 	local noted = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { note = "git refused: dirty" }) })
 	check("checks: the host's note shows", string.find(Fake.text(tree(noted)), "git refused: dirty", 1, true) ~= nil)
 end
@@ -476,12 +477,40 @@ do
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = probe(CWD, { at = os.time() - Page.STALE_S - 10 }) } } }
 	Page.act(roster, "page-open", "raven-kit", hooks)
 	check("open: a probe over a day old is asked for again", store.probe_requests ~= nil and store.probe_requests[CWD] ~= nil)
+	Page.act(roster, "page-close", nil, hooks)
+	store = { probes_v1 = { schema = 1, projects = { [CWD] = { at = os.time() - 60, ok = false, error = "x" } } } }
+	Page.act(roster, "page-open", "raven-kit", hooks)
+	check("open: a failed probe under RETRY_S old is not asked for again", store.probe_requests == nil)
+	Page.act(roster, "page-close", nil, hooks)
+	store = { probes_v1 = { schema = 1, projects = { [CWD] = { at = os.time() - Page.RETRY_S - 10, ok = false, error = "x" } } }, probe_requests = { ["/other"] = 5 } }
+	Page.act(roster, "page-open", "raven-kit", hooks)
+	check("open: a failed probe over RETRY_S old is asked for again, keeping other folders' requests",
+		store.probe_requests[CWD] ~= nil and store.probe_requests["/other"] == 5)
+	-- While the page stays open: once its folder was drawn, the poll asks
+	-- again when the read is due and the last ask is over WAIT_S old.
+	roster.ui.page.cwd = CWD
 	store.probe_requests = nil
-	Page.act(roster, "page-probe", nil, hooks)
-	check("probe: the button always asks", store.probe_requests ~= nil and store.probe_requests[CWD] ~= nil)
-	store.probe_requests = { ["/other"] = 5 }
-	Page.act(roster, "page-probe", nil, hooks)
-	check("probe: it keeps the requests of other folders", store.probe_requests["/other"] == 5 and store.probe_requests[CWD] ~= nil)
+	Page.poll(roster)
+	check("poll: no second ask while the first one waits", store.probe_requests == nil)
+	roster.ui.page.asked = os.time() - Page.WAIT_S - 1
+	local redraw = Page.poll(roster)
+	check("poll: a due folder is asked for again once the wait ran out, and the page draws again",
+		store.probe_requests ~= nil and store.probe_requests[CWD] ~= nil and redraw)
+	store.probe_requests = nil
+	roster.ui.page.asked = os.time() - Page.WAIT_S - 1
+	store.probes_v1 = { schema = 1, projects = { [CWD] = { at = os.time() - 5, ok = false, error = "x" } } }
+	Page.poll(roster)
+	check("poll: a fresh failure is not asked for again", store.probe_requests == nil)
+	store.probes_v1 = { schema = 1, projects = { [CWD] = { at = os.time() - Page.RETRY_S - 10, ok = false, error = "x" } } }
+	roster.ui.page.asked = os.time() - Page.WAIT_S - 1
+	-- Focus hides the project: the page draws nothing and keeps no folder.
+	local hidden: any = ctx_of("raven-kit")
+	hidden.ui.page = roster.ui.page
+	hidden.focus_view = { spheres = {} }
+	hidden.list = { agents = {} }
+	check("poll: Focus hides the page's project", Page.render(hidden) == nil)
+	Page.poll(roster)
+	check("poll: a page that no longer draws its project asks nothing", roster.ui.page.cwd == nil and store.probe_requests == nil)
 
 	Page.act(roster, "page-pin", nil, hooks)
 	check("pin: a tap pins, keeping the other pins", log[#log] == "commit pins other=true,raven-kit=true", log[#log])

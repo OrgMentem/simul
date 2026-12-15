@@ -689,7 +689,9 @@ function pending(ctx: LocalState, root: string) {
 }
 
 /** `policy`: the spheres file row (slice 15), whose content is the live file, never the working-tree snapshot. */
-interface Outside { path: string; change: "added" | "changed" | "removed"; kit?: string; blob: GitBlob | null; policy?: true; intent?: string; secret?: true }
+/** `interrupted`: the ambiguous writer records approval discards; the token covers them, so another set needs a new review. */
+interface Outside { path: string; change: "added" | "changed" | "removed"; kit?: string; blob: GitBlob | null; policy?: true; intent?: string; secret?: true;
+	interrupted?: { seq: number; after: string; intent: string }[]; discard?: string }
 
 function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 	const head = headOf(root), tree = treeOf(root, head);
@@ -720,8 +722,10 @@ function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 		const kit = owners.find(j => j.git!.policy)?.plan.id;
 		const intent = [...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting].filter(row => !row.record.editorOnly)
 			.map(row => safeIntent(row.record.intent, row.record.writer)).join("; ");
+		const interrupted = chain.ambiguous.map(row => ({ seq: row.record.seq, after: row.record.after, intent: safeIntent(row.record.intent, row.record.writer) }));
 		files.push({ path: SNAPSHOT, change: !blob ? "removed" : was ? "changed" : "added", ...(kit && { kit }), blob, policy: true,
-			...(intent && { intent }), ...(chain.secret && { secret: true }) });
+			...(intent && { intent }), ...(chain.secret && { secret: true }),
+			...(interrupted.length && { interrupted, discard: `${interrupted.length} interrupted ${interrupted.length === 1 ? "write" : "writes"} will be discarded` }) });
 		files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 	}
 	const ref = symbolicHead(root) ?? null;
@@ -1056,13 +1060,22 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	// List first, then sample the lock and the live file: a writer holds its lock from before its record to after its
 	// rename, so a listed `intent` either shows its writer busy or has its rename (or none) in the later sample. A
 	// record made after the list is not in this walk, so it is never settled against an older read.
-	// The destination is read on both sides of the live read, so `liveHash` is evidence for exactly `dest`.
 	const destination = () => { try { return destinationOf(ctx.policy); } catch { return undefined; } };
-	const dest = destination();
+	// One read through the resolved physical file: the bytes and the destination name the same file, whatever the link
+	// does meanwhile. The check after the read only notices a moved link; it never names the bytes.
+	const physical = linkTarget(ctx.policy);
+	let dest: string | undefined;
+	try { dest = destinationOf(physical); } catch { /* No folder: no destination. */ }
 	const all = listImages(ctx.dir);
 	checkpoint("policy-chain:listed");
 	const busy = writerBusy(ctx);
-	const live = livePolicy(ctx), liveHash = live && hash(live);
+	let live: Buffer | null = null;
+	try {
+		const fd = fs.openSync(physical, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+		try { live = fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+	} catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+	const liveHash = live && hash(live);
+	checkpoint("policy-chain:read");
 	// The link moved while Kit sampled it: classify nothing against bytes of another file.
 	if (destination() !== dest)
 		return { live, publish: [], settled: [], landed: [], waiting: all, ambiguous: [], gap: false, secret: false, busy: true };

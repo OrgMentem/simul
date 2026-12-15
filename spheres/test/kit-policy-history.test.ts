@@ -7,7 +7,7 @@ import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 // an ordered after-image, and Kit commits one snapshot per image to policy/spheres.json.
 
 type Policy = { enabled: boolean; pending: number; gap: boolean; secret: boolean; owner: string };
-type Row = { path: string; change: string; policy?: true; intent?: string; secret?: true; diff?: string; kit?: string };
+type Row = { path: string; change: string; policy?: true; intent?: string; secret?: true; diff?: string; kit?: string; discard?: string };
 type Reply = { id: string; effect: string; refused?: string; code?: string; actions?: string[]; git?: { state: string; commit?: string };
 	policy?: Policy & { policy?: Policy; reason?: string; commit?: string }; commits?: string[] | { commit: string; subject: string; outside: boolean }[];
 	token?: string; files?: Row[]; outside?: number; secrets?: { path: string }[]; manualEdit?: { target: string; text: string };
@@ -901,5 +901,48 @@ test("approving an ambiguous intent removes only it; landed writes on the curren
 		expect(f.count()).toBe(start + 2);
 		expect(f.images()).toEqual([]);
 		expect(f.status()).toMatchObject({ pending: 0, gap: false });
+	} finally { f.close(); }
+}, 120_000);
+
+test("the live read goes through the resolved file, so a link moved away and back during it proves nothing (gate 7)", () => {
+	const f = history();
+	try {
+		const first = f.rel("targets/one.json"), second = f.rel("targets/two.json");
+		write(first, read(f.policy));
+		write(second, read(f.policy));
+		fs.rmSync(f.policy);
+		fs.symlinkSync(first, f.policy);
+		expect(f.tsWrite(withDeny(f.raw(), "on-a"), "policy-image:renamed").signalCode).toBe("SIGKILL");
+		const retarget = (to: string) => `fs.rmSync(process.env.POLICY); fs.symlinkSync(${JSON.stringify(to)}, process.env.POLICY);`;
+		// Away to B (A's old bytes) before the read, back to A after it.
+		const done = hooked(f, ["git", "policy", "--yes"], "policy-chain:listed",
+			`${retarget(second)} process.env.SIMUL_KIT_TEST_CRASH = "policy-chain:read"; process.env.HOOK = ${JSON.stringify(retarget(first))}; fired = false;`);
+		expect(done.status).toBe(0);
+		expect(f.images()).toHaveLength(0);
+		expect(f.committed()).toBe(read(first));
+	} finally { f.close(); }
+}, 120_000);
+
+test("outside approval names the interrupted writes it discards and refuses when that set changed (gate 7)", () => {
+	const f = history();
+	try {
+		const original = read(f.policy);
+		const interrupt = (name: string) => {
+			write(f.policy, JSON.stringify(withDeny(JSON.parse(original), `hand-${name}`), null, 2) + "\n");
+			expect(f.tsWrite(withDeny(f.raw(), name), "policy-image:renamed").signalCode).toBe("SIGKILL");
+			write(f.policy, original);
+		};
+		interrupt("one");
+		const first = f.gitOk("outside");
+		expect(first.files![0]).toMatchObject({ discard: "1 interrupted write will be discarded" });
+		interrupt("two");
+		const stale = f.kitGit("outside", first.token!, "--yes");
+		expect(stale.status).toBe(1);
+		expect(stale.reply?.actions).toEqual(["Review again"]);
+		expect(f.images()).toHaveLength(2);
+		const again = f.gitOk("outside");
+		expect(again.files![0]).toMatchObject({ discard: "2 interrupted writes will be discarded" });
+		f.gitOk("outside", again.token!, "--yes");
+		expect(f.images()).toEqual([]);
 	} finally { f.close(); }
 }, 120_000);

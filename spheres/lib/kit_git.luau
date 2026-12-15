@@ -506,6 +506,13 @@ function G.sheet(st, cx, button, overlay)
 					elseif file.diff then
 						table.insert(cells, U.div("kit-field", G.diff_lines(file.diff), "diff"))
 					end
+					-- Commit discards the writes Kit could not finish: say so, and name each one.
+					if type(file.discard) == "string" then
+						local names = {}
+						for _, write in file.interrupted or {} do table.insert(names, write.intent) end
+						table.insert(cells, U.text("kit-ro", "Commit: " .. file.discard
+							.. (if #names > 0 then " (" .. table.concat(names, "; ") .. ")" else ""), "discard"))
+					end
 					table.insert(body, U.div("kit-field", cells, "file-" .. i))
 				else
 					table.insert(body, U.div("kit-field", {

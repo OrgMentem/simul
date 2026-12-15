@@ -2280,8 +2280,13 @@ do
 	refresh(with(policy({ gap = true }), { outside = 1 }))
 	click("kit-g-outside")
 	reply({ version = 1, head = "abc", token = "tok-p", files = { { path = "policy/spheres.json", change = "changed", policy = true,
-		intent = "Deny skill:x in alpha", diff = "--- a/spheres.json\n+++ b/spheres.json\n@@ -1 +1 @@\n-  \"a\": 1\n+  \"b\": 2\n" } } })
+		intent = "Deny skill:x in alpha", diff = "--- a/spheres.json\n+++ b/spheres.json\n@@ -1 +1 @@\n-  \"a\": 1\n+  \"b\": 2\n",
+		discard = "2 interrupted writes will be discarded",
+		interrupted = { { seq = 4, after = "h4", intent = "Edit spheres (Lab)" }, { seq = 5, after = "h5", intent = "simul import" } } } } })
 	sheet = View.sheet(page, mac)
+	check("the outside row says which interrupted writes Commit discards, on wide and phone",
+		find(sheet, "Commit: 2 interrupted writes will be discarded (Edit spheres (Lab); simul import)") ~= nil
+		and find(View.sheet(page, phone), "Commit: 2 interrupted writes will be discarded (Edit spheres (Lab); simul import)") ~= nil)
 	check("the spheres file shows as one outside row with its diff",
 		find(sheet, "Spheres file: changed outside Kit (includes Deny skill:x in alpha)") ~= nil and find(sheet, "@@ -1 +1 @@") ~= nil)
 	check("the diff keeps one row per line and its indentation",

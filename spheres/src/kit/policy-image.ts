@@ -20,7 +20,9 @@ export const SNAPSHOT = "policy/spheres.json";
 export interface PolicyImage { version: 1; seq: number; intent: string; writer: string; before: string | null; after: string;
 	state: "intent" | "landed"; editorOnly?: true; secret?: true; image?: string; publishing?: { ref: string; old?: string; commit: string; batch?: number[] };
 	/** The physical file the writer renames onto: its resolved path and its folder's identity. */
-	dest?: string }
+	dest?: string;
+	/** A random ID made with the record: `seq` starts again after Stop, the ID never repeats. */
+	id?: string }
 /** The host flag: snapshots are on for this host. `snapshot` is the hash Start committed. */
 export interface PolicyFlag { version: 1; snapshot: string }
 export interface ImageFile { file: string; record: PolicyImage }
@@ -208,7 +210,7 @@ export function recordIntent(target: string, after: string | Uint8Array, writer:
 	const seq = last + 1;
 	writePrivate(counter, `${seq}\n`);
 	const secret = scanBlobs([{ path: "spheres.json", text }]).length > 0;
-	const record: PolicyImage = { version: 1, seq, dest: destinationOf(target), intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
+	const record: PolicyImage = { version: 1, seq, id: randomUUID(), dest: destinationOf(target), intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
 		before: before ? hash(before) : null, after: hash(next), state: "intent",
 		...(editorOnly(beforeText, text) && { editorOnly: true as const }), ...(secret ? { secret: true as const } : { image: text }) };
 	const file = path.join(imagesDir(journal), `${String(seq).padStart(12, "0")}.json`);

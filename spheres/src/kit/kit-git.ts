@@ -691,7 +691,7 @@ function pending(ctx: LocalState, root: string) {
 /** `policy`: the spheres file row (slice 15), whose content is the live file, never the working-tree snapshot. */
 /** `interrupted`: the ambiguous writer records approval discards; the token covers them, so another set needs a new review. */
 interface Outside { path: string; change: "added" | "changed" | "removed"; kit?: string; blob: GitBlob | null; policy?: true; intent?: string; secret?: true;
-	interrupted?: { seq: number; after: string; intent: string }[]; discard?: string }
+	interrupted?: { id: string; after: string; intent: string }[]; discard?: string }
 
 function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 	const head = headOf(root), tree = treeOf(root, head);
@@ -722,7 +722,7 @@ function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 		const kit = owners.find(j => j.git!.policy)?.plan.id;
 		const intent = [...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting].filter(row => !row.record.editorOnly)
 			.map(row => safeIntent(row.record.intent, row.record.writer)).join("; ");
-		const interrupted = chain.ambiguous.map(row => ({ seq: row.record.seq, after: row.record.after, intent: safeIntent(row.record.intent, row.record.writer) }));
+		const interrupted = chain.ambiguous.map(row => ({ id: row.record.id ?? `seq-${row.record.seq}`, after: row.record.after, intent: safeIntent(row.record.intent, row.record.writer) }));
 		files.push({ path: SNAPSHOT, change: !blob ? "removed" : was ? "changed" : "added", ...(kit && { kit }), blob, policy: true,
 			...(intent && { intent }), ...(chain.secret && { secret: true }),
 			...(interrupted.length && { interrupted, discard: `${interrupted.length} interrupted ${interrupted.length === 1 ? "write" : "writes"} will be discarded` }) });
@@ -1069,15 +1069,18 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	const all = listImages(ctx.dir);
 	checkpoint("policy-chain:listed");
 	const busy = writerBusy(ctx);
-	let live: Buffer | null = null;
+	let live: Buffer | null = null, opened: fs.BigIntStats | undefined;
 	try {
 		const fd = fs.openSync(physical, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-		try { live = fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+		try { live = fs.readFileSync(fd); opened = fs.fstatSync(fd, { bigint: true }); } finally { fs.closeSync(fd); }
 	} catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
 	const liveHash = live && hash(live);
 	checkpoint("policy-chain:read");
-	// The link moved while Kit sampled it: classify nothing against bytes of another file.
-	if (destination() !== dest)
+	// The bytes came from the file the path names now: the same inode is the same file, so a read through a folder
+	// swapped in and out again shows here. The link moved while Kit sampled it: classify nothing either way.
+	const named = fs.lstatSync(physical, { bigint: true, throwIfNoEntry: false });
+	const sameFile = opened ? !!named?.isFile() && named.dev === opened.dev && named.ino === opened.ino : !named;
+	if (!sameFile || destination() !== dest)
 		return { live, publish: [], settled: [], landed: [], waiting: all, ambiguous: [], gap: false, secret: false, busy: true };
 	const committed = snapshotAt(root, head);
 	let cur = committed && hash(committed);

@@ -946,3 +946,45 @@ test("outside approval names the interrupted writes it discards and refuses when
 		expect(f.images()).toEqual([]);
 	} finally { f.close(); }
 }, 120_000);
+
+test("a read through a folder swapped out and back proves nothing about the record (gate 8)", () => {
+	const f = history();
+	try {
+		const dir = f.rel("targets"), first = path.join(dir, "one.json"), old = read(f.policy);
+		write(first, old);
+		fs.rmSync(f.policy);
+		fs.symlinkSync(first, f.policy);
+		expect(f.tsWrite(withDeny(f.raw(), "on-a"), "policy-image:renamed").signalCode).toBe("SIGKILL");
+		const swap = `fs.renameSync(${JSON.stringify(dir)}, ${JSON.stringify(`${dir}-real`)}); fs.mkdirSync(${JSON.stringify(dir)});
+			fs.writeFileSync(${JSON.stringify(first)}, ${JSON.stringify(old)});`;
+		const back = `fs.rmSync(${JSON.stringify(dir)}, { recursive: true }); fs.renameSync(${JSON.stringify(`${dir}-real`)}, ${JSON.stringify(dir)});`;
+		const done = hooked(f, ["git", "policy", "--yes"], "policy-chain:listed",
+			`${swap} process.env.SIMUL_KIT_TEST_CRASH = "policy-chain:read"; process.env.HOOK = ${JSON.stringify(back)}; fired = false;`);
+		expect(done.status).toBe(0);
+		expect(f.images()).toHaveLength(1);
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.committed()).toBe(read(first));
+		expect(f.images()).toEqual([]);
+	} finally { f.close(); }
+}, 120_000);
+
+test("an outside review does not survive Stop and Start: records carry random IDs (gate 8)", () => {
+	const f = history();
+	try {
+		const original = read(f.policy);
+		const interrupt = () => {
+			write(f.policy, JSON.stringify(withDeny(JSON.parse(original), "hand"), null, 2) + "\n");
+			expect(f.tsWrite(withDeny(f.raw(), "one"), "policy-image:renamed").signalCode).toBe("SIGKILL");
+			write(f.policy, original);
+		};
+		interrupt();
+		const reviewed = f.gitOk("outside");
+		f.gitOk("policy", "stop", "--yes");
+		f.gitOk("policy", "start", "--yes");
+		interrupt();
+		const stale = f.kitGit("outside", reviewed.token!, "--yes");
+		expect(stale.status).toBe(1);
+		expect(stale.reply?.actions).toEqual(["Review again"]);
+		expect(f.images()).toHaveLength(1);
+	} finally { f.close(); }
+}, 120_000);

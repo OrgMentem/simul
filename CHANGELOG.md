@@ -1,5 +1,33 @@
 # Simul and Spheres changelog
 
+## Changes in 0.415.10
+
+- **Spheres: Kit's automatic check runs only when it must.** A change to
+  an agent's start cost alone no longer starts a check, and a check that a
+  change asks for during a draft or an Apply starts when that write ends.
+
+## Changes in 0.415.9
+
+- **A Kit draft names each change once.** The draft bar gave each project
+  twice: first with its item names, then with one line for each item. Now
+  each project has one line, with its items grouped by how they change, as
+  in "~/@life · redbark: on → not present".
+
+## Changes in 0.415.8
+
+- **Spheres: Kit checks again by itself after a change.** When a skill,
+  rule or setting changes while Kit is open, Kit shows the change and
+  checks with omp in about 2 seconds. The **May have changed · Check with
+  omp** chip is gone. Until the check ends, the changed items show
+  **Unknown**.
+
+## Changes in 0.415.6
+
+- **The Spheres tests pass on a busy machine.** Some tests waited a fixed
+  time for omp or Kit, or ran many steps under one short limit, and failed
+  when other work slowed the machine. They now wait for the real condition
+  or check one step a test. Simul and Spheres work the same as in 0.415.5.
+
 ## Changes in 0.415.5
 
 - **Spheres: a quick return to Kit sees changes to your omp settings.**

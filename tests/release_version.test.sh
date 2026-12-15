@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
-reject() {
+expect_rejection() {
 	local expected=$1 out
 	shift
 	if out=$("$@" 2>&1); then fail "expected rejection: $*"; fi
@@ -30,7 +30,7 @@ publish=$fixture/tools/publish-release
 preview=$(/bin/bash "$publish" --bump 1.10.0 --dry-run)
 [[ $preview == $'plugin.toml: 1.9.0 -> 1.10.0\nspheres/plugin.toml: 1.9.0 -> 1.10.0' ]] || fail "incomplete dry run: $preview"
 [[ $(version "$fixture") == 1.9.0 ]] || fail 'dry run changed the manifests'
-reject 'the new version must be greater than 1.9.0' /bin/bash "$publish" --bump 1.8.0
+expect_rejection 'the new version must be greater than 1.9.0' /bin/bash "$publish" --bump 1.8.0
 
 fixture_git() { git -C "$fixture" "$@"; }
 blob() { fixture_git hash-object -w -- "$1"; }
@@ -58,9 +58,9 @@ TERN_RELEASE_DIR=$stage /bin/sh "$repo/spheres/tools/release-gate"
 
 printf 'id = "spheres"\nversion = "1.9.0"\n' >"$fixture/spheres/plugin.toml"
 different=$(snapshot)
-reject 'release versions differ: plugin.toml has 1.10.0; spheres/plugin.toml has 1.9.0' version "$fixture"
-reject 'release versions differ' /bin/bash "$publish" --bump 1.11.0
-reject 'release versions differ' /bin/bash "$publish" --preflight "$different"
-reject 'release versions differ' env TERN_RELEASE_DIR="$fixture" /bin/bash "$repo/tools/release-gate"
+expect_rejection 'release versions differ: plugin.toml has 1.10.0; spheres/plugin.toml has 1.9.0' version "$fixture"
+expect_rejection 'release versions differ' /bin/bash "$publish" --bump 1.11.0
+expect_rejection 'release versions differ' /bin/bash "$publish" --preflight "$different"
+expect_rejection 'release versions differ' env TERN_RELEASE_DIR="$fixture" /bin/bash "$repo/tools/release-gate"
 staged_metadata "$different"
-reject 'release versions differ' env TERN_RELEASE_DIR="$stage" /bin/sh "$repo/spheres/tools/release-gate"
+expect_rejection 'release versions differ' env TERN_RELEASE_DIR="$stage" /bin/sh "$repo/spheres/tools/release-gate"

@@ -85,8 +85,41 @@ do
 	local budget = RewindPage.NODES
 	RewindPage.NODES = 4
 	local tight = RewindPage.read(surface(rows("main/8")), 4)
-	check("past the node budget the newest message still comes", tight.rows[#tight.rows].id == "main/9" and tight.earlier > 0)
+	check("past the node budget omp's pick still comes, and what it left out counts", tight.rows[#tight.rows].id == "main/8"
+		and #tight.rows <= 2 and tight.earlier >= 2 and tight.later == 1 and tight.later_users == 0)
 	RewindPage.NODES = budget
+	-- A long turn after the pick reads only around it (the window's 50 ms).
+	local long = rows("main/3")
+	for i = 1, 300 do table.insert(long, tool("main/x" .. i, "bash")) end
+	local cap = RewindPage.ROWS
+	RewindPage.ROWS = 6
+	local around = RewindPage.read(surface(long), 4)
+	local has_pick = false
+	for _, r in around.rows do if r.id == "main/3" then has_pick = true end end
+	check("a long turn reads a few rows each way around omp's pick", #around.rows == 6 and around.later > 290
+		and has_pick and around.rows[#around.rows].id ~= "main/x300")
+	-- Earlier messages reaches past a long turn before the pick.
+	local long_before = {}
+	for _, r in rows("main/8") do
+		table.insert(long_before, r)
+		if r.id == "main/6" then
+			for i = 1, 40 do table.insert(long_before, tool("main/y" .. i, "bash")) end
+		end
+	end
+	local function first_index(read): number
+		for i, r in long_before do if r.id == read.rows[1].id then return i end end
+		return 0
+	end
+	local near = RewindPage.read(surface(long_before), 4)
+	local far = RewindPage.read(surface(long_before), 4 + RewindPage.MORE)
+	check("Earlier messages reads further back", first_index(far) < first_index(near))
+	-- Your messages past the copy count among those a rewind takes out.
+	local tail = rows("main/3")
+	for i = 1, 30 do table.insert(tail, tool("main/z" .. i, "bash")) end
+	table.insert(tail, message("main/zz", "Fifth"))
+	local cut = RewindPage.read(surface(tail), 4)
+	check("your messages past the copy count", cut.later_users == 3 and cut.later > 30)
+	RewindPage.ROWS = cap
 end
 
 do
@@ -449,6 +482,25 @@ do
 	check("a rewind with no answer stays still, with words, and reads nothing", ui.sheet ~= nil and ui.sheet.cause == RewindPage.UNKNOWN and #sent == 4)
 	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
 	check("Cancel after a rewind with no answer asks the window to close omp's page if it shows again", sent[5].payload.cancel == true and sent[5].payload.going == true)
+end
+
+-- The read runs in a timer call of its own: the poll waits for its outcome.
+do
+	local starts, finish = 0, nil
+	local function start(done) starts += 1; finish = done end
+	local ok = RewindPage.deferred("rq1", start)
+	check("a deferred read waits while it runs", ok == nil and starts == 1)
+	ok = RewindPage.deferred("rq1", start)
+	check("and starts once", ok == nil and starts == 1)
+	finish(true, nil)
+	ok = RewindPage.deferred("rq1", start)
+	check("its outcome comes once it ended", ok == true and starts == 1)
+	local status = RewindPage.poll(surface(rows("main/8")), { kind = "open", pane = 7, at = 1000, ms = 1000000, key = C.rewind_key(60), req = "rq2", want = 4, gen = "g" },
+		1001, 1001000, function() return nil, nil end, function() return false end)
+	check("an open whose read runs still waits", status == nil)
+	local late, why = RewindPage.poll(surface(rows("main/8")), { kind = "open", pane = 7, at = 1000, ms = 1000000, key = C.rewind_key(60), req = "rq2", want = 4, gen = "g" },
+		1000 + RewindPage.WAIT_S + 1, 1000000 + (RewindPage.WAIT_S + 1) * 1000, function() return nil, nil end, function() return false end)
+	check("a read that never ends fails the open in time", late == "failed" and why ~= nil)
 end
 
 T.done()

@@ -63,6 +63,9 @@ test("pane records refuse stale owners and stay until a finished move retires", 
 	expect(run(["discover"])).toEqual({ record: null });
 	expect(run(["checkpoint", "one", "1"], first)).toEqual({ stale: true });
 	expect(run(["retire", "one", "5"])).toEqual({});
+	// The archived receipt cannot block a different move in the same journal.
+	run(["checkpoint", "receipt", "1"], intent);
+	expect(run(["discover"])).toEqual({ record: intent });
 }));
 
 test("pane claims survive handoff without starting the agent twice", () => withPanes(async (root, dir, run) => {

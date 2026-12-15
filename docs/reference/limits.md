@@ -424,11 +424,14 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - The rewind page is omp's own rewind page, which opens in omp's pane while
   Simul shows it. On the Mac, omp's pane shows that page too until you
   rewind or cancel. omp's page holds no queued message: with messages in
-  omp's queue the page does not open.
-- The rewind page copies at most 12,000 of omp's nodes for your 4 newest
-  messages, and as many again for each **Earlier messages**. Each read
-  stores the whole copy, so a move on a page with thousands of steps waits
-  longer.
+  omp's queue the page does not open. When the page cannot read omp's page,
+  it closes omp's page too; **Try again** opens it again.
+- The rewind page copies at most 4,000 of omp's nodes and 120 rows, from
+  omp's pick both ways, for your 4 newest messages, and as many nodes again
+  for each **Earlier messages**. In a long turn the page shows only the steps
+  near the pick and says how many later steps it does not show: move the
+  pick down to read on. The copy is small so that the read stays inside
+  the time Tern gives Simul for one step.
 - A tap and the arrows go to omp, and the page shows omp's pick after omp
   moved it: about half a second to a second and a half. While a move is on
   its way, **Rewind here** waits.

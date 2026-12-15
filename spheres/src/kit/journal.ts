@@ -27,8 +27,10 @@ export interface SecretHit { path: string; line: number; category: string; commi
  * process that ran the operation). Kit rebuilds Git objects from them in a temporary store for each commit.
  * `publishing` names the commit and the exact ref before Kit moves the ref, so recovery can finish it.
  * "not-committed" is "applied, not committed": a retry commits `after` onto the current HEAD and never applies the
- * operation again. */
-export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>;
+ * operation again. `policy` marks an operation that writes the spheres file while its history is on: its images hold
+ * the live file as `policy/spheres.json` (slice 15). Spheres file images of other writers live in `policy-images/`,
+ * which `entries` never reads. */
+export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>; policy?: true;
 	images?: { before?: string; after?: string };
 	publishing?: { ref: string; old?: string; commit: string; changes: { path: string; to: GitBlob | null }[] };
 	state: "applying" | "committed" | "unchanged" | "not-committed"; commit?: string; reason?: string; secrets?: SecretHit[]; notices?: string[] }

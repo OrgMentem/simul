@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { checkSpheresText } from "./spheres-check.ts";
 import { rawForWrite, Refused, withLock, writeTextAtomic } from "./write.ts";
+import { withImage } from "./kit/policy-image.ts";
 import { linkTarget } from "./paths.ts";
 import { hasBasedOnPolicy, prepareBasedOn } from "./based-on.ts";
 import { layoutJson, parseWriterJson } from "./json-text.ts";
@@ -121,7 +122,7 @@ export function editSpheresFile(io: EditIo): number {
 			if (now === null || before === null ? now !== before : !now.equals(before)) return "changed";
 			if (now !== null && now.equals(Buffer.from(text))) return "same";
 			if (now !== null) rawForWrite(io.file, now.toString("utf8"));
-			writeTextAtomic(io.file, text);
+			withImage(io.file, text, "simul edit", () => writeTextAtomic(io.file, text));
 			return "wrote";
 		});
 	} catch (e) {

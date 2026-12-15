@@ -14,7 +14,7 @@ import { authorize, changeConsent, ConsentRequired, localState, undoConsent, typ
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
-import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
+import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, CopyPolicyEdit, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
@@ -43,7 +43,7 @@ function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
 		source: journal.plan.source, secret: journal.plan.secret, git: gitView(journal.git),
-		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing,
+		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing, restore: journal.plan.restore,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
@@ -880,7 +880,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		const profile = ompProfile(), ctx = localState(profile);
 		if (command === "git") {
 			// Only status reads; every other git verb commits, pushes or drafts one.
-			if (arg !== "status") refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+			if (arg !== "status" && !(arg === "policy" && choice === "log")) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 			print({ version: KIT_PROTOCOL, ...gitCommand(ctx, rest, yes, show) });
 			return 0;
 		}
@@ -903,7 +903,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		// Every verb below writes, or drafts a write: another host's Kit is read-only here. The secret reads
 		// above stay open: a host key belongs to this host, and the owner adds its recipient. So does
 		// linking this host to a copied Kit, so the plan request is read first.
-		const planned = command === "plan" ? inlinePlan ?? readArgument(arg) : undefined;
+		const planned = command !== "plan" ? undefined : inlinePlan ?? (arg === "restore-policy"
+			? rest[1] === "--commit" && rest[2] && rest.length === 3 ? { op: "restore-policy", commit: rest[2] } : refuse("Use kit plan restore-policy --commit COMMIT")
+			: readArgument(arg));
 		// `owner claim` is how a host that does not manage the Kit takes it over (after a confirm).
 		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg) && !(command === "owner" && arg === "claim") && !claimJournal(ctx, command, arg)) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const hostLocal = managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined;
@@ -1162,7 +1164,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
 			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
-			manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
+			manualEdit: error instanceof CopyListEdit || error instanceof CopyPolicyEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
 			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined,

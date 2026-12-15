@@ -17,7 +17,7 @@ import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { folderReferences } from "./folders";
-import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
+import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SphereReach, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
@@ -25,6 +25,7 @@ import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
 import { refusePlaintextWrites } from "../secrets";
+import { snapshotOf } from "../kit-git";
 
 type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
@@ -435,6 +436,52 @@ class Planner {
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
 	}
+}
+
+/** A hand-owned spheres file: programs never write it, so Restore shows the restored text for the person to copy. */
+export class CopyPolicyEdit extends KitRefusal {
+	constructor(message: string, readonly manualEdit: { target: string; text: string }) { super(message, ["Copy edit", "Open in editor"]); }
+}
+
+function sphereReach(file: SpheresFile, name: string): SphereReach | undefined {
+	const row = file.present ? file.spheres.find(sphere => sphere.name === name) : undefined;
+	return row && { ...(row.projects_folder && { projects_folder: row.projects_folder }), bundles: row.bundles, allow: row.allow, deny: row.deny };
+}
+
+/** `restore-policy`: the snapshot of a commit becomes the live spheres file, written through its owner like any policy
+ * edit. Git never writes the live file; this draft does, after review (slice 15). */
+function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"]> {
+	const { ctx, scan } = p;
+	const { commit, text } = snapshotOf(ctx, request.commit);
+	const short = commit.slice(0, 7);
+	const restored = parseSpheresFile(text, scan.home);
+	if (!restored.present || restored.problems.length) refuse(`The spheres file in ${short} is not a valid spheres file`);
+	if (!scan.policy.present) refuse("There is no spheres file to restore into", "Open in editor");
+	let owner: Owner;
+	// An enrolled owner (chezmoi, Stow, a Git link) deploys the file, whatever its `owner` key says; an unenrolled
+	// hand-owned file gets the text to copy.
+	try { owner = p.owner(ctx.policy, "policy"); }
+	catch (error) {
+		if (!(error instanceof KitRefusal) || scan.policy.owner === "tools") throw error;
+		throw new CopyPolicyEdit(`The spheres file has owner "hand", so programs do not write it. Copy the version from ${short} into it`, { target: ctx.policy, text });
+	}
+	const doc = document(readText(owner.physical), "policy"), next = JSON.parse(text) as Raw;
+	const edits: Edit[] = [];
+	for (const key of new Set([...Object.keys(doc.data), ...Object.keys(next)])) {
+		const before = get(doc.data, [key]), after = Object.hasOwn(next, key) ? value(next[key]) : { present: false };
+		if (!compare(before, after)) edits.push({ keys: [key], before, after });
+	}
+	if (!edits.length) refuse(`The spheres file already matches ${short}`);
+	p.setPolicy(next);
+	p.patch(ctx.policy, owner, "policy", edits);
+	const names = new Set([...scan.policy.spheres, ...restored.spheres].map(sphere => sphere.name));
+	const spheres: NonNullable<Plan["restore"]>["spheres"] = [];
+	for (const name of names) {
+		const before = sphereReach(scan.policy, name), after = sphereReach(restored, name);
+		if (!equal(before, after)) spheres.push({ name, ...(before && { before }), ...(after && { after }) });
+	}
+	p.warnings.add(`Restore the spheres file from ${short}`);
+	return { commit, spheres };
 }
 
 export function sourcePolicySteps(ctx: LocalState, scan: Scan, id: string, edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
@@ -951,8 +998,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		learnedMove = { name: skills[0].name, path: skills[0].path, destination: dest.path };
 		request = { ...request, path: learnedMove.path, kind: "skill", destination: dest.path };
 	}
-	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined;
-	if (op === "setup-folder") kitFolder = setupFolder(p, request);
+	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined, restore: Plan["restore"];
+	if (op === "restore-policy") restore = restorePolicy(p, request);
+	else if (op === "setup-folder") kitFolder = setupFolder(p, request);
 	else if (op === "init-existing") kitFolder = linkExisting(p, request);
 	else if (op === "claim-owner") claimOwner(p);
 	else if (op === "adopt-bundle") {
@@ -1303,7 +1351,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		Object.assign(proposal, { seeded: p.seeded?.map(row => row.name), ...reach, sourceChanges, sourceOrders, estimate, gitScope, gitEstimate, gitDifference });
 	}
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
-		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation };
+		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation, restore };
 	if (learnedMove && scan.policy.present) {
 		const destination = learnedMove.destination, name = learnedMove.name;
 		const lostReach: string[] = [], shadowing = new Set<string>();

@@ -314,9 +314,10 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	strictDirectory(phys);
 	localSafety(ctx, phys);
 	// A clone with spheres file history holds its snapshot at policy/spheres.json. This host gets a plain copy of it;
-	// Kit links only to the old <kit>/spheres.json of existing clones.
+	// Kit links only to the old <kit>/spheres.json of a clone without that snapshot: a link into a clone with history
+	// would let a checkout change this host's live file.
 	const linked = path.join(phys, "spheres.json"), snapshot = path.join(phys, "policy", "spheres.json");
-	const cloned = exists(linked) || !exists(snapshot) ? linked : snapshot;
+	const cloned = exists(snapshot) ? snapshot : linked;
 	const present = scan.policy.present;
 	const policyText = present || !exists(cloned) ? null : readText(plainPath(cloned));
 	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(policyText, scan.home);

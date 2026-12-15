@@ -1160,6 +1160,16 @@ export function policyHistory(ctx: LocalState) {
 	return policyView(ctx, kitRepo(ctx));
 }
 
+/** Refuse when the worktree entry at `rel` is something other than a file with one of the `allowed` contents. */
+function checkReserved(root: string, rel: string, allowed: Buffer[]) {
+	const file = path.join(root, rel);
+	let info: fs.Stats | undefined;
+	try { info = fs.lstatSync(file); }
+	catch (error) { if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return; throw error; }
+	if (!info.isFile() || !allowed.some(bytes => fs.readFileSync(file).equals(bytes)))
+		refuse(`The Kit folder already has ${rel}, and it differs from the committed version. Move it away or commit it first`, "Open in editor");
+}
+
 function readmeText(ctx: LocalState) {
 	const home = os.homedir(), file = under(ctx.policy, home) ? `~/${path.relative(home, ctx.policy)}` : ctx.policy;
 	return `# Spheres file snapshot\n\nKit commits a copy of the spheres file here after each change, so its history is in Git.\nNo program reads this copy. Edit ${file}; to go back to an older version, use Restore in Kit.\n`;
@@ -1183,6 +1193,10 @@ function startHistory(ctx: LocalState, root: string) {
 		}
 		const readme = Buffer.from(readmeText(ctx)), target = targetOf(root);
 		const kept = snapshotAt(root, target.old)?.equals(bytes) && run(root, ["cat-file", "-e", `${target.old}:${README}`]).code === 0;
+		// Start replaces the worktree snapshot (the README only when it is missing). An entry there that is neither the
+		// committed snapshot nor the bytes Start writes (an untracked file, an unstaged edit) would be lost.
+		const committed = snapshotAt(root, target.old), allowed = committed ? [bytes, committed] : [bytes];
+		checkReserved(root, SNAPSHOT, allowed);
 		let commit: string | undefined;
 		if (!kept) {
 			checkpoint("policy-start:commit");
@@ -1196,6 +1210,7 @@ function startHistory(ctx: LocalState, root: string) {
 				});
 			} catch (error) { refuse(reason(error)); }
 		}
+		checkReserved(root, SNAPSHOT, allowed);
 		writeSnapshot(root, bytes);
 		if (!stat(path.join(root, README))) fs.writeFileSync(path.join(root, README), readme, { mode: 0o644 });
 		checkpoint("policy-start:flag");

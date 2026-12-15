@@ -493,6 +493,10 @@ function checkHostLocal(ctx: LocalState, j: Journal) {
 		const at = "path" in step && typeof step.path === "string" ? step.path : undefined;
 		// Making or removing the configured Kit path as this host's alias to a copy elsewhere touches no Kit.
 		if (step.type === "link" && at === kit && copy && !under(copy, kit) && path.resolve(path.dirname(at), step.target) === copy) continue;
+		// Setup copies the clone's snapshot as this host's own spheres file, outside the Kit. Its Undo removes only the
+		// file that step created: the inverse checks the recorded identity and bytes.
+		if (step.type === "file" && at === ctx.policy && (j.plan.op === "init-existing" ? step.create : j.plan.op === "undo-init-existing" && !step.create && step.created) &&
+			!roots.some(root => under(at, root) || under(real(path.dirname(at)), root))) continue;
 		if (!["link", "mkdir", "rmdir"].includes(step.type) || !at || roots.some(root => under(at, root) || under(real(path.dirname(at)), root)))
 			refuse(`This Kit is managed on another host; this host writes only its own links, not ${at ?? step.type}`);
 	}

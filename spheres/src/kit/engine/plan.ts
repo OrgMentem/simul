@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { anchorsOfCanonical, canonicalPath } from "../../anchors";
-import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
+import { parseSpheresFile, isMap, kitFolderOf, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize, portablePath } from "../../paths";
 import { starPattern } from "../../which";
 import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, recordSphereCreations, relinkBasedOn, resolveBasedOn, sphereCreations, stageBasedOn, type Adjustment } from "../../based-on";
@@ -21,7 +21,7 @@ import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChang
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
-import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
+import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
 import { refusePlaintextWrites, scanBlobs } from "../secrets";
@@ -457,6 +457,17 @@ function sphereReach(file: SpheresFile, name: string): SphereReach | undefined {
 	return row && { ...(row.projects_folder && { projects_folder: row.projects_folder }), bundles: row.bundles, allow: row.allow, deny: row.deny };
 }
 
+/** What a sphere gets, beyond the names it lists: the members of its lists and of the restricted lists, and what
+ * each of its bundles holds. A snapshot that changes only these still changes the sphere. */
+function effectiveReach(file: SpheresFile, name: string, home: string) {
+	if (!file.present) return undefined;
+	const row = file.spheres.find(sphere => sphere.name === name);
+	if (!row) return undefined;
+	const lists = Object.keys(file.lists).filter(list => file.lists[list].restricted || row.allow.includes(list) || row.deny.includes(list)).sort();
+	const kit = kitFolderOf(file, home);
+	return { row: sphereReach(file, name), lists: lists.map(list => [list, file.lists[list]]), bundles: row.bundles.map(bundle => kit?.bundles[bundle] ?? null) };
+}
+
 /** `restore-policy`: the snapshot of a commit becomes the live spheres file, written through its owner like any policy
  * edit. Git never writes the live file; this draft does, after review (slice 15). */
 function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"]> {
@@ -477,6 +488,19 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 		if (!(error instanceof KitRefusal) || scan.policy.owner === "tools") throw error;
 		throw new CopyPolicyEdit(`The spheres file has owner "hand", so programs do not write it. Copy the version from ${short} into it`, { target: ctx.policy, text });
 	}
+	if (owner.kind === "policy") {
+		// Without an enrollment only `owner: "tools"` lets Kit write the file, so Kit cannot write and then check a
+		// version that gives the file to the person; that person copies it in.
+		if (restored.owner !== "tools")
+			throw new CopyPolicyEdit(`The version from ${short} gives the spheres file to you (owner "hand"), so Kit does not write it. Copy it into the file`, { target: ctx.policy, text });
+		// A file chezmoi deploys without an exact enrollment (a template has none) is written in its source.
+		try { checkHostOwners(scan.home, [ctx.policy]); }
+		catch (error) {
+			if (!(error instanceof ChezmoiOwnerRefusal) || error.owner.status !== "managed") throw error;
+			throw new CopyPolicyEdit(`chezmoi deploys the spheres file, so Kit does not write it. Copy the version from ${short} into its chezmoi source`,
+				{ target: error.owner.source ?? ctx.policy, text });
+		}
+	}
 	const live = readText(owner.physical);
 	refuseSecret(ctx.policy, live);
 	// The lossless reader keeps a number's digits from the snapshot through the draft, Apply and Undo.
@@ -493,7 +517,8 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 	const spheres: NonNullable<Plan["restore"]>["spheres"] = [];
 	for (const name of names) {
 		const before = sphereReach(scan.policy, name), after = sphereReach(restored, name);
-		if (!equal(before, after)) spheres.push({ name, ...(before && { before }), ...(after && { after }) });
+		if (!equal(effectiveReach(scan.policy, name, scan.home), effectiveReach(restored, name, scan.home)))
+			spheres.push({ name, ...(before && { before }), ...(after && { after }) });
 	}
 	p.warnings.add(`Restore the spheres file from ${short}`);
 	return { commit, spheres };

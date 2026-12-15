@@ -153,21 +153,20 @@ reads.
 
 - With either layer on, a folder stays eligible for automatic refresh for
   one hour after Projects last shows its card.
-- Simul asks for a reading if it is missing or more than 24 hours old.
-  It tracks requests in progress separately and does not request those
-  readings again. In each window, more than 10 minutes must pass before
-  Simul can ask for the same folder again automatically.
-- Simul requests up to four projects per batch. Manual requests take batch
-  slots before automatic requests, but do not skip the host's queue. The
-  host reads one folder at a time. Simul waits for the batch before sending
-  another and treats a request with no result after 15 minutes as lost.
+- Simul asks for a reading if it is missing, more than 24 hours old, or
+  failed more than 10 minutes ago. It does not ask again for a reading in
+  progress. In each window, more than 10 minutes must pass before Simul can
+  ask for the same folder again.
+- Simul requests up to four projects per batch. The host reads one folder
+  at a time. Simul waits for the batch before sending another and treats a
+  request with no result after 15 minutes as lost.
 
 A Health row opens [**Checks**](project-page.md#checks). With **Row**,
 **Failing checks** and **Passing checks** list the checks. A failure count
 can read **2 failing** or **4 checks pass**. The failure list shows up to
 three checks, then **N more on the page** if there are more. **Reading**
-shows a missing, ongoing, failed or old reading. The row refresh reads one
-project again; the Health card refresh reads all its projects.
+shows a missing, ongoing, failed or old reading. Simul reads the folder
+again by itself; Health has no refresh control.
 
 **Fix** and the removal controls on a Health row draft a message for an
 agent. The file icon opens the file except on the phone, where the icon

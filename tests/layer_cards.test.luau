@@ -250,9 +250,9 @@ do
 	local health = Fake.by_key(drawn, "l-health") :: Fake.Node
 	local acts: { string } = {}
 	for _, n in Fake.by_class(health, "ar-lact") do table.insert(acts, Fake.act(n) or "") end
-	check("health: Probe all below the title, then a failing check's buttons under its folder",
+	check("health: no card action, then a failing check's buttons under its folder",
 		#Fake.by_class(Fake.by_key(health, "head") :: Fake.Node, "ar-lact") == 0
-		and acts[1] == require("../lib/layer_act").id("health", nil, nil, 1) and #Fake.by_class(health, "ar-litem") == 2, table.concat(acts, " "))
+		and acts[1] ~= nil and acts[1] ~= require("../lib/layer_act").id("health", nil, nil, 1) and #Fake.by_class(health, "ar-litem") == 2, table.concat(acts, " "))
 	local context = Fake.by_key(drawn, "l-context") :: Fake.Node
 	local legend = Fake.text(Fake.by_key(context, "legend") :: Fake.Node)
 	check("context: the legend names the parts and the budget, not the fact", legend:find("Every project", 1, true) ~= nil and legend:find("Budget 22k", 1, true) ~= nil and legend:find("Start", 1, true) == nil, legend)
@@ -285,8 +285,8 @@ do
 	} :: any)
 	local card = Fake.by_key(U.div("root", LayerCards.render(ctx, cols, rows, 1, require("../lib/v_projects").bit_nodes) :: { any }, "projects"), "l-health")
 	local failed = Fake.by_key(card, require("../lib/v_layer_shapes").folder_key("/w/a"))
-	check("an emptied Health row keeps Probe failed and its Again button", Fake.text(failed):find("Probe failed", 1, true) ~= nil
-		and Fake.act(Fake.by_class(failed, "ar-lact")[1]) == "layer-act=health|/w/a||1")
+	check("an emptied Health row keeps Check failed, with no button", Fake.text(failed):find("Check failed", 1, true) ~= nil
+		and #Fake.by_class(failed, "ar-lact") == 0)
 	local running = Fake.by_key(card, require("../lib/v_layer_shapes").folder_key("/w/b"))
 	check("the running probe stays visible by weight alone, with a spinner", Fake.find(running, function(n) return n.k == "spinner" end) ~= nil
 		and Fake.by_key(card, "quiet") == nil)

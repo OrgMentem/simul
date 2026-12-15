@@ -599,22 +599,6 @@ function Cases.layer_review(R)
 	end
 	do
 		local HealthLayers = require("../../lib/health_layers")
-		local a = R.init(H.cx, nil)
-		local old = H.block.init(H.cx, {}, nil)
-		local now = os.time()
-		local running, queued = "/tmp/pane-reuse-running", "/tmp/pane-reuse-queued"
-		HealthLayers.HEALTH.refresh({running}, a.ui)
-		HealthLayers.ask(a.ui, {}, now, false)
-		H.values.probe_requests = nil
-		HealthLayers.HEALTH.refresh({queued}, old.ui)
-		local reopened = H.block.init(H.cx, {}, nil)
-		local probes = {[running] = {at = now + 1, ok = true}}
-		HealthLayers.ask(reopened.ui, probes, now + 1, false)
-		review.check("probe refresh: reopening a pane releases its old owner and sends its queued folder",
-			not HealthLayers.pending(old.ui) and (H.values.probe_requests or {})[queued] ~= nil)
-	end
-	do
-		local HealthLayers = require("../../lib/health_layers")
 		local Registry = require("../../lib/registry")
 		local old_pane = H.tern.pane
 		local live = {}

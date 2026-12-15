@@ -61,14 +61,14 @@ end
 
 do
 	local none = Checks.of(nil, CWD)
-	check("no probe: one failing check", #none == 1 and none[1].id == "probe" and not none[1].ok and none[1].text == "Not probed yet", ids(none))
-	check("no probe: the fix is a probe", #none[1].fixes == 1 and none[1].fixes[1].kind == "probe" and none[1].fixes[1].label == "Probe")
+	check("no probe: one failing check", #none == 1 and none[1].id == "probe" and not none[1].ok and none[1].text == "Not checked yet", ids(none))
+	check("no probe: no fix (the page and the layers ask by themselves)", #none[1].fixes == 0)
 	local busy = Checks.of({ at = 1, ok = true, busy = true }, CWD)
-	check("a placeholder that is busy is the same", #busy == 1 and busy[1].text == "Not probed yet")
+	check("a placeholder that is busy is the same", #busy == 1 and busy[1].text == "Not checked yet")
 
 	local failed = Checks.of({ at = 1, ok = false, error = "omp took too long" }, CWD)
 	check("a failed probe with no numbers: one check", #failed == 1 and failed[1].id == "probe" and not failed[1].ok, ids(failed))
-	check("a failed probe: text, error and `probe again`", failed[1].text == "omp could not be probed" and failed[1].sub == "omp took too long" and failed[1].fixes[1].kind == "probe" and failed[1].fixes[1].label == "Probe again")
+	check("a failed probe: text and error, no fix", failed[1].text == "omp could not read this folder" and failed[1].sub == "omp took too long" and #failed[1].fixes == 0)
 	local stale = Checks.of(probe(function(value: Probe.ProbeValue)
 		value.ok, value.error = false, "omp took too long"
 	end), CWD)

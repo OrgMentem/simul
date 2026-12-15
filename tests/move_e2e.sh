@@ -600,16 +600,6 @@ active_omp_probe() {
 	esac
 }
 
-start_probe_for_preview() {
-	local x y
-	read -r x y < <(t ctl tree '.ar-pg-main .ar-btn' |
-		jq -er '.nodes[] | select(.text == "Probe") | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"') ||
-		fail 'Could not locate the Probe button'
-	: >"$root/hold-probe"
-	t ctl click "$x" "$y" >/dev/null
-	wait_for 'real omp project probe is active' 6 active_omp_probe
-}
-
 show_preview() {
 	local label=$1 sphere=$2
 	if ! until_for 4 contains "Its folder is outside the projects folder of $sphere"; then
@@ -634,9 +624,13 @@ show_preview() {
 		done < <(jq -r '.nodes[].rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-bulbs.json")
 	fi
 	wait_for "$sphere move check" 10 contains "Its folder is outside the projects folder of $sphere"
-	# The page and the last move can start omp probes at the root and docs.
-	# Do not include those short-lived processes in the preview's pane scan.
-	wait_for 'the project probe queue is idle' 32 probes_idle
+	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
+		wait_for 'real omp project probe is active' 6 active_omp_probe >"$artifacts/$label-active-probe.txt"
+	else
+		# The page and the last move can start omp probes at the root and docs.
+		# Do not include those short-lived processes in the preview's pane scan.
+		wait_for 'the project probe queue is idle' 32 probes_idle
+	fi
 	shot "$label-check"
 	local point x y
 	move_button() {
@@ -645,9 +639,6 @@ show_preview() {
 	}
 	wait_for 'enabled Move folder button' 8 move_button
 	read -r x y <<<"$point"
-	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
-		start_probe_for_preview >"$artifacts/$label-active-probe.txt"
-	fi
 	t ctl click "$x" "$y" >"$artifacts/$label-click.json"
 	wait_for 'move sheet' 8 visible '.ar-mv-body'
 	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
@@ -822,6 +813,9 @@ if [ "${SIMUL_E2E_CASE:-all}" = disk ]; then
 fi
 
 if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
+	# The page has no Probe control: hold the probe the page starts by itself
+	# when it opens on a folder with no reading.
+	: >"$root/hold-probe"
 	open_page
 	move_ui 07-live-probe "$source" "$dest" alpha
 	exit 0

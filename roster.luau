@@ -2642,7 +2642,7 @@ local function look(roster: Roster): boolean
 	local layers_on: { [string]: boolean } = roster.ui.layers or {}
 	local HealthLayers = require("./lib/health_layers")
 	local auto = layers_on.health == true or layers_on.context == true
-	local probes_wanted = (auto or HealthLayers.pending(roster.ui) or HealthLayers.refresh_pending()) and roster.probes_look ~= now
+	local probes_wanted = (auto or HealthLayers.pending(roster.ui)) and roster.probes_look ~= now
 	if probes_wanted then roster.probes_look = now end
 	if (roster.ui.page ~= nil or probes_wanted) and require("./lib/v_page").poll(roster) then
 		due = true

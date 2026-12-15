@@ -871,7 +871,7 @@ function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: s
 		}
 	else
 		out = if before ~= nil then Probe.copy(before) else { at = at, ok = false }
-		out.at, out.ok, out.error = at, false, fresh.error or "omp could not be probed"
+		out.at, out.ok, out.error = at, false, fresh.error or "omp could not read this folder"
 		out.busy, out.note = nil, nil
 		if omp ~= nil then
 			out.omp = omp

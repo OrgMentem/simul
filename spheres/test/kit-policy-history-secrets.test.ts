@@ -6,8 +6,9 @@ import { fixture, json, read, write } from "./kit-engine-fixture";
 // Slice 15 gate 1, findings 1 to 4 and 16: no secret reaches an intent, a commit message, the outside diff or the
 // journal, and a number keeps its digits through history and Restore.
 
-type Row = { path: string; policy?: true; intent?: string; secret?: true; diff?: string };
+type Row = { path: string; policy?: true; intent?: string; secret?: true; diffWithheld?: true; diff?: string };
 type Reply = { id: string; effect: string; refused?: string; code?: string; git?: { state: string }; token?: string; files?: Row[];
+	finding?: { path: string; commit?: string };
 	secrets?: { path: string }[]; commits?: string[]; policy?: { gap: boolean; secret: boolean } };
 
 const TOKEN = `ghp_${"Fx7kQ2".repeat(6)}`;
@@ -85,7 +86,7 @@ test("1: a list name the scan reads as a token stays out of images, outside inte
 	} finally { f.close(); }
 }, 120_000);
 
-test("2: the outside diff never shows a token from the committed snapshot", () => {
+test("2, N2: the outside diff never shows a token from the committed snapshot, and the clean live file still commits", () => {
 	const f = history();
 	try {
 		const tokened = f.raw();
@@ -94,10 +95,15 @@ test("2: the outside diff never shows a token from the committed snapshot", () =
 		const listed = f.kitGit("outside");
 		expect(listed.status).toBe(0);
 		const row = listed.reply!.files!.find(file => file.policy)!;
-		expect(row).toMatchObject({ secret: true });
+		expect(row).toMatchObject({ diffWithheld: true });
+		expect(row.secret).toBeUndefined();
 		expect(row.diff).toBeUndefined();
 		expect(JSON.stringify(listed.reply)).not.toContain(TOKEN);
 		expect(fs.readdirSync(f.rel("state/simul/kit-journal")).filter(name => name.startsWith("policy-diff-"))).toEqual([]);
+		const before = f.count();
+		f.gitOk("outside", listed.reply!.token!, "--yes");
+		expect(f.count()).toBe(before + 1);
+		expect(f.sh(["show", `HEAD:${SNAPSHOT}`])).toBe(read(f.policy));
 	} finally { f.close(); }
 }, 120_000);
 
@@ -142,6 +148,17 @@ test("4: Restore refuses a token in the live file or in the snapshot, and a clon
 		f.commitSnapshot(JSON.stringify(tokened, null, 2) + "\n");
 		const leaked = f.sh(["rev-parse", "HEAD"]).trim();
 		f.shellWrite(clean);
+		// R4: a token that only the decoded JSON shows (`\u005f` for `_`) is refused too, and the finding names the commit.
+		const escaped = JSON.stringify(tokened, null, 2).replace(TOKEN, TOKEN.replace("_", "\\u005f")) + "\n";
+		expect(escaped).not.toContain(TOKEN);
+		f.commitSnapshot(escaped);
+		const hidden = f.sh(["rev-parse", "HEAD"]).trim();
+		f.shellWrite(clean);
+		const decoded = f.cli(["plan", "restore-policy", "--commit", hidden]) as unknown as { status: number; reply: Reply };
+		expect(decoded.status).toBe(1);
+		expect(decoded.reply.code).toBe("plaintext-secret");
+		expect(decoded.reply.finding).toMatchObject({ path: SNAPSHOT, commit: hidden.slice(0, 7) });
+		f.nowhere(TOKEN);
 		for (const owner of ["tools", "hand"]) {
 			const raw = f.raw();
 			raw.owner = owner;

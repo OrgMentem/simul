@@ -30,10 +30,11 @@ import { snapshotOf } from "../kit-git";
 import { SNAPSHOT } from "../policy-image";
 import { parseWriterJson } from "../../json-text";
 
-/** Refuse spheres file text with a secret the scan finds, before a draft or a response holds any of it. */
-export function refuseSecret(file: string, text: string) {
+/** Refuse spheres file text with a secret the scan finds, before a draft or a response holds any of it. `file` keeps
+ * its `.json` name so the scan also decodes the JSON (a `\u005f` escape inside a token); `commit` names a snapshot. */
+export function refuseSecret(file: string, text: string, commit?: string) {
 	const [hit] = scanBlobs([{ path: file, text }]);
-	if (hit) throw new PlaintextSecret(hit);
+	if (hit) throw new PlaintextSecret({ ...hit, ...(commit && { commit }) });
 }
 
 type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
@@ -476,7 +477,7 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 	const short = commit.slice(0, 7);
 	// The draft holds whole top-level values, both the restored ones and the live ones for Undo, and the manual edit
 	// returns the whole text: a secret on either side refuses before any of it leaves this function.
-	refuseSecret(`${SNAPSHOT} in ${short}`, text);
+	refuseSecret(SNAPSHOT, text, short);
 	const restored = parseSpheresFile(text, scan.home);
 	if (!restored.present || restored.problems.length) refuse(`The spheres file in ${short} is not a valid spheres file`);
 	if (!scan.policy.present) refuse("There is no spheres file to restore into", "Open in editor");

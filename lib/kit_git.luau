@@ -478,6 +478,8 @@ function G.sheet(st, cx, button, overlay)
 					if file.secret then
 						blocked = true
 						table.insert(cells, U.text("kit-ro", "It holds a plaintext secret. Remove the value from the file, then review again.", "secret"))
+					elseif file.diffWithheld then
+						table.insert(cells, U.text("kit-ro", "Kit does not show the changes: the committed version holds a plaintext secret. The commit holds the file as it is now; a push still refuses the older commit.", "withheld"))
 					elseif file.diff then
 						table.insert(cells, U.text("kit-ro is-mono", file.diff, "diff"))
 					end

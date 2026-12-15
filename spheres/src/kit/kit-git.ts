@@ -1308,8 +1308,10 @@ export function gitCommand(ctx: LocalState, args: string[], yes: boolean, show: 
 		const root = requireRepo(ctx), { head, files, token, chain } = outsideFiles(ctx, root);
 		return { ...(head && { head }), token, files: files.map(({ blob: _blob, ...row }) => {
 			if (!row.policy || row.secret) return row;
+			// A secret in the committed snapshot hides the diff only: the clean live file still commits, and push refuses
+			// the older commit. `secret` stays for a live secret, which blocks the commit.
 			const diff = policyDiff(ctx, root, head, chain?.live ?? null);
-			return diff === undefined ? { ...row, secret: true as const } : { ...row, diff };
+			return diff === undefined ? { ...row, diffWithheld: true as const } : { ...row, diff };
 		}) };
 	}
 	if (verb === "policy" && first === "log" && !second) return policyLog(ctx);

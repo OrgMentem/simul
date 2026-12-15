@@ -161,13 +161,14 @@ function Inbox.take(names: { string }, done: ({ Taken }) -> ())
 end
 
 -- Puts taken files back in the inbox under their names (the field they
--- were for closed while they moved).
-function Inbox.give_back(files: { Taken })
+-- were for closed while they moved), or copies of them (`copy`: removed
+-- from the field, the file may still go with a send).
+function Inbox.give_back(files: { Taken }, copy: boolean?)
 	local dir = Inbox.dir()
 	if dir == nil or #files == 0 then
 		return
 	end
-	local argv = { "/bin/bash", script(), "return", dir }
+	local argv = { "/bin/bash", script(), if copy then "copy" else "return", dir }
 	for _, file in files do
 		table.insert(argv, file.path)
 		table.insert(argv, file.name)

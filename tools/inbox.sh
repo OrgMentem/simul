@@ -5,8 +5,9 @@
 #   inbox.sh scan INBOX MAX_AGE TRASH
 #   inbox.sh take INBOX NAME...
 #   inbox.sh return INBOX PATH NAME [PATH NAME]...
+#   inbox.sh copy INBOX PATH NAME [PATH NAME]...
 #
-# Both work only on an INBOX that is a real folder (not a link) of this user,
+# All work only on an INBOX that is a real folder (not a link) of this user,
 # and only on its direct entries that are regular files (not links), whose
 # names do not start with a dot and end in .png, .jpg, .jpeg, .gif or .webp.
 #
@@ -27,12 +28,16 @@
 # return: puts taken files back (the field they were for closed first): each
 # PATH, a regular file directly in the private folder, goes back to
 # INBOX/NAME, never over a file that is there. Exits 1 when the inbox or the private folder is refused.
+#
+# copy: as return, but copies each PATH (its modification time too) and
+# leaves it in the private folder: an image removed from a field can still be
+# named by a send on its way.
 set -u
 umask 077
 
 mode=${1:-}
 inbox=${2:-}
-[ -n "$inbox" ] || { echo "usage: inbox.sh scan INBOX MAX_AGE TRASH | take INBOX NAME... | return INBOX PATH NAME..." >&2; exit 2; }
+	[ -n "$inbox" ] || { echo "usage: inbox.sh scan INBOX MAX_AGE TRASH | take INBOX NAME... | return|copy INBOX PATH NAME..." >&2; exit 2; }
 shift 2
 uid=$(id -u) || exit 1
 if [ -L "$inbox" ] || [ -z "$(find "$inbox" -prune -type d -user "$uid" 2>/dev/null)" ]; then
@@ -89,18 +94,27 @@ take)
 		rm -f "$base"
 	done
 	;;
-return)
+return | copy)
 	dir=$(/bin/sh "$(dirname "$0")/private-dir.sh" simul) || exit 1
 	while [ $# -ge 2 ]; do
 		path=$1 name=$2
 		shift 2
 		case $name in '' | .* | */* | *$'\n'*) continue ;; esac
 		[ "${path%/*}" = "$dir" ] && [ -f "$path" ] && [ ! -L "$path" ] || continue
-		mv -n "$path" "$inbox/$name" 2>/dev/null
+		if [ "$mode" = return ]; then
+			mv -n "$path" "$inbox/$name" 2>/dev/null
+		else
+			# Under a new dot name first: a scan never offers a half-copied
+			# file, and another tool's dot file stays its own.
+			[ -e "$inbox/$name" ] && continue
+			tmp=$(mktemp "$inbox/.simul-copy.XXXXXX") || continue
+			cp -p "$path" "$tmp" 2>/dev/null && mv -n "$tmp" "$inbox/$name" 2>/dev/null
+			rm -f "$tmp"
+		fi
 	done
 	;;
 *)
-	echo "usage: inbox.sh scan INBOX MAX_AGE TRASH | take INBOX NAME... | return INBOX PATH NAME..." >&2
+	echo "usage: inbox.sh scan INBOX MAX_AGE TRASH | take INBOX NAME... | return|copy INBOX PATH NAME..." >&2
 	exit 2
 	;;
 esac

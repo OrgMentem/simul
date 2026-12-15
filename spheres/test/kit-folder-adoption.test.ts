@@ -351,8 +351,10 @@ test("A refused adoption leaves the source and policy as they were", () => {
 	try {
 		f.applyPlan(f.plan({ op: "setup-folder" }));
 		const before = read(f.policy), content = read(f.file);
-		fs.symlinkSync(f.b, path.join(f.own, "rules"));
-		f.refuse(["plan", "-"], /Not a plain item/, { op: "adopt-bundle", path: f.own });
+		const link = path.join(path.dirname(f.file), "linked.md");
+		fs.symlinkSync(f.b, link);
+		const reply = f.refuse(["plan", "-"], /is a link to .*Kit changes only plain files and folders/, { op: "adopt-bundle", path: f.own });
+		expect(reply).toMatchObject({ target: f.b, actions: ["Open source"] });
 		expect(fs.existsSync(f.destination)).toBe(false);
 		expect(read(f.policy)).toBe(before);
 		expect(read(f.file)).toBe(content);
@@ -551,6 +553,38 @@ test("adoption Undo follows the own bundle source after Edit spheres renames its
 		expect(JSON.parse(read(f.policy))).toEqual(rename(before));
 		expect(fs.realpathSync(f.file)).toBe(f.file);
 		expect(read(f.file)).toBe(original);
+	} finally { f.close(); }
+});
+
+test("Move to Kit leaves a linked entry where it is, and names where a bundle of links lives", () => {
+	const f = layout();
+	try {
+		const elsewhere = f.rel("dotfiles/bundle");
+		write(path.join(elsewhere, "rules", "linked.md"), "Linked\n");
+		write(path.join(elsewhere, "mcp.json"), "{}\n");
+		fs.symlinkSync(path.join(elsewhere, "rules"), path.join(f.own, "rules"));
+		f.applyPlan(f.plan({ op: "setup-folder" }));
+		const scan = () => {
+			const code = `import { scanKit } from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/scan.ts"))};
+				console.log(JSON.stringify(scanKit({ chezmoi: false }).bundles.find(b => b.path === ${JSON.stringify(f.own)})));`;
+			const run = Bun.spawnSync([process.execPath, "-e", code], { env: f.env, stdout: "pipe", stderr: "pipe" });
+			return JSON.parse(run.stdout.toString() || "null") as { adoptable?: boolean; adoptBlock?: unknown } | null;
+		};
+		expect(scan()).toMatchObject({ adoptable: true });
+		expect(scan()?.adoptBlock).toBeUndefined();
+		const draft = f.plan({ op: "adopt-bundle", path: f.own });
+		expect(draft.kitFolder?.stays).toContainEqual({ path: path.join(f.own, "rules"), why: `link to ${path.join(elsewhere, "rules")}` });
+		expect(draft.kitFolder?.moves).toEqual(["extra.ts", "skills"]);
+		// Only links left: the picker says so, and the plan names their folder.
+		fs.rmSync(path.join(f.own, "skills"), { recursive: true });
+		fs.rmSync(f.module);
+		fs.symlinkSync(path.join(elsewhere, "mcp.json"), path.join(f.own, "mcp.json"));
+		expect(scan()?.adoptBlock).toEqual({ why: "links", target: elsewhere });
+		const reply = f.refuse(["plan", "-"], /are links into .*Edit them there/, { op: "adopt-bundle", path: f.own });
+		expect(reply).toMatchObject({ target: elsewhere, actions: ["Open source"] });
+		fs.rmSync(path.join(f.own, "rules"));
+		fs.rmSync(path.join(f.own, "mcp.json"));
+		expect(scan()?.adoptBlock).toEqual({ why: "empty" });
 	} finally { f.close(); }
 });
 

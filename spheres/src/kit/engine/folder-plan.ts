@@ -7,7 +7,8 @@ import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, ki
 import { entries as journals } from "../journal";
 import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
-import { absolute, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, stat, under } from "./disk";
+import { absolute, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under } from "./disk";
+import { linkedEntries, linkFolder } from "../../paths";
 import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
 import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./steps";
@@ -80,8 +81,7 @@ function space(target: string, files: string[]) {
 	const free = diskSpace.bavail * diskSpace.bsize;
 	const measure = (file: string) => {
 		const info = stat(file);
-		if (!info || (!info.isFile() && !info.isDirectory()) || (info.isFile() && info.nlink !== 1n))
-			refuse(`Not a plain item: ${file}`, "Open source");
+		refuseNotPlain(file, info);
 		need += ((info.size + diskSpace.bsize - 1n) / diskSpace.bsize + 1n) * diskSpace.bsize;
 		if (need > free) refuse(`Not enough space at ${dir}`);
 		if (info.isDirectory()) for (const child of fs.readdirSync(file)) measure(path.join(file, child));
@@ -178,7 +178,8 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	// becomes a link outside the project, and omp's marker check accepts only a
 	// path inside the project root. Keep such an entry where it is, and say which
 	// marker holds it, so the session keeps the sphere and its denies.
-	const heldEntries = new Map<string, string>();
+	// `why` is the draft's Stays text, `problem` the provider-move cause.
+	const heldEntries = new Map<string, { why: string; problem: string }>();
 	// A matching marker resolves inside the project root. Any ancestor of the
 	// bundle, or the bundle itself, can be that root.
 	const ancestors: string[] = [];
@@ -193,18 +194,31 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 				const target = canonicalExisting(path.resolve(root, add.value));
 				if (!target.exists || target.path === source || !under(target.path, source)) continue;
 				const entry = path.relative(source, target.path).split(path.sep, 1)[0];
-				if (!heldEntries.has(entry)) heldEntries.set(entry, `${sphere.name}: ${add.value}`);
+				const marker = `${sphere.name}: ${add.value}`;
+				if (!heldEntries.has(entry)) heldEntries.set(entry, { why: `marker ${marker} points into it`, problem: `stays for marker ${marker}` });
 			}
 		}
 	}
-	const providers = providerMoves(source, dest, sourceNames, heldEntries);
+	// A linked entry lives in another folder (a dotfiles tool, often): it stays, and it stays
+	// that folder's to edit.
+	const links = linkedEntries(source, sourceNames);
+	for (const [name, target] of links) {
+		if (!heldEntries.has(name)) heldEntries.set(name, { why: `link to ${target}`, problem: `is a link to ${target}` });
+	}
+	const providers = providerMoves(source, dest, sourceNames, new Map([...heldEntries].map(([name, held]) => [name, held.problem])));
 	const held = sourceNames.filter(name => heldEntries.has(name) && (kitItemName(name) || providers.modules.has(name)));
 	const adoptedEntries = sourceNames.filter(name => providers.moving.has(name));
-	if (!adoptedEntries.length) refuse(held.length ? `No independent Kit items to move in ${source}: markers hold ${held.map(name => path.join(source, name)).join(", ")}`
-		: `No Kit items to move in ${source}`, "Open in editor");
+	if (!adoptedEntries.length) {
+		if (held.length && held.every(name => links.has(name))) {
+			const folder = linkFolder(held.map(name => links.get(name)!), scan.home);
+			refuseAt(folder ?? source, `The items in ${source} are links ${folder ? `into ${folder}` : "to other folders"}. Edit them there.`, "Open source");
+		}
+		refuse(held.length ? `No Kit items can move from ${source}: ${held.map(name => `${path.join(source, name)} (${heldEntries.get(name)!.why})`).join(", ")}`
+			: `No Kit items to move in ${source}`, "Open in editor");
+	}
 	// What stays in the source folder, and why: the draft shows each one.
 	const stays = [
-		...held.map(name => ({ path: path.join(source, name), why: `marker ${heldEntries.get(name)} points into it` })),
+		...held.map(name => ({ path: path.join(source, name), why: heldEntries.get(name)!.why })),
 		...providers.staying.map(({ file, why }) => ({ path: file, why })),
 	];
 	const inputs = adoptedEntries.map(name => path.join(source, name));

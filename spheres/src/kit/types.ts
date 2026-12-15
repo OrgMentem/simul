@@ -35,6 +35,8 @@ export interface KitBundle {
 	ownSphere?: string;
 	managedSource?: true;
 	adoptable?: boolean;
+	/** Why Move to Kit has nothing to move here: no Kit items, or only links (into `target`, when one folder holds them). */
+	adoptBlock?: { why: "empty" | "links"; target?: string };
 	localShelf?: true;
 	/** A consent grant covers this bundle, whatever owner the scan found. */
 	consent?: true;

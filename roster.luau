@@ -171,6 +171,9 @@ type Roster = {
 	leaving_from: { [number]: string }, -- pane -> the lane its card leaves (a close; a dismissal leaves needs)
 	acted_at: { [number]: any }, -- pane (and the crew card it sits on) -> your last act on it that can move it out of its lane (OwnMoves.Note; `repair`)
 	attached_at: { [string]: number },
+	-- Images a tap took from the inbox: their paths here and their names
+	-- there. Removed from the field, one goes back (`unattach`).
+	inbox_from: { [string]: string },
 	copied_at: { [string]: number }, -- row origin -> a copy came from it (lib/fx.luau)
 	started_at: { [number]: number }, -- pane -> the new-agent form started it and the list shows it
 	starting: { [number]: number }, -- pane -> started, not listed yet
@@ -5518,6 +5521,18 @@ local function paste_into(roster: Roster, key: any): boolean
 	return true
 end
 
+-- An image the inbox gave, gone from the field `buf`, goes back there to
+-- be offered again: a copy, as a send on its way can still name the file.
+local function give_back_inbox(roster: Roster, buf: any, path: string)
+	local name = roster.inbox_from[path]
+	if name == nil or table.find(Images.paths(buf), path) ~= nil then
+		return
+	end
+	roster.inbox_from[path] = nil
+	require("./lib/inbox").give_back({ { path = path, name = name } }, true)
+	require("./lib/inbox_offer").returned(name)
+end
+
 -- The × on an image or a long paste removes its token or mention; a way on
 -- a paste's tile (`|p<n>:<mode>`, act `paste-mode`) sets how it goes. The
 -- field is `r<pane>` (a reply) or `f` (the new-agent prompt).
@@ -5544,6 +5559,7 @@ local function unattach(roster: Roster, value: string?)
 	end
 	local kind_n, n, mode = string.match(n_text, "^([tmp])(%d+):?(%a*)$")
 	local text: string? = nil
+	local path: string? = nil
 	if kind_n == "p" and mode ~= "" then
 		require("./lib/pastes").set_mode(buf, tonumber(n) :: number, mode :: string)
 		return
@@ -5551,8 +5567,9 @@ local function unattach(roster: Roster, value: string?)
 		text = require("./lib/pastes").without_token(buf.text, tonumber(n) :: number)
 	elseif kind_n == "t" then
 		text = Images.without_token(buf.text, tonumber(n) :: number)
+		path = (buf.images or {})[tonumber(n) :: number]
 	elseif kind_n == "m" then
-		local path = Images.mentioned(buf.text)[tonumber(n) :: number]
+		path = Images.mentioned(buf.text)[tonumber(n) :: number]
 		text = if path ~= nil then Images.without(buf.text, path) else nil
 	end
 	if text == nil then
@@ -5562,6 +5579,9 @@ local function unattach(roster: Roster, value: string?)
 		Reply.replace(draft, text)
 	else
 		TextEdit.set(buf, text)
+	end
+	if path ~= nil then
+		give_back_inbox(roster, buf, path)
 	end
 end
 
@@ -5767,7 +5787,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	local ui = roster.ui
 	if act == "inbox-add" then
 		require("./lib/inbox_offer").perform(ui, value, {
-			attach = function(buf: any, draft: C.Draft?, path: string) attach_token(roster, buf, draft, path) end,
+			attach = function(buf: any, draft: C.Draft?, path: string, name: string?)
+				if name ~= nil then roster.inbox_from[path] = name end
+				attach_token(roster, buf, draft, path)
+			end,
 			agent = function(pane: number?) return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) end,
 			open_field = function(agent: C.Agent) open_field(roster, agent) end,
 			reveal = function(agent: C.Agent) queue_frame(roster, { card_path(roster, agent) .. ".reply" }, nil, "nearest") end,
@@ -7778,6 +7801,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		leaving_from = {},
 		acted_at = {},
 		attached_at = {},
+		inbox_from = {},
 		copied_at = {},
 		started_at = {},
 		starting = {},

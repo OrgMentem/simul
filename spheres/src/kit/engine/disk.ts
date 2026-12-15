@@ -5,10 +5,17 @@ import { dlopen } from "bun:ffi";
 import { linkTarget } from "../../paths";
 
 export class KitRefusal extends Error {
+	/** The file or folder that the refusal's action opens. */
+	target?: string;
 	constructor(message: string, readonly actions: string[] = []) { super(message); }
 }
 
 export function refuse(message: string, ...actions: string[]): never { throw new KitRefusal(message, actions); }
+export function refuseAt(target: string, message: string, ...actions: string[]): never {
+	const error = new KitRefusal(message, actions);
+	error.target = target;
+	throw error;
+}
 export const errno = (error: unknown) => (error as NodeJS.ErrnoException).code;
 export function stat(file: string) {
 	try { return fs.lstatSync(file, { bigint: true }); }
@@ -18,6 +25,16 @@ export const hash = (bytes: string | Uint8Array) => createHash("sha256").update(
 export const mode = (info: fs.BigIntStats) => Number(info.mode & 0o777n);
 export const equal = (a: unknown, b: unknown) => Bun.deepEquals(a, b);
 export const exists = (file: string) => stat(file) !== null;
+/** Kit moves and copies only plain files and folders: say what else `file` is. */
+export function refuseNotPlain(file: string, info: fs.BigIntStats | null): asserts info is fs.BigIntStats {
+	if (info?.isDirectory() || info?.isFile() && info.nlink === 1n) return;
+	if (info?.isSymbolicLink()) {
+		const target = path.resolve(path.dirname(file), fs.readlinkSync(file));
+		refuseAt(target, `${file} is a link to ${target}. Kit changes only plain files and folders.`, "Open source");
+	}
+	if (info?.isFile()) refuseAt(file, `${file} has other hard links. Kit changes only plain files and folders.`, "Open source");
+	refuse(info ? `${file} is not a file or folder. Kit changes only plain files and folders.` : `${file} is missing`);
+}
 export const under = (file: string, root: string) => file === root || file.startsWith(root === "/" ? root : `${root}/`);
 export function absolute(value: unknown): string {
 	if (typeof value !== "string" || !path.isAbsolute(value) || value.includes("\0")) refuse("An absolute path is required");
@@ -41,8 +58,7 @@ export function tree(file: string): Entry[] {
 	const entries: Entry[] = [];
 	const visit = (name: string) => {
 		const target = path.join(file, name), before = stat(target);
-		if (!before || (!before.isFile() && !before.isDirectory()) || (before.isFile() && before.nlink !== 1n))
-			refuse(`Not a plain item: ${target}`, "Open source");
+		refuseNotPlain(target, before);
 		if (before.isDirectory()) {
 			entries.push({ name, type: "dir", mode: mode(before) });
 			for (const entry of fs.readdirSync(target).sort()) {

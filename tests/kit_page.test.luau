@@ -2716,5 +2716,38 @@ do
 	reply({ version = 1, id = "adopt-1", closed = false, refused = "1 project left to check", remaining = 1 })
 	reply({ version = 1, id = "adopt-1", closed = true })
 	check("the check closes the move and ends Undo", page.undo == nil and page.undo_checking == nil)
+	page.undo = { id = "adopt-2", op = "adopt-bundle", remaining = 2 }
+	Kit.event(page, { ev = "action", act = "kit-w-done" })
+	reply({ version = 1, id = "adopt-2", closed = false, refused = "2 projects left to check", remaining = 2 })
+	check("Continue checks stops after one call that checks no further project", #queue == 0 and page.undo_checking == nil)
+	page.undo = nil
+
+	-- Also use: a draft whose Also use Kit proved is drafted again with Also use; a refusal keeps the paths draft.
+	local function paths_plan(id)
+		return { version = 1, id = id, op = "adopt-bundle", effect = "hash", phase = "planned",
+			selection = { { kind = "bundle", path = "/home/work/shared", name = "shared" } },
+			kitFolder = { path = "/home/kit/bundles/shared", source = "/home/work/shared", convert = true, moves = { "skills" } },
+			before = { projects = {} }, after = { projects = {} }, changes = {}, warnings = {}, steps = {} }
+	end
+	Kit.event(page, { ev = "action", act = "kit-w-adopt-folder" })
+	Kit.event(page, { ev = "action", act = "kit-w-folder-pick", value = "/home/work/shared" })
+	reply(paths_plan("paths-1"))
+	check("a proved Also use is drafted at once with a command of its own",
+		#queue == 1 and queue[1].argv:find(" plan ", 1, true) ~= nil and page.write.request.alsoUse == true)
+	reply({ version = 1, refused = "Kit cannot confirm that Also use keeps the same items and attachment order" })
+	check("a refused Also use keeps the paths draft without an error",
+		page.write.plan ~= nil and page.write.plan.id == "paths-1" and page.write.request.alsoUse == nil and page.write.error == nil)
+	Kit.event(page, { ev = "action", act = "kit-w-clear" })
+	while #queue > 0 do reply(raw) end
+	Kit.event(page, { ev = "action", act = "kit-w-adopt-folder" })
+	Kit.event(page, { ev = "action", act = "kit-w-folder-pick", value = "/home/work/shared" })
+	reply(paths_plan("paths-2"))
+	local also = paths_plan("also-2")
+	also.kitFolder.alsoUse = true
+	reply(also)
+	check("an Also use draft replaces the paths draft and says so under Details", page.write.plan.id == "also-2"
+		and not has(View.sheet(page, mac), "get it through Also use"))
+	Kit.event(page, { ev = "action", act = "kit-w-details" })
+	check("Details names Also use", has(View.sheet(page, mac), "Spheres that list this folder get it through Also use."))
 	Kit.leave(page)
 end

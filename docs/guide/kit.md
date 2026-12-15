@@ -109,7 +109,7 @@ The spheres file stays at its current path.
 3. Read the draft. **From** and **To** name the folders. **Moves** lists what goes into the Kit folder, and **Stays** lists what stays with the reason. A check mark says that agents get the same items. Otherwise the draft lists the items that change. **Not checked** names the projects and spheres that Kit could not check.
 4. Select **Move**. Kit moves the items and the files that their providers import. It keeps other files in the original folder and puts links at the old paths.
 
-**Details** shows the attachment order before and after. When another sphere lists the bundle by its path and omp loads the same items in the same order, Kit attaches the bundle with **Also use** instead. **Details** says so.
+**Details** shows the attachment order before and after. When another sphere lists the bundle by its path and omp loads the same items in the same order, Kit drafts the move with **Also use** instead of the path, and **Details** says so. If Kit cannot confirm that, the draft keeps the path.
 
 If an older Undo entry blocks **Move to Kit**, select **Review journal**. You can undo or close that entry.
 Kit keeps a provider at its original path when it cannot move the provider with the files it uses: a file outside the bundle, a package, or a path that the provider builds at run time.

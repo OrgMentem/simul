@@ -939,17 +939,17 @@ function alsoUseCase(layout: "same" | "reversed" | "masked", name: string) {
 const alsoUseRefusal = "cannot confirm that Also use keeps the same items and attachment order";
 
 // One test per policy layout and request: each Kit plan checks the projects with omp.
-test.if(hasOmp)("Also use requires the same attachment order and the same omp items: the same order uses it without asking", () => {
-	const { bundle, file, cli, request } = alsoUseCase("same", "offered");
-	const automatic = cli(["plan", "-"], request);
-	expect(automatic.kitFolder).toMatchObject({ convert: true, alsoUse: true });
-	expect(cli(["apply", automatic.id, automatic.effect, "--yes"]).exitCode).toBe(0);
-	expect(JSON.parse(fs.readFileSync(file, "utf8")).spheres[1]).toMatchObject({ bundles: [bundle], also_use: ["extra"] });
+test.if(hasOmp)("Also use requires the same attachment order and the same omp items: the same order offers it", () => {
+	const { cli, request } = alsoUseCase("same", "offered");
+	const offered = cli(["plan", "-"], request).kitFolder;
+	expect(offered.convert).toBe(true);
+	expect(offered.alsoUse).toBeUndefined();
 });
 
 test.if(hasOmp)("Also use requires the same attachment order and the same omp items: the same order converts and Undo restores it", () => {
 	const { bundle, file, cli, before, request } = alsoUseCase("same", "converted");
 	const converted = cli(["plan", "-"], { ...request, alsoUse: true });
+	expect(converted.kitFolder.alsoUse).toBe(true);
 	expect(cli(["apply", converted.id, converted.effect, "--yes"]).exitCode).toBe(0);
 	expect(JSON.parse(fs.readFileSync(file, "utf8")).spheres[1]).toMatchObject({ bundles: [bundle], also_use: ["extra"] });
 	expect(cli(["undo", converted.id, "--yes"]).exitCode).toBe(0);

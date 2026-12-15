@@ -215,17 +215,19 @@ local function review_folder(st, cx, draft, button, overlay)
 		if after.checked and before.checked then checked += 1
 		else miss((not after.checked and after.unchecked) or (not before.checked and before.unchecked) or "omp did not check it", short(after.path)) end
 	end
-	local notes = {}
+	-- Kit checks the projects it names; "Other projects are unchecked" says it named only some.
+	local notes, sampled = {}, false
 	for _, warning in draft.warnings do
 		local sphere = warning:match("^(.-): no projects folder to check what loads$")
 		if sphere then miss("no projects folder", sphere)
-		elseif warning ~= OTHER_UNCHECKED then table.insert(notes, home_short(warning, st.model.home)) end
+		elseif warning == OTHER_UNCHECKED then sampled = true
+		else table.insert(notes, home_short(warning, st.model.home)) end
 	end
 	local agents = { U.text("kit-fl", "Agents", "label") }
 	for i, line in changes do table.insert(agents, U.text("kit-ro", line, "change" .. i)) end
 	if #changes == 0 and checked > 0 then
 		table.insert(agents, U.div("kit-lg", { U.el("span", { key = "m", class = "kit-lg-m" }, { U.icon("check") }),
-			U.text("kit-lg-t", "Same items" .. (if #causes > 0 then " in the checked projects" else ""), "t") }, "same"))
+			U.text("kit-lg-t", "Same items" .. (if #causes > 0 or sampled then " in the checked projects" else ""), "t") }, "same"))
 	end
 	for i, why in causes do
 		table.insert(agents, U.text("kit-note-text", "Not checked · " .. table.concat(missing[why], ", ") .. ": " .. why, "unchecked" .. i))
@@ -249,10 +251,14 @@ local function review_folder(st, cx, draft, button, overlay)
 		local from, to = order(draft.before.projects[i].bundles), order(after.bundles)
 		if from ~= to then table.insert(details, short(after.path) .. ": " .. from .. " → " .. to) end
 	end
+	-- What Kit writes outside the Kit folder stays in view: the links this host makes, the commands it runs.
+	local links, commands = {}, {}
 	for _, step in draft.steps do
-		if draft.op == "init-existing" and step.target then table.insert(details, short(step.paths[1]) .. " → " .. short(step.target))
-		elseif step.command then table.insert(details, table.concat(step.command, " ")) end
+		if draft.op == "init-existing" and step.target then table.insert(links, short(step.paths[1]) .. " → " .. short(step.target))
+		elseif step.command then table.insert(commands, table.concat(step.command, " ")) end
 	end
+	if #links > 0 then field("Links", links, "links", "kit-ro is-mono") end
+	if #commands > 0 then field("Runs", commands, "commands", "kit-ro is-mono") end
 	if also or #details > 0 then
 		local open = st.write.details == true
 		table.insert(kids, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet"))

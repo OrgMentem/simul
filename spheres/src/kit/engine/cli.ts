@@ -867,7 +867,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
 					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres"],
 					"setup-folder": ["destination (absolute path; optional)"],
-					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional; Kit uses Also use when it loads the same items, false keeps the paths)"],
+					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional)"],
 					"init-existing": ["destination (absolute path)"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
 					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustFrom (plan ID shown in Adjust for a linked sphere)"],
@@ -963,15 +963,6 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 						if (!under(physical, folder)) folder = path.dirname(physical);
 					}
 					throw new ConsentRequired(error.file, stat(folder)?.isDirectory() ? folder : undefined);
-				}
-				// An adoption uses Also use on its own when Kit proved it loads the same items in the same
-				// order; `alsoUse: false` keeps the paths. The saved request is the one Apply builds again.
-				if (request.op === "adopt-bundle" && request.alsoUse === undefined && plan.kitFolder?.convert) {
-					const converted = { ...request, alsoUse: true };
-					try {
-						plan = buildPlan(ctx, converted, scanKit({ chezmoi: false }), scanKit, project, id, createdAt);
-						request = converted;
-					} catch (error) { if (!(error instanceof KitRefusal)) throw error; }
 				}
 				return savePlan(plan, request, createdAt);
 			};

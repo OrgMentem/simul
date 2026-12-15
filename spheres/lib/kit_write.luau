@@ -414,9 +414,26 @@ local function plan(st, draft, quick_cell)
 		if raw and write.consent_retry == draft then write.consent_retry = nil end
 		-- A Move to Kit that named the bundle after its folder asks for the name only when that refuses.
 		local name_form = write.name_form
-		write.name_form = nil
+		-- The paths draft of a Move to Kit, kept while Kit plans Also use for it.
+		local paths = write.paths_plan
+		write.name_form, write.paths_plan = nil, nil
+		if paths and (why or not raw or raw.phase ~= "planned") then
+			-- Also use did not plan: the paths draft stands, as it was.
+			write.plan, write.request, write.error = paths.plan, paths.request, nil
+			return
+		end
 		if raw and not why and raw.phase == "planned" then
 			write.plan, write.quick_cell = raw, nil
+			-- Kit proved that Also use loads the same items in the same order: it drafts that
+			-- instead, with a command of its own, and keeps this draft if that one refuses.
+			local folder = raw.kitFolder
+			if draft.op == "adopt-bundle" and draft.alsoUse == nil and folder and folder.convert and not folder.alsoUse then
+				local converted = table.clone(draft)
+				converted.alsoUse = true
+				write.paths_plan = { plan = raw, request = draft }
+				plan(st, converted)
+				return
+			end
 		elseif write.pending and why and not (raw and (raw.consentTarget or raw.openUndo)) then
 			restore_pending(st)
 		elseif name_form and why and not (raw and (raw.consentTarget or raw.openUndo)) then
@@ -899,7 +916,9 @@ function Write.act(st, act, value, row_item)
 					local name = bundle.path:match("/([^/]+)$")
 					local valid = name ~= nil and name:match("^[a-z0-9][a-z0-9_%-]*$") ~= nil
 					add_field(sheet, "name", if valid then name else "")
-					if valid and not kit_bundle(st, name) then
+					local key = Write.draft_key(sheet)
+					local kept = st.drafts[key] or (write.parked and Write.draft_key(write.parked) == key)
+					if valid and not kit_bundle(st, name) and not kept then
 						-- The folder's own name works: no question. A refusal opens the name form with it (`plan`).
 						write.name_form = sheet
 						plan(st, { op = "adopt-bundle", path = bundle.path, name = name })
@@ -1071,7 +1090,7 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-done" then
 		if st.undo and st.undo.id then
 			if source_op(st.undo.op) then st.write = { source_only = true } end
-			local id = st.undo.id
+			local id, known = st.undo.id, st.undo.remaining
 			-- A Move to Kit closes only after omp checks a project. Each call checks what fits in
 			-- its time and says how many projects are left: Kit goes on while that number falls.
 			local function close(before)
@@ -1092,7 +1111,7 @@ function Write.act(st, act, value, row_item)
 					persist(st)
 				end)
 			end
-			close(nil)
+			close(known)
 		else st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil end
 		persist(st)
 	elseif act == "kit-w-recover" and st.recover_id then

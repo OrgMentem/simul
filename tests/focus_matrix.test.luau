@@ -102,6 +102,8 @@ files[path]='{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_fol
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(tree,"ar-fmap-col")==0)
 assert(string.find(Fake.text(tree),"No Focus modes",1,true))
 files[path]=nil;Store.forget();ctx.settings.project_root="/Users/fixture/pending"
+-- An absent file is first followed once: a plain path, not a dangling link.
+local before=runs;render();callback({status=0,stdout=path.."\nfile\n"});runs=before;Store.forget()
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==0)
 ctx.list.focus=focus
 ctx.ui.sheet.focus_target=nil

@@ -234,8 +234,11 @@ fi
 
 if [ "$1" = --resolve ]; then
 	policy_file "$2" || exit 1
-	resolve_path "$selected"
-	exit $?
+	# The target, then whether the leaf is a link: a missing target of a link
+	# is dangling, a missing plain path is only absent.
+	resolve_path "$selected" || exit 1
+	if [ -L "$selected" ]; then echo link; else echo file; fi
+	exit 0
 fi
 
 if [ "$1" = --folders ] || [ "$1" = --markers ]; then

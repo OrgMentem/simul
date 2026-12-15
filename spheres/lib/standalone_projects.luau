@@ -129,15 +129,19 @@ function Projects.board(st, ctx)
 	local selected = ctx.active and st.snap.by_id[ctx.active]
 	local repair = Move.parked_card("Spheres", selected and selected.root, st.home, ctx.move)
 	if repair then table.insert(kids, repair) end
+	-- Without the policy every card would fall under Other: say why instead.
+	local issue = st.view and st.view.link_issue and not st.view.reg.present and st.reason
 	local function group(name)
 		local cards = by[name]
-		if not cards then return end
+		if not cards or issue then return end
 		table.insert(kids, U.div("sph-project-group", { U.text("ar-pgname", Mode.label(name), "name"),
 			U.div("sph-project-grid", cards, "cards") }, "group-" .. Mode.segment(name)))
 	end
 	for _, sphere in st.snap.reg.spheres do group(sphere.name) end
 	group(Mode.OTHER)
-	if not repair and next(by) == nil and not st.inventory.pending then
+	if issue then
+		table.insert(kids, U.text("sph-empty", issue, "policy-issue"))
+	elseif not repair and next(by) == nil and not st.inventory.pending then
 		table.insert(kids, U.text("sph-empty", "No projects to show. Open a project in Tern or set a projects folder in Edit spheres.", "empty"))
 	end
 	table.insert(kids, U.button("history", "Past folders", "sph:page=history"))

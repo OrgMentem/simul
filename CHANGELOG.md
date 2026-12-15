@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.412.2
+
+- **Cards no longer freeze for 2 minutes when Tern pauses Simul.** When a
+  refresh runs past Tern's time limit, Tern pauses Simul's timer, for up to
+  5 minutes after repeated trips. Simul's backup loop then waited 2 minutes
+  before it refreshed, and the cards kept old facts: after a snapcompact,
+  the context line still showed the size from before it. Now the backup
+  loop refreshes as soon as Tern reports the pause.
+
 ## Changes in 0.412.1
 
 - **Spheres: Kit checks work with a named omp profile.** With

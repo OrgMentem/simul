@@ -2145,21 +2145,30 @@ end
 -- Poll drivers
 
 -- A window polls from several drivers of different hook kinds, because Tern
--- turns off a hook kind for the VM's life after one call runs over 50 ms, and a
--- stall of the whole app is enough. A stall can only turn off a hook that runs
--- while it lasts, and a poll runs for milliseconds where a beat runs for
--- microseconds. So the drivers relay: only one polls, and the others beat. The
--- first driver always polls. A later one takes over only once every driver
--- before it has been silent for `takeover` ms, while it beat with no gap all
--- that time. The wait outlasts the stall that stopped the driver before it,
--- and a window that sleeps (all its drivers silent together) breaks the
--- streak, so a driver that only paused keeps its turn. A driver that comes
--- back takes its turn again.
+-- pauses a hook kind (5 s, doubling up to 5 min) after one call runs over
+-- 50 ms, and a stall of the whole app is enough. A stall can only pause a hook
+-- that runs while it lasts, and a poll runs for milliseconds where a beat runs
+-- for microseconds. So the drivers relay: only one polls, and the others beat.
+-- The first driver always polls. A later one takes over once Tern has paused
+-- the hook of every driver before it (its `budget` event): the pause is a
+-- fact, so nothing needs to wait. A driver before it that stopped with no
+-- pause holds its turn until it has been silent for `takeover` ms, while the
+-- later one beat with no gap all that time. That wait outlasts the stall that
+-- stopped it, and a window that sleeps (all its drivers silent together)
+-- breaks the streak. A driver that comes back takes its turn again.
+-- (User, 2026-12-15: a card kept its context size from before a snapcompact,
+-- because the timer hook was paused for 5 minutes and the sleep loop waited
+-- out the 2-minute wait before it polled.)
 
 -- A driver's run of beats: when it began and the last one, in ms.
 export type Beat = { first: number, last: number }
 
 simul.TAKEOVER_MS = 120000
+
+-- Tern's hook kind of each driver, as its `budget` events name it: the
+-- timer's `tern.timer`, the sleep loop's `tern.sleep(…):next` and the watch
+-- loop's process callback.
+simul.DRIVER_HOOKS = { "timer", "await", "process" }
 
 -- The beat at `now` after `beat`: a gap of more than `gap` ms starts a new run.
 function simul.beat(beat: Beat?, now: number, gap: number): Beat
@@ -2170,22 +2179,29 @@ function simul.beat(beat: Beat?, now: number, gap: number): Beat
 end
 
 -- Whether driver `rank` (1 is the first) may poll at `now`, from each driver's
--- last run of beats.
-function simul.may_poll(beats: { [number]: Beat }, rank: number, now: number, takeover: number): boolean
+-- last run of beats and the hooks Tern has paused (`paused`: when each one
+-- resumes, by hook name, on the clock of `now`).
+function simul.may_poll(beats: { [number]: Beat }, rank: number, now: number, takeover: number, paused: { [string]: number }?): boolean
 	if rank == 1 then
 		return true
 	end
-	local own = beats[rank]
-	if own == nil or now - own.first < takeover then
-		return false
-	end
+	-- Whether a driver before it stopped with no pause from Tern.
+	local stalled = false
 	for i = 1, rank - 1 do
-		local before = beats[i]
-		if before ~= nil and now - before.last < takeover then
-			return false
+		local resumes = if paused ~= nil then paused[simul.DRIVER_HOOKS[i]] else nil
+		if resumes == nil or resumes <= now then
+			local before = beats[i]
+			if before ~= nil and now - before.last < takeover then
+				return false
+			end
+			stalled = true
 		end
 	end
-	return true
+	if not stalled then
+		return true
+	end
+	local own = beats[rank]
+	return own ~= nil and now - own.first >= takeover
 end
 
 -- omp versions and restarts

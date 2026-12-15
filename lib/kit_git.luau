@@ -67,6 +67,26 @@ function G.policy_text(policy)
 	return "History on"
 end
 
+-- A commit subject fits one pill line in the narrowest sheet; the pill's title keeps the whole text.
+local LOG_WIDTH = 48
+
+function G.clip(text, width)
+	if utf8.len(text) <= width then return text end
+	return text:sub(1, utf8.offset(text, width) - 1) .. "…"
+end
+
+-- A unified diff, one line per row. Leading spaces become no-break spaces, so the
+-- indentation of the JSON stays.
+function G.diff_lines(diff)
+	local rows = {}
+	for i, text in string.split((diff:gsub("\n$", "")), "\n") do
+		local mark, spaces, rest = text:match("^([-+]?)( *)(.*)$")
+		text = mark .. string.rep("\u{a0}", #spaces) .. rest
+		table.insert(rows, U.text("kit-ro is-mono", if text == "" then "\u{a0}" else text, "l" .. i))
+	end
+	return rows
+end
+
 local OWNERS = { tools = "Kit writes it", chezmoi = "chezmoi writes it", stow = "Stow links it", git = "A Git link writes it", hand = "You edit it by hand" }
 
 -- One state for the headings row: the most urgent one first.
@@ -413,9 +433,10 @@ function G.sheet(st, cx, button, overlay)
 		end
 		table.insert(body, editor("Remote", form.remote, "remote", "Any Git remote URL"))
 		if form.saved then table.insert(body, line("Remote saved: " .. form.saved.url, "saved")) end
-		table.insert(body, field("Spheres file", G.policy_text(s.policy), "policy"))
-		foot = { button("history", "Spheres file history", "kit-g-history"),
-			if s.remote then button("unremote", "Remove remote", if busy then nil else "kit-g-unremote") else nil,
+		-- The history link sits with its state, so the foot keeps one row.
+		table.insert(body, U.div("kit-field", { U.text("kit-fl", "Spheres file", "label"), U.text("kit-ro", G.policy_text(s.policy), "value"),
+			U.div("kit-acts kit-links", { button("history", "Spheres file history", "kit-g-history", "kit-link") }, "acts") }, "policy"))
+		foot = { if s.remote then button("unremote", "Remove remote", if busy then nil else "kit-g-unremote") else nil,
 			button("remote", "Save remote", if busy then nil else "kit-g-remote"),
 			if s.remote then button("push", "Push", if busy then nil else "kit-g-push", "is-primary") else nil }
 	elseif form.screen == "policy" then
@@ -424,13 +445,14 @@ function G.sheet(st, cx, button, overlay)
 		table.insert(body, field("State", G.policy_text(policy), "state"))
 		if OWNERS[policy.owner] then table.insert(body, field("Owner", OWNERS[policy.owner], "owner")) end
 		if st.model.policy_path then table.insert(body, field("File", Model.short(st.model.policy_path, st.model.home), "file", true)) end
-		if form.started then table.insert(body, line(if form.started == true then "History on" else "History on · " .. G.short(form.started), "result")) end
+		-- State already says History on: the result names only the first commit.
+		if type(form.started) == "string" then table.insert(body, line("First snapshot committed · " .. G.short(form.started), "result")) end
 		if form.stopped then table.insert(body, line("History off. Past commits stay in Git.", "result")) end
 		if form.swept then table.insert(body, line("Committed " .. plural(#form.swept, "change", "changes"), "result")) end
 		if policy.enabled then
 			table.insert(body, line("Kit commits a copy of the spheres file after each change. Git never writes the file itself.", "why"))
 			if policy.gap then table.insert(body, line("The file changed outside Kit. Review it in Commit outside changes.", "gap")) end
-			foot = { button("stop", "Stop history", if busy then nil else "kit-g-stop"),
+			foot = { button("close", "Close", close), button("stop", "Stop history", if busy then nil else "kit-g-stop"),
 				if policy.gap or policy.secret then button("outside", "Review outside changes", "kit-g-outside") else nil,
 				if (policy.pending or 0) > 0 and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep", "is-primary") else nil }
 		elseif policy.owner ~= "none" then
@@ -442,10 +464,11 @@ function G.sheet(st, cx, button, overlay)
 			table.insert(body, line("Restore from a past commit", "log-head", "kit-fl"))
 			for i, entry in form.log do
 				local when = if type(entry.when) == "string" then entry.when:sub(1, 16):gsub("T", " ") else ""
+				local full = (entry.short or G.short(entry.commit)) .. " · " .. (entry.subject or "")
+				local pill = button("restore", G.clip(full, LOG_WIDTH), if busy then nil else "kit-g-restore=" .. entry.commit, "kit-link")
+				pill.p.title = full
 				table.insert(body, U.div("kit-field", {
-					U.text("kit-fl", when .. (if entry.outside then " · Outside" else ""), "label"),
-					button("restore", (entry.short or G.short(entry.commit)) .. " · " .. (entry.subject or ""),
-						if busy then nil else "kit-g-restore=" .. entry.commit, "kit-link"),
+					U.text("kit-fl", when .. (if entry.outside then " · Outside" else ""), "label"), pill,
 				}, "log-" .. i))
 			end
 		elseif form.log then table.insert(body, line("No spheres file commits yet.", "log-none")) end
@@ -481,7 +504,7 @@ function G.sheet(st, cx, button, overlay)
 					elseif file.diffWithheld then
 						table.insert(cells, U.text("kit-ro", "Kit does not show the changes: the committed version holds a plaintext secret. The commit holds the file as it is now; a push still refuses the older commit.", "withheld"))
 					elseif file.diff then
-						table.insert(cells, U.text("kit-ro is-mono", file.diff, "diff"))
+						table.insert(cells, U.div("kit-diff", G.diff_lines(file.diff), "diff"))
 					end
 					table.insert(body, U.div("kit-field", cells, "file-" .. i))
 				else

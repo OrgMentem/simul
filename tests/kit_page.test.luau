@@ -2165,7 +2165,7 @@ do
 	refresh(with(policy({ enabled = false, owner = "chezmoi" })))
 	click("kit-g-open")
 	sheet = View.sheet(page, mac)
-	check("the Git sheet shows spheres file history off", find(sheet, "History off") ~= nil)
+	check("the Git sheet shows spheres file history off with its link", find(sheet, "History off") ~= nil and acts(sheet, "kit-g-history"))
 	click("kit-g-history")
 	check("the history sheet reads the past spheres file commits", queue[1].argv:find("git policy log --json", 1, true) ~= nil
 		and not queue[1].argv:find("--yes", 1, true))
@@ -2178,12 +2178,14 @@ do
 	click("kit-g-keep")
 	check("Keep runs policy start with --yes", queue[1].argv:find("git policy start --json --yes", 1, true) ~= nil)
 	reply({ version = 1, policy = policy({ owner = "chezmoi" }), commit = "abc1234def" })
-	check("Keep names its first commit", find(View.sheet(page, mac), "History on · abc1234") ~= nil)
+	sheet = View.sheet(page, mac)
+	check("Keep names its first commit without repeating the state", find(sheet, "First snapshot committed · abc1234") ~= nil
+		and find(sheet, "History on · abc1234") == nil)
 	while #queue > 0 do reply(with(policy({ owner = "hand", gap = true }), { outside = 1 })) end
 	sheet = View.sheet(page, mac)
 	check("a gap shows as changed outside Kit with its review", find(sheet, "History on · changed outside Kit") ~= nil
 		and acts(sheet, "kit-g-outside"))
-	check("history on offers Stop history", find(sheet, "Stop history") ~= nil)
+	check("history on offers Stop history and Close", find(sheet, "Stop history") ~= nil and acts(sheet, "kit-g-close"))
 	click("kit-g-stop")
 	check("Stop runs policy stop with --yes", queue[1].argv:find("git policy stop --json --yes", 1, true) ~= nil)
 	reply({ version = 1, policy = policy({ enabled = false, owner = "hand" }) })
@@ -2194,9 +2196,14 @@ do
 	click("kit-g-history")
 	reply({ version = 1, commits = {
 		{ commit = "fff0000aaa", short = "fff0000", when = "2026-12-15T10:20:30Z", subject = "Kit: spheres file: outside edit", outside = true },
-		{ commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "Kit: spheres file: Deny skill:x", outside = false } } })
+		{ commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "Kit: spheres file: Deny skill:x", outside = false },
+		{ commit = "0123456abc", short = "0123456", when = "2026-12-13T09:00:00Z", subject = "Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)", outside = false } } })
 	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
 	sheet = View.sheet(page, mac)
+	local full = "0123456 · Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)"
+	local clipped = "0123456 · Kit: spheres file: Edit spheres (Stud…"
+	check("a long commit subject ends in an ellipsis and keeps its whole text as the title",
+		Git.clip(full, 48) == clipped and find(sheet, clipped) ~= nil and find(sheet, full) ~= nil and find(sheet, full).title == full)
 	check("the history lists past commits newest first with when, subject and the Outside mark",
 		find(sheet, "2026-12-15 10:20 · Outside") ~= nil and find(sheet, "fff0000 · Kit: spheres file: outside edit") ~= nil
 		and find(sheet, "2026-12-14 09:00") ~= nil and acts(sheet, "kit-g-restore=abc1234def"))
@@ -2247,10 +2254,12 @@ do
 	refresh(with(policy({ gap = true }), { outside = 1 }))
 	click("kit-g-outside")
 	reply({ version = 1, head = "abc", token = "tok-p", files = { { path = "policy/spheres.json", change = "changed", policy = true,
-		intent = "Deny skill:x in alpha", diff = "-a\n+b" } } })
+		intent = "Deny skill:x in alpha", diff = "--- a/spheres.json\n+++ b/spheres.json\n@@ -1 +1 @@\n-  \"a\": 1\n+  \"b\": 2\n" } } })
 	sheet = View.sheet(page, mac)
 	check("the spheres file shows as one outside row with its diff",
-		find(sheet, "Spheres file: changed outside Kit (includes Deny skill:x in alpha)") ~= nil and find(sheet, "-a\n+b") ~= nil)
+		find(sheet, "Spheres file: changed outside Kit (includes Deny skill:x in alpha)") ~= nil and find(sheet, "@@ -1 +1 @@") ~= nil)
+	check("the diff keeps one row per line and its indentation",
+		find(sheet, "-\u{a0}\u{a0}\"a\": 1") ~= nil and find(sheet, "+\u{a0}\u{a0}\"b\": 2") ~= nil and find(sheet, "--- a/spheres.json") ~= nil)
 	check("the outside row opens the live spheres file", acts(sheet, "kit-g-live"))
 	while #queue > 0 do reply(with(policy({ gap = true }), { outside = 1 })) end
 	click("kit-g-commit")
@@ -2262,7 +2271,7 @@ do
 	reply({ version = 1, head = "abc", token = "tok-s", files = { { path = "policy/spheres.json", change = "changed", policy = true, secret = true } } })
 	sheet = View.sheet(page, mac)
 	check("a secret in the spheres file blocks the commit and shows no diff",
-		not acts(sheet, "kit-g-commit") and acts(sheet, "kit-g-review") and find(sheet, "-a\n+b") == nil)
+		not acts(sheet, "kit-g-commit") and acts(sheet, "kit-g-review") and find(sheet, "@@ -1 +1 @@") == nil)
 	while #queue > 0 do reply(with(policy({ secret = true }), { outside = 1 })) end
 	click("kit-g-close")
 

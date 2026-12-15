@@ -628,7 +628,7 @@ function Move.new(io)
 				local refusal = disk.prepare_refusal
 				if complete then complete() end
 				return abort(r, if refusal then hold_message(refusal.label, refusal.why)
-					elseif disk.refused == "kit_adoption" then "Give to Simul started after the move check"
+					elseif disk.refused == "kit_adoption" then "A bundle move to Kit started after the move check"
 					else disk.refused or r.error)
 			else
 				r.phase, r.error = "unknown", disk.recovery and disk.recovery.reason or "Simul cannot verify the outcome of omp mv"
@@ -1191,7 +1191,7 @@ function Move.new(io)
 							return settle("The Kit journal does not match this bundle.")
 						end
 						if not req.adoption or (j.phase ~= "pending" and j.phase ~= "done") or (j.undo and req.choice ~= "undo") then
-							return settle("Review Give to Simul in Kit.")
+							return settle("Review the bundle move in Kit.")
 						end
 						if not dispatch or (req.attempt and not repairs.ready(req.token)) then return end
 						if not req.attempt then req.attempt = true; Requests.update(api, req, "running") end

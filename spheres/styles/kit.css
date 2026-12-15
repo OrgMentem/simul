@@ -123,7 +123,6 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-mx.has-col .kit-sh:not(.is-on) { opacity: 0.5; }
 .kit-pages { display: flex; flex: none; align-items: center; gap: 8px; }
 .kit-prev .sf-icon { transform: rotate(180deg); }
-.kit-sum-c { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* The tip's legend: each mark as the table draws it, and what it means. */
 .kit-lgs { display: flex; flex-direction: column; gap: 5px; padding-top: 2px; }
@@ -235,7 +234,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 [data-role='kit-sheet'] .sph-choice-row.is-current { opacity: .55; }
 [data-role='kit-sheet'] .sph-choice-row.is-cur { box-shadow: inset 0 0 0 1px var(--l3); background: var(--sf-shade); }
 [data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) { gap: 0; }
-[data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) > .kit-strong { margin-bottom: 8px; }
+[data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) > :is(.kit-strong, .kit-note-text) { margin-bottom: 8px; }
 [data-role='kit-sheet'] .kit-bar { padding: 8px 0 0; }
 .kit-to-w { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Kit's fields have no line cap: a long path or URL wraps and the field grows,
@@ -285,17 +284,12 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
 .kit-bar.is-slim .kit-draft-t { overflow: hidden; color: var(--t2); white-space: nowrap; text-overflow: ellipsis; }
 /* The sphere row: the sphere in view, whose name opens the list of spheres;
-   its numbers on two short lines, so a long name never cuts them; then each
-   review as its mark and its count. */
+   a state when Kit could not check it; then each review as its mark and its count. */
 .kit-srow { display: flex; flex: none; align-items: center; gap: 6px; padding: 6px 10px 0; }
 .sf-region.sf-region .kit-sp { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 12px 0 16px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); color: var(--t1); }
 .kit-sp-l { min-width: 0; overflow: hidden; font: 600 17px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-sp > .sf-icon { flex: none; width: 13px; height: 13px; color: var(--t3); }
-/* The numbers keep their width and take the room that is left, so the reviews stay at the end; a long name gives way. */
-.kit-sn { display: flex; flex: 1 0 auto; flex-direction: column; justify-content: center; gap: 1px; padding-left: 4px; }
-.kit-sn-a, .kit-sn-b { overflow: hidden; font: 12px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
-.kit-sn-a { color: var(--t2); }
-.kit-sn-b { color: var(--t3); }
+/* The state takes the room that is left, so the reviews stay at the end. */
 .kit-ph-n { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--t3); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
 .sf-region.sf-region .kit-rc { display: flex; flex: none; align-items: center; justify-content: center; gap: 5px; min-width: 44px; height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); color: var(--t1); }
 .kit-rc .sf-icon { flex: none; width: 15px; height: 15px; }

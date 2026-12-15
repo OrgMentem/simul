@@ -419,7 +419,7 @@ test("A retained provider stays in Kit at its original path, and the next host i
 		const provider = path.join(f.own, "provider.ts");
 		write(provider, "import { number } from '../lib/config.ts';\nexport default () => number;\n");
 		const draft = adopt(f);
-		expect(draft.warnings).toContain(`Keep provider at ${provider}: imports ../lib/config.ts from outside the bundle`);
+		expect(draft.kitFolder?.stays).toContainEqual({ path: provider, why: "imports ../lib/config.ts from outside the bundle" });
 		f.applyPlan(draft);
 		const record = JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a;
 		expect(record).toEqual({ source: "~/ap/.agents", entries: ["extra.ts", "skills"], sphere: "a", keep_source: true, source_modules: ["provider.ts"],

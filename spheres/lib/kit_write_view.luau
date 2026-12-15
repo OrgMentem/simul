@@ -373,11 +373,18 @@ function V.bar(st, button, detail)
 			line(before)
 			line(after)
 		end
+		-- One line for each project: its items, grouped by how they change.
 		for _, change in draft.changes or {} do
-			local names = {}
-			for i = 1, math.min(#change.items, 4) do names[i] = change.items[i].name end
-			if #change.items > #names then table.insert(names, "+" .. (#change.items - #names) .. " more") end
-			line(Model.short(change.project, st.model.home) .. " · " .. table.concat(names, ", "), "kit-strong")
+			local groups, order = {}, {}
+			for _, item in change.items do
+				local how = item.before .. " → " .. item.after
+					.. (if item.shadowedBy then " by " .. Model.short(item.shadowedBy, st.model.home) else "")
+				if not groups[how] then groups[how] = {}; table.insert(order, how) end
+				table.insert(groups[how], item.name)
+			end
+			local parts = { Model.short(change.project, st.model.home) }
+			for _, how in order do table.insert(parts, table.concat(groups[how], ", ") .. ": " .. how) end
+			line(table.concat(parts, " · "))
 		end
 		local adoption = draft.op == "adopt-bundle"
 		-- One cause for many projects is one line, not a line for each project.
@@ -417,13 +424,6 @@ function V.bar(st, button, detail)
 		for _, warning in draft.warnings do
 			line(if warning == "This leaves Learned. Every sphere that did not deny it had it."
 				then "New sessions that do not use this bundle may lose the moved Learned skills." else home_short(warning, st.model.home))
-		end
-		for _, change in draft.changes or {} do
-			line(Model.short(change.project, st.model.home), "kit-strong")
-			for _, item in change.items do
-				line(item.name .. " · " .. Model.short(item.path, st.model.home) .. ": " .. item.before .. " → " .. item.after
-					.. (if item.shadowedBy then " by " .. Model.short(item.shadowedBy, st.model.home) else ""))
-			end
 		end
 		if draft.reach then
 			for _, copy in draft.reach.copies do line(Model.short(copy, st.model.home)) end

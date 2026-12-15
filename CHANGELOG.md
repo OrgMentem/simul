@@ -1,5 +1,42 @@
 # Simul and Spheres changelog
 
+## Changes in 0.416.1
+
+- **An agent that waits for you while it works moves to Needs you.**
+  Sometimes an agent asks you to act outside the chat and keeps working
+  while it waits: approve a Touch ID or security key prompt, approve a
+  sign-in on your phone, sign in on a web page, or choose in another pane.
+  Before, its card stayed in Working, so you had no sign that it waited for
+  you. Now the card moves to Needs you with the reason **waits for you**
+  until the agent writes more text, gets a message or ends its turn. Simul
+  finds such a request in two ways. With omp, the agent can call the new
+  `needs_you` tool, and the card moves at once. Otherwise, the classifier
+  reads the agent's newest text after 15 seconds with no newer text. The
+  card keeps the agent's stream and its message field, shows what you must
+  do, and ends with "Waiting for you · …". The arrival sound plays as for a
+  wait.
+- **What the agent tells you between calls shows as its message.** Some
+  models write short notes to you while they work, such as "Please approve
+  the prompt with Touch ID". omp records these notes as narration. Simul
+  showed them as folded, italic thoughts, so a request to you looked like
+  reasoning. Now the open working card shows each note as a message, and the
+  Needs you card and the classifier read it with the agent's other text.
+
+## Changes in 0.416.0
+
+- **The rewind page is omp's own rewind page** (user, 2026-12-15: "why is
+  it a popup and not tern's native approach?"). The 0.410.0 page copied the
+  rows of omp's pane, so a session that was compacted or resumed showed
+  only its newest messages, or "omp shows no message of yours". Now the
+  rewind button (or `w`) opens omp's own rewind page and shows it in
+  Simul's place: the whole conversation, the messages before a compaction
+  too. omp keeps the pick: a tap, the arrows and `j` `k` move it in omp,
+  **Prompts** jumps between your messages and **Every step** steps through
+  each step, and the page shows omp's own marks. **Rewind here** runs omp's
+  own rewind once omp's pick is still the one shown, and the page closes
+  when the branch moved. **Cancel**, `esc`, another sheet and a reload all
+  close omp's page too. With messages in omp's queue the page does not open.
+
 ## Changes in 0.415.10
 
 - **Spheres: Kit's automatic check runs only when it must.** A change to

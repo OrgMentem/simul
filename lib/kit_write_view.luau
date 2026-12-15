@@ -71,8 +71,9 @@ function V.verbs(st, item, button, row, review)
 end
 
 local function change_count(before, after)
-	return (before and before.count or 0) .. " → " .. (after and after.count or 0) .. " items · ≈"
-		.. (before and before.tokens or 0) .. " → ≈" .. (after and after.tokens or 0) .. " tokens"
+	-- The noun takes the after count's form: "3 → 1 item".
+	return (before and before.count or 0) .. " → " .. U.plural(after and after.count or 0, "item", "items") .. " · "
+		.. Model.tokens(before and before.tokens or 0) .. " → " .. Model.tokens(after and after.tokens or 0) .. " tokens"
 end
 
 function V.project(st, col)
@@ -361,8 +362,12 @@ function V.bar(st, button, detail)
 			if #(r.deny or {}) > 0 then table.insert(parts, "Denies " .. table.concat(r.deny, ", ")) end
 			return if #parts == 0 then "Nothing" else table.concat(parts, " · ")
 		end
+		-- A phone gives before and after a line each, so neither wraps inside an item.
 		for _, sphere in draft.restore.spheres or {} do
-			line(sphere.name .. ": " .. reach(sphere.before) .. " → " .. reach(sphere.after))
+			if st.phone then
+				line(sphere.name .. ": " .. reach(sphere.before))
+				line("→ " .. reach(sphere.after))
+			else line(sphere.name .. ": " .. reach(sphere.before) .. " → " .. reach(sphere.after)) end
 		end
 		if #(draft.restore.spheres or {}) == 0 then line("No sphere changes its reach.") end
 	end

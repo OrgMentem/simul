@@ -2216,11 +2216,20 @@ do
 		restore = { commit = "abc1234def", spheres = {
 			{ name = "alpha", before = { bundles = {}, allow = {}, deny = { "skill:x" } }, after = { bundles = {}, allow = {}, deny = {} } },
 			{ name = "beta", after = { bundles = { "~/beta/.agents" }, allow = {}, deny = {} } } } },
-		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+		before = { projects = { { path = "/home/alpha/app", count = 3, tokens = 3400 } } },
+		after = { projects = { { path = "/home/alpha/app", count = 1, tokens = 630 } } }, warnings = {}, steps = {} })
 	local bar = View.footer(page)[1]
 	check("the Restore draft names its commit", find(bar, "Restore spheres file · from abc1234") ~= nil)
 	check("the Restore draft shows the reach of each sphere before and after",
 		find(bar, "alpha: Denies skill:x → Nothing") ~= nil and find(bar, "beta: No sphere → Uses ~/beta/.agents") ~= nil)
+	check("a project count takes the after count's noun and the short token form",
+		find(bar, "~/alpha/app: 3 → 1 item · ≈3.4k → ≈630 tokens") ~= nil)
+	page.phone = true
+	bar = View.footer(page)[1]
+	check("a phone shows a sphere's before and after on their own lines",
+		find(bar, "alpha: Denies skill:x") ~= nil and find(bar, "→ Nothing") ~= nil and find(bar, "alpha: Denies skill:x → Nothing") == nil)
+	page.phone = false
+	bar = View.footer(page)[1]
 	check("the Restore draft offers Apply", acts(bar, "kit-w-apply=restore-1:hash"))
 	while #queue > 0 and not queue[1].argv:find("apply", 1, true) do reply(with(policy({}))) end
 	click("kit-w-apply=restore-1:hash")

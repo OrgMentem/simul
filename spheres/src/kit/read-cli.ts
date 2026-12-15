@@ -21,6 +21,7 @@ import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 import { projectTemplate } from "./project-template.ts";
 import { checkpoint, entries, journalPath, load, recordAdoptionRefusal, save, withJournal, type Journal } from "./journal";
 import { localState } from "./owners/index";
+import { policyHistory } from "./kit-git";
 import { sourceGeneration } from "../source-generation";
 import { contextCosts, DEFAULT_START_BUDGET, type StartProbe } from "./proactive";
 import { mcpStartupNotices } from "./mcp-startup";
@@ -488,6 +489,8 @@ export async function kitReadCli(args: string[]): Promise<number> {
 				const { policy, home: _home, baseline: _baseline, ...base } = scan;
 				result = { ...base, contextCosts: costs, startBudget: context.startBudget, sourceSupport: true, omp: ompState(omp), closedAdoptions: [...adoptions.closed], notices: [...base.notices, ...adoptions.kept], managedOn: managedOn(policy, scan.home),
 					deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, scan.home) : false,
+					// Spheres file history: a write made outside Kit shows here without any writer running (slice 15).
+					policyHistory: policyHistory(localState(ompProfile())),
 					policy: policy.present ? { present: true, owner: policy.owner,
 						spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
 			}

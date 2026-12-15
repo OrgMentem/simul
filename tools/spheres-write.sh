@@ -70,6 +70,9 @@ release() {
 	if [ -n "$held" ] && IFS= read -r lock_owner 2>/dev/null <"$lock/pid" && [ "$lock_owner" = "$$" ]; then
 		rm -rf "$lock"
 	fi
+	if [ -n "$queue_held" ] && IFS= read -r lock_owner 2>/dev/null <"$queue/pid" && [ "$lock_owner" = "$$" ]; then
+		rm -rf "$queue"
+	fi
 	[ -z "$tmp" ] || rm -f "$tmp"
 	[ -z "$work" ] || rm -rf "$work"
 }
@@ -329,6 +332,26 @@ if [ -n "$5" ]; then
 	PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" \
 		bun "$5" "$reg" "$candidate" "$mode" "${6-}" "${7-}" || fail 1 "Could not resolve the sphere links"
 fi
+# Spheres file history (slice 15): with the host flag on, record the after-image before the rename and mark it
+# landed after it, both under the lock. A failed record stops the write; a lost mark only delays the commit.
+# The image queue lock (policy-image.ts withQueue) is held from the record to the mark, whatever the link names.
+image= history= queue= queue_held=
+if [ -f "${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images/enabled" ]; then
+	queue=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images/queue.lock
+	queue_result=$(spheres_lock "$queue" "$$")
+	case $? in
+		0) queue_held=1 ;;
+		3) fail 3 "$queue_result" ;;
+		*) fail 1 "could not lock $queue" ;;
+	esac
+	history=$(dirname "$0")/../src/kit/policy-image.ts
+	[ -f "$history" ] || history=$(dirname "$0")/../spheres/src/kit/policy-image.ts
+	if ! image=$(PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" intent "$reg" "$candidate"); then
+		# A record may exist already: remove it before the candidate goes (release).
+		PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" abort "$reg" "$candidate" >/dev/null 2>&1 || true
+		fail 1 "${image:-could not record the spheres file history}"
+	fi
+fi
 # The policy keeps its mode (0600 when new), and its data and the rename reach the disk.
 perl -MIO::Handle -MPOSIX -e '
 	my ($candidate, $reg) = @ARGV;
@@ -337,9 +360,14 @@ perl -MIO::Handle -MPOSIX -e '
 	open(my $f, "<", $candidate) or die "open: $!\n";
 	$f->sync or die "fsync: $!\n";
 ' -- "$candidate" "$reg" || fail 1 "could not prepare $candidate"
-mv -f "$candidate" "$reg" || fail 1 "could not rename $candidate over $reg"
+# A failed rename removes its own record before the candidate goes (release).
+if ! mv -f "$candidate" "$reg"; then
+	[ -z "$image" ] || PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" abort "$image" >/dev/null || true
+	fail 1 "could not rename $candidate over $reg"
+fi
 perl -MIO::Handle -MPOSIX -e '
 	my $fd = POSIX::open($ARGV[0], O_RDONLY) // die "open: $!\n";
 	IO::Handle->new_from_fd($fd, "r")->sync or die "fsync: $!\n";
 ' -- "${reg%/*}" || fail 1 "could not sync ${reg%/*}"
+[ -z "$image" ] || PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" landed "$image" >/dev/null || true
 exit 0

@@ -14,6 +14,8 @@ import { stepPaths, type Plan, type StepBuilder, type PolicyGuard } from "./step
 import { sameInode } from "./folder-steps";
 import { providerMoves, providerPathType, retainedImports } from "./module-closure";
 import { ClaimInSource, deliveredCopy, hostName, managedOn } from "../kit-owner";
+import { scanBlobs } from "../secrets";
+import { PlaintextSecret } from "../secret-steps";
 
 interface FolderPlanner {
 	ctx: LocalState; scan: Scan; builder: StepBuilder; reserve(): string;
@@ -311,9 +313,14 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	const phys = alias ? real(existing) : existing;
 	strictDirectory(phys);
 	localSafety(ctx, phys);
-	const cloned = path.join(phys, "spheres.json");
+	// A clone with spheres file history holds its snapshot at policy/spheres.json. This host gets a plain copy of it;
+	// Kit links only to the old <kit>/spheres.json of a clone without that snapshot: a link into a clone with history
+	// would let a checkout change this host's live file.
+	const linked = path.join(phys, "spheres.json"), snapshot = path.join(phys, "policy", "spheres.json");
+	const cloned = exists(snapshot) ? snapshot : linked;
 	const present = scan.policy.present;
-	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(exists(cloned) ? readText(plainPath(cloned)) : null, scan.home);
+	const policyText = present || !exists(cloned) ? null : readText(plainPath(cloned));
+	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(policyText, scan.home);
 	const kit = checkedKitFolder(policy, scan.home);
 	if (!kit || policy.problems.length) refuse("This host needs the spheres file with the Kit folder and adopted bundles", "Copy the spheres file from the first host");
 	const elsewhere = managedOn(policy, scan.home) !== undefined;
@@ -353,7 +360,15 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		if (real(kit.path) !== existing) localSafety(ctx, kit.path);
 		add(kit.path, existing);
 	}
-	if (!present) add(ctx.policy, cloned);
+	if (!present && cloned === snapshot) {
+		plainPath(path.dirname(ctx.policy));
+		if (exists(ctx.policy)) refuse(`The spheres file path is occupied: ${ctx.policy}`, "Open in editor");
+		// The file step holds the whole text in the plaintext draft: a secret in the clone's snapshot refuses first.
+		const [hit] = scanBlobs([{ path: snapshot, text: policyText! }]);
+		if (hit) throw new PlaintextSecret(hit);
+		builder.steps.push({ type: "file", path: ctx.policy, text: policyText!, create: true });
+		p.warnings.add(`Copy ${snapshot} to ${ctx.policy} as this host's spheres file`);
+	} else if (!present) add(ctx.policy, cloned);
 	for (const [name, record] of Object.entries(kit.bundles)) {
 		const dest = path.join(existing, "bundles", name);
 		localSafety(ctx, record.source);

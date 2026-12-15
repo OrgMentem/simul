@@ -8,6 +8,11 @@ local SHELF = { label = "On the Shelf", reason = "omp does not load items from t
 local ROW_NOTICES = { ["broken-skill"] = "skill", ["rule-secret"] = "rule", ["mcp-start-failure"] = "mcp",
 	["learned-skill"] = "skill", ["unused-skill"] = "skill" }
 
+-- A token count in its short form: ≈630, ≈3.4k.
+function Model.tokens(total)
+	return if total >= 1000 then "≈" .. (string.format("%.1f", total / 1000):gsub("%.0$", "")) .. "k" else "≈" .. tostring(total)
+end
+
 function Model.short(path, home)
 	local path_key = path:gsub("^/private/tmp/", "/tmp/")
 	local home_key = home and home:gsub("^/private/tmp/", "/tmp/")

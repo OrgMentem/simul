@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { anchorsOfCanonical, canonicalPath } from "../../anchors";
-import { parseSpheresFile, isMap, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
+import { parseSpheresFile, isMap, kitFolderOf, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize, portablePath } from "../../paths";
 import { starPattern } from "../../which";
 import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, recordSphereCreations, relinkBasedOn, resolveBasedOn, sphereCreations, stageBasedOn, type Adjustment } from "../../based-on";
@@ -17,14 +17,25 @@ import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { folderReferences } from "./folders";
-import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
+import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SphereReach, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
-import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
+import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle } from "../types";
 import { managedSourceAt } from "../../source-generation";
-import { refusePlaintextWrites } from "../secrets";
+import { refusePlaintextWrites, scanBlobs } from "../secrets";
+import { PlaintextSecret } from "../secret-steps";
+import { snapshotOf } from "../kit-git";
+import { SNAPSHOT } from "../policy-image";
+import { parseWriterJson } from "../../json-text";
+
+/** Refuse spheres file text with a secret the scan finds, before a draft or a response holds any of it. `file` keeps
+ * its `.json` name so the scan also decodes the JSON (a `\u005f` escape inside a token); `commit` names a snapshot. */
+export function refuseSecret(file: string, text: string, commit?: string) {
+	const [hit] = scanBlobs([{ path: file, text }]);
+	if (hit) throw new PlaintextSecret({ ...hit, ...(commit && { commit }) });
+}
 
 type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
@@ -435,6 +446,106 @@ class Planner {
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
 	}
+}
+
+/** A hand-owned spheres file: programs never write it, so Restore shows the restored text for the person to copy. */
+export class CopyPolicyEdit extends KitRefusal {
+	constructor(message: string, readonly manualEdit: { target?: string; text: string }, actions = ["Copy edit", "Open in editor"]) { super(message, actions); }
+}
+
+function sphereReach(file: SpheresFile, name: string): SphereReach | undefined {
+	const row = file.present ? file.spheres.find(sphere => sphere.name === name) : undefined;
+	return row && { ...(row.projects_folder && { projects_folder: row.projects_folder }), bundles: row.bundles, allow: row.allow, deny: row.deny };
+}
+
+/** What a sphere gets, beyond the names it lists: the members of its lists and of the restricted lists, and what
+ * each of its bundles holds. A snapshot that changes only these still changes the sphere. */
+function effectiveReach(file: SpheresFile, name: string, home: string) {
+	if (!file.present) return undefined;
+	const row = file.spheres.find(sphere => sphere.name === name);
+	if (!row) return undefined;
+	const lists = Object.keys(file.lists).filter(list => file.lists[list].restricted || row.allow.includes(list) || row.deny.includes(list)).sort();
+	const kit = kitFolderOf(file, home);
+	return { row: sphereReach(file, name), lists: lists.map(list => [list, file.lists[list]]), bundles: row.bundles.map(bundle => kit?.bundles[bundle] ?? null) };
+}
+
+/** `restore-policy`: the snapshot of a commit becomes the live spheres file, written through its owner like any policy
+ * edit. Git never writes the live file; this draft does, after review (slice 15). */
+function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"]> {
+	const { ctx, scan } = p;
+	const { commit, text } = snapshotOf(ctx, request.commit);
+	const short = commit.slice(0, 7);
+	// The draft holds whole top-level values, both the restored ones and the live ones for Undo, and the manual edit
+	// returns the whole text: a secret on either side refuses before any of it leaves this function.
+	refuseSecret(SNAPSHOT, text, short);
+	const restored = parseSpheresFile(text, scan.home);
+	if (!restored.present || restored.problems.length) refuse(`The spheres file in ${short} is not a valid spheres file`);
+	if (!scan.policy.present) refuse("There is no spheres file to restore into", "Open in editor");
+	// A manual Restore goes where the person can edit it: a file chezmoi deploys is overwritten by the next apply, so
+	// the text goes to its verified source, or the person uses `chezmoi edit` when Kit cannot verify one.
+	const handoff = (message: string): never => {
+		let source: string | undefined, unverified = false;
+		try { checkHostOwners(scan.home, [ctx.policy]); }
+		catch (error) {
+			if (!(error instanceof ChezmoiOwnerRefusal)) throw error;
+			if (error.owner.status === "managed" && error.owner.source) source = error.owner.source;
+			else unverified = true;
+		}
+		if (unverified) throw new CopyPolicyEdit(`${message}. chezmoi may deploy this file, and Kit cannot verify its source: run chezmoi edit ${ctx.policy} and paste the version there`,
+			{ text }, ["Copy edit"]);
+		throw new CopyPolicyEdit(source ? `${message}. chezmoi deploys it: copy the version into its chezmoi source` : message, { target: source ?? ctx.policy, text });
+	};
+	let owner: Owner;
+	// An enrolled owner (chezmoi, Stow, a Git link) deploys the file, whatever its `owner` key says; an unenrolled
+	// hand-owned file gets the text to copy.
+	try { owner = p.owner(ctx.policy, "policy"); }
+	catch (error) {
+		if (!(error instanceof KitRefusal) || scan.policy.owner === "tools") throw error;
+		handoff(`The spheres file has owner "hand", so programs do not write it. Copy the version from ${short} into it`);
+	}
+	if (owner.kind === "policy") {
+		// Without an enrollment only `owner: "tools"` lets Kit write the file, so Kit cannot write and then check a
+		// version that gives the file to the person; that person copies it in.
+		if (restored.owner !== "tools") handoff(`The version from ${short} gives the spheres file to you (owner "hand"), so Kit does not write it. Copy it into the file`);
+		// A file chezmoi deploys without an exact enrollment (a template has none) is written in its source.
+		try { checkHostOwners(scan.home, [ctx.policy]); }
+		catch (error) {
+			if (!(error instanceof ChezmoiOwnerRefusal) || error.owner.status !== "managed") throw error;
+			handoff(`chezmoi deploys the spheres file, so Kit does not write it. Copy the version from ${short}`);
+		}
+	}
+	const live = readText(owner.physical);
+	refuseSecret(ctx.policy, live);
+	// The lossless reader keeps a number's digits from the snapshot through the draft, Apply and Undo.
+	const doc = document(live, "policy"), next = parseWriterJson(text) as Raw;
+	// Which host manages the Kit is not part of a Restore: the live manager stays, so Undo and recovery stay on this
+	// host. `kit owner claim` changes it.
+	const manager = (raw: Raw) => isMap(raw.editors) && isMap(raw.editors.simul) ? raw.editors.simul.kit_owner : undefined;
+	const current = manager(doc.data as Raw);
+	if (!equal(manager(next), current)) {
+		if (!isMap(next.editors)) next.editors = {};
+		const editors = next.editors as Raw;
+		if (!isMap(editors.simul)) editors.simul = {};
+		const simul = editors.simul as Raw;
+		if (current === undefined) delete simul.kit_owner; else simul.kit_owner = current;
+	}
+	const edits: Edit[] = [];
+	for (const key of new Set([...Object.keys(doc.data), ...Object.keys(next)])) {
+		const before = get(doc.data, [key]), after = Object.hasOwn(next, key) ? value(next[key]) : { present: false };
+		if (!compare(before, after)) edits.push({ keys: [key], before, after });
+	}
+	if (!edits.length) refuse(`The spheres file already matches ${short}`);
+	p.setPolicy(next);
+	p.patch(ctx.policy, owner, "policy", edits);
+	const names = new Set([...scan.policy.spheres, ...restored.spheres].map(sphere => sphere.name));
+	const spheres: NonNullable<Plan["restore"]>["spheres"] = [];
+	for (const name of names) {
+		const before = sphereReach(scan.policy, name), after = sphereReach(restored, name);
+		if (!equal(effectiveReach(scan.policy, name, scan.home), effectiveReach(restored, name, scan.home)))
+			spheres.push({ name, ...(before && { before }), ...(after && { after }) });
+	}
+	p.warnings.add(`Restore the spheres file from ${short}`);
+	return { commit, spheres };
 }
 
 export function sourcePolicySteps(ctx: LocalState, scan: Scan, id: string, edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
@@ -951,8 +1062,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		learnedMove = { name: skills[0].name, path: skills[0].path, destination: dest.path };
 		request = { ...request, path: learnedMove.path, kind: "skill", destination: dest.path };
 	}
-	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined;
-	if (op === "setup-folder") kitFolder = setupFolder(p, request);
+	let kitFolder: Plan["kitFolder"], adoption: ReturnType<typeof adoptFolder> | undefined, restore: Plan["restore"];
+	if (op === "restore-policy") restore = restorePolicy(p, request);
+	else if (op === "setup-folder") kitFolder = setupFolder(p, request);
 	else if (op === "init-existing") kitFolder = linkExisting(p, request);
 	else if (op === "claim-owner") claimOwner(p);
 	else if (op === "adopt-bundle") {
@@ -1303,7 +1415,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		Object.assign(proposal, { seeded: p.seeded?.map(row => row.name), ...reach, sourceChanges, sourceOrders, estimate, gitScope, gitEstimate, gitDifference });
 	}
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
-		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation };
+		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation, restore };
 	if (learnedMove && scan.policy.present) {
 		const destination = learnedMove.destination, name = learnedMove.name;
 		const lostReach: string[] = [], shadowing = new Set<string>();

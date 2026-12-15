@@ -71,8 +71,9 @@ function V.verbs(st, item, button, row, review)
 end
 
 local function change_count(before, after)
-	return (before and before.count or 0) .. " → " .. (after and after.count or 0) .. " items · ≈"
-		.. (before and before.tokens or 0) .. " → ≈" .. (after and after.tokens or 0) .. " tokens"
+	-- The noun takes the after count's form: "3 → 1 item".
+	return (before and before.count or 0) .. " → " .. U.plural(after and after.count or 0, "item", "items") .. " · "
+		.. Model.tokens(before and before.tokens or 0) .. " → " .. Model.tokens(after and after.tokens or 0) .. " tokens"
 end
 
 function V.project(st, col)
@@ -351,6 +352,46 @@ function V.bar(st, button, detail)
 		line(Write.summary(st, draft), "kit-strong")
 	end
 	if draft and draft.op == "break-link" then line("Keep the current policy without its template.") end
+	-- Restore: the reach of each sphere the restored file changes.
+	if draft and type(draft.restore) == "table" then
+		local function reach(r)
+			if not r then return "No sphere" end
+			local parts = {}
+			if #(r.bundles or {}) > 0 then table.insert(parts, "Uses " .. table.concat(r.bundles, ", ")) end
+			if #(r.allow or {}) > 0 then table.insert(parts, "Allows " .. table.concat(r.allow, ", ")) end
+			if #(r.deny or {}) > 0 then table.insert(parts, "Denies " .. table.concat(r.deny, ", ")) end
+			return if #parts == 0 then "Nothing" else table.concat(parts, " · ")
+		end
+		-- What the restore adds to and takes from one list of a sphere's reach.
+		local function changes(parts, before, after, gain, lose)
+			local had, has = {}, {}
+			for _, name in before or {} do had[name] = true end
+			for _, name in after or {} do has[name] = true end
+			local added, removed = {}, {}
+			for _, name in after or {} do if not had[name] then table.insert(added, name) end end
+			for _, name in before or {} do if not has[name] then table.insert(removed, name) end end
+			if #added > 0 then table.insert(parts, gain .. " " .. table.concat(added, ", ")) end
+			if #removed > 0 then table.insert(parts, lose .. " " .. table.concat(removed, ", ")) end
+		end
+		-- A phone has no room for both full reaches: it names only what changes, one line for each sphere.
+		for _, sphere in draft.restore.spheres or {} do
+			local before, after = sphere.before, sphere.after
+			if not st.phone then line(sphere.name .. ": " .. reach(before) .. " → " .. reach(after))
+			elseif not before then line(sphere.name .. ": New sphere · " .. reach(after))
+			elseif not after then line(sphere.name .. ": No sphere after the restore")
+			else
+				local parts = {}
+				changes(parts, before.bundles, after.bundles, "Uses", "Stops using")
+				changes(parts, before.allow, after.allow, "Allows", "Stops allowing")
+				changes(parts, before.deny, after.deny, "Denies", "Stops denying")
+				if before.projects_folder ~= after.projects_folder then
+					table.insert(parts, "Projects folder " .. (if after.projects_folder then Model.short(after.projects_folder, st.model.home) else "none"))
+				end
+				if #parts > 0 then line(sphere.name .. ": " .. table.concat(parts, " · ")) end
+			end
+		end
+		if #(draft.restore.spheres or {}) == 0 then line("No sphere changes its reach.") end
+	end
 	if draft then
 		local attachments = draft.reach and draft.reach.attachments
 		if attachments and #attachments > 0 then line("Attach list " .. draft.reach.list .. " to " .. table.concat(attachments, ", ")) end
@@ -463,6 +504,9 @@ function V.bar(st, button, detail)
 		plaintext_controls(st, button, lines, controls)
 		if Write.can_replace(st) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
+		if st.write.manual and type(st.write.manual.text) == "string" and type(st.write.manual.target) == "string" then
+			table.insert(controls, button("open-edit", "Open in editor", "kit-w-open-edit"))
+		end
 		if not owner and req and st.write.consentTarget then
 			table.insert(controls, button("consent", "Allow changes…", "kit-w-consent=" .. st.write.consentTarget))
 		elseif not owner and req and not draft and st.write.error:find("The draft changed", 1, true) then

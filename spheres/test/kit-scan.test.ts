@@ -854,8 +854,10 @@ async function clonedOwnBundles(step: string) {
 test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt a", () => adoptOwnBundle(ownBundles("adopt-a"), "a"));
 test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt b", async () => { await adoptedOwnB("adopt-b"); }, ownBundlesLimit);
 test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: a clone on a second host", async () => { await clonedOwnBundles("clone"); }, ownBundlesLimit);
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: an attachment made on the clone", async () => {
-	const { second, cli, policyPath, clone } = await clonedOwnBundles("attach");
+/** The clone's host claims the Kit, attaches a path bundle, checks omp loads it, and undoes it. */
+async function attachedOnClone(step: string) {
+	const state = await clonedOwnBundles(step);
+	const { second, cli, policyPath, clone } = state;
 	cli(second, ["owner", "claim", "--yes"]);
 	expect(JSON.parse(fs.readFileSync(policyPath(second), "utf8")).editors.simul.kit_owner.id)
 		.toBe(fs.readFileSync(second.p("state/simul/kit-journal/.host-id"), "utf8").trim());
@@ -877,9 +879,12 @@ test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both 
 	cli(second, ["undo", linked.id, "--yes"]);
 	expect(fs.readFileSync(policyPath(second), "utf8")).toBe(prior);
 	expect(fs.readFileSync(path.join(sourceRef, "skills/reference/SKILL.md"), "utf8")).toBe(original);
-}, ownBundlesLimit);
+	return state;
+}
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: an attachment made on the clone", async () => { await attachedOnClone("attach"); }, ownBundlesLimit);
+// Undo runs after the clone's change, so a clone change that damages the first host's Undo state fails here.
 test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: Undo on the first host", async () => {
-	const { first, cli, source, policyPath, kit, stablePolicy, saved } = await adoptedOwnB("undo");
+	const { first, cli, source, policyPath, kit, stablePolicy, saved } = await attachedOnClone("undo");
 	for (const { id, sphere: name } of saved.toReversed()) {
 		cli(first, ["undo", id, "--yes"]);
 		expect(fs.existsSync(path.join(kit, "bundles", name))).toBe(false);

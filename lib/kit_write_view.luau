@@ -295,7 +295,7 @@ local secret_notes = {
 local function masked(buf)
 	local n = utf8.len(buf.text) or #buf.text
 	return U.node("editor", { key = "editor", role = "kit-in-m", text = string.rep("•", n), cursor = buf.cursor,
-		placeholder = "Paste or type the value", maxLines = 1 })
+		placeholder = "Paste or type the value" })
 end
 
 local function secret_form(st, cx, form, button, overlay, editor)

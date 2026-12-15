@@ -61,7 +61,7 @@ end
 
 local function textfield(buf, key, placeholder, mono)
 	return U.node("editor", { key = key, role = if mono then "kit-in-m" else "kit-in", text = buf.text,
-		cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf), placeholder = placeholder, maxLines = 1 })
+		cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf), placeholder = placeholder })
 end
 
 local function display(st, phone)

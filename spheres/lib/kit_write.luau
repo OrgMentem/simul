@@ -1281,7 +1281,9 @@ function Write.secret_event(st, ev)
 	local name = ev.id:match("%.kit%-secret%.field%-(.-)%.editor$")
 	local buf = name and form.buffers[name]
 	if not buf then return false end
-	if ev.ev == "focus" then form.focus = name
+	-- Tern places a caret, selects and edits natively only in the field it
+	-- has focused: answer the tap's focus event with the focus op.
+	if ev.ev == "focus" then form.focus = name; st.callbacks.focus(ev.id)
 	elseif ev.ev == "edit" then
 		if name == "value" then masked_edit(buf, ev) else Edit.native(buf, ev, true) end
 		st.write.error = nil
@@ -1296,7 +1298,7 @@ function Write.event(st, ev)
 	local name = ev.id:match("%.kit%-write%.field%-(.-)%.editor$")
 	local buf = name and sheet.buffers[name]
 	if not buf then return false end
-	if ev.ev == "focus" then st.write_focus = name; return true end
+	if ev.ev == "focus" then st.write_focus = name; st.callbacks.focus(ev.id); return true end
 	if ev.ev ~= "edit" then return false end
 	if Edit.native(buf, ev, true) == "changed" then
 		sheet.test, st.write.error = nil, nil

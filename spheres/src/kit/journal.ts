@@ -6,6 +6,7 @@ import { dlopen } from "bun:ffi";
 import { errno, KitRefusal, readText, refuse, renameNew, stat, sync, under } from "./engine/disk";
 import { stepPaths, type Plan, type Step } from "./engine/steps";
 import { parseKitJson } from "./engine/fields";
+import { parseWriterJson } from "../json-text";
 import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
@@ -27,8 +28,11 @@ export interface SecretHit { path: string; line: number; category: string; commi
  * process that ran the operation). Kit rebuilds Git objects from them in a temporary store for each commit.
  * `publishing` names the commit and the exact ref before Kit moves the ref, so recovery can finish it.
  * "not-committed" is "applied, not committed": a retry commits `after` onto the current HEAD and never applies the
- * operation again. */
-export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>;
+ * operation again. `policy` marks an operation that writes the spheres file while its history is on: its images hold
+ * the live file as `policy/spheres.json` (slice 15). Spheres file images of other writers live in `policy-images/`,
+ * which `entries` never reads. */
+/** `folded`: the editor-only spheres file records this Apply's commit carries; Kit drops them once the commit lands. */
+export interface KitCommit { root: string; paths: string[]; before?: Record<string, GitBlob>; after?: Record<string, GitBlob>; policy?: true; folded?: string[];
 	images?: { before?: string; after?: string };
 	publishing?: { ref: string; old?: string; commit: string; changes: { path: string; to: GitBlob | null }[] };
 	state: "applying" | "committed" | "unchanged" | "not-committed"; commit?: string; reason?: string; secrets?: SecretHit[]; notices?: string[] }
@@ -153,7 +157,12 @@ export function hostId(dir: string, consent: string): string {
 function read(id: string, file: string) {
 	const info = stat(file);
 	if (info && (Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!())) refuse(`The Kit journal is not private: ${file}`);
-	const j = parseKitJson(readText(file), "The Kit journal is not valid JSON") as Journal;
+	// The lossless reader: a policy value such as 2^53 + 1 in a Restore draft keeps its digits for Apply and Undo.
+	// Read outside the parse: a missing file stays ENOENT, which load reports as a missing journal.
+	const text = readText(file);
+	let j: Journal;
+	try { j = parseWriterJson(text) as Journal; }
+	catch { refuse("The Kit journal is not valid JSON"); }
 	if (j.version !== 1 || j.plan.id !== id) throw new JournalMissing(id, `The Kit journal is not valid: ${file}`);
 	return j;
 }

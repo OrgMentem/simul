@@ -13,6 +13,7 @@ labels["source-add"], labels["source-adopt"], labels["source-update"], labels["s
 	"Add source", "Move to Kit", "Update source", "Remove source", "Change skill order"
 labels["source-attach"] = "Also use"
 labels["move-learned"] = "Move learned skill"
+labels["restore-policy"] = "Restore spheres file"
 labels["secret-store"], labels["secret-move"], labels["secret-keychain"], labels["secret-add-recipient"] =
 	"Store as secret", "Move to secrets", "Use Keychain entry", "Add this host"
 Write.labels = labels
@@ -79,6 +80,9 @@ function Write.summary(st, draft)
 		return verb .. (if what then " · " .. what else "")
 	end
 	if draft.source then return verb .. " · " .. draft.source.name end
+	if type(draft.restore) == "table" and type(draft.restore.commit) == "string" then
+		return verb .. " · from " .. draft.restore.commit:sub(1, 7)
+	end
 	if draft.op == "relink" and draft.proposal and draft.proposal.link then
 		verb = "Use " .. draft.proposal.link.sphere .. " for " .. draft.proposal.sphere.name
 	end
@@ -433,6 +437,11 @@ local function plan(st, draft, quick_cell)
 	end)
 end
 
+-- Spheres file history: draft commit C's snapshot as the live file.
+function Write.restore_policy(st, commit)
+	plan(st, { op = "restore-policy", commit = commit })
+end
+
 function Write.propose_learned(st, notice)
 	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere })
 end
@@ -716,7 +725,7 @@ function Write.act(st, act, value, row_item)
 	if sheet and sheet.kind == "file-in" then sheet.kind = "move" end
 	local write = st.write
 	if not sheet and write.pending and write.request and act ~= "kit-w-clear" and act ~= "kit-w-apply"
-		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit"
+		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit" and act ~= "kit-w-open-edit"
 		and act ~= "kit-w-owner-retry"
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-also-use"
 		and act ~= "kit-w-review-journal" then return true end
@@ -1068,7 +1077,12 @@ function Write.act(st, act, value, row_item)
 			persist(st)
 		end)
 	elseif act == "kit-w-recover-choice" and st.recovery then change(st, "recover", st.recovery.id, if value == "finish Undo" then "finish" else value)
-	elseif act == "kit-w-copy-edit" and st.write.manual then st.callbacks.copy(st.api.json.encode(st.write.manual))
+	elseif act == "kit-w-copy-edit" and st.write.manual then
+		-- A restore of a hand-owned file copies its whole text; a list edit copies its edits.
+		local manual = st.write.manual
+		st.callbacks.copy(if type(manual.text) == "string" then manual.text else st.api.json.encode(manual))
+	elseif act == "kit-w-open-edit" and st.write.manual and type(st.write.manual.target) == "string" then
+		st.callbacks.open(st.write.manual.target)
 	end
 	persist(st)
 	return true

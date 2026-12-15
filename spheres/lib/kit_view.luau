@@ -149,9 +149,7 @@ function V.hints(st, mode)
 	return if toolbar then U.div("ks-footer", nodes(if st.wide then hints else nil, toolbar), "kit-controls") else hints
 end
 
-local function tokens(total)
-	return if total >= 1000 then "≈" .. (string.format("%.1f", total / 1000):gsub("%.0$", "")) .. "k" else "≈" .. tostring(total)
-end
+local tokens = Model.tokens
 
 -- A sphere's context at the start of a session. A plus marks an MCP server
 -- with no cached tools, which Kit cannot count.

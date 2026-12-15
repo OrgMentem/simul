@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.416.8
+
+- **Kit keeps a history of the spheres file.** Each change becomes a Git
+  commit in the Kit folder (`policy/spheres.json`, a copy no reader
+  opens). Changes made outside Kit show in **Commit outside changes**.
+  **Restore** drafts an earlier version with **Undo**.
+- Known limits: an interrupted write Kit cannot prove stays in **Commit
+  outside changes**, and approval discards it. The history needs Kit Git.
+
 ## Changes in 0.416.7
 
 - **The first public release of 0.416.5 and 0.416.6.** A linked spheres

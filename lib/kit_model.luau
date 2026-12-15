@@ -110,6 +110,19 @@ function Model.key(item)
 	return item.kind .. "\0" .. item.path .. "\0" .. item.name
 end
 
+-- The start context: its budget, each sphere's start cost and its warning. A probe changes it alone.
+function Model.set_context(model, raw)
+	model.start_budget, model.cost_by_sphere, model.cost_warnings = raw.startBudget, {}, {}
+	for _, cost in raw.contextCosts or {} do
+		model.cost_by_sphere[cost.sphere] = cost
+	end
+	for _, notice in raw.notices or {} do
+		if notice.kind == "high-context-cost" and type(notice.startTokens) == "number" and type(notice.startBudget) == "number" then
+			model.cost_warnings[notice.sphere] = notice
+		end
+	end
+end
+
 function Model.load(raw)
 	local model = { home = raw.home, omp = raw.omp, columns = raw.columns, notices = {}, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {},
@@ -121,14 +134,10 @@ function Model.load(raw)
 	-- omp-devbox-sync delivers this copy: the next push replaces it, so this host cannot take it over.
 	model.delivered = raw.deliveredCopy == true
 	local by_path, proactive_by_path, stack_spheres = {}, {}, {}
-	for _, cost in raw.contextCosts or {} do
-		model.cost_by_sphere[cost.sphere] = cost
-	end
+	Model.set_context(model, raw)
 	for i, notice in raw.notices do
 		if notice.kind == "high-context-cost" then
-			if type(notice.startTokens) == "number" and type(notice.startBudget) == "number" then
-				model.cost_warnings[notice.sphere] = notice
-			end
+			continue
 		elseif notice.kind == "stack-skills" then
 			local request = notice.action.request
 			local input = not (notice.existingBundle or notice.existingSource) and request and request.input or nil

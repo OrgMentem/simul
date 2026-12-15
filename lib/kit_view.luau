@@ -1067,7 +1067,8 @@ item_detail = function(st, wide, cx)
 	local links = {}
 	if not editing and item.path:sub(1, 1) == "/" then
 		if item.owner_stale then
-			table.insert(links, button("check-source", "Check source", "kit-refresh", "kit-link"))
+			-- A full scan that runs already checks the owner again.
+			table.insert(links, button("check-source", "Check source", if st.pending == "full" then nil else "kit-refresh", "kit-link"))
 		elseif (item.owner and item.owner.source) or item.group.kind == "package" then
 			table.insert(links, button("open-source", "Open source", "kit-source=" .. value, "kit-link"))
 		else table.insert(links, button("open-editor", "Open in editor", "kit-open=" .. value, "kit-link")) end

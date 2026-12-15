@@ -561,6 +561,7 @@ local function change(st, cmd, id, choice, open_undo, complete)
 		if status ~= "ready" then
 			st.write_busy, write.error = nil, status
 			if complete then complete(nil, status) end
+			st.release_check()
 			st.callbacks.render()
 			return
 		end

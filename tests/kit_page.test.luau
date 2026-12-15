@@ -763,6 +763,39 @@ sheet = View.sheet(owner_page, cx)
 check("a new grant hides the first-change note without hiding the checked template warning",
 	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and not visible(sheet, "Kit asks before its first change here"))
 finish(owner_scan("managed-consent", "new source", checked))
+local reached = owner_scan("context-1", "new source", checked)
+reached.reach = "same"
+Kit.act(owner_page, "kit-refresh")
+finish(reached)
+tick()
+local context_only = owner_scan("context-2", "new source", checked, true)
+context_only.reach = "same"
+finish(context_only)
+check("a change of the start context alone starts no check", #requests == 0 and not owner_page.model.columns[1].stale)
+tick()
+owner_page.write_busy = true
+local moved = owner_scan("context-3", "new source", checked, true)
+moved.reach = "other"
+finish(moved)
+check("a write in flight holds the check back", #requests == 0 and owner_page.held_check)
+owner_page.write_cli("plan", {}, nil, function() owner_page.write_busy = nil end)
+finish({ version = 1 })
+check("the held check starts when the write ends", #requests == 1 and requests[1].argv[7] == "--reach")
+local held_end = owner_scan("context-3", "new source", checked)
+held_end.reach = "other"
+finish(held_end)
+tick()
+local again = owner_scan("context-4", "new source", checked, true)
+again.reach = "changed-again"
+finish(again)
+table.remove(requests, 1).done({ status = 1, stderr = "omp failed" })
+tick()
+local context_after_failure = owner_scan("context-5", "new source", checked, true)
+context_after_failure.reach = "changed-again"
+finish(context_after_failure)
+check("after a failed check a context change keeps the error and the unknown change, and starts no check",
+	#requests == 0 and owner_page.error and owner_page.model.columns[1].stale
+	and owner_page.fingerprint == "context-5")
 Kit.leave(Kit.get(owner_pane))
 
 -- The review is two lists, a cell is a control, and a sheet of choices takes keys.

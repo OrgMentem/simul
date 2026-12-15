@@ -337,6 +337,35 @@ Simul omits this field when the source folder has that name again.
 
 These records describe the files and links. They do not grant consent on another host.
 
+### Spheres file history
+
+Kit can keep the history of the spheres file in the Kit folder's Git repository.
+The live spheres file stays at its path. Git never writes it.
+
+- **Keep spheres file history** in Kit's Git sheet turns history on for this host.
+  Use `simul kit git policy start --yes` to do the same from the command line.
+- Kit records each program write to the spheres file. Then Kit commits a copy
+  as `policy/spheres.json` in the Kit folder, one commit for each change.
+- `policy/spheres.json` is a snapshot. No reader opens it. Do not edit it:
+  Simul, omp and the CLI read only the live file.
+- A hand edit or another tool's write shows as **Spheres file: changed outside Kit**
+  in **Commit outside changes**. Review the diff there and commit it.
+- Kit makes no copy of a file that holds a plaintext secret.
+  Remove the value from the live file, then review again.
+- **Stop history** turns history off. The past commits stay in Git.
+
+History is a flag for each host: `kit-journal/policy-images/enabled` in the Kit's state.
+It is not a key in the spheres file, so a clone or a replaced file cannot turn it on.
+Kit turns history on at setup when `owner` is `"tools"`. For other owners, turn it on yourself.
+
+**Spheres file history** lists the commits that changed the snapshot, newest first.
+`simul kit git policy log` gives the same list. Choose a commit to draft **Restore**.
+The draft shows what changes in each sphere and its projects. **Apply** writes the
+snapshot from that commit through the file's owner, and **Undo** reverses it.
+
+On a second host, `simul kit init --existing PATH` copies `policy/spheres.json`
+from the clone to the configured path when that host has no spheres file.
+
 ## 6. Seeding and import
 
 Seed spheres from Simul's project folder settings or import from omp's

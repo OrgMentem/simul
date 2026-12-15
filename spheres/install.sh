@@ -12,8 +12,6 @@ bin_link="$bin_dir/simul"
 # Links from the v1 installer.
 legacy_ext="$ext_dir/agent-areas.ts"
 legacy_bin="$bin_dir/agent-areas"
-
-with_kit_sdk=false
 case ${1:-} in
 	--remove)
 		for link in "$ext_link" "$bin_link"; do
@@ -26,8 +24,7 @@ case ${1:-} in
 		done
 		exit 0 ;;
 	'') ;;
-	--with-kit-sdk) with_kit_sdk=true ;;
-	*) echo "usage: $0 [--remove | --with-kit-sdk]" >&2; exit 2 ;;
+	*) echo "usage: $0 [--remove]" >&2; exit 2 ;;
 esac
 
 ext_source="$here/extension/simul-spheres.ts"
@@ -147,8 +144,7 @@ while :; do
 done
 trap - INT TERM HUP
 [ "$status" -eq 0 ] || exit "$status"
-if "$with_kit_sdk"; then
-	"$bin_source" kit install-sdk || echo "Kit can inspect files, but cannot check them with the installed omp" >&2
-fi
+# Kit checks with the installed omp now; its own copies of omp are no longer used.
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/simul/kit-sdk"
 echo "restart omp sessions to load the extension"
 echo "next: simul doctor"

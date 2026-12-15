@@ -100,6 +100,7 @@ end
 local function name(bundle, home)
 	if bundle.kind == "global" then return "Global" end
 	if bundle.kind == "learned" then return "Learned" end
+	if bundle.kind == "spheres" then return "Spheres" end
 	if bundle.kind == "shelf" then return if bundle.localShelf then "Local Shelf" else "Shelf" end
 	if bundle.kind == "external" then return Model.short(bundle.path, home) end
 	return bundle.path:match("/([^/]+)/%.agents$") or bundle.path:match("/([^/]+)$") or bundle.path
@@ -110,7 +111,7 @@ function Model.key(item)
 end
 
 function Model.load(raw)
-	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = {}, items = raw.items,
+	local model = { home = raw.home, omp = raw.omp, columns = raw.columns, notices = {}, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {},
 		row_notices = {}, stack_by_bundle = {}, stack_scopes = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
 	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
@@ -208,7 +209,7 @@ function Model.load(raw)
 			return a.path < b.path
 		end)
 	end
-	local rank = { sphere = 1, external = 2, package = 3, outside = 3, global = 4, learned = 5, shelf = 6 }
+	local rank = { sphere = 1, external = 2, package = 3, outside = 3, global = 4, learned = 5, spheres = 6, shelf = 7 }
 	table.sort(model.bundles, function(a, b)
 		if rank[a.kind] ~= rank[b.kind] then return rank[a.kind] < rank[b.kind] end
 		return (a.order or math.huge) < (b.order or math.huge)

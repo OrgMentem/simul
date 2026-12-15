@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { expect } from "bun:test";
+import "./omp-natives.ts";
 import type { Plan } from "../src/move/common.ts";
 import type { Result } from "../src/move/apply.ts";
 

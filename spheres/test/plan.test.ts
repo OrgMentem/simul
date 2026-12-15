@@ -47,7 +47,7 @@ const REG = {
 
 const DIRS = new Set(["/w/dev/.agents", "/w/dev/pub/.agents", "/w/research/.agents", "/w/clients/.agents", "/x/extra"]);
 
-function plan(anchor: string, opts: { reg?: unknown; envSpheres?: string; over?: Record<string, unknown> } = {}) {
+function plan(anchor: string, opts: { reg?: unknown; envSpheres?: string; over?: Record<string, unknown>; ownSkills?: string } = {}) {
 	const s = settings(opts.over);
 	const input: PlanInput = {
 		spheresFile: spheresFileFrom("reg" in opts ? opts.reg : REG, HOME),
@@ -58,6 +58,7 @@ function plan(anchor: string, opts: { reg?: unknown; envSpheres?: string; over?:
 		refuse: (id, value) => (s[id].kind === "array" && !Array.isArray(value) ? "not an array" : null),
 		isDir: p => DIRS.has(p),
 		pathKey: p => (p.startsWith("~/") ? HOME + p.slice(1) : p),
+		ownSkills: opts.ownSkills,
 	};
 	return planStartup(input);
 }
@@ -95,6 +96,21 @@ describe("attach", () => {
 			expect(written(plan("/w/dev/x"))["skills.customDirectories"]).toEqual(["/w/dev/.agents/skills"]);
 		} finally {
 			DIRS.delete("/w/dev/.agents/skills");
+		}
+	});
+
+	test("Spheres' own skills folder follows the bundles' skills, also in a folder in no sphere, and only when it exists", () => {
+		DIRS.add("/w/dev/.agents/skills");
+		DIRS.add("/rel/spheres/bundle/skills");
+		try {
+			const ownSkills = "/rel/spheres/bundle/skills";
+			expect(written(plan("/w/dev/x", { ownSkills }))["skills.customDirectories"]).toEqual(["/w/dev/.agents/skills", ownSkills]);
+			expect(written(plan("/elsewhere/x", { ownSkills }))["skills.customDirectories"]).toEqual([ownSkills]);
+			expect(written(plan("/w/dev/x", { ownSkills: "/gone/skills" }))["skills.customDirectories"]).toEqual(["/w/dev/.agents/skills"]);
+			expect(all(plan("/w/dev/x", { reg: undefined, ownSkills }))).toEqual([]);
+		} finally {
+			DIRS.delete("/w/dev/.agents/skills");
+			DIRS.delete("/rel/spheres/bundle/skills");
 		}
 	});
 

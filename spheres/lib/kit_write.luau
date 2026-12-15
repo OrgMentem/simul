@@ -410,10 +410,10 @@ local function plan(st, draft, quick_cell)
 		if write.plan or write.form or st.write ~= write then return end
 		-- The first change to a plain folder asks once (decision 20.2): the
 		-- refusal opens the question, and the answer plans this draft again.
-		-- Not over a recovery or the download question, which own the page:
-		-- there the bar keeps the refusal and its button.
+		-- Not over a recovery, which owns the page: there the bar keeps the
+		-- refusal and its button.
 		if write.consentTarget then
-			if not st.recover_id and not st.recovery and not st.download then
+			if not st.recover_id and not st.recovery then
 				write.form = fields_sheet("consent")
 				write.form.target, write.form.retry = write.consentTarget, draft
 				write.error = nil

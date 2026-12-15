@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { fixture, json, read, write } from "./kit-engine-fixture";
 import { scanBlobs } from "../src/kit/secrets";
+import { installedOmp, ompNativesDir } from "../src/kit/omp-host";
 
 const tools = Boolean(Bun.which("sops") && Bun.which("age-keygen"));
 const toolNote = tools ? "" : " [skipped: sops or age is not installed]";
@@ -275,17 +276,12 @@ test.skipIf(!tools)(`A host with a key adds a second host's key; the second host
 	} finally { h.close(); }
 });
 
-function ompSdk() {
-	const roots = process.env.SIMUL_TEST_OMP_SDK_DIR ? [process.env.SIMUL_TEST_OMP_SDK_DIR]
-		: (() => {
-			const dir = path.join(os.homedir(), ".local/state/simul/kit-sdk");
-			try { return fs.readdirSync(dir).sort().reverse().map(version => path.join(dir, version)); } catch { return []; }
-		})();
-	return roots.map(root => path.join(root, "node_modules/@oh-my-pi/pi-coding-agent/src")).find(src => fs.existsSync(path.join(src, "mcp/manager.ts")));
-}
-const sdk = ompSdk();
+// The test runs omp's own MCP manager inside the installed omp, as Kit's discovery worker does.
+const host = installedOmp(os.homedir()), omp = host?.executable;
+// The scratch home has no unpacked native addon; reuse the user's instead of unpacking 130 MB.
+const natives = host && ompNativesDir(host.version);
 
-test.skipIf(!tools || !sdk)(`An MCP server in a scratch omp gets the value from SOPS and from a scratch Keychain${!tools || !sdk ? " [skipped: needs sops, age and the omp SDK]" : ""}`, () => {
+test.skipIf(!tools || !omp)(`An MCP server in a scratch omp gets the value from SOPS and from a scratch Keychain${!tools || !omp ? " [skipped: needs sops, age and omp]" : ""}`, () => {
 	const h = harness({ MODE: "fast" });
 	const keychain = h.f.rel("scratch.keychain-db");
 	// `$`, `{` and `}` are literal for omp (it replaces only `${…}`) and inside the shell's single quotes.
@@ -318,16 +314,19 @@ process.stdin.on("data", chunk => {
 		h.ok(["apply", draft.id, draft.effect, "--yes"]);
 		expect(read(h.mcp)).not.toContain(TOKEN);
 
-		const deliver = `const { createMCPManager } = await import(${JSON.stringify(path.join(sdk!, "mcp/manager.ts"))});
+		const deliver = write(h.f.rel("deliver.ts"), `import { createMCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
 const { manager, result } = await createMCPManager(${JSON.stringify(h.f.aProject)}, { extensionRoots: { explicit: [${JSON.stringify(h.f.a)}], mode: "merge", configured: [], configuredLevel: "user" } });
-console.log(JSON.stringify({ connected: result.connectedServers }));
 await manager.disconnectAll?.();
-process.exit(0);`;
+await Bun.write(Bun.stdout, JSON.stringify({ connected: result.connectedServers }) + "\\n");
+// omp refuses process.exit while it loads a module; end before it makes a session.
+process.kill(process.pid, "SIGKILL");
+`);
 		const connect = () => {
 			// The omp daemon caches results per home; a fresh cache makes the server start again.
 			fs.rmSync(h.f.rel(".omp"), { recursive: true, force: true });
 			fs.rmSync(mark, { force: true });
-			const p = Bun.spawnSync([process.execPath, "-e", deliver], { env: h.hostEnv(), cwd: h.f.aProject, stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+			const p = Bun.spawnSync([omp!, "--no-extensions", "-e", deliver, "--no-session", "--mode", "rpc", "--allow-home"],
+				{ env: { ...h.hostEnv(), ...(natives && { PI_NATIVES_DIR: natives }) }, cwd: h.f.aProject, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
 			expect(p.stdout.toString() + p.stderr.toString()).not.toContain(TOKEN);
 			expect(JSON.parse(p.stdout.toString().trim().split("\n").at(-1)!).connected).toContain("tool");
 			return read(mark).trim().split("\n");

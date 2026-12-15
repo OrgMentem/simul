@@ -29,13 +29,15 @@ export interface KitItem {
 
 export interface KitBundle {
 	path: string;
-	kind: "sphere" | "global" | "learned" | "external" | "package" | "shelf";
+	kind: "sphere" | "global" | "learned" | "external" | "package" | "shelf" | "spheres";
 	spheres: string[];
 	owner: KitOwner;
 	ownSphere?: string;
 	managedSource?: true;
 	adoptable?: boolean;
 	localShelf?: true;
+	/** A consent grant covers this bundle, whatever owner the scan found. */
+	consent?: true;
 }
 
 export type KitCell = KitItem & {

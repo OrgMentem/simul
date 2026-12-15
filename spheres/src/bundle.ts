@@ -9,6 +9,13 @@ export function moduleFileProblem(p: string): string | undefined {
 
 const isFile = (p: string) => moduleFileProblem(p) === undefined;
 
+/**
+ * Spheres' own bundle. Its skill teaches agents spheres and Kit; every start with a spheres file gets its `skills`.
+ * Kit's fixtures set SIMUL_SPHERES_BUNDLE so their counts do not follow the shipped skill's text.
+ */
+export const SPHERES_BUNDLE = process.env.SIMUL_SPHERES_BUNDLE || path.resolve(import.meta.dir, "..", "bundle");
+export const SPHERES_SKILLS = path.join(SPHERES_BUNDLE, "skills");
+
 function isDir(p: string): boolean {
 	try {
 		return fs.statSync(p).isDirectory();

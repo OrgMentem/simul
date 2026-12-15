@@ -1,5 +1,39 @@
 # Simul and Spheres changelog
 
+## Changes in 0.412.1
+
+- **Spheres: Kit checks work with a named omp profile.** With
+  `OMP_PROFILE` set, every check failed and Kit only estimated. Now a
+  check reads the profile's skills, rules and settings, as its sessions
+  do. A check also no longer reads the project's `.env`.
+- **Spheres: Kit deletes its old copies of omp itself.** An update does
+  not run the installer, so the copies from 0.411 stayed, about 350 MB
+  for each omp version. The next Kit check deletes them.
+- **Spheres: a failed check says why.** The reason now has the error
+  from omp's start. Kit shows **omp cannot run** for an omp that it
+  cannot run, such as an npm install, in place of **omp not found**.
+- **Spheres: "May have changed" no longer comes back right after a
+  check.** When chezmoi managed a folder that you also let Kit change,
+  the next 10-second refresh always found a change, so **Check with
+  omp** returned within 10 seconds of each check. Now it shows only
+  after a skill, rule or setting really changes.
+
+## Changes in 0.412.0
+
+- **Spheres: Kit checks with the omp that you have.** Kit no longer needs
+  its own copy of omp, so **Check with omp…** and its download question
+  are gone. Each check uses the installed omp at the version that your
+  sessions run, also right after an upgrade. Without omp, Kit shows **omp
+  not found** and estimates. The installer deletes the old copies, about
+  350 MB for each omp version.
+- **Spheres: agents learn how to change what agents get.** Every omp
+  session with a spheres file now gets the `spheres-kit` skill. It tells
+  the agent how to find what a folder gets (`simul which`, `simul why`,
+  `simul kit scan`), where to put a new skill, and how to move, remove or
+  deny an item through `simul kit plan`, `apply` and `undo`. Kit shows it
+  in a read-only **Spheres** bundle. A release updates it. To turn it off
+  in a sphere, deny `skill:spheres-kit`.
+
 ## Changes in 0.411.1
 
 - **omp's `:::` blocks no longer show as text.** omp now asks agents to

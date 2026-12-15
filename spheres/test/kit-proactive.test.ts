@@ -6,6 +6,8 @@ import { kitSourceCli, sourceFixture } from "./kit-source-fixture";
 import type { KitNotice } from "../src/kit/types";
 import type { Journal } from "../src/kit/journal";
 import { ruleSecrets } from "../src/kit/rule-secrets";
+import { installedOmp } from "../src/kit/omp-host";
+import { isolatedCommand } from "../src/kit/discovery-isolation";
 
 function run(f: { aProject: string; env: Record<string, string | undefined>; root: string }, args: string[], input?: unknown) {
 	const p = Bun.spawnSync([process.execPath, kitSourceCli, ...args, "--json"], {
@@ -48,12 +50,7 @@ test("Rule secret detection catches credential names with an underscore prefix",
 test("Kit shows bounded detector and provenance evidence without exporting credentials or skill bodies", () => {
 	const f = fixture();
 	try {
-		const sdk = process.env.SIMUL_TEST_OMP_SDK_DIR;
-		if (sdk) {
-			const dest = f.rel("state", "simul", "kit-sdk", path.basename(sdk));
-			fs.mkdirSync(path.dirname(dest), { recursive: true });
-			fs.symlinkSync(sdk, dest);
-		}
+		const checks = Boolean(installedOmp(f.root) && isolatedCommand([process.execPath]));
 		const secret = "ghp_" + "Z2y3x4w5v6u7t8s9r0q1p2o3n4m5";
 		const rule = write(f.rel("a/rules/key.md"), `---\ndescription: ${secret}\n---\npassword: \${RULE_PASSWORD}\n`);
 		const bodySecret = "fixtUR3_07bhF0xWJcn_b0dY";
@@ -79,7 +76,7 @@ test("Kit shows bounded detector and provenance evidence without exporting crede
 			for (const value of [secret, bodySecret, foldedSecret]) expect(p.stdout + p.stderr).not.toContain(value);
 			expect(p.stdout).not.toContain("Private instructions");
 			const { notices, columns } = JSON.parse(p.stdout) as { notices: KitNotice[]; columns?: { name: string; checked: boolean }[] };
-			if (sdk && flags.includes("--reach")) expect(columns?.find(col => col.name === "a")?.checked).toBe(true);
+			if (checks && flags.includes("--reach")) expect(columns?.find(col => col.name === "a")?.checked).toBe(true);
 			expect(notices.filter(n => n.kind === "broken-skill").map(n => [path.basename(path.dirname(n.path!)), n.category]).sort()).toEqual([
 				["blank", "blank-description"], ["invalid", "front-matter"], ["missing", "front-matter"],
 			]);

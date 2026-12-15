@@ -36,6 +36,8 @@ export interface PlanInput {
 	pathKey(p: string): string;
 	/** Resolve a managed bundle's active skill generation for this start. */
 	sourceSkills?(bundle: string, spheres: readonly string[]): string | null | undefined;
+	/** Spheres' own skills folder (SPHERES_SKILLS). It joins `skills.customDirectories` at every start, after the spheres' bundles. */
+	ownSkills?: string;
 	loadedExtensions?: ReadonlySet<string>;
 }
 
@@ -374,10 +376,10 @@ export function planStartup(input: PlanInput): Plan {
 		sources.remove.push({ sphere: denySpheres[list]?.[0], list, id, setting, value });
 	}
 	addAll("extensions", sources.bundles.map(root => root.loadPath ?? root.path));
-	addAll("skills.customDirectories", bundles.map(b => {
+	addAll("skills.customDirectories", [...bundles.map(b => {
 		const generation = input.sourceSkills?.(b, spheres);
 		return generation === undefined ? path.join(b, "skills") : generation;
-	}).filter((p): p is string => p !== null && input.isDir(p)).map(input.pathKey));
+	}), input.ownSkills ?? null].filter((p): p is string => p !== null && input.isDir(p)).map(input.pathKey));
 	addAll("disabledExtensions", removeDisabled);
 	addAll("skills.ignoredSkills", removeIgnored);
 	addAll("task.disabledAgents", removeAgents);

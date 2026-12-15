@@ -329,6 +329,15 @@ if [ -n "$5" ]; then
 	PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" \
 		bun "$5" "$reg" "$candidate" "$mode" "${6-}" "${7-}" || fail 1 "Could not resolve the sphere links"
 fi
+# Spheres file history (slice 15): with the host flag on, record the after-image before the rename and mark it
+# landed after it, both under the lock. A failed record stops the write; a lost mark only delays the commit.
+image= history=
+if [ -f "${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images/enabled" ]; then
+	history=$(dirname "$0")/../src/kit/policy-image.ts
+	[ -f "$history" ] || history=$(dirname "$0")/../spheres/src/kit/policy-image.ts
+	image=$(PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" intent "$reg" "$candidate") \
+		|| fail 1 "${image:-could not record the spheres file history}"
+fi
 # The policy keeps its mode (0600 when new), and its data and the rename reach the disk.
 perl -MIO::Handle -MPOSIX -e '
 	my ($candidate, $reg) = @ARGV;
@@ -342,4 +351,5 @@ perl -MIO::Handle -MPOSIX -e '
 	my $fd = POSIX::open($ARGV[0], O_RDONLY) // die "open: $!\n";
 	IO::Handle->new_from_fd($fd, "r")->sync or die "fsync: $!\n";
 ' -- "${reg%/*}" || fail 1 "could not sync ${reg%/*}"
+[ -z "$image" ] || PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" landed "$image" >/dev/null || true
 exit 0

@@ -7,6 +7,7 @@ import { assertKitPolicyConsent, ConsentRequired, localState } from "./kit/owner
 import { activePolicyFile, files, linkTarget } from "./paths.ts";
 import { checkMoveFence } from "./kit/journal";
 import { KitRefusal, sync } from "./kit/engine/disk";
+import { withImage } from "./kit/policy-image";
 
 export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy" | "target-changed" | "consent";
 
@@ -124,8 +125,9 @@ export function rawForWrite(file: string, text: string): Raw {
 	return raw;
 }
 
-/** Update under the target lock, preserving unchanged raw number values. */
-export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw, opts: { timeoutMs?: number } = {}): Raw {
+/** Update under the target lock, preserving unchanged raw number values. `writer` names the change in the spheres
+ * file history (slice 15). */
+export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw, opts: { timeoutMs?: number; writer?: string } = {}): Raw {
 	const target = linkTarget(activePolicyFile(file));
 	return withLock(`${target}.lock`, () => {
 		if (linkTarget(activePolicyFile(file)) !== target)
@@ -134,7 +136,7 @@ export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw
 		const next = prepareBasedOn(start, change(start));
 		const text = JSON.stringify(next, null, 2);
 		rawForWrite(target, text);
-		writeTextAtomic(target, text + "\n");
+		withImage(target, text + "\n", opts.writer ?? "Simul", () => writeTextAtomic(target, text + "\n"));
 		return next;
 	}, opts);
 }

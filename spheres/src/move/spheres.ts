@@ -6,6 +6,7 @@ import { array, isMap, kitAttachmentPath, kitFolderOf, parseSpheresFile, spheres
 import { which } from "../which.ts";
 import { basedOn, bundleSources, prepareBasedOn } from "../based-on.ts";
 import { readForWrite, withLock, writeJsonAtomic } from "../write.ts";
+import { withImage } from "../kit/policy-image.ts";
 import { Budget, type LinkChange, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 import { linkChange } from "./search.ts";
 import { parseWriterJson } from "../json-text.ts";
@@ -374,7 +375,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			}
 		}
 		if (kit) { kit.publish(file, next); kit.finish(file); return; }
-		writeJsonAtomic(file, next);
+		withImage(file, JSON.stringify(next, null, 2) + "\n", "folder move", () => writeJsonAtomic(file, next));
 		syncFile(file);
 		syncFile(path.dirname(file));
 	}, { move: kit?.move });

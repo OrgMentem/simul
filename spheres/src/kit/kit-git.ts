@@ -1102,26 +1102,47 @@ export function writeSnapshot(root: string, bytes: Buffer | null, allowed?: Buff
 	const current = stat(file);
 	if (current?.isFile() && Number(current.mode & 0o777n) === 0o444 && fs.readFileSync(file).equals(bytes)) return;
 	const temp = path.join(dir, `.kit-snapshot-${randomUUID()}`);
+	// Set once the exchange may have put another entry at `temp`: from then on Kit deletes `temp` only after it proves
+	// the entry is one Start approved, and on any error it keeps the entry and names where it is.
+	let held: string | undefined;
 	try {
 		const fd = fs.openSync(temp, "wx", 0o444);
 		try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 		if (!allowed) fs.renameSync(temp, file);
 		else if (!current) renameNew(temp, file);
 		else {
-			// Start: an editor can replace the entry after the last check. The exchange keeps what it displaces, and
-			// an entry that is not one Start approved stays beside the snapshot.
+			held = temp;
 			exchange(temp, file);
-			const displaced = stat(temp);
-			if (displaced?.isFile() && allowed.some(bytes => fs.readFileSync(temp).equals(bytes))) return;
+			let approved = false;
+			try { approved = stat(temp)?.isFile() === true && allowed.some(bytes => fs.readFileSync(temp).equals(bytes)); }
+			catch { /* An entry Kit cannot read is kept. */ }
+			if (approved) { held = undefined; return; }
 			const kept = path.join(dir, `spheres.kept-${randomUUID()}.json`);
-			renameNew(temp, kept);
+			try { renameNew(temp, kept); } finally { if (exists(kept)) held = kept; }
 			refuse(`${SNAPSHOT} changed while Kit wrote it. Kit kept that version at ${path.relative(root, kept)}; move it away and start again`, "Open in editor");
 		}
-	} finally { fs.rmSync(temp, { force: true }); }
+	} catch (error) {
+		if (!held || error instanceof KitRefusal && error.message.includes(path.relative(root, held))) throw error;
+		refuse(`${SNAPSHOT} may have changed while Kit wrote it. Kit kept the entry it replaced at ${path.relative(root, held)}; check it, move it away and start again. ${reason(error)}`, "Open in editor");
+	} finally { if (!held) fs.rmSync(temp, { force: true }); }
+}
+
+/** Run `fn` under the spheres file writer lock, so the record list, the lock sample, the live bytes and any record
+ * Kit removes form one view: no writer can record or rename in between. An Apply in this process that already holds
+ * the lock reuses it. */
+function withPolicyWriters<T>(ctx: LocalState, fn: () => T): T {
+	const lock = `${linkTarget(ctx.policy)}.lock`;
+	let owner: string | undefined;
+	try { owner = fs.readFileSync(path.join(lock, "pid"), "utf8").trim(); } catch { /* Not held. */ }
+	return owner === String(process.pid) ? fn() : withLock(lock, fn);
+}
+
+function sweep(ctx: LocalState, root: string, store: Store, reviewed?: Target) {
+	return withPolicyWriters(ctx, () => sweepLocked(ctx, root, store, reviewed));
 }
 
 /** Publish the records in order: one commit each, against the expected ref. Stops at a gap, a secret, or a running writer. */
-function sweep(ctx: LocalState, root: string, store: Store, reviewed?: Target) {
+function sweepLocked(ctx: LocalState, root: string, store: Store, reviewed?: Target) {
 	// A detached HEAD refuses before any record changes. The sweep stays on the branch and commit it checked: the
 	// reviewed one when a caller passes it.
 	const expected = targetOf(root);

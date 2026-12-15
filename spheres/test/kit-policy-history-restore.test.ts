@@ -213,3 +213,34 @@ test.if(Boolean(Bun.which("chezmoi")))("every manual Restore of a template-deplo
 		expect(f.restore(handSnapshot).reply.manualEdit?.target).toBe(template);
 	} finally { f.close(); }
 }, 120_000);
+
+test("Start keeps a displaced snapshot entry that it cannot read (gate 3 R13)", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-snapshot-"));
+	try {
+		const file = path.join(root, SNAPSHOT);
+		write(file, "editor\n");
+		fs.chmodSync(file, 0o000);
+		expect(() => writeSnapshot(root, Buffer.from("next\n"), [Buffer.from("editor\n")])).toThrow(/kept that version/);
+		const kept = fs.readdirSync(path.dirname(file)).filter(name => name.startsWith("spheres.kept-"));
+		expect(kept).toHaveLength(1);
+		fs.chmodSync(path.join(root, "policy", kept[0]), 0o600);
+		expect(read(path.join(root, "policy", kept[0]))).toBe("editor\n");
+		expect(read(file)).toBe("next\n");
+	} finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test.if(Boolean(Bun.which("chezmoi")))("a Restore whose chezmoi source Kit cannot verify is copy-only, with no editor target (gate 3 R17)", () => {
+	const f = history();
+	try {
+		const commit = f.sh(["rev-parse", "HEAD"]).trim(), text = f.sh(["show", `HEAD:${SNAPSHOT}`]);
+		const hand = { ...JSON.parse(read(f.policy)), owner: "hand", lists: { later: { items: ["skill:later"] } } };
+		const template = write(f.rel("data/chezmoi/config/simul/spheres.json.tmpl"), JSON.stringify(hand, null, 2) + "\n");
+		fs.linkSync(template, f.rel("template-link"));
+		const applied = Bun.spawnSync([Bun.which("chezmoi")!, "--no-tty", "--force", "apply"], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		expect(applied.stderr.toString()).toBe("");
+		const copy = f.restore(commit).reply;
+		expect(copy.actions).toEqual(["Copy edit"]);
+		expect(copy.manualEdit).toEqual({ text });
+		expect(copy.refused).toMatch(/chezmoi edit/);
+	} finally { f.close(); }
+}, 120_000);

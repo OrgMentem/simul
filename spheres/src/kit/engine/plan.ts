@@ -450,7 +450,7 @@ class Planner {
 
 /** A hand-owned spheres file: programs never write it, so Restore shows the restored text for the person to copy. */
 export class CopyPolicyEdit extends KitRefusal {
-	constructor(message: string, readonly manualEdit: { target: string; text: string }, actions = ["Copy edit", "Open in editor"]) { super(message, actions); }
+	constructor(message: string, readonly manualEdit: { target?: string; text: string }, actions = ["Copy edit", "Open in editor"]) { super(message, actions); }
 }
 
 function sphereReach(file: SpheresFile, name: string): SphereReach | undefined {
@@ -492,7 +492,7 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 			else unverified = true;
 		}
 		if (unverified) throw new CopyPolicyEdit(`${message}. chezmoi may deploy this file, and Kit cannot verify its source: run chezmoi edit ${ctx.policy} and paste the version there`,
-			{ target: ctx.policy, text }, ["Copy edit"]);
+			{ text }, ["Copy edit"]);
 		throw new CopyPolicyEdit(source ? `${message}. chezmoi deploys it: copy the version into its chezmoi source` : message, { target: source ?? ctx.policy, text });
 	};
 	let owner: Owner;

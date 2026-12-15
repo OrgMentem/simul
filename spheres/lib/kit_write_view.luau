@@ -225,7 +225,7 @@ local function review_folder(st, cx, draft, button, overlay)
 	end
 	local agents = { U.text("kit-fl", "Agents", "label") }
 	for i, line in changes do table.insert(agents, U.text("kit-ro", line, "change" .. i)) end
-	if #changes > 0 and sampled then table.insert(agents, U.text("kit-note-text", "Kit checked only these projects.", "sampled")) end
+	if #changes > 0 and sampled then table.insert(agents, U.text("kit-note-text", "Other projects are unchecked.", "sampled")) end
 	if #changes == 0 and checked > 0 then
 		table.insert(agents, U.div("kit-lg", { U.el("span", { key = "m", class = "kit-lg-m" }, { U.icon("check") }),
 			U.text("kit-lg-t", "Same items" .. (if #causes > 0 or sampled then " in the checked projects" else ""), "t") }, "same"))

@@ -462,6 +462,11 @@ local Cross: {
 	-- The end (`os.time()`) of the longest pause this window half stored in
 	-- its pause key (`Contracts.pause_key`).
 	paused_until: number,
+	-- The hooks of this window half that Tern has paused (`budget` events):
+	-- when (`tern.now()`) each one resumes, by hook name, until its resume.
+	paused: { [string]: number },
+	-- The sleep loop's beat in an `await` call of its own (`sleep_loop`).
+	sleep_drive: (result: nil, err: string?, cx: WindowCx?) -> (),
 	-- One poll soon, shared by the events that come before it runs.
 	poll_soon: (gap_ms: number) -> (),
 	-- The poll that goes on over several calls when one call cannot finish it
@@ -531,7 +536,7 @@ local Cross: {
 	queue_head: (cx: WindowCx) -> (),
 	queue_ask: (cx: WindowCx, roster: number, pane: number) -> (),
 	queue_dismiss: (cx: WindowCx, roster: number) -> (),
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, chased = {}, waiting = {} } :: any
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
@@ -2409,8 +2414,9 @@ end
 -- `simul.may_poll`): the timer, then the sleep loop, then the watch loop, a
 -- `sleep` child every WATCH_S seconds whose end runs a process callback. Each
 -- one beats on every call, which takes no time in the UI; only the one whose
--- turn it is polls, so a stall that turns off the poller's hook leaves the
--- others on. Tern's events poll in between (`Cross.poll_soon`), and a poll
+-- turn it is polls, so a stall that pauses the poller's hook leaves the
+-- others on, and the next one polls as soon as Tern reports the pause
+-- (`Cross.paused`). Tern's events poll in between (`Cross.poll_soon`), and a poll
 -- from any source makes the drivers' next one wait POLL_MS. Commands poll
 -- first when the list is older than FRESH_MS, so a jump acts on a fresh list.
 local function poll_due(ms: number): boolean
@@ -2423,8 +2429,9 @@ local function poll_if_due(cx: WindowCx?)
 	end
 end
 
--- The watch loop only takes over after TAKEOVER_MS (2 minutes) of silence of
--- the other two, so a beat a minute is enough: each one is a process spawn.
+-- The watch loop takes over once Tern has paused the other two, or after
+-- TAKEOVER_MS (2 minutes) of silence of them, so a beat a minute is enough:
+-- each one is a process spawn.
 local WATCH_S = 60
 local WATCH_ARGV = { "/bin/sleep", tostring(WATCH_S) }
 local WATCH_OPTS = { timeout_ms = (WATCH_S + 5) * 1000 }
@@ -2453,7 +2460,7 @@ local function drive(rank: number, cx: WindowCx?)
 	end
 	-- A third of POLL_MS of slack: a poll an event ran in between delays the
 	-- next periodic one by at most one beat, not two.
-	if cx == nil or not poll_due(POLL_MS - 1000) or not simul.may_poll(beats, rank, now, simul.TAKEOVER_MS) then
+	if cx == nil or not poll_due(POLL_MS - 1000) or not simul.may_poll(beats, rank, now, simul.TAKEOVER_MS, Cross.paused) then
 		return
 	end
 	if rank ~= poller then
@@ -2492,18 +2499,17 @@ local function start_chain(name: string, first_ms: number, every_ms: number, ste
 	tern.timer(first_ms, loop)
 end
 
--- Whether Tern has the timer hook paused (`budget` events); the action pass,
--- which the sleep loop runs in the meantime (a pause lasts 5 s, doubling up to
--- 5 min, and a reply must not wait it out); and the start of the chains. Both
--- are defined with the action loop below.
-local timer_paused = false
+-- The action pass, which the sleep loop runs while Tern has the timer hook
+-- paused (`Cross.paused.timer`: a pause lasts 5 s, doubling up to 5 min, and a
+-- reply must not wait it out); and the start of the chains. Both are defined
+-- with the action loop below.
 local act_step: (cx: WindowCx?) -> ()
 local start_chains: () -> ()
 
 -- The watchdog: a chain silent this long while the timer hook runs has
 -- stopped, and the chains start again.
 local function check_chains()
-	if timer_paused then
+	if Cross.paused.timer ~= nil then
 		return
 	end
 	local now = tern.now()
@@ -2530,6 +2536,13 @@ local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
 	check_chains()
 end
 
+-- While Tern has the timer hook paused, the sleep loop's beat, and the poll
+-- it may run, get an `await` call of their own: a poll and the action pass in
+-- one call can run past the 50 ms that each fits in alone.
+function Cross.sleep_drive(_: nil, _err: string?, cx: WindowCx?)
+	Perf.call(perf, "sleep", drive, 2, cx)
+end
+
 -- The sleep loop also starts the watch loop, at its first call: a process
 -- spawn at load counts against the 500 ms a window load gets.
 local watch_started = tern.runtime.os == "windows"
@@ -2542,10 +2555,11 @@ local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 			places_at = 0
 		end)
 	end
-	Perf.call(perf, "sleep", drive, 2, cx)
-	if timer_paused then
+	if Cross.paused.timer ~= nil then
+		tern.sleep(0):next(Cross.sleep_drive)
 		Perf.call(perf, "sleep.act", act_step, cx)
 	else
+		Perf.call(perf, "sleep", drive, 2, cx)
 		check_chains()
 	end
 	if not watch_started then
@@ -5411,18 +5425,18 @@ function start_chains()
 	start_chain("action", ACTION_MS, ACTION_MS, act_step)
 end
 
--- Tern's hook pauses. A paused timer hook hands the action pass to the sleep
--- loop; a resume starts the chains again, as a trip can take due timer
--- callbacks with it (see `start_chain`), the event poll's one-shot timer too.
+-- Tern's hook pauses (`Cross.paused`). A paused timer hook hands the action
+-- pass to the sleep loop, and a paused driver's hook hands the poll to the
+-- next driver at once (`simul.may_poll`); a resume starts the chains again, as
+-- a trip can take due timer callbacks with it (see `start_chain`), the event
+-- poll's one-shot timer too.
 -- A pause that ends later than the one stored goes to this window's pause key
 -- (`Contracts.pause_key`, one writer: this window), where the roster block,
 -- which hears no `budget` event, reads it: a list that stops during a pause is
 -- no reason to reload the plugin (`Model.revive_hold`). A resume writes
 -- nothing: the stored end passes by itself.
 tern.on("budget", function(ev: BudgetEvent, cx: WindowCx)
-	if ev.hook == "timer" then
-		timer_paused = ev.state == "paused"
-	end
+	Cross.paused[ev.hook] = if ev.state == "paused" then tern.now() + (ev.paused_ms or math.huge) else nil
 	if ev.state == "paused" then
 		local now = os.time()
 		local ends = now + math.ceil((ev.paused_ms or 0) / 1000)

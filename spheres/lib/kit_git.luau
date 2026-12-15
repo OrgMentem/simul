@@ -57,6 +57,18 @@ local function plural(n, one, many)
 	return n .. " " .. (if n == 1 then one else many)
 end
 
+-- Spheres file history on this host: one plain line for its state.
+function G.policy_text(policy)
+	if not policy or policy.owner == "none" then return "No spheres file" end
+	if not policy.enabled then return "History off" end
+	if policy.secret then return "History on · plaintext secret" end
+	if policy.gap then return "History on · changed outside Kit" end
+	if (policy.pending or 0) > 0 then return "History on · " .. plural(policy.pending, "change", "changes") .. " not committed" end
+	return "History on"
+end
+
+local OWNERS = { tools = "Kit writes it", chezmoi = "chezmoi writes it", stow = "Stow links it", git = "A Git link writes it", hand = "You edit it by hand" }
+
 -- One state for the headings row: the most urgent one first.
 -- Returns { text, label?, act?, title }.
 function G.state(st)
@@ -74,9 +86,18 @@ function G.state(st)
 		return { text = "Applied, not committed", label = "Retry", act = "kit-g-retry=" .. first.id,
 			title = first.reason or "Kit applied a change but could not commit it." }
 	end
+	local policy = s.policy
+	if policy and policy.enabled and policy.secret then
+		return { text = "Spheres file: plaintext secret", label = "Review", act = "kit-g-outside",
+			title = "Kit makes no spheres file commit while the file holds a plaintext secret." }
+	end
 	if (s.outside or 0) > 0 then
 		return { text = "Outside changes: " .. plural(s.outside, "file", "files"), label = "Commit", act = "kit-g-outside",
 			title = "Files in the Kit folder that Kit did not commit." }
+	end
+	if policy and policy.enabled and (policy.pending or 0) > 0 then
+		return { text = "Spheres file: " .. plural(policy.pending, "change", "changes") .. " not committed", label = "Commit",
+			act = "kit-g-sweep", title = "Kit recorded these spheres file changes and has not committed them yet." }
 	end
 	if s.remote and (s.ahead or 0) > 0 then
 		return { text = plural(s.ahead, "commit", "commits") .. " not pushed", label = "Push", act = "kit-g-push",
@@ -151,6 +172,10 @@ local function list_outside(st, form)
 	end)
 end
 
+local function policy_log(st, form)
+	request(st, form, { "policy", "log" }, false, function(raw) form.log = raw.commits or {} end)
+end
+
 local function push(st, form)
 	form.screen = "push"
 	form.result = nil
@@ -189,6 +214,17 @@ function G.act(st, act, value)
 		local f = { screen = "outside" }
 		show(st, f)
 		list_outside(st, f)
+	elseif verb == "sweep" and s and s.repo and s.policy and s.policy.enabled then
+		local f = form or { screen = "policy" }
+		show(st, f)
+		request(st, f, { "policy" }, true, function(raw)
+			f.swept = raw.commits or {}
+			policy_log(st, f)
+		end)
+	elseif verb == "history" and s and s.repo then
+		local f = { screen = "policy" }
+		show(st, f)
+		policy_log(st, f)
 	elseif verb == "push" and s and s.repo and s.remote then
 		local f = form or { screen = "push" }
 		show(st, f)
@@ -226,6 +262,24 @@ function G.act(st, act, value)
 			form.screen, form.committed = "committed", raw
 		end)
 	elseif verb == "review" and form.screen == "outside" then list_outside(st, form)
+	elseif verb == "keep" and form.screen == "policy" and s and s.policy and not s.policy.enabled then
+		request(st, form, { "policy", "start" }, true, function(raw)
+			if raw.commit then form.started = raw.commit
+			else refused(form, raw, raw.reason or "Kit could not keep spheres file history") end
+		end)
+	elseif verb == "stop" and form.screen == "policy" and s and s.policy and s.policy.enabled then
+		request(st, form, { "policy", "stop" }, true, function() form.started, form.stopped = nil, true end)
+	elseif verb == "restore" and form.screen == "policy" and value then
+		-- Only a commit from the list: Kit never restores a typed ID.
+		for _, entry in form.log or {} do
+			if entry.commit == value then
+				show(st, nil)
+				Write.restore_policy(st, value)
+				break
+			end
+		end
+	elseif verb == "live" and st.model.policy_path then
+		st.callbacks.open(st.model.policy_path)
 	elseif verb == "move" and value then
 		-- Move to secrets leaves the Git sheet for slice 8's draft, on exactly the field the hit names.
 		local field = G.field(st, (form.secrets or {})[tonumber(value) or 0])
@@ -304,7 +358,9 @@ function G.secret_rows(st, secrets, button)
 	for i, secret in secrets or {} do
 		local where = secret.path .. " · line " .. tostring(secret.line)
 			.. (if secret.commit then " · " .. secret.commit else "")
-		local acts = { button("open", "Open in editor", "kit-g-file=" .. secret.path, "kit-link") }
+		-- The snapshot is not live: the secret is in the spheres file itself.
+		local live = secret.path == "policy/spheres.json" and not secret.commit
+		local acts = { button("open", "Open in editor", if live then "kit-g-live" else "kit-g-file=" .. secret.path, "kit-link") }
 		if G.field(st, secret) then table.insert(acts, button("move", "Move to secrets", "kit-g-move=" .. i, "kit-link")) end
 		local cells = {
 			U.text("kit-fl", "Plaintext secret" .. (if secret.category then " · " .. tostring(secret.category):gsub("-", " ") else ""), "label"),
@@ -356,9 +412,42 @@ function G.sheet(st, cx, button, overlay)
 		end
 		table.insert(body, editor("Remote", form.remote, "remote", "Any Git remote URL"))
 		if form.saved then table.insert(body, line("Remote saved: " .. form.saved.url, "saved")) end
-		foot = { if s.remote then button("unremote", "Remove remote", if busy then nil else "kit-g-unremote") else nil,
+		table.insert(body, field("Spheres file", G.policy_text(s.policy), "policy"))
+		foot = { button("history", "Spheres file history", "kit-g-history"),
+			if s.remote then button("unremote", "Remove remote", if busy then nil else "kit-g-unremote") else nil,
 			button("remote", "Save remote", if busy then nil else "kit-g-remote"),
 			if s.remote then button("push", "Push", if busy then nil else "kit-g-push", "is-primary") else nil }
+	elseif form.screen == "policy" then
+		title = "Spheres file history"
+		local policy = s.policy or {}
+		table.insert(body, field("State", G.policy_text(policy), "state"))
+		if OWNERS[policy.owner] then table.insert(body, field("Owner", OWNERS[policy.owner], "owner")) end
+		if st.model.policy_path then table.insert(body, field("File", Model.short(st.model.policy_path, st.model.home), "file", true)) end
+		if form.started then table.insert(body, line("History on · " .. G.short(form.started), "result")) end
+		if form.stopped then table.insert(body, line("History off. Past commits stay in Git.", "result")) end
+		if form.swept then table.insert(body, line("Committed " .. plural(#form.swept, "change", "changes"), "result")) end
+		if policy.enabled then
+			table.insert(body, line("Kit commits a copy of the spheres file after each change. Git never writes the file itself.", "why"))
+			if policy.gap then table.insert(body, line("The file changed outside Kit. Review it in Commit outside changes.", "gap")) end
+			foot = { button("stop", "Stop history", if busy then nil else "kit-g-stop"),
+				if policy.gap or policy.secret then button("outside", "Review outside changes", "kit-g-outside") else nil,
+				if (policy.pending or 0) > 0 and not policy.gap and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep", "is-primary") else nil }
+		elseif policy.owner ~= "none" then
+			table.insert(body, line("Kit can commit a copy of the spheres file after each change. The file stays where it is.", "why"))
+			foot = { button("close", "Not now", close), button("keep", "Keep spheres file history", if busy then nil else "kit-g-keep", "is-primary") }
+		end
+		-- Past snapshots, newest first: a tap drafts a restore from that commit. Kept after Stop.
+		if form.log and #form.log > 0 then
+			table.insert(body, line("Restore from a past commit", "log-head", "kit-fl"))
+			for i, entry in form.log do
+				local when = if type(entry.when) == "string" then entry.when:sub(1, 16):gsub("T", " ") else ""
+				table.insert(body, U.div("kit-field", {
+					U.text("kit-fl", when .. (if entry.outside then " · Outside" else ""), "label"),
+					button("restore", (entry.short or G.short(entry.commit)) .. " · " .. (entry.subject or ""),
+						if busy then nil else "kit-g-restore=" .. entry.commit, "kit-link"),
+				}, "log-" .. i))
+			end
+		elseif form.log then table.insert(body, line("No spheres file commits yet.", "log-none")) end
 	elseif form.screen == "retry" or form.screen == "retried" then
 		title = "Applied, not committed"
 		if form.screen == "retried" then
@@ -377,16 +466,32 @@ function G.sheet(st, cx, button, overlay)
 			table.insert(body, line("Committed " .. plural(#(c.files or {}), "file", "files") .. " · " .. G.short(c.commit), "result"))
 		else
 			table.insert(body, line("These files in the Kit folder changed outside Kit. The commit holds them as they are now.", "why"))
+			local blocked = false
 			for i, file in form.files or {} do
-				table.insert(body, U.div("kit-field", {
-					U.text("kit-fl", (CHANGE[file.change] or file.change) .. (if file.kit then " · applied, not committed" else ""), "label"),
-					button("path", file.path, if file.change ~= "removed" then "kit-g-file=" .. file.path else nil, "kit-link"),
-				}, "file-" .. i))
+				if file.policy then
+					local cells = {
+						U.text("kit-fl", "Spheres file: changed outside Kit" .. (if file.intent then " (includes " .. file.intent .. ")" else ""), "label"),
+						button("path", if st.model.policy_path then Model.short(st.model.policy_path, st.model.home) else "Spheres file",
+							if st.model.policy_path then "kit-g-live" else nil, "kit-link"),
+					}
+					if file.secret then
+						blocked = true
+						table.insert(cells, U.text("kit-ro", "It holds a plaintext secret. Remove the value from the file, then review again.", "secret"))
+					elseif file.diff then
+						table.insert(cells, U.text("kit-ro is-mono", file.diff, "diff"))
+					end
+					table.insert(body, U.div("kit-field", cells, "file-" .. i))
+				else
+					table.insert(body, U.div("kit-field", {
+						U.text("kit-fl", (CHANGE[file.change] or file.change) .. (if file.kit then " · applied, not committed" else ""), "label"),
+						button("path", file.path, if file.change ~= "removed" then "kit-g-file=" .. file.path else nil, "kit-link"),
+					}, "file-" .. i))
+				end
 			end
 			if form.files and #form.files == 0 then table.insert(body, line("Nothing changed outside Kit.", "none")) end
 			foot = { button("close", "Not now", close),
-				if form.error and not form.secrets then button("review", "Review again", if busy then nil else "kit-g-review") else nil,
-				button("commit", "Commit", if busy or not form.token or #(form.files or {}) == 0 then nil else "kit-g-commit", "is-primary") }
+				if blocked or (form.error and not form.secrets) then button("review", "Review again", if busy then nil else "kit-g-review") else nil,
+				button("commit", "Commit", if busy or blocked or not form.token or #(form.files or {}) == 0 then nil else "kit-g-commit", "is-primary") }
 		end
 	elseif form.screen == "push" then
 		title = "Push"

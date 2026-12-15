@@ -351,6 +351,21 @@ function V.bar(st, button, detail)
 		line(Write.summary(st, draft), "kit-strong")
 	end
 	if draft and draft.op == "break-link" then line("Keep the current policy without its template.") end
+	-- Restore: the reach of each sphere the restored file changes.
+	if draft and type(draft.restore) == "table" then
+		local function reach(r)
+			if not r then return "No sphere" end
+			local parts = {}
+			if #(r.bundles or {}) > 0 then table.insert(parts, "Uses " .. table.concat(r.bundles, ", ")) end
+			if #(r.allow or {}) > 0 then table.insert(parts, "Allows " .. table.concat(r.allow, ", ")) end
+			if #(r.deny or {}) > 0 then table.insert(parts, "Denies " .. table.concat(r.deny, ", ")) end
+			return if #parts == 0 then "Nothing" else table.concat(parts, " · ")
+		end
+		for _, sphere in draft.restore.spheres or {} do
+			line(sphere.name .. ": " .. reach(sphere.before) .. " → " .. reach(sphere.after))
+		end
+		if #(draft.restore.spheres or {}) == 0 then line("No sphere changes its reach.") end
+	end
 	if draft then
 		local attachments = draft.reach and draft.reach.attachments
 		if attachments and #attachments > 0 then line("Attach list " .. draft.reach.list .. " to " .. table.concat(attachments, ", ")) end
@@ -463,6 +478,9 @@ function V.bar(st, button, detail)
 		plaintext_controls(st, button, lines, controls)
 		if Write.can_replace(st) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
+		if st.write.manual and type(st.write.manual.text) == "string" then
+			table.insert(controls, button("open-edit", "Open in editor", "kit-w-open-edit"))
+		end
 		if not owner and req and st.write.consentTarget then
 			table.insert(controls, button("consent", "Allow changes…", "kit-w-consent=" .. st.write.consentTarget))
 		elseif not owner and req and not draft and st.write.error:find("The draft changed", 1, true) then

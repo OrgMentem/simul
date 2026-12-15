@@ -2026,8 +2026,9 @@ do
 		replies.reply = raw
 		table.remove(queue, 1).done({ status = 0, stdout = "reply" })
 	end
-	local opened, moved
-	local page = Kit.init({}, git_api, nil, { render = function() end, focus = function() end, open = function(p) opened = p end })
+	local opened, moved, copied
+	local page = Kit.init({}, git_api, nil, { render = function() end, focus = function() end, open = function(p) opened = p end,
+		copy = function(t) copied = t end })
 	local mac, phone = { cols = 145, rows = 45 }, { cols = 48, rows = 45 }
 	local function find(root, value)
 		if not root then return nil end
@@ -2054,6 +2055,7 @@ do
 	local function click(act) Kit.event(page, { ev = "action", act = act }) end
 	local raw = scan(1)
 	raw.kitFolder = "/home/kit"
+	raw.policyFile = "/home/.config/simul/spheres.json"
 	open_page(page, nil, queue)
 	reply(raw)
 	check("a scan with a Kit folder reads its Git state", queue[1].argv:find("git status", 1, true) ~= nil)
@@ -2126,6 +2128,142 @@ do
 	reply({ version = 1, git = { state = "committed", commit = "fedcba987" } })
 	check("a retried commit shows its ID", find(View.sheet(page, mac), "Committed · fedcba9") ~= nil)
 	while #queue > 0 do reply(status({})) end
+	click("kit-g-close")
+
+	-- Spheres file history: its state, Keep and Stop, the sweep, and Restore.
+	local function policy(fields)
+		local p = { enabled = true, pending = 0, gap = false, secret = false, owner = "tools" }
+		for k, v in fields do p[k] = v end
+		return p
+	end
+	local function acts(root, act)
+		if not root then return false end
+		if root.p and root.p.actions and root.p.actions.click == act then return true end
+		for _, child in root.c or {} do if acts(child, act) then return true end end
+		return false
+	end
+	local main = { head = "abc1234def", branch = "main" }
+	local function with(p, extra)
+		local f = table.clone(main)
+		f.policy = p
+		for k, v in extra or {} do f[k] = v end
+		return status(f)
+	end
+	refresh(with(policy({ pending = 2 })))
+	check("recorded spheres file changes offer Commit", chip("Spheres file: 2 changes not committed · Commit") ~= nil)
+	click("kit-g-sweep")
+	check("Commit runs the spheres file sweep with --yes", queue[1].argv:find("git policy --json --yes", 1, true) ~= nil)
+	reply({ version = 1, commits = { "c1", "c2" }, policy = policy({}) })
+	check("the sweep names its commits", find(View.sheet(page, mac), "Committed 2 changes") ~= nil)
+	while #queue > 0 do reply(with(policy({}))) end
+	click("kit-g-close")
+	check("history on with nothing open shows the plain Git state", chip("main · abc1234 · Git") ~= nil)
+
+	refresh(with(policy({ secret = true }), { outside = 1 }))
+	check("a plaintext secret in the spheres file comes first", chip("Spheres file: plaintext secret · Review") ~= nil)
+
+	refresh(with(policy({ enabled = false, owner = "chezmoi" })))
+	click("kit-g-open")
+	sheet = View.sheet(page, mac)
+	check("the Git sheet shows spheres file history off", find(sheet, "History off") ~= nil)
+	click("kit-g-history")
+	check("the history sheet reads the past spheres file commits", queue[1].argv:find("git policy log --json", 1, true) ~= nil
+		and not queue[1].argv:find("--yes", 1, true))
+	reply({ version = 1, commits = {} })
+	while #queue > 0 do reply(with(policy({ enabled = false, owner = "chezmoi" }))) end
+	sheet = View.sheet(page, mac)
+	check("no past commits says so", find(sheet, "No spheres file commits yet.") ~= nil)
+	check("a chezmoi-owned file offers Keep spheres file history", find(sheet, "Keep spheres file history") ~= nil
+		and find(sheet, "chezmoi writes it") ~= nil and find(sheet, "~/.config/simul/spheres.json") ~= nil)
+	click("kit-g-keep")
+	check("Keep runs policy start with --yes", queue[1].argv:find("git policy start --json --yes", 1, true) ~= nil)
+	reply({ version = 1, policy = policy({ owner = "chezmoi" }), commit = "abc1234def" })
+	check("Keep names its first commit", find(View.sheet(page, mac), "History on · abc1234") ~= nil)
+	while #queue > 0 do reply(with(policy({ owner = "hand", gap = true }), { outside = 1 })) end
+	sheet = View.sheet(page, mac)
+	check("a gap shows as changed outside Kit with its review", find(sheet, "History on · changed outside Kit") ~= nil
+		and acts(sheet, "kit-g-outside"))
+	check("history on offers Stop history", find(sheet, "Stop history") ~= nil)
+	click("kit-g-stop")
+	check("Stop runs policy stop with --yes", queue[1].argv:find("git policy stop --json --yes", 1, true) ~= nil)
+	reply({ version = 1, policy = policy({ enabled = false, owner = "hand" }) })
+	check("Stop says the past commits stay", find(View.sheet(page, mac), "History off. Past commits stay in Git.") ~= nil)
+	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
+	click("kit-g-close")
+
+	click("kit-g-history")
+	reply({ version = 1, commits = {
+		{ commit = "fff0000aaa", short = "fff0000", when = "2026-12-15T10:20:30Z", subject = "Kit: spheres file: outside edit", outside = true },
+		{ commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "Kit: spheres file: Deny skill:x", outside = false } } })
+	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
+	sheet = View.sheet(page, mac)
+	check("the history lists past commits newest first with when, subject and the Outside mark",
+		find(sheet, "2026-12-15 10:20 · Outside") ~= nil and find(sheet, "fff0000 · Kit: spheres file: outside edit") ~= nil
+		and find(sheet, "2026-12-14 09:00") ~= nil and acts(sheet, "kit-g-restore=abc1234def"))
+	click("kit-g-restore=0000000")
+	check("Restore takes only a commit from the list", page.git.form ~= nil and #queue == 0)
+	click("kit-g-restore=abc1234def")
+	check("Restore drafts the commit's snapshot as a normal plan", page.git.form == nil
+		and queue[1].argv:find("plan -", 1, true) ~= nil)
+	reply({ version = 1, id = "restore-1", op = "restore-policy", effect = "hash", phase = "planned",
+		restore = { commit = "abc1234def", spheres = {
+			{ name = "alpha", before = { bundles = {}, allow = {}, deny = { "skill:x" } }, after = { bundles = {}, allow = {}, deny = {} } },
+			{ name = "beta", after = { bundles = { "~/beta/.agents" }, allow = {}, deny = {} } } } },
+		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+	local bar = View.footer(page)[1]
+	check("the Restore draft names its commit", find(bar, "Restore spheres file · from abc1234") ~= nil)
+	check("the Restore draft shows the reach of each sphere before and after",
+		find(bar, "alpha: Denies skill:x → Nothing") ~= nil and find(bar, "beta: No sphere → Uses ~/beta/.agents") ~= nil)
+	check("the Restore draft offers Apply", acts(bar, "kit-w-apply=restore-1:hash"))
+	while #queue > 0 and not queue[1].argv:find("apply", 1, true) do reply(with(policy({}))) end
+	click("kit-w-apply=restore-1:hash")
+	check("Apply applies the restore", queue[1].argv:find(" apply ", 1, true) ~= nil and queue[1].argv:find("restore-1 hash --yes", 1, true) ~= nil)
+	reply({ version = 1, id = "restore-1", op = "restore-policy", phase = "done" })
+	check("an applied restore offers Undo", page.undo and page.undo.id == "restore-1")
+	while #queue > 0 do reply(raw) end
+	click("kit-w-undo=restore-1")
+	check("Undo undoes the restore", #queue > 0 and queue[1].argv:find(" undo ", 1, true) ~= nil and queue[1].argv:find("restore-1 --yes", 1, true) ~= nil)
+	reply({ version = 1, id = "restore-1", op = "restore-policy", phase = "undone" })
+	check("an undone restore closes its Undo", page.undo == nil)
+	while #queue > 0 do reply(raw) end
+
+	refresh(with(policy({ owner = "hand" })))
+	click("kit-g-history")
+	reply({ version = 1, commits = { { commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "s", outside = false } } })
+	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
+	click("kit-g-restore=abc1234def")
+	reply({ version = 1, refused = "You edit the spheres file by hand", actions = { "Copy edit", "Open in editor" },
+		manualEdit = { target = "/home/.config/simul/spheres.json", text = "{\"version\":1}" } })
+	bar = View.footer(page)[1]
+	check("a hand-owned restore offers Copy edit and Open in editor only",
+		acts(bar, "kit-w-copy-edit") and acts(bar, "kit-w-open-edit") and not acts(bar, "kit-w-apply=restore-1:hash"))
+	click("kit-w-copy-edit")
+	check("Copy edit copies the whole restored text", copied == "{\"version\":1}")
+	click("kit-w-open-edit")
+	check("Open in editor opens the spheres file", opened == "/home/.config/simul/spheres.json")
+	click("kit-w-clear")
+	while #queue > 0 do reply(raw) end
+
+	refresh(with(policy({ gap = true }), { outside = 1 }))
+	click("kit-g-outside")
+	reply({ version = 1, head = "abc", token = "tok-p", files = { { path = "policy/spheres.json", change = "changed", policy = true,
+		intent = "Deny skill:x in alpha", diff = "-a\n+b" } } })
+	sheet = View.sheet(page, mac)
+	check("the spheres file shows as one outside row with its diff",
+		find(sheet, "Spheres file: changed outside Kit (includes Deny skill:x in alpha)") ~= nil and find(sheet, "-a\n+b") ~= nil)
+	check("the outside row opens the live spheres file", acts(sheet, "kit-g-live"))
+	while #queue > 0 do reply(with(policy({ gap = true }), { outside = 1 })) end
+	click("kit-g-commit")
+	check("Commit approves the spheres file row with the list token", queue[1].argv:find("git outside tok-p --json --yes", 1, true) ~= nil)
+	reply({ version = 1, commit = "fed4321abc", files = {}, settled = {} })
+	while #queue > 0 do reply(with(policy({ secret = true }), { outside = 1 })) end
+	click("kit-g-close")
+	click("kit-g-outside")
+	reply({ version = 1, head = "abc", token = "tok-s", files = { { path = "policy/spheres.json", change = "changed", policy = true, secret = true } } })
+	sheet = View.sheet(page, mac)
+	check("a secret in the spheres file blocks the commit and shows no diff",
+		not acts(sheet, "kit-g-commit") and acts(sheet, "kit-g-review") and find(sheet, "-a\n+b") == nil)
+	while #queue > 0 do reply(with(policy({ secret = true }), { outside = 1 })) end
 	click("kit-g-close")
 
 	refresh(status({ head = "abc1234def", branch = "main", outside = 3 }))

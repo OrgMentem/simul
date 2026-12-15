@@ -737,22 +737,38 @@ test("a Restore that cancels a waiting editor-only write settles it (R6)", () =>
 	} finally { f.close(); }
 }, 120_000);
 
-test("a writer record made after the sweep listed the records is not settled against the older live read (N1)", () => {
+test("the sweep holds the writer lock while it lists and classifies records, so no writer records in between (N1)", () => {
 	const f = history();
 	try {
 		const writer = `import {updateSpheresFile} from ${JSON.stringify(WRITE)};
 			updateSpheresFile(process.env.POLICY, () => JSON.parse(process.env.NEXT), { writer: "simul import" });`;
 		const done = hooked(f, ["git", "policy", "--yes"], "policy-chain:listed",
-			`Bun.spawnSync([process.execPath, "-e", process.env.WRITER], { env: { ...process.env, SIMUL_KIT_TEST_CRASH: "policy-image:intent" } })`,
-			{ WRITER: writer, NEXT: JSON.stringify(withDeny(f.raw(), "late")) });
+			`fs.writeFileSync(process.env.RESULT, String(Bun.spawnSync([process.execPath, "-e", process.env.WRITER], { env: process.env }).exitCode))`,
+			{ WRITER: writer, NEXT: JSON.stringify(withDeny(f.raw(), "late")), RESULT: f.rel("writer-exit") });
 		expect(done.status).toBe(0);
-		expect(f.images()).toHaveLength(1);
-		// The writer's rename lands after the sweep.
-		const record = JSON.parse(read(f.rel("state/simul/kit-journal/policy-images", f.images()[0])));
-		write(f.policy, record.image);
-		expect(f.status()).toMatchObject({ pending: 1, gap: false });
+		// The writer met the sweep's lock and gave up: no record, no write.
+		expect(read(f.rel("writer-exit"))).not.toBe("0");
+		expect(f.images()).toEqual([]);
+		expect(f.committed()).toBe(read(f.policy));
+		f.tsWrite(withDeny(f.raw(), "late"));
 		expect(f.sweep().commits).toHaveLength(1);
 		expect(f.committed()).toBe(read(f.policy));
+	} finally { f.close(); }
+}, 120_000);
+
+test("an item Undo with no policy access works while the policy link is circular", () => {
+	const f = history();
+	try {
+		const file = skill(f.a, "edited");
+		f.grant(f.a);
+		const done = f.apply(f.plan({ op: "edit", path: file, fields: { description: "Kit value" } }));
+		const kept = read(f.policy);
+		fs.rmSync(f.policy);
+		fs.symlinkSync(f.policy, f.policy);
+		f.undo(done);
+		expect(read(file)).toContain("A short description");
+		fs.rmSync(f.policy);
+		write(f.policy, kept);
 	} finally { f.close(); }
 }, 120_000);
 

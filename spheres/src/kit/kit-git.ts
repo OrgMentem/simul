@@ -158,10 +158,12 @@ const policyRun = new Map<string, { start: Buffer | null; base?: Buffer | null; 
  * exactly the text its receipt names. */
 export function policyStep<T>(ctx: LocalState, j: Journal, step: Step, write: () => T): T {
 	const run = j.git?.policy && j.git.state === "applying" ? policyRun.get(j.plan.id) : undefined;
+	// Without a policy run (history off, or an operation that never locks the policy) the policy link is never resolved.
+	if (!run) return write();
 	const policy = linkTarget(ctx.policy);
 	const writes = step.type === "deploy" && linkTarget(step.target) === policy || step.type === "patch" && step.format === "policy"
 		|| (step.type === "file" || step.type === "link") && step.path === ctx.policy;
-	if (!run || !writes) return write();
+	if (!writes) return write();
 	const pre = livePolicy(ctx);
 	const out = write();
 	const post = livePolicy(ctx), receipt = out as { type?: string; path?: string; before?: string; exact?: { digest: string } } | null;
@@ -729,7 +731,7 @@ function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 function commitOutside(ctx: LocalState, token: string) {
 	return withJournal(ctx, () => {
 		const root = requireRepo(ctx);
-		return withStore(ctx, root, store => {
+		return withStore(ctx, root, store => withPolicyWriters(ctx, () => {
 			const { head, ref, tree, files, chain, token: now } = outsideFiles(ctx, root, store);
 			if (now !== token) refuse("The outside changes changed: review them again", "Review again");
 			if (!files.length) refuse("There are no outside changes to commit");
@@ -781,7 +783,7 @@ function commitOutside(ctx: LocalState, token: string) {
 				settled.push(j.plan.id);
 			}
 			return { commit, files: files.map(({ blob: _blob, ...row }) => row), settled, ...(notices.length && { notices }) };
-		});
+		}));
 	});
 }
 
